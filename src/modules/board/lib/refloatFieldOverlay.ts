@@ -29,6 +29,7 @@ export interface RefloatFieldOverlayEntry {
   placement?: RefloatFieldPlacement
   hidden?: boolean
   risk?: RefloatFieldRisk
+  shortDescription?: string
   description?: string
   when?: string
   recommended?: 'on' | 'off'
@@ -50,6 +51,7 @@ export interface ResolvedBoardConfigField {
   editAsPercentage: boolean
   enumNames: string[]
   type: BoardConfigValueType
+  shortDescription: string | null
   description: string | null
   when: string | null
   recommended: 'on' | 'off' | null
@@ -232,13 +234,30 @@ function resolveRawStep(
   return isScaledDisplayStep ? xmlStep / displayScale : xmlStep
 }
 
+export function deriveShortBoardConfigDescription(
+  description: string | null | undefined,
+): string | null {
+  if (!description) return null
+  const normalized = description.replace(/\s+/g, ' ').trim()
+  if (!normalized) return null
+  const firstSentence = normalized.match(/^(.+?[.!?])(?:\s|$)/)?.[1] ?? normalized
+  const compact = firstSentence
+    .replace(/\s*\([^)]{20,}\)/g, '')
+    .replace(/\s+([.!?])/g, '$1')
+    .trim()
+  return compact || null
+}
+
 function resolveOverlayMeta(
   entry: RefloatFieldOverlayEntry | undefined,
   fallbackDescription: string | null = null,
 ) {
   const risk = entry?.risk ?? null
+  const description = entry?.description ?? fallbackDescription
+  const explicitShort = entry?.shortDescription?.trim() || null
   return {
-    description: entry?.description ?? fallbackDescription,
+    shortDescription: explicitShort ?? deriveShortBoardConfigDescription(description),
+    description,
     when: entry?.when ?? null,
     recommended: entry?.recommended ?? null,
     riskReason: entry?.riskReason ?? null,

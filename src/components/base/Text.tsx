@@ -11,10 +11,11 @@ const toFontWeight = (weight: TextStyle['fontWeight']): FontWeight => {
   return String(Math.round(n / 100) * 100) as FontWeight
 }
 
-export function Text({ style, ...rest }: TextProps) {
+export function Text({ style, textBreakStrategy, lineBreakStrategyIOS, ...rest }: TextProps) {
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const flat = StyleSheet.flatten(style)
   const weight = toFontWeight(flat?.fontWeight)
+  const isCentered = flat?.textAlign === 'center'
   const raleway = flat?.fontFamily
     ? null
     : {
@@ -24,5 +25,12 @@ export function Text({ style, ...rest }: TextProps) {
       }
   const color = resolveAdaptiveColor(flat?.color ?? neutral.textPrimary, resolvedTheme) as
     TextStyle['color'] | undefined
-  return <RNText style={[style, { color }, raleway]} {...rest} />
+  return (
+    <RNText
+      style={[style, { color }, raleway]}
+      textBreakStrategy={textBreakStrategy ?? (isCentered ? 'balanced' : undefined)}
+      lineBreakStrategyIOS={lineBreakStrategyIOS ?? (isCentered ? 'standard' : undefined)}
+      {...rest}
+    />
+  )
 }

@@ -146,7 +146,7 @@ export function BoardConfigSchemaTabBody({
           pendingChanges={pendingChanges}
           refloatBaseVersion={refloatBaseVersion}
           disabled={disabled}
-          showDescription={tab.id === 'quick'}
+          showDescription
           onFieldChange={onFieldChange}
           onResetField={onResetField}
           onFieldInfoPress={onFieldInfoPress}

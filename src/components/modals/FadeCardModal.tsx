@@ -102,7 +102,13 @@ export function FadeCardModal({
           {TitleIcon ? (
             <TitleIcon size={16} color={titleIconColor} weight={titleIconWeight} />
           ) : null}
-          <Text style={[styles.title, titleColor ? { color: titleColor } : null]}>{title}</Text>
+          <Text
+            style={[styles.title, titleColor ? { color: titleColor } : null]}
+            textBreakStrategy="balanced"
+            lineBreakStrategyIOS="standard"
+          >
+            {title}
+          </Text>
         </View>
         {onDismiss && showClose ? (
           <Pressable

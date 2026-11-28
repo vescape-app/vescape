@@ -9,6 +9,7 @@ import type {
 } from 'vescape-core'
 
 import {
+  deriveShortBoardConfigDescription,
   deriveTuneGroupsFromSchema,
   effectiveHardRange,
   REFLOAT_FIELD_OVERLAY,
@@ -273,5 +274,57 @@ describe('refloatFieldOverlay', () => {
     expect(resolved.max).toBeNull()
     expect(resolved.hardMin).toBeLessThan(-1e38)
     expect(resolved.hardMax).toBeGreaterThan(1e38)
+  })
+
+  test('deriveShortBoardConfigDescription extracts a clean first sentence without long parentheticals', () => {
+    expect(deriveShortBoardConfigDescription(null)).toBeNull()
+    expect(deriveShortBoardConfigDescription('   ')).toBeNull()
+    expect(
+      deriveShortBoardConfigDescription(
+        'Duty Cycle threshold to trigger a safety pushback (Pushback raises the nose of the board, informing you to slow down). Set to 100% to disable.',
+      ),
+    ).toBe('Duty Cycle threshold to trigger a safety pushback.')
+    expect(
+      deriveShortBoardConfigDescription(
+        'Pitch Angle (deg) before fault. Extra details follow here.',
+      ),
+    ).toBe('Pitch Angle (deg) before fault.')
+  })
+
+  test('explicit overlay shortDescription takes precedence while keeping full description for info modal', () => {
+    const field: BoardConfigSchemaField = {
+      id: 'fault_is_dual_switch',
+      type: 'bool',
+      xmlType: 5,
+      vTx: 0,
+      label: 'Treat Both Sensors as One (Posi)',
+      unit: null,
+      min: null,
+      max: null,
+      offset: 0,
+      scale: null,
+      step: null,
+      editorDecimals: null,
+      editorScale: null,
+      editAsPercentage: false,
+      enumNames: [],
+      defaultValue: false,
+      transmittable: true,
+      showDisplay: false,
+      cDefine: null,
+      description: 'Raw XML description',
+    }
+    const resolved = resolveBoardConfigField(field, true)
+    expect(resolved.shortDescription).toBe(
+      'Either zone keeps the board on; disables heel-lift stop.',
+    )
+    expect(resolved.description).toContain('A stuck sensor can keep it running after you step off.')
+  })
+
+  test('all bundled overlay shortDescriptions stay concise enough for 2-line rows', () => {
+    for (const [fieldId, entry] of Object.entries(REFLOAT_FIELD_OVERLAY)) {
+      if (!entry.shortDescription) continue
+      expect(entry.shortDescription.length, `${fieldId} shortDescription`).toBeLessThanOrEqual(60)
+    }
   })
 })

@@ -43,6 +43,16 @@ export interface BoardConfigFieldEditorProps {
   onInfoPress?: (field: ResolvedBoardConfigField) => void
 }
 
+function preventTrailingOrphan(text: string): string {
+  const trimmed = text.trim()
+  const lastSpace = trimmed.lastIndexOf(' ')
+  if (lastSpace <= 0) return trimmed
+  const prevSpace = trimmed.lastIndexOf(' ', lastSpace - 1)
+  if (prevSpace <= 0) return trimmed
+  if (trimmed.length - (prevSpace + 1) > 20) return trimmed
+  return `${trimmed.slice(0, lastSpace)}\u00A0${trimmed.slice(lastSpace + 1)}`
+}
+
 export function BoardConfigFieldEditor({
   field,
   value,
@@ -215,25 +225,48 @@ export function BoardConfigFieldEditor({
     )
   }
 
-  const renderLabelContent = () => (
-    <>
-      <View style={styles.labelLine}>
-        {isModified ? <View style={styles.modifiedDot} /> : null}
-        <Text style={styles.label}>{field.label}</Text>
-        {field.risk === 'risky' ? (
-          <WarningIcon size={14} color={theme.status.warning.color} weight="duotone" />
-        ) : canShowInfo ? (
-          <QuestionIcon size={14} color={theme.neutral.textMuted} weight="bold" />
+  const renderLabelContent = () => {
+    const rawDescription = field.shortDescription ?? field.description
+    const inlineDescription = rawDescription ? preventTrailingOrphan(rawDescription) : null
+    const showLabelIcon = field.risk === 'risky' || canShowInfo
+    return (
+      <>
+        <View style={styles.labelLine}>
+          {isModified ? <View style={styles.modifiedDot} /> : null}
+          <Text
+            style={styles.label}
+            textBreakStrategy="highQuality"
+            lineBreakStrategyIOS="standard"
+          >
+            {field.label}
+            {showLabelIcon ? (
+              <>
+                {'\u00A0'}
+                <View style={styles.inlineIcon}>
+                  {field.risk === 'risky' ? (
+                    <WarningIcon size={14} color={theme.status.warning.color} weight="duotone" />
+                  ) : (
+                    <QuestionIcon size={14} color={theme.neutral.textMuted} weight="bold" />
+                  )}
+                </View>
+              </>
+            ) : null}
+          </Text>
+        </View>
+        {showDescription && inlineDescription ? (
+          <Text
+            style={styles.description}
+            numberOfLines={canShowInfo ? 2 : undefined}
+            textBreakStrategy="highQuality"
+            lineBreakStrategyIOS="standard"
+          >
+            {inlineDescription}
+          </Text>
         ) : null}
-      </View>
-      {showDescription && field.description ? (
-        <Text style={styles.description} numberOfLines={canShowInfo ? 2 : undefined}>
-          {field.description}
-        </Text>
-      ) : null}
-      {rebootNote && isModified ? <Text style={styles.rebootNote}>{rebootNote}</Text> : null}
-    </>
-  )
+        {rebootNote && isModified ? <Text style={styles.rebootNote}>{rebootNote}</Text> : null}
+      </>
+    )
+  }
 
   return (
     <View
@@ -297,19 +330,28 @@ const styles = StyleSheet.create({
   },
   labelLine: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 6,
-    flexWrap: 'wrap',
+  },
+  inlineIcon: {
+    width: 16,
+    height: 14,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    transform: [{ translateY: 2 }],
   },
   modifiedDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
     backgroundColor: theme.palette.sky.color,
+    marginTop: 7,
+    flexShrink: 0,
   },
   label: {
     color: theme.neutral.textPrimary,
     fontSize: 14,
+    lineHeight: 20,
     fontWeight: '600',
     flexShrink: 1,
   },
