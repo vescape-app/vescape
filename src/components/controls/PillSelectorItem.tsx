@@ -9,7 +9,7 @@ import Animated, {
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
-import { theme, type ThemeColor } from '@/constants/theme'
+import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import {
   useColoredAction,
   useColoredActionForeground,
@@ -362,6 +362,7 @@ export function PillSelectorItem({
           resolved.collapseLabel && styles.collapsingPillPressable,
           size === 'lg' && { height: 44 },
         ]}
+        android_ripple={interaction.ripple}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ selected: active }}
