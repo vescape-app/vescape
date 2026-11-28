@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { useLocalSearchParams, useNavigation } from 'expo-router'
+import { useLocalSearchParams } from 'expo-router'
+import { ClockCounterClockwiseIcon } from 'phosphor-react-native'
 import {
   getBoardConfigRevisions,
   planBoardConfigRevert,
@@ -10,7 +11,8 @@ import {
 } from 'vescape-core'
 
 import { Banner } from '@/components/base/Banner'
-import { Text } from '@/components/base/Text'
+import { Placeholder } from '@/components/base/Placeholder'
+import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
 import { formatDateTime } from '@/helpers/time'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -113,20 +115,32 @@ function HistoryBanners({
   )
 }
 
-function resolveHistoryEmptyMessage(params: {
+function resolveHistoryEmptyState(params: {
   selectedBoardId: string | null
   loading: boolean
   revisionCount: number
   error: string | null
-}): string | null {
-  if (!params.selectedBoardId) return 'Select a board to view config history.'
-  if (params.loading && params.revisionCount === 0) return 'Loading config history…'
-  if (params.revisionCount === 0 && !params.error) return 'No config revisions recorded yet.'
+}): { title?: string; description: string } | null {
+  if (!params.selectedBoardId) {
+    return {
+      title: 'No board selected',
+      description: 'Select a board to view its config history.',
+    }
+  }
+  if (params.loading && params.revisionCount === 0) return null
+  if (params.revisionCount === 0 && !params.error) {
+    return {
+      title: 'No config history yet',
+      description: 'Snapshots and changes saved on this board will appear here.',
+    }
+  }
   return null
 }
 
 function HistoryList({
   entries,
+  header,
+  emptyState,
   latestRevisionId,
   oldestRevisionId,
   expandedSessions,
@@ -142,6 +156,8 @@ function HistoryList({
   onRevert,
 }: {
   entries: BoardConfigHistoryEntry[]
+  header: React.ReactElement
+  emptyState: { title?: string; description: string } | null
   latestRevisionId: number | null
   oldestRevisionId: number | null
   expandedSessions: Set<string>
@@ -161,6 +177,16 @@ function HistoryList({
       data={entries}
       keyExtractor={(item) => item.id}
       contentContainerStyle={styles.list}
+      ListHeaderComponent={header}
+      ListEmptyComponent={
+        emptyState ? (
+          <Placeholder
+            icon={ClockCounterClockwiseIcon}
+            title={emptyState.title}
+            description={emptyState.description}
+          />
+        ) : null
+      }
       renderItem={({ item }) =>
         item.kind === 'session' ? (
           <TuningSessionCard
@@ -269,7 +295,6 @@ function computeHistoryBoardState(params: {
 
 export default function BoardConfigHistoryScreen() {
   const { boardId: paramBoardId } = useLocalSearchParams<{ boardId?: string }>()
-  const navigation = useNavigation()
   const neutral = useResolvedNeutralColors()
   const { timeFormat, dateFormat, temperatureUnit } = useUserPreferences()
   const activeBoardId = useBoardStore((s) => s.activeBoardId)
@@ -308,12 +333,6 @@ export default function BoardConfigHistoryScreen() {
     revisions,
   })
   const board = useBoardStore((s) => s.boards.find((item) => item.id === reviewBoardId))
-
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      title: board?.name ? `${board.name} · History` : 'Config History',
-    })
-  }, [board?.name, navigation])
 
   useEffect(() => {
     setPendingPlan(null)
@@ -428,41 +447,50 @@ export default function BoardConfigHistoryScreen() {
 
   const { contextLabel: revertContextLabel, contextWarning: revertContextWarning } =
     buildRevertModalCopy(pendingPlan, timeFormat, dateFormat)
-  const emptyMessage = resolveHistoryEmptyMessage({
+  const emptyState = resolveHistoryEmptyState({
     selectedBoardId,
     loading,
     revisionCount: revisions.length,
     error,
   })
-
-  return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+  const listHeader = (
+    <View style={styles.header}>
+      {entries.length > 0 ? (
+        <IconHero
+          icon={ClockCounterClockwiseIcon}
+          iconSize={48}
+          description="Saved Refloat config snapshots and edits you can inspect or restore."
+        />
+      ) : null}
       <HistoryBanners
         error={error}
         notice={notice}
         showOfflineBanner={Boolean(selectedBoardId && revisions.length > 0 && !canRevert)}
         isBoardConnected={isBoardConnected}
       />
-      {emptyMessage ? (
-        <Text style={styles.empty}>{emptyMessage}</Text>
-      ) : (
-        <HistoryList
-          entries={entries}
-          latestRevisionId={latestRevisionId}
-          oldestRevisionId={oldestRevisionId}
-          expandedSessions={expandedSessions}
-          canRevert={canRevert}
-          planningRevisionId={planningRevisionId}
-          borderColor={neutral.border}
-          timeFormat={timeFormat}
-          dateFormat={dateFormat}
-          temperatureUnit={temperatureUnit}
-          resolvedFieldsById={resolvedFieldsById}
-          profileNamesById={profileNamesById}
-          onToggleSession={handleToggleSession}
-          onRevert={(revisionId) => void handlePlanRevert(revisionId)}
-        />
-      )}
+    </View>
+  )
+
+  return (
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <HistoryList
+        entries={entries}
+        header={listHeader}
+        emptyState={emptyState}
+        latestRevisionId={latestRevisionId}
+        oldestRevisionId={oldestRevisionId}
+        expandedSessions={expandedSessions}
+        canRevert={canRevert}
+        planningRevisionId={planningRevisionId}
+        borderColor={neutral.border}
+        timeFormat={timeFormat}
+        dateFormat={dateFormat}
+        temperatureUnit={temperatureUnit}
+        resolvedFieldsById={resolvedFieldsById}
+        profileNamesById={profileNamesById}
+        onToggleSession={handleToggleSession}
+        onRevert={(revisionId) => void handlePlanRevert(revisionId)}
+      />
 
       <BoardConfigReviewModal
         visible={revertModal.visible}
@@ -493,18 +521,16 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.neutral.bg,
   },
+  header: {
+    marginBottom: 8,
+  },
   bannerWrap: {
-    paddingHorizontal: 16,
     paddingTop: 12,
   },
-  empty: {
-    color: theme.neutral.textMuted,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingVertical: 24,
-  },
   list: {
-    padding: 16,
+    flexGrow: 1,
+    paddingHorizontal: 16,
+    paddingTop: 8,
     paddingBottom: 32,
   },
 })
