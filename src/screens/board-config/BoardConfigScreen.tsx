@@ -2,12 +2,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
-import { CaretDownIcon, CaretUpIcon, GearSixIcon, WrenchIcon } from 'phosphor-react-native'
+import {
+  CaretDownIcon,
+  CaretUpIcon,
+  GearSixIcon,
+  WrenchIcon,
+  type Icon,
+} from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { Text } from '@/components/base/Text'
-import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { IconHero } from '@/components/settings/IconHero'
@@ -42,13 +46,14 @@ import {
 import { routes } from '@/navigation/routes'
 import { boardConfigTabs } from '@/screens/board-config/boardConfigGroups'
 import {
+  BoardConfigActiveTabBody,
   BoardConfigFieldInfoModal,
   BoardConfigHeaderActions,
   BoardConfigPendingBar,
   BoardConfigReadInfo,
-  BoardConfigSchemaSectionCard,
-  BoardConfigSchemaTabBody,
+  BoardConfigSearchBody,
   BoardConfigStatusBanners,
+  BoardConfigTabBar,
 } from '@/screens/board-config/BoardConfigSchemaParts'
 import {
   applyReviewedBoardConfigChangeset,
@@ -112,6 +117,21 @@ function resolveEmptySearchMessage(hasAnyConfig: boolean, query: string): string
     : 'No saved config to search. Connect this board to read it.'
 }
 
+function deriveBoardConfigMeta(
+  refloat: ReturnType<typeof useBoardConfigFields>,
+  motor: ReturnType<typeof useMotorConfigFields>,
+) {
+  const now = Date.now()
+  return {
+    refloatReadTime: refloat ? fmtTimeAgo(refloat.capturedAtMs, now) : null,
+    motorReadTime: motor ? fmtTimeAgo(motor.capturedAtMs, now) : null,
+    schema: refloat?.schema ?? null,
+    schemaHash: refloat?.schemaHash ?? null,
+    canEdit: refloat?.freshness === 'fresh',
+    refloatCapturedAtMs: refloat?.capturedAtMs ?? null,
+  }
+}
+
 export default function BoardConfigScreen() {
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
   const navigation = useNavigation()
@@ -134,14 +154,8 @@ export default function BoardConfigScreen() {
   const motor = useMotorConfigFields(boardId)
   const refloatError = useBoardConfigValuesStore((state) => state.error)
   const motorError = useMotorConfigValuesStore((state) => state.error)
-  const now = Date.now()
-  const refloatReadTime = refloat ? fmtTimeAgo(refloat.capturedAtMs, now) : null
-  const motorReadTime = motor ? fmtTimeAgo(motor.capturedAtMs, now) : null
-  const schema = refloat?.schema ?? null
-  const schemaHash = refloat?.schemaHash ?? null
-  const canEdit = refloat?.freshness === 'fresh'
-
-  const refloatCapturedAtMs = refloat?.capturedAtMs ?? null
+  const { refloatReadTime, motorReadTime, schema, schemaHash, canEdit, refloatCapturedAtMs } =
+    deriveBoardConfigMeta(refloat, motor)
 
   useEffect(() => {
     setPendingChanges({})
@@ -291,7 +305,7 @@ export default function BoardConfigScreen() {
     }
   }, [boardId, canEdit, pendingChanges, refloat?.schemaHash, xmlTransfer])
 
-  const renderReadOnlyGroup = (group: BoardConfigGroup) => (
+  const renderReadOnlyGroup = (group: BoardConfigGroup, titleIcon?: Icon) => (
     <BoardConfigSection
       key={`${group.source}-${group.title}`}
       variant="card"
@@ -299,6 +313,7 @@ export default function BoardConfigScreen() {
       showDescriptions={searching || resolvedActiveTabId === 'quick'}
       boardId={boardId}
       title={group.title}
+      titleIcon={titleIcon}
       rows={group.rows}
       values={group.source === 'refloat' ? refloat : motor}
       error={group.source === 'refloat' ? refloatError : motorError}
@@ -311,7 +326,7 @@ export default function BoardConfigScreen() {
     const expanded = expandedTabs.has(tabKey)
     return (
       <View key={tabKey} style={styles.groups}>
-        {primary.map(renderReadOnlyGroup)}
+        {primary.map((group) => renderReadOnlyGroup(group))}
         {advancedCount > 0 ? (
           <>
             <Button
@@ -329,7 +344,9 @@ export default function BoardConfigScreen() {
               }
             />
             {expanded ? (
-              <View style={styles.groups}>{advanced.map(renderReadOnlyGroup)}</View>
+              <View style={styles.groups}>
+                {advanced.map((group) => renderReadOnlyGroup(group))}
+              </View>
             ) : null}
           </>
         ) : null}
@@ -360,62 +377,6 @@ export default function BoardConfigScreen() {
   const activeFallbackTab = fallbackTabs?.find((tab) => tab.id === resolvedActiveTabId) ?? null
   const riskyPendingCount = reviewEntries.filter((entry) => entry.risk === 'risky').length
   const emptySearchMessage = resolveEmptySearchMessage(Boolean(refloat || motor), query)
-
-  const renderActiveTabBody = () => {
-    if (activeSchemaTab) {
-      if (activeSchemaTab.kind === 'motor') {
-        return renderMotorGroupsWithCollapse(activeSchemaTab.groups, activeSchemaTab.id)
-      }
-      return (
-        <BoardConfigSchemaTabBody
-          tab={activeSchemaTab}
-          pendingChanges={pendingChanges}
-          refloatBaseVersion={refloat?.refloatBaseVersion}
-          disabled={!canEdit}
-          onFieldChange={handleFieldChange}
-          onResetField={handleResetField}
-          onFieldInfoPress={setInfoField}
-        />
-      )
-    }
-    if (activeFallbackTab) {
-      return renderMotorGroupsWithCollapse(activeFallbackTab.groups, activeFallbackTab.id)
-    }
-    return null
-  }
-
-  const renderSearchBody = () => {
-    if (schemaTabs) {
-      if (schemaSearchResults.length === 0) {
-        return <Text style={styles.noResults}>{emptySearchMessage}</Text>
-      }
-      return schemaSearchResults.map((result) =>
-        result.kind === 'schema' && result.fields ? (
-          <BoardConfigSchemaSectionCard
-            key={result.key}
-            section={{ id: result.key, title: result.title, fields: result.fields }}
-            pendingChanges={pendingChanges}
-            refloatBaseVersion={refloat?.refloatBaseVersion}
-            disabled={!canEdit}
-            showDescription
-            onFieldChange={handleFieldChange}
-            onResetField={handleResetField}
-            onFieldInfoPress={setInfoField}
-          />
-        ) : result.rows ? (
-          renderReadOnlyGroup({
-            title: result.title,
-            source: 'motor',
-            rows: result.rows,
-          })
-        ) : null,
-      )
-    }
-    if (fallbackSearchResults.length === 0) {
-      return <Text style={styles.noResults}>{emptySearchMessage}</Text>
-    }
-    return fallbackSearchResults.map(renderReadOnlyGroup)
-  }
 
   return (
     <View style={styles.container}>
@@ -451,29 +412,39 @@ export default function BoardConfigScreen() {
         />
 
         {searching ? (
-          <View style={styles.groups}>{renderSearchBody()}</View>
+          <View style={styles.groups}>
+            <BoardConfigSearchBody
+              hasSchema={schemaTabs !== null}
+              schemaSearchResults={schemaSearchResults}
+              fallbackSearchResults={fallbackSearchResults}
+              emptySearchMessage={emptySearchMessage}
+              pendingChanges={pendingChanges}
+              refloatBaseVersion={refloat?.refloatBaseVersion}
+              canEdit={canEdit}
+              onFieldChange={handleFieldChange}
+              onResetField={handleResetField}
+              onFieldInfoPress={setInfoField}
+              renderReadOnlyGroup={renderReadOnlyGroup}
+            />
+          </View>
         ) : (
           <>
-            <View style={styles.tabs}>
-              <PillSelector
-                activeId={resolvedActiveTabId}
-                showFullLabel
-                centerActive
-                variant="lightTabs"
-              >
-                {pillTabs.map((tab) => (
-                  <PillSelectorItem
-                    key={tab.id}
-                    id={tab.id}
-                    label={tab.label}
-                    color={theme.palette.sky}
-                    onPress={() => setActiveTab(tab.id)}
-                    testID={`board-config-tab-${tab.id}`}
-                  />
-                ))}
-              </PillSelector>
-            </View>
-            {renderActiveTabBody()}
+            <BoardConfigTabBar
+              tabs={pillTabs}
+              activeId={resolvedActiveTabId}
+              onSelect={setActiveTab}
+            />
+            <BoardConfigActiveTabBody
+              activeSchemaTab={activeSchemaTab}
+              activeFallbackTab={activeFallbackTab}
+              pendingChanges={pendingChanges}
+              refloatBaseVersion={refloat?.refloatBaseVersion}
+              canEdit={canEdit}
+              onFieldChange={handleFieldChange}
+              onResetField={handleResetField}
+              onFieldInfoPress={setInfoField}
+              renderMotorGroupsWithCollapse={renderMotorGroupsWithCollapse}
+            />
           </>
         )}
       </PageScrollView>
@@ -537,11 +508,9 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
   contentWithBar: { paddingBottom: 112 },
   heroWrap: { marginBottom: -18 },
-  tabs: { backgroundColor: theme.neutral.bg, paddingVertical: 2 },
   groups: { gap: 18 },
   search: {
     alignSelf: 'center',
     width: '70%',
   },
-  noResults: { color: theme.neutral.textSecondary, fontSize: 14, textAlign: 'center' },
 })

@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native'
-import { LockSimpleIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
+import { LockSimpleIcon, SlidersHorizontalIcon, type Icon } from 'phosphor-react-native'
 
 import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
@@ -21,6 +21,7 @@ export interface BoardConfigSectionValues {
 
 export function BoardConfigSection({
   title = 'Board config',
+  titleIcon,
   rows,
   values: override,
   empty = 'No config read from this board yet. Connect it to read its setup.',
@@ -35,6 +36,7 @@ export function BoardConfigSection({
   showDescriptions?: boolean
   variant?: 'plain' | 'card'
   title?: string
+  titleIcon?: Icon
   rows: ConfigRow<string>[]
   values?: BoardConfigSectionValues | null
   empty?: string
@@ -101,7 +103,7 @@ export function BoardConfigSection({
   if (isCard) {
     return (
       <View style={styles.cardSection}>
-        <SettingsSectionTitle>{title}</SettingsSectionTitle>
+        <SettingsSectionTitle icon={titleIcon}>{title}</SettingsSectionTitle>
         <SettingsCard separatorInset={14}>{renderRows()}</SettingsCard>
       </View>
     )
@@ -110,7 +112,7 @@ export function BoardConfigSection({
   return (
     <View style={styles.section}>
       <SectionHeader
-        icon={SlidersHorizontalIcon}
+        icon={titleIcon ?? SlidersHorizontalIcon}
         color={theme.palette.sky.color}
         title={title}
         right={

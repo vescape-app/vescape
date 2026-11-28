@@ -53,6 +53,7 @@ interface PillSelectorProps {
   contained?: boolean
   fitContent?: boolean
   showFullLabel?: boolean
+  dynamicWidth?: boolean
   centerActive?: boolean
   variant?: 'control' | 'lightTabs'
   style?: StyleProp<ViewStyle>
@@ -110,6 +111,133 @@ function getFullLabelHighlight(
   return { x: contained ? 1 : 16, width: 0, color: undefined }
 }
 
+function resolveFullLabelHighlight(
+  children: ReactNode,
+  activeId: string,
+  gap: number,
+  contained: boolean,
+  size: 'md' | 'lg',
+  dynamicWidth: boolean,
+  itemLayouts: Record<string, { x: number; width: number }>,
+) {
+  const staticHighlight = getFullLabelHighlight(children, activeId, gap, contained, size)
+  if (!dynamicWidth) return staticHighlight
+  const measured = itemLayouts[activeId]
+  return {
+    x: measured?.x ?? 0,
+    width: measured?.width ?? 0,
+    color: staticHighlight.color,
+  }
+}
+
+function useAnimatedPillHighlight(highlight: { x: number; width: number }, reducedMotion: boolean) {
+  const didMeasure = useRef(highlight.width > 0)
+  const highlightX = useSharedValue(highlight.x)
+  const highlightWidth = useSharedValue(highlight.width)
+
+  useEffect(() => {
+    if (!highlight.width) return
+    if (!didMeasure.current || reducedMotion) {
+      highlightX.value = highlight.x
+      highlightWidth.value = highlight.width
+      didMeasure.current = true
+      return
+    }
+    highlightX.value = withTiming(highlight.x, TUNE_ANIMATION)
+    highlightWidth.value = withTiming(highlight.width, TUNE_ANIMATION)
+  }, [highlight.width, highlight.x, highlightWidth, highlightX, reducedMotion])
+
+  return useAnimatedStyle(() => ({
+    left: highlightX.value,
+    width: highlightWidth.value,
+    opacity: highlightWidth.value > 0 ? 1 : 0,
+  }))
+}
+
+function useCenterActiveScroll({
+  scrollRef,
+  enabled,
+  viewportWidth,
+  contentWidth,
+  highlight,
+  reducedMotion,
+}: {
+  scrollRef: React.RefObject<ScrollView | null>
+  enabled: boolean
+  viewportWidth: number
+  contentWidth: number
+  highlight: { x: number; width: number }
+  reducedMotion: boolean
+}) {
+  const didCenter = useRef(false)
+
+  useEffect(() => {
+    if (!enabled || !viewportWidth || !contentWidth || !highlight.width) return
+    const x = Math.max(
+      0,
+      Math.min(highlight.x + highlight.width / 2 - viewportWidth / 2, contentWidth - viewportWidth),
+    )
+    scrollRef.current?.scrollTo({ x, animated: didCenter.current && !reducedMotion })
+    didCenter.current = true
+  }, [scrollRef, enabled, viewportWidth, contentWidth, highlight.x, highlight.width, reducedMotion])
+}
+
+function useItemLayouts() {
+  const [itemLayouts, setItemLayouts] = useState<Record<string, { x: number; width: number }>>({})
+  const onItemLayout = useCallback((id: string, x: number, width: number) => {
+    setItemLayouts((prev) => {
+      const current = prev[id]
+      if (current && Math.abs(current.x - x) < 0.5 && Math.abs(current.width - width) < 0.5) {
+        return prev
+      }
+      return { ...prev, [id]: { x, width } }
+    })
+  }, [])
+  return { itemLayouts, onItemLayout }
+}
+
+function buildSelectorStyles({
+  contained,
+  lightTabs,
+  size,
+  dynamicWidth,
+  centered,
+  neutral,
+  fitContentStyle,
+  style,
+  contentContainerStyle,
+}: {
+  contained: boolean
+  lightTabs: boolean
+  size: 'md' | 'lg'
+  dynamicWidth: boolean
+  centered: boolean
+  neutral: ReturnType<typeof useResolvedNeutralColors>
+  fitContentStyle: { width: number } | null
+  style?: StyleProp<ViewStyle>
+  contentContainerStyle?: StyleProp<ViewStyle>
+}) {
+  return {
+    container: [
+      styles.container,
+      contained && styles.containedContainer,
+      contained &&
+        lightTabs && { backgroundColor: neutral.surfaceDeep, borderColor: neutral.border },
+      contained && size === 'lg' && { height: 46, borderRadius: 23 },
+      fitContentStyle,
+      style,
+    ],
+    scrollContent: [
+      styles.scrollContent,
+      dynamicWidth && !contained && styles.dynamicScrollContent,
+      contained && styles.containedScrollContent,
+      contained && size === 'lg' && { height: 44 },
+      centered && styles.scrollContentCentered,
+      contentContainerStyle,
+    ],
+  }
+}
+
 function useTabColors(variant: 'control' | 'lightTabs', color: ActiveTheme | undefined) {
   const neutral = useResolvedNeutralColors()
   const control = useResolvedControlColors()
@@ -133,6 +261,7 @@ export function PillSelector({
   contained = false,
   fitContent = false,
   showFullLabel = false,
+  dynamicWidth = false,
   centerActive = false,
   variant = 'control',
   style,
@@ -142,24 +271,26 @@ export function PillSelector({
   const [menu, setMenu] = useState<MenuState | null>(null)
   const [viewportWidth, setViewportWidth] = useState(0)
   const [contentWidth, setContentWidth] = useState(0)
+  const { itemLayouts, onItemLayout } = useItemLayouts()
   const scrollRef = useRef<ScrollView>(null)
-  const didCenter = useRef(false)
   const reducedMotion = useReducedMotion()
   const addRef = useTriggerRef()
   const scrollEnabled = viewportWidth > 0 && contentWidth > viewportWidth + 1
-  const gap = contained ? 0 : 8
-  const shouldCenterActive = centerActive && showFullLabel && !contained
-  const fullLabelHighlight = getFullLabelHighlight(children, activeId, gap, contained, size)
-  const highlightX = useSharedValue(fullLabelHighlight.x)
-  const highlightWidth = useSharedValue(fullLabelHighlight.width)
+  const gap = contained ? 0 : dynamicWidth ? 4 : 8
+  const fullLabelHighlight = resolveFullLabelHighlight(
+    children,
+    activeId,
+    gap,
+    contained,
+    size,
+    dynamicWidth,
+    itemLayouts,
+  )
   const { neutral, lightTabs, highlightBackground, highlightBorder } = useTabColors(
     variant,
     fullLabelHighlight.color,
   )
-  const highlightStyle = useAnimatedStyle(() => ({
-    left: highlightX.value,
-    width: highlightWidth.value,
-  }))
+  const highlightStyle = useAnimatedPillHighlight(fullLabelHighlight, reducedMotion)
 
   const openMenu = useCallback(
     (_id: string, triggerRef: React.RefObject<View | null>, content: ReactNode) => {
@@ -174,59 +305,49 @@ export function PillSelector({
     if (!scrollEnabled) scrollRef.current?.scrollTo({ x: 0, animated: false })
   }, [scrollEnabled])
 
-  useEffect(() => {
-    if (!shouldCenterActive || !viewportWidth || !contentWidth || !fullLabelHighlight.width) return
-    const x = Math.max(
-      0,
-      Math.min(
-        fullLabelHighlight.x + fullLabelHighlight.width / 2 - viewportWidth / 2,
-        contentWidth - viewportWidth,
-      ),
-    )
-    scrollRef.current?.scrollTo({ x, animated: didCenter.current && !reducedMotion })
-    didCenter.current = true
-  }, [
-    shouldCenterActive,
+  useCenterActiveScroll({
+    scrollRef,
+    enabled: centerActive && showFullLabel && !contained,
     viewportWidth,
     contentWidth,
-    fullLabelHighlight.x,
-    fullLabelHighlight.width,
+    highlight: fullLabelHighlight,
     reducedMotion,
-  ])
+  })
 
-  useEffect(() => {
-    highlightX.value = withTiming(fullLabelHighlight.x, TUNE_ANIMATION)
-    highlightWidth.value = withTiming(fullLabelHighlight.width, TUNE_ANIMATION)
-  }, [fullLabelHighlight.width, fullLabelHighlight.x, highlightWidth, highlightX])
-
-  const fitContentStyle = fitContent
-    ? {
-        width: getFitContentWidth(
-          children,
-          activeId,
-          contained ? 0 : 8,
-          contained,
-          showFullLabel,
-          size,
-        ),
-      }
-    : null
+  const fitContentStyle =
+    fitContent && !dynamicWidth
+      ? {
+          width: getFitContentWidth(children, activeId, gap, contained, showFullLabel, size),
+        }
+      : null
+  const selectorStyles = buildSelectorStyles({
+    contained,
+    lightTabs,
+    size,
+    dynamicWidth,
+    centered,
+    neutral,
+    fitContentStyle,
+    style,
+    contentContainerStyle,
+  })
 
   return (
     <PillSelectorContext.Provider
-      value={{ size, activeId, openMenu, closeMenu, addRef, contained, showFullLabel, variant }}
+      value={{
+        size,
+        activeId,
+        openMenu,
+        closeMenu,
+        addRef,
+        contained,
+        showFullLabel,
+        dynamicWidth,
+        onItemLayout,
+        variant,
+      }}
     >
-      <View
-        style={[
-          styles.container,
-          contained && styles.containedContainer,
-          contained &&
-            lightTabs && { backgroundColor: neutral.surfaceDeep, borderColor: neutral.border },
-          contained && size === 'lg' && { height: 46, borderRadius: 23 },
-          fitContentStyle,
-          style,
-        ]}
-      >
+      <View style={selectorStyles.container}>
         <ScrollView
           ref={scrollRef}
           horizontal
@@ -236,13 +357,7 @@ export function PillSelector({
           showsHorizontalScrollIndicator={false}
           onLayout={(event) => setViewportWidth(event.nativeEvent.layout.width)}
           onContentSizeChange={(width) => setContentWidth(width)}
-          contentContainerStyle={[
-            styles.scrollContent,
-            contained && styles.containedScrollContent,
-            contained && size === 'lg' && { height: 44 },
-            centered && styles.scrollContentCentered,
-            contentContainerStyle,
-          ]}
+          contentContainerStyle={selectorStyles.scrollContent}
         >
           {showFullLabel ? (
             <Animated.View

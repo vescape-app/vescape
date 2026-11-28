@@ -1,23 +1,34 @@
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { ClockCounterClockwiseIcon, DotsThreeIcon, InfoIcon } from 'phosphor-react-native'
+import {
+  ClockCounterClockwiseIcon,
+  DotsThreeIcon,
+  InfoIcon,
+  type Icon,
+} from 'phosphor-react-native'
 
 import { Banner } from '@/components/base/Banner'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
+import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { InfoModal } from '@/components/modals/InfoModal'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardConfigFieldEditor } from '@/modules/board/components/BoardConfigFieldEditor'
+import { boardConfigTabIcon } from '@/modules/board/constants/boardConfigTabIcons'
+import type { BoardConfigGroup } from '@/modules/board/constants/boardConfigTabs'
 import { buildBoardConfigFieldInfo } from '@/modules/board/lib/boardConfigChangeset'
 import type {
   BoardConfigSchemaRefloatTab,
   BoardConfigSchemaSection,
+  BoardConfigSchemaTab,
+  SchemaBoardConfigSearchResult,
 } from '@/modules/board/lib/boardConfigSchemaGroups'
 import type { ResolvedBoardConfigField } from '@/modules/board/lib/refloatFieldOverlay'
+import type { searchBoardConfig } from '@/modules/board/lib/searchBoardConfig'
 
 export function BoardConfigHeaderActions({
   optionsAnchorRef,
@@ -158,6 +169,7 @@ export function BoardConfigSchemaTabBody({
 
 export function BoardConfigSchemaSectionCard({
   section,
+  titleIcon,
   pendingChanges,
   refloatBaseVersion,
   disabled = false,
@@ -167,6 +179,7 @@ export function BoardConfigSchemaSectionCard({
   onFieldInfoPress,
 }: {
   section: BoardConfigSchemaSection
+  titleIcon?: Icon
   pendingChanges: Record<string, number | boolean>
   refloatBaseVersion?: string | null
   disabled?: boolean
@@ -177,7 +190,7 @@ export function BoardConfigSchemaSectionCard({
 }) {
   return (
     <View style={styles.schemaSection}>
-      <SettingsSectionTitle>{section.title}</SettingsSectionTitle>
+      <SettingsSectionTitle icon={titleIcon}>{section.title}</SettingsSectionTitle>
       <SettingsCard separatorInset={14}>
         {section.fields.map((field) => {
           const isModified = field.id in pendingChanges
@@ -260,7 +273,137 @@ export function BoardConfigPendingBar({
   )
 }
 
+export function BoardConfigTabBar({
+  tabs,
+  activeId,
+  onSelect,
+}: {
+  tabs: ReadonlyArray<{ id: string; label: string }>
+  activeId: string
+  onSelect: (tabId: string) => void
+}) {
+  return (
+    <View style={styles.tabs}>
+      <PillSelector activeId={activeId} showFullLabel dynamicWidth centerActive variant="lightTabs">
+        {tabs.map((tab) => (
+          <PillSelectorItem
+            key={tab.id}
+            id={tab.id}
+            label={tab.label}
+            icon={boardConfigTabIcon(tab.id)}
+            color={theme.palette.sky}
+            onPress={() => onSelect(tab.id)}
+            testID={`board-config-tab-${tab.id}`}
+          />
+        ))}
+      </PillSelector>
+    </View>
+  )
+}
+
+export function BoardConfigSearchBody({
+  hasSchema,
+  schemaSearchResults,
+  fallbackSearchResults,
+  emptySearchMessage,
+  pendingChanges,
+  refloatBaseVersion,
+  canEdit,
+  onFieldChange,
+  onResetField,
+  onFieldInfoPress,
+  renderReadOnlyGroup,
+}: {
+  hasSchema: boolean
+  schemaSearchResults: SchemaBoardConfigSearchResult[]
+  fallbackSearchResults: ReturnType<typeof searchBoardConfig>
+  emptySearchMessage: string
+  pendingChanges: Record<string, number | boolean>
+  refloatBaseVersion?: string | null
+  canEdit: boolean
+  onFieldChange: (fieldId: string, nextValue: number | boolean) => void
+  onResetField: (fieldId: string) => void
+  onFieldInfoPress: (field: ResolvedBoardConfigField) => void
+  renderReadOnlyGroup: (group: BoardConfigGroup, titleIcon?: Icon) => ReactNode
+}) {
+  if (hasSchema) {
+    if (schemaSearchResults.length === 0) {
+      return <Text style={styles.noResults}>{emptySearchMessage}</Text>
+    }
+    return schemaSearchResults.map((result) => {
+      const titleIcon = boardConfigTabIcon(result.tabId)
+      return result.kind === 'schema' && result.fields ? (
+        <BoardConfigSchemaSectionCard
+          key={result.key}
+          section={{ id: result.key, title: result.title, fields: result.fields }}
+          titleIcon={titleIcon}
+          pendingChanges={pendingChanges}
+          refloatBaseVersion={refloatBaseVersion}
+          disabled={!canEdit}
+          showDescription
+          onFieldChange={onFieldChange}
+          onResetField={onResetField}
+          onFieldInfoPress={onFieldInfoPress}
+        />
+      ) : result.rows ? (
+        renderReadOnlyGroup({ title: result.title, source: 'motor', rows: result.rows }, titleIcon)
+      ) : null
+    })
+  }
+  if (fallbackSearchResults.length === 0) {
+    return <Text style={styles.noResults}>{emptySearchMessage}</Text>
+  }
+  return fallbackSearchResults.map((group) =>
+    renderReadOnlyGroup(group, boardConfigTabIcon(group.tabId)),
+  )
+}
+
+export function BoardConfigActiveTabBody({
+  activeSchemaTab,
+  activeFallbackTab,
+  pendingChanges,
+  refloatBaseVersion,
+  canEdit,
+  onFieldChange,
+  onResetField,
+  onFieldInfoPress,
+  renderMotorGroupsWithCollapse,
+}: {
+  activeSchemaTab: BoardConfigSchemaTab | null
+  activeFallbackTab: { id: string; groups: BoardConfigGroup[] } | null
+  pendingChanges: Record<string, number | boolean>
+  refloatBaseVersion?: string | null
+  canEdit: boolean
+  onFieldChange: (fieldId: string, nextValue: number | boolean) => void
+  onResetField: (fieldId: string) => void
+  onFieldInfoPress: (field: ResolvedBoardConfigField) => void
+  renderMotorGroupsWithCollapse: (groups: BoardConfigGroup[], tabKey: string) => ReactNode
+}) {
+  if (activeSchemaTab) {
+    if (activeSchemaTab.kind === 'motor') {
+      return renderMotorGroupsWithCollapse(activeSchemaTab.groups, activeSchemaTab.id)
+    }
+    return (
+      <BoardConfigSchemaTabBody
+        tab={activeSchemaTab}
+        pendingChanges={pendingChanges}
+        refloatBaseVersion={refloatBaseVersion}
+        disabled={!canEdit}
+        onFieldChange={onFieldChange}
+        onResetField={onResetField}
+        onFieldInfoPress={onFieldInfoPress}
+      />
+    )
+  }
+  if (activeFallbackTab) {
+    return renderMotorGroupsWithCollapse(activeFallbackTab.groups, activeFallbackTab.id)
+  }
+  return null
+}
+
 const styles = StyleSheet.create({
+  tabs: { backgroundColor: theme.neutral.bg, paddingVertical: 2 },
+  noResults: { color: theme.neutral.textSecondary, fontSize: 14, textAlign: 'center' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   schemaSections: { gap: 18 },
   schemaSection: { gap: 6 },
