@@ -152,7 +152,8 @@ internal class ConfigPersistence(
         BoardConfigChangeNotice.from(row.boardId, row.createdAt, row.changesJson).diffs
       } catch (err: Throwable) {
         // intentional-suppression: one malformed changes_json row must not hide the remaining history
-        android.util.Log.w("ConfigPersistence", "Malformed changes_json on revision ${row.id}: ${err.message}")
+        java.util.logging.Logger.getLogger("ConfigPersistence")
+          .warning("Malformed changes_json on revision ${row.id}: ${err.message}")
         emptyList()
       }
       BoardConfigRevision(
