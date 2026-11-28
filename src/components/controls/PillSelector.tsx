@@ -130,10 +130,16 @@ function resolveFullLabelHighlight(
   }
 }
 
-function useAnimatedPillHighlight(highlight: { x: number; width: number }, reducedMotion: boolean) {
+function useAnimatedPillHighlight(
+  highlight: { x: number; width: number },
+  colors: { background: string; border: string },
+  reducedMotion: boolean,
+) {
   const didMeasure = useRef(highlight.width > 0)
   const highlightX = useSharedValue(highlight.x)
   const highlightWidth = useSharedValue(highlight.width)
+  const highlightBackground = useSharedValue(colors.background)
+  const highlightBorder = useSharedValue(colors.border)
 
   useEffect(() => {
     if (!highlight.width) return
@@ -147,10 +153,22 @@ function useAnimatedPillHighlight(highlight: { x: number; width: number }, reduc
     highlightWidth.value = withTiming(highlight.width, TUNE_ANIMATION)
   }, [highlight.width, highlight.x, highlightWidth, highlightX, reducedMotion])
 
+  useEffect(() => {
+    if (!didMeasure.current || reducedMotion) {
+      highlightBackground.value = colors.background
+      highlightBorder.value = colors.border
+      return
+    }
+    highlightBackground.value = withTiming(colors.background, TUNE_ANIMATION)
+    highlightBorder.value = withTiming(colors.border, TUNE_ANIMATION)
+  }, [colors.background, colors.border, highlightBackground, highlightBorder, reducedMotion])
+
   return useAnimatedStyle(() => ({
     left: highlightX.value,
     width: highlightWidth.value,
     opacity: highlightWidth.value > 0 ? 1 : 0,
+    backgroundColor: highlightBackground.value,
+    borderColor: highlightBorder.value,
   }))
 }
 
@@ -290,7 +308,11 @@ export function PillSelector({
     variant,
     fullLabelHighlight.color,
   )
-  const highlightStyle = useAnimatedPillHighlight(fullLabelHighlight, reducedMotion)
+  const highlightStyle = useAnimatedPillHighlight(
+    fullLabelHighlight,
+    { background: highlightBackground, border: highlightBorder },
+    reducedMotion,
+  )
 
   const openMenu = useCallback(
     (_id: string, triggerRef: React.RefObject<View | null>, content: ReactNode) => {
@@ -366,7 +388,6 @@ export function PillSelector({
                 styles.fullLabelHighlight,
                 highlightStyle,
                 size === 'lg' && { borderRadius: 21 },
-                { backgroundColor: highlightBackground, borderColor: highlightBorder },
               ]}
             />
           ) : null}
