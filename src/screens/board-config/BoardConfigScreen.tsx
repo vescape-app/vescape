@@ -9,6 +9,7 @@ import {
   WrenchIcon,
   type Icon,
 } from 'phosphor-react-native'
+import { getBoardConfigRevisions, type BoardConfigRevision } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { PageScrollView } from '@/components/base/PageScrollView'
@@ -31,6 +32,10 @@ import {
   searchSchemaBoardConfig,
   type BoardConfigSchemaTab,
 } from '@/modules/board/lib/boardConfigSchemaGroups'
+import {
+  buildRecentBoardConfigTab,
+  insertRecentBoardConfigTab,
+} from '@/modules/board/lib/recentBoardConfigFields'
 import type { ResolvedBoardConfigField } from '@/modules/board/lib/refloatFieldOverlay'
 import { searchBoardConfig } from '@/modules/board/lib/searchBoardConfig'
 import { splitConfigGroups } from '@/modules/board/lib/splitConfigGroups'
@@ -132,6 +137,39 @@ function deriveBoardConfigMeta(
   }
 }
 
+function useRecentBoardConfigRevisions(
+  boardId: string | undefined,
+  lastCapturedAtMs: number | null,
+) {
+  const [revisions, setRevisions] = useState<BoardConfigRevision[]>([])
+  const [loading, setLoading] = useState(Boolean(boardId))
+
+  useEffect(() => {
+    if (!boardId) {
+      setRevisions([])
+      setLoading(false)
+      return
+    }
+    let cancelled = false
+    setLoading(true)
+    void getBoardConfigRevisions(boardId)
+      .then((rows) => {
+        if (!cancelled) setRevisions(rows)
+      })
+      .catch(() => {
+        if (!cancelled) setRevisions([])
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [boardId, lastCapturedAtMs])
+
+  return { revisions, loading }
+}
+
 export default function BoardConfigScreen() {
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
   const navigation = useNavigation()
@@ -156,6 +194,8 @@ export default function BoardConfigScreen() {
   const motorError = useMotorConfigValuesStore((state) => state.error)
   const { refloatReadTime, motorReadTime, schema, schemaHash, canEdit, refloatCapturedAtMs } =
     deriveBoardConfigMeta(refloat, motor)
+  const { revisions: recentRevisions, loading: recentRevisionsLoading } =
+    useRecentBoardConfigRevisions(boardId, refloatCapturedAtMs)
 
   useEffect(() => {
     setPendingChanges({})
@@ -188,12 +228,18 @@ export default function BoardConfigScreen() {
     [schema, refloat, motor],
   )
 
+  const displaySchemaTabs = useMemo(() => {
+    if (!schemaTabs) return null
+    const recentTab = buildRecentBoardConfigTab(schemaTabs, recentRevisions, pendingChanges)
+    return insertRecentBoardConfigTab(schemaTabs, recentTab)
+  }, [schemaTabs, recentRevisions, pendingChanges])
+
   const fallbackTabs = useMemo(
     () => (schemaTabs ? null : boardConfigTabs(refloat?.values, motor?.values)),
     [schemaTabs, refloat, motor],
   )
 
-  const pillTabs = schemaTabs ?? fallbackTabs ?? []
+  const pillTabs = displaySchemaTabs ?? fallbackTabs ?? []
   const resolvedActiveTabId = resolveActiveTabId(activeTab, pillTabs)
 
   const fieldLabels = useMemo(
@@ -373,7 +419,7 @@ export default function BoardConfigScreen() {
     router.push({ pathname: routes.boardConfigRaw, params: { boardId } })
   }, [boardId])
 
-  const activeSchemaTab = schemaTabs?.find((tab) => tab.id === resolvedActiveTabId) ?? null
+  const activeSchemaTab = displaySchemaTabs?.find((tab) => tab.id === resolvedActiveTabId) ?? null
   const activeFallbackTab = fallbackTabs?.find((tab) => tab.id === resolvedActiveTabId) ?? null
   const riskyPendingCount = reviewEntries.filter((entry) => entry.risk === 'risky').length
   const emptySearchMessage = resolveEmptySearchMessage(Boolean(refloat || motor), query)
@@ -440,6 +486,7 @@ export default function BoardConfigScreen() {
               pendingChanges={pendingChanges}
               refloatBaseVersion={refloat?.refloatBaseVersion}
               canEdit={canEdit}
+              revisionsLoading={recentRevisionsLoading}
               onFieldChange={handleFieldChange}
               onResetField={handleResetField}
               onFieldInfoPress={setInfoField}
@@ -505,7 +552,7 @@ export default function BoardConfigScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.neutral.bg },
-  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
+  content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
   contentWithBar: { paddingBottom: 112 },
   heroWrap: { marginBottom: -18 },
   groups: { gap: 18 },

@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import {
   ArrowCounterClockwiseIcon,
-  LockSimpleIcon,
   MinusIcon,
   PlusIcon,
   QuestionIcon,
@@ -115,12 +114,9 @@ export function BoardConfigFieldEditor({
   const renderControl = () => {
     if (isReadOnlyField) {
       return (
-        <View style={styles.readonlyWrap}>
-          <LockSimpleIcon size={13} color={theme.neutral.textMuted} weight="duotone" />
-          <Text style={styles.readonlyValue}>
-            {formatBoardConfigFieldValue(field, value, temperatureUnit)}
-          </Text>
-        </View>
+        <Text style={styles.readonlyValue}>
+          {formatBoardConfigFieldValue(field, value, temperatureUnit)}
+        </Text>
       )
     }
 
@@ -371,11 +367,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     flexShrink: 0,
-  },
-  readonlyWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   readonlyValue: {
     color: theme.neutral.textSecondary,

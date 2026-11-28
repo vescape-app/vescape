@@ -2,6 +2,7 @@ import type { ReactNode, RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
   ClockCounterClockwiseIcon,
+  ClockIcon,
   DotsThreeIcon,
   InfoIcon,
   type Icon,
@@ -10,6 +11,7 @@ import {
 import { Banner } from '@/components/base/Banner'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
+import { Placeholder } from '@/components/base/Placeholder'
 import { Text } from '@/components/base/Text'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { InfoModal } from '@/components/modals/InfoModal'
@@ -18,7 +20,10 @@ import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardConfigFieldEditor } from '@/modules/board/components/BoardConfigFieldEditor'
-import { boardConfigTabIcon } from '@/modules/board/constants/boardConfigTabIcons'
+import {
+  boardConfigTabColor,
+  boardConfigTabIcon,
+} from '@/modules/board/constants/boardConfigTabIcons'
 import type { BoardConfigGroup } from '@/modules/board/constants/boardConfigTabs'
 import { buildBoardConfigFieldInfo } from '@/modules/board/lib/boardConfigChangeset'
 import type {
@@ -27,6 +32,7 @@ import type {
   BoardConfigSchemaTab,
   SchemaBoardConfigSearchResult,
 } from '@/modules/board/lib/boardConfigSchemaGroups'
+import { RECENT_TAB_ID } from '@/modules/board/lib/recentBoardConfigFields'
 import type { ResolvedBoardConfigField } from '@/modules/board/lib/refloatFieldOverlay'
 import type { searchBoardConfig } from '@/modules/board/lib/searchBoardConfig'
 
@@ -130,6 +136,7 @@ export function BoardConfigSchemaTabBody({
   pendingChanges,
   refloatBaseVersion,
   disabled,
+  revisionsLoading = false,
   onFieldChange,
   onResetField,
   onFieldInfoPress,
@@ -138,10 +145,22 @@ export function BoardConfigSchemaTabBody({
   pendingChanges: Record<string, number | boolean>
   refloatBaseVersion?: string | null
   disabled: boolean
+  revisionsLoading?: boolean
   onFieldChange: (fieldId: string, nextValue: number | boolean) => void
   onResetField: (fieldId: string) => void
   onFieldInfoPress?: (field: ResolvedBoardConfigField) => void
 }) {
+  if (tab.id === RECENT_TAB_ID && tab.sections.length === 0) {
+    if (revisionsLoading) return null
+    return (
+      <Placeholder
+        compact
+        icon={ClockIcon}
+        title="No recent changes"
+        description="Settings you change on this board will show up here for quick access."
+      />
+    )
+  }
   return (
     <View key={tab.id} style={styles.schemaSections}>
       {tab.readOnly ? (
@@ -291,7 +310,7 @@ export function BoardConfigTabBar({
             id={tab.id}
             label={tab.label}
             icon={boardConfigTabIcon(tab.id)}
-            color={theme.palette.sky}
+            color={boardConfigTabColor(tab.id)}
             onPress={() => onSelect(tab.id)}
             testID={`board-config-tab-${tab.id}`}
           />
@@ -364,6 +383,7 @@ export function BoardConfigActiveTabBody({
   pendingChanges,
   refloatBaseVersion,
   canEdit,
+  revisionsLoading,
   onFieldChange,
   onResetField,
   onFieldInfoPress,
@@ -374,6 +394,7 @@ export function BoardConfigActiveTabBody({
   pendingChanges: Record<string, number | boolean>
   refloatBaseVersion?: string | null
   canEdit: boolean
+  revisionsLoading?: boolean
   onFieldChange: (fieldId: string, nextValue: number | boolean) => void
   onResetField: (fieldId: string) => void
   onFieldInfoPress: (field: ResolvedBoardConfigField) => void
@@ -389,6 +410,7 @@ export function BoardConfigActiveTabBody({
         pendingChanges={pendingChanges}
         refloatBaseVersion={refloatBaseVersion}
         disabled={!canEdit}
+        revisionsLoading={revisionsLoading}
         onFieldChange={onFieldChange}
         onResetField={onResetField}
         onFieldInfoPress={onFieldInfoPress}

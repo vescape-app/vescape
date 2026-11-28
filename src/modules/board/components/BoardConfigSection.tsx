@@ -1,5 +1,5 @@
 import { StyleSheet, View } from 'react-native'
-import { LockSimpleIcon, SlidersHorizontalIcon, type Icon } from 'phosphor-react-native'
+import { SlidersHorizontalIcon, type Icon } from 'phosphor-react-native'
 
 import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
@@ -69,14 +69,9 @@ export function BoardConfigSection({
             <Text style={[styles.label, (showDescriptions || isCard) && styles.describedLabel]}>
               {row.label}
             </Text>
-            {isCard ? (
-              <View style={styles.readonlyWrap}>
-                <LockSimpleIcon size={13} color={theme.neutral.textMuted} weight="duotone" />
-                <Text style={styles.cardValue}>{row.format(value, { temperatureUnit })}</Text>
-              </View>
-            ) : (
-              <Text style={styles.value}>{row.format(value, { temperatureUnit })}</Text>
-            )}
+            <Text style={isCard ? styles.cardValue : styles.value}>
+              {row.format(value, { temperatureUnit })}
+            </Text>
           </View>
           {note ? (
             <Text
@@ -149,11 +144,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-  },
-  readonlyWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   label: {
     flex: 1,
