@@ -97,8 +97,8 @@ export function MapTargetSheetHost({
         mode={editing ? 'edit' : 'select'}
         action={{
           ...actionColors,
-          label: editing ? 'Save' : 'Navigate',
-          accessibilityLabel: editing ? 'Save map feature' : 'Navigate to target',
+          label: 'Navigate',
+          accessibilityLabel: 'Navigate to target',
           Icon: NavigationArrowIcon,
           onPress: onNavigateSelected,
         }}
@@ -113,7 +113,6 @@ export function MapTargetSheetHost({
               }
             : undefined
         }
-        onSave={onEndEdit}
         onSaveMapPoint={onSaveMapPoint}
         onVoteMapPoint={(id, nextReaction) => {
           if (!requireAccount()) return false

@@ -47,8 +47,7 @@ appId: ${APP_ID}
 - eraseText
 - inputText: 84
 - hideKeyboard
-- tapOn:
-    id: edit-board-battery-save
+- back
 - assertVisible: Manual voltage range
 
 - back

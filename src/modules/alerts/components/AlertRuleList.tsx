@@ -49,7 +49,6 @@ export function AlertRuleList({
   const handleSave = async (draft: AlertRuleDraft) => {
     if (editRule) await controller.updateRule(editRule.id, draft)
     else await controller.addRule(draft)
-    closeForm()
   }
 
   return (

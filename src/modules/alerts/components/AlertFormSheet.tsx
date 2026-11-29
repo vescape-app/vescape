@@ -7,15 +7,9 @@ import {
   temperatureInputToC,
   temperatureSymbol,
 } from '@/helpers/units'
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import {
-  ChatTextIcon,
-  CheckIcon,
-  PlusIcon,
-  RadioactiveIcon,
-  WaveformIcon,
-} from 'phosphor-react-native'
+import { ChatTextIcon, PlusIcon, RadioactiveIcon, WaveformIcon } from 'phosphor-react-native'
 import { ALERT_BEEP_COUNT_DEFAULT, ALERT_BEEP_COUNT_RANGE, type AlertSpec } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
@@ -180,51 +174,72 @@ export function AlertFormSheet({
     setPrevVisible(visible)
   }
 
-  const handleTabSwitch = useCallback(
-    (next: AlertTab) => {
-      setTab(next)
-      if (next === 'message') {
-        setMessageTemplate(getDefaultMessageTemplate(controlId, batteryConfig))
-        setMessageTts(false)
-      } else {
-        setSpec(next === 'single' ? defaultSpec : geigerDefaultSpec)
-      }
-    },
-    [defaultSpec, geigerDefaultSpec, controlId, batteryConfig],
-  )
+  const handleTabSwitch = (next: AlertTab) => {
+    setTab(next)
+    if (next === 'message') {
+      setMessageTemplate(getDefaultMessageTemplate(controlId, batteryConfig))
+      setMessageTts(false)
+    } else {
+      setSpec(next === 'single' ? defaultSpec : geigerDefaultSpec)
+    }
+  }
 
-  const handleSave = useCallback(() => {
-    if (saving) return
+  const validationError = (() => {
+    if (!isEditing) return null
+    if (tab === 'message' && (messageTts || voiceKey == null) && !messageTemplate.trim()) {
+      return 'Enter the message this alert should speak.'
+    }
+    if (tab === 'geiger') {
+      if (controlId === 'battery' && thresholdMax >= threshold)
+        return 'Set the end of the battery range below the starting threshold.'
+      if (controlId !== 'battery' && thresholdMax <= threshold)
+        return 'Set the end of the range above the starting threshold.'
+    }
+    return null
+  })()
+
+  const save = async () => {
+    if (saving || validationError) return false
     const isRange = tab === 'geiger'
     setSaving(true)
-    // intentional-suppression: Alerts store error is rendered by the active form or list
-    void onSave({
+    try {
+      await onSave({
+        threshold,
+        thresholdMax: isRange ? thresholdMax : null,
+        spec:
+          tab === 'message'
+            ? messageSpec(messageTts, voiceKey, severity, messageTemplate)
+            : tab === 'single'
+              ? formatSlotAlertSound(beepCount, slotSoundPart(spec))
+              : spec,
+        repeatEverySeconds: isRange ? null : repeatEverySeconds,
+      })
+      return true
+    } catch {
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }
+  const finishEditing = async () => {
+    if (!editRule) return !saving
+    const initial = getEditFormDefaults(editRule, dialConfig, batteryConfig)
+    const fields = {
+      tab,
       threshold,
-      thresholdMax: isRange ? thresholdMax : null,
-      spec:
-        tab === 'message'
-          ? messageSpec(messageTts, voiceKey, severity, messageTemplate)
-          : tab === 'single'
-            ? formatSlotAlertSound(beepCount, slotSoundPart(spec))
-            : spec,
-      repeatEverySeconds: isRange ? null : repeatEverySeconds,
-    })
-      .catch(() => undefined)
-      .finally(() => setSaving(false))
-  }, [
-    tab,
-    threshold,
-    thresholdMax,
-    spec,
-    messageTemplate,
-    repeatEverySeconds,
-    beepCount,
-    severity,
-    messageTts,
-    voiceKey,
-    onSave,
-    saving,
-  ])
+      thresholdMax,
+      spec,
+      messageTemplate,
+      repeatEverySeconds,
+      beepCount,
+      severity,
+      messageTts,
+    }
+    const changed = (Object.keys(fields) as (keyof typeof fields)[]).some(
+      (key) => fields[key] !== initial[key],
+    )
+    return !changed || (await save())
+  }
 
   return (
     <EdgeDrawer
@@ -233,114 +248,129 @@ export function AlertFormSheet({
       title={isEditing ? 'Edit Alert' : 'Add Alert'}
       icon={tab === 'geiger' ? RadioactiveIcon : tab === 'message' ? ChatTextIcon : WaveformIcon}
       onClose={onClose}
+      beforeClose={finishEditing}
     >
-      <AlertTypeTabs tab={tab} onSelect={handleTabSwitch} />
+      <View pointerEvents={saving ? 'none' : 'auto'} style={styles.fields}>
+        <AlertTypeTabs tab={tab} onSelect={handleTabSwitch} />
 
-      <SettingsCard separatorInset={0}>
-        <View style={styles.cardField}>
-          <Text style={styles.fieldLabel}>THRESHOLD</Text>
-          <TuneDial
-            key={`${distanceUnit}-${temperatureUnit}`}
-            value={toDisplay(threshold)}
-            previousValue={editRule ? toDisplay(editRule.threshold) : undefined}
-            min={toDisplay(dialConfig.min)}
-            max={toDisplay(dialConfig.max)}
-            step={dialConfig.step}
-            unit={dialUnit}
-            displayDecimals={displayDecimals}
-            indicatorGlow={tab === 'geiger' ? 'right' : undefined}
-            valueChangeMode="commit"
-            onValueChange={(next) => setThreshold(toCanonical(next, threshold))}
-          />
-        </View>
-
-        {tab === 'geiger' && (
+        <SettingsCard separatorInset={0}>
           <View style={styles.cardField}>
-            <Text style={styles.fieldLabel}>THRESHOLD MAX</Text>
+            <Text style={styles.fieldLabel}>THRESHOLD</Text>
             <TuneDial
               key={`${distanceUnit}-${temperatureUnit}`}
-              value={toDisplay(thresholdMax)}
-              previousValue={
-                editRule?.thresholdMax != null ? toDisplay(editRule.thresholdMax) : undefined
-              }
+              value={toDisplay(threshold)}
+              previousValue={editRule ? toDisplay(editRule.threshold) : undefined}
               min={toDisplay(dialConfig.min)}
               max={toDisplay(dialConfig.max)}
               step={dialConfig.step}
               unit={dialUnit}
               displayDecimals={displayDecimals}
-              indicatorGlow="left"
+              indicatorGlow={tab === 'geiger' ? 'right' : undefined}
               valueChangeMode="commit"
-              onValueChange={(next) => setThresholdMax(toCanonical(next, thresholdMax))}
+              onValueChange={(next) => setThreshold(toCanonical(next, threshold))}
             />
           </View>
-        )}
 
-        {tab !== 'geiger' && (
-          <View style={styles.cardField}>
-            <RepeatField value={repeatEverySeconds} onChange={setRepeatEverySeconds} />
-          </View>
-        )}
+          {tab === 'geiger' && (
+            <View style={styles.cardField}>
+              <Text style={styles.fieldLabel}>THRESHOLD MAX</Text>
+              <TuneDial
+                key={`${distanceUnit}-${temperatureUnit}`}
+                value={toDisplay(thresholdMax)}
+                previousValue={
+                  editRule?.thresholdMax != null ? toDisplay(editRule.thresholdMax) : undefined
+                }
+                min={toDisplay(dialConfig.min)}
+                max={toDisplay(dialConfig.max)}
+                step={dialConfig.step}
+                unit={dialUnit}
+                displayDecimals={displayDecimals}
+                indicatorGlow="left"
+                valueChangeMode="commit"
+                onValueChange={(next) => setThresholdMax(toCanonical(next, thresholdMax))}
+              />
+            </View>
+          )}
 
-        {tab === 'message' ? (
-          <View style={styles.cardField}>
-            <AlertMessageField
-              severity={severity}
-              onChangeSeverity={setSeverity}
-              voiceKey={voiceKey}
-              tts={messageTts}
-              onChangeTts={setMessageTts}
-              controlId={controlId}
-              unit={unit}
-              threshold={threshold}
-              dialConfig={dialConfig}
-              batteryConfig={batteryConfig}
-              messageTemplate={messageTemplate}
-              onChangeTemplate={setMessageTemplate}
+          {tab !== 'geiger' && (
+            <View style={styles.cardField}>
+              <RepeatField value={repeatEverySeconds} onChange={setRepeatEverySeconds} />
+            </View>
+          )}
+
+          {tab === 'message' ? (
+            <View style={styles.cardField}>
+              <AlertMessageField
+                severity={severity}
+                onChangeSeverity={setSeverity}
+                voiceKey={voiceKey}
+                tts={messageTts}
+                onChangeTts={setMessageTts}
+                controlId={controlId}
+                unit={unit}
+                threshold={threshold}
+                dialConfig={dialConfig}
+                batteryConfig={batteryConfig}
+                messageTemplate={messageTemplate}
+                onChangeTemplate={setMessageTemplate}
+              />
+            </View>
+          ) : (
+            <View style={styles.cardField}>
+              <SoundPicker
+                presets={getPresetsForCategory(soundCategory)}
+                mySounds={mySoundOptions(soundCategory, library)}
+                selected={spec}
+                onSelect={setSpec}
+              />
+            </View>
+          )}
+
+          {tab === 'single' && (
+            <View style={styles.cardField}>
+              <Text style={styles.fieldLabel}>REPEAT SOUND</Text>
+              <Stepper
+                value={beepCount}
+                min={ALERT_BEEP_COUNT_RANGE.min}
+                max={ALERT_BEEP_COUNT_RANGE.max}
+                onChange={setBeepCount}
+                style={styles.beepStepper}
+              />
+            </View>
+          )}
+        </SettingsCard>
+
+        {validationError || error ? (
+          <Text style={styles.error}>{validationError ?? error}</Text>
+        ) : null}
+
+        <View style={styles.actions}>
+          <Button
+            label={isEditing ? 'Discard changes' : 'Cancel'}
+            variant="secondary"
+            onPress={onClose}
+            style={styles.actionButton}
+          />
+          {!isEditing && (
+            <Button
+              label="Add alert"
+              icon={PlusIcon}
+              variant="accent"
+              onPress={async () => {
+                if (await save()) onClose()
+              }}
+              loading={saving}
+              style={styles.actionButton}
             />
-          </View>
-        ) : (
-          <View style={styles.cardField}>
-            <SoundPicker
-              presets={getPresetsForCategory(soundCategory)}
-              mySounds={mySoundOptions(soundCategory, library)}
-              selected={spec}
-              onSelect={setSpec}
-            />
-          </View>
-        )}
-
-        {tab === 'single' && (
-          <View style={styles.cardField}>
-            <Text style={styles.fieldLabel}>REPEAT SOUND</Text>
-            <Stepper
-              value={beepCount}
-              min={ALERT_BEEP_COUNT_RANGE.min}
-              max={ALERT_BEEP_COUNT_RANGE.max}
-              onChange={setBeepCount}
-              style={styles.beepStepper}
-            />
-          </View>
-        )}
-      </SettingsCard>
-
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
-      <View style={styles.actions}>
-        <Button label="Cancel" variant="secondary" onPress={onClose} style={styles.actionButton} />
-        <Button
-          label={isEditing ? 'Save' : 'Add alert'}
-          icon={isEditing ? CheckIcon : PlusIcon}
-          variant="accent"
-          onPress={handleSave}
-          loading={saving}
-          style={styles.actionButton}
-        />
+          )}
+        </View>
       </View>
     </EdgeDrawer>
   )
 }
 
 const styles = StyleSheet.create({
+  fields: { gap: 8 },
   cardField: {
     gap: 6,
     paddingHorizontal: 14,

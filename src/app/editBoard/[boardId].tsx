@@ -208,21 +208,16 @@ export default function EditBoardScreen() {
         ) : null}
       </EdgeDrawer>
 
-      <BoardBatteryEditorModal
-        visible={batteryModalVisible}
-        triggerRef={batteryAnchorRef}
-        batteryMode={form.battery.batteryMode}
-        cellPresetId={form.battery.cellPresetId}
-        seriesCount={form.battery.seriesCount}
-        parallelCount={form.battery.parallelCount}
-        manualMinVoltage={form.battery.manualMinVoltage}
-        manualMaxVoltage={form.battery.manualMaxVoltage}
-        saving={form.saving === 'battery'}
-        onSave={async (value) => {
-          if (await form.saveBattery(value)) setBatteryModalVisible(false)
-        }}
-        onCancel={() => setBatteryModalVisible(false)}
-      />
+      {batteryModalVisible && (
+        <BoardBatteryEditorModal
+          triggerRef={batteryAnchorRef}
+          initial={form.battery}
+          unconfigured={form.keepMissingBatteryConfig}
+          saving={form.saving === 'battery'}
+          onSave={form.saveBattery}
+          onClose={() => setBatteryModalVisible(false)}
+        />
+      )}
       <BoardAppearanceEditorSheet
         visible={appearanceOpen}
         triggerRef={appearanceAnchorRef}

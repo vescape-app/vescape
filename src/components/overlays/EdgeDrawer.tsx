@@ -45,6 +45,7 @@ interface EdgeDrawerVirtualizedContent {
 interface EdgeDrawerProps {
   visible: boolean
   triggerRef: React.RefObject<View | null>
+  beforeClose?: () => Promise<boolean>
   onClose: () => void
   onBack?: () => void
   edge?: 'auto' | 'top' | 'bottom'
@@ -69,6 +70,7 @@ interface EdgeDrawerProps {
 export function EdgeDrawer({
   visible,
   triggerRef,
+  beforeClose,
   onClose,
   onBack,
   edge = 'bottom',
@@ -116,9 +118,10 @@ export function EdgeDrawer({
     triggerRef,
     initialFocusRef,
     virtualized: virtualizedContent != null,
-    initialFocusLayout: listFocusLayout(listHeaderHeight, virtualizedContent?.initialFocus),
+    initialFocusLayout: listFocusLayout(listHeaderHeight, virtualizedContent),
     autoScrollOnContentExpand,
     contentPageKey,
+    beforeClose,
     onClose,
     onReachContentEnd,
   })
@@ -235,7 +238,10 @@ export function EdgeDrawer({
             <Pressable style={StyleSheet.absoluteFill} onPress={close} />
           </Reanimated.View>
         </View>
-        <Reanimated.View style={[styles.drawer, presenceStyle]}>
+        <Reanimated.View
+          pointerEvents={closing ? 'none' : 'auto'}
+          style={[styles.drawer, presenceStyle]}
+        >
           <View ref={focusRootRef} collapsable={false} style={styles.focusRoot}>
             <NativeScrollGestureContext.Provider value={nativeScrollGesture}>
               <GestureDetector gesture={nativeScrollGesture}>
@@ -374,10 +380,8 @@ function colorStyleFor(color: string): ViewStyle {
   return { backgroundColor: theme.alpha(color, 0.6) }
 }
 
-function listFocusLayout(
-  headerHeight: number,
-  focus: EdgeDrawerVirtualizedContent['initialFocus'],
-) {
+function listFocusLayout(headerHeight: number, content?: EdgeDrawerVirtualizedContent) {
+  const focus = content?.initialFocus
   if (!focus || headerHeight <= 0) return undefined
   return { offset: headerHeight + focus.offset, height: focus.height }
 }

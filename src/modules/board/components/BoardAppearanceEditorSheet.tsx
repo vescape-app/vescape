@@ -1,8 +1,7 @@
-import { useState, type RefObject } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
+import { useRef, useState, type RefObject } from 'react'
+import { Alert, Pressable, StyleSheet, View } from 'react-native'
 import { CaretRightIcon, PencilSimpleIcon } from 'phosphor-react-native'
 
-import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
@@ -28,33 +27,25 @@ export function BoardAppearanceEditorSheet({
   onClose: () => void
   onSave: (railId: RailId, railColorId: RailColorId) => Promise<void>
 }) {
-  const [draftRailId, setDraftRailId] = useState<RailId>(() => railPreset(railId).id)
-  const [draftColorId, setDraftColorId] = useState<RailColorId>(() => validColorId(railColorId))
+  const selectedRail = railPreset(railId).id
+  const selectedColor = validColorId(railColorId)
   const [railPage, setRailPage] = useState(false)
   const [brand, setBrand] = useState<RailBrand | null>(null)
   const [saving, setSaving] = useState(false)
+  const pending = useRef(false)
 
-  const [previousInputs, setPreviousInputs] = useState({ visible, railId, railColorId })
-  if (
-    previousInputs.visible !== visible ||
-    previousInputs.railId !== railId ||
-    previousInputs.railColorId !== railColorId
-  ) {
-    setPreviousInputs({ visible, railId, railColorId })
-    if (visible) {
-      setDraftRailId(railPreset(railId).id)
-      setDraftColorId(validColorId(railColorId))
-      setRailPage(false)
-      setBrand(null)
-    }
-  }
-
-  const save = async () => {
+  const select = async (rail: RailId, color: RailColorId) => {
+    if (pending.current) return
+    setRailPage(false)
+    if (rail === selectedRail && color === selectedColor) return
+    pending.current = true
     setSaving(true)
     try {
-      await onSave(draftRailId, draftColorId)
-      onClose()
+      await onSave(rail, color)
+    } catch {
+      Alert.alert('Could not save board appearance', 'Please select it again to retry.')
     } finally {
+      pending.current = false
       setSaving(false)
     }
   }
@@ -63,7 +54,10 @@ export function BoardAppearanceEditorSheet({
     <EdgeDrawer
       visible={visible}
       triggerRef={triggerRef}
-      onClose={onClose}
+      onClose={() => {
+        setRailPage(false)
+        onClose()
+      }}
       title={railPage ? (brand ?? 'Change rail model') : 'Board appearance'}
       icon={PencilSimpleIcon}
       iconColor={theme.palette.cyan.color}
@@ -73,20 +67,20 @@ export function BoardAppearanceEditorSheet({
         <CustomRailPickerContent
           brand={brand}
           onBrandChange={setBrand}
-          railId={draftRailId}
-          railColorId={draftColorId}
+          railId={selectedRail}
+          railColorId={selectedColor}
           onBack={() => setRailPage(false)}
-          onSelect={(selected) => {
-            setDraftRailId(selected)
-            setRailPage(false)
-          }}
+          onSelect={(rail) => void select(rail, selectedColor)}
         />
       ) : (
-        <View style={styles.content}>
+        <View style={styles.content} pointerEvents={saving ? 'none' : 'auto'}>
           <View style={styles.preview}>
-            <AnimatedBoardPreview railId={draftRailId} railColorId={draftColorId} size={220} />
+            <AnimatedBoardPreview railId={selectedRail} railColorId={selectedColor} size={220} />
           </View>
-          <BoardColorPicker railColorId={draftColorId} onRailColorChange={setDraftColorId} />
+          <BoardColorPicker
+            railColorId={selectedColor}
+            onRailColorChange={(color) => void select(selectedRail, color)}
+          />
           <Pressable
             style={styles.railButton}
             onPress={() => {
@@ -97,16 +91,10 @@ export function BoardAppearanceEditorSheet({
           >
             <View style={styles.railText}>
               <Text style={styles.railLabel}>Change rail model</Text>
-              <Text style={styles.railValue}>{railPreset(draftRailId).label}</Text>
+              <Text style={styles.railValue}>{railPreset(selectedRail).label}</Text>
             </View>
             <CaretRightIcon size={18} color={theme.neutral.textMuted} />
           </Pressable>
-          <Button
-            label="Save"
-            loading={saving}
-            onPress={save}
-            testID="edit-board-appearance-save"
-          />
         </View>
       )}
     </EdgeDrawer>

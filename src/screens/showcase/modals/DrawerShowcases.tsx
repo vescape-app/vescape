@@ -26,6 +26,7 @@ export function EdgeDrawerPositionShowcase({
 }: EdgeDrawerPositionShowcaseProps) {
   const triggerRef = useTriggerRef()
   const [visible, setVisible] = useState(false)
+  const [allowClose, setAllowClose] = useState(true)
   const dragInstruction =
     edge === 'top'
       ? 'Scroll to the end, then continue upward to move the whole drawer out.'
@@ -47,10 +48,12 @@ export function EdgeDrawerPositionShowcase({
         visible={visible}
         triggerRef={triggerRef}
         edge={edge}
+        beforeClose={async () => allowClose}
         title={`${edge[0].toUpperCase()}${edge.slice(1)} drawer`}
         icon={UsersThreeIcon}
         onClose={() => setVisible(false)}
       >
+        <ToggleRow label="Allow dismissal" value={allowClose} onToggle={setAllowClose} />
         <View style={styles.tile}>
           <Text style={styles.tileText}>{dragInstruction}</Text>
         </View>

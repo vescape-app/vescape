@@ -43,6 +43,7 @@ export interface EdgeDrawerDismissalOptions {
   virtualized?: boolean
   autoScrollOnContentExpand: boolean
   contentPageKey?: string
+  beforeClose?: () => Promise<boolean>
   onClose: () => void
   onReachContentEnd?: () => void
 }
@@ -57,12 +58,14 @@ export function useEdgeDrawerDismissal({
   virtualized = false,
   autoScrollOnContentExpand,
   contentPageKey,
+  beforeClose,
   onClose,
   onReachContentEnd,
 }: EdgeDrawerDismissalOptions) {
   const insets = useSafeAreaInsets()
   const { height } = useWindowDimensions()
   const [mounted, setMounted] = useState(false)
+  const checkingClose = useRef(false)
   const [closeRequested, setCloseRequested] = useState(false)
   const [opensFromTop, setOpensFromTop] = useState(true)
   const [dismissRange, setDismissRange] = useState(0)
@@ -124,6 +127,7 @@ export function useEdgeDrawerDismissal({
       setOpensFromTop(fromTop)
       setMounted(true)
       setDismissRange(0)
+      checkingClose.current = false
       setCloseRequested(false)
       dismissRangeRef.current = 0
       positionedRef.current = false
@@ -181,9 +185,29 @@ export function useEdgeDrawerDismissal({
 
   const closing = closeRequested || (!visible && mounted)
 
-  const close = useCallback(() => {
+  const requestClose = useCallback(async () => {
+    if (checkingClose.current) return
+    if (beforeClose) {
+      checkingClose.current = true
+      Keyboard.dismiss()
+      let accepted = false
+      try {
+        accepted = await beforeClose()
+      } finally {
+        if (!accepted) {
+          checkingClose.current = false
+          resetGestures()
+          scrollToContentStart(dismissRangeRef.current)
+          dismissTriggered.value = false
+        }
+      }
+      if (!accepted) return
+    }
     setCloseRequested(true)
-  }, [])
+  }, [beforeClose, dismissTriggered, resetGestures, scrollToContentStart])
+  const close = useCallback(() => {
+    void requestClose()
+  }, [requestClose])
   const finishOpeningScroll = useCallback(() => {
     openingScrollPendingRef.current = false
   }, [])
