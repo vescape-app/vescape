@@ -249,6 +249,8 @@ function HoldButton(props: {
 function ridePrompt(state: VirtualBoardState, mounted: boolean): string {
   const { ride } = state
   if (!mounted) return 'No rider on the board. Step on with Space or the button, then hold W.'
+  if (!state.input.leftPad || !state.input.rightPad)
+    return 'One heel lifted. Release Q/E to put it back down.'
   if (ride.state === 8 || ride.state === 9)
     return 'Footpad fault: you stepped off at speed. Step off and on again to re-engage.'
   if (Math.abs(ride.speedKmh) < 1)
@@ -259,7 +261,7 @@ function ridePrompt(state: VirtualBoardState, mounted: boolean): string {
 
 function DrivePad({ state, controls }: { state: VirtualBoardState; controls: RideControls }) {
   const { input } = state
-  const mounted = input.leftPad && input.rightPad
+  const mounted = input.leftPad || input.rightPad
   const { hold } = controls
   return (
     <div className="drive">
@@ -359,36 +361,148 @@ function Stat(props: { label: string; value: string; tone?: 'warn' | 'bad' }) {
   )
 }
 
-function Board(props: { pitchDeg: number; rollDeg: number; speedKmh: number }) {
+const WHEEL_RADIUS_M = 0.14
+const TIRE_R = 26
+
+function useWheelSpin(speedKmh: number) {
+  const spokes = useRef<SVGGElement>(null)
+  const speed = useRef(speedKmh)
+  speed.current = speedKmh
+  useEffect(() => {
+    let frame = 0
+    let angleDeg = 0
+    let lastMs = performance.now()
+    const loop = (nowMs: number) => {
+      frame = requestAnimationFrame(loop)
+      const dtS = Math.min(0.1, (nowMs - lastMs) / 1000)
+      lastMs = nowMs
+      angleDeg = (angleDeg + ((speed.current / 3.6) * dtS * 180) / (Math.PI * WHEEL_RADIUS_M)) % 360
+      spokes.current?.setAttribute('transform', `rotate(${angleDeg.toFixed(1)})`)
+    }
+    frame = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(frame)
+  }, [])
+  return spokes
+}
+
+function angleTone(deg: number, warn: number, bad: number): string {
+  const size = Math.abs(deg)
+  return size >= bad ? 'bad' : size >= warn ? 'warn' : ''
+}
+
+function arcPath(radius: number, fromDeg: number, toDeg: number): string {
+  const point = (deg: number) => {
+    const rad = (deg * Math.PI) / 180
+    return `${(radius * Math.cos(rad)).toFixed(2)} ${(radius * Math.sin(rad)).toFixed(2)}`
+  }
+  const sweep = toDeg > fromDeg ? 1 : 0
+  return `M ${point(fromDeg)} A ${radius} ${radius} 0 0 ${sweep} ${point(toDeg)}`
+}
+
+function AngleLabel(props: { label: string; deg: number; warn: number; bad: number }) {
+  return (
+    <div className={`angle ${angleTone(props.deg, props.warn, props.bad)}`}>
+      <span>{props.label}</span>
+      <b>
+        {props.deg > 0 ? '+' : ''}
+        {props.deg.toFixed(1)}°
+      </b>
+    </div>
+  )
+}
+
+function Board(props: {
+  pitchDeg: number
+  rollDeg: number
+  speedKmh: number
+  leftPad: boolean
+  rightPad: boolean
+}) {
+  const spokes = useWheelSpin(props.speedKmh)
+  const pitch = Math.max(-45, Math.min(45, props.pitchDeg))
+  const roll = Math.max(-80, Math.min(80, props.rollDeg))
+  const pad = (on: boolean) => `pad ${on ? 'on' : ''}`
   return (
     <div className="board-views">
-      <svg viewBox="-110 -60 220 120" aria-label="side view">
-        <line x1="-110" y1="40" x2="110" y2="40" className="ground" />
-        <g transform={`rotate(${-props.pitchDeg} 0 20)`}>
-          <rect x="-90" y="8" width="180" height="10" rx="4" className="deck" />
-          <circle cx="0" cy="20" r="20" className="tire" />
-          <circle
-            cx="0"
-            cy="20"
-            r="6"
-            className="hub"
-            transform={`rotate(${props.speedKmh * 40} 0 20)`}
-          />
-        </g>
-        <text x="-104" y="-44">
-          pitch {props.pitchDeg.toFixed(1)}°
-        </text>
-      </svg>
-      <svg viewBox="-60 -60 120 120" aria-label="front view">
-        <line x1="-60" y1="40" x2="60" y2="40" className="ground" />
-        <g transform={`rotate(${props.rollDeg} 0 40)`}>
-          <rect x="-14" y="0" width="28" height="40" rx="10" className="tire" />
-          <rect x="-34" y="-6" width="68" height="8" rx="3" className="deck" />
-        </g>
-        <text x="-54" y="-44">
-          roll {props.rollDeg.toFixed(1)}°
-        </text>
-      </svg>
+      <figure>
+        <AngleLabel label="pitch" deg={props.pitchDeg} warn={10} bad={20} />
+        <svg viewBox="-130 -62 260 124" aria-label="side view">
+          <line x1="-130" y1="46" x2="130" y2="46" className="ground" />
+          <g transform="translate(0 20)">
+            <line x1="-122" y1="0" x2="122" y2="0" className="level" />
+            {Math.abs(pitch) >= 0.5 ? <path d={arcPath(112, 0, -pitch)} className="arc" /> : null}
+            <circle r={TIRE_R} className="tire" />
+            <circle r={TIRE_R - 4} className="tread" />
+            <circle r="15" className="rim" />
+            <g ref={spokes}>
+              {[0, 60, 120].map((deg) => (
+                <line key={deg} x1="-13" x2="13" className="spoke" transform={`rotate(${deg})`} />
+              ))}
+            </g>
+            <circle r="4" className="hub" />
+            <g transform={`rotate(${-pitch})`}>
+              <path
+                d={`M -${TIRE_R + 2} -4 A ${TIRE_R + 3} ${TIRE_R + 3} 0 1 1 ${TIRE_R + 2} -4`}
+                className="fender"
+              />
+              <rect x="-118" y="-4" width="236" height="9" rx="4.5" className="rail" />
+              <rect x="-112" y="-11" width="78" height="7" rx="3" className="grip" />
+              <rect
+                x="34"
+                y="-11"
+                width="78"
+                height="7"
+                rx="3"
+                className={pad(props.leftPad || props.rightPad)}
+              />
+              <rect x="-124" y="-9" width="10" height="16" rx="5" className="bumper" />
+              <rect x="114" y="-9" width="10" height="16" rx="5" className="bumper" />
+              <path d="M 96 -20 L 112 -20 M 106 -25 L 112 -20 L 106 -15" className="nose" />
+            </g>
+          </g>
+        </svg>
+      </figure>
+      <figure>
+        <AngleLabel label="roll" deg={props.rollDeg} warn={15} bad={30} />
+        <svg viewBox="-62 -62 124 124" aria-label="front view">
+          <line x1="-62" y1="46" x2="62" y2="46" className="ground" />
+          <g transform="translate(0 46)">
+            {Math.abs(roll) >= 0.5 ? (
+              <path d={arcPath(52, -90, -90 + roll)} className="arc" />
+            ) : null}
+            <line x1="0" y1="0" x2="0" y2="-58" className="level" />
+            <g transform={`rotate(${roll})`}>
+              <rect
+                x="-15"
+                y={-2 * TIRE_R}
+                width="30"
+                height={2 * TIRE_R}
+                rx="13"
+                className="tire"
+              />
+              <line x1="-11" y1={-TIRE_R} x2="11" y2={-TIRE_R} className="tread-line" />
+              <path d="M -19 -30 C -19 -64 19 -64 19 -30" className="fender" />
+              <rect x="-46" y={-TIRE_R - 4} width="92" height="9" rx="4.5" className="rail" />
+              <rect
+                x="-44"
+                y={-TIRE_R - 11}
+                width="43"
+                height="7"
+                rx="3"
+                className={pad(props.leftPad)}
+              />
+              <rect
+                x="1"
+                y={-TIRE_R - 11}
+                width="43"
+                height="7"
+                rx="3"
+                className={pad(props.rightPad)}
+              />
+            </g>
+          </g>
+        </svg>
+      </figure>
     </div>
   )
 }
@@ -463,7 +577,13 @@ function RidePanel({
         )}
       </div>
       <DrivePad state={state} controls={controls} />
-      <Board pitchDeg={ride.pitchDeg} rollDeg={ride.rollDeg} speedKmh={ride.speedKmh} />
+      <Board
+        pitchDeg={ride.pitchDeg}
+        rollDeg={ride.rollDeg}
+        speedKmh={ride.speedKmh}
+        leftPad={input.leftPad}
+        rightPad={input.rightPad}
+      />
       <div className="stats">
         <Stat
           label="duty"
