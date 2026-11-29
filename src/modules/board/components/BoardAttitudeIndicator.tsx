@@ -1,11 +1,13 @@
 import { useMemo } from 'react'
-import { Canvas, Group, Path, Skia, type SkPath } from '@shopify/react-native-skia'
+import { PixelRatio } from 'react-native'
+import { Canvas, Group, Path, Skia, usePathValue, type SkPath } from '@shopify/react-native-skia'
 import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
 
 import { theme } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
 import { HUD_IDLE_GLYPH_COLOR } from '@/modules/board/constants/telemetry'
 import {
+  type AttitudeMatrix,
   ATTITUDE_EXTENT,
   boardAttitudePose,
   curvedDeckMatrix,
@@ -101,18 +103,19 @@ function buildPaths(
     treadSides.moveTo(x, -TIRE_HALF_WIDTH)
     treadSides.lineTo(x, TIRE_HALF_WIDTH)
   }
-  const edgeOn = Skia.Path.Make()
-  for (const [start, end, halfWidth] of [
-    [leftX, rightX, 64],
-    [-78, 78, 43],
-  ]) {
-    for (const y of [-halfWidth, halfWidth]) {
-      edgeOn.moveTo(start, y)
-      edgeOn.lineTo(end, y)
-    }
+  const edgeLine = (start: number, end: number, width: number) => {
+    const path = Skia.Path.Make()
+    path.moveTo(start, width)
+    path.lineTo(end, width)
+    return path
   }
   return {
-    edgeOn,
+    farRailEdge: edgeLine(leftX, rightX, 64),
+    nearRailEdge: edgeLine(leftX, rightX, -64),
+    tireEdges: [
+      edgeLine(-TIRE_RADIUS, TIRE_RADIUS, -TIRE_HALF_WIDTH),
+      edgeLine(-TIRE_RADIUS, TIRE_RADIUS, TIRE_HALF_WIDTH),
+    ],
     rail: polygon(railFace),
     top: deckSegments(railId, railPoints, thickness, pointThicknesses),
     bottom: deckSegments(railId, railPoints, thickness, pointThicknesses, 21),
@@ -167,27 +170,31 @@ function CurvedDeckFace({
     ),
   )
   return (
-    <Group matrix={matrix}>
-      <SolidFace path={segment.path} color={color} fill={fill} stroke={stroke} />
-    </Group>
+    <ProjectedFace path={segment.path} matrix={matrix} color={color} fill={fill} stroke={stroke} />
   )
 }
 
-function SolidFace({
+function ProjectedFace({
   path,
+  matrix,
   color,
   fill,
   stroke,
 }: {
   path: SkPath
+  matrix: SharedValue<AttitudeMatrix>
   color: string
-  fill: string
+  fill?: string
   stroke: number
 }) {
+  const projected = usePathValue((builder) => {
+    'worklet'
+    builder.transform(matrix.value)
+  }, path)
   return (
     <>
-      <Path path={path} color={fill} />
-      <Path path={path} color={color} style="stroke" strokeWidth={stroke} strokeJoin="round" />
+      {fill && <Path path={projected} color={fill} />}
+      <Path path={projected} color={color} style="stroke" strokeWidth={stroke} strokeJoin="round" />
     </>
   )
 }
@@ -235,7 +242,7 @@ export function BoardAttitudeIndicator({
     [railId, railPoints, thickness, pointThicknesses],
   )
   const scale = size / ATTITUDE_EXTENT
-  const stroke = 1 / scale
+  const stroke = 2 / (PixelRatio.get() * scale)
   const leftThickness = pointThicknesses?.[0] ?? thickness
   const rightThickness = pointThicknesses?.[pointThicknesses.length - 1] ?? thickness
   const railFace = useMemo(
@@ -289,20 +296,66 @@ export function BoardAttitudeIndicator({
   const endTire = useDerivedValue(() => endOnTirePose(roll.value, yaw?.value ?? 0))
   const endTireMatrix = useDerivedValue(() => endTire.value.matrix)
   const endTireOpacity = useDerivedValue(() => endTire.value.opacity)
-  const rightFrontOpacity = useDerivedValue(() =>
-    Math.max(0, Math.sin(((yaw?.value ?? 0) * Math.PI) / 180)),
-  )
-  const leftFrontOpacity = useDerivedValue(() =>
-    Math.max(0, -Math.sin(((yaw?.value ?? 0) * Math.PI) / 180)),
+  const edgeOn = useDerivedValue(() => pose.value.edgeOn)
+  const leftNear = useDerivedValue(() => (connected && (yaw?.value ?? 0) > 0 ? 0 : 1))
+  const rightNear = useDerivedValue(() => (connected && (yaw?.value ?? 0) < 0 ? 0 : 1))
+  const leftFar = useDerivedValue(() => 1 - leftNear.value)
+  const rightFar = useDerivedValue(() => 1 - rightNear.value)
+  const leftCapVisible = useDerivedValue(() => {
+    const m = leftCap.value
+    return m[0] * m[4] - m[1] * m[3] < 0 ? 1 : 0
+  })
+  const rightCapVisible = useDerivedValue(() => {
+    const m = rightCap.value
+    return m[0] * m[4] - m[1] * m[3] > 0 ? 1 : 0
+  })
+  const deckHalf = (left: boolean) => (
+    <>
+      {[true, false].map((top) => (
+        <Group key={String(top)} opacity={top ? topVisible : bottomVisible}>
+          {(top ? paths.top : paths.bottom).map((segment, index) =>
+            segment.x0 < 0 === left ? (
+              <CurvedDeckFace
+                key={index}
+                segment={segment}
+                stroke={stroke}
+                roll={roll}
+                yaw={yaw}
+                color={color}
+                fill={top ? topFill : fill}
+              />
+            ) : null,
+          )}
+        </Group>
+      ))}
+      <Group opacity={left ? leftCapVisible : rightCapVisible}>
+        <ProjectedFace
+          path={paths.cap}
+          color={color}
+          fill={fill}
+          matrix={left ? leftCap : rightCap}
+          stroke={stroke}
+        />
+      </Group>
+    </>
   )
 
   return (
     <Canvas style={{ width: size, height: size }} testID={testID}>
       <Group layer transform={[{ translateX: size / 2 }, { translateY: size / 2 }, { scale }]}>
         <Group transform={rotation}>
-          <Group matrix={farRail}>
-            <SolidFace path={paths.rail} color={color} fill={fill} stroke={stroke} />
+          <ProjectedFace
+            path={paths.rail}
+            color={color}
+            fill={fill}
+            matrix={farRail}
+            stroke={stroke}
+          />
+          <Group opacity={edgeOnOpacity}>
+            <ProjectedFace path={paths.farRailEdge} matrix={edgeOn} color={color} stroke={stroke} />
           </Group>
+          <Group opacity={leftFar}>{deckHalf(true)}</Group>
+          <Group opacity={rightFar}>{deckHalf(false)}</Group>
           <Group matrix={farTire}>
             <Path path={paths.tire} blendMode="dstOut" />
           </Group>
@@ -311,61 +364,46 @@ export function BoardAttitudeIndicator({
           </Group>
           <Group matrix={tread}>
             <Path path={paths.tread} blendMode="dstOut" />
-            <Path path={paths.treadSides} color={color} style="stroke" strokeWidth={stroke} />
           </Group>
-          <Group matrix={farTireArc}>
-            <Path path={paths.farArc} color={color} style="stroke" strokeWidth={stroke} />
+          <ProjectedFace matrix={tread} path={paths.treadSides} color={color} stroke={stroke} />
+          <ProjectedFace matrix={farTireArc} path={paths.farArc} color={color} stroke={stroke} />
+          <ProjectedFace
+            matrix={nearTire}
+            path={paths.tire}
+            color={color}
+            fill={fill}
+            stroke={stroke}
+          />
+          <Group opacity={endTireOpacity}>
+            <ProjectedFace
+              path={paths.endOnTire}
+              color={color}
+              fill={fill}
+              matrix={endTireMatrix}
+              stroke={stroke}
+            />
           </Group>
-          <Group matrix={nearTire}>
-            <Path path={paths.tire} color={fill} />
-            <Path path={paths.tire} color={color} style="stroke" strokeWidth={stroke} />
-          </Group>
-          <Group opacity={topVisible}>
-            {paths.top.map((segment, index) => (
-              <CurvedDeckFace
-                key={index}
-                segment={segment}
-                roll={roll}
-                yaw={yaw}
-                color={color}
-                fill={topFill}
-                stroke={stroke}
-              />
+          <Group opacity={edgeOnOpacity}>
+            {paths.tireEdges.map((path, i) => (
+              <ProjectedFace key={i} path={path} matrix={edgeOn} color={color} stroke={stroke} />
             ))}
           </Group>
-          <Group opacity={bottomVisible}>
-            {paths.bottom.map((segment, index) => (
-              <CurvedDeckFace
-                key={index}
-                segment={segment}
-                roll={roll}
-                yaw={yaw}
-                color={color}
-                fill={fill}
-                stroke={stroke}
-              />
-            ))}
-            <Group matrix={leftCap}>
-              <SolidFace path={paths.cap} color={color} fill={fill} stroke={stroke} />
-            </Group>
-            <Group matrix={rightCap}>
-              <SolidFace path={paths.cap} color={color} fill={fill} stroke={stroke} />
-            </Group>
-          </Group>
-          <Group matrix={nearRail}>
-            <SolidFace path={paths.rail} color={color} fill={fill} stroke={stroke} />
-          </Group>
-          <Group opacity={leftFrontOpacity} matrix={leftCap}>
-            <SolidFace path={paths.cap} color={color} fill={fill} stroke={stroke} />
-          </Group>
-          <Group opacity={rightFrontOpacity} matrix={rightCap}>
-            <SolidFace path={paths.cap} color={color} fill={fill} stroke={stroke} />
-          </Group>
-          <Group opacity={endTireOpacity} matrix={endTireMatrix}>
-            <SolidFace path={paths.endOnTire} color={color} fill={fill} stroke={stroke} />
-          </Group>
-          <Group opacity={edgeOnOpacity} matrix={tread}>
-            <Path path={paths.edgeOn} color={color} style="stroke" strokeWidth={stroke} />
+          <Group opacity={leftNear}>{deckHalf(true)}</Group>
+          <Group opacity={rightNear}>{deckHalf(false)}</Group>
+          <ProjectedFace
+            path={paths.rail}
+            color={color}
+            fill={fill}
+            matrix={nearRail}
+            stroke={stroke}
+          />
+          <Group opacity={edgeOnOpacity}>
+            <ProjectedFace
+              path={paths.nearRailEdge}
+              matrix={edgeOn}
+              color={color}
+              stroke={stroke}
+            />
           </Group>
         </Group>
       </Group>

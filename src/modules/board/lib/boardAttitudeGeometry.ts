@@ -88,18 +88,42 @@ export function boardAttitudePose(
   const nearWidth = -farWidth
   const nearTireWidth = nearSide * TIRE_HALF_WIDTH
   const farTireWidth = -nearTireWidth
+  const radiusY = Math.abs(cos)
+  const farDirectionX = -nearSide * yawSin
+  const farDirectionY = nearSide * sin
+  const normalX = radiusY * farDirectionX
+  const normalY = yawCos * farDirectionY
+  const length = Math.hypot(normalX, normalY)
+  const tangentX = length ? -normalY / length : 1
+  const tangentY = length ? normalX / length : 0
   return {
     farRail: plane(-cos, nearSide * RAIL_HALF_WIDTH * sin, yawCos, farWidth * yawSin),
     nearRail: plane(-cos, -nearSide * RAIL_HALF_WIDTH * sin, yawCos, nearWidth * yawSin),
     nearTire: plane(Math.abs(cos), nearTireY, yawCos, nearTireWidth * yawSin),
     farTire: plane(Math.abs(cos), -nearTireY, yawCos, farTireWidth * yawSin),
-    farTireArc: plane(
-      Math.abs(cos) * (nearTireY < 0 ? -1 : 1),
-      -nearTireY,
-      yawCos,
+    farTireArc: [
+      yawCos * tangentX,
+      -yawCos * tangentY,
       farTireWidth * yawSin,
-    ),
-    tread: [yawCos, yawSin, 0, 0, Math.abs(sin), 0, 0, 0, 1] as AttitudeMatrix,
+      radiusY * tangentY,
+      radiusY * tangentX,
+      -nearTireY,
+      0,
+      0,
+      1,
+    ] as AttitudeMatrix,
+    tread: [
+      yawCos * tangentX,
+      farDirectionX,
+      0,
+      radiusY * tangentY,
+      farDirectionY,
+      0,
+      0,
+      0,
+      1,
+    ] as AttitudeMatrix,
+    edgeOn: [yawCos, yawSin, 0, 0, -sin, 0, 0, 0, 1] as AttitudeMatrix,
     top: [yawCos, yawSin, 0, 0, -sin, -(railThickness / 2) * cos, 0, 0, 1] as AttitudeMatrix,
     bottom: [yawCos, yawSin, 0, 0, -sin, (railThickness / 2) * cos, 0, 0, 1] as AttitudeMatrix,
     rightCap: [
