@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { Pressable, StyleSheet, View, type TextStyle } from 'react-native'
+import { useSharedValue } from 'react-native-reanimated'
 import {
   ClockIcon,
   EngineIcon,
@@ -77,7 +79,13 @@ function MetaItem({
   )
 }
 
-function StaleMeta({ board }: { board: Board }) {
+function SavedOdometerCounter({ meters }: { meters: number }) {
+  const value = useSharedValue<number | null>(meters)
+  useEffect(() => value.set(meters), [meters, value])
+  return <OdometerCounter meters={value} />
+}
+
+function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean }) {
   const { distanceUnit } = useUserPreferences()
   if (!board.link) {
     return <MetaItem icon={LinkBreakIcon} color={theme.neutral.textDim} text="Not linked" />
@@ -88,7 +96,8 @@ function StaleMeta({ board }: { board: Board }) {
   const battVisual = battery ? batteryVisual(battery.percent / 100) : null
   return (
     <View style={styles.metaItems}>
-      {odometer && (
+      {odometer && counter && <SavedOdometerCounter meters={odometer.meters} />}
+      {odometer && !counter && (
         <MetaItem
           icon={GaugeIcon}
           color={theme.palette.purple.color}
@@ -115,7 +124,7 @@ function StaleMeta({ board }: { board: Board }) {
 
 function ActiveMeta({ board, live }: { board: Board; live: boolean }) {
   const liveColor = useResolvedColor(theme.status.success.color)
-  if (!live) return <StaleMeta board={board} />
+  if (!live) return <StaleMeta board={board} counter />
   return (
     <View style={styles.metaItems}>
       <OdometerCounter meters={liveTelemetryRuntime.values.odometerM} />
