@@ -45,6 +45,7 @@ Working rules and tooling recipes. `AGENTS.md` holds the rules that always apply
 - [agents/mapbox-patches.md](./agents/mapbox-patches.md) — Mapbox dependency patches, direct camera/marker layers, background camera-loop traps
 - [agents/native-sync.md](./agents/native-sync.md) — keeping generated `ios/`, `android/`, Pods, and SwiftPM in sync
 - [agents/watch-emulators.md](./agents/watch-emulators.md) — `android:up`: phone + Wear emulators paired and mirroring, failures and fixes
+- [agents/virtual-board.md](./agents/virtual-board.md) — `virtual`: Virtual Board server, web control page, gamepad, fault scenarios, app link; `virtual:cli`: drive it from a shell
 - [agents/ios-profiling.md](./agents/ios-profiling.md) — headless Instruments on a real device: record, export, parse
 - [agents/clerk-auth.md](./agents/clerk-auth.md) — Clerk production auth setup, Device Token rules, Android email-link debugging
 - [agents/issue-tracker.md](./agents/issue-tracker.md) — issues, PRDs, triage vocabulary, and labels on GitHub

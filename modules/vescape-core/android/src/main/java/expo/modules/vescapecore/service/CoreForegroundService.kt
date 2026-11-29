@@ -7,6 +7,7 @@ import expo.modules.vescapecore.weather.WeatherAlertLine
 import expo.modules.vescapecore.connection.BoardTransport
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.replay.SimulatedBoard
+import expo.modules.vescapecore.virtualboard.VirtualBoardSpec
 import expo.modules.vescapecore.notification.NotificationController
 import expo.modules.vescapecore.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.config.BoardConfigValues
@@ -81,6 +82,7 @@ internal data class SessionConfig(
     val telemetryRecordingEnabled: Boolean,
     val autoReconnect: Boolean = false,
     val replay: ReplaySpec? = null,
+    val virtualBoard: VirtualBoardSpec? = null,
 )
 
 /**

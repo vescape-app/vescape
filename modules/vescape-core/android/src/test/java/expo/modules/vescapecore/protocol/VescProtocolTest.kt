@@ -200,6 +200,19 @@ class VescProtocolTest {
   }
 
   @Test
+  fun reassemblerResyncsWhenCorruptFrameHidesOversizedHeader() {
+    val payload = byteArrayOf(COMM_CUSTOM_APP_DATA.toByte(), REFLOAT_MAGIC.toByte(), REFLOAT_GET_ALLDATA.toByte(), 2)
+    val corrupt = VescPacketCodec.encode(byteArrayOf(COMM_CUSTOM_APP_DATA.toByte(), 0x03, 0x7f.toByte(), 0x00))
+    corrupt[corrupt.size - 3] = (corrupt[corrupt.size - 3].toInt() xor 0xff).toByte()
+    val reassembler = VescPacketReassembler()
+
+    val packets = reassembler.feed(corrupt + VescPacketCodec.encode(payload))
+
+    assertEquals(1, packets.size)
+    assertArrayEquals(payload, packets.single())
+  }
+
+  @Test
   fun parsesNormalRefloatTelemetryPayload() {
     val payload = ByteArray(42)
     payload[0] = COMM_CUSTOM_APP_DATA.toByte()

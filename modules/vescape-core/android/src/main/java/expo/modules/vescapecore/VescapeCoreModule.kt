@@ -46,6 +46,9 @@ import expo.modules.vescapecore.recording.StorageOutageEventBridge
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.replay.ReplayRecordings
 import expo.modules.vescapecore.replay.SimulatedBoard
+import expo.modules.vescapecore.replay.RecordedHardware
+import expo.modules.vescapecore.virtualboard.VirtualBoardSpec
+import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
 import expo.modules.vescapecore.service.ReplaySpec
@@ -759,22 +762,7 @@ class VescapeCoreModule : Module() {
         }
       }
     }
-    AsyncFunction("startDebugReplay") { name: String, options: Map<String, Any?>?, promise: Promise ->
-      CoroutineScope(Dispatchers.IO).launch {
-        try {
-          startDebugReplay(name, options, promise)
-        } catch (e: Exception) {
-          promise.reject("ERR_START_DEBUG_REPLAY", e.message, e)
-        }
-      }
-    }
-    AsyncFunction("stopDebugReplay") { promise: Promise ->
-      CoreForegroundService.stopBoardSession(context.applicationContext) { promise.resolve(null) }
-    }
-    Function("getDebugReplayState") { debugReplayStateMap {} }
-    Function("setDebugReplayPaused") { paused: Boolean -> debugReplayStateMap { it.setPaused(paused) } }
-    Function("setDebugReplayLoop") { loop: Boolean -> debugReplayStateMap { it.setLoop(loop) } }
-    Function("dropDebugReplayLink") { debugReplayStateMap { it.dropLink() } }
+    registerDevSessions()
     Function("reportUiError") { message: String, source: String?, stack: String? ->
       DiagnosticReporter.get(context.applicationContext).capture(
         "ui_error",
@@ -1851,6 +1839,34 @@ class VescapeCoreModule : Module() {
     }
   }
 
+  private fun ModuleDefinitionBuilder.registerDevSessions() {
+    AsyncFunction("startDebugReplay") { name: String, options: Map<String, Any?>?, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          startDebugReplay(name, options, promise)
+        } catch (e: Exception) {
+          promise.reject("ERR_START_DEBUG_REPLAY", e.message, e)
+        }
+      }
+    }
+    AsyncFunction("startVirtualBoard") { options: Map<String, Any?>, promise: Promise ->
+      CoroutineScope(Dispatchers.IO).launch {
+        try {
+          startVirtualBoard(options, promise)
+        } catch (e: Exception) {
+          promise.reject("ERR_START_VIRTUAL_BOARD", e.message, e)
+        }
+      }
+    }
+    AsyncFunction("stopDebugReplay") { promise: Promise ->
+      CoreForegroundService.stopBoardSession(context.applicationContext) { promise.resolve(null) }
+    }
+    Function("getDebugReplayState") { debugReplayStateMap {} }
+    Function("setDebugReplayPaused") { paused: Boolean -> debugReplayStateMap { it.setPaused(paused) } }
+    Function("setDebugReplayLoop") { loop: Boolean -> debugReplayStateMap { it.setLoop(loop) } }
+    Function("dropDebugReplayLink") { debugReplayStateMap { it.dropLink() } }
+  }
+
   private fun ModuleDefinitionBuilder.registerMySounds() {
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `mySounds`
     AsyncFunction("mySounds") { MySounds.state(context.applicationContext) }
@@ -2131,6 +2147,50 @@ class VescapeCoreModule : Module() {
           loop = options?.get("loop") as? Boolean ?: false,
         ),
       )
+    CoreForegroundService.startBoardSession(
+      appCtx,
+      config,
+      onSuccess = { promise.resolve(null) },
+      onError = { code, message -> promise.reject(code, message, null) },
+    )
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startVirtualBoard`
+   * @parity /modules/vescape-core/src/index.ts `VirtualBoardOptions`
+   */
+  private suspend fun startVirtualBoard(options: Map<String, Any?>, promise: Promise) {
+    if (!VirtualBoards.AVAILABLE) {
+      promise.reject("ERR_UNSUPPORTED", "Virtual Board is only available in debug builds", null)
+      return
+    }
+    val appCtx = context.applicationContext
+    val boardId = AppDataRepository.get(appCtx).getTypedSettings().selectedBoardId
+    if (boardId == null) {
+      promise.reject("ERR_NO_BOARD", "Virtual Board runs as the selected Board: select one first", null)
+      return
+    }
+    val url = options["url"] as? String
+    val token = options["token"] as? String
+    val hardware = options["hardware"] as? Map<*, *>
+    val transport = BoardTransport.fromBridge(hardware?.get("transport"))
+    if (url == null || token == null || hardware == null || transport == null) {
+      promise.reject("ERR_INVALID_ARGS", "Virtual Board needs url, token and hardware with a transport", null)
+      return
+    }
+    val config = buildSessionConfig(
+      appCtx,
+      boardId,
+      recordingEnabled = false,
+      hardware = RecordedHardware(
+        deviceId = hardware["deviceId"] as? String,
+        transport = transport,
+        firmware = hardware["firmware"] as? String,
+        refloatVersion = hardware["refloatVersion"] as? String,
+        hasBms = hardware["hasBms"] as? Boolean ?: false,
+        pollIntervalMs = (hardware["pollIntervalMs"] as? Number)?.toLong(),
+      ),
+    ).copy(virtualBoard = VirtualBoardSpec(url = url, token = token))
     CoreForegroundService.startBoardSession(
       appCtx,
       config,

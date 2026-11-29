@@ -271,6 +271,8 @@ internal object VescPacketCodec {
     }
 }
 
+private const val VESC_MAX_PAYLOAD_BYTES = 512
+
 internal class VescPacketReassembler {
     private val buffer = ArrayList<Byte>()
 
@@ -293,6 +295,10 @@ internal class VescPacketReassembler {
                 buffer[1].toInt() and 0xff
             } else {
                 ((buffer[1].toInt() and 0xff) shl 8) or (buffer[2].toInt() and 0xff)
+            }
+            if (len == 0 || len > VESC_MAX_PAYLOAD_BYTES) {
+                buffer.removeAt(0)
+                continue
             }
             val total = headerLen + len + 3
             if (buffer.size < total) break
