@@ -11,7 +11,7 @@ import { theme } from '@/constants/theme'
 const BOARD_TOP_SPEED_MIN = 5
 const BOARD_TOP_SPEED_MAX = 150
 
-export function BoardTopSpeedCard({
+export function BoardTopSpeedRow({
   value,
   onChange,
 }: {
@@ -32,24 +32,36 @@ export function BoardTopSpeedCard({
   }
 
   return (
+    <SettingsRow
+      icon={SpeedometerIcon}
+      iconColor={theme.palette.orange.color}
+      label="Board top speed"
+      hint="Fastest you consider yourself capable of riding this board. Scales speed gauges and alerts"
+      right={
+        <Stepper
+          value={speedFromKmh(value, distanceUnit)}
+          formatValue={(v) => Number(v.toFixed(1)).toString()}
+          unit={speedUnit(distanceUnit)}
+          min={speedFromKmh(BOARD_TOP_SPEED_MIN, distanceUnit)}
+          max={speedFromKmh(BOARD_TOP_SPEED_MAX, distanceUnit)}
+          step={(v, direction) => stepDelta(v, direction, 5)}
+          onChange={setTopSpeed}
+        />
+      }
+    />
+  )
+}
+
+export function BoardTopSpeedCard({
+  value,
+  onChange,
+}: {
+  value: number
+  onChange: (kmh: number) => void
+}) {
+  return (
     <SettingsCard>
-      <SettingsRow
-        icon={SpeedometerIcon}
-        iconColor={theme.palette.orange.color}
-        label="Board top speed"
-        hint="Fastest you consider yourself capable of riding this board. Scales speed gauges and alerts"
-        right={
-          <Stepper
-            value={speedFromKmh(value, distanceUnit)}
-            formatValue={(v) => Number(v.toFixed(1)).toString()}
-            unit={speedUnit(distanceUnit)}
-            min={speedFromKmh(BOARD_TOP_SPEED_MIN, distanceUnit)}
-            max={speedFromKmh(BOARD_TOP_SPEED_MAX, distanceUnit)}
-            step={(v, direction) => stepDelta(v, direction, 5)}
-            onChange={setTopSpeed}
-          />
-        }
-      />
+      <BoardTopSpeedRow value={value} onChange={onChange} />
     </SettingsCard>
   )
 }

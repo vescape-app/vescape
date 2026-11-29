@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.neutral.border,
     borderRadius: 12,
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: theme.neutral.surfaceDeep,
   },
   name: { flex: 1, fontSize: 15, fontWeight: '700', color: theme.neutral.textPrimary },
   back: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },

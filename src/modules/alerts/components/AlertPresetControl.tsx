@@ -438,6 +438,7 @@ const styles = StyleSheet.create({
     height: 28,
     paddingHorizontal: 10,
     flexShrink: 0,
+    marginLeft: 'auto',
   },
   slider: {
     flexDirection: 'row',

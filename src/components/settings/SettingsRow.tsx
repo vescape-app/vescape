@@ -15,6 +15,7 @@ export interface SettingsRowProps {
   label: string
   hint?: string
   focusId?: string
+  testID?: string
   onPress?: () => void
   right?: ReactNode
   children?: ReactNode
@@ -27,6 +28,7 @@ export function SettingsRow({
   label,
   hint,
   focusId,
+  testID,
   onPress,
   right,
   children,
@@ -65,6 +67,7 @@ export function SettingsRow({
             pressed && { backgroundColor: neutral.surface },
           ]}
           onPress={onPress}
+          testID={testID}
         >
           {content}
           {children}
@@ -79,6 +82,7 @@ export function SettingsRow({
       onLayout={onLayout}
       collapsable={false}
       style={[styles.container, highlightBg]}
+      testID={testID}
     >
       {content}
       {children}

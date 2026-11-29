@@ -1,8 +1,5 @@
-import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { draftAlertPreview } from '@/modules/alerts/lib/draftAlertPreview'
 import { useMemo } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Text } from '@/components/base/Text'
 import {
   ArrowLeftIcon,
   BatteryFullIcon,
@@ -10,13 +7,18 @@ import {
   BluetoothIcon,
   CheckCircleIcon,
   TextTIcon,
-  type Icon,
 } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
-import { theme, type ThemeColor } from '@/constants/theme'
-import { ALERT_PRESET_METRICS, type AlertPresetMetric } from '@/modules/alerts/lib/alertPresets'
+import { Text } from '@/components/base/Text'
+import { SettingsCard } from '@/components/settings/SettingsCard'
+import { SettingsRow } from '@/components/settings/SettingsRow'
+import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
+import { theme } from '@/constants/theme'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useAlertPresetFormat } from '@/modules/alerts/hooks/useAlertPresetFormat'
+import { ALERT_PRESET_METRICS, type AlertPresetMetric } from '@/modules/alerts/lib/alertPresets'
+import { draftAlertPreview } from '@/modules/alerts/lib/draftAlertPreview'
 import { WizardStepLayout } from '@/modules/board/components/add-board-wizard/WizardStepLayout'
 import { ALERT_METRIC_META } from '@/modules/board/components/add-board-wizard/alertMetricMeta'
 import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
@@ -67,6 +69,7 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
           <Button
             style={styles.action}
             label="Save"
+            variant="accent"
             icon={CheckCircleIcon}
             iconPosition="right"
             onPress={() => void wizard.save()}
@@ -76,92 +79,66 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
         </View>
       }
     >
-      <View style={styles.card}>
-        <ConfirmRow
+      <SettingsCard>
+        <SettingsRow
           icon={BluetoothIcon}
           iconColor={theme.palette.sky.color}
           label="Board Link"
-          value={
+          hint={
             wizard.draftLink
               ? `${wizard.bleName || wizard.bleId} · ${formatBoardTransport(wizard.draftLink.transport)}${formatBmsSuffix(wizard.draftLink.hasBms)}`
               : 'Offline (not linked)'
           }
         />
-        <View style={styles.divider} />
-        <ConfirmRow
+        <SettingsRow
           icon={TextTIcon}
           iconColor={theme.palette.orange.color}
           label="Name"
-          value={wizard.name.trim() || 'Unnamed board'}
+          hint={wizard.name.trim() || 'Unnamed board'}
         />
         {wizard.description.trim() ? (
-          <>
-            <View style={styles.divider} />
-            <ConfirmRow
-              icon={TextTIcon}
-              iconColor={theme.palette.orange.color}
-              label="Description"
-              value={wizard.description.trim()}
-            />
-          </>
+          <SettingsRow
+            icon={TextTIcon}
+            iconColor={theme.palette.orange.color}
+            label="Description"
+            hint={wizard.description.trim()}
+          />
         ) : null}
-        <View style={styles.divider} />
-        <ConfirmRow
+        <SettingsRow
           icon={BatteryFullIcon}
           iconColor={theme.palette.green.color}
           label={wizard.batterySummary.title}
-          value={wizard.batterySummary.value}
+          hint={wizard.batterySummary.value}
         />
-      </View>
+      </SettingsCard>
 
-      <Text style={styles.sectionTitle}>Alerts</Text>
+      <SettingsSectionTitle>Alerts</SettingsSectionTitle>
       {previewErrors.map((error) => (
         <Text key={error} style={{ color: theme.status.error.color }}>
           {error}
         </Text>
       ))}
-      <View style={styles.card}>
+      <SettingsCard>
         {alertSummaries.length === 0 ? (
-          <ConfirmRow
+          <SettingsRow
             icon={BellRingingIcon}
             iconColor={theme.palette.amber.color}
             label="Alerts"
-            value={previewErrors.length ? 'Preview unavailable' : 'All off'}
+            hint={previewErrors.length ? 'Preview unavailable' : 'All off'}
           />
         ) : (
-          alertSummaries.map(({ metric, summary }, index) => (
-            <View key={metric}>
-              {index > 0 ? <View style={styles.divider} /> : null}
-              <ConfirmRow
-                icon={ALERT_METRIC_META[metric].icon}
-                iconColor={theme.palette.amber.color}
-                label={ALERT_METRIC_META[metric].name}
-                value={summary}
-              />
-            </View>
+          alertSummaries.map(({ metric, summary }) => (
+            <SettingsRow
+              key={metric}
+              icon={ALERT_METRIC_META[metric].icon}
+              iconColor={theme.palette.amber.color}
+              label={ALERT_METRIC_META[metric].name}
+              hint={summary}
+            />
           ))
         )}
-      </View>
+      </SettingsCard>
     </WizardStepLayout>
-  )
-}
-
-interface ConfirmRowProps {
-  icon: Icon
-  iconColor: ThemeColor
-  label: string
-  value: string
-}
-
-function ConfirmRow({ icon: IconComponent, iconColor, label, value }: ConfirmRowProps) {
-  return (
-    <View style={styles.row}>
-      <IconComponent size={16} color={iconColor} weight="duotone" />
-      <View style={styles.rowText}>
-        <Text style={styles.label}>{label}</Text>
-        <Text style={styles.value}>{value}</Text>
-      </View>
-    </View>
   )
 }
 
@@ -172,47 +149,5 @@ const styles = StyleSheet.create({
   },
   action: {
     flex: 1,
-  },
-  card: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-    paddingVertical: 4,
-  },
-  sectionTitle: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginTop: 4,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-  },
-  rowText: {
-    flex: 1,
-    gap: 1,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: theme.neutral.border,
-    marginLeft: 42,
-  },
-  label: {
-    color: theme.neutral.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-  value: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '600',
   },
 })

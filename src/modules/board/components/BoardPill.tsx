@@ -37,6 +37,14 @@ interface BoardPillProps {
   accessory?: BoardPillAccessory
 }
 
+export function boardStatusDotColor(bleStatus: string | null | undefined): ThemeColor {
+  return bleStatus === 'connected'
+    ? theme.palette.green.color
+    : bleStatus === 'error'
+      ? theme.status.error.color
+      : theme.control.textMuted
+}
+
 export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
   {
     maxWidth,
@@ -58,12 +66,7 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
     bleStatus === 'reconnecting' ||
     bleStatus === 'rescanning' ||
     bleStatus === 'waiting_for_telemetry'
-  const statusColor =
-    bleStatus === 'connected'
-      ? theme.palette.green.color
-      : bleStatus === 'error'
-        ? theme.status.error.color
-        : theme.control.textMuted
+  const statusColor = boardStatusDotColor(bleStatus)
 
   return (
     <View ref={ref} collapsable={false} style={[styles.pill, { maxWidth }]}>
