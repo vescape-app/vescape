@@ -202,6 +202,11 @@ describe('ride model', () => {
     expect(ride.mounted).toBe(false)
   })
 
+  test('the BMS reports no charger on the charge port', () => {
+    const chargePortV = new DataView(new RideModel(profile).bms().buffer).getInt32(5) / 1e6
+    expect(chargePortV).toBe(0)
+  })
+
   test('a weak cell sags further under load', () => {
     const ride = new RideModel(profile)
     Object.assign(ride.overrides, { weakCell: 3, weakCellSagMv: 150 })

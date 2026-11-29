@@ -477,7 +477,7 @@ export class RideModel {
     payload[0] = COMM_BMS_GET_VALUES
     let o = 1
     putInt32(payload, o, total * 1e6)
-    putInt32(payload, (o += 4), this.settings.cells * 4.2 * 1e6)
+    putInt32(payload, (o += 4), 0)
     putInt32(payload, (o += 4), -this.batteryCurrentA * 1e6)
     putInt32(payload, (o += 4), -this.batteryCurrentA * 1e6)
     putInt32(payload, (o += 4), (1 - this.soc) * this.settings.capacityAh * 1e3)
