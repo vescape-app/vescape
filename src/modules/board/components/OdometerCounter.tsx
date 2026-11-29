@@ -18,13 +18,18 @@ import { rideDistanceFromMeters, rideDistanceUnit } from '@/helpers/units'
 import { odometerWheelPosition } from '@/modules/board/lib/odometerWheels'
 
 const DECIMALS = 2
-const WHEEL_COUNT = 5 + DECIMALS
+const MIN_INTEGER_WHEELS = 4
 const DIGIT_HEIGHT = 18
 const DIGIT_WIDTH = 12
 const ROLL_MS = 220
 const SNAP_STEPS = 50
 const STRIP_DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0]
-const WHEELS = Array.from({ length: WHEEL_COUNT }, (_, i) => WHEEL_COUNT - 1 - i)
+
+function wheelCountFor(steps: number): number {
+  'worklet'
+  const whole = Math.floor(steps / 10 ** DECIMALS)
+  return DECIMALS + Math.max(MIN_INTEGER_WHEELS, String(whole).length)
+}
 
 function OdometerWheel({
   steps,
@@ -63,12 +68,17 @@ export function OdometerCounter({ meters }: { meters: SharedValue<number | null>
   const neutral = useResolvedNeutralColors()
   const stepsPerMeter = rideDistanceFromMeters(10 ** DECIMALS, distanceUnit)
   const steps = useSharedValue(0)
-  const [available, setAvailable] = useState(false)
+  const shownWheelCount = useSharedValue(0)
+  const [wheelCount, setWheelCount] = useState(0)
 
   useAnimatedReaction(
     () => (meters.value == null ? null : meters.value * stepsPerMeter),
     (next, previous) => {
-      if ((next == null) !== (previous == null)) scheduleOnRN(setAvailable, next != null)
+      const count = next == null ? 0 : wheelCountFor(next)
+      if (count !== shownWheelCount.value) {
+        shownWheelCount.set(count)
+        scheduleOnRN(setWheelCount, count)
+      }
       if (next == null) return
       const delta = next - steps.value
       steps.set(
@@ -80,7 +90,8 @@ export function OdometerCounter({ meters }: { meters: SharedValue<number | null>
     [stepsPerMeter],
   )
 
-  if (!available) return null
+  if (wheelCount === 0) return null
+  const wheels = Array.from({ length: wheelCount }, (_, i) => wheelCount - 1 - i)
   return (
     <View style={styles.row} accessibilityRole="text" accessibilityLabel="Board odometer">
       <View
@@ -92,7 +103,7 @@ export function OdometerCounter({ meters }: { meters: SharedValue<number | null>
           },
         ]}
       >
-        {WHEELS.map((wheel) => (
+        {wheels.map((wheel) => (
           <Fragment key={wheel}>
             <OdometerWheel
               steps={steps}
@@ -144,7 +155,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     fontFamily: theme.mono('700'),
     fontSize: 13,
-    color: theme.palette.purple.text,
+    color: theme.neutral.textSecondary,
   },
   digit: {
     height: DIGIT_HEIGHT,
@@ -155,7 +166,7 @@ const styles = StyleSheet.create({
     color: theme.neutral.textPrimary,
   },
   decimal: {
-    color: theme.palette.purple.text,
+    color: theme.neutral.textSecondary,
   },
   unit: {
     color: theme.neutral.textMuted,

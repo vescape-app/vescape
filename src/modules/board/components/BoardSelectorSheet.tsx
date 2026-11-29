@@ -28,6 +28,7 @@ import { fmtTimeAgo } from '@/helpers/format'
 import { formatDistanceMeters } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { batteryVisual } from '@/modules/board/lib/batteryVisual'
+import { railColorOption } from '@/modules/board/lib/railColor'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
@@ -79,6 +80,10 @@ function MetaItem({
   )
 }
 
+function boardAccent(board: Board): ThemeColor {
+  return railColorOption(board.personalization?.railColorId).value
+}
+
 function SavedOdometerCounter({ meters }: { meters: number }) {
   const value = useSharedValue<number | null>(meters)
   useEffect(() => value.set(meters), [meters, value])
@@ -100,7 +105,7 @@ function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean
       {odometer && !counter && (
         <MetaItem
           icon={GaugeIcon}
-          color={theme.palette.purple.color}
+          color={boardAccent(board)}
           text={formatDistanceMeters(odometer.meters, distanceUnit)}
           textStyle={styles.metaValue}
         />
