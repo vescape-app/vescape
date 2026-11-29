@@ -1,9 +1,11 @@
 import type { StoreApi } from 'zustand'
 import {
   deleteProfile as nativeDeleteProfile,
+  ensureDefaultTuneProfile as nativeEnsureDefaultTuneProfile,
   getTuneProfile as nativeGetTuneProfile,
   getTuneProfiles as nativeGetTuneProfiles,
   copyProfileToBoard as nativeCopyProfileToBoard,
+  type BoardConfigValues,
 } from 'vescape-core'
 
 import { errorMessage } from '@/helpers/error'
@@ -12,9 +14,11 @@ import {
   DEFAULT_TUNE_PROFILE_COLOR,
   DEFAULT_TUNE_PROFILE_ICON,
 } from '@/modules/tune/lib/profileMetadata'
+import { tuneCompatibilityVersion } from '@/modules/tune/lib/tuneCompatibility'
 import {
   boardDiff,
   createNativeProfileWithMetadata,
+  fieldsFromBoardConfig,
   isCompatibleProfile,
   renameNativeProfileWithMetadata,
   schemaFieldMap,
@@ -28,6 +32,38 @@ import {
 } from '@/modules/tune/store/tuneProfileStoreTypes'
 
 let profileLoadRequestId = 0
+
+function matchingBoardConfig(
+  boardConfig: BoardConfigValues | null,
+  boardId: string,
+  refloatBaseVersion: string | null,
+): BoardConfigValues | null {
+  if (!boardConfig) return null
+  if (boardConfig.boardId != null && boardConfig.boardId !== boardId) return null
+  const requestedCompat = tuneCompatibilityVersion(refloatBaseVersion)
+  const configCompat = tuneCompatibilityVersion(boardConfig.refloatBaseVersion)
+  if (requestedCompat != null && configCompat != null && requestedCompat !== configCompat) {
+    return null
+  }
+  return boardConfig
+}
+
+async function resolveBoardConfigForCreate(
+  boardId: string,
+  refloatBaseVersion: string,
+): Promise<BoardConfigValues | null> {
+  const store = useBoardConfigValuesStore.getState()
+  const immediate =
+    matchingBoardConfig(store.values, boardId, refloatBaseVersion) ??
+    matchingBoardConfig(store.lastKnown, boardId, refloatBaseVersion)
+  if (immediate) return immediate
+  await store.loadLastKnown(boardId)
+  return matchingBoardConfig(
+    useBoardConfigValuesStore.getState().lastKnown,
+    boardId,
+    refloatBaseVersion,
+  )
+}
 
 type TuneProfileLibrarySlice = TuneProfileState &
   Pick<
@@ -73,6 +109,20 @@ export const createTuneProfileLibrarySlice: SliceFactory = (set, get) => ({
           }
         : {}),
     })
+    if (tuneCompatibilityVersion(refloatBaseVersion) == null) {
+      set({
+        profiles: [],
+        activeProfile: null,
+        draftFields: {},
+        hasDirtyFields: false,
+        pendingBoardChangeset: null,
+        boardDiff: [],
+        hasBoardDiff: false,
+        loading: false,
+        error: null,
+      })
+      return []
+    }
     try {
       const loadedProfiles = (await nativeGetTuneProfiles(boardId, refloatBaseVersion)).map(
         withDefaultMetadata,
@@ -84,9 +134,22 @@ export const createTuneProfileLibrarySlice: SliceFactory = (set, get) => ({
       ) {
         return get().profiles
       }
-      const profiles = loadedProfiles.filter((profile) =>
+      let profiles = loadedProfiles.filter((profile) =>
         isCompatibleProfile(profile, boardId, refloatBaseVersion),
       )
+      if (profiles.length === 0 && refloatBaseVersion != null) {
+        const seeded = await nativeEnsureDefaultTuneProfile(boardId, refloatBaseVersion)
+        if (
+          requestId !== profileLoadRequestId ||
+          get().activeBoardId !== boardId ||
+          get().refloatBaseVersion !== refloatBaseVersion
+        ) {
+          return get().profiles
+        }
+        if (seeded) {
+          profiles = [withDefaultMetadata(seeded)]
+        }
+      }
       const activeProfile =
         currentActive && isCompatibleProfile(currentActive, boardId, refloatBaseVersion)
           ? (profiles.find((profile) => profile.id === currentActive.id) ?? profiles[0] ?? null)
@@ -210,13 +273,20 @@ export const createTuneProfileLibrarySlice: SliceFactory = (set, get) => ({
   async createProfile(name, icon, color, cloneFromProfileId) {
     const state = get()
     if (!state.activeBoardId || !state.refloatBaseVersion) return null
-    const sourceFields = cloneFromProfileId
+    let sourceFields = cloneFromProfileId
       ? (state.profiles.find(
           (p) =>
             p.id === cloneFromProfileId &&
             isCompatibleProfile(p, state.activeBoardId, state.refloatBaseVersion),
         )?.fields ?? {})
       : state.boardFields
+    if (!cloneFromProfileId && Object.keys(sourceFields).length === 0) {
+      const cachedConfig = await resolveBoardConfigForCreate(
+        state.activeBoardId,
+        state.refloatBaseVersion,
+      )
+      sourceFields = fieldsFromBoardConfig(cachedConfig)
+    }
     set({ error: null })
     try {
       const profile = await createNativeProfileWithMetadata(

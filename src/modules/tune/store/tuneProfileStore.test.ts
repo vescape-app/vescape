@@ -45,6 +45,9 @@ const boardSnapshot: BoardConfigValues = {
 }
 
 const getTuneProfiles = mock(async (_boardId: string) => [profile])
+const ensureDefaultTuneProfile = mock(
+  async (_boardId: string, _refloatBaseVersion: string): Promise<TuneProfile | null> => null,
+)
 const getTuneProfile = mock(async () => profile)
 const saveProfile = mock(async (_profileId: string, fields: TuneProfile['fields']) => ({
   ...profile,
@@ -57,10 +60,14 @@ const deleteProfile = mock(async () => {})
 const copyProfileToBoard = mock(async () => profile)
 const applyBoardConfigChangeset = mock(async () => boardSnapshot)
 const pushProfileToBoard = mock(async () => boardSnapshot)
+const getLastKnownBoardConfigValues = mock(
+  async (_boardId: string): Promise<BoardConfigValues | null> => null,
+)
 
 const vescBleMock = {
   ...actualVescapeCore,
   getTuneProfiles,
+  ensureDefaultTuneProfile,
   getTuneProfile,
   saveProfile,
   createProfile,
@@ -69,6 +76,7 @@ const vescBleMock = {
   copyProfileToBoard,
   applyBoardConfigChangeset,
   pushProfileToBoard,
+  getLastKnownBoardConfigValues,
 }
 
 mock.module('vescape-core', () => vescBleMock)
@@ -77,6 +85,8 @@ mock.module('../../modules/vescape-core/src/index', () => vescBleMock)
 beforeEach(async () => {
   getTuneProfiles.mockClear()
   getTuneProfiles.mockImplementation(async (_boardId: string) => [profile])
+  ensureDefaultTuneProfile.mockClear()
+  ensureDefaultTuneProfile.mockImplementation(async () => null)
   getTuneProfile.mockClear()
   saveProfile.mockClear()
   createProfile.mockClear()
@@ -87,10 +97,14 @@ beforeEach(async () => {
   applyBoardConfigChangeset.mockImplementation(async () => boardSnapshot)
   pushProfileToBoard.mockClear()
   pushProfileToBoard.mockImplementation(async () => boardSnapshot)
+  getLastKnownBoardConfigValues.mockClear()
+  getLastKnownBoardConfigValues.mockImplementation(async () => null)
   const { useBleStore } = await import('@/modules/board/store/bleStore')
+  const { useBoardConfigValuesStore } = await import('@/modules/board/store/boardConfigValuesStore')
   const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
   const { useTuneSnapshotStore } = await import('@/modules/tune/store/tuneSnapshotStore')
   useBleStore.setState({ linkIntegrity: 'trusted' })
+  useBoardConfigValuesStore.setState({ values: null, lastKnown: null, error: null })
   useTuneProfileStore.setState({
     profiles: [],
     activeProfile: null,
@@ -552,43 +566,40 @@ test('wire-precision comparison distinguishes ki below 3 decimals and collapses 
   expect(sameFieldValue('turntilt_start_erpm', 1000, 1001, schemaFields)).toBe(false)
 })
 
-test('falls back to legacy native profile calls when the dev client has the old bridge', async () => {
+test('delegates to native ensureDefaultTuneProfile when no compatible profiles exist', async () => {
   const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
-  const legacyCreated = {
-    ...profile,
-    id: 'profile-legacy',
-    name: 'Trail',
-    icon: undefined,
-    color: undefined,
-  } as unknown as TuneProfile
-  const legacyRenamed = {
-    ...legacyCreated,
-    name: 'Trail 2',
-  }
+  getTuneProfiles.mockImplementation(async () => [])
+  ensureDefaultTuneProfile.mockImplementation(async () => profile)
 
-  createProfile.mockImplementation(async (...args: unknown[]) => {
-    if (args.length > 3) throw new Error('Expected 3 arguments')
-    return legacyCreated
-  })
-  renameProfile.mockImplementation(async (...args: unknown[]) => {
-    if (args.length > 2) throw new Error('Expected 2 arguments')
-    return legacyRenamed as TuneProfile
-  })
+  const loaded = await useTuneProfileStore.getState().loadProfiles('board-1', '1.3.0')
 
-  await useTuneProfileStore.getState().loadProfiles('board-1', '1.3.0')
-  const created = await useTuneProfileStore.getState().createProfile('Trail', 'mountains', 'green')
+  expect(ensureDefaultTuneProfile).toHaveBeenCalledTimes(1)
+  expect(ensureDefaultTuneProfile).toHaveBeenCalledWith('board-1', '1.3.0')
+  expect(loaded).toHaveLength(1)
+  expect(useTuneProfileStore.getState().activeProfile?.name).toBe('Main')
+})
 
-  expect(created?.id).toBe('profile-legacy')
-  expect(created?.icon).toBe('mountains')
-  expect(created?.color).toBe('green')
+test('returns empty without querying or seeding when refloatBaseVersion is unknown', async () => {
+  const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
 
-  const renamed = await useTuneProfileStore
-    .getState()
-    .renameProfile('profile-legacy', 'Trail 2', 'rocket-launch', 'orange')
+  const loaded = await useTuneProfileStore.getState().loadProfiles('board-1', null)
 
-  expect(renamed?.name).toBe('Trail 2')
-  expect(renamed?.icon).toBe('rocket-launch')
-  expect(renamed?.color).toBe('orange')
+  expect(getTuneProfiles).not.toHaveBeenCalled()
+  expect(ensureDefaultTuneProfile).not.toHaveBeenCalled()
+  expect(loaded).toEqual([])
+  expect(useTuneProfileStore.getState().activeProfile).toBeNull()
+})
+
+test('leaves profiles empty when native ensureDefaultTuneProfile finds no stored config', async () => {
+  const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
+  getTuneProfiles.mockImplementation(async () => [])
+  ensureDefaultTuneProfile.mockImplementation(async () => null)
+
+  const loaded = await useTuneProfileStore.getState().loadProfiles('board-1', '1.3.0')
+
+  expect(ensureDefaultTuneProfile).toHaveBeenCalledTimes(1)
+  expect(loaded).toEqual([])
+  expect(useTuneProfileStore.getState().activeProfile).toBeNull()
 })
 
 test('syncToBoard blocks native push when link is outdated', async () => {

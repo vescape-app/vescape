@@ -20,7 +20,9 @@ import expo.modules.vescapecore.database.BoardConfigRevisionEntity
 import expo.modules.vescapecore.database.BoardConfigSchemaEntity
 import expo.modules.vescapecore.database.BoardConfigValuesEntity
 import expo.modules.vescapecore.database.MotorConfigValuesEntity
+import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeDao
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -56,6 +58,10 @@ internal class ConfigPersistence(
   private val onInvalidIgnoredFields: (Throwable) -> Unit = {},
   private val onInvalidSchemaXml: (Throwable) -> Unit = {},
 ) {
+  /**
+   * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `saveFresh`
+   * @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `seedMainIfMissing`
+   */
   suspend fun saveFreshBoard(
     boardId: String,
     base: String,
@@ -101,8 +107,62 @@ internal class ConfigPersistence(
           createdAt = capturedAt,
         )
       },
+      buildDefaultTuneProfile = {
+        buildDefaultTuneProfile(boardId, base, values, schema, capturedAt)
+      },
     )
     return row?.let { BoardConfigChangeNotice.from(it.boardId, it.detectedAt, it.diffsJson) }
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `ensureDefaultTuneProfile`
+   */
+  suspend fun ensureDefaultTuneProfile(
+    boardId: String,
+    refloatBaseVersion: String,
+  ): TuneProfileEntity? {
+    val compatibility = tuneCompatibilityVersion(refloatBaseVersion) ?: return null
+    dao.getTuneProfilesByBoard(boardId, compatibility).firstOrNull()?.let { return it }
+    val stored =
+      dao.getBoardConfigValues(boardId, refloatBaseVersion)
+        ?: dao.getLatestBoardConfigValues(boardId)?.takeIf {
+          tuneCompatibilityVersion(it.refloatBaseVersion) == compatibility
+        }
+        ?: return null
+    val decodedValues = decodeBoardValues(stored.valuesJson)
+    val schema = stored.schemaHash?.takeIf { it.isNotBlank() }?.let { loadSchema(it) }
+    val candidate = buildDefaultTuneProfile(
+      boardId = boardId,
+      base = compatibility,
+      values = decodedValues,
+      schema = schema,
+      createdAt = stored.capturedAt,
+    ) ?: return null
+    dao.insertTuneProfileIfBoardHasNone(candidate)
+    return dao.getTuneProfilesByBoard(boardId, compatibility).firstOrNull()
+  }
+
+  private fun buildDefaultTuneProfile(
+    boardId: String,
+    base: String,
+    values: Map<String, Any>,
+    schema: RefloatConfigSchema?,
+    createdAt: Long,
+  ): TuneProfileEntity? {
+    val compatibility = tuneCompatibilityVersion(base) ?: return null
+    val tuneFields = RefloatFieldOverlay.shared.tuneFields(values, schema)
+    if (tuneFields.isEmpty()) return null
+    return TuneProfileEntity(
+      id = UUID.randomUUID().toString(),
+      boardId = boardId,
+      refloatBaseVersion = compatibility,
+      name = DEFAULT_TUNE_PROFILE_NAME,
+      icon = DEFAULT_TUNE_PROFILE_ICON,
+      color = DEFAULT_TUNE_PROFILE_COLOR,
+      fieldsJson = JSONObject(tuneFields).toString(),
+      createdAt = createdAt,
+      updatedAt = createdAt,
+    )
   }
 
   /**
@@ -387,6 +447,14 @@ internal class ConfigPersistence(
 
   companion object {
     const val DEFAULT_REVISIONS_LIMIT = BOARD_CONFIG_REVISION_RETENTION_PER_BOARD
+    // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `defaultProfileName`
+    private const val DEFAULT_TUNE_PROFILE_NAME = "Main"
+    // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `defaultProfileIcon`
+    // @parity /src/modules/tune/lib/profileMetadata.ts `DEFAULT_TUNE_PROFILE_ICON`
+    private const val DEFAULT_TUNE_PROFILE_ICON = "sliders-horizontal"
+    // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `defaultProfileColor`
+    // @parity /src/modules/tune/lib/profileMetadata.ts `DEFAULT_TUNE_PROFILE_COLOR`
+    private const val DEFAULT_TUNE_PROFILE_COLOR = "purple"
     private val parsedSchemaCache = ConcurrentHashMap<String, RefloatConfigSchema>()
   }
 

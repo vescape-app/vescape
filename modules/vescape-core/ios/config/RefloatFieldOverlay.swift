@@ -12,17 +12,23 @@ struct RefloatFieldOverlayEntry: Equatable {
   let hardMin: Double?
   let hardMax: Double?
   let risk: RefloatFieldRisk?
+  let hidden: Bool
 
-  init(hardMin: Double? = nil, hardMax: Double? = nil, risk: RefloatFieldRisk? = nil) {
+  init(hardMin: Double? = nil, hardMax: Double? = nil, risk: RefloatFieldRisk? = nil, hidden: Bool = false) {
     self.hardMin = hardMin
     self.hardMax = hardMax
     self.risk = risk
+    self.hidden = hidden
   }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt
 /// @parity /src/modules/board/lib/refloatFieldOverlay.ts
 final class RefloatFieldOverlay {
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `TUNE_SUBGROUP_NAMES`
+  /// @parity /src/modules/board/lib/refloatFieldOverlay.ts `TUNE_SUBGROUP_NAMES`
+  static let tuneSubgroupNames: Set<String> = ["Tune", "Tune Modifiers", "ATR"]
+
   let entries: [String: RefloatFieldOverlayEntry]
 
   init(entries: [String: RefloatFieldOverlayEntry]) {
@@ -35,6 +41,37 @@ final class RefloatFieldOverlay {
 
   func isInternal(_ fieldId: String) -> Bool {
     entries[fieldId]?.risk == .internal
+  }
+
+  func isHidden(_ fieldId: String) -> Bool {
+    entries[fieldId]?.hidden == true
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `tuneFieldIds`
+  /// @parity /src/modules/board/lib/refloatFieldOverlay.ts `tuneFieldIdsFromSchema`
+  func tuneFieldIds(_ schema: RefloatConfigSchema?) -> Set<String> {
+    guard let schema else { return [] }
+    let validIds = Set(schema.fields.map(\.id))
+    var ids = Set<String>()
+    for group in schema.groups {
+      for subgroup in group.subgroups {
+        guard Self.tuneSubgroupNames.contains(subgroup.name) else { continue }
+        for item in subgroup.items {
+          guard case .field(let fieldId) = item else { continue }
+          guard validIds.contains(fieldId), !isHidden(fieldId) else { continue }
+          ids.insert(fieldId)
+        }
+      }
+    }
+    return ids
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `tuneFields`
+  /// @parity /src/modules/tune/store/tuneProfileHelpers.ts `fieldsFromBoardConfig`
+  func tuneFields(_ values: [String: Any], schema: RefloatConfigSchema?) -> [String: Any] {
+    let tuneIds = tuneFieldIds(schema)
+    guard !tuneIds.isEmpty else { return values }
+    return values.filter { tuneIds.contains($0.key) }
   }
 
   static let empty = RefloatFieldOverlay(entries: [:])
@@ -55,6 +92,7 @@ final class RefloatFieldOverlay {
     struct RawEntry: Decodable {
       let hardLimit: RawRange?
       let risk: String?
+      let hidden: Bool?
     }
     let fields: [String: RawEntry]?
   }
@@ -84,11 +122,13 @@ final class RefloatFieldOverlay {
       let hardMin = entry.hardLimit?.min.flatMap { $0.isFinite ? $0 : nil }
       let hardMax = entry.hardLimit?.max.flatMap { $0.isFinite ? $0 : nil }
       let risk = entry.risk.flatMap(RefloatFieldRisk.init(rawValue:))
-      if hardMin != nil || hardMax != nil || risk != nil {
+      let hidden = entry.hidden ?? false
+      if hardMin != nil || hardMax != nil || risk != nil || hidden {
         result[fieldId] = RefloatFieldOverlayEntry(
           hardMin: hardMin,
           hardMax: hardMax,
-          risk: risk
+          risk: risk,
+          hidden: hidden
         )
       }
     }

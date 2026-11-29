@@ -308,7 +308,7 @@ struct BoardConfigStore {
     try writer.write { db in try Self.insertSchemaIfAbsent(db, schema: schema, createdAt: createdAt) }
   }
 
-  private static func loadSchema(_ db: Database, schemaHash: String?) throws -> RefloatConfigSchema? {
+  static func loadSchema(_ db: Database, schemaHash: String?) throws -> RefloatConfigSchema? {
     guard let schemaHash, !schemaHash.isEmpty else { return nil }
     if let cached = cachedSchema(for: schemaHash) { return cached }
     guard let record = try BoardConfigSchemaRecord.fetchOne(db, key: schemaHash) else { return nil }
@@ -620,6 +620,14 @@ struct BoardConfigStore {
         values: values.values,
         source: .external,
         tuneProfileId: nil,
+        createdAt: values.capturedAtMs
+      )
+      let tuneFields = RefloatFieldOverlay.shared.tuneFields(values.values, schema: schema)
+      try TuneProfileStore.seedMainIfMissing(
+        db,
+        boardId: boardId,
+        refloatBaseVersion: base,
+        fields: tuneFields,
         createdAt: values.capturedAtMs
       )
       committed = true

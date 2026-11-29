@@ -157,15 +157,9 @@ export function TuneScreen() {
         boardsLoaded={boardsLoaded}
         selectedBoardId={selectedBoardId}
         profileState={profileState}
-        boardConfig={boardConfig}
-        firmwareCommandsTrusted={firmwareCommandsTrusted}
         firmwareCommandBlockReason={firmwareCommandBlockReason}
         loadOnline={loadOnline}
         loadOffline={loadOffline}
-        onCreateFirstProfile={() => {
-          // intentional-suppression: Tune store error is rendered by the active screen or modal
-          void modals.storeCreateProfile('Main', '', '').catch(() => undefined)
-        }}
       />
 
       <TunePreviewSection
@@ -226,7 +220,7 @@ export function TuneScreen() {
             <BasicSliderItemCell
               key={item.id}
               item={item}
-              editable={activeProfile != null}
+              editable
               fullWidth={item.id === 'aggressiveness' || item.id === 'atrIntensity'}
               onPress={modals.openBasicSliderEditor}
               onResetFormula={() => modals.handleBasicSliderReset(item.id)}
@@ -250,17 +244,13 @@ export function TuneScreen() {
               <TuneGroupGrid
                 key={group.id}
                 title={group.title}
-                subtitle={
-                  activeProfile
-                    ? `${group.fields.length} profile values${
-                        group.fields.some((field) => boardDiffByField.has(field.id))
-                          ? ` - ${
-                              group.fields.filter((field) => boardDiffByField.has(field.id)).length
-                            } changed`
-                          : ''
-                      }`
-                    : `${group.fields.length} read-only values`
-                }
+                subtitle={`${group.fields.length} profile values${
+                  group.fields.some((field) => boardDiffByField.has(field.id))
+                    ? ` - ${
+                        group.fields.filter((field) => boardDiffByField.has(field.id)).length
+                      } changed`
+                    : ''
+                }`}
               >
                 {group.fields.map((field) => (
                   <TuneFieldCell

@@ -2618,6 +2618,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   startBoardMove(input: number): Promise<boolean>
   stopBoardMove(): Promise<boolean>
   getTuneProfiles(boardId: string, refloatBaseVersion?: string | null): Promise<TuneProfile[]>
+  ensureDefaultTuneProfile(boardId: string, refloatBaseVersion: string): Promise<TuneProfile | null>
   getTuneProfile(profileId: string): Promise<TuneProfile | null>
   createProfile(
     boardId: string,
@@ -3710,6 +3711,17 @@ export async function getTuneProfiles(
   refloatBaseVersion?: string | null,
 ): Promise<TuneProfile[]> {
   return native.getTuneProfiles(boardId, refloatBaseVersion)
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ensureDefaultTuneProfile`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `ensureDefaultTuneProfile`
+ */
+export async function ensureDefaultTuneProfile(
+  boardId: string,
+  refloatBaseVersion: string,
+): Promise<TuneProfile | null> {
+  return native.ensureDefaultTuneProfile(boardId, refloatBaseVersion)
 }
 
 export async function getTuneProfile(profileId: string): Promise<TuneProfile | null> {

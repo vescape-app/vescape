@@ -1171,6 +1171,18 @@ public class VescapeCoreModule: Module {
       catch { RecordingStorageFailure.reportRead(operation: "tune_profiles_read", error: error); promise.reject(TuneProfileStore.errorCode, error.localizedDescription) }
     }
 
+    /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ensureDefaultTuneProfile`
+    /// @parity /modules/vescape-core/src/index.ts `ensureDefaultTuneProfile`
+    AsyncFunction("ensureDefaultTuneProfile") { (boardId: String, refloatBaseVersion: String, promise: Promise) in
+      try RecordingStorageFailure.requireAvailable()
+      do {
+        promise.resolve(try TuneProfileStore.shared.ensureDefaultTuneProfile(boardId, refloatBaseVersion: refloatBaseVersion))
+      } catch {
+        reportTunePersistenceWrite(operation: "tune_profile_create", error: error)
+        promise.reject(TuneProfileStore.errorCode, error.localizedDescription)
+      }
+    }
+
     AsyncFunction("getTuneProfile") { (profileId: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
       do { promise.resolve(try TuneProfileStore.shared.getTuneProfile(profileId)) }

@@ -35,6 +35,14 @@ enum TuneProfileError: LocalizedError, Equatable {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt
 struct TuneProfileStore {
   static let errorCode = "ERR_TUNE_PROFILE"
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `DEFAULT_TUNE_PROFILE_NAME`
+  static let defaultProfileName = "Main"
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `DEFAULT_TUNE_PROFILE_ICON`
+  /// @parity /src/modules/tune/lib/profileMetadata.ts `DEFAULT_TUNE_PROFILE_ICON`
+  static let defaultProfileIcon = "sliders-horizontal"
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `DEFAULT_TUNE_PROFILE_COLOR`
+  /// @parity /src/modules/tune/lib/profileMetadata.ts `DEFAULT_TUNE_PROFILE_COLOR`
+  static let defaultProfileColor = "purple"
 
   private let resolveWriter: () -> DatabaseWriter?
 
@@ -53,22 +61,104 @@ struct TuneProfileStore {
     try PersistenceSchema.createTuneProfiles(db)
   }
 
+  private static func compatibleProfileRows(
+    _ db: Database,
+    boardId: String,
+    compatibility: String
+  ) throws -> [Row] {
+    try Row.fetchAll(
+      db,
+      sql: "SELECT * FROM tune_profiles WHERE board_id = ? ORDER BY created_at ASC",
+      arguments: [boardId]
+    ).filter { Self.validRefloatBaseVersion($0["refloat_base_version"] as String) == compatibility }
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getTuneProfiles`
   func getTuneProfiles(_ boardId: String, refloatBaseVersion: String?) throws -> [[String: Any?]] {
     guard let compatibility = Self.validRefloatBaseVersion(refloatBaseVersion) else { return [] }
     let writer = try requireWriter()
     return try writer.read { db in
-      try Row.fetchAll(
+      try Self.compatibleProfileRows(db, boardId: boardId, compatibility: compatibility).map { try Self.profileMap($0) }
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `ensureDefaultTuneProfile`
+  func ensureDefaultTuneProfile(_ boardId: String, refloatBaseVersion: String) throws -> [String: Any?]? {
+    guard let compatibility = Self.validRefloatBaseVersion(refloatBaseVersion) else { return nil }
+    return try inWrite { db -> [String: Any?]? in
+      if let existing = try Self.compatibleProfileRows(db, boardId: boardId, compatibility: compatibility).first {
+        return try Self.profileMap(existing)
+      }
+      let storedRow =
+        try Row.fetchOne(
+          db,
+          sql: "SELECT refloat_base_version, values_json, captured_at, schema_hash FROM board_config_values WHERE board_id = ? AND refloat_base_version = ? LIMIT 1",
+          arguments: [boardId, refloatBaseVersion]
+        )
+        ?? Row.fetchAll(
+          db,
+          sql: "SELECT refloat_base_version, values_json, captured_at, schema_hash FROM board_config_values WHERE board_id = ? ORDER BY captured_at DESC",
+          arguments: [boardId]
+        ).first { Self.validRefloatBaseVersion($0["refloat_base_version"] as String) == compatibility }
+      guard let storedRow else { return nil }
+      let storedBase: String = storedRow["refloat_base_version"]
+      let valuesJson: String = storedRow["values_json"]
+      let capturedAt: Int64 = storedRow["captured_at"]
+      let schemaHash: String? = storedRow["schema_hash"]
+      let schema = try BoardConfigStore.loadSchema(db, schemaHash: schemaHash)
+      let decoded = try BoardConfigValues.lastKnown(
+        boardId: boardId,
+        refloatBaseVersion: storedBase,
+        capturedAtMs: capturedAt,
+        valuesJson: valuesJson,
+        schemaHash: schemaHash,
+        schema: schema
+      )
+      let tuneFields = RefloatFieldOverlay.shared.tuneFields(decoded.values, schema: schema)
+      try Self.seedMainIfMissing(
         db,
-        sql: "SELECT * FROM tune_profiles WHERE board_id = ? ORDER BY created_at ASC",
-        arguments: [boardId]
-      ).filter { Self.validRefloatBaseVersion($0["refloat_base_version"] as String) == compatibility }.map { try Self.profileMap($0) }
+        boardId: boardId,
+        refloatBaseVersion: compatibility,
+        fields: tuneFields,
+        createdAt: capturedAt
+      )
+      return try Self.compatibleProfileRows(db, boardId: boardId, compatibility: compatibility).first.map {
+        try Self.profileMap($0)
+      }
     }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getTuneProfile`
   func getTuneProfile(_ id: String) throws -> [String: Any?]? {
     try requireWriter().read { db in try Self.fetchProfileMap(db, id) }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `saveFreshBoard`
+  static func seedMainIfMissing(
+    _ db: Database,
+    boardId: String,
+    refloatBaseVersion: String,
+    fields: [String: Any],
+    createdAt: Int64
+  ) throws {
+    guard let compatibility = Self.validRefloatBaseVersion(refloatBaseVersion), !fields.isEmpty else {
+      return
+    }
+    guard try Self.compatibleProfileRows(db, boardId: boardId, compatibility: compatibility).isEmpty else {
+      return
+    }
+    let fieldsJson = try Self.encodeFields(fields)
+    try TuneProfileRecord(
+      id: Self.newId(),
+      boardId: boardId,
+      refloatBaseVersion: compatibility,
+      name: Self.defaultProfileName,
+      icon: Self.defaultProfileIcon,
+      color: Self.defaultProfileColor,
+      fieldsJson: fieldsJson,
+      createdAt: createdAt,
+      updatedAt: createdAt
+    ).insert(db)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `createProfile`
@@ -118,8 +208,9 @@ struct TuneProfileStore {
       }
       let boardId: String = row["board_id"]
       let compatibility = Self.validRefloatBaseVersion(row["refloat_base_version"] as String)
-      let count = try Row.fetchAll(db, sql: "SELECT * FROM tune_profiles WHERE board_id = ?", arguments: [boardId])
-        .filter { compatibility != nil && Self.validRefloatBaseVersion($0["refloat_base_version"] as String) == compatibility }.count
+      let count = try compatibility.map {
+        try Self.compatibleProfileRows(db, boardId: boardId, compatibility: $0).count
+      } ?? 0
       if count <= 1 { throw TuneProfileError.cannotDeleteLast }
       try db.execute(sql: "DELETE FROM tune_profiles WHERE id = ?", arguments: [profileId])
       return true

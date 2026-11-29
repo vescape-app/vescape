@@ -5,6 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
+import expo.modules.vescapecore.config.RefloatConfigSchema
+import expo.modules.vescapecore.config.RefloatConfigSchemaField
+import expo.modules.vescapecore.config.RefloatConfigSchemaGroup
+import expo.modules.vescapecore.config.RefloatConfigSchemaGroupItem
+import expo.modules.vescapecore.config.RefloatConfigSchemaSubgroup
+import expo.modules.vescapecore.config.RefloatConfigValueType
+import expo.modules.vescapecore.config.RefloatFieldOverlay
+import expo.modules.vescapecore.config.RefloatFieldOverlayEntry
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeDatabase
 
@@ -60,5 +68,45 @@ class TuneProfileCompatibilityTest {
         it == "CREATE INDEX IF NOT EXISTS index_tune_profiles_board_id_refloat_base_version ON tune_profiles(board_id, refloat_base_version)"
       },
     )
+  }
+
+  @Test
+  fun tuneFieldsKeepsOnlyVisibleTuneSubgroupFields() {
+    val schema = RefloatConfigSchema(
+      hash = "h1",
+      fields = listOf(
+        RefloatConfigSchemaField(id = "kp", type = RefloatConfigValueType.FLOAT32, label = "KP", unit = null, min = null, max = null, offset = 0),
+        RefloatConfigSchemaField(id = "hidden_tune", type = RefloatConfigValueType.FLOAT32, label = "Hidden", unit = null, min = null, max = null, offset = 4),
+        RefloatConfigSchemaField(id = "haptic_buzz_intensity", type = RefloatConfigValueType.UINT8, label = "Buzz", unit = null, min = null, max = null, offset = 8),
+      ),
+      groups = listOf(
+        RefloatConfigSchemaGroup(
+          name = "Tune",
+          subgroups = listOf(
+            RefloatConfigSchemaSubgroup(
+              name = "Tune",
+              items = listOf(
+                RefloatConfigSchemaGroupItem.Field("kp"),
+                RefloatConfigSchemaGroupItem.Field("hidden_tune"),
+              ),
+            ),
+            RefloatConfigSchemaSubgroup(
+              name = "Haptic Feedback",
+              items = listOf(RefloatConfigSchemaGroupItem.Field("haptic_buzz_intensity")),
+            ),
+          ),
+        ),
+      ),
+    )
+    val overlay = RefloatFieldOverlay(
+      mapOf("hidden_tune" to RefloatFieldOverlayEntry(hidden = true)),
+    )
+
+    val filtered = overlay.tuneFields(
+      mapOf("kp" to 22.5, "hidden_tune" to 1.0, "haptic_buzz_intensity" to 3),
+      schema,
+    )
+
+    assertEquals(mapOf("kp" to 22.5), filtered)
   }
 }

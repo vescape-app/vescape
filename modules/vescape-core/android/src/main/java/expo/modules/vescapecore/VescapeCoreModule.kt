@@ -1085,6 +1085,14 @@ class VescapeCoreModule : Module() {
       catch (error: CancellationException) { throw error }
       catch (error: Throwable) { RecordingStorageFailure.reportRead("tune_profiles_read", error); throw error }
     }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `ensureDefaultTuneProfile`
+    // @parity /modules/vescape-core/src/index.ts `ensureDefaultTuneProfile`
+    AsyncFunction("ensureDefaultTuneProfile") Coroutine { boardId: String, refloatBaseVersion: String ->
+      RecordingStorageFailure.requireAvailable()
+      try { AppDataRepository.get(context.applicationContext).ensureDefaultTuneProfile(boardId, refloatBaseVersion) }
+      catch (error: CancellationException) { throw error }
+      catch (error: Throwable) { RecordingStorageFailure.report("tune_profile_create", "write_failed", error); throw error }
+    }
     AsyncFunction("getTuneProfile") Coroutine { profileId: String ->
       RecordingStorageFailure.requireAvailable()
       try { AppDataRepository.get(context.applicationContext).getTuneProfile(profileId) }

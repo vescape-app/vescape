@@ -19,23 +19,17 @@ export function TuneScreenStates({
   boardsLoaded,
   selectedBoardId,
   profileState,
-  boardConfig,
-  firmwareCommandsTrusted,
   firmwareCommandBlockReason,
   loadOnline,
   loadOffline,
-  onCreateFirstProfile,
 }: {
   hasTuneView: boolean
   boardsLoaded: TuneScreenData['boardsLoaded']
   selectedBoardId: TuneScreenData['selectedBoardId']
   profileState: TuneScreenData['profileState']
-  boardConfig: TuneScreenData['boardConfig']
-  firmwareCommandsTrusted: TuneScreenData['firmwareCommandsTrusted']
   firmwareCommandBlockReason: TuneScreenData['firmwareCommandBlockReason']
   loadOnline: TuneScreenData['loadOnline']
   loadOffline: TuneScreenData['loadOffline']
-  onCreateFirstProfile: () => void
 }) {
   return (
     <>
@@ -58,22 +52,10 @@ export function TuneScreenStates({
         <View style={styles.mainState}>
           <Placeholder
             icon={FadersIcon}
-            title="Create tune based on board config"
+            title="No board config yet"
             description={
               firmwareCommandBlockReason ??
-              'Connect to your board to read its current configuration and create your first Tune Profile'
-            }
-            action={
-              boardConfig?.refloatBaseVersion && firmwareCommandsTrusted ? (
-                <Button
-                  label="Create first profile"
-                  icon={FadersIcon}
-                  variant="tune"
-                  size="lg"
-                  style={styles.firstProfileAction}
-                  onPress={onCreateFirstProfile}
-                />
-              ) : null
+              'Connect to your board to read its Refloat configuration.'
             }
           />
         </View>
@@ -118,8 +100,5 @@ const styles = StyleSheet.create({
     color: theme.status.error.text,
     fontSize: 15,
     textAlign: 'center',
-  },
-  firstProfileAction: {
-    minWidth: 240,
   },
 })

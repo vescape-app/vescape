@@ -69,6 +69,10 @@ export interface ResolvedBoardConfigGroup {
   fields: ResolvedBoardConfigField[]
 }
 
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `TUNE_SUBGROUP_NAMES`
+ * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift `tuneSubgroupNames`
+ */
 export const TUNE_SUBGROUP_NAMES = ['Tune', 'Tune Modifiers', 'ATR'] as const
 
 const TUNE_SUBGROUP_SET = new Set<string>(TUNE_SUBGROUP_NAMES)
@@ -380,6 +384,10 @@ export function deriveTuneGroupsFromSchema(
   return groups
 }
 
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `tuneFieldIds`
+ * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift `tuneFieldIds`
+ */
 export function tuneFieldIdsFromSchema(
   schema: BoardConfigSchema | null | undefined,
   overlayMap: Readonly<Record<string, RefloatFieldOverlayEntry>> = REFLOAT_FIELD_OVERLAY,

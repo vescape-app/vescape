@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { router } from 'expo-router'
@@ -22,9 +22,13 @@ import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelect
 import { LegalMapWidget, LegalModeWidget } from '@/screens/main/overlays/TuneDrawerLegalWidgets'
 import { errorMessage } from '@/helpers/error'
 import { useBleStore } from '@/modules/board/store/bleStore'
+import { useBoardConfigFields } from '@/modules/board/store/boardConfigValuesStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useLegalModeStore } from '@/modules/legal/store/legalModeStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import { useReloadEmptyProfilesOnConfig } from '@/modules/tune/hooks/useTuneScreenData'
+import { tuneCompatibilityVersion } from '@/modules/tune/lib/tuneCompatibility'
+import { isCompatibleProfile } from '@/modules/tune/store/tuneProfileHelpers'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 
 interface TuneDrawerProps {
@@ -32,16 +36,29 @@ interface TuneDrawerProps {
   onOpenLegalLimits: () => void
 }
 
+function resolveActiveProfileLabel(
+  activeBoardId: string | null,
+  profilesLoadedForBoard: boolean,
+  activeProfileName: string | undefined,
+  profileLoading: boolean,
+): string {
+  if (activeBoardId == null) return 'No board'
+  if (!profilesLoadedForBoard) return 'Loading...'
+  return activeProfileName ?? (profileLoading ? 'Loading...' : 'No config')
+}
+
 export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) {
   const formatReferenceSpeed = useLegalReferenceSpeedFormat()
   const [legalWarningOpen, setLegalWarningOpen] = useState(false)
   const [legalModeError, setLegalModeError] = useState({ message: '', visible: false })
   const activeBoardId = useBoardStore((state) => state.activeBoardId)
-  const tuneCompatibility = useBoardStore(
+  const storedBoardConfig = useBoardConfigFields(activeBoardId ?? undefined)
+  const linkRefloatBaseVersion = useBoardStore(
     (state) =>
       state.boards.find((board) => board.id === state.activeBoardId)?.link?.refloatBaseVersion ??
       null,
   )
+  const tuneCompatibility = storedBoardConfig?.refloatBaseVersion ?? linkRefloatBaseVersion
   const activeProfile = useTuneProfileStore((state) => state.activeProfile)
   const profiles = useTuneProfileStore((state) => state.profiles)
   const profileLoading = useTuneProfileStore((state) => state.loading)
@@ -64,29 +81,40 @@ export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) 
   const profilesLoadedForBoard =
     activeBoardId != null &&
     profileBoardId === activeBoardId &&
-    profileCompatibility === tuneCompatibility
+    tuneCompatibilityVersion(profileCompatibility) === tuneCompatibilityVersion(tuneCompatibility)
   const boardConnected = useBleStore((state) => state.status === 'connected')
   const linkIntegrity = useBleStore((state) => state.linkIntegrity)
   const quickControlsEnabled = boardConnected && canRunFirmwareCommand(linkIntegrity)
   const waitingForTrustedLink = boardConnected && !quickControlsEnabled
   const profilesForBoard = profilesLoadedForBoard
-    ? profiles.filter(
-        (profile) =>
-          profile.boardId === activeBoardId && profile.refloatBaseVersion === tuneCompatibility,
-      )
+    ? profiles.filter((profile) => isCompatibleProfile(profile, activeBoardId, tuneCompatibility))
     : []
   const activeProfileForBoard =
     profilesLoadedForBoard &&
-    activeProfile?.boardId === activeBoardId &&
-    activeProfile.refloatBaseVersion === tuneCompatibility
+    activeProfile != null &&
+    isCompatibleProfile(activeProfile, activeBoardId, tuneCompatibility)
       ? activeProfile
       : null
   const hasProfiles = profilesForBoard.length > 0
 
+  const reloadBoardProfiles = useCallback(
+    (boardId: string) => {
+      // intentional-suppression: board config store error is rendered by the drawer
+      void loadProfiles(boardId, tuneCompatibility).catch(() => undefined)
+    },
+    [loadProfiles, tuneCompatibility],
+  )
+
   useEffect(() => {
-    // intentional-suppression: board config store error is rendered by the drawer
-    if (activeBoardId) void loadProfiles(activeBoardId, tuneCompatibility).catch(() => undefined)
-  }, [activeBoardId, loadProfiles, tuneCompatibility])
+    if (activeBoardId) reloadBoardProfiles(activeBoardId)
+  }, [activeBoardId, reloadBoardProfiles])
+
+  useReloadEmptyProfilesOnConfig(
+    activeBoardId,
+    storedBoardConfig?.capturedAtMs ?? null,
+    hasProfiles,
+    reloadBoardProfiles,
+  )
 
   const openTune = () => {
     onNavigate()
@@ -108,12 +136,12 @@ export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) 
   }
 
   const surface = useResolvedSecondaryWidgetSurface()
-  const activeName =
-    activeBoardId == null
-      ? 'No board'
-      : profilesLoadedForBoard
-        ? (activeProfileForBoard?.name ?? (profileLoading ? 'Loading...' : 'No profile'))
-        : 'Loading...'
+  const activeName = resolveActiveProfileLabel(
+    activeBoardId,
+    profilesLoadedForBoard,
+    activeProfileForBoard?.name,
+    profileLoading,
+  )
   const legalModeDescription = legalPolicy
     ? `${legalPolicy.name} · max ${formatReferenceSpeed(legalPolicy.referenceSpeedKmh)}`
     : 'Jurisdiction unresolved'

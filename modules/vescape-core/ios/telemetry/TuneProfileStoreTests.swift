@@ -168,4 +168,57 @@ final class TuneProfileStoreTests: XCTestCase {
       XCTAssertEqual((error as? TuneProfileError)?.errorDescription, "Tune Profile not found: nope")
     }
   }
+
+  func testSeedMainIfMissingCreatesOnceAndSkipsWhenProfileExists() throws {
+    let schema = RefloatConfigSchema(
+      hash: "h1",
+      fields: [
+        RefloatConfigSchemaField(id: "kp", type: .float32, label: "KP", unit: nil, min: nil, max: nil, offset: 0),
+        RefloatConfigSchemaField(id: "haptic_buzz_intensity", type: .uint8, label: "Buzz", unit: nil, min: nil, max: nil, offset: 4),
+      ],
+      groups: [
+        RefloatConfigSchemaGroup(
+          name: "Tune",
+          subgroups: [
+            RefloatConfigSchemaSubgroup(name: "Tune", items: [.field("kp")]),
+            RefloatConfigSchemaSubgroup(name: "Haptic Feedback", items: [.field("haptic_buzz_intensity")]),
+          ]
+        )
+      ],
+      rawXml: "<Config/>"
+    )
+    let values: [String: Any] = ["kp": 22.5, "haptic_buzz_intensity": 3]
+    let tuneFields = RefloatFieldOverlay.empty.tuneFields(values, schema: schema)
+
+    try queue.write { db in
+      try TuneProfileStore.seedMainIfMissing(db, boardId: "board-1", refloatBaseVersion: "1.3.0", fields: tuneFields, createdAt: 1000)
+      try TuneProfileStore.seedMainIfMissing(db, boardId: "board-1", refloatBaseVersion: "1.3.2", fields: ["kp": 99.0], createdAt: 2000)
+    }
+
+    let profiles = try store.getTuneProfiles("board-1", refloatBaseVersion: "1.3.0")
+    XCTAssertEqual(profiles.count, 1)
+    XCTAssertEqual(profiles[0]["name"] as? String, "Main")
+    XCTAssertEqual(fieldsOf(profiles[0])["kp"] as? Double, 22.5)
+    XCTAssertNil(fieldsOf(profiles[0])["haptic_buzz_intensity"])
+  }
+
+  func testEnsureDefaultTuneProfileSeedsFromStoredBoardConfigAndIsIdempotent() throws {
+    let migratedQueue = try DatabaseQueue()
+    try VescapeDatabase.migrator.migrate(migratedQueue)
+    let migratedStore = TuneProfileStore(dbWriter: migratedQueue)
+    try migratedQueue.write { db in
+      try db.execute(
+        sql: "INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES (?, ?, ?, ?, ?)",
+        arguments: ["board-1", "1.3.0", "{\"kp\":24}", 5000, nil]
+      )
+    }
+
+    let first = try migratedStore.ensureDefaultTuneProfile("board-1", refloatBaseVersion: "1.3.0")
+    let second = try migratedStore.ensureDefaultTuneProfile("board-1", refloatBaseVersion: "1.3.2")
+
+    XCTAssertEqual(first?["name"] as? String, "Main")
+    XCTAssertEqual(first?["id"] as? String, second?["id"] as? String)
+    XCTAssertEqual(try migratedStore.getTuneProfiles("board-1", refloatBaseVersion: "1.3.0").count, 1)
+    XCTAssertNil(try migratedStore.ensureDefaultTuneProfile("board-missing", refloatBaseVersion: "1.3.0"))
+  }
 }

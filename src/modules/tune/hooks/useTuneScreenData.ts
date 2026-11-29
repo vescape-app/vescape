@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { BoardConfigValues, TuneProfileFieldValue } from 'vescape-core'
 
 import { useBoardStore } from '@/modules/board/store/boardStore'
@@ -69,6 +69,53 @@ function groupsWithProfileValues(
   }))
 }
 
+export function useReloadEmptyProfilesOnConfig(
+  boardId: string | null,
+  capturedAtMs: number | null,
+  hasProfiles: boolean,
+  reload: (boardId: string) => void,
+) {
+  const lastReloadKey = useRef<string | null>(null)
+  useEffect(() => {
+    if (!boardId || capturedAtMs == null || hasProfiles) return
+    const key = `${boardId}:${capturedAtMs}`
+    if (lastReloadKey.current === key) return
+    lastReloadKey.current = key
+    reload(boardId)
+  }, [boardId, capturedAtMs, hasProfiles, reload])
+}
+
+function computeSchemaMismatchFields(
+  activeProfile: { fields: Record<string, TuneProfileFieldValue> } | null,
+  freshBoardConfig: BoardConfigValues | null,
+  boardValues: TuneBoardValues | null,
+): { profileOnly: string[]; boardOnly: string[] } | null {
+  if (!activeProfile || !freshBoardConfig || !boardValues) return null
+  const boardFieldIds = new Set(boardValues.groups.flatMap((g) => g.fields.map((f) => f.id)))
+  const profileFieldIds = Object.keys(activeProfile.fields)
+  const profileOnly = profileFieldIds.filter((id) => !boardFieldIds.has(id))
+  const boardOnly = [...boardFieldIds].filter(
+    (id) => !Object.prototype.hasOwnProperty.call(activeProfile.fields, id),
+  )
+  if (profileOnly.length === 0 && boardOnly.length === 0) return null
+  return { profileOnly, boardOnly }
+}
+
+function resolveFreshBoardConfig(
+  refreshedBoardConfig: BoardConfigValues | null,
+  storedBoardConfig: BoardConfigValues | null,
+  selectedBoardId: string | null,
+): BoardConfigValues | null {
+  const currentRefreshedConfig =
+    refreshedBoardConfig?.boardId === selectedBoardId ||
+    (refreshedBoardConfig?.boardId == null && selectedBoardId != null)
+      ? refreshedBoardConfig
+      : null
+  return (
+    currentRefreshedConfig ?? (storedBoardConfig?.freshness === 'fresh' ? storedBoardConfig : null)
+  )
+}
+
 export function useTuneScreenData() {
   const bleStatus = useBleStore((s) => s.status)
   const linkIntegrity = useBleStore((s) => s.linkIntegrity)
@@ -87,41 +134,33 @@ export function useTuneScreenData() {
     () => allBoards.find((board) => board.id === selectedBoardId) ?? null,
     [allBoards, selectedBoardId],
   )
-  const currentRefreshedConfig =
-    refreshedBoardConfig?.boardId === selectedBoardId ||
-    (refreshedBoardConfig?.boardId == null && selectedBoardId != null)
-      ? refreshedBoardConfig
-      : null
   const storedBoardConfig = useBoardConfigFields(selectedBoardId ?? undefined)
-  const activeBoardConfig = currentRefreshedConfig ?? storedBoardConfig
+  const freshBoardConfig = resolveFreshBoardConfig(
+    refreshedBoardConfig,
+    storedBoardConfig,
+    selectedBoardId,
+  )
+  const activeBoardConfig = freshBoardConfig ?? storedBoardConfig
   const prefill = useMemo(
-    () => (currentRefreshedConfig ? null : boardConfigPrefill(storedBoardConfig, selectedBoardId)),
-    [currentRefreshedConfig, selectedBoardId, storedBoardConfig],
+    () => (freshBoardConfig ? null : boardConfigPrefill(storedBoardConfig, selectedBoardId)),
+    [freshBoardConfig, selectedBoardId, storedBoardConfig],
   )
   const boardValues: TuneBoardValues | null = useMemo(
-    () =>
-      currentRefreshedConfig
-        ? boardConfigPrefill(currentRefreshedConfig, selectedBoardId)
-        : prefill,
-    [currentRefreshedConfig, prefill, selectedBoardId],
+    () => (freshBoardConfig ? boardConfigPrefill(freshBoardConfig, selectedBoardId) : prefill),
+    [freshBoardConfig, prefill, selectedBoardId],
   )
   const tuneCompatibility =
     activeBoardConfig?.refloatBaseVersion ?? selectedBoard?.link?.refloatBaseVersion ?? null
   const tuneCompatibilityIssue = useMemo(
     () =>
-      boardSnapshotStatus === 'ready'
+      freshBoardConfig
         ? getTuneCompatibilityIssue(
-            currentRefreshedConfig,
+            freshBoardConfig,
             tuneCompatibility,
             selectedBoard?.link?.refloatVersion ?? null,
           )
         : null,
-    [
-      boardSnapshotStatus,
-      currentRefreshedConfig,
-      selectedBoard?.link?.refloatVersion,
-      tuneCompatibility,
-    ],
+    [freshBoardConfig, selectedBoard?.link?.refloatVersion, tuneCompatibility],
   )
   const boardsLoaded = useBoardStore((s) => s.hasLoaded)
   const loadBoards = useBoardStore((s) => s.load)
@@ -187,24 +226,31 @@ export function useTuneScreenData() {
     }
   }, [boardsLoaded, clearProfiles, loadProfileConfig, selectedBoardId, setBoardConfig])
 
+  useReloadEmptyProfilesOnConfig(
+    selectedBoardId,
+    activeBoardConfig?.capturedAtMs ?? null,
+    profiles.length > 0,
+    (boardId) => void loadProfileConfig(boardId),
+  )
+
   useEffect(() => {
     if (!boardConnected || !firmwareCommandsTrusted) {
       clearBoardConfig()
       return
     }
-    if (currentRefreshedConfig) return
+    if (freshBoardConfig) return
     void retryBoardSnapshot()
   }, [
     boardConnected,
     clearBoardConfig,
-    currentRefreshedConfig,
+    freshBoardConfig,
     firmwareCommandsTrusted,
     retryBoardSnapshot,
   ])
 
   useEffect(() => {
-    setBoardConfig(currentRefreshedConfig)
-  }, [currentRefreshedConfig, setBoardConfig])
+    setBoardConfig(freshBoardConfig)
+  }, [freshBoardConfig, setBoardConfig])
 
   const profileFields = useMemo(
     () => (activeProfile ? { ...activeProfile.fields, ...draftFields } : null),
@@ -267,24 +313,18 @@ export function useTuneScreenData() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const dirtyFields = useMemo(() => getDirtyFields(), [getDirtyFields, draftFields, activeProfile])
 
-  const schemaMismatchFields = useMemo(() => {
-    if (!activeProfile || !currentRefreshedConfig || !boardValues) return null
-    const boardFieldIds = new Set(boardValues.groups.flatMap((g) => g.fields.map((f) => f.id)))
-    const profileFieldIds = Object.keys(activeProfile.fields)
-    const profileOnly = profileFieldIds.filter((id) => !boardFieldIds.has(id))
-    const boardOnly = [...boardFieldIds].filter(
-      (id) => !Object.prototype.hasOwnProperty.call(activeProfile.fields, id),
-    )
-    if (profileOnly.length === 0 && boardOnly.length === 0) return null
-    return { profileOnly, boardOnly }
-  }, [activeProfile, boardValues, currentRefreshedConfig])
+  const schemaMismatchFields = useMemo(
+    () => computeSchemaMismatchFields(activeProfile, freshBoardConfig, boardValues),
+    [activeProfile, boardValues, freshBoardConfig],
+  )
 
   const boardDiffByField = useMemo(
     () => new Map(boardDiff.map((item) => [item.fieldId, item])),
     [boardDiff],
   )
 
-  const boardSnapshotReady = firmwareCommandsTrusted && boardSnapshotStatus === 'ready'
+  const boardSnapshotReady =
+    firmwareCommandsTrusted && (boardSnapshotStatus === 'ready' || freshBoardConfig != null)
   const syncBarState = useMemo(() => {
     const driftingDiffs = boardDiff.filter(({ fieldId }) => !(fieldId in dirtyFields))
     const pendingSyncCount =
@@ -340,7 +380,7 @@ export function useTuneScreenData() {
     firmwareCommandsTrusted,
     boardDiff,
     boardDiffByField,
-    boardConfig: currentRefreshedConfig,
+    boardConfig: freshBoardConfig,
     boardSnapshotError,
     boardSnapshotStatus,
     boardsLoaded,

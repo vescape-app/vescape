@@ -780,10 +780,15 @@ class AppDataRepository private constructor(private val context: Context) {
     notifyDataChanged(AppDataScope.BOARDS)
   }
 
-  // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift
+  // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `getTuneProfiles`
   suspend fun getTuneProfiles(boardId: String, refloatBaseVersion: String?): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
     val compatibility = validRefloatBaseVersion(refloatBaseVersion) ?: return@withContext emptyList()
     tuneAlerts.profiles(boardId, compatibility).map { it.toMap() }
+  }
+
+  // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `ensureDefaultTuneProfile`
+  suspend fun ensureDefaultTuneProfile(boardId: String, refloatBaseVersion: String): Map<String, Any?>? = withContext(Dispatchers.IO) {
+    configPersistence().ensureDefaultTuneProfile(boardId, refloatBaseVersion)?.toMap()
   }
 
   suspend fun getTuneProfile(id: String): Map<String, Any?>? = withContext(Dispatchers.IO) {

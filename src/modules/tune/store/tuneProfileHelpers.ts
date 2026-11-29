@@ -10,7 +10,6 @@ import {
   type TuneProfileFieldValue,
 } from 'vescape-core'
 
-import { errorMessage } from '@/helpers/error'
 import {
   DEFAULT_TUNE_PROFILE_COLOR,
   DEFAULT_TUNE_PROFILE_ICON,
@@ -101,6 +100,10 @@ export function dirtyFields(
   )
 }
 
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `tuneFields`
+ * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift `tuneFields`
+ */
 export function fieldsFromBoardConfig(
   boardConfig: BoardConfigValues | null,
 ): Record<string, TuneProfileFieldValue> {
@@ -174,17 +177,6 @@ export function withMetadata(profile: TuneProfile, icon: string, color: string):
   }
 }
 
-export function isLegacyTuneProfileBridgeError(error: unknown): boolean {
-  const message = errorMessage(error, '').toLowerCase()
-  return (
-    message.includes('argument') ||
-    message.includes('parameter') ||
-    message.includes('expected') ||
-    message.includes('cannot convert') ||
-    message.includes('signature')
-  )
-}
-
 export async function createNativeProfileWithMetadata(
   boardId: string,
   name: string,
@@ -193,21 +185,11 @@ export async function createNativeProfileWithMetadata(
   fields: Record<string, TuneProfileFieldValue>,
   refloatBaseVersion: string,
 ): Promise<TuneProfile> {
-  try {
-    return withMetadata(
-      await nativeCreateProfile(boardId, name, icon, color, fields, refloatBaseVersion),
-      icon,
-      color,
-    )
-  } catch (error) {
-    if (!isLegacyTuneProfileBridgeError(error)) throw error
-    const legacyCreateProfile = nativeCreateProfile as unknown as (
-      boardId: string,
-      name: string,
-      fields: Record<string, TuneProfileFieldValue>,
-    ) => Promise<TuneProfile>
-    return withMetadata(await legacyCreateProfile(boardId, name, fields), icon, color)
-  }
+  return withMetadata(
+    await nativeCreateProfile(boardId, name, icon, color, fields, refloatBaseVersion),
+    icon,
+    color,
+  )
 }
 
 export async function renameNativeProfileWithMetadata(
@@ -216,14 +198,5 @@ export async function renameNativeProfileWithMetadata(
   icon: string,
   color: string,
 ): Promise<TuneProfile> {
-  try {
-    return withMetadata(await nativeRenameProfile(profileId, name, icon, color), icon, color)
-  } catch (error) {
-    if (!isLegacyTuneProfileBridgeError(error)) throw error
-    const legacyRenameProfile = nativeRenameProfile as unknown as (
-      profileId: string,
-      name: string,
-    ) => Promise<TuneProfile>
-    return withMetadata(await legacyRenameProfile(profileId, name), icon, color)
-  }
+  return withMetadata(await nativeRenameProfile(profileId, name, icon, color), icon, color)
 }

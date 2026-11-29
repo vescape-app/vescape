@@ -568,7 +568,7 @@ _Avoid_: Hazard signal, warning, POI, map point
 - A **Tune Profile** belongs to a **Board** and stores semantic field values independently of firmware schema.
 - A **Tune Profile** also belongs to one **Tune Compatibility**; profiles from other Refloat major/minor versions are retained but not used for the current board state.
 - **Tune Compatibility** ignores Refloat patch versions, suffixes, or fork labels, while **Board Firmware Identity** keeps the exact reported version for link integrity.
-- The first **Tune Profile** for a **Tune Compatibility** is created only after an explicit rider action.
+- When no **Tune Profile** exists yet for a **Board** and **Tune Compatibility**, native seeds a default `Main` **Tune Profile** when fresh **Board Config Values** are read and saved (with an offline fallback from **Last Known Board Config Values** for pre-existing boards).
 - Offline tune editing may use the saved **Board Link** to choose the active **Tune Compatibility**, but board tune reads and writes require trusted link integrity.
 - A **Tune Preview** derives an idealized board-angle response from one **Tune Profile** and never predicts whether the **Board** can physically achieve it.
 - A **Pitch Input** adds pitch error over time without directly commanding speed or motor power.

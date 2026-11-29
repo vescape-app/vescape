@@ -31,7 +31,7 @@ export function TuneProfileSelectCard({
   onEdit,
   title,
   stats,
-  emptyLabel = 'No profile',
+  emptyLabel = 'No config',
 }: {
   activeProfile: Profile | null
   children?: ReactNode
@@ -81,7 +81,7 @@ export function TuneProfileSelectCard({
       </View>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={activeProfile ? `Edit ${activeProfile.name}` : 'Create tune'}
+        accessibilityLabel={activeProfile ? `Edit ${activeProfile.name}` : 'Open tune'}
         onPress={onEdit}
         style={({ pressed }) => [
           styles.footer,
@@ -100,7 +100,7 @@ export function TuneProfileSelectCard({
           <View style={styles.editHint}>
             <PencilSimpleIcon size={18} color={foreground} weight="duotone" />
             <Text style={[styles.editLabel, { color: foreground }]}>
-              {activeProfile ? 'Edit' : 'Create'}
+              {activeProfile ? 'Edit' : 'Open'}
             </Text>
           </View>
         </View>
