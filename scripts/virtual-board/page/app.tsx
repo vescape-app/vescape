@@ -1193,14 +1193,12 @@ function App() {
       <div className="grid">
         <RidePanel state={state} send={send} controls={controls} />
         <div className="column">
+          <TrackPanel state={state} />
           <LinkPanel state={state} send={send} />
           <ScenariosPanel state={state} send={send} />
           <OverridesPanel state={state} send={send} />
         </div>
-        <div className="column">
-          <TrackPanel state={state} />
-          <TrafficPanel state={state} />
-        </div>
+        <TrafficPanel state={state} />
       </div>
     </main>
   )
