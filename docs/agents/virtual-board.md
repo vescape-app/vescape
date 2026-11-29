@@ -65,8 +65,12 @@ percentages, reply fragmentation, BMS presence, and how the next config write is
 | `drop-link`        | no            | link lost (status 8) |
 
 Scenarios are one-click presets for these: flaky link, drop and refuse, out of range, slow handshake,
-each config-write mode, overheat (heat ×25), weak cell, rough road. A refused or out-of-range connect answers
+each config-write mode, overheat (heat ×25), weak cell, rough road, charging. A refused or out-of-range connect answers
 GATT status 133; a dropped link answers status 8, so the app takes the same branches as with BLE.
+
+The charger slider in the Ride panel plugs in a charger (0 A = unplugged). While plugged, the BMS
+reports charger voltage on the charge port, which is what the app reads as charging; current flows
+into the pack, SoC and voltage climb, and the current tapers over the last 10% of SoC.
 
 The Overrides panel's Cool down button drops controller and motor temperature to ambient without
 touching anything else. Heating is tuned so ten minutes of hard stop-and-go riding stays below alert

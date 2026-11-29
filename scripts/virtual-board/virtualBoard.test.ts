@@ -214,9 +214,24 @@ describe('ride model', () => {
     expect(ride.snapshot().motorTempC).toBeLessThan(75)
   })
 
-  test('the BMS reports no charger on the charge port', () => {
-    const chargePortV = new DataView(new RideModel(profile).bms().buffer).getInt32(5) / 1e6
-    expect(chargePortV).toBe(0)
+  test('the BMS reports charger voltage only while a charger is plugged in', () => {
+    const ride = new RideModel(profile)
+    const chargePortV = () => new DataView(ride.bms().buffer).getInt32(5) / 1e6
+    expect(chargePortV()).toBe(0)
+    ride.settings.chargerA = 4
+    expect(chargePortV()).toBeGreaterThan(ride.settings.cells * 4.2)
+  })
+
+  test('charging raises SoC and voltage with current flowing into the pack', () => {
+    const ride = new RideModel(profile)
+    ride.setSoc(0.5)
+    const before = ride.snapshot()
+    ride.settings.chargerA = 4
+    rideFor(60, ride)
+    const after = ride.snapshot()
+    expect(after.soc).toBeGreaterThan(before.soc)
+    expect(after.batteryVoltageV).toBeGreaterThan(before.batteryVoltageV)
+    expect(after.batteryCurrentA).toBeLessThan(0)
   })
 
   test('bumps rock pitch and roll while riding but not at a standstill', () => {

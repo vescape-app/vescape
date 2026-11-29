@@ -594,7 +594,7 @@ function RidePanel({
         <Stat label="battery A" value={ride.batteryCurrentA.toFixed(1)} />
         <Stat label="voltage" value={`${ride.batteryVoltageV.toFixed(1)} V`} />
         <Stat
-          label="SoC"
+          label={settings.chargerA > 0 ? 'SoC ⚡ charging' : 'SoC'}
           value={`${(ride.soc * 100).toFixed(1)}%`}
           tone={ride.soc < 0.15 ? 'bad' : undefined}
         />
@@ -698,6 +698,15 @@ function RidePanel({
           max={100}
           unit="%"
           onChange={(soc) => send({ type: 'soc', soc: soc / 100 })}
+        />
+        <Slider
+          label="charger (0 = unplugged)"
+          value={settings.chargerA}
+          min={0}
+          max={10}
+          step={0.5}
+          unit=" A"
+          onChange={(chargerA) => setSettings({ chargerA })}
         />
       </div>
     </section>

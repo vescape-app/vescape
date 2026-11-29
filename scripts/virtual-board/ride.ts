@@ -50,6 +50,7 @@ export interface RideSettings {
   ambientC: number
   heatMultiplier: number
   capacityAh: number
+  chargerA: number
   cells: number
 }
 
@@ -67,6 +68,8 @@ export interface RideOverrides {
 
 const RESTING_PITCH_DEG = 16
 const START_SOC = 0.9
+const CHARGER_OVERHEAD_V = 0.5
+const CHARGE_TAPER_SOC = 0.1
 const BUMP_SETTLE_S = 0.35
 const BUMP_FULL_SPEED_MPS = 3
 
@@ -232,6 +235,7 @@ export class RideModel {
       slopePct: 0,
       ambientC: 20,
       heatMultiplier: 1,
+      chargerA: 0,
       capacityAh: 10,
       cells: this.defaultCells,
     }
@@ -275,6 +279,15 @@ export class RideModel {
     return ocv - this.batteryCurrentA * PACK_RESISTANCE_OHM
   }
 
+  get charging(): boolean {
+    return this.settings.chargerA > 0
+  }
+
+  private get chargeCurrentA(): number {
+    if (!this.charging || this.soc >= 1) return 0
+    return this.settings.chargerA * clamp((1 - this.soc) / CHARGE_TAPER_SOC, 0.05, 1)
+  }
+
   private get dutyRatio(): number {
     const maxKmh = Math.max(1, this.voltage * KMH_PER_VOLT)
     return (this.speedMps * 3.6) / maxKmh
@@ -316,7 +329,8 @@ export class RideModel {
     const climb = massKg * GRAVITY * Math.sin(slope)
     const force = this.engaged ? massKg * accel + rolling + aero + climb : 0
     this.motorCurrentA = (force * WHEEL_RADIUS_M) / TORQUE_PER_AMP_NM
-    this.batteryCurrentA = this.motorCurrentA * clamp(Math.abs(this.dutyRatio), 0, 1) + 0.4
+    this.batteryCurrentA =
+      this.motorCurrentA * clamp(Math.abs(this.dutyRatio), 0, 1) + 0.4 - this.chargeCurrentA
 
     this.soc = clamp(
       this.soc - (this.batteryCurrentA * dtS) / 3600 / this.settings.capacityAh,
@@ -514,7 +528,11 @@ export class RideModel {
     payload[0] = COMM_BMS_GET_VALUES
     let o = 1
     putInt32(payload, o, total * 1e6)
-    putInt32(payload, (o += 4), 0)
+    putInt32(
+      payload,
+      (o += 4),
+      this.charging ? (this.settings.cells * 4.2 + CHARGER_OVERHEAD_V) * 1e6 : 0,
+    )
     putInt32(payload, (o += 4), -this.batteryCurrentA * 1e6)
     putInt32(payload, (o += 4), -this.batteryCurrentA * 1e6)
     putInt32(payload, (o += 4), (1 - this.soc) * this.settings.capacityAh * 1e3)

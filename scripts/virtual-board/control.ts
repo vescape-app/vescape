@@ -29,6 +29,7 @@ export const SCENARIOS = {
   overheat: 'Heat builds 25x faster than normal',
   'weak-cell': 'Cell 4 sags hard under load',
   'rough-road': 'Random pitch and roll bumps while riding, plus IMU noise',
+  charging: 'Charger plugged in at 4 A; SoC and voltage climb, current tapers near full',
 } as const
 
 export type ScenarioName = keyof typeof SCENARIOS
@@ -49,6 +50,7 @@ function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): voi
   Object.assign(board.faults, defaultFaults())
   Object.assign(ride.overrides, defaultOverrides())
   ride.settings.heatMultiplier = 1
+  ride.settings.chargerA = 0
   switch (name) {
     case 'reset':
       board.setInRange(true)
@@ -91,6 +93,9 @@ function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): voi
       return
     case 'weak-cell':
       Object.assign(ride.overrides, { weakCell: 3, weakCellSagMv: 180 })
+      return
+    case 'charging':
+      ride.settings.chargerA = 4
       return
     case 'rough-road':
       Object.assign(ride.overrides, { bumpsDeg: 6, imuNoiseDeg: 0.4 })
