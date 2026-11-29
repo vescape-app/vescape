@@ -27,6 +27,7 @@ export const SCENARIOS = {
   'write-drop-link': 'The link drops during the next config write',
   overheat: 'Heat builds 25x faster than normal',
   'weak-cell': 'Cell 4 sags hard under load',
+  'rough-road': 'Random pitch and roll bumps while riding, plus IMU noise',
 } as const
 
 export type ScenarioName = keyof typeof SCENARIOS
@@ -89,6 +90,9 @@ function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): voi
       return
     case 'weak-cell':
       Object.assign(ride.overrides, { weakCell: 3, weakCellSagMv: 180 })
+      return
+    case 'rough-road':
+      Object.assign(ride.overrides, { bumpsDeg: 6, imuNoiseDeg: 0.4 })
       return
   }
 }

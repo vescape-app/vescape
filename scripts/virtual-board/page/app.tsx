@@ -640,6 +640,24 @@ function OverridesPanel({ state, send }: { state: VirtualBoardState; send: Send 
           placeholder="0"
         />
       </div>
+      <Slider
+        label="bumps while riding ±"
+        value={o.bumpsDeg}
+        min={0}
+        max={15}
+        step={0.5}
+        unit="°"
+        onChange={(bumpsDeg) => set({ bumpsDeg })}
+      />
+      <Slider
+        label="IMU noise ±"
+        value={o.imuNoiseDeg}
+        min={0}
+        max={5}
+        step={0.1}
+        unit="°"
+        onChange={(imuNoiseDeg) => set({ imuNoiseDeg })}
+      />
       <div className="row">
         <NumberField
           label="pitch °"

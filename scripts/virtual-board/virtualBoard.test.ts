@@ -207,6 +207,28 @@ describe('ride model', () => {
     expect(chargePortV).toBe(0)
   })
 
+  test('bumps rock pitch and roll while riding but not at a standstill', () => {
+    const ride = new RideModel(profile, seededRandom(7))
+    ride.overrides.bumpsDeg = 6
+    const spread = (seconds: number) => {
+      const pitches: number[] = []
+      const rolls: number[] = []
+      for (let i = 0; i < seconds * 50; i++) {
+        ride.step(20)
+        pitches.push(ride.snapshot().pitchDeg)
+        rolls.push(ride.snapshot().rollDeg)
+      }
+      const range = (values: number[]) => Math.max(...values) - Math.min(...values)
+      return { pitch: range(pitches), roll: range(rolls) }
+    }
+    expect(spread(2)).toEqual({ pitch: 0, roll: 0 })
+    Object.assign(ride.input, { leftPad: true, rightPad: true, throttle: 0.3 })
+    rideFor(3, ride)
+    const riding = spread(3)
+    expect(riding.pitch).toBeGreaterThan(5)
+    expect(riding.roll).toBeGreaterThan(5)
+  })
+
   test('a weak cell sags further under load', () => {
     const ride = new RideModel(profile)
     Object.assign(ride.overrides, { weakCell: 3, weakCellSagMv: 150 })

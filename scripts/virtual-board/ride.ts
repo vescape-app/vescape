@@ -61,10 +61,14 @@ export interface RideOverrides {
   pitchDeg: number | null
   rollDeg: number | null
   faultCode: number | null
+  bumpsDeg: number
+  imuNoiseDeg: number
 }
 
 const RESTING_PITCH_DEG = 16
 const START_SOC = 0.9
+const BUMP_SETTLE_S = 0.35
+const BUMP_FULL_SPEED_MPS = 3
 
 export function defaultOverrides(): RideOverrides {
   return {
@@ -75,6 +79,8 @@ export function defaultOverrides(): RideOverrides {
     pitchDeg: null,
     rollDeg: null,
     faultCode: null,
+    bumpsDeg: 0,
+    imuNoiseDeg: 0,
   }
 }
 
@@ -156,6 +162,10 @@ export class RideModel {
   private speedMps = 0
   private pitchDeg = RESTING_PITCH_DEG
   private rollDeg = 0
+  private bumpPitchDeg = 0
+  private bumpRollDeg = 0
+  private imuPitchDeg = 0
+  private imuRollDeg = 0
   private state: number = RUN_STATE.faultStartup
   private motorCurrentA = 0
   private batteryCurrentA = 0
@@ -172,7 +182,10 @@ export class RideModel {
   private replayFixCursor = 0
   private pendingFixes: RecordedFix[] = []
 
-  constructor(private readonly profile: BoardProfile) {
+  constructor(
+    private readonly profile: BoardProfile,
+    private readonly random: () => number = Math.random,
+  ) {
     this.template =
       profile.telemetry
         .find((frame) => frame.payload.length >= 42 && frame.payload[3] >= 2)
@@ -198,6 +211,10 @@ export class RideModel {
     this.speedMps = 0
     this.pitchDeg = RESTING_PITCH_DEG
     this.rollDeg = 0
+    this.bumpPitchDeg = 0
+    this.bumpRollDeg = 0
+    this.imuPitchDeg = 0
+    this.imuRollDeg = 0
     this.state = RUN_STATE.faultStartup
     this.motorCurrentA = 0
     this.batteryCurrentA = 0
@@ -305,6 +322,7 @@ export class RideModel {
     )
     this.stepThermal(dtS)
     this.stepAttitude(accel, dtS)
+    this.stepImu(dtS)
     this.stepPosition(dtS)
   }
 
@@ -343,6 +361,22 @@ export class RideModel {
     this.pitchDeg = approach(this.pitchDeg, targetPitch, this.engaged ? 20 : 40, dtS)
     const targetRoll = this.engaged ? clamp(this.input.carve, -1, 1) * 18 : 0
     this.rollDeg = approach(this.rollDeg, targetRoll, 45, dtS)
+  }
+
+  private stepImu(dtS: number): void {
+    const { bumpsDeg, imuNoiseDeg } = this.overrides
+    const terrainDeg = bumpsDeg * clamp(Math.abs(this.speedMps) / BUMP_FULL_SPEED_MPS, 0, 1)
+    const keep = Math.exp(-dtS / BUMP_SETTLE_S)
+    const kickDeg = terrainDeg * Math.sqrt(1 - keep * keep)
+    this.bumpPitchDeg = this.bumpPitchDeg * keep + kickDeg * this.gaussian()
+    this.bumpRollDeg = this.bumpRollDeg * keep + kickDeg * this.gaussian()
+    this.imuPitchDeg = this.bumpPitchDeg + imuNoiseDeg * this.gaussian()
+    this.imuRollDeg = this.bumpRollDeg + imuNoiseDeg * this.gaussian()
+  }
+
+  private gaussian(): number {
+    const u = 1 - this.random()
+    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * this.random())
   }
 
   private stepPosition(dtS: number): void {
@@ -424,13 +458,13 @@ export class RideModel {
     const voltage = this.voltage
     const erpm = (this.speedMps / (2 * Math.PI * WHEEL_RADIUS_M)) * 60 * POLE_PAIRS
     putInt16(payload, 4, this.motorCurrentA * 10)
-    putInt16(payload, 6, this.pitchDeg * 10)
-    putInt16(payload, 8, this.rollDeg * 10)
+    putInt16(payload, 6, (this.pitchDeg + this.imuPitchDeg) * 10)
+    putInt16(payload, 8, (this.rollDeg + this.imuRollDeg) * 10)
     payload[10] = (payload[10] & 0xf0) | (this.state & 0x0f)
     payload[11] = (payload[11] & 0xf0) | this.switchState
     putUint8(payload, 12, (this.input.leftPad ? PAD_ADC_V : 0.2) * 50)
     putUint8(payload, 13, (this.input.rightPad ? PAD_ADC_V : 0.2) * 50)
-    putInt16(payload, 20, this.pitchDeg * 10)
+    putInt16(payload, 20, (this.pitchDeg + this.imuPitchDeg) * 10)
     putInt16(payload, 23, voltage * 10)
     putInt16(payload, 25, erpm)
     putInt16(payload, 27, this.speedMps * 10)

@@ -65,8 +65,13 @@ percentages, reply fragmentation, BMS presence, and how the next config write is
 | `drop-link`        | no            | link lost (status 8) |
 
 Scenarios are one-click presets for these: flaky link, drop and refuse, out of range, slow handshake,
-each config-write mode, overheat (heat ×25), weak cell. A refused or out-of-range connect answers
+each config-write mode, overheat (heat ×25), weak cell, rough road. A refused or out-of-range connect answers
 GATT status 133; a dropped link answers status 8, so the app takes the same branches as with BLE.
+
+The Overrides panel also moves the IMU. Bumps add smooth random pitch and roll that reach full size
+at 3 m/s and vanish at a standstill; IMU noise adds jitter on every sample. Both go into pitch,
+balance pitch and roll, never into the ride's own fault logic. Fixed pitch and roll overrides
+replace the values instead and can trip pitch or roll faults.
 
 ## Native shape
 
@@ -81,4 +86,4 @@ GATT status 133; a dropped link answers status 8, so the app takes the same bran
 ## Tests
 
 `bun test scripts/virtual-board` covers frame reassembly, link refusal and range, CAN-wrapped
-telemetry, each config-write mode, and the ride model's heat, switch-fault and cell-sag behavior.
+telemetry, each config-write mode, and the ride model's heat, switch-fault, cell-sag, reset and IMU bump behavior.
