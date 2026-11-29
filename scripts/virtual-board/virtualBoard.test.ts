@@ -186,6 +186,22 @@ describe('ride model', () => {
     expect(ride.snapshot().state).toBe(RUN_STATE.faultSwitchHalf)
   })
 
+  test('the reset scenario returns a hot, moving board to a cool standstill', () => {
+    const ride = new RideModel(profile)
+    const board = new VirtualBoard(profile, ride, seededRandom(1))
+    ride.settings.heatMultiplier = 25
+    Object.assign(ride.input, { leftPad: true, rightPad: true, throttle: 1 })
+    rideFor(10, ride)
+    applyControl({ type: 'scenario', name: 'reset' }, board, ride)
+    const reset = ride.snapshot()
+    expect(reset.state).toBe(RUN_STATE.faultStartup)
+    expect(reset.speedKmh).toBe(0)
+    expect(reset.mosfetTempC).toBe(ride.settings.ambientC)
+    expect(reset.motorTempC).toBe(ride.settings.ambientC)
+    expect(ride.settings.heatMultiplier).toBe(1)
+    expect(ride.mounted).toBe(false)
+  })
+
   test('a weak cell sags further under load', () => {
     const ride = new RideModel(profile)
     Object.assign(ride.overrides, { weakCell: 3, weakCellSagMv: 150 })

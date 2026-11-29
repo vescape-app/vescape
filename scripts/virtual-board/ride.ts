@@ -63,6 +63,21 @@ export interface RideOverrides {
   faultCode: number | null
 }
 
+const RESTING_PITCH_DEG = 16
+const START_SOC = 0.9
+
+export function defaultOverrides(): RideOverrides {
+  return {
+    mosfetTempOffsetC: 0,
+    motorTempOffsetC: 0,
+    weakCell: null,
+    weakCellSagMv: 0,
+    pitchDeg: null,
+    rollDeg: null,
+    faultCode: null,
+  }
+}
+
 export interface RideSnapshot {
   mode: 'live' | 'replay'
   replayPositionMs: number
@@ -130,28 +145,21 @@ function seedCellOffsetsMv(cells: number): number[] {
 
 export class RideModel {
   readonly settings: RideSettings
-  readonly overrides: RideOverrides = {
-    mosfetTempOffsetC: 0,
-    motorTempOffsetC: 0,
-    weakCell: null,
-    weakCellSagMv: 0,
-    pitchDeg: null,
-    rollDeg: null,
-    faultCode: null,
-  }
+  readonly overrides: RideOverrides = defaultOverrides()
   readonly input: RideInput = { throttle: 0, carve: 0, leftPad: false, rightPad: false }
   mode: 'live' | 'replay' = 'live'
 
   private readonly template: Uint8Array
   private readonly odometerBaseM: number
+  private readonly defaultCells: number
   private cellOffsetsMv: number[]
   private speedMps = 0
-  private pitchDeg = 16
+  private pitchDeg = RESTING_PITCH_DEG
   private rollDeg = 0
   private state: number = RUN_STATE.faultStartup
   private motorCurrentA = 0
   private batteryCurrentA = 0
-  private soc = 0.9
+  private soc = START_SOC
   private mosfetTempC: number
   private motorTempC: number
   private distanceM = 0
@@ -170,16 +178,9 @@ export class RideModel {
         .find((frame) => frame.payload.length >= 42 && frame.payload[3] >= 2)
         ?.payload.slice() ?? defaultTemplate()
     const recordedVoltage = view(this.template).getInt16(23) / 10
-    const cells = recordedVoltage > 10 ? Math.round(recordedVoltage / 4.05) : 20
-    this.settings = {
-      riderKg: 80,
-      slopePct: 0,
-      ambientC: 20,
-      heatMultiplier: 1,
-      capacityAh: 10,
-      cells,
-    }
-    this.cellOffsetsMv = seedCellOffsetsMv(cells)
+    this.defaultCells = recordedVoltage > 10 ? Math.round(recordedVoltage / 4.05) : 20
+    this.settings = this.defaultSettings()
+    this.cellOffsetsMv = seedCellOffsetsMv(this.settings.cells)
     this.odometerBaseM = this.template[3] >= 2 ? readFloat32Auto(this.template, 35) : 0
     this.mosfetTempC = this.settings.ambientC
     this.motorTempC = this.settings.ambientC
@@ -187,6 +188,33 @@ export class RideModel {
     this.latitude = origin?.latitude ?? 51.1079
     this.longitude = origin?.longitude ?? 17.0385
     this.headingDeg = origin?.bearingDeg ?? 0
+  }
+
+  reset(): void {
+    Object.assign(this.settings, this.defaultSettings())
+    Object.assign(this.overrides, defaultOverrides())
+    Object.assign(this.input, { throttle: 0, carve: 0, leftPad: false, rightPad: false })
+    this.cellOffsetsMv = seedCellOffsetsMv(this.settings.cells)
+    this.speedMps = 0
+    this.pitchDeg = RESTING_PITCH_DEG
+    this.rollDeg = 0
+    this.state = RUN_STATE.faultStartup
+    this.motorCurrentA = 0
+    this.batteryCurrentA = 0
+    this.soc = START_SOC
+    this.mosfetTempC = this.settings.ambientC
+    this.motorTempC = this.settings.ambientC
+  }
+
+  private defaultSettings(): RideSettings {
+    return {
+      riderKg: 80,
+      slopePct: 0,
+      ambientC: 20,
+      heatMultiplier: 1,
+      capacityAh: 10,
+      cells: this.defaultCells,
+    }
   }
 
   setCells(cells: number): void {
@@ -311,7 +339,7 @@ export class RideModel {
   private stepAttitude(accel: number, dtS: number): void {
     const tiltback =
       this.state === RUN_STATE.tiltback ? clamp((this.dutyRatio - 0.8) * 60, 0, 6) : 0
-    const targetPitch = this.engaged ? accel * 0.6 + tiltback : 16
+    const targetPitch = this.engaged ? accel * 0.6 + tiltback : RESTING_PITCH_DEG
     this.pitchDeg = approach(this.pitchDeg, targetPitch, this.engaged ? 20 : 40, dtS)
     const targetRoll = this.engaged ? clamp(this.input.carve, -1, 1) * 18 : 0
     this.rollDeg = approach(this.rollDeg, targetRoll, 45, dtS)

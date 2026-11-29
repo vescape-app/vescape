@@ -45,7 +45,7 @@ the server listens on loopback only.
 | Lift heel        | Q / E    | LB / RB                  |
 | Drop link        | L        | B                        |
 | Toggle in range  |          | Y                        |
-| Reset scenario   |          | X                        |
+| Reset            | R        | X                        |
 
 The board starts in `FAULT_STARTUP`, as a real board does, so step on first. The Ride panel has a
 Step on button and a hold-to-ride d-pad that mirror the keys. Keys are ignored only while a text

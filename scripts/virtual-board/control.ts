@@ -2,6 +2,7 @@ import type { BoardStatus, Faults, VirtualBoard } from './board.ts'
 import { defaultFaults } from './board.ts'
 import type { BoardHardware } from './profile.ts'
 import type { RideInput, RideModel, RideOverrides, RideSettings, RideSnapshot } from './ride.ts'
+import { defaultOverrides } from './ride.ts'
 
 export type Control =
   | { type: 'input'; input: Partial<RideInput> }
@@ -15,7 +16,7 @@ export type Control =
   | { type: 'scenario'; name: ScenarioName }
 
 export const SCENARIOS = {
-  reset: 'Everything back to a healthy board',
+  reset: 'Healthy link, board standing still and cool, default settings',
   'flaky-link': 'Latency, jitter, 10% lost and 3% corrupted replies',
   'drop-and-refuse': 'Drop the link, then refuse the next 3 reconnects',
   'out-of-range': 'Board walks out of range until you bring it back',
@@ -42,23 +43,14 @@ export interface VirtualBoardState {
   links: { local: string; lan: string | null }
 }
 
-const DEFAULT_OVERRIDES: RideOverrides = {
-  mosfetTempOffsetC: 0,
-  motorTempOffsetC: 0,
-  weakCell: null,
-  weakCellSagMv: 0,
-  pitchDeg: null,
-  rollDeg: null,
-  faultCode: null,
-}
-
 function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): void {
   Object.assign(board.faults, defaultFaults())
-  Object.assign(ride.overrides, DEFAULT_OVERRIDES)
+  Object.assign(ride.overrides, defaultOverrides())
   ride.settings.heatMultiplier = 1
   switch (name) {
     case 'reset':
       board.setInRange(true)
+      ride.reset()
       return
     case 'flaky-link':
       Object.assign(board.faults, {

@@ -44,12 +44,14 @@ const RIDE_KEYS = new Set([
   'KeyE',
   'Space',
   'KeyL',
+  'KeyR',
 ])
 
 type RideControls = {
   gamepad: string | null
   hold: (code: string, down: boolean) => void
   toggleMount: () => void
+  reset: () => void
 }
 
 function isTyping(target: EventTarget | null): boolean {
@@ -117,6 +119,12 @@ function useRideInput(send: Send, state: VirtualBoardState | null): RideControls
     mounted.current = !mounted.current
   }, [])
 
+  const reset = useCallback(() => {
+    mounted.current = false
+    keys.current.clear()
+    send({ type: 'scenario', name: 'reset' })
+  }, [send])
+
   const hold = useCallback((code: string, down: boolean) => {
     if (down) keys.current.add(code)
     else keys.current.delete(code)
@@ -130,6 +138,7 @@ function useRideInput(send: Send, state: VirtualBoardState | null): RideControls
       if (event.repeat) return
       if (event.code === 'Space') toggleMount()
       if (event.code === 'KeyL') send({ type: 'drop-link' })
+      if (event.code === 'KeyR') reset()
     }
     const up = (event: KeyboardEvent) => {
       keys.current.delete(event.code)
@@ -144,7 +153,7 @@ function useRideInput(send: Send, state: VirtualBoardState | null): RideControls
       removeEventListener('keyup', up)
       removeEventListener('blur', release)
     }
-  }, [send, toggleMount])
+  }, [send, toggleMount, reset])
 
   useEffect(() => {
     let frame = 0
@@ -182,7 +191,7 @@ function useRideInput(send: Send, state: VirtualBoardState | null): RideControls
             type: 'faults',
             faults: { inRange: !(latest.current?.board.faults.inRange ?? true) },
           })
-        if (edge(2)) send({ type: 'scenario', name: 'reset' })
+        if (edge(2)) reset()
       }
       const input: RideInput = {
         throttle: Math.round(throttle * 100) / 100,
@@ -205,9 +214,9 @@ function useRideInput(send: Send, state: VirtualBoardState | null): RideControls
     }
     frame = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(frame)
-  }, [send, toggleMount])
+  }, [send, toggleMount, reset])
 
-  return { gamepad, hold, toggleMount }
+  return { gamepad, hold, toggleMount, reset }
 }
 
 function HoldButton(props: {
@@ -421,6 +430,14 @@ function RidePanel({
     <section className="panel ride">
       <header>
         <h2>Ride</h2>
+        <button
+          className="reset"
+          title="Stop, cool down and restore default settings and faults (R)"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={controls.reset}
+        >
+          Reset <kbd>R</kbd>
+        </button>
         <div className="segmented">
           {(['live', 'replay'] as const).map((mode) => (
             <button
@@ -822,7 +839,7 @@ function App() {
         {gamepad ? `🎮 ${gamepad} — ` : 'Keyboard: '}
         {gamepad
           ? 'left stick or triggers = throttle, right stick = carve, A = mount, LB/RB = lift heel, B = drop link, Y = range, X = reset'
-          : 'W/S throttle, A/D carve, Space mount, Q/E lift heel, L drop link. Plug in a gamepad and press a button.'}
+          : 'W/S throttle, A/D carve, Space mount, Q/E lift heel, L drop link, R reset. Plug in a gamepad and press a button.'}
       </p>
       <div className="grid">
         <RidePanel state={state} send={send} controls={controls} />

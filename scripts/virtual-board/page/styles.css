@@ -111,6 +111,11 @@ small,
   margin: 0;
 }
 
+.panel > header .reset {
+  margin-left: auto;
+  margin-right: 8px;
+}
+
 button {
   background: #232831;
   color: var(--text);
