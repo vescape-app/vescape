@@ -274,6 +274,8 @@ While **connected**, the Board controls Idle Pause: the first disengaged Refloat
 pauses both telemetry and Ride Track writes. RUNNING, TILTBACK, and WHEELSLIP are engaged states;
 the next sample in any of those states resumes both streams, even at zero speed. Polling remains
 at about 1 Hz while paused, accepting about a second of resume latency to save battery.
+While the IMU detail screen is visible, polling uses the configured telemetry rate so the attitude
+dial follows board movement. Closing the screen or backgrounding the app restores paused polling.
 Phone movement cannot override the Board, and paused samples are never backfilled.
 
 On **unexpected disconnection the pause gate is released**, because it halts GPS too and off the link

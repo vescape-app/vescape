@@ -537,6 +537,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         set(value) {
             if (field == value) return
             field = value
+            pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
             refreshGpsDemand()
         }
 
@@ -741,6 +742,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         RecordingStorageFailure.report("vesc_fault_write", "write_failed", throwable)
     }
     @Volatile
+    private var imuSeriesFocused = false
     private var bmsSeriesFocused = false
     private var lastBatteryPersistedAt = 0L
     private var lastOdometerPersistedAt = 0L
@@ -2000,6 +2002,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift (setFocusedSeriesMetrics)
      */
     fun setFocusedSeriesMetrics(metrics: List<String>) {
+        imuSeriesFocused = "roll" in metrics
+        pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
         liveSeriesEmitter.setFocusedMetrics(metrics.toSet())
     }
 
@@ -3396,8 +3400,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun effectivePollIntervalMs(): Long =
-        if (idlePauseDetector.isPaused) maxOf(IDLE_PAUSE_POLL_INTERVAL_MS, configuredPollIntervalMs)
-        else configuredPollIntervalMs
+        if (idlePauseDetector.isPaused && !(appVisible && imuSeriesFocused)) {
+            maxOf(IDLE_PAUSE_POLL_INTERVAL_MS, configuredPollIntervalMs)
+        } else configuredPollIntervalMs
 
     private fun updateIdlePause(capture: TelemetryCapture) {
         if (!recordingCoordinator.telemetryRecordingEnabled) {

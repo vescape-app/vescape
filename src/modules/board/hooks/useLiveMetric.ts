@@ -87,17 +87,17 @@ export function useLiveSeriesMetrics(metricKeys: readonly string[]): void {
   }, [metricKeys])
 }
 
-export function useLiveMetric(pick: TelemetrySelector): LiveMetricPoint[] {
+export function useLiveMetric(pick: TelemetrySelector, focused = true): LiveMetricPoint[] {
   const metricKey = SELECTOR_KEYS.get(pick) ?? ''
   if (__DEV__ && !metricKey) {
     console.warn('useLiveMetric: selector must be a `liveSelectors.*` reference, got an unknown fn')
   }
   const focusReady = useDeferredMount(FOCUS_DEFER_MS)
   useEffect(() => {
-    if (!metricKey || !focusReady) return
+    if (!metricKey || !focusReady || !focused) return
     acquireFocusedSeries(metricKey)
     return () => releaseFocusedSeries(metricKey)
-  }, [metricKey, focusReady])
+  }, [metricKey, focusReady, focused])
   const flat = useFocusedSeriesStore((s) => s.series[metricKey] ?? EMPTY_FLAT)
   return useMemo(() => flatToPoints(flat), [flat])
 }

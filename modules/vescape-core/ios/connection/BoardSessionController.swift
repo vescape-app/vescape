@@ -185,6 +185,7 @@ internal final class BoardSessionController: VescGattListener {
   private let bmsSeriesRing = BmsSeriesRing()
   private let cellSpreadDetector = CellSpreadDetector()
   private let batteryConfigMismatchDetector = BatteryConfigMismatchDetector()
+  private var imuSeriesFocused = false
   private var bmsSeriesFocused = false
   private let appData: AppDataRepository
   private let scheduler: Scheduler
@@ -834,6 +835,7 @@ internal final class BoardSessionController: VescGattListener {
   var appVisible: Bool = false {
     didSet {
       guard appVisible != oldValue else { return }
+      pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
       refreshGpsDemand()
     }
   }
@@ -2178,6 +2180,8 @@ internal final class BoardSessionController: VescGattListener {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setFocusedSeriesMetrics`
   func setFocusedSeriesMetrics(_ metrics: [String]) {
+    imuSeriesFocused = metrics.contains("roll")
+    pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
     liveSeries.setFocusedMetrics(metrics)
   }
 
@@ -2950,7 +2954,8 @@ internal final class BoardSessionController: VescGattListener {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `effectivePollIntervalMs`
   private func effectivePollIntervalMs() -> Int {
     let configured = max(0, config?.pollIntervalMs ?? 0)
-    return idlePauseDetector.isPaused ? max(IDLE_PAUSE_POLL_INTERVAL_MS, configured) : configured
+    guard idlePauseDetector.isPaused, !(appVisible && imuSeriesFocused) else { return configured }
+    return max(IDLE_PAUSE_POLL_INTERVAL_MS, configured)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `updateIdlePause`
