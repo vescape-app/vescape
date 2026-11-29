@@ -37,6 +37,21 @@ export const RUN_STATE = {
   faultStartup: 11,
 } as const
 
+export const RUN_STATE_NAMES: Record<number, string> = {
+  [-1]: 'FAULT',
+  0: 'STARTUP',
+  1: 'RUNNING',
+  2: 'TILTBACK',
+  3: 'WHEELSLIP',
+  4: 'UPSIDEDOWN',
+  5: 'FLYWHEEL',
+  6: 'FAULT_PITCH',
+  7: 'FAULT_ROLL',
+  8: 'FAULT_SW_HALF',
+  9: 'FAULT_SW_FULL',
+  11: 'FAULT_STARTUP',
+}
+
 export interface RideInput {
   throttle: number
   carve: number
@@ -92,6 +107,7 @@ export interface RideSnapshot {
   replayPositionMs: number
   replayDurationMs: number
   speedKmh: number
+  cruiseKmh: number | null
   pitchDeg: number
   rollDeg: number
   state: number
@@ -130,7 +146,7 @@ export function cellOcv(soc: number): number {
   return OCV_CURVE.at(-1)![1]
 }
 
-function clamp(value: number, min: number, max: number): number {
+export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value))
 }
 
@@ -184,6 +200,8 @@ export class RideModel {
   private replayCursor = 0
   private replayFixCursor = 0
   private pendingFixes: RecordedFix[] = []
+  private cruiseKmh: number | null = null
+  private cruiseIntegral = 0
 
   constructor(
     private readonly profile: BoardProfile,
@@ -206,6 +224,7 @@ export class RideModel {
   }
 
   reset(): void {
+    this.setCruise(null)
     Object.assign(this.settings, this.defaultSettings())
     Object.assign(this.overrides, defaultOverrides())
     Object.assign(this.input, { throttle: 0, carve: 0, leftPad: false, rightPad: false })
@@ -222,6 +241,16 @@ export class RideModel {
     this.batteryCurrentA = 0
     this.soc = START_SOC
     this.coolDown()
+  }
+
+  setCruise(speedKmh: number | null): void {
+    this.cruiseKmh = speedKmh
+    this.cruiseIntegral = 0
+    if (speedKmh == null) this.input.throttle = 0
+  }
+
+  get cruising(): boolean {
+    return this.cruiseKmh != null
   }
 
   coolDown(): void {
@@ -248,11 +277,6 @@ export class RideModel {
 
   setSoc(soc: number): void {
     this.soc = clamp(soc, 0, 1)
-  }
-
-  setOrigin(latitude: number, longitude: number): void {
-    this.latitude = latitude
-    this.longitude = longitude
   }
 
   startReplay(): void {
@@ -298,12 +322,30 @@ export class RideModel {
     return this.input.leftPad || this.input.rightPad ? 1 : 0
   }
 
+  private stepCruise(targetKmh: number, dtMs: number): void {
+    if (!this.input.leftPad && !this.input.rightPad) {
+      this.setCruise(null)
+      return
+    }
+    if (!this.engaged) {
+      this.cruiseIntegral = 0
+      this.input.throttle = 0
+      return
+    }
+    const error = targetKmh - this.speedMps * 3.6
+    this.cruiseIntegral = clamp(this.cruiseIntegral + error * 0.001 * dtMs, -8, 8)
+    const throttle = clamp(error * 0.12 + this.cruiseIntegral * 0.05, -1, 1)
+    this.input.throttle = Math.round(throttle * 100) / 100
+  }
+
   step(dtMs: number): void {
+    if (dtMs <= 0) return
     if (this.mode === 'replay') {
       this.stepReplay(dtMs)
       return
     }
     const dtS = dtMs / 1000
+    if (this.cruiseKmh != null) this.stepCruise(this.cruiseKmh, dtMs)
     this.stepEngagement()
     const massKg = this.settings.riderKg + BOARD_KG
     const slope = Math.atan(this.settings.slopePct / 100)
@@ -574,6 +616,7 @@ export class RideModel {
       replayPositionMs: this.replayPositionMs,
       replayDurationMs: this.profile.durationMs,
       speedKmh: (read16(27) / 10) * 3.6,
+      cruiseKmh: this.cruiseKmh,
       pitchDeg: read16(20) / 10,
       rollDeg: read16(8) / 10,
       state: fault ? -1 : frame[10] & 0x0f,

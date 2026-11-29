@@ -4,10 +4,11 @@ import { $ } from 'bun'
 
 import page from './page/index.html'
 import type { AppMessage, AppPort } from './board.ts'
+import { BOARD_COMMANDS, runLine } from './commands.ts'
 import { VirtualBoard, seededRandom } from './board.ts'
 import type { Control, VirtualBoardState } from './control.ts'
 import { SCENARIOS, applyControl } from './control.ts'
-import { listRecordings, loadRecording } from './profile.ts'
+import { loadRecording } from './profile.ts'
 import { RideModel } from './ride.ts'
 
 const TICK_MS = 20
@@ -57,6 +58,10 @@ function hardware() {
     deviceName: `Virtual ${profile.hardware.deviceName}`,
     hasBms: board.faults.bmsEnabled,
   }
+}
+
+function badRequest(error: string): Response {
+  return Response.json({ error }, { status: 400 })
 }
 
 function state(): VirtualBoardState {
@@ -123,22 +128,41 @@ const server = Bun.serve({
   routes: {
     '/': page,
     '/api/state': () => Response.json(state()),
-    '/api/recordings': async () => Response.json(await listRecordings()),
     '/api/hardware': (req) =>
       authorized(new URL(req.url))
         ? Response.json(hardware())
         : new Response('Bad token', { status: 401 }),
-    '/api/control': {
+    '/api/command': {
       POST: async (req) => {
-        applyControl((await req.json()) as Control, board, ride)
-        return Response.json(state())
+        const usage = 'send {"line": "<commands>"}'
+        let body: unknown
+        try {
+          body = await req.json()
+        } catch {
+          return badRequest(usage)
+        }
+        const line = body != null && typeof body === 'object' && 'line' in body ? body.line : null
+        if (typeof line !== 'string') return badRequest(usage)
+        const results = runLine(line, BOARD_COMMANDS, {
+          state,
+          send: (control) => applyControl(control, board, ride),
+        })
+        return Response.json({ results, state: state() })
       },
+    },
+    '/api/traffic': (req) => {
+      const sinceMs = Number(new URL(req.url).searchParams.get('sinceMs') ?? 0)
+      if (!Number.isFinite(sinceMs)) return badRequest('sinceMs must be a number')
+      return Response.json(board.trafficSince(sinceMs))
     },
     '/api/launch/:target': {
       POST: async (req) => {
+        const { target } = req.params
+        if (target !== 'android' && target !== 'ios') return badRequest('target: android or ios')
         try {
-          const launched = req.params.target === 'ios' ? await launchIos() : await launchAndroid()
-          return Response.json({ launched })
+          return Response.json({
+            launched: target === 'ios' ? await launchIos() : await launchAndroid(),
+          })
         } catch (error) {
           return Response.json(
             { error: error instanceof Error ? error.message : String(error) },
@@ -148,13 +172,13 @@ const server = Bun.serve({
       },
     },
   },
-  fetch(req, server) {
+  fetch(req, bun) {
     const url = new URL(req.url)
     if (url.pathname === '/board') {
       if (!authorized(url)) return new Response('Bad token', { status: 401 })
-      if (server.upgrade(req, { data: { role: 'app' } satisfies Socket })) return undefined
+      if (bun.upgrade(req, { data: { role: 'app' } satisfies Socket })) return undefined
     }
-    if (url.pathname === '/ui' && server.upgrade(req, { data: { role: 'ui' } satisfies Socket }))
+    if (url.pathname === '/ui' && bun.upgrade(req, { data: { role: 'ui' } satisfies Socket }))
       return undefined
     return new Response('Not found', { status: 404 })
   },
@@ -192,11 +216,11 @@ const server = Bun.serve({
   },
 })
 
-let lastTick = performance.now()
+let lastTickMs = performance.now()
 setInterval(() => {
-  const now = performance.now()
-  ride.step(Math.min(now - lastTick, 200))
-  lastTick = now
+  const nowMs = performance.now()
+  ride.step(Math.min(nowMs - lastTickMs, 200))
+  lastTickMs = nowMs
   board.sendFixes(ride.takeFixes())
 }, TICK_MS)
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import type { VirtualBoardState } from '../control.ts'
+import { clamp } from '../ride.ts'
 import { ConsolePanel } from './console.tsx'
 import {
   CellBank,
@@ -13,7 +14,6 @@ import {
   stateLabel,
   tempTone,
 } from './controls.tsx'
-import { clamp } from './metrics.tsx'
 import { ConditionRail, TunePopover, type TuneTab } from './rail.tsx'
 import { useRideInput, useServer, type RideControls, type Send } from './session.ts'
 import { useTrackCanvas } from './track.ts'
@@ -96,7 +96,7 @@ function App() {
 
       <ConditionRail state={state} send={send} tune={tune} onTune={setTune} />
       <Stage state={state} send={send} controls={controls} />
-      <ConsolePanel state={state} send={send} controls={controls} />
+      <ConsolePanel state={state} send={send} />
 
       {tune && (
         <div className="vb-anchor tune">
@@ -236,7 +236,6 @@ function Stage(props: { state: VirtualBoardState; send: Send; controls: RideCont
             voltages={ride.cellVoltages}
             weakCell={overrides.weakCell}
             bmsEnabled={board.faults.bmsEnabled}
-            compact
             onSelectCell={toggleWeakCell}
           />
         </div>

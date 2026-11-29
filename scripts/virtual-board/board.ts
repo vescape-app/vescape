@@ -30,6 +30,7 @@ const CONNECT_TIMEOUT_MS = 5000
 const REFUSE_DELAY_MS = 800
 const SCAN_FOUND_DELAY_MS = 300
 const TRAFFIC_LIMIT = 60
+const TRAFFIC_HISTORY_MS = 120_000
 
 export type ConfigWriteMode =
   'ack' | 'timeout' | 'ack-not-applied' | 'applied-ack-lost' | 'drop-link'
@@ -48,7 +49,7 @@ export interface Faults {
 }
 
 export type AppMessage =
-  | { type: 'hello'; appBoardId?: string; platform?: string }
+  | { type: 'hello'; platform?: string }
   | { type: 'connect' }
   | { type: 'disconnect' }
   | { type: 'scan' }
@@ -132,7 +133,6 @@ export interface BoardStatus {
   link: LinkState
   attached: boolean
   platform: string | null
-  appBoardId: string | null
   scanning: boolean
   faults: Faults
   lightsBits: number
@@ -145,7 +145,6 @@ export class VirtualBoard {
   readonly faults: Faults = defaultFaults()
   private port: AppPort | null = null
   private platform: string | null = null
-  private appBoardId: string | null = null
   private link: LinkState = 'idle'
   private generation = 0
   private scanning = false
@@ -171,7 +170,6 @@ export class VirtualBoard {
     if (this.port !== port) return
     this.port = null
     this.platform = null
-    this.appBoardId = null
     this.scanning = false
     this.unlink()
   }
@@ -184,7 +182,6 @@ export class VirtualBoard {
     switch (message.type) {
       case 'hello':
         this.platform = message.platform ?? null
-        this.appBoardId = message.appBoardId ?? null
         break
       case 'connect':
         this.connect()
@@ -232,13 +229,12 @@ export class VirtualBoard {
       link: this.link,
       attached: this.attached,
       platform: this.platform,
-      appBoardId: this.appBoardId,
       scanning: this.scanning,
       faults: { ...this.faults },
       lightsBits: this.lightsBits,
       heldConfig: [...this.heldConfig.keys()],
       counts: { ...this.counts },
-      traffic: [...this.traffic],
+      traffic: this.traffic.slice(-TRAFFIC_LIMIT),
     }
   }
 
@@ -392,7 +388,7 @@ export class VirtualBoard {
   }
 
   private lights(request: Uint8Array): Uint8Array | null {
-    if (request.length < 2) return null
+    if (request.length < 5) return null
     const mask = request[request.length - 2]
     const value = request[request.length - 1]
     this.lightsBits = (this.lightsBits & ~mask) | (value & mask)
@@ -440,8 +436,17 @@ export class VirtualBoard {
     this.push({ atMs: Date.now(), direction: 'tx', command: 'LINK', bytes: 0, note: message })
   }
 
+  trafficSince(atMs: number): TrafficEntry[] {
+    return this.traffic.filter((entry) => entry.atMs >= atMs)
+  }
+
   private push(entry: TrafficEntry): void {
     this.traffic.push(entry)
-    if (this.traffic.length > TRAFFIC_LIMIT) this.traffic.shift()
+    const cutoff = entry.atMs - TRAFFIC_HISTORY_MS
+    if (this.traffic[0].atMs < cutoff)
+      this.traffic.splice(
+        0,
+        this.traffic.findIndex((kept) => kept.atMs >= cutoff),
+      )
   }
 }

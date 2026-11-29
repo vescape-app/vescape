@@ -298,7 +298,7 @@ kbd {
     grid-template-rows: minmax(0, 1fr) auto;
   }
 
-  .vb-hud-right .vb-cells.compact .vb-cells-bars {
+  .vb-hud-right .vb-cells-bars {
     height: auto;
     min-height: 44px;
   }
@@ -501,11 +501,6 @@ kbd {
   color: var(--bad);
 }
 
-.vb-chip-btn.cyan {
-  border-color: rgba(56, 189, 248, 0.45);
-  color: var(--cyan);
-}
-
 .vb-chip-btn.violet {
   border-color: rgba(167, 139, 250, 0.5);
   color: var(--violet);
@@ -613,14 +608,6 @@ kbd {
   font: inherit;
 }
 
-button.vb-inline-stat {
-  cursor: pointer;
-}
-
-button.vb-inline-stat:hover {
-  border-color: var(--border-strong);
-}
-
 .vb-inline-stat span {
   font-size: 10px;
   color: var(--muted);
@@ -705,14 +692,6 @@ button.vb-inline-stat:hover {
   font: inherit;
 }
 
-button.vb-telem-cell {
-  cursor: pointer;
-}
-
-button.vb-telem-cell:hover {
-  border-color: var(--border-strong);
-}
-
 .vb-telem-cell span {
   font-size: 10px;
   color: var(--muted);
@@ -749,15 +728,11 @@ button.vb-telem-cell:hover {
   display: flex;
   align-items: flex-end;
   gap: 2px;
-  height: 62px;
+  height: 44px;
   background: rgba(8, 11, 16, 0.65);
   border: 1px solid rgba(148, 163, 184, 0.1);
   border-radius: 8px;
   padding: 5px 5px 4px;
-}
-
-.vb-cells.compact .vb-cells-bars {
-  height: 44px;
 }
 
 .vb-cell-bar {
@@ -791,19 +766,6 @@ button.vb-telem-cell:hover {
 
 .vb-cell-bar.weak .vb-cell-fill {
   background: linear-gradient(180deg, #ff5d5d, #be2626);
-}
-
-.vb-cell-idx {
-  position: absolute;
-  bottom: 2px;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-style: normal;
-  font-size: 8.5px;
-  font-weight: 700;
-  color: rgba(6, 12, 16, 0.85);
-  pointer-events: none;
 }
 
 .vb-cells-meta {

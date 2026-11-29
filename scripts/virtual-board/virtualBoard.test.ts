@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 
 import type { AppPort, ServerMessage } from './board.ts'
 import { LINK_LOST_STATUS, GATT_ERROR_STATUS, VirtualBoard, seededRandom } from './board.ts'
-import { applyControl } from './control.ts'
+import { BOARD_COMMANDS, runLine } from './commands.ts'
+import { SCENARIOS, applyControl, type VirtualBoardState } from './control.ts'
 import type { BoardProfile } from './profile.ts'
 import { loadRecording } from './profile.ts'
 import {
@@ -41,6 +42,10 @@ function request(payload: number[]): Uint8Array {
 
 async function settle(ms = 5): Promise<void> {
   await Bun.sleep(ms)
+}
+
+function rideFor(seconds: number, ride: RideModel) {
+  for (let i = 0; i < seconds * 50; i++) ride.step(20)
 }
 
 describe('frame codec', () => {
@@ -162,10 +167,6 @@ describe('config writes', () => {
 })
 
 describe('ride model', () => {
-  function rideFor(seconds: number, ride: RideModel) {
-    for (let i = 0; i < seconds * 50; i++) ride.step(20)
-  }
-
   test('mounting engages, hard riding heats the controller, dismounting at speed faults the switch', () => {
     const ride = new RideModel(profile)
     expect(ride.snapshot().state).toBe(RUN_STATE.faultStartup)
@@ -267,5 +268,54 @@ describe('ride model', () => {
     const cells = ride.snapshot().cellVoltages
     const loadGap = Math.min(...cells.filter((_, i) => i !== 3)) - cells[3]
     expect(loadGap).toBeGreaterThan(idleGap)
+  })
+})
+
+describe('shell commands', () => {
+  function shell() {
+    const ride = new RideModel(profile)
+    const board = new VirtualBoard(profile, ride, seededRandom(1))
+    const state = () =>
+      ({ input: ride.input, ride: ride.snapshot(), scenarios: SCENARIOS }) as VirtualBoardState
+    const run = (line: string) =>
+      runLine(line, BOARD_COMMANDS, {
+        state,
+        send: (control) => applyControl(control, board, ride),
+      })
+    return { ride, board, run }
+  }
+
+  test('ride mounts and cruises to the target until the page throttle takes over', () => {
+    const { ride, board, run } = shell()
+    expect(run('ride 20').every((result) => result.ok)).toBe(true)
+    rideFor(8, ride)
+    expect(ride.snapshot().speedKmh).toBeGreaterThan(18)
+    expect(ride.snapshot().speedKmh).toBeLessThan(22)
+
+    applyControl({ type: 'input', input: { throttle: -1 } }, board, ride)
+    expect(ride.snapshot().cruiseKmh).toBeNull()
+  })
+
+  test('stepping off cancels the cruise', () => {
+    const { ride, run } = shell()
+    run('ride 20')
+    rideFor(2, ride)
+    run('dismount')
+    rideFor(0.1, ride)
+    expect(ride.snapshot().cruiseKmh).toBeNull()
+  })
+
+  test('each command in a line sees what the commands before it changed', () => {
+    const { ride, run } = shell()
+    expect(run('cells 24; cell 22 180mv').map((result) => result.ok)).toEqual([true, true])
+    expect(ride.overrides.weakCell).toBe(21)
+  })
+
+  test('a line runs bare scenario names and reports each failing command', () => {
+    const { board, run } = shell()
+    const results = run('flaky-link; bogus; cell 99')
+    expect(results.map((result) => result.ok)).toEqual([true, false, false])
+    expect(results[2].message).toBe('cell: pick 1–20')
+    expect(board.faults.dropPercent).toBe(10)
   })
 })

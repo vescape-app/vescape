@@ -7,7 +7,8 @@ import {
   ThermalControlsBlock,
   WRITE_MODE_SHORT,
 } from './controls.tsx'
-import { WRITE_MODES, type Send } from './session.ts'
+import { WRITE_MODES } from '../commands.ts'
+import type { Send } from './session.ts'
 
 export type TuneTab = 'terrain' | 'power' | 'thermal' | 'link'
 

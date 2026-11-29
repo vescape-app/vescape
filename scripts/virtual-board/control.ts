@@ -9,11 +9,11 @@ export type Control =
   | { type: 'settings'; settings: Partial<RideSettings> }
   | { type: 'overrides'; overrides: Partial<RideOverrides> }
   | { type: 'faults'; faults: Partial<Faults> }
+  | { type: 'cruise'; speedKmh: number | null }
   | { type: 'drop-link' }
   | { type: 'cool-down' }
   | { type: 'mode'; mode: 'live' | 'replay' }
   | { type: 'soc'; soc: number }
-  | { type: 'origin'; latitude: number; longitude: number }
   | { type: 'scenario'; name: ScenarioName }
 
 export const SCENARIOS = {
@@ -106,7 +106,11 @@ function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): voi
 export function applyControl(control: Control, board: VirtualBoard, ride: RideModel): void {
   switch (control.type) {
     case 'input':
+      if (control.input.throttle && ride.cruising) ride.setCruise(null)
       Object.assign(ride.input, control.input)
+      return
+    case 'cruise':
+      ride.setCruise(control.speedKmh)
       return
     case 'settings': {
       const { cells, ...rest } = control.settings
@@ -135,9 +139,6 @@ export function applyControl(control: Control, board: VirtualBoard, ride: RideMo
       return
     case 'soc':
       ride.setSoc(control.soc)
-      return
-    case 'origin':
-      ride.setOrigin(control.latitude, control.longitude)
       return
     case 'scenario':
       if (control.name in SCENARIOS) scenario(control.name, board, ride)

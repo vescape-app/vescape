@@ -206,13 +206,6 @@ export function parseRecording(name: string, jsonl: string): BoardProfile {
   }
 }
 
-export async function listRecordings(dir = FIXTURE_DIR): Promise<string[]> {
-  const names: string[] = []
-  for await (const file of new Bun.Glob('*.jsonl').scan({ cwd: dir }))
-    names.push(basename(file, '.jsonl'))
-  return names.sort()
-}
-
 export async function loadRecording(nameOrPath: string, dir = FIXTURE_DIR): Promise<BoardProfile> {
   const path = nameOrPath.endsWith('.jsonl') ? nameOrPath : join(dir, `${nameOrPath}.jsonl`)
   const file = Bun.file(path)

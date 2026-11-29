@@ -8,9 +8,9 @@ and is unchanged.
 ## Run it
 
 ```bash
-bun run board:sim                      # 127.0.0.1:7878, replay-thor301 identity
-bun run board:sim --recording <name>   # identity, config and telemetry shape from another fixture
-bun run board:sim --lan                # bind 0.0.0.0 for a phone on Wi-Fi
+bun run virtual                      # 127.0.0.1:7878, replay-thor301 identity
+bun run virtual --recording <name>   # identity, config and telemetry shape from another fixture
+bun run virtual --lan                # bind 0.0.0.0 for a phone on Wi-Fi
 ```
 
 Open the printed control page. **Connect Android (adb)** runs `adb reverse` and opens the app link
@@ -102,6 +102,43 @@ Cobbles and terrain tuning move the IMU. Bumps add smooth random pitch and roll 
 at 3 m/s and vanish at a standstill; IMU noise adds jitter on every sample. Both go into pitch,
 balance pitch and roll, never into the ride's own fault logic. Fixed pitch and roll overrides
 replace the values instead and can trip pitch or roll faults.
+
+## Drive it from a shell
+
+`bun run virtual:cli` drives a running server without the page, so an agent can set up a condition,
+act in the app, and check what the board saw. Board commands are the console's
+(`scripts/virtual-board/commands.ts` is shared); a line runs on the server through
+`POST /api/command`.
+
+```bash
+bun run virtual:cli help                  # every command and scenario
+bun run virtual:cli state                 # compact JSON: link, app, run state, feet, speed, power, changed faults
+bun run virtual:cli "mount; ride 20"      # console commands, ; chains them
+bun run virtual:cli flaky-link            # scenarios by bare name
+bun run virtual:cli wait link=linked app!=none --timeout 20s
+bun run virtual:cli wait state=RUNNING "speedKmh>=19"
+bun run virtual:cli traffic --since 10s   # frame counts, plus every rare, noted or LINK frame
+bun run virtual:cli launch android        # adb reverse and open the app link
+```
+
+`--port` or `--url` (or `VIRTUAL_BOARD_URL`) picks the server; the default is `127.0.0.1:7878`.
+A command line exits 1 when any command fails; `wait` exits 1 on timeout and prints the last state.
+Fields `wait` can test are the keys `state` prints, dotted for nested ones (`counts.rx`,
+`faults.dropPercent`), plus every fault and override even at its default; numbers compare with
+`= != > >= < <=`, text with `=` and `!=`, and an unset number (`cruiseKmh` with no cruise) only
+matches `!=`.
+
+`ride N` cruises on the server, so it keeps holding speed with no page open; throttle from the page
+(W/S or a gamepad) or stepping off takes it back. The page sends only the inputs it changes, so a shell `mount` or
+`lift left` stays until someone presses a key that changes the same input.
+
+A typical reconnect check:
+
+```bash
+bun run virtual:cli reset && bun run virtual:cli wait link=linked
+bun run virtual:cli drop-and-refuse
+bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffic --since 30s
+```
 
 ## Native shape
 

@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { ConfigWriteMode, Faults } from '../board.ts'
 import type { ScenarioName, VirtualBoardState } from '../control.ts'
 import type { RideOverrides, RideSettings } from '../ride.ts'
-import { clamp } from './metrics.tsx'
-import { STATE_NAMES, type RideControls, type Send } from './session.ts'
+import { RUN_STATE_NAMES, clamp } from '../ride.ts'
+import { copyAppLink, launchApp, type RideControls, type Send } from './session.ts'
 
 function cleanText(value: string | null | undefined, fallback = '—'): string {
   if (!value) return fallback
@@ -20,7 +20,7 @@ export function tempTone(value: number, warn: number, bad: number): 'ok' | 'warn
 }
 
 export function stateLabel(stateCode: number): string {
-  return STATE_NAMES[stateCode] ?? String(stateCode)
+  return RUN_STATE_NAMES[stateCode] ?? String(stateCode)
 }
 
 export function isEngaged(stateCode: number): boolean {
@@ -62,7 +62,7 @@ function ScrubNumber(props: {
   step?: number
   unit?: string
   nullable?: boolean
-  tone?: 'ok' | 'warn' | 'bad' | 'accent' | 'cyan' | 'violet'
+  tone?: 'ok' | 'warn' | 'bad' | 'accent' | 'cyan'
   onChange: (value: number | null) => void
 }) {
   const step = props.step ?? 1
@@ -202,28 +202,20 @@ export function ConnectPopover(props: {
   const [status, setStatus] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
 
-  const launch = async (target: 'android' | 'ios') => {
+  const launch = (target: 'android' | 'ios') => {
     setStatus(`Launching ${target}…`)
-    try {
-      const response = await fetch(`/api/launch/${target}`, { method: 'POST' })
-      const body = (await response.json()) as { launched?: string[]; error?: string }
-      setStatus(body.error ?? `Opened on ${body.launched?.join(', ')}`)
-    } catch (error) {
-      setStatus(String(error))
-    }
+    launchApp(target).then(setStatus, (error) => setStatus(String(error)))
   }
 
-  const copyLink = async () => {
-    const link = state.links.lan ?? state.links.local
-    try {
-      await navigator.clipboard.writeText(link)
-      setCopied(true)
-      setStatus('App link copied to clipboard')
-      setTimeout(() => setCopied(false), 1800)
-    } catch {
-      setStatus(link)
-    }
-  }
+  const copyLink = () =>
+    copyAppLink(state).then(
+      (message) => {
+        setCopied(true)
+        setStatus(message)
+        setTimeout(() => setCopied(false), 1800)
+      },
+      () => setStatus(state.links.lan ?? state.links.local),
+    )
 
   return (
     <div className="vb-popover vb-connect-pop" onMouseDown={(e) => e.stopPropagation()}>
@@ -347,7 +339,6 @@ export function CellBank(props: {
   voltages: number[]
   weakCell: number | null
   bmsEnabled: boolean
-  compact?: boolean
   onSelectCell: (index: number) => void
 }) {
   const min = props.voltages.length ? Math.min(...props.voltages) : 0
@@ -355,9 +346,7 @@ export function CellBank(props: {
   const deltaMv = Math.round((max - min) * 1000)
 
   return (
-    <div
-      className={`vb-cells ${props.compact ? 'compact' : ''} ${props.bmsEnabled ? '' : 'bms-off'}`}
-    >
+    <div className={`vb-cells ${props.bmsEnabled ? '' : 'bms-off'}`}>
       <div className="vb-cells-bars">
         {props.voltages.map((v, i) => {
           const pct = clamp(((v - 3.0) / 1.2) * 100, 6, 100)
@@ -373,7 +362,6 @@ export function CellBank(props: {
               onClick={() => props.onSelectCell(i)}
             >
               <span className="vb-cell-fill" style={{ height: `${pct}%` }} />
-              {!props.compact && <em className="vb-cell-idx">{i + 1}</em>}
             </button>
           )
         })}

@@ -1,7 +1,6 @@
 export const COMM_FW_VERSION = 0
 export const COMM_GET_MCCONF = 14
 export const COMM_TERMINAL_CMD = 20
-export const COMM_PRINT = 21
 export const COMM_FORWARD_CAN = 34
 export const COMM_SET_CHUCK_DATA = 35
 export const COMM_CUSTOM_APP_DATA = 36

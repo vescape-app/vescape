@@ -1,33 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { ConfigWriteMode } from '../board.ts'
 import type { Control, VirtualBoardState } from '../control.ts'
 import type { RideInput } from '../ride.ts'
 
 export type Send = (control: Control) => void
 
-export const STATE_NAMES: Record<number, string> = {
-  [-1]: 'FAULT',
-  0: 'STARTUP',
-  1: 'RUNNING',
-  2: 'TILTBACK',
-  3: 'WHEELSLIP',
-  4: 'UPSIDEDOWN',
-  5: 'FLYWHEEL',
-  6: 'FAULT_PITCH',
-  7: 'FAULT_ROLL',
-  8: 'FAULT_SW_HALF',
-  9: 'FAULT_SW_FULL',
-  11: 'FAULT_STARTUP',
-}
-
-export const WRITE_MODES: ConfigWriteMode[] = [
-  'ack',
-  'timeout',
-  'ack-not-applied',
-  'applied-ack-lost',
-  'drop-link',
-]
 const DEADZONE = 0.12
 const INPUT_SEND_MS = 40
 const RIDE_KEYS = new Set([
@@ -115,8 +92,12 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
   }, [leftPad, rightPad])
 
   const toggleMount = useCallback(() => {
-    mounted.current = !mounted.current
-  }, [])
+    const input = latest.current?.input
+    mounted.current = !(input ? input.leftPad || input.rightPad : mounted.current)
+    const pads = { leftPad: mounted.current, rightPad: mounted.current }
+    if (last.current) last.current.input = { ...last.current.input, ...pads }
+    send({ type: 'input', input: pads })
+  }, [send])
 
   const reset = useCallback(() => {
     mounted.current = false
@@ -198,17 +179,21 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
         leftPad: mounted.current && !lifted.current.left,
         rightPad: mounted.current && !lifted.current.right,
       }
-      const previous = last.current
-      const changed =
-        !previous ||
-        previous.input.throttle !== input.throttle ||
-        previous.input.carve !== input.carve ||
-        previous.input.leftPad !== input.leftPad ||
-        previous.input.rightPad !== input.rightPad
       const now = performance.now()
-      if (changed && (!previous || now - previous.atMs >= INPUT_SEND_MS)) {
+      if (!last.current) {
         last.current = { input, atMs: now }
-        send({ type: 'input', input })
+        return
+      }
+      const previous = last.current.input
+      const changed = (Object.keys(input) as Array<keyof RideInput>).filter(
+        (key) => input[key] !== previous[key],
+      )
+      if (changed.length && now - last.current.atMs >= INPUT_SEND_MS) {
+        last.current = { input, atMs: now }
+        send({
+          type: 'input',
+          input: Object.fromEntries(changed.map((key) => [key, input[key]])),
+        })
       }
     }
     frame = requestAnimationFrame(loop)
@@ -216,4 +201,17 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
   }, [send, toggleMount, reset])
 
   return { gamepad, hold, toggleMount, reset }
+}
+
+export async function launchApp(target: 'android' | 'ios'): Promise<string> {
+  const response = await fetch(`/api/launch/${target}`, { method: 'POST' })
+  const body = (await response.json().catch(() => ({}))) as { launched?: string[]; error?: string }
+  if (!response.ok) throw new Error(body.error ?? `launch answered ${response.status}`)
+  return `opened on ${body.launched?.join(', ')}`
+}
+
+export async function copyAppLink(state: VirtualBoardState): Promise<string> {
+  const link = state.links.lan ?? state.links.local
+  await navigator.clipboard.writeText(link)
+  return `copied ${link}`
 }

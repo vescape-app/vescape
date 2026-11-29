@@ -1,21 +1,27 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
-import type { ConfigWriteMode, TrafficEntry } from '../board.ts'
-import type { ScenarioName, VirtualBoardState } from '../control.ts'
-import type { RideOverrides, RideSettings } from '../ride.ts'
-import { STATE_NAMES, WRITE_MODES } from './session.ts'
-import type { RideControls, Send } from './session.ts'
+import type { TrafficEntry } from '../board.ts'
+import {
+  BOARD_COMMANDS,
+  findCommand,
+  onOff,
+  runLine,
+  type BoardContext,
+  type Command as BoardCommand,
+} from '../commands.ts'
+import { SCENARIOS, type ScenarioName, type VirtualBoardState } from '../control.ts'
+import { RUN_STATE_NAMES, clamp } from '../ride.ts'
+import { copyAppLink, launchApp, type Send } from './session.ts'
 import {
   METRICS,
   METRIC_KEYS,
   Spark,
-  clamp,
-  copyAppLink,
   formatMetric,
-  launchApp,
+  formatValue,
   metricTone,
   useHistory,
+  valueTone,
 } from './metrics.tsx'
 import type { MetricKey, Sample } from './metrics.tsx'
 
@@ -37,141 +43,48 @@ type Entry = { id: number; atMs: number; repeat?: number } & (
 
 type EntryInput = Entry extends infer E ? (E extends Entry ? Omit<E, 'id' | 'atMs'> : never) : never
 
-type Ctx = {
-  state: VirtualBoardState
-  send: Send
-  controls: RideControls
+type Ctx = BoardContext & {
   print: (entry: EntryInput) => void
   clear: () => void
-  cruise: (kmh: number | null) => void
   setFold: (on: boolean) => void
   setTraffic: (show: boolean) => void
   watch: (keys: MetricKey[], on: boolean) => void
 }
 
-type Arg = { name: string; values?: (state: VirtualBoardState) => string[]; hint: string }
+type Command = BoardCommand<Ctx>
 
-type Command = {
-  name: string
-  aliases?: string[]
-  group: string
-  help: string
-  args: Arg[]
-  now?: (state: VirtualBoardState) => string
-  trace?: MetricKey[]
-  run: (args: string[], ctx: Ctx) => string | void
+function metricArgs(args: string[], what: string, extra: string): MetricKey[] {
+  if (args[0] === 'all') return METRIC_KEYS
+  const keys = args.filter((key): key is MetricKey => key in METRICS)
+  if (!keys.length) throw new Error(`${what}: ${METRIC_KEYS.join(', ')}, ${extra}`)
+  return keys
 }
 
-const OFF = ['off', 'none', 'clear', 'null', '-']
+const TRACES: Record<string, MetricKey[]> = {
+  ride: ['speed', 'duty'],
+  stop: ['speed'],
+  soc: ['soc', 'volts'],
+  charge: ['soc', 'battA', 'volts'],
+  cell: ['cellmin', 'volts'],
+  cells: ['volts'],
+  cap: ['soc'],
+  rider: ['battA'],
+  heat: ['ctrl', 'motor'],
+  ambient: ['ctrl', 'motor'],
+  ctrl: ['ctrl'],
+  motor: ['motor'],
+  cool: ['ctrl', 'motor'],
+  slope: ['speed', 'motorA'],
+  bumps: ['pitch', 'roll'],
+  noise: ['pitch', 'roll'],
+  pitch: ['pitch'],
+  roll: ['roll'],
+}
+
 const TRACE_MS = 30_000
 const STREAM_LIMIT = 500
 const FOLD_WINDOW_MS = 5000
 const DEFAULT_WATCH: MetricKey[] = ['speed', 'duty', 'battA', 'ctrl', 'motor', 'soc']
-
-function num(token: string | undefined, what: string): number {
-  if (token == null || token === '') throw new Error(`${what}: value missing`)
-  const cleaned = token
-    .toLowerCase()
-    .replace(/^[+×x]/, '')
-    .replace(/(km\/?h|kmh|mv|ms|ah|kg|°c|°|c|a|b|bytes|%|x|×|s)$/, '')
-  const value = Number(cleaned)
-  if (!Number.isFinite(value)) throw new Error(`${what}: "${token}" is not a number`)
-  return value
-}
-
-function nullable(token: string | undefined, what: string): number | null {
-  if (token != null && OFF.includes(token.toLowerCase())) return null
-  return num(token, what)
-}
-
-function onOff(token: string | undefined, what: string): boolean {
-  const value = token?.toLowerCase()
-  if (value === 'on' || value === 'yes' || value === 'in' || value === 'show' || value === 'true')
-    return true
-  if (value === 'off' || value === 'no' || value === 'out' || value === 'hide' || value === 'false')
-    return false
-  throw new Error(`${what}: expected on or off`)
-}
-
-const settingsCmd = (
-  name: string,
-  key: keyof RideSettings,
-  group: string,
-  help: string,
-  hint: string,
-  unit: string,
-  min: number,
-  max: number,
-  trace?: MetricKey[],
-  aliases?: string[],
-): Command => ({
-  name,
-  aliases,
-  group,
-  help,
-  trace,
-  args: [{ name: 'value', hint }],
-  now: (state) => `${state.settings[key]}${unit}`,
-  run: (args, ctx) => {
-    const value = clamp(num(args[0], name), min, max)
-    ctx.send({ type: 'settings', settings: { [key]: value } })
-  },
-})
-
-const overrideCmd = (
-  name: string,
-  key: keyof RideOverrides,
-  group: string,
-  help: string,
-  hint: string,
-  unit: string,
-  allowNull: boolean,
-  trace?: MetricKey[],
-  aliases?: string[],
-): Command => ({
-  name,
-  aliases,
-  group,
-  help,
-  trace,
-  args: [{ name: 'value', hint, values: allowNull ? () => ['off'] : undefined }],
-  now: (state) => {
-    const value = state.overrides[key]
-    return value == null ? 'off' : `${value}${unit}`
-  },
-  run: (args, ctx) => {
-    const value = allowNull ? nullable(args[0], name) : num(args[0], name)
-    ctx.send({ type: 'overrides', overrides: { [key]: value } })
-  },
-})
-
-const faultCmd = (
-  name: string,
-  key:
-    | 'refuseConnects'
-    | 'handshakeDelayMs'
-    | 'latencyMs'
-    | 'jitterMs'
-    | 'corruptPercent'
-    | 'fragmentBytes',
-  help: string,
-  hint: string,
-  unit: string,
-  max: number,
-  aliases?: string[],
-): Command => ({
-  name,
-  aliases,
-  group: 'link',
-  help,
-  args: [{ name: 'value', hint, values: () => ['0'] }],
-  now: (state) => `${state.board.faults[key]}${unit}`,
-  run: (args, ctx) => {
-    ctx.send({ type: 'faults', faults: { [key]: clamp(Math.round(num(args[0], name)), 0, max) } })
-  },
-})
-
-const mounted = (state: VirtualBoardState) => state.input.leftPad || state.input.rightPad
 
 const COMMANDS: Command[] = [
   {
@@ -182,372 +95,7 @@ const COMMANDS: Command[] = [
     args: [],
     run: (_args, ctx) => ctx.print({ kind: 'help' }),
   },
-  {
-    name: 'ride',
-    aliases: ['cruise', 'go'],
-    group: 'ride',
-    help: 'hold a speed (mounts you); W/S takes back control',
-    args: [{ name: 'speed', hint: '<km/h> or off', values: () => ['off', '10', '20', '30'] }],
-    trace: ['speed', 'duty'],
-    run: (args, ctx) => {
-      const target = nullable(args[0], 'ride')
-      if (target != null && !mounted(ctx.state)) ctx.controls.toggleMount()
-      ctx.cruise(target == null ? null : clamp(target, -30, 60))
-      return target == null ? 'cruise off' : `cruising toward ${target} km/h`
-    },
-  },
-  {
-    name: 'stop',
-    group: 'ride',
-    help: 'cruise toward 0 and release',
-    args: [],
-    trace: ['speed'],
-    run: (_args, ctx) => {
-      ctx.cruise(0)
-      return 'braking to a stop'
-    },
-  },
-  {
-    name: 'mount',
-    aliases: ['on', 'step'],
-    group: 'ride',
-    help: 'step on the board (Space in ride mode)',
-    args: [],
-    run: (_args, ctx) => {
-      if (!mounted(ctx.state)) ctx.controls.toggleMount()
-    },
-  },
-  {
-    name: 'dismount',
-    aliases: ['off'],
-    group: 'ride',
-    help: 'step off the board',
-    args: [],
-    run: (_args, ctx) => {
-      ctx.cruise(null)
-      if (mounted(ctx.state)) ctx.controls.toggleMount()
-    },
-  },
-  {
-    name: 'lift',
-    aliases: ['heel'],
-    group: 'ride',
-    help: 'keep a heel lifted until "lift none" (Q/E in ride mode)',
-    args: [{ name: 'heel', hint: 'which heel', values: () => ['left', 'right', 'both', 'none'] }],
-    run: (args, ctx) => {
-      const which = (args[0] ?? '').toLowerCase()
-      if (!['left', 'right', 'both', 'none'].includes(which))
-        throw new Error('lift: left, right, both or none')
-      ctx.controls.hold('KeyQ', which === 'left' || which === 'both')
-      ctx.controls.hold('KeyE', which === 'right' || which === 'both')
-    },
-  },
-  {
-    name: 'reset',
-    group: 'ride',
-    help: 'stop, cool down, default settings and faults (R)',
-    args: [],
-    run: (_args, ctx) => {
-      ctx.cruise(null)
-      ctx.controls.hold('KeyQ', false)
-      ctx.controls.hold('KeyE', false)
-      ctx.controls.reset()
-    },
-  },
-  {
-    name: 'mode',
-    group: 'ride',
-    help: 'live ride model or fixture replay',
-    args: [{ name: 'mode', hint: 'live or replay', values: () => ['live', 'replay'] }],
-    now: (state) => state.ride.mode,
-    run: (args, ctx) => {
-      const mode = args[0]?.toLowerCase()
-      if (mode !== 'live' && mode !== 'replay') throw new Error('mode: live or replay')
-      ctx.send({ type: 'mode', mode })
-    },
-  },
-  {
-    name: 'replay',
-    group: 'ride',
-    help: 'shortcut for mode replay',
-    args: [],
-    run: (_args, ctx) => ctx.send({ type: 'mode', mode: 'replay' }),
-  },
-  {
-    name: 'live',
-    group: 'ride',
-    help: 'shortcut for mode live',
-    args: [],
-    run: (_args, ctx) => ctx.send({ type: 'mode', mode: 'live' }),
-  },
-  {
-    name: 'soc',
-    group: 'power',
-    help: 'set state of charge',
-    args: [{ name: 'percent', hint: '<0–100 %>', values: () => ['100', '50', '15', '5'] }],
-    now: (state) => `${(state.ride.soc * 100).toFixed(1)}%`,
-    trace: ['soc', 'volts'],
-    run: (args, ctx) => ctx.send({ type: 'soc', soc: clamp(num(args[0], 'soc'), 0, 100) / 100 }),
-  },
-  {
-    name: 'charge',
-    aliases: ['charger', 'plug'],
-    group: 'power',
-    help: 'plug a charger at N amps, or off to unplug',
-    args: [{ name: 'amps', hint: '<A> or off', values: () => ['off', '2', '4', '8'] }],
-    now: (state) => (state.settings.chargerA > 0 ? `${state.settings.chargerA} A` : 'unplugged'),
-    trace: ['soc', 'battA', 'volts'],
-    run: (args, ctx) => {
-      const amps = nullable(args[0], 'charge') ?? 0
-      ctx.send({ type: 'settings', settings: { chargerA: clamp(amps, 0, 10) } })
-    },
-  },
-  {
-    name: 'unplug',
-    group: 'power',
-    help: 'unplug the charger',
-    args: [],
-    run: (_args, ctx) => ctx.send({ type: 'settings', settings: { chargerA: 0 } }),
-  },
-  {
-    name: 'cell',
-    aliases: ['weak'],
-    group: 'power',
-    help: 'make cell N sag by mV under load, e.g. cell 4 -150mv',
-    args: [
-      {
-        name: 'index',
-        hint: '<cell #> or off',
-        values: (state) => ['off', ...state.ride.cellVoltages.map((_v, i) => String(i + 1))],
-      },
-      { name: 'sag', hint: '<mV sag>', values: () => ['-100mv', '-180mv', '-300mv'] },
-    ],
-    now: (state) =>
-      state.overrides.weakCell == null
-        ? 'none'
-        : `#${state.overrides.weakCell + 1} −${state.overrides.weakCellSagMv} mV`,
-    trace: ['cellmin', 'volts'],
-    run: (args, ctx) => {
-      const index = nullable(args[0], 'cell')
-      if (index == null) {
-        ctx.send({ type: 'overrides', overrides: { weakCell: null, weakCellSagMv: 0 } })
-        return 'all cells healthy'
-      }
-      const count = ctx.state.ride.cellVoltages.length
-      if (index < 1 || index > count) throw new Error(`cell: pick 1–${count}`)
-      const sag = args[1] ? Math.abs(num(args[1], 'sag')) : 180
-      ctx.send({
-        type: 'overrides',
-        overrides: { weakCell: Math.round(index) - 1, weakCellSagMv: sag },
-      })
-    },
-  },
-  {
-    name: 'bms',
-    group: 'power',
-    help: 'BMS present on the bus',
-    args: [{ name: 'state', hint: 'on or off', values: () => ['on', 'off'] }],
-    now: (state) => (state.board.faults.bmsEnabled ? 'on' : 'off'),
-    run: (args, ctx) => ctx.send({ type: 'faults', faults: { bmsEnabled: onOff(args[0], 'bms') } }),
-  },
-  settingsCmd('cells', 'cells', 'power', 'cells in series', '<10–30>', 's', 10, 30, ['volts']),
-  settingsCmd(
-    'cap',
-    'capacityAh',
-    'power',
-    'pack capacity',
-    '<Ah>',
-    ' Ah',
-    2,
-    30,
-    ['soc'],
-    ['capacity'],
-  ),
-  settingsCmd(
-    'rider',
-    'riderKg',
-    'power',
-    'rider weight',
-    '<kg>',
-    ' kg',
-    40,
-    140,
-    ['battA'],
-    ['kg'],
-  ),
-  settingsCmd(
-    'heat',
-    'heatMultiplier',
-    'thermal',
-    'heating speed multiplier',
-    '<×1–50>',
-    '×',
-    1,
-    50,
-    ['ctrl', 'motor'],
-  ),
-  settingsCmd(
-    'ambient',
-    'ambientC',
-    'thermal',
-    'air temperature',
-    '<°C>',
-    ' °C',
-    -10,
-    45,
-    ['ctrl', 'motor'],
-    ['air'],
-  ),
-  overrideCmd(
-    'ctrl',
-    'mosfetTempOffsetC',
-    'thermal',
-    'add °C to the controller reading',
-    '<+°C>',
-    ' °C',
-    false,
-    ['ctrl'],
-    ['controller', 'mosfet'],
-  ),
-  overrideCmd(
-    'motor',
-    'motorTempOffsetC',
-    'thermal',
-    'add °C to the motor reading',
-    '<+°C>',
-    ' °C',
-    false,
-    ['motor'],
-  ),
-  {
-    name: 'cool',
-    aliases: ['cooldown'],
-    group: 'thermal',
-    help: 'drop controller and motor to ambient',
-    args: [],
-    trace: ['ctrl', 'motor'],
-    run: (_args, ctx) => ctx.send({ type: 'cool-down' }),
-  },
-  settingsCmd(
-    'slope',
-    'slopePct',
-    'terrain',
-    'hill grade, negative is downhill',
-    '<%>',
-    '%',
-    -20,
-    20,
-    ['speed', 'motorA'],
-    ['hill'],
-  ),
-  overrideCmd(
-    'bumps',
-    'bumpsDeg',
-    'terrain',
-    'random pitch and roll bumps while riding',
-    '<±°>',
-    '°',
-    false,
-    ['pitch', 'roll'],
-  ),
-  overrideCmd(
-    'noise',
-    'imuNoiseDeg',
-    'terrain',
-    'IMU jitter on every sample',
-    '<±°>',
-    '°',
-    false,
-    ['pitch', 'roll'],
-    ['imu'],
-  ),
-  overrideCmd('pitch', 'pitchDeg', 'terrain', 'pin pitch to a value', '<°> or off', '°', true, [
-    'pitch',
-  ]),
-  overrideCmd('roll', 'rollDeg', 'terrain', 'pin roll to a value', '<°> or off', '°', true, [
-    'roll',
-  ]),
-  overrideCmd(
-    'fault',
-    'faultCode',
-    'terrain',
-    'force a Refloat fault code',
-    '<code> or off',
-    '',
-    true,
-  ),
-  {
-    name: 'range',
-    group: 'link',
-    help: 'board in or out of radio range',
-    args: [{ name: 'where', hint: 'in or out', values: () => ['in', 'out'] }],
-    now: (state) => (state.board.faults.inRange ? 'in' : 'out'),
-    run: (args, ctx) => ctx.send({ type: 'faults', faults: { inRange: onOff(args[0], 'range') } }),
-  },
-  {
-    name: 'drop',
-    group: 'link',
-    help: 'drop the link now (L), or "drop 10%" to lose replies',
-    args: [
-      { name: 'percent', hint: '(none) or <% replies lost>', values: () => ['0%', '10%', '50%'] },
-    ],
-    now: (state) => `${state.board.faults.dropPercent}% lost`,
-    run: (args, ctx) => {
-      if (args[0] == null) {
-        ctx.send({ type: 'drop-link' })
-        return 'link dropped'
-      }
-      ctx.send({
-        type: 'faults',
-        faults: { dropPercent: clamp(num(args[0], 'drop'), 0, 100) },
-      })
-    },
-  },
-  faultCmd('refuse', 'refuseConnects', 'refuse the next N connects', '<N>', '', 20),
-  faultCmd(
-    'handshake',
-    'handshakeDelayMs',
-    'delay before the link is ready',
-    '<ms>',
-    ' ms',
-    20000,
-    ['shake'],
-  ),
-  faultCmd('latency', 'latencyMs', 'delay every reply', '<ms>', ' ms', 5000, ['lag']),
-  faultCmd('jitter', 'jitterMs', 'random extra reply delay', '<ms>', ' ms', 5000),
-  faultCmd('corrupt', 'corruptPercent', 'break the CRC of N% of replies', '<%>', '%', 100, ['crc']),
-  faultCmd('frag', 'fragmentBytes', 'split replies into N-byte chunks', '<bytes>', ' B', 512, [
-    'fragment',
-  ]),
-  {
-    name: 'write',
-    group: 'link',
-    help: 'how the next config write is answered',
-    args: [{ name: 'mode', hint: 'outcome', values: () => [...WRITE_MODES] }],
-    now: (state) => state.board.faults.configWrite,
-    run: (args, ctx) => {
-      const mode = args[0] as ConfigWriteMode
-      if (!WRITE_MODES.includes(mode)) throw new Error(`write: ${WRITE_MODES.join(', ')}`)
-      ctx.send({ type: 'faults', faults: { configWrite: mode } })
-    },
-  },
-  {
-    name: 'scenario',
-    aliases: ['sc', 'run'],
-    group: 'scenario',
-    help: 'apply a preset; bare names work too',
-    args: [{ name: 'name', hint: 'preset', values: (state) => Object.keys(state.scenarios) }],
-    run: (args, ctx) => {
-      const name = args[0] as ScenarioName
-      if (!(name in ctx.state.scenarios)) {
-        ctx.print({ kind: 'scenarios' })
-        throw new Error(args[0] ? `scenario: no preset "${args[0]}"` : 'scenario: pick one')
-      }
-      if (name === 'reset') ctx.cruise(null)
-      ctx.send({ type: 'scenario', name })
-      return ctx.state.scenarios[name]
-    },
-  },
+  ...BOARD_COMMANDS,
   {
     name: 'scenarios',
     group: 'scenario',
@@ -586,10 +134,7 @@ const COMMANDS: Command[] = [
         ctx.watch(DEFAULT_WATCH, true)
         return
       }
-      const keys =
-        args[0] === 'all' ? METRIC_KEYS : args.filter((key): key is MetricKey => key in METRICS)
-      if (!keys.length) throw new Error(`watch: ${METRIC_KEYS.join(', ')}, all or default`)
-      ctx.watch(keys, true)
+      ctx.watch(metricArgs(args, 'watch', 'all or default'), true)
     },
   },
   {
@@ -597,7 +142,7 @@ const COMMANDS: Command[] = [
     group: 'console',
     help: 'unpin metric sparklines',
     args: [{ name: 'metric', hint: 'metric or all', values: () => [...METRIC_KEYS, 'all'] }],
-    run: (args, ctx) => ctx.watch(args[0] === 'all' ? METRIC_KEYS : (args as MetricKey[]), false),
+    run: (args, ctx) => ctx.watch(metricArgs(args, 'unwatch', 'or all'), false),
   },
   {
     name: 'trace',
@@ -634,7 +179,7 @@ const COMMANDS: Command[] = [
       const done = (message: string) => ctx.print({ kind: 'note', text: message, tone: 'ok' })
       const fail = (error: unknown) => ctx.print({ kind: 'note', text: String(error), tone: 'err' })
       if (target === 'android' || target === 'ios') launchApp(target).then(done, fail)
-      else if (target === 'link') copyAppLink(ctx.state).then(done, fail)
+      else if (target === 'link') copyAppLink(ctx.state()).then(done, fail)
       else throw new Error('connect: android, ios or link')
       return target === 'link' ? undefined : `launching on ${target}…`
     },
@@ -650,11 +195,6 @@ const COMMANDS: Command[] = [
 ]
 
 const GROUPS = ['ride', 'power', 'thermal', 'terrain', 'link', 'scenario', 'console']
-
-function findCommand(name: string): Command | undefined {
-  const lower = name.toLowerCase()
-  return COMMANDS.find((command) => command.name === lower || command.aliases?.includes(lower))
-}
 
 type Suggestion = { insert: string; label: string; detail: string }
 
@@ -676,16 +216,16 @@ function enterAction(
   const current = tokens.at(-1) ?? ''
   if (!suggestion || !current || /^[-+.\d]/.test(current)) return { run: line }
   if (tokens.length > 1) {
-    const command = findCommand(tokens[0])
+    const command = findCommand(COMMANDS, tokens[0])
     const arg = command?.args[Math.min(tokens.length - 2, command.args.length - 1)]
     const exact = arg
       ?.values?.(state)
       .some((value) => value.toLowerCase() === current.toLowerCase())
     return { run: exact ? line : withSuggestion(line, suggestion) }
   }
-  if (findCommand(current) || current in state.scenarios) return { run: line }
+  if (findCommand(COMMANDS, current) || current in state.scenarios) return { run: line }
   const completed = withSuggestion(line, suggestion)
-  return findCommand(suggestion.insert)?.args.length
+  return findCommand(COMMANDS, suggestion.insert)?.args.length
     ? { fill: `${completed} ` }
     : { run: completed }
 }
@@ -717,7 +257,7 @@ function complete(
       }))
     return { suggestions: [...commands, ...scenarios].slice(0, 9), hint: null }
   }
-  const command = findCommand(tokens[0])
+  const command = findCommand(COMMANDS, tokens[0])
   if (!command) return { suggestions: [], hint: `unknown command "${tokens[0]}"` }
   const arg = command.args[Math.min(tokens.length - 2, command.args.length - 1)]
   if (!arg) return { suggestions: [], hint: `${command.name} takes no arguments` }
@@ -796,7 +336,7 @@ function crossing(before: number, after: number, levels: number[], up: boolean):
 
 function events(previous: VirtualBoardState, next: VirtualBoardState): Array<[string, Tone]> {
   const out: Array<[string, Tone]> = []
-  const name = (state: number) => STATE_NAMES[state] ?? String(state)
+  const name = (state: number) => RUN_STATE_NAMES[state] ?? String(state)
   if (previous.ride.state !== next.ride.state)
     out.push([
       `run state ${name(previous.ride.state)} → ${name(next.ride.state)}`,
@@ -822,6 +362,11 @@ function events(previous: VirtualBoardState, next: VirtualBoardState): Array<[st
       next.board.attached ? 'ok' : 'warn',
     ])
   if (previous.ride.mode !== next.ride.mode) out.push([`mode ${next.ride.mode}`, 'event'])
+  if (previous.ride.cruiseKmh !== next.ride.cruiseKmh)
+    out.push([
+      next.ride.cruiseKmh == null ? 'cruise off' : `cruise ${next.ride.cruiseKmh} km/h`,
+      'dim',
+    ])
   if (previous.board.lightsBits !== next.board.lightsBits)
     out.push([`lights ${previous.board.lightsBits} → ${next.board.lightsBits}`, 'event'])
   if (previous.board.heldConfig.join() !== next.board.heldConfig.join())
@@ -857,40 +402,13 @@ const clock = (atMs: number) =>
     .padStart(3, '0')
     .slice(0, 1)
 
-function useCruise(send: Send, state: VirtualBoardState) {
-  const [target, setTarget] = useState<number | null>(null)
-  const latest = useRef(state)
-  latest.current = state
-  useEffect(() => {
-    if (target == null) return
-    let integral = 0
-    const timer = setInterval(() => {
-      const speed = latest.current.ride.speedKmh
-      const error = target - speed
-      integral = clamp(integral + error * 0.05, -8, 8)
-      const throttle = clamp(error * 0.12 + integral * 0.05, -1, 1)
-      send({ type: 'input', input: { throttle: Math.round(throttle * 100) / 100 } })
-    }, 50)
-    return () => {
-      clearInterval(timer)
-      send({ type: 'input', input: { throttle: 0 } })
-    }
-  }, [target, send])
-  return [target, setTarget] as const
-}
-
-export function ConsolePanel(props: {
-  state: VirtualBoardState
-  send: Send
-  controls: RideControls
-}) {
-  const { state, send, controls } = props
+export function ConsolePanel(props: { state: VirtualBoardState; send: Send }) {
+  const { state, send } = props
   const history = useHistory(state)
   const [entries, setEntries] = useState<Entry[]>([])
   const [fold, setFold] = useState(true)
   const [showTraffic, setShowTraffic] = useState(true)
   const [watches, setWatches] = useState<MetricKey[]>(DEFAULT_WATCH)
-  const [cruise, setCruise] = useCruise(send, state)
   const [typing, setTyping] = useState(false)
   const [line, setLine] = useState('')
   const [selected, setSelected] = useState(0)
@@ -979,45 +497,30 @@ export function ConsolePanel(props: {
 
   const run = useCallback(
     (text: string) => {
-      const current = latest.current
-      for (const segment of text.split(';')) {
-        const trimmed = segment.trim()
-        if (!trimmed) continue
-        print({ kind: 'cmd', text: trimmed })
-        const [head, ...args] = trimmed.split(/\s+/)
-        const command =
-          findCommand(head) ?? (head in current.scenarios ? findCommand('scenario') : undefined)
-        const finalArgs = !findCommand(head) && head in current.scenarios ? [head] : args
-        if (!command) {
-          print({ kind: 'note', tone: 'err', text: `unknown command "${head}" — try help` })
-          continue
-        }
-        try {
-          const message = command.run(finalArgs, {
-            state: current,
-            send,
-            controls,
-            print,
-            clear: () => setEntries([]),
-            cruise: setCruise,
-            setFold,
-            setTraffic: setShowTraffic,
-            watch,
+      const results = runLine(text, COMMANDS, {
+        state: () => latest.current,
+        send,
+        print,
+        clear: () => setEntries([]),
+        setFold,
+        setTraffic: setShowTraffic,
+        watch,
+      })
+      for (const result of results) {
+        print({ kind: 'cmd', text: result.text })
+        if (!result.ok) print({ kind: 'note', tone: 'err', text: result.message })
+        else if (result.message) print({ kind: 'note', tone: 'ok', text: result.message })
+        const trace = result.ok && result.command ? TRACES[result.command] : undefined
+        if (trace)
+          print({
+            kind: 'trace',
+            metrics: trace,
+            fromMs: Date.now() - 3000,
+            toMs: Date.now() + TRACE_MS,
           })
-          if (message) print({ kind: 'note', tone: 'ok', text: message })
-          if (command.trace)
-            print({
-              kind: 'trace',
-              metrics: command.trace,
-              fromMs: Date.now() - 3000,
-              toMs: Date.now() + TRACE_MS,
-            })
-        } catch (error) {
-          print({ kind: 'note', tone: 'err', text: (error as Error).message })
-        }
       }
     },
-    [controls, print, send, setCruise, watch],
+    [print, send, watch],
   )
 
   useEffect(() => {
@@ -1027,25 +530,16 @@ export function ConsolePanel(props: {
       if (event.key === '/' || event.key === 'Enter' || event.key === ':') {
         event.preventDefault()
         input.current?.focus()
-        return
-      }
-      if (
-        ['KeyW', 'KeyS', 'ArrowUp', 'ArrowDown'].includes(event.code) &&
-        !event.repeat &&
-        cruise != null
-      ) {
-        setCruise(null)
-        print({ kind: 'note', tone: 'dim', text: 'cruise off — you have the throttle' })
       }
     }
     addEventListener('keydown', down)
     return () => removeEventListener('keydown', down)
-  }, [cruise, setCruise, print])
+  }, [])
 
   useLayoutEffect(() => {
     const element = stream.current
     if (element && stick.current) element.scrollTop = element.scrollHeight
-  })
+  }, [entries])
 
   const completion = useMemo(
     () => (typing ? complete(line, state) : { suggestions: [], hint: null }),
@@ -1058,10 +552,10 @@ export function ConsolePanel(props: {
     setSelected(0)
   }
 
-  const fill = (text: string) => {
+  const fill = useCallback((text: string) => {
     setLine(text)
     input.current?.focus()
-  }
+  }, [])
 
   const onKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Escape') {
@@ -1137,13 +631,7 @@ export function ConsolePanel(props: {
           entry.kind === 'trace' || entry.kind === 'card' ? (
             <LiveRow key={entry.id} entry={entry} state={state} history={history} />
           ) : (
-            <StaticRow
-              key={entry.id}
-              entry={entry}
-              scenarios={state.scenarios}
-              onFill={fill}
-              onRun={run}
-            />
+            <StaticRow key={entry.id} entry={entry} onFill={fill} onRun={run} />
           ),
         )}
       </div>
@@ -1168,7 +656,11 @@ export function ConsolePanel(props: {
         ) : null}
         <label className={`con-prompt ${typing ? 'typing' : 'riding'}`}>
           <span className="con-mode">
-            {typing ? 'TYPE' : cruise != null ? `CRUISE ${cruise}` : 'RIDE'}
+            {typing
+              ? 'TYPE'
+              : state.ride.cruiseKmh != null
+                ? `CRUISE ${state.ride.cruiseKmh}`
+                : 'RIDE'}
           </span>
           <input
             ref={input}
@@ -1234,7 +726,6 @@ function WatchStrip(props: {
 
 const StaticRow = memo(function StaticRow(props: {
   entry: Entry
-  scenarios: VirtualBoardState['scenarios']
   onFill: (text: string) => void
   onRun: (text: string) => void
 }) {
@@ -1319,7 +810,7 @@ const StaticRow = memo(function StaticRow(props: {
     case 'scenarios':
       return (
         <div className="con-block">
-          {(Object.entries(props.scenarios) as Array<[ScenarioName, string]>).map(
+          {(Object.entries(SCENARIOS) as Array<[ScenarioName, string]>).map(
             ([name, description]) => (
               <div key={name} className="con-help" onClick={() => props.onRun(name)}>
                 <b>{name}</b>
@@ -1337,35 +828,15 @@ const StaticRow = memo(function StaticRow(props: {
 function LiveRow(props: { entry: Entry; state: VirtualBoardState; history: Sample[] }) {
   const { entry, state } = props
   if (entry.kind === 'trace') {
-    const toMs = Math.min(Date.now(), entry.toMs)
-    const done = Date.now() >= entry.toMs
+    if (Date.now() >= entry.toMs) return <FinishedTrace entry={entry} history={props.history} />
     return (
-      <div className="con-row trace">
-        <time>{clock(entry.atMs)}</time>
-        <div className="con-traces">
-          {entry.metrics.map((metric) => (
-            <div key={metric} className={`con-trace ${metricTone(metric, state)}`}>
-              <span>{METRICS[metric].label}</span>
-              <Spark
-                history={props.history}
-                metric={metric}
-                fromMs={entry.fromMs}
-                toMs={entry.toMs}
-                width={180}
-                height={22}
-              />
-              <b>
-                {done
-                  ? `${(props.history.find((s) => s.atMs >= toMs)?.values[METRIC_KEYS.indexOf(metric)] ?? 0).toFixed(METRICS[metric].digits)} ${METRICS[metric].unit}`
-                  : formatMetric(metric, state)}
-              </b>
-            </div>
-          ))}
-          <small>
-            {done ? '30 s trace' : `${((entry.toMs - Date.now()) / 1000).toFixed(0)} s`}
-          </small>
-        </div>
-      </div>
+      <TraceRow
+        entry={entry}
+        history={props.history}
+        value={(metric) => formatMetric(metric, state)}
+        tone={(metric) => metricTone(metric, state)}
+        footer={`${((entry.toMs - Date.now()) / 1000).toFixed(0)} s`}
+      />
     )
   }
   if (entry.kind !== 'card') return null
@@ -1375,6 +846,54 @@ function LiveRow(props: { entry: Entry; state: VirtualBoardState; history: Sampl
         {entry.card} <small>live</small>
       </h4>
       <Card name={entry.card} state={state} />
+    </div>
+  )
+}
+
+type TraceEntry = Extract<Entry, { kind: 'trace' }>
+
+const FinishedTrace = memo(function FinishedTrace(props: { entry: TraceEntry; history: Sample[] }) {
+  const last = props.history.findLast((sample) => sample.atMs <= props.entry.toMs)
+  const valueOf = (metric: MetricKey) => last?.values[METRIC_KEYS.indexOf(metric)] ?? 0
+  return (
+    <TraceRow
+      entry={props.entry}
+      history={props.history}
+      value={(metric) => formatValue(metric, valueOf(metric))}
+      tone={(metric) => valueTone(metric, valueOf(metric))}
+      footer={`${TRACE_MS / 1000} s trace`}
+    />
+  )
+})
+
+function TraceRow(props: {
+  entry: TraceEntry
+  history: Sample[]
+  value: (metric: MetricKey) => string
+  tone: (metric: MetricKey) => string
+  footer: string
+}) {
+  const { entry } = props
+  return (
+    <div className="con-row trace">
+      <time>{clock(entry.atMs)}</time>
+      <div className="con-traces">
+        {entry.metrics.map((metric) => (
+          <div key={metric} className={`con-trace ${props.tone(metric)}`}>
+            <span>{METRICS[metric].label}</span>
+            <Spark
+              history={props.history}
+              metric={metric}
+              fromMs={entry.fromMs}
+              toMs={entry.toMs}
+              width={180}
+              height={22}
+            />
+            <b>{props.value(metric)}</b>
+          </div>
+        ))}
+        <small>{props.footer}</small>
+      </div>
     </div>
   )
 }
@@ -1400,7 +919,7 @@ function Card({ name, state }: { name: CardName; state: VirtualBoardState }) {
       return (
         <KV
           rows={[
-            ['state', STATE_NAMES[ride.state] ?? String(ride.state)],
+            ['state', RUN_STATE_NAMES[ride.state] ?? String(ride.state)],
             ['mode', ride.mode],
             ['speed', `${ride.speedKmh.toFixed(1)} km/h`],
             ['duty', `${ride.dutyPct}%`, metricTone('duty', state)],
@@ -1505,12 +1024,7 @@ function Card({ name, state }: { name: CardName; state: VirtualBoardState }) {
               'poll interval',
               hardware.pollIntervalMs == null ? '—' : `${hardware.pollIntervalMs} ms`,
             ],
-            [
-              'app',
-              board.attached
-                ? `${board.platform ?? '?'} · board ${board.appBoardId ?? '?'}`
-                : 'not attached',
-            ],
+            ['app', board.attached ? (board.platform ?? 'attached') : 'not attached'],
             ['links', `${state.links.local}${state.links.lan ? ` · ${state.links.lan}` : ''}`],
           ]}
         />

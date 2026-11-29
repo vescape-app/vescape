@@ -73,7 +73,7 @@ export const METRICS: Record<MetricKey, Metric> = {
     label: 'min cell',
     unit: 'V',
     digits: 3,
-    get: (s) => Math.min(...s.ride.cellVoltages),
+    get: (s) => (s.ride.cellVoltages.length ? Math.min(...s.ride.cellVoltages) : 0),
     tone: (value) => (value < 3.2 ? 'bad' : value < 3.4 ? 'warn' : ''),
   },
 }
@@ -167,27 +167,17 @@ export function Spark(props: {
   )
 }
 
-export function formatMetric(key: MetricKey, state: VirtualBoardState): string {
+export function formatValue(key: MetricKey, value: number): string {
   const metric = METRICS[key]
-  return `${metric.get(state).toFixed(metric.digits)}${metric.unit === '%' || metric.unit.startsWith('°') ? '' : ' '}${metric.unit}`
+  return `${value.toFixed(metric.digits)}${metric.unit === '%' || metric.unit.startsWith('°') ? '' : ' '}${metric.unit}`
 }
 
-export function metricTone(key: MetricKey, state: VirtualBoardState): Tone {
-  const metric = METRICS[key]
-  return metric.tone ? metric.tone(metric.get(state)) : ''
+export function valueTone(key: MetricKey, value: number): Tone {
+  return METRICS[key].tone?.(value) ?? ''
 }
 
-export async function launchApp(target: 'android' | 'ios'): Promise<string> {
-  const response = await fetch(`/api/launch/${target}`, { method: 'POST' })
-  const body = (await response.json()) as { launched?: string[]; error?: string }
-  return body.error ?? `opened on ${body.launched?.join(', ')}`
-}
+export const formatMetric = (key: MetricKey, state: VirtualBoardState) =>
+  formatValue(key, METRICS[key].get(state))
 
-export async function copyAppLink(state: VirtualBoardState): Promise<string> {
-  const link = state.links.lan ?? state.links.local
-  await navigator.clipboard.writeText(link)
-  return `copied ${link}`
-}
-
-export const clamp = (value: number, min: number, max: number) =>
-  Math.max(min, Math.min(max, value))
+export const metricTone = (key: MetricKey, state: VirtualBoardState) =>
+  valueTone(key, METRICS[key].get(state))
