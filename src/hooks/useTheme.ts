@@ -49,11 +49,15 @@ export function useResolvedColor(color: ThemeColor): string {
   return resolveAdaptiveColor(color, resolvedTheme)
 }
 
-export function useColoredAction(accent: ThemeColor): string {
-  const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
+export function resolveColoredAction(accent: ThemeColor, resolvedTheme: ResolvedTheme): string {
   const accentColor = resolveAdaptiveColor(accent, resolvedTheme)
   if (resolvedTheme === 'dark') return `rgba(${hexToRgb(accentColor)},${coloredAction.darkTint})`
   return blend(controlColors.light.background, accentColor, coloredAction.tint)
+}
+
+export function useColoredAction(accent: ThemeColor): string {
+  const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
+  return resolveColoredAction(accent, resolvedTheme)
 }
 
 export function useColoredActionForeground(accent: ThemeColor): string {

@@ -1,5 +1,6 @@
-import { memo, type ReactNode, type RefObject } from 'react'
+import { memo, useCallback, useMemo, type ReactNode, type RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
+import type { SharedValue } from 'react-native-reanimated'
 import {
   ClockCounterClockwiseIcon,
   ClockIcon,
@@ -35,6 +36,7 @@ import type {
 import { RECENT_TAB_ID } from '@/modules/board/lib/recentBoardConfigFields'
 import type { ResolvedBoardConfigField } from '@/modules/board/lib/refloatFieldOverlay'
 import type { searchBoardConfig } from '@/modules/board/lib/searchBoardConfig'
+import { BoardConfigPager } from '@/screens/board-config/BoardConfigPager'
 
 export function BoardConfigHeaderActions({
   optionsAnchorRef,
@@ -295,15 +297,24 @@ export function BoardConfigPendingBar({
 export const BoardConfigTabBar = memo(function BoardConfigTabBar({
   tabs,
   activeId,
+  scrollProgress,
   onSelect,
 }: {
   tabs: ReadonlyArray<{ id: string; label: string }>
   activeId: string
+  scrollProgress?: SharedValue<number>
   onSelect: (tabId: string) => void
 }) {
   return (
     <View style={styles.tabs}>
-      <PillSelector activeId={activeId} showFullLabel dynamicWidth centerActive variant="lightTabs">
+      <PillSelector
+        activeId={activeId}
+        progress={scrollProgress}
+        showFullLabel
+        dynamicWidth
+        centerActive
+        variant="lightTabs"
+      >
         {tabs.map((tab) => (
           <PillSelectorItem
             key={tab.id}
@@ -382,6 +393,8 @@ export function BoardConfigActiveTabBody({
   fallbackTabs,
   activeTabId,
   mountedTabIds,
+  scrollProgress,
+  onSelectTabId,
   pendingChanges,
   refloatBaseVersion,
   canEdit,
@@ -395,6 +408,8 @@ export function BoardConfigActiveTabBody({
   fallbackTabs: ReadonlyArray<{ id: string; groups: BoardConfigGroup[] }> | null
   activeTabId: string
   mountedTabIds: ReadonlyArray<string>
+  scrollProgress: SharedValue<number>
+  onSelectTabId: (tabId: string) => void
   pendingChanges: Record<string, number | boolean>
   refloatBaseVersion?: string | null
   canEdit: boolean
@@ -404,67 +419,69 @@ export function BoardConfigActiveTabBody({
   onFieldInfoPress: (field: ResolvedBoardConfigField) => void
   renderMotorGroupsWithCollapse: (groups: BoardConfigGroup[], tabKey: string) => ReactNode
 }) {
-  if (schemaTabs) {
-    return (
-      <>
-        {mountedTabIds.map((tabId) => {
-          const tab = schemaTabs.find((item) => item.id === tabId)
-          if (!tab) return null
-          const isActive = tab.id === activeTabId
-          return (
-            <View
-              key={tab.id}
-              style={isActive ? undefined : styles.hiddenTab}
-              accessibilityElementsHidden={!isActive}
-              importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
-            >
-              {tab.kind === 'motor' ? (
-                renderMotorGroupsWithCollapse(tab.groups, tab.id)
-              ) : (
-                <BoardConfigSchemaTabBody
-                  tab={tab}
-                  pendingChanges={pendingChanges}
-                  refloatBaseVersion={refloatBaseVersion}
-                  disabled={!canEdit}
-                  revisionsLoading={revisionsLoading}
-                  onFieldChange={onFieldChange}
-                  onResetField={onResetField}
-                  onFieldInfoPress={onFieldInfoPress}
-                />
-              )}
-            </View>
-          )
-        })}
-      </>
-    )
-  }
-  if (fallbackTabs) {
-    return (
-      <>
-        {mountedTabIds.map((tabId) => {
-          const tab = fallbackTabs.find((item) => item.id === tabId)
-          if (!tab) return null
-          const isActive = tab.id === activeTabId
-          return (
-            <View
-              key={tab.id}
-              style={isActive ? undefined : styles.hiddenTab}
-              accessibilityElementsHidden={!isActive}
-              importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
-            >
-              {renderMotorGroupsWithCollapse(tab.groups, tab.id)}
-            </View>
-          )
-        })}
-      </>
-    )
-  }
-  return null
+  const tabIds = useMemo(() => {
+    if (schemaTabs) return schemaTabs.map((tab) => tab.id)
+    if (fallbackTabs) return fallbackTabs.map((tab) => tab.id)
+    return []
+  }, [schemaTabs, fallbackTabs])
+
+  const renderTab = useCallback(
+    (tabId: string) => {
+      if (schemaTabs) {
+        const tab = schemaTabs.find((item) => item.id === tabId)
+        if (!tab) return null
+        return tab.kind === 'motor' ? (
+          renderMotorGroupsWithCollapse(tab.groups, tab.id)
+        ) : (
+          <BoardConfigSchemaTabBody
+            tab={tab}
+            pendingChanges={pendingChanges}
+            refloatBaseVersion={refloatBaseVersion}
+            disabled={!canEdit}
+            revisionsLoading={revisionsLoading}
+            onFieldChange={onFieldChange}
+            onResetField={onResetField}
+            onFieldInfoPress={onFieldInfoPress}
+          />
+        )
+      }
+      if (fallbackTabs) {
+        const tab = fallbackTabs.find((item) => item.id === tabId)
+        if (!tab) return null
+        return renderMotorGroupsWithCollapse(tab.groups, tab.id)
+      }
+      return null
+    },
+    [
+      schemaTabs,
+      fallbackTabs,
+      renderMotorGroupsWithCollapse,
+      pendingChanges,
+      refloatBaseVersion,
+      canEdit,
+      revisionsLoading,
+      onFieldChange,
+      onResetField,
+      onFieldInfoPress,
+    ],
+  )
+
+  if (tabIds.length === 0) return null
+
+  return (
+    <BoardConfigPager
+      tabIds={tabIds}
+      activeTabId={activeTabId}
+      mountedTabIds={mountedTabIds}
+      scrollProgress={scrollProgress}
+      onSelectTabId={onSelectTabId}
+      renderTab={renderTab}
+    />
+  )
 }
 
 const styles = StyleSheet.create({
   tabs: { backgroundColor: theme.neutral.bg, paddingVertical: 2 },
-  hiddenTab: { display: 'none' },
   noResults: { color: theme.neutral.textSecondary, fontSize: 14, textAlign: 'center' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   schemaSections: { gap: 18 },

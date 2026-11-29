@@ -3,18 +3,18 @@ import {
   isValidElement,
   useCallback,
   useEffect,
-  useRef,
+  useMemo,
   useState,
   type ReactNode,
 } from 'react'
-import { Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native'
+import { Pressable, View, type StyleProp, type ViewStyle } from 'react-native'
 import { PlusIcon } from 'phosphor-react-native'
 import type { Icon } from 'phosphor-react-native'
 import Animated, {
-  useAnimatedStyle,
+  useAnimatedRef,
   useReducedMotion,
   useSharedValue,
-  withTiming,
+  type SharedValue,
 } from 'react-native-reanimated'
 
 import { Text } from '@/components/base/Text'
@@ -33,10 +33,15 @@ import {
   PILL_SIZES,
   PillSelectorContext,
   TRANSPARENT,
-  TUNE_ANIMATION,
   styles,
   usePillSelectorCtx,
 } from '@/components/controls/pillSelectorShared'
+import {
+  resolveTabMetrics,
+  useAnimatedPillHighlight,
+  useCenterActiveScroll,
+  type PillTabMetric,
+} from '@/components/controls/usePillSelectorHighlight'
 
 export { PillSelectorItem } from '@/components/controls/PillSelectorItem'
 
@@ -48,6 +53,7 @@ interface MenuState {
 interface PillSelectorProps {
   size?: 'md' | 'lg'
   activeId: string
+  progress?: SharedValue<number>
   children: ReactNode
   centered?: boolean
   contained?: boolean
@@ -130,76 +136,6 @@ function resolveFullLabelHighlight(
   }
 }
 
-function useAnimatedPillHighlight(
-  highlight: { x: number; width: number },
-  colors: { background: string; border: string },
-  reducedMotion: boolean,
-) {
-  const didMeasure = useRef(highlight.width > 0)
-  const highlightX = useSharedValue(highlight.x)
-  const highlightWidth = useSharedValue(highlight.width)
-  const highlightBackground = useSharedValue(colors.background)
-  const highlightBorder = useSharedValue(colors.border)
-
-  useEffect(() => {
-    if (!highlight.width) return
-    if (!didMeasure.current || reducedMotion) {
-      highlightX.value = highlight.x
-      highlightWidth.value = highlight.width
-      didMeasure.current = true
-      return
-    }
-    highlightX.value = withTiming(highlight.x, TUNE_ANIMATION)
-    highlightWidth.value = withTiming(highlight.width, TUNE_ANIMATION)
-  }, [highlight.width, highlight.x, highlightWidth, highlightX, reducedMotion])
-
-  useEffect(() => {
-    if (!didMeasure.current || reducedMotion) {
-      highlightBackground.value = colors.background
-      highlightBorder.value = colors.border
-      return
-    }
-    highlightBackground.value = withTiming(colors.background, TUNE_ANIMATION)
-    highlightBorder.value = withTiming(colors.border, TUNE_ANIMATION)
-  }, [colors.background, colors.border, highlightBackground, highlightBorder, reducedMotion])
-
-  return useAnimatedStyle(() => ({
-    left: highlightX.value,
-    width: highlightWidth.value,
-    opacity: highlightWidth.value > 0 ? 1 : 0,
-    backgroundColor: highlightBackground.value,
-    borderColor: highlightBorder.value,
-  }))
-}
-
-function useCenterActiveScroll({
-  scrollRef,
-  enabled,
-  viewportWidth,
-  contentWidth,
-  highlight,
-  reducedMotion,
-}: {
-  scrollRef: React.RefObject<ScrollView | null>
-  enabled: boolean
-  viewportWidth: number
-  contentWidth: number
-  highlight: { x: number; width: number }
-  reducedMotion: boolean
-}) {
-  const didCenter = useRef(false)
-
-  useEffect(() => {
-    if (!enabled || !viewportWidth || !contentWidth || !highlight.width) return
-    const x = Math.max(
-      0,
-      Math.min(highlight.x + highlight.width / 2 - viewportWidth / 2, contentWidth - viewportWidth),
-    )
-    scrollRef.current?.scrollTo({ x, animated: didCenter.current && !reducedMotion })
-    didCenter.current = true
-  }, [scrollRef, enabled, viewportWidth, contentWidth, highlight.x, highlight.width, reducedMotion])
-}
-
 function useItemLayouts() {
   const [itemLayouts, setItemLayouts] = useState<Record<string, { x: number; width: number }>>({})
   const onItemLayout = useCallback((id: string, x: number, width: number) => {
@@ -268,11 +204,19 @@ function useTabColors(variant: 'control' | 'lightTabs', color: ActiveTheme | und
   const highlightBorder = useResolvedColor(
     lightTabs ? control.border : (color?.border ?? theme.palette.green.border),
   )
-  return { neutral, lightTabs, highlightBackground, highlightBorder }
+  return {
+    neutral,
+    appearance,
+    controlBorder: control.border,
+    lightTabs,
+    highlightBackground,
+    highlightBorder,
+  }
 }
 
 export function PillSelector({
   activeId,
+  progress,
   size = 'md',
   children,
   centered = false,
@@ -290,7 +234,7 @@ export function PillSelector({
   const [viewportWidth, setViewportWidth] = useState(0)
   const [contentWidth, setContentWidth] = useState(0)
   const { itemLayouts, onItemLayout } = useItemLayouts()
-  const scrollRef = useRef<ScrollView>(null)
+  const scrollRef = useAnimatedRef<Animated.ScrollView>()
   const reducedMotion = useReducedMotion()
   const addRef = useTriggerRef()
   const scrollEnabled = viewportWidth > 0 && contentWidth > viewportWidth + 1
@@ -304,14 +248,49 @@ export function PillSelector({
     dynamicWidth,
     itemLayouts,
   )
-  const { neutral, lightTabs, highlightBackground, highlightBorder } = useTabColors(
-    variant,
-    fullLabelHighlight.color,
+  const { neutral, appearance, controlBorder, lightTabs, highlightBackground, highlightBorder } =
+    useTabColors(variant, fullLabelHighlight.color)
+  const tabMetrics = useMemo(
+    () =>
+      progress && showFullLabel
+        ? resolveTabMetrics({
+            children,
+            gap,
+            contained,
+            size,
+            dynamicWidth,
+            itemLayouts,
+            lightTabs,
+            appearance,
+            controlBorder,
+          })
+        : [],
+    [
+      progress,
+      showFullLabel,
+      children,
+      gap,
+      contained,
+      size,
+      dynamicWidth,
+      itemLayouts,
+      lightTabs,
+      appearance,
+      controlBorder,
+    ],
   )
+  const metricsSV = useSharedValue<PillTabMetric[]>(tabMetrics)
+
+  useEffect(() => {
+    metricsSV.value = tabMetrics
+  }, [metricsSV, tabMetrics])
+
   const highlightStyle = useAnimatedPillHighlight(
     fullLabelHighlight,
     { background: highlightBackground, border: highlightBorder },
     reducedMotion,
+    progress,
+    metricsSV,
   )
 
   const openMenu = useCallback(
@@ -325,7 +304,7 @@ export function PillSelector({
 
   useEffect(() => {
     if (!scrollEnabled) scrollRef.current?.scrollTo({ x: 0, animated: false })
-  }, [scrollEnabled])
+  }, [scrollEnabled, scrollRef])
 
   useCenterActiveScroll({
     scrollRef,
@@ -334,6 +313,8 @@ export function PillSelector({
     contentWidth,
     highlight: fullLabelHighlight,
     reducedMotion,
+    progress,
+    metricsSV,
   })
 
   const fitContentStyle =
@@ -370,7 +351,7 @@ export function PillSelector({
       }}
     >
       <View style={selectorStyles.container}>
-        <ScrollView
+        <Animated.ScrollView
           ref={scrollRef}
           horizontal
           keyboardShouldPersistTaps="handled"
@@ -392,7 +373,7 @@ export function PillSelector({
             />
           ) : null}
           {children}
-        </ScrollView>
+        </Animated.ScrollView>
 
         <Dropdown
           visible={menu != null}

@@ -8,6 +8,7 @@ import {
   useState,
 } from 'react'
 import { StyleSheet, View } from 'react-native'
+import { useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
 import {
@@ -249,15 +250,32 @@ export default function BoardConfigScreen() {
     [schemaTabs, refloat, motor],
   )
 
-  const pillTabs = displaySchemaTabs ?? fallbackTabs ?? []
+  const pillTabs = useMemo(
+    () => displaySchemaTabs ?? fallbackTabs ?? [],
+    [displaySchemaTabs, fallbackTabs],
+  )
   const resolvedActiveTabId = resolveActiveTabId(activeTab, pillTabs)
   const deferredActiveTabId = useDeferredValue(resolvedActiveTabId)
+  const scrollProgress = useSharedValue(0)
 
   useEffect(() => {
     setVisitedTabIds((prev) =>
       prev.includes(deferredActiveTabId) ? prev : [...prev, deferredActiveTabId],
     )
-  }, [deferredActiveTabId])
+    const activeIndex = pillTabs.findIndex((tab) => tab.id === deferredActiveTabId)
+    if (activeIndex < 0) return
+    const neighbors = [pillTabs[activeIndex - 1]?.id, pillTabs[activeIndex + 1]?.id].filter(
+      (id): id is string => Boolean(id),
+    )
+    if (neighbors.length === 0) return
+    const frame = requestAnimationFrame(() => {
+      setVisitedTabIds((prev) => {
+        const missing = neighbors.filter((id) => !prev.includes(id))
+        return missing.length > 0 ? [...prev, ...missing] : prev
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [deferredActiveTabId, pillTabs])
 
   const fieldLabels = useMemo(
     () => collectFieldLabels(schemaTabs, fallbackTabs),
@@ -500,6 +518,7 @@ export default function BoardConfigScreen() {
             <BoardConfigTabBar
               tabs={pillTabs}
               activeId={resolvedActiveTabId}
+              scrollProgress={scrollProgress}
               onSelect={setActiveTab}
             />
             <BoardConfigActiveTabBody
@@ -507,6 +526,8 @@ export default function BoardConfigScreen() {
               fallbackTabs={fallbackTabs}
               activeTabId={deferredActiveTabId}
               mountedTabIds={mountedTabIds}
+              scrollProgress={scrollProgress}
+              onSelectTabId={setActiveTab}
               pendingChanges={pendingChanges}
               refloatBaseVersion={refloat?.refloatBaseVersion}
               canEdit={canEdit}
