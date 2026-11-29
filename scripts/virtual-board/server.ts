@@ -11,7 +11,7 @@ import { listRecordings, loadRecording } from './profile.ts'
 import { RideModel } from './ride.ts'
 
 const TICK_MS = 20
-const UI_PUBLISH_MS = 100
+const UI_PUBLISH_MS = 50
 const ANDROID_PACKAGES = ['app.vescape.dev', 'app.vescape']
 
 const { values: args } = parseArgs({
