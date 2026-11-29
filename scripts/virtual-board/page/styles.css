@@ -544,3 +544,39 @@ kbd {
   margin: 0;
   color: var(--text);
 }
+
+.prototype-switcher {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  background: #fafafa;
+  color: #111;
+  border-radius: 999px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+}
+
+.prototype-switcher button {
+  background: #111;
+  color: #fafafa;
+  border: none;
+  border-radius: 999px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.prototype-switcher button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.prototype-switcher small {
+  color: #666;
+}

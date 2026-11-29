@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
 
 import type { ConfigWriteMode, Faults } from '../board.ts'
 import type { Control, ScenarioName, VirtualBoardState } from '../control.ts'
 import type { RideInput, RideOverrides, RideSettings } from '../ride.ts'
 
-type Send = (control: Control) => void
+export type Send = (control: Control) => void
 
-const STATE_NAMES: Record<number, string> = {
+export const STATE_NAMES: Record<number, string> = {
   [-1]: 'FAULT',
   0: 'STARTUP',
   1: 'RUNNING',
@@ -22,7 +21,7 @@ const STATE_NAMES: Record<number, string> = {
   11: 'FAULT_STARTUP',
 }
 
-const WRITE_MODES: ConfigWriteMode[] = [
+export const WRITE_MODES: ConfigWriteMode[] = [
   'ack',
   'timeout',
   'ack-not-applied',
@@ -47,7 +46,7 @@ const RIDE_KEYS = new Set([
   'KeyR',
 ])
 
-type RideControls = {
+export type RideControls = {
   gamepad: string | null
   hold: (code: string, down: boolean) => void
   toggleMount: () => void
@@ -59,7 +58,7 @@ function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox'
 }
 
-function useServer(): { state: VirtualBoardState | null; online: boolean; send: Send } {
+export function useServer(): { state: VirtualBoardState | null; online: boolean; send: Send } {
   const [state, setState] = useState<VirtualBoardState | null>(null)
   const [online, setOnline] = useState(false)
   const socket = useRef<WebSocket | null>(null)
@@ -99,7 +98,7 @@ function axis(value: number | undefined): number {
   return Math.sign(value) * ((Math.abs(value) - DEADZONE) / (1 - DEADZONE))
 }
 
-function useRideInput(send: Send, state: VirtualBoardState | null): RideControls {
+export function useRideInput(send: Send, state: VirtualBoardState | null): RideControls {
   const [gamepad, setGamepad] = useState<string | null>(null)
   const keys = useRef(new Set<string>())
   const mounted = useRef(false)
@@ -219,7 +218,7 @@ function useRideInput(send: Send, state: VirtualBoardState | null): RideControls
   return { gamepad, hold, toggleMount, reset }
 }
 
-function HoldButton(props: {
+export function HoldButton(props: {
   code: string
   label: string
   title: string
@@ -246,7 +245,7 @@ function HoldButton(props: {
   )
 }
 
-function ridePrompt(state: VirtualBoardState, mounted: boolean): string {
+export function ridePrompt(state: VirtualBoardState, mounted: boolean): string {
   const { ride } = state
   if (!mounted) return 'No rider on the board. Step on with Space or the button, then hold W.'
   if (!state.input.leftPad || !state.input.rightPad)
@@ -259,7 +258,13 @@ function ridePrompt(state: VirtualBoardState, mounted: boolean): string {
   return 'Riding. Q/E lift a heel, L drops the link, Space steps off.'
 }
 
-function DrivePad({ state, controls }: { state: VirtualBoardState; controls: RideControls }) {
+export function DrivePad({
+  state,
+  controls,
+}: {
+  state: VirtualBoardState
+  controls: RideControls
+}) {
   const { input } = state
   const mounted = input.leftPad || input.rightPad
   const { hold } = controls
@@ -309,7 +314,7 @@ function DrivePad({ state, controls }: { state: VirtualBoardState; controls: Rid
   )
 }
 
-function Slider(props: {
+export function Slider(props: {
   label: string
   value: number
   min: number
@@ -339,7 +344,11 @@ function Slider(props: {
   )
 }
 
-function Toggle(props: { label: string; value: boolean; onChange: (value: boolean) => void }) {
+export function Toggle(props: {
+  label: string
+  value: boolean
+  onChange: (value: boolean) => void
+}) {
   return (
     <label className="toggle">
       <input
@@ -352,7 +361,7 @@ function Toggle(props: { label: string; value: boolean; onChange: (value: boolea
   )
 }
 
-function Stat(props: { label: string; value: string; tone?: 'warn' | 'bad' }) {
+export function Stat(props: { label: string; value: string; tone?: 'warn' | 'bad' }) {
   return (
     <div className={`stat ${props.tone ?? ''}`}>
       <span>{props.label}</span>
@@ -393,7 +402,7 @@ function useWheelSpin(speedKmh: number) {
   return { spokes, road }
 }
 
-function angleTone(deg: number, warn: number, bad: number): string {
+export function angleTone(deg: number, warn: number, bad: number): string {
   const size = Math.abs(deg)
   return size >= bad ? 'bad' : size >= warn ? 'warn' : ''
 }
@@ -419,7 +428,7 @@ function AngleLabel(props: { label: string; deg: number; warn: number; bad: numb
   )
 }
 
-function Board(props: {
+export function Board(props: {
   pitchDeg: number
   rollDeg: number
   speedKmh: number
@@ -516,7 +525,7 @@ function Board(props: {
   )
 }
 
-function Cells(props: { voltages: number[]; weakCell: number | null }) {
+export function Cells(props: { voltages: number[]; weakCell: number | null }) {
   const min = Math.min(...props.voltages)
   const max = Math.max(...props.voltages)
   return (
@@ -536,7 +545,7 @@ function Cells(props: { voltages: number[]; weakCell: number | null }) {
   )
 }
 
-function RidePanel({
+export function RidePanel({
   state,
   send,
   controls,
@@ -722,7 +731,7 @@ function RidePanel({
   )
 }
 
-function NumberField(props: {
+export function NumberField(props: {
   label: string
   value: number | null
   onChange: (value: number | null) => void
@@ -743,7 +752,7 @@ function NumberField(props: {
   )
 }
 
-function OverridesPanel({ state, send }: { state: VirtualBoardState; send: Send }) {
+export function OverridesPanel({ state, send }: { state: VirtualBoardState; send: Send }) {
   const o = state.overrides
   const set = (overrides: Partial<RideOverrides>) => send({ type: 'overrides', overrides })
   return (
@@ -821,7 +830,7 @@ function OverridesPanel({ state, send }: { state: VirtualBoardState; send: Send 
   )
 }
 
-function LinkPanel({ state, send }: { state: VirtualBoardState; send: Send }) {
+export function LinkPanel({ state, send }: { state: VirtualBoardState; send: Send }) {
   const f = state.board.faults
   const set = (faults: Partial<Faults>) => send({ type: 'faults', faults })
   return (
@@ -911,7 +920,7 @@ function LinkPanel({ state, send }: { state: VirtualBoardState; send: Send }) {
   )
 }
 
-function ScenariosPanel({ state, send }: { state: VirtualBoardState; send: Send }) {
+export function ScenariosPanel({ state, send }: { state: VirtualBoardState; send: Send }) {
   return (
     <section className="panel">
       <h2>Scenarios</h2>
@@ -1038,7 +1047,20 @@ function drawHud(
 
 type TrackPoint = { xM: number; yM: number }
 
-function TrackPanel({ state }: { state: VirtualBoardState }) {
+export function TrackPanel({ state }: { state: VirtualBoardState }) {
+  const { canvas, clear } = useTrackCanvas(state)
+  return (
+    <section className="panel track">
+      <header>
+        <h2>Track</h2>
+        <button onClick={clear}>Clear trail</button>
+      </header>
+      <canvas ref={canvas} aria-label="top-down track, heading up" />
+    </section>
+  )
+}
+
+export function useTrackCanvas(state: VirtualBoardState) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const trail = useRef<TrackPoint[]>([])
   const latest = useRef(state)
@@ -1102,18 +1124,10 @@ function TrackPanel({ state }: { state: VirtualBoardState }) {
     return () => cancelAnimationFrame(frame)
   }, [])
 
-  return (
-    <section className="panel track">
-      <header>
-        <h2>Track</h2>
-        <button onClick={() => (trail.current.length = 0)}>Clear trail</button>
-      </header>
-      <canvas ref={canvas} aria-label="top-down track, heading up" />
-    </section>
-  )
+  return { canvas, clear: () => (trail.current.length = 0) }
 }
 
-function TrafficPanel({ state }: { state: VirtualBoardState }) {
+export function TrafficPanel({ state }: { state: VirtualBoardState }) {
   const [hidePolls, setHidePolls] = useState(true)
   const rows = state.board.traffic
     .filter((entry) => !hidePolls || !['ALLDATA', 'BMS_VALUES'].includes(entry.command))
@@ -1142,7 +1156,7 @@ function TrafficPanel({ state }: { state: VirtualBoardState }) {
   )
 }
 
-function ConnectBar({ state }: { state: VirtualBoardState }) {
+export function ConnectBar({ state }: { state: VirtualBoardState }) {
   const [message, setMessage] = useState<string | null>(null)
   const launch = async (target: 'android' | 'ios') => {
     const response = await fetch(`/api/launch/${target}`, { method: 'POST' })
@@ -1163,7 +1177,7 @@ function ConnectBar({ state }: { state: VirtualBoardState }) {
   )
 }
 
-function App() {
+export function CurrentLayout() {
   const { state, online, send } = useServer()
   const controls = useRideInput(send, state)
   const { gamepad } = controls
@@ -1203,5 +1217,3 @@ function App() {
     </main>
   )
 }
-
-createRoot(document.getElementById('root')!).render(<App />)
