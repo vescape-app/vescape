@@ -543,6 +543,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private val reconnectBlePort = ReconnectBleScanner(
         scanner = { bluetoothAdapter.bluetoothLeScanner },
         scheduler = scheduler,
+        appForeground = { appVisible },
     )
 
     private val reconnectListener = object : ReconnectListener {

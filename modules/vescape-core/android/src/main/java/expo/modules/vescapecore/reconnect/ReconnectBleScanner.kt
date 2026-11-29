@@ -1,17 +1,21 @@
 package expo.modules.vescapecore.reconnect
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.util.Log
 import expo.modules.vescapecore.runtime.Scheduler
+import java.util.Locale
 
 @SuppressLint("MissingPermission")
 internal class ReconnectBleScanner(
     private val scanner: () -> BluetoothLeScanner?,
     private val scheduler: Scheduler,
+    private val appForeground: () -> Boolean = { true },
 ) : ReconnectBlePort {
     private var activeCallback: ScanCallback? = null
 
@@ -34,10 +38,22 @@ internal class ReconnectBleScanner(
             }
         }
         activeCallback = cb
+        val normalizedAddress = targetId.uppercase(Locale.US)
+        val filters = if (BluetoothAdapter.checkBluetoothAddress(normalizedAddress)) {
+            listOf(ScanFilter.Builder().setDeviceAddress(normalizedAddress).build())
+        } else {
+            Log.w(VESC_SESSION_TAG, "Reconnect scan falling back to unfiltered scan for $targetId")
+            null
+        }
+        val scanMode = if (appForeground()) {
+            ScanSettings.SCAN_MODE_LOW_LATENCY
+        } else {
+            ScanSettings.SCAN_MODE_BALANCED
+        }
         scanner.startScan(
-            null,
+            filters,
             ScanSettings.Builder()
-                .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+                .setScanMode(scanMode)
                 .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
                 .build(),
             cb,
