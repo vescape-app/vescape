@@ -182,6 +182,17 @@ final class VescProtocolTests: XCTestCase {
     XCTAssertEqual([payload], packets)
   }
 
+  func testReassemblerResyncsWhenCorruptFrameHidesOversizedHeader() {
+    let payload = [UInt8(COMM_CUSTOM_APP_DATA), UInt8(REFLOAT_MAGIC), UInt8(REFLOAT_GET_ALLDATA), 2]
+    var corrupt = VescPacketCodec.encode([UInt8(COMM_CUSTOM_APP_DATA), 0x03, 0x7f, 0x00])
+    corrupt[corrupt.count - 3] ^= 0xff
+    let reassembler = VescPacketReassembler()
+
+    let packets = reassembler.feed(corrupt + VescPacketCodec.encode(payload))
+
+    XCTAssertEqual([payload], packets)
+  }
+
   func testCommandConstantsAndNusUuidsMatchAndroidProtocol() {
     XCTAssertEqual(0, COMM_FW_VERSION)
     XCTAssertEqual(34, COMM_FORWARD_CAN)

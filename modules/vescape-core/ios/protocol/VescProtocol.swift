@@ -348,6 +348,8 @@ internal enum VescPacketCodec {
   }
 }
 
+private let VESC_MAX_PAYLOAD_BYTES = 512
+
 internal final class VescPacketReassembler {
   private var buffer: [UInt8] = []
 
@@ -374,6 +376,11 @@ internal final class VescPacketReassembler {
         length = Int(buffer[1])
       } else {
         length = (Int(buffer[1]) << 8) | Int(buffer[2])
+      }
+
+      if length == 0 || length > VESC_MAX_PAYLOAD_BYTES {
+        buffer.removeFirst()
+        continue
       }
 
       let total = headerLength + length + 3

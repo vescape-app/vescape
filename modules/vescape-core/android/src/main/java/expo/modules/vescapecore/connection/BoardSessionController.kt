@@ -591,6 +591,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             cancelBoardReadyTimeout()
             stopPolling()
             transport.clear(markIntentional = false)
+            packetReassembler.reset()
             bmsSeriesRing.clear()
             telemetryPipeline.clearLiveTelemetry()
             boardConfigValues = boardConfigValues?.demotedToProvisional()
