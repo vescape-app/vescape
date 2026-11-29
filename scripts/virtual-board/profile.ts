@@ -18,10 +18,8 @@ import {
   view,
 } from './protocol.ts'
 
-export const FIXTURE_DIR = join(
-  import.meta.dir,
-  '../../modules/vescape-core/android/src/main/assets/fixtures',
-)
+export const FIXTURE_DIR = join(import.meta.dir, '../../shared/fixtures')
+const FALLBACK_MOTOR_CONFIG = join(FIXTURE_DIR, 'mcconf/thor301-release_6_05.bin')
 
 export interface TimedPayload {
   t: number
@@ -210,5 +208,10 @@ export async function loadRecording(nameOrPath: string, dir = FIXTURE_DIR): Prom
   const path = nameOrPath.endsWith('.jsonl') ? nameOrPath : join(dir, `${nameOrPath}.jsonl`)
   const file = Bun.file(path)
   if (!(await file.exists())) throw new Error(`Recording not found: ${path}`)
-  return parseRecording(basename(path, '.jsonl'), await file.text())
+  const profile = parseRecording(basename(path, '.jsonl'), await file.text())
+  profile.motorConfig ??= Uint8Array.of(
+    COMM_GET_MCCONF,
+    ...(await Bun.file(FALLBACK_MOTOR_CONFIG).bytes()),
+  )
+  return profile
 }

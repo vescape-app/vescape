@@ -26,9 +26,12 @@ the server listens on loopback only.
 
 ## What it serves
 
-- Identity from the chosen fixture in `modules/vescape-core/android/src/main/assets/fixtures`:
-  transport (direct or CAN id), firmware, Refloat version, config XML and values, poll interval.
-  The app's session takes these, not the Board row, like a replay.
+- Identity from the chosen fixture in `shared/fixtures`: transport (direct or CAN id), firmware,
+  Refloat version, config XML and values, poll interval. The app's session takes these, not the
+  Board row, like a replay.
+- Motor config (MCCONF) from the fixture when it recorded one; none of the bundled fixtures did,
+  so the board answers with a real Thor301 `release_6_05` blob
+  (`shared/fixtures/mcconf/thor301-release_6_05.bin`, the one the decoder tests use).
 - Answers to FW version, MCCONF, BMS values, config XML slices, config read and write, CAN ping,
   Refloat INFO, ALLDATA and lights.
 - A ride model (`scripts/virtual-board/ride.ts`): speed, duty, currents, pack sag per cell, MOSFET

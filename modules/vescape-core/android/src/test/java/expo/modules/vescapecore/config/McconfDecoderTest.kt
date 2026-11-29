@@ -1,27 +1,17 @@
 package expo.modules.vescapecore.config
 
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+// @parity /modules/vescape-core/ios/config/McconfDecoderTests.swift
 class McconfDecoderTest {
-  private val boardBlob = hexToBytes(
-      "3f829cf70100020043200000c3200000428c0000c23400002710003243700000" +
-      "c68ca000468ca0001f404396000044bb8000017c03ca021c01f403e8044c0046" +
-      "50505a00000032251c49b71b00c9b71b00271027102710431600004489800041" +
-      "200000026c1f40479c400044160000ff010302050604ff44fa00003e20c49c42" +
-      "33999a46dac0003df5c28f004334000040e000000244fa000046ea600039244f" +
-      "d63861a74f3d37e9103cf765fe490647003d4ccccdfc1842480000447a000027" +
-      "10451c4000442f00000000038400c8000a0000000a00050000ff9cff8902ab44" +
-      "6723ff437a000044e1000044fa00000000020000010a3103e8000200c8002800" +
-      "3c012c00960000453b800000053a83126f010044fee3854500402944ff21ecff" +
-      "f5001dffee0000000000000101457a00000042200000196401f400c80000053b" +
-      "83126f3b83126f38d1b71707d0446100000146c35000003ccccccd0000000000" +
-      "00000039b7803407d03f80000000000000000000643d4ccccd3b96bb99019000" +
-      "00003200c83f0000000000200003e803e80672067201f4000000000010453b80" +
-      "004708b80046c350004553400000003f1c28f603e800fa032d1e3f8000003e9c" +
-      "ac08001440c000003f80000000002d41003200000b5409c4106810cc00",
-  )
+  private val boardBlob: ByteArray = run {
+    var dir: File? = File(System.getProperty("user.dir")!!).absoluteFile
+    while (dir != null && !File(dir, BOARD_BLOB).isFile) dir = dir.parentFile
+    File(requireNotNull(dir) { "$BOARD_BLOB not found above ${System.getProperty("user.dir")}" }, BOARD_BLOB).readBytes()
+  }
 
   @Test
   fun `real board blob decodes to the values VESC Tool showed`() {
@@ -93,6 +83,7 @@ class McconfDecoderTest {
     }
   }
 
-  private fun hexToBytes(hex: String): ByteArray =
-    ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+  private companion object {
+    const val BOARD_BLOB = "shared/fixtures/mcconf/thor301-release_6_05.bin"
+  }
 }

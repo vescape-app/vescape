@@ -10,6 +10,7 @@ import {
   COMM_CUSTOM_APP_DATA,
   COMM_FORWARD_CAN,
   COMM_GET_CUSTOM_CONFIG,
+  COMM_GET_MCCONF,
   COMM_SET_CUSTOM_CONFIG,
   FrameReassembler,
   REFLOAT_GET_ALLDATA,
@@ -115,6 +116,15 @@ describe('link', () => {
       REFLOAT_GET_ALLDATA,
     ])
     expect(app.replies[0].length).toBe(42)
+  })
+
+  test('answers MCCONF with the Thor301 blob when the fixture recorded none', async () => {
+    board.handleText({ type: 'connect' })
+    await settle()
+    board.handleBinary(request([COMM_GET_MCCONF]))
+    expect(app.replies).toHaveLength(1)
+    expect(app.replies[0].length).toBe(1 + 477)
+    expect([...app.replies[0].subarray(0, 5)]).toEqual([COMM_GET_MCCONF, 0x3f, 0x82, 0x9c, 0xf7])
   })
 })
 
