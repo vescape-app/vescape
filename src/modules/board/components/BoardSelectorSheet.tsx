@@ -23,6 +23,7 @@ import { fmtTimeAgo } from '@/helpers/format'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
+import { OdometerCounter } from '@/modules/board/components/OdometerCounter'
 
 export interface BoardSelectorLink {
   count: number
@@ -82,14 +83,17 @@ function ActiveMeta({ board, live }: { board: Board; live: boolean }) {
         ]}
       />
       {live ? (
-        <TickText
-          value={liveTelemetryRuntime.values.pullRateHz}
-          decimals={0}
-          unit=" Hz"
-          size={PULL_RATE_FONT_SIZE}
-          width={PULL_RATE_WIDTH}
-          color={liveColor}
-        />
+        <>
+          <TickText
+            value={liveTelemetryRuntime.values.pullRateHz}
+            decimals={0}
+            unit=" Hz"
+            size={PULL_RATE_FONT_SIZE}
+            width={PULL_RATE_WIDTH}
+            color={liveColor}
+          />
+          <OdometerCounter meters={liveTelemetryRuntime.values.odometerM} />
+        </>
       ) : (
         <StaleMeta board={board} />
       )}

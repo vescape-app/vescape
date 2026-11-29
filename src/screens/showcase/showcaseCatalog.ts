@@ -249,6 +249,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('BoardConfigReviewModal', ['config', 'review', 'changeset', 'revert', 'import']),
           item('BoardPill', ['chip', 'status']),
           item('BoardSelectorSheet', ['switch board', 'picker']),
+          item('OdometerCounter', ['odometer', 'distance', 'lifetime']),
           item('BoardConfigChangeNoticeModal', ['diff', 'config changed']),
           item('FootpadIndicator', ['sensors', 'adc', 'switches']),
           item('BoardAttitudeIndicator', ['pitch', 'roll', 'imu']),

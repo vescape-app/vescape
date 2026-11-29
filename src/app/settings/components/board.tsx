@@ -29,6 +29,7 @@ import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { RemoteTiltPadShowcase } from '@/screens/showcase/board/RemoteTiltPadShowcase'
 import { BoardPillShowcase } from '@/screens/showcase/board/BoardPillShowcase'
 import { BoardSelectorSheetShowcase } from '@/screens/showcase/board/BoardSelectorSheetShowcase'
+import { OdometerCounterShowcase } from '@/screens/showcase/board/OdometerCounterShowcase'
 import { BoardAttitudeIndicatorShowcase } from '@/screens/showcase/board/BoardAttitudeIndicatorShowcase'
 import { BoardConfigChangeNoticeShowcase } from '@/screens/showcase/board/BoardConfigChangeNoticeShowcase'
 import { BoardConfigEditorShowcase } from '@/screens/showcase/board/BoardConfigEditorShowcase'
@@ -514,6 +515,7 @@ export default function BoardComponentsPage() {
         <RemoteTiltPadShowcase />
         <BoardPillShowcase />
         <BoardSelectorSheetShowcase />
+        <OdometerCounterShowcase />
         <GpsStatusPillShowcase />
         <DeviceRowShowcase />
         <StepTimelineShowcase />
