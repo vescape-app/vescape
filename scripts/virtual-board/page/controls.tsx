@@ -1,21 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 
-import type { ConfigWriteMode, Faults } from '../../board.ts'
-import type { ScenarioName, VirtualBoardState } from '../../control.ts'
-import type { RideOverrides, RideSettings } from '../../ride.ts'
-import { STATE_NAMES, WRITE_MODES, type RideControls, type Send } from '../app.tsx'
+import type { ConfigWriteMode, Faults } from '../board.ts'
+import type { ScenarioName, VirtualBoardState } from '../control.ts'
+import type { RideOverrides, RideSettings } from '../ride.ts'
+import { clamp } from './metrics.tsx'
+import { STATE_NAMES, type RideControls, type Send } from './session.ts'
 
-export function cleanText(value: string | null | undefined, fallback = '—'): string {
+function cleanText(value: string | null | undefined, fallback = '—'): string {
   if (!value) return fallback
   const cleaned = value
     .replace(/[\u0000-\u001f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
   return cleaned || fallback
-}
-
-export function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value))
 }
 
 export function tempTone(value: number, warn: number, bad: number): 'ok' | 'warn' | 'bad' {
@@ -42,7 +39,7 @@ export const WRITE_MODE_SHORT: Record<ConfigWriteMode, string> = {
   'drop-link': 'DROP',
 }
 
-export const SCENARIO_GROUPS: Array<{ title: string; keys: ScenarioName[] }> = [
+const SCENARIO_GROUPS: Array<{ title: string; keys: ScenarioName[] }> = [
   {
     title: 'Hardware & Ride',
     keys: ['reset', 'overheat', 'weak-cell', 'rough-road', 'charging'],
@@ -57,7 +54,7 @@ export const SCENARIO_GROUPS: Array<{ title: string; keys: ScenarioName[] }> = [
   },
 ]
 
-export function ScrubNumber(props: {
+function ScrubNumber(props: {
   label: string
   value: number | null
   min: number
@@ -130,12 +127,12 @@ export function ScrubNumber(props: {
       : `${decimals > 0 ? props.value.toFixed(decimals) : props.value}${props.unit ?? ''}`
 
   return (
-    <div className={`neon-scrub ${props.tone ? `neon-tone-${props.tone}` : ''}`}>
-      <span className="neon-scrub-label">{props.label}</span>
-      <div className="neon-scrub-ctrl">
+    <div className={`vb-scrub ${props.tone ? `vb-tone-${props.tone}` : ''}`}>
+      <span className="vb-scrub-label">{props.label}</span>
+      <div className="vb-scrub-ctrl">
         <button
           type="button"
-          className="neon-scrub-btn"
+          className="vb-scrub-btn"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => nudge(-1)}
           aria-label={`Decrease ${props.label}`}
@@ -145,7 +142,7 @@ export function ScrubNumber(props: {
         {editing ? (
           <input
             ref={inputRef}
-            className="neon-scrub-input"
+            className="vb-scrub-input"
             type="number"
             step={step}
             value={draft}
@@ -159,7 +156,7 @@ export function ScrubNumber(props: {
           />
         ) : (
           <div
-            className="neon-scrub-val"
+            className="vb-scrub-val"
             title="Drag horizontally to scrub, click to type"
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -173,7 +170,7 @@ export function ScrubNumber(props: {
         )}
         <button
           type="button"
-          className="neon-scrub-btn"
+          className="vb-scrub-btn"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => nudge(1)}
           aria-label={`Increase ${props.label}`}
@@ -183,7 +180,7 @@ export function ScrubNumber(props: {
         {props.nullable && props.value != null && (
           <button
             type="button"
-            className="neon-scrub-clear"
+            className="vb-scrub-clear"
             title="Clear override"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => props.onChange(null)}
@@ -229,21 +226,21 @@ export function ConnectPopover(props: {
   }
 
   return (
-    <div className="neon-popover neon-connect-pop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="neon-pop-head">
+    <div className="vb-popover vb-connect-pop" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="vb-pop-head">
         <strong>Connection & Hardware</strong>
-        <button type="button" className="neon-icon-x" onClick={props.onClose}>
+        <button type="button" className="vb-icon-x" onClick={props.onClose}>
           ×
         </button>
       </div>
-      <div className="neon-id-grid">
+      <div className="vb-id-grid">
         <div>
           <span>Server</span>
-          <b className={online ? 'neon-c-ok' : 'neon-c-bad'}>{online ? 'online' : 'offline'}</b>
+          <b className={online ? 'vb-c-ok' : 'vb-c-bad'}>{online ? 'online' : 'offline'}</b>
         </div>
         <div>
           <span>App</span>
-          <b className={state.board.attached ? 'neon-c-ok' : 'neon-c-muted'}>
+          <b className={state.board.attached ? 'vb-c-ok' : 'vb-c-muted'}>
             {state.board.attached
               ? `${state.board.platform ?? 'attached'} (${state.board.link})`
               : 'not attached'}
@@ -268,10 +265,10 @@ export function ConnectPopover(props: {
           <b>{state.recording}</b>
         </div>
       </div>
-      <div className="neon-action-row">
+      <div className="vb-action-row">
         <button
           type="button"
-          className="neon-btn neon-btn-accent"
+          className="vb-btn vb-btn-accent"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => void launch('android')}
         >
@@ -279,7 +276,7 @@ export function ConnectPopover(props: {
         </button>
         <button
           type="button"
-          className="neon-btn"
+          className="vb-btn"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => void launch('ios')}
         >
@@ -287,14 +284,14 @@ export function ConnectPopover(props: {
         </button>
         <button
           type="button"
-          className="neon-btn"
+          className="vb-btn"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => void copyLink()}
         >
           {copied ? 'Copied!' : 'Copy app link'}
         </button>
       </div>
-      {status && <div className="neon-pop-note">{status}</div>}
+      {status && <div className="vb-pop-note">{status}</div>}
     </div>
   )
 }
@@ -310,24 +307,24 @@ export function ScenariosPopover(props: {
     extras.length > 0 ? [...SCENARIO_GROUPS, { title: 'Other', keys: extras }] : SCENARIO_GROUPS
 
   return (
-    <div className="neon-popover neon-scenarios-pop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="neon-pop-head">
+    <div className="vb-popover vb-scenarios-pop" onMouseDown={(e) => e.stopPropagation()}>
+      <div className="vb-pop-head">
         <strong>Scenarios</strong>
-        <button type="button" className="neon-icon-x" onClick={props.onClose}>
+        <button type="button" className="vb-icon-x" onClick={props.onClose}>
           ×
         </button>
       </div>
       {groups.map((group) => (
-        <div key={group.title} className="neon-scen-group">
-          <div className="neon-scen-title">{group.title}</div>
-          <div className="neon-scen-grid">
+        <div key={group.title} className="vb-scen-group">
+          <div className="vb-scen-title">{group.title}</div>
+          <div className="vb-scen-grid">
             {group.keys
               .filter((key) => key in props.state.scenarios)
               .map((key) => (
                 <button
                   key={key}
                   type="button"
-                  className={`neon-scen-chip ${key === 'reset' ? 'neon-scen-reset' : ''}`}
+                  className={`vb-scen-chip ${key === 'reset' ? 'vb-scen-reset' : ''}`}
                   title={props.state.scenarios[key]}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
@@ -346,77 +343,6 @@ export function ScenariosPopover(props: {
   )
 }
 
-export function TrafficPopover(props: { state: VirtualBoardState; onClose: () => void }) {
-  const [hidePolls, setHidePolls] = useState(true)
-  const { board } = props.state
-  const rows = board.traffic
-    .filter((entry) => !hidePolls || !['ALLDATA', 'BMS_VALUES'].includes(entry.command))
-    .slice(-30)
-    .reverse()
-
-  return (
-    <div className="neon-popover neon-traffic-pop" onMouseDown={(e) => e.stopPropagation()}>
-      <div className="neon-pop-head">
-        <strong>Wiretap Traffic</strong>
-        <div className="neon-pop-head-right">
-          <button
-            type="button"
-            className={`neon-pill-btn ${hidePolls ? 'active' : ''}`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setHidePolls((v) => !v)}
-          >
-            {hidePolls ? 'Hiding polls' : 'All frames'}
-          </button>
-          <button type="button" className="neon-icon-x" onClick={props.onClose}>
-            ×
-          </button>
-        </div>
-      </div>
-      <div className="neon-counters">
-        <span>
-          rx <b>{board.counts.rx}</b>
-        </span>
-        <span>
-          tx <b>{board.counts.tx}</b>
-        </span>
-        <span className={board.counts.dropped > 0 ? 'neon-c-warn' : ''}>
-          drop <b>{board.counts.dropped}</b>
-        </span>
-        <span className={board.counts.corrupted > 0 ? 'neon-c-bad' : ''}>
-          crc <b>{board.counts.corrupted}</b>
-        </span>
-        <span>
-          lights <b>0x{board.lightsBits.toString(16).padStart(2, '0')}</b>
-        </span>
-        <span>
-          held <b>[{board.heldConfig.join(',') || '—'}]</b>
-        </span>
-      </div>
-      <div className="neon-traffic-scroll">
-        {rows.length === 0 ? (
-          <div className="neon-empty">No traffic yet{hidePolls ? ' (polls hidden)' : ''}.</div>
-        ) : (
-          <table className="neon-traffic-table">
-            <tbody>
-              {rows.map((entry, idx) => (
-                <tr key={`${entry.atMs}-${idx}`} className={entry.note ? 'neon-noted' : ''}>
-                  <td className="neon-t-time">{new Date(entry.atMs).toLocaleTimeString()}</td>
-                  <td className={`neon-t-dir ${entry.direction}`}>
-                    {entry.direction === 'rx' ? '→' : '←'}
-                  </td>
-                  <td className="neon-t-cmd">{entry.command}</td>
-                  <td className="neon-t-bytes">{entry.bytes ? `${entry.bytes}B` : ''}</td>
-                  <td className="neon-t-note">{entry.note ?? ''}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  )
-}
-
 export function CellBank(props: {
   voltages: number[]
   weakCell: number | null
@@ -430,9 +356,9 @@ export function CellBank(props: {
 
   return (
     <div
-      className={`neon-cells ${props.compact ? 'compact' : ''} ${props.bmsEnabled ? '' : 'bms-off'}`}
+      className={`vb-cells ${props.compact ? 'compact' : ''} ${props.bmsEnabled ? '' : 'bms-off'}`}
     >
-      <div className="neon-cells-bars">
+      <div className="vb-cells-bars">
         {props.voltages.map((v, i) => {
           const pct = clamp(((v - 3.0) / 1.2) * 100, 6, 100)
           const isWeak = props.weakCell === i
@@ -441,22 +367,22 @@ export function CellBank(props: {
             <button
               key={i}
               type="button"
-              className={`neon-cell-bar ${isWeak ? 'weak' : isMin ? 'min' : ''}`}
+              className={`vb-cell-bar ${isWeak ? 'weak' : isMin ? 'min' : ''}`}
               title={`Cell #${i + 1}: ${v.toFixed(3)} V — click to ${isWeak ? 'heal' : 'weaken'}`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => props.onSelectCell(i)}
             >
-              <span className="neon-cell-fill" style={{ height: `${pct}%` }} />
-              {!props.compact && <em className="neon-cell-idx">{i + 1}</em>}
+              <span className="vb-cell-fill" style={{ height: `${pct}%` }} />
+              {!props.compact && <em className="vb-cell-idx">{i + 1}</em>}
             </button>
           )
         })}
       </div>
-      <div className="neon-cells-meta">
+      <div className="vb-cells-meta">
         <span>
           {props.voltages.length}S · {min.toFixed(3)}–{max.toFixed(3)} V
         </span>
-        <b className={deltaMv > 80 ? 'neon-c-bad' : deltaMv > 30 ? 'neon-c-warn' : ''}>
+        <b className={deltaMv > 80 ? 'vb-c-bad' : deltaMv > 30 ? 'vb-c-warn' : ''}>
           Δ {deltaMv} mV
         </b>
       </div>
@@ -470,27 +396,11 @@ export function LinkControlsBlock(props: { state: VirtualBoardState; send: Send 
   const setFaults = (faults: Partial<Faults>) => props.send({ type: 'faults', faults })
 
   return (
-    <div className="neon-control-stack">
-      <div className="neon-pill-row">
+    <div className="vb-control-stack">
+      <div className="vb-pill-row">
         <button
           type="button"
-          className={`neon-toggle-chip ${f.inRange ? 'on' : 'bad'}`}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setFaults({ inRange: !f.inRange })}
-        >
-          {f.inRange ? 'In Range' : 'Out of Range'}
-        </button>
-        <button
-          type="button"
-          className="neon-toggle-chip warn"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => props.send({ type: 'drop-link' })}
-        >
-          Drop Link (L)
-        </button>
-        <button
-          type="button"
-          className="neon-toggle-chip"
+          className="vb-toggle-chip"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() =>
             setFaults({
@@ -509,7 +419,7 @@ export function LinkControlsBlock(props: { state: VirtualBoardState; send: Send 
           Clean Link
         </button>
       </div>
-      <div className="neon-scrub-grid">
+      <div className="vb-scrub-grid">
         <ScrubNumber
           label="Latency"
           value={f.latencyMs}
@@ -572,22 +482,7 @@ export function LinkControlsBlock(props: { state: VirtualBoardState; send: Send 
           onChange={(v) => setFaults({ handshakeDelayMs: v ?? 0 })}
         />
       </div>
-      <div className="neon-sublabel">Next config write</div>
-      <div className="neon-mode-strip">
-        {WRITE_MODES.map((mode) => (
-          <button
-            key={mode}
-            type="button"
-            className={`neon-mode-pill ${f.configWrite === mode ? 'active' : ''}`}
-            title={mode}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setFaults({ configWrite: mode })}
-          >
-            {WRITE_MODE_SHORT[mode]}
-          </button>
-        ))}
-      </div>
-      <div className="neon-mini-meta">
+      <div className="vb-mini-meta">
         <span>rx {board.counts.rx}</span>
         <span>tx {board.counts.tx}</span>
         <span>drop {board.counts.dropped}</span>
@@ -608,11 +503,11 @@ export function PowerControlsBlock(props: { state: VirtualBoardState; send: Send
   const setFaults = (faults: Partial<Faults>) => props.send({ type: 'faults', faults })
 
   return (
-    <div className="neon-control-stack">
-      <div className="neon-pill-row">
+    <div className="vb-control-stack">
+      <div className="vb-pill-row">
         <button
           type="button"
-          className={`neon-toggle-chip ${settings.chargerA > 0 ? 'cyan' : ''}`}
+          className={`vb-toggle-chip ${settings.chargerA > 0 ? 'cyan' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setSettings({ chargerA: settings.chargerA > 0 ? 0 : 4 })}
         >
@@ -620,14 +515,14 @@ export function PowerControlsBlock(props: { state: VirtualBoardState; send: Send
         </button>
         <button
           type="button"
-          className={`neon-toggle-chip ${board.faults.bmsEnabled ? 'on' : 'bad'}`}
+          className={`vb-toggle-chip ${board.faults.bmsEnabled ? 'on' : 'bad'}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setFaults({ bmsEnabled: !board.faults.bmsEnabled })}
         >
           BMS {board.faults.bmsEnabled ? 'ON' : 'OFF'}
         </button>
       </div>
-      <div className="neon-scrub-grid">
+      <div className="vb-scrub-grid">
         <ScrubNumber
           label="SoC"
           value={Math.round(ride.soc * 100)}
@@ -709,11 +604,11 @@ export function ThermalControlsBlock(props: { state: VirtualBoardState; send: Se
     props.send({ type: 'overrides', overrides: next })
 
   return (
-    <div className="neon-control-stack">
-      <div className="neon-pill-row">
+    <div className="vb-control-stack">
+      <div className="vb-pill-row">
         <button
           type="button"
-          className="neon-toggle-chip cyan"
+          className="vb-toggle-chip cyan"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => props.send({ type: 'cool-down' })}
         >
@@ -721,14 +616,14 @@ export function ThermalControlsBlock(props: { state: VirtualBoardState; send: Se
         </button>
         <button
           type="button"
-          className={`neon-toggle-chip ${settings.heatMultiplier > 1 ? 'bad' : ''}`}
+          className={`vb-toggle-chip ${settings.heatMultiplier > 1 ? 'bad' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setSettings({ heatMultiplier: settings.heatMultiplier > 1 ? 1 : 25 })}
         >
           {settings.heatMultiplier > 1 ? `Heat ×${settings.heatMultiplier}` : 'Boost Heat ×25'}
         </button>
       </div>
-      <div className="neon-scrub-grid">
+      <div className="vb-scrub-grid">
         <ScrubNumber
           label="Heat ×"
           value={settings.heatMultiplier}
@@ -777,11 +672,11 @@ export function ImuControlsBlock(props: { state: VirtualBoardState; send: Send }
     props.send({ type: 'overrides', overrides: next })
 
   return (
-    <div className="neon-control-stack">
-      <div className="neon-pill-row">
+    <div className="vb-control-stack">
+      <div className="vb-pill-row">
         <button
           type="button"
-          className={`neon-toggle-chip ${overrides.bumpsDeg === 0 && overrides.imuNoiseDeg === 0 ? 'on' : ''}`}
+          className={`vb-toggle-chip ${overrides.bumpsDeg === 0 && overrides.imuNoiseDeg === 0 ? 'on' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setOverrides({ bumpsDeg: 0, imuNoiseDeg: 0 })}
         >
@@ -789,7 +684,7 @@ export function ImuControlsBlock(props: { state: VirtualBoardState; send: Send }
         </button>
         <button
           type="button"
-          className={`neon-toggle-chip ${overrides.bumpsDeg >= 3 && overrides.bumpsDeg < 6 ? 'warn' : ''}`}
+          className={`vb-toggle-chip ${overrides.bumpsDeg >= 3 && overrides.bumpsDeg < 6 ? 'warn' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setOverrides({ bumpsDeg: 3.5, imuNoiseDeg: 0.2 })}
         >
@@ -797,7 +692,7 @@ export function ImuControlsBlock(props: { state: VirtualBoardState; send: Send }
         </button>
         <button
           type="button"
-          className={`neon-toggle-chip ${overrides.bumpsDeg >= 6 ? 'warn' : ''}`}
+          className={`vb-toggle-chip ${overrides.bumpsDeg >= 6 ? 'warn' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => setOverrides({ bumpsDeg: 6, imuNoiseDeg: 0.4 })}
         >
@@ -808,7 +703,7 @@ export function ImuControlsBlock(props: { state: VirtualBoardState; send: Send }
           overrides.faultCode != null) && (
           <button
             type="button"
-            className="neon-toggle-chip bad"
+            className="vb-toggle-chip bad"
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setOverrides({ pitchDeg: null, rollDeg: null, faultCode: null })}
           >
@@ -816,7 +711,7 @@ export function ImuControlsBlock(props: { state: VirtualBoardState; send: Send }
           </button>
         )}
       </div>
-      <div className="neon-scrub-grid">
+      <div className="vb-scrub-grid">
         <ScrubNumber
           label="Slope"
           value={settings.slopePct}
@@ -889,7 +784,7 @@ export function HeelHoldPad(props: {
   return (
     <button
       type="button"
-      className={`neon-foot-btn ${props.active ? 'engaged' : 'lifted'}`}
+      className={`vb-foot-btn ${props.active ? 'engaged' : 'lifted'}`}
       title={`Hold to lift ${props.side} heel (${props.code === 'KeyQ' ? 'Q' : 'E'})`}
       onMouseDown={(e) => e.preventDefault()}
       onPointerDown={(e) => {

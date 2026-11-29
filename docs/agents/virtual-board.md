@@ -47,18 +47,35 @@ the server listens on loopback only.
 | Toggle in range  |          | Y                        |
 | Reset            | R        | X                        |
 
-The Track panel is a heading-up chase view drawn every frame in the page, so speed and carving read
-instantly even when the app redraws slowly. The page fills in motion between state updates, so its
-trail is a sketch, not the GPS track the app records.
+The page has four parts:
 
-The board starts in `FAULT_STARTUP`, as a real board does, so step on first. The Ride panel has a
-Step on button and a hold-to-ride d-pad that mirror the keys. Keys are ignored only while a text
-field or select has focus. Dismounting at speed trips a switch fault, as a real board does.
+- **Top bar**: server and app status (click for connect and hardware details), link state and
+  counters (click to tune the link), live or replay, scenarios, reset.
+- **Condition rail** on the left: one-click toggles for terrain, power, heat and link faults, plus
+  the config write mode. A lit button shows its condition is active, with its current value. A
+  rail button sends only its own change, so conditions stack; a scenario clears all of them first.
+  Each group's `tune` button opens the full set of values for that group.
+- **Track** in the middle: a heading-up chase view drawn every frame in the page, so speed and
+  carving read instantly even when the app redraws slowly. The page fills in motion between state
+  updates, so its trail is a sketch, not the GPS track the app records. Ride and telemetry readouts
+  sit over its lower corners; click a cell to make it the weak cell.
+- **Console** on the right: watched metrics with sparklines, a stream of every condition change,
+  state transition and wire frame, and a command prompt. Press `/` or Enter to type, Tab to
+  complete, Enter to run with the highlighted suggestion, Esc to go back to riding; `;` chains
+  commands and `help` lists them. A frame seen again within 5 s folds into one counting line
+  (`fold off` shows every frame), and identical consecutive lines collapse into one with ×N. A
+  metric's hover × unpins it; `watch default` brings back the starting set and `watch all` pins
+  every metric.
+
+The board starts in `FAULT_STARTUP`, as a real board does, so step on first. The Step on button and
+the heel pads mirror the keys. Keys are ignored only while a text field or select has focus.
+Dismounting at speed trips a switch fault, as a real board does.
 
 ## Faults and scenarios
 
-The Link panel sets range, refused connects, handshake delay, latency and jitter, drop and corrupt
-percentages, reply fragmentation, BMS presence, and how the next config write is answered:
+Link tuning sets refused connects, handshake delay, latency and jitter, drop and corrupt
+percentages, and reply fragmentation. The rail sets range, BMS presence, and how the next config
+write is answered:
 
 | Config write mode  | Board applies | App gets ack         |
 | ------------------ | ------------- | -------------------- |
@@ -72,15 +89,16 @@ Scenarios are one-click presets for these: flaky link, drop and refuse, out of r
 each config-write mode, overheat (heat ×25), weak cell, rough road, charging. A refused or out-of-range connect answers
 GATT status 133; a dropped link answers status 8, so the app takes the same branches as with BLE.
 
-The charger slider in the Ride panel plugs in a charger (0 A = unplugged). While plugged, the BMS
-reports charger voltage on the charge port, which is what the app reads as charging; current flows
-into the pack, SoC and voltage climb, and the current tapers over the last 10% of SoC.
+The Charger toggle plugs in a charger at 4 A; power tuning sets other currents (0 A = unplugged).
+While plugged, the BMS reports charger voltage on the charge port, which is what the app reads as
+charging; current flows into the pack, SoC and voltage climb, and the current tapers over the last
+10% of SoC.
 
-The Overrides panel's Cool down button drops controller and motor temperature to ambient without
-touching anything else. Heating is tuned so ten minutes of hard stop-and-go riding stays below alert
-temperatures; use the overheat scenario or the heat multiplier to reach them.
+Cool down drops controller and motor temperature to ambient without touching anything else. Heating
+is tuned so ten minutes of hard stop-and-go riding stays below alert temperatures; use Overheat or
+the heat multiplier to reach them.
 
-The Overrides panel also moves the IMU. Bumps add smooth random pitch and roll that reach full size
+Cobbles and terrain tuning move the IMU. Bumps add smooth random pitch and roll that reach full size
 at 3 m/s and vanish at a standstill; IMU noise adds jitter on every sample. Both go into pitch,
 balance pitch and roll, never into the ride's own fault logic. Fixed pitch and roll overrides
 replace the values instead and can trip pitch or roll faults.

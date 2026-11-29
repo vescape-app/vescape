@@ -1,11 +1,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
-import type { ConfigWriteMode, TrafficEntry } from '../../board.ts'
-import type { ScenarioName, VirtualBoardState } from '../../control.ts'
-import type { RideOverrides, RideSettings } from '../../ride.ts'
-import { STATE_NAMES, WRITE_MODES, useRideInput, useServer, useTrackCanvas } from '../app.tsx'
-import type { RideControls, Send } from '../app.tsx'
+import type { ConfigWriteMode, TrafficEntry } from '../board.ts'
+import type { ScenarioName, VirtualBoardState } from '../control.ts'
+import type { RideOverrides, RideSettings } from '../ride.ts'
+import { STATE_NAMES, WRITE_MODES } from './session.ts'
+import type { RideControls, Send } from './session.ts'
 import {
   METRICS,
   METRIC_KEYS,
@@ -13,23 +13,22 @@ import {
   clamp,
   copyAppLink,
   formatMetric,
-  isPoll,
   launchApp,
   metricTone,
   useHistory,
-} from './opus-common.tsx'
-import type { MetricKey, Sample } from './opus-common.tsx'
+} from './metrics.tsx'
+import type { MetricKey, Sample } from './metrics.tsx'
 
 type CardName = 'ride' | 'power' | 'thermal' | 'imu' | 'link' | 'hw' | 'cells'
 const CARDS: CardName[] = ['ride', 'power', 'thermal', 'imu', 'link', 'hw', 'cells']
 
 type Tone = 'ok' | 'err' | 'event' | 'diff' | 'warn' | 'bad' | 'dim'
 
-type Entry = { id: number; atMs: number } & (
+type Entry = { id: number; atMs: number; repeat?: number } & (
   | { kind: 'cmd'; text: string }
   | { kind: 'note'; text: string; tone: Tone }
   | { kind: 'traffic'; entry: TrafficEntry }
-  | { kind: 'polls'; count: number; fromMs: number; toMs: number }
+  | { kind: 'fold'; counts: Record<string, number>; fromMs: number; toMs: number }
   | { kind: 'trace'; metrics: MetricKey[]; fromMs: number; toMs: number }
   | { kind: 'card'; card: CardName }
   | { kind: 'help' }
@@ -45,7 +44,7 @@ type Ctx = {
   print: (entry: EntryInput) => void
   clear: () => void
   cruise: (kmh: number | null) => void
-  setPolls: (show: boolean) => void
+  setFold: (on: boolean) => void
   setTraffic: (show: boolean) => void
   watch: (keys: MetricKey[], on: boolean) => void
 }
@@ -66,6 +65,8 @@ type Command = {
 const OFF = ['off', 'none', 'clear', 'null', '-']
 const TRACE_MS = 30_000
 const STREAM_LIMIT = 500
+const FOLD_WINDOW_MS = 5000
+const DEFAULT_WATCH: MetricKey[] = ['speed', 'duty', 'battA', 'ctrl', 'motor', 'soc']
 
 function num(token: string | undefined, what: string): number {
   if (token == null || token === '') throw new Error(`${what}: value missing`)
@@ -572,10 +573,22 @@ const COMMANDS: Command[] = [
     name: 'watch',
     group: 'console',
     help: 'pin metric sparklines to the top strip',
-    args: [{ name: 'metric', hint: 'metric', values: () => METRIC_KEYS }],
+    args: [
+      {
+        name: 'metric',
+        hint: 'metric, all or default',
+        values: () => [...METRIC_KEYS, 'all', 'default'],
+      },
+    ],
     run: (args, ctx) => {
-      const keys = args.filter((key): key is MetricKey => key in METRICS)
-      if (!keys.length) throw new Error(`watch: ${METRIC_KEYS.join(', ')}`)
+      if (args[0] === 'default') {
+        ctx.watch(METRIC_KEYS, false)
+        ctx.watch(DEFAULT_WATCH, true)
+        return
+      }
+      const keys =
+        args[0] === 'all' ? METRIC_KEYS : args.filter((key): key is MetricKey => key in METRICS)
+      if (!keys.length) throw new Error(`watch: ${METRIC_KEYS.join(', ')}, all or default`)
       ctx.watch(keys, true)
     },
   },
@@ -598,11 +611,11 @@ const COMMANDS: Command[] = [
     },
   },
   {
-    name: 'polls',
+    name: 'fold',
     group: 'console',
-    help: 'show every ALLDATA/BMS poll or fold them into one line',
-    args: [{ name: 'state', hint: 'show or hide', values: () => ['show', 'hide'] }],
-    run: (args, ctx) => ctx.setPolls(onOff(args[0], 'polls')),
+    help: 'fold frames repeated within 5 s into one counting line',
+    args: [{ name: 'state', hint: 'on or off', values: () => ['on', 'off'] }],
+    run: (args, ctx) => ctx.setFold(onOff(args[0], 'fold')),
   },
   {
     name: 'traffic',
@@ -644,6 +657,38 @@ function findCommand(name: string): Command | undefined {
 }
 
 type Suggestion = { insert: string; label: string; detail: string }
+
+function withSuggestion(line: string, suggestion: Suggestion): string {
+  const parts = line.split(';')
+  const segment = parts.pop() ?? ''
+  const lead = segment.match(/^\s*/)?.[0] ?? ''
+  const tokens = segment.trimStart().split(/\s+/)
+  tokens[tokens.length - 1] = suggestion.insert
+  return [...parts, `${lead}${tokens.join(' ')}`].join(';')
+}
+
+function enterAction(
+  line: string,
+  suggestion: Suggestion | undefined,
+  state: VirtualBoardState,
+): { run: string } | { fill: string } {
+  const tokens = (line.split(';').at(-1) ?? '').trimStart().split(/\s+/)
+  const current = tokens.at(-1) ?? ''
+  if (!suggestion || !current || /^[-+.\d]/.test(current)) return { run: line }
+  if (tokens.length > 1) {
+    const command = findCommand(tokens[0])
+    const arg = command?.args[Math.min(tokens.length - 2, command.args.length - 1)]
+    const exact = arg
+      ?.values?.(state)
+      .some((value) => value.toLowerCase() === current.toLowerCase())
+    return { run: exact ? line : withSuggestion(line, suggestion) }
+  }
+  if (findCommand(current) || current in state.scenarios) return { run: line }
+  const completed = withSuggestion(line, suggestion)
+  return findCommand(suggestion.insert)?.args.length
+    ? { fill: `${completed} ` }
+    : { run: completed }
+}
 
 function complete(
   line: string,
@@ -812,7 +857,7 @@ const clock = (atMs: number) =>
     .padStart(3, '0')
     .slice(0, 1)
 
-function useCruise(send: Send, state: VirtualBoardState | null) {
+function useCruise(send: Send, state: VirtualBoardState) {
   const [target, setTarget] = useState<number | null>(null)
   const latest = useRef(state)
   latest.current = state
@@ -820,7 +865,7 @@ function useCruise(send: Send, state: VirtualBoardState | null) {
     if (target == null) return
     let integral = 0
     const timer = setInterval(() => {
-      const speed = latest.current?.ride.speedKmh ?? 0
+      const speed = latest.current.ride.speedKmh
       const error = target - speed
       integral = clamp(integral + error * 0.05, -8, 8)
       const throttle = clamp(error * 0.12 + integral * 0.05, -1, 1)
@@ -834,14 +879,15 @@ function useCruise(send: Send, state: VirtualBoardState | null) {
   return [target, setTarget] as const
 }
 
-const DEFAULT_WATCH: MetricKey[] = ['speed', 'duty', 'battA', 'ctrl', 'motor', 'soc']
-
-export function ConsoleVariant() {
-  const { state, online, send } = useServer()
-  const controls = useRideInput(send, state)
+export function ConsolePanel(props: {
+  state: VirtualBoardState
+  send: Send
+  controls: RideControls
+}) {
+  const { state, send, controls } = props
   const history = useHistory(state)
   const [entries, setEntries] = useState<Entry[]>([])
-  const [showPolls, setShowPolls] = useState(false)
+  const [fold, setFold] = useState(true)
   const [showTraffic, setShowTraffic] = useState(true)
   const [watches, setWatches] = useState<MetricKey[]>(DEFAULT_WATCH)
   const [cruise, setCruise] = useCruise(send, state)
@@ -857,8 +903,9 @@ export function ConsoleVariant() {
   const previous = useRef<VirtualBoardState | null>(null)
   const latest = useRef(state)
   latest.current = state
-  const options = useRef({ showPolls, showTraffic })
-  options.current = { showPolls, showTraffic }
+  const options = useRef({ fold, showTraffic })
+  options.current = { fold, showTraffic }
+  const lastSeen = useRef(new Map<string, number>())
 
   const append = useCallback((items: EntryInput[]) => {
     if (!items.length) return
@@ -867,8 +914,20 @@ export function ConsoleVariant() {
       for (const item of items) {
         const atMs = Date.now()
         const tail = next.at(-1)
-        if (item.kind === 'polls' && tail?.kind === 'polls') {
-          next[next.length - 1] = { ...tail, count: tail.count + item.count, toMs: item.toMs }
+        if (item.kind === 'fold' && tail?.kind === 'fold') {
+          const counts = { ...tail.counts }
+          for (const [label, count] of Object.entries(item.counts))
+            counts[label] = (counts[label] ?? 0) + count
+          next[next.length - 1] = { ...tail, counts, toMs: item.toMs }
+          continue
+        }
+        if (
+          item.kind === 'note' &&
+          tail?.kind === 'note' &&
+          tail.text === item.text &&
+          tail.tone === item.tone
+        ) {
+          next[next.length - 1] = { ...tail, atMs, repeat: (tail.repeat ?? 1) + 1 }
           continue
         }
         next.push({ ...item, id: nextId.current++, atMs } as Entry)
@@ -888,7 +947,6 @@ export function ConsoleVariant() {
   }, [print])
 
   useEffect(() => {
-    if (!state) return
     const before = previous.current
     previous.current = state
     if (!before) return
@@ -898,8 +956,13 @@ export function ConsoleVariant() {
     for (const [text, tone] of events(before, state)) items.push({ kind: 'note', tone, text })
     if (options.current.showTraffic) {
       for (const entry of newTraffic(before.board.traffic, state.board.traffic)) {
-        if (!options.current.showPolls && isPoll(entry.command) && !entry.note)
-          items.push({ kind: 'polls', count: 1, fromMs: entry.atMs, toMs: entry.atMs })
+        const label = entry.note ? `${entry.command} ${entry.note}` : entry.command
+        const key = `${entry.direction} ${label}`
+        const seenAtMs = lastSeen.current.get(key)
+        lastSeen.current.set(key, entry.atMs)
+        const repeated = seenAtMs != null && entry.atMs - seenAtMs < FOLD_WINDOW_MS
+        if (options.current.fold && repeated && entry.command !== 'LINK')
+          items.push({ kind: 'fold', counts: { [label]: 1 }, fromMs: entry.atMs, toMs: entry.atMs })
         else items.push({ kind: 'traffic', entry })
       }
     }
@@ -917,7 +980,6 @@ export function ConsoleVariant() {
   const run = useCallback(
     (text: string) => {
       const current = latest.current
-      if (!current) return
       for (const segment of text.split(';')) {
         const trimmed = segment.trim()
         if (!trimmed) continue
@@ -938,7 +1000,7 @@ export function ConsoleVariant() {
             print,
             clear: () => setEntries([]),
             cruise: setCruise,
-            setPolls: setShowPolls,
+            setFold,
             setTraffic: setShowTraffic,
             watch,
           })
@@ -986,18 +1048,13 @@ export function ConsoleVariant() {
   })
 
   const completion = useMemo(
-    () => (state && typing ? complete(line, state) : { suggestions: [], hint: null }),
+    () => (typing ? complete(line, state) : { suggestions: [], hint: null }),
     [line, state, typing],
   )
   const suggestions = completion.suggestions
 
   const accept = (suggestion: Suggestion) => {
-    const parts = line.split(';')
-    const segment = parts.pop() ?? ''
-    const lead = segment.match(/^\s*/)?.[0] ?? ''
-    const tokens = segment.trimStart().split(/\s+/)
-    tokens[tokens.length - 1] = suggestion.insert
-    setLine([...parts, `${lead}${tokens.join(' ')} `].join(';'))
+    setLine(`${withSuggestion(line, suggestion)} `)
     setSelected(0)
   }
 
@@ -1040,11 +1097,17 @@ export function ConsoleVariant() {
     }
     if (event.key === 'Enter') {
       event.preventDefault()
-      const text = line.trim()
-      if (!text) {
+      if (!line.trim()) {
         input.current?.blur()
         return
       }
+      const action = enterAction(line, suggestions[selected], state)
+      if ('fill' in action) {
+        setLine(action.fill)
+        setSelected(0)
+        return
+      }
+      const text = action.run.trim()
       run(text)
       setPast((current) => [...current.filter((item) => item !== text), text].slice(-50))
       setPastIndex(null)
@@ -1054,34 +1117,8 @@ export function ConsoleVariant() {
     }
   }
 
-  if (!state) return <div className="opus-loading">vb › connecting to the virtual board…</div>
-  const { ride, board, hardware } = state
-
   return (
-    <div className="opus-console">
-      <header className="opus-c-head">
-        <b>vb›</b>
-        <span className={online ? 'opus-ok' : 'opus-bad'}>● server {online ? 'up' : 'down'}</span>
-        <span className={board.attached ? 'opus-ok' : 'opus-dim'}>
-          ● {board.attached ? `app ${board.platform ?? ''} ${board.appBoardId ?? ''}` : 'no app'}
-        </span>
-        <span className="opus-dim">
-          {hardware.deviceName} · fw {hardware.firmware ?? '—'} · refloat{' '}
-          {hardware.refloatVersion ?? '—'} ·{' '}
-          {hardware.transport === 'direct' ? 'direct' : `CAN ${hardware.transport}`}
-        </span>
-        <span className="opus-c-links">
-          {(['android', 'ios', 'link'] as const).map((target) => (
-            <button
-              key={target}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => run(`connect ${target}`)}
-            >
-              connect {target}
-            </button>
-          ))}
-        </span>
-      </header>
+    <div className="con-console">
       <WatchStrip
         state={state}
         history={history}
@@ -1089,7 +1126,7 @@ export function ConsoleVariant() {
         onRemove={(key) => watch([key], false)}
       />
       <div
-        className="opus-c-stream"
+        className="con-stream"
         ref={stream}
         onScroll={(event) => {
           const element = event.currentTarget
@@ -1110,14 +1147,14 @@ export function ConsoleVariant() {
           ),
         )}
       </div>
-      <div className="opus-c-prompt-wrap">
+      <div className="con-prompt-wrap">
         {typing && (suggestions.length || completion.hint) ? (
-          <div className="opus-c-suggest">
-            {completion.hint ? <div className="opus-c-hint">{completion.hint}</div> : null}
+          <div className="con-suggest">
+            {completion.hint ? <div className="con-hint">{completion.hint}</div> : null}
             {suggestions.map((suggestion, index) => (
               <div
                 key={suggestion.insert}
-                className={`opus-c-option ${index === selected ? 'on' : ''}`}
+                className={`con-option ${index === selected ? 'on' : ''}`}
                 onMouseDown={(event) => {
                   event.preventDefault()
                   accept(suggestion)
@@ -1129,8 +1166,10 @@ export function ConsoleVariant() {
             ))}
           </div>
         ) : null}
-        <label className={`opus-c-prompt ${typing ? 'typing' : 'riding'}`}>
-          <span className="opus-c-mode">{typing ? 'TYPE' : 'RIDE'}</span>
+        <label className={`con-prompt ${typing ? 'typing' : 'riding'}`}>
+          <span className="con-mode">
+            {typing ? 'TYPE' : cruise != null ? `CRUISE ${cruise}` : 'RIDE'}
+          </span>
           <input
             ref={input}
             value={line}
@@ -1138,7 +1177,7 @@ export function ConsoleVariant() {
             autoComplete="off"
             placeholder={
               typing
-                ? 'command…  (Tab completes, Enter runs and returns to riding, Shift+Enter keeps typing)'
+                ? 'command…  (Tab completes, Enter picks the highlighted item and runs, Shift+Enter keeps typing)'
                 : 'riding — W/S/A/D, Space, Q/E, L, R · press / to type'
             }
             onChange={(event) => {
@@ -1152,7 +1191,6 @@ export function ConsoleVariant() {
           />
         </label>
       </div>
-      <StatusLine state={state} cruise={cruise} gamepad={controls.gamepad} />
     </div>
   )
 }
@@ -1165,25 +1203,19 @@ function WatchStrip(props: {
 }) {
   const { state } = props
   const now = Date.now()
-  const { canvas } = useTrackCanvas(state)
-  const min = Math.min(...state.ride.cellVoltages)
-  const max = Math.max(...state.ride.cellVoltages)
   return (
-    <div className="opus-c-watch">
-      <div className="opus-c-tile opus-c-scope">
-        <canvas ref={canvas} />
-        <div className="opus-c-scope-text">
-          <b>{Math.abs(state.ride.speedKmh).toFixed(1)}</b> km/h ·{' '}
-          {state.ride.headingDeg.toFixed(0)}°
-        </div>
-      </div>
+    <div className="con-watch">
       {props.watches.map((key) => (
-        <div
-          key={key}
-          className={`opus-c-tile ${metricTone(key, state)}`}
-          title="click to unwatch"
-          onClick={() => props.onRemove(key)}
-        >
+        <div key={key} className={`con-tile ${metricTone(key, state)}`}>
+          <button
+            type="button"
+            className="con-tile-x"
+            title={`unwatch ${key}`}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => props.onRemove(key)}
+          >
+            ×
+          </button>
           <span>{METRICS[key].label}</span>
           <b>{formatMetric(key, state)}</b>
           <Spark
@@ -1196,85 +1228,7 @@ function WatchStrip(props: {
           />
         </div>
       ))}
-      <div
-        className="opus-c-tile opus-c-cells"
-        title={state.ride.cellVoltages.map((v, i) => `#${i + 1} ${v.toFixed(3)} V`).join('\n')}
-      >
-        <span>cells Δ{((max - min) * 1000).toFixed(0)} mV</span>
-        <div>
-          {state.ride.cellVoltages.map((voltage, index) => (
-            <i
-              key={index}
-              className={`${index === state.overrides.weakCell ? 'weak' : ''} ${voltage === min ? 'min' : ''}`}
-              style={{ height: `${clamp(((voltage - 3) / 1.2) * 100, 4, 100)}%` }}
-            />
-          ))}
-        </div>
-        <small>
-          {min.toFixed(3)}–{max.toFixed(3)} V
-        </small>
-      </div>
     </div>
-  )
-}
-
-function StatusLine(props: {
-  state: VirtualBoardState
-  cruise: number | null
-  gamepad: string | null
-}) {
-  const { ride, board, input, settings } = props.state
-  const engaged = ride.state === 1 || ride.state === 2
-  const pad = (on: boolean) => (on ? '■' : '□')
-  return (
-    <footer className="opus-c-status">
-      <span className={engaged ? 'opus-ok' : ride.state >= 6 ? 'opus-bad' : 'opus-warn'}>
-        {STATE_NAMES[ride.state] ?? ride.state}
-      </span>
-      <span>
-        {ride.speedKmh.toFixed(1)} km/h · duty {ride.dutyPct}%
-      </span>
-      <span>
-        P{ride.pitchDeg >= 0 ? '+' : ''}
-        {ride.pitchDeg.toFixed(1)} R{ride.rollDeg >= 0 ? '+' : ''}
-        {ride.rollDeg.toFixed(1)}
-      </span>
-      <span title="footpads left / right">
-        pads {pad(input.leftPad)}
-        {pad(input.rightPad)}
-      </span>
-      <span>
-        {ride.motorCurrentA.toFixed(1)}A mot · {ride.batteryCurrentA.toFixed(1)}A bat
-      </span>
-      <span>
-        {ride.batteryVoltageV.toFixed(1)}V {(ride.soc * 100).toFixed(1)}%
-        {settings.chargerA > 0 ? ` ⚡${settings.chargerA}A` : ''}
-      </span>
-      <span>
-        {ride.mosfetTempC.toFixed(0)}/{ride.motorTempC.toFixed(0)}°C
-      </span>
-      <span>{ride.odometerKm.toFixed(2)} km</span>
-      <span
-        className={
-          board.link === 'linked' ? 'opus-ok' : board.link === 'idle' ? 'opus-bad' : 'opus-warn'
-        }
-      >
-        link {board.link}
-        {board.faults.inRange ? '' : ' (out of range)'}
-      </span>
-      <span>
-        rx {board.counts.rx} tx {board.counts.tx} ✗{board.counts.dropped} ⚡{board.counts.corrupted}
-      </span>
-      <span>lights {board.lightsBits}</span>
-      {ride.mode === 'replay' ? (
-        <span className="opus-warn">
-          replay {(ride.replayPositionMs / 1000).toFixed(0)}/
-          {(ride.replayDurationMs / 1000).toFixed(0)}s
-        </span>
-      ) : null}
-      {props.cruise != null ? <span className="opus-ok">cruise {props.cruise} km/h</span> : null}
-      {props.gamepad ? <span className="opus-dim">🎮 {props.gamepad.slice(0, 24)}</span> : null}
-    </footer>
   )
 }
 
@@ -1290,7 +1244,7 @@ const StaticRow = memo(function StaticRow(props: {
     case 'cmd':
       return (
         <div
-          className="opus-c-row cmd"
+          className="con-row cmd"
           onClick={() => props.onFill(entry.text)}
           title="click to edit again"
         >
@@ -1300,7 +1254,7 @@ const StaticRow = memo(function StaticRow(props: {
       )
     case 'note':
       return (
-        <div className={`opus-c-row ${entry.tone}`}>
+        <div className={`con-row ${entry.tone}`}>
           {time}
           <span>
             {entry.tone === 'diff'
@@ -1308,13 +1262,14 @@ const StaticRow = memo(function StaticRow(props: {
               : entry.tone === 'err'
                 ? `✗ ${entry.text}`
                 : entry.text}
+            {entry.repeat ? <em className="con-repeat"> ×{entry.repeat}</em> : null}
           </span>
         </div>
       )
     case 'traffic':
       return (
         <div
-          className={`opus-c-row traffic ${entry.entry.direction} ${entry.entry.note ? 'noted' : ''}`}
+          className={`con-row traffic ${entry.entry.direction} ${entry.entry.note ? 'noted' : ''}`}
         >
           <time>{clock(entry.entry.atMs)}</time>
           <span>
@@ -1324,29 +1279,28 @@ const StaticRow = memo(function StaticRow(props: {
           </span>
         </div>
       )
-    case 'polls':
+    case 'fold':
       return (
-        <div
-          className="opus-c-row polls"
-          onClick={() => props.onRun('polls show')}
-          title="click to show every poll"
-        >
+        <div className="con-row fold" title="repeated frames; fold off shows each one">
           {time}
           <span>
-            ⟳ {entry.count} polls folded ({((entry.toMs - entry.fromMs) / 1000).toFixed(1)} s)
+            ⟳ {((entry.toMs - entry.fromMs) / 1000).toFixed(1)} s of repeats ·{' '}
+            {Object.entries(entry.counts)
+              .map(([label, count]) => `${label} ×${count}`)
+              .join(' · ')}
           </span>
         </div>
       )
     case 'help':
       return (
-        <div className="opus-c-block">
+        <div className="con-block">
           {GROUPS.map((group) => (
-            <div key={group} className="opus-c-help-group">
+            <div key={group} className="con-help-group">
               <h4>{group}</h4>
               {COMMANDS.filter((command) => command.group === group).map((command) => (
                 <div
                   key={command.name}
-                  className="opus-c-help"
+                  className="con-help"
                   onClick={() => props.onFill(`${command.name} `)}
                 >
                   <b>{command.name}</b>
@@ -1356,7 +1310,7 @@ const StaticRow = memo(function StaticRow(props: {
               ))}
             </div>
           ))}
-          <div className="opus-dim">
+          <div className="con-dim">
             Ride keys work whenever the prompt is not focused. Chain with ; — e.g. scenario
             flaky-link; ride 25; trace speed
           </div>
@@ -1364,10 +1318,10 @@ const StaticRow = memo(function StaticRow(props: {
       )
     case 'scenarios':
       return (
-        <div className="opus-c-block">
+        <div className="con-block">
           {(Object.entries(props.scenarios) as Array<[ScenarioName, string]>).map(
             ([name, description]) => (
-              <div key={name} className="opus-c-help" onClick={() => props.onRun(name)}>
+              <div key={name} className="con-help" onClick={() => props.onRun(name)}>
                 <b>{name}</b>
                 <span>{description}</span>
               </div>
@@ -1386,11 +1340,11 @@ function LiveRow(props: { entry: Entry; state: VirtualBoardState; history: Sampl
     const toMs = Math.min(Date.now(), entry.toMs)
     const done = Date.now() >= entry.toMs
     return (
-      <div className="opus-c-row trace">
+      <div className="con-row trace">
         <time>{clock(entry.atMs)}</time>
-        <div className="opus-c-traces">
+        <div className="con-traces">
           {entry.metrics.map((metric) => (
-            <div key={metric} className={`opus-c-trace ${metricTone(metric, state)}`}>
+            <div key={metric} className={`con-trace ${metricTone(metric, state)}`}>
               <span>{METRICS[metric].label}</span>
               <Spark
                 history={props.history}
@@ -1416,7 +1370,7 @@ function LiveRow(props: { entry: Entry; state: VirtualBoardState; history: Sampl
   }
   if (entry.kind !== 'card') return null
   return (
-    <div className="opus-c-block opus-c-card">
+    <div className="con-block">
       <h4>
         {entry.card} <small>live</small>
       </h4>
@@ -1427,7 +1381,7 @@ function LiveRow(props: { entry: Entry; state: VirtualBoardState; history: Sampl
 
 function KV(props: { rows: Array<[string, string, string?]> }) {
   return (
-    <dl className="opus-c-kv">
+    <dl className="con-kv">
       {props.rows.map(([key, value, tone]) => (
         <div key={key} className={tone ?? ''}>
           <dt>{key}</dt>
@@ -1563,7 +1517,7 @@ function Card({ name, state }: { name: CardName; state: VirtualBoardState }) {
       )
     case 'cells':
       return (
-        <div className="opus-c-cellcard">
+        <div className="con-cellcard">
           {ride.cellVoltages.map((voltage, index) => (
             <div key={index} className={index === overrides.weakCell ? 'weak' : ''}>
               <i style={{ height: `${clamp(((voltage - 3) / 1.2) * 100, 4, 100)}%` }} />

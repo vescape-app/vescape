@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import type { ConfigWriteMode } from '../board.ts'
+import type { Control, VirtualBoardState } from '../control.ts'
+import type { RideInput } from '../ride.ts'
+
+export type Send = (control: Control) => void
+
+export const STATE_NAMES: Record<number, string> = {
+  [-1]: 'FAULT',
+  0: 'STARTUP',
+  1: 'RUNNING',
+  2: 'TILTBACK',
+  3: 'WHEELSLIP',
+  4: 'UPSIDEDOWN',
+  5: 'FLYWHEEL',
+  6: 'FAULT_PITCH',
+  7: 'FAULT_ROLL',
+  8: 'FAULT_SW_HALF',
+  9: 'FAULT_SW_FULL',
+  11: 'FAULT_STARTUP',
+}
+
+export const WRITE_MODES: ConfigWriteMode[] = [
+  'ack',
+  'timeout',
+  'ack-not-applied',
+  'applied-ack-lost',
+  'drop-link',
+]
+const DEADZONE = 0.12
+const INPUT_SEND_MS = 40
+const RIDE_KEYS = new Set([
+  'KeyW',
+  'KeyS',
+  'KeyA',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyQ',
+  'KeyE',
+  'Space',
+  'KeyL',
+  'KeyR',
+])
+
+export type RideControls = {
+  gamepad: string | null
+  hold: (code: string, down: boolean) => void
+  toggleMount: () => void
+  reset: () => void
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  if (target instanceof HTMLSelectElement) return true
+  return target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox'
+}
+
+export function useServer(): { state: VirtualBoardState | null; online: boolean; send: Send } {
+  const [state, setState] = useState<VirtualBoardState | null>(null)
+  const [online, setOnline] = useState(false)
+  const socket = useRef<WebSocket | null>(null)
+
+  useEffect(() => {
+    let closed = false
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const open = () => {
+      const ws = new WebSocket(
+        `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ui`,
+      )
+      socket.current = ws
+      ws.onopen = () => setOnline(true)
+      ws.onmessage = (event) => setState(JSON.parse(event.data as string) as VirtualBoardState)
+      ws.onclose = () => {
+        setOnline(false)
+        if (!closed) retry = setTimeout(open, 1000)
+      }
+    }
+    open()
+    return () => {
+      closed = true
+      clearTimeout(retry)
+      socket.current?.close()
+    }
+  }, [])
+
+  const send = useCallback<Send>((control) => {
+    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(control))
+  }, [])
+
+  return { state, online, send }
+}
+
+function axis(value: number | undefined): number {
+  if (value == null || Math.abs(value) < DEADZONE) return 0
+  return Math.sign(value) * ((Math.abs(value) - DEADZONE) / (1 - DEADZONE))
+}
+
+export function useRideInput(send: Send, state: VirtualBoardState | null): RideControls {
+  const [gamepad, setGamepad] = useState<string | null>(null)
+  const keys = useRef(new Set<string>())
+  const mounted = useRef(false)
+  const lifted = useRef({ left: false, right: false })
+  const pressed = useRef<boolean[]>([])
+  const last = useRef<{ input: RideInput; atMs: number } | null>(null)
+  const latest = useRef(state)
+  latest.current = state
+
+  const leftPad = state?.input.leftPad
+  const rightPad = state?.input.rightPad
+  useEffect(() => {
+    if (leftPad === rightPad) mounted.current = Boolean(leftPad)
+  }, [leftPad, rightPad])
+
+  const toggleMount = useCallback(() => {
+    mounted.current = !mounted.current
+  }, [])
+
+  const reset = useCallback(() => {
+    mounted.current = false
+    keys.current.clear()
+    send({ type: 'scenario', name: 'reset' })
+  }, [send])
+
+  const hold = useCallback((code: string, down: boolean) => {
+    if (down) keys.current.add(code)
+    else keys.current.delete(code)
+  }, [])
+
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => {
+      if (isTyping(event.target) || !RIDE_KEYS.has(event.code)) return
+      event.preventDefault()
+      keys.current.add(event.code)
+      if (event.repeat) return
+      if (event.code === 'Space') toggleMount()
+      if (event.code === 'KeyL') send({ type: 'drop-link' })
+      if (event.code === 'KeyR') reset()
+    }
+    const up = (event: KeyboardEvent) => {
+      keys.current.delete(event.code)
+      if (!isTyping(event.target) && RIDE_KEYS.has(event.code)) event.preventDefault()
+    }
+    const release = () => keys.current.clear()
+    addEventListener('keydown', down)
+    addEventListener('keyup', up)
+    addEventListener('blur', release)
+    return () => {
+      removeEventListener('keydown', down)
+      removeEventListener('keyup', up)
+      removeEventListener('blur', release)
+    }
+  }, [send, toggleMount, reset])
+
+  useEffect(() => {
+    let frame = 0
+    const loop = () => {
+      frame = requestAnimationFrame(loop)
+      const pad = navigator.getGamepads().find((candidate) => candidate != null) ?? null
+      setGamepad((current) => (current === (pad?.id ?? null) ? current : (pad?.id ?? null)))
+      let throttle = 0
+      let carve = 0
+      const k = keys.current
+      if (k.has('KeyW') || k.has('ArrowUp')) throttle += 1
+      if (k.has('KeyS') || k.has('ArrowDown')) throttle -= 1
+      if (k.has('KeyA') || k.has('ArrowLeft')) carve -= 1
+      if (k.has('KeyD') || k.has('ArrowRight')) carve += 1
+      lifted.current = { left: k.has('KeyQ'), right: k.has('KeyE') }
+      if (pad) {
+        const button = (index: number) => pad.buttons[index]?.pressed ?? false
+        const edge = (index: number) => {
+          const now = button(index)
+          const was = pressed.current[index] ?? false
+          pressed.current[index] = now
+          return now && !was
+        }
+        const triggers = (pad.buttons[7]?.value ?? 0) - (pad.buttons[6]?.value ?? 0)
+        throttle = throttle || (Math.abs(triggers) > 0.05 ? triggers : -axis(pad.axes[1]))
+        carve = carve || axis(pad.axes[2]) || axis(pad.axes[0])
+        lifted.current = {
+          left: lifted.current.left || button(4),
+          right: lifted.current.right || button(5),
+        }
+        if (edge(0)) toggleMount()
+        if (edge(1)) send({ type: 'drop-link' })
+        if (edge(3))
+          send({
+            type: 'faults',
+            faults: { inRange: !(latest.current?.board.faults.inRange ?? true) },
+          })
+        if (edge(2)) reset()
+      }
+      const input: RideInput = {
+        throttle: Math.round(throttle * 100) / 100,
+        carve: Math.round(carve * 100) / 100,
+        leftPad: mounted.current && !lifted.current.left,
+        rightPad: mounted.current && !lifted.current.right,
+      }
+      const previous = last.current
+      const changed =
+        !previous ||
+        previous.input.throttle !== input.throttle ||
+        previous.input.carve !== input.carve ||
+        previous.input.leftPad !== input.leftPad ||
+        previous.input.rightPad !== input.rightPad
+      const now = performance.now()
+      if (changed && (!previous || now - previous.atMs >= INPUT_SEND_MS)) {
+        last.current = { input, atMs: now }
+        send({ type: 'input', input })
+      }
+    }
+    frame = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(frame)
+  }, [send, toggleMount, reset])
+
+  return { gamepad, hold, toggleMount, reset }
+}

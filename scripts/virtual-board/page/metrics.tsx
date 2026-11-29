@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 
-import type { VirtualBoardState } from '../../control.ts'
+import type { VirtualBoardState } from '../control.ts'
 
 export type MetricKey =
   | 'speed'
@@ -23,7 +23,7 @@ type Metric = {
   tone?: (value: number) => Tone
 }
 
-export type Tone = '' | 'warn' | 'bad'
+type Tone = '' | 'warn' | 'bad'
 
 const above = (warn: number, bad: number) => (value: number) =>
   value >= bad ? 'bad' : value >= warn ? 'warn' : ''
@@ -158,11 +158,11 @@ export function Spark(props: {
           x2={props.width}
           y1={props.height - 2 - ((0 - min) / (max - min)) * (props.height - 4)}
           y2={props.height - 2 - ((0 - min) / (max - min)) * (props.height - 4)}
-          className="opus-spark-zero"
+          className="con-spark-zero"
         />
       ) : null}
-      <polyline points={points.join(' ')} className="opus-spark-line" />
-      {points.length ? <circle cx={lastX} cy={lastY} r="2" className="opus-spark-dot" /> : null}
+      <polyline points={points.join(' ')} className="con-spark-line" />
+      {points.length ? <circle cx={lastX} cy={lastY} r="2" className="con-spark-dot" /> : null}
     </svg>
   )
 }
@@ -191,5 +191,3 @@ export async function copyAppLink(state: VirtualBoardState): Promise<string> {
 
 export const clamp = (value: number, min: number, max: number) =>
   Math.max(min, Math.min(max, value))
-
-export const isPoll = (command: string) => command === 'ALLDATA' || command === 'BMS_VALUES'
