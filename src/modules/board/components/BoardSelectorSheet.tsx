@@ -1,7 +1,10 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View, type TextStyle } from 'react-native'
 import {
+  ClockIcon,
   EngineIcon,
+  GaugeIcon,
   LightningIcon,
+  LinkBreakIcon,
   PencilSimpleIcon,
   PlusIcon,
   WarningDiamondIcon,
@@ -20,6 +23,9 @@ import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { fmtTimeAgo } from '@/helpers/format'
+import { formatDistanceMeters } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
+import { batteryVisual } from '@/modules/board/lib/batteryVisual'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
@@ -52,51 +58,78 @@ interface BoardSelectorSheetProps extends BoardSelectorContentProps {
 const PULL_RATE_FONT_SIZE = 11
 const PULL_RATE_WIDTH = 46
 
-function StaleMeta({ board }: { board: Board }) {
-  if (!board.link) return <Text style={styles.metaText}>Not linked</Text>
-  const last = board.lastBattery
+function MetaItem({
+  icon: ItemIcon,
+  color,
+  text,
+  textStyle = styles.metaText,
+}: {
+  icon: Icon
+  color: ThemeColor
+  text: string
+  textStyle?: TextStyle
+}) {
   return (
-    <>
-      {last && (
-        <>
-          <Text style={styles.metaBattery}>{`${Math.round(last.percent)}%`}</Text>
-          <Text style={styles.metaText}>{fmtTimeAgo(last.at)}</Text>
-          <Text style={styles.metaText}>·</Text>
-        </>
+    <View style={styles.metaItem}>
+      <ItemIcon size={12} color={color} weight="duotone" />
+      <Text style={textStyle}>{text}</Text>
+    </View>
+  )
+}
+
+function StaleMeta({ board }: { board: Board }) {
+  const { distanceUnit } = useUserPreferences()
+  if (!board.link) {
+    return <MetaItem icon={LinkBreakIcon} color={theme.neutral.textDim} text="Not linked" />
+  }
+  const battery = board.lastBattery
+  const odometer = board.lastOdometer
+  const lastSeenAt = Math.max(battery?.at ?? 0, odometer?.at ?? 0)
+  const battVisual = battery ? batteryVisual(battery.percent / 100) : null
+  return (
+    <View style={styles.metaItems}>
+      {odometer && (
+        <MetaItem
+          icon={GaugeIcon}
+          color={theme.palette.purple.color}
+          text={formatDistanceMeters(odometer.meters, distanceUnit)}
+          textStyle={styles.metaValue}
+        />
       )}
-      <Text style={styles.metaText}>Offline</Text>
-    </>
+      {battery && battVisual && (
+        <MetaItem
+          icon={battVisual.icon}
+          color={battVisual.iconColor}
+          text={`${Math.round(battery.percent)}%`}
+          textStyle={styles.metaValue}
+        />
+      )}
+      <MetaItem
+        icon={ClockIcon}
+        color={theme.neutral.textMuted}
+        text={lastSeenAt > 0 ? fmtTimeAgo(lastSeenAt) : 'Never connected'}
+      />
+    </View>
   )
 }
 
 function ActiveMeta({ board, live }: { board: Board; live: boolean }) {
   const liveColor = useResolvedColor(theme.status.success.color)
+  if (!live) return <StaleMeta board={board} />
   return (
-    <View style={styles.metaLine}>
-      <View
-        style={[
-          styles.dot,
-          {
-            borderColor: live ? liveColor : theme.neutral.textDim,
-            backgroundColor: live ? liveColor : 'transparent',
-          },
-        ]}
-      />
-      {live ? (
-        <>
-          <TickText
-            value={liveTelemetryRuntime.values.pullRateHz}
-            decimals={0}
-            unit=" Hz"
-            size={PULL_RATE_FONT_SIZE}
-            width={PULL_RATE_WIDTH}
-            color={liveColor}
-          />
-          <OdometerCounter meters={liveTelemetryRuntime.values.odometerM} />
-        </>
-      ) : (
-        <StaleMeta board={board} />
-      )}
+    <View style={styles.metaItems}>
+      <OdometerCounter meters={liveTelemetryRuntime.values.odometerM} />
+      <View style={styles.metaLine}>
+        <View style={[styles.dot, { borderColor: liveColor, backgroundColor: liveColor }]} />
+        <TickText
+          value={liveTelemetryRuntime.values.pullRateHz}
+          decimals={0}
+          unit=" Hz"
+          size={PULL_RATE_FONT_SIZE}
+          width={PULL_RATE_WIDTH}
+          color={liveColor}
+        />
+      </View>
     </View>
   )
 }
@@ -384,7 +417,19 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
     borderWidth: 1.5,
   },
-  metaBattery: {
+  metaItems: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    columnGap: 10,
+    rowGap: 2,
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  metaValue: {
     fontFamily: theme.mono('600'),
     color: theme.neutral.textMuted,
     fontSize: 11,

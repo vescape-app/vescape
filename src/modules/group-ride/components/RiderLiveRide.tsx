@@ -16,7 +16,7 @@ import { useFormat } from '@/hooks/useFormat'
 import { RiderDeviceStatus } from '@/modules/group-ride/components/RiderDeviceStatus'
 import { TELEMETRY_LEVEL_COLOR } from '@/modules/board/constants/telemetryThresholds'
 import { useRiderStats } from '@/modules/group-ride/hooks/useRiderStats'
-import { batteryVisual } from '@/modules/group-ride/lib/batteryVisual'
+import { batteryVisual } from '@/modules/board/lib/batteryVisual'
 import type { RiderReadings } from '@/modules/group-ride/lib/riderStats'
 import { ProfileStatsGrid } from '@/modules/profile/components/ProfileStatsGrid'
 

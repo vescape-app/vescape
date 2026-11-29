@@ -766,6 +766,15 @@ class AppDataRepository private constructor(private val context: Context) {
   }
 
   /**
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLastOdometer`
+   */
+  suspend fun updateLastOdometer(boardId: String, meters: Double, atMs: Long): Unit = withContext(Dispatchers.IO) {
+    val value = mapOf("meters" to meters, "at" to atMs)
+    dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastOdometer", encodeSettingJson(value), atMs))
+    notifyDataChanged(AppDataScope.BOARDS)
+  }
+
+  /**
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLegalMode`
    */
   suspend fun updateLegalMode(boardId: String, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
@@ -998,6 +1007,7 @@ fun BoardEntity.toMap(settings: List<BoardSettingEntity>): Map<String, Any?> {
     "createdAt" to createdAt,
     "batteryConfig" to values["batteryConfig"],
     "lastBattery" to values["lastBattery"],
+    "lastOdometer" to values["lastOdometer"],
     "dismissedWarnings" to values["dismissedWarnings"],
     "ignoredConfigChangeFields" to values[BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY],
     "topSpeedKmh" to (values["topSpeedKmh"] ?: DEFAULT_TOP_SPEED_KMH),
@@ -1267,6 +1277,7 @@ private fun BoardSettingEntity.decodeBoardSetting(): Pair<String, Any?>? {
     "hasBms" -> (raw as? Boolean)?.let { key to it }
     "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion" -> (raw as? String)?.let { key to it }
     "lastBattery" -> decodeLastBattery(raw)?.let { key to it }
+    "lastOdometer" -> decodeLastOdometer(raw)?.let { key to it }
     "dismissedWarnings", BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY ->
       normalizeStringList(raw)?.let { key to it }
     "topSpeedKmh" -> validTopSpeedKmh(raw)?.let { key to it }
@@ -1306,6 +1317,15 @@ private fun decodeLastBattery(raw: Any?): Map<String, Any?>? {
     "voltage" to (map["voltage"] as? Number)?.toDouble(),
     "at" to at,
   )
+}
+
+// @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `decodeLastOdometer`
+// @parity /modules/vescape-core/src/index.ts `LastOdometer`
+private fun decodeLastOdometer(raw: Any?): Map<String, Any?>? {
+  val map = raw as? Map<*, *> ?: return null
+  val meters = (map["meters"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+  val at = (map["at"] as? Number)?.toLong() ?: return null
+  return mapOf("meters" to meters, "at" to at)
 }
 
 internal fun encodeBatteryConfig(value: Any?): String? {

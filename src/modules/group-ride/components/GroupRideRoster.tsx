@@ -25,7 +25,7 @@ import {
   type TelemetryLevel,
 } from '@/modules/board/constants/telemetryThresholds'
 import { riderSignalKindInfo } from '@/modules/group-ride/constants/riderSignalKinds'
-import { batteryVisual } from '@/modules/group-ride/lib/batteryVisual'
+import { batteryVisual } from '@/modules/board/lib/batteryVisual'
 import { riderHue } from '@/modules/group-ride/lib/riderColor'
 import type { RiderReadings } from '@/modules/group-ride/lib/riderStats'
 import type { RosterRider } from '@/modules/group-ride/lib/roster'

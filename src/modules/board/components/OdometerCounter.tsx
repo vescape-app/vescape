@@ -102,6 +102,15 @@ export function OdometerCounter({ meters }: { meters: SharedValue<number | null>
             {wheel === DECIMALS && <Text style={styles.point}>.</Text>}
           </Fragment>
         ))}
+        <View
+          pointerEvents="none"
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              experimental_backgroundImage: `linear-gradient(to bottom, ${theme.alpha(neutral.bg, 0.85)} 0%, ${theme.alpha(neutral.bg, 0)} 38%, ${theme.alpha(neutral.bg, 0)} 62%, ${theme.alpha(neutral.bg, 0.85)} 100%)`,
+            },
+          ]}
+        />
       </View>
       <Text style={styles.unit}>{rideDistanceUnit(distanceUnit)}</Text>
     </View>

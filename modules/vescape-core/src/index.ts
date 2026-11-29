@@ -406,6 +406,7 @@ export interface Board {
   deletedAt: number | null
   batteryConfig: BatteryConfig | null
   lastBattery?: LastBattery | null
+  lastOdometer?: LastOdometer | null
   /**
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `normalizeStringList`
    * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `normalizeStringList`
@@ -440,6 +441,15 @@ export interface InitialBoardAlerts {
 export interface LastBattery {
   percent: number
   voltage: number | null
+  at: number
+}
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `decodeLastOdometer`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `decodeLastOdometer`
+ */
+export interface LastOdometer {
+  meters: number
   at: number
 }
 

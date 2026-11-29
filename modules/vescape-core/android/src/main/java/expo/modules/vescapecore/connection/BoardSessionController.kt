@@ -731,6 +731,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     @Volatile
     private var bmsSeriesFocused = false
     private var lastBatteryPersistedAt = 0L
+    private var lastOdometerPersistedAt = 0L
     private var boardStatus: BoardPhase = BoardPhase.Idle
     private var boardError: String? = null
     private var telemetry: RefloatTelemetry? = null
@@ -1527,6 +1528,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             val eventMap = processed.eventMap
             latestBatterySoc = batteryEstimate
             persistLastBattery(batteryEstimate, parsed.batteryVoltage, now)
+            persistLastOdometer(parsed.odometer, now)
             latestDutyExcluded = (eventMap["metricExclusions"] as? Map<*, *>)?.get(METRIC_MAX_DUTY) == true
             if (firedAlerts.isNotEmpty()) eventMap["firedAlerts"] = firedAlerts
             eventMap["generation"] = currentSessionId
@@ -2538,6 +2540,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private fun stopCurrentBoardSession(emitDisconnected: Boolean) {
         persistLastBattery(latestBatterySoc, telemetry?.batteryVoltage, System.currentTimeMillis(), force = true)
+        persistLastOdometer(telemetry?.odometer, System.currentTimeMillis(), force = true)
         stopGroundClearanceTilt()
         remoteInput.reset()
         flushTelemetryDiagnostics("stop")
@@ -2607,6 +2610,21 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 WatchLastBatteryPusher.push(service)
             } catch (error: Exception) {
                 RecordingStorageFailure.report("last_battery_save", "write_failed", error)
+            }
+        }
+    }
+
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `persistLastOdometer` */
+    private fun persistLastOdometer(meters: Double?, now: Long, force: Boolean = false) {
+        if (meters == null || !meters.isFinite() || meters < 0.0) return
+        val boardId = boardConfig?.appBoardId ?: return
+        if (!force && now - lastOdometerPersistedAt < 30_000L) return
+        lastOdometerPersistedAt = now
+        CoreForegroundService.appDataScope.launch {
+            try {
+                AppDataRepository.get(service.applicationContext).updateLastOdometer(boardId, meters, now)
+            } catch (error: Exception) {
+                RecordingStorageFailure.report("last_odometer_save", "write_failed", error)
             }
         }
     }

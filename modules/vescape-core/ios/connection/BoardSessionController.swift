@@ -336,6 +336,7 @@ internal final class BoardSessionController: VescGattListener {
   private var latestBatterySoc: Double?
   private var latestBatteryVoltage: Double?
   private var lastBatteryPersistedAt: Int64 = 0
+  private var lastOdometerPersistedAt: Int64 = 0
 
   init(
     appData: AppDataRepository = .shared,
@@ -1445,6 +1446,7 @@ internal final class BoardSessionController: VescGattListener {
     stopGroundClearanceTilt()
     remoteInput.reset()
     persistLastBattery(percent: latestBatterySoc, voltage: latestBatteryVoltage, now: nowMs(), force: true)
+    persistLastOdometer(meters: latestTelemetry?.odometer, now: nowMs(), force: true)
     latestBatterySoc = nil
     latestTelemetry = nil
     latestBatteryVoltage = nil
@@ -2240,6 +2242,7 @@ internal final class BoardSessionController: VescGattListener {
     latestBatteryVoltage = telemetry.batteryVoltage
     latestTelemetry = telemetry
     persistLastBattery(percent: batteryEstimate, voltage: telemetry.batteryVoltage, now: telemetry.lastPacketAt)
+    persistLastOdometer(meters: telemetry.odometer, now: telemetry.lastPacketAt)
     tick["generation"] = connectionSeq
     tick["remoteTilt"] = remoteTiltState()
     if let latestPreciseLocation = locationTracker.latestPreciseLocation {
@@ -2282,6 +2285,19 @@ internal final class BoardSessionController: VescGattListener {
       pushWatchLastBattery()
     } catch {
       RecordingStorageFailure.report(operation: "last_battery_save", category: "write_failed", error: error)
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `persistLastOdometer`
+  private func persistLastOdometer(meters: Double?, now: Int64, force: Bool = false) {
+    guard let meters, meters.isFinite, meters >= 0 else { return }
+    guard let boardId = config?.appBoardId else { return }
+    if !force && now - lastOdometerPersistedAt < 30_000 { return }
+    lastOdometerPersistedAt = now
+    do {
+      try appData.updateLastOdometer(boardId: boardId, meters: meters, atMs: now)
+    } catch {
+      RecordingStorageFailure.report(operation: "last_odometer_save", category: "write_failed", error: error)
     }
   }
 
