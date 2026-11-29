@@ -22,6 +22,24 @@ final class LiveWindowPeakTests: XCTestCase {
     XCTAssertEqual(p.value(window), 20)
   }
 
+  func testHandlesDuplicatePeaksWithoutRescanning() {
+    var selectCalls = 0
+    let p = LiveWindowPeak { row in
+      selectCalls += 1
+      return row["speed"] as? Double
+    }
+    var window = [row(0), row(0), row(0)]
+    window.forEach(p.add)
+    let afterAdd = selectCalls
+    p.evict(window.removeFirst())
+    XCTAssertEqual(p.value(window), 0)
+    XCTAssertEqual(selectCalls, afterAdd + 1)
+    p.evict(window.removeFirst())
+    XCTAssertEqual(p.value(window), 0)
+    p.evict(window.removeFirst())
+    XCTAssertNil(p.value(window))
+  }
+
   func testResetForgetsThePeak() {
     let p = peak()
     p.add(row(30))

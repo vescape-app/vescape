@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import {
   ArrowCounterClockwiseIcon,
@@ -52,7 +52,7 @@ function preventTrailingOrphan(text: string): string {
   return `${trimmed.slice(0, lastSpace)}\u00A0${trimmed.slice(lastSpace + 1)}`
 }
 
-export function BoardConfigFieldEditor({
+export const BoardConfigFieldEditor = memo(function BoardConfigFieldEditor({
   field,
   value,
   isModified = false,
@@ -305,7 +305,7 @@ export function BoardConfigFieldEditor({
       </View>
     </View>
   )
-}
+})
 
 const styles = StyleSheet.create({
   row: {

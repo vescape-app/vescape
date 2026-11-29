@@ -38,6 +38,7 @@ export function Select<T extends string = string>({
 }: SelectProps<T>) {
   const triggerRef = useRef<View>(null)
   const [open, setOpen] = useState(false)
+  const [everOpened, setEverOpened] = useState(false)
   const control = useResolvedControlColors()
 
   const selectedOption = options.find((o) => o.value === value)
@@ -66,7 +67,10 @@ export function Select<T extends string = string>({
         ]}
         testID={testID}
         onPress={() => {
-          if (!disabled) setOpen(true)
+          if (!disabled) {
+            setEverOpened(true)
+            setOpen(true)
+          }
         }}
       >
         <Text
@@ -77,19 +81,21 @@ export function Select<T extends string = string>({
         <CaretDownIcon size={14} color={control.textMuted} weight="bold" />
       </Pressable>
 
-      <Dropdown
-        visible={open && !disabled}
-        triggerRef={triggerRef}
-        onClose={() => setOpen(false)}
-        maxHeight={MAX_DROPDOWN_HEIGHT}
-      >
-        <DropdownOptionList
-          options={options}
-          value={value}
-          onSelect={handleSelect}
-          {...(testID ? { testID } : {})}
-        />
-      </Dropdown>
+      {everOpened ? (
+        <Dropdown
+          visible={open && !disabled}
+          triggerRef={triggerRef}
+          onClose={() => setOpen(false)}
+          maxHeight={MAX_DROPDOWN_HEIGHT}
+        >
+          <DropdownOptionList
+            options={options}
+            value={value}
+            onSelect={handleSelect}
+            {...(testID ? { testID } : {})}
+          />
+        </Dropdown>
+      ) : null}
     </>
   )
 }

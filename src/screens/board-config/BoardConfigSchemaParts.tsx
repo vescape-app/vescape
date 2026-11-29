@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from 'react'
+import { memo, type ReactNode, type RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
   ClockCounterClockwiseIcon,
@@ -131,7 +131,7 @@ export function BoardConfigFieldInfoModal({
   )
 }
 
-export function BoardConfigSchemaTabBody({
+export const BoardConfigSchemaTabBody = memo(function BoardConfigSchemaTabBody({
   tab,
   pendingChanges,
   refloatBaseVersion,
@@ -184,7 +184,7 @@ export function BoardConfigSchemaTabBody({
       ))}
     </View>
   )
-}
+})
 
 export function BoardConfigSchemaSectionCard({
   section,
@@ -292,7 +292,7 @@ export function BoardConfigPendingBar({
   )
 }
 
-export function BoardConfigTabBar({
+export const BoardConfigTabBar = memo(function BoardConfigTabBar({
   tabs,
   activeId,
   onSelect,
@@ -318,7 +318,7 @@ export function BoardConfigTabBar({
       </PillSelector>
     </View>
   )
-}
+})
 
 export function BoardConfigSearchBody({
   hasSchema,
@@ -378,8 +378,10 @@ export function BoardConfigSearchBody({
 }
 
 export function BoardConfigActiveTabBody({
-  activeSchemaTab,
-  activeFallbackTab,
+  schemaTabs,
+  fallbackTabs,
+  activeTabId,
+  mountedTabIds,
   pendingChanges,
   refloatBaseVersion,
   canEdit,
@@ -389,8 +391,10 @@ export function BoardConfigActiveTabBody({
   onFieldInfoPress,
   renderMotorGroupsWithCollapse,
 }: {
-  activeSchemaTab: BoardConfigSchemaTab | null
-  activeFallbackTab: { id: string; groups: BoardConfigGroup[] } | null
+  schemaTabs: ReadonlyArray<BoardConfigSchemaTab> | null
+  fallbackTabs: ReadonlyArray<{ id: string; groups: BoardConfigGroup[] }> | null
+  activeTabId: string
+  mountedTabIds: ReadonlyArray<string>
   pendingChanges: Record<string, number | boolean>
   refloatBaseVersion?: string | null
   canEdit: boolean
@@ -400,31 +404,67 @@ export function BoardConfigActiveTabBody({
   onFieldInfoPress: (field: ResolvedBoardConfigField) => void
   renderMotorGroupsWithCollapse: (groups: BoardConfigGroup[], tabKey: string) => ReactNode
 }) {
-  if (activeSchemaTab) {
-    if (activeSchemaTab.kind === 'motor') {
-      return renderMotorGroupsWithCollapse(activeSchemaTab.groups, activeSchemaTab.id)
-    }
+  if (schemaTabs) {
     return (
-      <BoardConfigSchemaTabBody
-        tab={activeSchemaTab}
-        pendingChanges={pendingChanges}
-        refloatBaseVersion={refloatBaseVersion}
-        disabled={!canEdit}
-        revisionsLoading={revisionsLoading}
-        onFieldChange={onFieldChange}
-        onResetField={onResetField}
-        onFieldInfoPress={onFieldInfoPress}
-      />
+      <>
+        {mountedTabIds.map((tabId) => {
+          const tab = schemaTabs.find((item) => item.id === tabId)
+          if (!tab) return null
+          const isActive = tab.id === activeTabId
+          return (
+            <View
+              key={tab.id}
+              style={isActive ? undefined : styles.hiddenTab}
+              accessibilityElementsHidden={!isActive}
+              importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
+            >
+              {tab.kind === 'motor' ? (
+                renderMotorGroupsWithCollapse(tab.groups, tab.id)
+              ) : (
+                <BoardConfigSchemaTabBody
+                  tab={tab}
+                  pendingChanges={pendingChanges}
+                  refloatBaseVersion={refloatBaseVersion}
+                  disabled={!canEdit}
+                  revisionsLoading={revisionsLoading}
+                  onFieldChange={onFieldChange}
+                  onResetField={onResetField}
+                  onFieldInfoPress={onFieldInfoPress}
+                />
+              )}
+            </View>
+          )
+        })}
+      </>
     )
   }
-  if (activeFallbackTab) {
-    return renderMotorGroupsWithCollapse(activeFallbackTab.groups, activeFallbackTab.id)
+  if (fallbackTabs) {
+    return (
+      <>
+        {mountedTabIds.map((tabId) => {
+          const tab = fallbackTabs.find((item) => item.id === tabId)
+          if (!tab) return null
+          const isActive = tab.id === activeTabId
+          return (
+            <View
+              key={tab.id}
+              style={isActive ? undefined : styles.hiddenTab}
+              accessibilityElementsHidden={!isActive}
+              importantForAccessibility={isActive ? 'auto' : 'no-hide-descendants'}
+            >
+              {renderMotorGroupsWithCollapse(tab.groups, tab.id)}
+            </View>
+          )
+        })}
+      </>
+    )
   }
   return null
 }
 
 const styles = StyleSheet.create({
   tabs: { backgroundColor: theme.neutral.bg, paddingVertical: 2 },
+  hiddenTab: { display: 'none' },
   noResults: { color: theme.neutral.textSecondary, fontSize: 14, textAlign: 'center' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   schemaSections: { gap: 18 },

@@ -90,4 +90,27 @@ class DeviceCredentialStoreTest {
     assertEquals(DeviceCredentialState.UNAVAILABLE, store.state(store.read(), "https://new.example"))
     assertEquals(DeviceCredentialState.READY, store.state(store.read(), "https://old.example/"))
   }
+
+  @Test fun `repeated reads reuse cached credential until persistence changes`() {
+    var decryptCalls = 0
+    val countingCodec = CredentialCodec { value, encrypt ->
+      if (!encrypt) decryptCalls += 1
+      value
+    }
+    val persistence = MemoryPersistence()
+    val store = DeviceCredentialStore(persistence, countingCodec)
+    store.write(old)
+
+    assertEquals(old, store.read())
+    assertEquals(old, store.read())
+    assertEquals(1, decryptCalls)
+
+    val updated = old.copy(accountId = "new-account")
+    DeviceCredentialStore(persistence, codec).write(updated)
+    assertEquals(updated, store.read())
+    assertEquals(2, decryptCalls)
+
+    DeviceCredentialStore(persistence, codec).clear()
+    assertNull(store.read())
+  }
 }

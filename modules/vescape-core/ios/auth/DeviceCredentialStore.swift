@@ -26,6 +26,8 @@ final class DeviceCredentialStore {
   static let shared = DeviceCredentialStore()
   private let storage: DeviceCredentialStorage
   private let lock = NSRecursiveLock()
+  private var cachedLoaded = false
+  private var cachedCredential: DeviceCredential?
 
   convenience init() { self.init(storage: KeychainDeviceCredentialStorage()) }
 
@@ -36,11 +38,19 @@ final class DeviceCredentialStore {
   func read() throws -> DeviceCredential? {
     lock.lock()
     defer { lock.unlock() }
+    if cachedLoaded { return cachedCredential }
     let (status, data) = storage.read()
-    if status == errSecItemNotFound { return nil }
+    if status == errSecItemNotFound {
+      cachedLoaded = true
+      cachedCredential = nil
+      return nil
+    }
     guard status == errSecSuccess else { throw keychainError(status) }
     guard let data else { throw keychainError(errSecDecode) }
-    return try JSONDecoder().decode(DeviceCredential.self, from: data)
+    let parsed = try JSONDecoder().decode(DeviceCredential.self, from: data)
+    cachedLoaded = true
+    cachedCredential = parsed
+    return parsed
   }
 
   func write(_ credential: DeviceCredential) throws {
@@ -50,6 +60,8 @@ final class DeviceCredentialStore {
     let status = storage.write(data)
     guard status == errSecSuccess else { throw keychainError(status) }
     storage.state = DeviceCredentialState.ready.rawValue
+    cachedLoaded = true
+    cachedCredential = credential
     notifyChanged()
   }
 
@@ -66,6 +78,8 @@ final class DeviceCredentialStore {
     defer { lock.unlock() }
     try deleteCredential()
     storage.state = DeviceCredentialState.rejected.rawValue
+    cachedLoaded = true
+    cachedCredential = nil
     notifyChanged()
   }
 
@@ -74,6 +88,8 @@ final class DeviceCredentialStore {
     defer { lock.unlock() }
     try deleteCredential()
     storage.state = DeviceCredentialState.unavailable.rawValue
+    cachedLoaded = true
+    cachedCredential = nil
     notifyChanged()
   }
 

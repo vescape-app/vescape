@@ -1,5 +1,13 @@
 /* eslint-disable react-hooks/immutability */
-import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react'
 import { StyleSheet, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -79,7 +87,13 @@ export function Switch({
   const dragStart = useSharedValue(0)
   const interactive = !disabled && !pending
 
+  const didMountRef = useRef(false)
+
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      return
+    }
     if (dragging.value) return
     progress.value = withSpring(target, SPRING)
   }, [target, dragging, progress])

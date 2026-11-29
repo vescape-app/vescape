@@ -53,15 +53,26 @@ class DeviceCredentialStore internal constructor(
     AndroidCredentialCodec(),
   )
 
+  private var cachedEncoded: String? = null
+  private var cachedCredential: DeviceCredential? = null
+
   fun read(): DeviceCredential? = synchronized(STORAGE_LOCK) {
-    val encoded = persistence.credential() ?: return@synchronized null
+    val encoded = persistence.credential() ?: run {
+      cachedEncoded = null
+      cachedCredential = null
+      return@synchronized null
+    }
+    if (encoded == cachedEncoded) return@synchronized cachedCredential
     val json = JSONObject(codec.transform(encoded, false))
-    DeviceCredential(
+    val parsed = DeviceCredential(
       serverUrl = json.getString("serverUrl"),
       token = json.getString("token"),
       accountId = json.getString("accountId"),
       expiresAt = json.optString("expiresAt").ifEmpty { null },
     )
+    cachedEncoded = encoded
+    cachedCredential = parsed
+    parsed
   }
 
   fun write(credential: DeviceCredential) = synchronized(STORAGE_LOCK) {

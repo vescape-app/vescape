@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
@@ -177,6 +185,7 @@ export default function BoardConfigScreen() {
   const { temperatureUnit } = useUserPreferences()
 
   const [activeTab, setActiveTab] = useState<string | null>(null)
+  const [visitedTabIds, setVisitedTabIds] = useState<string[]>([])
   const [expandedTabs, setExpandedTabs] = useState<Set<string>>(() => new Set())
   const [query, setQuery] = useState('')
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -201,6 +210,7 @@ export default function BoardConfigScreen() {
     setPendingChanges({})
     setReviewOpen(false)
     setApplyError(null)
+    setVisitedTabIds([])
   }, [boardId, schemaHash, refloatCapturedAtMs])
 
   const handleOpenHistory = useCallback(() => {
@@ -241,6 +251,13 @@ export default function BoardConfigScreen() {
 
   const pillTabs = displaySchemaTabs ?? fallbackTabs ?? []
   const resolvedActiveTabId = resolveActiveTabId(activeTab, pillTabs)
+  const deferredActiveTabId = useDeferredValue(resolvedActiveTabId)
+
+  useEffect(() => {
+    setVisitedTabIds((prev) =>
+      prev.includes(deferredActiveTabId) ? prev : [...prev, deferredActiveTabId],
+    )
+  }, [deferredActiveTabId])
 
   const fieldLabels = useMemo(
     () => collectFieldLabels(schemaTabs, fallbackTabs),
@@ -419,8 +436,13 @@ export default function BoardConfigScreen() {
     router.push({ pathname: routes.boardConfigRaw, params: { boardId } })
   }, [boardId])
 
-  const activeSchemaTab = displaySchemaTabs?.find((tab) => tab.id === resolvedActiveTabId) ?? null
-  const activeFallbackTab = fallbackTabs?.find((tab) => tab.id === resolvedActiveTabId) ?? null
+  const mountedTabIds = useMemo(
+    () =>
+      visitedTabIds.includes(deferredActiveTabId)
+        ? visitedTabIds
+        : [...visitedTabIds, deferredActiveTabId],
+    [visitedTabIds, deferredActiveTabId],
+  )
   const riskyPendingCount = reviewEntries.filter((entry) => entry.risk === 'risky').length
   const emptySearchMessage = resolveEmptySearchMessage(Boolean(refloat || motor), query)
 
@@ -481,8 +503,10 @@ export default function BoardConfigScreen() {
               onSelect={setActiveTab}
             />
             <BoardConfigActiveTabBody
-              activeSchemaTab={activeSchemaTab}
-              activeFallbackTab={activeFallbackTab}
+              schemaTabs={displaySchemaTabs}
+              fallbackTabs={fallbackTabs}
+              activeTabId={deferredActiveTabId}
+              mountedTabIds={mountedTabIds}
               pendingChanges={pendingChanges}
               refloatBaseVersion={refloat?.refloatBaseVersion}
               canEdit={canEdit}

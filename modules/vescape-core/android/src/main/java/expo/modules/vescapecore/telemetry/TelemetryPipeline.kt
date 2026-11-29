@@ -5,6 +5,9 @@ import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.runtime.BoardSession
 import expo.modules.vescapecore.runtime.Cancellable
 import expo.modules.vescapecore.runtime.Scheduler
+import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
+import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinMetricSanitizer
+import expo.modules.vescapecore.telemetry.sanitizers.LowSpeedAverageSpeedSanitizer
 
 internal const val DEFAULT_LIVE_HISTORY_LIMIT_MINUTES = 5
 internal const val MIN_LIVE_HISTORY_LIMIT_MINUTES = 1
@@ -87,6 +90,8 @@ internal class TelemetryPipeline(
     private val liveTelemetryPoints = ArrayDeque<LivePoint>()
     private val recentLock = Any()
     private val liveLock = Any()
+    private var liveFreeSpinCarry = FreeSpinCarry()
+    private var sanitizedWithConfig: MetricSanitizerConfig? = null
     private var session: BoardSession? = null
     private var sessionConfig: SessionConfig? = null
     private var canId: Int? = null
@@ -100,7 +105,7 @@ internal class TelemetryPipeline(
     fun beginSession(session: BoardSession, config: SessionConfig) {
         cancelStaleWatchdog()
         clearRecentTelemetry()
-        synchronized(liveLock) { liveTelemetryPoints.clear() }
+        clearLivePoints()
         lastTelemetryAt = 0L
         this.session = session
         this.sessionConfig = config
@@ -110,7 +115,7 @@ internal class TelemetryPipeline(
     fun endSession() {
         cancelStaleWatchdog()
         clearRecentTelemetry()
-        synchronized(liveLock) { liveTelemetryPoints.clear() }
+        clearLivePoints()
         lastTelemetryAt = 0L
         session = null
         sessionConfig = null
@@ -124,8 +129,14 @@ internal class TelemetryPipeline(
     fun clearLiveTelemetry() {
         cancelStaleWatchdog()
         clearRecentTelemetry()
-        synchronized(liveLock) { liveTelemetryPoints.clear() }
+        clearLivePoints()
         lastTelemetryAt = 0L
+    }
+
+    private fun clearLivePoints() = synchronized(liveLock) {
+        liveTelemetryPoints.clear()
+        liveFreeSpinCarry = FreeSpinCarry()
+        sanitizedWithConfig = null
     }
 
     fun setLiveHistoryLimitMinutes(minutes: Int) {
@@ -282,7 +293,14 @@ internal class TelemetryPipeline(
         val updates = synchronized(liveLock) {
             liveTelemetryPoints.addLast(LivePoint(bucketPoint, baseEventMap))
             pruneLiveTelemetryPoints(parsed.lastPacketAt)
-            if (sanitize) sanitizeLivePoints() else emptyList()
+            when {
+                !sanitize -> emptyList()
+                sanitizedWithConfig != metricSanitizerConfig -> sanitizeLivePoints()
+                else -> {
+                    sanitizeLivePoint(bucketPoint, baseEventMap)
+                    emptyList()
+                }
+            }
         }
         val peaks = synchronized(recentLock) {
             if (updates.isNotEmpty()) {
@@ -325,10 +343,30 @@ internal class TelemetryPipeline(
         }
     }
 
+    private fun sanitizeLivePoint(point: BucketTelemetryPoint, eventMap: MutableMap<String, Any?>) {
+        val lowSpeed = LowSpeedAverageSpeedSanitizer(metricSanitizerConfig.movingSpeedThresholdCentiKmh)
+            .sanitize(point)
+        val freeSpin = FreeSpinMetricSanitizer(liveFreeSpinCarry)
+        val freeSpinResult = freeSpin.sanitize(point)
+        liveFreeSpinCarry = freeSpin.carry
+        eventMap["metricExclusions"] = buildMap {
+            if (lowSpeed.excludedFromAvgSpeed || freeSpinResult.excludedFromAvgSpeed) put(METRIC_AVG_SPEED, true)
+            if (lowSpeed.excludedFromMaxSpeed || freeSpinResult.excludedFromMaxSpeed) put(METRIC_MAX_SPEED, true)
+            if (lowSpeed.excludedFromMaxDuty || freeSpinResult.excludedFromMaxDuty) put(METRIC_MAX_DUTY, true)
+        }
+    }
+
     private fun sanitizeLivePoints(): List<Map<String, Any?>> {
-        if (liveTelemetryPoints.isEmpty()) return emptyList()
+        val config = metricSanitizerConfig
+        if (liveTelemetryPoints.isEmpty()) {
+            liveFreeSpinCarry = FreeSpinCarry()
+            sanitizedWithConfig = config
+            return emptyList()
+        }
         val points = liveTelemetryPoints.map { it.bucketPoint }
-        val sanitization = sanitizeTelemetrySamples(points, metricSanitizerConfig)
+        val sanitization = sanitizeTelemetrySamples(points, config)
+        liveFreeSpinCarry = sanitization.freeSpinCarry
+        sanitizedWithConfig = config
         val updates = mutableListOf<Map<String, Any?>>()
         val lastIndex = liveTelemetryPoints.size - 1
         liveTelemetryPoints.forEachIndexed { index, point ->

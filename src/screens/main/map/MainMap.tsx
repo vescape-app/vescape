@@ -1,6 +1,7 @@
 import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSharedValue } from 'react-native-reanimated'
 import { View } from 'react-native'
+import { useIsFocused } from 'expo-router'
 import {
   setWatchRouteSpanM,
   type LocationEvent,
@@ -267,6 +268,8 @@ export const MainMap = memo(
       [phoneHeadingStatus],
     )
 
+    const isFocused = useIsFocused()
+
     const {
       cameraRef,
       controllerStateRef,
@@ -303,7 +306,7 @@ export const MainMap = memo(
         focusRoute: chartZoomRoute,
       },
       follow: {
-        updatesEnabled: !(phoneHeadingMode && mode === 'map'),
+        updatesEnabled: isFocused && !(phoneHeadingMode && mode === 'map'),
       },
       getViewfinderCoordinateFromMap,
       onHeadingChange,
@@ -326,7 +329,7 @@ export const MainMap = memo(
       currentCameraRef,
       mapLayout,
       trackedPoints: trackedMapPoints,
-      enabled: !historyActive,
+      enabled: isFocused && !historyActive,
     })
 
     const { puckBearing, syncPuckBearing } = usePuckBearing({
@@ -362,7 +365,7 @@ export const MainMap = memo(
       ],
     )
     usePhoneHeading({
-      active: !historyActive && phoneHeadingMode,
+      active: isFocused && !historyActive && phoneHeadingMode,
       onHeadingChange: handlePhoneHeadingChange,
       onStatusChange: setPhoneHeadingStatus,
     })
