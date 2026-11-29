@@ -20,6 +20,7 @@ internal struct BoardConnectConfig {
   let liveHistoryLimitMinutes: Int
   var recordingEnabled = false
   var replay: ReplaySpec?
+  var virtualBoard: VirtualBoardSpec?
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/SessionConfigBuilder.kt `buildSessionConfig`
   static func resolve(
@@ -110,7 +111,9 @@ internal final class BoardSessionController: VescGattListener {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `transport`
   private var simulatedBoard: SimulatedBoard?
   private let suppliedTransport: SessionTransport?
-  private var transport: SessionTransport { simulatedBoard ?? suppliedTransport ?? gatt }
+  private var virtualBoard: VirtualBoardLink?
+  private var transport: SessionTransport { simulatedBoard ?? virtualBoard ?? suppliedTransport ?? gatt }
+  private var devBoardActive: Bool { simulatedBoard != nil || virtualBoard != nil }
   var replayPlayback: SimulatedBoard? { simulatedBoard }
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `remoteTiltController`
   private lazy var remoteTiltController = RemoteTiltController(
@@ -397,14 +400,17 @@ internal final class BoardSessionController: VescGattListener {
     onSuccess: @escaping () -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    let replacedReplay = simulatedBoard != nil
+    let replacedReplay = devBoardActive
     simulatedBoard?.disconnect()
     simulatedBoard = nil
+    virtualBoard?.close()
+    virtualBoard = nil
     releaseGpsFromSession(wasReplay: replacedReplay)
     weatherAlerts.rideEnded()
-    if config.replay != nil { gatt.disconnect() }
+    let devBoard = config.replay != nil || config.virtualBoard != nil
+    if devBoard { gatt.disconnect() }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `beginSession`
-    if config.replay != nil { locationTracker.resetTrail() }
+    if devBoard { locationTracker.resetTrail() }
     simulatedBoard = config.replay.map { spec in
       SimulatedBoard(
         recording: spec.recording,
@@ -417,6 +423,17 @@ internal final class BoardSessionController: VescGattListener {
           self.onLocationUpdated(self.replayedLocation(fix, atMs: Self.wallMs()))
         },
         onEnded: { [weak self] in self?.endSession(phase: .idle, error: nil) }
+      )
+    }
+    virtualBoard = config.virtualBoard.flatMap { spec in
+      VirtualBoards.create(
+        spec: spec,
+        listener: self,
+        scheduler: scheduler,
+        onLocation: { [weak self] fix in
+          guard let self else { return }
+          self.onLocationUpdated(self.replayedLocation(fix, atMs: Self.wallMs()))
+        }
       )
     }
     (transport as? VescGattClient)?.recorder = { [weak self] in self?.recordingCoordinator.currentRecorder() }
@@ -437,18 +454,7 @@ internal final class BoardSessionController: VescGattListener {
     onSuccess: @escaping () -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    let boardId: String
-    do {
-      guard let selected = try appData.getSettings()["selectedBoardId"] as? String else {
-        onError("ERR_NO_BOARD", "Replay runs as the selected Board: select one first")
-        return
-      }
-      boardId = selected
-    } catch {
-      RecordingStorageFailure.reportRead(operation: "replay_settings_read", error: error)
-      onError("APP_STORAGE_READ_FAILED", "Could not read replay settings")
-      return
-    }
+    guard let boardId = selectedDevBoardId(runs: "Replay", onError: onError) else { return }
     guard
       let url = ReplayRecordings.url(name: recordingName),
       // intentional-suppression: an unreadable recording is reported as not found
@@ -464,6 +470,40 @@ internal final class BoardSessionController: VescGattListener {
     }
     config.replay = ReplaySpec(recording: recording, warmupMs: min(max(0, warmupMs), recording.durationMs), loop: loop)
     connect(config: config, onSuccess: onSuccess, onError: onError)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startVirtualBoard`
+  func startVirtualBoard(
+    spec: VirtualBoardSpec,
+    hardware: RecordedHardware,
+    onSuccess: @escaping () -> Void,
+    onError: @escaping (String, String) -> Void
+  ) {
+    guard VirtualBoards.available else {
+      onError("ERR_UNSUPPORTED", "Virtual Board is only available in debug builds")
+      return
+    }
+    guard let boardId = selectedDevBoardId(runs: "Virtual Board", onError: onError) else { return }
+    guard var config = BoardConnectConfig.resolve(boardId: boardId, appData: appData, hardware: hardware) else {
+      onError("ERR_NO_BOARD", "Board not found: \(boardId)")
+      return
+    }
+    config.virtualBoard = spec
+    connect(config: config, onSuccess: onSuccess, onError: onError)
+  }
+
+  private func selectedDevBoardId(runs: String, onError: (String, String) -> Void) -> String? {
+    do {
+      guard let selected = try appData.getSettings()["selectedBoardId"] as? String else {
+        onError("ERR_NO_BOARD", "\(runs) runs as the selected Board: select one first")
+        return nil
+      }
+      return selected
+    } catch {
+      RecordingStorageFailure.reportRead(operation: "replay_settings_read", error: error)
+      onError("APP_STORAGE_READ_FAILED", "Could not read replay settings")
+      return nil
+    }
   }
 
   @discardableResult
@@ -768,7 +808,7 @@ internal final class BoardSessionController: VescGattListener {
     phase == .connected && linkIntegrity == .trusted
   }
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `gpsPhase`
-  func gpsPhase() -> String { (simulatedBoard != nil ? GpsPhase.active : gpsMonitor.phase).rawValue }
+  func gpsPhase() -> String { (devBoardActive ? GpsPhase.active : gpsMonitor.phase).rawValue }
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `gpsMode`
   func gpsMode() -> String { gpsMonitor.mode.rawValue }
   func gpsLatestLocation() -> [String: Any?]? { locationTracker.latestLocation?.map }
@@ -832,7 +872,7 @@ internal final class BoardSessionController: VescGattListener {
       appVisible: appVisible,
       riding: riding,
       watchNavigating: watchMirror.navigating,
-      replayOwnsPosition: simulatedBoard != nil,
+      replayOwnsPosition: devBoardActive,
       manualPublicRide: groupRideObserver.publicRideNeedsGps
     )
     let wasActive = gpsMonitor.active
@@ -1302,7 +1342,7 @@ internal final class BoardSessionController: VescGattListener {
   }
 
   private func syncResumeMarkerRecording() {
-    guard session != nil, simulatedBoard == nil else { return }
+    guard session != nil, !devBoardActive else { return }
     SessionResumeStore.shared.setRecording(
       active: recordingCoordinator.telemetryRecordingEnabled
     )
@@ -1351,7 +1391,7 @@ internal final class BoardSessionController: VescGattListener {
     catch { RecordingStorageFailure.reportRead(operation: "motor_config_restore", error: error); motorConfigValues = nil }
     alertCoordinator.updateBoardConfigValues(boardConfigValues?.values ?? [:])
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `connectSelectedBoard`
-    if simulatedBoard == nil {
+    if !devBoardActive {
       ManualBoardStop.clearAutoStartSuppression()
     }
     if let session {
@@ -1425,7 +1465,7 @@ internal final class BoardSessionController: VescGattListener {
     if let session {
       updateLinkIntegrity(session.markOutdatedIfIncomplete(expected: config.linkIdentity()))
     }
-    if simulatedBoard == nil {
+    if !devBoardActive {
       SessionResumeStore.shared.save(
         appBoardId: config.appBoardId,
         bleId: config.bleId,
@@ -1440,7 +1480,7 @@ internal final class BoardSessionController: VescGattListener {
   }
 
   private func endSession(phase: BoardPhase, error: String?) {
-    let wasReplay = simulatedBoard != nil
+    let wasReplay = devBoardActive
     SessionResumeStore.shared.clear()
     clearPendingResume()
     stopGroundClearanceTilt()
@@ -1484,6 +1524,8 @@ internal final class BoardSessionController: VescGattListener {
     alertAudioPlayer.goIdle()
     transport.disconnect()
     simulatedBoard = nil
+    virtualBoard?.close()
+    virtualBoard = nil
     reassembler.reset()
     connectedBoardId = nil
     bleId = nil
@@ -1608,7 +1650,7 @@ internal final class BoardSessionController: VescGattListener {
   }
 
   private func fail(code: String, message: String) {
-    let wasReplay = simulatedBoard != nil
+    let wasReplay = devBoardActive
     SessionResumeStore.shared.clear()
     clearPendingResume()
     recordConnectionDiagnostic(
@@ -1632,6 +1674,8 @@ internal final class BoardSessionController: VescGattListener {
     alertAudioPlayer.goIdle()
     transport.disconnect()
     simulatedBoard = nil
+    virtualBoard?.close()
+    virtualBoard = nil
     releaseGpsFromSession(wasReplay: wasReplay)
     weatherAlerts.rideEnded()
     endLiveActivity()

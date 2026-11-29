@@ -410,6 +410,10 @@ _Avoid_: session log, BLE dump, trace
 The stand-in for board hardware during a **Debug Recording** replay. It plays the recording's telemetry and GPS at their recorded offsets, answers the app's requests from the replies the recording holds (firmware, Refloat info, config XML and values), and keeps the state a board would keep: config writes, lights. Transport, **Link Identity** and poll interval come from the recording, not the **Board** row. A request the recording never answered gets no reply.
 _Avoid_: fake board, mock board, replay transport
 
+**Virtual Board**:
+A dev-only stand-in for board hardware, served by `bun run board:sim` on the developer's Mac and controlled from its web page. The app reaches it over a WebSocket in place of BLE and runs an ordinary **Board Session** of the selected **Board** against it: handshake, polling, reconnect and Config RW all take their real paths. Unlike a **Simulated Board**, it plays nothing back on its own. A ride model drives telemetry, BMS cells and GPS from keyboard or gamepad input, and link faults and config-write outcomes are injected on demand. Compiled out of release builds.
+_Avoid_: remote board, board simulator, fake board
+
 **Replay Warmup**:
 An opening stretch of a **Debug Recording** fed into live display state before playback starts, stamped backwards from the start so the live charts, Battery SoC window and trail come up already filled. It raises no alerts and records nothing. Playback then runs at 1× from the end of the warmup.
 _Avoid_: fast-forward, playback rate, replay speed

@@ -1,0 +1,260 @@
+package expo.modules.vescapecore.virtualboard
+
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import androidx.annotation.MainThread
+import androidx.annotation.WorkerThread
+import expo.modules.vescapecore.protocol.VescGattListener
+import expo.modules.vescapecore.protocol.VescPacketCodec
+import expo.modules.vescapecore.reconnect.ReconnectScanMatch
+import expo.modules.vescapecore.replay.ReplayLocation
+import expo.modules.vescapecore.service.VESC_SESSION_TAG
+import java.util.concurrent.TimeUnit
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okio.ByteString
+import okio.ByteString.Companion.toByteString
+import org.json.JSONObject
+
+private const val LINK_LOST_STATUS = 8
+private const val REOPEN_DELAY_MS = 1_000L
+private const val PING_INTERVAL_SECONDS = 5L
+private const val NORMAL_CLOSURE = 1000
+
+/**
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualBoards`
+ */
+internal object VirtualBoards {
+    const val AVAILABLE = true
+
+    fun create(
+        spec: VirtualBoardSpec,
+        handler: Handler,
+        listener: VescGattListener,
+        dispatchListener: ((() -> Unit) -> Unit),
+        onLocation: (ReplayLocation) -> Unit,
+    ): VirtualBoardLink? = RemoteVirtualBoard(spec, handler, listener, dispatchListener, onLocation)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/virtualboard/RemoteVirtualBoard.swift
+ */
+internal class RemoteVirtualBoard(
+    spec: VirtualBoardSpec,
+    private val handler: Handler,
+    private val listener: VescGattListener,
+    private val dispatchListener: ((() -> Unit) -> Unit),
+    private val onLocation: (ReplayLocation) -> Unit,
+    private val sockets: WebSocket.Factory = OkHttpClient.Builder()
+        .pingInterval(PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
+        .build(),
+) : VirtualBoardLink {
+    private val request = Request.Builder()
+        .url(
+            "${spec.url.trimEnd('/')}/board".toHttpUrl().newBuilder()
+                .addQueryParameter("token", spec.token)
+                .build(),
+        )
+        .build()
+    private var socket: WebSocket? = null
+    private var socketOpen = false
+    private var closed = false
+    private var wantLink = false
+
+    @Volatile
+    private var linked = false
+    private var link = 0
+    private var scan: Pair<String, (ReconnectScanMatch) -> Unit>? = null
+
+    override fun connect(deviceId: String) {
+        onHandler {
+            link += 1
+            linked = false
+            wantLink = true
+            sendText("connect")
+        }
+    }
+
+    override fun sendPayload(payload: ByteArray): Boolean {
+        if (!linked) return false
+        return socket?.send(VescPacketCodec.encode(payload).toByteString()) ?: false
+    }
+
+    override fun sendRemoteInput(payload: ByteArray, urgent: Boolean): Boolean = sendPayload(payload)
+
+    override fun clear(markIntentional: Boolean) {
+        onHandler {
+            val wasActive = linked || wantLink
+            link += 1
+            linked = false
+            wantLink = false
+            if (wasActive) sendText("disconnect")
+        }
+    }
+
+    override fun hasScanner(): Boolean = true
+
+    override fun startScan(
+        targetId: String,
+        onFound: (ReconnectScanMatch) -> Unit,
+        onFailed: (errorCode: Int) -> Unit,
+    ): Boolean {
+        onHandler {
+            scan = targetId to onFound
+            sendText("scan")
+        }
+        return true
+    }
+
+    override fun stopScan() {
+        onHandler {
+            scan = null
+            sendText("stop-scan")
+        }
+    }
+
+    override fun close() {
+        onHandler {
+            closed = true
+            link += 1
+            linked = false
+            wantLink = false
+            scan = null
+            socket?.close(NORMAL_CLOSURE, null)
+            socket = null
+        }
+    }
+
+    @MainThread
+    private fun openSocket() {
+        if (closed) return
+        Log.d(VESC_SESSION_TAG, "virtual board socket open url=${request.url.host}:${request.url.port}")
+        socket = sockets.newWebSocket(request, socketListener)
+    }
+
+    @MainThread
+    private fun sendText(type: String, extra: Map<String, Any?> = emptyMap()) {
+        if (!socketOpen) return
+        socket?.send(JSONObject(extra + ("type" to type)).toString())
+    }
+
+    @MainThread
+    private fun onSocketOpen() {
+        socketOpen = true
+        sendText("hello", mapOf("platform" to "android"))
+        if (wantLink) sendText("connect")
+        if (scan != null) sendText("scan")
+    }
+
+    @MainThread
+    private fun onSocketLost(reason: String) {
+        socketOpen = false
+        socket = null
+        Log.w(VESC_SESSION_TAG, "virtual board socket lost reason=$reason")
+        if (linked || wantLink) loseLink(LINK_LOST_STATUS)
+        if (!closed) handler.postDelayed({ if (socket == null) openSocket() }, REOPEN_DELAY_MS)
+    }
+
+    @MainThread
+    private fun loseLink(status: Int) {
+        link += 1
+        linked = false
+        wantLink = false
+        dispatch(link) { onGattDisconnected(status, intentional = false) }
+    }
+
+    @MainThread
+    private fun onText(text: String) {
+        val message = try {
+            JSONObject(text)
+        } catch (error: Exception) {
+            Log.w(VESC_SESSION_TAG, "virtual board message unreadable: ${error.message}")
+            return
+        }
+        when (message.optString("type")) {
+            "ready" -> if (wantLink) {
+                linked = true
+                val current = link
+                dispatch(current) { onGattConnected() }
+                dispatch(current) { onGattSubscribing() }
+                dispatch(current) { onGattReady() }
+            }
+            "lost" -> if (linked || wantLink) loseLink(message.optInt("status", LINK_LOST_STATUS))
+            "found" -> scan?.let { (targetId, onFound) ->
+                scan = null
+                onFound(ReconnectScanMatch(targetId, rssi = message.optInt("rssi").takeIf { message.has("rssi") }))
+            }
+            "fix" -> message.optJSONObject("fix")?.let { fix -> onLocation(fix.toLocation()) }
+        }
+    }
+
+    @MainThread
+    private fun onBinary(bytes: ByteArray) {
+        if (linked) dispatch(link) { onGattFrameChunk(bytes) }
+    }
+
+    private fun dispatch(queuedOn: Int, call: VescGattListener.() -> Unit) {
+        dispatchListener { if (link == queuedOn) listener.call() }
+    }
+
+    private fun onHandler(block: () -> Unit) {
+        if (Looper.myLooper() == handler.looper) block() else handler.post(block)
+    }
+
+    private fun isCurrent(ws: WebSocket): Boolean = ws === socket
+
+    private val socketListener = object : WebSocketListener() {
+        @WorkerThread
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+            handler.post { if (isCurrent(webSocket)) onSocketOpen() }
+        }
+
+        @WorkerThread
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            handler.post { if (isCurrent(webSocket)) onText(text) }
+        }
+
+        @WorkerThread
+        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+            val chunk = bytes.toByteArray()
+            handler.post { if (isCurrent(webSocket)) onBinary(chunk) }
+        }
+
+        @WorkerThread
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(NORMAL_CLOSURE, null)
+        }
+
+        @WorkerThread
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+            handler.post { if (isCurrent(webSocket)) onSocketLost("closed $code") }
+        }
+
+        @WorkerThread
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+            handler.post { if (isCurrent(webSocket)) onSocketLost(t.message ?: "failure") }
+        }
+    }
+
+    init {
+        onHandler { openSocket() }
+    }
+}
+
+private fun JSONObject.optNumber(key: String): Double? =
+    if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
+
+private fun JSONObject.toLocation(): ReplayLocation = ReplayLocation(
+    t = 0L,
+    latitude = getDouble("latitude"),
+    longitude = getDouble("longitude"),
+    speedMps = optNumber("speedMps")?.toFloat(),
+    bearingDeg = optNumber("bearingDeg")?.toFloat(),
+    accuracyM = optNumber("accuracyM")?.toFloat(),
+    altitudeM = optNumber("altitudeM"),
+)

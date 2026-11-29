@@ -1,0 +1,141 @@
+import type { BoardStatus, Faults, VirtualBoard } from './board.ts'
+import { defaultFaults } from './board.ts'
+import type { BoardHardware } from './profile.ts'
+import type { RideInput, RideModel, RideOverrides, RideSettings, RideSnapshot } from './ride.ts'
+
+export type Control =
+  | { type: 'input'; input: Partial<RideInput> }
+  | { type: 'settings'; settings: Partial<RideSettings> }
+  | { type: 'overrides'; overrides: Partial<RideOverrides> }
+  | { type: 'faults'; faults: Partial<Faults> }
+  | { type: 'drop-link' }
+  | { type: 'mode'; mode: 'live' | 'replay' }
+  | { type: 'soc'; soc: number }
+  | { type: 'origin'; latitude: number; longitude: number }
+  | { type: 'scenario'; name: ScenarioName }
+
+export const SCENARIOS = {
+  reset: 'Everything back to a healthy board',
+  'flaky-link': 'Latency, jitter, 10% lost and 3% corrupted replies',
+  'drop-and-refuse': 'Drop the link, then refuse the next 3 reconnects',
+  'out-of-range': 'Board walks out of range until you bring it back',
+  'slow-handshake': '4 s before the link becomes ready',
+  'write-timeout': 'Config writes never get an ack',
+  'write-unapplied': 'Config writes are acked but not applied',
+  'write-ack-lost': 'Config writes are applied but the ack is lost',
+  'write-drop-link': 'The link drops during the next config write',
+  overheat: 'Heat builds 25x faster than normal',
+  'weak-cell': 'Cell 4 sags hard under load',
+} as const
+
+export type ScenarioName = keyof typeof SCENARIOS
+
+export interface VirtualBoardState {
+  recording: string
+  hardware: BoardHardware
+  board: BoardStatus
+  ride: RideSnapshot
+  input: RideInput
+  settings: RideSettings
+  overrides: RideOverrides
+  scenarios: typeof SCENARIOS
+  links: { local: string; lan: string | null }
+}
+
+const DEFAULT_OVERRIDES: RideOverrides = {
+  mosfetTempOffsetC: 0,
+  motorTempOffsetC: 0,
+  weakCell: null,
+  weakCellSagMv: 0,
+  pitchDeg: null,
+  rollDeg: null,
+  faultCode: null,
+}
+
+function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): void {
+  Object.assign(board.faults, defaultFaults())
+  Object.assign(ride.overrides, DEFAULT_OVERRIDES)
+  ride.settings.heatMultiplier = 1
+  switch (name) {
+    case 'reset':
+      board.setInRange(true)
+      return
+    case 'flaky-link':
+      Object.assign(board.faults, {
+        latencyMs: 80,
+        jitterMs: 150,
+        dropPercent: 10,
+        corruptPercent: 3,
+        fragmentBytes: 20,
+      })
+      return
+    case 'drop-and-refuse':
+      board.faults.refuseConnects = 3
+      board.dropLink()
+      return
+    case 'out-of-range':
+      board.setInRange(false)
+      return
+    case 'slow-handshake':
+      board.faults.handshakeDelayMs = 4000
+      board.dropLink()
+      return
+    case 'write-timeout':
+      board.faults.configWrite = 'timeout'
+      return
+    case 'write-unapplied':
+      board.faults.configWrite = 'ack-not-applied'
+      return
+    case 'write-ack-lost':
+      board.faults.configWrite = 'applied-ack-lost'
+      return
+    case 'write-drop-link':
+      board.faults.configWrite = 'drop-link'
+      return
+    case 'overheat':
+      ride.settings.heatMultiplier = 25
+      return
+    case 'weak-cell':
+      Object.assign(ride.overrides, { weakCell: 3, weakCellSagMv: 180 })
+      return
+  }
+}
+
+export function applyControl(control: Control, board: VirtualBoard, ride: RideModel): void {
+  switch (control.type) {
+    case 'input':
+      Object.assign(ride.input, control.input)
+      return
+    case 'settings': {
+      const { cells, ...rest } = control.settings
+      Object.assign(ride.settings, rest)
+      if (cells != null) ride.setCells(cells)
+      return
+    }
+    case 'overrides':
+      Object.assign(ride.overrides, control.overrides)
+      return
+    case 'faults': {
+      const { inRange, ...rest } = control.faults
+      Object.assign(board.faults, rest)
+      if (inRange != null) board.setInRange(inRange)
+      return
+    }
+    case 'drop-link':
+      board.dropLink()
+      return
+    case 'mode':
+      if (control.mode === 'replay') ride.startReplay()
+      else ride.startLive()
+      return
+    case 'soc':
+      ride.setSoc(control.soc)
+      return
+    case 'origin':
+      ride.setOrigin(control.latitude, control.longitude)
+      return
+    case 'scenario':
+      if (control.name in SCENARIOS) scenario(control.name, board, ride)
+      return
+  }
+}

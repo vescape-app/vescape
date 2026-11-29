@@ -1617,6 +1617,25 @@ export interface DebugReplayOptions {
   loop?: boolean
 }
 
+export interface VirtualBoardHardware {
+  deviceId: string | null
+  transport: BoardTransport
+  firmware: string | null
+  refloatVersion: string | null
+  hasBms: boolean
+  pollIntervalMs: number | null
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startVirtualBoard`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startVirtualBoard`
+ */
+export interface VirtualBoardOptions {
+  url: string
+  token: string
+  hardware: VirtualBoardHardware
+}
+
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/replay/SimulatedBoard.kt `ReplayPlaybackState`
  * @parity /modules/vescape-core/ios/replay/SimulatedBoard.swift `ReplayPlaybackState`
@@ -2517,6 +2536,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   exportDebugRecording(name: string): Promise<DatabaseBackupResult>
   deleteDebugRecording(name: string): Promise<void>
   startDebugReplay(name: string, options: DebugReplayOptions | null): Promise<void>
+  startVirtualBoard(options: VirtualBoardOptions): Promise<void>
   setWatchRouteSpanM(spanM: number | null): void
   stopDebugReplay(): Promise<void>
   getDebugReplayState(): DebugReplayState | null
@@ -3104,6 +3124,10 @@ export async function deleteDebugRecording(name: string): Promise<void> {
 
 export async function startDebugReplay(name: string, options?: DebugReplayOptions): Promise<void> {
   return native.startDebugReplay(name, options ?? null)
+}
+
+export async function startVirtualBoard(options: VirtualBoardOptions): Promise<void> {
+  return native.startVirtualBoard(options)
 }
 
 export async function stopDebugReplay(): Promise<void> {
