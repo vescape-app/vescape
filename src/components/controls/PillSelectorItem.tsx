@@ -9,7 +9,7 @@ import Animated, {
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
-import { theme, type ThemeColor } from '@/constants/theme'
+import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import {
   useColoredAction,
   useColoredActionForeground,
@@ -139,6 +139,70 @@ function PillSelectorItemContent({
   )
 }
 
+function resolveStaticItemWidth({
+  labelBehavior,
+  showFullLabel,
+  dynamicWidth,
+  requestedActiveWidth,
+  activeWidth,
+}: {
+  labelBehavior?: PillSelectorLabelBehavior
+  showFullLabel: boolean
+  dynamicWidth: boolean
+  requestedActiveWidth?: number
+  activeWidth: number
+}) {
+  if (labelBehavior === 'icon-only') return activeWidth
+  if (showFullLabel) return dynamicWidth ? requestedActiveWidth : activeWidth
+  return undefined
+}
+
+function resolveFrameColors({
+  showFullLabel,
+  useLightTabs,
+  contained,
+  controlBackground,
+  controlBackgroundPressed,
+  controlBorder,
+  coloredBackground,
+  accentBorder,
+}: {
+  showFullLabel: boolean
+  useLightTabs: boolean
+  contained: boolean
+  controlBackground: string
+  controlBackgroundPressed: string
+  controlBorder: string
+  coloredBackground: string
+  accentBorder: string
+}) {
+  if (showFullLabel) {
+    return {
+      inactiveBg: TRANSPARENT,
+      activeBg: TRANSPARENT,
+      inactiveBorder: TRANSPARENT,
+      activeBorder: TRANSPARENT,
+    }
+  }
+  const transparentInactive = useLightTabs || contained
+  return {
+    inactiveBg: transparentInactive ? TRANSPARENT : controlBackground,
+    activeBg: useLightTabs ? coloredBackground : controlBackgroundPressed,
+    inactiveBorder: transparentInactive ? TRANSPARENT : controlBorder,
+    activeBorder: accentBorder,
+  }
+}
+
+function usePillItemColors(color: ActiveTheme | undefined, useLightTabs: boolean) {
+  const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
+  const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
+  const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
+  const onDarkAccent = useColoredActionForeground(color?.color ?? theme.palette.green.color)
+  const accentColor = useLightTabs ? onDarkAccent : resolvedAccent
+  const inactiveAccent = useLightTabs ? resolvedAccent : theme.alpha(accentColor, 0.6)
+  return { accentBorder, coloredBackground, accentColor, inactiveAccent }
+}
+
 function PillIndicator({ color }: { color?: ThemeColor }) {
   if (color == null) return null
   return <View pointerEvents="none" style={[styles.indicator, { backgroundColor: color }]} />
@@ -163,8 +227,17 @@ export function PillSelectorItem({
 }: PillSelectorItemProps) {
   const control = useResolvedControlColors()
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
-  const { activeId, contained, showFullLabel, variant, size, openMenu, closeMenu } =
-    usePillSelectorCtx()
+  const {
+    activeId,
+    contained,
+    showFullLabel,
+    dynamicWidth,
+    onItemLayout,
+    variant,
+    size,
+    openMenu,
+    closeMenu,
+  } = usePillSelectorCtx()
   const activeWidth = requestedActiveWidth ?? PILL_SIZES[size].activeWidth
   const inactiveWidth = requestedInactiveWidth ?? PILL_SIZES[size].inactiveWidth
   const useLightTabs = variant === 'lightTabs' && resolvedTheme === 'light'
@@ -176,12 +249,10 @@ export function PillSelectorItem({
     labelBehavior: showFullLabel && labelBehavior !== 'icon-only' ? 'always' : labelBehavior,
     hintVisibility,
   })
-  const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
-  const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
-  const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
-  const onDarkAccent = useColoredActionForeground(color?.color ?? theme.palette.green.color)
-  const accentColor = useLightTabs ? onDarkAccent : resolvedAccent
-  const inactiveAccent = useLightTabs ? resolvedAccent : theme.alpha(accentColor, 0.6)
+  const { accentBorder, coloredBackground, accentColor, inactiveAccent } = usePillItemColors(
+    color,
+    useLightTabs,
+  )
   const activeProgress = useSharedValue(active ? 1 : 0)
   const labelProgress = useSharedValue(resolved.showLabel ? 1 : 0)
 
@@ -193,60 +264,52 @@ export function PillSelectorItem({
     labelProgress.value = withTiming(resolved.showLabel ? 1 : 0, TUNE_ANIMATION)
   }, [labelProgress, resolved.showLabel])
 
+  const staticWidth = resolveStaticItemWidth({
+    labelBehavior,
+    showFullLabel,
+    dynamicWidth,
+    requestedActiveWidth,
+    activeWidth,
+  })
+  const frameColors = resolveFrameColors({
+    showFullLabel,
+    useLightTabs,
+    contained,
+    controlBackground: control.background,
+    controlBackgroundPressed: control.backgroundPressed,
+    controlBorder: control.border,
+    coloredBackground,
+    accentBorder,
+  })
+
   const frameStyle = useAnimatedStyle(
     () => ({
       width:
-        showFullLabel || labelBehavior === 'icon-only'
-          ? activeWidth
+        staticWidth !== undefined
+          ? staticWidth
           : resolved.collapseLabel
             ? inactiveWidth + (activeWidth - inactiveWidth) * activeProgress.value
             : undefined,
       backgroundColor: interpolateColor(
         activeProgress.value,
         [0, 1],
-        [
-          showFullLabel
-            ? TRANSPARENT
-            : useLightTabs
-              ? TRANSPARENT
-              : contained
-                ? TRANSPARENT
-                : control.background,
-          showFullLabel
-            ? TRANSPARENT
-            : useLightTabs
-              ? coloredBackground
-              : control.backgroundPressed,
-        ],
+        [frameColors.inactiveBg, frameColors.activeBg],
       ),
       borderColor: interpolateColor(
         activeProgress.value,
         [0, 1],
-        [
-          showFullLabel
-            ? TRANSPARENT
-            : useLightTabs
-              ? TRANSPARENT
-              : contained
-                ? TRANSPARENT
-                : control.border,
-          showFullLabel ? TRANSPARENT : accentBorder,
-        ],
+        [frameColors.inactiveBorder, frameColors.activeBorder],
       ),
     }),
     [
-      accentBorder,
+      staticWidth,
       activeWidth,
       resolved.collapseLabel,
-      contained,
       inactiveWidth,
-      control.background,
-      control.backgroundPressed,
-      coloredBackground,
-      control.border,
-      showFullLabel,
-      labelBehavior,
-      useLightTabs,
+      frameColors.inactiveBg,
+      frameColors.activeBg,
+      frameColors.inactiveBorder,
+      frameColors.activeBorder,
     ],
   )
   const labelStyle = useAnimatedStyle(
@@ -272,8 +335,17 @@ export function PillSelectorItem({
   return (
     <Animated.View
       ref={pillRef}
+      onLayout={
+        dynamicWidth
+          ? (event) => {
+              const { x, width } = event.nativeEvent.layout
+              onItemLayout(id, x, width)
+            }
+          : undefined
+      }
       style={[
         styles.pill,
+        dynamicWidth && styles.dynamicPill,
         resolved.collapseLabel && styles.iconPill,
         resolved.collapseLabel && { maxWidth: activeWidth },
         contained && styles.containedPill,
@@ -286,9 +358,11 @@ export function PillSelectorItem({
         testID={testID}
         style={[
           styles.pillPressable,
+          dynamicWidth && styles.dynamicPillPressable,
           resolved.collapseLabel && styles.collapsingPillPressable,
           size === 'lg' && { height: 44 },
         ]}
+        android_ripple={interaction.ripple}
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ selected: active }}

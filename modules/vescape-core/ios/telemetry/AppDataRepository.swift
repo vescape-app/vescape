@@ -118,6 +118,13 @@ final class AppDataRepository {
     notifyDataChanged(.boards)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLastOdometer`
+  func updateLastOdometer(boardId: String, meters: Double, atMs: Int64) throws {
+    let json = try Self.encodeJson(["meters": meters, "at": atMs])
+    try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "lastOdometer", valueJson: json, updatedAt: atMs))
+    notifyDataChanged(.boards)
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLegalMode`
   func updateLegalMode(boardId: String, enabled: Bool) throws {
     let json = try Self.encodeJson(["enabled": enabled])
@@ -140,6 +147,7 @@ final class AppDataRepository {
       "createdAt": row["created_at"] as Int64,
       "batteryConfig": values["batteryConfig"],
       "lastBattery": values["lastBattery"],
+      "lastOdometer": values["lastOdometer"],
       "dismissedWarnings": values["dismissedWarnings"],
       "ignoredConfigChangeFields": values[BoardConfigChangeNotice.ignoredFieldsSettingKey],
       "topSpeedKmh": values["topSpeedKmh"] ?? defaultTopSpeedKmh,
@@ -160,7 +168,8 @@ final class AppDataRepository {
       "id": board.id, "name": board.name, "description": values["description"],
       "personalization": values["personalization"],
       "createdAt": board.createdAt, "batteryConfig": values["batteryConfig"],
-      "lastBattery": values["lastBattery"], "dismissedWarnings": values["dismissedWarnings"],
+      "lastBattery": values["lastBattery"], "lastOdometer": values["lastOdometer"],
+      "dismissedWarnings": values["dismissedWarnings"],
       "ignoredConfigChangeFields": values[BoardConfigChangeNotice.ignoredFieldsSettingKey],
       "topSpeedKmh": values["topSpeedKmh"] ?? defaultTopSpeedKmh,
       "alertPresetsOnboarded": values["alertPresetsOnboarded"] ?? false,
@@ -186,6 +195,8 @@ final class AppDataRepository {
       return raw as? String
     case "lastBattery":
       return decodeLastBattery(raw)
+    case "lastOdometer":
+      return decodeLastOdometer(raw)
     case "dismissedWarnings", BoardConfigChangeNotice.ignoredFieldsSettingKey:
       return normalizeStringList(raw)
     case "topSpeedKmh":
@@ -229,6 +240,17 @@ final class AppDataRepository {
       let at = longValue(map["at"])
     else { return nil }
     return ["percent": percent, "voltage": doubleValue(map["voltage"]), "at": at]
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `decodeLastOdometer`
+  /// @parity /modules/vescape-core/src/index.ts `LastOdometer`
+  private static func decodeLastOdometer(_ raw: Any?) -> [String: Any]? {
+    guard
+      let map = raw as? [String: Any],
+      let meters = doubleValue(map["meters"]), meters.isFinite, meters >= 0,
+      let at = longValue(map["at"])
+    else { return nil }
+    return ["meters": meters, "at": at]
   }
 
   func getAlertRules(_ boardId: String) throws -> [[String: Any?]] {

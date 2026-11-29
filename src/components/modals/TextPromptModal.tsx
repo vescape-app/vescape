@@ -34,7 +34,13 @@ function TextPromptModalContent({
   return (
     <Pressable style={styles.modalBackdrop} onPress={loading ? undefined : onDismiss}>
       <Pressable style={styles.promptModal} onPress={(e) => e.stopPropagation()}>
-        <Text style={styles.promptTitle}>{title}</Text>
+        <Text
+          style={styles.promptTitle}
+          textBreakStrategy="balanced"
+          lineBreakStrategyIOS="standard"
+        >
+          {title}
+        </Text>
         <Input
           style={styles.promptInput}
           value={text}

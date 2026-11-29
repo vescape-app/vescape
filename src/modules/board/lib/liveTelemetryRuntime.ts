@@ -23,6 +23,7 @@ interface LiveTelemetryValues {
   lastPacketAt: SharedValue<number | null>
   avgLatencyMs: SharedValue<number | null>
   pullRateHz: SharedValue<number | null>
+  odometerM: SharedValue<number | null>
 }
 
 type TickScalars = Record<keyof LiveTelemetryValues, number | null>
@@ -46,6 +47,7 @@ const EMPTY_TICK: TickScalars = {
   lastPacketAt: null,
   avgLatencyMs: null,
   pullRateHz: null,
+  odometerM: null,
 }
 
 export interface LiveTelemetryRuntime {
@@ -81,6 +83,7 @@ function createValues(): LiveTelemetryValues {
     lastPacketAt: makeMutable<number | null>(null),
     avgLatencyMs: makeMutable<number | null>(null),
     pullRateHz: makeMutable<number | null>(null),
+    odometerM: makeMutable<number | null>(null),
   }
 }
 
@@ -104,6 +107,7 @@ function tickScalars(telemetry: TelemetryEvent): TickScalars {
     lastPacketAt: finite(telemetry.lastPacketAt),
     avgLatencyMs: finite(telemetry.avgLatency),
     pullRateHz: finite(telemetry.pullRateHz),
+    odometerM: finite(telemetry.odometer),
   }
 }
 
@@ -130,6 +134,7 @@ export function createLiveTelemetryRuntime(): LiveTelemetryRuntime {
     values.lastPacketAt.value = next.lastPacketAt
     values.avgLatencyMs.value = next.avgLatencyMs
     values.pullRateHz.value = next.pullRateHz
+    values.odometerM.value = next.odometerM
   }
 
   function pushTick(next: TickScalars): void {

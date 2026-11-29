@@ -17,6 +17,8 @@ export interface PillSelectorCtx {
   addRef: React.RefObject<View | null>
   contained: boolean
   showFullLabel: boolean
+  dynamicWidth: boolean
+  onItemLayout: (id: string, x: number, width: number) => void
   variant: 'control' | 'lightTabs'
 }
 
@@ -147,6 +149,15 @@ export const styles = StyleSheet.create({
   },
   menuItemTextDanger: {
     color: theme.status.error.text,
+  },
+  dynamicPill: {
+    maxWidth: undefined,
+  },
+  dynamicPillPressable: {
+    paddingHorizontal: 14,
+  },
+  dynamicScrollContent: {
+    gap: 4,
   },
   pill: {
     height: 36,

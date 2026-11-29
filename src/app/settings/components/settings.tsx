@@ -112,7 +112,7 @@ export default function SettingsPage() {
             <ReleaseActionPill onPress={() => {}} />
           </IconHero>
 
-          <SettingsSectionTitle>Account</SettingsSectionTitle>
+          <SettingsSectionTitle icon={UserIcon}>Account</SettingsSectionTitle>
           <SettingsCard>
             <SettingsRow
               icon={UserIcon}

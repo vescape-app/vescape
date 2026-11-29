@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { useState } from 'react'
 import {
+  BellRingingIcon,
   BriefcaseIcon,
   CameraIcon,
   ChatTextIcon,
@@ -10,15 +11,20 @@ import {
   GaugeIcon,
   HeartIcon,
   HouseIcon,
+  JoystickIcon,
   LightningIcon,
   MapPinIcon,
   MapTrifoldIcon,
   NavigationArrowIcon,
   PencilSimpleIcon,
+  PlayIcon,
   RadioactiveIcon,
   SpeedometerIcon,
   SlidersHorizontalIcon,
+  StarIcon,
+  StopIcon,
   TrashIcon,
+  VibrateIcon,
   WrenchIcon,
   WaveformIcon,
 } from 'phosphor-react-native'
@@ -38,6 +44,7 @@ export function ZonePillsShowcase() {
   const [selectedId, setSelectedId] = useState('home')
   const [wideSelectedId, setWideSelectedId] = useState('trail')
   const [regularScrollId, setRegularScrollId] = useState('home')
+  const [dynamicTabId, setDynamicTabId] = useState('stop')
   const [fullLabelTabId, setFullLabelTabId] = useState('geiger')
   const [tunePresetId, setTunePresetId] = useState('street')
   const [mapModeId, setMapModeId] = useState('legalLimits')
@@ -55,6 +62,14 @@ export function ZonePillsShowcase() {
     { id: 'parents', label: 'Parents', icon: HeartIcon, color: theme.palette.red },
     { id: 'garage', label: 'Garage', icon: WrenchIcon, color: theme.palette.orange },
     { id: 'trailhead', label: 'Trailhead', icon: MapPinIcon, color: theme.palette.violet },
+  ]
+  const dynamicTabOptions = [
+    { id: 'common', label: 'Common', icon: StarIcon },
+    { id: 'startup', label: 'Startup', icon: PlayIcon },
+    { id: 'stop', label: 'Stop', icon: StopIcon },
+    { id: 'pushback', label: 'Pushback Alerts', icon: BellRingingIcon },
+    { id: 'haptic', label: 'Haptic Feedback', icon: VibrateIcon },
+    { id: 'remote', label: 'Remote', icon: JoystickIcon },
   ]
   const tunePresetOptions = [
     { id: 'street', label: 'Street', icon: SlidersHorizontalIcon, color: theme.palette.sky },
@@ -171,6 +186,32 @@ export function ZonePillsShowcase() {
                 />
               ))}
               <PillSelectorAdd onPress={() => undefined} />
+            </PillSelector>
+          </View>
+        </View>
+
+        <View style={styles.selectorVariant}>
+          <Text style={styles.selectorCaption}>
+            dynamic width labels, condensed without truncation
+          </Text>
+          <View style={styles.narrowPreviewWide}>
+            <PillSelector
+              activeId={dynamicTabId}
+              showFullLabel
+              dynamicWidth
+              centerActive
+              variant="lightTabs"
+            >
+              {dynamicTabOptions.map((option) => (
+                <PillSelectorItem
+                  key={option.id}
+                  id={option.id}
+                  label={option.label}
+                  icon={option.icon}
+                  color={theme.palette.sky}
+                  onPress={() => setDynamicTabId(option.id)}
+                />
+              ))}
             </PillSelector>
           </View>
         </View>
