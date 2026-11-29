@@ -190,20 +190,22 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
     session.observeFirmware(expected: complete, firmware: "FW 6.05")
     session.observeRefloat(expected: complete, refloatVersion: "Refloat 3.0.7")
     XCTAssertEqual(.trusted, session.observeBms(expected: complete))
+    let checkId = session.linkIntegrityCheckId
 
     XCTAssertEqual(.checking, session.restartLinkIntegrityCheck(expected: complete, previous: .trusted))
+    XCTAssertEqual(checkId + 1, session.linkIntegrityCheckId)
     XCTAssertTrue(session.claimLinkIntegrityProbe())
     XCTAssertEqual(.checking, session.observeFirmware(expected: complete, firmware: "FW 6.05"))
     XCTAssertEqual(.mismatched, session.markBmsMissing(expected: complete))
   }
 
-  func testReconnectKeepsASettledFailure() {
+  func testReconnectKeepsAMismatchAndRetriesATimedOutCheck() {
     let session = BoardSession(id: 1)
     var incomplete = complete
     incomplete.firmware = nil
 
     XCTAssertEqual(.mismatched, session.restartLinkIntegrityCheck(expected: complete, previous: .mismatched))
-    XCTAssertEqual(.outdated, session.restartLinkIntegrityCheck(expected: complete, previous: .outdated))
+    XCTAssertEqual(.checking, session.restartLinkIntegrityCheck(expected: complete, previous: .outdated))
     XCTAssertEqual(.outdated, session.restartLinkIntegrityCheck(expected: incomplete, previous: .trusted))
   }
 

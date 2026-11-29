@@ -26,7 +26,7 @@ final class BoardSession {
     linkIntegrityProbeStarted = false
     linkIntegrityCheckId += 1
     observations = LinkIdentity(linkVersion: LinkIdentity.currentLinkVersion)
-    if previous == .outdated || previous == .mismatched {
+    if previous == .mismatched {
       linkIntegrity = previous
     } else if !expected.isComplete {
       linkIntegrity = .outdated

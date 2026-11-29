@@ -601,13 +601,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
             boardConfigReadScheduled = false
             motorConfigValues = motorConfigValues?.demotedToLastKnown()
             motorConfigRequested = false
-            updateLinkIntegrity(session.restartLinkIntegrityCheck(cfg.linkIdentity(), lastEmittedLinkIntegrity))
             boardError = reason
             transitionBoardPhase(
                 next = BoardPhase.Reconnecting,
                 recordName = "reconnecting",
                 recordProperties = mapOf("attempt" to nextAttempt, "status" to gattStatus),
             )
+            updateLinkIntegrity(session.restartLinkIntegrityCheck(cfg.linkIdentity(), lastEmittedLinkIntegrity))
         }
 
         override fun onScanStart(session: BoardSession) {
@@ -1917,6 +1917,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     private fun requestMotorConfig(session: BoardSession) {
         if (!isCurrentBoardSession(session) || motorConfigRequested) return
+        if (lastEmittedLinkIntegrity != LinkIntegrity.Trusted) return
         val transport = currentBoardTransport() ?: return
         motorConfigRequested = true
         sendPayloadWithRetry(transport.frame(byteArrayOf(COMM_GET_MCCONF.toByte())), session)
@@ -2102,8 +2103,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (boardConfigReadScheduled) return
         boardConfigReadScheduled = true
         val session = boardSession ?: return
+        val checkId = session.linkIntegrityCheckId
         scheduler.postDelayedForSession(session, CONFIG_SAFETY_READ_DELAY_MS, ::isCurrentBoardSession) {
-            triggerBoardConfigRead(session)
+            if (session.linkIntegrityCheckId == checkId) triggerBoardConfigRead(session)
         }
     }
 

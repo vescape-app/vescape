@@ -30,7 +30,7 @@ class BoardSession(val id: Long) {
         linkIntegrityCheckId += 1
         observations = LinkIdentity(linkVersion = LinkIdentity.CURRENT_LINK_VERSION)
         linkIntegrity = when {
-            previous == LinkIntegrity.Outdated || previous == LinkIntegrity.Mismatched -> previous
+            previous == LinkIntegrity.Mismatched -> previous
             !expected.isComplete -> LinkIntegrity.Outdated
             else -> LinkIntegrity.Checking
         }

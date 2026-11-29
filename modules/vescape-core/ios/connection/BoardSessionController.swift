@@ -1716,13 +1716,13 @@ internal final class BoardSessionController: VescGattListener {
     sessionSequence += 1
     let nextSession = BoardSession(id: sessionSequence)
     session = nextSession
-    updateLinkIntegrity(nextSession.restartLinkIntegrityCheck(expected: config.linkIdentity(), previous: lastEmittedLinkIntegrity))
     reconnecting = true
     boardError = nil
     lastTelemetryAt = nil
     rescanAttempt = 0
     setLinkLost(true)
     setPhase(.reconnecting)
+    updateLinkIntegrity(nextSession.restartLinkIntegrityCheck(expected: config.linkIdentity(), previous: lastEmittedLinkIntegrity))
     if retryDelayMs > 0, let session {
       transport.disconnect()
       failureRetry = scheduler.postDelayedForSession(
@@ -2090,6 +2090,7 @@ internal final class BoardSessionController: VescGattListener {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `requestMotorConfig`
   private func requestMotorConfig(_ session: BoardSession) {
     guard session === self.session, session.isActive, !motorConfigRequested, let config else { return }
+    guard linkIntegrity == .trusted else { return }
     motorConfigRequested = true
     _ = transport.sendPayload(config.transport.frame([UInt8(COMM_GET_MCCONF)]))
   }
@@ -2249,12 +2250,13 @@ internal final class BoardSessionController: VescGattListener {
   private func scheduleBoardConfigRead() {
     guard !boardConfigReadScheduled, let session else { return }
     boardConfigReadScheduled = true
+    let checkId = session.linkIntegrityCheckId
     scheduler.postDelayedForSession(
       session,
       delayMs: Int64(configSafetyReadDelaySeconds * 1000),
       isCurrent: { [weak self] in $0 === self?.session }
     ) { [weak self] session in
-      guard let self else { return }
+      guard let self, session.linkIntegrityCheckId == checkId else { return }
       self.triggerBoardConfigRead(session)
     }
   }

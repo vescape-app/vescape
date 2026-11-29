@@ -98,19 +98,21 @@ class BoardSessionLinkIntegrityTest {
         session.observeFirmware(complete, "FW 6.05")
         session.observeRefloat(complete, "Refloat 3.0.7")
         assertEquals(LinkIntegrity.Trusted, session.observeBms(complete))
+        val checkId = session.linkIntegrityCheckId
 
         assertEquals(LinkIntegrity.Checking, session.restartLinkIntegrityCheck(complete, LinkIntegrity.Trusted))
+        assertEquals(checkId + 1, session.linkIntegrityCheckId)
         assertEquals(true, session.claimLinkIntegrityProbe())
         assertEquals(LinkIntegrity.Checking, session.observeFirmware(complete, "FW 6.05"))
         assertEquals(LinkIntegrity.Mismatched, session.markBmsMissing(complete))
     }
 
     @Test
-    fun reconnectKeepsASettledFailure() {
+    fun reconnectKeepsAMismatchAndRetriesATimedOutCheck() {
         val session = BoardSession(id = 1)
 
         assertEquals(LinkIntegrity.Mismatched, session.restartLinkIntegrityCheck(complete, LinkIntegrity.Mismatched))
-        assertEquals(LinkIntegrity.Outdated, session.restartLinkIntegrityCheck(complete, LinkIntegrity.Outdated))
+        assertEquals(LinkIntegrity.Checking, session.restartLinkIntegrityCheck(complete, LinkIntegrity.Outdated))
         assertEquals(LinkIntegrity.Outdated, session.restartLinkIntegrityCheck(complete.copy(firmware = null), LinkIntegrity.Trusted))
     }
 
