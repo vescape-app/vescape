@@ -366,3 +366,61 @@ input[type='range'] {
 .traffic tr.noted td {
   color: var(--warn);
 }
+
+.drive {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 14px;
+  background: #12151a;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.mount {
+  font-size: 16px;
+  font-weight: 600;
+  padding: 14px 18px;
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.mount.on {
+  background: var(--accent);
+  color: #08140e;
+}
+
+kbd {
+  font:
+    11px ui-monospace,
+    monospace;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  padding: 1px 4px;
+  margin-left: 6px;
+  opacity: 0.7;
+}
+
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 40px);
+  grid-auto-rows: 40px;
+  gap: 4px;
+}
+
+.hold {
+  padding: 0;
+  font-size: 16px;
+  user-select: none;
+  touch-action: none;
+}
+
+.hold.active {
+  background: var(--accent);
+  color: #08140e;
+}
+
+.prompt {
+  margin: 0;
+  color: var(--text);
+}

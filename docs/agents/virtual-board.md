@@ -47,7 +47,9 @@ the server listens on loopback only.
 | Toggle in range  |          | Y                        |
 | Reset scenario   |          | X                        |
 
-Dismounting at speed trips a switch fault, as a real board does.
+The board starts in `FAULT_STARTUP`, as a real board does, so step on first. The Ride panel has a
+Step on button and a hold-to-ride d-pad that mirror the keys. Keys are ignored only while a text
+field or select has focus. Dismounting at speed trips a switch fault, as a real board does.
 
 ## Faults and scenarios
 

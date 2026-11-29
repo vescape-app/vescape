@@ -31,6 +31,31 @@ const WRITE_MODES: ConfigWriteMode[] = [
 ]
 const DEADZONE = 0.12
 const INPUT_SEND_MS = 40
+const RIDE_KEYS = new Set([
+  'KeyW',
+  'KeyS',
+  'KeyA',
+  'KeyD',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'KeyQ',
+  'KeyE',
+  'Space',
+  'KeyL',
+])
+
+type RideControls = {
+  gamepad: string | null
+  hold: (code: string, down: boolean) => void
+  toggleMount: () => void
+}
+
+function isTyping(target: EventTarget | null): boolean {
+  if (target instanceof HTMLSelectElement) return true
+  return target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox'
+}
 
 function useServer(): { state: VirtualBoardState | null; online: boolean; send: Send } {
   const [state, setState] = useState<VirtualBoardState | null>(null)
@@ -72,7 +97,7 @@ function axis(value: number | undefined): number {
   return Math.sign(value) * ((Math.abs(value) - DEADZONE) / (1 - DEADZONE))
 }
 
-function useRideInput(send: Send, state: VirtualBoardState | null): { gamepad: string | null } {
+function useRideInput(send: Send, state: VirtualBoardState | null): RideControls {
   const [gamepad, setGamepad] = useState<string | null>(null)
   const keys = useRef(new Set<string>())
   const mounted = useRef(false)
@@ -82,29 +107,44 @@ function useRideInput(send: Send, state: VirtualBoardState | null): { gamepad: s
   const latest = useRef(state)
   latest.current = state
 
+  const leftPad = state?.input.leftPad
+  const rightPad = state?.input.rightPad
   useEffect(() => {
-    mounted.current = Boolean(state?.input.leftPad && state.input.rightPad)
-  }, [state?.input.leftPad, state?.input.rightPad])
+    if (leftPad === rightPad) mounted.current = Boolean(leftPad)
+  }, [leftPad, rightPad])
+
+  const toggleMount = useCallback(() => {
+    mounted.current = !mounted.current
+  }, [])
+
+  const hold = useCallback((code: string, down: boolean) => {
+    if (down) keys.current.add(code)
+    else keys.current.delete(code)
+  }, [])
 
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement)
-        return
+      if (isTyping(event.target) || !RIDE_KEYS.has(event.code)) return
+      event.preventDefault()
       keys.current.add(event.code)
-      if (event.code === 'Space') {
-        event.preventDefault()
-        mounted.current = !mounted.current
-      }
+      if (event.repeat) return
+      if (event.code === 'Space') toggleMount()
       if (event.code === 'KeyL') send({ type: 'drop-link' })
     }
-    const up = (event: KeyboardEvent) => keys.current.delete(event.code)
+    const up = (event: KeyboardEvent) => {
+      keys.current.delete(event.code)
+      if (!isTyping(event.target) && RIDE_KEYS.has(event.code)) event.preventDefault()
+    }
+    const release = () => keys.current.clear()
     addEventListener('keydown', down)
     addEventListener('keyup', up)
+    addEventListener('blur', release)
     return () => {
       removeEventListener('keydown', down)
       removeEventListener('keyup', up)
+      removeEventListener('blur', release)
     }
-  }, [send])
+  }, [send, toggleMount])
 
   useEffect(() => {
     let frame = 0
@@ -135,7 +175,7 @@ function useRideInput(send: Send, state: VirtualBoardState | null): { gamepad: s
           left: lifted.current.left || button(4),
           right: lifted.current.right || button(5),
         }
-        if (edge(0)) mounted.current = !mounted.current
+        if (edge(0)) toggleMount()
         if (edge(1)) send({ type: 'drop-link' })
         if (edge(3))
           send({
@@ -165,9 +205,97 @@ function useRideInput(send: Send, state: VirtualBoardState | null): { gamepad: s
     }
     frame = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(frame)
-  }, [send])
+  }, [send, toggleMount])
 
-  return { gamepad }
+  return { gamepad, hold, toggleMount }
+}
+
+function HoldButton(props: {
+  code: string
+  label: string
+  title: string
+  active: boolean
+  hold: RideControls['hold']
+}) {
+  const { code, hold } = props
+  const release = () => hold(code, false)
+  return (
+    <button
+      className={`hold ${props.active ? 'active' : ''}`}
+      title={props.title}
+      onMouseDown={(event) => event.preventDefault()}
+      onPointerDown={(event) => {
+        event.currentTarget.setPointerCapture(event.pointerId)
+        hold(code, true)
+      }}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+    >
+      {props.label}
+    </button>
+  )
+}
+
+function ridePrompt(state: VirtualBoardState, mounted: boolean): string {
+  const { ride } = state
+  if (!mounted) return 'No rider on the board. Step on with Space or the button, then hold W.'
+  if (ride.state === 8 || ride.state === 9)
+    return 'Footpad fault: you stepped off at speed. Step off and on again to re-engage.'
+  if (Math.abs(ride.speedKmh) < 1)
+    return 'Engaged. Hold W or ▲ to ride, S or ▼ to brake, A/D or ◀ ▶ to carve.'
+  if (ride.state === 2) return 'Tiltback: duty is past 80%. Ease off.'
+  return 'Riding. Q/E lift a heel, L drops the link, Space steps off.'
+}
+
+function DrivePad({ state, controls }: { state: VirtualBoardState; controls: RideControls }) {
+  const { input } = state
+  const mounted = input.leftPad && input.rightPad
+  const { hold } = controls
+  return (
+    <div className="drive">
+      <button
+        className={`mount ${mounted ? 'on' : ''}`}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={controls.toggleMount}
+      >
+        {mounted ? 'Step off' : 'Step on'} <kbd>Space</kbd>
+      </button>
+      <div className="dpad">
+        <span />
+        <HoldButton
+          code="KeyW"
+          label="▲"
+          title="Accelerate (W)"
+          active={input.throttle > 0}
+          hold={hold}
+        />
+        <span />
+        <HoldButton
+          code="KeyA"
+          label="◀"
+          title="Carve left (A)"
+          active={input.carve < 0}
+          hold={hold}
+        />
+        <HoldButton
+          code="KeyS"
+          label="▼"
+          title="Brake (S)"
+          active={input.throttle < 0}
+          hold={hold}
+        />
+        <HoldButton
+          code="KeyD"
+          label="▶"
+          title="Carve right (D)"
+          active={input.carve > 0}
+          hold={hold}
+        />
+      </div>
+      <p className="prompt">{ridePrompt(state, mounted)}</p>
+    </div>
+  )
 }
 
 function Slider(props: {
@@ -276,7 +404,15 @@ function Cells(props: { voltages: number[]; weakCell: number | null }) {
   )
 }
 
-function RidePanel({ state, send }: { state: VirtualBoardState; send: Send }) {
+function RidePanel({
+  state,
+  send,
+  controls,
+}: {
+  state: VirtualBoardState
+  send: Send
+  controls: RideControls
+}) {
   const { ride, settings, input } = state
   const setSettings = (next: Partial<RideSettings>) => send({ type: 'settings', settings: next })
   const tempTone = (value: number, warn: number, bad: number) =>
@@ -309,6 +445,7 @@ function RidePanel({ state, send }: { state: VirtualBoardState; send: Send }) {
           </span>
         )}
       </div>
+      <DrivePad state={state} controls={controls} />
       <Board pitchDeg={ride.pitchDeg} rollDeg={ride.rollDeg} speedKmh={ride.speedKmh} />
       <div className="stats">
         <Stat
@@ -662,7 +799,8 @@ function ConnectBar({ state }: { state: VirtualBoardState }) {
 
 function App() {
   const { state, online, send } = useServer()
-  const { gamepad } = useRideInput(send, state)
+  const controls = useRideInput(send, state)
+  const { gamepad } = controls
   if (!state) return <main className="loading">Connecting to the virtual board…</main>
   return (
     <main>
@@ -687,7 +825,7 @@ function App() {
           : 'W/S throttle, A/D carve, Space mount, Q/E lift heel, L drop link. Plug in a gamepad and press a button.'}
       </p>
       <div className="grid">
-        <RidePanel state={state} send={send} />
+        <RidePanel state={state} send={send} controls={controls} />
         <div className="column">
           <LinkPanel state={state} send={send} />
           <ScenariosPanel state={state} send={send} />
