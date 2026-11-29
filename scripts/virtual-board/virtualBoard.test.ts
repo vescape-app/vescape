@@ -202,6 +202,18 @@ describe('ride model', () => {
     expect(ride.mounted).toBe(false)
   })
 
+  test('ten minutes of hard stop-and-go riding stays below alert temperatures', () => {
+    const ride = new RideModel(profile)
+    Object.assign(ride.input, { leftPad: true, rightPad: true })
+    for (let second = 0; second < 600; second++) {
+      const phase = second % 12
+      ride.input.throttle = phase < 7 ? 1 : phase < 10 ? -1 : 0
+      rideFor(1, ride)
+    }
+    expect(ride.snapshot().mosfetTempC).toBeLessThan(60)
+    expect(ride.snapshot().motorTempC).toBeLessThan(75)
+  })
+
   test('the BMS reports no charger on the charge port', () => {
     const chargePortV = new DataView(new RideModel(profile).bms().buffer).getInt32(5) / 1e6
     expect(chargePortV).toBe(0)

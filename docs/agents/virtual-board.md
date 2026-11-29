@@ -68,6 +68,10 @@ Scenarios are one-click presets for these: flaky link, drop and refuse, out of r
 each config-write mode, overheat (heat ×25), weak cell, rough road. A refused or out-of-range connect answers
 GATT status 133; a dropped link answers status 8, so the app takes the same branches as with BLE.
 
+The Overrides panel's Cool down button drops controller and motor temperature to ambient without
+touching anything else. Heating is tuned so ten minutes of hard stop-and-go riding stays below alert
+temperatures; use the overheat scenario or the heat multiplier to reach them.
+
 The Overrides panel also moves the IMU. Bumps add smooth random pitch and roll that reach full size
 at 3 m/s and vanish at a standstill; IMU noise adds jitter on every sample. Both go into pitch,
 balance pitch and roll, never into the ride's own fault logic. Fixed pitch and roll overrides

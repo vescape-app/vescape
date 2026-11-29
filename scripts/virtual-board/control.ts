@@ -10,6 +10,7 @@ export type Control =
   | { type: 'overrides'; overrides: Partial<RideOverrides> }
   | { type: 'faults'; faults: Partial<Faults> }
   | { type: 'drop-link' }
+  | { type: 'cool-down' }
   | { type: 'mode'; mode: 'live' | 'replay' }
   | { type: 'soc'; soc: number }
   | { type: 'origin'; latitude: number; longitude: number }
@@ -119,6 +120,9 @@ export function applyControl(control: Control, board: VirtualBoard, ride: RideMo
     }
     case 'drop-link':
       board.dropLink()
+      return
+    case 'cool-down':
+      ride.coolDown()
       return
     case 'mode':
       if (control.mode === 'replay') ride.startReplay()

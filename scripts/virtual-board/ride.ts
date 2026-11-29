@@ -170,8 +170,8 @@ export class RideModel {
   private motorCurrentA = 0
   private batteryCurrentA = 0
   private soc = START_SOC
-  private mosfetTempC: number
-  private motorTempC: number
+  private mosfetTempC = 0
+  private motorTempC = 0
   private distanceM = 0
   private headingDeg = 0
   private latitude: number
@@ -195,8 +195,7 @@ export class RideModel {
     this.settings = this.defaultSettings()
     this.cellOffsetsMv = seedCellOffsetsMv(this.settings.cells)
     this.odometerBaseM = this.template[3] >= 2 ? readFloat32Auto(this.template, 35) : 0
-    this.mosfetTempC = this.settings.ambientC
-    this.motorTempC = this.settings.ambientC
+    this.coolDown()
     const origin = profile.fixes[0]
     this.latitude = origin?.latitude ?? 51.1079
     this.longitude = origin?.longitude ?? 17.0385
@@ -219,6 +218,10 @@ export class RideModel {
     this.motorCurrentA = 0
     this.batteryCurrentA = 0
     this.soc = START_SOC
+    this.coolDown()
+  }
+
+  coolDown(): void {
     this.mosfetTempC = this.settings.ambientC
     this.motorTempC = this.settings.ambientC
   }
@@ -349,9 +352,9 @@ export class RideModel {
     const current2 = this.motorCurrentA * this.motorCurrentA
     const airflow = 1 + Math.abs(this.speedMps) / 10
     this.mosfetTempC +=
-      (current2 * 0.00044 * heat - (this.mosfetTempC - ambient) * 0.01 * airflow) * dtS
+      (current2 * 0.0001 * heat - (this.mosfetTempC - ambient) * 0.01 * airflow) * dtS
     this.motorTempC +=
-      (current2 * 0.000113 * heat - (this.motorTempC - ambient) * 0.0017 * airflow) * dtS
+      (current2 * 0.00003 * heat - (this.motorTempC - ambient) * 0.0017 * airflow) * dtS
   }
 
   private stepAttitude(accel: number, dtS: number): void {

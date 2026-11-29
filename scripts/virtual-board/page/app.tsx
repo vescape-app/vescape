@@ -730,7 +730,15 @@ function OverridesPanel({ state, send }: { state: VirtualBoardState; send: Send 
   const set = (overrides: Partial<RideOverrides>) => send({ type: 'overrides', overrides })
   return (
     <section className="panel">
-      <h2>Overrides</h2>
+      <header>
+        <h2>Overrides</h2>
+        <button
+          title="Drop controller and motor temperature to ambient"
+          onClick={() => send({ type: 'cool-down' })}
+        >
+          Cool down
+        </button>
+      </header>
       <Slider
         label="controller temp +"
         value={o.mosfetTempOffsetC}
