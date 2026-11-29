@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import type { Control, VirtualBoardState } from '../control.ts'
+import type { AndroidPhone, Control, VirtualBoardState } from '../control.ts'
 import type { RideInput } from '../ride.ts'
 
 export type Send = (control: Control) => void
@@ -203,8 +203,15 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
   return { gamepad, hold, toggleMount, reset }
 }
 
-export async function launchApp(target: 'android' | 'ios'): Promise<string> {
-  const response = await fetch(`/api/launch/${target}`, { method: 'POST' })
+export async function listAndroidPhones(): Promise<AndroidPhone[]> {
+  const response = await fetch('/api/android-phones')
+  if (!response.ok) throw new Error(`phone list answered ${response.status}`)
+  return (await response.json()) as AndroidPhone[]
+}
+
+export async function launchApp(target: 'android' | 'ios', serial?: string): Promise<string> {
+  const query = serial ? `?serial=${encodeURIComponent(serial)}` : ''
+  const response = await fetch(`/api/launch/${target}${query}`, { method: 'POST' })
   const body = (await response.json().catch(() => ({}))) as { launched?: string[]; error?: string }
   if (!response.ok) throw new Error(body.error ?? `launch answered ${response.status}`)
   return `opened on ${body.launched?.join(', ')}`

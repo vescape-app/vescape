@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 
 import type { ConfigWriteMode, Faults } from '../board.ts'
-import type { ScenarioName, VirtualBoardState } from '../control.ts'
+import type { AndroidPhone, ScenarioName, VirtualBoardState } from '../control.ts'
 import type { RideOverrides, RideSettings } from '../ride.ts'
 import { RUN_STATE_NAMES, clamp } from '../ride.ts'
-import { copyAppLink, launchApp, type RideControls, type Send } from './session.ts'
+import {
+  copyAppLink,
+  launchApp,
+  listAndroidPhones,
+  type RideControls,
+  type Send,
+} from './session.ts'
 
 function cleanText(value: string | null | undefined, fallback = '—'): string {
   if (!value) return fallback
@@ -201,10 +207,21 @@ export function ConnectPopover(props: {
   const { state, online } = props
   const [status, setStatus] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
+  const [phones, setPhones] = useState<AndroidPhone[] | null>(null)
 
-  const launch = (target: 'android' | 'ios') => {
-    setStatus(`Launching ${target}…`)
-    launchApp(target).then(setStatus, (error) => setStatus(String(error)))
+  const refreshPhones = () => {
+    setPhones(null)
+    listAndroidPhones().then(setPhones, (error) => {
+      setPhones([])
+      setStatus(String(error))
+    })
+  }
+
+  useEffect(refreshPhones, [])
+
+  const launch = (target: 'android' | 'ios', phone?: AndroidPhone) => {
+    setStatus(`Launching ${phone?.name ?? target}…`)
+    launchApp(target, phone?.serial).then(setStatus, (error) => setStatus(String(error)))
   }
 
   const copyLink = () =>
@@ -257,15 +274,42 @@ export function ConnectPopover(props: {
           <b>{state.recording}</b>
         </div>
       </div>
+      <div className="vb-phone-list">
+        <div className="vb-phone-head">
+          <span>Android (adb)</span>
+          <button
+            type="button"
+            className="vb-btn vb-btn-small"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={refreshPhones}
+          >
+            Refresh
+          </button>
+        </div>
+        {phones == null && <div className="vb-phone-empty">Looking for phones…</div>}
+        {phones?.length === 0 && <div className="vb-phone-empty">No phone attached</div>}
+        {phones?.map((phone) => (
+          <button
+            key={phone.serial}
+            type="button"
+            className="vb-btn vb-phone"
+            disabled={!phone.app}
+            title={phone.serial}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void launch('android', phone)}
+          >
+            <b>{phone.name}</b>
+            <span className={phone.app && !phone.debuggable ? 'vb-c-warn' : 'vb-c-muted'}>
+              {!phone.app
+                ? 'no Vescape app'
+                : phone.debuggable
+                  ? phone.app
+                  : `${phone.app} · not a debug build`}
+            </span>
+          </button>
+        ))}
+      </div>
       <div className="vb-action-row">
-        <button
-          type="button"
-          className="vb-btn vb-btn-accent"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => void launch('android')}
-        >
-          Connect Android (adb)
-        </button>
         <button
           type="button"
           className="vb-btn"

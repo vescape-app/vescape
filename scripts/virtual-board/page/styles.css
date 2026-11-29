@@ -871,6 +871,50 @@ kbd {
   border-color: var(--ok);
 }
 
+.vb-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+  border-color: var(--border);
+}
+
+.vb-btn-small {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
+.vb-phone-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vb-phone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.vb-phone-empty {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.vb-phone {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+}
+
+.vb-phone span {
+  font-size: 11px;
+}
+
 .vb-btn-accent {
   background: rgba(61, 220, 151, 0.16);
   border-color: rgba(61, 220, 151, 0.5);

@@ -13,8 +13,10 @@ bun run virtual --recording <name>   # identity, config and telemetry shape from
 bun run virtual --lan                # bind 0.0.0.0 for a phone on Wi-Fi
 ```
 
-Open the printed control page. **Connect Android (adb)** runs `adb reverse` and opens the app link
-on every connected phone (watches are skipped). **Connect iOS Simulator** runs `simctl openurl`.
+Open the printed control page. The connect popover lists every adb phone (watches are skipped) with
+its installed Vescape app and flags builds that are not debuggable; clicking a phone runs
+`adb reverse` and opens the app link on that phone only. `virtual:cli launch android` still opens it
+on every phone. **Connect iOS Simulator** runs `simctl openurl`.
 **Copy app link** gives the `vescape://dev/virtual-board?url=…&token=…` link for any other device.
 
 The app must be a debug build already attached to Metro. A fresh install opens the dev launcher,

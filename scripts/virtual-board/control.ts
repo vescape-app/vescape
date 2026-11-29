@@ -34,6 +34,13 @@ export const SCENARIOS = {
 
 export type ScenarioName = keyof typeof SCENARIOS
 
+export interface AndroidPhone {
+  serial: string
+  name: string
+  app: string | null
+  debuggable: boolean
+}
+
 export interface VirtualBoardState {
   recording: string
   hardware: BoardHardware

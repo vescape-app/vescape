@@ -6,7 +6,7 @@ import page from './page/index.html'
 import type { AppMessage, AppPort } from './board.ts'
 import { BOARD_COMMANDS, runLine } from './commands.ts'
 import { VirtualBoard, seededRandom } from './board.ts'
-import type { Control, VirtualBoardState } from './control.ts'
+import type { AndroidPhone, Control, VirtualBoardState } from './control.ts'
 import { SCENARIOS, applyControl } from './control.ts'
 import { loadRecording } from './profile.ts'
 import { RideModel } from './ride.ts'
@@ -78,7 +78,7 @@ function state(): VirtualBoardState {
   }
 }
 
-async function launchAndroid(): Promise<string[]> {
+async function listAndroidPhones(): Promise<AndroidPhone[]> {
   const listed = await $`adb devices`.quiet().nothrow().text()
   const serials = listed
     .split('\n')
@@ -86,25 +86,41 @@ async function launchAndroid(): Promise<string[]> {
     .map((line) => line.split('\t'))
     .filter(([, status]) => status?.trim() === 'device')
     .map(([serial]) => serial)
-  if (serials.length === 0) throw new Error('No adb device connected')
+  const phones = await Promise.all(
+    serials.map(async (serial): Promise<AndroidPhone | null> => {
+      const shell = (command: string) =>
+        $`adb -s ${serial} shell ${command}`.quiet().nothrow().text()
+      if ((await shell('getprop ro.build.characteristics')).includes('watch')) return null
+      const packages = (await shell('pm list packages app.vescape')).split('\n')
+      const app =
+        ANDROID_PACKAGES.find((name) =>
+          packages.some((line) => line.trim() === `package:${name}`),
+        ) ?? null
+      const debuggable =
+        app != null &&
+        (await $`adb -s ${serial} shell run-as ${app} true`.quiet().nothrow()).exitCode === 0
+      const avd = serial.startsWith('emulator-')
+        ? (await $`adb -s ${serial} emu avd name`.quiet().nothrow().text()).split('\n')[0].trim()
+        : ''
+      const name = avd || (await shell('getprop ro.product.model')).trim() || serial
+      return { serial, name, app, debuggable }
+    }),
+  )
+  return phones.filter((phone) => phone != null)
+}
+
+async function launchAndroid(serial: string | null): Promise<string[]> {
+  const phones = (await listAndroidPhones()).filter(
+    (phone) => serial == null || phone.serial === serial,
+  )
+  if (phones.length === 0)
+    throw new Error(serial ? `No phone ${serial}` : 'No adb device connected')
   const launched: string[] = []
-  for (const serial of serials) {
-    const characteristics = await $`adb -s ${serial} shell getprop ro.build.characteristics`
-      .quiet()
-      .nothrow()
-      .text()
-    if (characteristics.includes('watch')) continue
-    await $`adb -s ${serial} reverse tcp:${port} tcp:${port}`.quiet()
-    const packages = await $`adb -s ${serial} shell pm list packages app.vescape`
-      .quiet()
-      .nothrow()
-      .text()
-    const target = ANDROID_PACKAGES.find((name) =>
-      packages.split('\n').some((line) => line.trim() === `package:${name}`),
-    )
-    if (!target) continue
-    await $`adb -s ${serial} shell am start -a android.intent.action.VIEW -d ${`'${links().local}'`} ${target}`.quiet()
-    launched.push(`${serial} (${target})`)
+  for (const phone of phones) {
+    if (!phone.app) continue
+    await $`adb -s ${phone.serial} reverse tcp:${port} tcp:${port}`.quiet()
+    await $`adb -s ${phone.serial} shell am start -a android.intent.action.VIEW -d ${`'${links().local}'`} ${phone.app}`.quiet()
+    launched.push(`${phone.name} (${phone.app})`)
   }
   if (launched.length === 0) throw new Error('No Vescape app installed on the connected devices')
   return launched
@@ -155,13 +171,17 @@ const server = Bun.serve({
       if (!Number.isFinite(sinceMs)) return badRequest('sinceMs must be a number')
       return Response.json(board.trafficSince(sinceMs))
     },
+    '/api/android-phones': async () => Response.json(await listAndroidPhones()),
     '/api/launch/:target': {
       POST: async (req) => {
         const { target } = req.params
         if (target !== 'android' && target !== 'ios') return badRequest('target: android or ios')
         try {
           return Response.json({
-            launched: target === 'ios' ? await launchIos() : await launchAndroid(),
+            launched:
+              target === 'ios'
+                ? await launchIos()
+                : await launchAndroid(new URL(req.url).searchParams.get('serial')),
           })
         } catch (error) {
           return Response.json(
