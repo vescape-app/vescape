@@ -56,7 +56,7 @@ export function CustomRailPickerContent({
                 railId={option.railId}
                 railColorId={railColorId}
                 size={60}
-                rollDegrees={0}
+                simple
               />
               <Text style={styles.name}>{option.name}</Text>
               {option.railId === railId ? (

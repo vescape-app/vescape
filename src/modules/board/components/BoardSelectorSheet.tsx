@@ -190,7 +190,7 @@ function BoardIcon({ board }: { board: Board }) {
         railId={board.personalization?.railId}
         railColorId={board.personalization?.railColorId}
         size={64}
-        rollDegrees={0}
+        simple
       />
     </View>
   )
