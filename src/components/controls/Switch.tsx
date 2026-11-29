@@ -233,6 +233,7 @@ const styles = StyleSheet.create({
     height: HEIGHT,
     borderRadius: HEIGHT / 2,
     borderWidth: BORDER,
+    borderStyle: 'solid',
     padding: PAD,
     justifyContent: 'center',
   },
