@@ -6,6 +6,7 @@ final class BoardSession {
   private(set) var isActive = true
   private(set) var linkIntegrity: LinkIntegrity = .unknown
   private(set) var linkIntegrityProbeStarted = false
+  private(set) var linkIntegrityCheckId = 0
   private var observations = LinkIdentity(linkVersion: LinkIdentity.currentLinkVersion)
 
   init(id: Int64) {
@@ -18,6 +19,20 @@ final class BoardSession {
 
   func startLinkIntegrityCheck(expected: LinkIdentity) -> LinkIntegrity {
     linkIntegrity = .checking
+    return linkIntegrity
+  }
+
+  func restartLinkIntegrityCheck(expected: LinkIdentity, previous: LinkIntegrity) -> LinkIntegrity {
+    linkIntegrityProbeStarted = false
+    linkIntegrityCheckId += 1
+    observations = LinkIdentity(linkVersion: LinkIdentity.currentLinkVersion)
+    if previous == .outdated || previous == .mismatched {
+      linkIntegrity = previous
+    } else if !expected.isComplete {
+      linkIntegrity = .outdated
+    } else {
+      linkIntegrity = .checking
+    }
     return linkIntegrity
   }
 

@@ -183,6 +183,30 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
     }
   }
 
+  func testReconnectRechecksATrustedLink() {
+    let session = BoardSession(id: 1)
+    session.startLinkIntegrityCheck(expected: complete)
+    XCTAssertTrue(session.claimLinkIntegrityProbe())
+    session.observeFirmware(expected: complete, firmware: "FW 6.05")
+    session.observeRefloat(expected: complete, refloatVersion: "Refloat 3.0.7")
+    XCTAssertEqual(.trusted, session.observeBms(expected: complete))
+
+    XCTAssertEqual(.checking, session.restartLinkIntegrityCheck(expected: complete, previous: .trusted))
+    XCTAssertTrue(session.claimLinkIntegrityProbe())
+    XCTAssertEqual(.checking, session.observeFirmware(expected: complete, firmware: "FW 6.05"))
+    XCTAssertEqual(.mismatched, session.markBmsMissing(expected: complete))
+  }
+
+  func testReconnectKeepsASettledFailure() {
+    let session = BoardSession(id: 1)
+    var incomplete = complete
+    incomplete.firmware = nil
+
+    XCTAssertEqual(.mismatched, session.restartLinkIntegrityCheck(expected: complete, previous: .mismatched))
+    XCTAssertEqual(.outdated, session.restartLinkIntegrityCheck(expected: complete, previous: .outdated))
+    XCTAssertEqual(.outdated, session.restartLinkIntegrityCheck(expected: incomplete, previous: .trusted))
+  }
+
   func testLegacyCompatibilityStillRequiresAllFactsAndConsistentBaseVersion() {
     var expected = complete
     expected.refloatVersion = "Refloat 1.2"

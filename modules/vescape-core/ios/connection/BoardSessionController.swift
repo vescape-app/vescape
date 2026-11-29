@@ -1714,7 +1714,9 @@ internal final class BoardSessionController: VescGattListener {
     motorConfigRequested = false
 
     sessionSequence += 1
-    session = BoardSession(id: sessionSequence)
+    let nextSession = BoardSession(id: sessionSequence)
+    session = nextSession
+    updateLinkIntegrity(nextSession.restartLinkIntegrityCheck(expected: config.linkIdentity(), previous: lastEmittedLinkIntegrity))
     reconnecting = true
     boardError = nil
     lastTelemetryAt = nil
@@ -2179,6 +2181,7 @@ internal final class BoardSessionController: VescGattListener {
   private func startLinkIntegrityProbe(session: BoardSession) {
     guard session === self.session, session.isActive, session.linkIntegrity == .checking, let config else { return }
     guard session.claimLinkIntegrityProbe() else { return }
+    let checkId = session.linkIntegrityCheckId
     sendPayloadWithRetry(config.transport.frame([UInt8(COMM_FW_VERSION)]), session: session)
     sendPayloadWithRetry(RefloatConfigProtocol.buildGetInfo(transport: config.transport), session: session)
     if config.hasBms == true {
@@ -2187,7 +2190,7 @@ internal final class BoardSessionController: VescGattListener {
         delayMs: Int64(linkIntegrityBmsTimeoutSeconds * 1000),
         isCurrent: { [weak self] in $0 === self?.session }
       ) { [weak self] session in
-        guard let self, let config = self.config else { return }
+        guard let self, let config = self.config, session.linkIntegrityCheckId == checkId else { return }
         self.updateLinkIntegrity(session.markBmsMissing(expected: config.linkIdentity()))
       }
     }
@@ -2196,7 +2199,7 @@ internal final class BoardSessionController: VescGattListener {
       delayMs: Int64(linkIntegrityCheckTimeoutSeconds * 1000),
       isCurrent: { [weak self] in $0 === self?.session }
     ) { [weak self] session in
-      guard let self else { return }
+      guard let self, session.linkIntegrityCheckId == checkId else { return }
       self.updateLinkIntegrity(session.markCheckTimedOut())
     }
   }

@@ -601,6 +601,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             boardConfigReadScheduled = false
             motorConfigValues = motorConfigValues?.demotedToLastKnown()
             motorConfigRequested = false
+            updateLinkIntegrity(session.restartLinkIntegrityCheck(cfg.linkIdentity(), lastEmittedLinkIntegrity))
             boardError = reason
             transitionBoardPhase(
                 next = BoardPhase.Reconnecting,
@@ -2036,15 +2037,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val config = boardConfig ?: return
         val transport = currentBoardTransport() ?: return
         if (!session.claimLinkIntegrityProbe()) return
+        val checkId = session.linkIntegrityCheckId
         sendPayloadWithRetry(transport.frame(byteArrayOf(COMM_FW_VERSION.toByte())), session)
         sendPayloadWithRetry(RefloatConfigProtocol.buildGetInfo(transport), session)
         if (config.hasBms == true) {
             scheduler.postDelayedForSession(session, LINK_INTEGRITY_BMS_TIMEOUT_MS, ::isCurrentBoardSession) {
-                updateLinkIntegrity(session.markBmsMissing(config.linkIdentity()))
+                if (session.linkIntegrityCheckId == checkId) updateLinkIntegrity(session.markBmsMissing(config.linkIdentity()))
             }
         }
         scheduler.postDelayedForSession(session, LINK_INTEGRITY_CHECK_TIMEOUT_MS, ::isCurrentBoardSession) {
-            updateLinkIntegrity(session.markCheckTimedOut())
+            if (session.linkIntegrityCheckId == checkId) updateLinkIntegrity(session.markCheckTimedOut())
         }
     }
 

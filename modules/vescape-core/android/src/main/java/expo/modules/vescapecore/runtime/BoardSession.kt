@@ -12,6 +12,9 @@ class BoardSession(val id: Long) {
     @Volatile
     var linkIntegrityProbeStarted: Boolean = false
         private set
+    @Volatile
+    var linkIntegrityCheckId: Int = 0
+        private set
 
     fun invalidate() {
         isActive = false
@@ -19,6 +22,18 @@ class BoardSession(val id: Long) {
 
     fun startLinkIntegrityCheck(expected: LinkIdentity): LinkIntegrity {
         linkIntegrity = LinkIntegrity.Checking
+        return linkIntegrity
+    }
+
+    fun restartLinkIntegrityCheck(expected: LinkIdentity, previous: LinkIntegrity): LinkIntegrity {
+        linkIntegrityProbeStarted = false
+        linkIntegrityCheckId += 1
+        observations = LinkIdentity(linkVersion = LinkIdentity.CURRENT_LINK_VERSION)
+        linkIntegrity = when {
+            previous == LinkIntegrity.Outdated || previous == LinkIntegrity.Mismatched -> previous
+            !expected.isComplete -> LinkIntegrity.Outdated
+            else -> LinkIntegrity.Checking
+        }
         return linkIntegrity
     }
 
