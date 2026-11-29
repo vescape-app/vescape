@@ -1,12 +1,4 @@
-import {
-  useCallback,
-  useDeferredValue,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -186,7 +178,6 @@ export default function BoardConfigScreen() {
   const { temperatureUnit } = useUserPreferences()
 
   const [activeTab, setActiveTab] = useState<string | null>(null)
-  const [visitedTabIds, setVisitedTabIds] = useState<string[]>([])
   const [expandedTabs, setExpandedTabs] = useState<Set<string>>(() => new Set())
   const [query, setQuery] = useState('')
   const [optionsOpen, setOptionsOpen] = useState(false)
@@ -211,7 +202,6 @@ export default function BoardConfigScreen() {
     setPendingChanges({})
     setReviewOpen(false)
     setApplyError(null)
-    setVisitedTabIds([])
   }, [boardId, schemaHash, refloatCapturedAtMs])
 
   const handleOpenHistory = useCallback(() => {
@@ -255,27 +245,8 @@ export default function BoardConfigScreen() {
     [displaySchemaTabs, fallbackTabs],
   )
   const resolvedActiveTabId = resolveActiveTabId(activeTab, pillTabs)
-  const deferredActiveTabId = useDeferredValue(resolvedActiveTabId)
   const scrollProgress = useSharedValue(0)
-
-  useEffect(() => {
-    setVisitedTabIds((prev) =>
-      prev.includes(deferredActiveTabId) ? prev : [...prev, deferredActiveTabId],
-    )
-    const activeIndex = pillTabs.findIndex((tab) => tab.id === deferredActiveTabId)
-    if (activeIndex < 0) return
-    const neighbors = [pillTabs[activeIndex - 1]?.id, pillTabs[activeIndex + 1]?.id].filter(
-      (id): id is string => Boolean(id),
-    )
-    if (neighbors.length === 0) return
-    const frame = requestAnimationFrame(() => {
-      setVisitedTabIds((prev) => {
-        const missing = neighbors.filter((id) => !prev.includes(id))
-        return missing.length > 0 ? [...prev, ...missing] : prev
-      })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [deferredActiveTabId, pillTabs])
+  const pagerResetKey = `${boardId ?? ''}:${schemaHash ?? ''}:${refloatCapturedAtMs ?? ''}`
 
   const fieldLabels = useMemo(
     () => collectFieldLabels(schemaTabs, fallbackTabs),
@@ -386,54 +357,66 @@ export default function BoardConfigScreen() {
     }
   }, [boardId, canEdit, pendingChanges, refloat?.schemaHash, xmlTransfer])
 
-  const renderReadOnlyGroup = (group: BoardConfigGroup, titleIcon?: Icon) => (
-    <BoardConfigSection
-      key={`${group.source}-${group.title}`}
-      variant="card"
-      showFreshness={false}
-      showDescriptions={searching || resolvedActiveTabId === 'quick'}
-      boardId={boardId}
-      title={group.title}
-      titleIcon={titleIcon}
-      rows={group.rows}
-      values={group.source === 'refloat' ? refloat : motor}
-      error={group.source === 'refloat' ? refloatError : motorError}
-      empty={`No saved ${group.source === 'motor' ? 'motor ' : ''}config. Connect this board to read it.`}
-    />
+  const renderReadOnlyGroup = useCallback(
+    (group: BoardConfigGroup, titleIcon?: Icon, showDescriptions = false) => (
+      <BoardConfigSection
+        key={`${group.source}-${group.title}`}
+        variant="card"
+        showFreshness={false}
+        showDescriptions={showDescriptions}
+        boardId={boardId}
+        title={group.title}
+        titleIcon={titleIcon}
+        rows={group.rows}
+        values={group.source === 'refloat' ? refloat : motor}
+        error={group.source === 'refloat' ? refloatError : motorError}
+        empty={`No saved ${group.source === 'motor' ? 'motor ' : ''}config. Connect this board to read it.`}
+      />
+    ),
+    [boardId, motor, motorError, refloat, refloatError],
   )
 
-  const renderMotorGroupsWithCollapse = (groups: BoardConfigGroup[], tabKey: string) => {
-    const { primary, advanced, advancedCount } = splitConfigGroups(groups)
-    const expanded = expandedTabs.has(tabKey)
-    return (
-      <View key={tabKey} style={styles.groups}>
-        {primary.map((group) => renderReadOnlyGroup(group))}
-        {advancedCount > 0 ? (
-          <>
-            <Button
-              label={expanded ? 'Show fewer options' : `Show ${advancedCount} more options`}
-              variant="secondary"
-              icon={expanded ? CaretUpIcon : CaretDownIcon}
-              testID="board-config-more-options"
-              onPress={() =>
-                setExpandedTabs((current) => {
-                  const next = new Set(current)
-                  if (next.has(tabKey)) next.delete(tabKey)
-                  else next.add(tabKey)
-                  return next
-                })
-              }
-            />
-            {expanded ? (
-              <View style={styles.groups}>
-                {advanced.map((group) => renderReadOnlyGroup(group))}
-              </View>
-            ) : null}
-          </>
-        ) : null}
-      </View>
-    )
-  }
+  const renderSearchReadOnlyGroup = useCallback(
+    (group: BoardConfigGroup, titleIcon?: Icon) => renderReadOnlyGroup(group, titleIcon, true),
+    [renderReadOnlyGroup],
+  )
+
+  const renderMotorGroupsWithCollapse = useCallback(
+    (groups: BoardConfigGroup[], tabKey: string) => {
+      const { primary, advanced, advancedCount } = splitConfigGroups(groups)
+      const expanded = expandedTabs.has(tabKey)
+      const showDescriptions = tabKey === 'quick'
+      return (
+        <View key={tabKey} style={styles.groups}>
+          {primary.map((group) => renderReadOnlyGroup(group, undefined, showDescriptions))}
+          {advancedCount > 0 ? (
+            <>
+              <Button
+                label={expanded ? 'Show fewer options' : `Show ${advancedCount} more options`}
+                variant="secondary"
+                icon={expanded ? CaretUpIcon : CaretDownIcon}
+                testID="board-config-more-options"
+                onPress={() =>
+                  setExpandedTabs((current) => {
+                    const next = new Set(current)
+                    if (next.has(tabKey)) next.delete(tabKey)
+                    else next.add(tabKey)
+                    return next
+                  })
+                }
+              />
+              {expanded ? (
+                <View style={styles.groups}>
+                  {advanced.map((group) => renderReadOnlyGroup(group, undefined, showDescriptions))}
+                </View>
+              ) : null}
+            </>
+          ) : null}
+        </View>
+      )
+    },
+    [expandedTabs, renderReadOnlyGroup],
+  )
 
   const reviewModal = resolveReviewModalState({
     reviewOpen,
@@ -454,13 +437,6 @@ export default function BoardConfigScreen() {
     router.push({ pathname: routes.boardConfigRaw, params: { boardId } })
   }, [boardId])
 
-  const mountedTabIds = useMemo(
-    () =>
-      visitedTabIds.includes(deferredActiveTabId)
-        ? visitedTabIds
-        : [...visitedTabIds, deferredActiveTabId],
-    [visitedTabIds, deferredActiveTabId],
-  )
   const riskyPendingCount = reviewEntries.filter((entry) => entry.risk === 'risky').length
   const emptySearchMessage = resolveEmptySearchMessage(Boolean(refloat || motor), query)
 
@@ -510,7 +486,7 @@ export default function BoardConfigScreen() {
               onFieldChange={handleFieldChange}
               onResetField={handleResetField}
               onFieldInfoPress={setInfoField}
-              renderReadOnlyGroup={renderReadOnlyGroup}
+              renderReadOnlyGroup={renderSearchReadOnlyGroup}
             />
           </View>
         ) : (
@@ -522,10 +498,10 @@ export default function BoardConfigScreen() {
               onSelect={setActiveTab}
             />
             <BoardConfigActiveTabBody
+              key={pagerResetKey}
               schemaTabs={displaySchemaTabs}
               fallbackTabs={fallbackTabs}
-              activeTabId={deferredActiveTabId}
-              mountedTabIds={mountedTabIds}
+              activeTabId={resolvedActiveTabId}
               scrollProgress={scrollProgress}
               onSelectTabId={setActiveTab}
               pendingChanges={pendingChanges}

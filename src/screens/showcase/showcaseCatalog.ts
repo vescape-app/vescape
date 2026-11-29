@@ -123,6 +123,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('PrevNextSelector', ['stepper', 'arrows', 'pager']),
           item('SegmentedToggle', ['segmented control', 'tabs']),
           item('PillSelector', ['chips', 'zone pills', 'filter']),
+          item('SwipeTabPager', ['swipe', 'pager', 'tabs', 'carousel']),
           item('ExpandableCircleMenu', ['radial', 'fab', 'menu']),
         ],
       },

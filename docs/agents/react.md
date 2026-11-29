@@ -76,6 +76,10 @@ Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read eac
   - Inside a pressable row, wrap `Switch` in `<View pointerEvents="none">` so the row owns the tap.
   - Inherits `SettingsRow`'s `iconColor` (or `SwitchAccentProvider`) automatically.
 - **`RadioIndicator`** (`@/components/controls/RadioIndicator`) — one-of-several choices on a pressable row.
+- **`SwipeTabPager`** (`@/components/controls/SwipeTabPager`) — UI-thread horizontal swipe pager for tabbed views inside `PageScrollView` (or standalone with `clipOverflow`):
+  - Share one `progress = useSharedValue(0)` with `PillSelector`'s `progress` prop (`showFullLabel`) so the tab pill highlight and auto-centering scroll track the finger 1:1.
+  - Lazily mounts visited tabs (deferred inside the pager so tab highlight animations start immediately) and pre-mounts immediate neighbors (`activeIndex ± 1`) in a transition on the next frame; use React's `key` prop if the tab dataset can swap.
+  - Uses `flexGrow: 1` and defaults to `bleedHorizontal={16}` / `horizontalPadding={16}` so short tabs stay swipeable in empty space below and taller neighbor tabs aren't clipped vertically.
 
 ## High-frequency live streams
 

@@ -20,16 +20,9 @@ import Animated, {
 import { Text } from '@/components/base/Text'
 import { Dropdown, useTriggerRef } from '@/components/forms/Dropdown'
 import { theme } from '@/constants/theme'
-import {
-  useColoredAction,
-  useResolvedColor,
-  useResolvedControlColors,
-  useResolvedNeutralColors,
-  useThemeStore,
-} from '@/hooks/useTheme'
+import { useResolvedControlColors, useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
 import type { PillSelectorItemProps } from '@/components/controls/PillSelectorItem'
 import {
-  type ActiveTheme,
   PILL_SIZES,
   PillSelectorContext,
   TRANSPARENT,
@@ -37,6 +30,7 @@ import {
   usePillSelectorCtx,
 } from '@/components/controls/pillSelectorShared'
 import {
+  resolveTabHighlightColors,
   resolveTabMetrics,
   useAnimatedPillHighlight,
   useCenterActiveScroll,
@@ -97,45 +91,6 @@ function getFitContentWidth(
   return contentWidth + Math.max(0, items.length - 1) * gap + horizontalPadding + borderWidth
 }
 
-function getFullLabelHighlight(
-  children: ReactNode,
-  activeId: string,
-  gap: number,
-  contained: boolean,
-  size: 'md' | 'lg',
-) {
-  let x = contained ? 1 : 16
-  for (const child of Children.toArray(children).filter(Boolean)) {
-    if (!isValidElement<PillSelectorItemProps>(child)) {
-      x += 36 + gap
-      continue
-    }
-    const width = child.props.activeWidth ?? PILL_SIZES[size].activeWidth
-    if (child.props.id === activeId) return { x, width, color: child.props.color }
-    x += width + gap
-  }
-  return { x: contained ? 1 : 16, width: 0, color: undefined }
-}
-
-function resolveFullLabelHighlight(
-  children: ReactNode,
-  activeId: string,
-  gap: number,
-  contained: boolean,
-  size: 'md' | 'lg',
-  dynamicWidth: boolean,
-  itemLayouts: Record<string, { x: number; width: number }>,
-) {
-  const staticHighlight = getFullLabelHighlight(children, activeId, gap, contained, size)
-  if (!dynamicWidth) return staticHighlight
-  const measured = itemLayouts[activeId]
-  return {
-    x: measured?.x ?? 0,
-    width: measured?.width ?? 0,
-    color: staticHighlight.color,
-  }
-}
-
 function useItemLayouts() {
   const [itemLayouts, setItemLayouts] = useState<Record<string, { x: number; width: number }>>({})
   const onItemLayout = useCallback((id: string, x: number, width: number) => {
@@ -192,25 +147,16 @@ function buildSelectorStyles({
   }
 }
 
-function useTabColors(variant: 'control' | 'lightTabs', color: ActiveTheme | undefined) {
+function useTabTheme(variant: 'control' | 'lightTabs') {
   const neutral = useResolvedNeutralColors()
   const control = useResolvedControlColors()
   const appearance = useThemeStore((state) => state.resolvedTheme)
   const lightTabs = variant === 'lightTabs' && appearance === 'light'
-  const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
-  const highlightBackground = useResolvedColor(
-    lightTabs ? coloredBackground : (color?.bg ?? theme.palette.green.bg),
-  )
-  const highlightBorder = useResolvedColor(
-    lightTabs ? control.border : (color?.border ?? theme.palette.green.border),
-  )
   return {
     neutral,
     appearance,
     controlBorder: control.border,
     lightTabs,
-    highlightBackground,
-    highlightBorder,
   }
 }
 
@@ -239,20 +185,10 @@ export function PillSelector({
   const addRef = useTriggerRef()
   const scrollEnabled = viewportWidth > 0 && contentWidth > viewportWidth + 1
   const gap = contained ? 0 : dynamicWidth ? 4 : 8
-  const fullLabelHighlight = resolveFullLabelHighlight(
-    children,
-    activeId,
-    gap,
-    contained,
-    size,
-    dynamicWidth,
-    itemLayouts,
-  )
-  const { neutral, appearance, controlBorder, lightTabs, highlightBackground, highlightBorder } =
-    useTabColors(variant, fullLabelHighlight.color)
+  const { neutral, appearance, controlBorder, lightTabs } = useTabTheme(variant)
   const tabMetrics = useMemo(
     () =>
-      progress && showFullLabel
+      showFullLabel
         ? resolveTabMetrics({
             children,
             gap,
@@ -266,7 +202,6 @@ export function PillSelector({
           })
         : [],
     [
-      progress,
       showFullLabel,
       children,
       gap,
@@ -279,6 +214,13 @@ export function PillSelector({
       controlBorder,
     ],
   )
+  const activeMetric = tabMetrics.find((metric) => metric.id === activeId)
+  const fullLabelHighlight = activeMetric
+    ? { x: activeMetric.x, width: activeMetric.width }
+    : { x: contained ? 1 : 16, width: 0 }
+  const highlightColors = activeMetric
+    ? { background: activeMetric.background, border: activeMetric.border }
+    : resolveTabHighlightColors(undefined, lightTabs, appearance, controlBorder)
   const metricsSV = useSharedValue<PillTabMetric[]>(tabMetrics)
 
   useEffect(() => {
@@ -287,7 +229,7 @@ export function PillSelector({
 
   const highlightStyle = useAnimatedPillHighlight(
     fullLabelHighlight,
-    { background: highlightBackground, border: highlightBorder },
+    highlightColors,
     reducedMotion,
     progress,
     metricsSV,

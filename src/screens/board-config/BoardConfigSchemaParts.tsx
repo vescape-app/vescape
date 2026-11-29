@@ -15,6 +15,7 @@ import { IconButton } from '@/components/base/IconButton'
 import { Placeholder } from '@/components/base/Placeholder'
 import { Text } from '@/components/base/Text'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
+import { SwipeTabPager } from '@/components/controls/SwipeTabPager'
 import { InfoModal } from '@/components/modals/InfoModal'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -36,7 +37,6 @@ import type {
 import { RECENT_TAB_ID } from '@/modules/board/lib/recentBoardConfigFields'
 import type { ResolvedBoardConfigField } from '@/modules/board/lib/refloatFieldOverlay'
 import type { searchBoardConfig } from '@/modules/board/lib/searchBoardConfig'
-import { BoardConfigPager } from '@/screens/board-config/BoardConfigPager'
 
 export function BoardConfigHeaderActions({
   optionsAnchorRef,
@@ -392,7 +392,6 @@ export function BoardConfigActiveTabBody({
   schemaTabs,
   fallbackTabs,
   activeTabId,
-  mountedTabIds,
   scrollProgress,
   onSelectTabId,
   pendingChanges,
@@ -407,7 +406,6 @@ export function BoardConfigActiveTabBody({
   schemaTabs: ReadonlyArray<BoardConfigSchemaTab> | null
   fallbackTabs: ReadonlyArray<{ id: string; groups: BoardConfigGroup[] }> | null
   activeTabId: string
-  mountedTabIds: ReadonlyArray<string>
   scrollProgress: SharedValue<number>
   onSelectTabId: (tabId: string) => void
   pendingChanges: Record<string, number | boolean>
@@ -469,11 +467,10 @@ export function BoardConfigActiveTabBody({
   if (tabIds.length === 0) return null
 
   return (
-    <BoardConfigPager
+    <SwipeTabPager
       tabIds={tabIds}
       activeTabId={activeTabId}
-      mountedTabIds={mountedTabIds}
-      scrollProgress={scrollProgress}
+      progress={scrollProgress}
       onSelectTabId={onSelectTabId}
       renderTab={renderTab}
     />

@@ -22,13 +22,14 @@ import { resolveAdaptiveColor, theme, type ResolvedTheme } from '@/constants/the
 import { resolveColoredAction } from '@/hooks/useTheme'
 
 export interface PillTabMetric {
+  id: string
   x: number
   width: number
   background: string
   border: string
 }
 
-function resolveTabHighlightColors(
+export function resolveTabHighlightColors(
   color: ActiveTheme | undefined,
   lightTabs: boolean,
   appearance: ResolvedTheme,
@@ -81,7 +82,7 @@ export function resolveTabMetrics({
       appearance,
       controlBorder,
     )
-    metrics.push({ x, width, background, border })
+    metrics.push({ id: child.props.id, x, width, background, border })
     staticX += staticWidth + gap
   }
   return metrics
