@@ -90,6 +90,7 @@ final class AlertEngineTests: XCTestCase {
       adc1: adc1,
       adc2: 0.0,
       odometer: nil,
+      totalOdometer: nil,
       tempMosfet: tempMosfet,
       tempMotor: tempMotor,
       avgLatency: nil,

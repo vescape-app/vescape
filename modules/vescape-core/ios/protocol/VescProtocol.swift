@@ -5,6 +5,7 @@ private let REFLOAT_FAULT_MODE = 69
 internal let COMM_FW_VERSION = 0
 internal let COMM_FORWARD_CAN = 34
 internal let COMM_CUSTOM_APP_DATA = 36
+internal let COMM_GET_VALUES_SETUP_SELECTIVE = 51
 internal let COMM_BMS_GET_VALUES = 96
 internal let COMM_GET_MCCONF = 14
 internal let COMM_GET_CUSTOM_CONFIG_XML = 92
@@ -31,6 +32,35 @@ internal let REFLOAT_LIGHTS_CONTROL_LEGACY = 202
 internal let REMOTE_TILT_CENTER = 128
 
 private let vescFaultsTerminalCommand = "faults"
+private let setupSelectiveOdometerMask: UInt32 = 1 << 20
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `buildOdometerSetupSelectiveCommand`
+internal func buildOdometerSetupSelectiveCommand(transport: BoardTransport) -> [UInt8] {
+  transport.frame([
+    UInt8(COMM_GET_VALUES_SETUP_SELECTIVE),
+    UInt8((setupSelectiveOdometerMask >> 24) & 0xff),
+    UInt8((setupSelectiveOdometerMask >> 16) & 0xff),
+    UInt8((setupSelectiveOdometerMask >> 8) & 0xff),
+    UInt8(setupSelectiveOdometerMask & 0xff),
+  ])
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `parseSetupSelectiveOdometer`
+internal func parseSetupSelectiveOdometer(_ payload: [UInt8]) -> Double? {
+  let start: Int
+  if payload.count >= 9 && Int(payload[0]) == COMM_GET_VALUES_SETUP_SELECTIVE {
+    start = 0
+  } else if payload.count >= 11 &&
+    Int(payload[0]) == COMM_FORWARD_CAN &&
+    Int(payload[2]) == COMM_GET_VALUES_SETUP_SELECTIVE
+  {
+    start = 2
+  } else {
+    return nil
+  }
+  guard uint32(payload, start + 1) == setupSelectiveOdometerMask else { return nil }
+  return Double(uint32(payload, start + 5))
+}
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `buildFaultsTerminalCommand`
 internal func buildFaultsTerminalCommand(_ transport: BoardTransport) -> [UInt8] {
@@ -423,6 +453,7 @@ internal struct RefloatTelemetry {
   let adc1: Double
   let adc2: Double
   let odometer: Double?
+  let totalOdometer: Double?
   let tempMosfet: Double?
   let tempMotor: Double?
   let avgLatency: Int?
@@ -447,6 +478,7 @@ internal struct RefloatTelemetry {
       "adc1": adc1,
       "adc2": adc2,
       "odometer": odometer,
+      "totalOdometer": totalOdometer,
       "tempMosfet": tempMosfet,
       "tempMotor": tempMotor,
       "avgLatency": avgLatency,
@@ -487,6 +519,7 @@ internal func parseRefloatGetAllData(
       adc1: 0.0,
       adc2: 0.0,
       odometer: nil,
+      totalOdometer: nil,
       tempMosfet: nil,
       tempMotor: nil,
       avgLatency: avgLatency,
@@ -497,6 +530,7 @@ internal func parseRefloatGetAllData(
   if payload.count < 34 { return nil }
 
   let hasExtended = mode >= 2 && payload.count >= 42
+  let hasEnergy = mode >= 3 && payload.count >= 46
   let dutyRaw = Int(payload[33]) - 128
   let dutyCycle = abs(dutyRaw) <= 1 ? 0.0 : Double(dutyRaw) / 100.0
   return RefloatTelemetry(
@@ -517,6 +551,7 @@ internal func parseRefloatGetAllData(
     adc1: Double(payload[12]) / 50.0,
     adc2: Double(payload[13]) / 50.0,
     odometer: hasExtended ? float32Auto(payload, 35) : nil,
+    totalOdometer: hasEnergy ? Double(uint32(payload, 42)) : nil,
     tempMosfet: hasExtended ? Double(payload[39]) / 2.0 : nil,
     tempMotor: hasExtended ? Double(payload[40]) / 2.0 : nil,
     avgLatency: avgLatency,
@@ -676,9 +711,12 @@ private func int16(_ bytes: [UInt8], _ offset: Int) -> Int {
 }
 
 private func int32(_ bytes: [UInt8], _ offset: Int) -> Int {
-  let raw = (UInt32(bytes[offset]) << 24) | (UInt32(bytes[offset + 1]) << 16)
+  return Int(Int32(bitPattern: uint32(bytes, offset)))
+}
+
+private func uint32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
+  return (UInt32(bytes[offset]) << 24) | (UInt32(bytes[offset + 1]) << 16)
     | (UInt32(bytes[offset + 2]) << 8) | UInt32(bytes[offset + 3])
-  return Int(Int32(bitPattern: raw))
 }
 
 private func float32Auto(_ bytes: [UInt8], _ offset: Int) -> Double {

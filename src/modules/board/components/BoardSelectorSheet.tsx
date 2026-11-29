@@ -1,6 +1,4 @@
-import { useEffect } from 'react'
 import { Pressable, StyleSheet, View, type TextStyle } from 'react-native'
-import { useSharedValue } from 'react-native-reanimated'
 import {
   ClockIcon,
   EngineIcon,
@@ -15,7 +13,6 @@ import {
 } from 'phosphor-react-native'
 import type { BoardWarningSeverity } from 'vescape-core'
 
-import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { Placeholder } from '@/components/base/Placeholder'
@@ -32,7 +29,7 @@ import { railColorOption } from '@/modules/board/lib/railColor'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
-import { OdometerCounter } from '@/modules/board/components/OdometerCounter'
+import { OdometerCounter, SavedOdometerCounter } from '@/modules/board/components/OdometerCounter'
 
 export interface BoardSelectorLink {
   count: number
@@ -82,12 +79,6 @@ function MetaItem({
 
 function boardAccent(board: Board): ThemeColor {
   return railColorOption(board.personalization?.railColorId).value
-}
-
-function SavedOdometerCounter({ meters }: { meters: number }) {
-  const value = useSharedValue<number | null>(meters)
-  useEffect(() => value.set(meters), [meters, value])
-  return <OdometerCounter meters={value} />
 }
 
 function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean }) {
@@ -226,7 +217,14 @@ export function BoardSelectorContent({
     <>
       {active && (
         <View style={[styles.activeBlock, cardSurface]}>
-          <View style={[styles.row, styles.activeRow]}>
+          <Pressable
+            style={({ pressed }) => [styles.row, styles.activeRow, pressed && styles.rowPressed]}
+            onPress={() => onEditBoard(active.id)}
+            android_ripple={interaction.ripple}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${active.name}`}
+            testID="board-edit-button"
+          >
             <BoardIcon board={active} />
             <View style={styles.rowInfo}>
               <Text style={styles.boardNameActive} numberOfLines={1}>
@@ -234,14 +232,8 @@ export function BoardSelectorContent({
               </Text>
               <ActiveMeta board={active} live={activeBoardLive} />
             </View>
-            <IconButton
-              icon={PencilSimpleIcon}
-              onPress={() => onEditBoard(active.id)}
-              accessibilityLabel={`Edit ${active.name}`}
-              testID="board-edit-button"
-              style={styles.editButton}
-            />
-          </View>
+            <PencilSimpleIcon size={18} color={theme.neutral.textMuted} weight="duotone" />
+          </Pressable>
           <LinksStrip
             links={[
               ...(warnings
@@ -391,9 +383,6 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 14,
     gap: 12,
-  },
-  editButton: {
-    alignSelf: 'flex-start',
   },
   rowPressed: {
     backgroundColor: interaction.pressedBg,

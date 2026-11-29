@@ -13,6 +13,8 @@ import type { BoardLink } from 'vescape-core'
 
 import { BoardNameField } from '@/modules/board/components/BoardNameField'
 import { BoardSettingRow } from '@/modules/board/components/BoardSettingRow'
+import { OdometerCounter, SavedOdometerCounter } from '@/modules/board/components/OdometerCounter'
+import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
 import { Button } from '@/components/base/Button'
 import { IconHero } from '@/components/settings/IconHero'
 import { AnimatedBoardPreview } from '@/modules/board/components/add-board-wizard/AnimatedBoardPreview'
@@ -30,6 +32,8 @@ interface EditBoardSettingsProps {
   railColorId?: string
   nameSaving?: boolean
   onSaveName: (name: string) => Promise<void> | void
+  odometerMeters?: number | null
+  odometerLive?: boolean
   link: BoardLink | null
   linkSaving?: boolean
   keepMissingBatteryConfig: boolean
@@ -57,6 +61,8 @@ export function EditBoardSettings({
   railColorId,
   nameSaving = false,
   onSaveName,
+  odometerMeters = null,
+  odometerLive = false,
   link,
   linkSaving = false,
   keepMissingBatteryConfig,
@@ -102,6 +108,11 @@ export function EditBoardSettings({
         }
       >
         <BoardNameField name={name} saving={nameSaving} onSave={onSaveName} />
+        {odometerLive ? (
+          <OdometerCounter meters={liveTelemetryRuntime.values.odometerM} />
+        ) : odometerMeters != null ? (
+          <SavedOdometerCounter meters={odometerMeters} />
+        ) : null}
       </IconHero>
 
       <View ref={batteryAnchorRef} collapsable={false}>

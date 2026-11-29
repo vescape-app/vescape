@@ -10,45 +10,49 @@ Source: [`lukash/refloat`](https://github.com/lukash/refloat) `src/main.c` → `
 [FORWARD_CAN=0x22] [canId] [CUSTOM_APP_DATA=0x24] [magic=101] [GET_ALLDATA=10] [mode]
 ```
 
-Modes: `1` = RT data only, `2` += odometer + temps, `3` += energy counters, `4` += charging.
-We use mode 2. Mode 4 (`charging.current` / `charging.voltage` at bytes 55–58) and `state_compat = 14` (`CHARGING`) were tested and reverted: on boards whose wall charger wires directly to the battery pack bypassing the VESC (such as ADV2), both mode 4 fields always read `0.0` and stationary plugged-in boards report `FAULT_STARTUP` (11). Reliable charging detection needs either BMS CAN charging telemetry or a dedicated charge-detect pin wired to the VESC.
+Modes: `1` = RT data only, `2` += trip distance since boot + temps, `3` += persistent board odometer + energy counters, `4` += charging.
+We use mode 3. Mode 4 (`charging.current` / `charging.voltage` at bytes 55–58) and `state_compat = 14` (`CHARGING`) were tested and reverted: on boards whose wall charger wires directly to the battery pack bypassing the VESC (such as ADV2), both mode 4 fields always read `0.0` and stationary plugged-in boards report `FAULT_STARTUP` (11). Reliable charging detection needs either BMS CAN charging telemetry or a dedicated charge-detect pin wired to the VESC.
 
-## Response payload layout (mode = 2, normal — no fault)
+## Response payload layout (mode = 3, normal — no fault)
 
 Outer VESC frame is stripped by the time the payload reaches the JS handler.
 
-| Offset | Size | Encoding      | Field                                                       |
-| ------ | ---- | ------------- | ----------------------------------------------------------- |
-| 0      | 1    | —             | `0x24` (CUSTOM_APP_DATA cmd byte)                           |
-| 1      | 1    | —             | `101` (Refloat magic)                                       |
-| 2      | 1    | —             | `10` (GET_ALLDATA)                                          |
-| 3      | 1    | uint8         | mode (=2), **or `69`** if fault active                      |
-| 4–5    | 2    | int16 ÷ 10    | balance_current (A)                                         |
-| 6–7    | 2    | int16 ÷ 10    | balance_pitch (°)                                           |
-| 8–9    | 2    | int16 ÷ 10    | roll (°)                                                    |
-| 10     | 1    | uint8         | state: `bits[3:0]` = state_compat, `bits[7:4]` = sat_compat |
-| 11     | 1    | uint8         | switch state (footpad + handtest + beep flags)              |
-| 12     | 1    | uint8 ÷ 50    | adc1 (~0..1)                                                |
-| 13     | 1    | uint8 ÷ 50    | adc2 (~0..1)                                                |
-| 14     | 1    | (x−128) ÷ 5   | setpoint (°)                                                |
-| 15     | 1    | (x−128) ÷ 5   | atr.setpoint                                                |
-| 16     | 1    | (x−128) ÷ 5   | brake_tilt.setpoint                                         |
-| 17     | 1    | (x−128) ÷ 5   | torque_tilt.setpoint                                        |
-| 18     | 1    | (x−128) ÷ 5   | turn_tilt.setpoint                                          |
-| 19     | 1    | (x−128) ÷ 5   | remote.setpoint                                             |
-| 20–21  | 2    | int16 ÷ 10    | pitch (°)                                                   |
-| 22     | 1    | (x−128)       | booster current (A)                                         |
-| 23–24  | 2    | int16 ÷ 10    | battery_voltage (V)                                         |
-| 25–26  | 2    | int16         | erpm                                                        |
-| 27–28  | 2    | int16 ÷ 10    | speed in m/s → multiply × 3.6 for km/h                      |
-| 29–30  | 2    | int16 ÷ 10    | motor_current (A)                                           |
-| 31–32  | 2    | int16 ÷ 10    | battery_current (A)                                         |
-| 33     | 1    | (x−128) ÷ 100 | duty_cycle (−1..1)                                          |
-| 34     | 1    | uint8 ÷ 3     | foc_id (A); `222` = unavailable                             |
-| 35–38  | 4    | float32_auto  | odometer absolute (metres) — **mode ≥ 2**                   |
-| 39     | 1    | uint8 ÷ 2     | mosfet_temp (°C) — mode ≥ 2                                 |
-| 40     | 1    | uint8 ÷ 2     | motor_temp (°C) — mode ≥ 2                                  |
-| 41     | 1    | —             | reserved (0) — mode ≥ 2                                     |
+| Offset | Size | Encoding       | Field                                                                           |
+| ------ | ---- | -------------- | ------------------------------------------------------------------------------- |
+| 0      | 1    | —              | `0x24` (CUSTOM_APP_DATA cmd byte)                                               |
+| 1      | 1    | —              | `101` (Refloat magic)                                                           |
+| 2      | 1    | —              | `10` (GET_ALLDATA)                                                              |
+| 3      | 1    | uint8          | mode (=2), **or `69`** if fault active                                          |
+| 4–5    | 2    | int16 ÷ 10     | balance_current (A)                                                             |
+| 6–7    | 2    | int16 ÷ 10     | balance_pitch (°)                                                               |
+| 8–9    | 2    | int16 ÷ 10     | roll (°)                                                                        |
+| 10     | 1    | uint8          | state: `bits[3:0]` = state_compat, `bits[7:4]` = sat_compat                     |
+| 11     | 1    | uint8          | switch state (footpad + handtest + beep flags)                                  |
+| 12     | 1    | uint8 ÷ 50     | adc1 (~0..1)                                                                    |
+| 13     | 1    | uint8 ÷ 50     | adc2 (~0..1)                                                                    |
+| 14     | 1    | (x−128) ÷ 5    | setpoint (°)                                                                    |
+| 15     | 1    | (x−128) ÷ 5    | atr.setpoint                                                                    |
+| 16     | 1    | (x−128) ÷ 5    | brake_tilt.setpoint                                                             |
+| 17     | 1    | (x−128) ÷ 5    | torque_tilt.setpoint                                                            |
+| 18     | 1    | (x−128) ÷ 5    | turn_tilt.setpoint                                                              |
+| 19     | 1    | (x−128) ÷ 5    | remote.setpoint                                                                 |
+| 20–21  | 2    | int16 ÷ 10     | pitch (°)                                                                       |
+| 22     | 1    | (x−128)        | booster current (A)                                                             |
+| 23–24  | 2    | int16 ÷ 10     | battery_voltage (V)                                                             |
+| 25–26  | 2    | int16          | erpm                                                                            |
+| 27–28  | 2    | int16 ÷ 10     | speed in m/s → multiply × 3.6 for km/h                                          |
+| 29–30  | 2    | int16 ÷ 10     | motor_current (A)                                                               |
+| 31–32  | 2    | int16 ÷ 10     | battery_current (A)                                                             |
+| 33     | 1    | (x−128) ÷ 100  | duty_cycle (−1..1)                                                              |
+| 34     | 1    | uint8 ÷ 3      | foc_id (A); `222` = unavailable                                                 |
+| 35–38  | 4    | float32_auto   | trip distance since boot (`mc_get_distance_abs()`, metres) — **mode ≥ 2**       |
+| 39     | 1    | uint8 ÷ 2      | mosfet_temp (°C) — mode ≥ 2                                                     |
+| 40     | 1    | uint8 ÷ 2      | motor_temp (°C) — mode ≥ 2                                                      |
+| 41     | 1    | —              | reserved (0) — mode ≥ 2                                                         |
+| 42–45  | 4    | uint32         | persistent lifetime board odometer (`mc_get_odometer()`, metres) — **mode ≥ 3** |
+| 46–54  | 9    | float16×4 + u8 | energy counters (Ah, Ah charged, Wh, Wh charged) + battery level — mode ≥ 3     |
+
+If a controller/package does not return `mode ≥ 3` bytes, native falls back to standard VESC `COMM_GET_VALUES_SETUP_SELECTIVE` (`0x33`, mask `1 << 20`) to read `mc_interface_get_odometer()`.
 
 ## Fault response
 

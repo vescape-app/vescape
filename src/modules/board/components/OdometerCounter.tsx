@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
@@ -126,6 +126,12 @@ export function OdometerCounter({ meters }: { meters: SharedValue<number | null>
       <Text style={styles.unit}>{rideDistanceUnit(distanceUnit)}</Text>
     </View>
   )
+}
+
+export function SavedOdometerCounter({ meters }: { meters: number }) {
+  const value = useSharedValue<number | null>(meters)
+  useEffect(() => value.set(meters), [meters, value])
+  return <OdometerCounter meters={value} />
 }
 
 const styles = StyleSheet.create({

@@ -148,6 +148,7 @@ function makeTelemetry(): TelemetryEvent {
     adc1: 1.2,
     adc2: 1.1,
     odometer: 1234,
+    totalOdometer: 3_124_500,
     tempMosfet: 36,
     tempMotor: 33,
     avgLatency: 18,

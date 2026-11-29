@@ -128,7 +128,7 @@ internal class PollingLoop(
                 COMM_CUSTOM_APP_DATA.toByte(),
                 REFLOAT_MAGIC.toByte(),
                 REFLOAT_GET_ALLDATA.toByte(),
-                2,
+                3,
             ),
         )
 

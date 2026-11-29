@@ -248,11 +248,60 @@ class VescProtocolTest {
     assertEquals(-44.28, telemetry.speed, 0.001)
     assertEquals(0.5, telemetry.dutyCycle, 0.001)
     assertEquals(1.0, telemetry.odometer!!, 0.001)
+    assertNull(telemetry.totalOdometer)
     assertEquals(40.0, telemetry.tempMosfet!!, 0.001)
     assertEquals(50.0, telemetry.tempMotor!!, 0.001)
     assertEquals(42, telemetry.avgLatency)
     assertEquals(1234L, telemetry.lastPacketAt)
     assertNull(telemetry.location)
+  }
+
+  @Test
+  fun parsesMode3PersistentTotalOdometerAndKeepsTripDistance() {
+    val payload = ByteArray(55)
+    payload[0] = COMM_CUSTOM_APP_DATA.toByte()
+    payload[1] = REFLOAT_MAGIC.toByte()
+    payload[2] = REFLOAT_GET_ALLDATA.toByte()
+    payload[3] = 3
+    putInt32(payload, 35, 0x3f800000)
+    putInt32(payload, 42, 3_124_500)
+
+    val telemetry = parseRefloatGetAllData(payload, avgLatency = 10, packetAt = 5678L, location = null)!!
+
+    assertEquals(1.0, telemetry.odometer!!, 0.001)
+    assertEquals(3_124_500.0, telemetry.totalOdometer!!, 0.001)
+  }
+
+  @Test
+  fun buildsAndParsesSetupSelectiveOdometerDirectAndCan() {
+    assertArrayEquals(
+      byteArrayOf(51, 0x00, 0x10, 0x00, 0x00),
+      buildOdometerSetupSelectiveCommand(BoardTransport.Direct),
+    )
+    assertArrayEquals(
+      byteArrayOf(COMM_FORWARD_CAN.toByte(), 25, 51, 0x00, 0x10, 0x00, 0x00),
+      buildOdometerSetupSelectiveCommand(BoardTransport.Can(25)),
+    )
+
+    val direct = ByteArray(9)
+    direct[0] = COMM_GET_VALUES_SETUP_SELECTIVE.toByte()
+    putInt32(direct, 1, 1 shl 20)
+    putInt32(direct, 5, 3_210_987)
+    assertEquals(3_210_987.0, parseSetupSelectiveOdometer(direct)!!, 0.001)
+
+    val canWrapped = ByteArray(11)
+    canWrapped[0] = COMM_FORWARD_CAN.toByte()
+    canWrapped[1] = 25
+    canWrapped[2] = COMM_GET_VALUES_SETUP_SELECTIVE.toByte()
+    putInt32(canWrapped, 3, 1 shl 20)
+    putInt32(canWrapped, 7, 3_210_987)
+    assertEquals(3_210_987.0, parseSetupSelectiveOdometer(canWrapped)!!, 0.001)
+
+    val wrongMask = ByteArray(9)
+    wrongMask[0] = COMM_GET_VALUES_SETUP_SELECTIVE.toByte()
+    putInt32(wrongMask, 1, 1 shl 19)
+    putInt32(wrongMask, 5, 3_210_987)
+    assertNull(parseSetupSelectiveOdometer(wrongMask))
   }
 
   @Test

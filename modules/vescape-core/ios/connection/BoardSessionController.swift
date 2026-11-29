@@ -340,6 +340,10 @@ internal final class BoardSessionController: VescGattListener {
   private var latestBatteryVoltage: Double?
   private var lastBatteryPersistedAt: Int64 = 0
   private var lastOdometerPersistedAt: Int64 = 0
+  private var fallbackTotalOdometerM: Double?
+  private var lastOdometerFallbackPollAt: Int64 = 0
+  // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `ODOMETER_FALLBACK_POLL_MS`
+  private let odometerFallbackPollMs: Int64 = 2_000
 
   init(
     appData: AppDataRepository = .shared,
@@ -1486,7 +1490,10 @@ internal final class BoardSessionController: VescGattListener {
     stopGroundClearanceTilt()
     remoteInput.reset()
     persistLastBattery(percent: latestBatterySoc, voltage: latestBatteryVoltage, now: nowMs(), force: true)
-    persistLastOdometer(meters: latestTelemetry?.odometer, now: nowMs(), force: true)
+    persistLastOdometer(meters: latestTelemetry?.totalOdometer ?? fallbackTotalOdometerM, now: nowMs(), force: true)
+    lastOdometerPersistedAt = 0
+    fallbackTotalOdometerM = nil
+    lastOdometerFallbackPollAt = 0
     latestBatterySoc = nil
     latestTelemetry = nil
     latestBatteryVoltage = nil
@@ -1886,12 +1893,16 @@ internal final class BoardSessionController: VescGattListener {
       handleFwVersion(payload)
     case COMM_BMS_GET_VALUES:
       handleBms(payload)
+    case COMM_GET_VALUES_SETUP_SELECTIVE:
+      handleSetupSelectiveOdometer(payload)
     case COMM_FORWARD_CAN where payload.count >= 5 && Int(payload[2]) == COMM_CUSTOM_APP_DATA:
       if let lights = parseLightsControlResponse(payload, transport: config?.transport) {
         onBoardLightsEcho(lights)
       }
     case COMM_FORWARD_CAN where payload.count >= 3 && Int(payload[2]) == COMM_BMS_GET_VALUES:
       handleBms(Array(payload[2...]))
+    case COMM_FORWARD_CAN where payload.count >= 3 && Int(payload[2]) == COMM_GET_VALUES_SETUP_SELECTIVE:
+      handleSetupSelectiveOdometer(Array(payload[2...]))
     case COMM_FORWARD_CAN where payload.count >= 3 && Int(payload[2]) == COMM_FW_VERSION:
       handleFwVersion(Array(payload[2...]))
     case COMM_GET_MCCONF:
@@ -1928,10 +1939,43 @@ internal final class BoardSessionController: VescGattListener {
       return
     }
     onRefloatNormalFrame()
-    emitTelemetry(telemetry)
+    if telemetry.totalOdometer == nil {
+      pollOdometerFallbackIfNeeded(session: session, now: now)
+    }
+    let effectiveTelemetry: RefloatTelemetry
+    if telemetry.totalOdometer == nil, let fallbackTotalOdometerM {
+      effectiveTelemetry = RefloatTelemetry(
+        hasFault: telemetry.hasFault,
+        faultCode: telemetry.faultCode,
+        pitch: telemetry.pitch,
+        roll: telemetry.roll,
+        balancePitch: telemetry.balancePitch,
+        balanceCurrent: telemetry.balanceCurrent,
+        speed: telemetry.speed,
+        batteryVoltage: telemetry.batteryVoltage,
+        motorCurrent: telemetry.motorCurrent,
+        batteryCurrent: telemetry.batteryCurrent,
+        erpm: telemetry.erpm,
+        dutyCycle: telemetry.dutyCycle,
+        state: telemetry.state,
+        switchState: telemetry.switchState,
+        adc1: telemetry.adc1,
+        adc2: telemetry.adc2,
+        odometer: telemetry.odometer,
+        totalOdometer: fallbackTotalOdometerM,
+        tempMosfet: telemetry.tempMosfet,
+        tempMotor: telemetry.tempMotor,
+        avgLatency: telemetry.avgLatency,
+        pullRateHz: telemetry.pullRateHz,
+        lastPacketAt: telemetry.lastPacketAt
+      )
+    } else {
+      effectiveTelemetry = telemetry
+    }
+    emitTelemetry(effectiveTelemetry)
     if let config {
       configController.onRideState(
-        BoardRideState(state: telemetry.state, switchState: telemetry.switchState, receivedAtMs: telemetry.lastPacketAt),
+        BoardRideState(state: effectiveTelemetry.state, switchState: effectiveTelemetry.switchState, receivedAtMs: effectiveTelemetry.lastPacketAt),
         connection: configConnection(config)
       )
     }
@@ -2291,7 +2335,7 @@ internal final class BoardSessionController: VescGattListener {
     latestBatteryVoltage = telemetry.batteryVoltage
     latestTelemetry = telemetry
     persistLastBattery(percent: batteryEstimate, voltage: telemetry.batteryVoltage, now: telemetry.lastPacketAt)
-    persistLastOdometer(meters: telemetry.odometer, now: telemetry.lastPacketAt)
+    persistLastOdometer(meters: telemetry.totalOdometer, now: telemetry.lastPacketAt)
     tick["generation"] = connectionSeq
     tick["remoteTilt"] = remoteTiltState()
     if let latestPreciseLocation = locationTracker.latestPreciseLocation {
@@ -2335,6 +2379,21 @@ internal final class BoardSessionController: VescGattListener {
     } catch {
       RecordingStorageFailure.report(operation: "last_battery_save", category: "write_failed", error: error)
     }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleSetupSelectiveOdometerPayload`
+  private func handleSetupSelectiveOdometer(_ payload: [UInt8]) {
+    guard let meters = parseSetupSelectiveOdometer(payload) else { return }
+    fallbackTotalOdometerM = meters
+    persistLastOdometer(meters: meters, now: nowMs())
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `pollOdometerFallbackIfNeeded`
+  private func pollOdometerFallbackIfNeeded(session: BoardSession, now: Int64) {
+    guard now - lastOdometerFallbackPollAt >= odometerFallbackPollMs else { return }
+    let transport = config?.transport ?? .direct
+    lastOdometerFallbackPollAt = now
+    _ = sendPayloadWithRetry(buildOdometerSetupSelectiveCommand(transport: transport), session: session)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `persistLastOdometer`
@@ -3013,7 +3072,7 @@ internal final class BoardSessionController: VescGattListener {
       UInt8(COMM_CUSTOM_APP_DATA),
       UInt8(REFLOAT_MAGIC),
       UInt8(REFLOAT_GET_ALLDATA),
-      2,
+      3,
     ])
   }
 

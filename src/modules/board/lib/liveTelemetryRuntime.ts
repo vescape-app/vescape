@@ -107,7 +107,7 @@ function tickScalars(telemetry: TelemetryEvent): TickScalars {
     lastPacketAt: finite(telemetry.lastPacketAt),
     avgLatencyMs: finite(telemetry.avgLatency),
     pullRateHz: finite(telemetry.pullRateHz),
-    odometerM: finite(telemetry.odometer),
+    odometerM: finite(telemetry.totalOdometer),
   }
 }
 

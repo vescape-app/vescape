@@ -197,8 +197,47 @@ final class VescProtocolTests: XCTestCase {
     XCTAssertEqual(0, COMM_FW_VERSION)
     XCTAssertEqual(34, COMM_FORWARD_CAN)
     XCTAssertEqual(36, COMM_CUSTOM_APP_DATA)
+    XCTAssertEqual(51, COMM_GET_VALUES_SETUP_SELECTIVE)
     XCTAssertEqual(62, COMM_PING_CAN)
     XCTAssertEqual(96, COMM_BMS_GET_VALUES)
+  }
+
+  func testParsesMode3PersistentTotalOdometerAndSetupSelectiveFallback() {
+    var payload = Array(repeating: UInt8(0), count: 55)
+    payload[0] = UInt8(COMM_CUSTOM_APP_DATA)
+    payload[1] = UInt8(REFLOAT_MAGIC)
+    payload[2] = UInt8(REFLOAT_GET_ALLDATA)
+    payload[3] = 3
+    payload[35] = 0x3f
+    payload[36] = 0x80
+    payload[42] = 0x00
+    payload[43] = 0x2f
+    payload[44] = 0xad
+    payload[45] = 0x14
+
+    let telemetry = parseRefloatGetAllData(payload: payload, avgLatency: 10, packetAt: 5678, pullRateHz: nil)!
+    XCTAssertEqual(1.0, telemetry.odometer!, accuracy: 0.001)
+    XCTAssertEqual(3_124_500.0, telemetry.totalOdometer!, accuracy: 0.001)
+
+    XCTAssertEqual(
+      [51, 0x00, 0x10, 0x00, 0x00],
+      buildOdometerSetupSelectiveCommand(transport: .direct)
+    )
+    XCTAssertEqual(
+      [UInt8(COMM_FORWARD_CAN), 25, 51, 0x00, 0x10, 0x00, 0x00],
+      buildOdometerSetupSelectiveCommand(transport: .can(25))
+    )
+    XCTAssertEqual(
+      3_124_500.0,
+      parseSetupSelectiveOdometer([51, 0x00, 0x10, 0x00, 0x00, 0x00, 0x2f, 0xad, 0x14])!,
+      accuracy: 0.001
+    )
+    XCTAssertEqual(
+      3_124_500.0,
+      parseSetupSelectiveOdometer([UInt8(COMM_FORWARD_CAN), 25, 51, 0x00, 0x10, 0x00, 0x00, 0x00, 0x2f, 0xad, 0x14])!,
+      accuracy: 0.001
+    )
+    XCTAssertNil(parseSetupSelectiveOdometer([51, 0x00, 0x08, 0x00, 0x00, 0x00, 0x2f, 0xad, 0x14]))
     XCTAssertEqual("6E400001-B5A3-F393-E0A9-E50E24DCCA9E", VescUartUUIDs.service.uuidString)
     XCTAssertEqual("6E400002-B5A3-F393-E0A9-E50E24DCCA9E", VescUartUUIDs.tx.uuidString)
     XCTAssertEqual("6E400003-B5A3-F393-E0A9-E50E24DCCA9E", VescUartUUIDs.rx.uuidString)

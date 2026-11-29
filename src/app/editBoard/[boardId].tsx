@@ -21,6 +21,7 @@ import { VescFaultsSheet } from '@/modules/board/components/VescFaultsSheet'
 import { EMPTY_FAULTS, useVescFaultsStore } from '@/modules/board/store/vescFaultsStore'
 import { useEditBoardForm } from '@/modules/board/hooks/useEditBoardForm'
 import { routes } from '@/navigation/routes'
+import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { EMPTY_WARNINGS, useBoardWarningsStore } from '@/modules/board/store/boardWarningsStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
@@ -37,6 +38,9 @@ export default function EditBoardScreen() {
   )
   const navigation = useNavigation()
   const editingBoard = boards.find((b) => b.id === boardId)
+  const odometerLive = useBleStore(
+    (s) => s.selectedBoardId === boardId && (s.status === 'connected' || s.status === 'stale'),
+  )
   const boardWarningsEnabled = useSettingsStore((s) => s.boardWarningsEnabled)
   const storedWarnings = useBoardWarningsStore((s) => s.warningsByBoard[boardId] ?? EMPTY_WARNINGS)
   const warnings = boardWarningsEnabled ? storedWarnings : EMPTY_WARNINGS
@@ -115,6 +119,8 @@ export default function EditBoardScreen() {
             railColorId={editingBoard.personalization?.railColorId}
             nameSaving={form.saving === 'info'}
             onSaveName={form.saveName}
+            odometerMeters={editingBoard.lastOdometer?.meters ?? null}
+            odometerLive={odometerLive}
             link={editingBoard.link}
             linkSaving={form.saving === 'link'}
             keepMissingBatteryConfig={form.keepMissingBatteryConfig}

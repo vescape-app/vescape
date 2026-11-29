@@ -731,6 +731,7 @@ export interface TelemetryEvent {
   adc1: number
   adc2: number
   odometer: number | null
+  totalOdometer?: number | null
   tempMosfet: number | null
   tempMotor: number | null
   avgLatency: number | null

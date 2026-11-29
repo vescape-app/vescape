@@ -13,6 +13,7 @@ import kotlin.math.pow
 internal const val COMM_FW_VERSION = 0
 internal const val COMM_FORWARD_CAN = 34
 internal const val COMM_CUSTOM_APP_DATA = 36
+internal const val COMM_GET_VALUES_SETUP_SELECTIVE = 51
 internal const val COMM_BMS_GET_VALUES = 96
 internal const val COMM_GET_MCCONF = 14
 internal const val COMM_GET_CUSTOM_CONFIG_XML = 92
@@ -36,6 +37,36 @@ internal const val REFLOAT_LIGHTS_CONTROL = 20
  */
 internal const val REFLOAT_LIGHTS_CONTROL_LEGACY = 202
 private const val REFLOAT_FAULT_MODE = 69
+private const val SETUP_SELECTIVE_ODOMETER_MASK = 1L shl 20
+
+/**
+ * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `buildOdometerSetupSelectiveCommand`
+ */
+internal fun buildOdometerSetupSelectiveCommand(transport: BoardTransport): ByteArray =
+    transport.frame(
+        byteArrayOf(
+            COMM_GET_VALUES_SETUP_SELECTIVE.toByte(),
+            ((SETUP_SELECTIVE_ODOMETER_MASK ushr 24) and 0xff).toByte(),
+            ((SETUP_SELECTIVE_ODOMETER_MASK ushr 16) and 0xff).toByte(),
+            ((SETUP_SELECTIVE_ODOMETER_MASK ushr 8) and 0xff).toByte(),
+            (SETUP_SELECTIVE_ODOMETER_MASK and 0xff).toByte(),
+        ),
+    )
+
+/**
+ * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `parseSetupSelectiveOdometer`
+ */
+internal fun parseSetupSelectiveOdometer(payload: ByteArray): Double? {
+    val start = when {
+        payload.size >= 9 && (payload[0].toInt() and 0xff) == COMM_GET_VALUES_SETUP_SELECTIVE -> 0
+        payload.size >= 11 &&
+            (payload[0].toInt() and 0xff) == COMM_FORWARD_CAN &&
+            (payload[2].toInt() and 0xff) == COMM_GET_VALUES_SETUP_SELECTIVE -> 2
+        else -> return null
+    }
+    if (uint32(payload, start + 1) != SETUP_SELECTIVE_ODOMETER_MASK) return null
+    return uint32(payload, start + 5).toDouble()
+}
 
 private const val VESC_FAULTS_TERMINAL_COMMAND = "faults"
 
@@ -367,6 +398,7 @@ internal fun parseRefloatGetAllData(
     val speed = (int16(payload, 27) / 10.0) * 3.6
     val state = payload[10].toInt() and 0xff
     val odometer = if (mode >= 2 && payload.size >= 42) float32Auto(payload, 35) else null
+    val totalOdometer = if (mode >= 3 && payload.size >= 46) uint32(payload, 42).toDouble() else null
     val dutyRaw = (payload[33].toInt() and 0xff) - 128
     val dutyCycle = if (abs(dutyRaw) <= 1) 0.0 else dutyRaw / 100.0
     return RefloatTelemetry(
@@ -387,6 +419,7 @@ internal fun parseRefloatGetAllData(
         adc1 = (payload[12].toInt() and 0xff) / 50.0,
         adc2 = (payload[13].toInt() and 0xff) / 50.0,
         odometer = odometer,
+        totalOdometer = totalOdometer,
         tempMosfet = if (mode >= 2 && payload.size >= 42) (payload[39].toInt() and 0xff) / 2.0 else null,
         tempMotor = if (mode >= 2 && payload.size >= 42) (payload[40].toInt() and 0xff) / 2.0 else null,
         avgLatency = avgLatency,
@@ -499,6 +532,10 @@ private fun int16(bytes: ByteArray, offset: Int): Int {
 
 private fun int32(bytes: ByteArray, offset: Int): Int {
     return ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int
+}
+
+private fun uint32(bytes: ByteArray, offset: Int): Long {
+    return int32(bytes, offset).toLong() and 0xffffffffL
 }
 
 private fun float32Auto(bytes: ByteArray, offset: Int): Double {
