@@ -1,4 +1,6 @@
 #pragma once
+#include <stdlib.h>
+#define time_t vfw_pkg_time_t
 #include "vesc_c_if.h"
 extern vesc_c_if *vfw_pkg_if;
 #undef VESC_IF
