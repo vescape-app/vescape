@@ -6,6 +6,7 @@ import { startServer } from '../server.ts'
 import { LUKASH_REFLOAT, VEDDERB_BLDC, manifestPairs } from './manifest.ts'
 
 const PITCH_DEG = 2.5
+const TELEMETRY_PRIME_MS = 50
 const CLIENT_TIMEOUT_MS = 15_000
 const NATIVE_ROOT = join(import.meta.dir, '../../../modules/vescape-core/ios')
 const NATIVE_SOURCES = [
@@ -62,6 +63,9 @@ async function run(): Promise<void> {
           board.ride.overrides.pitchDeg = PITCH_DEG
           board.faults.fragmentBytes = 64
           await hub.power(board, true)
+          const prime = board.backend.tick(TELEMETRY_PRIME_MS)
+          if (!prime) throw new Error('Could not prime firmware telemetry')
+          await prime
           const url = new URL('/board', server.url)
           url.protocol = 'ws:'
           url.searchParams.set('id', board.id)
@@ -79,7 +83,10 @@ async function run(): Promise<void> {
             swift.exited,
             new Response(swift.stderr).text(),
           ])
-          if (code !== 0) throw new Error(stderr.trim() || `matrix client exited ${code}`)
+          if (code !== 0) {
+            const reason = swift.signalCode ? `signal ${swift.signalCode}` : `code ${code}`
+            throw new Error(stderr.trim() || `matrix client exited with ${reason}`)
+          }
           const backend = board.status().backend
           if (backend.kind !== 'emulated') throw new Error('Expected an emulated board')
           if (backend.lastConfigWrite !== 'rejected')
