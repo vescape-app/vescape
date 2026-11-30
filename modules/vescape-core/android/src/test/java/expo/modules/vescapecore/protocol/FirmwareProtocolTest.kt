@@ -28,6 +28,8 @@ import org.junit.runners.model.MultipleFailureException
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -48,10 +50,11 @@ class FirmwareProtocolTest {
       for (index in 0 until cases.length()) {
         val pair = cases.getJSONObject(index)
         val startNs = System.nanoTime()
+        val deadlineNs = startNs + TimeUnit.SECONDS.toNanos(15)
         runCatching {
-          checkPair(client, pair)
+          checkPair(client, pair, deadlineNs)
           val seconds = (System.nanoTime() - startNs) / 1e9
-          File(pair.getString("resultPath")).writeText(seconds.toString())
+          writeResult(File(pair.getString("resultPath")), seconds)
         }.onFailure { failures += AssertionError("${pair.getString("label")}: ${it.message}", it) }
       }
     } finally {
@@ -61,8 +64,19 @@ class FirmwareProtocolTest {
     MultipleFailureException.assertEmpty(failures)
   }
 
-  private fun checkPair(client: OkHttpClient, pair: JSONObject) {
-    BoardConnection(client, pair.getString("socketUrl")).use { board ->
+  private fun writeResult(result: File, seconds: Double) {
+    val path = result.absoluteFile.toPath()
+    val temp = Files.createTempFile(path.parent, path.fileName.toString(), ".tmp")
+    try {
+      temp.toFile().writeText(seconds.toString())
+      Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+      Files.deleteIfExists(temp)
+    }
+  }
+
+  private fun checkPair(client: OkHttpClient, pair: JSONObject, deadlineNs: Long) {
+    BoardConnection(client, pair.getString("socketUrl"), deadlineNs).use { board ->
       val firmware = pair.getString("firmware")
       board.connect()
       checkHandshake(board, firmware, pair.getString("refloat"))
@@ -71,7 +85,9 @@ class FirmwareProtocolTest {
       val schema = readSchema(board)
       checkConfigWrites(board, schema)
       val stateRequest = Request.Builder().url(pair.getString("stateUrl")).build()
-      client.newCall(stateRequest).execute().use { response ->
+      val stateCall = client.newCall(stateRequest)
+      stateCall.timeout().deadlineNanoTime(deadlineNs)
+      stateCall.execute().use { response ->
         check(response.code == 200) { "Could not read Virtual Board state" }
         val state = JSONObject(checkNotNull(response.body).string())
         val backend = state.getJSONObject("board").getJSONObject("backend")
@@ -81,6 +97,7 @@ class FirmwareProtocolTest {
         }
       }
     }
+    check(deadlineNs - System.nanoTime() > 0) { "Firmware pair exceeded its 15 s deadline" }
   }
 
   private fun checkHandshake(board: BoardConnection, firmware: String, refloat: String) {
@@ -206,7 +223,11 @@ class FirmwareProtocolTest {
     is RefloatConfigProtocolResult.Failure -> error(result.message)
   }
 
-  private class BoardConnection(client: OkHttpClient, url: String) : WebSocketListener(), Closeable {
+  private class BoardConnection(
+    client: OkHttpClient,
+    url: String,
+    private val deadlineNs: Long,
+  ) : WebSocketListener(), Closeable {
     private val messages = LinkedBlockingQueue<Any>()
     private val frames = VescPacketReassembler()
     private val socket = client.newWebSocket(Request.Builder().url(url).build(), this)
@@ -261,7 +282,11 @@ class FirmwareProtocolTest {
     }
 
     private fun receive(): Any {
-      val message = checkNotNull(messages.poll(5, TimeUnit.SECONDS)) { "Timed out waiting for WebSocket data" }
+      val remainingNs = deadlineNs - System.nanoTime()
+      check(remainingNs > 0) { "Firmware pair exceeded its 15 s deadline" }
+      val message = checkNotNull(messages.poll(minOf(remainingNs, TimeUnit.SECONDS.toNanos(5)), TimeUnit.NANOSECONDS)) {
+        "Timed out waiting for WebSocket data"
+      }
       if (message is Throwable) throw message
       return message
     }

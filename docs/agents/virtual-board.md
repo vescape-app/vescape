@@ -299,7 +299,11 @@ Edit [`scripts/virtual-board/firmware/manifest.ts`](../../scripts/virtual-board/
 
 ### Firmware protocol tests
 
-`bun run test:fw-protocol` starts one local Virtual Hub on an ephemeral port. The
+`bun run test:fw-protocol` runs on macOS because the C firmware is compiled for the host.
+The Kotlin lane requires a generated `android/` directory. Run
+`bun x expo prebuild --platform android --no-install` to generate it.
+
+The runner starts one local Virtual Hub on an ephemeral port. The
 [Swift tests](../../modules/vescape-core/ios/protocol/FirmwareProtocolTests.swift) and
 [Kotlin tests](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/protocol/FirmwareProtocolTest.kt)
 use Vescape's native codecs over the live Board WebSocket with 64-byte fragments. Each suite checks
@@ -309,8 +313,9 @@ chunked zlib config XML and schema parsing, and config write readback and bad-si
 The summary shows each platform's result and timing for each pair. The current manifest covers
 VESC 6.02, 6.05, 6.06 and 7.00 × Refloat 1.2.3 and 1.3.1. The first run can fetch and compile
 upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gradle runs the
-Kotlin suite on the JVM. The runner invokes each once and skips SwiftPM on non-macOS. The native
-suites skip these cases during regular unit test runs.
+Kotlin suite on the JVM. Each pair has a 15 s test deadline. Each native test command
+has a 15 min timeout, configurable in milliseconds with `FW_PROTOCOL_TEST_TIMEOUT_MS`.
+The native suites skip these cases during regular unit test runs.
 
 `bun test scripts/virtual-board` runs the regular framing, Hub, fault and ride-model tests with
 fixtures and fake workers. For the lower-level real firmware worker and isolation tests, run

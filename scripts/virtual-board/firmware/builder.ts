@@ -9,6 +9,7 @@ import { generateTraps } from './gen/vesc_if_traps.ts'
 import { generate as generateConfParser } from './gen/xmlconf2c.ts'
 import { firmwareInputsHeader } from './inputs.ts'
 import type { FirmwareEntry, FirmwarePair, GitRef, PackageEntry, SourceEntry } from './manifest.ts'
+import { waitForProcessGroup } from './process-timeout.ts'
 
 export const FIRMWARE_CACHE_DIR = join(import.meta.dir, '../../../.cache/virtual-fw')
 
@@ -22,6 +23,10 @@ const META_FILE = 'meta.json'
 const CLANG_ARCH: Partial<Record<NodeJS.Architecture, string>> = { arm64: 'arm64', x64: 'x86_64' }
 const REPO_LOCK_POLL_MS = 100
 const REPO_LOCK_STALE_MS = 10 * 60_000
+const FETCH_TIMEOUT_MS = 90_000
+const FETCH_RETRY_DELAY_MS = 2_000
+const TRANSIENT_FETCH_ERROR =
+  /could not resolve host|failed to connect|timed? ?out|connection (reset|closed|refused)|network is unreachable|remote end hung up|early EOF|HTTP\/[23] stream|HTTP (?:408|429|5\d\d)|returned error: (?:408|429|5\d\d)|TLS connection was non-properly terminated/i
 
 export interface BuildOptions {
   cacheDir?: string
@@ -343,12 +348,35 @@ function resolveCommit(entry: SourceEntry, cacheDir: string, refresh: boolean): 
       $`git -C ${dir} rev-parse --verify -q ${`${local}^{commit}`}`.quiet().nothrow()
     let resolved = refresh || originMoved ? null : await verify()
     if (!resolved || resolved.exitCode !== 0) {
-      await run(['git', '-C', dir, 'fetch', '-q', '--depth', '1', 'origin', fetch])
+      await fetchRef(dir, entry.repo.url, fetch)
       resolved = await verify()
     }
     if (resolved.exitCode !== 0) throw new Error(`${entry.repo.url}: cannot resolve ${local}`)
     return resolved.stdout.toString().trim()
   })
+}
+
+async function fetchRef(dir: string, url: string, ref: string): Promise<void> {
+  for (const attempt of [1, 2]) {
+    const proc = Bun.spawn(['git', '-C', dir, 'fetch', '-q', '--depth', '1', 'origin', ref], {
+      detached: true,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+      stdout: 'ignore',
+      stderr: 'pipe',
+    })
+    const [timedOut, stderr] = await Promise.all([
+      waitForProcessGroup(proc, FETCH_TIMEOUT_MS),
+      new Response(proc.stderr).text(),
+    ])
+    if (!timedOut && proc.exitCode === 0) return
+    const reason = timedOut ? `timed out after ${FETCH_TIMEOUT_MS} ms` : stderr.trim()
+    const message = `git fetch ${url} ${ref}: ${reason || (proc.signalCode ?? proc.exitCode)}`
+    if (attempt === 2 || (!timedOut && !TRANSIENT_FETCH_ERROR.test(stderr))) {
+      throw new Error(message)
+    }
+    console.warn(`${message}; retrying in ${FETCH_RETRY_DELAY_MS} ms`)
+    await Bun.sleep(FETCH_RETRY_DELAY_MS)
+  }
 }
 
 async function withRepoLock<T>(dir: string, task: () => Promise<T>): Promise<T> {

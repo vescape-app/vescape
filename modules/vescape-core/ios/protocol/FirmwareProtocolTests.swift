@@ -23,12 +23,7 @@ private final class BoardConnection {
   private let socket: URLSessionWebSocketTask
   private let frames = VescPacketReassembler()
 
-  init(url: URL) {
-    socket = URLSession.shared.webSocketTask(with: url)
-    socket.resume()
-  }
-
-  func close() { socket.cancel(with: .normalClosure, reason: nil) }
+  init(socket: URLSessionWebSocketTask) { self.socket = socket }
 
   func connect() async throws {
     try await socket.send(.string(#"{"type":"hello","platform":"ios"}"#))
@@ -90,9 +85,20 @@ final class FirmwareProtocolTests: XCTestCase {
     try require(!cases.isEmpty, "No firmware pairs configured")
     for pair in cases {
       let start = ContinuousClock.now
+      let deadline = start.advanced(by: .seconds(15))
       do {
-        try await Self.checkPair(pair)
-        let elapsed = start.duration(to: .now).components
+        try await withThrowingTaskGroup(of: Void.self) { group in
+          group.addTask { try await Self.checkPair(pair) }
+          group.addTask {
+            try await ContinuousClock().sleep(until: deadline)
+            throw MatrixFailure("Firmware pair exceeded its 15 s deadline")
+          }
+          defer { group.cancelAll() }
+          _ = try await group.next()
+        }
+        let finished = ContinuousClock.now
+        try require(finished < deadline, "Firmware pair exceeded its 15 s deadline")
+        let elapsed = start.duration(to: finished).components
         let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
         try String(seconds).write(toFile: pair.resultPath, atomically: true, encoding: .utf8)
       } catch {
@@ -105,30 +111,29 @@ final class FirmwareProtocolTests: XCTestCase {
   }
 
   private static func checkPair(_ pair: FirmwareProtocolCase) async throws {
-    let board = BoardConnection(url: pair.socketUrl)
-    let deadline = Task {
-      try await Task.sleep(for: .seconds(15))
-      board.close()
+    let socket = URLSession.shared.webSocketTask(with: pair.socketUrl)
+    defer { socket.cancel(with: .normalClosure, reason: nil) }
+    try await withTaskCancellationHandler {
+      socket.resume()
+      let board = BoardConnection(socket: socket)
+      try await board.connect()
+      try await checkHandshake(board, firmware: pair.firmware, refloat: pair.refloat)
+      try await checkMotorConfig(board, firmware: pair.firmware)
+      try await checkTelemetry(board, pitchDeg: pair.pitchDeg)
+      let schema = try await readSchema(board)
+      try await checkConfigWrites(board, schema: schema)
+      var request = URLRequest(url: pair.stateUrl)
+      request.timeoutInterval = 5
+      let (data, response) = try await URLSession.shared.data(for: request)
+      try require((response as? HTTPURLResponse)?.statusCode == 200, "Could not read Virtual Board state")
+      let state = try JSONDecoder().decode(BoardState.self, from: data)
+      try require(
+        state.board.backend.kind == "emulated" && state.board.backend.lastConfigWrite == "rejected",
+        "Expected firmware to reject bad signature, got \(state.board.backend.lastConfigWrite ?? "nil")"
+      )
+    } onCancel: {
+      socket.cancel()
     }
-    defer {
-      deadline.cancel()
-      board.close()
-    }
-    try await board.connect()
-    try await checkHandshake(board, firmware: pair.firmware, refloat: pair.refloat)
-    try await checkMotorConfig(board, firmware: pair.firmware)
-    try await checkTelemetry(board, pitchDeg: pair.pitchDeg)
-    let schema = try await readSchema(board)
-    try await checkConfigWrites(board, schema: schema)
-    var request = URLRequest(url: pair.stateUrl)
-    request.timeoutInterval = 5
-    let (data, response) = try await URLSession.shared.data(for: request)
-    try require((response as? HTTPURLResponse)?.statusCode == 200, "Could not read Virtual Board state")
-    let state = try JSONDecoder().decode(BoardState.self, from: data)
-    try require(
-      state.board.backend.kind == "emulated" && state.board.backend.lastConfigWrite == "rejected",
-      "Expected firmware to reject bad signature, got \(state.board.backend.lastConfigWrite ?? "nil")"
-    )
   }
 
   private struct BoardState: Decodable {
