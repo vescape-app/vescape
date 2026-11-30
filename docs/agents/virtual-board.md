@@ -8,9 +8,12 @@ and is unchanged.
 ## Run it
 
 ```bash
-bun run virtual                      # 127.0.0.1:7878, replay-thor301 identity
-bun run virtual --recording <name>   # identity, config and telemetry shape from another fixture
-bun run virtual --lan                # bind 0.0.0.0 for a phone on Wi-Fi
+bun run virtual                              # 127.0.0.1:7878, one fixture board (replay-thor301)
+bun run virtual --recording <name>           # first board from another fixture
+bun run virtual --vesc 6.05 --refloat 1.3.1  # first board runs real firmware (see Firmware emulator)
+bun run virtual --topology can-bridge:98     # first board's topology
+bun run virtual --fw-list                    # print manifest pairs and cached builds, then exit
+bun run virtual --lan                        # bind 0.0.0.0 for a phone on Wi-Fi
 ```
 
 Open the printed control page. The connect popover lists every adb phone (watches are skipped) with
@@ -23,10 +26,71 @@ The app must be a debug build already attached to Metro. A fresh install opens t
 which swallows the link; attach to Metro first, then send the link again. The link replaces the
 selected **Board**'s session; pick the Board first.
 
-Each server run mints a token. `/board` and `/api/hardware` reject other tokens. Without `--lan`
+Each server run mints a token. `/board` and `/api/hardware` accept a loopback peer (adb reverse,
+the iOS Simulator) without it and reject any other peer whose token does not match. Without `--lan`
 the server listens on loopback only.
 
-## What it serves
+## Boards
+
+One server is a **Virtual Hub**: it hosts any number of boards, each with its own id (`vb:<slug>`
+from its name), name, RSSI, power, topology, ride model and backend. The page's left rail lists
+them; `+ New board` adds one, the power button switches one off and on, × removes it. The rest of
+the page drives the selected board, kept in the URL hash.
+
+- **Backend.** A fixture board answers from a recorded fixture, as below. An emulated board
+  (`--vesc`, or the page's emulated source) runs one (VESC, Refloat) pair from the firmware
+  emulator in its own worker process, fed by the ride model every tick. Firmware, Refloat and
+  config answers are the firmware's own; a config write's `accepted`/`rejected`/`truncated`
+  verdict shows in the traffic stream and the board's status. A crashed worker loses that board's
+  link (status 8) and marks it crashed; other boards keep running. Powering it back on restarts it.
+- **Topology.** `direct` answers unwrapped commands and has no CAN bus: a `FORWARD_CAN` goes
+  unanswered. `can-bridge[:<id>]` (default CAN id 98) puts a bridge in front: it answers an
+  unwrapped `PING_CAN` with the controller's id and ignores other unwrapped commands; only
+  `FORWARD_CAN` to that id reaches the controller. Fixture boards default to the fixture's
+  transport, emulated boards to `direct`.
+- **Power.** Off drops a live link (status 8), withdraws the advertisement and refuses connects
+  (status 133) until it is back on. The ride keeps running while off.
+
+The app link targets the oldest board, so the deep-link flow above reaches the first board. #733
+adds discovery through `/hub` and `/board?id=`.
+
+### Hub contract
+
+`WS /hub` is server to client JSON only; client messages are ignored. On open it sends `boards`,
+then one `advertise` per visible board, and then every change:
+
+```ts
+type HubBoard = {
+  id: string // "vb:<slug>"
+  name: string
+  rssi: number // dBm; found and advertise jitter below it by up to 8
+  powered: boolean
+  topology: string // "direct" | "can-bridge:<id>"
+  backend: 'fixture' | 'emulated'
+  firmware: string // "FW 6.05 · 60"
+  refloatVersion: string | null
+}
+type HubMessage =
+  | { type: 'boards'; boards: HubBoard[] } // after every add, remove or power change
+  | { type: 'advertise'; board: HubBoard } // board became visible: added, powered on, back in range
+  | { type: 'withdraw'; id: string; reason: 'power-off' | 'out-of-range' | 'removed' }
+```
+
+`WS /board?id=<vb:id>[&token=]` is one board's link; without `id` it is the oldest board. An
+unknown id answers 404, a non-loopback peer without the token 401. Client text frames are
+`hello{platform}`, `connect`, `disconnect`, `scan`, `stop-scan`; server text frames are `ready`,
+`lost{status, message}` (133 refused, 8 dropped), `found{rssi}` and `fix{fix}`. Binary frames both
+ways are VESC packets. Removing the board closes its sockets with code 4404.
+
+`GET /api/hardware?id=` returns that board's `deviceId` (its `vb:` id), `deviceName`,
+`transport`, `firmware`, `refloatVersion`, `hasBms` and `pollIntervalMs`.
+
+Control API: `GET /api/firmware` (manifest, cached builds, fixture recordings), `GET`/`POST
+/api/boards`, `DELETE /api/boards/:id`, `POST /api/boards/:id/power {on}`, `GET
+/api/boards/:id/state`, `POST /api/boards/:id/command {line}`, `GET
+/api/boards/:id/traffic?sinceMs=`. `:id` takes the `vb:` id or its slug.
+
+## What a fixture board serves
 
 - Identity from the chosen fixture in `shared/fixtures`: transport (direct or CAN id), firmware,
   Refloat version, config XML and values, poll interval. The app's session takes these, not the
@@ -113,7 +177,8 @@ replace the values instead and can trip pitch or roll faults.
 `bun run virtual:cli` drives a running server without the page, so an agent can set up a condition,
 act in the app, and check what the board saw. Board commands are the console's
 (`scripts/virtual-board/commands.ts` is shared); a line runs on the server through
-`POST /api/command`.
+`POST /api/boards/:id/command`. `--board <id>` picks the board for `state`, commands, `wait` and
+`traffic`; the default is the oldest.
 
 ```bash
 bun run virtual:cli help                  # every command and scenario
@@ -124,6 +189,13 @@ bun run virtual:cli wait link=linked app!=none --timeout 20s
 bun run virtual:cli wait state=RUNNING "speedKmh>=19"
 bun run virtual:cli traffic --since 10s   # frame counts, plus every rare, noted or LINK frame
 bun run virtual:cli launch android        # adb reverse and open the app link
+bun run virtual:cli list                  # id, power, topology, backend, firmware, name
+bun run virtual:cli add Old --vesc 6.02 --refloat 1.2.3 --topology can-bridge
+bun run virtual:cli add --recording replay-thor301
+bun run virtual:cli power vb:old off
+bun run virtual:cli --board vb:old "mount; ride 10"
+bun run virtual:cli rm vb:old
+bun run virtual:cli fw-list               # same as virtual --fw-list
 ```
 
 `--port` or `--url` (or `VIRTUAL_BOARD_URL`) picks the server; the default is `127.0.0.1:7878`.
@@ -158,13 +230,17 @@ bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffi
 ## Tests
 
 `bun test scripts/virtual-board` covers frame reassembly, link refusal and range, CAN-wrapped
-telemetry, each config-write mode, and the ride model's heat, switch-fault, cell-sag, reset and IMU bump behavior.
+telemetry, topology, power, each config-write mode, and the ride model's heat, switch-fault,
+cell-sag, reset and IMU bump behavior. `hub.test.ts` covers the board registry, `/hub` events,
+`/board?id=` routing and the emulated backend against a fake worker: ride inputs, config write
+verdicts, and a crash that drops one board only. `VIRTUAL_FW=1` adds a hub with real 6.02 × 1.2.3
+and 6.05 × 1.3.1 boards side by side.
 
 ## Firmware emulator
 
 `scripts/virtual-board/firmware/` runs real `vedderb/bldc` and `lukash/refloat` C on the Mac, so a
-board answers with the bytes a given firmware and Refloat release would send. The Virtual Board
-server does not use it yet; it still serves fixture bytes.
+board answers with the bytes a given firmware and Refloat release would send. Emulated boards
+(see Boards) run on it.
 
 - `manifest.ts` lists the firmware branches (`6.02`, `6.05`, `6.06`, `7.00`) and Refloat tags
   (`1.2.3`, `1.3.1`). A public vendor fork is one more entry with its own `UpstreamRepo`.

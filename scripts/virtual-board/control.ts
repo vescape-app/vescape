@@ -1,7 +1,7 @@
 import type { BoardStatus, Faults, VirtualBoard } from './board.ts'
 import { defaultFaults } from './board.ts'
 import type { BoardHardware } from './profile.ts'
-import type { RideInput, RideModel, RideOverrides, RideSettings, RideSnapshot } from './ride.ts'
+import type { RideInput, RideOverrides, RideSettings, RideSnapshot } from './ride.ts'
 import { defaultOverrides } from './ride.ts'
 
 export type Control =
@@ -42,7 +42,6 @@ export interface AndroidPhone {
 }
 
 export interface VirtualBoardState {
-  recording: string
   hardware: BoardHardware
   board: BoardStatus
   ride: RideSnapshot
@@ -53,7 +52,8 @@ export interface VirtualBoardState {
   links: { local: string; lan: string | null }
 }
 
-function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): void {
+function scenario(name: ScenarioName, board: VirtualBoard): void {
+  const { ride } = board
   Object.assign(board.faults, defaultFaults())
   Object.assign(ride.overrides, defaultOverrides())
   ride.settings.heatMultiplier = 1
@@ -110,7 +110,8 @@ function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): voi
   }
 }
 
-export function applyControl(control: Control, board: VirtualBoard, ride: RideModel): void {
+export function applyControl(control: Control, board: VirtualBoard): void {
+  const { ride } = board
   switch (control.type) {
     case 'input':
       if (control.input.throttle && ride.cruising) ride.setCruise(null)
@@ -148,7 +149,7 @@ export function applyControl(control: Control, board: VirtualBoard, ride: RideMo
       ride.setSoc(control.soc)
       return
     case 'scenario':
-      if (control.name in SCENARIOS) scenario(control.name, board, ride)
+      if (control.name in SCENARIOS) scenario(control.name, board)
       return
   }
 }

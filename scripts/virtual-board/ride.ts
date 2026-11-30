@@ -1,3 +1,4 @@
+import type { FirmwareInputs } from './firmware/inputs.ts'
 import type { BoardProfile, RecordedFix } from './profile.ts'
 import {
   COMM_BMS_GET_VALUES,
@@ -192,6 +193,11 @@ export class RideModel {
   private mosfetTempC = 0
   private motorTempC = 0
   private distanceM = 0
+  private distanceAbsM = 0
+  private ampHours = 0
+  private ampHoursCharged = 0
+  private wattHours = 0
+  private wattHoursCharged = 0
   private headingDeg = 0
   private latitude: number
   private longitude: number
@@ -374,11 +380,15 @@ export class RideModel {
     this.batteryCurrentA =
       this.motorCurrentA * clamp(Math.abs(this.dutyRatio), 0, 1) + 0.4 - this.chargeCurrentA
 
-    this.soc = clamp(
-      this.soc - (this.batteryCurrentA * dtS) / 3600 / this.settings.capacityAh,
-      0,
-      1,
-    )
+    const ampHours = (this.batteryCurrentA * dtS) / 3600
+    this.soc = clamp(this.soc - ampHours / this.settings.capacityAh, 0, 1)
+    if (ampHours >= 0) {
+      this.ampHours += ampHours
+      this.wattHours += ampHours * this.voltage
+    } else {
+      this.ampHoursCharged -= ampHours
+      this.wattHoursCharged -= ampHours * this.voltage
+    }
     this.stepThermal(dtS)
     this.stepAttitude(accel, dtS)
     this.stepImu(dtS)
@@ -443,7 +453,8 @@ export class RideModel {
     this.headingDeg =
       (this.headingDeg + turnRateDegS * dtS * Math.sign(this.speedMps || 1) + 360) % 360
     const distance = this.speedMps * dtS
-    this.distanceM += Math.abs(distance)
+    this.distanceM += distance
+    this.distanceAbsM += Math.abs(distance)
     const headingRad = (this.headingDeg * Math.PI) / 180
     this.latitude += (distance * Math.cos(headingRad)) / METERS_PER_DEG_LAT
     this.longitude +=
@@ -531,7 +542,7 @@ export class RideModel {
     putInt16(payload, 31, this.batteryCurrentA * 10)
     putUint8(payload, 33, 128 + clamp(this.dutyRatio, -1, 1) * 100)
     if (payload.length >= 42) {
-      putFloat32Auto(payload, 35, this.odometerBaseM + this.distanceM)
+      putFloat32Auto(payload, 35, this.odometerBaseM + this.distanceAbsM)
       putUint8(payload, 39, this.mosfetTempC * 2)
       putUint8(payload, 40, this.motorTempC * 2)
     }
@@ -604,6 +615,35 @@ export class RideModel {
     putUint8(payload, o++, 255)
     payload[o] = 0
     return payload
+  }
+
+  firmwareInputs(): FirmwareInputs {
+    const { pitchDeg, rollDeg, mosfetTempOffsetC, motorTempOffsetC, faultCode } = this.overrides
+    const deg = Math.PI / 180
+    return {
+      speedMs: this.speedMps,
+      erpm: (this.speedMps / (2 * Math.PI * WHEEL_RADIUS_M)) * 60 * POLE_PAIRS,
+      pitchRad: (pitchDeg ?? this.pitchDeg + this.imuPitchDeg) * deg,
+      rollRad: (rollDeg ?? this.rollDeg + this.imuRollDeg) * deg,
+      yawRad: this.headingDeg * deg,
+      inputVoltageV: this.voltage,
+      tempFetC: this.mosfetTempC + mosfetTempOffsetC,
+      tempMotorC: this.motorTempC + motorTempOffsetC,
+      motorCurrentA: this.motorCurrentA,
+      inputCurrentA: this.batteryCurrentA,
+      duty: clamp(this.dutyRatio, -1, 1),
+      adc1V: this.input.leftPad ? PAD_ADC_V : 0.2,
+      adc2V: this.input.rightPad ? PAD_ADC_V : 0.2,
+      odometerM: this.odometerBaseM + this.distanceAbsM,
+      distanceM: this.distanceM,
+      distanceAbsM: this.distanceAbsM,
+      ampHours: this.ampHours,
+      ampHoursCharged: this.ampHoursCharged,
+      wattHours: this.wattHours,
+      wattHoursCharged: this.wattHoursCharged,
+      batteryLevel: this.soc,
+      fault: faultCode ?? 0,
+    }
   }
 
   snapshot(): RideSnapshot {

@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
 
-import type { AppPort, ServerMessage } from './board.ts'
-import { LINK_LOST_STATUS, GATT_ERROR_STATUS, VirtualBoard, seededRandom } from './board.ts'
+import type { AppPort, ServerMessage, Topology } from './board.ts'
+import {
+  FixtureBackend,
+  LINK_LOST_STATUS,
+  GATT_ERROR_STATUS,
+  VirtualBoard,
+  parseTopology,
+  profileTopology,
+  seededRandom,
+} from './board.ts'
 import { BOARD_COMMANDS, runLine } from './commands.ts'
 import { SCENARIOS, applyControl, type VirtualBoardState } from './control.ts'
 import type { BoardProfile } from './profile.ts'
@@ -10,7 +18,9 @@ import {
   COMM_CUSTOM_APP_DATA,
   COMM_FORWARD_CAN,
   COMM_GET_CUSTOM_CONFIG,
+  COMM_FW_VERSION,
   COMM_GET_MCCONF,
+  COMM_PING_CAN,
   COMM_SET_CUSTOM_CONFIG,
   FrameReassembler,
   REFLOAT_GET_ALLDATA,
@@ -36,6 +46,18 @@ class FakeApp implements AppPort {
   binary(bytes: Uint8Array): void {
     this.replies.push(...this.rx.feed(bytes))
   }
+}
+
+function fixtureBoard(topology: Topology = profileTopology(profile)): VirtualBoard {
+  const ride = new RideModel(profile)
+  return new VirtualBoard({
+    id: 'vb:test',
+    name: 'Test',
+    topology,
+    backend: new FixtureBackend(profile, ride),
+    ride,
+    random: seededRandom(1),
+  })
 }
 
 function request(payload: number[]): Uint8Array {
@@ -84,13 +106,11 @@ describe('frame codec', () => {
 })
 
 describe('link', () => {
-  let ride: RideModel
   let board: VirtualBoard
   let app: FakeApp
 
   beforeEach(() => {
-    ride = new RideModel(profile)
-    board = new VirtualBoard(profile, ride, seededRandom(1))
+    board = fixtureBoard()
     app = new FakeApp()
     board.attach(app)
   })
@@ -140,6 +160,73 @@ describe('link', () => {
   })
 })
 
+describe('topology', () => {
+  async function linked(topology: Topology) {
+    const board = fixtureBoard(topology)
+    const app = new FakeApp()
+    board.attach(app)
+    board.handleText({ type: 'connect' })
+    await settle()
+    const send = (...payload: number[]) => {
+      app.replies.length = 0
+      board.handleBinary(encodeFrame(Uint8Array.from(payload)))
+      return app.replies.map((reply) => [...reply])
+    }
+    return { board, send }
+  }
+
+  test('parses direct and can-bridge with an optional CAN id', () => {
+    expect(parseTopology('direct')).toEqual({ kind: 'direct' })
+    expect(parseTopology('can-bridge')).toEqual({ kind: 'can-bridge', canId: 98 })
+    expect(parseTopology('can-bridge:12')).toEqual({ kind: 'can-bridge', canId: 12 })
+    expect(() => parseTopology('can-bridge:300')).toThrow('CAN id')
+    expect(() => parseTopology('direct:4')).toThrow('topology')
+  })
+
+  test('a direct board answers plain frames and has no CAN bus to forward to', async () => {
+    const { board, send } = await linked({ kind: 'direct' })
+    expect(send(COMM_FW_VERSION)[0]?.[0]).toBe(COMM_FW_VERSION)
+    expect(send(COMM_PING_CAN)).toEqual([[COMM_PING_CAN]])
+    expect(send(COMM_FORWARD_CAN, 98, COMM_FW_VERSION)).toEqual([])
+    expect(board.status().traffic.at(-1)?.note).toBe('no CAN bus on a direct board (CAN 98)')
+  })
+
+  test('a CAN bridge answers only frames forwarded to its controller id', async () => {
+    const { board, send } = await linked({ kind: 'can-bridge', canId: 7 })
+    expect(send(COMM_PING_CAN)).toEqual([[COMM_PING_CAN, 7]])
+    expect(send(COMM_FORWARD_CAN, 7, COMM_FW_VERSION)[0]?.[0]).toBe(COMM_FW_VERSION)
+    expect(send(COMM_FORWARD_CAN, 98, COMM_FW_VERSION)).toEqual([])
+    expect(board.status().traffic.at(-1)?.note).toBe('no CAN device 98')
+    expect(send(COMM_CUSTOM_APP_DATA, REFLOAT_MAGIC, REFLOAT_GET_ALLDATA, 2)).toEqual([])
+    expect(board.status().traffic.at(-1)?.note).toBe('bridge ignores unforwarded ALLDATA')
+  })
+})
+
+describe('power', () => {
+  test('powering off drops the link and hides the board until it powers back on', async () => {
+    const board = fixtureBoard()
+    const app = new FakeApp()
+    const visibility: boolean[] = []
+    board.onVisibility((visible) => visibility.push(visible))
+    board.attach(app)
+    board.handleText({ type: 'connect' })
+    await settle()
+    await board.setPowered(false)
+    expect(app.messages.at(-1)).toEqual({
+      type: 'lost',
+      status: LINK_LOST_STATUS,
+      message: 'board powered off',
+    })
+    board.handleText({ type: 'scan' })
+    await settle(350)
+    expect(app.messages.filter((message) => message.type === 'found')).toEqual([])
+    await board.setPowered(true)
+    await settle(350)
+    expect(app.messages.at(-1)?.type).toBe('found')
+    expect(visibility).toEqual([false, true])
+  })
+})
+
 describe('config writes', () => {
   const original = profile.config.get(0)!
   const written = Uint8Array.from(
@@ -147,16 +234,16 @@ describe('config writes', () => {
   )
 
   async function write(mode: Parameters<typeof applyControl>[0] & { type: 'faults' }) {
-    const ride = new RideModel(profile)
-    const board = new VirtualBoard(profile, ride, seededRandom(1))
+    const board = fixtureBoard()
+    const ride = board.ride
     const app = new FakeApp()
     board.attach(app)
     board.handleText({ type: 'connect' })
     await settle()
-    applyControl(mode, board, ride)
+    applyControl(mode, board)
     board.handleBinary(request([COMM_SET_CUSTOM_CONFIG, 0, ...written]))
     const acked = app.replies.some((reply) => reply[0] === COMM_SET_CUSTOM_CONFIG)
-    applyControl({ type: 'faults', faults: { configWrite: 'ack' } }, board, ride)
+    applyControl({ type: 'faults', faults: { configWrite: 'ack' } }, board)
     if (mode.faults.configWrite === 'drop-link') {
       board.handleText({ type: 'connect' })
       await settle()
@@ -210,12 +297,12 @@ describe('ride model', () => {
   })
 
   test('the reset scenario returns a hot, moving board to a cool standstill', () => {
-    const ride = new RideModel(profile)
-    const board = new VirtualBoard(profile, ride, seededRandom(1))
+    const board = fixtureBoard()
+    const ride = board.ride
     ride.settings.heatMultiplier = 25
     Object.assign(ride.input, { leftPad: true, rightPad: true, throttle: 1 })
     rideFor(10, ride)
-    applyControl({ type: 'scenario', name: 'reset' }, board, ride)
+    applyControl({ type: 'scenario', name: 'reset' }, board)
     const reset = ride.snapshot()
     expect(reset.state).toBe(RUN_STATE.faultStartup)
     expect(reset.speedKmh).toBe(0)
@@ -295,14 +382,14 @@ describe('ride model', () => {
 
 describe('shell commands', () => {
   function shell() {
-    const ride = new RideModel(profile)
-    const board = new VirtualBoard(profile, ride, seededRandom(1))
+    const board = fixtureBoard()
+    const ride = board.ride
     const state = () =>
       ({ input: ride.input, ride: ride.snapshot(), scenarios: SCENARIOS }) as VirtualBoardState
     const run = (line: string) =>
       runLine(line, BOARD_COMMANDS, {
         state,
-        send: (control) => applyControl(control, board, ride),
+        send: (control) => applyControl(control, board),
       })
     return { ride, board, run }
   }
@@ -314,7 +401,7 @@ describe('shell commands', () => {
     expect(ride.snapshot().speedKmh).toBeGreaterThan(18)
     expect(ride.snapshot().speedKmh).toBeLessThan(22)
 
-    applyControl({ type: 'input', input: { throttle: -1 } }, board, ride)
+    applyControl({ type: 'input', input: { throttle: -1 } }, board)
     expect(ride.snapshot().cruiseKmh).toBeNull()
   })
 

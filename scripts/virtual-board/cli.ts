@@ -1,13 +1,32 @@
 import { defaultFaults, type TrafficEntry } from './board.ts'
 import { BOARD_COMMANDS, type CommandResult } from './commands.ts'
 import { SCENARIOS, type VirtualBoardState } from './control.ts'
+import type { FirmwareCatalog } from './emulated.ts'
+import type { BoardSpec, HubBoard } from './hub.ts'
 import { RUN_STATE_NAMES, defaultOverrides, type RideInput } from './ride.ts'
 
-const FLAGS = new Set(['url', 'port', 'timeout', 'since'])
+const FLAGS = new Set([
+  'url',
+  'port',
+  'timeout',
+  'since',
+  'board',
+  'vesc',
+  'refloat',
+  'recording',
+  'topology',
+])
 const POLL_MS = 100
 
-const USAGE = `Drive the running virtual board (bun run virtual) from a shell.
+const USAGE = `Drive the running virtual hub (bun run virtual) from a shell.
 
+  bun run virtual:cli list                     every board: id, power, topology, firmware
+  bun run virtual:cli add [name] --vesc 6.05 [--refloat 1.3.1] [--topology can-bridge:98]
+  bun run virtual:cli add [name] --recording replay-thor301 [--topology direct]
+                                               add a board (emulated firmware or a fixture)
+  bun run virtual:cli rm <id>                  remove a board
+  bun run virtual:cli power <id> on|off        power a board on (advertise) or off (withdraw)
+  bun run virtual:cli fw-list                  firmware and Refloat builds the hub can emulate
   bun run virtual:cli state                    compact JSON of link, ride, power, faults
   bun run virtual:cli wait <cond>… [--timeout 30s]
                                                wait until every condition holds, e.g.
@@ -18,7 +37,9 @@ const USAGE = `Drive the running virtual board (bun run virtual) from a shell.
   bun run virtual:cli help                     this text plus every command
 
   --url http://host:port or --port N           server address (default http://127.0.0.1:7878,
-                                               or VIRTUAL_BOARD_URL)`
+                                               or VIRTUAL_BOARD_URL)
+  --board <id>                                 board for state, wait, traffic and commands
+                                               (vb:<slug> or <slug>; default: first board)`
 
 type Summary = ReturnType<typeof summary>
 
@@ -66,6 +87,8 @@ function summary(state: VirtualBoardState, view: 'changed' | 'full' = 'changed')
   const shown = <T extends object>(current: T, base: T) =>
     view === 'full' ? current : changedFrom(current, base)
   return {
+    board: board.id,
+    powered: board.powered,
     link: board.link,
     app: board.attached ? (board.platform ?? 'attached') : 'none',
     inRange: board.faults.inRange,
@@ -190,6 +213,7 @@ async function main(): Promise<number> {
     } catch {
       throw new Error(`no virtual board at ${base}; start it with bun run virtual`)
     }
+    if (response.status === 204) return undefined as T
     const text = await response.text()
     let body: unknown = null
     try {
@@ -203,10 +227,66 @@ async function main(): Promise<number> {
     }
     return body as T
   }
-  const fetchState = () => call<VirtualBoardState>('/api/state')
+  const boardPath = async (path: string) => {
+    const id = flags.board ?? (await call<HubBoard[]>('/api/boards'))[0]?.id
+    if (!id) throw new Error('the hub has no boards; add one with virtual:cli add')
+    return `/api/boards/${encodeURIComponent(id)}${path}`
+  }
+  const fetchState = async () => call<VirtualBoardState>(await boardPath('/state'))
+  const printBoard = (board: HubBoard) =>
+    console.log(
+      `${board.id.padEnd(28)} ${board.powered ? 'on ' : 'off'} ${board.topology.padEnd(14)} ${board.backend.padEnd(8)} ${board.firmware ?? '—'} · ${board.refloatVersion ?? '—'}  ${board.name}`,
+    )
 
   const [verb, ...rest] = words
   switch (verb) {
+    case 'list':
+      for (const board of await call<HubBoard[]>('/api/boards')) printBoard(board)
+      return 0
+    case 'add': {
+      const spec: BoardSpec = {
+        name: rest.join(' ') || undefined,
+        vesc: flags.vesc,
+        refloat: flags.refloat,
+        recording: flags.recording,
+        topology: flags.topology,
+      }
+      printBoard(
+        await call<HubBoard>('/api/boards', { method: 'POST', body: JSON.stringify(spec) }),
+      )
+      return 0
+    }
+    case 'rm': {
+      if (!rest[0]) throw new Error('rm: give a board id')
+      await call(`/api/boards/${encodeURIComponent(rest[0])}`, { method: 'DELETE' })
+      console.log(`removed ${rest[0]}`)
+      return 0
+    }
+    case 'power': {
+      const [id, state] = rest
+      if (!id || (state !== 'on' && state !== 'off')) throw new Error('power: <id> on|off')
+      printBoard(
+        await call<HubBoard>(`/api/boards/${encodeURIComponent(id)}/power`, {
+          method: 'POST',
+          body: JSON.stringify({ on: state === 'on' }),
+        }),
+      )
+      return 0
+    }
+    case 'fw-list': {
+      const catalog = await call<FirmwareCatalog>('/api/firmware')
+      for (const [title, entries] of [
+        ['VESC firmware', catalog.firmware],
+        ['Refloat packages', catalog.packages],
+      ] as const) {
+        console.log(`${title}:`)
+        for (const entry of entries)
+          console.log(
+            `  ${entry.id.padEnd(16)} ${entry.vendor.padEnd(10)} ${entry.ref.padEnd(14)} ${entry.builds.length ? `built ${entry.builds.map((build) => build.commit.slice(0, 8)).join(', ')}` : 'not built'}`,
+          )
+      }
+      return 0
+    }
     case undefined:
     case 'help':
     case '--help':
@@ -240,7 +320,7 @@ async function main(): Promise<number> {
     case 'traffic': {
       const sinceMs = durationMs(flags.since, 10_000)
       printTraffic(
-        await call<TrafficEntry[]>(`/api/traffic?sinceMs=${Date.now() - sinceMs}`),
+        await call<TrafficEntry[]>(await boardPath(`/traffic?sinceMs=${Date.now() - sinceMs}`)),
         sinceMs,
       )
       return 0
@@ -258,7 +338,10 @@ async function main(): Promise<number> {
       const { results, state } = await call<{
         results: CommandResult[]
         state: VirtualBoardState
-      }>('/api/command', { method: 'POST', body: JSON.stringify({ line: words.join(' ') }) })
+      }>(await boardPath('/command'), {
+        method: 'POST',
+        body: JSON.stringify({ line: words.join(' ') }),
+      })
       for (const result of results)
         console.log(
           `${result.ok ? '✓' : '✗'} ${result.text}${result.message ? ` → ${result.message}` : ''}`,
