@@ -24,7 +24,7 @@ export function generateTraps(header: string): string {
   if (src.includes('CFG_PARAM_IMU_sample_rate')) out.push('#define VFW_HAS_CFG_IMU_SAMPLE_RATE 1')
   for (const name of names) out.push(`static void vfw_trap_${name}(void) { vfw_trap("${name}"); }`)
   out.push('static void vfw_install_traps(vesc_c_if *t) {')
-  for (const name of names) out.push(`\t*(void **)&t->${name} = (void *)vfw_trap_${name};`)
+  for (const name of names) out.push(`\tt->${name} = (__typeof__(t->${name}))vfw_trap_${name};`)
   out.push('}')
   out.push(`#define VFW_IF_SLOT_COUNT ${names.length}`)
   return `${out.join('\n')}\n`

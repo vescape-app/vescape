@@ -17,6 +17,7 @@ export const FIRMWARE_INPUTS = [
   'adc2V',
   'odometerM',
   'distanceM',
+  'distanceAbsM',
   'ampHours',
   'ampHoursCharged',
   'wattHours',

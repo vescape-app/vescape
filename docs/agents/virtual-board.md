@@ -171,18 +171,25 @@ server does not use it yet; it still serves fixture bytes.
 - `builder.ts` keeps one shallow bare clone per upstream in `.cache/virtual-fw/upstream/`, exports
   each commit with `git archive`, and compiles `libvfw.dylib` (bldc config code plus the `shim/`
   `VESC_IF`) and `libpkg.dylib` (the package) into `.cache/virtual-fw/build/`. Each output is keyed
-  by the upstream commit, the shim and generator sources, and the clang version; a cache hit skips
-  the build. Branch refs fetch once; pass `refresh: true` to follow a moved branch. macOS only.
+  by the target arch, the upstream commit, the shim and generator sources, and the clang version; a
+  cache hit skips the build. Branch refs fetch once; pass `refresh: true` to follow a moved branch.
+  A `<repo>.git.lock` directory serializes clone and fetch across processes, and a changed upstream
+  URL in the manifest re-points `origin` and refetches. macOS only.
 - `worker.ts` runs each pair in its own Bun subprocess and talks to it over IPC. A package calling
   a `VESC_IF` slot the shim does not implement aborts with `unimplemented VESC_IF-><name>`; that
   kills the worker, rejects its pending calls with `FirmwareCrashedError`, and leaves the host
-  running. Separate processes also keep two boards on the same firmware from sharing C globals.
+  running. A worker that does not start or answer a call within its timeout (10 s by default) is
+  killed the same way, with `exit.reason` `timeout`. Separate processes also keep two boards on the
+  same firmware from sharing C globals.
 - The shim answers `FW_VERSION`, `GET_MCCONF`, `GET_VALUES_SETUP(_SELECTIVE)` and the custom
   config commands itself and hands `CUSTOM_APP_DATA` to the package, which answers INFO, ALLDATA
   (including fault mode `69` while the `fault` input is set), lights, `REMOTE` and `RC_MOVE` with
   its own code. Unknown ids, such as the legacy lights id on Refloat 1.2+, get no reply, as on a
-  board. bldc acks every `SET_CUSTOM_CONFIG`, even one `confparser` rejects for a bad signature;
-  read the config back to see whether a write applied.
+  board. bldc acks every `SET_CUSTOM_CONFIG` with `[95]`, even one `confparser` rejects for a bad
+  signature, so the wire cannot tell. `request()` also returns `configWrite`: `accepted`,
+  `rejected`, or `truncated` when the payload is shorter than the package config (the shim drops
+  it before the package reads past the end). `FW_VERSION` on 6.05+ carries the hw CRC that
+  firmware computes over the package config XML; 6.02 has no such field.
 
 `VIRTUAL_FW=1 bun test scripts/virtual-board/firmware` builds every manifest pair and checks each
 against these commands, plus the crash and state isolation. The first run clones and builds (about

@@ -53,6 +53,7 @@ typedef struct { char name[48]; extension_fptr fn; } ext_entry;
 static ext_entry g_ext[32];
 static int g_ext_count;
 
+#define CONFIG_SCRATCH_CAP 4096
 #define MAX_REPLIES 32
 #define REPLY_CAP 1024
 static uint8_t g_replies[MAX_REPLIES][REPLY_CAP];
@@ -155,7 +156,7 @@ static uint64_t imu_period_us(void) {
 
 static float if_system_time(void) { return (float)((double)g_now_us / 1e6); }
 static systime_t if_system_time_ticks(void) { return (systime_t)(g_now_us / 100); }
-static uint32_t if_timer_time_now(void) { return (uint32_t)((double)g_now_us * 14.0); }
+static uint32_t if_timer_time_now(void) { return (uint32_t)(g_now_us * 14ULL); }
 static float if_timer_seconds_elapsed_since(uint32_t t) {
 	uint32_t diff = if_timer_time_now() - t;
 	return (float)diff / 1.4e7f;
@@ -230,7 +231,7 @@ static float if_mc_get_tot_current_in(void) { return g_in[VFW_IN_INPUT_CURRENT_A
 static float if_mc_get_tot_current_in_filtered(void) { return g_in[VFW_IN_INPUT_CURRENT_A]; }
 static float if_mc_get_duty_cycle_now(void) { return g_in[VFW_IN_DUTY]; }
 static float if_mc_get_distance(void) { return g_in[VFW_IN_DISTANCE_M]; }
-static float if_mc_get_distance_abs(void) { return g_in[VFW_IN_DISTANCE_M]; }
+static float if_mc_get_distance_abs(void) { return g_in[VFW_IN_DISTANCE_ABS_M]; }
 static uint64_t if_mc_get_odometer(void) { return (uint64_t)g_in[VFW_IN_ODOMETER_M]; }
 static float if_mc_get_amp_hours(bool r) { (void)r; return g_in[VFW_IN_AMP_HOURS]; }
 static float if_mc_get_amp_hours_charged(bool r) { (void)r; return g_in[VFW_IN_AMP_HOURS_CHARGED]; }
@@ -269,10 +270,50 @@ static void if_plot_init(char *x, char *y) { (void)x; (void)y; }
 static void if_plot_add_graph(char *n) { (void)n; }
 static void if_plot_set_graph(int g) { (void)g; }
 static void if_plot_send_points(float x, float y) { (void)x; (void)y; }
-static void if_conf_custom_add_config(int (*g)(uint8_t *, bool), bool (*s)(uint8_t *), int (*x)(uint8_t **)) {
-	bldc_conf_custom_add_config(g, s, x);
+static int (*g_pkg_get_cfg)(uint8_t *, bool);
+static bool (*g_pkg_set_cfg)(uint8_t *);
+static int (*g_pkg_get_cfg_xml)(uint8_t **);
+static uint32_t g_config_write_bytes;
+static int g_config_write = VFW_CONFIG_WRITE_NONE;
+static uint8_t g_config_scratch[CONFIG_SCRATCH_CAP];
+
+static bool wrapped_set_cfg(uint8_t *data) {
+	int needed = g_pkg_get_cfg(g_config_scratch, false);
+	if (needed < 0 || g_config_write_bytes < (uint32_t)needed) {
+		g_config_write = VFW_CONFIG_WRITE_TRUNCATED;
+		return false;
+	}
+	bool ok = g_pkg_set_cfg(data);
+	g_config_write = ok ? VFW_CONFIG_WRITE_ACCEPTED : VFW_CONFIG_WRITE_REJECTED;
+	return ok;
 }
-static void if_conf_custom_clear_configs(void) { bldc_conf_custom_clear_configs(); }
+
+static void if_conf_custom_add_config(int (*g)(uint8_t *, bool), bool (*s)(uint8_t *), int (*x)(uint8_t **)) {
+	if (!g || !s || !x) return;
+	g_pkg_get_cfg = g;
+	g_pkg_set_cfg = s;
+	g_pkg_get_cfg_xml = x;
+	bldc_conf_custom_add_config(g, wrapped_set_cfg, x);
+}
+static void if_conf_custom_clear_configs(void) {
+	g_pkg_get_cfg = NULL;
+	g_pkg_set_cfg = NULL;
+	g_pkg_get_cfg_xml = NULL;
+	bldc_conf_custom_clear_configs();
+}
+
+int vfw_custom_config_xml(uint8_t **data) {
+	*data = NULL;
+	return g_pkg_get_cfg_xml ? g_pkg_get_cfg_xml(data) : 0;
+}
+
+void vfw_note_config_write_bytes(uint32_t bytes) { g_config_write_bytes = bytes; }
+
+EXPORT int vfw_take_config_write(void) {
+	int result = g_config_write;
+	g_config_write = VFW_CONFIG_WRITE_NONE;
+	return result;
+}
 static bool if_lbm_add_extension(char *name, extension_fptr fn) {
 	if (g_ext_count >= 32) return false;
 	snprintf(g_ext[g_ext_count].name, sizeof(g_ext[0].name), "%s", name);

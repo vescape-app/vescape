@@ -6,6 +6,12 @@
 #include "buffer.h"
 #include "packet.h"
 #include "fw_bridge.h"
+#ifdef VFW_HAS_HW_CRC
+#include "crc.h"
+#include "stm32f4xx.h"
+
+CRC_TypeDef vfw_crc_unit;
+#endif
 
 typedef uint32_t lbm_value;
 typedef uint32_t lbm_type;
@@ -48,6 +54,32 @@ void bldc_conf_custom_add_config(int (*get_cfg)(uint8_t *, bool), bool (*set_cfg
 }
 void bldc_conf_custom_clear_configs(void) { conf_custom_clear_configs(); }
 
+#ifdef VFW_HAS_HW_CRC
+static uint32_t hw_crc(void) {
+	uint32_t crc = 0;
+	for (int i = 0; i < conf_custom_cfg_num(); i++) {
+		uint8_t *xml = 0;
+		int xml_len = conf_custom_get_cfg_xml(i, &xml);
+		if (xml_len > 0) {
+			crc = crc32_with_init(xml, xml_len, crc);
+		}
+	}
+	return crc;
+}
+#endif
+
+static bool config_xml_request_valid(unsigned char *data, unsigned int len) {
+	if (len < 9) return false;
+	if (data[0] != 0) return false;
+	int32_t ind = 1;
+	int32_t len_conf = buffer_get_int32(data, &ind);
+	int32_t ofs_conf = buffer_get_int32(data, &ind);
+	uint8_t *xml = 0;
+	int xml_len = vfw_custom_config_xml(&xml);
+	return len_conf >= 0 && ofs_conf >= 0 && len_conf <= PACKET_MAX_PL_LEN - 10 &&
+		(int64_t)len_conf + ofs_conf <= xml_len;
+}
+
 void bldc_process(unsigned char *data, unsigned int len, void (*reply)(unsigned char *, unsigned int), void (*app_data)(unsigned char *, unsigned int)) {
 	COMM_PACKET_ID packet_id = data[0];
 	data++;
@@ -79,7 +111,7 @@ void bldc_process(unsigned char *data, unsigned int len, void (*reply)(unsigned 
 		strcpy((char *)(send_buffer + ind), FW_NAME);
 		ind += strlen(FW_NAME) + 1;
 #ifdef VFW_HAS_HW_CRC
-		buffer_append_uint32(send_buffer, 0, &ind);
+		buffer_append_uint32(send_buffer, hw_crc(), &ind);
 #endif
 		reply(send_buffer, ind);
 	} break;
@@ -125,7 +157,7 @@ void bldc_process(unsigned char *data, unsigned int len, void (*reply)(unsigned 
 		if (mask & ((uint32_t)1 << 11)) buffer_append_float32(g_packet_buf, vfw_input(VFW_IN_WATT_HOURS), 1e4, &ind);
 		if (mask & ((uint32_t)1 << 12)) buffer_append_float32(g_packet_buf, vfw_input(VFW_IN_WATT_HOURS_CHARGED), 1e4, &ind);
 		if (mask & ((uint32_t)1 << 13)) buffer_append_float32(g_packet_buf, vfw_input(VFW_IN_DISTANCE_M), 1e3, &ind);
-		if (mask & ((uint32_t)1 << 14)) buffer_append_float32(g_packet_buf, vfw_input(VFW_IN_DISTANCE_M), 1e3, &ind);
+		if (mask & ((uint32_t)1 << 14)) buffer_append_float32(g_packet_buf, vfw_input(VFW_IN_DISTANCE_ABS_M), 1e3, &ind);
 		if (mask & ((uint32_t)1 << 15)) buffer_append_float32(g_packet_buf, 0, 1e6, &ind);
 		if (mask & ((uint32_t)1 << 16)) g_packet_buf[ind++] = (uint8_t)vfw_input(VFW_IN_FAULT);
 		if (mask & ((uint32_t)1 << 17)) g_packet_buf[ind++] = g_appconf.controller_id;
@@ -142,10 +174,19 @@ void bldc_process(unsigned char *data, unsigned int len, void (*reply)(unsigned 
 		}
 		break;
 
+	case COMM_SET_CUSTOM_CONFIG:
+		vfw_note_config_write_bytes(len > 0 ? len - 1 : 0);
+		conf_custom_process_cmd(data - 1, len + 1, reply);
+		break;
+
+	case COMM_GET_CUSTOM_CONFIG_XML:
+		if (config_xml_request_valid(data, len)) {
+			conf_custom_process_cmd(data - 1, len + 1, reply);
+		}
+		break;
+
 	case COMM_GET_CUSTOM_CONFIG:
 	case COMM_GET_CUSTOM_CONFIG_DEFAULT:
-	case COMM_SET_CUSTOM_CONFIG:
-	case COMM_GET_CUSTOM_CONFIG_XML:
 		conf_custom_process_cmd(data - 1, len + 1, reply);
 		break;
 

@@ -13,5 +13,14 @@ void bldc_conf_custom_add_config(int (*get_cfg)(uint8_t *, bool), bool (*set_cfg
 void bldc_conf_custom_clear_configs(void);
 void bldc_process(unsigned char *data, unsigned int len, void (*reply)(unsigned char *, unsigned int), void (*app_data)(unsigned char *, unsigned int));
 
+enum {
+	VFW_CONFIG_WRITE_NONE = -1,
+	VFW_CONFIG_WRITE_REJECTED = 0,
+	VFW_CONFIG_WRITE_ACCEPTED = 1,
+	VFW_CONFIG_WRITE_TRUNCATED = 2,
+};
+
 double vfw_input(int key);
+int vfw_custom_config_xml(uint8_t **data);
+void vfw_note_config_write_bytes(uint32_t bytes);
 uint32_t vfw_uptime_ms(void);

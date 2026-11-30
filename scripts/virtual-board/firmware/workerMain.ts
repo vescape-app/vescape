@@ -1,9 +1,10 @@
 import { dlopen, FFIType } from 'bun:ffi'
 
 import { FIRMWARE_INPUTS, type FirmwareInput } from './inputs.ts'
-import type { WorkerConfig, WorkerMessage, WorkerRequest } from './worker.ts'
+import type { ConfigWrite, WorkerConfig, WorkerMessage, WorkerRequest } from './worker.ts'
 
 const REPLY_CAPACITY = 4096
+const CONFIG_WRITES: readonly ConfigWrite[] = ['rejected', 'accepted', 'truncated']
 
 const config = JSON.parse(process.argv[2]) as WorkerConfig
 function send(message: WorkerMessage): void {
@@ -22,6 +23,7 @@ const { symbols: fw } = dlopen(config.firmwareLibrary, {
   vfw_pop_reply: { args: [FFIType.ptr, FFIType.u32], returns: FFIType.i32 },
   vfw_get_motor_current_request: { args: [], returns: FFIType.f64 },
   vfw_stop_package: { args: [], returns: FFIType.void },
+  vfw_take_config_write: { args: [], returns: FFIType.i32 },
 })
 
 const inputIndex = new Map<string, number>(FIRMWARE_INPUTS.map((input, index) => [input, index]))
@@ -49,7 +51,12 @@ function handle(request: WorkerRequest): void {
       return send({ type: 'result', id: request.id, replies: drain() })
     case 'request':
       if (request.payload.length > 0) fw.vfw_process(request.payload, request.payload.length)
-      return send({ type: 'result', id: request.id, replies: drain() })
+      return send({
+        type: 'result',
+        id: request.id,
+        replies: drain(),
+        configWrite: CONFIG_WRITES[fw.vfw_take_config_write()] ?? null,
+      })
     case 'motorCurrent':
       return send({ type: 'result', id: request.id, value: fw.vfw_get_motor_current_request() })
     case 'stop':

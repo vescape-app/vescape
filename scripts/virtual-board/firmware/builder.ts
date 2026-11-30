@@ -1,9 +1,9 @@
 import { $ } from 'bun'
 import { createHash } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { availableParallelism } from 'node:os'
-import { basename, join, relative } from 'node:path'
+import { basename, dirname, join, relative } from 'node:path'
 
 import { generateTraps } from './gen/vesc_if_traps.ts'
 import { generate as generateConfParser } from './gen/xmlconf2c.ts'
@@ -19,6 +19,9 @@ const RECIPE_FILES = ['builder.ts', 'inputs.ts', 'gen/vesc_if_traps.ts', 'gen/xm
 const CFLAGS = ['-std=gnu99', '-O1', '-g', '-fPIC', '-Wno-everything']
 const HARDWARE = ['-DHW_HEADER="hw_60.h"', '-DHW_SOURCE="hw_60.c"']
 const META_FILE = 'meta.json'
+const CLANG_ARCH: Partial<Record<NodeJS.Architecture, string>> = { arm64: 'arm64', x64: 'x86_64' }
+const REPO_LOCK_POLL_MS = 100
+const REPO_LOCK_STALE_MS = 10 * 60_000
 
 export interface BuildOptions {
   cacheDir?: string
@@ -71,7 +74,6 @@ type PackageMeta = Pick<
 >
 
 const inFlight = new Map<string, Promise<unknown>>()
-const repoQueues = new Map<string, Promise<unknown>>()
 let recipeHash: Promise<string> | null = null
 
 export async function buildPair(
@@ -100,11 +102,13 @@ export async function buildFirmware(
       join(work, 'lib_get_cfg.inc'),
       extractLibGetCfg(await readFile(join(src, 'lispBM/lispif_c_lib.c'), 'utf8')),
     )
-    const commands = await readFile(join(src, 'comm/commands.c'), 'utf8')
+    const hwCrc = (await readFile(join(src, 'comm/commands.c'), 'utf8')).includes(
+      'main_calc_hw_crc',
+    )
     const bldcFlags = [
       ...CFLAGS,
       ...HARDWARE,
-      ...(commands.includes('main_calc_hw_crc') ? ['-DVFW_HAS_HW_CRC'] : []),
+      ...(hwCrc ? ['-DVFW_HAS_HW_CRC'] : []),
       ...[join(SHIM_DIR, 'bldc_stubs'), SHIM_DIR, work, src].map((dir) => `-I${dir}`),
       ...[
         'util',
@@ -131,12 +135,13 @@ export async function buildFirmware(
           join(src, 'confgenerator.c'),
           join(src, 'conf_custom.c'),
           join(src, 'util/buffer.c'),
+          ...(hwCrc ? [join(src, 'util/crc.c')] : []),
         ].map((source) => ({ source, flags: bldcFlags })),
         { source: join(SHIM_DIR, 'fw_core.c'), flags: coreFlags },
       ],
       objDir,
     )
-    await run(['clang', '-dynamiclib', '-o', join(out, 'libvfw.dylib'), ...objects])
+    await link(join(out, 'libvfw.dylib'), objects, [])
     await copyFile(join(src, 'lispBM/c_libs/vesc_c_if.h'), join(out, 'include/vesc_c_if.h'))
     const confGeneral = await readFile(join(src, 'conf_general.h'), 'utf8')
     const confGenerator = await readFile(join(src, 'confgenerator.h'), 'utf8')
@@ -254,7 +259,7 @@ export async function compilePackageLibrary(
     [...sources, PKG_GLUE].map((source) => ({ source, flags })),
     objDir,
   )
-  await run(['clang', '-dynamiclib', '-undefined', 'error', '-o', output, ...objects])
+  await link(output, objects, ['-undefined', 'error'])
   return output
 }
 
@@ -265,11 +270,12 @@ async function buildCached<Meta extends { commit: string }>(
   build: (src: string, out: string, work: string, commit: string) => Promise<Omit<Meta, 'commit'>>,
 ): Promise<{ dir: string; value: Meta }> {
   if (process.platform !== 'darwin') throw new Error('Firmware emulator builds need macOS clang')
+  const arch = clangArch()
   const cacheDir = options.cacheDir ?? FIRMWARE_CACHE_DIR
   const log = options.log ?? (() => {})
   const commit = await resolveCommit(entry, cacheDir, options.refresh ?? false)
   const key = createHash('sha256')
-    .update(`${kind}\0${commit}\0${await recipe()}`)
+    .update(`${kind}\0${arch}\0${commit}\0${await recipe()}`)
     .digest('hex')
     .slice(0, 16)
   const dir = join(cacheDir, 'build', `${kind}-${entry.id.replace(/[^\w.-]/g, '_')}-${key}`)
@@ -325,27 +331,52 @@ function refSpec(ref: GitRef): { local: string; fetch: string } {
 
 function resolveCommit(entry: SourceEntry, cacheDir: string, refresh: boolean): Promise<string> {
   const dir = repoDir(cacheDir, entry)
-  const previous = repoQueues.get(dir) ?? Promise.resolve()
-  const resolve = async () => {
-    if (!existsSync(join(dir, 'HEAD'))) {
-      await mkdir(dir, { recursive: true })
-      await run(['git', 'init', '--bare', '-q', dir])
+  return withRepoLock(dir, async () => {
+    if (!existsSync(join(dir, 'HEAD'))) await run(['git', 'init', '--bare', '-q', dir])
+    const origin = await $`git -C ${dir} config --get remote.origin.url`.quiet().nothrow()
+    const originMoved = origin.exitCode === 0 && origin.stdout.toString().trim() !== entry.repo.url
+    if (origin.exitCode !== 0)
       await run(['git', '-C', dir, 'remote', 'add', 'origin', entry.repo.url])
-    }
+    if (originMoved) await run(['git', '-C', dir, 'remote', 'set-url', 'origin', entry.repo.url])
     const { local, fetch } = refSpec(entry.ref)
     const verify = () =>
       $`git -C ${dir} rev-parse --verify -q ${`${local}^{commit}`}`.quiet().nothrow()
-    let resolved = refresh ? null : await verify()
+    let resolved = refresh || originMoved ? null : await verify()
     if (!resolved || resolved.exitCode !== 0) {
       await run(['git', '-C', dir, 'fetch', '-q', '--depth', '1', 'origin', fetch])
       resolved = await verify()
     }
     if (resolved.exitCode !== 0) throw new Error(`${entry.repo.url}: cannot resolve ${local}`)
     return resolved.stdout.toString().trim()
+  })
+}
+
+async function withRepoLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
+  const lock = `${dir}.lock`
+  await mkdir(dirname(lock), { recursive: true })
+  for (;;) {
+    try {
+      await mkdir(lock)
+      break
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    }
+    const held = statSync(lock, { throwIfNoEntry: false })
+    if (held && Date.now() - held.mtimeMs > REPO_LOCK_STALE_MS)
+      await rm(lock, { recursive: true, force: true })
+    else await Bun.sleep(REPO_LOCK_POLL_MS)
   }
-  const next = previous.then(resolve, resolve)
-  repoQueues.set(dir, next)
-  return next
+  try {
+    return await task()
+  } finally {
+    await rm(lock, { recursive: true, force: true })
+  }
+}
+
+function clangArch(): string {
+  const arch = CLANG_ARCH[process.arch]
+  if (!arch) throw new Error(`Firmware emulator builds do not support ${process.arch}`)
+  return arch
 }
 
 function recipe(): Promise<string> {
@@ -377,11 +408,15 @@ async function compileAll(
     while (next < units.length) {
       const index = next++
       const { source, flags } = units[index]
-      await run(['clang', '-c', ...flags, source, '-o', objects[index]])
+      await run(['clang', '-arch', clangArch(), '-c', ...flags, source, '-o', objects[index]])
     }
   }
   await Promise.all(Array.from({ length: Math.min(availableParallelism(), units.length) }, worker))
   return objects
+}
+
+async function link(output: string, objects: string[], flags: string[]): Promise<void> {
+  await run(['clang', '-arch', clangArch(), '-dynamiclib', ...flags, '-o', output, ...objects])
 }
 
 async function run(command: string[]): Promise<void> {

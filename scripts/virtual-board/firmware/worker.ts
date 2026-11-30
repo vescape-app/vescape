@@ -6,6 +6,8 @@ import type { FirmwareInputs } from './inputs.ts'
 
 const WORKER_MAIN = join(import.meta.dir, 'workerMain.ts')
 const STOP_TIMEOUT_MS = 2000
+const START_TIMEOUT_MS = 10_000
+const REQUEST_TIMEOUT_MS = 10_000
 const STDERR_TAIL_LINES = 40
 
 export interface WorkerConfig {
@@ -23,21 +25,38 @@ export type WorkerRequest =
   | { id: number; op: 'motorCurrent' }
   | { id: number; op: 'stop' }
 
+export type ConfigWrite = 'accepted' | 'rejected' | 'truncated'
+
+export interface FirmwareResponse {
+  replies: Uint8Array[]
+  configWrite: ConfigWrite | null
+}
+
 export type WorkerMessage =
   | { type: 'ready'; slots: number; threads: number }
   | { type: 'failed'; reason: string }
-  | { type: 'result'; id: number; replies?: Uint8Array[]; value?: number }
+  | {
+      type: 'result'
+      id: number
+      replies?: Uint8Array[]
+      configWrite?: ConfigWrite | null
+      value?: number
+    }
 
 export interface FirmwareWorkerOptions {
   firmware: Pick<BuiltFirmware, 'library' | 'major' | 'minor' | 'testVersion'>
   pkg: Pick<BuiltPackage, 'library'>
   onLog?: (line: string) => void
+  startTimeoutMs?: number
+  requestTimeoutMs?: number
 }
+
+export type FirmwareExitReason = 'requested' | 'crashed' | 'timeout'
 
 export interface FirmwareExit {
   exitCode: number | null
   signal: string | null
-  requested: boolean
+  reason: FirmwareExitReason
 }
 
 export class FirmwareCrashedError extends Error {
@@ -46,7 +65,7 @@ export class FirmwareCrashedError extends Error {
     readonly stderr: string,
   ) {
     super(
-      `Firmware worker died (${exit.signal ?? `exit ${exit.exitCode}`})${stderr ? `:\n${stderr}` : ''}`,
+      `Firmware worker ${exit.reason === 'timeout' ? 'timed out' : 'died'} (${exit.signal ?? `exit ${exit.exitCode}`})${stderr ? `:\n${stderr}` : ''}`,
     )
     this.name = 'FirmwareCrashedError'
   }
@@ -63,6 +82,8 @@ export class FirmwareWorker {
   private readonly stderrTail: string[] = []
   private nextId = 1
   private stopping = false
+  private timedOut = false
+  private readonly requestTimeoutMs: number
   private dead: FirmwareCrashedError | null = null
   private proc: Subprocess<'ignore', 'inherit', 'pipe'>
   private ready: PromiseWithResolvers<{ slots: number; threads: number }> = Promise.withResolvers()
@@ -70,6 +91,7 @@ export class FirmwareWorker {
   threads = 0
 
   private constructor(options: FirmwareWorkerOptions) {
+    this.requestTimeoutMs = options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS
     const config: WorkerConfig = {
       firmwareLibrary: options.firmware.library,
       packageLibrary: options.pkg.library,
@@ -86,11 +108,11 @@ export class FirmwareWorker {
     })
     const stderrDone = this.readStderr(options.onLog)
     this.exited = this.proc.exited.then(async (exitCode) => {
-      await stderrDone
+      await Promise.allSettled([stderrDone])
       const exit: FirmwareExit = {
         exitCode: this.proc.signalCode ? null : exitCode,
         signal: this.proc.signalCode,
-        requested: this.stopping,
+        reason: this.timedOut ? 'timeout' : this.stopping ? 'requested' : 'crashed',
       }
       this.dead = new FirmwareCrashedError(exit, this.stderrTail.join('\n'))
       this.ready.reject(this.dead)
@@ -102,7 +124,8 @@ export class FirmwareWorker {
 
   static async start(options: FirmwareWorkerOptions): Promise<FirmwareWorker> {
     const worker = new FirmwareWorker(options)
-    const { slots, threads } = await worker.ready.promise
+    const timer = setTimeout(() => worker.timeout(), options.startTimeoutMs ?? START_TIMEOUT_MS)
+    const { slots, threads } = await worker.ready.promise.finally(() => clearTimeout(timer))
     worker.slots = slots
     worker.threads = threads
     return worker
@@ -120,8 +143,9 @@ export class FirmwareWorker {
     return (await this.call({ op: 'step', dtUs })).replies ?? []
   }
 
-  async request(payload: Uint8Array): Promise<Uint8Array[]> {
-    return (await this.call({ op: 'request', payload })).replies ?? []
+  async request(payload: Uint8Array): Promise<FirmwareResponse> {
+    const result = await this.call({ op: 'request', payload })
+    return { replies: result.replies ?? [], configWrite: result.configWrite ?? null }
   }
 
   async motorCurrentRequest(): Promise<number> {
@@ -131,7 +155,7 @@ export class FirmwareWorker {
   async stop(): Promise<FirmwareExit> {
     if (this.dead) return this.exited
     this.stopping = true
-    const timer = setTimeout(() => this.proc.kill(), STOP_TIMEOUT_MS)
+    const timer = setTimeout(() => this.proc.kill('SIGKILL'), STOP_TIMEOUT_MS)
     this.proc.send({ op: 'stop', id: 0 } satisfies WorkerRequest)
     const exit = await this.exited
     clearTimeout(timer)
@@ -143,10 +167,17 @@ export class FirmwareWorker {
   ): Promise<Extract<WorkerMessage, { type: 'result' }>> {
     if (this.dead) return Promise.reject(this.dead)
     const id = this.nextId++
-    return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => this.timeout(), this.requestTimeoutMs)
+    return new Promise<Extract<WorkerMessage, { type: 'result' }>>((resolve, reject) => {
       this.pending.set(id, { resolve, reject })
       this.proc.send({ ...request, id })
-    })
+    }).finally(() => clearTimeout(timer))
+  }
+
+  private timeout(): void {
+    if (this.dead) return
+    this.timedOut = true
+    this.proc.kill('SIGKILL')
   }
 
   private receive(message: WorkerMessage): void {
@@ -171,7 +202,7 @@ export class FirmwareWorker {
     const push = (line: string) => {
       this.stderrTail.push(line)
       if (this.stderrTail.length > STDERR_TAIL_LINES) this.stderrTail.shift()
-      onLog?.(line)
+      if (onLog) queueMicrotask(() => onLog(line))
     }
     for await (const chunk of this.proc.stderr) {
       const lines = (partial + decoder.decode(chunk, { stream: true })).split('\n')
