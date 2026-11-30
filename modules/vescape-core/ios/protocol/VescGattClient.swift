@@ -5,6 +5,7 @@ import Foundation
 internal protocol VescGattListener: AnyObject {
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String])
   func onScanFailure(_ message: String)
+  func onScanResumed()
   func onGattConnected()
   func onGattSubscribing()
   func onGattReady()
@@ -14,6 +15,10 @@ internal protocol VescGattListener: AnyObject {
   /// @platform-diff No Android peer: its `CoreForegroundService` keeps the process alive, so there
   /// is nothing to restore.
   func onGattRestored(peripheralIds: [String])
+}
+
+extension VescGattListener {
+  func onScanResumed() {}
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `SessionTransport`
@@ -98,11 +103,22 @@ internal final class VescGattClient: NSObject, SessionTransport {
 
   func startScan() {
     isDiscoveryScanning = true
-    guard central.state == .poweredOn else {
+    let state = central.state
+    guard state == .poweredOn else {
       pendingDiscoveryScan = true
+      reportDiscoveryScanFailure(state)
       return
     }
     beginScan()
+  }
+
+  private func reportDiscoveryScanFailure(_ state: CBManagerState) {
+    guard isDiscoveryScanning else { return }
+    switch state {
+    case .poweredOff: listener?.onScanFailure("Bluetooth is off")
+    case .unauthorized: listener?.onScanFailure("Bluetooth permission denied")
+    default: break
+    }
   }
 
   func stopScan() {
@@ -313,11 +329,16 @@ extension VescGattClient: CBCentralManagerDelegate {
   }
 
   func centralStateDidChange(_ state: CBManagerState) {
+    if isDiscoveryScanning && state != .poweredOn {
+      pendingDiscoveryScan = true
+    }
+    reportDiscoveryScanFailure(state)
     switch state {
     case .poweredOn:
       if pendingDiscoveryScan {
         pendingDiscoveryScan = false
         beginScan()
+        listener?.onScanResumed()
       }
       if let uuid = pendingConnectId {
         pendingConnectId = nil
@@ -334,16 +355,11 @@ extension VescGattClient: CBCentralManagerDelegate {
         }
       }
     case .poweredOff:
-      if isDiscoveryScanning || pendingDiscoveryScan {
-        listener?.onScanFailure("Bluetooth is off")
-      }
       if pendingRestoreAdoptId != nil { return }
       if peripheral != nil || connectTargetId != nil || pendingConnectId != nil {
         resetLinkState()
         listener?.onGattFailure(code: "BLE_OFF", message: "Bluetooth is off")
       }
-    case .unauthorized:
-      listener?.onScanFailure("Bluetooth permission denied")
     default:
       break
     }

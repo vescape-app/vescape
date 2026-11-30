@@ -5,6 +5,7 @@ private let defaultUrlKey = "vescape.virtualHub.defaultUrl"
 private let overrideUrlKey = "vescape.virtualHub.overrideUrl"
 private let hubPort = 7878
 private let hubRetryMs: Int64 = 2_000
+let virtualHubPingIntervalMs: Int64 = 5_000
 
 /// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualHub.kt `VirtualHubStore`
 /// @platform-diff The iOS Simulator shares the Mac's loopback, so a loopback Metro host is used as is;
@@ -68,6 +69,8 @@ internal final class VirtualHubClient: VirtualHubScan {
   private let onDeviceLost: (String) -> Void
   private let session = URLSession(configuration: .ephemeral)
   private var socket: URLSessionWebSocketTask?
+  private var pinger: Cancellable?
+  private var awaitingPong = false
   private var active = true
   private var reachable = false
   private var advertised = Set<String>()
@@ -81,8 +84,7 @@ internal final class VirtualHubClient: VirtualHubScan {
 
   func stop() {
     active = false
-    socket?.cancel(with: .normalClosure, reason: nil)
-    socket = nil
+    closeSocket(with: .normalClosure)
     advertised.removeAll()
   }
 
@@ -96,11 +98,31 @@ internal final class VirtualHubClient: VirtualHubScan {
     socket = task
     task.resume()
     receive(task)
+    schedulePing(task)
   }
 
   private func retry() {
     guard active else { return }
     scheduler.postDelayed(hubRetryMs) { [weak self] in self?.open() }
+  }
+
+  private func schedulePing(_ task: URLSessionWebSocketTask) {
+    pinger = scheduler.postDelayed(virtualHubPingIntervalMs) { [weak self] in
+      guard let self, self.socket === task else { return }
+      guard !self.awaitingPong else {
+        self.onLost("ping timed out")
+        return
+      }
+      self.awaitingPong = true
+      task.sendPing { [weak self] error in
+        self?.scheduler.post { [weak self] in
+          guard let self, self.socket === task else { return }
+          self.awaitingPong = false
+          if let error { self.onLost(error.localizedDescription) }
+        }
+      }
+      self.schedulePing(task)
+    }
   }
 
   private func receive(_ task: URLSessionWebSocketTask) {
@@ -127,12 +149,19 @@ internal final class VirtualHubClient: VirtualHubScan {
   }
 
   private func onLost(_ reason: String) {
-    socket?.cancel(with: .goingAway, reason: nil)
-    socket = nil
+    closeSocket(with: .goingAway)
     if reachable { NSLog("[VescapeCore] virtual hub lost reason=%@", reason) }
     reachable = false
     withdrawAll(keeping: [])
     retry()
+  }
+
+  private func closeSocket(with code: URLSessionWebSocketTask.CloseCode) {
+    pinger?.cancel()
+    pinger = nil
+    awaitingPong = false
+    socket?.cancel(with: code, reason: nil)
+    socket = nil
   }
 
   private func onText(_ text: String) {

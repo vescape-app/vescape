@@ -95,4 +95,15 @@ class CoreForegroundServiceLauncherTest {
             ),
         )
     }
+
+    @Test
+    fun `auto-connect without bluetooth permission requires a virtual board link`() {
+        val preflight = ForegroundServiceLaunchPreflight(
+            action = ForegroundServiceStartAction.AutoConnectSelectedBoard,
+            selectedBoardId = "board-1",
+            bluetoothConnectGranted = false,
+        )
+        assertEquals(ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing, foregroundServiceLaunchSkipReason(preflight))
+        assertNull(foregroundServiceLaunchSkipReason(preflight.copy(virtualBoard = true)))
+    }
 }

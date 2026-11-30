@@ -111,10 +111,6 @@ internal class VirtualHubClient(
     private var reachable = false
     private val advertised = mutableSetOf<String>()
 
-    init {
-        onHandler { open() }
-    }
-
     override fun stop() {
         onHandler {
             active = false
@@ -228,5 +224,9 @@ internal class VirtualHubClient(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             handler.post { if (isCurrent(webSocket)) onLost(t.message ?: "failure") }
         }
+    }
+
+    init {
+        onHandler { open() }
     }
 }

@@ -70,6 +70,8 @@ public class VescapeCoreModule: Module {
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
     OnStartObserving("onDevice") { self.observedEvents.insert("onDevice") }
     OnStopObserving("onDevice") { self.observedEvents.remove("onDevice") }
+    OnStartObserving("onDeviceLost") { self.observedEvents.insert("onDeviceLost") }
+    OnStopObserving("onDeviceLost") { self.observedEvents.remove("onDeviceLost") }
     OnStartObserving("onError") { self.observedEvents.insert("onError") }
     OnStopObserving("onError") { self.observedEvents.remove("onError") }
     OnStartObserving("onLiveState") { self.observedEvents.insert("onLiveState") }
@@ -294,13 +296,15 @@ public class VescapeCoreModule: Module {
       AccessorySessionController.shared.releasePreviews()
     }
 
-    Function("scan") {
-      self.coordinator.scan()
-    }.runOnQueue(.main)
+    Function("scan") { () -> Void in
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.scan() }
+    }
 
-    Function("stopScan") {
-      self.coordinator.stopScan()
-    }.runOnQueue(.main)
+    Function("stopScan") { () -> Void in
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.stopScan() }
+    }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startAccessoryScan`
     // @parity /modules/vescape-core/src/index.ts `startAccessoryScan`
@@ -393,12 +397,14 @@ public class VescapeCoreModule: Module {
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startGroupRideObserve`
 
     Function("startGroupRideObserve") { (serverUrl: String) in
-      self.coordinator.startGroupRideObserve(serverUrl)
-    }.runOnQueue(.main)
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.startGroupRideObserve(serverUrl) }
+    }
 
     Function("stopGroupRideObserve") {
-      self.coordinator.stopGroupRideObserve()
-    }.runOnQueue(.main)
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.stopGroupRideObserve() }
+    }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `dismissRideNotice`
     Function("getRideNotices") { () -> [[String: Any?]] in
@@ -730,9 +736,11 @@ public class VescapeCoreModule: Module {
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVirtualHubSettings`
     // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
-    Function("getVirtualHubSettings") { VirtualBoards.settings().bridgeValue }
-    Function("setVirtualHubMetroHost") { (host: String?) in VirtualBoards.setMetroHost(host).bridgeValue }
-    Function("setVirtualHubOverrideUrl") { (url: String?) -> [String: Any?] in
+    Function("getVirtualHubSettings") { () -> [String: Any?] in VirtualBoards.settings().bridgeValue }
+    Function("setVirtualHubMetroHost") { (host: String?) -> [String: Any?] in
+      VirtualBoards.setMetroHost(host).bridgeValue
+    }
+    Function("setVirtualHubOverrideUrl") { (url: String?) throws -> [String: Any?] in
       guard let settings = VirtualBoards.setOverrideUrl(url) else {
         throw Exception(
           name: "INVALID_VIRTUAL_HUB_URL",
@@ -2068,10 +2076,12 @@ public class VescapeCoreModule: Module {
       probeId: probeId,
       bleId: bleId,
       openTransport: { listener, scheduler in
-        virtual
-          ? VirtualBoards.create(deviceId: bleId, listener: listener, scheduler: scheduler, onLocation: { _ in })
-            ?? VescGattClient(listener: listener, scheduler: scheduler)
-          : VescGattClient(listener: listener, scheduler: scheduler)
+        if virtual, let transport = VirtualBoards.create(
+          deviceId: bleId, listener: listener, scheduler: scheduler, onLocation: { _ in }
+        ) {
+          return transport
+        }
+        return VescGattClient(listener: listener, scheduler: scheduler)
       },
       recordDiagnostic: { name, props in
         DiagnosticsRecorder.shared.record(eventName: name, properties: props)

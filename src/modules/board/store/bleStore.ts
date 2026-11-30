@@ -7,6 +7,7 @@ import {
   stopBoard as nativeStopBoard,
   setDebugRecordingEnabled as nativeSetDebugRecordingEnabled,
   getLiveState as nativeGetLiveState,
+  getVirtualHubSettings,
   setSelectedBoard as nativeSetSelectedBoard,
   addDeviceListener,
   addDeviceLostListener,
@@ -417,6 +418,14 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
       currentStatus === 'reconnecting' ||
       currentStatus === 'rescanning' ||
       currentStatus === 'disconnecting'
+    ) {
+      return
+    }
+    if (
+      (currentStatus === 'waiting_for_telemetry' ||
+        currentStatus === 'connected' ||
+        currentStatus === 'stale') &&
+      !getVirtualHubSettings().available
     ) {
       return
     }

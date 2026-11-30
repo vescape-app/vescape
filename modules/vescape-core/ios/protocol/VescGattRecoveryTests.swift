@@ -166,6 +166,22 @@ final class VescGattRecoveryTests: XCTestCase {
     gatt.disconnect()
     XCTAssertFalse(central.scanning)
   }
+
+  func testDiscoveryReportsBluetoothOffAndResumesWhenPoweredOn() {
+    let central = RecoveryTestCentral()
+    let listener = RecoveryTestGattListener()
+    let gatt = VescGattClient(listener: listener, centralFactory: { central })
+
+    central.state = .poweredOff
+    gatt.startScan()
+    XCTAssertEqual(listener.scanFailures, ["Bluetooth is off"])
+    XCTAssertFalse(central.scanning)
+
+    central.state = .poweredOn
+    gatt.centralStateDidChange(.poweredOn)
+    XCTAssertTrue(central.scanning)
+    XCTAssertEqual(listener.scanResumptions, 1)
+  }
 }
 
 private final class RecoveryTestCentral: VescCentralManager {
@@ -193,8 +209,11 @@ private final class RecoveryTestGattListener: VescGattListener {
   var frameCount = 0
   var disconnects: [Bool] = []
   var failures: [String] = []
+  var scanFailures: [String] = []
+  var scanResumptions = 0
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String]) {}
-  func onScanFailure(_ message: String) {}
+  func onScanFailure(_ message: String) { scanFailures.append(message) }
+  func onScanResumed() { scanResumptions += 1 }
   func onGattConnected() { connectedCount += 1 }
   func onGattSubscribing() { subscribingCount += 1 }
   func onGattReady() { readyCount += 1 }

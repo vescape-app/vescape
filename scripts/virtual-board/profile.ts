@@ -205,17 +205,32 @@ export function parseRecording(name: string, jsonl: string): BoardProfile {
   }
 }
 
-export async function fixtureRecordings(): Promise<string[]> {
+async function fixtureNames(): Promise<string[]> {
   return (await readdir(FIXTURE_DIR))
     .filter((file) => file.endsWith('.jsonl'))
     .map((file) => basename(file, '.jsonl'))
     .sort()
 }
 
+async function readRecording(name: string): Promise<BoardProfile> {
+  return parseRecording(name, await Bun.file(join(FIXTURE_DIR, `${name}.jsonl`)).text())
+}
+
+function hasBoardProbeReplies(profile: BoardProfile): boolean {
+  return profile.hardware.firmware != null && profile.hardware.refloatVersion != null
+}
+
+export async function fixtureRecordings(): Promise<string[]> {
+  const profiles = await Promise.all((await fixtureNames()).map(readRecording))
+  return profiles.filter(hasBoardProbeReplies).map(({ name }) => name)
+}
+
 export async function loadRecording(name: string): Promise<BoardProfile> {
-  if (!(await fixtureRecordings()).includes(name))
+  if (!(await fixtureNames()).includes(name))
     throw new Error(`Recording not found: ${name}; pick one from shared/fixtures`)
-  const profile = parseRecording(name, await Bun.file(join(FIXTURE_DIR, `${name}.jsonl`)).text())
+  const profile = await readRecording(name)
+  if (!hasBoardProbeReplies(profile))
+    throw new Error(`Recording ${name} needs both firmware and Refloat INFO replies`)
   profile.motorConfig ??= Uint8Array.of(
     COMM_GET_MCCONF,
     ...(await Bun.file(FALLBACK_MOTOR_CONFIG).bytes()),

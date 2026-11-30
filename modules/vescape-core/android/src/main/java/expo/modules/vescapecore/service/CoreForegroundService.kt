@@ -206,15 +206,24 @@ class CoreForegroundService : Service() {
                 return
             }
             appDataScope.launch {
-                val settings = AppDataRepository.get(context.applicationContext).getTypedSettings()
-                if (ManualDisconnectAutoStartGate.isSuppressed(context.applicationContext, settings.selectedBoardId)) {
+                val appContext = context.applicationContext
+                val repository = AppDataRepository.get(appContext)
+                val settings = repository.getTypedSettings()
+                if (ManualDisconnectAutoStartGate.isSuppressed(appContext, settings.selectedBoardId)) {
                     android.util.Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual disconnect")
                     return@launch
                 }
+                val virtualBoard = settings.autoConnect && VirtualBoards.settings(appContext).available &&
+                    settings.selectedBoardId?.let { boardId ->
+                        val board = repository.getBoard(boardId)
+                        val link = board?.get("link") as? Map<*, *>
+                        isVirtualBoardId(link?.get("bleId") as? String)
+                    } == true
                 val result = CoreForegroundServiceLauncher.autoConnectSelectedBoard(
-                    context = context,
+                    context = appContext,
                     autoConnectEnabled = settings.autoConnect,
                     selectedBoardId = settings.selectedBoardId,
+                    virtualBoard = virtualBoard,
                 )
                 if (!result.started) {
                     result.logIfSkipped("Auto-connect service start skipped")

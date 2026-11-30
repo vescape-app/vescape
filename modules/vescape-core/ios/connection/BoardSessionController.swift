@@ -406,6 +406,7 @@ internal final class BoardSessionController: VescGattListener {
     hubScan = nil
     gatt.stopScan()
     scanPhase = "idle"
+    scanError = nil
     onStateChanged?()
   }
 
@@ -1856,14 +1857,17 @@ internal final class BoardSessionController: VescGattListener {
     emit?("onDeviceLost", ["id": id])
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onBleScanFailure`
   func onScanFailure(_ message: String) {
-    if hubScan != nil {
-      NSLog("[VescapeCore] BLE scan unavailable (%@), scanning the Virtual Hub only", message)
-      return
-    }
     scanPhase = "error"
     scanError = message
     emit?("onError", ["message": message])
+    onStateChanged?()
+  }
+
+  func onScanResumed() {
+    scanPhase = "scanning"
+    scanError = nil
     onStateChanged?()
   }
 

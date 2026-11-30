@@ -38,9 +38,9 @@ or credentials; a bare `host:port` gets `http://`. Dev Settings and the native s
 anything else (`INVALID_VIRTUAL_HUB_URL`).
 
 In a debug build, Add Board scans for Hub boards even when Bluetooth permission is denied, and a
-`vb:` Board Session starts its foreground service without Bluetooth permission (the debug manifest
-adds `CHANGE_NETWORK_STATE`, which Android 14+ accepts for the connectedDevice type). Add Board
-can scan while another Board is connected; only connecting, reconnecting and disconnecting block it.
+`vb:` Board Session can start without Bluetooth permission, including at launch via Auto-Connect.
+The debug manifest adds `CHANGE_NETWORK_STATE`, which Android 14+ accepts for the `connectedDevice`
+foreground service type. In debug builds, Add Board can also scan while another Board is connected.
 
 Without `--lan` the server listens on loopback only. With `--lan`, the app endpoints (`/hub`,
 `/board`, `/api/hardware`) answer any peer with no token, so a debug build on a phone can reach
@@ -121,8 +121,9 @@ Control API: `GET /api/firmware` (manifest, cached builds, fixture recordings), 
 ## What a fixture board serves
 
 - Identity from the chosen fixture in `shared/fixtures`: transport (direct or CAN id), firmware,
-  Refloat version, config XML and values, poll interval. The app's session takes these, not the
-  Board row, like a replay.
+  Refloat version, config XML and values, poll interval. The Board Probe reads the virtual board
+  over the Hub connection. The app saves the result as a Board Link on the Board row and uses that
+  link to start a `vb:` session.
 - Motor config (MCCONF) from the fixture when it recorded one; none of the bundled fixtures did,
   so the board answers with a real Thor301 `release_6_05` blob
   (`shared/fixtures/mcconf/thor301-release_6_05.bin`, the one the decoder tests use).

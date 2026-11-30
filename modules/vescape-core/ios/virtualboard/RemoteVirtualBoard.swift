@@ -3,7 +3,6 @@ import Foundation
 
 private let initialReopenDelayMs: Int64 = 1_000
 private let maxReopenDelayMs: Int64 = 15_000
-private let pingIntervalMs: Int64 = 5_000
 private let appReplacedClose = 4409
 private let boardRemovedClose = 4404
 private let httpNotFound = 404
@@ -124,7 +123,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   }
 
   private func schedulePing(_ task: URLSessionWebSocketTask) {
-    pinger = scheduler.postDelayed(pingIntervalMs) { [weak self] in
+    pinger = scheduler.postDelayed(virtualHubPingIntervalMs) { [weak self] in
       guard let self, self.socket === task else { return }
       task.sendPing { [weak self] error in
         guard let error else { return }
@@ -158,14 +157,15 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   }
 
   private func onSocketLost(_ reason: String, task: URLSessionWebSocketTask) {
+    let closeCode = task.closeCode.rawValue
+    let httpStatus = (task.response as? HTTPURLResponse)?.statusCode
     if socketOpen { Self.log("virtual board socket lost id=\(deviceId) reason=\(reason)") }
     socketOpen = false
     pinger?.cancel()
     pinger = nil
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
-    let httpStatus = (task.response as? HTTPURLResponse)?.statusCode
-    switch task.closeCode.rawValue {
+    switch closeCode {
     case appReplacedClose:
       goneFor("Virtual Board taken over by another app")
     case boardRemovedClose:

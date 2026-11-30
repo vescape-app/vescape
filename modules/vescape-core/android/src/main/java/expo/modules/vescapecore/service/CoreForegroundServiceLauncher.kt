@@ -79,7 +79,7 @@ internal fun foregroundServiceLaunchSkipReason(
             when {
                 !preflight.autoConnectEnabled -> ForegroundServiceLaunchSkipReason.AutoConnectDisabled
                 preflight.selectedBoardId.isNullOrBlank() -> ForegroundServiceLaunchSkipReason.SelectedBoardMissing
-                !preflight.bluetoothConnectGranted -> ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing
+                !preflight.bluetoothConnectGranted && !preflight.virtualBoard -> ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing
                 else -> null
             }
         }
@@ -126,6 +126,7 @@ internal object CoreForegroundServiceLauncher {
         context: Context,
         autoConnectEnabled: Boolean,
         selectedBoardId: String?,
+        virtualBoard: Boolean,
     ): ForegroundServiceLaunchResult {
         val skipReason = foregroundServiceLaunchSkipReason(
             ForegroundServiceLaunchPreflight(
@@ -133,6 +134,7 @@ internal object CoreForegroundServiceLauncher {
                 autoConnectEnabled = autoConnectEnabled,
                 selectedBoardId = selectedBoardId,
                 bluetoothConnectGranted = hasBluetoothConnectPermission(context),
+                virtualBoard = virtualBoard,
             ),
         )
         if (skipReason != null) return ForegroundServiceLaunchResult(started = false, skipReason = skipReason)

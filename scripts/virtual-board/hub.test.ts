@@ -481,10 +481,22 @@ describe('hub server', () => {
     second.ws.close()
   })
 
-  test('rejects recordings outside the fixture catalog and replay on emulated boards', async () => {
+  test('lists and accepts only recordings that can answer a Board Probe', async () => {
+    const catalog = await api('/api/firmware')
+    const { recordings } = (await catalog.json()) as { recordings: string[] }
+    expect(recordings).toContain(RECORDING)
+    expect(recordings).not.toContain('replay-synthetic-bms')
+
+    const bms = await api('/api/boards', 'POST', { recording: 'replay-synthetic-bms' })
+    expect(bms.status).toBe(400)
+    expect(((await bms.json()) as { error: string }).error).toContain('Refloat INFO replies')
+
     const escape = await api('/api/boards', 'POST', { recording: '../../package' })
     expect(escape.status).toBe(400)
     expect(((await escape.json()) as { error: string }).error).toContain('Recording not found')
+  })
+
+  test('rejects replay on emulated boards', async () => {
     await api('/api/boards', 'POST', { name: 'Emu', vesc: '6.05' })
     const run = await api('/api/boards/vb:emu/command', 'POST', { line: 'replay' })
     expect(((await run.json()) as { results: { ok: boolean }[] }).results).toMatchObject([

@@ -160,6 +160,7 @@ class VescapeCoreModule : Module() {
   private var scanRetryCount = 0
   private var scanRetryRunnable: Runnable? = null
   private var scanStatus: String = "idle"
+  private var scanError: String? = null
   private var hubScan: VirtualHubScan? = null
   private var requestedDebugRecordingEnabled = false
   @Volatile
@@ -1980,7 +1981,7 @@ class VescapeCoreModule : Module() {
       "scan" to mapOf(
         "phase" to scanStatus,
         "devices" to emptyList<Map<String, Any?>>(),
-        "error" to null,
+        "error" to scanError,
       ),
     )
   }
@@ -2007,17 +2008,6 @@ class VescapeCoreModule : Module() {
       stopBleScan()
     }
 
-    val s = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner ?: run {
-      if (hubScan != null) {
-        Log.d(TAG, "BLE scanner unavailable, scanning the Virtual Hub only")
-        scanStatus = "scanning"
-        return
-      }
-      scanStatus = "error"
-      sendEvent("onError", mapOf("message" to "BLE scanner unavailable (BT off?)"))
-      return
-    }
-
     val cb = object : ScanCallback() {
       override fun onScanResult(callbackType: Int, result: ScanResult) {
         val device = result.device
@@ -2042,7 +2032,6 @@ class VescapeCoreModule : Module() {
         Log.e(TAG, "Scan failed errorCode=$errorCode")
         scanner = null
         scanCallback = null
-        scanStatus = if (hubScan != null) "scanning" else "error"
 
         if (
           errorCode == ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED &&
@@ -2060,11 +2049,13 @@ class VescapeCoreModule : Module() {
           return
         }
 
-        if (hubScan == null) sendEvent("onError", mapOf("message" to "Scan failed: $errorCode"))
+        onBleScanFailure("Scan failed: $errorCode")
       }
     }
 
     try {
+      val s = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner
+        ?: return onBleScanFailure("BLE scanner unavailable (BT off?)")
       s.startScan(
         null,
         ScanSettings.Builder()
@@ -2073,17 +2064,21 @@ class VescapeCoreModule : Module() {
           .build(),
         cb,
       )
+      scanner = s
     } catch (error: SecurityException) {
-      if (hubScan == null) throw error
-      Log.d(TAG, "BLE scan not permitted, scanning the Virtual Hub only")
-      scanStatus = "scanning"
-      return
+      return onBleScanFailure(error.message ?: "Bluetooth permission denied")
     }
 
-    scanner = s
     scanCallback = cb
     scanStatus = "scanning"
     Log.d(TAG, "scan started")
+  }
+
+  /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onScanFailure` */
+  private fun onBleScanFailure(message: String) {
+    scanError = message
+    scanStatus = "error"
+    sendEvent("onError", mapOf("message" to message))
   }
 
   private fun stopScanInternal() {
@@ -2091,6 +2086,7 @@ class VescapeCoreModule : Module() {
     hubScan = null
     stopBleScan()
     scanStatus = "idle"
+    scanError = null
   }
 
   private fun stopBleScan() {
