@@ -26,8 +26,9 @@ Read the highest version in `release-notes/` (`ls release-notes` and pick the la
 
 ## Voice
 
-- English only, casual, second person ("your board", not "board users"), the way a rider talks to riders.
-- Use the terms riders already type on Discord: duty, duty cycle, Refloat, VESC, BMS, firmware, footpad, tune, ride, watchface, tilt, nose/tail, GPS, BLE, log.
+- Load and follow the `chill` skill (`.agents/skills/chill/SKILL.md`) for the relaxed rider-to-rider voice, keeping this post format (English only, one category emoji per bullet, no sign-off).
+- Second person ("your board", not "board users"), using the terms riders already type on Discord: duty, duty cycle, Refloat, VESC, BMS, firmware, footpad, tune, ride, watchface, tilt, nose/tail, GPS, BLE, log.
+- No em-dashes (`—`). Use commas, periods, or colons instead.
 - No marketing filler, no "we're excited to announce", no changelog jargon, no version-planning talk.
 
 Output the message in one code block so it can be copied straight into Discord. Do not post it anywhere — the user sends it.
