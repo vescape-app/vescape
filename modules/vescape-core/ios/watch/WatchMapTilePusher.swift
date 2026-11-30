@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import WatchConnectivity
 import os
@@ -118,3 +119,4 @@ final class WatchMapTilePusher: WatchMapTileTransport, @unchecked Sendable {
     }
   }
 }
+#endif

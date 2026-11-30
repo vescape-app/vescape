@@ -1,4 +1,5 @@
 import Foundation
+#if os(iOS)
 import WatchConnectivity
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchTelemetryPusher.kt
@@ -200,6 +201,7 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     record("watch_frame_send_recovered", ["after": resolved])
   }
 }
+#endif
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchRideNoticePusher.kt `toRideNoticeFrame`
 func rideNoticeFrame(_ notices: [RideNotice], sentAtMs: Int64) -> RideNoticeFrame {

@@ -9,7 +9,7 @@ Branch, commit, push, and open/update a GitHub PR from the current working tree.
 
 ## Comms
 
-Caveman full style. Code/commands/paths/labels/PR titles exact.
+Terse. Code/commands/paths/labels/PR titles exact.
 
 ## Invocation
 

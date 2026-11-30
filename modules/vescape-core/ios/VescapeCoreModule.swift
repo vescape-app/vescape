@@ -65,11 +65,13 @@ public class VescapeCoreModule: Module {
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `Events`
     // @parity /modules/vescape-core/src/index.ts `VescapeCoreEvents`
-    Events("onDevice", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onGroupRideConnection", "onGroupRideError", "onGroupRideSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onRideNotices")
+    Events("onDevice", "onDeviceLost", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onGroupRideConnection", "onGroupRideError", "onGroupRideSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onRideNotices")
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
     OnStartObserving("onDevice") { self.observedEvents.insert("onDevice") }
     OnStopObserving("onDevice") { self.observedEvents.remove("onDevice") }
+    OnStartObserving("onDeviceLost") { self.observedEvents.insert("onDeviceLost") }
+    OnStopObserving("onDeviceLost") { self.observedEvents.remove("onDeviceLost") }
     OnStartObserving("onError") { self.observedEvents.insert("onError") }
     OnStopObserving("onError") { self.observedEvents.remove("onError") }
     OnStartObserving("onLiveState") { self.observedEvents.insert("onLiveState") }
@@ -284,6 +286,8 @@ public class VescapeCoreModule: Module {
       self.frontendActive = false
       self.observedEvents.removeAll()
       self.cancelActiveProbe(reason: "module_destroyed")
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.stopScan() }
       self.stopAlertTest()
       AccessoryDiscovery.shared.emit = nil
       AccessoryDiscovery.shared.stopScan()
@@ -292,12 +296,14 @@ public class VescapeCoreModule: Module {
       AccessorySessionController.shared.releasePreviews()
     }
 
-    Function("scan") {
-      self.coordinator.scan()
+    Function("scan") { () -> Void in
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.scan() }
     }
 
-    Function("stopScan") {
-      self.coordinator.stopScan()
+    Function("stopScan") { () -> Void in
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.stopScan() }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startAccessoryScan`
@@ -391,12 +397,14 @@ public class VescapeCoreModule: Module {
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startGroupRideObserve`
 
     Function("startGroupRideObserve") { (serverUrl: String) in
-      self.coordinator.startGroupRideObserve(serverUrl)
-    }.runOnQueue(.main)
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.startGroupRideObserve(serverUrl) }
+    }
 
     Function("stopGroupRideObserve") {
-      self.coordinator.stopGroupRideObserve()
-    }.runOnQueue(.main)
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.stopGroupRideObserve() }
+    }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `dismissRideNotice`
     Function("getRideNotices") { () -> [[String: Any?]] in
@@ -726,9 +734,22 @@ public class VescapeCoreModule: Module {
       )
     }.runOnQueue(.main)
 
-    AsyncFunction("startVirtualBoard") { (options: [String: Any], promise: Promise) in
-      self.startVirtualBoard(options: options, promise: promise)
-    }.runOnQueue(.main)
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVirtualHubSettings`
+    // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
+    Function("getVirtualHubSettings") { () -> [String: Any?] in VirtualBoards.settings().bridgeValue }
+    Function("setVirtualHubMetroHost") { (host: String?) -> [String: Any?] in
+      VirtualBoards.setMetroHost(host).bridgeValue
+    }
+    Function("setVirtualHubOverrideUrl") { (url: String?) throws -> [String: Any?] in
+      guard let settings = VirtualBoards.setOverrideUrl(url) else {
+        throw Exception(
+          name: "INVALID_VIRTUAL_HUB_URL",
+          description: "Virtual Hub address must be an http(s) URL with no query",
+          code: "INVALID_VIRTUAL_HUB_URL"
+        )
+      }
+      return settings.bridgeValue
+    }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setWatchRouteSpanM`
     Function("setWatchRouteSpanM") { (spanM: Double?) in
@@ -759,11 +780,13 @@ public class VescapeCoreModule: Module {
         promise.reject("NO_LINK", "Board has no Board Link: \(boardId)")
         return
       }
-      self.coordinator.connect(
-        config: config,
-        onSuccess: { promise.resolve(nil) },
-        onError: { code, message in promise.reject(code, message) }
-      )
+      DispatchQueue.main.async {
+        self.coordinator.connect(
+          config: config,
+          onSuccess: { promise.resolve(nil) },
+          onError: { code, message in promise.reject(code, message) }
+        )
+      }
     }
 
     AsyncFunction("stopBoard") { (promise: Promise) in
@@ -1967,34 +1990,6 @@ public class VescapeCoreModule: Module {
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startVirtualBoard`
-  /// @parity /modules/vescape-core/src/index.ts `VirtualBoardOptions`
-  private func startVirtualBoard(options: [String: Any], promise: Promise) {
-    guard
-      let url = options["url"] as? String,
-      let token = options["token"] as? String,
-      let hardware = options["hardware"] as? [String: Any],
-      let transport = BoardTransport.fromBridge(hardware["transport"])
-    else {
-      promise.reject("ERR_INVALID_ARGS", "Virtual Board needs url, token and hardware with a transport")
-      return
-    }
-    let recorded = RecordedHardware(
-      deviceId: hardware["deviceId"] as? String,
-      transport: transport,
-      firmware: hardware["firmware"] as? String,
-      refloatVersion: hardware["refloatVersion"] as? String,
-      hasBms: hardware["hasBms"] as? Bool ?? false,
-      pollIntervalMs: (hardware["pollIntervalMs"] as? NSNumber)?.intValue
-    )
-    coordinator.startVirtualBoard(
-      spec: VirtualBoardSpec(url: url, token: token),
-      hardware: recorded,
-      onSuccess: { promise.resolve(nil) },
-      onError: { code, message in promise.reject(code, message) }
-    )
-  }
-
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `debugReplayStateMap`
   private func debugReplayStateMap(_ control: @escaping (SimulatedBoard) -> Void) -> [String: Any]? {
     let read = { () -> [String: Any]? in
@@ -2070,11 +2065,24 @@ public class VescapeCoreModule: Module {
       promise.reject("INVALID_ARGUMENT", "Board Probe needs a probe id")
       return
     }
+    let virtual = isVirtualBoardId(bleId)
+    guard !virtual || VirtualBoards.settings().available else {
+      promise.reject(VirtualBoardError.unavailable, VirtualBoardError.unavailableMessage)
+      return
+    }
     cancelActiveProbe(reason: "replaced")
     coordinator.stopBoard()
     let detector = BoardTransportDetector(
       probeId: probeId,
       bleId: bleId,
+      openTransport: { listener, scheduler in
+        if virtual, let transport = VirtualBoards.create(
+          deviceId: bleId, listener: listener, scheduler: scheduler, onLocation: { _ in }
+        ) {
+          return transport
+        }
+        return VescGattClient(listener: listener, scheduler: scheduler)
+      },
       recordDiagnostic: { name, props in
         DiagnosticsRecorder.shared.record(eventName: name, properties: props)
       },
@@ -2331,6 +2339,10 @@ public class VescapeCoreModule: Module {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `connectSavedBoardLink`
   private func connectSavedBoardLink(boardId: String?) {
+    guard Thread.isMainThread else {
+      DispatchQueue.main.async { self.connectSavedBoardLink(boardId: boardId) }
+      return
+    }
     guard let boardId, PendingLinkConnect.consume(boardId: boardId), activeProbe == nil else { return }
     clearManualDisconnectAutoStartGate()
     guard let config = connectConfig(boardId: boardId) else { return }

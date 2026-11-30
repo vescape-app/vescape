@@ -12,12 +12,16 @@ internal final class RecordingCoordinator {
   private var explicitlyStopped = false
   private var boardReadySeen = false
   private var privacyZonesReady = false
+  #if os(iOS)
   private var backgroundFlush: BackgroundFlushGuard?
+  #endif
   var onFailure: (() -> Void)?
 
   init(appData: AppDataRepository) {
     self.appData = appData
+    #if os(iOS)
     backgroundFlush = BackgroundFlushGuard { [weak self] _ in self?.flushPendingTelemetry() }
+    #endif
     store.observeRecordingFailure { [weak self] in
       DispatchQueue.main.async {
         self?.enabled = false

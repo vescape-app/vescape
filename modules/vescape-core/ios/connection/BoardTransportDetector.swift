@@ -28,7 +28,8 @@ internal final class BoardTransportDetector: VescGattListener {
   private let nowMs: () -> Int64
   private let scheduler: Scheduler
 
-  private lazy var gatt = VescGattClient(listener: self, scheduler: scheduler)
+  private let openTransport: (VescGattListener, Scheduler) -> SessionTransport
+  private lazy var gatt: SessionTransport = openTransport(self, scheduler)
   private let reassembler = VescPacketReassembler()
 
   private var responders = Set<Int>()
@@ -49,6 +50,7 @@ internal final class BoardTransportDetector: VescGattListener {
   init(
     probeId: String,
     bleId: String,
+    openTransport: @escaping (VescGattListener, Scheduler) -> SessionTransport,
     recordDiagnostic: @escaping (String, [String: Any?]) -> Void,
     onProgress: @escaping ([String: Any?]) -> Void,
     onComplete: @escaping (TransportDetection.Result) -> Void,
@@ -58,6 +60,7 @@ internal final class BoardTransportDetector: VescGattListener {
   ) {
     self.probeId = probeId
     self.bleId = bleId
+    self.openTransport = openTransport
     self.recordDiagnostic = recordDiagnostic
     self.onProgress = onProgress
     self.onComplete = onComplete
@@ -462,6 +465,7 @@ internal final class BoardTransportDetector: VescGattListener {
     finished = true
     cancelStep()
     gatt.disconnect()
+    (gatt as? VirtualBoardLink)?.close()
   }
 
   private func after(_ ms: Int, _ block: @escaping () -> Void) {

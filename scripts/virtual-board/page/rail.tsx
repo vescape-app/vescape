@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 import type { Faults } from '../board.ts'
 import type { VirtualBoardState } from '../control.ts'
 import {
@@ -168,11 +170,13 @@ export function ConditionRail(props: {
   send: Send
   tune: TuneTab | null
   onTune: (tab: TuneTab | null) => void
+  children?: ReactNode
 }) {
   const { state, send } = props
   const writeMode = state.board.faults.configWrite
   return (
     <nav className="vb-rail" onMouseDown={(event) => event.preventDefault()}>
+      {props.children}
       {GROUPS.map((group) => (
         <section key={group.tab} className="vb-rail-group">
           <header>

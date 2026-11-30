@@ -16,6 +16,8 @@ let expoOwnedSources: Set<String> = [
 let testSupportSources: Set<String> = [
   "replay/ConfigReplayHarness.swift",
   "accessory/AccessoryFixtures.swift",
+  "integration/CoreIntegrationHarness.swift",
+  "protocol/HubBoardLink.swift",
 ]
 
 let bundledResources: Set<String> = [
@@ -66,40 +68,70 @@ func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
 var tree = SourceTree()
 scan(iosRoot, prefix: "", into: &tree)
 
+let firmwareProtocolOnly = ProcessInfo.processInfo.environment["VESCAPE_FW_PROTOCOL_CASES"] != nil
+let firmwareProtocolSources = tree.library.filter {
+  ($0.hasPrefix("config/Refloat") && $0 != "config/RefloatConfigDecoder.swift") ||
+    $0.hasPrefix("config/Mcconf") || $0 == "protocol/VescNumeric.swift" || $0 == "protocol/VescProtocol.swift"
+}
+let librarySources = firmwareProtocolOnly ? firmwareProtocolSources : tree.library
+let testSources = firmwareProtocolOnly
+  ? tree.tests.filter { $0 == "protocol/FirmwareProtocolTests.swift" || $0 == "protocol/HubBoardLink.swift" }
+  : tree.tests
+let nonBundledFiles = tree.ignored + bundledResources.sorted()
+
 let grdb = Target.Dependency.product(name: "GRDB", package: "GRDB.swift")
+let libraryDependencies: [Target.Dependency] = firmwareProtocolOnly
+  ? [.product(name: "GRDB", package: "GRDB.swift", condition: .when(platforms: [.iOS]))]
+  : [grdb]
+let persistenceHost = Target.executableTarget(
+  name: "RecordingPersistenceHost",
+  dependencies: [grdb],
+  path: "persistence-macos",
+  exclude: bundledResources.sorted(),
+  plugins: ["SharedResourcesPlugin"]
+)
+
+let products: [Product] = firmwareProtocolOnly
+  ? [.library(name: "VescapeCore", targets: ["VescapeCore"])]
+  : [
+    .library(name: "VescapeCore", targets: ["VescapeCore"]),
+    .executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"]),
+  ]
+let firmwareProtocolExcludedLibrary: [String] = tree.library.filter { !firmwareProtocolSources.contains($0) }
+let libraryExclude: [String] = firmwareProtocolOnly
+  ? nonBundledFiles + tree.tests + firmwareProtocolExcludedLibrary
+  : nonBundledFiles + tree.tests
+let firmwareProtocolExcludedTests: [String] = tree.tests.filter { !testSources.contains($0) }
+let testExclude: [String] = firmwareProtocolOnly
+  ? nonBundledFiles + tree.library + firmwareProtocolExcludedTests
+  : []
+let testDependencies: [Target.Dependency] = firmwareProtocolOnly ? ["VescapeCore"] : ["VescapeCore", grdb]
+let coreTargets: [Target] = [
+  .target(
+    name: "VescapeCore",
+    dependencies: libraryDependencies,
+    path: "ios",
+    exclude: libraryExclude,
+    sources: librarySources,
+    plugins: ["SharedResourcesPlugin"]
+  ),
+  .testTarget(
+    name: "VescapeCoreTests",
+    dependencies: testDependencies,
+    path: "ios",
+    exclude: testExclude,
+    sources: testSources
+  ),
+  .plugin(name: "SharedResourcesPlugin", capability: .buildTool()),
+]
+let targets: [Target] = firmwareProtocolOnly ? coreTargets : coreTargets + [persistenceHost]
 
 let package = Package(
   name: "VescapeCore",
   platforms: [.iOS(.v17), .macOS(.v13)],
-  products: [
-    .library(name: "VescapeCore", targets: ["VescapeCore"]),
-    .executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"])
-  ],
+  products: products,
   dependencies: [
     .package(url: "https://github.com/groue/GRDB.swift.git", .upToNextMajor(from: "6.29.3"))
   ],
-  targets: [
-    .target(
-      name: "VescapeCore",
-      dependencies: [grdb],
-      path: "ios",
-      exclude: tree.ignored + tree.tests + bundledResources.sorted(),
-      sources: tree.library,
-      plugins: ["SharedResourcesPlugin"]
-    ),
-    .testTarget(
-      name: "VescapeCoreTests",
-      dependencies: ["VescapeCore", grdb],
-      path: "ios",
-      sources: tree.tests
-    ),
-    .executableTarget(
-      name: "RecordingPersistenceHost",
-      dependencies: [grdb],
-      path: "persistence-macos",
-      exclude: bundledResources.sorted(),
-      plugins: ["SharedResourcesPlugin"]
-    ),
-    .plugin(name: "SharedResourcesPlugin", capability: .buildTool()),
-  ]
+  targets: targets
 )

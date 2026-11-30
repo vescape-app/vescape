@@ -22,6 +22,7 @@ import { useBoardLink } from '@/modules/board/hooks/useBoardLink'
 import { formatBmsSuffix, formatBoardTransport } from '@/modules/board/lib/boardTransport'
 import { NUS_SERVICE_UUID, useBleStore } from '@/modules/board/store/bleStore'
 import { usePermissions } from '@/modules/settings/hooks/usePermissions'
+import { canScanForBoards } from '@/modules/board/lib/boardScan'
 
 interface Props {
   wizard: UseAddBoardWizard
@@ -123,7 +124,7 @@ function ScanSelectStep({ wizard }: { wizard: UseAddBoardWizard }) {
   }, [request])
 
   useEffect(() => {
-    if (status === 'granted') startScan()
+    if (canScanForBoards(status)) startScan()
     return () => stopScan()
   }, [status, startScan, stopScan])
 

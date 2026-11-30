@@ -7,6 +7,7 @@ import { useShallow } from 'zustand/react/shallow'
 
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { usePermissions } from '@/modules/settings/hooks/usePermissions'
+import { canScanForBoards } from '@/modules/board/lib/boardScan'
 import { DeviceRow } from '@/components/base/DeviceRow'
 import { routes } from '@/navigation/routes'
 import type { ScannedDevice } from '@/modules/board/store/bleStore'
@@ -30,7 +31,7 @@ export default function AddBoardScanScreen() {
   }, [request])
 
   useEffect(() => {
-    if (status === 'granted') {
+    if (canScanForBoards(status)) {
       startScan()
     }
     return () => stopScan()

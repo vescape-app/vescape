@@ -34,8 +34,16 @@ Pod::Spec.new do |s|
     'SWIFT_COMPILATION_MODE' => 'wholemodule'
   }
 
+  # Test-only Swift sources; keep in sync with `testSupportSources` in `../Package.swift`.
+  test_support_files = [
+    'replay/ConfigReplayHarness.swift',
+    'accessory/AccessoryFixtures.swift',
+    'integration/CoreIntegrationHarness.swift',
+    'protocol/HubBoardLink.swift'
+  ]
+
   s.source_files = "**/*.{h,m,mm,swift}"
-  s.exclude_files = "**/*Tests.swift"
+  s.exclude_files = ["**/*Tests.swift"] + test_support_files
 
   # Bundle the canonical cell-preset SoC curves so the iOS BatterySocEstimator can estimate battery
   # percent. `cell-presets.json` is a symlink to the single shared source (../../../shared/data);
@@ -57,6 +65,6 @@ Pod::Spec.new do |s|
   }
 
   s.test_spec 'Tests' do |test_spec|
-    test_spec.source_files = "**/*Tests.swift"
+    test_spec.source_files = ["**/*Tests.swift"] + test_support_files
   end
 end

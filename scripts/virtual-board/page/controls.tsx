@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-import type { ConfigWriteMode, Faults } from '../board.ts'
+import type { BackendStatus, ConfigWriteMode, Faults } from '../board.ts'
 import type { AndroidPhone, ScenarioName, VirtualBoardState } from '../control.ts'
 import type { RideOverrides, RideSettings } from '../ride.ts'
 import { RUN_STATE_NAMES, clamp } from '../ride.ts'
@@ -19,6 +19,16 @@ function cleanText(value: string | null | undefined, fallback = '—'): string {
     .replace(/\s+/g, ' ')
     .trim()
   return cleaned || fallback
+}
+
+export function describeBackend(backend: BackendStatus): string {
+  if (backend.kind === 'fixture') {
+    const held = backend.heldConfig.length ? ` · held [${backend.heldConfig.join(', ')}]` : ''
+    return `fixture ${backend.recording} · lights 0x${backend.lightsBits.toString(16)}${held}`
+  }
+  const write = backend.lastConfigWrite ? ` · last write ${backend.lastConfigWrite}` : ''
+  const error = backend.error ? ` · ${backend.error.split('\n')[0]}` : ''
+  return `VESC ${backend.vesc} × ${backend.refloat} · ${backend.state}${write}${error}`
 }
 
 export function tempTone(value: number, warn: number, bad: number): 'ok' | 'warn' | 'bad' {
@@ -270,8 +280,8 @@ export function ConnectPopover(props: {
           <b>{String(state.hardware.transport)}</b>
         </div>
         <div>
-          <span>Recording</span>
-          <b>{state.recording}</b>
+          <span>Source</span>
+          <b>{describeBackend(state.board.backend)}</b>
         </div>
       </div>
       <div className="vb-phone-list">
@@ -519,8 +529,7 @@ export function LinkControlsBlock(props: { state: VirtualBoardState; send: Send 
         <span>tx {board.counts.tx}</span>
         <span>drop {board.counts.dropped}</span>
         <span>crc {board.counts.corrupted}</span>
-        <span>lights 0x{board.lightsBits.toString(16)}</span>
-        <span>held [{board.heldConfig.join(', ') || '—'}]</span>
+        <span>{describeBackend(board.backend)}</span>
       </div>
     </div>
   )

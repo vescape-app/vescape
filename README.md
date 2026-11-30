@@ -168,6 +168,40 @@ bun run test:android
 bun run test:ios
 ```
 
+Native VESC and Refloat protocol tests compile the C firmware for the host (macOS or Linux for
+Android; macOS for iOS). Generate the `android/` project for the Kotlin lane before the first run.
+
+```bash
+bun x expo prebuild --platform android --no-install
+bun run test:fw-protocol
+bun run test:fw-protocol ios
+bun run test:fw-protocol android
+```
+
+Exercises the Kotlin and Swift wire protocol and binary config and telemetry decoders against
+host-compiled C firmware across the firmware version matrix. Session lifecycle and UI have their
+own test suites.
+
+Native core integration tests run the real session, config, recording, alert and Board Warning
+code headlessly against emulated boards on a Virtual Hub. Like the protocol tests, they run Swift
+with `swift test` on macOS and Android on macOS or Linux with the generated `android/` project,
+with no simulator:
+
+```bash
+bun run test:core-integration
+bun run test:core-integration ios
+bun run test:core-integration android
+```
+
+| Suite                           | Covers                                                |
+| ------------------------------- | ----------------------------------------------------- |
+| `bun run test`                  | JS and native unit tests, no Virtual Hub              |
+| `bun run test:fw-protocol`      | native codecs against the firmware version matrix     |
+| `bun run test:core-integration` | native core features end to end, without UI           |
+| `bun run e2e`                   | Maestro flows through the app UI on an Android device |
+
+None of the Virtual Hub suites run in `bun run test` or the pre-commit hook.
+
 Type-check:
 
 ```bash

@@ -24,6 +24,7 @@ import { startAlertsBoardSync } from '@/bootstrap/alertsBoardSync'
 import { startLiveStateSync } from '@/bootstrap/liveStateSync'
 import { startAppDataSync } from '@/bootstrap/appDataSync'
 import { startMaintenanceSync } from '@/bootstrap/maintenanceSync'
+import { startVirtualHubSync } from '@/bootstrap/virtualHubSync'
 import { useSessionFixtures } from '@/bootstrap/sessionFixtures'
 import { startBoardConfigValuesSync } from '@/modules/board/store/boardConfigValuesStore'
 import { startMotorConfigValuesSync } from '@/modules/board/store/motorConfigValuesStore'
@@ -106,6 +107,7 @@ function RootContent() {
 
   useEffect(() => {
     if (!fixturesReady) return
+    startVirtualHubSync()
     void useSettingsStore.getState().load()
     useGroupRideStore.getState().startObserving()
     const stopLiveStateSync = startLiveStateSync()

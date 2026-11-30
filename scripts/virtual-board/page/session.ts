@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { AndroidPhone, Control, VirtualBoardState } from '../control.ts'
+import type { FirmwareCatalog } from '../emulated.ts'
+import type { BoardSpec, HubBoard, HubMessage } from '../hub.ts'
 import type { RideInput } from '../ride.ts'
 
 export type Send = (control: Control) => void
@@ -30,26 +32,37 @@ export type RideControls = {
   reset: () => void
 }
 
-function isTyping(target: EventTarget | null): boolean {
-  if (target instanceof HTMLSelectElement) return true
+const RELEASE_INPUT: Control = { type: 'input', input: { throttle: 0, carve: 0 } }
+
+export function isTyping(target: EventTarget | null): boolean {
+  if (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) return true
   return target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox'
 }
 
-export function useServer(): { state: VirtualBoardState | null; online: boolean; send: Send } {
-  const [state, setState] = useState<VirtualBoardState | null>(null)
+function useSocket(
+  path: string | null,
+  onMessage: (data: string) => void,
+  farewell?: string,
+): {
+  online: boolean
+  socket: { current: WebSocket | null }
+} {
   const [online, setOnline] = useState(false)
   const socket = useRef<WebSocket | null>(null)
+  const handler = useRef(onMessage)
+  handler.current = onMessage
 
   useEffect(() => {
+    if (path == null) return
     let closed = false
     let retry: ReturnType<typeof setTimeout> | undefined
     const open = () => {
       const ws = new WebSocket(
-        `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ui`,
+        `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`,
       )
       socket.current = ws
       ws.onopen = () => setOnline(true)
-      ws.onmessage = (event) => setState(JSON.parse(event.data as string) as VirtualBoardState)
+      ws.onmessage = (event) => handler.current(event.data as string)
       ws.onclose = () => {
         setOnline(false)
         if (!closed) retry = setTimeout(open, 1000)
@@ -59,13 +72,45 @@ export function useServer(): { state: VirtualBoardState | null; online: boolean;
     return () => {
       closed = true
       clearTimeout(retry)
+      if (farewell && socket.current?.readyState === WebSocket.OPEN) socket.current.send(farewell)
       socket.current?.close()
+      socket.current = null
     }
-  }, [])
+  }, [path, farewell])
 
-  const send = useCallback<Send>((control) => {
-    if (socket.current?.readyState === WebSocket.OPEN) socket.current.send(JSON.stringify(control))
-  }, [])
+  return { online, socket }
+}
+
+export function useHub(): { boards: HubBoard[] | null; online: boolean } {
+  const [boards, setBoards] = useState<HubBoard[] | null>(null)
+  const { online } = useSocket('/hub', (data) => {
+    const message = JSON.parse(data) as HubMessage
+    if (message.type === 'boards') setBoards(message.boards)
+  })
+  return { boards, online }
+}
+
+export function useServer(boardId: string | null): {
+  state: VirtualBoardState | null
+  online: boolean
+  send: Send
+} {
+  const [state, setState] = useState<VirtualBoardState | null>(null)
+  const { online, socket } = useSocket(
+    boardId ? `/ui?id=${encodeURIComponent(boardId)}` : null,
+    (data) => setState(JSON.parse(data) as VirtualBoardState),
+    JSON.stringify(RELEASE_INPUT),
+  )
+
+  useEffect(() => setState(null), [boardId])
+
+  const send = useCallback<Send>(
+    (control) => {
+      if (socket.current?.readyState === WebSocket.OPEN)
+        socket.current.send(JSON.stringify(control))
+    },
+    [socket],
+  )
 
   return { state, online, send }
 }
@@ -84,6 +129,13 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
   const last = useRef<{ input: RideInput; atMs: number } | null>(null)
   const latest = useRef(state)
   latest.current = state
+
+  const boardId = state?.board.id
+  useEffect(() => {
+    keys.current.clear()
+    pressed.current = []
+    last.current = null
+  }, [boardId])
 
   const leftPad = state?.input.leftPad
   const rightPad = state?.input.rightPad
@@ -222,3 +274,27 @@ export async function copyAppLink(state: VirtualBoardState): Promise<string> {
   await navigator.clipboard.writeText(link)
   return `copied ${link}`
 }
+
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, init)
+  if (response.status === 204) return undefined as T
+  const body = (await response.json().catch(() => ({}))) as T & { error?: string }
+  if (!response.ok) throw new Error(body.error ?? `${path} answered ${response.status}`)
+  return body
+}
+
+export type FirmwareList = FirmwareCatalog & { recordings: string[] }
+
+export const listFirmware = () => api<FirmwareList>('/api/firmware')
+
+export const createBoard = (spec: BoardSpec) =>
+  api<HubBoard>('/api/boards', { method: 'POST', body: JSON.stringify(spec) })
+
+export const removeBoard = (id: string) =>
+  api<void>(`/api/boards/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+export const powerBoard = (id: string, on: boolean) =>
+  api<HubBoard>(`/api/boards/${encodeURIComponent(id)}/power`, {
+    method: 'POST',
+    body: JSON.stringify({ on }),
+  })

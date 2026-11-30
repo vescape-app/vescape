@@ -12,7 +12,8 @@ import {
 } from '../commands.ts'
 import { SCENARIOS, type ScenarioName, type VirtualBoardState } from '../control.ts'
 import { RUN_STATE_NAMES, clamp } from '../ride.ts'
-import { copyAppLink, launchApp, type Send } from './session.ts'
+import { describeBackend } from './controls.tsx'
+import { copyAppLink, isTyping, launchApp, type Send } from './session.ts'
 import {
   METRICS,
   METRIC_KEYS,
@@ -367,10 +368,16 @@ function events(previous: VirtualBoardState, next: VirtualBoardState): Array<[st
       next.ride.cruiseKmh == null ? 'cruise off' : `cruise ${next.ride.cruiseKmh} km/h`,
       'dim',
     ])
-  if (previous.board.lightsBits !== next.board.lightsBits)
-    out.push([`lights ${previous.board.lightsBits} → ${next.board.lightsBits}`, 'event'])
-  if (previous.board.heldConfig.join() !== next.board.heldConfig.join())
-    out.push([`held config [${next.board.heldConfig.join(', ')}]`, 'event'])
+  if (previous.board.powered !== next.board.powered)
+    out.push([`power ${next.board.powered ? 'on' : 'off'}`, next.board.powered ? 'ok' : 'warn'])
+  const backend = describeBackend(next.board.backend)
+  if (describeBackend(previous.board.backend) !== backend)
+    out.push([
+      backend,
+      next.board.backend.kind === 'emulated' && next.board.backend.state === 'crashed'
+        ? 'bad'
+        : 'event',
+    ])
   const ctrl = crossing(previous.ride.mosfetTempC, next.ride.mosfetTempC, [75, 60], true)
   if (ctrl != null) out.push([`controller passed ${ctrl} °C`, ctrl >= 75 ? 'bad' : 'warn'])
   const motor = crossing(previous.ride.motorTempC, next.ride.motorTempC, [100, 80], true)
@@ -526,6 +533,7 @@ export function ConsolePanel(props: { state: VirtualBoardState; send: Send }) {
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.target === input.current || document.activeElement === input.current) return
+      if (isTyping(event.target)) return
       if (event.altKey || event.metaKey || event.ctrlKey) return
       if (event.key === '/' || event.key === 'Enter' || event.key === ':') {
         event.preventDefault()
@@ -1004,8 +1012,7 @@ function Card({ name, state }: { name: CardName; state: VirtualBoardState }) {
               'counts',
               `rx ${board.counts.rx} · tx ${board.counts.tx} · dropped ${board.counts.dropped} · corrupted ${board.counts.corrupted}`,
             ],
-            ['lights bits', String(board.lightsBits)],
-            ['held config', `[${board.heldConfig.join(', ')}]`],
+            ['power', board.powered ? 'on' : 'off', board.powered ? '' : 'bad'],
             ['scanning', board.scanning ? 'yes' : 'no'],
           ]}
         />
@@ -1014,7 +1021,9 @@ function Card({ name, state }: { name: CardName; state: VirtualBoardState }) {
       return (
         <KV
           rows={[
-            ['recording', state.recording],
+            ['board', `${board.name} (${board.id})`],
+            ['source', describeBackend(board.backend)],
+            ['topology', board.topology],
             ['device', `${hardware.deviceName} (${hardware.deviceId})`],
             ['firmware', hardware.firmware ?? '—'],
             ['refloat', hardware.refloatVersion ?? '—'],

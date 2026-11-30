@@ -86,6 +86,7 @@ import expo.modules.vescapecore.RemoteInputOwner
 import expo.modules.vescapecore.RemoteTiltController
 import expo.modules.vescapecore.RiderPresence
 import expo.modules.vescapecore.service.SessionConfig
+import expo.modules.vescapecore.service.virtualBoardId
 import expo.modules.vescapecore.service.TELEMETRY_STALE_MS
 import expo.modules.vescapecore.TargetPoint
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
@@ -95,6 +96,7 @@ import expo.modules.vescapecore.protocol.VescGattListener
 import expo.modules.vescapecore.replay.ReplayEvent
 import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.replay.SimulatedBoard
+import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualBoardLink
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.VescLiveStateSnapshot
@@ -1186,7 +1188,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         refreshLiveHistoryLimit()
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `connect`
-        if (start.boardConfig.replay != null || start.boardConfig.virtualBoard != null) locationTracker.resetTrail()
+        val virtualBoardId = start.boardConfig.virtualBoardId()
+        if (start.boardConfig.replay != null || virtualBoardId != null) locationTracker.resetTrail()
         boardConfig = start.boardConfig
         CoreForegroundService.reloadAlertRules(service.applicationContext)
         alertFeedback.wake()
@@ -1202,9 +1205,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 onEnded = ::onReplayEnded,
             )
         }
-        virtualBoard = start.boardConfig.virtualBoard?.let { spec ->
+        virtualBoard = virtualBoardId?.let { deviceId ->
             VirtualBoards.create(
-                spec = spec,
+                context = service,
+                deviceId = deviceId,
                 handler = mainHandler,
                 listener = gattListener,
                 dispatchListener = ::dispatchGattEvent,
@@ -1307,6 +1311,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 ),
             )
             failStartTerminal(start, "NEEDS_LINK", "Board Link has no detected transport — re-link this board")
+            return
+        }
+        if (start.boardConfig.virtualBoardId() != null && virtualBoard == null) {
+            failStartTerminal(start, VirtualBoardError.UNAVAILABLE, VirtualBoardError.UNAVAILABLE_MESSAGE)
             return
         }
         val attempt = connectionCoordinator.markConnectStarting(start)
@@ -1424,7 +1432,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
         override fun onGattFailure(code: String, message: String) {
             Log.w(VESC_SESSION_TAG, "gatt failure code=$code message=$message boardStatus=$boardStatus")
-            failPendingConnect(code, message)
+            if (code == VirtualBoardError.GONE) failSessionTerminal(code, message) else failPendingConnect(code, message)
         }
 
         override fun onGattFrameChunk(chunk: ByteArray) {
@@ -2714,6 +2722,17 @@ internal class BoardSessionController(private val service: CoreForegroundService
             return
         }
         failStartTerminal(start, code, message)
+    }
+
+    private fun failSessionTerminal(code: String, message: String) {
+        val pending = connectionCoordinator.pendingConnect
+        captureDiagnostic(
+            "ble_connect_failed",
+            diagnosticProperties(boardConfig, "connect") + mapOf("message" to message, "error_code" to code),
+        )
+        stopCurrentBoardSession(emitDisconnected = true)
+        setError(message)
+        pending?.onError(code, message)
     }
 
     private fun failStartTerminal(start: PendingStart, code: String, message: String) {

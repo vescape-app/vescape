@@ -9,7 +9,8 @@ import expo.modules.vescapecore.protocol.REFLOAT_GET_ALLDATA
 import expo.modules.vescapecore.protocol.REFLOAT_MAGIC
 import expo.modules.vescapecore.config.RefloatConfigProtocol
 import expo.modules.vescapecore.config.RefloatConfigProtocolResult
-import expo.modules.vescapecore.protocol.VescGattClient
+import expo.modules.vescapecore.protocol.SessionTransport
+import expo.modules.vescapecore.virtualboard.VirtualBoardLink
 import expo.modules.vescapecore.protocol.VescGattListener
 import expo.modules.vescapecore.protocol.VescPacketReassembler
 import expo.modules.vescapecore.protocol.parseBmsValues
@@ -17,8 +18,6 @@ import expo.modules.vescapecore.protocol.parseFwVersion
 import expo.modules.vescapecore.protocol.parseRefloatGetAllData
 
 import android.annotation.SuppressLint
-import android.bluetooth.BluetoothDevice
-import android.content.Context
 import android.os.Handler
 import android.util.Log
 
@@ -40,10 +39,10 @@ private const val DETECT_CONNECT_MAX_ATTEMPTS = 3
  */
 @SuppressLint("MissingPermission")
 internal class BoardTransportDetector(
-  context: Context,
   private val handler: Handler,
   private val probeId: String,
-  private val device: BluetoothDevice,
+  private val deviceId: String,
+  openTransport: (VescGattListener) -> SessionTransport,
   private val recordDiagnostic: (String, Map<String, Any?>) -> Unit,
   private val onProgress: (Map<String, Any?>) -> Unit,
   private val onComplete: (TransportDetection.Result) -> Unit,
@@ -54,7 +53,7 @@ internal class BoardTransportDetector(
   private enum class Phase { Connecting, Pinging, Probing }
 
   private val reassembler = VescPacketReassembler()
-  private val gatt = VescGattClient(context, handler, { null }, this)
+  private val gatt: SessionTransport = openTransport(this)
 
   private val responders = linkedSetOf<Int>()
   private val probeQueue = ArrayDeque<BoardTransport>()
@@ -101,7 +100,7 @@ internal class BoardTransportDetector(
         "operation" to "board_probe",
         "probe_id" to probeId,
         "phase" to phase.name.lowercase(),
-        "ble_id" to device.address,
+        "ble_id" to deviceId,
         "elapsed_ms" to elapsed(),
       ) + properties,
     )
@@ -111,7 +110,7 @@ internal class BoardTransportDetector(
     startMs = nowMs()
     recordDiagnostic(
       "board_probe_started",
-      mapOf("message" to "Board Probe started", "probe_id" to probeId, "ble_id" to device.address),
+      mapOf("message" to "Board Probe started", "probe_id" to probeId, "ble_id" to deviceId),
     )
     phase = Phase.Connecting
     attemptConnect(initial = true)
@@ -125,7 +124,7 @@ internal class BoardTransportDetector(
     handler.postDelayed({
       if (finished) return@postDelayed
       gatt.clear(markIntentional = true)
-      gatt.connect(device.address)
+      gatt.connect(deviceId)
       armStep(DETECT_CONNECT_TIMEOUT_MS) {
         fail("PROBE_CONNECT_TIMEOUT", "Probe could not connect to the board")
       }
@@ -137,7 +136,7 @@ internal class BoardTransportDetector(
       if (finished) return@post
       recordDiagnostic(
         "board_probe_ble_connected",
-        mapOf("message" to "BLE connected", "probe_id" to probeId, "ble_id" to device.address, "elapsed_ms" to elapsed()),
+        mapOf("message" to "BLE connected", "probe_id" to probeId, "ble_id" to deviceId, "elapsed_ms" to elapsed()),
       )
     }
   }
@@ -462,6 +461,7 @@ internal class BoardTransportDetector(
     finished = true
     cancelStep()
     gatt.clear()
+    (gatt as? VirtualBoardLink)?.close()
   }
 
   private fun armStep(delayMs: Long, action: () -> Unit) {

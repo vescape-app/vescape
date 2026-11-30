@@ -7,7 +7,6 @@ import expo.modules.vescapecore.weather.WeatherAlertLine
 import expo.modules.vescapecore.connection.BoardTransport
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.replay.SimulatedBoard
-import expo.modules.vescapecore.virtualboard.VirtualBoardSpec
 import expo.modules.vescapecore.notification.NotificationController
 import expo.modules.vescapecore.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.config.BoardConfigValues
@@ -51,6 +50,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import expo.modules.vescapecore.virtualboard.VirtualBoards
+import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 
 internal const val VESC_SESSION_TAG = "VescSession"
 internal const val ACTION_START_SESSION = "expo.modules.vescapecore.ACTION_START_SESSION"
@@ -82,8 +83,9 @@ internal data class SessionConfig(
     val telemetryRecordingEnabled: Boolean,
     val autoReconnect: Boolean = false,
     val replay: ReplaySpec? = null,
-    val virtualBoard: VirtualBoardSpec? = null,
 )
+
+internal fun SessionConfig.virtualBoardId(): String? = deviceId?.takeIf { replay == null && isVirtualBoardId(it) }
 
 /**
  * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `ReplaySpec`
@@ -160,7 +162,8 @@ class CoreForegroundService : Service() {
             onSuccess: () -> Unit,
             onError: (String, String) -> Unit,
         ) {
-            val result = CoreForegroundServiceLauncher.startBoardSession(context) {
+            val virtualBoard = boardConfig.virtualBoardId() != null && VirtualBoards.settings(context).available
+            val result = CoreForegroundServiceLauncher.startBoardSession(context, virtualBoard) {
                 pendingStart = PendingStart(boardConfig, onSuccess, onError)
             }
             if (!result.started) {
@@ -203,15 +206,24 @@ class CoreForegroundService : Service() {
                 return
             }
             appDataScope.launch {
-                val settings = AppDataRepository.get(context.applicationContext).getTypedSettings()
-                if (ManualDisconnectAutoStartGate.isSuppressed(context.applicationContext, settings.selectedBoardId)) {
+                val appContext = context.applicationContext
+                val repository = AppDataRepository.get(appContext)
+                val settings = repository.getTypedSettings()
+                if (ManualDisconnectAutoStartGate.isSuppressed(appContext, settings.selectedBoardId)) {
                     android.util.Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual disconnect")
                     return@launch
                 }
+                val virtualBoard = settings.autoConnect && VirtualBoards.settings(appContext).available &&
+                    settings.selectedBoardId?.let { boardId ->
+                        val board = repository.getBoard(boardId)
+                        val link = board?.get("link") as? Map<*, *>
+                        isVirtualBoardId(link?.get("bleId") as? String)
+                    } == true
                 val result = CoreForegroundServiceLauncher.autoConnectSelectedBoard(
-                    context = context,
+                    context = appContext,
                     autoConnectEnabled = settings.autoConnect,
                     selectedBoardId = settings.selectedBoardId,
+                    virtualBoard = virtualBoard,
                 )
                 if (!result.started) {
                     result.logIfSkipped("Auto-connect service start skipped")

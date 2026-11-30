@@ -25,6 +25,9 @@ expo-env.d.ts
 # Metro
 .metro-health-check*
 
+# virtual board firmware emulator cache
+.cache/virtual-fw/
+
 # debug
 npm-debug.*
 yarn-debug.*

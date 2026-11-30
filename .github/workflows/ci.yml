@@ -24,9 +24,13 @@ jobs:
   native-gate:
     name: Native gate
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       android: ${{ steps.filter.outputs.android }}
       ios: ${{ steps.filter.outputs.ios }}
+      firmware: ${{ steps.filter.outputs.firmware }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -54,6 +58,9 @@ jobs:
               - 'modules/*/Package.swift'
               - 'scripts/test-ios.ts'
               - 'scripts/native-sync.ts'
+            firmware:
+              - *shared
+              - 'scripts/virtual-board/**'
 
   check:
     runs-on: ubuntu-24.04
@@ -124,6 +131,89 @@ jobs:
             ~/.gradle/caches
             ~/.gradle/wrapper
           key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+  core-integration-ios:
+    needs: native-gate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.native-gate.outputs.ios == 'true' ||
+      needs.native-gate.outputs.firmware == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/cache@v5
+        with:
+          path: .cache/virtual-fw/
+          key: virtual-fw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/virtual-board/firmware/**') }}
+          restore-keys: |
+            virtual-fw-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/cache@v5
+        with:
+          path: |
+            .expo/fw-protocol-swift
+            .expo/core-integration-swift
+            ~/Library/Caches/org.swift.swiftpm
+          key: core-integration-swift-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/vescape-core/Package.swift', 'modules/vescape-core/Package.resolved', 'modules/vescape-core/ios/**', 'shared/**') }}
+          restore-keys: |
+            core-integration-swift-${{ runner.os }}-${{ runner.arch }}-
+      - run: bun install --frozen-lockfile
+      - run: bun run copy:shared
+      - run: bun run test:fw-protocol ios
+      - run: bun run test:core-integration ios
+
+  core-integration-android:
+    needs: native-gate
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.native-gate.outputs.android == 'true' ||
+      needs.native-gate.outputs.firmware == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GRADLE_OPTS: >-
+        -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
+        -Dorg.gradle.internal.repository.max.retries=8
+        -Dorg.gradle.internal.repository.initial.backoff=2000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: actions/cache@v5
+        with:
+          path: .cache/virtual-fw/
+          key: virtual-fw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/virtual-board/firmware/**') }}
+          restore-keys: |
+            virtual-fw-${{ runner.os }}-${{ runner.arch }}-
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'watch/wearos/build.gradle', 'plugins/**') }}
+          restore-keys: |
+            core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-
+            gradle-ci-android-lint-v1-${{ runner.os }}-
+      - run: bun install --frozen-lockfile
+      - run: bun run copy:shared
+      - run: bun x expo prebuild --platform android --no-install
+      - run: bun run test:fw-protocol android
+      - run: bun run test:core-integration android
+      - name: Release Gradle file handles
+        if: always()
+        run: cd android && ./gradlew --stop || true
 
   # Swift was only ever compiled in the release build, so a type error in `modules/vescape-core/ios`
   # escaped every PR and failed at TestFlight time. The SwiftPM package globs the same tree

@@ -17,7 +17,7 @@ nothing else to run.
 
 ## Comms
 
-Use `caveman` full style when available, else terse. Code/commands/paths/ticket ids exact.
+Be terse. Code/commands/paths/ticket ids exact.
 
 ## Invocation
 

@@ -5,7 +5,7 @@ description: Safely upgrade Vescape dependencies, repair dependency/cache/native
 
 # Upgrade
 
-Safely update dependencies. Caveman comms: exact package/version/error/command.
+Safely update dependencies. Terse comms: exact package/version/error/command.
 
 ## Scope
 

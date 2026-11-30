@@ -411,8 +411,12 @@ The stand-in for board hardware during a **Debug Recording** replay. It plays th
 _Avoid_: fake board, mock board, replay transport
 
 **Virtual Board**:
-A dev-only stand-in for board hardware, served by `bun run virtual` on the developer's Mac and controlled from its web page. The app reaches it over a WebSocket in place of BLE and runs an ordinary **Board Session** of the selected **Board** against it: handshake, polling, reconnect and Config RW all take their real paths. Unlike a **Simulated Board**, it plays nothing back on its own. A ride model drives telemetry, BMS cells and GPS from keyboard or gamepad input, and link faults and config-write outcomes are injected on demand. Compiled out of release builds.
+A dev-only stand-in for board hardware, served by `bun run virtual` on the developer's Mac and controlled from its web page. The app discovers it through the **Virtual Hub** next to BLE boards, reaches it over a WebSocket in place of BLE, and runs an ordinary **Board Session** against it: handshake, polling, reconnect and Config RW all take their real paths. Unlike a **Simulated Board**, it plays nothing back on its own. A ride model drives telemetry, BMS cells and GPS from keyboard or gamepad input, and link faults and config-write outcomes are injected on demand. Compiled out of release builds.
 _Avoid_: remote board, board simulator, fake board
+
+**Virtual Hub**:
+The `bun run virtual` server seen as a host of several **Virtual Boards**, each with its own `vb:` id, power, topology and backend: fixture bytes, or a real firmware and Refloat pair run on the Mac. It advertises the powered boards so the app can discover them as it would scan for BLE boards.
+_Avoid_: board farm, virtual server
 
 **Replay Warmup**:
 An opening stretch of a **Debug Recording** fed into live display state before playback starts, stamped backwards from the start so the live charts, Battery SoC window and trail come up already filled. It raises no alerts and records nothing. Playback then runs at 1× from the end of the warmup.

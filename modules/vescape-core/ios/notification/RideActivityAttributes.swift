@@ -1,10 +1,12 @@
+#if os(iOS)
 import ActivityKit
 import AppIntents
+#endif
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/notification/NotificationController.kt
 /// @platform-diff Android's notification is a foreground-service keep-alive as well as UI; this
 /// surface is render-only and grants the process no lifetime (see `RideLiveActivityController`).
-struct RideActivityAttributes: ActivityAttributes {
+struct RideActivityAttributes {
   struct ContentState: Codable, Hashable {
     var deviceName: String
     var phase: String
@@ -17,6 +19,9 @@ struct RideActivityAttributes: ActivityAttributes {
   }
 
 }
+
+#if os(iOS)
+extension RideActivityAttributes: ActivityAttributes {}
 
 @available(iOS 17.0, *)
 struct StopRideIntent: LiveActivityIntent {
@@ -31,3 +36,4 @@ struct StopRideIntent: LiveActivityIntent {
     return .result()
   }
 }
+#endif

@@ -182,6 +182,7 @@ internal final class AlertAudioPlayer {
     Self.audioSessionLock.unlock()
     guard shouldConfigure else { return }
 
+    #if os(iOS)
     let session = AVAudioSession.sharedInstance()
     do {
       try session.setCategory(
@@ -193,6 +194,7 @@ internal final class AlertAudioPlayer {
     } catch {
       UnexpectedNativeError.report(operation: "alert_audio_session_configure", category: "audio_session_failed", error: error)
     }
+    #endif
   }
 
   private func releaseAudioSession() {
@@ -202,10 +204,12 @@ internal final class AlertAudioPlayer {
     Self.audioSessionOwnerCount = max(0, Self.audioSessionOwnerCount - 1)
     let shouldDeactivate = Self.audioSessionOwnerCount == 0
     Self.audioSessionLock.unlock()
+    #if os(iOS)
     if shouldDeactivate {
       // intentional-suppression: audio teardown is best effort and asset-open failure is reported
       try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
+    #endif
   }
 
   private func startIfNeeded() {
@@ -222,7 +226,9 @@ internal final class AlertAudioPlayer {
   }
 
   private func activateSession() throws {
+    #if os(iOS)
     try AVAudioSession.sharedInstance().setActive(true, options: [])
+    #endif
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `goIdle`
@@ -264,8 +270,10 @@ internal final class AlertAudioPlayer {
     synthesizer.stopSpeaking(at: .immediate)
     if engine.isRunning { engine.stop() }
     started = false
+    #if os(iOS)
     // intentional-suppression: audio deactivation is best effort; a refusal just leaves it active
     try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+    #endif
   }
 
   private func loadBuffers(using standardFormat: AVAudioFormat) {

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import type { VirtualBoardState } from '../control.ts'
+import { replayRefusal, type VirtualBoardState } from '../control.ts'
+import { BoardSwitcher, NewBoardPopover } from './boards.tsx'
 import { clamp } from '../ride.ts'
 import { ConsolePanel } from './console.tsx'
 import {
@@ -15,13 +16,30 @@ import {
   tempTone,
 } from './controls.tsx'
 import { ConditionRail, TunePopover, type TuneTab } from './rail.tsx'
-import { useRideInput, useServer, type RideControls, type Send } from './session.ts'
+import { useHub, useRideInput, useServer, type RideControls, type Send } from './session.ts'
 import { useTrackCanvas } from './track.ts'
 
-type Overlay = null | 'connect' | 'scenarios'
+type Overlay = null | 'connect' | 'scenarios' | 'new-board'
+
+function useSelectedBoard(ids: string[] | null): [string | null, (id: string) => void] {
+  const [hash, setHash] = useState(() => decodeURIComponent(location.hash.slice(1)))
+  useEffect(() => {
+    const onHash = () => setHash(decodeURIComponent(location.hash.slice(1)))
+    addEventListener('hashchange', onHash)
+    return () => removeEventListener('hashchange', onHash)
+  }, [])
+  const select = (id: string) => {
+    location.hash = encodeURIComponent(id)
+    setHash(id)
+  }
+  if (ids == null) return [null, select]
+  return [ids.includes(hash) ? hash : (ids[0] ?? null), select]
+}
 
 function App() {
-  const { state, online, send } = useServer()
+  const hub = useHub()
+  const [selected, select] = useSelectedBoard(hub.boards?.map((board) => board.id) ?? null)
+  const { state, online, send } = useServer(selected)
   const controls = useRideInput(send, state)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [tune, setTune] = useState<TuneTab | null>(null)
@@ -36,9 +54,30 @@ function App() {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
-  if (!state) return <main className="vb-loading">Connecting to the virtual board…</main>
-  const { ride, board } = state
   const toggle = (next: Overlay) => setOverlay((current) => (current === next ? null : next))
+  const newBoard = overlay === 'new-board' && (
+    <div className="vb-anchor top-left">
+      <NewBoardPopover
+        onCreated={(created) => {
+          setOverlay(null)
+          select(created.id)
+        }}
+        onClose={() => setOverlay(null)}
+      />
+    </div>
+  )
+  if (hub.boards?.length === 0)
+    return (
+      <main className="vb-loading">
+        <button type="button" className="vb-btn vb-btn-accent" onClick={() => toggle('new-board')}>
+          + New board
+        </button>
+        {newBoard}
+      </main>
+    )
+  if (!state || !hub.boards)
+    return <main className="vb-loading">Connecting to the virtual hub…</main>
+  const { ride, board } = state
 
   return (
     <main className="vb-root">
@@ -48,17 +87,23 @@ function App() {
           className="vb-chip-btn vb-brand-chip"
           onClick={() => toggle('connect')}
         >
-          <span className={`vb-dot ${online ? 'ok' : 'bad'}`} />
+          <span className={`vb-dot ${online && hub.online ? 'ok' : 'bad'}`} />
           <span className={`vb-dot ${board.attached ? 'ok' : 'muted'}`} />
           <b>{state.hardware.deviceName}</b>
           <em>{board.attached ? (board.platform ?? 'app') : 'connect'}</em>
         </button>
         <button
           type="button"
-          className={`vb-chip-btn ${!board.faults.inRange ? 'bad' : board.link === 'linked' ? 'ok' : 'warn'}`}
+          className={`vb-chip-btn ${!board.powered || !board.faults.inRange ? 'bad' : board.link === 'linked' ? 'ok' : 'warn'}`}
           onClick={() => setTune((current) => (current === 'link' ? null : 'link'))}
         >
-          <span>{!board.faults.inRange ? 'OUT OF RANGE' : board.link.toUpperCase()}</span>
+          <span>
+            {!board.powered
+              ? 'POWERED OFF'
+              : !board.faults.inRange
+                ? 'OUT OF RANGE'
+                : board.link.toUpperCase()}
+          </span>
           <em>
             {board.counts.rx}↓ {board.counts.tx}↑
             {board.counts.dropped > 0 ? ` · ${board.counts.dropped}✕` : ''}
@@ -74,6 +119,8 @@ function App() {
           <button
             type="button"
             className={`vb-chip-btn ${ride.mode === 'replay' ? 'violet' : ''}`}
+            disabled={ride.mode === 'live' && replayRefusal(board.backend) != null}
+            title={replayRefusal(board.backend) ?? undefined}
             onClick={() => send({ type: 'mode', mode: ride.mode === 'live' ? 'replay' : 'live' })}
           >
             {ride.mode === 'live'
@@ -94,7 +141,14 @@ function App() {
         </div>
       </header>
 
-      <ConditionRail state={state} send={send} tune={tune} onTune={setTune} />
+      <ConditionRail state={state} send={send} tune={tune} onTune={setTune}>
+        <BoardSwitcher
+          boards={hub.boards}
+          selected={selected}
+          onSelect={select}
+          onNew={() => toggle('new-board')}
+        />
+      </ConditionRail>
       <Stage state={state} send={send} controls={controls} />
       <ConsolePanel state={state} send={send} />
 
@@ -108,6 +162,7 @@ function App() {
           <ConnectPopover state={state} online={online} onClose={() => setOverlay(null)} />
         </div>
       )}
+      {newBoard}
       {overlay === 'scenarios' && (
         <div className="vb-anchor top-right">
           <ScenariosPopover

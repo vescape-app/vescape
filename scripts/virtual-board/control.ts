@@ -1,7 +1,7 @@
-import type { BoardStatus, Faults, VirtualBoard } from './board.ts'
+import type { BackendStatus, BoardStatus, Faults, VirtualBoard } from './board.ts'
 import { defaultFaults } from './board.ts'
 import type { BoardHardware } from './profile.ts'
-import type { RideInput, RideModel, RideOverrides, RideSettings, RideSnapshot } from './ride.ts'
+import type { RideInput, RideOverrides, RideSettings, RideSnapshot } from './ride.ts'
 import { defaultOverrides } from './ride.ts'
 
 export type Control =
@@ -42,7 +42,6 @@ export interface AndroidPhone {
 }
 
 export interface VirtualBoardState {
-  recording: string
   hardware: BoardHardware
   board: BoardStatus
   ride: RideSnapshot
@@ -53,14 +52,21 @@ export interface VirtualBoardState {
   links: { local: string; lan: string | null }
 }
 
-function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): void {
-  Object.assign(board.faults, defaultFaults())
+export function replayRefusal(backend: BackendStatus): string | null {
+  return backend.kind === 'emulated'
+    ? 'replay plays fixture telemetry; an emulated board answers from its firmware'
+    : null
+}
+
+function scenario(name: ScenarioName, board: VirtualBoard): void {
+  const { ride } = board
+  Object.assign(board.faults, { ...defaultFaults(), inRange: board.faults.inRange })
   Object.assign(ride.overrides, defaultOverrides())
   ride.settings.heatMultiplier = 1
   ride.settings.chargerA = 0
+  board.setInRange(name !== 'out-of-range')
   switch (name) {
     case 'reset':
-      board.setInRange(true)
       ride.reset()
       return
     case 'flaky-link':
@@ -75,9 +81,6 @@ function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): voi
     case 'drop-and-refuse':
       board.faults.refuseConnects = 3
       board.dropLink()
-      return
-    case 'out-of-range':
-      board.setInRange(false)
       return
     case 'slow-handshake':
       board.faults.handshakeDelayMs = 4000
@@ -110,7 +113,8 @@ function scenario(name: ScenarioName, board: VirtualBoard, ride: RideModel): voi
   }
 }
 
-export function applyControl(control: Control, board: VirtualBoard, ride: RideModel): void {
+export function applyControl(control: Control, board: VirtualBoard): void {
+  const { ride } = board
   switch (control.type) {
     case 'input':
       if (control.input.throttle && ride.cruising) ride.setCruise(null)
@@ -140,15 +144,18 @@ export function applyControl(control: Control, board: VirtualBoard, ride: RideMo
     case 'cool-down':
       ride.coolDown()
       return
-    case 'mode':
-      if (control.mode === 'replay') ride.startReplay()
-      else ride.startLive()
+    case 'mode': {
+      if (control.mode === 'live') return ride.startLive()
+      const refusal = replayRefusal(board.backend.status())
+      if (refusal) throw new Error(refusal)
+      ride.startReplay()
       return
+    }
     case 'soc':
       ride.setSoc(control.soc)
       return
     case 'scenario':
-      if (control.name in SCENARIOS) scenario(control.name, board, ride)
+      if (control.name in SCENARIOS) scenario(control.name, board)
       return
   }
 }

@@ -1,36 +1,143 @@
-# Virtual Board
+# Virtual Hub and Virtual Boards
 
-A **Virtual Board** (see `GLOSSARY.md`) is a board double served from the Mac. The app talks to it
-over a WebSocket instead of BLE, so a debug build can ride, lose its link, reconnect and write config
-with no board nearby. Debug Recording replay (`dev/replay`, **Simulated Board**) is a separate tool
-and is unchanged.
+A **Virtual Hub** hosts independent **Virtual Boards** on your Mac. The debug app discovers them
+alongside BLE boards. It runs the Board Probe and Board Session over WebSockets, so you can ride,
+reconnect and write config without hardware. For recorded telemetry playback in the app, use
+**Simulated Board** (`dev/replay`). See the [glossary](../../GLOSSARY.md).
 
 ## Run it
 
 ```bash
-bun run virtual                      # 127.0.0.1:7878, replay-thor301 identity
-bun run virtual --recording <name>   # identity, config and telemetry shape from another fixture
-bun run virtual --lan                # bind 0.0.0.0 for a phone on Wi-Fi
+bun run virtual                              # 127.0.0.1:7878, one fixture board (replay-thor301)
+bun run virtual --recording <name>           # first board from another fixture
+bun run virtual --vesc 6.05 --refloat 1.3.1  # first board runs real firmware (see Firmware emulator)
+bun run virtual --topology can-bridge:98     # first board's topology
+bun run virtual --fw-list                    # print firmware and package entries and cached builds
+bun run virtual --lan                        # bind 0.0.0.0 for a phone on Wi-Fi
 ```
 
-Open the printed control page. The connect popover lists every adb phone (watches are skipped) with
-its installed Vescape app and flags builds that are not debuggable; clicking a phone runs
-`adb reverse` and opens the app link on that phone only. `virtual:cli launch android` still opens it
-on every phone. **Connect iOS Simulator** runs `simctl openurl`.
-**Copy app link** gives the `vescape://dev/virtual-board?url=…&token=…` link for any other device.
+Open the printed control page. Use the board switcher at the top of the left rail to choose the
+board you want to drive. The URL hash stores that selection. **+ New board** adds a fixture or
+emulated board. The power button toggles power, and **×** removes the board.
 
-The app must be a debug build already attached to Metro. A fresh install opens the dev launcher,
-which swallows the link; attach to Metro first, then send the link again. The link replaces the
-selected **Board**'s session; pick the Board first.
+## Boards
 
-Each server run mints a token. `/board` and `/api/hardware` reject other tokens. Without `--lan`
-the server listens on loopback only.
+Each Virtual Board has its own name, `vb:<slug>` id, RSSI, power, topology, ride model and backend.
+The Hub adds a numeric suffix if the name's slug is already taken.
 
-## What it serves
+- **Backend.** A fixture board answers from a recording. An emulated board (`--vesc` or the
+  page's emulated source) runs a VESC and Refloat pair in its own worker and takes input from the
+  ride model every tick. Supply `--refloat` to choose a package, or omit it to use the last package
+  in the manifest. Replay mode needs a fixture board.
+- **Topology.** `direct` answers unwrapped commands and has no CAN bus: a `FORWARD_CAN` goes
+  unanswered. `can-bridge[:<id>]` (default CAN id 98) puts a bridge in front: it answers an
+  unwrapped `PING_CAN` with the controller's id and ignores other unwrapped commands; only
+  `FORWARD_CAN` to that id reaches the controller. Fixture boards default to the fixture's
+  transport, emulated boards to `direct`.
+- **Power.** Off drops a live link (status 8), withdraws the advertisement, stops the firmware
+  worker and refuses connects (status 133) until it is back on. On counts only once the firmware
+  answers. A failed start leaves an existing board off or prevents a new powered board from being
+  added. Power changes on one board run in order. The ride model keeps running while off.
 
-- Identity from the chosen fixture in `shared/fixtures`: transport (direct or CAN id), firmware,
-  Refloat version, config XML and values, poll interval. The app's session takes these, not the
-  Board row, like a replay.
+Use a fixture name from `shared/fixtures` or the `recordings` list returned by `GET /api/firmware`.
+
+## Connect from the debug app
+
+1. Start the Hub and open a debug app attached to Metro. With no override, the app uses the Metro
+   bundle's host and port `7878`. The Android Emulator maps a loopback host to `10.0.2.2`. The iOS
+   Simulator shares the Mac's loopback.
+2. Use `--lan` if the app reaches the Mac over Wi-Fi. For a USB-connected Android phone whose
+   Metro host is loopback, run `adb reverse tcp:7878 tcp:7878`.
+3. If you chose a different host or port, use **Dev Settings → Virtual Hub → Save** to set the
+   address. Enter an HTTP(S) base URL with a host and no credentials, query or fragment. The
+   card adds `http://` to a bare `host:port`. **Use Metro default** clears the override.
+4. Open **Add Board** and choose the Virtual Board from the scan list. The Board Probe saves
+   the discovered `vb:` Board Link on the Board. Use that Board to start a Board Session.
+
+**Add Board** continues scanning the Hub without Bluetooth permission and can scan while another
+Board is connected. A saved `vb:` Board Link also supports Auto-Connect without Bluetooth
+permission. In the app's Board Switcher, selecting another Board disconnects the current one.
+Connect the newly selected Board separately.
+
+The control page's connect popover can set the override by opening an app link. Its Android list
+excludes watches and flags installed release builds. Selecting a phone runs `adb reverse` and opens
+the link on that phone. **Connect iOS Simulator** opens it on the booted simulator.
+**Copy app link** copies the address override. Attach a fresh debug install to Metro before opening
+an app link so the dev launcher does not consume it. Discovery from the Metro host works without
+an app link.
+
+### Discovery and reconnect
+
+- The debug scanner consumes Hub advertisements alongside BLE results. Power-off, out of range,
+  removal and a worker crash withdraw the Board from the scan. If the Hub socket drops, all its
+  scan results disappear and discovery retries every 2 s while the scan is active.
+- The Board Probe and Board Session route a `vb:` id to the Hub and use the Board's simulated
+  GPS fixes. A link drop enters Searching. When a powered-off or out-of-range Board becomes
+  visible again, its link socket reports `found` and the app reconnects. If the socket itself
+  drops, the app attempts to reopen it after 1 s, doubling the delay up to 15 s while unreachable.
+- A second app opening the same Board takes over its link. Takeover (4409), removal (4404) and
+  an unknown id (HTTP 404) end the old session with `VIRTUAL_BOARD_GONE`. Release builds report
+  `VIRTUAL_BOARD_UNAVAILABLE` for `vb:` probes and connections.
+
+## Hub API
+
+The default bind address is `127.0.0.1`. With `--lan`, `/hub`, `/board` and `/api/hardware`
+are accessible from the network without a token. The app link carries a per-run token for the
+link parser. The server ignores it. The control API and `/ui` require a loopback peer and return
+403 to other peers.
+
+`WS /hub` is server to client JSON only; client messages are ignored. On open it sends `boards`,
+then one `advertise` per visible board, and then every change:
+
+```ts
+type HubBoard = {
+  id: string // "vb:<slug>"
+  name: string
+  rssi: number // dBm; found and advertise jitter below it by up to 8
+  powered: boolean
+  topology: string // "direct" | "can-bridge:<id>"
+  backend: 'fixture' | 'emulated'
+  firmware: string | null // "FW 6.05 · 60" after the firmware answers
+  refloatVersion: string | null
+}
+type HubMessage =
+  | { type: 'boards'; boards: HubBoard[] } // after every add, remove or power change
+  | { type: 'advertise'; board: HubBoard } // board became visible: added, powered on, back in range
+  | { type: 'withdraw'; id: string; reason: 'power-off' | 'crashed' | 'out-of-range' | 'removed' }
+```
+
+A board is visible when it is powered, its backend is ready and it is in range. The `boards`
+snapshot includes the full registry, including powered-off boards.
+
+`WS /board?id=<vb:id>` is one board's link; without `id` it is the oldest board. An unknown id
+answers 404; a `token` query parameter is ignored. One app owns a board: a new `/board` socket for
+the same board closes the previous one with code 4409. Client text frames are
+`hello{platform}`, `connect`, `disconnect`, `scan`, `stop-scan`; server text frames are `ready`,
+`lost{status, message}` (133 refused, 8 dropped), `found{rssi}` and `fix{fix}`. Binary frames both
+ways are VESC packets. Removing the board closes its sockets with code 4404.
+
+| Control endpoint                       | Input or result                                                                                                 |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/firmware`                    | Manifest entries, cached builds and fixture recordings                                                          |
+| `GET /api/boards`                      | Board registry                                                                                                  |
+| `POST /api/boards`                     | JSON with optional `name`, `topology`, `powered` and `rssi`, plus `recording` or `vesc` with optional `refloat` |
+| `DELETE /api/boards/:id`               | Remove a board                                                                                                  |
+| `POST /api/boards/:id/power`           | JSON `{ "on": true }` or `{ "on": false }`                                                                      |
+| `GET /api/boards/:id/state`            | Hardware, board and ride state, settings, and overrides                                                         |
+| `POST /api/boards/:id/command`         | JSON `{ "line": "mount; ride 20" }`                                                                             |
+| `GET /api/boards/:id/traffic?sinceMs=` | Traffic since the supplied epoch time in milliseconds                                                           |
+| `GET /api/android-phones`              | ADB phone list with installed Vescape package and debug status                                                  |
+| `POST /api/launch/:target`             | `android` with optional `?serial=`, or `ios`                                                                    |
+| `WS /ui?id=`                           | Control page state stream and JSON ride/control input                                                           |
+
+`GET /api/hardware?id=` returns `deviceId`, `deviceName`, `transport`, `firmware`,
+`refloatVersion`, `hasBms` and `pollIntervalMs`. Use a `vb:` id or its slug for board selectors.
+Omitting the query id selects the oldest board.
+
+## What a fixture board serves
+
+- Identity from the chosen fixture in `shared/fixtures`, including transport (direct or CAN id),
+  firmware, Refloat version, config XML and values, and poll interval.
 - Motor config (MCCONF) from the fixture when it recorded one; none of the bundled fixtures did,
   so the board answers with a real Thor301 `release_6_05` blob
   (`shared/fixtures/mcconf/thor301-release_6_05.bin`, the one the decoder tests use).
@@ -113,7 +220,8 @@ replace the values instead and can trip pitch or roll faults.
 `bun run virtual:cli` drives a running server without the page, so an agent can set up a condition,
 act in the app, and check what the board saw. Board commands are the console's
 (`scripts/virtual-board/commands.ts` is shared); a line runs on the server through
-`POST /api/command`.
+`POST /api/boards/:id/command`. `--board <id>` picks the board for `state`, commands, `wait` and
+`traffic`; the default is the oldest.
 
 ```bash
 bun run virtual:cli help                  # every command and scenario
@@ -124,9 +232,19 @@ bun run virtual:cli wait link=linked app!=none --timeout 20s
 bun run virtual:cli wait state=RUNNING "speedKmh>=19"
 bun run virtual:cli traffic --since 10s   # frame counts, plus every rare, noted or LINK frame
 bun run virtual:cli launch android        # adb reverse and open the app link
+bun run virtual:cli list                  # id, power, topology, backend, firmware, name
+bun run virtual:cli add Old --vesc 6.02 --refloat 1.2.3 --topology can-bridge
+bun run virtual:cli add --recording replay-thor301
+bun run virtual:cli power vb:old off
+bun run virtual:cli power vb:old on
+bun run virtual:cli --board vb:old "mount; ride 10"
+bun run virtual:cli rm vb:old
+bun run virtual:cli fw-list               # catalog and cached build commits from the running Hub
 ```
 
-`--port` or `--url` (or `VIRTUAL_BOARD_URL`) picks the server; the default is `127.0.0.1:7878`.
+`--port` or `--url` (or `VIRTUAL_BOARD_URL`) picks the server. The default is `127.0.0.1:7878`.
+`launch android` opens the Hub address override on every eligible ADB phone. Use the web
+popover to target one phone.
 A command line exits 1 when any command fails; `wait` exits 1 on timeout and prints the last state.
 Fields `wait` can test are the keys `state` prints, dotted for nested ones (`counts.rx`,
 `faults.dropPercent`), plus every fault and override even at its default; numbers compare with
@@ -145,17 +263,118 @@ bun run virtual:cli drop-and-refuse
 bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffic --since 30s
 ```
 
-## Native shape
+## Firmware emulator
 
-- Android: `virtualboard/VirtualBoardLink.kt` in `main` holds the contract. The OkHttp client sits in
-  the `debug` source set and the `release` stub returns null, so release builds hold no client.
-- iOS: `virtualboard/RemoteVirtualBoard.swift` is wrapped in `#if DEBUG`.
-- Both are chosen ahead of BLE in `BoardSessionController` the same way a Simulated Board is. They
-  own position (phone GPS demand drops) and never fall back to BLE.
-- Losing the WebSocket while linked counts as a link loss (status 8), and the client reopens the
-  socket every second.
+The emulator runs VESC and Refloat C on macOS or Linux using `clang`. The shim answers
+`FW_VERSION`, `GET_MCCONF`, `GET_VALUES_SETUP(_SELECTIVE)` and custom config commands. It passes
+`CUSTOM_APP_DATA` to Refloat for INFO, ALLDATA, lights, `REMOTE` and `RC_MOVE`.
 
-## Tests
+- **Build cache.** `builder.ts` keeps a shallow bare clone per upstream under
+  `.cache/virtual-fw/upstream/` and builds `libvfw.{dylib,so}` and `libpkg.{dylib,so}` under
+  `.cache/virtual-fw/build/`. Build keys include the platform, architecture, upstream commit, shim
+  and generator sources, and clang version. Cached branch refs are reused. The builder's
+  `refresh: true` option fetches a moved ref.
+- **Worker lifecycle.** Each emulated Board gets its own Bun subprocess, so its C globals stay
+  isolated. An unimplemented `VESC_IF` call aborts that worker with the slot name in stderr. Calls
+  time out after 10 s by default. A crash or timeout withdraws that Board and drops its link.
+  Power it back on to restart the worker. A Board can have up to 32 firmware requests in flight.
+  The Hub drops excess requests and records `firmware busy` in traffic.
+- **Config writes.** The Hub records `accepted`, `rejected` or `truncated` in traffic and board
+  status. The wire ACK `[95]` also comes back for a bad signature. Verify the config by reading
+  it back. The shim guards against truncated writes before Refloat reads the payload.
 
-`bun test scripts/virtual-board` covers frame reassembly, link refusal and range, CAN-wrapped
-telemetry, each config-write mode, and the ride model's heat, switch-fault, cell-sag, reset and IMU bump behavior.
+### Add a firmware or package entry
+
+Edit [`scripts/virtual-board/firmware/manifest.ts`](../../scripts/virtual-board/firmware/manifest.ts).
+
+1. For a stock VESC branch named `release_X_YY`, add `stockFirmware('X.YY')` to `FIRMWARE`.
+   For a stock Refloat tag named `vX.Y.Z`, add `stockRefloat('X.Y.Z')` to `PACKAGES`.
+2. For a public vendor fork, define an `UpstreamRepo` with a unique cache id and the fork's Git
+   URL. Add an entry to `FIRMWARE` or `PACKAGES` with a unique selector `id`, its `vendor`, the
+   repo, and one `ref` field (`branch`, `tag` or `commit`). Pin a commit for reproducible builds.
+   The fork must have the source layout and APIs expected by the builder. See
+   [MCCONF](../mcconf.md) if the firmware adds a signature that the app cannot decode yet.
+3. Check the new selectors with `bun run virtual --fw-list`. Use the entry ids with `--vesc` and
+   `--refloat`, then run `bun run test:fw-protocol` to check every combination.
+
+### Firmware protocol tests
+
+`bun run test:fw-protocol` compiles the C firmware for the host (macOS for `ios` or both; macOS or
+Linux for `android`). Pass `ios` or `android` to run one platform. The Kotlin lane requires a
+generated `android/` directory. Run `bun x expo prebuild --platform android --no-install` to
+generate it.
+
+The runner starts one local Virtual Hub on an ephemeral port. The
+[Swift tests](../../modules/vescape-core/ios/protocol/FirmwareProtocolTests.swift) and
+[Kotlin tests](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/protocol/FirmwareProtocolTest.kt)
+use Vescape's native codecs over the live Board WebSocket with 64-byte fragments. Each suite checks
+FW_VERSION and Refloat INFO v1/v2, the MCCONF signature and layout, ALLDATA mode 3 at 2.5° pitch,
+chunked zlib config XML and schema parsing, and config write readback and bad-signature rejection.
+
+The summary shows each platform's result and timing for each pair. The current manifest covers
+VESC 6.02, 6.05, 6.06 and 7.00 × Refloat 1.2.3 and 1.3.1. The first run can fetch and compile
+upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gradle runs the
+Kotlin suite on the JVM. Each pair has a 15 s test deadline. Each native test command
+has a 15 min timeout, configurable in milliseconds with `FW_PROTOCOL_TEST_TIMEOUT_MS`.
+Starting the Hub and setting up each pair, including a cold firmware build, have a separate 5 min
+timeout, configurable in milliseconds with `VIRTUAL_HUB_SETUP_TIMEOUT_MS`. A setup timeout stops the
+run: the Hub shuts down, which kills any in-flight `git fetch` or `clang` process group, and the
+runner waits for the firmware build to release its repo lock and delete its temporary directory
+before it exits. Ctrl-C or SIGTERM during setup does the same. During the native test command it
+interrupts the command's process group, then removes the Hub boards, stops the Hub and deletes the
+result files; a second signal exits at once. Gradle runs with `--no-daemon`, so it never reuses or
+leaves a shared daemon. To honour `org.gradle.jvmargs` it still forks a single-use daemon in its own
+process group, and the test JVM runs in that group. While the command runs, the runner records every
+process group it starts. Once the command exits, the runner gives those groups 10 s to finish, kills
+whatever is left, and waits until they are empty before it touches the Hub or the scratch directory.
+The native suites skip these cases during regular unit test runs.
+
+`bun test scripts/virtual-board` runs the regular framing, Hub, fault and ride-model tests with
+fixtures and fake workers. For the lower-level real firmware worker and isolation tests, run
+`VIRTUAL_FW=1 bun test scripts/virtual-board/firmware/worker.test.ts`.
+
+### Core integration tests
+
+`bun run test:core-integration` runs the native core end to end against a live Virtual Hub. There
+is no JS, no UI and no simulator. It has the same host needs as the firmware protocol tests.
+`bun run test:core-integration ios` or `… android` runs one platform.
+
+The runner starts one local Virtual Hub on an ephemeral port. For each emulated board, VESC 6.05 ×
+Refloat 1.2.3 and 1.3.1, it adds a spare board. It then runs the
+[Swift suite](../../modules/vescape-core/ios/integration/CoreIntegrationTests.swift) and the
+[Kotlin suite](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationTest.kt)
+once each. Both suites drive the production session controller, Board Probe, config store,
+recording, persistence, fault, alert and Board Warning code. They steer the board through the
+[Hub API](#hub-api) and wait on native events against monotonic deadlines instead of fixed sleeps.
+Every scenario pairs its board through the Board Probe, as the app does. The saved Board Link then
+matches what the board reports, and the session reaches a trusted link before it reads or writes
+config.
+
+| Scenario    | Checks                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| `discovery` | Virtual Hub scan finds the board; Board Probe reads firmware, Refloat info and MCCONF; power-off loses it          |
+| `lifecycle` | reconnect after a dropped link and a power cycle; switching boards, 4409 takeover and 4404 removal end cleanly     |
+| `telemetry` | speed, duty, pitch, voltage, peaks, trip distance, and a Refloat fault opening and clearing                        |
+| `config`    | config read, write and read-back, stale schema, unapplied write, bad signature, external change notice, revert     |
+| `recording` | auto-recording persists one ride with stats and telemetry chunks                                                   |
+| `alerts`    | a speed alert fires, re-arms and fires again; a cell spread Board Warning fires and clears after a healthy session |
+
+Like the firmware protocol tests, the Swift suite runs headless on the macOS host with `swift test`.
+The whole core compiles for macOS. Code that only exists on iOS sits behind `#if os(iOS)`: UIKit,
+`AVAudioSession`, ActivityKit Live Activities, WatchConnectivity and Sign in with Apple. On macOS it
+has no-op stand-ins, and the app is always treated as in the foreground. The runner points
+`CFFIXED_USER_HOME` at a scratch directory, so the core's database lives there and is deleted with
+it. The suite refuses to run without it, and fails unless the resolved database path is inside it.
+The Virtual Hub URL override and the session resume marker go to a fresh `UserDefaults` suite for
+each run, which is deleted when the suite ends, so an interrupted or concurrent run cannot leave a
+stale Hub URL or resume marker behind.
+Android runs under Robolectric with real Room SQLite in a fresh sandbox, and
+destroys each scenario's service. Gradle extracts the bundled SQLite native library for the host
+JVM only when `VESCAPE_CORE_INTEGRATION_CASES` is set; otherwise it excludes the integration
+package, so regular unit test runs never start its Robolectric sandbox. The whole run has a 30 min
+timeout per platform, configurable in milliseconds with `CORE_INTEGRATION_TEST_TIMEOUT_MS`. Hub
+setup and cancellation work as in the firmware protocol tests. Each suite writes one result file per
+scenario. The summary shows each platform's result and timing for every board and scenario.
+
+The firmware protocol tests check codecs across the firmware matrix. These tests check what the
+core does with a board, on two board versions. The Maestro `bun run e2e` flows check the app UI.

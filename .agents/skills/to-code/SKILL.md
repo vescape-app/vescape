@@ -9,7 +9,7 @@ Implement one tracked ticket end-to-end.
 
 ## Comms
 
-Caveman full style. Code/commands/paths/errors/labels exact.
+Terse. Code/commands/paths/errors/labels exact.
 
 ## Invocation
 

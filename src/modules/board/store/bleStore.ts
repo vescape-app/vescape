@@ -7,8 +7,10 @@ import {
   stopBoard as nativeStopBoard,
   setDebugRecordingEnabled as nativeSetDebugRecordingEnabled,
   getLiveState as nativeGetLiveState,
+  getVirtualHubSettings,
   setSelectedBoard as nativeSetSelectedBoard,
   addDeviceListener,
+  addDeviceLostListener,
   addErrorListener,
   addLiveTickListener,
   addLiveSeriesListener,
@@ -93,6 +95,7 @@ const focusedSeriesRefs = new Map<string, number>()
 const liveSeriesRefs = new Map<string, number>()
 let bmsSeriesStreamRefs = 0
 let scanSub: EventSubscription | null = null
+let scanLostSub: EventSubscription | null = null
 let scanErrorSub: EventSubscription | null = null
 
 let pendingDevices = new Map<string, ScannedDevice>()
@@ -162,8 +165,10 @@ function removeScanSubscriptions(): void {
   clearScanFlushTimer()
   pendingDevices = new Map()
   scanSub?.remove()
+  scanLostSub?.remove()
   scanErrorSub?.remove()
   scanSub = null
+  scanLostSub = null
   scanErrorSub = null
 }
 
@@ -410,12 +415,17 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
       currentStatus === 'connecting' ||
       currentStatus === 'discovering' ||
       currentStatus === 'subscribing' ||
-      currentStatus === 'waiting_for_telemetry' ||
-      currentStatus === 'connected' ||
-      currentStatus === 'stale' ||
       currentStatus === 'reconnecting' ||
       currentStatus === 'rescanning' ||
       currentStatus === 'disconnecting'
+    ) {
+      return
+    }
+    if (
+      (currentStatus === 'waiting_for_telemetry' ||
+        currentStatus === 'connected' ||
+        currentStatus === 'stale') &&
+      !getVirtualHubSettings().available
     ) {
       return
     }
@@ -438,6 +448,10 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
         serviceUUIDs: serviceUUIDs.length > 0 ? serviceUUIDs : (prev?.serviceUUIDs ?? []),
       })
       scheduleScanFlush(set)
+    })
+    scanLostSub = addDeviceLostListener(({ id }) => {
+      pendingDevices.delete(id)
+      set((state) => ({ devices: state.devices.filter((device) => device.id !== id) }))
     })
 
     try {

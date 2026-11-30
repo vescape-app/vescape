@@ -1,12 +1,15 @@
 #if DEBUG
 import Foundation
 
-private let reopenDelayMs: Int64 = 1_000
-private let pingIntervalMs: Int64 = 5_000
+private let initialReopenDelayMs: Int64 = 1_000
+private let maxReopenDelayMs: Int64 = 15_000
+private let appReplacedClose = 4409
+private let boardRemovedClose = 4404
+private let httpNotFound = 404
 
 /// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualBoards.kt `RemoteVirtualBoard`
 internal final class RemoteVirtualBoard: VirtualBoardLink {
-  private let socketUrl: URL?
+  private let deviceId: String
   private weak var listener: VescGattListener?
   private let scheduler: Scheduler
   private let onLocation: (ReplayLocation) -> Void
@@ -14,25 +17,22 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
 
   private var socket: URLSessionWebSocketTask?
   private var socketOpen = false
+  private var socketAnnounced = false
   private var closed = false
   private var wantLink = false
+  private var reopenDelayMs = initialReopenDelayMs
   private var scanning = false
   private var linked = false
   private var link = 0
   private var pinger: Cancellable?
 
   init(
-    spec: VirtualBoardSpec,
+    deviceId: String,
     listener: VescGattListener,
     scheduler: Scheduler,
     onLocation: @escaping (ReplayLocation) -> Void
   ) {
-    let base = spec.url.hasSuffix("/") ? String(spec.url.dropLast()) : spec.url
-    var components = URLComponents(string: base + "/board")
-    let secure = components?.scheme == "https"
-    components?.scheme = secure ? "wss" : "ws"
-    components?.queryItems = [URLQueryItem(name: "token", value: spec.token)]
-    socketUrl = components?.url
+    self.deviceId = deviceId
     self.listener = listener
     self.scheduler = scheduler
     self.onLocation = onLocation
@@ -92,21 +92,29 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   }
 
   private func openSocket() {
-    guard !closed, let socketUrl else { return }
-    Self.log("virtual board socket open url=\(socketUrl.host ?? "?"):\(socketUrl.port ?? 0)")
+    guard !closed, socket == nil else { return }
+    guard let socketUrl = VirtualHubStore.socketUrl(segment: "board", query: [URLQueryItem(name: "id", value: deviceId)]) else {
+      scheduleReopen()
+      return
+    }
+    if !socketAnnounced {
+      Self.log("virtual board socket open id=\(deviceId) url=\(socketUrl.host ?? "?"):\(socketUrl.port ?? 0)")
+    }
+    socketAnnounced = true
     let task = session.webSocketTask(with: socketUrl)
     socket = task
     task.resume()
     task.sendPing { [weak self] error in
       self?.scheduler.post { [weak self] in
         guard let self, self.socket === task else { return }
-        if let error { self.onSocketLost(error.localizedDescription) } else { self.onSocketOpen(task) }
+        if let error { self.onSocketLost(error.localizedDescription, task: task) } else { self.onSocketOpen(task) }
       }
     }
   }
 
   private func onSocketOpen(_ task: URLSessionWebSocketTask) {
     socketOpen = true
+    reopenDelayMs = initialReopenDelayMs
     sendText("hello", extra: ["platform": "ios"])
     if wantLink { sendText("connect") }
     if scanning { sendText("scan") }
@@ -115,13 +123,13 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   }
 
   private func schedulePing(_ task: URLSessionWebSocketTask) {
-    pinger = scheduler.postDelayed(pingIntervalMs) { [weak self] in
+    pinger = scheduler.postDelayed(virtualHubPingIntervalMs) { [weak self] in
       guard let self, self.socket === task else { return }
       task.sendPing { [weak self] error in
         guard let error else { return }
         self?.scheduler.post { [weak self] in
           guard let self, self.socket === task else { return }
-          self.onSocketLost(error.localizedDescription)
+          self.onSocketLost(error.localizedDescription, task: task)
         }
       }
       self.schedulePing(task)
@@ -134,7 +142,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
         guard let self, self.socket === task else { return }
         switch result {
         case let .failure(error):
-          self.onSocketLost(error.localizedDescription)
+          self.onSocketLost(error.localizedDescription, task: task)
         case let .success(.string(text)):
           self.onText(text)
           self.receive(task)
@@ -148,19 +156,42 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
     }
   }
 
-  private func onSocketLost(_ reason: String) {
+  private func onSocketLost(_ reason: String, task: URLSessionWebSocketTask) {
+    let closeCode = task.closeCode.rawValue
+    let httpStatus = (task.response as? HTTPURLResponse)?.statusCode
+    if socketOpen { Self.log("virtual board socket lost id=\(deviceId) reason=\(reason)") }
     socketOpen = false
     pinger?.cancel()
     pinger = nil
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
-    Self.log("virtual board socket lost reason=\(reason)")
-    if linked || wantLink { loseLink(message: "Virtual Board server unreachable") }
-    guard !closed else { return }
-    scheduler.postDelayed(reopenDelayMs) { [weak self] in
-      guard let self, self.socket == nil else { return }
-      self.openSocket()
+    switch closeCode {
+    case appReplacedClose:
+      goneFor("Virtual Board taken over by another app")
+    case boardRemovedClose:
+      goneFor("Virtual Board removed from the Virtual Hub")
+    case _ where httpStatus == httpNotFound:
+      goneFor("Virtual Board removed from the Virtual Hub")
+    default:
+      if linked || wantLink { loseLink(message: "Virtual Hub unreachable") }
+      scheduleReopen()
     }
+  }
+
+  private func goneFor(_ message: String) {
+    Self.log("virtual board \(deviceId) gone: \(message)")
+    closed = true
+    scanning = false
+    link += 1
+    linked = false
+    wantLink = false
+    dispatch(link) { $0.onGattFailure(code: VirtualBoardError.gone, message: message) }
+  }
+
+  private func scheduleReopen() {
+    guard !closed else { return }
+    scheduler.postDelayed(reopenDelayMs) { [weak self] in self?.openSocket() }
+    reopenDelayMs = min(reopenDelayMs * 2, maxReopenDelayMs)
   }
 
   private func loseLink(message: String) {

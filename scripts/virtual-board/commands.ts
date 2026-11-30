@@ -1,5 +1,6 @@
 import type { ConfigWriteMode } from './board.ts'
 import type { Control, ScenarioName, VirtualBoardState } from './control.ts'
+import { replayRefusal } from './control.ts'
 import type { RideOverrides, RideSettings } from './ride.ts'
 import { clamp } from './ride.ts'
 
@@ -15,6 +16,12 @@ export type Command<C extends BoardContext = BoardContext> = {
   args: Arg[]
   now?: (state: VirtualBoardState) => string
   run: (args: string[], ctx: C) => string | void
+}
+
+function sendMode(mode: 'live' | 'replay', ctx: BoardContext): void {
+  const refusal = mode === 'replay' ? replayRefusal(ctx.state().board.backend) : null
+  if (refusal) throw new Error(refusal)
+  ctx.send({ type: 'mode', mode })
 }
 
 export type CommandResult = { text: string; command: string | null; ok: boolean; message: string }
@@ -214,7 +221,7 @@ export const BOARD_COMMANDS: Command[] = [
     run: (args, ctx) => {
       const mode = args[0]?.toLowerCase()
       if (mode !== 'live' && mode !== 'replay') throw new Error('mode: live or replay')
-      ctx.send({ type: 'mode', mode })
+      sendMode(mode, ctx)
     },
   },
   {
@@ -222,7 +229,7 @@ export const BOARD_COMMANDS: Command[] = [
     group: 'ride',
     help: 'shortcut for mode replay',
     args: [],
-    run: (_args, ctx) => ctx.send({ type: 'mode', mode: 'replay' }),
+    run: (_args, ctx) => sendMode('replay', ctx),
   },
   {
     name: 'live',
