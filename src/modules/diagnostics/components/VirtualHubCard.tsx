@@ -8,7 +8,7 @@ import { Input } from '@/components/forms/Input'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
-import { isHubUrl, normalizeHubUrl } from '@/modules/diagnostics/lib/virtualHub'
+import { parseHubUrl } from '@/modules/diagnostics/lib/virtualHub'
 
 export function VirtualHubCard() {
   const [settings, setSettings] = useState(getVirtualHubSettings)
@@ -24,13 +24,13 @@ export function VirtualHubCard() {
       : 'Not known yet'
 
   const save = () => {
-    const url = normalizeHubUrl(draft)
-    if (url && !isHubUrl(url)) {
-      setError('Enter an http:// or https:// address')
+    const input = parseHubUrl(draft)
+    if ('error' in input) {
+      setError(input.error)
       return
     }
     setError(null)
-    const next = setVirtualHubOverrideUrl(url)
+    const next = setVirtualHubOverrideUrl(input.url)
     setSettings(next)
     setDraft(next.overrideUrl ?? '')
   }

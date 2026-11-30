@@ -392,7 +392,11 @@ internal final class BoardSessionController: VescGattListener {
     scanError = nil
     scanPhase = "scanning"
     hubScan?.stop()
-    hubScan = VirtualBoards.scan(scheduler: scheduler) { [weak self] device in self?.onVirtualHubDevice(device) }
+    hubScan = VirtualBoards.scan(
+      scheduler: scheduler,
+      onDevice: { [weak self] device in self?.onVirtualHubDevice(device) },
+      onDeviceLost: { [weak self] id in self?.onVirtualHubDeviceLost(id) }
+    )
     gatt.startScan()
     onStateChanged?()
   }
@@ -410,10 +414,6 @@ internal final class BoardSessionController: VescGattListener {
     onSuccess: @escaping () -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    guard !isVirtualBoardId(config.bleId) || VirtualBoards.settings().available else {
-      onError("VIRTUAL_BOARD_UNAVAILABLE", "Virtual Boards need a debug build")
-      return
-    }
     let replacedReplay = devBoardActive
     simulatedBoard?.disconnect()
     simulatedBoard = nil
@@ -422,7 +422,7 @@ internal final class BoardSessionController: VescGattListener {
     releaseGpsFromSession(wasReplay: replacedReplay)
     resetBoardLinkCues()
     weatherAlerts.rideEnded()
-    let virtualBoardId = isVirtualBoardId(config.bleId) ? config.bleId : nil
+    let virtualBoardId = config.replay == nil && isVirtualBoardId(config.bleId) ? config.bleId : nil
     let devBoard = config.replay != nil || virtualBoardId != nil
     if devBoard { gatt.disconnect() }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `beginSession`
@@ -458,6 +458,10 @@ internal final class BoardSessionController: VescGattListener {
     liveSeries.generation = { [weak self] in self?.connectionSeq ?? 0 }
     liveSeries.setWindowMinutes(config.liveHistoryLimitMinutes)
     beginSession(config: config, onSuccess: onSuccess, onError: onError)
+    if virtualBoardId != nil && virtualBoard == nil {
+      fail(code: VirtualBoardError.unavailable, message: VirtualBoardError.unavailableMessage)
+      return
+    }
     armConnectTimeout()
     transport.connect(peripheralId: config.bleId)
   }
@@ -1847,6 +1851,11 @@ internal final class BoardSessionController: VescGattListener {
     )
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `emitVirtualHubDeviceLost`
+  private func onVirtualHubDeviceLost(_ id: String) {
+    emit?("onDeviceLost", ["id": id])
+  }
+
   func onScanFailure(_ message: String) {
     if hubScan != nil {
       NSLog("[VescapeCore] BLE scan unavailable (%@), scanning the Virtual Hub only", message)
@@ -1884,7 +1893,7 @@ internal final class BoardSessionController: VescGattListener {
 
   func onGattFailure(code: String, message: String) {
     guard session != nil else { return }
-    guard code != "INVALID_DEVICE" else {
+    guard code != "INVALID_DEVICE", code != VirtualBoardError.gone else {
       fail(code: code, message: message)
       return
     }

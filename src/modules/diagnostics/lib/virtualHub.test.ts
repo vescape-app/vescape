@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { isHubUrl, metroHostOf, normalizeHubUrl } from './virtualHub'
+import { metroHostOf, parseHubUrl } from './virtualHub'
 
 describe('metroHostOf', () => {
   test('takes the host of a Metro bundle URL without port or path', () => {
@@ -20,18 +20,30 @@ describe('metroHostOf', () => {
   })
 })
 
-describe('normalizeHubUrl', () => {
+describe('parseHubUrl', () => {
   test('adds http to a bare host and port and drops trailing slashes', () => {
-    expect(normalizeHubUrl(' 192.168.1.20:7878/ ')).toBe('http://192.168.1.20:7878')
+    expect(parseHubUrl(' 192.168.1.20:7878/ ')).toEqual({ url: 'http://192.168.1.20:7878' })
+    expect(parseHubUrl('https://[::1]:7878/hub-proxy//')).toEqual({
+      url: 'https://[::1]:7878/hub-proxy',
+    })
   })
 
   test('clears the override on an empty input', () => {
-    expect(normalizeHubUrl('   ')).toBeNull()
+    expect(parseHubUrl('   ')).toEqual({ url: null })
   })
 
-  test('keeps an explicit scheme so a ws URL fails validation instead of being rewritten', () => {
-    const url = normalizeHubUrl('ws://mac.local:7878')
-    expect(url).toBe('ws://mac.local:7878')
-    expect(isHubUrl(url!)).toBe(false)
+  test('rejects other schemes instead of rewriting them', () => {
+    expect(parseHubUrl('ws://mac.local:7878')).toHaveProperty('error')
+  })
+
+  test('rejects a query, fragment, credentials or missing host', () => {
+    for (const input of [
+      'http://mac.local:7878?token=1',
+      'http://mac.local:7878#x',
+      'http://user@mac.local:7878',
+      'http://:7878',
+    ]) {
+      expect(parseHubUrl(input)).toHaveProperty('error')
+    }
   })
 })

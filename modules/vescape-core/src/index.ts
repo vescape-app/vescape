@@ -17,6 +17,10 @@ export interface DeviceFoundEvent {
   serviceUUIDs: string[]
 }
 
+export interface DeviceLostEvent {
+  id: string
+}
+
 export interface ErrorEvent {
   message: string
 }
@@ -2385,6 +2389,7 @@ export type CriticalRideNotificationPermissionStatus =
  */
 type VescapeCoreEvents = {
   onDevice: (event: DeviceFoundEvent) => void
+  onDeviceLost: (event: DeviceLostEvent) => void
   onError: (event: ErrorEvent) => void
   onLiveState: (event: LiveStateEvent) => void
   onLiveTick: (event: TelemetryEvent) => void
@@ -4258,6 +4263,11 @@ export function addDeviceListener(cb: (event: DeviceFoundEvent) => void): EventS
   }
 
   return emitter.addListener('onDevice', cb)
+}
+
+export function addDeviceLostListener(cb: (event: DeviceLostEvent) => void): EventSubscription {
+  if (FAKE_SCAN) return { remove() {} }
+  return emitter.addListener('onDeviceLost', cb)
 }
 
 export function addAccessoryDeviceListener(

@@ -1,9 +1,12 @@
 #if DEBUG
 import Foundation
 
-private let reopenDelayMs: Int64 = 1_000
+private let initialReopenDelayMs: Int64 = 1_000
+private let maxReopenDelayMs: Int64 = 15_000
 private let pingIntervalMs: Int64 = 5_000
 private let appReplacedClose = 4409
+private let boardRemovedClose = 4404
+private let httpNotFound = 404
 
 /// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualBoards.kt `RemoteVirtualBoard`
 internal final class RemoteVirtualBoard: VirtualBoardLink {
@@ -18,6 +21,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   private var socketAnnounced = false
   private var closed = false
   private var wantLink = false
+  private var reopenDelayMs = initialReopenDelayMs
   private var scanning = false
   private var linked = false
   private var link = 0
@@ -90,7 +94,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
 
   private func openSocket() {
     guard !closed, socket == nil else { return }
-    guard let socketUrl = VirtualHubStore.socketUrl(path: "/board", query: [URLQueryItem(name: "id", value: deviceId)]) else {
+    guard let socketUrl = VirtualHubStore.socketUrl(segment: "board", query: [URLQueryItem(name: "id", value: deviceId)]) else {
       scheduleReopen()
       return
     }
@@ -111,6 +115,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
 
   private func onSocketOpen(_ task: URLSessionWebSocketTask) {
     socketOpen = true
+    reopenDelayMs = initialReopenDelayMs
     sendText("hello", extra: ["platform": "ios"])
     if wantLink { sendText("connect") }
     if scanning { sendText("scan") }
@@ -159,18 +164,34 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
     pinger = nil
     socket?.cancel(with: .goingAway, reason: nil)
     socket = nil
-    if linked || wantLink { loseLink(message: "Virtual Hub unreachable") }
-    if task.closeCode.rawValue == appReplacedClose {
-      Self.log("virtual board \(deviceId) taken by another app")
-      closed = true
-      return
+    let httpStatus = (task.response as? HTTPURLResponse)?.statusCode
+    switch task.closeCode.rawValue {
+    case appReplacedClose:
+      goneFor("Virtual Board taken over by another app")
+    case boardRemovedClose:
+      goneFor("Virtual Board removed from the Virtual Hub")
+    case _ where httpStatus == httpNotFound:
+      goneFor("Virtual Board removed from the Virtual Hub")
+    default:
+      if linked || wantLink { loseLink(message: "Virtual Hub unreachable") }
+      scheduleReopen()
     }
-    scheduleReopen()
+  }
+
+  private func goneFor(_ message: String) {
+    Self.log("virtual board \(deviceId) gone: \(message)")
+    closed = true
+    scanning = false
+    link += 1
+    linked = false
+    wantLink = false
+    dispatch(link) { $0.onGattFailure(code: VirtualBoardError.gone, message: message) }
   }
 
   private func scheduleReopen() {
     guard !closed else { return }
     scheduler.postDelayed(reopenDelayMs) { [weak self] in self?.openSocket() }
+    reopenDelayMs = min(reopenDelayMs * 2, maxReopenDelayMs)
   }
 
   private func loseLink(message: String) {

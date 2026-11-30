@@ -23,22 +23,37 @@ internal enum VirtualHubStore {
     return settings()
   }
 
-  static func setOverrideUrl(_ url: String?) -> VirtualHubSettings {
+  static func setOverrideUrl(_ url: String?) -> VirtualHubSettings? {
     var trimmed = url?.trimmingCharacters(in: .whitespaces) ?? ""
     while trimmed.hasSuffix("/") { trimmed.removeLast() }
-    store(trimmed.isEmpty ? nil : trimmed, key: overrideUrlKey)
+    if trimmed.isEmpty {
+      store(nil, key: overrideUrlKey)
+    } else {
+      guard isHubBaseUrl(trimmed) else { return nil }
+      store(trimmed, key: overrideUrlKey)
+    }
     return settings()
   }
 
-  static func socketUrl(path: String, query: [URLQueryItem] = []) -> URL? {
-    guard let base = settings().url, var components = URLComponents(string: base + path) else { return nil }
+  static func socketUrl(segment: String, query: [URLQueryItem] = []) -> URL? {
+    guard let base = settings().url, var components = URLComponents(string: base) else { return nil }
     switch components.scheme {
     case "http": components.scheme = "ws"
     case "https": components.scheme = "wss"
     default: return nil
     }
-    if !query.isEmpty { components.queryItems = query }
+    components.path = (components.path.hasSuffix("/") ? components.path : components.path + "/") + segment
+    components.queryItems = query.isEmpty ? nil : query
     return components.url
+  }
+
+  private static func isHubBaseUrl(_ candidate: String) -> Bool {
+    guard let components = URLComponents(string: candidate) else { return false }
+    return ["http", "https"].contains(components.scheme?.lowercased())
+      && components.host?.isEmpty == false
+      && components.query == nil
+      && components.fragment == nil
+      && components.user == nil
   }
 
   private static func store(_ value: String?, key: String) {
@@ -50,14 +65,17 @@ internal enum VirtualHubStore {
 internal final class VirtualHubClient: VirtualHubScan {
   private let scheduler: Scheduler
   private let onDevice: (VirtualHubDevice) -> Void
+  private let onDeviceLost: (String) -> Void
   private let session = URLSession(configuration: .ephemeral)
   private var socket: URLSessionWebSocketTask?
   private var active = true
   private var reachable = false
+  private var advertised = Set<String>()
 
-  init(scheduler: Scheduler, onDevice: @escaping (VirtualHubDevice) -> Void) {
+  init(scheduler: Scheduler, onDevice: @escaping (VirtualHubDevice) -> Void, onDeviceLost: @escaping (String) -> Void) {
     self.scheduler = scheduler
     self.onDevice = onDevice
+    self.onDeviceLost = onDeviceLost
     open()
   }
 
@@ -65,11 +83,12 @@ internal final class VirtualHubClient: VirtualHubScan {
     active = false
     socket?.cancel(with: .normalClosure, reason: nil)
     socket = nil
+    advertised.removeAll()
   }
 
   private func open() {
     guard active, socket == nil else { return }
-    guard let url = VirtualHubStore.socketUrl(path: "/hub") else {
+    guard let url = VirtualHubStore.socketUrl(segment: "hub") else {
       retry()
       return
     }
@@ -112,6 +131,7 @@ internal final class VirtualHubClient: VirtualHubScan {
     socket = nil
     if reachable { NSLog("[VescapeCore] virtual hub lost reason=%@", reason) }
     reachable = false
+    withdrawAll(keeping: [])
     retry()
   }
 
@@ -119,14 +139,37 @@ internal final class VirtualHubClient: VirtualHubScan {
     guard
       let data = text.data(using: .utf8),
       // intentional-suppression: an unreadable hub message is skipped
-      let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-      message["type"] as? String == "advertise",
-      let board = message["board"] as? [String: Any],
-      let id = board["id"] as? String,
-      isVirtualBoardId(id),
-      board["powered"] as? Bool ?? true
+      let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     else { return }
+    switch message["type"] as? String {
+    case "advertise":
+      if let board = message["board"] as? [String: Any] { onAdvertise(board) }
+    case "withdraw":
+      if let id = message["id"] as? String { withdraw(id) }
+    case "boards":
+      let boards = message["boards"] as? [[String: Any]] ?? []
+      withdrawAll(keeping: Set(boards.filter { $0["powered"] as? Bool ?? true }.compactMap { $0["id"] as? String }))
+    default:
+      break
+    }
+  }
+
+  private func onAdvertise(_ board: [String: Any]) {
+    guard let id = board["id"] as? String, isVirtualBoardId(id) else { return }
+    guard board["powered"] as? Bool ?? true else {
+      withdraw(id)
+      return
+    }
+    advertised.insert(id)
     onDevice(VirtualHubDevice(id: id, name: board["name"] as? String ?? id, rssi: (board["rssi"] as? NSNumber)?.intValue ?? -60))
+  }
+
+  private func withdraw(_ id: String) {
+    if advertised.remove(id) != nil { onDeviceLost(id) }
+  }
+
+  private func withdrawAll(keeping: Set<String>) {
+    advertised.subtracting(keeping).forEach(withdraw)
   }
 }
 #endif

@@ -29,6 +29,7 @@ internal data class ForegroundServiceLaunchPreflight(
     val selectedBoardId: String? = null,
     val bluetoothConnectGranted: Boolean = true,
     val locationGranted: Boolean = true,
+    val virtualBoard: Boolean = false,
 )
 
 internal data class ForegroundServiceLaunchResult(
@@ -68,7 +69,7 @@ internal fun foregroundServiceLaunchSkipReason(
     when (preflight.action) {
         ForegroundServiceStartAction.BoardSession,
         ForegroundServiceStartAction.CompanionDevice -> {
-            if (!preflight.bluetoothConnectGranted) {
+            if (!preflight.bluetoothConnectGranted && !preflight.virtualBoard) {
                 ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing
             } else {
                 null
@@ -100,13 +101,14 @@ internal fun foregroundServiceLaunchSkipReason(
     }
 
 internal object CoreForegroundServiceLauncher {
-    fun startBoardSession(context: Context, beforeStart: () -> Unit): ForegroundServiceLaunchResult =
+    fun startBoardSession(context: Context, virtualBoard: Boolean, beforeStart: () -> Unit): ForegroundServiceLaunchResult =
         startConnectedDevice(
             context = context,
             action = ForegroundServiceStartAction.BoardSession,
             intentAction = ACTION_START_SESSION,
             failurePrefix = "Board session service start",
             beforeStart = beforeStart,
+            virtualBoard = virtualBoard,
         )
 
     fun onCompanionDeviceAppeared(context: Context, address: String): ForegroundServiceLaunchResult =
@@ -193,12 +195,14 @@ internal object CoreForegroundServiceLauncher {
         intentAction: String,
         failurePrefix: String,
         beforeStart: () -> Unit,
+        virtualBoard: Boolean = false,
         configure: Intent.() -> Unit = {},
     ): ForegroundServiceLaunchResult {
         val skipReason = foregroundServiceLaunchSkipReason(
             ForegroundServiceLaunchPreflight(
                 action = action,
                 bluetoothConnectGranted = hasBluetoothConnectPermission(context),
+                virtualBoard = virtualBoard,
             ),
         )
         if (skipReason != null) return ForegroundServiceLaunchResult(started = false, skipReason = skipReason)

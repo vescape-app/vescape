@@ -7,6 +7,13 @@ internal func isVirtualBoardId(_ deviceId: String?) -> Bool {
   deviceId?.hasPrefix(virtualBoardIdPrefix) == true
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VirtualBoardError`
+internal enum VirtualBoardError {
+  static let unavailable = "VIRTUAL_BOARD_UNAVAILABLE"
+  static let unavailableMessage = "Virtual Boards need a debug build"
+  static let gone = "VIRTUAL_BOARD_GONE"
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VirtualHubSettings`
 /// @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
 internal struct VirtualHubSettings {
@@ -57,7 +64,7 @@ internal enum VirtualBoards {
     #endif
   }
 
-  static func setOverrideUrl(_ url: String?) -> VirtualHubSettings {
+  static func setOverrideUrl(_ url: String?) -> VirtualHubSettings? {
     #if DEBUG
     return VirtualHubStore.setOverrideUrl(url)
     #else
@@ -78,9 +85,13 @@ internal enum VirtualBoards {
     #endif
   }
 
-  static func scan(scheduler: Scheduler, onDevice: @escaping (VirtualHubDevice) -> Void) -> VirtualHubScan? {
+  static func scan(
+    scheduler: Scheduler,
+    onDevice: @escaping (VirtualHubDevice) -> Void,
+    onDeviceLost: @escaping (String) -> Void
+  ) -> VirtualHubScan? {
     #if DEBUG
-    return VirtualHubClient(scheduler: scheduler, onDevice: onDevice)
+    return VirtualHubClient(scheduler: scheduler, onDevice: onDevice, onDeviceLost: onDeviceLost)
     #else
     return nil
     #endif

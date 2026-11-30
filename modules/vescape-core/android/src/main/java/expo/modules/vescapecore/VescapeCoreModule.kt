@@ -47,6 +47,7 @@ import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.replay.ReplayRecordings
 import expo.modules.vescapecore.replay.SimulatedBoard
 import expo.modules.vescapecore.virtualboard.VirtualBoards
+import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualHubDevice
 import expo.modules.vescapecore.virtualboard.VirtualHubScan
 import expo.modules.vescapecore.protocol.NUS_SERVICE_UUID
@@ -198,6 +199,7 @@ class VescapeCoreModule : Module() {
     // @parity /modules/vescape-core/src/index.ts `VescapeCoreEvents`
     Events(
       "onDevice",
+      "onDeviceLost",
       "onRideExportProgress",
       "onError",
       "onLiveState",
@@ -490,6 +492,7 @@ class VescapeCoreModule : Module() {
       previewAlertFeedback = null
       stopAlertTest()
       cancelActiveProbe(null, "module_destroyed")
+      stopScanInternal()
       AccessoryDiscovery.emit = null
       AccessoryDiscovery.stopScan()
       AccessoryDiscovery.cancelInspection()
@@ -1862,7 +1865,8 @@ class VescapeCoreModule : Module() {
       VirtualBoards.setMetroHost(context, host).toBridge()
     }
     Function("setVirtualHubOverrideUrl") { url: String? ->
-      VirtualBoards.setOverrideUrl(context, url).toBridge()
+      VirtualBoards.setOverrideUrl(context, url)?.toBridge()
+        ?: throw CodedException("INVALID_VIRTUAL_HUB_URL", "Virtual Hub address must be an http(s) URL with no query", null)
     }
     AsyncFunction("stopDebugReplay") { promise: Promise ->
       CoreForegroundService.stopBoardSession(context.applicationContext) { promise.resolve(null) }
@@ -1998,7 +2002,7 @@ class VescapeCoreModule : Module() {
     if (resetRetries) {
       scanRetryCount = 0
       stopScanInternal()
-      hubScan = VirtualBoards.scan(context, mainHandler, ::emitVirtualHubDevice)
+      hubScan = VirtualBoards.scan(context, mainHandler, ::emitVirtualHubDevice, ::emitVirtualHubDeviceLost)
     } else {
       stopBleScan()
     }
@@ -2060,14 +2064,21 @@ class VescapeCoreModule : Module() {
       }
     }
 
-    s.startScan(
-      null,
-      ScanSettings.Builder()
-        .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-        .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-        .build(),
-      cb,
-    )
+    try {
+      s.startScan(
+        null,
+        ScanSettings.Builder()
+          .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
+          .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
+          .build(),
+        cb,
+      )
+    } catch (error: SecurityException) {
+      if (hubScan == null) throw error
+      Log.d(TAG, "BLE scan not permitted, scanning the Virtual Hub only")
+      scanStatus = "scanning"
+      return
+    }
 
     scanner = s
     scanCallback = cb
@@ -2104,6 +2115,13 @@ class VescapeCoreModule : Module() {
       "rssi" to device.rssi,
       "serviceUUIDs" to listOf(NUS_SERVICE_UUID.toString()),
     ))
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onVirtualHubDeviceLost`
+   */
+  private fun emitVirtualHubDeviceLost(id: String) {
+    sendEvent("onDeviceLost", mapOf("id" to id))
   }
 
   private fun refreshLocationDemand() {
@@ -2225,7 +2243,7 @@ class VescapeCoreModule : Module() {
     }
     val appCtx = context.applicationContext
     if (virtual && !VirtualBoards.settings(appCtx).available) {
-      throw IllegalStateException("VIRTUAL_BOARD_UNAVAILABLE: Virtual Boards need a debug build")
+      throw CodedException(VirtualBoardError.UNAVAILABLE, VirtualBoardError.UNAVAILABLE_MESSAGE, null)
     }
 
     cancelActiveProbe(null, "replaced")

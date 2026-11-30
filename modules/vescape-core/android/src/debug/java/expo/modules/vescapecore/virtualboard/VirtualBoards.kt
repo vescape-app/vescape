@@ -21,8 +21,11 @@ import org.json.JSONObject
 
 private const val LINK_LOST_STATUS = 8
 private const val REOPEN_DELAY_MS = 1_000L
+private const val MAX_REOPEN_DELAY_MS = 15_000L
 private const val NORMAL_CLOSURE = 1000
 private const val APP_REPLACED_CLOSE = 4409
+private const val BOARD_REMOVED_CLOSE = 4404
+private const val HTTP_NOT_FOUND = 404
 
 /**
  * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualBoards`
@@ -32,7 +35,7 @@ internal object VirtualBoards {
 
     fun setMetroHost(context: Context, host: String?): VirtualHubSettings = VirtualHubStore.setMetroHost(context, host)
 
-    fun setOverrideUrl(context: Context, url: String?): VirtualHubSettings = VirtualHubStore.setOverrideUrl(context, url)
+    fun setOverrideUrl(context: Context, url: String?): VirtualHubSettings? = VirtualHubStore.setOverrideUrl(context, url)
 
     fun create(
         context: Context,
@@ -43,8 +46,12 @@ internal object VirtualBoards {
         onLocation: (ReplayLocation) -> Unit,
     ): VirtualBoardLink? = RemoteVirtualBoard(context, deviceId, handler, listener, dispatchListener, onLocation)
 
-    fun scan(context: Context, handler: Handler, onDevice: (VirtualHubDevice) -> Unit): VirtualHubScan? =
-        VirtualHubClient(context, handler, onDevice)
+    fun scan(
+        context: Context,
+        handler: Handler,
+        onDevice: (VirtualHubDevice) -> Unit,
+        onDeviceLost: (String) -> Unit,
+    ): VirtualHubScan? = VirtualHubClient(context, handler, onDevice, onDeviceLost)
 }
 
 /**
@@ -65,6 +72,7 @@ internal class RemoteVirtualBoard(
     private var socketAnnounced = false
     private var closed = false
     private var wantLink = false
+    private var reopenDelayMs = REOPEN_DELAY_MS
 
     @Volatile
     private var linked = false
@@ -133,7 +141,7 @@ internal class RemoteVirtualBoard(
     @MainThread
     private fun openSocket() {
         if (closed || socket != null) return
-        val url = VirtualHubStore.endpoint(context, "/board")?.newBuilder()?.addQueryParameter("id", deviceId)?.build()
+        val url = VirtualHubStore.endpoint(context, "board")?.newBuilder()?.addQueryParameter("id", deviceId)?.build()
         if (url == null) {
             scheduleReopen()
             return
@@ -145,7 +153,9 @@ internal class RemoteVirtualBoard(
 
     @MainThread
     private fun scheduleReopen() {
-        if (!closed) handler.postDelayed({ openSocket() }, REOPEN_DELAY_MS)
+        if (closed) return
+        handler.postDelayed({ openSocket() }, reopenDelayMs)
+        reopenDelayMs = (reopenDelayMs * 2).coerceAtMost(MAX_REOPEN_DELAY_MS)
     }
 
     @MainThread
@@ -157,6 +167,7 @@ internal class RemoteVirtualBoard(
     @MainThread
     private fun onSocketOpen() {
         socketOpen = true
+        reopenDelayMs = REOPEN_DELAY_MS
         sendText("hello", mapOf("platform" to "android"))
         if (wantLink) sendText("connect")
         if (scan != null) sendText("scan")
@@ -167,13 +178,26 @@ internal class RemoteVirtualBoard(
         if (socketOpen) Log.w(VESC_SESSION_TAG, "virtual board socket lost id=$deviceId reason=$reason")
         socketOpen = false
         socket = null
-        if (linked || wantLink) loseLink(LINK_LOST_STATUS)
-        if (code == APP_REPLACED_CLOSE) {
-            Log.w(VESC_SESSION_TAG, "virtual board $deviceId taken by another app")
-            closed = true
-            return
+        when (code) {
+            APP_REPLACED_CLOSE -> goneFor("Virtual Board taken over by another app")
+            BOARD_REMOVED_CLOSE, HTTP_NOT_FOUND -> goneFor("Virtual Board removed from the Virtual Hub")
+            else -> {
+                if (linked || wantLink) loseLink(LINK_LOST_STATUS)
+                scheduleReopen()
+            }
         }
-        scheduleReopen()
+    }
+
+    @MainThread
+    private fun goneFor(message: String) {
+        Log.w(VESC_SESSION_TAG, "virtual board $deviceId gone: $message")
+        closed = true
+        scan = null
+        link += 1
+        linked = false
+        wantLink = false
+        val current = link
+        dispatch(current) { onGattFailure(VirtualBoardError.GONE, message) }
     }
 
     @MainThread
@@ -253,7 +277,8 @@ internal class RemoteVirtualBoard(
 
         @WorkerThread
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            handler.post { if (isCurrent(webSocket)) onSocketLost(t.message ?: "failure") }
+            val status = response?.code
+            handler.post { if (isCurrent(webSocket)) onSocketLost(t.message ?: "failure", status) }
         }
     }
 

@@ -50,6 +50,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import expo.modules.vescapecore.virtualboard.VirtualBoards
+import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 
 internal const val VESC_SESSION_TAG = "VescSession"
 internal const val ACTION_START_SESSION = "expo.modules.vescapecore.ACTION_START_SESSION"
@@ -82,6 +84,8 @@ internal data class SessionConfig(
     val autoReconnect: Boolean = false,
     val replay: ReplaySpec? = null,
 )
+
+internal fun SessionConfig.virtualBoardId(): String? = deviceId?.takeIf { replay == null && isVirtualBoardId(it) }
 
 /**
  * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `ReplaySpec`
@@ -158,7 +162,8 @@ class CoreForegroundService : Service() {
             onSuccess: () -> Unit,
             onError: (String, String) -> Unit,
         ) {
-            val result = CoreForegroundServiceLauncher.startBoardSession(context) {
+            val virtualBoard = boardConfig.virtualBoardId() != null && VirtualBoards.settings(context).available
+            val result = CoreForegroundServiceLauncher.startBoardSession(context, virtualBoard) {
                 pendingStart = PendingStart(boardConfig, onSuccess, onError)
             }
             if (!result.started) {

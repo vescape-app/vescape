@@ -11,6 +11,15 @@ internal const val VIRTUAL_BOARD_ID_PREFIX = "vb:"
 internal fun isVirtualBoardId(deviceId: String?): Boolean = deviceId?.startsWith(VIRTUAL_BOARD_ID_PREFIX) == true
 
 /**
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualBoardError`
+ */
+internal object VirtualBoardError {
+    const val UNAVAILABLE = "VIRTUAL_BOARD_UNAVAILABLE"
+    const val UNAVAILABLE_MESSAGE = "Virtual Boards need a debug build"
+    const val GONE = "VIRTUAL_BOARD_GONE"
+}
+
+/**
  * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualHubSettings`
  * @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
  */

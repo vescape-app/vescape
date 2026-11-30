@@ -33,6 +33,15 @@ physical phone on `localhost` Metro needs `adb reverse tcp:7878 tcp:7878` (the c
 connect button runs it); a phone on Wi-Fi needs `--lan`. An unreachable Hub is silent: the scan
 shows BLE boards only and retries every 2 s.
 
+The override must be an `http://` or `https://` base address with a host and no query, fragment
+or credentials; a bare `host:port` gets `http://`. Dev Settings and the native setter both refuse
+anything else (`INVALID_VIRTUAL_HUB_URL`).
+
+In a debug build, Add Board scans for Hub boards even when Bluetooth permission is denied, and a
+`vb:` Board Session starts its foreground service without Bluetooth permission (the debug manifest
+adds `CHANGE_NETWORK_STATE`, which Android 14+ accepts for the connectedDevice type). Add Board
+can scan while another Board is connected; only connecting, reconnecting and disconnecting block it.
+
 Without `--lan` the server listens on loopback only. With `--lan`, the app endpoints (`/hub`,
 `/board`, `/api/hardware`) answer any peer with no token, so a debug build on a phone can reach
 `<mac>:7878` directly. The control page's data (`/ui`), the control API and the adb/Simulator
@@ -243,13 +252,21 @@ bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffi
 - iOS: `virtualboard/RemoteVirtualBoard.swift` is wrapped in `#if DEBUG`.
 - `virtualboard/VirtualHub.{kt,swift}` (debug only) holds the Hub address store and the `/hub`
   scan client. A scan runs it next to the BLE scan and emits each advertised board as an ordinary
-  `onDevice` with the Nordic UART service UUID; it keeps scanning when BLE is unavailable.
+  `onDevice` with the Nordic UART service UUID; it keeps scanning when BLE is unavailable or not
+  permitted. A board that is withdrawn, powered off or missing from a `boards` snapshot, and every
+  board when the Hub drops, is emitted as `onDeviceLost { id }` and leaves the scan list.
 - A `vb:` device id routes the Board Session and the Board Probe to `/board?id=<id>` instead of
-  BLE. Both own position (phone GPS demand drops) and never fall back to BLE. A release build
-  rejects `vb:` ids with `VIRTUAL_BOARD_UNAVAILABLE`.
-- Losing the WebSocket while linked counts as a link loss (status 8), and the client reopens the
-  socket every second. A powered-off board leaves the session Searching until the Hub reports it `found`. Close code
-  4409 (another app took the board) stops reopening.
+  BLE. Both own position (phone GPS demand drops) and never fall back to BLE. A Debug Recording
+  replay always plays the recording, even when its Board Link is a `vb:` id. A release build fails
+  `vb:` connects and probes with `VIRTUAL_BOARD_UNAVAILABLE` on both platforms.
+- Losing the WebSocket while linked counts as a link loss (status 8), so the session shows
+  Searching. The client reopens the socket after 1 s, doubling up to 15 s while the Hub stays
+  unreachable. A powered-off board leaves the session Searching until the Hub reports it `found`.
+- Close code 4409 (another app took the board), close code 4404 (board removed) and an HTTP 404
+  on connect (unknown id) end the session with `VIRTUAL_BOARD_GONE` and an error instead of
+  reconnecting.
+- Board Switcher only disconnects the current Board and selects the next one, for BLE and `vb:`
+  Boards alike; the rider connects the new Board.
 
 ## Tests
 

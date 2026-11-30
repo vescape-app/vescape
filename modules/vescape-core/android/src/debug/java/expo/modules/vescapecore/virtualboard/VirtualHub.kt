@@ -65,14 +65,21 @@ internal object VirtualHubStore {
     }
 
     @AnyThread
-    fun setOverrideUrl(context: Context, url: String?): VirtualHubSettings {
-        val overrideUrl = url?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+    fun setOverrideUrl(context: Context, url: String?): VirtualHubSettings? {
+        val trimmed = url?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
+        val overrideUrl = trimmed?.let { hubBaseUrl(it) ?: return null }
         prefs(context).edit().putString(KEY_OVERRIDE_URL, overrideUrl).apply()
         return settings(context)
     }
 
     @AnyThread
-    fun endpoint(context: Context, path: String): HttpUrl? = url(context)?.let { "$it$path".toHttpUrlOrNull() }
+    fun endpoint(context: Context, segment: String): HttpUrl? =
+        url(context)?.toHttpUrlOrNull()?.newBuilder()?.addPathSegment(segment)?.build()
+
+    private fun hubBaseUrl(candidate: String): String? {
+        val parsed = candidate.toHttpUrlOrNull() ?: return null
+        return candidate.takeIf { parsed.query == null && parsed.fragment == null && parsed.username.isEmpty() }
+    }
 
     private fun reachableHost(host: String): String =
         if (host.lowercase() in LOOPBACK_HOSTS && isEmulator()) EMULATOR_HOST_LOOPBACK else host
@@ -95,12 +102,14 @@ internal class VirtualHubClient(
     context: Context,
     private val handler: Handler,
     private val onDevice: (VirtualHubDevice) -> Unit,
+    private val onDeviceLost: (String) -> Unit,
     private val sockets: WebSocket.Factory = virtualHubHttp,
 ) : VirtualHubScan {
     private val context = context.applicationContext
     private var socket: WebSocket? = null
     private var active = true
     private var reachable = false
+    private val advertised = mutableSetOf<String>()
 
     init {
         onHandler { open() }
@@ -111,13 +120,14 @@ internal class VirtualHubClient(
             active = false
             socket?.close(NORMAL_CLOSURE, null)
             socket = null
+            advertised.clear()
         }
     }
 
     @MainThread
     private fun open() {
         if (!active || socket != null) return
-        val url = VirtualHubStore.endpoint(context, "/hub")
+        val url = VirtualHubStore.endpoint(context, "hub")
         if (url == null) {
             retry()
             return
@@ -141,6 +151,7 @@ internal class VirtualHubClient(
         socket = null
         if (reachable) Log.w(VESC_SESSION_TAG, "virtual hub lost reason=$reason")
         reachable = false
+        withdrawAll(emptySet())
         retry()
     }
 
@@ -152,11 +163,38 @@ internal class VirtualHubClient(
             Log.w(VESC_SESSION_TAG, "virtual hub message unreadable: ${error.message}")
             return
         }
-        if (message.optString("type") != "advertise") return
-        val board = message.optJSONObject("board") ?: return
+        when (message.optString("type")) {
+            "advertise" -> message.optJSONObject("board")?.let(::onAdvertise)
+            "withdraw" -> withdraw(message.optString("id"))
+            "boards" -> message.optJSONArray("boards")?.let { boards ->
+                withdrawAll(
+                    (0 until boards.length())
+                        .mapNotNull { boards.optJSONObject(it) }
+                        .filter { it.optBoolean("powered", true) }
+                        .map { it.optString("id") }
+                        .toSet(),
+                )
+            }
+        }
+    }
+
+    @MainThread
+    private fun onAdvertise(board: JSONObject) {
         val id = board.optString("id")
-        if (!isVirtualBoardId(id) || !board.optBoolean("powered", true)) return
+        if (!isVirtualBoardId(id)) return
+        if (!board.optBoolean("powered", true)) return withdraw(id)
+        advertised += id
         onDevice(VirtualHubDevice(id = id, name = board.optString("name", id), rssi = board.optInt("rssi", -60)))
+    }
+
+    @MainThread
+    private fun withdraw(id: String) {
+        if (advertised.remove(id)) onDeviceLost(id)
+    }
+
+    @MainThread
+    private fun withdrawAll(keep: Set<String>) {
+        (advertised - keep).forEach(::withdraw)
     }
 
     private fun onHandler(block: () -> Unit) {

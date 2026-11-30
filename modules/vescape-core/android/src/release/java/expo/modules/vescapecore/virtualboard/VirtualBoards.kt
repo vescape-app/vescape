@@ -15,7 +15,7 @@ internal object VirtualBoards {
     fun setMetroHost(context: Context, host: String?): VirtualHubSettings = unavailable
 
     @Suppress("UNUSED_PARAMETER")
-    fun setOverrideUrl(context: Context, url: String?): VirtualHubSettings = unavailable
+    fun setOverrideUrl(context: Context, url: String?): VirtualHubSettings? = unavailable
 
     @Suppress("UNUSED_PARAMETER")
     fun create(
@@ -28,5 +28,10 @@ internal object VirtualBoards {
     ): VirtualBoardLink? = null
 
     @Suppress("UNUSED_PARAMETER")
-    fun scan(context: Context, handler: Handler, onDevice: (VirtualHubDevice) -> Unit): VirtualHubScan? = null
+    fun scan(
+        context: Context,
+        handler: Handler,
+        onDevice: (VirtualHubDevice) -> Unit,
+        onDeviceLost: (String) -> Unit,
+    ): VirtualHubScan? = null
 }
