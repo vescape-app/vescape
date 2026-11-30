@@ -227,10 +227,11 @@ async function main(): Promise<number> {
     }
     return body as T
   }
+  let targetId: string | undefined = flags.board
   const boardPath = async (path: string) => {
-    const id = flags.board ?? (await call<HubBoard[]>('/api/boards'))[0]?.id
-    if (!id) throw new Error('the hub has no boards; add one with virtual:cli add')
-    return `/api/boards/${encodeURIComponent(id)}${path}`
+    targetId ??= (await call<HubBoard[]>('/api/boards'))[0]?.id
+    if (!targetId) throw new Error('the hub has no boards; add one with virtual:cli add')
+    return `/api/boards/${encodeURIComponent(targetId)}${path}`
   }
   const fetchState = async () => call<VirtualBoardState>(await boardPath('/state'))
   const printBoard = (board: HubBoard) =>

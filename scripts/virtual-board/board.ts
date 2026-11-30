@@ -135,9 +135,9 @@ export function commandName(payload: Uint8Array): string {
 export type Topology = { kind: 'direct' } | { kind: 'can-bridge'; canId: number }
 
 export function parseTopology(text: string): Topology {
-  const [kind, id] = text.trim().toLowerCase().split(':')
+  const [kind, id, ...extra] = text.trim().toLowerCase().split(':')
   if (kind === 'direct' && id == null) return { kind: 'direct' }
-  if (kind !== 'can-bridge')
+  if (kind !== 'can-bridge' || extra.length > 0)
     throw new Error(`topology: direct or can-bridge[:<can id>], not "${text}"`)
   const canId = id == null ? DEFAULT_CAN_ID : Number(id)
   if (!Number.isInteger(canId) || canId < 0 || canId > 254)
@@ -186,6 +186,7 @@ export interface BackendEvents {
 
 export interface BoardBackend {
   readonly identity: BackendIdentity
+  readonly ready: boolean
   bind(events: BackendEvents): void
   answer(request: Uint8Array): MaybePromise<BackendAnswer>
   configAck(confInd: number): Uint8Array
@@ -217,6 +218,8 @@ export class FixtureBackend implements BoardBackend {
     const { firmware, refloatVersion, pollIntervalMs } = this.profile.hardware
     return { firmware, refloatVersion, pollIntervalMs }
   }
+
+  readonly ready = true
 
   bind(): void {}
 
@@ -311,7 +314,7 @@ export class FixtureBackend implements BoardBackend {
   }
 }
 
-export type WithdrawReason = 'power-off' | 'out-of-range' | 'removed'
+export type WithdrawReason = 'power-off' | 'crashed' | 'out-of-range' | 'removed'
 
 export interface BoardStatus {
   id: string
@@ -336,7 +339,6 @@ export interface VirtualBoardOptions {
   backend: BoardBackend
   ride: RideModel
   rssi?: number
-  powered?: boolean
   random?: () => number
 }
 
@@ -353,7 +355,9 @@ export class VirtualBoard {
   readonly ride: RideModel
   readonly rssi: number
   readonly faults: Faults = defaultFaults()
-  private poweredOn: boolean
+  private poweredOn = false
+  private closed = false
+  private powerQueue: Promise<void> = Promise.resolve()
   private visibilityListener: ((visible: boolean) => void) | null = null
   private wasVisible: boolean
   private readonly random: () => number
@@ -374,9 +378,8 @@ export class VirtualBoard {
     this.backend = options.backend
     this.ride = options.ride
     this.rssi = options.rssi ?? DEFAULT_RSSI
-    this.poweredOn = options.powered ?? true
     this.random = options.random ?? Math.random
-    this.wasVisible = this.visible
+    this.wasVisible = false
     this.backend.bind({ failed: (reason) => this.backendFailed(reason) })
   }
 
@@ -385,11 +388,15 @@ export class VirtualBoard {
   }
 
   get visible(): boolean {
-    return this.powered && this.faults.inRange
+    return this.powered && this.backend.ready && this.faults.inRange
   }
 
   get attached(): boolean {
     return this.port != null
+  }
+
+  owns(port: AppPort): boolean {
+    return this.port === port
   }
 
   onVisibility(listener: (visible: boolean) => void): void {
@@ -397,7 +404,9 @@ export class VirtualBoard {
   }
 
   withdrawReason(): WithdrawReason {
-    return this.powered ? 'out-of-range' : 'power-off'
+    if (this.closed) return 'removed'
+    if (!this.powered) return 'power-off'
+    return this.backend.ready ? 'out-of-range' : 'crashed'
   }
 
   hardware(): BoardHardware {
@@ -459,17 +468,11 @@ export class VirtualBoard {
     }
   }
 
-  async setPowered(powered: boolean): Promise<void> {
-    if (powered === this.poweredOn) return
-    this.poweredOn = powered
-    this.note(powered ? 'power on' : 'power off')
-    if (powered) {
-      await this.backend.revive()
-      this.reportFoundIfVisible()
-    } else if (this.link !== 'idle') {
-      this.loseLink('board powered off')
-    }
-    this.emitVisibility()
+  setPowered(powered: boolean): Promise<void> {
+    const next = this.powerQueue.then(() => (powered ? this.powerOn() : this.powerOff()))
+    // intentional-suppression: the caller gets the rejection and powerOn notes it; the queue only orders transitions.
+    this.powerQueue = next.catch(() => {})
+    return next
   }
 
   setInRange(inRange: boolean): void {
@@ -491,8 +494,35 @@ export class VirtualBoard {
   }
 
   async close(): Promise<void> {
+    if (this.closed) return
+    this.closed = true
     if (this.link !== 'idle') this.loseLink('board removed')
     this.unlink()
+    this.poweredOn = false
+    await this.backend.stop()
+  }
+
+  private async powerOn(): Promise<void> {
+    if (this.closed || (this.poweredOn && this.backend.ready)) return
+    try {
+      await this.backend.revive()
+    } catch (error) {
+      this.note(`power on failed: ${error instanceof Error ? error.message : String(error)}`)
+      throw error
+    }
+    if (this.closed) return
+    this.poweredOn = true
+    this.note('power on')
+    this.reportFoundIfVisible()
+    this.emitVisibility()
+  }
+
+  private async powerOff(): Promise<void> {
+    if (this.closed || !this.poweredOn) return
+    this.poweredOn = false
+    this.note('power off')
+    if (this.link !== 'idle') this.loseLink('board powered off')
+    this.emitVisibility()
     await this.backend.stop()
   }
 
@@ -586,8 +616,10 @@ export class VirtualBoard {
   }
 
   private backendFailed(reason: string): void {
-    this.note(reason)
-    if (this.link !== 'idle') this.loseLink(reason)
+    if (this.link === 'connecting') this.refuse(reason)
+    else if (this.link === 'linked') this.loseLink(reason)
+    else this.note(reason)
+    this.emitVisibility()
   }
 
   private emitVisibility(): void {
@@ -602,9 +634,7 @@ export class VirtualBoard {
     this.link = 'connecting'
     const generation = this.generation
     if (!this.visible) {
-      this.later(CONNECT_TIMEOUT_MS, generation, () =>
-        this.refuse(this.powered ? 'board not in range' : 'board powered off'),
-      )
+      this.later(CONNECT_TIMEOUT_MS, generation, () => this.refuse(this.unreachable()))
       return
     }
     if (this.faults.refuseConnects > 0) {
@@ -613,11 +643,17 @@ export class VirtualBoard {
       return
     }
     this.later(this.faults.handshakeDelayMs, generation, () => {
+      if (!this.visible) return this.refuse(this.unreachable())
       this.link = 'linked'
       this.reassembler.reset()
       this.note('link ready')
       this.port?.text({ type: 'ready' })
     })
+  }
+
+  private unreachable(): string {
+    if (!this.powered) return 'board powered off'
+    return this.backend.ready ? 'board not in range' : 'board firmware not running'
   }
 
   private refuse(reason: string): void {

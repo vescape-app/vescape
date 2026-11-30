@@ -26,9 +26,11 @@ The app must be a debug build already attached to Metro. A fresh install opens t
 which swallows the link; attach to Metro first, then send the link again. The link replaces the
 selected **Board**'s session; pick the Board first.
 
-Each server run mints a token. `/board` and `/api/hardware` accept a loopback peer (adb reverse,
-the iOS Simulator) without it and reject any other peer whose token does not match. Without `--lan`
-the server listens on loopback only.
+Without `--lan` the server listens on loopback only. With `--lan`, the app endpoints (`/hub`,
+`/board`, `/api/hardware`) answer any peer with no token, so a debug build on a phone can reach
+`<mac>:7878` directly. The control page's data (`/ui`), the control API and the adb/Simulator
+launch endpoints answer loopback peers only (403 otherwise). The app link still carries a per-run
+`token` because the app's link parser requires one; the server ignores it.
 
 ## Boards
 
@@ -42,14 +44,22 @@ the page drives the selected board, kept in the URL hash.
   emulator in its own worker process, fed by the ride model every tick. Firmware, Refloat and
   config answers are the firmware's own; a config write's `accepted`/`rejected`/`truncated`
   verdict shows in the traffic stream and the board's status. A crashed worker loses that board's
-  link (status 8) and marks it crashed; other boards keep running. Powering it back on restarts it.
+  link (status 8, or 133 mid-handshake), marks it crashed and withdraws it; other boards keep
+  running. Powering it on again restarts it. A board is added only once its firmware answers, so a
+  build or start failure adds nothing. Each board keeps at most 32 firmware requests in flight;
+  frames past that are dropped with a `firmware busy` note. Replay mode needs a fixture board.
 - **Topology.** `direct` answers unwrapped commands and has no CAN bus: a `FORWARD_CAN` goes
   unanswered. `can-bridge[:<id>]` (default CAN id 98) puts a bridge in front: it answers an
   unwrapped `PING_CAN` with the controller's id and ignores other unwrapped commands; only
   `FORWARD_CAN` to that id reaches the controller. Fixture boards default to the fixture's
   transport, emulated boards to `direct`.
-- **Power.** Off drops a live link (status 8), withdraws the advertisement and refuses connects
-  (status 133) until it is back on. The ride keeps running while off.
+- **Power.** Off drops a live link (status 8), withdraws the advertisement, stops the firmware
+  worker and refuses connects (status 133) until it is back on. On counts only once the firmware
+  answers; a failed start leaves the board off. Power changes on one board run in order. The ride
+  model keeps running while off.
+
+Recordings are fixture names from `shared/fixtures` (`--fw-list`, `GET /api/firmware`); paths are
+refused.
 
 The app link targets the oldest board, so the deep-link flow above reaches the first board. #733
 adds discovery through `/hub` and `/board?id=`.
@@ -73,11 +83,14 @@ type HubBoard = {
 type HubMessage =
   | { type: 'boards'; boards: HubBoard[] } // after every add, remove or power change
   | { type: 'advertise'; board: HubBoard } // board became visible: added, powered on, back in range
-  | { type: 'withdraw'; id: string; reason: 'power-off' | 'out-of-range' | 'removed' }
+  | { type: 'withdraw'; id: string; reason: 'power-off' | 'crashed' | 'out-of-range' | 'removed' }
 ```
 
-`WS /board?id=<vb:id>[&token=]` is one board's link; without `id` it is the oldest board. An
-unknown id answers 404, a non-loopback peer without the token 401. Client text frames are
+A board is visible when it is powered, its firmware is running and it is in range.
+
+`WS /board?id=<vb:id>` is one board's link; without `id` it is the oldest board. An unknown id
+answers 404; a `token` query parameter is ignored. One app owns a board: a new `/board` socket for
+the same board closes the previous one with code 4409. Client text frames are
 `hello{platform}`, `connect`, `disconnect`, `scan`, `stop-scan`; server text frames are `ready`,
 `lost{status, message}` (133 refused, 8 dropped), `found{rssi}` and `fix{fix}`. Binary frames both
 ways are VESC packets. Removing the board closes its sockets with code 4404.
@@ -233,7 +246,8 @@ bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffi
 telemetry, topology, power, each config-write mode, and the ride model's heat, switch-fault,
 cell-sag, reset and IMU bump behavior. `hub.test.ts` covers the board registry, `/hub` events,
 `/board?id=` routing and the emulated backend against a fake worker: ride inputs, config write
-verdicts, and a crash that drops one board only. `VIRTUAL_FW=1` adds a hub with real 6.02 × 1.2.3
+verdicts, a crash that drops one board only, failed and cancelled starts, the pending-request
+limit, app replacement and recording-name checks. `VIRTUAL_FW=1` adds a hub with real 6.02 × 1.2.3
 and 6.05 × 1.3.1 boards side by side.
 
 ## Firmware emulator

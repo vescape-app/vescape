@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 
 import type { AppPort, ServerMessage } from './board.ts'
-import { LINK_LOST_STATUS } from './board.ts'
+import { GATT_ERROR_STATUS, LINK_LOST_STATUS } from './board.ts'
+import { applyControl } from './control.ts'
 import type { EmulatedPair, FirmwareHandle } from './emulated.ts'
-import { EmulatedBackend } from './emulated.ts'
+import { MAX_PENDING_REQUESTS } from './emulated.ts'
 import type { FirmwareInputs } from './firmware/inputs.ts'
 import type { FirmwareExit, FirmwareResponse } from './firmware/worker.ts'
 import type { HubMessage } from './hub.ts'
@@ -25,6 +26,7 @@ const RECORDING = 'replay-thor301'
 
 class FakeFirmware implements FirmwareHandle {
   alive = true
+  stalled = false
   readonly inputs: FirmwareInputs = {}
   readonly exited: Promise<FirmwareExit>
   private finish!: (exit: FirmwareExit) => void
@@ -43,6 +45,7 @@ class FakeFirmware implements FirmwareHandle {
 
   async request(payload: Uint8Array): Promise<FirmwareResponse> {
     if (!this.alive) throw new Error('dead')
+    if (this.stalled) return new Promise(() => {})
     const [major, minor] = this.pair.vesc.split('.').map(Number)
     const refloat = this.pair.refloat.replace('refloat-', '').split('.').map(Number)
     switch (payload[0]) {
@@ -80,12 +83,15 @@ class FakeFirmware implements FirmwareHandle {
 
 function fakeFirmware() {
   const launched: FakeFirmware[] = []
+  const control: { gate: Promise<void> | null; fail: string | null } = { gate: null, fail: null }
   const launcher = (pair: EmulatedPair) => async () => {
+    if (control.gate) await control.gate
+    if (control.fail) throw new Error(control.fail)
     const firmware = new FakeFirmware(pair)
     launched.push(firmware)
     return firmware
   }
-  return { launched, launcher }
+  return { launched, launcher, control }
 }
 
 class FakeApp implements AppPort {
@@ -220,6 +226,122 @@ describe('EmulatedBackend', () => {
   })
 })
 
+describe('board lifecycle', () => {
+  test('a board whose firmware fails to start is never registered or advertised', async () => {
+    const { launcher, control } = fakeFirmware()
+    const hub = new VirtualHub({ recording: RECORDING, launcher })
+    const events: HubMessage[] = []
+    hub.subscribe((message) => events.push(message))
+    control.fail = 'clang exploded'
+    await expect(hub.create({ vesc: '6.05' })).rejects.toThrow('clang exploded')
+    expect(hub.list()).toEqual([])
+    expect(events).toEqual([])
+    await hub.close()
+  })
+
+  test('a failed power on leaves the board off and unadvertised', async () => {
+    const { launched, launcher, control } = fakeFirmware()
+    const hub = new VirtualHub({ recording: RECORDING, launcher })
+    const board = await hub.create({ vesc: '6.05' })
+    await hub.power(board, false)
+    expect(launched[0].alive).toBe(false)
+    control.fail = 'no slot'
+    await expect(hub.power(board, true)).rejects.toThrow('no slot')
+    expect(board.powered).toBe(false)
+    expect(board.visible).toBe(false)
+    expect(hub.snapshot()).toHaveLength(1)
+    await hub.close()
+  })
+
+  test('a crashed board withdraws as crashed and refuses the handshake', async () => {
+    const { launched, launcher } = fakeFirmware()
+    const hub = new VirtualHub({ recording: RECORDING, launcher })
+    const board = await hub.create({ vesc: '6.05' })
+    const events: HubMessage[] = []
+    hub.subscribe((message) => events.push(message))
+    board.faults.handshakeDelayMs = 20
+    const app = new FakeApp()
+    board.attach(app)
+    board.handleText({ type: 'connect' })
+    launched[0].crash()
+    await settle(40)
+    expect(events).toEqual([{ type: 'withdraw', id: board.id, reason: 'crashed' }])
+    expect(app.messages).toEqual([
+      { type: 'lost', status: GATT_ERROR_STATUS, message: 'firmware crashed (SIGABRT)' },
+    ])
+    await hub.close()
+  })
+
+  test('shutting down while firmware starts stops the late worker', async () => {
+    const { launched, launcher, control } = fakeFirmware()
+    const hub = new VirtualHub({ recording: RECORDING, launcher })
+    let open!: () => void
+    control.gate = new Promise((resolve) => (open = resolve))
+    const creating = hub.create({ vesc: '6.05' })
+    await settle()
+    const closing = hub.close()
+    open()
+    await expect(creating).rejects.toThrow()
+    await closing
+    expect(launched.every((firmware) => !firmware.alive)).toBe(true)
+    expect(hub.list()).toEqual([])
+  })
+
+  test('removing a board while it powers on stops the late worker', async () => {
+    const { launched, launcher, control } = fakeFirmware()
+    const hub = new VirtualHub({ recording: RECORDING, launcher })
+    const board = await hub.create({ vesc: '6.05', powered: false })
+    let open!: () => void
+    control.gate = new Promise((resolve) => (open = resolve))
+    const powering = hub.power(board, true)
+    await settle()
+    await hub.remove(board.id)
+    open()
+    await expect(powering).rejects.toThrow('cancelled')
+    expect(launched.every((firmware) => !firmware.alive)).toBe(true)
+    await hub.close()
+  })
+
+  test('a stalled worker drops frames past the pending limit instead of queueing forever', async () => {
+    const { launched, launcher } = fakeFirmware()
+    const hub = new VirtualHub({ recording: RECORDING, launcher })
+    const board = await hub.create({ vesc: '6.05' })
+    const app = new FakeApp()
+    board.attach(app)
+    board.handleText({ type: 'connect' })
+    await settle()
+    launched[0].stalled = true
+    for (let i = 0; i <= MAX_PENDING_REQUESTS; i++)
+      board.handleBinary(encodeFrame(Uint8Array.of(COMM_FW_VERSION)))
+    await settle()
+    expect(board.status().traffic.at(-1)?.note).toStartWith('firmware busy')
+    await hub.close()
+  })
+
+  test('scenarios announce range changes on the hub', async () => {
+    const hub = new VirtualHub({ recording: RECORDING })
+    const board = await hub.create({})
+    const events: HubMessage[] = []
+    hub.subscribe((message) => events.push(message))
+    applyControl({ type: 'scenario', name: 'out-of-range' }, board)
+    applyControl({ type: 'scenario', name: 'reset' }, board)
+    expect(events).toEqual([
+      { type: 'withdraw', id: board.id, reason: 'out-of-range' },
+      { type: 'advertise', board: hub.describe(board) },
+    ])
+    await hub.close()
+  })
+
+  test('replay is refused on an emulated board', async () => {
+    const { launcher } = fakeFirmware()
+    const hub = new VirtualHub({ recording: RECORDING, launcher })
+    const board = await hub.create({ vesc: '6.05' })
+    expect(() => applyControl({ type: 'mode', mode: 'replay' }, board)).toThrow('emulated')
+    expect(board.ride.mode).toBe('live')
+    await hub.close()
+  })
+})
+
 describe('hub server', () => {
   let running: VirtualHubServer
   let base: string
@@ -345,6 +467,29 @@ describe('hub server', () => {
     const traffic = (await (await api('/api/boards/emu/traffic?sinceMs=0')).json()) as unknown[]
     expect(Array.isArray(traffic)).toBe(true)
     expect((await api('/api/boards/vb:nope/state')).status).toBe(404)
+  })
+
+  test('a second app replaces the first, whose frames are then ignored', async () => {
+    const first = listen('/board')
+    await first.opened
+    const closed = new Promise<CloseEvent>((resolve) => (first.ws.onclose = resolve))
+    const second = listen('/board?id=vb:virtual-thor301&token=ignored')
+    await second.opened
+    expect((await closed).code).toBe(4409)
+    second.ws.send(JSON.stringify({ type: 'hello', platform: 'second' }))
+    await second.until(() => running.hub.get(undefined)!.status().platform === 'second')
+    second.ws.close()
+  })
+
+  test('rejects recordings outside the fixture catalog and replay on emulated boards', async () => {
+    const escape = await api('/api/boards', 'POST', { recording: '../../package' })
+    expect(escape.status).toBe(400)
+    expect(((await escape.json()) as { error: string }).error).toContain('Recording not found')
+    await api('/api/boards', 'POST', { name: 'Emu', vesc: '6.05' })
+    const run = await api('/api/boards/vb:emu/command', 'POST', { line: 'replay' })
+    expect(((await run.json()) as { results: { ok: boolean }[] }).results).toMatchObject([
+      { ok: false },
+    ])
   })
 })
 

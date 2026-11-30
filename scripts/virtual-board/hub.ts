@@ -73,6 +73,8 @@ export function boardId(idOrSlug: string): string {
 
 export class VirtualHub {
   private readonly boards = new Map<string, VirtualBoard>()
+  private readonly starting = new Set<VirtualBoard>()
+  private closed = false
   private readonly listeners = new Set<(message: HubMessage) => void>()
   private readonly loadProfile: (name: string) => Promise<BoardProfile>
   private readonly launcher: (pair: EmulatedPair) => FirmwareLauncher
@@ -145,7 +147,7 @@ export class VirtualHub {
     const random = seededRandom((this.options.seed ?? 1) + index)
     const ride = new RideModel(profile, random)
     const backend: BoardBackend = pair
-      ? await EmulatedBackend.start(pair, ride, this.launcher(pair))
+      ? new EmulatedBackend(pair, ride, this.launcher(pair))
       : new FixtureBackend(profile, ride)
     const name =
       spec.name?.trim() ||
@@ -159,9 +161,22 @@ export class VirtualHub {
       backend,
       ride,
       rssi: spec.rssi,
-      powered: spec.powered ?? true,
       random,
     })
+    if (this.closed) throw new Error('the hub is shutting down')
+    this.starting.add(board)
+    try {
+      if (spec.powered ?? true) await board.setPowered(true)
+    } catch (error) {
+      await board.close()
+      throw error
+    } finally {
+      this.starting.delete(board)
+    }
+    if (this.closed) {
+      await board.close()
+      throw new Error('the hub is shutting down')
+    }
     this.boards.set(board.id, board)
     board.onVisibility((visible) =>
       this.emit(
@@ -186,8 +201,11 @@ export class VirtualHub {
   }
 
   async power(board: VirtualBoard, powered: boolean): Promise<void> {
-    await board.setPowered(powered)
-    this.emitBoards()
+    try {
+      await board.setPowered(powered)
+    } finally {
+      if (this.boards.get(board.id) === board) this.emitBoards()
+    }
   }
 
   tick(dtMs: number): void {
@@ -195,14 +213,17 @@ export class VirtualHub {
   }
 
   async close(): Promise<void> {
-    await Promise.all(this.list().map((board) => board.close()))
+    this.closed = true
+    const boards = [...this.list(), ...this.starting]
     this.boards.clear()
+    await Promise.all(boards.map((board) => board.close()))
   }
 
   private uniqueId(name: string): string {
     const slug = slugify(name)
+    const taken = new Set([...this.boards.keys(), ...[...this.starting].map((board) => board.id)])
     let id = boardId(slug)
-    for (let n = 2; this.boards.has(id); n++) id = boardId(`${slug}-${n}`)
+    for (let n = 2; taken.has(id); n++) id = boardId(`${slug}-${n}`)
     return id
   }
 

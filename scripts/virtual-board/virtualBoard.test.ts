@@ -60,6 +60,12 @@ function fixtureBoard(topology: Topology = profileTopology(profile)): VirtualBoa
   })
 }
 
+async function poweredBoard(topology?: Topology): Promise<VirtualBoard> {
+  const board = fixtureBoard(topology)
+  await board.setPowered(true)
+  return board
+}
+
 function request(payload: number[]): Uint8Array {
   return encodeFrame(Uint8Array.from([COMM_FORWARD_CAN, 98, ...payload]))
 }
@@ -109,8 +115,8 @@ describe('link', () => {
   let board: VirtualBoard
   let app: FakeApp
 
-  beforeEach(() => {
-    board = fixtureBoard()
+  beforeEach(async () => {
+    board = await poweredBoard()
     app = new FakeApp()
     board.attach(app)
   })
@@ -162,7 +168,7 @@ describe('link', () => {
 
 describe('topology', () => {
   async function linked(topology: Topology) {
-    const board = fixtureBoard(topology)
+    const board = await poweredBoard(topology)
     const app = new FakeApp()
     board.attach(app)
     board.handleText({ type: 'connect' })
@@ -181,6 +187,7 @@ describe('topology', () => {
     expect(parseTopology('can-bridge:12')).toEqual({ kind: 'can-bridge', canId: 12 })
     expect(() => parseTopology('can-bridge:300')).toThrow('CAN id')
     expect(() => parseTopology('direct:4')).toThrow('topology')
+    expect(() => parseTopology('can-bridge:12:3')).toThrow('topology')
   })
 
   test('a direct board answers plain frames and has no CAN bus to forward to', async () => {
@@ -204,7 +211,7 @@ describe('topology', () => {
 
 describe('power', () => {
   test('powering off drops the link and hides the board until it powers back on', async () => {
-    const board = fixtureBoard()
+    const board = await poweredBoard()
     const app = new FakeApp()
     const visibility: boolean[] = []
     board.onVisibility((visible) => visibility.push(visible))
@@ -234,7 +241,7 @@ describe('config writes', () => {
   )
 
   async function write(mode: Parameters<typeof applyControl>[0] & { type: 'faults' }) {
-    const board = fixtureBoard()
+    const board = await poweredBoard()
     const ride = board.ride
     const app = new FakeApp()
     board.attach(app)

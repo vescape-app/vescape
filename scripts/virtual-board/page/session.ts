@@ -32,14 +32,17 @@ export type RideControls = {
   reset: () => void
 }
 
-function isTyping(target: EventTarget | null): boolean {
-  if (target instanceof HTMLSelectElement) return true
+const RELEASE_INPUT: Control = { type: 'input', input: { throttle: 0, carve: 0 } }
+
+export function isTyping(target: EventTarget | null): boolean {
+  if (target instanceof HTMLSelectElement || target instanceof HTMLTextAreaElement) return true
   return target instanceof HTMLInputElement && target.type !== 'range' && target.type !== 'checkbox'
 }
 
 function useSocket(
   path: string | null,
   onMessage: (data: string) => void,
+  farewell?: string,
 ): {
   online: boolean
   socket: { current: WebSocket | null }
@@ -69,10 +72,11 @@ function useSocket(
     return () => {
       closed = true
       clearTimeout(retry)
+      if (farewell && socket.current?.readyState === WebSocket.OPEN) socket.current.send(farewell)
       socket.current?.close()
       socket.current = null
     }
-  }, [path])
+  }, [path, farewell])
 
   return { online, socket }
 }
@@ -95,6 +99,7 @@ export function useServer(boardId: string | null): {
   const { online, socket } = useSocket(
     boardId ? `/ui?id=${encodeURIComponent(boardId)}` : null,
     (data) => setState(JSON.parse(data) as VirtualBoardState),
+    JSON.stringify(RELEASE_INPUT),
   )
 
   useEffect(() => setState(null), [boardId])
@@ -124,6 +129,13 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
   const last = useRef<{ input: RideInput; atMs: number } | null>(null)
   const latest = useRef(state)
   latest.current = state
+
+  const boardId = state?.board.id
+  useEffect(() => {
+    keys.current.clear()
+    pressed.current = []
+    last.current = null
+  }, [boardId])
 
   const leftPad = state?.input.leftPad
   const rightPad = state?.input.rightPad

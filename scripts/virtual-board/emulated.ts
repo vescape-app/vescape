@@ -31,6 +31,7 @@ import {
 import type { RideModel } from './ride.ts'
 
 const STDERR_TAIL_LINES = 5
+export const MAX_PENDING_REQUESTS = 32
 
 export type FirmwareHandle = Pick<
   FirmwareWorker,
@@ -74,23 +75,19 @@ export class EmulatedBackend implements BoardBackend {
   private lastConfigWrite: ConfigWrite | null = null
   private ticking = false
   private owedUs = 0
+  private pending = 0
+  private epoch = 0
   private readonly stderr: string[] = []
   identity: BackendIdentity = { firmware: null, refloatVersion: null, pollIntervalMs: null }
 
-  private constructor(
+  constructor(
     readonly pair: EmulatedPair,
     private readonly ride: RideModel,
     private readonly launch: FirmwareLauncher,
   ) {}
 
-  static async start(
-    pair: EmulatedPair,
-    ride: RideModel,
-    launch: FirmwareLauncher,
-  ): Promise<EmulatedBackend> {
-    const backend = new EmulatedBackend(pair, ride, launch)
-    await backend.revive()
-    return backend
+  get ready(): boolean {
+    return this.state === 'running'
   }
 
   bind(events: BackendEvents): void {
@@ -114,19 +111,24 @@ export class EmulatedBackend implements BoardBackend {
 
   async answer(request: Uint8Array): Promise<BackendAnswer> {
     const worker = this.worker
-    if (!worker?.alive) return { replies: [] }
+    if (!worker?.alive || !this.ready) return { replies: [] }
+    if (this.pending >= MAX_PENDING_REQUESTS)
+      throw new Error(`firmware busy: ${MAX_PENDING_REQUESTS} requests pending, dropped one`)
+    this.pending++
     try {
       const answer = await worker.request(request)
       if (answer.configWrite) this.lastConfigWrite = answer.configWrite
       return answer
     } catch {
       return { replies: [] }
+    } finally {
+      this.pending--
     }
   }
 
   tick(dtMs: number): Promise<BackendAnswer> | null {
     const worker = this.worker
-    if (!worker?.alive) return null
+    if (!worker?.alive || !this.ready) return null
     this.owedUs += Math.round(dtMs * 1000)
     if (this.ticking) return null
     const dtUs = this.owedUs
@@ -145,30 +147,43 @@ export class EmulatedBackend implements BoardBackend {
   }
 
   async revive(): Promise<void> {
-    if (this.worker?.alive) return
+    if (this.ready && this.worker?.alive) return
+    const epoch = ++this.epoch
+    this.state = 'stopped'
     this.stderr.length = 0
     const worker = await this.launch((line) => {
       this.stderr.push(line)
       if (this.stderr.length > STDERR_TAIL_LINES) this.stderr.shift()
     })
+    if (epoch !== this.epoch) {
+      await worker.stop()
+      throw new Error('firmware start cancelled')
+    }
     this.worker = worker
-    this.state = 'running'
     this.error = null
     this.owedUs = 0
     void worker.exited.then((exit) => this.exited(worker, exit))
-    await worker.set(this.ride.firmwareInputs())
-    const [fw, info] = await Promise.all([
-      worker.request(Uint8Array.of(COMM_FW_VERSION)),
-      worker.request(Uint8Array.of(COMM_CUSTOM_APP_DATA, REFLOAT_MAGIC, REFLOAT_GET_INFO, 2, 0)),
-    ])
-    this.identity = {
-      firmware: fw.replies[0] ? parseFwVersion(fw.replies[0]) : null,
-      refloatVersion: info.replies[0] ? parseRefloatVersion(info.replies[0]) : null,
-      pollIntervalMs: null,
+    try {
+      await worker.set(this.ride.firmwareInputs())
+      const [fw, info] = await Promise.all([
+        worker.request(Uint8Array.of(COMM_FW_VERSION)),
+        worker.request(Uint8Array.of(COMM_CUSTOM_APP_DATA, REFLOAT_MAGIC, REFLOAT_GET_INFO, 2, 0)),
+      ])
+      if (epoch !== this.epoch) throw new Error('firmware start cancelled')
+      this.identity = {
+        firmware: fw.replies[0] ? parseFwVersion(fw.replies[0]) : null,
+        refloatVersion: info.replies[0] ? parseRefloatVersion(info.replies[0]) : null,
+        pollIntervalMs: null,
+      }
+      this.state = 'running'
+    } catch (error) {
+      if (this.worker === worker) await this.stop()
+      throw error
     }
   }
 
   async stop(): Promise<void> {
+    this.epoch++
     const worker = this.worker
     this.worker = null
     this.state = 'stopped'

@@ -13,7 +13,7 @@ import {
 import { SCENARIOS, type ScenarioName, type VirtualBoardState } from '../control.ts'
 import { RUN_STATE_NAMES, clamp } from '../ride.ts'
 import { describeBackend } from './controls.tsx'
-import { copyAppLink, launchApp, type Send } from './session.ts'
+import { copyAppLink, isTyping, launchApp, type Send } from './session.ts'
 import {
   METRICS,
   METRIC_KEYS,
@@ -533,6 +533,7 @@ export function ConsolePanel(props: { state: VirtualBoardState; send: Send }) {
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
       if (event.target === input.current || document.activeElement === input.current) return
+      if (isTyping(event.target)) return
       if (event.altKey || event.metaKey || event.ctrlKey) return
       if (event.key === '/' || event.key === 'Enter' || event.key === ':') {
         event.preventDefault()

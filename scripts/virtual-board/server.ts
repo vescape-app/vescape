@@ -1,5 +1,4 @@
 import type { Server, ServerWebSocket } from 'bun'
-import { readdir } from 'node:fs/promises'
 import { networkInterfaces } from 'node:os'
 import { parseArgs } from 'node:util'
 import { $ } from 'bun'
@@ -11,13 +10,14 @@ import type { AndroidPhone, Control, VirtualBoardState } from './control.ts'
 import { SCENARIOS, applyControl } from './control.ts'
 import { firmwareCatalog, type FirmwareLauncher, type EmulatedPair } from './emulated.ts'
 import { BoardSpecError, VirtualHub, type BoardSpec } from './hub.ts'
-import { FIXTURE_DIR, type BoardProfile } from './profile.ts'
+import { fixtureRecordings, type BoardProfile } from './profile.ts'
 
 const TICK_MS = 20
 const UI_PUBLISH_MS = 50
 const ANDROID_PACKAGES = ['app.vescape.dev', 'app.vescape']
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const BOARD_REMOVED_CLOSE = 4404
+const APP_REPLACED_CLOSE = 4409
 
 export interface ServerOptions {
   port: number
@@ -31,14 +31,13 @@ export interface ServerOptions {
 }
 
 type Socket =
-  | { role: 'app'; boardId: string; port?: AppPort }
-  | { role: 'ui'; boardId: string }
+  | { role: 'app'; board: VirtualBoard; port?: AppPort }
+  | { role: 'ui'; board: VirtualBoard }
   | { role: 'hub' }
 
 export interface VirtualHubServer {
   server: Server<Socket>
   hub: VirtualHub
-  token: string
   links(): { local: string; lan: string | null }
   stop(): Promise<void>
 }
@@ -67,13 +66,6 @@ async function jsonBody(req: Request): Promise<Record<string, unknown> | null> {
   } catch {
     return null
   }
-}
-
-async function listRecordings(): Promise<string[]> {
-  return (await readdir(FIXTURE_DIR))
-    .filter((file) => file.endsWith('.jsonl'))
-    .map((file) => file.slice(0, -'.jsonl'.length))
-    .sort()
 }
 
 async function listAndroidPhones(): Promise<AndroidPhone[]> {
@@ -148,10 +140,20 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
     }
   }
 
-  function authorized(req: Request, url: URL): boolean {
-    if (url.searchParams.get('token') === token) return true
+  function local(req: Request): boolean {
     const address = server.requestIP(req)?.address
     return address != null && LOOPBACK.has(address)
+  }
+
+  function localOnly<Req extends Request>(
+    handler: (req: Req, bun: Server<Socket>) => Response | Promise<Response>,
+  ) {
+    return (req: Req, bun: Server<Socket>) =>
+      local(req) ? handler(req, bun) : badRequest('control API is loopback only', 403)
+  }
+
+  function live(board: VirtualBoard): boolean {
+    return hub.get(board.id) === board
   }
 
   function boardFor(id: string | undefined): VirtualBoard | Response {
@@ -182,9 +184,9 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
     return ['booted simulator']
   }
 
-  function closeBoardSockets(boardId: string): void {
+  function closeBoardSockets(board: VirtualBoard): void {
     for (const ws of sockets)
-      if (ws.data.role !== 'hub' && ws.data.boardId === boardId)
+      if (ws.data.role !== 'hub' && ws.data.board === board)
         ws.close(BOARD_REMOVED_CLOSE, 'board removed')
   }
 
@@ -195,16 +197,16 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
     routes: {
       '/': page,
       '/api/hardware': (req) => {
-        const url = new URL(req.url)
-        if (!authorized(req, url)) return new Response('Bad token', { status: 401 })
-        const board = boardFor(url.searchParams.get('id') ?? undefined)
+        const board = boardFor(new URL(req.url).searchParams.get('id') ?? undefined)
         return board instanceof Response ? board : Response.json(board.hardware())
       },
-      '/api/firmware': async () =>
-        Response.json({ ...(await firmwareCatalog()), recordings: await listRecordings() }),
+      '/api/firmware': localOnly(async () =>
+        Response.json({ ...(await firmwareCatalog()), recordings: await fixtureRecordings() }),
+      ),
       '/api/boards': {
-        GET: () => Response.json(hub.list().map((board) => hub.describe(board))),
-        POST: async (req) => {
+        GET: localOnly(() => Response.json(hub.list().map((board) => hub.describe(board)))),
+        POST: localOnly(async (req, bun) => {
+          bun.timeout(req, 0)
           const body = await jsonBody(req)
           if (!body) return badRequest('send a JSON board spec')
           const text = (key: string) => (typeof body[key] === 'string' ? body[key] : undefined)
@@ -224,21 +226,21 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           } catch (error) {
             return badRequest(errorMessage(error), error instanceof BoardSpecError ? 400 : 500)
           }
-        },
+        }),
       },
       '/api/boards/:id': {
-        DELETE: async (req) => {
-          const id = decodeURIComponent(req.params.id)
-          const board = hub.get(id)
-          if (!board) return badRequest(`no board ${id}`, 404)
+        DELETE: localOnly(async (req) => {
+          const board = boardFor(req.params.id)
+          if (board instanceof Response) return board
+          closeBoardSockets(board)
           await hub.remove(board.id)
-          closeBoardSockets(board.id)
           log(`removed ${board.id}`)
           return new Response(null, { status: 204 })
-        },
+        }),
       },
       '/api/boards/:id/power': {
-        POST: async (req) => {
+        POST: localOnly(async (req, bun) => {
+          bun.timeout(req, 0)
           const board = boardFor(req.params.id)
           if (board instanceof Response) return board
           const body = await jsonBody(req)
@@ -249,14 +251,14 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
             return badRequest(errorMessage(error), 500)
           }
           return Response.json(hub.describe(board))
-        },
+        }),
       },
-      '/api/boards/:id/state': (req) => {
+      '/api/boards/:id/state': localOnly((req) => {
         const board = boardFor(req.params.id)
         return board instanceof Response ? board : Response.json(state(board))
-      },
+      }),
       '/api/boards/:id/command': {
-        POST: async (req) => {
+        POST: localOnly(async (req) => {
           const board = boardFor(req.params.id)
           if (board instanceof Response) return board
           const line = (await jsonBody(req))?.line
@@ -266,18 +268,18 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
             send: (control) => applyControl(control, board),
           })
           return Response.json({ results, state: state(board) })
-        },
+        }),
       },
-      '/api/boards/:id/traffic': (req) => {
+      '/api/boards/:id/traffic': localOnly((req) => {
         const board = boardFor(req.params.id)
         if (board instanceof Response) return board
         const sinceMs = Number(new URL(req.url).searchParams.get('sinceMs') ?? 0)
         if (!Number.isFinite(sinceMs)) return badRequest('sinceMs must be a number')
         return Response.json(board.trafficSince(sinceMs))
-      },
-      '/api/android-phones': async () => Response.json(await listAndroidPhones()),
+      }),
+      '/api/android-phones': localOnly(async () => Response.json(await listAndroidPhones())),
       '/api/launch/:target': {
-        POST: async (req) => {
+        POST: localOnly(async (req) => {
           const { target } = req.params
           if (target !== 'android' && target !== 'ios') return badRequest('target: android or ios')
           try {
@@ -290,7 +292,7 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           } catch (error) {
             return badRequest(errorMessage(error), 500)
           }
-        },
+        }),
       },
     },
     fetch(req, bun) {
@@ -300,14 +302,12 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
         return badRequest('expected a WebSocket upgrade')
       }
       if (url.pathname === '/board' || url.pathname === '/ui') {
-        if (url.pathname === '/board' && !authorized(req, url))
-          return new Response('Bad token', { status: 401 })
+        if (url.pathname === '/ui' && !local(req))
+          return badRequest('control page is loopback only', 403)
         const board = boardFor(url.searchParams.get('id') ?? undefined)
         if (board instanceof Response) return board
         const data: Socket =
-          url.pathname === '/board'
-            ? { role: 'app', boardId: board.id }
-            : { role: 'ui', boardId: board.id }
+          url.pathname === '/board' ? { role: 'app', board } : { role: 'ui', board }
         if (bun.upgrade(req, { data })) return undefined
         return badRequest('expected a WebSocket upgrade')
       }
@@ -323,13 +323,16 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           for (const message of hub.snapshot()) ws.send(JSON.stringify(message))
           return
         }
-        const board = hub.get(data.boardId)
-        if (!board) return ws.close(BOARD_REMOVED_CLOSE, 'board removed')
+        const { board } = data
+        if (!live(board)) return ws.close(BOARD_REMOVED_CLOSE, 'board removed')
         if (data.role === 'ui') {
           ws.subscribe(`ui:${board.id}`)
           ws.send(JSON.stringify(state(board)))
           return
         }
+        for (const other of sockets)
+          if (other !== ws && other.data.role === 'app' && other.data.board === board)
+            other.close(APP_REPLACED_CLOSE, 'another app attached')
         data.port = {
           text: (message) => ws.send(JSON.stringify(message)),
           binary: (bytes) => ws.send(bytes),
@@ -339,24 +342,27 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
       },
       message(ws, message) {
         const { data } = ws
-        if (data.role === 'hub') return
-        const board = hub.get(data.boardId)
-        if (!board) return
+        if (data.role === 'hub' || !live(data.board)) return
+        const { board } = data
         if (data.role === 'ui') {
-          if (typeof message === 'string') applyControl(JSON.parse(message) as Control, board)
+          if (typeof message !== 'string') return
+          try {
+            applyControl(JSON.parse(message) as Control, board)
+          } catch (error) {
+            log(`${board.id}: ${errorMessage(error)}`)
+          }
           return
         }
+        if (!data.port || !board.owns(data.port)) return
         if (typeof message === 'string') board.handleText(JSON.parse(message) as AppMessage)
         else board.handleBinary(new Uint8Array(message))
       },
       close(ws) {
         sockets.delete(ws)
         const { data } = ws
-        if (data.role !== 'app' || !data.port) return
-        const board = hub.get(data.boardId)
-        if (!board) return
-        board.detach(data.port)
-        log(`app detached from ${board.id}`)
+        if (data.role !== 'app' || !data.port || !data.board.owns(data.port)) return
+        data.board.detach(data.port)
+        log(`app detached from ${data.board.id}`)
       },
     },
   })
@@ -378,7 +384,6 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
   return {
     server,
     hub,
-    token,
     links,
     async stop() {
       clearInterval(ticker)

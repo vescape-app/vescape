@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import type { VirtualBoardState } from '../control.ts'
+import { replayRefusal, type VirtualBoardState } from '../control.ts'
 import { BoardSwitcher, NewBoardPopover } from './boards.tsx'
 import { clamp } from '../ride.ts'
 import { ConsolePanel } from './console.tsx'
@@ -119,6 +119,8 @@ function App() {
           <button
             type="button"
             className={`vb-chip-btn ${ride.mode === 'replay' ? 'violet' : ''}`}
+            disabled={ride.mode === 'live' && replayRefusal(board.backend) != null}
+            title={replayRefusal(board.backend) ?? undefined}
             onClick={() => send({ type: 'mode', mode: ride.mode === 'live' ? 'replay' : 'live' })}
           >
             {ride.mode === 'live'

@@ -1,3 +1,4 @@
+import { readdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
 import {
@@ -204,11 +205,17 @@ export function parseRecording(name: string, jsonl: string): BoardProfile {
   }
 }
 
-export async function loadRecording(nameOrPath: string, dir = FIXTURE_DIR): Promise<BoardProfile> {
-  const path = nameOrPath.endsWith('.jsonl') ? nameOrPath : join(dir, `${nameOrPath}.jsonl`)
-  const file = Bun.file(path)
-  if (!(await file.exists())) throw new Error(`Recording not found: ${path}`)
-  const profile = parseRecording(basename(path, '.jsonl'), await file.text())
+export async function fixtureRecordings(): Promise<string[]> {
+  return (await readdir(FIXTURE_DIR))
+    .filter((file) => file.endsWith('.jsonl'))
+    .map((file) => basename(file, '.jsonl'))
+    .sort()
+}
+
+export async function loadRecording(name: string): Promise<BoardProfile> {
+  if (!(await fixtureRecordings()).includes(name))
+    throw new Error(`Recording not found: ${name}; pick one from shared/fixtures`)
+  const profile = parseRecording(name, await Bun.file(join(FIXTURE_DIR, `${name}.jsonl`)).text())
   profile.motorConfig ??= Uint8Array.of(
     COMM_GET_MCCONF,
     ...(await Bun.file(FALLBACK_MOTOR_CONFIG).bytes()),
