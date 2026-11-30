@@ -60,7 +60,12 @@ class CoreIntegrationTest {
                         scenario(board, hub)
                         val path = checkNotNull(board.results[name]) { "No result path for $name" }
                         writeTestResult(path, (System.nanoTime() - startNs) / 1e9)
-                    }.onFailure { failures += AssertionError("${board.label} $name: ${it.message}", it) }
+                    }.onFailure {
+                        System.err.println("FAIL ${board.label} $name: ${it.message}")
+                        it.printStackTrace(System.err)
+                        runCatching { hub.command(board.boardId, "reset") }
+                        failures += AssertionError("${board.label} $name: ${it.message}", it)
+                    }
                 }
             }
         } finally {

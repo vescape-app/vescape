@@ -49,6 +49,7 @@ final class CoreIntegrationTests: XCTestCase {
           guard let path = board.results[name] else { throw TestFailure("No result path for \(name)") }
           try writeTestResult(path, seconds: seconds)
         } catch {
+          try? await hub.command(board.boardId, "reset")
           XCTFail("\(board.label) \(name): \(error.localizedDescription)")
         }
       }
