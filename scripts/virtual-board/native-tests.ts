@@ -107,10 +107,14 @@ export async function hubSetup<T>(
   }
 }
 
-export async function requireNativeTestHost(suite: string): Promise<void> {
+export async function requireNativeTestHost(
+  suite: string,
+  { android = true }: { android?: boolean } = {},
+): Promise<void> {
   if (process.platform !== 'darwin') {
     throw new Error(`${suite} require macOS to compile and run the C firmware`)
   }
+  if (!android) return
   try {
     await access(join(ANDROID_DIR, 'gradlew'), constants.X_OK)
   } catch {

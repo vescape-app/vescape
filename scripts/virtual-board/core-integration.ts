@@ -59,7 +59,9 @@ async function run(): Promise<void> {
   const only = process.argv[2]?.toLowerCase()
   const selected = platforms.filter(({ name }) => only == null || name.toLowerCase() === only)
   if (selected.length === 0) throw new Error('Pick ios or android, or no argument for both')
-  await requireNativeTestHost('Core integration tests')
+  await requireNativeTestHost('Core integration tests', {
+    android: selected.some(({ name }) => name === 'Android'),
+  })
   const timeoutMs = timeoutFromEnv('CORE_INTEGRATION_TEST_TIMEOUT_MS', DEFAULT_TEST_TIMEOUT_MS)
   const setupTimeoutMs = hubSetupTimeoutMs()
   const startedAtMs = performance.now()
