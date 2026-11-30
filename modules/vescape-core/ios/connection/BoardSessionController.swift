@@ -850,6 +850,32 @@ internal final class BoardSessionController: VescGattListener {
   private var linkLostAtMs: Int64?
   private var dropoutGraceTimer: Cancellable?
 
+  private var boardLinkCues = BoardLinkCues()
+  private var parkedOffTimer: Cancellable?
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `announceBoardLink`
+  private func announceBoardLink(_ cue: BoardLinkCue?) {
+    guard let cue else { return }
+    alertAudioPlayer.boardLinkCue(cue, playCue: connectionSoundsEnabled)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `scheduleParkedOff`
+  private func scheduleParkedOff() {
+    parkedOffTimer?.cancel()
+    parkedOffTimer = nil
+    guard let dueAtMs = boardLinkCues.parkedOffDueAtMs else { return }
+    parkedOffTimer = scheduler.postDelayed(max(0, dueAtMs - elapsedMs())) { [weak self] in
+      guard let self else { return }
+      self.parkedOffTimer = nil
+      self.announceBoardLink(self.boardLinkCues.parkedOffDue(nowMs: self.elapsedMs()))
+    }
+  }
+
+  private func resetBoardLinkCues() {
+    boardLinkCues.reset()
+    scheduleParkedOff()
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setLinkLost`
   private func setLinkLost(_ lost: Bool) {
     guard lost else {
@@ -1704,7 +1730,10 @@ internal final class BoardSessionController: VescGattListener {
       operation: "connect",
       message: "Board disconnected unexpectedly"
     )
-    if wasConnected { alertAudioPlayer.boardDisconnected(playCue: connectionSoundsEnabled) }
+    if wasConnected {
+      announceBoardLink(boardLinkCues.lost(nowMs: elapsedMs()))
+      scheduleParkedOff()
+    }
     session?.invalidate()
     connectTimeout?.cancel()
     connectTimeout = nil
@@ -1935,6 +1964,7 @@ internal final class BoardSessionController: VescGattListener {
     markBoardReady()
     startLinkIntegrityProbe(session: session)
     if telemetry.hasFault {
+      announceBoardLink(boardLinkCues.sample(engaged: false))
       AccessorySessionController.shared.setRiding(false)
       AccessorySessionController.shared.clearLightTelemetry()
       onRefloatFaultFrame(telemetry.faultCode)
@@ -2320,7 +2350,8 @@ internal final class BoardSessionController: VescGattListener {
       syncResumeMarkerRecording()
     }
     alertAudioPlayer.wake()
-    alertAudioPlayer.boardConnected(playCue: connectionSoundsEnabled)
+    announceBoardLink(boardLinkCues.ready())
+    scheduleParkedOff()
     setLinkLost(false)
     setPhase(.connected)
     WeatherCoordinator.shared.refresh()
@@ -2363,8 +2394,10 @@ internal final class BoardSessionController: VescGattListener {
 
     if let capture = telemetryCapture(telemetry) {
       updateIdlePause(capture)
-      AccessorySessionController.shared.setRiding(isRefloatEngaged(state: capture.telemetry.state))
-      AccessorySessionController.shared.setLightTelemetry(speedKmh: telemetry.speed, riding: isRefloatEngaged(state: capture.telemetry.state))
+      let engaged = isRefloatEngaged(state: capture.telemetry.state)
+      announceBoardLink(boardLinkCues.sample(engaged: engaged))
+      AccessorySessionController.shared.setRiding(engaged)
+      AccessorySessionController.shared.setLightTelemetry(speedKmh: telemetry.speed, riding: engaged)
       if !idlePauseDetector.isPaused {
         recordingCoordinator.recordTelemetry(capture)
       }
@@ -2840,6 +2873,7 @@ internal final class BoardSessionController: VescGattListener {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `stopCurrentBoardSession`
   private func releaseGpsFromSession(wasReplay: Bool) {
+    resetBoardLinkCues()
     if wasReplay { locationTracker.resetTrail() }
     linkLostAtMs = nil
     dropoutGraceTimer?.cancel()

@@ -16,7 +16,7 @@ enum class AnnouncementPriority(val ttlMs: Long) {
  */
 internal fun appCuePriority(cue: String): AnnouncementPriority? = when {
     appCueSlot(cue) == null -> null
-    cue == "on" || cue == "off" || cue == "error" -> AnnouncementPriority.CONNECTION
+    cue == "on" || cue == "off" || cue == "ready" || cue == "error" -> AnnouncementPriority.CONNECTION
     cue == "ride.end" || isSafetyCue(cue) -> AnnouncementPriority.ADVISORY
     else -> AnnouncementPriority.SOCIAL
 }

@@ -19,7 +19,7 @@ enum AnnouncementPriority: Int {
 internal func appCuePriority(_ cue: String) -> AnnouncementPriority? {
   guard appCueSlot(cue) != nil else { return nil }
   switch cue {
-  case "on", "off", "error": return .connection
+  case "on", "off", "ready", "error": return .connection
   case "ride.end": return .advisory
   default: return isSafetyCue(cue) ? .advisory : .social
   }

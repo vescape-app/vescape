@@ -527,6 +527,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var linkLostAtMs: Long? = null
 
     private var dropoutGraceHandle: Cancellable? = null
+    private val boardLinkCues = BoardLinkCues()
+    private var parkedOffHandle: Cancellable? = null
 
     private var beginningSession = false
 
@@ -1535,6 +1537,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 telemetryPipeline.noteResponse(parsed, sessionToken)
                 markBoardReady()
                 startLinkIntegrityProbe(sessionToken)
+                announceBoardLink(boardLinkCues.sample(engaged = false))
                 AccessorySessionManager.setRiding(false)
                 AccessorySessionManager.clearLightTelemetry()
                 onRefloatFaultFrame(parsed.faultCode)
@@ -1573,8 +1576,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 emitEvent("onLiveTick", buildLiveTick(effectiveTelemetry, processed, batteryEstimate, currentSessionId, firedAlerts))
                 liveSeriesEmitter.primeLiveSeriesIfNeeded()
                 updateIdlePause(processed.capture)
-                AccessorySessionManager.setRiding(isRefloatEngaged(processed.capture.state))
-                AccessorySessionManager.setLightTelemetry(parsed.speed, isRefloatEngaged(processed.capture.state))
+                val engaged = isRefloatEngaged(processed.capture.state)
+                announceBoardLink(boardLinkCues.sample(engaged))
+                AccessorySessionManager.setRiding(engaged)
+                AccessorySessionManager.setLightTelemetry(parsed.speed, engaged)
                 if (!idlePauseDetector.isPaused) {
                     recordingCoordinator.recordTelemetry(processed.capture)
                 }
@@ -2340,7 +2345,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
         boardConfig?.let { recordingCoordinator.markBoardReady(it) }
         alertFeedback.wake()
-        alertFeedback.boardConnected(playCue = connectionSoundsEnabled)
+        announceBoardLink(boardLinkCues.ready())
+        scheduleParkedOff()
         watchMirror.boardConnected(currentSessionId)
         setLinkLost(false)
         transitionBoardPhase(BoardPhase.Connected)
@@ -2599,6 +2605,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         virtualBoard?.close()
         virtualBoard = null
         alertCoordinator.stopAllGeiger()
+        resetBoardLinkCues()
         alertFeedback.goIdle()
         weatherAlerts.rideEnded()
         recordGpsSessionSummary(stoppedConfig)
@@ -2784,7 +2791,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val reconnectSession = boardSession ?: return
         resetIdlePause()
         if (boardStatus == BoardPhase.Connected || boardStatus == BoardPhase.Stale) {
-            alertFeedback.boardDisconnected(playCue = connectionSoundsEnabled)
+            announceBoardLink(boardLinkCues.lost(SystemClock.elapsedRealtime()))
+            scheduleParkedOff()
         }
         setLinkLost(true)
         reconnectScheduler.schedule(
@@ -2922,6 +2930,32 @@ internal class BoardSessionController(private val service: CoreForegroundService
             refreshGpsDemand()
         }
         refreshGpsDemand()
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `announceBoardLink`
+     */
+    private fun announceBoardLink(cue: BoardLinkCue?) {
+        cue ?: return
+        alertFeedback.boardLinkCue(cue, playCue = connectionSoundsEnabled)
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `scheduleParkedOff`
+     */
+    private fun scheduleParkedOff() {
+        parkedOffHandle?.cancel()
+        parkedOffHandle = null
+        val dueAtMs = boardLinkCues.parkedOffDueAtMs ?: return
+        parkedOffHandle = scheduler.postDelayed(maxOf(0L, dueAtMs - SystemClock.elapsedRealtime())) {
+            parkedOffHandle = null
+            announceBoardLink(boardLinkCues.parkedOffDue(SystemClock.elapsedRealtime()))
+        }
+    }
+
+    private fun resetBoardLinkCues() {
+        boardLinkCues.reset()
+        scheduleParkedOff()
     }
 
     private fun clearDropoutGrace() {

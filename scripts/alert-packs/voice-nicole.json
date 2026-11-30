@@ -135,6 +135,17 @@
         ]
       }
     },
+    "boardConnection.ready": {
+      "start": ["Ready to ride."],
+      "full": {
+        "start": [
+          "Still here. Let's go.",
+          "I'm with you. Good to go.",
+          "All good, I'm connected. Have fun.",
+          "Okay, we're good. Go ride."
+        ]
+      }
+    },
     "system.error": {
       "start": ["Something went wrong."],
       "full": {

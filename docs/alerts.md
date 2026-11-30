@@ -34,7 +34,7 @@ required slot when the pack leaves theirs out:
 | New Public Ride    | `cue.groupRide.created` | positive  |
 | Joined Public Ride | `cue.groupRide.joined`  | positive  |
 
-The other app cues have no slot and always play a fixed severity sound: Error ⇒ critical, Rider
+The other app cues have no slot and always play a fixed severity sound: Ready ⇒ positive, Error ⇒ critical, Rider
 joined ⇒ info, Rider left ⇒ warning, Public Ride lost ⇒ warning, Public Ride restored ⇒ positive.
 Their voice lines are unchanged and still speak at Voice detail Full. The app never plays Ride end:
 the ride dropout grace expiring is not a reliable ride end (a failed connect or a parked board
@@ -91,7 +91,7 @@ Speech comes from a second app-wide choice next to Sound effects:
   Minimal the shortest wording ("Motor… 95 degrees"), Standard with severity ("Motor overheating…
   95 degrees"). Full speaks Standard's lines with more variety and an occasional ending, and also
   speaks app cues and Public Ride events:
-  the cue's effect, then its voice line (`on` → `boardConnection.connected`, `off` → `boardConnection.lost`, `error` →
+  the cue's effect, then its voice line (`on` → `boardConnection.connected`, `off` → `boardConnection.lost`, `ready` → `boardConnection.ready`, `error` →
   `system.error`, `ride.end`, and each `groupRide.*` cue under its own key). Off, Minimal and
   Standard play their effect only, except safety cues (Rider Signal `groupRide.signal.*` and Ride
   Hazard `groupRide.hazard.*`): they speak at Minimal and Standard too, so a group hears who sent
@@ -115,7 +115,7 @@ Speech comes from a second app-wide choice next to Sound effects:
   ride ending clears them. A rejoin within the 15 s plays neither `lost` nor `restored`, a longer
   outage plays one `lost`, and the first roster after our own rejoin only catches up, so our
   reconnect never plays peer cues. Leaving, stopping, an online block or the ride ending cancels
-  a pending `lost`. The decisions live in `GroupRideCues` (`.kt`, `.swift`). All are gated by the
+  a pending `lost`. The decisions live in `GroupRideObserver` (`.kt`, `.swift`). All are gated by the
   app sounds switch (`connectionSoundsEnabled`) except safety cues.
 - **Rider Signal cues** `groupRide.signal.<kind>` (`serious` ⇒ critical; `battery`,
   `tire`, `overheat`, `board`, `minor` ⇒ warning; `down`, `wait`, `break` ⇒ info) play when
@@ -216,7 +216,7 @@ shared/alerts/packs/
   Effects packs never contain voice; `pack.json` names the matching voice pack.
 - **Voice keys**: `battery` (percent), `motorTemp`, `controllerTemp` (degrees), `speed`, `dutyCycle`
   (number), `boardConnection.connected`,
-  `boardConnection.lost`, `system.error`, `groupRide.created|joined|riderJoined|riderLeft|lost|restored`,
+  `boardConnection.lost`, `boardConnection.ready`, `system.error`, `groupRide.created|joined|riderJoined|riderLeft|lost|restored`,
   `groupRide.signal.board|battery|down|wait|help|ok|sent|cleared`,
   `ride.end`. Each key needs a
   generic line; `<key>.<severity>` lines are optional. A line has `start` (one fixed phrase in Radio
@@ -354,6 +354,30 @@ delay:
 - A sound starting 150 ms or more after its request (`ALERT_AUDIO_LATENCY_REPORT_MS`) records one
   `alert_audio_latency` Diagnostic Event (`sound`, `latency_ms`, `path`) per sound per session.
 
+### Board link cues
+
+Native decides which Board Link changes the rider hears (`BoardLinkCues`, `.kt`, `.swift`), so a
+link flapping at the edge of range next to a parked board stays quiet. It is reset with each Board
+Session and fed by three events: board ready (the first telemetry after a connect), link loss (a
+reconnect starting from Connected or Stale), and every telemetry sample's engaged flag
+(`isRefloatEngaged`, the predicate Idle Pause uses: RUNNING, TILTBACK, WHEELSLIP).
+
+| Event          | When                                                                   | Plays                                                |
+| -------------- | ---------------------------------------------------------------------- | ---------------------------------------------------- |
+| Board ready    | the rider last heard the link down (incl. the session's first connect) | `on`                                                 |
+| Board ready    | the rider last heard the link up                                       | nothing                                              |
+| Link loss      | last sample engaged                                                    | `off` at once                                        |
+| Link loss      | last sample disengaged (parked)                                        | nothing; starts a 30 s timer (`PARKED_OFF_DELAY_MS`) |
+| Timer expires  | link still down                                                        | `off`, once per parked stretch                       |
+| Engaged sample | a parked loss went unannounced since the last cue                      | `ready`                                              |
+
+A reconnect before the timer cancels it. After the one parked `off`, later parked losses stay
+silent until the board is engaged again. A loss while riding always announces, because alert rules
+cannot fire without telemetry. `ready` (`severity.positive`, voice key `boardConnection.ready`,
+`CONNECTION` priority) tells a rider stepping on after silent losses that the link is live; like
+`on` and `off` it speaks only at Voice detail Full and plays its effect otherwise. All three are
+gated by the connection sounds switch (`connectionSoundsEnabled`); the decisions run either way.
+
 ### Announcement Queue
 
 Everything that is not a telemetry alert plays through the native **Announcement Queue**
@@ -361,17 +385,17 @@ Everything that is not a telemetry alert plays through the native **Announcement
 thread). Platform TTS queues (`QUEUE_ADD` / `AVSpeechSynthesizer`) cannot coordinate SoundPool or
 voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
 
-- **Members today:** every app cue — `on`, `off`, `error`, `ride.end`, every `groupRide.*` — and
+- **Members today:** every app cue — `on`, `off`, `ready`, `error`, `ride.end`, every `groupRide.*` — and
   [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a planned producer. Phone
   only; the watch is unaffected.
-- **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `error`;
+- **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `ready`, `error`;
   expires after 10 s) › `ADVISORY` (`ride.end`, `groupRide.signal.*`, weather lines; 30 s) › `SOCIAL` (other `groupRide.*`; 20 s). An item still
   waiting at its expiry is dropped, never played late.
 - **One at a time:** the next item starts once the current one reports its `PlaybackOutcome`
   (effect, then voice line at Full).
   `PlaybackCompletion` fails an item on timeout so a missing sound or TTS callback cannot stall the
   queue. A long effect may overlap the start of its following voice line within the speech delay bounds.
-- **Settle window:** a connect opens a 4 s window (`ANNOUNCEMENT_SETTLE_MS`). Connection items play
+- **Settle window:** an announced connect (`on`) opens a 4 s window (`ANNOUNCEMENT_SETTLE_MS`). Connection items play
   in it; everything else waits until it ends and the connect cue has finished.
 - **Pre-emption:** a single-threshold alert's severity sound or spoken line (`playSingle`,
   `speakVoice`, `speakAfterSeverity`) plays immediately and holds the queue while it plays. The queued
@@ -380,8 +404,9 @@ voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
   item ends.
 - **Geiger ticks and sustained tones never hold the queue** — they run continuously, so holding on
   them would starve it.
-- **Disconnect** drops everything queued (the playing item included) before queuing `off`;
-  releasing the player drops it all.
+- **Disconnect:** an announced `off` drops everything queued (the playing item included) before
+  queuing itself; releasing the player drops it all. A silent link change
+  ([Board link cues](#board-link-cues)) leaves the queue and the settle window alone.
 
 When multiple alerts fire on the same packet, SoundPool lets their clips or geiger loops overlap.
 Within a single evaluation, the most urgent alert is sorted first for telemetry display

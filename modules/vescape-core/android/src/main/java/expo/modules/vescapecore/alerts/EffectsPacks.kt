@@ -64,6 +64,7 @@ internal val GROUP_RIDE_CUES = listOf(
 internal fun appCueSlot(cue: String): String? = when (cue) {
     "on" -> "cue.on"
     "off" -> "cue.off"
+    "ready" -> "severity.positive"
     "error" -> "severity.critical"
     "ride.end" -> "cue.ride.end"
     "groupRide.created", "groupRide.joined" -> "cue.$cue"
@@ -85,6 +86,7 @@ internal fun appCueSlot(cue: String): String? = when (cue) {
 internal fun appCueVoiceKey(cue: String): String? = when (cue) {
     "on" -> "boardConnection.connected"
     "off" -> "boardConnection.lost"
+    "ready" -> "boardConnection.ready"
     "error" -> "system.error"
     "ride.end" -> "ride.end"
     in GROUP_RIDE_CUES -> cue

@@ -32,6 +32,7 @@ internal let voiceKeyValueTypes: [String: String?] = [
   "dutyCycle": "number",
   "boardConnection.connected": nil,
   "boardConnection.lost": nil,
+  "boardConnection.ready": nil,
   "system.error": nil,
   "groupRide.created": nil,
   "groupRide.joined": nil,

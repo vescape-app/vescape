@@ -20,7 +20,7 @@ final class AlertAudioPlayerTests: XCTestCase {
     player.updateGeiger(ruleId: "ticking", spec: "preset:tick", rangeDepth: 0.9)
     player.playSingle(spec: "alert(3):warning")
     player.preview(spec: "alert:critical")
-    player.boardConnected(playCue: true)
+    player.boardLinkCue(.on, playCue: true)
 
     Thread.sleep(forTimeInterval: 0.15)
     player.release()

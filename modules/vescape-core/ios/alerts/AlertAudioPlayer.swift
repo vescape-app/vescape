@@ -411,19 +411,15 @@ internal final class AlertAudioPlayer {
     voicePackId(voice, effectsVoice: effectsVoices[effectsPackId(soundPack)])
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `boardConnected`
-  func boardConnected(playCue: Bool) {
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `boardLinkCue`
+  func boardLinkCue(_ cue: BoardLinkCue, playCue: Bool) {
     onGeigerQueue { player in
-      player.announcements.connected(now: Self.uptimeMs())
-      if playCue { player.enqueueAppCue("on", onDone: { _ in }) }
-    }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `boardDisconnected`
-  func boardDisconnected(playCue: Bool) {
-    onGeigerQueue { player in
-      player.clearAnnouncementsOnQueue()
-      if playCue { player.enqueueAppCue("off", onDone: { _ in }) }
+      switch cue {
+      case .on: player.announcements.connected(now: Self.uptimeMs())
+      case .off: player.clearAnnouncementsOnQueue()
+      case .ready: break
+      }
+      if playCue { player.enqueueAppCue(cue.appCue, onDone: { _ in }) }
     }
   }
 
