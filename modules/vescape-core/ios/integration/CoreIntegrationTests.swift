@@ -180,7 +180,9 @@ final class CoreIntegrationTests: XCTestCase {
     defer { session.stop() }
     let appBoardId = try await CoreIntegration.pair(name: board.label, bleId: board.boardId, events: session.events)
     let connectConfig = try CoreIntegration.connectConfig(appBoardId: appBoardId)
+    let firstConnectMark = session.events.mark
     try await session.connect(connectConfig)
+    try await waitForInitialConfigRead(session, after: firstConnectMark)
     let kp0 = try kp(try await refresh(session))
     _ = try await apply(session, appBoardId, ["kp": kp0 + 0.5])
     let kp1 = try kp(try await refresh(session))
@@ -209,6 +211,7 @@ final class CoreIntegrationTests: XCTestCase {
     try await writeExternally(hub, board.boardId, kp: externalKp)
     let mark = session.events.mark
     try await session.connect(connectConfig)
+    try await waitForInitialConfigRead(session, after: mark)
     _ = try await refresh(session)
     let notice = try await session.events.await("the config change notice") {
       session.events.since(mark, "onBoardConfigChangeNotice").compactMap { ($0["notice"] ?? nil) as? [String: Any?] }.last
@@ -329,6 +332,12 @@ final class CoreIntegrationTests: XCTestCase {
   private static func waitForDevice(_ session: CoreSession, _ event: String, _ id: String, after mark: Int) async throws {
     try await session.events.until("\(event) for \(id)") {
       session.events.since(mark, event).contains { ($0["id"] ?? nil) as? String == id }
+    }
+  }
+
+  private static func waitForInitialConfigRead(_ session: CoreSession, after mark: Int) async throws {
+    try await session.events.until("the initial board config read to finish") {
+      session.events.since(mark, "onMotorConfigValues").contains { ($0["values"] ?? nil) != nil }
     }
   }
 

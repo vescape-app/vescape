@@ -199,7 +199,9 @@ class CoreIntegrationTest {
         val repo = AppDataRepository.get(context)
         val appBoardId = CoreIntegration.pair(context, board.label, board.boardId, session.events)
         val connectConfig = CoreIntegration.connectConfig(context, appBoardId)
+        val firstConnectMark = session.events.mark
         session.connect(connectConfig)
+        waitForInitialConfigRead(session, firstConnectMark)
         val kp0 = kp(refresh(session))
         apply(session, appBoardId, mapOf("kp" to kp0 + 0.5))
         val kp1 = kp(refresh(session))
@@ -225,6 +227,7 @@ class CoreIntegrationTest {
         writeExternally(hub, board.boardId, externalKp)
         val mark = session.events.mark
         session.connect(connectConfig)
+        waitForInitialConfigRead(session, mark)
         refresh(session)
         val notice = session.events.await("the config change notice") {
             session.events.since(mark, "onBoardConfigChangeNotice").mapNotNull { it["notice"] as? Map<*, *> }.lastOrNull()
@@ -368,6 +371,12 @@ class CoreIntegrationTest {
 
     private fun waitForDevice(session: CoreSession, event: String, id: String, after: Int) {
         session.events.until("$event for $id") { session.events.since(after, event).any { it["id"] == id } }
+    }
+
+    private fun waitForInitialConfigRead(session: CoreSession, after: Int) {
+        session.events.until("the initial board config read to finish") {
+            session.events.since(after, "onMotorConfigValues").any { it["values"] != null }
+        }
     }
 
     private fun refresh(session: CoreSession): Map<*, *> {

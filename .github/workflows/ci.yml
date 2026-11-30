@@ -192,11 +192,14 @@ jobs:
         run: cd android && ./gradlew --stop || true
 
   core-integration-ios:
-    needs: native-gate
+    needs: [native-gate, ios]
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      always() &&
+      !cancelled() &&
+      needs.native-gate.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
       needs.native-gate.outputs.ios == 'true' ||
-      needs.native-gate.outputs.firmware == 'true'
+      needs.native-gate.outputs.firmware == 'true')
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -221,11 +224,14 @@ jobs:
       - run: bun run test:core-integration ios
 
   core-integration-android:
-    needs: native-gate
+    needs: [native-gate, firmware-protocol]
     if: >-
-      github.event_name == 'workflow_dispatch' ||
+      always() &&
+      !cancelled() &&
+      needs.native-gate.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
       needs.native-gate.outputs.android == 'true' ||
-      needs.native-gate.outputs.firmware == 'true'
+      needs.native-gate.outputs.firmware == 'true')
     runs-on: macos-latest
     timeout-minutes: 30
     env:
