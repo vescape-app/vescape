@@ -265,14 +265,14 @@ bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffi
 
 ## Firmware emulator
 
-The emulator runs VESC and Refloat C on macOS using Xcode command-line tools. The shim answers
+The emulator runs VESC and Refloat C on macOS or Linux using `clang`. The shim answers
 `FW_VERSION`, `GET_MCCONF`, `GET_VALUES_SETUP(_SELECTIVE)` and custom config commands. It passes
 `CUSTOM_APP_DATA` to Refloat for INFO, ALLDATA, lights, `REMOTE` and `RC_MOVE`.
 
 - **Build cache.** `builder.ts` keeps a shallow bare clone per upstream under
-  `.cache/virtual-fw/upstream/` and builds `libvfw.dylib` and `libpkg.dylib` under
-  `.cache/virtual-fw/build/`. Build keys include the architecture, upstream commit, shim and
-  generator sources, and clang version. Cached branch refs are reused. The builder's
+  `.cache/virtual-fw/upstream/` and builds `libvfw.{dylib,so}` and `libpkg.{dylib,so}` under
+  `.cache/virtual-fw/build/`. Build keys include the platform, architecture, upstream commit, shim
+  and generator sources, and clang version. Cached branch refs are reused. The builder's
   `refresh: true` option fetches a moved ref.
 - **Worker lifecycle.** Each emulated Board gets its own Bun subprocess, so its C globals stay
   isolated. An unimplemented `VESC_IF` call aborts that worker with the slot name in stderr. Calls
@@ -299,9 +299,10 @@ Edit [`scripts/virtual-board/firmware/manifest.ts`](../../scripts/virtual-board/
 
 ### Firmware protocol tests
 
-`bun run test:fw-protocol` runs on macOS because the C firmware is compiled for the host.
-The Kotlin lane requires a generated `android/` directory. Run
-`bun x expo prebuild --platform android --no-install` to generate it.
+`bun run test:fw-protocol` compiles the C firmware for the host (macOS for `ios` or both; macOS or
+Linux for `android`). Pass `ios` or `android` to run one platform. The Kotlin lane requires a
+generated `android/` directory. Run `bun x expo prebuild --platform android --no-install` to
+generate it.
 
 The runner starts one local Virtual Hub on an ephemeral port. The
 [Swift tests](../../modules/vescape-core/ios/protocol/FirmwareProtocolTests.swift) and

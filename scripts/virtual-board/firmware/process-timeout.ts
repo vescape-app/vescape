@@ -74,7 +74,7 @@ async function reapProcessGroup(pid: number, graceMs: number): Promise<void> {
 }
 
 async function descendantGroups(rootPid: number): Promise<number[]> {
-  const ps = Bun.spawn(['ps', '-axo', 'pid=,ppid=,pgid='], { stdout: 'pipe', stderr: 'ignore' })
+  const ps = Bun.spawn(['ps', '-eo', 'pid=,ppid=,pgid='], { stdout: 'pipe', stderr: 'ignore' })
   const rows = (await new Response(ps.stdout).text())
     .trim()
     .split('\n')

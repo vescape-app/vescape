@@ -51,7 +51,13 @@ const platforms = [
 ] as const
 
 async function run(): Promise<void> {
-  await requireNativeTestHost('Firmware protocol tests')
+  const only = process.argv[2]?.toLowerCase()
+  const selected = platforms.filter(({ name }) => only == null || name.toLowerCase() === only)
+  if (selected.length === 0) throw new Error('Pick ios or android, or no argument for both')
+  await requireNativeTestHost('Firmware protocol tests', {
+    ios: selected.some(({ name }) => name === 'iOS'),
+    android: selected.some(({ name }) => name === 'Android'),
+  })
   const pairs = manifestPairs()
   if (pairs.length === 0) throw new Error('The firmware manifest contains no firmware pairs')
   const timeoutMs = timeoutFromEnv('FW_PROTOCOL_TEST_TIMEOUT_MS', DEFAULT_TEST_TIMEOUT_MS)
@@ -69,7 +75,7 @@ async function run(): Promise<void> {
     }))
     let failed = false
     try {
-      for (const { name, cwd, command } of platforms) {
+      for (const { name, cwd, command } of selected) {
         const cases = []
         const boardIds: string[] = []
         const platformStartedAtMs = performance.now()

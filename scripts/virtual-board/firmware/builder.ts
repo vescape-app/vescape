@@ -20,6 +20,7 @@ const RECIPE_FILES = ['builder.ts', 'inputs.ts', 'gen/vesc_if_traps.ts', 'gen/xm
 const CFLAGS = ['-std=gnu99', '-O1', '-g', '-fPIC', '-Wno-everything']
 const HARDWARE = ['-DHW_HEADER="hw_60.h"', '-DHW_SOURCE="hw_60.c"']
 const META_FILE = 'meta.json'
+const SHARED_EXT = process.platform === 'darwin' ? 'dylib' : 'so'
 const CLANG_ARCH: Partial<Record<NodeJS.Architecture, string>> = { arm64: 'arm64', x64: 'x86_64' }
 const REPO_LOCK_POLL_MS = 100
 const REPO_LOCK_STALE_MS = 10 * 60_000
@@ -148,7 +149,7 @@ export async function buildFirmware(
       objDir,
       signal,
     )
-    await link(join(out, 'libvfw.dylib'), objects, [], signal)
+    await link(join(out, `libvfw.${SHARED_EXT}`), objects, [], signal)
     await copyFile(join(src, 'lispBM/c_libs/vesc_c_if.h'), join(out, 'include/vesc_c_if.h'))
     const confGeneral = await readFile(join(src, 'conf_general.h'), 'utf8')
     const confGenerator = await readFile(join(src, 'confgenerator.h'), 'utf8')
@@ -163,7 +164,7 @@ export async function buildFirmware(
     entry,
     ...meta.value,
     dir: meta.dir,
-    library: join(meta.dir, 'libvfw.dylib'),
+    library: join(meta.dir, `libvfw.${SHARED_EXT}`),
     includeDir: join(meta.dir, 'include'),
   }
 }
@@ -227,7 +228,7 @@ export async function buildPackage(
             join(lib, 'stdperiph_stm32f4/CMSIS/ST'),
             join(lib, 'stdperiph_stm32f4/inc'),
           ],
-          output: join(out, 'libpkg.dylib'),
+          output: join(out, `libpkg.${SHARED_EXT}`),
         },
         join(work, 'obj'),
         options.signal,
@@ -245,7 +246,7 @@ export async function buildPackage(
     entry,
     ...meta.value,
     dir: meta.dir,
-    library: join(meta.dir, 'libpkg.dylib'),
+    library: join(meta.dir, `libpkg.${SHARED_EXT}`),
     settingsXml: join(meta.dir, 'settings.xml'),
   }
 }
@@ -269,7 +270,9 @@ export async function compilePackageLibrary(
     objDir,
     signal,
   )
-  await link(output, objects, ['-undefined', 'error'], signal)
+  const undefinedFlags =
+    process.platform === 'darwin' ? ['-undefined', 'error'] : ['-Wl,--no-undefined']
+  await link(output, objects, undefinedFlags, signal)
   return output
 }
 
@@ -279,7 +282,9 @@ async function buildCached<Meta extends { commit: string }>(
   options: BuildOptions,
   build: (src: string, out: string, work: string, commit: string) => Promise<Omit<Meta, 'commit'>>,
 ): Promise<{ dir: string; value: Meta }> {
-  if (process.platform !== 'darwin') throw new Error('Firmware emulator builds need macOS clang')
+  if (process.platform !== 'darwin' && process.platform !== 'linux') {
+    throw new Error('Firmware emulator builds need macOS or Linux clang')
+  }
   const arch = clangArch()
   const cacheDir = options.cacheDir ?? FIRMWARE_CACHE_DIR
   const log = options.log ?? (() => {})
@@ -287,7 +292,7 @@ async function buildCached<Meta extends { commit: string }>(
   signal?.throwIfAborted()
   const commit = await resolveCommit(entry, cacheDir, options.refresh ?? false, signal)
   const key = createHash('sha256')
-    .update(`${kind}\0${arch}\0${commit}\0${await recipe()}`)
+    .update(`${kind}\0${process.platform}\0${arch}\0${commit}\0${await recipe()}`)
     .digest('hex')
     .slice(0, 16)
   const dir = join(cacheDir, 'build', `${kind}-${entry.id.replace(/[^\w.-]/g, '_')}-${key}`)
@@ -476,10 +481,8 @@ async function compileAll(
       const index = next++
       const { source, flags } = units[index]
       try {
-        await run(
-          ['clang', '-arch', clangArch(), '-c', ...flags, source, '-o', objects[index]],
-          signal,
-        )
+        const archFlags = process.platform === 'darwin' ? ['-arch', clangArch()] : []
+        await run(['clang', ...archFlags, '-c', ...flags, source, '-o', objects[index]], signal)
       } catch (error) {
         failed = true
         throw error
@@ -498,10 +501,11 @@ async function link(
   flags: string[],
   signal: AbortSignal | undefined,
 ): Promise<void> {
-  await run(
-    ['clang', '-arch', clangArch(), '-dynamiclib', ...flags, '-o', output, ...objects],
-    signal,
-  )
+  const command =
+    process.platform === 'darwin'
+      ? ['clang', '-arch', clangArch(), '-dynamiclib', ...flags, '-o', output, ...objects]
+      : ['clang', '-shared', ...flags, '-o', output, ...objects, '-lm', '-lpthread', '-ldl']
+  await run(command, signal)
 }
 
 async function run(command: string[], signal: AbortSignal | undefined): Promise<void> {

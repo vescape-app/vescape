@@ -27,7 +27,8 @@ import { buildFirmware, buildPair, compilePackageLibrary, type BuiltPair } from 
 import { firmwareEntry, manifestPairs, packageEntry } from './manifest.ts'
 import { FirmwareCrashedError, FirmwareWorker } from './worker.ts'
 
-const ENABLED = process.platform === 'darwin' && process.env.VIRTUAL_FW === '1'
+const ENABLED =
+  (process.platform === 'darwin' || process.platform === 'linux') && process.env.VIRTUAL_FW === '1'
 const BUILD_TIMEOUT_MS = 600_000
 const COMM_GET_VALUES_SETUP_SELECTIVE = 51
 const ODOMETER_MASK = 1 << 20
@@ -298,7 +299,7 @@ describe.skipIf(!ENABLED)('firmware worker isolation', () => {
       {
         sources: [join(import.meta.dir, 'fixtures/trap_pkg.c')],
         includeDirs: [firmware.includeDir],
-        output: join(scratch, 'libtrap.dylib'),
+        output: join(scratch, `libtrap.${process.platform === 'darwin' ? 'dylib' : 'so'}`),
       },
       join(scratch, 'obj'),
     )

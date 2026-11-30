@@ -109,10 +109,13 @@ export async function hubSetup<T>(
 
 export async function requireNativeTestHost(
   suite: string,
-  { android = true }: { android?: boolean } = {},
+  { ios = true, android = true }: { ios?: boolean; android?: boolean } = {},
 ): Promise<void> {
-  if (process.platform !== 'darwin') {
-    throw new Error(`${suite} require macOS to compile and run the C firmware`)
+  if (process.platform !== 'darwin' && process.platform !== 'linux') {
+    throw new Error(`${suite} require macOS or Linux to compile and run the C firmware`)
+  }
+  if (ios && process.platform !== 'darwin') {
+    throw new Error(`${suite} for iOS require macOS`)
   }
   if (!android) return
   try {

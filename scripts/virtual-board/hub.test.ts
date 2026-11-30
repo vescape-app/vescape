@@ -505,37 +505,39 @@ describe('hub server', () => {
   })
 })
 
-describe.skipIf(!(process.platform === 'darwin' && process.env.VIRTUAL_FW === '1'))(
-  'real firmware boards',
-  () => {
-    test('one hub hosts 6.02 × 1.2.3 and 6.05 × 1.3.1 side by side', async () => {
-      const hub = new VirtualHub({ recording: RECORDING })
-      try {
-        const old = await hub.create({ vesc: '6.02', refloat: '1.2.3' })
-        const current = await hub.create({ vesc: '6.05', refloat: '1.3.1' })
-        expect(hub.describe(old)).toMatchObject({
-          firmware: 'FW 6.02 · 60',
-          refloatVersion: 'Refloat 1.2.3',
-        })
-        expect(hub.describe(current)).toMatchObject({
-          firmware: 'FW 6.05 · 60',
-          refloatVersion: 'Refloat 1.3.1',
-        })
-        for (const [board, firmware] of [
-          [old, 'FW 6.02 · 60'],
-          [current, 'FW 6.05 · 60'],
-        ] as const) {
-          const app = new FakeApp()
-          board.attach(app)
-          board.handleText({ type: 'connect' })
-          for (let i = 0; i < 100 && board.status().link !== 'linked'; i++) await settle(10)
-          board.handleBinary(encodeFrame(Uint8Array.of(COMM_FW_VERSION)))
-          for (let i = 0; i < 100 && app.replies.length === 0; i++) await settle(10)
-          expect(parseFwVersion(app.replies[0])).toBe(firmware)
-        }
-      } finally {
-        await hub.close()
+describe.skipIf(
+  !(
+    (process.platform === 'darwin' || process.platform === 'linux') &&
+    process.env.VIRTUAL_FW === '1'
+  ),
+)('real firmware boards', () => {
+  test('one hub hosts 6.02 × 1.2.3 and 6.05 × 1.3.1 side by side', async () => {
+    const hub = new VirtualHub({ recording: RECORDING })
+    try {
+      const old = await hub.create({ vesc: '6.02', refloat: '1.2.3' })
+      const current = await hub.create({ vesc: '6.05', refloat: '1.3.1' })
+      expect(hub.describe(old)).toMatchObject({
+        firmware: 'FW 6.02 · 60',
+        refloatVersion: 'Refloat 1.2.3',
+      })
+      expect(hub.describe(current)).toMatchObject({
+        firmware: 'FW 6.05 · 60',
+        refloatVersion: 'Refloat 1.3.1',
+      })
+      for (const [board, firmware] of [
+        [old, 'FW 6.02 · 60'],
+        [current, 'FW 6.05 · 60'],
+      ] as const) {
+        const app = new FakeApp()
+        board.attach(app)
+        board.handleText({ type: 'connect' })
+        for (let i = 0; i < 100 && board.status().link !== 'linked'; i++) await settle(10)
+        board.handleBinary(encodeFrame(Uint8Array.of(COMM_FW_VERSION)))
+        for (let i = 0; i < 100 && app.replies.length === 0; i++) await settle(10)
+        expect(parseFwVersion(app.replies[0])).toBe(firmware)
       }
-    }, 600_000)
-  },
-)
+    } finally {
+      await hub.close()
+    }
+  }, 600_000)
+})
