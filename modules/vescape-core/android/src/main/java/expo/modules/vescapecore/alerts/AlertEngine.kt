@@ -5,7 +5,6 @@ import expo.modules.vescapecore.telemetry.UnitPresentation
 import expo.modules.vescapecore.telemetry.AppDataRepository
 
 import expo.modules.vescapecore.protocol.RefloatTelemetry
-import expo.modules.vescapecore.connection.BoardLinkCue
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import expo.modules.vescapecore.telemetry.telemetryMetricByControlId

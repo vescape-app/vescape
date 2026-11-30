@@ -1,20 +1,13 @@
 package expo.modules.vescapecore.connection
 
-/**
- * @parity /modules/vescape-core/ios/connection/BoardLinkCues.swift `BoardLinkCue`
- */
-internal enum class BoardLinkCue(val appCue: String) {
-    ON("on"),
-    OFF("off"),
-    READY("ready"),
-}
+import expo.modules.vescapecore.alerts.BoardLinkCue
 
 /**
  * @parity /modules/vescape-core/ios/connection/BoardLinkCues.swift `BoardLinkCues`
  */
 internal class BoardLinkCues {
     private var toldUp = false
-    private var lastEngaged = false
+    private var lastEngagedAtMs: Long? = null
     private var silentLoss = false
     private var parkedOffUsed = false
 
@@ -25,13 +18,13 @@ internal class BoardLinkCues {
         parkedOffDueAtMs = null
         if (toldUp) return null
         toldUp = true
-        silentLoss = false
-        return BoardLinkCue.ON
+        silentLoss = parkedOffUsed
+        return if (parkedOffUsed) null else BoardLinkCue.ON
     }
 
     fun lost(nowMs: Long): BoardLinkCue? {
         if (!toldUp) return null
-        if (lastEngaged) {
+        if (lastEngagedAtMs?.let { nowMs - it < RECENTLY_ENGAGED_MS } == true) {
             parkedOffDueAtMs = null
             return toldDown()
         }
@@ -48,21 +41,18 @@ internal class BoardLinkCues {
         return toldDown()
     }
 
-    fun sample(engaged: Boolean): BoardLinkCue? {
-        lastEngaged = engaged
+    fun sample(engaged: Boolean, nowMs: Long): BoardLinkCue? {
         if (!engaged) return null
+        lastEngagedAtMs = nowMs
         parkedOffUsed = false
         if (!toldUp || !silentLoss) return null
         silentLoss = false
         return BoardLinkCue.READY
     }
 
-    fun reset() {
-        toldUp = false
-        lastEngaged = false
-        silentLoss = false
-        parkedOffUsed = false
+    fun failed(): BoardLinkCue? {
         parkedOffDueAtMs = null
+        return if (toldUp && !parkedOffUsed) toldDown() else null
     }
 
     private fun toldDown(): BoardLinkCue {
@@ -74,5 +64,8 @@ internal class BoardLinkCues {
     companion object {
         /** @parity /modules/vescape-core/ios/connection/BoardLinkCues.swift `parkedOffDelayMs` */
         const val PARKED_OFF_DELAY_MS = 30_000L
+
+        /** @parity /modules/vescape-core/ios/connection/BoardLinkCues.swift `recentlyEngagedMs` */
+        const val RECENTLY_ENGAGED_MS = 30_000L
     }
 }

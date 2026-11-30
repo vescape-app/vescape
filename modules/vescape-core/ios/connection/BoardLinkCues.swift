@@ -1,6 +1,6 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardLinkCues.kt `BoardLinkCue`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/BoardLinkCue.kt `BoardLinkCue`
 enum BoardLinkCue: String {
   case on
   case off
@@ -13,9 +13,11 @@ enum BoardLinkCue: String {
 struct BoardLinkCues {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardLinkCues.kt `PARKED_OFF_DELAY_MS`
   static let parkedOffDelayMs: Int64 = 30_000
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardLinkCues.kt `RECENTLY_ENGAGED_MS`
+  static let recentlyEngagedMs: Int64 = 30_000
 
   private var toldUp = false
-  private var lastEngaged = false
+  private var lastEngagedAtMs: Int64?
   private var silentLoss = false
   private var parkedOffUsed = false
 
@@ -25,13 +27,13 @@ struct BoardLinkCues {
     parkedOffDueAtMs = nil
     guard !toldUp else { return nil }
     toldUp = true
-    silentLoss = false
-    return .on
+    silentLoss = parkedOffUsed
+    return parkedOffUsed ? nil : .on
   }
 
   mutating func lost(nowMs: Int64) -> BoardLinkCue? {
     guard toldUp else { return nil }
-    if lastEngaged {
+    if let lastEngagedAtMs, nowMs - lastEngagedAtMs < Self.recentlyEngagedMs {
       parkedOffDueAtMs = nil
       return toldDown()
     }
@@ -47,17 +49,18 @@ struct BoardLinkCues {
     return toldDown()
   }
 
-  mutating func sample(engaged: Bool) -> BoardLinkCue? {
-    lastEngaged = engaged
+  mutating func sample(engaged: Bool, nowMs: Int64) -> BoardLinkCue? {
     guard engaged else { return nil }
+    lastEngagedAtMs = nowMs
     parkedOffUsed = false
     guard toldUp, silentLoss else { return nil }
     silentLoss = false
     return .ready
   }
 
-  mutating func reset() {
-    self = BoardLinkCues()
+  mutating func failed() -> BoardLinkCue? {
+    parkedOffDueAtMs = nil
+    return toldUp && !parkedOffUsed ? toldDown() : nil
   }
 
   private mutating func toldDown() -> BoardLinkCue {

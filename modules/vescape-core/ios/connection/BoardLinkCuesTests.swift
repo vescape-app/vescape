@@ -5,10 +5,17 @@ import XCTest
 final class BoardLinkCuesTests: XCTestCase {
   private var cues = BoardLinkCues()
   private let delay = BoardLinkCues.parkedOffDelayMs
+  private let recent = BoardLinkCues.recentlyEngagedMs
+  private var laterMs: Int64 { recent + 1_000 }
 
   private func connectedParked() {
     XCTAssertEqual(cues.ready(), .on)
-    XCTAssertNil(cues.sample(engaged: false))
+    XCTAssertNil(cues.sample(engaged: false, nowMs: 0))
+  }
+
+  private func parkedOff(lostAtMs: Int64) {
+    XCTAssertNil(cues.lost(nowMs: lostAtMs))
+    XCTAssertEqual(cues.parkedOffDue(nowMs: lostAtMs + delay), .off)
   }
 
   func testFirstConnectAnnouncesARepeatReadyStaysQuiet() {
@@ -17,92 +24,105 @@ final class BoardLinkCuesTests: XCTestCase {
   }
 
   func testLossBeforeAnyConnectStaysQuiet() {
-    XCTAssertNil(cues.lost(nowMs: 0))
+    XCTAssertNil(cues.lost(nowMs: laterMs))
     XCTAssertNil(cues.parkedOffDueAtMs)
+    XCTAssertNil(cues.failed())
   }
 
   func testParkedFlappingStaysSilentAndEngagingConfirmsTheLinkOnce() {
     connectedParked()
-    for flap in 0..<5 {
-      XCTAssertNil(cues.lost(nowMs: Int64(flap) * 5_000))
+    for flap in Int64(0)..<5 {
+      XCTAssertNil(cues.lost(nowMs: laterMs + flap * 5_000))
       XCTAssertNil(cues.ready())
-      XCTAssertNil(cues.sample(engaged: false))
+      XCTAssertNil(cues.sample(engaged: false, nowMs: laterMs + flap * 5_000 + 1))
     }
 
-    XCTAssertEqual(cues.sample(engaged: true), .ready)
-    XCTAssertNil(cues.sample(engaged: true))
+    XCTAssertEqual(cues.sample(engaged: true, nowMs: 100_000), .ready)
+    XCTAssertNil(cues.sample(engaged: true, nowMs: 100_100))
   }
 
   func testEngagingWithoutALossSinceTheLastConnectStaysQuiet() {
     connectedParked()
-    XCTAssertNil(cues.sample(engaged: true))
+    XCTAssertNil(cues.sample(engaged: true, nowMs: laterMs))
   }
 
   func testLossWhileEngagedAnnouncesAtOnceEvenAfterASilentLoss() {
     connectedParked()
-    XCTAssertNil(cues.lost(nowMs: 0))
+    XCTAssertNil(cues.lost(nowMs: laterMs))
     XCTAssertNil(cues.ready())
-    XCTAssertNil(cues.sample(engaged: false))
-    XCTAssertEqual(cues.sample(engaged: true), .ready)
+    XCTAssertEqual(cues.sample(engaged: true, nowMs: laterMs + 1_000), .ready)
 
-    XCTAssertEqual(cues.lost(nowMs: 10_000), .off)
+    XCTAssertEqual(cues.lost(nowMs: laterMs + 2_000), .off)
     XCTAssertNil(cues.parkedOffDueAtMs)
     XCTAssertEqual(cues.ready(), .on)
-    XCTAssertNil(cues.sample(engaged: true))
+    XCTAssertNil(cues.sample(engaged: true, nowMs: laterMs + 3_000))
   }
 
-  func testEngagedLossRightAfterASilentLossAnnounces() {
-    connectedParked()
-    XCTAssertNil(cues.lost(nowMs: 0))
-    XCTAssertNil(cues.ready())
-    XCTAssertEqual(cues.sample(engaged: true), .ready)
-    XCTAssertEqual(cues.lost(nowMs: 1_000), .off)
-  }
-
-  func testParkedLinkDownPastTheDelayAnnouncesOncePerParkedStretch() {
-    connectedParked()
-    XCTAssertNil(cues.lost(nowMs: 1_000))
-    XCTAssertEqual(cues.parkedOffDueAtMs, 1_000 + delay)
-    XCTAssertNil(cues.parkedOffDue(nowMs: 1_000 + delay - 1))
-    XCTAssertEqual(cues.parkedOffDue(nowMs: 1_000 + delay), .off)
-    XCTAssertNil(cues.parkedOffDue(nowMs: 1_000 + delay))
-
+  func testLossShortlyAfterSteppingOffStillCountsAsRiding() {
     XCTAssertEqual(cues.ready(), .on)
-    XCTAssertNil(cues.sample(engaged: false))
-    XCTAssertNil(cues.lost(nowMs: 100_000))
-    XCTAssertNil(cues.parkedOffDueAtMs)
-    XCTAssertNil(cues.ready())
+    XCTAssertNil(cues.sample(engaged: true, nowMs: 10_000))
+    XCTAssertNil(cues.sample(engaged: false, nowMs: 11_000))
 
-    XCTAssertEqual(cues.sample(engaged: true), .ready)
-    XCTAssertNil(cues.sample(engaged: false))
+    XCTAssertEqual(cues.lost(nowMs: 10_000 + recent - 1), .off)
+    XCTAssertEqual(cues.ready(), .on)
+    XCTAssertNil(cues.sample(engaged: false, nowMs: 50_000))
+    XCTAssertNil(cues.lost(nowMs: 10_000 + recent + 20_000))
+    XCTAssertEqual(cues.parkedOffDueAtMs, 10_000 + recent + 20_000 + delay)
+  }
+
+  func testParkedLinkDownPastTheDelayAnnouncesOnceThenStaysQuietUntilEngaged() {
+    connectedParked()
+    XCTAssertNil(cues.lost(nowMs: laterMs))
+    XCTAssertEqual(cues.parkedOffDueAtMs, laterMs + delay)
+    XCTAssertNil(cues.parkedOffDue(nowMs: laterMs + delay - 1))
+    XCTAssertEqual(cues.parkedOffDue(nowMs: laterMs + delay), .off)
+    XCTAssertNil(cues.parkedOffDue(nowMs: laterMs + delay))
+
+    XCTAssertNil(cues.ready())
     XCTAssertNil(cues.lost(nowMs: 200_000))
-    XCTAssertEqual(cues.parkedOffDueAtMs, 200_000 + delay)
+    XCTAssertNil(cues.parkedOffDueAtMs)
+    XCTAssertNil(cues.ready())
+    XCTAssertNil(cues.lost(nowMs: 300_000))
+    XCTAssertNil(cues.failed())
+
+    XCTAssertNil(cues.ready())
+    XCTAssertEqual(cues.sample(engaged: true, nowMs: 400_000), .ready)
+    XCTAssertNil(cues.sample(engaged: false, nowMs: 401_000))
+    XCTAssertEqual(cues.lost(nowMs: 402_000), .off)
+  }
+
+  func testEngagingReArmsTheParkedAnnouncement() {
+    connectedParked()
+    parkedOff(lostAtMs: laterMs)
+    XCTAssertNil(cues.ready())
+    XCTAssertEqual(cues.sample(engaged: true, nowMs: 100_000), .ready)
+
+    XCTAssertNil(cues.lost(nowMs: 100_000 + recent))
+    XCTAssertEqual(cues.parkedOffDueAtMs, 100_000 + recent + delay)
   }
 
   func testReconnectBeforeTheDelayCancelsTheParkedAnnouncement() {
     connectedParked()
-    XCTAssertNil(cues.lost(nowMs: 0))
+    XCTAssertNil(cues.lost(nowMs: laterMs))
     XCTAssertNil(cues.ready())
     XCTAssertNil(cues.parkedOffDueAtMs)
-    XCTAssertNil(cues.parkedOffDue(nowMs: delay))
+    XCTAssertNil(cues.parkedOffDue(nowMs: laterMs + delay))
   }
 
   func testStaleTimerFromAnEarlierLossDoesNotFireEarlyForALaterOne() {
     connectedParked()
-    XCTAssertNil(cues.lost(nowMs: 0))
+    XCTAssertNil(cues.lost(nowMs: laterMs))
     XCTAssertNil(cues.ready())
-    XCTAssertNil(cues.lost(nowMs: 20_000))
-    XCTAssertNil(cues.parkedOffDue(nowMs: delay))
-    XCTAssertEqual(cues.parkedOffDue(nowMs: 20_000 + delay), .off)
+    XCTAssertNil(cues.lost(nowMs: laterMs + 20_000))
+    XCTAssertNil(cues.parkedOffDue(nowMs: laterMs + delay))
+    XCTAssertEqual(cues.parkedOffDue(nowMs: laterMs + 20_000 + delay), .off)
   }
 
-  func testResetStartsAFreshSession() {
+  func testAFailedSessionAnnouncesAnUnannouncedLossOnce() {
     connectedParked()
-    XCTAssertNil(cues.lost(nowMs: 0))
-    cues.reset()
-
+    XCTAssertNil(cues.lost(nowMs: laterMs))
+    XCTAssertEqual(cues.failed(), .off)
     XCTAssertNil(cues.parkedOffDueAtMs)
-    XCTAssertNil(cues.sample(engaged: true))
-    XCTAssertEqual(cues.ready(), .on)
+    XCTAssertNil(cues.failed())
   }
 }

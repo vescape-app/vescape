@@ -6,6 +6,7 @@ import expo.modules.vescapecore.service.foregroundServiceType
 import expo.modules.vescapecore.service.ACTION_CONNECT_FROM_NOTIFICATION
 import expo.modules.vescapecore.service.ACTION_DISCONNECT_FROM_NOTIFICATION
 import expo.modules.vescapecore.service.ACTION_EXIT_FROM_NOTIFICATION
+import expo.modules.vescapecore.alerts.BoardLinkCue
 import expo.modules.vescapecore.alerts.AlertCoordinator
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.alerts.withLegalModeOverlay
@@ -527,7 +528,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var linkLostAtMs: Long? = null
 
     private var dropoutGraceHandle: Cancellable? = null
-    private val boardLinkCues = BoardLinkCues()
+    private var boardLinkCues = BoardLinkCues()
     private var parkedOffHandle: Cancellable? = null
 
     private var beginningSession = false
@@ -1537,7 +1538,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 telemetryPipeline.noteResponse(parsed, sessionToken)
                 markBoardReady()
                 startLinkIntegrityProbe(sessionToken)
-                announceBoardLink(boardLinkCues.sample(engaged = false))
                 AccessorySessionManager.setRiding(false)
                 AccessorySessionManager.clearLightTelemetry()
                 onRefloatFaultFrame(parsed.faultCode)
@@ -1577,7 +1577,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 liveSeriesEmitter.primeLiveSeriesIfNeeded()
                 updateIdlePause(processed.capture)
                 val engaged = isRefloatEngaged(processed.capture.state)
-                announceBoardLink(boardLinkCues.sample(engaged))
+                updateBoardLink { it.sample(engaged, SystemClock.elapsedRealtime()) }
                 AccessorySessionManager.setRiding(engaged)
                 AccessorySessionManager.setLightTelemetry(parsed.speed, engaged)
                 if (!idlePauseDetector.isPaused) {
@@ -2345,8 +2345,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
         boardConfig?.let { recordingCoordinator.markBoardReady(it) }
         alertFeedback.wake()
-        announceBoardLink(boardLinkCues.ready())
-        scheduleParkedOff()
+        updateBoardLink { it.ready() }
         watchMirror.boardConnected(currentSessionId)
         setLinkLost(false)
         transitionBoardPhase(BoardPhase.Connected)
@@ -2722,6 +2721,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         cancelBoardReadyTimeout()
         stopPolling()
         transport.clear(markIntentional = true)
+        updateBoardLink { it.failed() }
+        resetBoardLinkCues()
         setError(message)
         recordingCoordinator.failSession()
         start.onError(code, message)
@@ -2791,8 +2792,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val reconnectSession = boardSession ?: return
         resetIdlePause()
         if (boardStatus == BoardPhase.Connected || boardStatus == BoardPhase.Stale) {
-            announceBoardLink(boardLinkCues.lost(SystemClock.elapsedRealtime()))
-            scheduleParkedOff()
+            updateBoardLink { it.lost(SystemClock.elapsedRealtime()) }
         }
         setLinkLost(true)
         reconnectScheduler.schedule(
@@ -2933,11 +2933,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `announceBoardLink`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `updateBoardLink`
      */
-    private fun announceBoardLink(cue: BoardLinkCue?) {
-        cue ?: return
-        alertFeedback.boardLinkCue(cue, playCue = connectionSoundsEnabled)
+    private fun updateBoardLink(decide: (BoardLinkCues) -> BoardLinkCue?) {
+        val dueAtMs = boardLinkCues.parkedOffDueAtMs
+        val cue = decide(boardLinkCues)
+        if (boardLinkCues.parkedOffDueAtMs != dueAtMs) scheduleParkedOff()
+        cue?.let { alertFeedback.boardLinkCue(it, playCue = connectionSoundsEnabled) }
     }
 
     /**
@@ -2949,12 +2951,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val dueAtMs = boardLinkCues.parkedOffDueAtMs ?: return
         parkedOffHandle = scheduler.postDelayed(maxOf(0L, dueAtMs - SystemClock.elapsedRealtime())) {
             parkedOffHandle = null
-            announceBoardLink(boardLinkCues.parkedOffDue(SystemClock.elapsedRealtime()))
+            updateBoardLink { it.parkedOffDue(SystemClock.elapsedRealtime()) }
+            if (parkedOffHandle == null) scheduleParkedOff()
         }
     }
 
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `resetBoardLinkCues`
+     */
     private fun resetBoardLinkCues() {
-        boardLinkCues.reset()
+        boardLinkCues = BoardLinkCues()
         scheduleParkedOff()
     }
 
