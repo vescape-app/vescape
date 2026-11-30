@@ -66,40 +66,58 @@ func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
 var tree = SourceTree()
 scan(iosRoot, prefix: "", into: &tree)
 
+let firmwareProtocolOnly = ProcessInfo.processInfo.environment["VESCAPE_FW_PROTOCOL_CASES"] != nil
+let firmwareProtocolSources = tree.library.filter {
+  ($0.hasPrefix("config/Refloat") && $0 != "config/RefloatConfigDecoder.swift") ||
+    $0.hasPrefix("config/Mcconf") || $0 == "protocol/VescNumeric.swift" || $0 == "protocol/VescProtocol.swift"
+}
+let librarySources = firmwareProtocolOnly ? firmwareProtocolSources : tree.library
+let testSources = firmwareProtocolOnly
+  ? tree.tests.filter { $0 == "protocol/FirmwareProtocolTests.swift" }
+  : tree.tests
+let nonBundledFiles = tree.ignored + bundledResources.sorted()
+
 let grdb = Target.Dependency.product(name: "GRDB", package: "GRDB.swift")
+let libraryDependencies: [Target.Dependency] = firmwareProtocolOnly
+  ? [.product(name: "GRDB", package: "GRDB.swift", condition: .when(platforms: [.iOS]))]
+  : [grdb]
+let persistenceHost = Target.executableTarget(
+  name: "RecordingPersistenceHost",
+  dependencies: [grdb],
+  path: "persistence-macos",
+  exclude: bundledResources.sorted(),
+  plugins: ["SharedResourcesPlugin"]
+)
 
 let package = Package(
   name: "VescapeCore",
   platforms: [.iOS(.v17), .macOS(.v13)],
-  products: [
-    .library(name: "VescapeCore", targets: ["VescapeCore"]),
+  products: [.library(name: "VescapeCore", targets: ["VescapeCore"])] + (firmwareProtocolOnly ? [] : [
     .executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"])
-  ],
+  ]),
   dependencies: [
     .package(url: "https://github.com/groue/GRDB.swift.git", .upToNextMajor(from: "6.29.3"))
   ],
   targets: [
     .target(
       name: "VescapeCore",
-      dependencies: [grdb],
+      dependencies: libraryDependencies,
       path: "ios",
-      exclude: tree.ignored + tree.tests + bundledResources.sorted(),
-      sources: tree.library,
+      exclude: nonBundledFiles + tree.tests + (firmwareProtocolOnly ? tree.library.filter {
+        !firmwareProtocolSources.contains($0)
+      } : []),
+      sources: librarySources,
       plugins: ["SharedResourcesPlugin"]
     ),
     .testTarget(
       name: "VescapeCoreTests",
-      dependencies: ["VescapeCore", grdb],
+      dependencies: firmwareProtocolOnly ? ["VescapeCore"] : ["VescapeCore", grdb],
       path: "ios",
-      sources: tree.tests
-    ),
-    .executableTarget(
-      name: "RecordingPersistenceHost",
-      dependencies: [grdb],
-      path: "persistence-macos",
-      exclude: bundledResources.sorted(),
-      plugins: ["SharedResourcesPlugin"]
+      exclude: firmwareProtocolOnly ? nonBundledFiles + tree.library + tree.tests.filter {
+        !testSources.contains($0)
+      } : [],
+      sources: testSources
     ),
     .plugin(name: "SharedResourcesPlugin", capability: .buildTool()),
-  ]
+  ] + (firmwareProtocolOnly ? [] : [persistenceHost])
 )

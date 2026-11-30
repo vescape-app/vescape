@@ -295,19 +295,22 @@ Edit [`scripts/virtual-board/firmware/manifest.ts`](../../scripts/virtual-board/
    The fork must have the source layout and APIs expected by the builder. See
    [MCCONF](../mcconf.md) if the firmware adds a signature that the app cannot decode yet.
 3. Check the new selectors with `bun run virtual --fw-list`. Use the entry ids with `--vesc` and
-   `--refloat`, then run `bun run test:fw-matrix` to check every combination.
+   `--refloat`, then run `bun run test:fw-protocol` to check every combination.
 
-### Firmware matrix test
+### Firmware protocol tests
 
-`bun run test:fw-matrix` starts a local Hub on an ephemeral port and powers on each manifest pair
-in turn. A macOS client uses Vescape's Swift packet codec and decoders over the Board WebSocket.
-It checks FW_VERSION, Refloat INFO v1/v2, MCCONF signature and layout, ALLDATA mode 3, compressed
-config XML and its schema, and config write readback and bad-signature rejection.
+`bun run test:fw-protocol` starts one local Virtual Hub on an ephemeral port. The
+[Swift tests](../../modules/vescape-core/ios/protocol/FirmwareProtocolTests.swift) and
+[Kotlin tests](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/protocol/FirmwareProtocolTest.kt)
+use Vescape's native codecs over the live Board WebSocket with 64-byte fragments. Each suite checks
+FW_VERSION and Refloat INFO v1/v2, the MCCONF signature and layout, ALLDATA mode 3 at 2.5° pitch,
+chunked zlib config XML and schema parsing, and config write readback and bad-signature rejection.
 
-The command prints one pass or fail row per pair and exits nonzero if any pair fails. The current
-manifest covers VESC 6.02, 6.05, 6.06 and 7.00 × Refloat 1.2.3 and 1.3.1. The first run can fetch
-and compile upstream sources. Warm runs take seconds. The matrix runs only through the explicit
-command.
+The summary shows each platform's result and timing for each pair. The current manifest covers
+VESC 6.02, 6.05, 6.06 and 7.00 × Refloat 1.2.3 and 1.3.1. The first run can fetch and compile
+upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gradle runs the
+Kotlin suite on the JVM. The runner invokes each once and skips SwiftPM on non-macOS. The native
+suites skip these cases during regular unit test runs.
 
 `bun test scripts/virtual-board` runs the regular framing, Hub, fault and ride-model tests with
 fixtures and fake workers. For the lower-level real firmware worker and isolation tests, run

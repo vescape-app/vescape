@@ -168,6 +168,16 @@ bun run test:android
 bun run test:ios
 ```
 
+Native VESC and Refloat protocol tests:
+
+```bash
+bun run test:fw-protocol
+```
+
+Exercises the Kotlin and Swift wire protocol and binary config and telemetry decoders against
+host-compiled C firmware across the firmware version matrix. Session lifecycle and UI have their
+own test suites. The Swift lane requires macOS.
+
 Type-check:
 
 ```bash

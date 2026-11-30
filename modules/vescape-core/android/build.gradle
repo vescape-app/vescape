@@ -82,3 +82,7 @@ dependencies {
   androidTestImplementation "androidx.test.ext:junit:1.2.1"
   androidTestImplementation "androidx.test:runner:1.6.2"
 }
+
+tasks.withType(Test).configureEach {
+  inputs.property("firmwareProtocolCases", providers.environmentVariable("VESCAPE_FW_PROTOCOL_CASES").orElse(""))
+}

@@ -1,4 +1,6 @@
 import Foundation
+import XCTest
+@testable import VescapeCore
 
 private struct MatrixFailure: LocalizedError {
   let errorDescription: String?
@@ -26,7 +28,7 @@ private final class BoardConnection {
     socket.resume()
   }
 
-  deinit { socket.cancel(with: .normalClosure, reason: nil) }
+  func close() { socket.cancel(with: .normalClosure, reason: nil) }
 
   func connect() async throws {
     try await socket.send(.string(#"{"type":"hello","platform":"ios"}"#))
@@ -68,28 +70,78 @@ private final class BoardConnection {
   }
 }
 
-@main
-private enum MatrixClient {
-  static func main() async {
-    let args = CommandLine.arguments
-    do {
-      guard args.count == 5, let url = URL(string: args[1]), let pitchDeg = Double(args[4]) else {
-        throw MatrixFailure("Expected WebSocket URL, firmware version, Refloat version and pitch")
-      }
-      let board = BoardConnection(url: url)
-      try await board.connect()
-      try await checkHandshake(board, firmware: args[2], refloat: args[3])
-      try await checkMotorConfig(board, firmware: args[2])
-      try await checkTelemetry(board, pitchDeg: pitchDeg)
-      let schema = try await readSchema(board)
-      try await checkConfigWrites(board, schema: schema)
-    } catch {
-      let message = (error as? RefloatConfigSchemaException)?.message
-        ?? (error as? RefloatConfigEncodeException)?.message
-        ?? error.localizedDescription
-      FileHandle.standardError.write(Data("\(message)\n".utf8))
-      exit(1)
+private struct FirmwareProtocolCase: Decodable {
+  let label: String
+  let socketUrl: URL
+  let stateUrl: URL
+  let firmware: String
+  let refloat: String
+  let pitchDeg: Double
+  let resultPath: String
+}
+
+// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/protocol/FirmwareProtocolTest.kt
+final class FirmwareProtocolTests: XCTestCase {
+  func testFirmwarePairs() async throws {
+    guard let input = ProcessInfo.processInfo.environment["VESCAPE_FW_PROTOCOL_CASES"] else {
+      throw XCTSkip("Run bun run test:fw-protocol to start the Virtual Hub")
     }
+    let cases = try JSONDecoder().decode([FirmwareProtocolCase].self, from: Data(input.utf8))
+    try require(!cases.isEmpty, "No firmware pairs configured")
+    for pair in cases {
+      let start = ContinuousClock.now
+      do {
+        try await Self.checkPair(pair)
+        let elapsed = start.duration(to: .now).components
+        let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+        try String(seconds).write(toFile: pair.resultPath, atomically: true, encoding: .utf8)
+      } catch {
+        let message = (error as? RefloatConfigSchemaException)?.message
+          ?? (error as? RefloatConfigEncodeException)?.message
+          ?? error.localizedDescription
+        XCTFail("\(pair.label): \(message)")
+      }
+    }
+  }
+
+  private static func checkPair(_ pair: FirmwareProtocolCase) async throws {
+    let board = BoardConnection(url: pair.socketUrl)
+    let deadline = Task {
+      try await Task.sleep(for: .seconds(15))
+      board.close()
+    }
+    defer {
+      deadline.cancel()
+      board.close()
+    }
+    try await board.connect()
+    try await checkHandshake(board, firmware: pair.firmware, refloat: pair.refloat)
+    try await checkMotorConfig(board, firmware: pair.firmware)
+    try await checkTelemetry(board, pitchDeg: pair.pitchDeg)
+    let schema = try await readSchema(board)
+    try await checkConfigWrites(board, schema: schema)
+    var request = URLRequest(url: pair.stateUrl)
+    request.timeoutInterval = 5
+    let (data, response) = try await URLSession.shared.data(for: request)
+    try require((response as? HTTPURLResponse)?.statusCode == 200, "Could not read Virtual Board state")
+    let state = try JSONDecoder().decode(BoardState.self, from: data)
+    try require(
+      state.board.backend.kind == "emulated" && state.board.backend.lastConfigWrite == "rejected",
+      "Expected firmware to reject bad signature, got \(state.board.backend.lastConfigWrite ?? "nil")"
+    )
+  }
+
+  private struct BoardState: Decodable {
+    struct Board: Decodable {
+      struct Backend: Decodable {
+        let kind: String
+        let lastConfigWrite: String?
+      }
+
+      let backend: Backend
+    }
+
+    let board: Board
   }
 
   private static func checkHandshake(_ board: BoardConnection, firmware: String, refloat: String) async throws {
@@ -115,7 +167,7 @@ private enum MatrixClient {
       throw MatrixFailure("Invalid Refloat INFO v2 version \(infoV2.version)")
     }
     let parts = baseV2.split(separator: ".")
-    try require(parts.count == 3 && v2[3] == 2, "Expected Refloat INFO v2, got \(infoV2.version)")
+    try require(parts.count == 3 && v2.count > 3 && v2[3] == 2, "Expected Refloat INFO v2, got \(infoV2.version)")
     try require(
       infoV1.version == "Float/Refloat \(parts.prefix(2).joined(separator: "."))",
       "Unexpected Refloat INFO v1 version \(infoV1.version)"
@@ -164,7 +216,8 @@ private enum MatrixClient {
       let reply = try await board.request(request, label: "GET_CUSTOM_CONFIG_XML at \(offset)")
       let chunk = try decoded(RefloatConfigProtocol.parseCustomConfigXmlResponse(reply))
       try require(
-        chunk.offset == offset && chunk.chunk.count == min(length, chunk.totalLength - offset),
+        chunk.confInd == 0 && chunk.offset == offset && !chunk.chunk.isEmpty
+          && chunk.chunk.count == min(length, chunk.totalLength - offset),
         "Invalid confxml slice at \(offset)"
       )
       try require(
@@ -174,6 +227,11 @@ private enum MatrixClient {
       total = chunk.totalLength
       blob.append(contentsOf: chunk.chunk)
     } while blob.count < total
+    try require(blob.count == total, "Incomplete confxml download")
+    try require(
+      blob.count >= 6 && blob[4] == 0x78 && VescNumeric.uint16(blob, 4) % 31 == 0,
+      "Expected zlib-compressed confxml after the length header"
+    )
     let schema = try RefloatConfigSchemaParser.parse(blob)
     try require(schema.rawXml.utf8.count == Int(VescNumeric.uint32(blob, 0)), "Inflated confxml has the wrong length")
     return schema
@@ -183,7 +241,9 @@ private enum MatrixClient {
     func read() async throws -> RefloatConfigBytes {
       let request = RefloatConfigProtocol.buildGetCustomConfig(transport: .direct, confInd: 0)
       let reply = try await board.request(request, label: "GET_CUSTOM_CONFIG")
-      return try decoded(RefloatConfigProtocol.parseCustomConfigResponse(reply))
+      let config = try decoded(RefloatConfigProtocol.parseCustomConfigResponse(reply))
+      try require(config.confInd == 0, "Unexpected custom config index")
+      return config
     }
     func write(_ bytes: [UInt8], signature: UInt32) async throws {
       let request = RefloatConfigProtocol.buildSetCustomConfig(
