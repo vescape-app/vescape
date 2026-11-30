@@ -9,9 +9,8 @@ Use this skill after implementation is complete and the user wants the ticket fi
 
 ## Communication
 
-Use `caveman` full style when that skill is available, else terse: no filler, no preamble, no
-restating the task. Keep commands, file paths, ticket titles, commit messages, and errors
-exact.
+Be terse: no filler, no preamble, no restating the task. Keep commands, file paths, ticket
+titles, commit messages, and errors exact.
 
 ## Invocation
 

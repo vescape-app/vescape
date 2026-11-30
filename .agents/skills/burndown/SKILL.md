@@ -27,8 +27,6 @@ operator's private skill dir.
 - Repo skills in `.agents/skills/` (`done`, `to-code`, `pr`, ...) — reference freely, every
   agent has them.
 - Plain `gh` / `git` / `bun` commands — always fine.
-- Widely-installed personal skills (`caveman`) — reference as optional only:
-  `use /caveman if available`. Never as a hard requirement.
 - Cross-agent review skills (which CLI reviews the diff) — never hardcoded. The operator names
   the reviewer in Step 2b; this skill only decides _whether_ review happens.
 
@@ -116,9 +114,8 @@ The chosen mode changes Step 3's closing instructions and whether Step 4b runs. 
 One `Agent` call per ticket. `subagent_type: general-purpose`, `model: "opus"`, low effort,
 `run_in_background: false`. Never batch two coding agents — they share the branch.
 
-The prompt must be fully self-contained — the subagent has zero context. Open with
-`/caveman if available, else be terse` so the agent compresses its own output without failing
-when the skill is missing.
+The prompt must be fully self-contained — the subagent has zero context. Tell the subagent
+to be terse.
 
 Required prompt contents:
 
@@ -181,7 +178,7 @@ Queue drained. Run the operator's review once over the whole branch diff vs the 
 (`git diff <base>...HEAD`).
 
 You are still orchestrator — do not apply fixes yourself. Findings go to one fresh subagent
-(opus, low, foreground, `/caveman if available`) with: the review doc path, the branch, and
+(opus, low, foreground) with: the review doc path, the branch, and
 `apply what you judge correct, skip noise, commit + push, do not reopen closed tickets`.
 Findings needing a real design change instead of a fix -> surface to the user, propose a
 follow-up ticket.
