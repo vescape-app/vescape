@@ -61,6 +61,7 @@
     "test": "bun run theme:android && bun run copy:shared && bun run test:bun && bun run test:android && bun run test:ios",
     "test:ci": "bun run theme:android && bun run copy:shared && bun run test:bun && bun run test:android",
     "test:bun": "bun test",
+    "test:fw-matrix": "bun run scripts/virtual-board/firmware/matrix.ts",
     "test:android": "export NODE_BINARY=$(command -v node); export PATH=$(dirname \"$NODE_BINARY\"):$PATH; cd android && ./gradlew :vescape-core:testDebugUnitTest",
     "test:ios": "bun run scripts/test-ios.ts",
     "lint:android": "export NODE_BINARY=$(command -v node); export PATH=$(dirname \"$NODE_BINARY\"):$PATH; cd android && ./gradlew :vescape-core:lintDebug :wearos:lintDebug -Pandroid.lint.useK2Uast=false",
