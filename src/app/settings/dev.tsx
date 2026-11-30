@@ -17,6 +17,7 @@ import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
+import { VirtualHubCard } from '@/modules/diagnostics/components/VirtualHubCard'
 
 // @parity /src/modules/diagnostics/components/DevBadge.tsx `DEV_PAGE_SHORTCUTS`
 const DEV_PAGE_SHORTCUTS = [
@@ -84,6 +85,7 @@ export default function DevSettingsScreen() {
             />
           ))}
         </SettingsCard>
+        <VirtualHubCard />
       </PageScrollView>
     </SafeAreaView>
   )

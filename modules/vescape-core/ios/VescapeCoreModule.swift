@@ -726,9 +726,11 @@ public class VescapeCoreModule: Module {
       )
     }.runOnQueue(.main)
 
-    AsyncFunction("startVirtualBoard") { (options: [String: Any], promise: Promise) in
-      self.startVirtualBoard(options: options, promise: promise)
-    }.runOnQueue(.main)
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVirtualHubSettings`
+    // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
+    Function("getVirtualHubSettings") { VirtualBoards.settings().bridgeValue }
+    Function("setVirtualHubMetroHost") { (host: String?) in VirtualBoards.setMetroHost(host).bridgeValue }
+    Function("setVirtualHubOverrideUrl") { (url: String?) in VirtualBoards.setOverrideUrl(url).bridgeValue }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setWatchRouteSpanM`
     Function("setWatchRouteSpanM") { (spanM: Double?) in
@@ -1967,34 +1969,6 @@ public class VescapeCoreModule: Module {
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startVirtualBoard`
-  /// @parity /modules/vescape-core/src/index.ts `VirtualBoardOptions`
-  private func startVirtualBoard(options: [String: Any], promise: Promise) {
-    guard
-      let url = options["url"] as? String,
-      let token = options["token"] as? String,
-      let hardware = options["hardware"] as? [String: Any],
-      let transport = BoardTransport.fromBridge(hardware["transport"])
-    else {
-      promise.reject("ERR_INVALID_ARGS", "Virtual Board needs url, token and hardware with a transport")
-      return
-    }
-    let recorded = RecordedHardware(
-      deviceId: hardware["deviceId"] as? String,
-      transport: transport,
-      firmware: hardware["firmware"] as? String,
-      refloatVersion: hardware["refloatVersion"] as? String,
-      hasBms: hardware["hasBms"] as? Bool ?? false,
-      pollIntervalMs: (hardware["pollIntervalMs"] as? NSNumber)?.intValue
-    )
-    coordinator.startVirtualBoard(
-      spec: VirtualBoardSpec(url: url, token: token),
-      hardware: recorded,
-      onSuccess: { promise.resolve(nil) },
-      onError: { code, message in promise.reject(code, message) }
-    )
-  }
-
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `debugReplayStateMap`
   private func debugReplayStateMap(_ control: @escaping (SimulatedBoard) -> Void) -> [String: Any]? {
     let read = { () -> [String: Any]? in
@@ -2070,11 +2044,22 @@ public class VescapeCoreModule: Module {
       promise.reject("INVALID_ARGUMENT", "Board Probe needs a probe id")
       return
     }
+    let virtual = isVirtualBoardId(bleId)
+    guard !virtual || VirtualBoards.settings().available else {
+      promise.reject("VIRTUAL_BOARD_UNAVAILABLE", "Virtual Boards need a debug build")
+      return
+    }
     cancelActiveProbe(reason: "replaced")
     coordinator.stopBoard()
     let detector = BoardTransportDetector(
       probeId: probeId,
       bleId: bleId,
+      openTransport: { listener, scheduler in
+        virtual
+          ? VirtualBoards.create(deviceId: bleId, listener: listener, scheduler: scheduler, onLocation: { _ in })
+            ?? VescGattClient(listener: listener, scheduler: scheduler)
+          : VescGattClient(listener: listener, scheduler: scheduler)
+      },
       recordDiagnostic: { name, props in
         DiagnosticsRecorder.shared.record(eventName: name, properties: props)
       },

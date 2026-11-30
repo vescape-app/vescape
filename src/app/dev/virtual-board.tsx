@@ -1,30 +1,22 @@
 import { useEffect } from 'react'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import type { VirtualBoardHardware } from 'vescape-core'
-import { startVirtualBoard } from 'vescape-core'
+import { setVirtualHubOverrideUrl } from 'vescape-core'
 
-async function connectVirtualBoard(url: string, token: string) {
-  const query = `token=${encodeURIComponent(token)}`
-  const response = await fetch(`${url}/api/hardware?${query}`)
-  if (!response.ok) throw new Error(`Virtual Board refused the app: HTTP ${response.status}`)
-  const hardware = (await response.json()) as VirtualBoardHardware
-  await startVirtualBoard({ url, token, hardware })
-  console.log(`[virtual-board] linked to ${url}`)
-}
+import { isHubUrl, normalizeHubUrl } from '@/modules/diagnostics/lib/virtualHub'
 
-export default function VirtualBoardLink() {
-  const { url, token } = useLocalSearchParams<{ url: string; token: string }>()
+export default function VirtualHubLink() {
+  const { url } = useLocalSearchParams<{ url?: string }>()
   const router = useRouter()
 
   useEffect(() => {
-    if (__DEV__ && url && token) {
-      connectVirtualBoard(url.replace(/\/$/, ''), token).catch((error: unknown) =>
-        console.warn('[virtual-board] failed', error),
-      )
+    const hubUrl = url ? normalizeHubUrl(url) : null
+    if (__DEV__ && hubUrl && isHubUrl(hubUrl)) {
+      const settings = setVirtualHubOverrideUrl(hubUrl)
+      console.log(`[virtual-hub] using ${settings.url ?? 'nothing'}`)
     }
     if (router.canDismiss()) router.dismissAll()
     router.replace('/')
-  }, [url, token, router])
+  }, [url, router])
 
   return null
 }

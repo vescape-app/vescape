@@ -97,6 +97,7 @@ import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.replay.SimulatedBoard
 import expo.modules.vescapecore.virtualboard.VirtualBoardLink
 import expo.modules.vescapecore.virtualboard.VirtualBoards
+import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.VescLiveStateSnapshot
 import expo.modules.vescapecore.protocol.VescPacketReassembler
 import expo.modules.vescapecore.navigation.NavigationController
@@ -1186,7 +1187,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         refreshLiveHistoryLimit()
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `connect`
-        if (start.boardConfig.replay != null || start.boardConfig.virtualBoard != null) locationTracker.resetTrail()
+        val virtualBoardId = start.boardConfig.deviceId?.takeIf(::isVirtualBoardId)
+        if (start.boardConfig.replay != null || virtualBoardId != null) locationTracker.resetTrail()
         boardConfig = start.boardConfig
         CoreForegroundService.reloadAlertRules(service.applicationContext)
         alertFeedback.wake()
@@ -1202,9 +1204,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 onEnded = ::onReplayEnded,
             )
         }
-        virtualBoard = start.boardConfig.virtualBoard?.let { spec ->
+        virtualBoard = virtualBoardId?.let { deviceId ->
             VirtualBoards.create(
-                spec = spec,
+                context = service,
+                deviceId = deviceId,
                 handler = mainHandler,
                 listener = gattListener,
                 dispatchListener = ::dispatchGattEvent,
@@ -1307,6 +1310,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 ),
             )
             failStartTerminal(start, "NEEDS_LINK", "Board Link has no detected transport — re-link this board")
+            return
+        }
+        if (isVirtualBoardId(deviceId) && virtualBoard == null) {
+            failStartTerminal(start, "VIRTUAL_BOARD_UNAVAILABLE", "Virtual Boards need a debug build")
             return
         }
         val attempt = connectionCoordinator.markConnectStarting(start)

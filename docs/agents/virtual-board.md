@@ -23,8 +23,15 @@ on every phone. **Connect iOS Simulator** runs `simctl openurl`.
 **Copy app link** gives the `vescape://dev/virtual-board?url=…&token=…` link for any other device.
 
 The app must be a debug build already attached to Metro. A fresh install opens the dev launcher,
-which swallows the link; attach to Metro first, then send the link again. The link replaces the
-selected **Board**'s session; pick the Board first.
+which swallows the link; attach to Metro first, then send the link again. The link only sets the
+Hub address override (as **Dev Settings → Virtual Hub** does); the boards then show up in the
+board scan as `vb:<slug>` next to real BLE boards.
+
+With no override, the app looks for the Hub at `http://<metro-host>:7878`, the host of the Metro
+bundle it was loaded from. On an Android emulator a loopback Metro host maps to `10.0.2.2`. A
+physical phone on `localhost` Metro needs `adb reverse tcp:7878 tcp:7878` (the control page's
+connect button runs it); a phone on Wi-Fi needs `--lan`. An unreachable Hub is silent: the scan
+shows BLE boards only and retries every 2 s.
 
 Without `--lan` the server listens on loopback only. With `--lan`, the app endpoints (`/hub`,
 `/board`, `/api/hardware`) answer any peer with no token, so a debug build on a phone can reach
@@ -61,8 +68,7 @@ the page drives the selected board, kept in the URL hash.
 Recordings are fixture names from `shared/fixtures` (`--fw-list`, `GET /api/firmware`); paths are
 refused.
 
-The app link targets the oldest board, so the deep-link flow above reaches the first board. #733
-adds discovery through `/hub` and `/board?id=`.
+The app discovers every powered board through `/hub` and connects to one through `/board?id=`.
 
 ### Hub contract
 
@@ -235,10 +241,15 @@ bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffi
 - Android: `virtualboard/VirtualBoardLink.kt` in `main` holds the contract. The OkHttp client sits in
   the `debug` source set and the `release` stub returns null, so release builds hold no client.
 - iOS: `virtualboard/RemoteVirtualBoard.swift` is wrapped in `#if DEBUG`.
-- Both are chosen ahead of BLE in `BoardSessionController` the same way a Simulated Board is. They
-  own position (phone GPS demand drops) and never fall back to BLE.
+- `virtualboard/VirtualHub.{kt,swift}` (debug only) holds the Hub address store and the `/hub`
+  scan client. A scan runs it next to the BLE scan and emits each advertised board as an ordinary
+  `onDevice` with the Nordic UART service UUID; it keeps scanning when BLE is unavailable.
+- A `vb:` device id routes the Board Session and the Board Probe to `/board?id=<id>` instead of
+  BLE. Both own position (phone GPS demand drops) and never fall back to BLE. A release build
+  rejects `vb:` ids with `VIRTUAL_BOARD_UNAVAILABLE`.
 - Losing the WebSocket while linked counts as a link loss (status 8), and the client reopens the
-  socket every second.
+  socket every second. A powered-off board leaves the session Searching until the Hub reports it `found`. Close code
+  4409 (another app took the board) stops reopening.
 
 ## Tests
 

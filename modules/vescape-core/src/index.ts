@@ -1618,23 +1618,15 @@ export interface DebugReplayOptions {
   loop?: boolean
 }
 
-export interface VirtualBoardHardware {
-  deviceId: string | null
-  transport: BoardTransport
-  firmware: string | null
-  refloatVersion: string | null
-  hasBms: boolean
-  pollIntervalMs: number | null
-}
-
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startVirtualBoard`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startVirtualBoard`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VirtualHubSettings`
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualHubSettings`
  */
-export interface VirtualBoardOptions {
-  url: string
-  token: string
-  hardware: VirtualBoardHardware
+export interface VirtualHubSettings {
+  available: boolean
+  url: string | null
+  defaultUrl: string | null
+  overrideUrl: string | null
 }
 
 /**
@@ -2537,7 +2529,9 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   exportDebugRecording(name: string): Promise<DatabaseBackupResult>
   deleteDebugRecording(name: string): Promise<void>
   startDebugReplay(name: string, options: DebugReplayOptions | null): Promise<void>
-  startVirtualBoard(options: VirtualBoardOptions): Promise<void>
+  getVirtualHubSettings(): VirtualHubSettings
+  setVirtualHubMetroHost(host: string | null): VirtualHubSettings
+  setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings
   setWatchRouteSpanM(spanM: number | null): void
   stopDebugReplay(): Promise<void>
   getDebugReplayState(): DebugReplayState | null
@@ -3127,8 +3121,16 @@ export async function startDebugReplay(name: string, options?: DebugReplayOption
   return native.startDebugReplay(name, options ?? null)
 }
 
-export async function startVirtualBoard(options: VirtualBoardOptions): Promise<void> {
-  return native.startVirtualBoard(options)
+export function getVirtualHubSettings(): VirtualHubSettings {
+  return native.getVirtualHubSettings()
+}
+
+export function setVirtualHubMetroHost(host: string | null): VirtualHubSettings {
+  return native.setVirtualHubMetroHost(host)
+}
+
+export function setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings {
+  return native.setVirtualHubOverrideUrl(url)
 }
 
 export async function stopDebugReplay(): Promise<void> {

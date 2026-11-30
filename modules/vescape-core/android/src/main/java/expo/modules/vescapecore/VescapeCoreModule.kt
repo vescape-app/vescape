@@ -46,9 +46,14 @@ import expo.modules.vescapecore.recording.StorageOutageEventBridge
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.replay.ReplayRecordings
 import expo.modules.vescapecore.replay.SimulatedBoard
-import expo.modules.vescapecore.replay.RecordedHardware
-import expo.modules.vescapecore.virtualboard.VirtualBoardSpec
 import expo.modules.vescapecore.virtualboard.VirtualBoards
+import expo.modules.vescapecore.virtualboard.VirtualHubDevice
+import expo.modules.vescapecore.virtualboard.VirtualHubScan
+import expo.modules.vescapecore.protocol.NUS_SERVICE_UUID
+import expo.modules.vescapecore.protocol.SessionTransport
+import expo.modules.vescapecore.protocol.VescGattClient
+import expo.modules.vescapecore.protocol.VescGattListener
+import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
 import expo.modules.vescapecore.service.ReplaySpec
@@ -154,6 +159,7 @@ class VescapeCoreModule : Module() {
   private var scanRetryCount = 0
   private var scanRetryRunnable: Runnable? = null
   private var scanStatus: String = "idle"
+  private var hubScan: VirtualHubScan? = null
   private var requestedDebugRecordingEnabled = false
   @Volatile
   private var frontendActive = true
@@ -1849,14 +1855,14 @@ class VescapeCoreModule : Module() {
         }
       }
     }
-    AsyncFunction("startVirtualBoard") { options: Map<String, Any?>, promise: Promise ->
-      CoroutineScope(Dispatchers.IO).launch {
-        try {
-          startVirtualBoard(options, promise)
-        } catch (e: Exception) {
-          promise.reject("ERR_START_VIRTUAL_BOARD", e.message, e)
-        }
-      }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getVirtualHubSettings`
+    // @parity /modules/vescape-core/src/index.ts `VirtualHubSettings`
+    Function("getVirtualHubSettings") { VirtualBoards.settings(context).toBridge() }
+    Function("setVirtualHubMetroHost") { host: String? ->
+      VirtualBoards.setMetroHost(context, host).toBridge()
+    }
+    Function("setVirtualHubOverrideUrl") { url: String? ->
+      VirtualBoards.setOverrideUrl(context, url).toBridge()
     }
     AsyncFunction("stopDebugReplay") { promise: Promise ->
       CoreForegroundService.stopBoardSession(context.applicationContext) { promise.resolve(null) }
@@ -1985,13 +1991,24 @@ class VescapeCoreModule : Module() {
     CoreForegroundService.stopGpsMonitoring(context.applicationContext)
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `scan`
+   */
   private fun startScan(resetRetries: Boolean = true) {
     if (resetRetries) {
       scanRetryCount = 0
+      stopScanInternal()
+      hubScan = VirtualBoards.scan(context, mainHandler, ::emitVirtualHubDevice)
+    } else {
+      stopBleScan()
     }
-    stopScanInternal()
 
-    val s = btAdapter.bluetoothLeScanner ?: run {
+    val s = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner ?: run {
+      if (hubScan != null) {
+        Log.d(TAG, "BLE scanner unavailable, scanning the Virtual Hub only")
+        scanStatus = "scanning"
+        return
+      }
       scanStatus = "error"
       sendEvent("onError", mapOf("message" to "BLE scanner unavailable (BT off?)"))
       return
@@ -2021,7 +2038,7 @@ class VescapeCoreModule : Module() {
         Log.e(TAG, "Scan failed errorCode=$errorCode")
         scanner = null
         scanCallback = null
-        scanStatus = "error"
+        scanStatus = if (hubScan != null) "scanning" else "error"
 
         if (
           errorCode == ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED &&
@@ -2039,7 +2056,7 @@ class VescapeCoreModule : Module() {
           return
         }
 
-        sendEvent("onError", mapOf("message" to "Scan failed: $errorCode"))
+        if (hubScan == null) sendEvent("onError", mapOf("message" to "Scan failed: $errorCode"))
       }
     }
 
@@ -2059,6 +2076,13 @@ class VescapeCoreModule : Module() {
   }
 
   private fun stopScanInternal() {
+    hubScan?.stop()
+    hubScan = null
+    stopBleScan()
+    scanStatus = "idle"
+  }
+
+  private fun stopBleScan() {
     scanRetryRunnable?.let { mainHandler.removeCallbacks(it) }
     scanRetryRunnable = null
     try {
@@ -2068,7 +2092,18 @@ class VescapeCoreModule : Module() {
     }
     scanner = null
     scanCallback = null
-    scanStatus = "idle"
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onVirtualHubDevice`
+   */
+  private fun emitVirtualHubDevice(device: VirtualHubDevice) {
+    sendEvent("onDevice", mapOf(
+      "id" to device.id,
+      "name" to device.name,
+      "rssi" to device.rssi,
+      "serviceUUIDs" to listOf(NUS_SERVICE_UUID.toString()),
+    ))
   }
 
   private fun refreshLocationDemand() {
@@ -2156,50 +2191,6 @@ class VescapeCoreModule : Module() {
   }
 
   /**
-   * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startVirtualBoard`
-   * @parity /modules/vescape-core/src/index.ts `VirtualBoardOptions`
-   */
-  private suspend fun startVirtualBoard(options: Map<String, Any?>, promise: Promise) {
-    if (!VirtualBoards.AVAILABLE) {
-      promise.reject("ERR_UNSUPPORTED", "Virtual Board is only available in debug builds", null)
-      return
-    }
-    val appCtx = context.applicationContext
-    val boardId = AppDataRepository.get(appCtx).getTypedSettings().selectedBoardId
-    if (boardId == null) {
-      promise.reject("ERR_NO_BOARD", "Virtual Board runs as the selected Board: select one first", null)
-      return
-    }
-    val url = options["url"] as? String
-    val token = options["token"] as? String
-    val hardware = options["hardware"] as? Map<*, *>
-    val transport = BoardTransport.fromBridge(hardware?.get("transport"))
-    if (url == null || token == null || hardware == null || transport == null) {
-      promise.reject("ERR_INVALID_ARGS", "Virtual Board needs url, token and hardware with a transport", null)
-      return
-    }
-    val config = buildSessionConfig(
-      appCtx,
-      boardId,
-      recordingEnabled = false,
-      hardware = RecordedHardware(
-        deviceId = hardware["deviceId"] as? String,
-        transport = transport,
-        firmware = hardware["firmware"] as? String,
-        refloatVersion = hardware["refloatVersion"] as? String,
-        hasBms = hardware["hasBms"] as? Boolean ?: false,
-        pollIntervalMs = (hardware["pollIntervalMs"] as? Number)?.toLong(),
-      ),
-    ).copy(virtualBoard = VirtualBoardSpec(url = url, token = token))
-    CoreForegroundService.startBoardSession(
-      appCtx,
-      config,
-      onSuccess = { promise.resolve(null) },
-      onError = { code, message -> promise.reject(code, message, null) },
-    )
-  }
-
-  /**
    * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `debugReplayStateMap`
    */
   private fun debugReplayStateMap(control: (SimulatedBoard) -> Unit): Map<String, Any?>? {
@@ -2228,7 +2219,14 @@ class VescapeCoreModule : Module() {
     if (probeId.isBlank()) {
       throw IllegalArgumentException("Board Probe needs a probe id")
     }
+    val virtual = isVirtualBoardId(bleId)
+    if (!virtual && !BluetoothAdapter.checkBluetoothAddress(bleId)) {
+      throw IllegalArgumentException("Board Probe needs a BLE peripheral id")
+    }
     val appCtx = context.applicationContext
+    if (virtual && !VirtualBoards.settings(appCtx).available) {
+      throw IllegalStateException("VIRTUAL_BOARD_UNAVAILABLE: Virtual Boards need a debug build")
+    }
 
     cancelActiveProbe(null, "replaced")
     BoardProbeAutoStartGate.enter()
@@ -2238,17 +2236,21 @@ class VescapeCoreModule : Module() {
       CoreForegroundService.stopBoardSession(appCtx) { stopped.complete(Unit) }
       stopped.await()
 
-      val device = btAdapter.getRemoteDevice(bleId)
       val result = CompletableDeferred<TransportDetection.Result>()
       val active = ActiveBoardProbe(probeId, result)
       activeProbe = active
       mainHandler.post {
         if (activeProbe !== active) return@post
+        val openTransport: (VescGattListener) -> SessionTransport = if (virtual) {
+          { listener -> checkNotNull(VirtualBoards.create(appCtx, bleId, mainHandler, listener, { it() }, {})) }
+        } else {
+          { listener -> VescGattClient(appCtx, mainHandler, { null }, listener) }
+        }
         val detector = BoardTransportDetector(
-          context = appCtx,
           handler = mainHandler,
           probeId = probeId,
-          device = device,
+          deviceId = bleId,
+          openTransport = openTransport,
           recordDiagnostic = { name, props ->
             TelemetryRepository.get(appCtx).recordDiagnosticEvent(name, props)
           },
