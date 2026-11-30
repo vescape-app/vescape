@@ -139,7 +139,7 @@ jobs:
       needs.native-gate.outputs.android == 'true' ||
       needs.native-gate.outputs.ios == 'true' ||
       needs.native-gate.outputs.firmware == 'true'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       GRADLE_OPTS: >-
