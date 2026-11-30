@@ -328,8 +328,8 @@ fixtures and fake workers. For the lower-level real firmware worker and isolatio
 ### Core integration tests
 
 `bun run test:core-integration` runs the native core end to end against a live Virtual Hub. There
-is no JS and no UI. It has the same host needs as the firmware protocol tests, plus an iOS
-Simulator. `bun run test:core-integration ios` or `… android` runs one platform.
+is no JS, no UI and no simulator. It has the same host needs as the firmware protocol tests.
+`bun run test:core-integration ios` or `… android` runs one platform.
 
 The runner starts one local Virtual Hub on an ephemeral port. For each emulated board, VESC 6.05 ×
 Refloat 1.2.3 and 1.3.1, it adds a spare board. It then runs the
@@ -351,10 +351,13 @@ config.
 | `recording` | auto-recording persists one ride with stats and telemetry chunks                                                   |
 | `alerts`    | a speed alert fires, re-arms and fires again; a cell spread Board Warning fires and clears after a healthy session |
 
-iOS runs the `VescapeCore-Package` scheme with `xcodebuild` on the iOS Simulator, because the core
-links UIKit and ActivityKit. Set `IOS_TEST_DESTINATION` to pick another simulator. The Swift suite
-deletes the test container's database before and after the run and restores the Virtual Hub URL
-override it replaces. Android runs under Robolectric with real Room SQLite in a fresh sandbox, and
+Like the firmware protocol tests, the Swift suite runs headless on the macOS host with `swift test`.
+The whole core compiles for macOS. Code that only exists on iOS sits behind `#if os(iOS)`: UIKit,
+`AVAudioSession`, ActivityKit Live Activities, WatchConnectivity and Sign in with Apple. On macOS it
+has no-op stand-ins, and the app is always treated as in the foreground. The runner points
+`CFFIXED_USER_HOME` at a scratch directory, so the core's database lives there and is deleted with
+it. The suite refuses to run without it. It also restores the Virtual Hub URL override it replaces.
+Android runs under Robolectric with real Room SQLite in a fresh sandbox, and
 destroys each scenario's service. Gradle extracts the bundled SQLite native library for the host
 JVM only when `VESCAPE_CORE_INTEGRATION_CASES` is set; otherwise it excludes the integration
 package, so regular unit test runs never start its Robolectric sandbox. The whole run has a 30 min

@@ -181,8 +181,8 @@ host-compiled C firmware across the firmware version matrix. Session lifecycle a
 own test suites.
 
 Native core integration tests run the real session, config, recording, alert and Board Warning
-code headlessly against emulated boards on a Virtual Hub. They also need macOS, the generated
-`android/` project, and an iOS Simulator:
+code headlessly against emulated boards on a Virtual Hub. Like the protocol tests, they run Swift
+with `swift test` on macOS and need the generated `android/` project, but no simulator:
 
 ```bash
 bun run test:core-integration

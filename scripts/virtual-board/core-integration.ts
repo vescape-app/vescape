@@ -28,15 +28,18 @@ const platforms = [
     name: 'iOS',
     cwd: join(ROOT, 'modules/vescape-core'),
     command: [
-      'xcodebuild',
+      'swift',
       'test',
-      '-scheme',
-      'VescapeCore-Package',
-      '-destination',
-      process.env.IOS_TEST_DESTINATION ?? 'platform=iOS Simulator,name=iPhone 17',
-      '-only-testing:VescapeCoreTests/CoreIntegrationTests',
+      '--manifest-cache',
+      'none',
+      '--scratch-path',
+      join(ROOT, '.expo/core-integration-swift'),
+      '--filter',
+      'CoreIntegrationTests',
     ],
-    casesEnv: `TEST_RUNNER_${CASES_ENV}`,
+    env: (scratch: string): Record<string, string> => ({
+      CFFIXED_USER_HOME: join(scratch, 'ios-home'),
+    }),
   },
   {
     name: 'Android',
@@ -47,7 +50,7 @@ const platforms = [
       '--tests',
       'expo.modules.vescapecore.integration.CoreIntegrationTest',
     ],
-    casesEnv: CASES_ENV,
+    env: (): Record<string, string> => ({}),
   },
 ] as const
 
@@ -73,7 +76,7 @@ async function run(): Promise<void> {
     )
     let failed = false
     try {
-      for (const { name, cwd, command, casesEnv } of selected) {
+      for (const { name, cwd, command, env } of selected) {
         const cases = []
         const boardIds: string[] = []
         const platformStartedAtMs = performance.now()
@@ -127,7 +130,7 @@ async function run(): Promise<void> {
               suite: 'core integration tests',
               cwd,
               command,
-              env: { [casesEnv]: JSON.stringify(cases) },
+              env: { ...env(scratch), [CASES_ENV]: JSON.stringify(cases) },
               timeoutMs,
             })
             if (!passed) failed = true

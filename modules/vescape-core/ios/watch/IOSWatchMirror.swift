@@ -1,5 +1,6 @@
 import Foundation
 
+#if os(iOS)
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/AndroidWatchMirror.kt
 /// @platform-diff WCSession lives for the process; stop releases callbacks without deactivating the system session.
 private final class IOSWatchMirrorTransport: WatchMirrorTransport {
@@ -38,6 +39,33 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
     pusher.pushRideNotices(notices, sentAtMs: lastRideNoticesSentAtMs)
   }
 }
+#else
+private final class IOSWatchMirrorTransport: WatchMirrorTransport {
+  let mapTiles: WatchMapTileTransport = UnpairedWatchMapTiles()
+  init(record: @escaping (String, [String: Any?]) -> Void) {}
+  var reachable: Bool { false }
+  var requiresWakeReport: Bool { false }
+  func start(command: @escaping (WatchCommand) -> Void) {}
+  func stop() {}
+  func pushFrame(_ frame: Data) {}
+  func pushGroup(_ frame: Data) {}
+  func pushRouteStatus(_ status: WatchRouteStatus) {}
+  func pushSettings(_ settings: WatchSettings) {}
+  func pushWeather(_ weather: WatchWeather) {}
+  func pushRoute(_ payload: [String: Any]) {}
+  func pushLastBattery(_ battery: WatchLastBattery?) {}
+  func pushBoard(_ board: WatchBoardLights) {}
+  func pushRideNotices(_ notices: [RideNotice]) {}
+}
+
+private final class UnpairedWatchMapTiles: WatchMapTileTransport {
+  var onWatchReset: (() -> Void)?
+  var onLost: ((WatchMapTile) -> Void)?
+  func delivered() -> Set<WatchMapTile>? { nil }
+  func hold(wanted: [WatchMapTile], dropped: Set<WatchMapTile>) {}
+  func send(_ tile: WatchMapTile, jpeg: URL) async -> Bool { false }
+}
+#endif
 
 private final class IOSWatchMirrorSources: WatchMirrorSources {
   func routeStatus() -> WatchRouteStatus {

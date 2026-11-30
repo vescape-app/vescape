@@ -1,4 +1,6 @@
+#if os(iOS)
 import ActivityKit
+#endif
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/notification/NotificationController.kt
@@ -7,6 +9,7 @@ import Foundation
 /// render-only: it grants the process no lifetime at all (the anchor is the location manager, ADR
 /// 0034), so it must self-label death via `staleDate` instead. Action parity also differs: Android
 /// offers Disconnect/Connect/Exit, iOS only Stop ride.
+#if os(iOS)
 final class RideLiveActivityController {
   private let staleWindow: TimeInterval = 5
   private let heartbeatInterval: TimeInterval = 2.5
@@ -115,3 +118,14 @@ final class RideLiveActivityController {
     }
   }
 }
+#else
+final class RideLiveActivityController {
+  func start(state: RideActivityAttributes.ContentState) {}
+  func resume(state: RideActivityAttributes.ContentState) {}
+  func update(_ state: RideActivityAttributes.ContentState) {}
+  func end() {}
+  @MainActor
+  func waitForDismissal() async {}
+  func reapOrphans() {}
+}
+#endif

@@ -1,3 +1,4 @@
+#if os(iOS)
 import CoreLocation
 import XCTest
 
@@ -162,3 +163,4 @@ final class GpsMonitorPhaseTests: XCTestCase {
     XCTAssertEqual(monitor.phase, .idle)
   }
 }
+#endif

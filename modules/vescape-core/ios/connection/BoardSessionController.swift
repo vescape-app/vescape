@@ -1,5 +1,7 @@
 import Foundation
+#if os(iOS)
 import UIKit
+#endif
 import UserNotifications
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `FAULT_CODE_UNKNOWN`
@@ -1066,9 +1068,13 @@ internal final class BoardSessionController: VescGattListener {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `readPhoneBattery`
   func readPhoneBattery() -> Double? {
+    #if os(iOS)
     UIDevice.current.isBatteryMonitoringEnabled = true
     let level = UIDevice.current.batteryLevel
     return level < 0 ? nil : Double(level)
+    #else
+    return nil
+    #endif
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `loadPrivacyZones`
@@ -1817,7 +1823,11 @@ internal final class BoardSessionController: VescGattListener {
   }
 
   private var appIsForeground: Bool {
+    #if os(iOS)
     UIApplication.shared.applicationState == .active
+    #else
+    true
+    #endif
   }
 
   private var rescanWindowMs: Int { ReconnectPolicy.rescanWindowMs }

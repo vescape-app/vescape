@@ -1,3 +1,4 @@
+#if os(iOS)
 import Foundation
 import UIKit
 
@@ -43,3 +44,4 @@ internal final class BackgroundFlushGuard {
     UIApplication.shared.endBackgroundTask(id)
   }
 }
+#endif

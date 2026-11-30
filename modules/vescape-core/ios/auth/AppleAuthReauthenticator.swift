@@ -1,3 +1,4 @@
+#if os(iOS)
 import AuthenticationServices
 import UIKit
 
@@ -88,3 +89,4 @@ final class AppleAuthReauthenticator: NSObject, ASAuthorizationControllerDelegat
     }
   }
 }
+#endif

@@ -8,18 +8,19 @@ final class CoreIntegrationTests: XCTestCase {
   private typealias Scenario = (CoreIntegrationCase, HubControl) async throws -> Void
 
   func testCoreAgainstVirtualHub() async throws {
-    guard let input = ProcessInfo.processInfo.environment["VESCAPE_CORE_INTEGRATION_CASES"] else {
+    let environment = ProcessInfo.processInfo.environment
+    guard let input = environment["VESCAPE_CORE_INTEGRATION_CASES"] else {
       throw XCTSkip("Run bun run test:core-integration to start the Virtual Hub")
     }
+    try TestFailure.check(
+      environment["CFFIXED_USER_HOME"] != nil,
+      "Set CFFIXED_USER_HOME to a scratch directory so the suite never writes to the real home"
+    )
     let cases = try JSONDecoder().decode([CoreIntegrationCase].self, from: Data(input.utf8))
     try TestFailure.check(!cases.isEmpty, "No boards configured")
     let priorOverrideUrl = VirtualBoards.settings().overrideUrl
-    try CoreIntegration.removeDatabase()
     _ = VirtualBoards.setOverrideUrl(cases[0].hubUrl.absoluteString)
-    defer {
-      _ = VirtualBoards.setOverrideUrl(priorOverrideUrl)
-      XCTAssertNoThrow(try CoreIntegration.removeDatabase())
-    }
+    defer { _ = VirtualBoards.setOverrideUrl(priorOverrideUrl) }
     for board in cases {
       let hub = HubControl(hubUrl: board.hubUrl)
       for (name, scenario) in Self.scenarios {

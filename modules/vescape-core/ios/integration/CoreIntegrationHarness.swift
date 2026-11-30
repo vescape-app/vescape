@@ -317,13 +317,6 @@ enum CoreIntegration {
     return candidate
   }
 
-  static func removeDatabase() throws {
-    guard let url = VescapeDatabase.databaseURL else { throw TestFailure("No database location") }
-    for path in [url.path, url.path + "-wal", url.path + "-shm"] where FileManager.default.fileExists(atPath: path) {
-      try FileManager.default.removeItem(atPath: path)
-    }
-  }
-
   static func number(_ body: [String: Any?], _ key: String) -> Double? {
     (body[key] ?? nil).flatMap { ($0 as? NSNumber)?.doubleValue }
   }
