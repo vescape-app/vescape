@@ -180,6 +180,25 @@ Exercises the Kotlin and Swift wire protocol and binary config and telemetry dec
 host-compiled C firmware across the firmware version matrix. Session lifecycle and UI have their
 own test suites.
 
+Native core integration tests run the real session, config, recording, alert and Board Warning
+code headlessly against emulated boards on a Virtual Hub. They also need macOS, the generated
+`android/` project, and an iOS Simulator:
+
+```bash
+bun run test:core-integration
+bun run test:core-integration ios
+bun run test:core-integration android
+```
+
+| Suite                           | Covers                                                |
+| ------------------------------- | ----------------------------------------------------- |
+| `bun run test`                  | JS and native unit tests, no Virtual Hub              |
+| `bun run test:fw-protocol`      | native codecs against the firmware version matrix     |
+| `bun run test:core-integration` | native core features end to end, without UI           |
+| `bun run e2e`                   | Maestro flows through the app UI on an Android device |
+
+None of the Virtual Hub suites run in `bun run test` or the pre-commit hook.
+
 Type-check:
 
 ```bash

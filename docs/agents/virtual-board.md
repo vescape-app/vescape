@@ -320,3 +320,40 @@ The native suites skip these cases during regular unit test runs.
 `bun test scripts/virtual-board` runs the regular framing, Hub, fault and ride-model tests with
 fixtures and fake workers. For the lower-level real firmware worker and isolation tests, run
 `VIRTUAL_FW=1 bun test scripts/virtual-board/firmware/worker.test.ts`.
+
+### Core integration tests
+
+`bun run test:core-integration` runs the native core end to end against a live Virtual Hub. There
+is no JS and no UI. It has the same host needs as the firmware protocol tests, plus an iOS
+Simulator. `bun run test:core-integration ios` or `… android` runs one platform.
+
+The runner starts one local Virtual Hub on an ephemeral port. For each emulated board, VESC 6.05 ×
+Refloat 1.2.3 and 1.3.1, it adds a spare board. It then runs the
+[Swift suite](../../modules/vescape-core/ios/integration/CoreIntegrationTests.swift) and the
+[Kotlin suite](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationTest.kt)
+once each. Both suites drive the production session controller, Board Probe, config store,
+recording, persistence, fault, alert and Board Warning code. They steer the board through the
+[Hub API](#hub-api) and wait on native events against monotonic deadlines instead of fixed sleeps.
+Every scenario pairs its board through the Board Probe, as the app does. The saved Board Link then
+matches what the board reports, and the session reaches a trusted link before it reads or writes
+config.
+
+| Scenario    | Checks                                                                                                             |
+| ----------- | ------------------------------------------------------------------------------------------------------------------ |
+| `discovery` | Virtual Hub scan finds the board; Board Probe reads firmware, Refloat info and MCCONF; power-off loses it          |
+| `lifecycle` | reconnect after a dropped link and a power cycle; switching boards, 4409 takeover and 4404 removal end cleanly     |
+| `telemetry` | speed, duty, pitch, voltage, peaks, trip distance, and a Refloat fault opening and clearing                        |
+| `config`    | config read, write and read-back, stale schema, unapplied write, bad signature, external change notice, revert     |
+| `recording` | auto-recording persists one ride with stats and telemetry chunks                                                   |
+| `alerts`    | a speed alert fires, re-arms and fires again; a cell spread Board Warning fires and clears after a healthy session |
+
+iOS runs the `VescapeCore-Package` scheme with `xcodebuild` on the iOS Simulator, because the core
+links UIKit and ActivityKit. Set `IOS_TEST_DESTINATION` to pick another simulator. Android runs
+under Robolectric with real Room SQLite. The bundled SQLite native library is extracted for the
+host JVM. The whole run has a 30 min timeout per platform, configurable in milliseconds with
+`CORE_INTEGRATION_TEST_TIMEOUT_MS`. Each suite writes one result file per scenario. The summary
+shows each platform's result and timing for every board and scenario. The native suites skip these
+cases during regular unit test runs.
+
+The firmware protocol tests check codecs across the firmware matrix. These tests check what the
+core does with a board, on two board versions. The Maestro `bun run e2e` flows check the app UI.

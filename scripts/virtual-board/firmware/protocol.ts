@@ -1,16 +1,22 @@
-import { constants } from 'node:fs'
-import { access, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import {
+  ANDROID_DIR,
+  ROOT,
+  elapsedSeconds,
+  requireNativeTestHost,
+  resultCell,
+  resultSeconds,
+  runNativeTests,
+  timeoutFromEnv,
+} from '../native-tests.ts'
 import { startServer } from '../server.ts'
 import { LUKASH_REFLOAT, VEDDERB_BLDC, manifestPairs } from './manifest.ts'
-import { waitForProcessGroup } from './process-timeout.ts'
 
 const PITCH_DEG = 2.5
 const TELEMETRY_PRIME_MS = 50
-const ROOT = join(import.meta.dir, '../../..')
-const ANDROID_DIR = join(ROOT, 'android')
 const DEFAULT_TEST_TIMEOUT_MS = 15 * 60_000
 const platforms = [
   {
@@ -39,25 +45,11 @@ const platforms = [
   },
 ] as const
 
-type Platform = (typeof platforms)[number]['name']
-
 async function run(): Promise<void> {
-  if (process.platform !== 'darwin') {
-    throw new Error('Firmware protocol tests require macOS to compile and run the C firmware')
-  }
-  try {
-    await access(join(ANDROID_DIR, 'gradlew'), constants.X_OK)
-  } catch {
-    throw new Error(
-      'Firmware protocol tests need an executable android/gradlew. Run bun x expo prebuild --platform android --no-install',
-    )
-  }
+  await requireNativeTestHost('Firmware protocol tests')
   const pairs = manifestPairs()
   if (pairs.length === 0) throw new Error('The firmware manifest contains no firmware pairs')
-  const timeoutMs = Number(process.env.FW_PROTOCOL_TEST_TIMEOUT_MS ?? DEFAULT_TEST_TIMEOUT_MS)
-  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
-    throw new Error('FW_PROTOCOL_TEST_TIMEOUT_MS must be a positive integer up to 2147483647')
-  }
+  const timeoutMs = timeoutFromEnv('FW_PROTOCOL_TEST_TIMEOUT_MS', DEFAULT_TEST_TIMEOUT_MS)
   const startedAtMs = performance.now()
   const scratch = await mkdtemp(join(tmpdir(), 'vescape-fw-protocol-'))
   try {
@@ -112,14 +104,20 @@ async function run(): Promise<void> {
             }
           }
           if (cases.length > 0) {
-            if (!(await runTests(name, cwd, command, cases, timeoutMs))) failed = true
+            console.log(`Running ${name} firmware protocol tests against ${cases.length} pairs`)
+            const passed = await runNativeTests({
+              platform: name,
+              suite: 'firmware protocol tests',
+              cwd,
+              command,
+              env: { VESCAPE_FW_PROTOCOL_CASES: JSON.stringify(cases) },
+              timeoutMs,
+            })
+            if (!passed) failed = true
             for (const { index, resultPath } of cases) {
-              const file = Bun.file(resultPath)
-              const raw = (await file.exists()) ? (await file.text()).trim() : ''
-              const seconds = raw === '' ? Number.NaN : Number(raw)
-              const passed = Number.isFinite(seconds) && seconds >= 0
-              results[index]![name] = passed ? `PASS (${seconds.toFixed(3)} s)` : 'FAIL'
-              if (!passed) failed = true
+              const seconds = await resultSeconds(resultPath)
+              results[index]![name] = resultCell(seconds)
+              if (seconds == null) failed = true
             }
           }
         } finally {
@@ -136,42 +134,6 @@ async function run(): Promise<void> {
   } finally {
     await rm(scratch, { recursive: true, force: true })
   }
-}
-
-async function runTests(
-  platform: Platform,
-  cwd: string,
-  command: readonly string[],
-  cases: object[],
-  timeoutMs: number,
-): Promise<boolean> {
-  console.log(`Running ${platform} firmware protocol tests against ${cases.length} pairs`)
-  try {
-    const native = Bun.spawn([...command], {
-      cwd,
-      detached: true,
-      env: {
-        ...process.env,
-        NODE_BINARY: Bun.which('node') ?? 'node',
-        VESCAPE_FW_PROTOCOL_CASES: JSON.stringify(cases),
-      },
-      stdout: 'inherit',
-      stderr: 'inherit',
-    })
-    if (await waitForProcessGroup(native, timeoutMs)) {
-      console.error(`${platform} test command exceeded its ${timeoutMs} ms timeout`)
-    } else {
-      if (native.exitCode === 0) return true
-      console.error(`${platform} test command exited with ${native.signalCode ?? native.exitCode}`)
-    }
-  } catch (error) {
-    console.error(`Could not run ${platform} firmware protocol tests:`, error)
-  }
-  return false
-}
-
-function elapsedSeconds(startedAtMs: number): string {
-  return ((performance.now() - startedAtMs) / 1000).toFixed(3)
 }
 
 if (import.meta.main) await run()

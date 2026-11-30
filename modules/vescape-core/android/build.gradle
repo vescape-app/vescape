@@ -53,11 +53,19 @@ android {
   kotlinOptions {
     jvmTarget = "17"
   }
+
+  testOptions {
+    unitTests.includeAndroidResources = true
+  }
 }
 
 repositories {
   mavenCentral()
   google()
+}
+
+configurations {
+  sqliteHostNatives { transitive = false }
 }
 
 ksp {
@@ -78,11 +86,30 @@ dependencies {
   testImplementation "org.mockito:mockito-core:5.19.0"
   testImplementation "org.json:json:20231013"
   testImplementation "androidx.room:room-testing:2.8.4"
+  testImplementation "org.robolectric:robolectric:4.16.1"
+  sqliteHostNatives "androidx.sqlite:sqlite-bundled-jvm:2.6.2"
   androidTestImplementation "androidx.test:core:1.6.1"
   androidTestImplementation "androidx.test.ext:junit:1.2.1"
   androidTestImplementation "androidx.test:runner:1.6.2"
 }
 
+def hostOs = System.getProperty("os.name").toLowerCase().contains("mac") ? "osx" : "linux"
+def hostArch = System.getProperty("os.arch") in ["aarch64", "arm64"] ? "arm64" : "x64"
+def sqliteHostLibrary = hostOs == "osx" ? "libsqliteJni.dylib" : "libsqliteJni.so"
+def sqliteHostNativesDir = layout.buildDirectory.dir("sqlite-host-natives")
+def syncSqliteHostNatives = tasks.register("syncSqliteHostNatives", Sync) {
+  from({ configurations.sqliteHostNatives.collect { zipTree(it) } }) {
+    include "natives/${hostOs}_${hostArch}/${sqliteHostLibrary}"
+    eachFile { path = name }
+    includeEmptyDirs = false
+  }
+  into sqliteHostNativesDir
+}
+
 tasks.withType(Test).configureEach {
+  dependsOn syncSqliteHostNatives
   inputs.property("firmwareProtocolCases", providers.environmentVariable("VESCAPE_FW_PROTOCOL_CASES").orElse(""))
+  inputs.property("coreIntegrationCases", providers.environmentVariable("VESCAPE_CORE_INTEGRATION_CASES").orElse(""))
+  systemProperty "androidx.sqlite.driver.bundled.path", sqliteHostNativesDir.get().asFile.absolutePath
+  systemProperty "androidx.sqlite.driver.bundled.name", sqliteHostLibrary
 }

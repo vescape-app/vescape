@@ -16,6 +16,8 @@ let expoOwnedSources: Set<String> = [
 let testSupportSources: Set<String> = [
   "replay/ConfigReplayHarness.swift",
   "accessory/AccessoryFixtures.swift",
+  "integration/CoreIntegrationHarness.swift",
+  "protocol/HubBoardLink.swift",
 ]
 
 let bundledResources: Set<String> = [
@@ -73,7 +75,7 @@ let firmwareProtocolSources = tree.library.filter {
 }
 let librarySources = firmwareProtocolOnly ? firmwareProtocolSources : tree.library
 let testSources = firmwareProtocolOnly
-  ? tree.tests.filter { $0 == "protocol/FirmwareProtocolTests.swift" }
+  ? tree.tests.filter { $0 == "protocol/FirmwareProtocolTests.swift" || $0 == "protocol/HubBoardLink.swift" }
   : tree.tests
 let nonBundledFiles = tree.ignored + bundledResources.sorted()
 

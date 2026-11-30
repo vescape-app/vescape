@@ -1,0 +1,342 @@
+package expo.modules.vescapecore.integration
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import expo.modules.vescapecore.connection.BoardSessionController
+import expo.modules.vescapecore.connection.BoardTransport
+import expo.modules.vescapecore.connection.BoardTransportDetector
+import expo.modules.vescapecore.connection.TransportDetection
+import expo.modules.vescapecore.connection.buildSessionConfig
+import expo.modules.vescapecore.runtime.LinkIdentity
+import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.SessionConfig
+import expo.modules.vescapecore.telemetry.AppDataRepository
+import expo.modules.vescapecore.virtualboard.VirtualBoards
+import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowPausedLooper
+import java.time.Duration
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
+
+/**
+ * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `CoreIntegrationCase`
+ */
+internal data class CoreIntegrationCase(
+    val label: String,
+    val hubUrl: String,
+    val boardId: String,
+    val spareBoardId: String,
+    val vesc: String,
+    val refloat: String,
+    val results: Map<String, String>,
+) {
+    companion object {
+        fun parse(json: JSONObject): CoreIntegrationCase {
+            val results = json.getJSONObject("results")
+            return CoreIntegrationCase(
+                label = json.getString("label"),
+                hubUrl = json.getString("hubUrl"),
+                boardId = json.getString("boardId"),
+                spareBoardId = json.getString("spareBoardId"),
+                vesc = json.getString("vesc"),
+                refloat = json.getString("refloat"),
+                results = results.keys().asSequence().associateWith(results::getString),
+            )
+        }
+    }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `CallFailure`
+ */
+internal class CallFailure(val code: String, message: String) : IllegalStateException("$code: $message")
+
+/**
+ * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `HubControl`
+ */
+internal class HubControl(private val hubUrl: String, private val client: OkHttpClient) {
+    fun command(boardId: String, line: String): JSONObject =
+        call("POST", "/api/boards/$boardId/command", JSONObject().put("line", line))
+
+    fun power(boardId: String, on: Boolean) {
+        call("POST", "/api/boards/$boardId/power", JSONObject().put("on", on))
+    }
+
+    fun create(vesc: String, refloat: String, name: String): String =
+        call(
+            "POST",
+            "/api/boards",
+            JSONObject().put("vesc", vesc).put("refloat", "refloat-$refloat").put("name", name),
+        ).getString("id")
+
+    fun remove(boardId: String) {
+        call("DELETE", "/api/boards/$boardId", null)
+    }
+
+    fun status(boardId: String): JSONObject = call("GET", "/api/boards/$boardId/state", null).getJSONObject("board")
+
+    fun socketUrl(boardId: String): String =
+        hubUrl.toHttpUrl().newBuilder().addPathSegment("board").addQueryParameter("id", boardId).build()
+            .toString().replaceFirst("http", "ws")
+
+    private fun call(method: String, path: String, body: JSONObject?): JSONObject {
+        val request = Request.Builder()
+            .url(hubUrl.trimEnd('/') + path)
+            .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            check(response.isSuccessful) { "$method $path returned ${response.code}: $text" }
+            return if (text.isEmpty()) JSONObject() else JSONObject(text)
+        }
+    }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `SessionEvents`
+ */
+internal class SessionEvents {
+    data class Event(val name: String, val body: Map<String, Any?>)
+
+    private val events = CopyOnWriteArrayList<Event>()
+    private val main = Handler(Looper.getMainLooper())
+
+    val mark: Int get() = events.size
+
+    fun record(name: String, body: Map<String, Any?>) {
+        events += Event(name, body)
+        wake()
+    }
+
+    fun wake() {
+        main.post {}
+    }
+
+    fun since(mark: Int, name: String): List<Map<String, Any?>> =
+        events.drop(mark).filter { it.name == name }.map { it.body }
+
+    fun until(label: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
+        val looper = shadowOf(Looper.getMainLooper()) as ShadowPausedLooper
+        val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        var pumpedAtNs = System.nanoTime()
+        while (true) {
+            val nowNs = System.nanoTime()
+            looper.idleFor(Duration.ofNanos(nowNs - pumpedAtNs))
+            pumpedAtNs = nowNs
+            if (condition()) return
+            val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNs - System.nanoTime())
+            check(remainingMs > 0) { "Timed out waiting for $label" }
+            val nextTaskMs = looper.nextScheduledTaskTime.toMillis().takeIf { it > 0 }
+                ?.let { (it - SystemClock.uptimeMillis()).coerceAtLeast(1) }
+            looper.poll(minOf(remainingMs, nextTaskMs ?: MAX_IDLE_WAIT_MS, MAX_IDLE_WAIT_MS))
+        }
+    }
+
+    fun <T : Any> await(label: String, timeoutMs: Long = 30_000, produce: () -> T?): T {
+        var value: T? = null
+        until(label, timeoutMs) {
+            value = produce()
+            value != null
+        }
+        return value!!
+    }
+
+    fun <T : Any> call(
+        label: String,
+        timeoutMs: Long = 60_000,
+        start: (onSuccess: (T) -> Unit, onError: (String, String) -> Unit) -> Unit,
+    ): T {
+        var outcome: Result<T>? = null
+        start(
+            { value ->
+                outcome = Result.success(value)
+                wake()
+            },
+            { code, message ->
+                outcome = Result.failure(CallFailure(code, message))
+                wake()
+            },
+        )
+        return await(label, timeoutMs) { outcome?.getOrThrow() }
+    }
+
+    private companion object {
+        const val MAX_IDLE_WAIT_MS = 250L
+    }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `CoreSession`
+ */
+internal class CoreSession private constructor(
+    private val service: CoreForegroundService,
+    val events: SessionEvents,
+) {
+    val controller: BoardSessionController get() = service.controller
+    val context: Context get() = service.applicationContext
+
+    private val liveState: Map<*, *> get() = controller.liveStateMapWithoutStorage()
+    val board: Map<*, *> get() = liveState["board"] as Map<*, *>
+    val phase: String? get() = board["phase"] as? String
+    val recordingEnabled: Boolean get() = (liveState["recording"] as Map<*, *>)["enabled"] == true
+    private var recordedPhase: String? = null
+
+    private fun recordPhase() {
+        val current = phase
+        if (current == recordedPhase) return events.wake()
+        recordedPhase = current
+        events.record("phase", mapOf("phase" to current))
+    }
+
+    fun connect(config: SessionConfig) {
+        var failure: CallFailure? = null
+        val mark = events.mark
+        CoreForegroundService.startBoardSession(
+            context,
+            config,
+            onSuccess = {},
+            onError = { code, message ->
+                failure = CallFailure(code, message)
+                events.wake()
+            },
+        )
+        events.until("${config.deviceId} to connect") {
+            failure?.let { throw it }
+            phase == "connected" && board["connectedBoardId"] == config.appBoardId &&
+                board["linkIntegrity"] == "trusted" && events.since(mark, "onLiveTick").isNotEmpty()
+        }
+    }
+
+    fun liveTick(
+        after: Int,
+        label: String,
+        timeoutMs: Long = 30_000,
+        matches: (Map<String, Any?>) -> Boolean = { true },
+    ): Map<String, Any?> = events.await(label, timeoutMs) { events.since(after, "onLiveTick").lastOrNull(matches) }
+
+    fun waitForPhase(label: String, timeoutMs: Long = 30_000, matches: (String?) -> Boolean) {
+        events.until(label, timeoutMs) { matches(phase) }
+    }
+
+    fun reconnected(after: Int, label: String, timeoutMs: Long = 30_000) {
+        events.until(label, timeoutMs) {
+            val phases = events.since(after, "phase").map { it["phase"] }
+            val lost = phases.indexOfFirst { it != "connected" }
+            lost >= 0 && "connected" in phases.drop(lost) && phase == "connected"
+        }
+        liveTick(events.mark, "telemetry after $label")
+    }
+
+    fun disconnect() {
+        requestStop()
+        events.until("the session to go idle") { phase == "idle" }
+    }
+
+    fun stop() {
+        requestStop()
+        CoreForegroundService.emitEvent = null
+        CoreForegroundService.liveStateChanged = null
+    }
+
+    private fun requestStop() {
+        var stopped = false
+        CoreForegroundService.stopBoardSession(context) { stopped = true }
+        events.until("the session to stop") { stopped }
+    }
+
+    companion object {
+        fun start(): CoreSession {
+            val events = SessionEvents()
+            CoreForegroundService.emitEvent = events::record
+            val service = Robolectric.buildService(CoreForegroundService::class.java).create().get()
+            return CoreSession(service, events).also { session ->
+                CoreForegroundService.liveStateChanged = session::recordPhase
+            }
+        }
+    }
+}
+
+internal object CoreIntegration {
+    /**
+     * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `registerBoard`
+     */
+    fun registerBoard(context: Context, name: String, bleId: String, probed: TransportDetection.Candidate): String {
+        val id = "core-it-${UUID.randomUUID()}"
+        val board = mapOf(
+            "id" to id,
+            "name" to name,
+            "createdAt" to System.currentTimeMillis(),
+            "link" to mapOf(
+                "bleId" to bleId,
+                "transport" to BoardTransport.toBridge(probed.transport),
+                "linkVersion" to LinkIdentity.CURRENT_LINK_VERSION,
+                "hasBms" to probed.hasBms,
+                "vescFirmwareVersion" to probed.vescFirmwareVersion,
+                "refloatVersion" to probed.refloatVersion,
+                "refloatBaseVersion" to probed.refloatBaseVersion,
+            ),
+        )
+        runBlocking { AppDataRepository.get(context).upsertBoard(board, null) }
+        return id
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `pair`
+     */
+    fun pair(context: Context, name: String, bleId: String, events: SessionEvents): String =
+        registerBoard(context, name, bleId, probe(context, bleId, events))
+
+    fun connectConfig(context: Context, appBoardId: String): SessionConfig =
+        runBlocking { buildSessionConfig(context, appBoardId, recordingEnabled = false) }
+
+    /**
+     * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `probe`
+     */
+    fun probe(context: Context, bleId: String, events: SessionEvents): TransportDetection.Candidate {
+        val handler = Handler(Looper.getMainLooper())
+        var outcome: Result<TransportDetection.Result>? = null
+        val detector = BoardTransportDetector(
+            handler = handler,
+            probeId = "core-it-probe-${UUID.randomUUID()}",
+            deviceId = bleId,
+            openTransport = { listener ->
+                checkNotNull(VirtualBoards.create(context, bleId, handler, listener, { it() }, {})) {
+                    "Virtual Boards are unavailable"
+                }
+            },
+            recordDiagnostic = { _, _ -> },
+            onProgress = {},
+            onComplete = {
+                outcome = Result.success(it)
+                events.wake()
+            },
+            onError = { code, message ->
+                outcome = Result.failure(CallFailure(code, message))
+                events.wake()
+            },
+        )
+        detector.start()
+        val result = try {
+            events.await("the Board Probe of $bleId") { outcome?.getOrThrow() }
+        } catch (error: Throwable) {
+            detector.cancel()
+            throw error
+        }
+        return checkNotNull(result.candidates.firstOrNull { it.transport == BoardTransport.Direct }) {
+            "Board Probe found no direct link: ${result.candidates}"
+        }
+    }
+
+    fun number(body: Map<String, Any?>, key: String): Double? = (body[key] as? Number)?.toDouble()
+}
