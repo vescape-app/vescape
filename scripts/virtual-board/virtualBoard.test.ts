@@ -16,6 +16,7 @@ import {
   REFLOAT_GET_ALLDATA,
   REFLOAT_MAGIC,
   encodeFrame,
+  parseFwVersion,
   putFloat32Auto,
   readFloat32Auto,
 } from './protocol.ts'
@@ -68,6 +69,17 @@ describe('frame codec', () => {
       putFloat32Auto(bytes, 0, value)
       expect(readFloat32Auto(bytes, 0)).toBeCloseTo(value, 1)
     }
+  })
+
+  test('firmware version stops at the hardware name, ignoring the flag and name tail', () => {
+    const name = [...new TextEncoder().encode('Thor301'), 0]
+    const tail = [0, 61, 0, 53, 0, 7, 71, 52, 52, 48, 56, 57, 55, 0, 0, 0, 1, 1, 0, 1, 0, 0]
+    const crc = [178, 184, 38, 141]
+    expect(parseFwVersion(Uint8Array.from([0, 6, 5, ...name, ...tail, ...crc]))).toBe(
+      'FW 6.05 · Thor301',
+    )
+    expect(parseFwVersion(Uint8Array.of(0, 7, 0))).toBe('FW 7.00')
+    expect(parseFwVersion(Uint8Array.of(0, 6))).toBeNull()
   })
 })
 

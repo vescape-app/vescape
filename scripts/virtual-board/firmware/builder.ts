@@ -1,0 +1,427 @@
+import { $ } from 'bun'
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { availableParallelism } from 'node:os'
+import { basename, join, relative } from 'node:path'
+
+import { generateTraps } from './gen/vesc_if_traps.ts'
+import { generate as generateConfParser } from './gen/xmlconf2c.ts'
+import { firmwareInputsHeader } from './inputs.ts'
+import type { FirmwareEntry, FirmwarePair, GitRef, PackageEntry, SourceEntry } from './manifest.ts'
+
+export const FIRMWARE_CACHE_DIR = join(import.meta.dir, '../../../.cache/virtual-fw')
+
+const SHIM_DIR = join(import.meta.dir, 'shim')
+const PKG_PREFIX = join(SHIM_DIR, 'pkg_prefix.h')
+const PKG_GLUE = join(SHIM_DIR, 'pkg_glue.c')
+const RECIPE_FILES = ['builder.ts', 'inputs.ts', 'gen/vesc_if_traps.ts', 'gen/xmlconf2c.ts']
+const CFLAGS = ['-std=gnu99', '-O1', '-g', '-fPIC', '-Wno-everything']
+const HARDWARE = ['-DHW_HEADER="hw_60.h"', '-DHW_SOURCE="hw_60.c"']
+const META_FILE = 'meta.json'
+
+export interface BuildOptions {
+  cacheDir?: string
+  refresh?: boolean
+  log?: (line: string) => void
+}
+
+export interface BuiltFirmware {
+  entry: FirmwareEntry
+  commit: string
+  dir: string
+  library: string
+  includeDir: string
+  major: number
+  minor: number
+  testVersion: number
+  mcconfSignature: number
+}
+
+export interface BuiltPackage {
+  entry: PackageEntry
+  commit: string
+  dir: string
+  library: string
+  settingsXml: string
+  name: string
+  version: string
+  configSignature: number
+  configLength: number
+}
+
+export interface BuiltPair {
+  firmware: BuiltFirmware
+  pkg: BuiltPackage
+}
+
+export interface PackageSources {
+  sources: string[]
+  includeDirs: string[]
+  output: string
+}
+
+type FirmwareMeta = Pick<
+  BuiltFirmware,
+  'commit' | 'major' | 'minor' | 'testVersion' | 'mcconfSignature'
+>
+type PackageMeta = Pick<
+  BuiltPackage,
+  'commit' | 'name' | 'version' | 'configSignature' | 'configLength'
+>
+
+const inFlight = new Map<string, Promise<unknown>>()
+const repoQueues = new Map<string, Promise<unknown>>()
+let recipeHash: Promise<string> | null = null
+
+export async function buildPair(
+  pair: FirmwarePair,
+  options: BuildOptions = {},
+): Promise<BuiltPair> {
+  const [firmware, pkg] = await Promise.all([
+    buildFirmware(pair.firmware, options),
+    buildPackage(pair.pkg, options),
+  ])
+  return { firmware, pkg }
+}
+
+export async function buildFirmware(
+  entry: FirmwareEntry,
+  options: BuildOptions = {},
+): Promise<BuiltFirmware> {
+  const meta = await buildCached<FirmwareMeta>('vfw', entry, options, async (src, out, work) => {
+    const objDir = join(work, 'obj')
+    await mkdir(join(out, 'include'), { recursive: true })
+    await mkdir(objDir, { recursive: true })
+    const header = await readFile(join(src, 'lispBM/c_libs/vesc_c_if.h'), 'utf8')
+    await writeFile(join(work, 'vesc_if_traps.inc'), generateTraps(header))
+    await writeFile(join(work, 'vfw_inputs.h'), firmwareInputsHeader())
+    await writeFile(
+      join(work, 'lib_get_cfg.inc'),
+      extractLibGetCfg(await readFile(join(src, 'lispBM/lispif_c_lib.c'), 'utf8')),
+    )
+    const commands = await readFile(join(src, 'comm/commands.c'), 'utf8')
+    const bldcFlags = [
+      ...CFLAGS,
+      ...HARDWARE,
+      ...(commands.includes('main_calc_hw_crc') ? ['-DVFW_HAS_HW_CRC'] : []),
+      ...[join(SHIM_DIR, 'bldc_stubs'), SHIM_DIR, work, src].map((dir) => `-I${dir}`),
+      ...[
+        'util',
+        'hwconf',
+        'hwconf/trampa/vesc6',
+        'motor',
+        'imu',
+        'comm',
+        'applications',
+        'encoder',
+        'lispBM',
+      ].map((dir) => `-I${join(src, dir)}`),
+    ]
+    const coreFlags = [
+      ...CFLAGS,
+      '-Wall',
+      '-DIS_VESC_LIB',
+      ...[join(src, 'lispBM/c_libs'), work, SHIM_DIR].map((dir) => `-I${dir}`),
+    ]
+    const objects = await compileAll(
+      [
+        ...[
+          join(SHIM_DIR, 'fw_bldc.c'),
+          join(src, 'confgenerator.c'),
+          join(src, 'conf_custom.c'),
+          join(src, 'util/buffer.c'),
+        ].map((source) => ({ source, flags: bldcFlags })),
+        { source: join(SHIM_DIR, 'fw_core.c'), flags: coreFlags },
+      ],
+      objDir,
+    )
+    await run(['clang', '-dynamiclib', '-o', join(out, 'libvfw.dylib'), ...objects])
+    await copyFile(join(src, 'lispBM/c_libs/vesc_c_if.h'), join(out, 'include/vesc_c_if.h'))
+    const confGeneral = await readFile(join(src, 'conf_general.h'), 'utf8')
+    const confGenerator = await readFile(join(src, 'confgenerator.h'), 'utf8')
+    return {
+      major: defineNumber(confGeneral, 'FW_VERSION_MAJOR'),
+      minor: defineNumber(confGeneral, 'FW_VERSION_MINOR'),
+      testVersion: defineNumber(confGeneral, 'FW_TEST_VERSION_NUMBER'),
+      mcconfSignature: defineNumber(confGenerator, 'MCCONF_SIGNATURE'),
+    }
+  })
+  return {
+    entry,
+    ...meta.value,
+    dir: meta.dir,
+    library: join(meta.dir, 'libvfw.dylib'),
+    includeDir: join(meta.dir, 'include'),
+  }
+}
+
+export async function buildPackage(
+  entry: PackageEntry,
+  options: BuildOptions = {},
+): Promise<BuiltPackage> {
+  const meta = await buildCached<PackageMeta>(
+    'pkg',
+    entry,
+    options,
+    async (src, out, work, commit) => {
+      const genDir = join(work, 'gen')
+      const confDir = join(genDir, 'conf')
+      const parser = generateConfParser(join(src, 'src/conf/settings.xml'), confDir)
+      const version = (await readFile(join(src, 'version'), 'utf8')).trim()
+      const name = (await readFile(join(src, 'package_name'), 'utf8')).trim().slice(0, 20)
+      const [major, minor, patchWithSuffix = ''] = version.split('.')
+      const dash = patchWithSuffix.indexOf('-')
+      const template = await readFile(join(src, 'src/conf/conf_general.h.in'), 'utf8')
+      await writeFile(
+        join(confDir, 'conf_general.h'),
+        template
+          .replaceAll('{{PACKAGE_NAME}}', name)
+          .replaceAll('{{VERSION}}', version)
+          .replaceAll('{{MAJOR_VERSION}}', major)
+          .replaceAll('{{MINOR_VERSION}}', minor)
+          .replaceAll(
+            '{{PATCH_VERSION}}',
+            dash < 0 ? patchWithSuffix : patchWithSuffix.slice(0, dash),
+          )
+          .replaceAll(
+            '{{VERSION_SUFFIX}}',
+            dash < 0 ? '' : patchWithSuffix.slice(dash + 1, dash + 21),
+          )
+          .replaceAll('{{GIT_HASH}}', commit.slice(0, 8)),
+      )
+      const lib = join(src, 'vesc_pkg_lib')
+      const sources = [
+        ...(await cFiles(join(src, 'src'))),
+        ...(await cFiles(join(src, 'src/filters'))),
+        ...(await cFiles(join(src, 'src/lib'))),
+        join(src, 'src/conf/buffer.c'),
+        join(confDir, 'confparser.c'),
+        join(confDir, 'confxml.c'),
+        join(lib, 'utils/utils.c'),
+        join(lib, 'utils/rb.c'),
+      ].filter((source) => existsSync(source))
+      await compilePackageLibrary(
+        {
+          sources,
+          includeDirs: [
+            genDir,
+            join(src, 'src'),
+            join(src, 'src/conf'),
+            confDir,
+            lib,
+            join(lib, 'utils'),
+            join(lib, 'stdperiph_stm32f4/CMSIS/include'),
+            join(lib, 'stdperiph_stm32f4/CMSIS/ST'),
+            join(lib, 'stdperiph_stm32f4/inc'),
+          ],
+          output: join(out, 'libpkg.dylib'),
+        },
+        join(work, 'obj'),
+      )
+      await copyFile(join(src, 'src/conf/settings.xml'), join(out, 'settings.xml'))
+      return {
+        name,
+        version,
+        configSignature: parser.signature,
+        configLength: parser.length,
+      }
+    },
+  )
+  return {
+    entry,
+    ...meta.value,
+    dir: meta.dir,
+    library: join(meta.dir, 'libpkg.dylib'),
+    settingsXml: join(meta.dir, 'settings.xml'),
+  }
+}
+
+export async function compilePackageLibrary(
+  { sources, includeDirs, output }: PackageSources,
+  objDir: string,
+): Promise<string> {
+  await mkdir(objDir, { recursive: true })
+  const flags = [
+    ...CFLAGS,
+    '-fvisibility=hidden',
+    '-DIS_VESC_LIB',
+    '-include',
+    PKG_PREFIX,
+    ...includeDirs.map((dir) => `-I${dir}`),
+  ]
+  const objects = await compileAll(
+    [...sources, PKG_GLUE].map((source) => ({ source, flags })),
+    objDir,
+  )
+  await run(['clang', '-dynamiclib', '-undefined', 'error', '-o', output, ...objects])
+  return output
+}
+
+async function buildCached<Meta extends { commit: string }>(
+  kind: 'vfw' | 'pkg',
+  entry: SourceEntry,
+  options: BuildOptions,
+  build: (src: string, out: string, work: string, commit: string) => Promise<Omit<Meta, 'commit'>>,
+): Promise<{ dir: string; value: Meta }> {
+  if (process.platform !== 'darwin') throw new Error('Firmware emulator builds need macOS clang')
+  const cacheDir = options.cacheDir ?? FIRMWARE_CACHE_DIR
+  const log = options.log ?? (() => {})
+  const commit = await resolveCommit(entry, cacheDir, options.refresh ?? false)
+  const key = createHash('sha256')
+    .update(`${kind}\0${commit}\0${await recipe()}`)
+    .digest('hex')
+    .slice(0, 16)
+  const dir = join(cacheDir, 'build', `${kind}-${entry.id.replace(/[^\w.-]/g, '_')}-${key}`)
+  const pending = inFlight.get(dir)
+  if (pending) return pending as Promise<{ dir: string; value: Meta }>
+  const task = (async () => {
+    const metaPath = join(dir, META_FILE)
+    if (existsSync(metaPath))
+      return { dir, value: JSON.parse(await readFile(metaPath, 'utf8')) as Meta }
+    const work = `${dir}.tmp-${process.pid}-${Date.now()}`
+    const src = join(work, 'src')
+    const out = join(work, 'out')
+    try {
+      log(`building ${kind} ${entry.id} @ ${commit.slice(0, 8)}`)
+      await mkdir(src, { recursive: true })
+      await mkdir(out, { recursive: true })
+      await $`git -C ${repoDir(cacheDir, entry)} archive --format=tar ${commit} | tar -x -C ${src}`.quiet()
+      const value = { commit, ...(await build(src, out, work, commit)) } as Meta
+      await writeFile(join(out, META_FILE), `${JSON.stringify(value, null, 2)}\n`)
+      try {
+        await rename(out, dir)
+      } catch (error) {
+        if (!existsSync(metaPath)) throw error
+      }
+      log(`built ${relative(cacheDir, dir)}`)
+      return { dir, value: JSON.parse(await readFile(metaPath, 'utf8')) as Meta }
+    } finally {
+      await rm(work, { recursive: true, force: true })
+    }
+  })()
+  inFlight.set(dir, task)
+  try {
+    return await task
+  } finally {
+    inFlight.delete(dir)
+  }
+}
+
+function repoDir(cacheDir: string, entry: SourceEntry): string {
+  return join(cacheDir, 'upstream', `${entry.repo.id}.git`)
+}
+
+function refSpec(ref: GitRef): { local: string; fetch: string } {
+  if ('branch' in ref)
+    return {
+      local: `refs/remotes/origin/${ref.branch}`,
+      fetch: `+refs/heads/${ref.branch}:refs/remotes/origin/${ref.branch}`,
+    }
+  if ('tag' in ref)
+    return { local: `refs/tags/${ref.tag}`, fetch: `+refs/tags/${ref.tag}:refs/tags/${ref.tag}` }
+  return { local: ref.commit, fetch: ref.commit }
+}
+
+function resolveCommit(entry: SourceEntry, cacheDir: string, refresh: boolean): Promise<string> {
+  const dir = repoDir(cacheDir, entry)
+  const previous = repoQueues.get(dir) ?? Promise.resolve()
+  const resolve = async () => {
+    if (!existsSync(join(dir, 'HEAD'))) {
+      await mkdir(dir, { recursive: true })
+      await run(['git', 'init', '--bare', '-q', dir])
+      await run(['git', '-C', dir, 'remote', 'add', 'origin', entry.repo.url])
+    }
+    const { local, fetch } = refSpec(entry.ref)
+    const verify = () =>
+      $`git -C ${dir} rev-parse --verify -q ${`${local}^{commit}`}`.quiet().nothrow()
+    let resolved = refresh ? null : await verify()
+    if (!resolved || resolved.exitCode !== 0) {
+      await run(['git', '-C', dir, 'fetch', '-q', '--depth', '1', 'origin', fetch])
+      resolved = await verify()
+    }
+    if (resolved.exitCode !== 0) throw new Error(`${entry.repo.url}: cannot resolve ${local}`)
+    return resolved.stdout.toString().trim()
+  }
+  const next = previous.then(resolve, resolve)
+  repoQueues.set(dir, next)
+  return next
+}
+
+function recipe(): Promise<string> {
+  recipeHash ??= (async () => {
+    const hash = createHash('sha256')
+    const shimFiles = (await readdir(SHIM_DIR, { recursive: true, withFileTypes: true }))
+      .filter((file) => file.isFile())
+      .map((file) => join(file.parentPath, file.name))
+    const files = [...RECIPE_FILES.map((file) => join(import.meta.dir, file)), ...shimFiles].sort()
+    for (const file of files) {
+      hash.update(`${relative(import.meta.dir, file)}\0`)
+      hash.update(await readFile(file))
+    }
+    hash.update((await $`clang --version`.quiet().text()).split('\n')[0])
+    return hash.digest('hex')
+  })()
+  return recipeHash
+}
+
+async function compileAll(
+  units: { source: string; flags: string[] }[],
+  objDir: string,
+): Promise<string[]> {
+  const objects = units.map(({ source }, index) =>
+    join(objDir, `${index}-${basename(source, '.c')}.o`),
+  )
+  let next = 0
+  const worker = async () => {
+    while (next < units.length) {
+      const index = next++
+      const { source, flags } = units[index]
+      await run(['clang', '-c', ...flags, source, '-o', objects[index]])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(availableParallelism(), units.length) }, worker))
+  return objects
+}
+
+async function run(command: string[]): Promise<void> {
+  const proc = Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe' })
+  const [stdout, stderr, exitCode] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ])
+  if (exitCode !== 0)
+    throw new Error(`${command.slice(0, 3).join(' ')} failed (${exitCode}):\n${stderr || stdout}`)
+}
+
+async function cFiles(dir: string): Promise<string[]> {
+  if (!existsSync(dir)) return []
+  return (await readdir(dir))
+    .filter((file) => file.endsWith('.c'))
+    .sort()
+    .map((file) => join(dir, file))
+}
+
+function extractLibGetCfg(source: string): string {
+  const lines = source.split('\n')
+  const out: string[] = []
+  let inside = false
+  for (const line of lines) {
+    if (/^static (float|int) lib_get_cfg_(float|int)\(CFG_PARAM p\) \{/.test(line)) inside = true
+    if (!inside) continue
+    out.push(line)
+    if (line.startsWith('}')) {
+      inside = false
+      out.push('')
+    }
+  }
+  if (out.length === 0) throw new Error('lib_get_cfg_* not found in lispif_c_lib.c')
+  return out.join('\n')
+}
+
+function defineNumber(header: string, name: string): number {
+  const match = header.match(new RegExp(`#define\\s+${name}\\s+(\\d+)`))
+  if (!match) throw new Error(`${name} not defined`)
+  return Number.parseInt(match[1], 10)
+}

@@ -157,23 +157,7 @@ export function parseFwVersion(payload: Uint8Array): string | null {
   let end = 3
   while (end < payload.length && payload[end] !== 0) end++
   const hwName = end > 3 ? new TextDecoder().decode(payload.subarray(3, end)) : null
-  let offset = end + 1 + 15
-  const customConfigs: string[] = []
-  if (offset < payload.length) {
-    const count = payload[offset++]
-    for (let i = 0; i < count; i++) {
-      const start = offset
-      while (offset < payload.length && payload[offset] !== 0) offset++
-      if (offset > start)
-        customConfigs.push(new TextDecoder().decode(payload.subarray(start, offset)))
-      offset++
-    }
-  }
-  return [
-    `FW ${major}.${String(minor).padStart(2, '0')}`,
-    ...(hwName ? [hwName] : []),
-    ...(customConfigs.length ? [customConfigs.join(', ')] : []),
-  ].join(' · ')
+  return [`FW ${major}.${String(minor).padStart(2, '0')}`, ...(hwName ? [hwName] : [])].join(' · ')
 }
 
 function fixedString(payload: Uint8Array, offset: number, length: number): string {

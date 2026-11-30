@@ -159,3 +159,31 @@ bun run virtual:cli wait link=linked --timeout 30s && bun run virtual:cli traffi
 
 `bun test scripts/virtual-board` covers frame reassembly, link refusal and range, CAN-wrapped
 telemetry, each config-write mode, and the ride model's heat, switch-fault, cell-sag, reset and IMU bump behavior.
+
+## Firmware emulator
+
+`scripts/virtual-board/firmware/` runs real `vedderb/bldc` and `lukash/refloat` C on the Mac, so a
+board answers with the bytes a given firmware and Refloat release would send. The Virtual Board
+server does not use it yet; it still serves fixture bytes.
+
+- `manifest.ts` lists the firmware branches (`6.02`, `6.05`, `6.06`, `7.00`) and Refloat tags
+  (`1.2.3`, `1.3.1`). A public vendor fork is one more entry with its own `UpstreamRepo`.
+- `builder.ts` keeps one shallow bare clone per upstream in `.cache/virtual-fw/upstream/`, exports
+  each commit with `git archive`, and compiles `libvfw.dylib` (bldc config code plus the `shim/`
+  `VESC_IF`) and `libpkg.dylib` (the package) into `.cache/virtual-fw/build/`. Each output is keyed
+  by the upstream commit, the shim and generator sources, and the clang version; a cache hit skips
+  the build. Branch refs fetch once; pass `refresh: true` to follow a moved branch. macOS only.
+- `worker.ts` runs each pair in its own Bun subprocess and talks to it over IPC. A package calling
+  a `VESC_IF` slot the shim does not implement aborts with `unimplemented VESC_IF-><name>`; that
+  kills the worker, rejects its pending calls with `FirmwareCrashedError`, and leaves the host
+  running. Separate processes also keep two boards on the same firmware from sharing C globals.
+- The shim answers `FW_VERSION`, `GET_MCCONF`, `GET_VALUES_SETUP(_SELECTIVE)` and the custom
+  config commands itself and hands `CUSTOM_APP_DATA` to the package, which answers INFO, ALLDATA
+  (including fault mode `69` while the `fault` input is set), lights, `REMOTE` and `RC_MOVE` with
+  its own code. Unknown ids, such as the legacy lights id on Refloat 1.2+, get no reply, as on a
+  board. bldc acks every `SET_CUSTOM_CONFIG`, even one `confparser` rejects for a bad signature;
+  read the config back to see whether a write applied.
+
+`VIRTUAL_FW=1 bun test scripts/virtual-board/firmware` builds every manifest pair and checks each
+against these commands, plus the crash and state isolation. The first run clones and builds (about
+15 s); without `VIRTUAL_FW=1` the suite skips, so the hook and CI never touch the network.
