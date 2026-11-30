@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import androidx.annotation.AnyThread
+import androidx.annotation.MainThread
 import expo.modules.vescapecore.connection.BoardSessionController
 import expo.modules.vescapecore.connection.BoardTransport
 import expo.modules.vescapecore.connection.BoardTransportDetector
@@ -23,6 +25,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowPausedLooper
 import java.time.Duration
 import java.util.UUID
@@ -112,20 +115,25 @@ internal class SessionEvents {
     private val events = CopyOnWriteArrayList<Event>()
     private val main = Handler(Looper.getMainLooper())
 
+    @get:AnyThread
     val mark: Int get() = events.size
 
+    @AnyThread
     fun record(name: String, body: Map<String, Any?>) {
         events += Event(name, body)
         wake()
     }
 
+    @AnyThread
     fun wake() {
         main.post {}
     }
 
+    @AnyThread
     fun since(mark: Int, name: String): List<Map<String, Any?>> =
         events.drop(mark).filter { it.name == name }.map { it.body }
 
+    @MainThread
     fun until(label: String, timeoutMs: Long = 30_000, condition: () -> Boolean) {
         val looper = shadowOf(Looper.getMainLooper()) as ShadowPausedLooper
         val deadlineNs = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
@@ -143,6 +151,7 @@ internal class SessionEvents {
         }
     }
 
+    @MainThread
     fun <T : Any> await(label: String, timeoutMs: Long = 30_000, produce: () -> T?): T {
         var value: T? = null
         until(label, timeoutMs) {
@@ -152,6 +161,7 @@ internal class SessionEvents {
         return value!!
     }
 
+    @MainThread
     fun <T : Any> call(
         label: String,
         timeoutMs: Long = 60_000,
@@ -179,10 +189,12 @@ internal class SessionEvents {
 /**
  * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `CoreSession`
  */
+@MainThread
 internal class CoreSession private constructor(
-    private val service: CoreForegroundService,
+    private val serviceController: ServiceController<CoreForegroundService>,
     val events: SessionEvents,
 ) {
+    private val service: CoreForegroundService get() = serviceController.get()
     val controller: BoardSessionController get() = service.controller
     val context: Context get() = service.applicationContext
 
@@ -244,9 +256,13 @@ internal class CoreSession private constructor(
     }
 
     fun stop() {
-        requestStop()
-        CoreForegroundService.emitEvent = null
-        CoreForegroundService.liveStateChanged = null
+        try {
+            requestStop()
+        } finally {
+            CoreForegroundService.emitEvent = null
+            CoreForegroundService.liveStateChanged = null
+            serviceController.destroy()
+        }
     }
 
     private fun requestStop() {
@@ -256,11 +272,12 @@ internal class CoreSession private constructor(
     }
 
     companion object {
+        @MainThread
         fun start(): CoreSession {
             val events = SessionEvents()
             CoreForegroundService.emitEvent = events::record
-            val service = Robolectric.buildService(CoreForegroundService::class.java).create().get()
-            return CoreSession(service, events).also { session ->
+            val serviceController = Robolectric.buildService(CoreForegroundService::class.java).create()
+            return CoreSession(serviceController, events).also { session ->
                 CoreForegroundService.liveStateChanged = session::recordPhase
             }
         }
@@ -294,6 +311,7 @@ internal object CoreIntegration {
     /**
      * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `pair`
      */
+    @MainThread
     fun pair(context: Context, name: String, bleId: String, events: SessionEvents): String =
         registerBoard(context, name, bleId, probe(context, bleId, events))
 
@@ -303,6 +321,7 @@ internal object CoreIntegration {
     /**
      * @parity /modules/vescape-core/ios/integration/CoreIntegrationHarness.swift `probe`
      */
+    @MainThread
     fun probe(context: Context, bleId: String, events: SessionEvents): TransportDetection.Candidate {
         val handler = Handler(Looper.getMainLooper())
         var outcome: Result<TransportDetection.Result>? = null

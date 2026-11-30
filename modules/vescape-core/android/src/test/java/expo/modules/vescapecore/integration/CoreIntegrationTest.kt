@@ -17,6 +17,7 @@ import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.warnings.BoardWarningKind
 import expo.modules.vescapecore.warnings.BoardWarningRegistry
+import expo.modules.vescapecore.warnings.CellSpreadDetector
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -211,7 +212,10 @@ class CoreIntegrationTest {
         }
         check(mismatch.code == "CONFIG_SCHEMA_MISMATCH") { "Stale schema write failed with ${mismatch.code}" }
         hub.command(board.boardId, "write ack-not-applied")
-        expectFailure("a write the board did not apply") { apply(session, appBoardId, mapOf("kp" to kp0 + 0.75)) }
+        val unapplied = expectFailure("a write the board did not apply") {
+            apply(session, appBoardId, mapOf("kp" to kp0 + 0.75))
+        }
+        check(unapplied.code == "CONFIG_VERIFY_FAILED") { "Unapplied write failed with ${unapplied.code}" }
         hub.command(board.boardId, "write ack")
         val kpAfterIgnoredWrite = kp(refresh(session))
         check(abs(kpAfterIgnoredWrite - kp1) < 0.001) { "Unapplied write changed kp to $kpAfterIgnoredWrite" }
@@ -330,7 +334,9 @@ class CoreIntegrationTest {
         hub.command(board.boardId, "cell 3 300mv")
         hub.command(board.boardId, "ride 10")
         session.events.await("a BMS frame with a weak cell") {
-            session.events.since(cellMark, "onBms").lastOrNull { cellSpread(it) > 0.25 }
+            session.events.since(cellMark, "onBms").lastOrNull {
+                (cellSpread(it) ?: 0.0) > CellSpreadDetector.WARN_THRESHOLD_V
+            }
         }
         session.events.until("a cell spread warning", 45_000) {
             runBlocking { warnings.warningsForBoard(appBoardId) }.any { it.kind == BoardWarningKind.CELL_SPREAD.wire }
@@ -340,10 +346,14 @@ class CoreIntegrationTest {
         session.disconnect()
         val mark = session.events.mark
         session.connect(connectConfig)
-        session.events.await("a healthy BMS frame") { session.events.since(mark, "onBms").lastOrNull() }
+        session.events.await("a healthy BMS frame") {
+            session.events.since(mark, "onBms").lastOrNull { bms ->
+                cellSpread(bms)?.let { it < CellSpreadDetector.WARN_THRESHOLD_V } == true
+            }
+        }
         session.disconnect()
-        check(runBlocking { warnings.warningsForBoard(appBoardId) }.isEmpty()) {
-            "Cell spread warning did not clear after a healthy session"
+        session.events.until("the cell spread warning to clear") {
+            runBlocking { warnings.warningsForBoard(appBoardId) }.none { it.kind == BoardWarningKind.CELL_SPREAD.wire }
         }
     }
 
@@ -409,9 +419,10 @@ class CoreIntegrationTest {
     private fun firedAlerts(tick: Map<String, Any?>): List<String> =
         (tick["firedAlerts"] as? List<*>).orEmpty().mapNotNull { (it as? Map<*, *>)?.get("ruleId") as? String }
 
-    private fun cellSpread(bms: Map<String, Any?>): Double {
+    private fun cellSpread(bms: Map<String, Any?>): Double? {
         val cells = (bms["cellVoltages"] as? List<*>).orEmpty().mapNotNull { (it as? Number)?.toDouble() }
-        return (cells.maxOrNull() ?: 0.0) - (cells.minOrNull() ?: 0.0)
+        if (cells.size < 2) return null
+        return cells.max() - cells.min()
     }
 
     private fun kp(values: Map<*, *>): Double = checkNotNull((values["kp"] as? Number)?.toDouble()) { "Board config has no kp" }

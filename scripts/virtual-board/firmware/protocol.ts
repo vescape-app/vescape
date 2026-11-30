@@ -4,15 +4,19 @@ import { join } from 'node:path'
 
 import {
   ANDROID_DIR,
+  Cancelled,
   ROOT,
   elapsedSeconds,
+  hubSetup,
+  hubSetupTimeoutMs,
   requireNativeTestHost,
   resultCell,
   resultSeconds,
   runNativeTests,
+  runSuite,
+  startTestHub,
   timeoutFromEnv,
 } from '../native-tests.ts'
-import { startServer } from '../server.ts'
 import { LUKASH_REFLOAT, VEDDERB_BLDC, manifestPairs } from './manifest.ts'
 
 const PITCH_DEG = 2.5
@@ -50,17 +54,11 @@ async function run(): Promise<void> {
   const pairs = manifestPairs()
   if (pairs.length === 0) throw new Error('The firmware manifest contains no firmware pairs')
   const timeoutMs = timeoutFromEnv('FW_PROTOCOL_TEST_TIMEOUT_MS', DEFAULT_TEST_TIMEOUT_MS)
+  const setupTimeoutMs = hubSetupTimeoutMs()
   const startedAtMs = performance.now()
   const scratch = await mkdtemp(join(tmpdir(), 'vescape-fw-protocol-'))
   try {
-    const { server, hub, stop } = await startServer({
-      port: 0,
-      lan: false,
-      recording: 'replay-thor301',
-      seed: 1,
-      initial: null,
-      log: () => {},
-    })
+    const { server, hub, stop } = await startTestHub(setupTimeoutMs)
     const results = pairs.map(({ firmware, pkg }) => ({
       VESC: firmware.id,
       Refloat: pkg.id,
@@ -76,14 +74,25 @@ async function run(): Promise<void> {
         try {
           for (const [index, { firmware, pkg }] of pairs.entries()) {
             try {
-              const board = await hub.create({ vesc: firmware.id, refloat: pkg.id, powered: false })
-              boardIds.push(board.id)
-              board.ride.overrides.pitchDeg = PITCH_DEG
-              board.faults.fragmentBytes = 64
-              await hub.power(board, true)
-              const prime = board.backend.tick(TELEMETRY_PRIME_MS)
-              if (!prime) throw new Error('Could not prime firmware telemetry')
-              await prime
+              const board = await hubSetup(
+                `${name} ${firmware.id} × ${pkg.id}`,
+                setupTimeoutMs,
+                (async () => {
+                  const created = await hub.create({
+                    vesc: firmware.id,
+                    refloat: pkg.id,
+                    powered: false,
+                  })
+                  boardIds.push(created.id)
+                  created.ride.overrides.pitchDeg = PITCH_DEG
+                  created.faults.fragmentBytes = 64
+                  await hub.power(created, true)
+                  const prime = created.backend.tick(TELEMETRY_PRIME_MS)
+                  if (!prime) throw new Error('Could not prime firmware telemetry')
+                  await prime
+                  return created
+                })(),
+              )
               const socketUrl = new URL('/board', server.url)
               socketUrl.protocol = 'ws:'
               socketUrl.searchParams.set('id', board.id)
@@ -98,6 +107,7 @@ async function run(): Promise<void> {
                 resultPath: join(scratch, `${name}-${index}`),
               })
             } catch (error) {
+              if (error instanceof Cancelled) throw error
               failed = true
               results[index]![name] = 'FAIL (Hub setup)'
               console.error(`${name} ${firmware.id} × ${pkg.id}:`, error)
@@ -136,4 +146,4 @@ async function run(): Promise<void> {
   }
 }
 
-if (import.meta.main) await run()
+if (import.meta.main) await runSuite(run)

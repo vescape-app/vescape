@@ -13,7 +13,13 @@ final class CoreIntegrationTests: XCTestCase {
     }
     let cases = try JSONDecoder().decode([CoreIntegrationCase].self, from: Data(input.utf8))
     try TestFailure.check(!cases.isEmpty, "No boards configured")
+    let priorOverrideUrl = VirtualBoards.settings().overrideUrl
+    try CoreIntegration.removeDatabase()
     _ = VirtualBoards.setOverrideUrl(cases[0].hubUrl.absoluteString)
+    defer {
+      _ = VirtualBoards.setOverrideUrl(priorOverrideUrl)
+      XCTAssertNoThrow(try CoreIntegration.removeDatabase())
+    }
     for board in cases {
       let hub = HubControl(hubUrl: board.hubUrl)
       for (name, scenario) in Self.scenarios {
@@ -172,9 +178,10 @@ final class CoreIntegrationTests: XCTestCase {
     }
     try TestFailure.check(mismatch.code == "CONFIG_SCHEMA_MISMATCH", "Stale schema write failed with \(mismatch.code)")
     try await hub.command(board.boardId, "write ack-not-applied")
-    _ = try await expectFailure("a write the board did not apply") {
+    let unapplied = try await expectFailure("a write the board did not apply") {
       try await apply(session, appBoardId, ["kp": kp0 + 0.75])
     }
+    try TestFailure.check(unapplied.code == "CONFIG_VERIFY_FAILED", "Unapplied write failed with \(unapplied.code)")
     try await hub.command(board.boardId, "write ack")
     let kpAfterIgnoredWrite = try kp(try await refresh(session))
     try TestFailure.check(abs(kpAfterIgnoredWrite - kp1) < 0.001, "Unapplied write changed kp to \(kpAfterIgnoredWrite)")
@@ -282,7 +289,7 @@ final class CoreIntegrationTests: XCTestCase {
     try await hub.command(board.boardId, "cell 3 300mv")
     try await hub.command(board.boardId, "ride 10")
     _ = try await session.events.await("a BMS frame with a weak cell") {
-      session.events.since(cellMark, "onBms").last { cellSpread($0) > 0.25 }
+      session.events.since(cellMark, "onBms").last { (cellSpread($0) ?? 0) > CellSpreadDetector.warnThresholdV }
     }
     try await session.events.until("a cell spread warning", within: .seconds(45)) {
       try BoardWarningRegistry.shared.warningsForBoard(appBoardId).contains { $0.kind == BoardWarningKind.cellSpread.rawValue }
@@ -292,12 +299,13 @@ final class CoreIntegrationTests: XCTestCase {
     try await session.disconnect()
     let mark = session.events.mark
     try await session.connect(connectConfig)
-    _ = try await session.events.await("a healthy BMS frame") { session.events.since(mark, "onBms").last }
+    _ = try await session.events.await("a healthy BMS frame") {
+      session.events.since(mark, "onBms").last { cellSpread($0).map { $0 < CellSpreadDetector.warnThresholdV } == true }
+    }
     try await session.disconnect()
-    try TestFailure.check(
-      try BoardWarningRegistry.shared.warningsForBoard(appBoardId).isEmpty,
-      "Cell spread warning did not clear after a healthy session"
-    )
+    try await session.events.until("the cell spread warning to clear") {
+      try !BoardWarningRegistry.shared.warningsForBoard(appBoardId).contains { $0.kind == BoardWarningKind.cellSpread.rawValue }
+    }
   }
 
   private static func waitForDevice(_ session: CoreSession, _ event: String, _ id: String, after mark: Int) async throws {
@@ -368,9 +376,9 @@ final class CoreIntegrationTests: XCTestCase {
     ((tick["firedAlerts"] ?? nil) as? [[String: Any?]] ?? []).compactMap { ($0["ruleId"] ?? nil) as? String }
   }
 
-  private static func cellSpread(_ bms: [String: Any?]) -> Double {
+  private static func cellSpread(_ bms: [String: Any?]) -> Double? {
     let cells = ((bms["cellVoltages"] ?? nil) as? [Any] ?? []).compactMap { ($0 as? NSNumber)?.doubleValue }
-    guard let low = cells.min(), let high = cells.max() else { return 0 }
+    guard cells.count >= 2, let low = cells.min(), let high = cells.max() else { return nil }
     return high - low
   }
 
@@ -378,7 +386,6 @@ final class CoreIntegrationTests: XCTestCase {
     guard let kp = (values["kp"] as? NSNumber)?.doubleValue else { throw TestFailure("Board config has no kp") }
     return kp
   }
-
 
   private static func value(_ body: [String: Any?], _ key: String) -> Double {
     CoreIntegration.number(body, key) ?? -.infinity

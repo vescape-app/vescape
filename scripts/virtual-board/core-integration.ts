@@ -4,15 +4,19 @@ import { join } from 'node:path'
 
 import {
   ANDROID_DIR,
+  Cancelled,
   ROOT,
   elapsedSeconds,
+  hubSetup,
+  hubSetupTimeoutMs,
   requireNativeTestHost,
   resultCell,
   resultSeconds,
   runNativeTests,
+  runSuite,
+  startTestHub,
   timeoutFromEnv,
 } from './native-tests.ts'
-import { startServer } from './server.ts'
 
 const VESC = '6.05'
 const REFLOAT_VERSIONS = ['1.2.3', '1.3.1'] as const
@@ -53,17 +57,11 @@ async function run(): Promise<void> {
   if (selected.length === 0) throw new Error('Pick ios or android, or no argument for both')
   await requireNativeTestHost('Core integration tests')
   const timeoutMs = timeoutFromEnv('CORE_INTEGRATION_TEST_TIMEOUT_MS', DEFAULT_TEST_TIMEOUT_MS)
+  const setupTimeoutMs = hubSetupTimeoutMs()
   const startedAtMs = performance.now()
   const scratch = await mkdtemp(join(tmpdir(), 'vescape-core-integration-'))
   try {
-    const { server, hub, stop } = await startServer({
-      port: 0,
-      lan: false,
-      recording: 'replay-thor301',
-      seed: 1,
-      initial: null,
-      log: () => {},
-    })
+    const { server, hub, stop } = await startTestHub(setupTimeoutMs)
     const hubUrl = new URL(server.url).origin
     const results = REFLOAT_VERSIONS.flatMap((refloat) =>
       SCENARIOS.map((scenario) => ({
@@ -83,16 +81,20 @@ async function run(): Promise<void> {
           for (const [index, refloat] of REFLOAT_VERSIONS.entries()) {
             const label = `${VESC} × ${refloat}`
             try {
-              const [primary, spare] = await Promise.all(
-                [`${label} primary`, `${label} spare`].map(async (boardName) => {
-                  const board = await hub.create({
-                    name: `${name} ${boardName}`,
-                    vesc: VESC,
-                    refloat: `refloat-${refloat}`,
-                  })
-                  boardIds.push(board.id)
-                  return board
-                }),
+              const [primary, spare] = await hubSetup(
+                `${name} ${label}`,
+                setupTimeoutMs,
+                Promise.all(
+                  [`${label} primary`, `${label} spare`].map(async (boardName) => {
+                    const board = await hub.create({
+                      name: `${name} ${boardName}`,
+                      vesc: VESC,
+                      refloat: `refloat-${refloat}`,
+                    })
+                    boardIds.push(board.id)
+                    return board
+                  }),
+                ),
               )
               cases.push({
                 index,
@@ -110,6 +112,7 @@ async function run(): Promise<void> {
                 ),
               })
             } catch (error) {
+              if (error instanceof Cancelled) throw error
               failed = true
               for (const row of results.filter((row) => row.Board === label)) {
                 row[name] = 'FAIL (Hub setup)'
@@ -153,4 +156,4 @@ async function run(): Promise<void> {
   }
 }
 
-if (import.meta.main) await run()
+if (import.meta.main) await runSuite(run)

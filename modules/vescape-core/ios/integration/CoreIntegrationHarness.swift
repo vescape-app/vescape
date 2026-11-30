@@ -88,6 +88,7 @@ final class SessionEvents {
 
   private(set) var events: [Event] = []
   private var waiters: [CheckedContinuation<Void, Never>] = []
+  private var revision = 0
 
   var mark: Int { events.count }
 
@@ -97,6 +98,7 @@ final class SessionEvents {
   }
 
   func wake() {
+    revision += 1
     let resumed = waiters
     waiters = []
     resumed.forEach { $0.resume() }
@@ -121,9 +123,11 @@ final class SessionEvents {
       self?.wake()
     }
     defer { timer.cancel() }
-    while try await !condition() {
+    while true {
+      let seen = revision
+      if try await condition() { return }
       guard ContinuousClock.now < deadline else { throw TestFailure("Timed out waiting for \(label)") }
-      await withCheckedContinuation { waiters.append($0) }
+      if revision == seen { await withCheckedContinuation { waiters.append($0) } }
     }
   }
 
@@ -311,6 +315,13 @@ enum CoreIntegration {
       throw TestFailure("Board Probe found no direct link: \(result.candidates)")
     }
     return candidate
+  }
+
+  static func removeDatabase() throws {
+    guard let url = VescapeDatabase.databaseURL else { throw TestFailure("No database location") }
+    for path in [url.path, url.path + "-wal", url.path + "-shm"] where FileManager.default.fileExists(atPath: path) {
+      try FileManager.default.removeItem(atPath: path)
+    }
   }
 
   static func number(_ body: [String: Any?], _ key: String) -> Double? {

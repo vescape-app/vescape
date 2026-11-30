@@ -315,7 +315,11 @@ VESC 6.02, 6.05, 6.06 and 7.00 × Refloat 1.2.3 and 1.3.1. The first run can fet
 upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gradle runs the
 Kotlin suite on the JVM. Each pair has a 15 s test deadline. Each native test command
 has a 15 min timeout, configurable in milliseconds with `FW_PROTOCOL_TEST_TIMEOUT_MS`.
-The native suites skip these cases during regular unit test runs.
+Starting the Hub and setting up each pair, including a cold firmware build, have a separate 5 min
+timeout, configurable in milliseconds with `VIRTUAL_HUB_SETUP_TIMEOUT_MS`. Ctrl-C or SIGTERM
+interrupts the native test command, then removes the Hub boards, stops the Hub and deletes the
+result files; a second signal exits at once. The native suites skip these cases during regular unit
+test runs.
 
 `bun test scripts/virtual-board` runs the regular framing, Hub, fault and ride-model tests with
 fixtures and fake workers. For the lower-level real firmware worker and isolation tests, run
@@ -348,12 +352,15 @@ config.
 | `alerts`    | a speed alert fires, re-arms and fires again; a cell spread Board Warning fires and clears after a healthy session |
 
 iOS runs the `VescapeCore-Package` scheme with `xcodebuild` on the iOS Simulator, because the core
-links UIKit and ActivityKit. Set `IOS_TEST_DESTINATION` to pick another simulator. Android runs
-under Robolectric with real Room SQLite. The bundled SQLite native library is extracted for the
-host JVM. The whole run has a 30 min timeout per platform, configurable in milliseconds with
-`CORE_INTEGRATION_TEST_TIMEOUT_MS`. Each suite writes one result file per scenario. The summary
-shows each platform's result and timing for every board and scenario. The native suites skip these
-cases during regular unit test runs.
+links UIKit and ActivityKit. Set `IOS_TEST_DESTINATION` to pick another simulator. The Swift suite
+deletes the test container's database before and after the run and restores the Virtual Hub URL
+override it replaces. Android runs under Robolectric with real Room SQLite in a fresh sandbox, and
+destroys each scenario's service. Gradle extracts the bundled SQLite native library for the host
+JVM only when `VESCAPE_CORE_INTEGRATION_CASES` is set; otherwise it excludes the integration
+package, so regular unit test runs never start its Robolectric sandbox. The whole run has a 30 min
+timeout per platform, configurable in milliseconds with `CORE_INTEGRATION_TEST_TIMEOUT_MS`. Hub
+setup and cancellation work as in the firmware protocol tests. Each suite writes one result file per
+scenario. The summary shows each platform's result and timing for every board and scenario.
 
 The firmware protocol tests check codecs across the firmware matrix. These tests check what the
 core does with a board, on two board versions. The Maestro `bun run e2e` flows check the app UI.

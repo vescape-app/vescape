@@ -16,6 +16,9 @@ def safeExtGet(prop, fallback) {
   rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
 }
 
+def coreIntegrationCases = providers.environmentVariable("VESCAPE_CORE_INTEGRATION_CASES").orElse("")
+def coreIntegrationEnabled = !coreIntegrationCases.get().isBlank()
+
 android {
   compileSdkVersion safeExtGet("compileSdkVersion", 35)
 
@@ -55,7 +58,7 @@ android {
   }
 
   testOptions {
-    unitTests.includeAndroidResources = true
+    unitTests.includeAndroidResources = coreIntegrationEnabled
   }
 }
 
@@ -107,9 +110,13 @@ def syncSqliteHostNatives = tasks.register("syncSqliteHostNatives", Sync) {
 }
 
 tasks.withType(Test).configureEach {
-  dependsOn syncSqliteHostNatives
   inputs.property("firmwareProtocolCases", providers.environmentVariable("VESCAPE_FW_PROTOCOL_CASES").orElse(""))
-  inputs.property("coreIntegrationCases", providers.environmentVariable("VESCAPE_CORE_INTEGRATION_CASES").orElse(""))
-  systemProperty "androidx.sqlite.driver.bundled.path", sqliteHostNativesDir.get().asFile.absolutePath
-  systemProperty "androidx.sqlite.driver.bundled.name", sqliteHostLibrary
+  inputs.property("coreIntegrationCases", coreIntegrationCases)
+  if (coreIntegrationEnabled) {
+    dependsOn syncSqliteHostNatives
+    systemProperty "androidx.sqlite.driver.bundled.path", sqliteHostNativesDir.get().asFile.absolutePath
+    systemProperty "androidx.sqlite.driver.bundled.name", sqliteHostLibrary
+  } else {
+    exclude "**/integration/**"
+  }
 }
