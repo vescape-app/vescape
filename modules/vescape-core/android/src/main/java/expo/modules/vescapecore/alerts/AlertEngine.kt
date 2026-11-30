@@ -561,27 +561,19 @@ internal class AlertFeedback(
     }
 
     /**
-     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `boardConnected`
+     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `boardLinkCue`
      */
-    fun boardConnected(playCue: Boolean) {
+    fun boardLinkCue(cue: BoardLinkCue, playCue: Boolean) {
         if (android.os.Looper.myLooper() != handler.looper) {
-            handler.post { boardConnected(playCue) }
+            handler.post { boardLinkCue(cue, playCue) }
             return
         }
-        announcements.connected(SystemClock.uptimeMillis())
-        if (playCue) playAppCue("on")
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `boardDisconnected`
-     */
-    fun boardDisconnected(playCue: Boolean) {
-        if (android.os.Looper.myLooper() != handler.looper) {
-            handler.post { boardDisconnected(playCue) }
-            return
+        when (cue) {
+            BoardLinkCue.ON -> announcements.connected(SystemClock.uptimeMillis())
+            BoardLinkCue.OFF -> clearAnnouncements()
+            BoardLinkCue.READY -> Unit
         }
-        clearAnnouncements()
-        if (playCue) playAppCue("off")
+        if (playCue) playAppCue(cue.appCue)
     }
 
     /**

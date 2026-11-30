@@ -107,6 +107,12 @@
         "start": ["Board disconnected.", "Lost the board."]
       }
     },
+    "boardConnection.ready": {
+      "start": ["Ready to ride."],
+      "full": {
+        "start": ["Ready to ride.", "All set. You're good to go.", "Board's ready. Good to go."]
+      }
+    },
     "system.error": {
       "start": ["Something went wrong."],
       "full": {

@@ -139,6 +139,16 @@
         "start": ["Warning. Board link lost.", "Warning. Board signal lost."]
       }
     },
+    "boardConnection.ready": {
+      "start": ["Board link confirmed."],
+      "full": {
+        "start": [
+          "Board link confirmed. You are cleared to ride.",
+          "Link verified. Proceed.",
+          "All systems green. You are good to go."
+        ]
+      }
+    },
     "system.error": {
       "start": ["Warning. System fault."],
       "full": {

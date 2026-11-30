@@ -34,11 +34,12 @@ required slot when the pack leaves theirs out:
 | New Public Ride    | `cue.groupRide.created` | positive  |
 | Joined Public Ride | `cue.groupRide.joined`  | positive  |
 
-The other app cues have no slot and always play a fixed severity sound: Error ⇒ critical, Rider
-joined ⇒ info, Rider left ⇒ warning, Public Ride lost ⇒ warning, Public Ride restored ⇒ positive.
-Their voice lines are unchanged and still speak at Voice detail Full. The app never plays Ride end:
-the ride dropout grace expiring is not a reliable ride end (a failed connect or a parked board
-losing its link expires it too), so its sound and voice lines stay in the packs unused.
+The other app cues have no slot and always play a fixed severity sound: Ready ⇒ positive, Error ⇒
+critical, Rider joined ⇒ info, Rider left ⇒ warning, Public Ride lost ⇒ warning, Public Ride
+restored ⇒ positive. Their voice lines are unchanged and still speak at Voice detail Full. The app
+never plays Ride end: the ride dropout grace expiring is not a reliable ride end (a failed connect
+or a parked board losing its link expires it too), so its sound and voice lines stay in the packs
+unused.
 
 ### My sounds and overrides
 
@@ -86,18 +87,17 @@ Speech comes from a second app-wide choice next to Sound effects:
   names (HEV → Radio; Arc, Pulse → Nova); Settings shows that voice as selected, with no
   separate Matching option. Picking an effects pack resets Voice to `matching`, so it always
   switches to that pack's voice. Picking a voice or voice detail previews it.
-- **Voice detail** (`voiceLevel`: `off`, `minimal`, `standard`, `full`; default `standard`) sets what
-  speaks and how much. Off plays effects only for presets. Minimal and Standard speak preset alerts:
-  Minimal the shortest wording ("Motor… 95 degrees"), Standard with severity ("Motor overheating…
-  95 degrees"). Full speaks Standard's lines with more variety and an occasional ending, and also
-  speaks app cues and Public Ride events:
-  the cue's effect, then its voice line (`on` → `boardConnection.connected`, `off` → `boardConnection.lost`, `error` →
-  `system.error`, `ride.end`, and each `groupRide.*` cue under its own key). Off, Minimal and
-  Standard play their effect only, except safety cues (Rider Signal `groupRide.signal.*` and Ride
-  Hazard `groupRide.hazard.*`): they speak at Minimal and Standard too, so a group hears who sent
-  what. Settings previews of a
-  pack's cues never speak. Custom rules
-  speak whatever the level, with its wording (Off reads as Standard).
+- - **Voice detail** (`voiceLevel`: `off`, `minimal`, `standard`, `full`; default `standard`) sets
+    what speaks and how much. Off plays effects only for presets. Minimal and Standard speak preset
+    alerts: Minimal the shortest wording ("Motor… 95 degrees"), Standard with severity ("Motor
+    overheating… 95 degrees"). Full speaks Standard's lines with more variety and an occasional
+    ending, and also speaks app cues and Public Ride events: the cue's effect, then its voice line
+    (`on` → `boardConnection.connected`, `off` → `boardConnection.lost`, `ready` →
+    `boardConnection.ready`, `error` → `system.error`, `ride.end`, and each `groupRide.*` cue under
+    its own key). Off, Minimal and Standard play their effect only, except safety cues (Rider Signal
+    `groupRide.signal.*` and Ride Hazard `groupRide.hazard.*`): they speak at Minimal and Standard
+    too, so a group hears who sent what. Settings previews of a pack's cues never speak. Custom rules
+    speak whatever the level, with its wording (Off reads as Standard).
 - **Public Ride cues**, all native from `GroupRideObserver`: `groupRide.created` (a new ride the
   rider created, or one within the 40 km nearby radius of the latest GPS position), `groupRide.joined` (the rider joined),
   `groupRide.riderJoined` (a Rider id not seen before in the joined ride), `groupRide.riderLeft`
@@ -115,8 +115,8 @@ Speech comes from a second app-wide choice next to Sound effects:
   ride ending clears them. A rejoin within the 15 s plays neither `lost` nor `restored`, a longer
   outage plays one `lost`, and the first roster after our own rejoin only catches up, so our
   reconnect never plays peer cues. Leaving, stopping, an online block or the ride ending cancels
-  a pending `lost`. The decisions live in `GroupRideCues` (`.kt`, `.swift`). All are gated by the
-  app sounds switch (`connectionSoundsEnabled`) except safety cues.
+  a pending `lost`. The decisions live in `GroupRideObserver` (`.kt`, `.swift`). All are gated by
+  the app sounds switch (`connectionSoundsEnabled`) except safety cues.
 - **Rider Signal cues** `groupRide.signal.<kind>` (`serious` ⇒ critical; `battery`,
   `tire`, `overheat`, `board`, `minor` ⇒ warning; `down`, `wait`, `break` ⇒ info) play when
   the relay first delivers another Rider's active signal. Repeated deliveries of the same
@@ -215,8 +215,8 @@ shared/alerts/packs/
   built-in packs fill every optional slot today.
   Effects packs never contain voice; `pack.json` names the matching voice pack.
 - **Voice keys**: `battery` (percent), `motorTemp`, `controllerTemp` (degrees), `speed`, `dutyCycle`
-  (number), `boardConnection.connected`,
-  `boardConnection.lost`, `system.error`, `groupRide.created|joined|riderJoined|riderLeft|lost|restored`,
+  (number), `boardConnection.connected`, `boardConnection.lost`, `boardConnection.ready`,
+  `system.error`, `groupRide.created|joined|riderJoined|riderLeft|lost|restored`,
   `groupRide.signal.board|battery|down|wait|help|ok|sent|cleared`,
   `ride.end`. Each key needs a
   generic line; `<key>.<severity>` lines are optional. A line has `start` (one fixed phrase in Radio
@@ -354,6 +354,36 @@ delay:
 - A sound starting 150 ms or more after its request (`ALERT_AUDIO_LATENCY_REPORT_MS`) records one
   `alert_audio_latency` Diagnostic Event (`sound`, `latency_ms`, `path`) per sound per session.
 
+### Board link cues
+
+Native decides which Board Link changes the rider hears (`BoardLinkCues`, `.kt`, `.swift`), so a
+link flapping at the edge of range next to a parked board stays quiet. It is reset with each Board
+Session and fed by four events: board ready (the first telemetry after a connect), link loss (a
+reconnect starting from Connected or Stale), a terminal connect failure, and every telemetry
+sample's engaged flag (`isRefloatEngaged`, the predicate Idle Pause uses: RUNNING, TILTBACK,
+WHEELSLIP).
+
+| Event          | When                                                     | Plays                                              |
+| -------------- | -------------------------------------------------------- | -------------------------------------------------- |
+| Board ready    | the rider last heard `off`, or the session's first ready | `on`                                               |
+| Board ready    | the rider last heard `on`, or the parked `off`           | nothing                                            |
+| Link loss      | engaged within the last 30 s (`RECENTLY_ENGAGED_MS`)     | `off` at once                                      |
+| Link loss      | otherwise (parked)                                       | nothing; arms a 30 s timer (`PARKED_OFF_DELAY_MS`) |
+| Timer expires  | link still down                                          | `off`, once until the board is engaged again       |
+| Engaged sample | a loss went unannounced, or the parked `off` played      | `ready`                                            |
+| Connect fails  | the rider last heard `on`                                | `off`                                              |
+
+A reconnect before the timer cancels it. The 30 s engaged window keeps a loss during a brief stop
+mid-ride from counting as parked. After the parked `off`, the board coming back stays silent and so
+do later losses: the rider already knows the link went down, and hears `ready` on stepping on.
+Engaging re-arms the parked timer. A loss while riding always announces, because alert rules cannot
+fire without telemetry.
+
+`ready` (`severity.positive`, voice key `boardConnection.ready`, `CONNECTION` priority) tells a
+rider stepping on that the link is live after it went down unannounced or silently came back. Like
+`on` and `off` it speaks only at Voice detail Full and plays its effect otherwise. All three are
+gated by the connection sounds switch (`connectionSoundsEnabled`); the decisions run either way.
+
 ### Announcement Queue
 
 Everything that is not a telemetry alert plays through the native **Announcement Queue**
@@ -361,18 +391,20 @@ Everything that is not a telemetry alert plays through the native **Announcement
 thread). Platform TTS queues (`QUEUE_ADD` / `AVSpeechSynthesizer`) cannot coordinate SoundPool or
 voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
 
-- **Members today:** every app cue — `on`, `off`, `error`, `ride.end`, every `groupRide.*` — and
-  [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a planned producer. Phone
-  only; the watch is unaffected.
-- **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `error`;
-  expires after 10 s) › `ADVISORY` (`ride.end`, `groupRide.signal.*`, weather lines; 30 s) › `SOCIAL` (other `groupRide.*`; 20 s). An item still
-  waiting at its expiry is dropped, never played late.
+- **Members today:** every app cue — `on`, `off`, `ready`, `error`, `ride.end`, every
+  `groupRide.*` — and [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a
+  planned producer. Phone only; the watch is unaffected.
+- **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `ready`,
+  `error`; expires after 10 s) › `ADVISORY` (`ride.end`, `groupRide.signal.*`, weather lines; 30 s)
+  › `SOCIAL` (other `groupRide.*`; 20 s). An item still waiting at its expiry is dropped, never
+  played late.
 - **One at a time:** the next item starts once the current one reports its `PlaybackOutcome`
   (effect, then voice line at Full).
   `PlaybackCompletion` fails an item on timeout so a missing sound or TTS callback cannot stall the
   queue. A long effect may overlap the start of its following voice line within the speech delay bounds.
-- **Settle window:** a connect opens a 4 s window (`ANNOUNCEMENT_SETTLE_MS`). Connection items play
-  in it; everything else waits until it ends and the connect cue has finished.
+- **Settle window:** an announced connect (`on`) opens a 4 s window (`ANNOUNCEMENT_SETTLE_MS`).
+  Connection items play in it; everything else waits until it ends and the connect cue has
+  finished.
 - **Pre-emption:** a single-threshold alert's severity sound or spoken line (`playSingle`,
   `speakVoice`, `speakAfterSeverity`) plays immediately and holds the queue while it plays. The queued
   item playing at that moment is stopped (its speech cut; a short effect may tail out), then put back
@@ -380,8 +412,9 @@ voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
   item ends.
 - **Geiger ticks and sustained tones never hold the queue** — they run continuously, so holding on
   them would starve it.
-- **Disconnect** drops everything queued (the playing item included) before queuing `off`;
-  releasing the player drops it all.
+- **Disconnect:** an announced `off` drops everything queued (the playing item included) before
+  queuing itself; releasing the player drops it all. A silent link change
+  ([Board link cues](#board-link-cues)) leaves the queue and the settle window alone.
 
 When multiple alerts fire on the same packet, SoundPool lets their clips or geiger loops overlap.
 Within a single evaluation, the most urgent alert is sorted first for telemetry display

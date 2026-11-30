@@ -8,6 +8,7 @@
     "dutyCycle": "number",
     "boardConnection.connected": null,
     "boardConnection.lost": null,
+    "boardConnection.ready": null,
     "system.error": null,
     "groupRide.created": null,
     "groupRide.joined": null,

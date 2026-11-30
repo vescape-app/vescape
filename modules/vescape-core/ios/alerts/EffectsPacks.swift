@@ -59,6 +59,7 @@ internal func appCueSlot(_ cue: String) -> String? {
   switch cue {
   case "on": return "cue.on"
   case "off": return "cue.off"
+  case "ready": return "severity.positive"
   case "error": return "severity.critical"
   case "ride.end": return "cue.ride.end"
   case "groupRide.created", "groupRide.joined": return "cue.\(cue)"
@@ -81,6 +82,7 @@ internal func appCueVoiceKey(_ cue: String) -> String? {
   switch cue {
   case "on": return "boardConnection.connected"
   case "off": return "boardConnection.lost"
+  case "ready": return "boardConnection.ready"
   case "error": return "system.error"
   case "ride.end": return "ride.end"
   default: return groupRideCues.contains(cue) ? cue : nil

@@ -52,6 +52,7 @@ internal val VOICE_KEY_VALUE_TYPES: Map<String, String?> = mapOf(
     "dutyCycle" to "number",
     "boardConnection.connected" to null,
     "boardConnection.lost" to null,
+    "boardConnection.ready" to null,
     "system.error" to null,
     "groupRide.created" to null,
     "groupRide.joined" to null,

@@ -128,6 +128,16 @@
         ]
       }
     },
+    "boardConnection.ready": {
+      "start": ["lines/boardConnection.ready.start.0.m4a"],
+      "full": {
+        "start": [
+          "lines/boardConnection.ready.full.start.0.m4a",
+          "lines/boardConnection.ready.full.start.1.m4a",
+          "lines/boardConnection.ready.full.start.2.m4a"
+        ]
+      }
+    },
     "system.error": {
       "start": ["lines/system.error.start.0.m4a"],
       "full": {
@@ -1011,6 +1021,10 @@
     "lines/boardConnection.lost.full.start.0.m4a": "e3e5386ad4f7ecba",
     "lines/boardConnection.lost.full.start.1.m4a": "06da1086e83c4b84",
     "lines/boardConnection.lost.start.0.m4a": "e3e5386ad4f7ecba",
+    "lines/boardConnection.ready.full.start.0.m4a": "360e36c9bec998a1",
+    "lines/boardConnection.ready.full.start.1.m4a": "abd0a1c4bdbded8e",
+    "lines/boardConnection.ready.full.start.2.m4a": "cff7ef47bc4426b2",
+    "lines/boardConnection.ready.start.0.m4a": "360e36c9bec998a1",
     "lines/system.error.full.start.0.m4a": "1e61d513f2dc2c13",
     "lines/system.error.full.start.1.m4a": "aa0a28a34c0db094",
     "lines/system.error.start.0.m4a": "1e61d513f2dc2c13",
