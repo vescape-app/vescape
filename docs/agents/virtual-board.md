@@ -316,10 +316,17 @@ upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gr
 Kotlin suite on the JVM. Each pair has a 15 s test deadline. Each native test command
 has a 15 min timeout, configurable in milliseconds with `FW_PROTOCOL_TEST_TIMEOUT_MS`.
 Starting the Hub and setting up each pair, including a cold firmware build, have a separate 5 min
-timeout, configurable in milliseconds with `VIRTUAL_HUB_SETUP_TIMEOUT_MS`. Ctrl-C or SIGTERM
-interrupts the native test command, then removes the Hub boards, stops the Hub and deletes the
-result files; a second signal exits at once. The native suites skip these cases during regular unit
-test runs.
+timeout, configurable in milliseconds with `VIRTUAL_HUB_SETUP_TIMEOUT_MS`. A setup timeout stops the
+run: the Hub shuts down, which kills any in-flight `git fetch` or `clang` process group, and the
+runner waits for the firmware build to release its repo lock and delete its temporary directory
+before it exits. Ctrl-C or SIGTERM during setup does the same. During the native test command it
+interrupts the command's process group, then removes the Hub boards, stops the Hub and deletes the
+result files; a second signal exits at once. Gradle runs with `--no-daemon`, so it never reuses or
+leaves a shared daemon. To honour `org.gradle.jvmargs` it still forks a single-use daemon in its own
+process group, and the test JVM runs in that group. While the command runs, the runner records every
+process group it starts. Once the command exits, the runner gives those groups 10 s to finish, kills
+whatever is left, and waits until they are empty before it touches the Hub or the scratch directory.
+The native suites skip these cases during regular unit test runs.
 
 `bun test scripts/virtual-board` runs the regular framing, Hub, fault and ride-model tests with
 fixtures and fake workers. For the lower-level real firmware worker and isolation tests, run
@@ -356,7 +363,10 @@ The whole core compiles for macOS. Code that only exists on iOS sits behind `#if
 `AVAudioSession`, ActivityKit Live Activities, WatchConnectivity and Sign in with Apple. On macOS it
 has no-op stand-ins, and the app is always treated as in the foreground. The runner points
 `CFFIXED_USER_HOME` at a scratch directory, so the core's database lives there and is deleted with
-it. The suite refuses to run without it. It also restores the Virtual Hub URL override it replaces.
+it. The suite refuses to run without it, and fails unless the resolved database path is inside it.
+The Virtual Hub URL override and the session resume marker go to a fresh `UserDefaults` suite for
+each run, which is deleted when the suite ends, so an interrupted or concurrent run cannot leave a
+stale Hub URL or resume marker behind.
 Android runs under Robolectric with real Room SQLite in a fresh sandbox, and
 destroys each scenario's service. Gradle extracts the bundled SQLite native library for the host
 JVM only when `VESCAPE_CORE_INTEGRATION_CASES` is set; otherwise it excludes the integration

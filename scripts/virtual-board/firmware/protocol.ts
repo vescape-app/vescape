@@ -4,8 +4,8 @@ import { join } from 'node:path'
 
 import {
   ANDROID_DIR,
-  Cancelled,
   ROOT,
+  RunStopped,
   elapsedSeconds,
   hubSetup,
   hubSetupTimeoutMs,
@@ -42,6 +42,7 @@ const platforms = [
     cwd: ANDROID_DIR,
     command: [
       './gradlew',
+      '--no-daemon',
       ':vescape-core:testDebugUnitTest',
       '--tests',
       'expo.modules.vescapecore.protocol.FirmwareProtocolTest',
@@ -58,7 +59,8 @@ async function run(): Promise<void> {
   const startedAtMs = performance.now()
   const scratch = await mkdtemp(join(tmpdir(), 'vescape-fw-protocol-'))
   try {
-    const { server, hub, stop } = await startTestHub(setupTimeoutMs)
+    const testHub = await startTestHub()
+    const { server, hub, stop } = testHub
     const results = pairs.map(({ firmware, pkg }) => ({
       VESC: firmware.id,
       Refloat: pkg.id,
@@ -77,7 +79,8 @@ async function run(): Promise<void> {
               const board = await hubSetup(
                 `${name} ${firmware.id} × ${pkg.id}`,
                 setupTimeoutMs,
-                (async () => {
+                testHub,
+                async () => {
                   const created = await hub.create({
                     vesc: firmware.id,
                     refloat: pkg.id,
@@ -91,7 +94,7 @@ async function run(): Promise<void> {
                   if (!prime) throw new Error('Could not prime firmware telemetry')
                   await prime
                   return created
-                })(),
+                },
               )
               const socketUrl = new URL('/board', server.url)
               socketUrl.protocol = 'ws:'
@@ -107,7 +110,7 @@ async function run(): Promise<void> {
                 resultPath: join(scratch, `${name}-${index}`),
               })
             } catch (error) {
-              if (error instanceof Cancelled) throw error
+              if (error instanceof RunStopped) throw error
               failed = true
               results[index]![name] = 'FAIL (Hub setup)'
               console.error(`${name} ${firmware.id} × ${pkg.id}:`, error)

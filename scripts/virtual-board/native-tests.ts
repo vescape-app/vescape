@@ -3,7 +3,7 @@ import { access } from 'node:fs/promises'
 import { constants as osConstants } from 'node:os'
 import { join } from 'node:path'
 
-import { waitForProcessGroup } from './firmware/process-timeout.ts'
+import { signalProcessGroup, waitForProcessGroup } from './firmware/process-timeout.ts'
 import { type VirtualHubServer, startServer } from './server.ts'
 
 export const ROOT = join(import.meta.dir, '../..')
@@ -11,11 +11,15 @@ export const ANDROID_DIR = join(ROOT, 'android')
 const DEFAULT_HUB_SETUP_TIMEOUT_MS = 5 * 60_000
 const NATIVE_INTERRUPT_GRACE_MS = 15_000
 
-export class Cancelled extends Error {
+export class RunStopped extends Error {}
+
+export class Cancelled extends RunStopped {
   constructor(readonly signal: NodeJS.Signals) {
     super(`Cancelled by ${signal}`)
   }
 }
+
+class HubSetupTimedOut extends RunStopped {}
 
 let cancelledBy: NodeJS.Signals | null = null
 const cancelListeners = new Set<(signal: NodeJS.Signals) => void>()
@@ -57,36 +61,46 @@ export function hubSetupTimeoutMs(): number {
   return timeoutFromEnv('VIRTUAL_HUB_SETUP_TIMEOUT_MS', DEFAULT_HUB_SETUP_TIMEOUT_MS)
 }
 
-export function startTestHub(setupTimeoutMs: number): Promise<VirtualHubServer> {
-  return hubSetup(
-    'Virtual Hub start',
-    setupTimeoutMs,
-    startServer({
-      port: 0,
-      lan: false,
-      recording: 'replay-thor301',
-      seed: 1,
-      initial: null,
-      log: () => {},
-    }),
-  )
+export function startTestHub(): Promise<VirtualHubServer> {
+  throwIfCancelled()
+  return startServer({
+    port: 0,
+    lan: false,
+    recording: 'replay-thor301',
+    seed: 1,
+    initial: null,
+    log: () => {},
+  })
 }
 
-export async function hubSetup<T>(label: string, timeoutMs: number, work: Promise<T>): Promise<T> {
+export async function hubSetup<T>(
+  label: string,
+  timeoutMs: number,
+  hub: VirtualHubServer,
+  work: () => Promise<T>,
+): Promise<T> {
   throwIfCancelled()
+  const pending = work()
   let timer: ReturnType<typeof setTimeout> | undefined
   let removeListener = () => {}
+  const stopped = new Promise<RunStopped>((resolve) => {
+    timer = setTimeout(
+      () =>
+        resolve(new HubSetupTimedOut(`${label} exceeded its ${timeoutMs} ms Hub setup timeout`)),
+      timeoutMs,
+    )
+    removeListener = onCancel((signal) => resolve(new Cancelled(signal)))
+  })
   try {
-    return await Promise.race([
-      work,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`${label} exceeded its ${timeoutMs} ms Hub setup timeout`)),
-          timeoutMs,
-        )
-        removeListener = onCancel((signal) => reject(new Cancelled(signal)))
-      }),
+    const first = await Promise.race([
+      pending.then((value) => ({ value })),
+      stopped.then((error) => ({ error })),
     ])
+    if ('value' in first) return first.value
+    await hub.stop()
+    // intentional-suppression: the stop reason is thrown next; the setup error after teardown is noise.
+    await pending.catch(() => {})
+    throw first.error
   } finally {
     clearTimeout(timer)
     removeListener()
@@ -143,7 +157,9 @@ export async function runNativeTests({
     })
     const removeListener = onCancel(() => interruptProcessGroup(native.pid))
     try {
-      if (await waitForProcessGroup(native, timeoutMs)) {
+      if (
+        (await waitForProcessGroup(native, { timeoutMs, trackDescendants: true })) === 'timedOut'
+      ) {
         console.error(`${platform} test command exceeded its ${timeoutMs} ms timeout`)
       } else if (native.exitCode === 0) {
         passed = true
@@ -154,7 +170,6 @@ export async function runNativeTests({
       }
     } finally {
       removeListener()
-      if (cancelledBy) signalProcessGroup(native.pid, 'SIGKILL')
     }
   } catch (error) {
     console.error(`Could not run ${platform} ${suite}:`, error)
@@ -166,14 +181,6 @@ export async function runNativeTests({
 function interruptProcessGroup(pid: number): void {
   signalProcessGroup(pid, 'SIGINT')
   setTimeout(() => signalProcessGroup(pid, 'SIGKILL'), NATIVE_INTERRUPT_GRACE_MS).unref()
-}
-
-function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
-  try {
-    process.kill(-pid, signal)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-  }
 }
 
 export async function resultSeconds(path: string): Promise<number | null> {

@@ -75,6 +75,7 @@ export class VirtualHub {
   private readonly boards = new Map<string, VirtualBoard>()
   private readonly starting = new Set<VirtualBoard>()
   private closed = false
+  private readonly builds = new AbortController()
   private readonly listeners = new Set<(message: HubMessage) => void>()
   private readonly loadProfile: (name: string) => Promise<BoardProfile>
   private readonly launcher: (pair: EmulatedPair) => FirmwareLauncher
@@ -84,7 +85,8 @@ export class VirtualHub {
   constructor(private readonly options: HubOptions) {
     this.log = options.log ?? (() => {})
     this.loadProfile = options.loadProfile ?? ((name) => loadRecording(name))
-    this.launcher = options.launcher ?? ((pair) => firmwareLauncher(pair, this.log))
+    this.launcher =
+      options.launcher ?? ((pair) => firmwareLauncher(pair, this.log, this.builds.signal))
   }
 
   list(): VirtualBoard[] {
@@ -214,6 +216,7 @@ export class VirtualHub {
 
   async close(): Promise<void> {
     this.closed = true
+    this.builds.abort(new Error('the hub is shutting down'))
     const boards = [...this.list(), ...this.starting]
     this.boards.clear()
     await Promise.all(boards.map((board) => board.close()))

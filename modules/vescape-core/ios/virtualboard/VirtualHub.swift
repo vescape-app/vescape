@@ -11,8 +11,9 @@ let virtualHubPingIntervalMs: Int64 = 5_000
 /// @platform-diff The iOS Simulator shares the Mac's loopback, so a loopback Metro host is used as is;
 /// Android maps it to 10.0.2.2 on an emulator.
 internal enum VirtualHubStore {
+  static var defaults: UserDefaults = .standard
+
   static func settings() -> VirtualHubSettings {
-    let defaults = UserDefaults.standard
     let defaultUrl = defaults.string(forKey: defaultUrlKey)
     let overrideUrl = defaults.string(forKey: overrideUrlKey)
     return VirtualHubSettings(available: true, url: overrideUrl ?? defaultUrl, defaultUrl: defaultUrl, overrideUrl: overrideUrl)
@@ -58,7 +59,7 @@ internal enum VirtualHubStore {
   }
 
   private static func store(_ value: String?, key: String) {
-    if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+    if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
   }
 }
 

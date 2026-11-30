@@ -32,6 +32,7 @@ export interface BuildOptions {
   cacheDir?: string
   refresh?: boolean
   log?: (line: string) => void
+  signal?: AbortSignal
 }
 
 export interface BuiltFirmware {
@@ -85,17 +86,17 @@ export async function buildPair(
   pair: FirmwarePair,
   options: BuildOptions = {},
 ): Promise<BuiltPair> {
-  const [firmware, pkg] = await Promise.all([
-    buildFirmware(pair.firmware, options),
-    buildPackage(pair.pkg, options),
-  ])
-  return { firmware, pkg }
+  const firmware = buildFirmware(pair.firmware, options)
+  const pkg = buildPackage(pair.pkg, options)
+  await Promise.allSettled([firmware, pkg])
+  return { firmware: await firmware, pkg: await pkg }
 }
 
 export async function buildFirmware(
   entry: FirmwareEntry,
   options: BuildOptions = {},
 ): Promise<BuiltFirmware> {
+  const { signal } = options
   const meta = await buildCached<FirmwareMeta>('vfw', entry, options, async (src, out, work) => {
     const objDir = join(work, 'obj')
     await mkdir(join(out, 'include'), { recursive: true })
@@ -145,8 +146,9 @@ export async function buildFirmware(
         { source: join(SHIM_DIR, 'fw_core.c'), flags: coreFlags },
       ],
       objDir,
+      signal,
     )
-    await link(join(out, 'libvfw.dylib'), objects, [])
+    await link(join(out, 'libvfw.dylib'), objects, [], signal)
     await copyFile(join(src, 'lispBM/c_libs/vesc_c_if.h'), join(out, 'include/vesc_c_if.h'))
     const confGeneral = await readFile(join(src, 'conf_general.h'), 'utf8')
     const confGenerator = await readFile(join(src, 'confgenerator.h'), 'utf8')
@@ -228,6 +230,7 @@ export async function buildPackage(
           output: join(out, 'libpkg.dylib'),
         },
         join(work, 'obj'),
+        options.signal,
       )
       await copyFile(join(src, 'src/conf/settings.xml'), join(out, 'settings.xml'))
       return {
@@ -250,6 +253,7 @@ export async function buildPackage(
 export async function compilePackageLibrary(
   { sources, includeDirs, output }: PackageSources,
   objDir: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   await mkdir(objDir, { recursive: true })
   const flags = [
@@ -263,8 +267,9 @@ export async function compilePackageLibrary(
   const objects = await compileAll(
     [...sources, PKG_GLUE].map((source) => ({ source, flags })),
     objDir,
+    signal,
   )
-  await link(output, objects, ['-undefined', 'error'])
+  await link(output, objects, ['-undefined', 'error'], signal)
   return output
 }
 
@@ -278,7 +283,9 @@ async function buildCached<Meta extends { commit: string }>(
   const arch = clangArch()
   const cacheDir = options.cacheDir ?? FIRMWARE_CACHE_DIR
   const log = options.log ?? (() => {})
-  const commit = await resolveCommit(entry, cacheDir, options.refresh ?? false)
+  const { signal } = options
+  signal?.throwIfAborted()
+  const commit = await resolveCommit(entry, cacheDir, options.refresh ?? false, signal)
   const key = createHash('sha256')
     .update(`${kind}\0${arch}\0${commit}\0${await recipe()}`)
     .digest('hex')
@@ -297,7 +304,18 @@ async function buildCached<Meta extends { commit: string }>(
       log(`building ${kind} ${entry.id} @ ${commit.slice(0, 8)}`)
       await mkdir(src, { recursive: true })
       await mkdir(out, { recursive: true })
-      await $`git -C ${repoDir(cacheDir, entry)} archive --format=tar ${commit} | tar -x -C ${src}`.quiet()
+      await run(
+        [
+          'sh',
+          '-c',
+          'git -C "$1" archive --format=tar "$2" | tar -x -C "$3"',
+          'sh',
+          repoDir(cacheDir, entry),
+          commit,
+          src,
+        ],
+        signal,
+      )
       const value = { commit, ...(await build(src, out, work, commit)) } as Meta
       await writeFile(join(out, META_FILE), `${JSON.stringify(value, null, 2)}\n`)
       try {
@@ -334,21 +352,27 @@ function refSpec(ref: GitRef): { local: string; fetch: string } {
   return { local: ref.commit, fetch: ref.commit }
 }
 
-function resolveCommit(entry: SourceEntry, cacheDir: string, refresh: boolean): Promise<string> {
+function resolveCommit(
+  entry: SourceEntry,
+  cacheDir: string,
+  refresh: boolean,
+  signal: AbortSignal | undefined,
+): Promise<string> {
   const dir = repoDir(cacheDir, entry)
-  return withRepoLock(dir, async () => {
-    if (!existsSync(join(dir, 'HEAD'))) await run(['git', 'init', '--bare', '-q', dir])
+  return withRepoLock(dir, signal, async () => {
+    if (!existsSync(join(dir, 'HEAD'))) await run(['git', 'init', '--bare', '-q', dir], signal)
     const origin = await $`git -C ${dir} config --get remote.origin.url`.quiet().nothrow()
     const originMoved = origin.exitCode === 0 && origin.stdout.toString().trim() !== entry.repo.url
     if (origin.exitCode !== 0)
-      await run(['git', '-C', dir, 'remote', 'add', 'origin', entry.repo.url])
-    if (originMoved) await run(['git', '-C', dir, 'remote', 'set-url', 'origin', entry.repo.url])
+      await run(['git', '-C', dir, 'remote', 'add', 'origin', entry.repo.url], signal)
+    if (originMoved)
+      await run(['git', '-C', dir, 'remote', 'set-url', 'origin', entry.repo.url], signal)
     const { local, fetch } = refSpec(entry.ref)
     const verify = () =>
       $`git -C ${dir} rev-parse --verify -q ${`${local}^{commit}`}`.quiet().nothrow()
     let resolved = refresh || originMoved ? null : await verify()
     if (!resolved || resolved.exitCode !== 0) {
-      await fetchRef(dir, entry.repo.url, fetch)
+      await fetchRef(dir, entry.repo.url, fetch, signal)
       resolved = await verify()
     }
     if (resolved.exitCode !== 0) throw new Error(`${entry.repo.url}: cannot resolve ${local}`)
@@ -356,18 +380,26 @@ function resolveCommit(entry: SourceEntry, cacheDir: string, refresh: boolean): 
   })
 }
 
-async function fetchRef(dir: string, url: string, ref: string): Promise<void> {
+async function fetchRef(
+  dir: string,
+  url: string,
+  ref: string,
+  signal: AbortSignal | undefined,
+): Promise<void> {
   for (const attempt of [1, 2]) {
+    signal?.throwIfAborted()
     const proc = Bun.spawn(['git', '-C', dir, 'fetch', '-q', '--depth', '1', 'origin', ref], {
       detached: true,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
       stdout: 'ignore',
       stderr: 'pipe',
     })
-    const [timedOut, stderr] = await Promise.all([
-      waitForProcessGroup(proc, FETCH_TIMEOUT_MS),
+    const [end, stderr] = await Promise.all([
+      waitForProcessGroup(proc, { timeoutMs: FETCH_TIMEOUT_MS, signal }),
       new Response(proc.stderr).text(),
     ])
+    if (end === 'aborted') signal!.throwIfAborted()
+    const timedOut = end === 'timedOut'
     if (!timedOut && proc.exitCode === 0) return
     const reason = timedOut ? `timed out after ${FETCH_TIMEOUT_MS} ms` : stderr.trim()
     const message = `git fetch ${url} ${ref}: ${reason || (proc.signalCode ?? proc.exitCode)}`
@@ -375,14 +407,19 @@ async function fetchRef(dir: string, url: string, ref: string): Promise<void> {
       throw new Error(message)
     }
     console.warn(`${message}; retrying in ${FETCH_RETRY_DELAY_MS} ms`)
-    await Bun.sleep(FETCH_RETRY_DELAY_MS)
+    await abortableSleep(FETCH_RETRY_DELAY_MS, signal)
   }
 }
 
-async function withRepoLock<T>(dir: string, task: () => Promise<T>): Promise<T> {
+async function withRepoLock<T>(
+  dir: string,
+  signal: AbortSignal | undefined,
+  task: () => Promise<T>,
+): Promise<T> {
   const lock = `${dir}.lock`
   await mkdir(dirname(lock), { recursive: true })
   for (;;) {
+    signal?.throwIfAborted()
     try {
       await mkdir(lock)
       break
@@ -392,7 +429,7 @@ async function withRepoLock<T>(dir: string, task: () => Promise<T>): Promise<T> 
     const held = statSync(lock, { throwIfNoEntry: false })
     if (held && Date.now() - held.mtimeMs > REPO_LOCK_STALE_MS)
       await rm(lock, { recursive: true, force: true })
-    else await Bun.sleep(REPO_LOCK_POLL_MS)
+    else await abortableSleep(REPO_LOCK_POLL_MS, signal)
   }
   try {
     return await task()
@@ -427,35 +464,75 @@ function recipe(): Promise<string> {
 async function compileAll(
   units: { source: string; flags: string[] }[],
   objDir: string,
+  signal: AbortSignal | undefined,
 ): Promise<string[]> {
   const objects = units.map(({ source }, index) =>
     join(objDir, `${index}-${basename(source, '.c')}.o`),
   )
   let next = 0
+  let failed = false
   const worker = async () => {
-    while (next < units.length) {
+    while (!failed && next < units.length) {
       const index = next++
       const { source, flags } = units[index]
-      await run(['clang', '-arch', clangArch(), '-c', ...flags, source, '-o', objects[index]])
+      try {
+        await run(
+          ['clang', '-arch', clangArch(), '-c', ...flags, source, '-o', objects[index]],
+          signal,
+        )
+      } catch (error) {
+        failed = true
+        throw error
+      }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(availableParallelism(), units.length) }, worker))
+  const workers = Array.from({ length: Math.min(availableParallelism(), units.length) }, worker)
+  await Promise.allSettled(workers)
+  await Promise.all(workers)
   return objects
 }
 
-async function link(output: string, objects: string[], flags: string[]): Promise<void> {
-  await run(['clang', '-arch', clangArch(), '-dynamiclib', ...flags, '-o', output, ...objects])
+async function link(
+  output: string,
+  objects: string[],
+  flags: string[],
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  await run(
+    ['clang', '-arch', clangArch(), '-dynamiclib', ...flags, '-o', output, ...objects],
+    signal,
+  )
 }
 
-async function run(command: string[]): Promise<void> {
-  const proc = Bun.spawn(command, { stdout: 'pipe', stderr: 'pipe' })
-  const [stdout, stderr, exitCode] = await Promise.all([
+async function run(command: string[], signal: AbortSignal | undefined): Promise<void> {
+  signal?.throwIfAborted()
+  const proc = Bun.spawn(command, { detached: true, stdout: 'pipe', stderr: 'pipe' })
+  const [stdout, stderr, end] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
-    proc.exited,
+    waitForProcessGroup(proc, { signal }),
   ])
-  if (exitCode !== 0)
-    throw new Error(`${command.slice(0, 3).join(' ')} failed (${exitCode}):\n${stderr || stdout}`)
+  if (end === 'aborted') signal!.throwIfAborted()
+  if (proc.exitCode !== 0)
+    throw new Error(
+      `${command.slice(0, 3).join(' ')} failed (${proc.signalCode ?? proc.exitCode}):\n${stderr || stdout}`,
+    )
+}
+
+function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  signal?.throwIfAborted()
+  if (!signal) return Bun.sleep(ms)
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
 }
 
 async function cFiles(dir: string): Promise<string[]> {

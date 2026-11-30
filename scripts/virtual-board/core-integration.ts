@@ -4,8 +4,8 @@ import { join } from 'node:path'
 
 import {
   ANDROID_DIR,
-  Cancelled,
   ROOT,
+  RunStopped,
   elapsedSeconds,
   hubSetup,
   hubSetupTimeoutMs,
@@ -46,6 +46,7 @@ const platforms = [
     cwd: ANDROID_DIR,
     command: [
       './gradlew',
+      '--no-daemon',
       ':vescape-core:testDebugUnitTest',
       '--tests',
       'expo.modules.vescapecore.integration.CoreIntegrationTest',
@@ -64,7 +65,8 @@ async function run(): Promise<void> {
   const startedAtMs = performance.now()
   const scratch = await mkdtemp(join(tmpdir(), 'vescape-core-integration-'))
   try {
-    const { server, hub, stop } = await startTestHub(setupTimeoutMs)
+    const testHub = await startTestHub()
+    const { server, hub, stop } = testHub
     const hubUrl = new URL(server.url).origin
     const results = REFLOAT_VERSIONS.flatMap((refloat) =>
       SCENARIOS.map((scenario) => ({
@@ -87,17 +89,19 @@ async function run(): Promise<void> {
               const [primary, spare] = await hubSetup(
                 `${name} ${label}`,
                 setupTimeoutMs,
-                Promise.all(
-                  [`${label} primary`, `${label} spare`].map(async (boardName) => {
-                    const board = await hub.create({
-                      name: `${name} ${boardName}`,
-                      vesc: VESC,
-                      refloat: `refloat-${refloat}`,
-                    })
-                    boardIds.push(board.id)
-                    return board
-                  }),
-                ),
+                testHub,
+                () =>
+                  Promise.all(
+                    [`${label} primary`, `${label} spare`].map(async (boardName) => {
+                      const board = await hub.create({
+                        name: `${name} ${boardName}`,
+                        vesc: VESC,
+                        refloat: `refloat-${refloat}`,
+                      })
+                      boardIds.push(board.id)
+                      return board
+                    }),
+                  ),
               )
               cases.push({
                 index,
@@ -115,7 +119,7 @@ async function run(): Promise<void> {
                 ),
               })
             } catch (error) {
-              if (error instanceof Cancelled) throw error
+              if (error instanceof RunStopped) throw error
               failed = true
               for (const row of results.filter((row) => row.Board === label)) {
                 row[name] = 'FAIL (Hub setup)'

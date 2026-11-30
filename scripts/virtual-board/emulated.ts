@@ -53,12 +53,16 @@ export function resolvePair(vesc: string, refloat?: string): EmulatedPair {
   return { vesc: firmwareEntry(vesc).id, refloat: pkg.id }
 }
 
-export function firmwareLauncher(pair: EmulatedPair, log: (line: string) => void) {
+export function firmwareLauncher(
+  pair: EmulatedPair,
+  log: (line: string) => void,
+  signal: AbortSignal,
+) {
   let built: Promise<BuiltPair> | null = null
   return (onLog: (line: string) => void) => {
     built ??= buildPair(
       { firmware: firmwareEntry(pair.vesc), pkg: packageEntry(pair.refloat) },
-      { log },
+      { log, signal },
     ).catch((error: unknown) => {
       built = null
       throw error

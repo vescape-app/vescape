@@ -381,16 +381,20 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
     }
   }, UI_PUBLISH_MS)
 
+  let stopped: Promise<void> | null = null
   return {
     server,
     hub,
     links,
-    async stop() {
-      clearInterval(ticker)
-      clearInterval(publisher)
-      unsubscribe()
-      await server.stop(true)
-      await hub.close()
+    stop() {
+      stopped ??= (async () => {
+        clearInterval(ticker)
+        clearInterval(publisher)
+        unsubscribe()
+        await server.stop(true)
+        await hub.close()
+      })()
+      return stopped
     },
   }
 }

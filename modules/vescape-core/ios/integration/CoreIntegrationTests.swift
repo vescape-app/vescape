@@ -12,15 +12,32 @@ final class CoreIntegrationTests: XCTestCase {
     guard let input = environment["VESCAPE_CORE_INTEGRATION_CASES"] else {
       throw XCTSkip("Run bun run test:core-integration to start the Virtual Hub")
     }
+    guard let home = environment["CFFIXED_USER_HOME"], !home.isEmpty else {
+      throw TestFailure("Set CFFIXED_USER_HOME to a scratch directory so the suite never writes to the real home")
+    }
+    guard let database = VescapeDatabase.databaseURL else { throw TestFailure("No database path") }
+    let scratchHome = URL(fileURLWithPath: home).resolvingSymlinksInPath().path + "/"
+    let databasePath = database.resolvingSymlinksInPath().path
     try TestFailure.check(
-      environment["CFFIXED_USER_HOME"] != nil,
-      "Set CFFIXED_USER_HOME to a scratch directory so the suite never writes to the real home"
+      databasePath.hasPrefix(scratchHome),
+      "The core database resolves to \(databasePath), outside CFFIXED_USER_HOME \(scratchHome)"
     )
     let cases = try JSONDecoder().decode([CoreIntegrationCase].self, from: Data(input.utf8))
     try TestFailure.check(!cases.isEmpty, "No boards configured")
-    let priorOverrideUrl = VirtualBoards.settings().overrideUrl
-    _ = VirtualBoards.setOverrideUrl(cases[0].hubUrl.absoluteString)
-    defer { _ = VirtualBoards.setOverrideUrl(priorOverrideUrl) }
+    let suiteName = "vescape.core-integration.\(UUID().uuidString)"
+    guard let defaults = UserDefaults(suiteName: suiteName) else { throw TestFailure("No defaults suite \(suiteName)") }
+    let standardResumeStore = SessionResumeStore.shared
+    VirtualHubStore.defaults = defaults
+    SessionResumeStore.shared = SessionResumeStore(defaults: defaults)
+    defer {
+      VirtualHubStore.defaults = .standard
+      SessionResumeStore.shared = standardResumeStore
+      defaults.removePersistentDomain(forName: suiteName)
+    }
+    try TestFailure.check(
+      VirtualBoards.setOverrideUrl(cases[0].hubUrl.absoluteString) != nil,
+      "Rejected Virtual Hub URL \(cases[0].hubUrl)"
+    )
     for board in cases {
       let hub = HubControl(hubUrl: board.hubUrl)
       for (name, scenario) in Self.scenarios {
