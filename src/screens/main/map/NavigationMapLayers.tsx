@@ -1,5 +1,5 @@
 import { LineLayer, ShapeSource } from '@rnmapbox/maps'
-import { CircleIcon } from 'phosphor-react-native'
+import { CircleIcon, WarningIcon } from 'phosphor-react-native'
 import { useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import Animated, { withTiming } from 'react-native-reanimated'
@@ -59,6 +59,7 @@ function TargetMarker({
   color,
   iconColor,
   pending = false,
+  failed = false,
   onPress,
 }: {
   coordinate: [number, number]
@@ -66,6 +67,7 @@ function TargetMarker({
   color: ThemeColor
   iconColor: ThemeColor
   pending?: boolean
+  failed?: boolean
   onPress?: () => void
 }) {
   const category = target?.type === 'mapPoint' ? target.point.category : null
@@ -75,8 +77,12 @@ function TargetMarker({
       ? getPlaceCategoryIcon(target.category, CircleIcon)
       : undefined
   const neutral = useResolvedNeutralColors()
-  const pinColor = useResolvedColor(category ? getMapPointKindColor(category) : color)
-  const pinIconColor = useResolvedColor(category ? getMapPointKindTextColor(category) : iconColor)
+  const pinColor = useResolvedColor(
+    failed ? theme.status.warning.color : category ? getMapPointKindColor(category) : color,
+  )
+  const pinIconColor = useResolvedColor(
+    failed ? theme.status.warning.text : category ? getMapPointKindTextColor(category) : iconColor,
+  )
   const marker = pending ? (
     <MapTargetReticle color={pinColor} fill={theme.alpha(neutral.surfaceDeep, 0.4)} />
   ) : (
@@ -84,7 +90,7 @@ function TargetMarker({
       color={pinColor}
       iconColor={pinIconColor}
       fill={theme.alpha(neutral.surfaceDeep, 0.6)}
-      icon={icon}
+      icon={failed ? WarningIcon : icon}
     />
   )
 
@@ -207,8 +213,9 @@ export function NavigationMapLayers({
         <TargetMarker
           coordinate={[directionPoint.longitude, directionPoint.latitude]}
           target={activeNavigationTarget}
-          color={navigationFailed ? theme.status.warning.color : directionColor}
-          iconColor={navigationFailed ? theme.status.warning.text : directionTextColor}
+          color={directionColor}
+          iconColor={directionTextColor}
+          failed={navigationFailed}
           onPress={
             activeNavigationTarget?.type === 'mapPoint'
               ? mapPointPress(activeNavigationTarget)

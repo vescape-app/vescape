@@ -2,7 +2,7 @@ import { CircleIcon, type Icon } from 'phosphor-react-native'
 import { StyleSheet, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 
-export const NAVIGATION_TARGET_PIN_SIZE = 44
+export const NAVIGATION_TARGET_PIN_SIZE = 40
 
 export function NavigationTargetPin({
   color,
@@ -20,10 +20,10 @@ export function NavigationTargetPin({
       <Svg
         width={NAVIGATION_TARGET_PIN_SIZE}
         height={NAVIGATION_TARGET_PIN_SIZE}
-        viewBox="0 0 44 44"
+        viewBox="0 0 40 40"
       >
         <Path
-          d="M22 43.2C16 38.1 5 28 5 18a17 17 0 0 1 34 0c0 10-11 20.1-17 25.2Z"
+          d="M20 39.2C14.6 34.6 5 25.6 5 16.5a15 15 0 0 1 30 0c0 9.1-9.6 18.1-15 22.7Z"
           fill={fill}
           stroke={color}
           strokeWidth={1.6}
@@ -31,11 +31,7 @@ export function NavigationTargetPin({
         />
       </Svg>
       <View style={styles.icon}>
-        <IconComponent
-          size={17}
-          color={iconColor}
-          weight={IconComponent === CircleIcon ? 'regular' : 'bold'}
-        />
+        <IconComponent size={17} color={iconColor} weight="bold" />
       </View>
     </View>
   )
@@ -43,5 +39,5 @@ export function NavigationTargetPin({
 
 const styles = StyleSheet.create({
   pin: { width: NAVIGATION_TARGET_PIN_SIZE, height: NAVIGATION_TARGET_PIN_SIZE },
-  icon: { position: 'absolute', top: 9.5, left: 0, right: 0, alignItems: 'center' },
+  icon: { position: 'absolute', top: 8, left: 0, right: 0, alignItems: 'center' },
 })
