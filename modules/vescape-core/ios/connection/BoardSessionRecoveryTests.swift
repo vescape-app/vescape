@@ -200,6 +200,18 @@ final class BoardSessionRecoveryTests: XCTestCase {
     XCTAssertEqual(radio.connections.count, 1)
   }
 
+  func testReplacingPendingConnectRejectsPreviousConnectPromise() {
+    var firstErrors: [(String, String)] = []
+    var secondErrors: [(String, String)] = []
+    controller.connect(config: config, onSuccess: {}, onError: { firstErrors.append(($0, $1)) })
+    controller.connect(config: config, onSuccess: {}, onError: { secondErrors.append(($0, $1)) })
+
+    XCTAssertEqual(firstErrors.count, 1)
+    XCTAssertEqual(firstErrors.first?.0, "ERROR")
+    XCTAssertEqual(firstErrors.first?.1, "Board session ended")
+    XCTAssertTrue(secondErrors.isEmpty)
+  }
+
   func testRecordingIsRefusedDuringFirstConnectButNotDuringReconnect() throws {
     var errors: [String] = []
     controller.emit = { name, body in

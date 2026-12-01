@@ -201,6 +201,9 @@ private const val FAULT_CODE_UNKNOWN = -1
 
 private const val FAULT_OBSERVATION_INTERVAL_MS = 1_000L
 private const val MANUAL_FAULT_LOG_MAX_SPEED_KMH = 1.0
+// @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `settleConnect`
+internal const val SESSION_ENDED_ERROR_CODE = "ERROR"
+internal const val SESSION_ENDED_ERROR_MESSAGE = "Board session ended"
 
 // @platform-diff Android's GATT connect fails fast on its own; iOS waits 20 s because CoreBluetooth
 // `connect` never times out.
@@ -976,6 +979,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             stop.onSuccess()
             return
         }
+        CoreForegroundService.claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
         stop.onSuccess()
         if (!gpsMonitor.active && !groupRideObserver.active && !AccessorySessionManager.hasSessions()) {
             isStoppingService = true
@@ -1356,7 +1360,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
                             "gatt_status" to status,
                         ),
                     )
+                    connectionCoordinator.clearPending()
                     scheduleAutoReconnect(wasConnecting.boardConfig, status, "connect failed")
+                    wasConnecting.onError("RECONNECTING", "Board unavailable — retrying")
                 } else {
                     failStart(wasConnecting, "DISCONNECTED", "Device disconnected during connect (status=$status)")
                 }
@@ -2312,6 +2318,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `endSession`
      */
     private fun stopCurrentBoardSession(emitDisconnected: Boolean) {
+        val pending = connectionCoordinator.resolvePending()
         persistLastBattery(latestBatterySoc, telemetry?.batteryVoltage, System.currentTimeMillis(), force = true)
         persistLastOdometer(telemetry?.totalOdometer ?: engine.totalOdometerFallbackM, System.currentTimeMillis(), force = true)
         lastOdometerPersistedAt = 0L
@@ -2336,7 +2343,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
             markerType = if (emitDisconnected) "disconnected" else "app_stop",
             config = stoppedConfig,
         )
-        connectionCoordinator.clearPending()
         fwVersionString = null
         telemetry = null
         boardConfigValues = null
@@ -2367,6 +2373,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         clearDropoutGrace()
         publishPhase()
         refreshGpsDemand()
+        pending?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
     }
 
     private fun persistLastBattery(percent: Double?, voltage: Double?, now: Long, force: Boolean = false) {
@@ -2412,6 +2419,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             ),
         )
         if (start.boardConfig.autoReconnect) {
+            connectionCoordinator.clearPending()
             scheduleAutoReconnect(start.boardConfig, null, message)
             start.onError(code, message)
             return
@@ -2420,7 +2428,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun failSessionTerminal(code: String, message: String) {
-        val pending = connectionCoordinator.pendingConnect
+        val pending = connectionCoordinator.resolvePending()
         captureDiagnostic(
             "ble_connect_failed",
             diagnosticProperties(boardConfig, "connect") + mapOf("message" to message, "error_code" to code),

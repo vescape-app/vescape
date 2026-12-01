@@ -396,7 +396,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onError: @escaping (String, String) -> Void
   ) {
     let replacedReplay = devBoardActive
-    if config != nil { endSession(phase: .idle, error: nil, replaced: true) }
+    if self.config != nil { endSession(phase: .idle, error: nil, replaced: true) }
     simulatedBoard?.disconnect()
     simulatedBoard = nil
     virtualBoard?.close()

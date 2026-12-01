@@ -4,6 +4,8 @@ import app.vescape.core.connection.BoardLinkConfigKind
 import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.connection.BoardSessionController
+import expo.modules.vescapecore.connection.SESSION_ENDED_ERROR_CODE
+import expo.modules.vescapecore.connection.SESSION_ENDED_ERROR_MESSAGE
 import expo.modules.vescapecore.weather.WeatherAlertLine
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.replay.ReplayRecording
@@ -180,14 +182,23 @@ class CoreForegroundService : Service() {
             onError: (String, String) -> Unit,
         ) {
             val virtualBoard = boardConfig.virtualBoardId() != null && VirtualBoards.settings(context).available
+            val next = PendingStart(boardConfig, onSuccess, onError)
+            var replaced: PendingStart? = null
             val result = CoreForegroundServiceLauncher.startBoardSession(context, virtualBoard) {
-                pendingStart = PendingStart(boardConfig, onSuccess, onError)
+                synchronized(pendingLock) {
+                    replaced = pendingStart
+                    pendingStart = next
+                }
             }
             if (!result.started) {
-                pendingStart = null
+                synchronized(pendingLock) {
+                    if (pendingStart === next) pendingStart = null
+                }
+                replaced?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
                 onError(result.errorCode(), result.errorMessage("Board session service start skipped"))
                 return
             }
+            replaced?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
             onMain { instance?.controller?.consumePendingStart() }
         }
 
@@ -195,6 +206,7 @@ class CoreForegroundService : Service() {
             val service = instance
             if (service == null) {
                 pendingStop = null
+                claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
                 onSuccess()
                 return
             }
