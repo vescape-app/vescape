@@ -1,8 +1,8 @@
 import { LineLayer, ShapeSource } from '@rnmapbox/maps'
-import { DotIcon } from 'phosphor-react-native'
+import { CircleIcon } from 'phosphor-react-native'
 import { useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
-import Animated, { FadeIn } from 'react-native-reanimated'
+import Animated, { withTiming } from 'react-native-reanimated'
 
 import { InMapMarker } from '@/components/map/InMapMarker'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -11,6 +11,7 @@ import {
   NAVIGATION_TARGET_PIN_SIZE,
   NavigationTargetPin,
 } from '@/modules/map/components/NavigationTargetPin'
+import { MapTargetReticle } from '@/modules/map/components/MapTargetReticle'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
 import {
   getMapPointKindIcon,
@@ -41,7 +42,16 @@ function navigationDots(lineWidth: number): [number, number] {
 }
 
 const PENDING_TARGET_ENTERING_MS = 260
-const pendingTargetEntering = FadeIn.duration(PENDING_TARGET_ENTERING_MS)
+const pendingTargetEntering = () => {
+  'worklet'
+  return {
+    initialValues: { opacity: 0, transform: [{ scale: 1.8 }] },
+    animations: {
+      opacity: withTiming(1, { duration: PENDING_TARGET_ENTERING_MS }),
+      transform: [{ scale: withTiming(1, { duration: PENDING_TARGET_ENTERING_MS }) }],
+    },
+  }
+}
 
 function TargetMarker({
   coordinate,
@@ -62,23 +72,25 @@ function TargetMarker({
   const icon = category
     ? getMapPointKindIcon(category)
     : target?.type === 'place'
-      ? getPlaceCategoryIcon(target.category, DotIcon)
+      ? getPlaceCategoryIcon(target.category, CircleIcon)
       : undefined
   const neutral = useResolvedNeutralColors()
   const pinColor = useResolvedColor(category ? getMapPointKindColor(category) : color)
   const pinIconColor = useResolvedColor(category ? getMapPointKindTextColor(category) : iconColor)
-  const pin = (
+  const marker = pending ? (
+    <MapTargetReticle color={pinColor} fill={theme.alpha(neutral.surfaceDeep, 0.4)} />
+  ) : (
     <NavigationTargetPin
       color={pinColor}
       iconColor={pinIconColor}
-      fill={theme.alpha(neutral.surfaceDeep, 0.85)}
+      fill={theme.alpha(neutral.surfaceDeep, 0.6)}
       icon={icon}
     />
   )
 
   return (
     <InMapMarker coordinate={coordinate} animationMs={pending ? PENDING_TARGET_ENTERING_MS : 0}>
-      <View style={styles.markerFrame} pointerEvents="box-none">
+      <View style={pending ? undefined : styles.markerFrame} pointerEvents="box-none">
         <Animated.View
           entering={pending ? pendingTargetEntering : undefined}
           pointerEvents="box-none"
@@ -89,10 +101,10 @@ function TargetMarker({
               accessibilityRole="button"
               accessibilityLabel={target?.title ?? 'Direction point'}
             >
-              {pin}
+              {marker}
             </Pressable>
           ) : (
-            pin
+            marker
           )}
         </Animated.View>
       </View>

@@ -61,6 +61,14 @@ const HISTORY_METRIC_OPTIONS: { key: HistoryMetricKey; label: string }[] = [
 
 const TARGET_PIN_OPTIONS = ['Dropped pin', 'Park']
 
+const DROPPED_TARGET: MapSelection = {
+  ...FIXTURE_DIRECTION_POINT,
+  type: 'coordinate',
+  id: 'fixture-dropped-target',
+  title: 'Dropped pin',
+  subtitle: null,
+}
+
 const PARK_TARGET: MapSelection = {
   ...FIXTURE_DIRECTION_POINT,
   type: 'place',
@@ -79,8 +87,9 @@ export default function MapComponentsShowcase() {
   const [weatherActive, setWeatherActive] = useState(false)
   const [legalLimitsActive, setLegalLimitsActive] = useState(false)
   const [targetPin, setTargetPin] = useState<string>('Dropped pin')
+  const [navigating, setNavigating] = useState(true)
   const [selectedPoint, setSelectedPoint] = useState<MapPoint | null>(null)
-  const selectedNavigationTarget: MapSelection | null = selectedPoint
+  const target: MapSelection = selectedPoint
     ? {
         type: 'mapPoint',
         id: selectedPoint.id,
@@ -90,7 +99,9 @@ export default function MapComponentsShowcase() {
         subtitle: null,
         point: selectedPoint,
       }
-    : null
+    : targetPin === 'Park'
+      ? PARK_TARGET
+      : DROPPED_TARGET
   const [activeHistoryMapMetric, setActiveHistoryMapMetric] = useState<HistoryMetricKey>('speed')
   const [lastEvent, setLastEvent] = useState<string | null>(null)
   const [sheetVisible, setSheetVisible] = useState(false)
@@ -177,9 +188,9 @@ export default function MapComponentsShowcase() {
           mapZoom={FIXTURE_CAMERA_ZOOM}
           historyMetricGradientsEnabled
           historyMetricHotRanges={FIXTURE_HISTORY_METRIC_HOT_RANGES}
-          directionPoint={FIXTURE_DIRECTION_POINT}
-          activeNavigationTarget={targetPin === 'Park' ? PARK_TARGET : null}
-          selectedNavigationTarget={selectedNavigationTarget}
+          directionPoint={navigating ? target : null}
+          activeNavigationTarget={navigating ? target : null}
+          selectedNavigationTarget={navigating ? null : target}
           mapPoints={FIXTURE_MAP_POINTS}
           hiddenMapPointCategories={[]}
           onToggleMapPointSelection={(id) =>
@@ -273,10 +284,14 @@ export default function MapComponentsShowcase() {
           label="Navigation target"
           options={TARGET_PIN_OPTIONS}
           selected={targetPin}
-          onSelect={setTargetPin}
+          onSelect={(label) => {
+            setSelectedPoint(null)
+            setTargetPin(label)
+          }}
         />
+        <ToggleRow label="Navigating" value={navigating} onToggle={setNavigating} />
         <ValueRow label="Last interaction" value={lastEvent ?? DASH} />
-        <Text style={styles.hint}>Tap a Map Point to preview its navigation pin.</Text>
+        <Text style={styles.hint}>Tap a Map Point to preview it.</Text>
       </EdgeDrawer>
     </View>
   )
