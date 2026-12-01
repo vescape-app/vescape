@@ -180,9 +180,7 @@ public final class BoardLinkFlow {
     guard let baseVersion = candidate.refloatBaseVersion, !baseVersion.isEmpty else {
       return onError("PROBE_CONFIG_IDENTITY_MISSING", "Refloat Tune Compatibility is required")
     }
-    if let previous = finalizing {
-      endFinalize(previous, .failed(code: "PROBE_CANCELLED", message: "Board Probe cancelled"))
-    }
+    let previous = finalizing
     let state = Finalizing(
       probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate,
       startMs: nowMs(), onLinked: onLinked, onError: onError
@@ -190,10 +188,19 @@ public final class BoardLinkFlow {
     finalizing = state
     reportLinking()
     emitFinalizeProgress(state, step: "session")
+    let request = BoardLinkSessionRequest(
+      boardId: boardId, bleId: bleId, candidate: candidate, refloatBaseVersion: baseVersion
+    )
+    guard let previous else { return startLinkSession(state, request) }
+    endFinalize(previous, .failed(code: "PROBE_CANCELLED", message: "Board Probe cancelled")) { [weak self] in
+      guard let self, self.finalizing === state else { return }
+      self.startLinkSession(state, request)
+    }
+  }
+
+  private func startLinkSession(_ state: Finalizing, _ request: BoardLinkSessionRequest) {
     host.startLinkSession(
-      request: BoardLinkSessionRequest(
-        boardId: boardId, bleId: bleId, candidate: candidate, refloatBaseVersion: baseVersion
-      ),
+      request: request,
       onStarted: { [weak self] in
         guard let self, self.finalizing === state else { return }
         state.sessionStarted = true
@@ -263,8 +270,8 @@ public final class BoardLinkFlow {
     }
   }
 
-  private func endFinalize(_ state: Finalizing, _ end: FinalizeEnd) {
-    finalizing = nil
+  private func endFinalize(_ state: Finalizing, _ end: FinalizeEnd, then: @escaping () -> Void = {}) {
+    if finalizing === state { finalizing = nil }
     state.timeout?.cancel()
     state.timeout = nil
     completedProbes.removeValue(forKey: state.probeId)
@@ -287,6 +294,7 @@ public final class BoardLinkFlow {
       case .linked: state.onLinked(Self.linkToBridge(state))
       case .failed(let code, let message): state.onError(code, message)
       }
+      then()
     }
     host.stopBoardSession(onStopped: finish)
   }

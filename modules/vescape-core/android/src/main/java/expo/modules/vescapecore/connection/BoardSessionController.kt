@@ -2308,6 +2308,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private fun isCurrentBoardSession(session: BoardSession): Boolean = engine.isCurrent(session)
 
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `endSession`
+     */
     private fun stopCurrentBoardSession(emitDisconnected: Boolean) {
         persistLastBattery(latestBatterySoc, telemetry?.batteryVoltage, System.currentTimeMillis(), force = true)
         persistLastOdometer(telemetry?.totalOdometer ?: engine.totalOdometerFallbackM, System.currentTimeMillis(), force = true)
@@ -2912,7 +2915,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadGroupRideTarget`
      */
     suspend fun loadGroupRideTarget(context: Context) {
-        val reload = reloadGroupRideTarget(groupRideTarget, read = {
+        val current = withContext(Dispatchers.Main.immediate) { groupRideTarget }
+        val reload = reloadGroupRideTarget(current, read = {
             AppDataRepository.get(context).getDirectionPoint()?.let { (latitude, longitude) ->
                 TargetPoint(lat = latitude, lng = longitude)
             }

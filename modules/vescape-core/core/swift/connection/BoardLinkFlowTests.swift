@@ -9,10 +9,12 @@ private final class FakeLinkHost: BoardLinkHost {
   var sessionRequest: BoardLinkSessionRequest?
   var onStarted: (() -> Void)?
   var onFailed: ((String, String) -> Void)?
+  var deferStop = false
+  var pendingStops: [() -> Void] = []
 
   func stopBoardSession(onStopped: @escaping () -> Void) {
     events.append("stop")
-    onStopped()
+    if deferStop { pendingStops.append(onStopped) } else { onStopped() }
   }
 
   func startLinkSession(
@@ -169,6 +171,19 @@ final class BoardLinkFlowTests: XCTestCase {
     XCTAssertNil(host.armedBoardId)
     XCTAssertEqual(host.events, ["stop", "start", "stop"])
     XCTAssertEqual(scheduler.pendingCount, 0)
+  }
+
+  func testReplacingAFinalizeStartsTheNewSessionOnlyAfterTheOldOneStopped() {
+    probed()
+    finalizeLink()
+    host.deferStop = true
+    finalizeLink()
+
+    XCTAssertEqual(host.events, ["stop", "start", "stop"])
+    XCTAssertNil(error)
+    host.pendingStops.removeFirst()()
+    XCTAssertEqual(error?.code, "PROBE_CANCELLED")
+    XCTAssertEqual(host.events, ["stop", "start", "stop", "start"])
   }
 
   func testCancelDuringDetectionCancelsDetectorWithReason() {

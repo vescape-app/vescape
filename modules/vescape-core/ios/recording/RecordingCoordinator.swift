@@ -102,13 +102,6 @@ internal final class RecordingCoordinator {
     privacyZonesReady = false
   }
 
-  func failSession() {
-    finishDebugRecording(status: "error")
-    flushRecordingForStats(gate.endBoardSession())
-    activeConfig = nil
-    privacyZonesReady = false
-  }
-
   func dropTelemetryRecordingRequest() {
     requestedTelemetryRecordingEnabled = false
   }

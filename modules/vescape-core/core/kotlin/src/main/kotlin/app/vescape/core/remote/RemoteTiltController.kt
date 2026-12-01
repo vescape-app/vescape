@@ -1,5 +1,6 @@
 package app.vescape.core.remote
 
+import androidx.annotation.MainThread
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import app.vescape.core.protocol.buildRemoteTiltCommand
@@ -36,6 +37,7 @@ data class RemoteTiltDecayProgress(
 /**
  * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift
  */
+@MainThread
 class RemoteTiltController(
     private val scheduler: Scheduler,
     private val transport: () -> BoardTransport?,

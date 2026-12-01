@@ -363,19 +363,19 @@ class VescapeCoreModule : Module() {
     OnStopObserving("onVescFaults") { stopObserving("onVescFaults") }
     OnStartObserving("onBoardConfigValues") {
       startObserving("onBoardConfigValues")
-      sendEvent("onBoardConfigValues", mapOf("values" to CoreForegroundService.getBoardConfigValues()))
+      mainHandler.post { sendEvent("onBoardConfigValues", mapOf("values" to CoreForegroundService.getBoardConfigValues())) }
     }
     OnStopObserving("onBoardConfigValues") { stopObserving("onBoardConfigValues") }
     OnStartObserving("onMotorConfigValues") {
       startObserving("onMotorConfigValues")
-      sendEvent("onMotorConfigValues", mapOf("values" to CoreForegroundService.getMotorConfigValues()))
+      mainHandler.post { sendEvent("onMotorConfigValues", mapOf("values" to CoreForegroundService.getMotorConfigValues())) }
     }
     OnStopObserving("onMotorConfigValues") { stopObserving("onMotorConfigValues") }
     OnStartObserving("onBoardConfigChangeNotice") { startObserving("onBoardConfigChangeNotice") }
     OnStopObserving("onBoardConfigChangeNotice") { stopObserving("onBoardConfigChangeNotice") }
     OnStartObserving("onBoardLights") {
       startObserving("onBoardLights")
-      sendEvent("onBoardLights", CoreForegroundService.lightsEventBody())
+      mainHandler.post { sendEvent("onBoardLights", CoreForegroundService.lightsEventBody()) }
     }
     OnStopObserving("onBoardLights") { stopObserving("onBoardLights") }
     OnStartObserving("onAppStatus") {
@@ -461,6 +461,7 @@ class VescapeCoreModule : Module() {
       companionPresence.onActivityResult(result.requestCode, result.resultCode)
     }
     OnDestroy {
+      CoreForegroundService.freshConfigPersisted = null
       MaintenanceRunner.onChange = null
       RecordingStorageFailure.observeOutage(null)
       frontendActive = false
@@ -2283,8 +2284,5 @@ class VescapeCoreModule : Module() {
 
   private fun setTelemetryRecordingEnabled(enabled: Boolean) {
     CoreForegroundService.setTelemetryRecordingEnabled(context.applicationContext, enabled)
-    if (!enabled) {
-      TelemetryRepository.get(context.applicationContext).flushBlocking()
-    }
   }
 }

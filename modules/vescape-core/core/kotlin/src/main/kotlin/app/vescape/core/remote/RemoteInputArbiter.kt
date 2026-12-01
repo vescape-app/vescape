@@ -1,5 +1,6 @@
 package app.vescape.core.remote
 
+import androidx.annotation.MainThread
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import kotlin.math.abs
 import kotlin.math.max
@@ -27,6 +28,7 @@ private const val SENSOR_TILT_SLEW_FULL_RANGE_MS = REMOTE_TILT_CANCEL_FULL_RANGE
 /**
  * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiter.swift
  */
+@MainThread
 class RemoteInputArbiter(
     private val tilt: RemoteTiltController,
     private val move: BoardMoveController,

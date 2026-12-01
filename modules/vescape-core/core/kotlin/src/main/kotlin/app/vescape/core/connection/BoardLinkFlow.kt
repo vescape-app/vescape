@@ -143,13 +143,21 @@ class BoardLinkFlow(
       ?: return onError("PROBE_CANDIDATE_UNVERIFIED", "Candidate was not confirmed by this Board Probe")
     val baseVersion = candidate.refloatBaseVersion?.takeIf { it.isNotEmpty() }
       ?: return onError("PROBE_CONFIG_IDENTITY_MISSING", "Refloat Tune Compatibility is required")
-    finalizing?.let { endFinalize(it, FinalizeEnd.Failed("PROBE_CANCELLED", "Board Probe cancelled")) }
+    val previous = finalizing
     val state = Finalizing(probeId, boardId, bleId, candidate, nowMs(), onLinked, onError)
     finalizing = state
     reportLinking()
     emitFinalizeProgress(state, "session")
+    val request = BoardLinkSessionRequest(boardId, bleId, candidate, baseVersion)
+    if (previous == null) return startLinkSession(state, request)
+    endFinalize(previous, FinalizeEnd.Failed("PROBE_CANCELLED", "Board Probe cancelled")) {
+      if (finalizing === state) startLinkSession(state, request)
+    }
+  }
+
+  private fun startLinkSession(state: Finalizing, request: BoardLinkSessionRequest) {
     host.startLinkSession(
-      BoardLinkSessionRequest(boardId, bleId, candidate, baseVersion),
+      request,
       {
         if (finalizing !== state) return@startLinkSession
         state.sessionStarted = true
@@ -224,8 +232,8 @@ class BoardLinkFlow(
     data class Failed(val code: String, val message: String) : FinalizeEnd
   }
 
-  private fun endFinalize(state: Finalizing, end: FinalizeEnd) {
-    finalizing = null
+  private fun endFinalize(state: Finalizing, end: FinalizeEnd, then: () -> Unit = {}) {
+    if (finalizing === state) finalizing = null
     state.timeout?.cancel()
     state.timeout = null
     completedProbes.remove(state.probeId)
@@ -254,6 +262,7 @@ class BoardLinkFlow(
         FinalizeEnd.Linked -> state.onLinked(linkToBridge(state))
         is FinalizeEnd.Failed -> state.onError(end.code, end.message)
       }
+      then()
     }
   }
 

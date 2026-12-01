@@ -396,6 +396,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onError: @escaping (String, String) -> Void
   ) {
     let replacedReplay = devBoardActive
+    if config != nil { endSession(phase: .idle, error: nil, replaced: true) }
     simulatedBoard?.disconnect()
     simulatedBoard = nil
     virtualBoard?.close()
@@ -1500,7 +1501,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onError("NEEDS_LINK", message)
   }
 
-  private func endSession(phase: BoardPhase, error: String?) {
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `stopCurrentBoardSession`
+  private func endSession(phase: BoardPhase, error: String?, replaced: Bool = false) {
     let wasReplay = devBoardActive
     SessionResumeStore.shared.clear()
     clearPendingResume()
@@ -1533,8 +1535,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     boardLights = nil
     publishBoardLights()
     recordingCoordinator.finishBoardSession(
-      status: error == nil ? "stopped" : "disconnected",
-      markerType: error == nil ? "disconnect" : "error"
+      status: replaced ? "stopped" : "disconnected",
+      markerType: replaced ? "app_stop" : "disconnected"
     )
     stopPolling()
     stopReconnect()
@@ -1627,10 +1629,12 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     motorConfigRequested = false
 
     reconnecting = true
-    boardError = nil
+    boardError = reason
     rescanAttempt = 0
     setLinkLost(true)
+    let retrying = phase == .reconnecting
     engine.enterReconnecting()
+    if retrying { onStateChanged?() }
     if retryDelayMs > 0, let session {
       transport.disconnect()
       failureRetry = scheduler.postDelayedForSession(

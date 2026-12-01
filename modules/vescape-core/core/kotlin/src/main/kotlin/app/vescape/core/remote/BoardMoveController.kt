@@ -1,5 +1,6 @@
 package app.vescape.core.remote
 
+import androidx.annotation.MainThread
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
 import app.vescape.core.protocol.BoardMoveGeneration
@@ -19,6 +20,7 @@ private fun boardMoveRepeatMs(generation: BoardMoveGeneration): Long = when (gen
 /**
  * @parity /modules/vescape-core/core/swift/remote/BoardMoveController.swift
  */
+@MainThread
 class BoardMoveController(
     private val scheduler: Scheduler,
     private val transport: () -> BoardTransport?,

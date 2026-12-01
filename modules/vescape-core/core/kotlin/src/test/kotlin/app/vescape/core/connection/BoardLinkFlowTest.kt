@@ -16,10 +16,12 @@ class BoardLinkFlowTest {
     var sessionRequest: BoardLinkSessionRequest? = null
     var onStarted: (() -> Unit)? = null
     var onFailed: ((String, String) -> Unit)? = null
+    var deferStop = false
+    val pendingStops = mutableListOf<() -> Unit>()
 
     override fun stopBoardSession(onStopped: () -> Unit) {
       events += "stop"
-      onStopped()
+      if (deferStop) pendingStops += onStopped else onStopped()
     }
 
     override fun startLinkSession(
@@ -180,6 +182,20 @@ class BoardLinkFlowTest {
     assertNull(host.armedBoardId)
     assertEquals(listOf("stop", "start", "stop"), host.events)
     assertEquals(0, scheduler.pendingCount)
+  }
+
+  @Test
+  fun `replacing a finalize starts the new session only after the old one stopped`() {
+    probed()
+    finalize()
+    host.deferStop = true
+    finalize()
+
+    assertEquals(listOf("stop", "start", "stop"), host.events)
+    assertNull(error)
+    host.pendingStops.removeAt(0)()
+    assertEquals("PROBE_CANCELLED", error!!.first)
+    assertEquals(listOf("stop", "start", "stop", "start"), host.events)
   }
 
   @Test

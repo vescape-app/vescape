@@ -478,7 +478,7 @@ public class VescapeCoreModule: Module {
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setTelemetryRecordingEnabled`
     Function("setTelemetryRecordingEnabled") { (enabled: Bool) in
-      onMain { _ = self.coordinator.setTelemetryRecordingEnabled(enabled) }
+      onMainSync { _ = self.coordinator.setTelemetryRecordingEnabled(enabled) }
     }
 
     Function("reloadAlertRules") {
