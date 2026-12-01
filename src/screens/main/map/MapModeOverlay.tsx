@@ -23,6 +23,8 @@ export function MapModeOverlay({
   bottom,
   sheetBottom,
   searchProximity,
+  searchRequested,
+  onSearchRequestConsumed,
   directionPoint,
   activeNavigationTarget,
   selectedNavigationTarget,
@@ -174,6 +176,8 @@ export function MapModeOverlay({
             bottom={bottom}
             sheetBottom={sheetBottom}
             searchProximity={searchProximity}
+            searchRequested={searchRequested}
+            onSearchRequestConsumed={onSearchRequestConsumed}
             onExit={onExit}
             onSelectNavigationTarget={onSelectNavigationTarget}
             onNavigateTarget={navigateTarget}

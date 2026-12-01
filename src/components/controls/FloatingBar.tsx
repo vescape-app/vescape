@@ -1,4 +1,10 @@
-import { CaretRightIcon, XIcon, type Icon } from 'phosphor-react-native'
+import {
+  CameraPlusIcon,
+  CaretRightIcon,
+  MagnifyingGlassIcon,
+  XIcon,
+  type Icon,
+} from 'phosphor-react-native'
 import { useCallback, useState, type ReactNode } from 'react'
 import {
   ActivityIndicator,
@@ -9,10 +15,11 @@ import {
   type ViewStyle,
 } from 'react-native'
 import Animated, { type AnimatedStyle } from 'react-native-reanimated'
+import { LARGE_ICON_BUTTON_SIZE } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedColor } from '@/hooks/useTheme'
+import { useResolvedColor, useResolvedControlColors } from '@/hooks/useTheme'
 
 interface FloatingBarFrameProps {
   bottomOffset?: number
@@ -149,6 +156,35 @@ export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) 
   )
 }
 
+export function FloatingSearchPill({ onPress }: { onPress: () => void }) {
+  const control = useResolvedControlColors()
+
+  return (
+    <View
+      style={[
+        styles.searchPill,
+        { backgroundColor: control.background, borderColor: control.border },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={({ pressed }) => [styles.searchLabel, pressed && styles.statusActionPressed]}
+        testID="floating-bar-search"
+      >
+        <MagnifyingGlassIcon size={20} color={control.textMuted} weight="bold" />
+        <Text numberOfLines={1} style={[styles.searchText, { color: control.text }]}>
+          Search
+        </Text>
+      </Pressable>
+      <View style={[styles.searchDivider, { backgroundColor: control.divider }]} />
+      <View style={styles.searchCamera}>
+        <CameraPlusIcon size={22} color={control.text} weight="duotone" />
+      </View>
+    </View>
+  )
+}
+
 export function FloatingActionPill({
   icon: IconComp,
   label,
@@ -263,9 +299,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 48,
+    height: LARGE_ICON_BUTTON_SIZE,
     paddingHorizontal: 18,
-    borderRadius: 24,
+    borderRadius: LARGE_ICON_BUTTON_SIZE / 2,
     backgroundColor: 'transparent',
     borderWidth: 1,
     overflow: 'hidden',
@@ -275,6 +311,36 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
     letterSpacing: 1,
+  },
+  searchPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    maxWidth: '56%',
+    height: LARGE_ICON_BUTTON_SIZE,
+    borderRadius: LARGE_ICON_BUTTON_SIZE / 2,
+    borderWidth: 1,
+  },
+  searchLabel: {
+    flexShrink: 1,
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingLeft: 16,
+    paddingRight: 18,
+  },
+  searchText: {
+    flexShrink: 1,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  searchDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 24,
+  },
+  searchCamera: {
+    width: 49,
+    alignItems: 'center',
   },
   disabled: {
     opacity: 0.45,

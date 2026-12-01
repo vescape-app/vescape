@@ -13,6 +13,8 @@ export interface MapModeOverlayProps {
   bottom: number
   sheetBottom: number
   searchProximity: { latitude: number; longitude: number } | null
+  searchRequested: boolean
+  onSearchRequestConsumed: () => void
   directionPoint: DirectionPoint | null
   activeNavigationTarget: MapSelection | null
   selectedNavigationTarget: MapSelection | null

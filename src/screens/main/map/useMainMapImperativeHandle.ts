@@ -65,8 +65,11 @@ export function useMainMapImperativeHandle(
       togglePerspective() {
         imperativeHandleLatestRef.current.intentCommands.togglePerspective()
       },
-      setPadding(bottom: number) {
-        imperativeHandleLatestRef.current.intentCommands.setPadding(bottom)
+      frameSearchArea(keyboardTopDp?: number) {
+        imperativeHandleLatestRef.current.intentCommands.frameSearchArea(keyboardTopDp)
+      },
+      clearSearchPadding() {
+        imperativeHandleLatestRef.current.intentCommands.clearSearchPadding()
       },
       zoomBy(delta: number) {
         imperativeHandleLatestRef.current.intentCommands.zoomBy(delta)

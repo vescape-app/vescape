@@ -38,8 +38,6 @@ import { HistoryButton } from '@/screens/main/overlays/HistoryButton'
 import { HistoryDrawer } from '@/screens/main/overlays/HistoryDrawer'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 
-const RECORD_BUTTON_HEIGHT = 48
-const HISTORY_BUTTON_SIZE = 54
 const TELEMETRY_FADE_TIMING = { duration: 260 } as const
 
 interface TelemetryOverlayProps {
@@ -58,6 +56,7 @@ interface TelemetryOverlayProps {
   onStopScan: () => void
   onRetryConnect: () => void
   onEnterMapFocus: () => void
+  onSearch: () => void
   onCancelMapFocus: () => void
   onEnterLegalLimits: () => void
   onOpenHistoryRide: (session: HistorySession) => void
@@ -83,6 +82,7 @@ export function TelemetryOverlay({
   onStopScan,
   onRetryConnect,
   onEnterMapFocus,
+  onSearch,
   onCancelMapFocus,
   onEnterLegalLimits,
   onOpenHistoryRide,
@@ -102,7 +102,6 @@ export function TelemetryOverlay({
   )
 
   const aboveStripBottom = useAboveStripBottom()
-  const buttonBottom = aboveStripBottom - (HISTORY_BUTTON_SIZE - RECORD_BUTTON_HEIGHT) / 2
   const legalModeActive = activeBoard?.legalMode?.enabled ?? false
   const interactive = mode === 'telemetry' && !revealGestureActive
 
@@ -216,12 +215,13 @@ export function TelemetryOverlay({
               activeBoard={activeBoard}
               onStopScan={onStopScan}
               onRetryConnect={onRetryConnect}
+              onSearch={onSearch}
               bottomOffset={aboveStripBottom}
             />
             <View
               ref={historyButtonRef}
               collapsable={false}
-              style={[styles.historyButton, { bottom: buttonBottom }]}
+              style={[styles.historyButton, { bottom: aboveStripBottom }]}
             >
               <HistoryButton onPress={() => setHistoryDrawerOpen(true)} />
             </View>
@@ -235,7 +235,7 @@ export function TelemetryOverlay({
             <View
               ref={tuneButtonRef}
               collapsable={false}
-              style={[styles.tuneButton, { bottom: buttonBottom }]}
+              style={[styles.tuneButton, { bottom: aboveStripBottom }]}
             >
               <IconButton
                 icon={legalModeActive ? SirenIcon : SlidersHorizontalIcon}

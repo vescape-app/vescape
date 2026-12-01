@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { useCallback, useLayoutEffect, useState, type RefObject } from 'react'
 import { useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MapPoint, MapPointPatch } from 'vescape-core'
@@ -97,6 +97,13 @@ export function MainOverlays({
   const revealProgress = useSharedValue(0)
   const dragOpacity = useSharedValue(0)
   const telemetryPanel = useTelemetryPanel(mode === 'telemetry')
+  const [searchRequested, setSearchRequested] = useState(false)
+  const { enterMapFocus } = map
+  const enterMapSearch = useCallback(() => {
+    setSearchRequested(true)
+    enterMapFocus()
+  }, [enterMapFocus])
+  const consumeSearchRequest = useCallback(() => setSearchRequested(false), [])
 
   useLayoutEffect(() => {
     if (mode !== 'telemetry') return
@@ -136,6 +143,7 @@ export function MainOverlays({
         onStopScan={board.onStopScan}
         onRetryConnect={board.onRetryConnect}
         onEnterMapFocus={map.enterMapFocus}
+        onSearch={enterMapSearch}
         onCancelMapFocus={map.cancelMapFocus}
         onEnterLegalLimits={map.enterLegalLimits}
         onOpenHistoryRide={history.selectRide}
@@ -174,6 +182,8 @@ export function MainOverlays({
         bottom={mapControlsBottom}
         sheetBottom={mapTargetBottom}
         searchProximity={map.weatherLocation}
+        searchRequested={searchRequested}
+        onSearchRequestConsumed={consumeSearchRequest}
         directionPoint={map.directionPoint}
         activeNavigationTarget={map.activeNavigationTarget}
         selectedNavigationTarget={map.selectedNavigationTarget}

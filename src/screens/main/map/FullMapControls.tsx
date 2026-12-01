@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { ArrowLeftIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { StyleSheet } from 'react-native'
+import { Keyboard, StyleSheet } from 'react-native'
 import type { MapPointCategory } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
@@ -27,6 +27,8 @@ export interface FullMapControlsProps extends Pick<
   | 'bottom'
   | 'sheetBottom'
   | 'searchProximity'
+  | 'searchRequested'
+  | 'onSearchRequestConsumed'
   | 'onExit'
   | 'onSelectNavigationTarget'
   | 'onNavigateTarget'
@@ -45,6 +47,8 @@ export function FullMapControls({
   bottom,
   sheetBottom,
   searchProximity,
+  searchRequested,
+  onSearchRequestConsumed,
   onExit,
   onSelectNavigationTarget,
   onNavigateTarget,
@@ -61,11 +65,43 @@ export function FullMapControls({
     (s) => s.toggleMapPointCategoryVisibility,
   )
   const addMapPoint = useMapPointStore((s) => s.addMapPoint)
-  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchSource, setSearchSource] = useState<'home' | 'map' | null>(null)
+  const searchOpen = searchSource != null
   const [placementPulseKey, setPlacementPulseKey] = useState(0)
   const [filterMenuOpen, setFilterMenuOpen] = useState(false)
   const placementTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const addMenuZoomedRef = useRef(false)
+
+  const openSearch = useCallback(
+    (source: 'home' | 'map') => {
+      if (!onRequireAccount('search')) return
+      if (source === 'home') mapRef.current?.frameSearchArea()
+      setSearchSource(source)
+    },
+    [mapRef, onRequireAccount],
+  )
+
+  useEffect(() => {
+    if (!searchRequested) return
+    onSearchRequestConsumed()
+    openSearch('home')
+  }, [onSearchRequestConsumed, openSearch, searchRequested])
+
+  useEffect(() => {
+    if (searchSource !== 'home') return
+    const map = mapRef.current
+    const show = Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => {
+      map?.frameSearchArea(endCoordinates.screenY)
+    })
+    const hide = Keyboard.addListener('keyboardDidHide', () => map?.clearSearchPadding())
+    const keyboard = Keyboard.metrics()
+    if (keyboard) map?.frameSearchArea(keyboard.screenY)
+    return () => {
+      show.remove()
+      hide.remove()
+      map?.clearSearchPadding()
+    }
+  }, [mapRef, searchSource])
 
   const clearPlacementTimeout = useCallback(() => {
     if (!placementTimeoutRef.current) return
@@ -93,7 +129,7 @@ export function FullMapControls({
         return true
       }
       if (!searchOpen && !filterMenuOpen) return false
-      setSearchOpen(false)
+      setSearchSource(null)
       setFilterMenuOpen(false)
       return false
     }
@@ -109,7 +145,7 @@ export function FullMapControls({
 
   const handleSearchSelect = useCallback(
     (result: MapSearchResult) => {
-      setSearchOpen(false)
+      setSearchSource(null)
       mapRef.current?.focusCoordinate([result.longitude, result.latitude])
       onSelectNavigationTarget({
         type: 'place',
@@ -217,10 +253,8 @@ export function FullMapControls({
         open={searchOpen}
         top={top}
         searchProximity={searchProximity}
-        onOpen={() => {
-          if (onRequireAccount('search')) setSearchOpen(true)
-        }}
-        onClose={() => setSearchOpen(false)}
+        onOpen={() => openSearch('map')}
+        onClose={() => setSearchSource(null)}
         onSelectResult={handleSearchSelect}
       />
       {bottomControlsVisible && !addMenuOpen ? (

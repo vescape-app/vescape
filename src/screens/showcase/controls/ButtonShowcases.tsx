@@ -23,6 +23,7 @@ import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import {
   FloatingActionPill,
+  FloatingSearchPill,
   FloatingStatusPill,
   type FloatingStatusPillModel,
 } from '@/components/controls/FloatingBar'
@@ -137,6 +138,11 @@ export function FloatingBarShowcase() {
 
   return (
     <>
+      <ShowcaseCard name="FloatingSearchPill">
+        <View style={styles.centeredPreview}>
+          <FloatingSearchPill onPress={noop} />
+        </View>
+      </ShowcaseCard>
       <ShowcaseCard name="Animated board connection">
         <View style={styles.connectionDemo}>
           <FloatingStatusPill pill={CONNECTION_DEMO_PILLS[demoStep]} />

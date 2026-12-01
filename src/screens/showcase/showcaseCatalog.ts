@@ -117,6 +117,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('AlertPresetControl', ['presets', 'alerts']),
           item('MetricAlerts', ['thresholds', 'warnings']),
           item('Navigation top bar — reference', ['header', 'nav bar']),
+          item('FloatingSearchPill', ['search', 'map', 'floating bar']),
           item('Animated board connection', ['ble', 'status', 'floating bar']),
           item('Board connection states', ['ble', 'connected', 'disconnected']),
           item('FloatingActionPill', ['fab', 'pill', 'action']),

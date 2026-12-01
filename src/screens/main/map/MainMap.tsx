@@ -68,7 +68,8 @@ export interface MainMapHandle {
   restorePreviewPan: () => void
   resetRotation: () => void
   togglePerspective: () => void
-  setPadding: (bottom: number) => void
+  frameSearchArea: (keyboardTopDp?: number) => void
+  clearSearchPadding: () => void
   zoomBy: (delta: number) => void
   focusCoordinate: (coordinate: [number, number]) => void
   centerCoordinatePreservingCamera: (coordinate: [number, number]) => void

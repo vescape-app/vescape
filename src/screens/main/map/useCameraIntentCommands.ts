@@ -5,10 +5,12 @@ import type { MapOrientationMode } from '@/modules/map/constants/mapStyles'
 import { LEGAL_LIMIT_MAP_CAMERA } from '@/modules/legal/lib/legalLimits'
 import type { reduceMapCameraIntent } from '@/modules/map/lib/cameraController'
 import { toEngineTarget } from '@/modules/map/lib/cameraEngine/cameraTarget'
-import { getPitchForZoom } from '@/modules/map/lib/cameraProfiles'
+import { getPitchForZoom, ZERO_CAMERA_PADDING } from '@/modules/map/lib/cameraProfiles'
 import { getRouteFitCamera, type RouteCameraViewport } from '@/modules/map/lib/routeCamera'
 import { clamp, MIN_ZOOM, type CameraSnapshot } from '@/modules/map/lib/cameraMotion'
 import type { CameraControlRefs } from '@/screens/main/map/cameraControlTypes'
+
+const SEARCH_CITY_ZOOM = 10.5
 
 interface UseCameraIntentCommandsParams {
   cameraRefs: CameraControlRefs
@@ -37,7 +39,7 @@ export function useCameraIntentCommands({
   onHeadingChange,
   onPerspectiveChange,
 }: UseCameraIntentCommandsParams) {
-  const { currentCameraRef, engine, followZoomLevelRef } = cameraRefs
+  const { controllerStateRef, currentCameraRef, engine, followZoomLevelRef } = cameraRefs
   const applyCamera = useCallback(
     (camera: Partial<CameraSnapshot> | undefined, overrides?: { zoomLevel?: number }) => {
       if (!camera) return
@@ -75,16 +77,24 @@ export function useCameraIntentCommands({
     perspectiveEnabled,
   ])
 
-  const setPadding = useCallback(
-    (bottom: number) => {
-      const padding = { paddingBottom: bottom, paddingTop: 0, paddingLeft: 0, paddingRight: 0 }
-      if (bottom === 0) {
-        engine.snap({ padding })
-      } else {
-        engine.setTarget({ padding })
-      }
+  const clearSearchPadding = useCallback(() => {
+    if (controllerStateRef.current.mode.kind !== 'manualBrowse') return
+    engine.setTarget({ padding: ZERO_CAMERA_PADDING })
+  }, [controllerStateRef, engine])
+
+  const frameSearchArea = useCallback(
+    (keyboardTopDp?: number) => {
+      setFollowGps(false)
+      const paddingBottom =
+        keyboardTopDp === undefined ? 0 : Math.max(0, viewport.height - keyboardTopDp)
+      applyCamera({
+        centerCoordinate: gpsCamera.centerCoordinate,
+        zoomLevel: SEARCH_CITY_ZOOM,
+        pitch: getPitchForZoom(SEARCH_CITY_ZOOM, perspectiveEnabled),
+        padding: { ...ZERO_CAMERA_PADDING, paddingBottom },
+      })
     },
-    [engine],
+    [applyCamera, gpsCamera.centerCoordinate, perspectiveEnabled, setFollowGps, viewport.height],
   )
 
   const zoomBy = useCallback(
@@ -208,7 +218,8 @@ export function useCameraIntentCommands({
   return {
     resetRotation,
     togglePerspective,
-    setPadding,
+    frameSearchArea,
+    clearSearchPadding,
     zoomBy,
     focusCoordinate,
     fitRoute,

@@ -5,18 +5,17 @@ import {
   BluetoothXIcon,
   PauseIcon,
   PlusCircleIcon,
-  RecordIcon,
   StopIcon,
   WarningCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { useCallback } from 'react'
 import type { LinkIntegrity } from 'vescape-core'
 import { useShallow } from 'zustand/react/shallow'
 
 import {
   FloatingActionPill,
   FloatingBarFrame,
+  FloatingSearchPill,
   FloatingStatusPill,
   type FloatingStatusPillModel,
 } from '@/components/controls/FloatingBar'
@@ -31,6 +30,7 @@ interface FloatingBarProps {
   activeBoard: Board | undefined
   onStopScan: () => void
   onRetryConnect: () => void
+  onSearch: () => void
   bottomOffset?: number
 }
 
@@ -70,10 +70,6 @@ interface ActionPill {
   onPress: () => void
 }
 type StatusPill = SpinnerPill | ActionPill
-
-function canToggleRecording(status: string): boolean {
-  return status === 'connected'
-}
 
 function getStatusPill(
   status: string,
@@ -196,29 +192,18 @@ export function FloatingBar({
   activeBoard,
   onStopScan,
   onRetryConnect,
+  onSearch,
   bottomOffset = 16,
 }: FloatingBarProps) {
-  const { recording, paused, recordingFailure, scanStatus, linkIntegrity, start, stop } =
-    useBleStore(
-      useShallow((s) => ({
-        recording: s.telemetryRecordingEnabled,
-        paused: s.telemetryRecordingPaused,
-        recordingFailure: s.recordingFailure,
-        scanStatus: s.scanStatus,
-        linkIntegrity: s.linkIntegrity,
-        start: s.startTelemetryRecording,
-        stop: s.stopTelemetryRecording,
-      })),
-    )
-
-  const toggleRecord = useCallback(() => {
-    if (!recording && !canToggleRecording(bleStatus)) return
-    if (recording) {
-      stop()
-    } else {
-      start()
-    }
-  }, [bleStatus, recording, start, stop])
+  const { recording, paused, scanStatus, linkIntegrity, stop } = useBleStore(
+    useShallow((s) => ({
+      recording: s.telemetryRecordingEnabled,
+      paused: s.telemetryRecordingPaused,
+      scanStatus: s.scanStatus,
+      linkIntegrity: s.linkIntegrity,
+      stop: s.stopTelemetryRecording,
+    })),
+  )
 
   const pill = getStatusPill(
     bleStatus,
@@ -256,15 +241,18 @@ export function FloatingBar({
   return (
     <FloatingBarFrame bottomOffset={bottomOffset}>
       {uiPill ? <FloatingStatusPill pill={uiPill} /> : null}
-      <FloatingActionPill
-        icon={recording ? (paused ? PauseIcon : StopIcon) : RecordIcon}
-        label={recording ? (paused ? 'PAUSED' : 'STOP') : 'REC'}
-        active={recording}
-        paused={paused}
-        disabled={!recording && (!canToggleRecording(bleStatus) || recordingFailure != null)}
-        onPress={toggleRecord}
-        testID="floating-bar-record"
-      />
+      {recording ? (
+        <FloatingActionPill
+          icon={paused ? PauseIcon : StopIcon}
+          label={paused ? 'PAUSED' : 'STOP'}
+          active
+          paused={paused}
+          onPress={stop}
+          testID="floating-bar-record"
+        />
+      ) : (
+        <FloatingSearchPill onPress={onSearch} />
+      )}
     </FloatingBarFrame>
   )
 }

@@ -19,7 +19,9 @@ import Animated, {
 import { useColoredAction, useResolvedColor } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
-const SIZES = { sm: 38, md: 50, lg: 54 } as const
+export const LARGE_ICON_BUTTON_SIZE = 54
+
+const SIZES = { sm: 38, md: 50, lg: LARGE_ICON_BUTTON_SIZE } as const
 const ICON_SIZES = { sm: 18, md: 21, lg: 22 } as const
 const RING_STROKE = 2.5
 
