@@ -4,10 +4,8 @@ import app.vescape.core.connection.BoardPhase
 import app.vescape.core.connection.BoardSessionEngine
 import app.vescape.core.connection.BoardSessionEngineListener
 import app.vescape.core.connection.BoardSessionSpec
-import app.vescape.core.connection.ReportedBoardPhaseInput
-import app.vescape.core.connection.deriveReportedBoardPhase
+import app.vescape.core.runtime.legalModeEnableError
 import app.vescape.core.connection.pollIntervalMsForHz
-import app.vescape.core.connection.recordName
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
@@ -205,22 +203,6 @@ private const val MANUAL_FAULT_LOG_MAX_SPEED_KMH = 1.0
 // `connect` never times out.
 private const val GATT_CONNECT_TIMEOUT_MS = 6_000L
 
-/** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `legalModeEnableError` */
-internal fun legalModeEnableError(
-    phase: BoardPhase,
-    activeBoardId: String?,
-    linkIntegrity: LinkIntegrity,
-    requestedBoardId: String,
-): Pair<String, String>? {
-    if (phase != BoardPhase.Connected || activeBoardId != requestedBoardId) {
-        return "LEGAL_MODE_BOARD_NOT_CONNECTED" to "Matching active Board Session required"
-    }
-    if (linkIntegrity != LinkIntegrity.Trusted) {
-        return "LINK_NOT_TRUSTED" to "Trusted Board Link required to enable Legal Mode"
-    }
-    return null
-}
-
 internal data class GroupRideTargetReload(val target: TargetPoint?, val loaded: Boolean)
 
 internal suspend fun reloadGroupRideTarget(
@@ -249,7 +231,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             override fun onTelemetry(frame: RefloatTelemetry, session: BoardSession) =
                 handleTelemetryFrame(frame.copy(location = locationTracker.latestLocation), session)
             override fun onFaultFrame(frame: RefloatTelemetry, session: BoardSession) = handleFaultFrame(frame, session)
-            override fun onTelemetryParseFailed(payload: ByteArray) = captureTelemetryParseFailed(payload)
+            override fun onTelemetryParseFailed(payload: ByteArray) = Unit
             override fun onBms(bms: BmsTelemetry) = handleBms(bms)
             override fun onFirmwareVersion(version: String) {
                 fwVersionString = version
@@ -294,7 +276,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         transport = {
             if (boardStatus == BoardPhase.Connected && boardConfig != null) currentBoardTransport() else null
         },
-        canMove = ::firmwareCommandsTrusted,
+        canMove = { engine.firmwareCommandsTrusted },
         generation = { BoardMoveGeneration.forBaseVersion(boardConfig?.refloatBaseVersion) },
         send = { payload, urgent -> transport.sendRemoteInput(payload, urgent) },
     )
@@ -455,7 +437,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         boardStatus,
                         currentBoardTransport(),
                         fwVersionString,
-                        boardSession?.linkIntegrity ?: LinkIntegrity.Unknown,
+                        engine.linkIntegrity,
                         if (legacyLightsConfigGate.isEchoPending) boardConfigValues?.demotedToProvisional() else boardConfigValues,
                         telemetry?.let { BoardRideState(it.state, it.switchState, it.lastPacketAt) },
                     )
@@ -585,7 +567,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
             nextAttempt: Int,
         ) {
             val cfg = boardConfig ?: return
-            flushTelemetryDiagnostics("reconnect")
             recordingCoordinator.recordConnectionLost(
                 cfg,
                 engine.lastTelemetryAtMs ?: 0L,
@@ -604,6 +585,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
             connectionCoordinator.clearPending()
             stopPolling()
+            cancelFaultLogRead()
             transport.disconnect(intentional = false)
             bmsSeriesRing.clear()
             telemetryPipeline.clearLiveTelemetry()
@@ -1191,6 +1173,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val virtualBoardId = start.boardConfig.virtualBoardId()
         if (start.boardConfig.replay != null || virtualBoardId != null) locationTracker.resetTrail()
         boardConfig = start.boardConfig
+        configuredPollIntervalMs = start.boardConfig.pollIntervalMs
         CoreForegroundService.reloadAlertRules(service.applicationContext)
         alertFeedback.wake()
         simulatedBoard = start.boardConfig.replay?.let { spec ->
@@ -1246,7 +1229,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         simulatedBoard?.let { prefillReplayWarmup(it, start.boardConfig.replay?.warmupMs ?: 0L, session) }
         wireFaultCaptures()
         telemetryPipeline.updateCanId(currentCanId)
-        diagnosticsRecorder.resetTelemetryParseFailedCounters()
         connectionCoordinator.reset()
         reconnectScheduler.cancelAndReset()
         recordingCoordinator.beginBoardSession(start.boardConfig)
@@ -1540,6 +1522,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     private var faultLogReader: VescFaultLogReader? = null
     private var faultLogTickHandle: Cancellable? = null
+
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `cancelFaultLogRead` */
+    private fun cancelFaultLogRead() {
+        faultLogTickHandle?.cancel()
+        faultLogTickHandle = null
+        faultLogReader?.cancel()
+        faultLogReader = null
+    }
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `readVescFaultLog`
@@ -1993,10 +1983,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startPolling`
      */
     private fun startPolling() {
-        val session = boardConfig ?: return
+        if (boardConfig == null) return
         val sessionToken = boardSession ?: return
-        if (!engine.startPolling(session.pollIntervalMs)) return
         idlePauseDetector.reset()
+        if (!engine.startPolling(effectivePollIntervalMs())) return
         liveSeriesEmitter.start()
         startGroundClearanceTilt(sessionToken)
     }
@@ -2070,7 +2060,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         RemoteInputOwner.SENSOR -> WatchTiltControl.SENSOR
         RemoteInputOwner.MOVE -> WatchTiltControl.MOVE
         else -> when {
-            !firmwareCommandsTrusted() -> WatchTiltControl.BLOCKED
+            !engine.firmwareCommandsTrusted -> WatchTiltControl.BLOCKED
             remoteInput.owner == RemoteInputOwner.MANUAL -> WatchTiltControl.MANUAL
             else -> WatchTiltControl.FREE
         }
@@ -2116,26 +2106,23 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private fun sendPayload(payload: ByteArray, tag: String? = null): Boolean = engine.sendPayload(payload, tag)
 
-    private fun firmwareCommandsTrusted(): Boolean =
-        boardStatus == BoardPhase.Connected && boardSession?.linkIntegrity == LinkIntegrity.Trusted
-
     fun legalModeEnableError(boardId: String): Pair<String, String>? {
         return legalModeEnableError(
             boardStatus,
             boardConfig?.appBoardId,
-            boardSession?.linkIntegrity ?: LinkIntegrity.Unknown,
+            engine.linkIntegrity,
             boardId,
         )
     }
 
     fun setRemoteTilt(value: Int): Boolean =
-        firmwareCommandsTrusted() && remoteInput.manualHold(value)
+        engine.firmwareCommandsTrusted && remoteInput.manualHold(value)
 
     fun lockRemoteTilt(value: Int): Boolean =
-        firmwareCommandsTrusted() && remoteInput.manualLock(value)
+        engine.firmwareCommandsTrusted && remoteInput.manualLock(value)
 
     fun releaseRemoteTilt(value: Int, durationMs: Long): Boolean =
-        firmwareCommandsTrusted() && remoteInput.manualRelease(value, durationMs)
+        engine.firmwareCommandsTrusted && remoteInput.manualRelease(value, durationMs)
 
     // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `stopRemoteTilt`
     fun stopRemoteTilt(): Boolean =
@@ -2155,7 +2142,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             },
             boardInput = {
                 BoardGroundClearanceBinding.BoardInput(
-                    commandsTrusted = firmwareCommandsTrusted(),
+                    commandsTrusted = engine.firmwareCommandsTrusted,
                     telemetryFresh = telemetry != null && !isTelemetryStale(),
                 )
             },
@@ -2193,7 +2180,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             WatchBoard(
                 lightsEnabled = boardLights?.enabled,
                 headlightsEnabled = boardLights?.headlightsEnabled,
-                lightsControllable = firmwareCommandsTrusted() && currentBoardTransport() != null,
+                lightsControllable = engine.firmwareCommandsTrusted && currentBoardTransport() != null,
             ),
         )
     }
@@ -2203,7 +2190,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     @MainThread
     fun setBoardLights(enabled: Boolean, headlightsEnabled: Boolean): Boolean {
-        if (!firmwareCommandsTrusted()) return false
+        if (!engine.firmwareCommandsTrusted) return false
         val baseVersion = boardConfig?.refloatBaseVersion
         if (!legacyLightsConfigGate.canSendLights(baseVersion, configController.isWriteInFlight)) return false
         val transport = currentBoardTransport() ?: return false
@@ -2320,7 +2307,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         lastOdometerPersistedAt = 0L
         stopGroundClearanceTilt()
         remoteInput.reset()
-        flushTelemetryDiagnostics("stop")
         configController.onSessionTerminated("Board session stopped during Refloat config op")
         val stoppedConfig = boardConfig
         val wasReplay = devBoardActive
@@ -2362,10 +2348,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
         }
         bmsSeriesRing.clear()
-        faultLogTickHandle?.cancel()
-        faultLogTickHandle = null
-        faultLogReader?.cancel()
-        faultLogReader = null
+        cancelFaultLogRead()
         telemetryPipeline.endSession()
         boardConfig = null
         boardError = null
@@ -2391,7 +2374,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `handleSetupSelectiveOdometer` */
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `persistLastOdometer` */
     private fun persistLastOdometer(meters: Double?, now: Long, force: Boolean = false) {
         if (meters == null || !meters.isFinite() || meters < 0.0) return
@@ -2455,7 +2437,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         publishedPhase = next
         publicRideBoardPhase(next)
         pushWatchBoard()
-        recordingCoordinator.recordState(next.recordName())
+        recordingCoordinator.recordState(next.wireValue)
         rescheduleAutoClose()
         refreshNotification()
         emitState()
@@ -2531,16 +2513,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     private fun gpsPhase(): GpsPhase = if (devBoardActive) GpsPhase.Active else gpsMonitor.phase
 
-    private fun reportedBoardPhase(atMs: Long = System.currentTimeMillis()): BoardPhase =
-        deriveReportedBoardPhase(
-            ReportedBoardPhaseInput(
-                rawPhase = boardStatus,
-                hasBoardConfig = boardConfig != null,
-                hasActiveBoardSession = boardSession?.let(::isCurrentBoardSession) == true,
-                isStoppingService = isStoppingService,
-                telemetryStale = engine.isTelemetryStale(atMs),
-            ),
-        )
+    private fun reportedBoardPhase(): BoardPhase {
+        val phase = boardStatus
+        if (phase != BoardPhase.Connected && phase != BoardPhase.Stale) return phase
+        val live = boardConfig != null && boardSession?.let(::isCurrentBoardSession) == true && !isStoppingService
+        return if (live) phase else BoardPhase.Idle
+    }
 
     private fun refreshNotification(
         telemetry: RefloatTelemetry? = this.telemetry,
@@ -2975,7 +2953,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 remoteTiltPhase = remoteTiltController.phase,
                 remoteTiltDecay = remoteTiltController.decayProgress,
                 remoteTiltOwner = remoteInput.owner,
-                linkIntegrity = boardSession?.linkIntegrity ?: LinkIntegrity.Unknown,
+                linkIntegrity = engine.linkIntegrity,
                 settings = settings,
             )
         )
@@ -3211,12 +3189,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
         failStart(start, "CONNECT_TIMEOUT", "Timed out connecting to board")
     }
-
-    private fun captureTelemetryParseFailed(payload: ByteArray): Unit =
-        diagnosticsRecorder.captureTelemetryParseFailed(payload, boardConfig)
-
-    private fun flushTelemetryDiagnostics(reason: String): Unit =
-        diagnosticsRecorder.flushTelemetryDiagnostics(reason, boardConfig)
 
     private fun captureDiagnostic(eventName: String, properties: Map<String, Any?>): Unit =
         diagnosticsRecorder.captureDiagnostic(eventName, properties)

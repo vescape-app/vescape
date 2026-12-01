@@ -3,7 +3,6 @@ package expo.modules.vescapecore.notification
 import app.vescape.core.protocol.RefloatTelemetry
 
 import app.vescape.core.connection.BoardPhase
-import app.vescape.core.connection.displayText
 import android.app.Notification
 import expo.modules.vescapecore.notices.RideNoticeContent
 import expo.modules.vescapecore.notices.RideNoticeSeverity

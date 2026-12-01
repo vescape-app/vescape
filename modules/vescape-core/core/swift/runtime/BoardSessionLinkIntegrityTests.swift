@@ -11,12 +11,6 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
     refloatBaseVersion: "3.0.7"
   )
 
-  func testCompleteLinkStartsChecking() {
-    let session = BoardSession(id: 1)
-
-    XCTAssertEqual(.checking, session.startLinkIntegrityCheck(expected: complete))
-  }
-
   func testOldOrIncompleteLinkStartsOutdated() {
     let session = BoardSession(id: 1)
 
@@ -27,7 +21,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
       refloatVersion: "Refloat 3.0.7",
       refloatBaseVersion: "3.0.7"
     )
-    XCTAssertEqual(.checking, session.startLinkIntegrityCheck(expected: legacy))
+    XCTAssertEqual(.checking, session.startLinkIntegrityCheck())
     XCTAssertEqual(.outdated, session.markOutdatedIfIncomplete(expected: legacy))
     XCTAssertEqual(.outdated, session.markOutdatedIfIncomplete(expected: LinkIdentity(
       linkVersion: 3,
@@ -47,7 +41,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
 
   func testMatchingFactsBecomeTrusted() {
     let session = BoardSession(id: 1)
-    session.startLinkIntegrityCheck(expected: complete)
+    session.startLinkIntegrityCheck()
 
     XCTAssertEqual(.checking, session.observeFirmware(expected: complete, firmware: "FW 6.05"))
     XCTAssertEqual(.checking, session.observeRefloat(expected: complete, refloatVersion: "Refloat 3.0.7"))
@@ -56,7 +50,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
 
   func testMismatchedFactsLatchForSession() {
     let session = BoardSession(id: 1)
-    session.startLinkIntegrityCheck(expected: complete)
+    session.startLinkIntegrityCheck()
 
     XCTAssertEqual(.mismatched, session.observeFirmware(expected: complete, firmware: "FW 6.06"))
     XCTAssertEqual(.mismatched, session.observeFirmware(expected: complete, firmware: "FW 6.05"))
@@ -71,13 +65,13 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
       refloatBaseVersion: "3.0.7"
     )
     let trusted = BoardSession(id: 1)
-    trusted.startLinkIntegrityCheck(expected: withoutBms)
+    trusted.startLinkIntegrityCheck()
     trusted.observeFirmware(expected: withoutBms, firmware: "FW 6.05")
     XCTAssertEqual(.trusted, trusted.observeRefloat(expected: withoutBms, refloatVersion: "Refloat 3.0.7"))
     XCTAssertEqual(.mismatched, trusted.observeBms(expected: withoutBms))
 
     let missingBms = BoardSession(id: 2)
-    missingBms.startLinkIntegrityCheck(expected: complete)
+    missingBms.startLinkIntegrityCheck()
     missingBms.observeFirmware(expected: complete, firmware: "FW 6.05")
     missingBms.observeRefloat(expected: complete, refloatVersion: "Refloat 3.0.7")
     XCTAssertEqual(.mismatched, missingBms.markBmsMissing(expected: complete))
@@ -85,7 +79,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
 
   func testUnprovenCheckTimesOutToOutdated() {
     let session = BoardSession(id: 1)
-    session.startLinkIntegrityCheck(expected: complete)
+    session.startLinkIntegrityCheck()
     XCTAssertEqual(.checking, session.observeFirmware(expected: complete, firmware: "FW 6.05"))
 
     XCTAssertEqual(.outdated, session.markCheckTimedOut())
@@ -93,14 +87,14 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
 
   func testCheckTimeoutLeavesASettledVerdictAlone() {
     let trusted = BoardSession(id: 1)
-    trusted.startLinkIntegrityCheck(expected: complete)
+    trusted.startLinkIntegrityCheck()
     trusted.observeFirmware(expected: complete, firmware: "FW 6.05")
     trusted.observeRefloat(expected: complete, refloatVersion: "Refloat 3.0.7")
     XCTAssertEqual(.trusted, trusted.observeBms(expected: complete))
     XCTAssertEqual(.trusted, trusted.markCheckTimedOut())
 
     let mismatched = BoardSession(id: 2)
-    mismatched.startLinkIntegrityCheck(expected: complete)
+    mismatched.startLinkIntegrityCheck()
     XCTAssertEqual(.mismatched, mismatched.observeFirmware(expected: complete, firmware: "FW 6.06"))
     XCTAssertEqual(.mismatched, mismatched.markCheckTimedOut())
   }
@@ -150,7 +144,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
       expected.refloatVersion = saved
       expected.refloatBaseVersion = LinkIdentity.normalizeRefloatBaseVersion(saved)
       let session = BoardSession(id: 1)
-      session.startLinkIntegrityCheck(expected: expected)
+      session.startLinkIntegrityCheck()
       session.observeFirmware(expected: expected, firmware: "FW 6.05")
       session.observeBms(expected: expected)
       XCTAssertEqual(.trusted, session.observeRefloat(expected: expected, refloatVersion: observed), "\(saved) -> \(observed)")
@@ -176,7 +170,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
       expected.refloatVersion = saved
       expected.refloatBaseVersion = LinkIdentity.normalizeRefloatBaseVersion(saved)
       let session = BoardSession(id: 1)
-      session.startLinkIntegrityCheck(expected: expected)
+      session.startLinkIntegrityCheck()
       session.observeFirmware(expected: expected, firmware: "FW 6.05")
       session.observeBms(expected: expected)
       XCTAssertEqual(.mismatched, session.observeRefloat(expected: expected, refloatVersion: observed), "\(saved) -> \(observed)")
@@ -185,7 +179,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
 
   func testReconnectRechecksATrustedLink() {
     let session = BoardSession(id: 1)
-    session.startLinkIntegrityCheck(expected: complete)
+    session.startLinkIntegrityCheck()
     XCTAssertTrue(session.claimLinkIntegrityProbe())
     session.observeFirmware(expected: complete, firmware: "FW 6.05")
     session.observeRefloat(expected: complete, refloatVersion: "Refloat 3.0.7")
@@ -214,7 +208,7 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
     expected.refloatVersion = "Refloat 1.2"
     expected.refloatBaseVersion = "1.2"
     let session = BoardSession(id: 1)
-    session.startLinkIntegrityCheck(expected: expected)
+    session.startLinkIntegrityCheck()
     XCTAssertEqual(.checking, session.observeRefloat(expected: expected, refloatVersion: "Refloat 1.2.0"))
     XCTAssertEqual(.checking, session.observeFirmware(expected: expected, firmware: "FW 6.05"))
     XCTAssertEqual(.trusted, session.observeBms(expected: expected))

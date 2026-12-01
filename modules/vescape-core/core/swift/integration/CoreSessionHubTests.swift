@@ -9,7 +9,7 @@ final class CoreSessionHubTests: XCTestCase {
   private static let scenario = "session"
   private static let probeTimeoutS = 30.0
   private static let telemetryTimeoutS = 30.0
-  private static let pollIntervalMs = 50
+  private static let pollIntervalMs: Int64 = 50
   private static let connectTimeoutMs: Int64 = 10_000
 
   private var detector: BoardTransportDetector?
@@ -147,11 +147,11 @@ private final class SessionHost: SessionTransportListener, BoardSessionEngineLis
   private(set) var trusted = false
   private(set) var boardReady = false
   private(set) var failure: String?
-  private let pollIntervalMs: Int
+  private let pollIntervalMs: Int64
   private var engine: BoardSessionEngine?
   private var transport: HubSessionTransport?
 
-  init(scheduler: Scheduler, socketUrl: URL, boardId: String, spec: BoardSessionSpec, pollIntervalMs: Int) {
+  init(scheduler: Scheduler, socketUrl: URL, boardId: String, spec: BoardSessionSpec, pollIntervalMs: Int64) {
     self.pollIntervalMs = pollIntervalMs
     let engine = BoardSessionEngine(scheduler: scheduler, listener: self, diagnostics: { _, _ in }, nowMs: { Int64(Date().timeIntervalSince1970 * 1000) })
     let transport = HubSessionTransport(socketUrl: socketUrl, listener: self, scheduler: scheduler)

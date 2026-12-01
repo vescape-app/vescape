@@ -2,7 +2,6 @@ package expo.modules.vescapecore.notification
 
 import expo.modules.vescapecore.telemetry.formatValueWithUnit
 
-import app.vescape.core.connection.shortCriticalSymbol
 
 import app.vescape.core.protocol.RefloatTelemetry
 

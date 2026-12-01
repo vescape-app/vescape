@@ -17,7 +17,7 @@ public final class BoardSession {
     isActive = false
   }
 
-  public func startLinkIntegrityCheck(expected: LinkIdentity) -> LinkIntegrity {
+  public func startLinkIntegrityCheck() -> LinkIntegrity {
     linkIntegrity = .checking
     return linkIntegrity
   }
@@ -104,7 +104,7 @@ public enum LinkIntegrity: String {
   case mismatched
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `legalModeEnableError`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/runtime/BoardSession.kt `legalModeEnableError`
 public func legalModeEnableError(
   phase: BoardPhase,
   activeBoardId: String?,
@@ -147,8 +147,8 @@ public struct LinkIdentity {
   public var isComplete: Bool {
     linkVersion == Self.currentLinkVersion &&
       hasBms != nil &&
-      !(firmware?.isEmpty ?? true) &&
-      !(refloatVersion?.isEmpty ?? true)
+      !(firmware?.trimmingCharacters(in: .whitespaces).isEmpty ?? true) &&
+      !(refloatVersion?.trimmingCharacters(in: .whitespaces).isEmpty ?? true)
   }
 
   public func mismatches(_ observed: LinkIdentity) -> Bool {

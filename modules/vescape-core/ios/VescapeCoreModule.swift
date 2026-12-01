@@ -2161,7 +2161,8 @@ public class VescapeCoreModule: Module {
         linkVersion: 4, hasBms: candidate.hasBms,
         vescFirmwareVersion: candidate.vescFirmwareVersion,
         refloatVersion: candidate.refloatVersion, refloatBaseVersion: baseVersion,
-        pollIntervalMs: 100, batteryConfig: nil, liveHistoryLimitMinutes: 5
+        pollIntervalMs: 100, batteryConfig: nil, liveHistoryLimitMinutes: 5,
+        autoReconnect: false
       ),
       onSuccess: { [weak self] in
         self?.sendEvent("onBoardProbeProgress", [

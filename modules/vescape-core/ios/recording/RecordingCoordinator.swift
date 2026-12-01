@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/recording/RecordingCoordinator.kt
@@ -42,7 +43,7 @@ internal final class RecordingCoordinator {
 
   func currentRecorder() -> SessionRecorder? { recorder }
 
-  func beginBoardSession(config: BoardConnectConfig) {
+  func beginBoardSession(config: BoardConnectConfig, transport: BoardTransport) {
     let keepRecording = enabled && activeConfig?.appBoardId == config.appBoardId
     explicitlyStopped = false
     enabled = false
@@ -55,7 +56,7 @@ internal final class RecordingCoordinator {
           deviceName: config.name,
           deviceId: config.bleId,
           pollIntervalMs: config.pollIntervalMs,
-          transport: config.transport
+          transport: transport
         )
         recorder.start()
         self.recorder = recorder

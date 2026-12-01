@@ -2,6 +2,7 @@ package app.vescape.core.connection
 
 import app.vescape.core.protocol.BoardTransport
 
+/** @parity /modules/vescape-core/core/swift/connection/TransportDetection.swift */
 object TransportDetection {
   data class Probe(
     val transport: BoardTransport,

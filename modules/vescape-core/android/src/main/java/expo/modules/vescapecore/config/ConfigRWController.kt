@@ -5,7 +5,6 @@ import app.vescape.core.config.RefloatConfigProtocolResult
 import androidx.annotation.MainThread
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.protocol.BoardTransport
-import app.vescape.core.connection.isPollingCapable
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.diagnostics.newOperationId
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
@@ -351,7 +350,7 @@ internal class ConfigRWController(
 
     private fun resumePolling(resume: Boolean) {
         val connection = port.connection()
-        if (resume && connection.config != null && isPollingCapable(connection.transport)) port.startPolling()
+        if (resume && connection.config != null && connection.transport != null) port.startPolling()
     }
 
     private fun completeRead(effect: ConfigRWEffect.EmitReadComplete) {

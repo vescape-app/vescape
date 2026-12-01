@@ -251,6 +251,13 @@ public enum BoardTransport: Equatable {
     }
   }
 
+  public var canId: Int? {
+    switch self {
+    case .direct: return nil
+    case .can(let canId): return canId
+    }
+  }
+
   public static func fromBridge(_ value: Any?) -> BoardTransport? {
     switch value {
     case let text as String where text == "direct":
@@ -445,6 +452,7 @@ public final class VescPacketReassembler {
   }
 }
 
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescTelemetryModels.kt `RefloatTelemetry`
 public struct RefloatTelemetry {
   public let hasFault: Bool
   public let faultCode: Int
@@ -620,6 +628,7 @@ public func parseRefloatGetAllData(
   )
 }
 
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescTelemetryModels.kt `BmsTelemetry`
 public struct BmsTelemetry {
   public let capturedAt: Int64
   public let voltageTotal: Double

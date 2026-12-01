@@ -1,6 +1,7 @@
 package app.vescape.core.runtime
 
 import androidx.annotation.MainThread
+import app.vescape.core.connection.BoardPhase
 
 // @parity /modules/vescape-core/core/swift/runtime/BoardSession.swift
 @MainThread
@@ -23,7 +24,7 @@ class BoardSession(val id: Long) {
         isActive = false
     }
 
-    fun startLinkIntegrityCheck(expected: LinkIdentity): LinkIntegrity {
+    fun startLinkIntegrityCheck(): LinkIntegrity {
         linkIntegrity = LinkIntegrity.Checking
         return linkIntegrity
     }
@@ -159,4 +160,20 @@ data class LinkIdentity(
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { Regex("""\b(\d+\.\d+(?:\.\d+)?)\b""").find(it)?.groupValues?.get(1) }
     }
+}
+
+/** @parity /modules/vescape-core/core/swift/runtime/BoardSession.swift `legalModeEnableError` */
+fun legalModeEnableError(
+    phase: BoardPhase,
+    activeBoardId: String?,
+    linkIntegrity: LinkIntegrity,
+    requestedBoardId: String,
+): Pair<String, String>? {
+    if (phase != BoardPhase.Connected || activeBoardId != requestedBoardId) {
+        return "LEGAL_MODE_BOARD_NOT_CONNECTED" to "Matching active Board Session required"
+    }
+    if (linkIntegrity != LinkIntegrity.Trusted) {
+        return "LINK_NOT_TRUSTED" to "Trusted Board Link required to enable Legal Mode"
+    }
+    return null
 }

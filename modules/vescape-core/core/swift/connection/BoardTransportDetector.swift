@@ -127,6 +127,7 @@ public final class BoardTransportDetector: SessionTransportListener {
   }
 
   public func onTransportConnected() {
+    if finished { return }
     diagnostics(
       "board_probe_ble_connected",
       ["message": "BLE connected", "probe_id": probeId, "ble_id": bleId, "elapsed_ms": elapsed()]
@@ -167,6 +168,7 @@ public final class BoardTransportDetector: SessionTransportListener {
           [
             "message": "Connect attempt failed, retrying",
             "probe_id": probeId,
+            "status": status,
             "attempt": connectAttempts,
             "elapsed_ms": elapsed(),
           ]
@@ -174,12 +176,13 @@ public final class BoardTransportDetector: SessionTransportListener {
         attemptConnect(initial: false)
         return
       }
-      fail(code: "PROBE_DISCONNECTED", message: "Board disconnected during probe")
+      fail(code: "PROBE_DISCONNECTED", message: "Board disconnected during probe (status=\(status.map(String.init) ?? "null"))")
     } else {
       recordProbeDiagnostic(
         "board_probe_disconnected_mid_detection",
         [
           "message": "Board Probe disconnected mid-detection",
+          "status": status,
           "current_transport": current?.bridgeValue,
           "current_confirmed": currentConfirmed,
           "current_has_bms": currentHasBms,

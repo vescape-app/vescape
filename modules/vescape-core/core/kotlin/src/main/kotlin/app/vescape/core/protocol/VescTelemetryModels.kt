@@ -2,6 +2,7 @@ package app.vescape.core.protocol
 
 import app.vescape.core.location.LocationSnapshot
 
+/** @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `RefloatTelemetry` */
 data class RefloatTelemetry(
     val hasFault: Boolean,
     val faultCode: Int,
@@ -26,6 +27,8 @@ data class RefloatTelemetry(
     val avgLatency: Int?,
     val pullRateHz: Double?,
     val lastPacketAt: Long,
+    // @platform-diff Android attaches the GPS fix to the frame; iOS keeps it beside the frame in
+    // `TelemetryLocationCapture`.
     val location: LocationSnapshot?,
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
@@ -55,6 +58,7 @@ data class RefloatTelemetry(
     )
 }
 
+/** @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `BmsTelemetry` */
 data class BmsTelemetry(
     val capturedAt: Long,
     val voltageTotal: Double,

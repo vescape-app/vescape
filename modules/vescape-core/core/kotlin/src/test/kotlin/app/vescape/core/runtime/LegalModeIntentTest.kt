@@ -1,7 +1,6 @@
-package expo.modules.vescapecore.connection
+package app.vescape.core.runtime
 
 import app.vescape.core.connection.BoardPhase
-import app.vescape.core.runtime.LinkIntegrity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

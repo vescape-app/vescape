@@ -33,15 +33,15 @@ public final class PollingLoop {
 
   public func start(
     session: BoardSession,
-    pollPayload: [UInt8],
-    bmsPayload: [UInt8]?,
-    pollIntervalMs: Int
+    transport: BoardTransport,
+    hasBms: Bool,
+    pollIntervalMs: Int64
   ) {
     stop()
     self.session = session
-    self.pollPayload = pollPayload
-    self.bmsPayload = bmsPayload
-    floorMs = Int64(max(0, pollIntervalMs))
+    pollPayload = transport.frame([UInt8(COMM_CUSTOM_APP_DATA), UInt8(REFLOAT_MAGIC), UInt8(REFLOAT_GET_ALLDATA), 3])
+    bmsPayload = hasBms ? transport.frame([UInt8(COMM_BMS_GET_VALUES)]) : nil
+    floorMs = max(0, pollIntervalMs)
     lastPollAt = 0
     tick = 0
     smoothedPeriodMs = 0
@@ -49,8 +49,8 @@ public final class PollingLoop {
     sendNow()
   }
 
-  public func setPollIntervalMs(_ intervalMs: Int) {
-    floorMs = Int64(max(0, intervalMs))
+  public func setPollIntervalMs(_ intervalMs: Int64) {
+    floorMs = max(0, intervalMs)
   }
 
   public func stop() {
@@ -115,4 +115,9 @@ public final class PollingLoop {
     safetyWork?.cancel()
     safetyWork = nil
   }
+}
+
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/PollingLoop.kt `pollIntervalMsForHz`
+public func pollIntervalMsForHz(_ hz: Int) -> Int64 {
+  hz <= 0 ? 0 : 1_000 / Int64(hz)
 }

@@ -65,6 +65,9 @@ public final class BoardSessionEngine {
     nowMs: nowMs
   )
   private let handshakeDeadline = GattHandshakeDeadline()
+  private lazy var parseFailures = TelemetryParseFailures { [weak self] message, extra in
+    self?.record("telemetry_parse_failed", operation: Self.operationTelemetry, message: message, extra: extra)
+  }
   private var transport: SessionTransport?
   private var fallbackTotalOdometerM: Double?
   private var lastOdometerFallbackPollAtMs: Int64 = 0
@@ -75,7 +78,6 @@ public final class BoardSessionEngine {
   public private(set) var session: BoardSession?
   public private(set) var spec: BoardSessionSpec?
   public private(set) var sessionSequence: Int64 = 0
-  public var halted = false
   public private(set) var linkIntegrity: LinkIntegrity = .unknown
   public private(set) var lastSentCommand: Int?
   public private(set) var lastReceivedCommand: Int?
@@ -85,7 +87,7 @@ public final class BoardSessionEngine {
 
   public var totalOdometerFallbackM: Double? { fallbackTotalOdometerM }
   public var isPolling: Bool { pollingLoop.isActive }
-  public var measuredPollRateHz: Double? { pollingLoop.measuredRateHz() }
+  public var firmwareCommandsTrusted: Bool { phase == .connected && linkIntegrity == .trusted }
 
   public init(
     scheduler: Scheduler,
@@ -100,7 +102,7 @@ public final class BoardSessionEngine {
   }
 
   public func isCurrent(_ session: BoardSession) -> Bool {
-    session.isActive && session === self.session && !halted
+    session.isActive && session === self.session
   }
 
   public func isTelemetryStale(nowMs: Int64? = nil) -> Bool {
@@ -115,7 +117,7 @@ public final class BoardSessionEngine {
     self.transport = transport
     let next = BoardSession(id: sessionSequence)
     session = next
-    linkIntegrity = next.startLinkIntegrityCheck(expected: spec.linkIdentity)
+    linkIntegrity = next.startLinkIntegrityCheck()
     handshakeDeadline.reset()
     linkAttempt = 0
     phase = .connecting
@@ -123,6 +125,7 @@ public final class BoardSessionEngine {
   }
 
   public func endSession() {
+    parseFailures.flush(reason: "stop")
     cancelLinkTimers()
     pollingLoop.stop()
     session?.invalidate()
@@ -133,6 +136,9 @@ public final class BoardSessionEngine {
     fallbackTotalOdometerM = nil
     lastOdometerFallbackPollAtMs = 0
     lastTelemetryAtMs = nil
+    linkIntegrity = .unknown
+    lastSentCommand = nil
+    lastReceivedCommand = nil
     phase = .idle
     sessionSequence += 1
   }
@@ -183,6 +189,7 @@ public final class BoardSessionEngine {
 
   public func enterReconnecting() {
     guard let previous = session else { return }
+    parseFailures.flush(reason: "reconnect")
     cancelLinkTimers()
     previous.invalidate()
     pollingLoop.stop()
@@ -213,13 +220,13 @@ public final class BoardSessionEngine {
     updateLinkIntegrity(session.markOutdatedIfIncomplete(expected: spec.linkIdentity))
   }
 
-  public func restartLinkIntegrityCheck() {
+  private func restartLinkIntegrityCheck() {
     guard let session, let spec else { return }
     updateLinkIntegrity(session.restartLinkIntegrityCheck(expected: spec.linkIdentity, previous: linkIntegrity))
   }
 
   @discardableResult
-  public func startPolling(pollIntervalMs: Int) -> Bool {
+  public func startPolling(pollIntervalMs: Int64) -> Bool {
     guard let session, let spec else { return false }
     guard let boardTransport = spec.transport else {
       record(
@@ -231,8 +238,8 @@ public final class BoardSessionEngine {
     }
     pollingLoop.start(
       session: session,
-      pollPayload: boardTransport.frame([UInt8(COMM_CUSTOM_APP_DATA), UInt8(REFLOAT_MAGIC), UInt8(REFLOAT_GET_ALLDATA), 3]),
-      bmsPayload: spec.hasBms ? boardTransport.frame([UInt8(COMM_BMS_GET_VALUES)]) : nil,
+      transport: boardTransport,
+      hasBms: spec.hasBms,
       pollIntervalMs: pollIntervalMs
     )
     let pollingMode: String
@@ -256,7 +263,7 @@ public final class BoardSessionEngine {
     cancelStaleWatchdog()
   }
 
-  public func setPollIntervalMs(_ intervalMs: Int) {
+  public func setPollIntervalMs(_ intervalMs: Int64) {
     pollingLoop.setPollIntervalMs(intervalMs)
   }
 
@@ -348,6 +355,7 @@ public final class BoardSessionEngine {
       packetAt: now,
       pullRateHz: pollingLoop.measuredRateHz()
     ) else {
+      parseFailures.capture(payload)
       listener?.onTelemetryParseFailed(payload)
       return
     }

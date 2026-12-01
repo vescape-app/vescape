@@ -135,13 +135,17 @@ internal final class ConfigRWController {
       )
       return
     }
+    guard let transport = connection.transport else {
+      onError(RefloatConfigErrorCode.CAN_ID_UNAVAILABLE.rawValue, "Cannot read Refloat config before CAN id discovery")
+      return
+    }
     let wasPolling = connection.isPollingActive()
     connection.stopPolling()
     readCallbacks = [PendingConfigRead(onSuccess: onSuccess, onError: onError)]
     let ctx = ConfigReadContext(
       opId: UUID().uuidString.lowercased(),
-      canId: connection.transport.canId,
-      transport: connection.transport,
+      canId: transport.canId,
+      transport: transport,
       wasPolling: wasPolling,
       appBoardId: connection.appBoardId,
       fwVersion: connection.fwVersion,
@@ -289,13 +293,17 @@ internal final class ConfigRWController {
     onSuccess: @escaping ([String: Any?]) -> Void,
     onError: @escaping (String, String) -> Void
   ) {
+    guard let transport = connection.transport else {
+      onError(RefloatConfigErrorCode.CAN_ID_UNAVAILABLE.rawValue, "Cannot push config before CAN id discovery")
+      return
+    }
     let wasPolling = connection.isPollingActive()
     connection.stopPolling()
     writeCallbacks = PendingConfigWrite(onSuccess: onSuccess, onError: onError)
     let ctx = ConfigWriteContext(
       opId: UUID().uuidString.lowercased(),
-      canId: connection.transport.canId,
-      transport: connection.transport,
+      canId: transport.canId,
+      transport: transport,
       wasPolling: wasPolling,
       intent: intent,
       appBoardId: connectedBoardId,
@@ -1047,7 +1055,7 @@ private func wallNowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 internal struct ConfigRWConnection {
   let phase: BoardPhase
   let appBoardId: String?
-  let transport: BoardTransport
+  let transport: BoardTransport?
   let fwVersion: String?
   let refloatVersion: String?
   let refloatBaseVersion: String?
@@ -1071,7 +1079,7 @@ internal struct ConfigRWConnection {
   init(
     phase: BoardPhase,
     appBoardId: String?,
-    transport: BoardTransport,
+    transport: BoardTransport?,
     fwVersion: String?,
     refloatVersion: String?,
     refloatBaseVersion: String?,
@@ -1134,13 +1142,4 @@ internal struct ConfigRWConnection {
 internal enum BoardConfigOperationOrigin: Equatable {
   case freshRead
   case vescapeWrite(source: BoardConfigRevisionSource = .app, tuneProfileId: String? = nil)
-}
-
-private extension BoardTransport {
-  var canId: Int? {
-    switch self {
-    case .direct: return nil
-    case .can(let canId): return canId
-    }
-  }
 }

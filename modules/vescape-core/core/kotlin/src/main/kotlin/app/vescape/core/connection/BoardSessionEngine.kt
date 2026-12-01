@@ -84,6 +84,9 @@ class BoardSessionEngine(
         nowMs = nowMs,
     )
     private val handshakeDeadline = GattHandshakeDeadline()
+    private val parseFailures = TelemetryParseFailures { message, extra ->
+        record("telemetry_parse_failed", OPERATION_TELEMETRY, message, extra)
+    }
     private var transport: SessionTransport? = null
     private var fallbackTotalOdometerM: Double? = null
     private var lastOdometerFallbackPollAtMs = 0L
@@ -97,6 +100,8 @@ class BoardSessionEngine(
         private set
     var sessionSequence: Long = 0L
         private set
+    // @platform-diff Android halts the session while its foreground service stops; iOS has no such
+    // teardown window.
     var halted: Boolean = false
     var linkIntegrity: LinkIntegrity = LinkIntegrity.Unknown
         private set
@@ -113,7 +118,8 @@ class BoardSessionEngine(
 
     val totalOdometerFallbackM: Double? get() = fallbackTotalOdometerM
     val isPolling: Boolean get() = pollingLoop.isActive
-    val measuredPollRateHz: Double? get() = pollingLoop.measuredRateHz()
+    val firmwareCommandsTrusted: Boolean
+        get() = phase == BoardPhase.Connected && linkIntegrity == LinkIntegrity.Trusted
 
     fun isCurrent(session: BoardSession): Boolean =
         session.isActive && session === this.session && !halted
@@ -129,7 +135,7 @@ class BoardSessionEngine(
         this.transport = transport
         val next = BoardSession(id = sessionSequence)
         session = next
-        linkIntegrity = next.startLinkIntegrityCheck(spec.linkIdentity)
+        linkIntegrity = next.startLinkIntegrityCheck()
         handshakeDeadline.reset()
         linkAttempt = 0
         phase = BoardPhase.Connecting
@@ -137,6 +143,7 @@ class BoardSessionEngine(
     }
 
     fun endSession() {
+        parseFailures.flush("stop")
         cancelLinkTimers()
         pollingLoop.stop()
         session?.invalidate()
@@ -147,6 +154,9 @@ class BoardSessionEngine(
         fallbackTotalOdometerM = null
         lastOdometerFallbackPollAtMs = 0L
         lastTelemetryAtMs = null
+        linkIntegrity = LinkIntegrity.Unknown
+        lastSentCommand = null
+        lastReceivedCommand = null
         phase = BoardPhase.Idle
         sessionSequence += 1
     }
@@ -188,6 +198,7 @@ class BoardSessionEngine(
 
     fun enterReconnecting() {
         if (session == null) return
+        parseFailures.flush("reconnect")
         cancelLinkTimers()
         pollingLoop.stop()
         reassembler.reset()
@@ -220,7 +231,7 @@ class BoardSessionEngine(
         updateLinkIntegrity(session.markOutdatedIfIncomplete(spec.linkIdentity))
     }
 
-    fun restartLinkIntegrityCheck() {
+    private fun restartLinkIntegrityCheck() {
         val session = session ?: return
         val spec = spec ?: return
         updateLinkIntegrity(session.restartLinkIntegrityCheck(spec.linkIdentity, linkIntegrity))
@@ -341,6 +352,7 @@ class BoardSessionEngine(
             location = null,
             pullRateHz = pollingLoop.measuredRateHz(),
         ) ?: run {
+            parseFailures.capture(payload)
             listener.onTelemetryParseFailed(payload)
             return
         }
@@ -534,6 +546,7 @@ class BoardSessionEngine(
         const val ODOMETER_FALLBACK_POLL_MS = 2_000L
         const val LINK_INTEGRITY_BMS_TIMEOUT_MS = 12_000L
         const val LINK_INTEGRITY_CHECK_TIMEOUT_MS = 20_000L
+        const val TELEMETRY_STALE_MS = 4_000L
         private const val OPERATION_CONNECT = "connect"
         private const val OPERATION_TELEMETRY = "telemetry"
         private val LINK_START_PHASES = setOf(BoardPhase.Connecting, BoardPhase.Reconnecting, BoardPhase.Rescanning)

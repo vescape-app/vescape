@@ -11,6 +11,8 @@ public protocol SessionTransportListener: AnyObject {
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/SessionTransport.kt `SessionTransport`
+/// @platform-diff Android can drop a link without marking it intentional, so the next disconnect
+/// callback still drives reconnect; iOS always disconnects intentionally.
 public protocol SessionTransport: AnyObject {
   func connect(deviceId: String)
   func disconnect()

@@ -5,7 +5,7 @@ import XCTest
 final class BoardSessionEngineTests: XCTestCase {
   private static let deviceId = "board"
   private static let connectTimeoutMs: Int64 = 20_000
-  private static let pollIntervalMs = 100
+  private static let pollIntervalMs: Int64 = 100
 
   private var scheduler: TestScheduler!
   private var host: RecordingHost!

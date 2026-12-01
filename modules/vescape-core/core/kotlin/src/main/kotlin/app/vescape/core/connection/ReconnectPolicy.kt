@@ -19,6 +19,11 @@ const val BOARD_READY_TIMEOUT_STEP_MS = 2_000L
 
 data class ReconnectRetry(val attempt: Int, val delayMs: Long)
 
+/**
+ * @parity /modules/vescape-core/core/swift/connection/ReconnectPolicy.swift
+ * @platform-diff Android reconnects by scanning with a backoff (`nextRetry`, `scanTimeoutMs`); iOS
+ * keeps a persistent CoreBluetooth connect and alternates rescan windows with idle gaps.
+ */
 object ReconnectPolicy {
     /**
      * @parity /modules/vescape-core/core/swift/connection/ReconnectPolicy.swift `rescanIdleMs`

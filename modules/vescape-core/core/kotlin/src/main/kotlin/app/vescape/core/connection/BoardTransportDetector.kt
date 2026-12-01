@@ -30,6 +30,8 @@ private const val DETECT_PROBE_INFO_DELAY_MS = 900L
 private const val DETECT_CONNECT_SETTLE_MS = 500L
 private const val DETECT_CONNECT_RETRY_BACKOFF_MS = 400L
 private const val DETECT_CONNECT_MAX_ATTEMPTS = 3
+private const val DETECT_CAN_PING_TIMEOUT_MS = 3_500L
+private const val DETECT_PROBE_TIMEOUT_MS = 2_500L
 
 /**
  * @parity /modules/vescape-core/core/swift/connection/BoardTransportDetector.swift
@@ -276,12 +278,14 @@ class BoardTransportDetector(
 
   private fun sendProbeBurst(transport: BoardTransport) {
     if (finished || current !== transport) return
-    sessionTransport.sendPayload(probePayload(transport))
+    sessionTransport.sendPayload(
+      transport.frame(byteArrayOf(COMM_CUSTOM_APP_DATA.toByte(), REFLOAT_MAGIC.toByte(), REFLOAT_GET_ALLDATA.toByte(), 2)),
+    )
     scheduler.postDelayed(DETECT_PROBE_BMS_DELAY_MS) {
-      if (!finished && current === transport) sessionTransport.sendPayload(bmsProbePayload(transport))
+      if (!finished && current === transport) sessionTransport.sendPayload(transport.frame(byteArrayOf(COMM_BMS_GET_VALUES.toByte())))
     }
     scheduler.postDelayed(DETECT_PROBE_FW_DELAY_MS) {
-      if (!finished && current === transport) sessionTransport.sendPayload(fwVersionPayload(transport))
+      if (!finished && current === transport) sessionTransport.sendPayload(transport.frame(byteArrayOf(COMM_FW_VERSION.toByte())))
     }
     scheduler.postDelayed(DETECT_PROBE_INFO_DELAY_MS) {
       if (!finished && current === transport) sessionTransport.sendPayload(RefloatConfigProtocol.buildGetInfo(transport))
@@ -462,41 +466,6 @@ class BoardTransportDetector(
 
   private fun completeAfterTransportRelease(action: () -> Unit) {
     scheduler.postDelayed(DETECT_TRANSPORT_RELEASE_DELAY_MS, action)
-  }
-
-  private fun probePayload(transport: BoardTransport): ByteArray = when (transport) {
-    BoardTransport.Direct -> byteArrayOf(
-      COMM_CUSTOM_APP_DATA.toByte(),
-      REFLOAT_MAGIC.toByte(),
-      REFLOAT_GET_ALLDATA.toByte(),
-      2,
-    )
-    is BoardTransport.Can -> byteArrayOf(
-      COMM_FORWARD_CAN.toByte(),
-      transport.canId.toByte(),
-      COMM_CUSTOM_APP_DATA.toByte(),
-      REFLOAT_MAGIC.toByte(),
-      REFLOAT_GET_ALLDATA.toByte(),
-      2,
-    )
-  }
-
-  private fun bmsProbePayload(transport: BoardTransport): ByteArray = when (transport) {
-    BoardTransport.Direct -> byteArrayOf(COMM_BMS_GET_VALUES.toByte())
-    is BoardTransport.Can -> byteArrayOf(
-      COMM_FORWARD_CAN.toByte(),
-      transport.canId.toByte(),
-      COMM_BMS_GET_VALUES.toByte(),
-    )
-  }
-
-  private fun fwVersionPayload(transport: BoardTransport): ByteArray = when (transport) {
-    BoardTransport.Direct -> byteArrayOf(COMM_FW_VERSION.toByte())
-    is BoardTransport.Can -> byteArrayOf(
-      COMM_FORWARD_CAN.toByte(),
-      transport.canId.toByte(),
-      COMM_FW_VERSION.toByte(),
-    )
   }
 
   private fun forwardedForCurrent(payload: ByteArray): Boolean {

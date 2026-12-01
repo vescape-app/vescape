@@ -94,6 +94,7 @@ class PollingLoop(
 
     private fun sendNow() {
         val ctx = current ?: return
+        if (!active || !isCurrentSession(ctx.session)) return
         val now = nowMs()
         if (lastPollAt > 0L) {
             val delta = (now - lastPollAt).toDouble()
@@ -103,7 +104,6 @@ class PollingLoop(
         }
         lastPollAt = now
         sendPayloadWithRetry(ctx.payload, ctx.session)
-        // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift (sendPoll BMS interleave)
         if (ctx.bmsPayload != null && tick % BMS_POLL_STRIDE == 0L) {
             sendPayloadWithRetry(ctx.bmsPayload, ctx.session)
         }
@@ -145,4 +145,5 @@ class PollingLoop(
     }
 }
 
+/** @parity /modules/vescape-core/core/swift/connection/PollingLoop.swift `pollIntervalMsForHz` */
 fun pollIntervalMsForHz(hz: Int): Long = if (hz <= 0) 0L else 1_000L / hz

@@ -15,8 +15,8 @@ final class PollingLoopTests: XCTestCase {
       nowMs: { scheduler.currentTimeMs }
     )
 
-    loop.start(session: session, pollPayload: [1], bmsPayload: nil, pollIntervalMs: 50)
-    XCTAssertEqual(box.value, [[1]])
+    loop.start(session: session, transport: .direct, hasBms: false, pollIntervalMs: 50)
+    XCTAssertEqual(box.value.count, 1)
     scheduler.advance(20)
     loop.onResponse()
     scheduler.advance(29)
@@ -43,7 +43,7 @@ final class PollingLoopTests: XCTestCase {
         sendPayload: { payload, _ in sent.value.append(payload); return true },
         nowMs: { scheduler.currentTimeMs }
       )
-      loop.start(session: session, pollPayload: [1], bmsPayload: nil, pollIntervalMs: 50)
+      loop.start(session: session, transport: .direct, hasBms: false, pollIntervalMs: 50)
       scheduler.advance(20)
       loop.onResponse()
       if invalidate { session.invalidate() } else { current = BoardSession(id: 2) }
@@ -63,7 +63,7 @@ final class PollingLoopTests: XCTestCase {
       nowMs: { scheduler.currentTimeMs }
     )
     XCTAssertNil(loop.measuredRateHz())
-    loop.start(session: session, pollPayload: [1], bmsPayload: nil, pollIntervalMs: 50)
+    loop.start(session: session, transport: .direct, hasBms: false, pollIntervalMs: 50)
     XCTAssertNil(loop.measuredRateHz())
     for _ in 0..<10 {
       scheduler.advance(20)

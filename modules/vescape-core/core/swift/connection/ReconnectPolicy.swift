@@ -1,6 +1,8 @@
 import Foundation
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/ReconnectPolicy.kt
+/// @platform-diff Android reconnects by scanning with a backoff (`nextRetry`, `scanTimeoutMs`); iOS
+/// keeps a persistent CoreBluetooth connect and alternates rescan windows with idle gaps.
 public enum ReconnectPolicy {
   /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/ReconnectPolicy.kt `nextRetry`
   public static func failureRetryDelayMs(attempt: Int, appForeground: Bool) -> Int {
