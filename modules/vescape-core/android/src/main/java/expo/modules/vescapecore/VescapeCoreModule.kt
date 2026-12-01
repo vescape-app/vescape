@@ -462,6 +462,7 @@ class VescapeCoreModule : Module() {
     }
     OnDestroy {
       CoreForegroundService.freshConfigPersisted = null
+      CoreForegroundService.linkSessionEnded = null
       MaintenanceRunner.onChange = null
       RecordingStorageFailure.observeOutage(null)
       frontendActive = false

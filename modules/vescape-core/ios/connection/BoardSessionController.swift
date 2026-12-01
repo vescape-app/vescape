@@ -489,6 +489,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   var onFreshConfigPersisted: ((String, BoardLinkConfigKind, Int64) -> Void)?
+  var onLinkSessionEnded: ((Int64, String, String) -> Void)?
 
   @discardableResult
   func stopBoard() -> Bool {
@@ -1503,8 +1504,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `stopCurrentBoardSession`
-  private func endSession(phase: BoardPhase, error: String?, replaced: Bool = false) {
+  private func endSession(phase: BoardPhase, error: String?, replaced: Bool = false, errorCode: String? = nil) {
     let wasReplay = devBoardActive
+    let endedLinkAttemptId = config?.linkAttemptId
     SessionResumeStore.shared.clear()
     clearPendingResume()
     stopGroundClearanceTilt()
@@ -1557,9 +1559,12 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     releaseGpsFromSession(wasReplay: wasReplay)
     weatherAlerts.rideEnded()
     endLiveActivity()
-    settleConnect(success: false, code: error == nil ? nil : "DISCONNECTED", message: error)
+    let code = errorCode ?? (error == nil ? "ERROR" : "DISCONNECTED")
+    let message = error ?? "Board session ended"
+    settleConnect(success: false, code: errorCode ?? (error == nil ? nil : "DISCONNECTED"), message: error)
     if phase == .error { engine.fail() }
     publishPhase()
+    if let endedLinkAttemptId { onLinkSessionEnded?(endedLinkAttemptId, code, message) }
   }
 
   private func settleConnect(success: Bool, code: String?, message: String?) {
@@ -1597,7 +1602,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     recordingCoordinator.recordState("error", extra: [("message", message)])
     updateBoardLink { $0.failed() }
     emit?("onError", ["message": message])
-    endSession(phase: .error, error: message)
+    endSession(phase: .error, error: message, errorCode: code)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `scheduleAutoReconnect`
@@ -2964,11 +2969,21 @@ extension BoardSessionController: BoardSessionEngineListener {
     beginReconnect(reason: message, restartTransport: true)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleBoardReadyTimeout`
   func onBoardReadyTimeout(timeoutMs: Int64) {
+    guard config?.autoReconnect == true else {
+      fail(code: "BOARD_READY_TIMEOUT", message: "Board telemetry unavailable")
+      return
+    }
     beginReconnect(reason: "board telemetry unavailable", restartTransport: true)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleTelemetryStale`
   func onTelemetryStale(lastTelemetryAtMs: Int64?) {
+    guard config?.autoReconnect == true else {
+      fail(code: "TELEMETRY_STALE", message: "Telemetry stale")
+      return
+    }
     beginReconnect(reason: "telemetry stale", restartTransport: true)
   }
 }

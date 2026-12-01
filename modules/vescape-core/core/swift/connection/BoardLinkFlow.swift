@@ -241,6 +241,11 @@ public final class BoardLinkFlow {
     }
   }
 
+  public func onLinkSessionEnded(attemptId: Int64, code: String, message: String) {
+    guard let state = finalizing, state.attemptId == attemptId else { return }
+    endFinalize(state, .failed(code: code, message: message), stopSession: false)
+  }
+
   public func cancel(probeId: String?, reason: String) {
     host.setPendingLinkConnect(boardId: nil)
     if let probeId { completedProbes.removeValue(forKey: probeId) }
@@ -276,7 +281,12 @@ public final class BoardLinkFlow {
     }
   }
 
-  private func endFinalize(_ state: Finalizing, _ end: FinalizeEnd, then: @escaping () -> Void = {}) {
+  private func endFinalize(
+    _ state: Finalizing,
+    _ end: FinalizeEnd,
+    stopSession: Bool = true,
+    then: @escaping () -> Void = {}
+  ) {
     if finalizing === state { finalizing = nil }
     state.timeout?.cancel()
     state.timeout = nil
@@ -302,7 +312,7 @@ public final class BoardLinkFlow {
       }
       then()
     }
-    host.stopBoardSession(onStopped: finish)
+    if stopSession { host.stopBoardSession(onStopped: finish) } else { finish() }
   }
 
   private func emitFinalizeProgress(_ state: Finalizing, step: String) {

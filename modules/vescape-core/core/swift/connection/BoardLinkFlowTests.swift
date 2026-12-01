@@ -252,4 +252,62 @@ final class BoardLinkFlowTests: XCTestCase {
     XCTAssertEqual(error?.code, "PROBE_CANDIDATE_UNVERIFIED")
     XCTAssertEqual(host.events, ["stop"])
   }
+
+  func testLinkSessionEndingAfterStartFailsFinalizePromptlyWithoutWaitingForConfigTimeout() {
+    probed()
+    finalizeLink()
+    let attemptId = host.sessionRequest!.attemptId
+    host.onStarted!()
+
+    flow.onLinkSessionEnded(attemptId: attemptId, code: "BOARD_READY_TIMEOUT", message: "Board telemetry unavailable")
+
+    XCTAssertEqual(error?.code, "BOARD_READY_TIMEOUT")
+    XCTAssertEqual(error?.message, "Board telemetry unavailable")
+    XCTAssertNil(host.armedBoardId)
+    XCTAssertEqual(scheduler.pendingCount, 0)
+    XCTAssertFalse(flow.isLinking)
+    XCTAssertEqual(host.events, ["stop", "start"])
+    XCTAssertEqual(host.linking, [true, false, true, false])
+    error = nil
+    finalizeLink()
+    XCTAssertEqual(error?.code, "PROBE_NOT_FOUND")
+  }
+
+  func testLinkSessionEndingDuringMotorConfigFailsFinalizePromptlyWithoutWaitingForMotorTimeout() {
+    probed()
+    finalizeLink()
+    let attemptId = host.sessionRequest!.attemptId
+    host.onStarted!()
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: attemptId)
+
+    flow.onLinkSessionEnded(attemptId: attemptId, code: "DISCONNECTED", message: "Board disconnected")
+
+    XCTAssertEqual(error?.code, "DISCONNECTED")
+    XCTAssertEqual(error?.message, "Board disconnected")
+    XCTAssertNil(host.armedBoardId)
+    XCTAssertEqual(scheduler.pendingCount, 0)
+    XCTAssertFalse(flow.isLinking)
+  }
+
+  func testStaleLinkSessionEndFromCancelledAttemptDoesNotAbortRetry() {
+    probed(probeId: "probe-1")
+    finalizeLink(probeId: "probe-1")
+    let firstAttemptId = host.sessionRequest!.attemptId
+    host.onStarted!()
+    flow.cancel(probeId: "probe-1", reason: "js_cancelled")
+    error = nil
+
+    probed(probeId: "probe-2")
+    finalizeLink(probeId: "probe-2")
+    let secondAttemptId = host.sessionRequest!.attemptId
+    host.onStarted!()
+
+    flow.onLinkSessionEnded(attemptId: firstAttemptId, code: "BOARD_READY_TIMEOUT", message: "Board telemetry unavailable")
+    XCTAssertNil(error)
+
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: secondAttemptId)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor, attemptId: secondAttemptId)
+    XCTAssertEqual(linked?["linkVersion"] as? Int, 4)
+    XCTAssertEqual(host.armedBoardId, "board-1")
+  }
 }

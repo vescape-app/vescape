@@ -189,6 +189,7 @@ class CoreIntegrationTest {
             check(!PendingLinkConnect.consume(boardId)) { "Cancelled Board Link armed a connect" }
         } finally {
             CoreForegroundService.freshConfigPersisted = null
+            CoreForegroundService.linkSessionEnded = null
         }
     }
 

@@ -269,4 +269,63 @@ class BoardLinkFlowTest {
     assertEquals("PROBE_CANDIDATE_UNVERIFIED", error!!.first)
     assertEquals(listOf("stop"), host.events)
   }
+
+  @Test
+  fun `link session ending after start fails finalize promptly without waiting for config timeout`() {
+    probed()
+    finalize()
+    val attemptId = host.sessionRequest!!.attemptId
+    host.onStarted!!()
+
+    flow.onLinkSessionEnded(attemptId, "BOARD_READY_TIMEOUT", "Board telemetry unavailable")
+
+    assertEquals("BOARD_READY_TIMEOUT" to "Board telemetry unavailable", error)
+    assertNull(host.armedBoardId)
+    assertEquals(0, scheduler.pendingCount)
+    assertFalse(flow.isLinking)
+    assertEquals(listOf("stop", "start"), host.events)
+    assertEquals(listOf(true, false, true, false), host.linking)
+    error = null
+    finalize()
+    assertEquals("PROBE_NOT_FOUND", error!!.first)
+  }
+
+  @Test
+  fun `link session ending during motor config fails finalize promptly without waiting for motor timeout`() {
+    probed()
+    finalize()
+    val attemptId = host.sessionRequest!!.attemptId
+    host.onStarted!!()
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, attemptId)
+
+    flow.onLinkSessionEnded(attemptId, "DISCONNECTED", "Board disconnected")
+
+    assertEquals("DISCONNECTED" to "Board disconnected", error)
+    assertNull(host.armedBoardId)
+    assertEquals(0, scheduler.pendingCount)
+    assertFalse(flow.isLinking)
+  }
+
+  @Test
+  fun `stale link session end from a cancelled attempt does not abort a retry`() {
+    probed("probe-1")
+    finalize("probe-1")
+    val firstAttemptId = host.sessionRequest!!.attemptId
+    host.onStarted!!()
+    flow.cancel("probe-1", "js_cancelled")
+    error = null
+
+    probed("probe-2")
+    finalize("probe-2")
+    val secondAttemptId = host.sessionRequest!!.attemptId
+    host.onStarted!!()
+
+    flow.onLinkSessionEnded(firstAttemptId, "BOARD_READY_TIMEOUT", "Board telemetry unavailable")
+    assertNull(error)
+
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, secondAttemptId)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor, secondAttemptId)
+    assertEquals(4, linked!!["linkVersion"])
+    assertEquals("board-1", host.armedBoardId)
+  }
 }

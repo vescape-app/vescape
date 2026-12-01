@@ -76,5 +76,8 @@ func createBoardLinkFlow(
   controller.onFreshConfigPersisted = { [weak flow] boardId, kind, attemptId in
     flow?.onFreshConfigPersisted(boardId: boardId, kind: kind, attemptId: attemptId)
   }
+  controller.onLinkSessionEnded = { [weak flow] attemptId, code, message in
+    flow?.onLinkSessionEnded(attemptId: attemptId, code: code, message: message)
+  }
   return flow
 }

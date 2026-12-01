@@ -255,9 +255,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             override fun onConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long) =
                 handleConnectTimeout(stage, elapsedMs, timeoutMs)
             override fun onBoardReadyTimeout(timeoutMs: Long) = handleBoardReadyTimeout()
-            override fun onTelemetryStale(lastTelemetryAtMs: Long?) {
-                boardConfig?.takeIf { it.autoReconnect }?.let { scheduleAutoReconnect(it, null, "telemetry stale") }
-            }
+            override fun onTelemetryStale(lastTelemetryAtMs: Long?) = handleTelemetryStale()
         },
         diagnostics = { name, properties ->
             recordLocalDiagnostic(name, boardConfig, properties.getValue("operation") as String, properties)
@@ -1385,9 +1383,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         "gatt_status" to status,
                     ),
                 )
-                setError("Board disconnected")
-                recordingCoordinator.finishDebugRecording("error")
-                resetIdlePause()
+                failSessionTerminal("DISCONNECTED", "Board disconnected")
             }
         }
 
@@ -1398,7 +1394,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
         override fun onTransportFailure(code: String, message: String) {
             Log.w(VESC_SESSION_TAG, "gatt failure code=$code message=$message boardStatus=$boardStatus")
-            if (code == VirtualBoardError.GONE) failSessionTerminal(code, message) else failPendingConnect(code, message)
+            if (code == VirtualBoardError.GONE || (connectionCoordinator.pendingConnect == null && boardConfig?.autoReconnect == false)) {
+                failSessionTerminal(code, message)
+            } else {
+                failPendingConnect(code, message)
+            }
         }
 
         override fun onTransportBytes(chunk: ByteArray) = engine.onTransportBytes(chunk)
@@ -2109,9 +2109,24 @@ internal class BoardSessionController(private val service: CoreForegroundService
         return tick
     }
 
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onBoardReadyTimeout` */
     private fun handleBoardReadyTimeout() {
-        val session = boardConfig?.takeIf { it.autoReconnect } ?: return
+        val session = boardConfig ?: return
+        if (!session.autoReconnect) {
+            failSessionTerminal("BOARD_READY_TIMEOUT", "Board telemetry unavailable")
+            return
+        }
         scheduleAutoReconnect(session, null, "board telemetry unavailable")
+    }
+
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onTelemetryStale` */
+    private fun handleTelemetryStale() {
+        val session = boardConfig ?: return
+        if (!session.autoReconnect) {
+            failSessionTerminal("TELEMETRY_STALE", "Telemetry stale")
+            return
+        }
+        scheduleAutoReconnect(session, null, "telemetry stale")
     }
 
     private fun handleBoardReady() {
@@ -2325,7 +2340,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `endSession`
      */
-    private fun stopCurrentBoardSession(emitDisconnected: Boolean) {
+    private fun stopCurrentBoardSession(emitDisconnected: Boolean, notifyLinkEnded: Boolean = true) {
         val pending = connectionCoordinator.resolvePending()
         persistLastBattery(latestBatterySoc, telemetry?.batteryVoltage, System.currentTimeMillis(), force = true)
         persistLastOdometer(telemetry?.totalOdometer ?: engine.totalOdometerFallbackM, System.currentTimeMillis(), force = true)
@@ -2381,6 +2396,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
         clearDropoutGrace()
         publishPhase()
         refreshGpsDemand()
+        if (notifyLinkEnded) {
+            stoppedConfig?.linkAttemptId?.let {
+                CoreForegroundService.linkSessionEnded?.invoke(it, SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
+            }
+        }
         pending?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
     }
 
@@ -2437,12 +2457,15 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private fun failSessionTerminal(code: String, message: String) {
         val pending = connectionCoordinator.resolvePending()
+        val endedLinkAttemptId = boardConfig?.linkAttemptId
         captureDiagnostic(
             "ble_connect_failed",
             diagnosticProperties(boardConfig, "connect") + mapOf("message" to message, "error_code" to code),
         )
-        stopCurrentBoardSession(emitDisconnected = true)
+        updateBoardLink { it.failed() }
+        stopCurrentBoardSession(emitDisconnected = true, notifyLinkEnded = false)
         setError(message)
+        endedLinkAttemptId?.let { CoreForegroundService.linkSessionEnded?.invoke(it, code, message) }
         pending?.onError(code, message)
     }
 

@@ -117,6 +117,8 @@ class CoreForegroundService : Service() {
 
         @Volatile var freshConfigPersisted: ((String, BoardLinkConfigKind, Long) -> Unit)? = null
 
+        @Volatile var linkSessionEnded: ((Long, String, String) -> Unit)? = null
+
         @Volatile
         private var instance: CoreForegroundService? = null
 

@@ -212,6 +212,26 @@ final class BoardSessionRecoveryTests: XCTestCase {
     XCTAssertTrue(secondErrors.isEmpty)
   }
 
+  func testLinkSessionWithoutTelemetryFailsTerminallyOnBoardReadyTimeout() {
+    var linkConfig = config!
+    linkConfig.autoReconnect = false
+    linkConfig.linkAttemptId = 7
+    var ended: [(Int64, String, String)] = []
+    controller.onLinkSessionEnded = { ended.append(($0, $1, $2)) }
+    controller.connect(config: linkConfig, onSuccess: {}, onError: { _, _ in })
+    let attempts = radio.connections.count
+    ready()
+
+    scheduler.advance(4_000)
+
+    XCTAssertEqual(controller.phase, .error)
+    XCTAssertEqual(radio.connections.count, attempts)
+    XCTAssertEqual(ended.count, 1)
+    XCTAssertEqual(ended.first?.0, 7)
+    XCTAssertEqual(ended.first?.1, "BOARD_READY_TIMEOUT")
+    XCTAssertEqual(ended.first?.2, "Board telemetry unavailable")
+  }
+
   func testRecordingIsRefusedDuringFirstConnectButNotDuringReconnect() throws {
     var errors: [String] = []
     controller.emit = { name, body in

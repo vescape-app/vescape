@@ -2,6 +2,7 @@ package expo.modules.vescapecore.connection
 
 import android.content.Context
 import android.os.Handler
+import android.os.Looper
 import androidx.annotation.MainThread
 import app.vescape.core.connection.BoardLinkFlow
 import app.vescape.core.connection.BoardLinkHost
@@ -101,6 +102,13 @@ internal fun createBoardLinkFlow(
   )
   CoreForegroundService.freshConfigPersisted = { boardId, kind, attemptId ->
     handler.post { flow.onFreshConfigPersisted(boardId, kind, attemptId) }
+  }
+  CoreForegroundService.linkSessionEnded = { attemptId, code, message ->
+    if (Looper.myLooper() == handler.looper) {
+      flow.onLinkSessionEnded(attemptId, code, message)
+    } else {
+      handler.post { flow.onLinkSessionEnded(attemptId, code, message) }
+    }
   }
   return flow
 }

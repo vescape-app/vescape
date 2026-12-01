@@ -194,6 +194,11 @@ class BoardLinkFlow(
     }
   }
 
+  fun onLinkSessionEnded(attemptId: Long, code: String, message: String) {
+    val state = finalizing?.takeIf { it.attemptId == attemptId } ?: return
+    endFinalize(state, FinalizeEnd.Failed(code, message), stopSession = false)
+  }
+
   fun cancel(probeId: String?, reason: String) {
     host.setPendingLinkConnect(null)
     if (probeId != null) completedProbes.remove(probeId)
@@ -236,7 +241,12 @@ class BoardLinkFlow(
     data class Failed(val code: String, val message: String) : FinalizeEnd
   }
 
-  private fun endFinalize(state: Finalizing, end: FinalizeEnd, then: () -> Unit = {}) {
+  private fun endFinalize(
+    state: Finalizing,
+    end: FinalizeEnd,
+    stopSession: Boolean = true,
+    then: () -> Unit = {},
+  ) {
     if (finalizing === state) finalizing = null
     state.timeout?.cancel()
     state.timeout = null
@@ -260,7 +270,7 @@ class BoardLinkFlow(
         ),
       )
     }
-    host.stopBoardSession {
+    val finish = {
       reportLinking()
       when (end) {
         FinalizeEnd.Linked -> state.onLinked(linkToBridge(state))
@@ -268,6 +278,7 @@ class BoardLinkFlow(
       }
       then()
     }
+    if (stopSession) host.stopBoardSession(finish) else finish()
   }
 
   private fun emitFinalizeProgress(state: Finalizing, step: String) {
