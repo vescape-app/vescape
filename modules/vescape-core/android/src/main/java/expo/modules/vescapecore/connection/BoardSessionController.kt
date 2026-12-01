@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.connection.BoardLinkConfigKind
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.connection.BoardSessionEngine
 import app.vescape.core.connection.BoardSessionEngineListener
@@ -818,7 +819,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `autoConnectSelectedBoard`
      */
     fun autoConnectSelectedBoard() {
-        if (BoardProbeAutoStartGate.isActive()) {
+        if (BoardProbeAutoStartGate.active) {
             Log.i(VESC_SESSION_TAG, "Auto-connect skipped: Board Probe active")
             scheduler.post { stopIfIdle() }
             return
@@ -843,7 +844,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         isStoppingService = false
         CoreForegroundService.appDataScope.launch {
             val appCtx = service.applicationContext
-            if (BoardProbeAutoStartGate.isActive()) {
+            if (BoardProbeAutoStartGate.active) {
                 Log.i(VESC_SESSION_TAG, "Companion auto start skipped: Board Probe active")
                 scheduler.post { stopIfIdle() }
                 return@launch
@@ -1693,6 +1694,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 when (origin) {
                     BoardConfigOperationOrigin.FreshRead -> {
                         repo.saveFreshBoardConfigValues(values)?.let { emitEvent("onBoardConfigChangeNotice", mapOf("notice" to it.toMap())) }
+                        values.boardId?.let { CoreForegroundService.freshConfigPersisted?.invoke(it, BoardLinkConfigKind.Board) }
                     }
                     is BoardConfigOperationOrigin.VescapeWrite -> {
                         repo.saveBoardConfigValues(values, origin.source, origin.tuneProfileId)
@@ -1836,9 +1838,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 motorConfigValues = values
                 val repo = AppDataRepository.get(service.applicationContext)
                 CoreForegroundService.appDataScope.launch {
-                    try { repo.saveFreshMotorConfigValues(values)?.let {
-                      emitEvent("onBoardConfigChangeNotice", mapOf("notice" to it.toMap()))
-                    } } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                    try {
+                        repo.saveFreshMotorConfigValues(values)?.let {
+                            emitEvent("onBoardConfigChangeNotice", mapOf("notice" to it.toMap()))
+                        }
+                        values.boardId?.let { CoreForegroundService.freshConfigPersisted?.invoke(it, BoardLinkConfigKind.Motor) }
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Throwable) { RecordingStorageFailure.report("motor_config_save", "write_failed", e) }
                 }
                 Log.i(

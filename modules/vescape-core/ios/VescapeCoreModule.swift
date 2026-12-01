@@ -16,18 +16,6 @@ import Foundation
 import UIKit
 import UserNotifications
 
-private final class ActiveBoardProbe {
-  let id: String
-  let detector: BoardTransportDetector
-  let promise: Promise
-
-  init(id: String, detector: BoardTransportDetector, promise: Promise) {
-    self.id = id
-    self.detector = detector
-    self.promise = promise
-  }
-}
-
 /// TODO(iOS parity): port Group Ride, debug recording, and Refloat config subsystems to match
 /// Android API/events/errors.
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
@@ -38,8 +26,9 @@ public class VescapeCoreModule: Module {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `requestedDebugRecordingEnabled`
   private var requestedDebugRecordingEnabled = false
 
-  private var activeProbe: ActiveBoardProbe?
-  private var completedProbes: [String: TransportDetection.Result] = [:]
+  private lazy var boardLinkFlow = createBoardLinkFlow(controller: coordinator, scheduler: scheduler) { [weak self] in
+    self?.sendEvent("onBoardProbeProgress", $0)
+  }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `frontendActive`
   private var frontendActive = true
@@ -286,7 +275,7 @@ public class VescapeCoreModule: Module {
       NavigationController.shared.onProgressChange = nil
       self.frontendActive = false
       self.observedEvents.removeAll()
-      self.cancelActiveProbe(reason: "module_destroyed")
+      DispatchQueue.main.async { self.boardLinkFlow.cancel(probeId: nil, reason: "module_destroyed") }
       let coordinator = self.coordinator
       DispatchQueue.main.async { coordinator.stopScan() }
       self.stopAlertTest()
@@ -804,12 +793,16 @@ public class VescapeCoreModule: Module {
     AsyncFunction("finalizeBoardLink") {
       (probeId: String, boardId: String, bleId: String, candidate: [String: Any?], promise: Promise) in
       DispatchQueue.main.async {
-        self.finalizeBoardLink(probeId: probeId, boardId: boardId, bleId: bleId, rawCandidate: candidate, promise: promise)
+        self.boardLinkFlow.finalize(
+          probeId: probeId, boardId: boardId, bleId: bleId, rawTransport: candidate["transport"] ?? nil,
+          onLinked: { promise.resolve($0) },
+          onError: { promise.reject($0, $1) }
+        )
       }
     }
 
     Function("cancelBoardProbe") { (probeId: String) in
-      DispatchQueue.main.async { self.cancelActiveProbe(probeId: probeId, reason: "js_cancelled") }
+      DispatchQueue.main.async { self.boardLinkFlow.cancel(probeId: probeId, reason: "js_cancelled") }
     }
 
     AsyncFunction("getTelemetryHistory") { (options: [String: Any], promise: Promise) in
@@ -2066,252 +2059,15 @@ public class VescapeCoreModule: Module {
       promise.reject("INVALID_ARGUMENT", "Board Probe needs a probe id")
       return
     }
-    let virtual = isVirtualBoardId(bleId)
-    guard !virtual || VirtualBoards.settings().available else {
+    guard !isVirtualBoardId(bleId) || VirtualBoards.settings().available else {
       promise.reject(VirtualBoardError.unavailable, VirtualBoardError.unavailableMessage)
       return
     }
-    cancelActiveProbe(reason: "replaced")
-    coordinator.stopBoard()
-    let detector = BoardTransportDetector(
-      probeId: probeId,
-      bleId: bleId,
-      openTransport: { listener, scheduler in
-        if virtual, let transport = VirtualBoards.create(
-          deviceId: bleId, listener: listener, scheduler: scheduler, onLocation: { _ in }
-        ) {
-          return transport
-        }
-        return VescGattClient(listener: listener, scheduler: scheduler)
-      },
-      diagnostics: { name, props in
-        DiagnosticsRecorder.shared.record(eventName: name, properties: props)
-      },
-      onProgress: { [weak self] progress in
-        guard self?.activeProbe?.id == probeId else { return }
-        self?.sendEvent("onBoardProbeProgress", progress)
-      },
-      onComplete: { [weak self] result in
-        guard self?.activeProbe?.id == probeId else { return }
-        self?.activeProbe = nil
-        self?.completedProbes[probeId] = result
-        promise.resolve(
-          self?.probeResultToBridge(result) ?? [
-            "outcome": "none",
-            "transport": nil,
-            "candidates": [] as [Any],
-          ] as [String: Any?]
-        )
-      },
-      onError: { [weak self] code, message in
-        guard self?.activeProbe?.id == probeId else { return }
-        self?.activeProbe = nil
-        promise.reject(code, message)
-      }
+    boardLinkFlow.probe(
+      probeId: probeId, bleId: bleId,
+      onResult: { promise.resolve($0) },
+      onError: { promise.reject($0, $1) }
     )
-    activeProbe = ActiveBoardProbe(id: probeId, detector: detector, promise: promise)
-    detector.start()
-  }
-
-  private func cancelActiveProbe(probeId: String? = nil, reason: String) {
-    PendingLinkConnect.clear()
-    if let probeId { completedProbes.removeValue(forKey: probeId) }
-    guard let activeProbe else { return }
-    if let probeId, activeProbe.id != probeId { return }
-    self.activeProbe = nil
-    activeProbe.detector.cancel(reason: reason)
-    activeProbe.promise.reject("PROBE_CANCELLED", "Board Probe cancelled")
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `finalizeBoardLink`
-  /// @parity /modules/vescape-core/src/index.ts `finalizeBoardLink`
-  private func finalizeBoardLink(
-    probeId: String, boardId: String, bleId: String,
-    rawCandidate: [String: Any?], promise: Promise
-  ) {
-    guard let result = completedProbes[probeId] else {
-      promise.reject("PROBE_NOT_FOUND", "Board Probe is no longer finalizable")
-      return
-    }
-    guard let transport = BoardTransport.fromBridge(rawCandidate["transport"] ?? nil),
-      let candidate = result.candidates.first(where: { $0.transport == transport }) else {
-      promise.reject("PROBE_CANDIDATE_UNVERIFIED", "Candidate was not confirmed by this Board Probe")
-      return
-    }
-    guard let baseVersion = candidate.refloatBaseVersion, !baseVersion.isEmpty else {
-      promise.reject("PROBE_CONFIG_IDENTITY_MISSING", "Refloat Tune Compatibility is required")
-      return
-    }
-    let previous: Int64
-    let previousMotor: Int64
-    do {
-      previous = try BoardConfigStore.shared.load(boardId: boardId, refloatBaseVersion: baseVersion)?.capturedAtMs ?? Int64.min
-      previousMotor = try MotorConfigStore.shared.loadLatest(boardId: boardId)?.capturedAtMs ?? Int64.min
-    } catch {
-      RecordingStorageFailure.reportRead(operation: "board_probe_config_read", error: error)
-      promise.reject("APP_STORAGE_READ_FAILED", "Could not read saved Board config", cause: error)
-      return
-    }
-    sendEvent("onBoardProbeProgress", [
-      "probeId": probeId, "step": "session", "elapsedMs": 0, "transport": transport.bridgeValue,
-    ])
-    coordinator.connect(
-      config: BoardConnectConfig(
-        appBoardId: boardId, bleId: bleId, name: "Board Probe", transport: transport,
-        linkVersion: 4, hasBms: candidate.hasBms,
-        vescFirmwareVersion: candidate.vescFirmwareVersion,
-        refloatVersion: candidate.refloatVersion, refloatBaseVersion: baseVersion,
-        pollIntervalMs: 100, batteryConfig: nil, liveHistoryLimitMinutes: 5,
-        autoReconnect: false
-      ),
-      onSuccess: { [weak self] in
-        self?.sendEvent("onBoardProbeProgress", [
-          "probeId": probeId, "step": "config", "elapsedMs": 0, "transport": transport.bridgeValue,
-        ])
-        self?.awaitProbeConfig(
-          probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate,
-          previousCapturedAt: previous, previousMotorCapturedAt: previousMotor,
-          attemptsRemaining: 120, promise: promise
-        )
-      },
-      onError: { [weak self] code, message in
-        self?.completedProbes.removeValue(forKey: probeId)
-        self?.coordinator.stopBoard()
-        promise.reject(code, message)
-      }
-    )
-  }
-
-  private func awaitProbeConfig(
-    probeId: String, boardId: String, bleId: String,
-    candidate: TransportDetection.Candidate, previousCapturedAt: Int64,
-    previousMotorCapturedAt: Int64, attemptsRemaining: Int,
-    promise: Promise
-  ) {
-    guard completedProbes[probeId] != nil else {
-      coordinator.stopBoard()
-      promise.reject("PROBE_CANCELLED", "Board Probe cancelled")
-      return
-    }
-    let baseVersion = candidate.refloatBaseVersion!
-    let values: BoardConfigValues?
-    do { values = try BoardConfigStore.shared.load(boardId: boardId, refloatBaseVersion: baseVersion) }
-    catch {
-      coordinator.stopBoard()
-      completedProbes.removeValue(forKey: probeId)
-      RecordingStorageFailure.reportRead(operation: "board_probe_config_read", error: error)
-      promise.reject("APP_STORAGE_READ_FAILED", "Could not read saved Board config", cause: error)
-      return
-    }
-    if let values,
-      values.capturedAtMs > previousCapturedAt {
-      sendEvent("onBoardProbeProgress", [
-        "probeId": probeId, "step": "motor-config", "elapsedMs": 0,
-        "transport": candidate.transport.bridgeValue,
-      ])
-      awaitProbeMotorConfig(
-        probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate,
-        previousCapturedAt: previousMotorCapturedAt,
-        attemptsRemaining: 80, promise: promise
-      )
-      return
-    }
-    guard attemptsRemaining > 0 else {
-      coordinator.stopBoard()
-      completedProbes.removeValue(forKey: probeId)
-      promise.reject("PROBE_CONFIG_TIMEOUT", "Full Refloat config was not acquired")
-      return
-    }
-    scheduler.postDelayed(250) { [weak self] in
-      self?.awaitProbeConfig(
-        probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate,
-        previousCapturedAt: previousCapturedAt, previousMotorCapturedAt: previousMotorCapturedAt,
-        attemptsRemaining: attemptsRemaining - 1,
-        promise: promise
-      )
-    }
-  }
-
-  private func awaitProbeMotorConfig(
-    probeId: String, boardId: String, bleId: String,
-    candidate: TransportDetection.Candidate, previousCapturedAt: Int64,
-    attemptsRemaining: Int, promise: Promise
-  ) {
-    guard completedProbes[probeId] != nil else {
-      coordinator.stopBoard()
-      promise.reject("PROBE_CANCELLED", "Board Probe cancelled")
-      return
-    }
-    let values: MotorConfigValues?
-    do { values = try MotorConfigStore.shared.loadLatest(boardId: boardId) }
-    catch {
-      coordinator.stopBoard()
-      completedProbes.removeValue(forKey: probeId)
-      RecordingStorageFailure.reportRead(operation: "board_probe_motor_config_read", error: error)
-      promise.reject("APP_STORAGE_READ_FAILED", "Could not read saved motor config", cause: error)
-      return
-    }
-    if let values,
-      values.capturedAtMs > previousCapturedAt {
-      finishBoardLink(
-        probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate, promise: promise)
-      return
-    }
-    guard attemptsRemaining > 0 else {
-      coordinator.stopBoard()
-      completedProbes.removeValue(forKey: probeId)
-      promise.reject(
-        "PROBE_MOTOR_CONFIG_TIMEOUT",
-        "VESC motor config was not acquired — this firmware may not be supported yet"
-      )
-      return
-    }
-    scheduler.postDelayed(250) { [weak self] in
-      self?.awaitProbeMotorConfig(
-        probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate,
-        previousCapturedAt: previousCapturedAt,
-        attemptsRemaining: attemptsRemaining - 1, promise: promise
-      )
-    }
-  }
-
-  private func finishBoardLink(
-    probeId: String, boardId: String, bleId: String,
-    candidate: TransportDetection.Candidate, promise: Promise
-  ) {
-    guard completedProbes[probeId] != nil else {
-      coordinator.stopBoard()
-      promise.reject("PROBE_CANCELLED", "Board Probe cancelled")
-      return
-    }
-    PendingLinkConnect.arm(boardId: boardId)
-    coordinator.stopBoard()
-    promise.resolve([
-      "linkVersion": 4, "bleId": bleId, "transport": candidate.transport.bridgeValue,
-      "hasBms": candidate.hasBms,
-      "vescFirmwareVersion": candidate.vescFirmwareVersion,
-      "refloatVersion": candidate.refloatVersion,
-      "refloatBaseVersion": candidate.refloatBaseVersion!,
-    ] as [String: Any?])
-  }
-
-  private func probeResultToBridge(_ result: TransportDetection.Result) -> [String: Any?] {
-    let candidates = result.candidates.map { candidate in
-      [
-        "transport": candidate.transport.bridgeValue,
-        "hasBms": candidate.hasBms,
-        "vescFirmwareVersion": candidate.vescFirmwareVersion,
-        "refloatVersion": candidate.refloatVersion,
-        "refloatBaseVersion": candidate.refloatBaseVersion,
-      ] as [String: Any?]
-    }
-    let outcome: String
-    switch result.outcome {
-    case .resolved: outcome = "resolved"
-    case .needsPick: outcome = "needs-pick"
-    case .none: outcome = "none"
-    }
-    return ["outcome": outcome, "transport": result.resolvedTransport?.bridgeValue, "candidates": candidates]
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `liveStateChanged`
@@ -2345,7 +2101,7 @@ public class VescapeCoreModule: Module {
       DispatchQueue.main.async { self.connectSavedBoardLink(boardId: boardId) }
       return
     }
-    guard let boardId, PendingLinkConnect.consume(boardId: boardId), activeProbe == nil else { return }
+    guard let boardId, PendingLinkConnect.consume(boardId: boardId), !BoardProbeAutoStartGate.active else { return }
     clearManualDisconnectAutoStartGate()
     guard let config = connectConfig(boardId: boardId) else { return }
     coordinator.connect(

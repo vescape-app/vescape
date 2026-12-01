@@ -486,6 +486,8 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     }
   }
 
+  var onFreshConfigPersisted: ((String, BoardLinkConfigKind) -> Void)?
+
   @discardableResult
   func stopBoard() -> Bool {
     guard session != nil || pendingResume != nil || SessionResumeStore.shared.pending != nil else { return false }
@@ -1250,6 +1252,10 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/AutoConnectProvider.kt
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `autoConnectSelectedBoard`
   func autoConnectSelectedBoard() {
+    guard !BoardProbeAutoStartGate.active else {
+      NSLog("[VescAutoConnect] skipped: Board Probe active")
+      return
+    }
     let settings: [String: Any?]
     do { settings = try appData.getSettings() }
     catch {
@@ -1276,7 +1282,7 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
         NSLog("[VescAutoConnect] aborted on main queue: session adopted between launch and connect")
         return
       }
-      guard !ManualBoardStop.isAutoStartSuppressed(boardId: boardId) else { return }
+      guard !ManualBoardStop.isAutoStartSuppressed(boardId: boardId), !BoardProbeAutoStartGate.active else { return }
       guard let config = BoardConnectConfig.resolve(boardId: boardId, appData: self.appData) else {
         NSLog("[VescAutoConnect] no connect config for board %@ (unlinked?)", boardId)
         return
@@ -1896,6 +1902,7 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
       switch origin {
       case .freshRead:
         try BoardConfigStore.shared.saveFresh(values)
+        if let boardId = values.boardId { onFreshConfigPersisted?(boardId, .board) }
       case .vescapeWrite(let source, let tuneProfileId):
         try BoardConfigStore.shared.saveWrite(values, source: source, tuneProfileId: tuneProfileId)
       }
@@ -1995,7 +2002,10 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
         values: values
       )
       motorConfigValues = decoded
-      do { try MotorConfigStore.shared.saveFresh(decoded) }
+      do {
+        try MotorConfigStore.shared.saveFresh(decoded)
+        if let boardId = decoded.boardId { onFreshConfigPersisted?(boardId, .motor) }
+      }
       catch { RecordingStorageFailure.report(operation: "motor_config_save", category: "write_failed", error: error) }
       NSLog("MCCONF decoded: \(firmware) signature=\(signature) fields=\(values.count)")
     case .unknownSignature(let signature, let byteCount):

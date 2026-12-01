@@ -23,6 +23,7 @@ const REFLOAT_VERSIONS = ['1.2.3', '1.3.1'] as const
 const SCENARIOS = [
   'session',
   'discovery',
+  'link',
   'lifecycle',
   'telemetry',
   'config',

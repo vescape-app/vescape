@@ -1,0 +1,190 @@
+import XCTest
+@testable import VescapeCore
+
+private final class FakeLinkHost: BoardLinkHost {
+  var events: [String] = []
+  var progressSteps: [String] = []
+  var linking: [Bool] = []
+  var armedBoardId: String?
+  var sessionRequest: BoardLinkSessionRequest?
+  var onStarted: (() -> Void)?
+  var onFailed: ((String, String) -> Void)?
+
+  func stopBoardSession(onStopped: @escaping () -> Void) {
+    events.append("stop")
+    onStopped()
+  }
+
+  func startLinkSession(
+    request: BoardLinkSessionRequest,
+    onStarted: @escaping () -> Void,
+    onFailed: @escaping (String, String) -> Void
+  ) {
+    events.append("start")
+    sessionRequest = request
+    self.onStarted = onStarted
+    self.onFailed = onFailed
+  }
+
+  func onProbeProgress(_ progress: [String: Any?]) {
+    progressSteps.append(progress["step"] as! String)
+  }
+
+  func onLinkingChanged(_ active: Bool) { linking.append(active) }
+
+  func setPendingLinkConnect(boardId: String?) { armedBoardId = boardId }
+}
+
+private struct FakeProbeHandle: BoardProbeHandle {
+  let onCancel: (String) -> Void
+  func cancel(reason: String) { onCancel(reason) }
+}
+
+final class BoardLinkFlowTests: XCTestCase {
+  private let scheduler = TestScheduler()
+  private let host = FakeLinkHost()
+  private var cancelledProbes: [String] = []
+  private var complete: ((TransportDetection.Result) -> Void)?
+  private var linked: [String: Any?]?
+  private var error: (code: String, message: String)?
+  private let candidate = TransportDetection.Candidate(
+    transport: .can(84), hasBms: true, vescFirmwareVersion: "6.05",
+    refloatVersion: "1.2.1", refloatBaseVersion: "1.2"
+  )
+
+  private lazy var flow = BoardLinkFlow(
+    scheduler: scheduler,
+    host: host,
+    detection: { [unowned self] _, _, _, onComplete, _ in
+      self.complete = onComplete
+      return FakeProbeHandle { [unowned self] reason in self.cancelledProbes.append(reason) }
+    },
+    diagnostics: { _, _ in },
+    nowMs: { [unowned self] in self.scheduler.currentTimeMs }
+  )
+
+  @discardableResult
+  private func probed() -> [String: Any?] {
+    var result: [String: Any?]?
+    flow.probe(probeId: "probe-1", bleId: "AA:BB", onResult: { result = $0 }, onError: { self.error = ($0, $1) })
+    complete!(TransportDetection.Result(candidates: [candidate], outcome: .resolved(candidate.transport)))
+    return result!
+  }
+
+  private func finalizeLink(transport: Any? = 84) {
+    flow.finalize(
+      probeId: "probe-1", boardId: "board-1", bleId: "AA:BB", rawTransport: transport,
+      onLinked: { self.linked = $0 }, onError: { self.error = ($0, $1) }
+    )
+  }
+
+  func testProbeReportsResultAndHoldsLinkingGateOnlyWhileRunning() {
+    let result = probed()
+
+    XCTAssertEqual(result["outcome"] as? String, "resolved")
+    XCTAssertEqual(result["transport"] as? Int, 84)
+    XCTAssertEqual(host.linking, [true, false])
+    XCTAssertEqual(host.events, ["stop"])
+  }
+
+  func testFinalizeLinksOnceBoardAndMotorConfigAreFreshlyPersisted() {
+    probed()
+    finalizeLink()
+    host.onStarted!()
+    scheduler.advance(1_000)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board)
+    scheduler.advance(500)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor)
+
+    XCTAssertEqual(host.sessionRequest?.refloatBaseVersion, "1.2")
+    XCTAssertEqual(host.progressSteps, ["session", "config", "motor-config"])
+    XCTAssertEqual(linked?["linkVersion"] as? Int, 4)
+    XCTAssertEqual(linked?["refloatBaseVersion"] as? String, "1.2")
+    XCTAssertEqual(host.armedBoardId, "board-1")
+    XCTAssertEqual(host.events, ["stop", "start", "stop"])
+    XCTAssertEqual(host.linking, [true, false, true, false])
+    XCTAssertFalse(flow.isLinking)
+  }
+
+  func testConfigSavedBeforeSessionReportsStartedStillLinks() {
+    probed()
+    finalizeLink()
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board)
+    XCTAssertNil(linked)
+
+    host.onStarted!()
+
+    XCTAssertEqual(host.progressSteps, ["session", "config", "motor-config"])
+    XCTAssertEqual(host.armedBoardId, "board-1")
+    XCTAssertEqual(linked?["linkVersion"] as? Int, 4)
+  }
+
+  func testConfigForAnotherBoardDoesNotAdvanceTheLink() {
+    probed()
+    finalizeLink()
+    host.onStarted!()
+    flow.onFreshConfigPersisted(boardId: "board-2", kind: .board)
+    scheduler.advance(BoardLinkFlow.configTimeoutMs)
+
+    XCTAssertEqual(error?.code, "PROBE_CONFIG_TIMEOUT")
+    XCTAssertNil(host.armedBoardId)
+  }
+
+  func testMotorConfigTimeoutCountsFromBoardConfigSaveAndStopsSession() {
+    probed()
+    finalizeLink()
+    host.onStarted!()
+    scheduler.advance(25_000)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board)
+    scheduler.advance(BoardLinkFlow.motorConfigTimeoutMs - 1)
+    XCTAssertNil(error)
+
+    scheduler.advance(1)
+
+    XCTAssertEqual(error?.code, "PROBE_MOTOR_CONFIG_TIMEOUT")
+    XCTAssertEqual(host.events, ["stop", "start", "stop"])
+    XCTAssertFalse(flow.isLinking)
+  }
+
+  func testSessionStartFailureEndsFinalizeAndFreesProbe() {
+    probed()
+    finalizeLink()
+    host.onFailed!("NEEDS_LINK", "no link")
+
+    XCTAssertEqual(error?.code, "NEEDS_LINK")
+    XCTAssertEqual(error?.message, "no link")
+    finalizeLink()
+    XCTAssertEqual(error?.code, "PROBE_NOT_FOUND")
+  }
+
+  func testCancelDuringFinalizeStopsSessionAndDropsPendingConnect() {
+    probed()
+    finalizeLink()
+    host.onStarted!()
+    flow.cancel(probeId: "probe-1", reason: "js_cancelled")
+
+    XCTAssertEqual(error?.code, "PROBE_CANCELLED")
+    XCTAssertNil(host.armedBoardId)
+    XCTAssertEqual(host.events, ["stop", "start", "stop"])
+    XCTAssertEqual(scheduler.pendingCount, 0)
+  }
+
+  func testCancelDuringDetectionCancelsDetectorWithReason() {
+    flow.probe(probeId: "probe-1", bleId: "AA:BB", onResult: { _ in }, onError: { self.error = ($0, $1) })
+    flow.cancel(probeId: nil, reason: "replaced")
+
+    XCTAssertEqual(cancelledProbes, ["replaced"])
+    XCTAssertEqual(error?.code, "PROBE_CANCELLED")
+    XCTAssertEqual(host.linking, [true, false])
+  }
+
+  func testFinalizeRejectsInvalidAndUnverifiedCandidatesWithoutStartingSession() {
+    probed()
+    finalizeLink(transport: "bogus")
+    XCTAssertEqual(error?.code, "PROBE_CANDIDATE_INVALID")
+    finalizeLink(transport: "direct")
+    XCTAssertEqual(error?.code, "PROBE_CANDIDATE_UNVERIFIED")
+    XCTAssertEqual(host.events, ["stop"])
+  }
+}

@@ -3,13 +3,17 @@ package expo.modules.vescapecore.integration
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import app.vescape.core.connection.BoardLinkFlow
 import expo.modules.vescapecore.config.BoardConfigRevisionSource
+import expo.modules.vescapecore.connection.PendingLinkConnect
+import expo.modules.vescapecore.connection.createBoardLinkFlow
 import expo.modules.vescapecore.config.RefloatConfigEncoder
 import expo.modules.vescapecore.config.RefloatFieldOverlay
 import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.faults.VescFaultOccurrence
 import expo.modules.vescapecore.protocol.HubBoardLink
 import expo.modules.vescapecore.protocol.writeTestResult
+import expo.modules.vescapecore.service.BoardProbeAutoStartGate
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.RideHistoryRepository
@@ -77,6 +81,7 @@ class CoreIntegrationTest {
 
     private val scenarios: List<Pair<String, (CoreIntegrationCase, HubControl) -> Unit>> = listOf(
         "discovery" to ::discovery,
+        "link" to ::link,
         "lifecycle" to ::lifecycle,
         "telemetry" to ::telemetry,
         "config" to ::config,
@@ -124,6 +129,78 @@ class CoreIntegrationTest {
         } finally {
             scan.stop()
         }
+    }
+
+    private fun link(board: CoreIntegrationCase, hub: HubControl) = withSession { session ->
+        val context = session.context
+        val events = session.events
+        val flow = createBoardLinkFlow(context, Handler(Looper.getMainLooper())) {
+            events.record("onBoardProbeProgress", it)
+        }
+        try {
+            val boardId = "core-it-${UUID.randomUUID()}"
+            var mark = events.mark
+            val probeId = linkProbe(flow, board, events)
+            val linked = events.call<Map<String, Any?>>("the Board Link of ${board.boardId}") { done, fail ->
+                flow.finalize(probeId, boardId, board.boardId, "direct", done, fail)
+            }
+            val steps = events.since(mark, "onBoardProbeProgress").mapNotNull { it["step"] as? String }
+            check(steps.takeLast(3) == listOf("session", "config", "motor-config")) { "Board Link progress was $steps" }
+            check(linked["refloatBaseVersion"] == board.refloat) { "Board Link returned $linked" }
+            check((linked["vescFirmwareVersion"] as? String)?.contains(board.vesc) == true) { "Board Link returned $linked" }
+            val repo = AppDataRepository.get(context)
+            check(
+                runBlocking {
+                    repo.getBoardConfigValues(boardId, board.refloat) != null &&
+                        repo.getLatestMotorConfigValues(boardId) != null
+                },
+            ) { "Board Link finished without persisted board and motor config" }
+            check(session.phase == "idle") { "Board Link left the session ${session.phase}" }
+            check(!BoardProbeAutoStartGate.active) { "Board Link left the auto-start gate closed" }
+            check(PendingLinkConnect.consume(boardId)) { "Board Link armed no saved-link connect" }
+
+            mark = events.mark
+            val cancelledProbeId = linkProbe(flow, board, events)
+            var outcome: Result<Map<String, Any?>>? = null
+            flow.finalize(
+                cancelledProbeId,
+                boardId,
+                board.boardId,
+                "direct",
+                {
+                    outcome = Result.success(it)
+                    events.wake()
+                },
+                { code, message ->
+                    outcome = Result.failure(CallFailure(code, message))
+                    events.wake()
+                },
+            )
+            events.until("the Board Link config step") {
+                events.since(mark, "onBoardProbeProgress").any { it["step"] == "config" }
+            }
+            flow.cancel(cancelledProbeId, "core_integration")
+            val cancelled = expectFailure("a cancelled Board Link") {
+                events.until("the cancelled Board Link") { outcome?.getOrThrow() != null }
+            }
+            check(cancelled.code == "PROBE_CANCELLED") { "Cancelled Board Link failed with ${cancelled.code}" }
+            check(session.phase == "idle") { "Cancelled Board Link left the session ${session.phase}" }
+            check(!PendingLinkConnect.consume(boardId)) { "Cancelled Board Link armed a connect" }
+        } finally {
+            CoreForegroundService.freshConfigPersisted = null
+        }
+    }
+
+    private fun linkProbe(flow: BoardLinkFlow, board: CoreIntegrationCase, events: SessionEvents): String {
+        val probeId = "core-it-probe-${UUID.randomUUID()}"
+        val probed = events.call<Map<String, Any?>>("the Board Probe of ${board.boardId}") { done, fail ->
+            flow.probe(probeId, board.boardId, done, fail)
+        }
+        val candidates = probed["candidates"] as? List<*> ?: emptyList<Any>()
+        check(candidates.any { (it as? Map<*, *>)?.get("transport") == "direct" }) {
+            "Board Probe found no direct link: $probed"
+        }
+        return probeId
     }
 
     private fun lifecycle(board: CoreIntegrationCase, hub: HubControl) = withSession { session ->

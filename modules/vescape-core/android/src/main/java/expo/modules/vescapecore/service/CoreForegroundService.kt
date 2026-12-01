@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.service
 
+import app.vescape.core.connection.BoardLinkConfigKind
 import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.connection.BoardSessionController
@@ -110,6 +111,8 @@ class CoreForegroundService : Service() {
 
         @Volatile var liveStateChanged: (() -> Unit)? = null
 
+        @Volatile var freshConfigPersisted: ((String, BoardLinkConfigKind) -> Unit)? = null
+
         @Volatile
         private var instance: CoreForegroundService? = null
 
@@ -200,7 +203,7 @@ class CoreForegroundService : Service() {
         }
 
         fun autoConnectSelectedBoard(context: Context) {
-            if (BoardProbeAutoStartGate.isActive()) {
+            if (BoardProbeAutoStartGate.active) {
                 android.util.Log.i(VESC_SESSION_TAG, "Auto-connect skipped: Board Probe active")
                 return
             }

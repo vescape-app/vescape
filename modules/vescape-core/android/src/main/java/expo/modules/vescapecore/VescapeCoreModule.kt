@@ -35,8 +35,6 @@ import expo.modules.vescapecore.weather.WeatherCoordinator
 import expo.modules.vescapecore.auth.NativeAuthCoordinator
 import expo.modules.vescapecore.service.BoardProbeAutoStartGate
 import expo.modules.vescapecore.connection.readPhoneBattery
-import app.vescape.core.protocol.BoardTransport
-import app.vescape.core.connection.BoardTransportDetector
 import expo.modules.vescapecore.service.CompanionPresence
 import expo.modules.vescapecore.service.CompanionRestartGate
 import expo.modules.vescapecore.service.CoreForegroundService
@@ -51,18 +49,13 @@ import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualHubDevice
 import expo.modules.vescapecore.virtualboard.VirtualHubScan
 import expo.modules.vescapecore.protocol.NUS_SERVICE_UUID
-import app.vescape.core.connection.SessionTransport
-import expo.modules.vescapecore.runtime.HandlerScheduler
-import expo.modules.vescapecore.protocol.VescGattClient
-import app.vescape.core.connection.SessionTransportListener
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
 import expo.modules.vescapecore.service.ReplaySpec
-import expo.modules.vescapecore.service.SessionConfig
-import app.vescape.core.connection.TransportDetection
 import expo.modules.vescapecore.connection.PendingLinkConnect
 import expo.modules.vescapecore.connection.buildSessionConfig
+import expo.modules.vescapecore.connection.createBoardLinkFlow
 
 import expo.modules.vescapecore.maptiles.MapTiles
 import expo.modules.vescapecore.navigation.NavigationController
@@ -115,7 +108,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -149,13 +141,6 @@ private fun Map<String, Any?>.toAlertTestRule(): AlertRuleEntity? {
  */
 @SuppressLint("MissingPermission")
 class VescapeCoreModule : Module() {
-  private class ActiveBoardProbe(
-    val id: String,
-    val result: CompletableDeferred<TransportDetection.Result>,
-  ) {
-    var detector: BoardTransportDetector? = null
-  }
-
   private var scanner: android.bluetooth.le.BluetoothLeScanner? = null
   private var scanCallback: ScanCallback? = null
   private var scanRetryCount = 0
@@ -169,8 +154,9 @@ class VescapeCoreModule : Module() {
   private val observedEvents: MutableSet<String> = ConcurrentHashMap.newKeySet()
   private val mainHandler = Handler(Looper.getMainLooper())
   private val rideExportCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
-  private var activeProbe: ActiveBoardProbe? = null
-  private val completedProbes = ConcurrentHashMap<String, TransportDetection.Result>()
+  private val boardLinkFlow by lazy {
+    createBoardLinkFlow(context, mainHandler) { sendEvent("onBoardProbeProgress", it) }
+  }
   private var previewAlertFeedback: AlertFeedback? = null
   private var alertTestFeedback: AlertFeedback? = null
   private var alertTestCoordinator: AlertCoordinator? = null
@@ -493,7 +479,7 @@ class VescapeCoreModule : Module() {
       previewAlertFeedback?.release()
       previewAlertFeedback = null
       stopAlertTest()
-      cancelActiveProbe(null, "module_destroyed")
+      mainHandler.post { boardLinkFlow.cancel(null, "module_destroyed") }
       stopScanInternal()
       AccessoryDiscovery.emit = null
       AccessoryDiscovery.stopScan()
@@ -827,7 +813,7 @@ class VescapeCoreModule : Module() {
       finalizeBoardLink(probeId, boardId, bleId, candidate)
     }
     Function("cancelBoardProbe") { probeId: String ->
-      cancelActiveProbe(probeId, "js_cancelled")
+      mainHandler.post { boardLinkFlow.cancel(probeId, "js_cancelled") }
     }
     AsyncFunction("getTelemetryHistory") Coroutine { options: Map<String, Any?> ->
       RecordingStorageFailure.requireAvailable()
@@ -2136,7 +2122,7 @@ class VescapeCoreModule : Module() {
    */
   private suspend fun connectSavedBoardLink(boardId: String?) {
     if (boardId == null || !PendingLinkConnect.consume(boardId)) return
-    if (BoardProbeAutoStartGate.isActive()) return
+    if (BoardProbeAutoStartGate.active) return
     val appCtx = context.applicationContext
     ManualDisconnectAutoStartGate.clear(appCtx)
     val config = try {
@@ -2238,174 +2224,29 @@ class VescapeCoreModule : Module() {
     if (!virtual && !BluetoothAdapter.checkBluetoothAddress(bleId)) {
       throw IllegalArgumentException("Board Probe needs a BLE peripheral id")
     }
-    val appCtx = context.applicationContext
-    if (virtual && !VirtualBoards.settings(appCtx).available) {
+    if (virtual && !VirtualBoards.settings(context.applicationContext).available) {
       throw CodedException(VirtualBoardError.UNAVAILABLE, VirtualBoardError.UNAVAILABLE_MESSAGE, null)
     }
-
-    cancelActiveProbe(null, "replaced")
-    BoardProbeAutoStartGate.enter()
-
-    try {
-      val stopped = CompletableDeferred<Unit>()
-      CoreForegroundService.stopBoardSession(appCtx) { stopped.complete(Unit) }
-      stopped.await()
-
-      val result = CompletableDeferred<TransportDetection.Result>()
-      val active = ActiveBoardProbe(probeId, result)
-      activeProbe = active
-      mainHandler.post {
-        if (activeProbe !== active) return@post
-        val openTransport: (SessionTransportListener) -> SessionTransport = if (virtual) {
-          { listener -> checkNotNull(VirtualBoards.create(appCtx, bleId, mainHandler, listener, { it() }, {})) }
-        } else {
-          { listener -> VescGattClient(appCtx, mainHandler, { null }, listener) }
-        }
-        val detector = BoardTransportDetector(
-          scheduler = HandlerScheduler(mainHandler),
-          probeId = probeId,
-          deviceId = bleId,
-          openTransport = openTransport,
-          diagnostics = { name, props ->
-            TelemetryRepository.get(appCtx).recordDiagnosticEvent(name, props)
-          },
-          onProgress = { progress ->
-            if (activeProbe === active) sendEvent("onBoardProbeProgress", progress)
-          },
-          onComplete = {
-            if (activeProbe === active) {
-              activeProbe = null
-              completedProbes[probeId] = it
-              result.complete(it)
-            }
-          },
-          onError = { code, message ->
-            if (activeProbe === active) {
-              activeProbe = null
-              result.completeExceptionally(IllegalStateException("$code: $message"))
-            }
-          },
-        )
-        active.detector = detector
-        detector.start()
-      }
-      return probeResultToBridge(result.await())
-    } catch (error: Throwable) {
-      completedProbes.remove(probeId)
-      throw error
-    } finally {
-      BoardProbeAutoStartGate.leave()
-    }
+    return awaitBoardLink { onResult, onError -> boardLinkFlow.probe(probeId, bleId, onResult, onError) }
   }
 
-  private fun cancelActiveProbe(probeId: String?, reason: String) {
-    PendingLinkConnect.clear()
-    if (probeId != null) completedProbes.remove(probeId)
-    val active = activeProbe ?: return
-    if (probeId != null && active.id != probeId) return
-    activeProbe = null
-    active.detector?.let { detector -> mainHandler.post { detector.cancel(reason) } }
-    active.result.completeExceptionally(IllegalStateException("PROBE_CANCELLED: Board Probe cancelled"))
-  }
-
-  /**
-   * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `finalizeBoardLink`
-   * @parity /modules/vescape-core/src/index.ts `finalizeBoardLink`
-   */
   private suspend fun finalizeBoardLink(
     probeId: String,
     boardId: String,
     bleId: String,
     rawCandidate: Map<String, Any?>,
+  ): Map<String, Any?> = awaitBoardLink { onLinked, onError ->
+    boardLinkFlow.finalize(probeId, boardId, bleId, rawCandidate["transport"], onLinked, onError)
+  }
+
+  private suspend fun awaitBoardLink(
+    start: (onResult: (Map<String, Any?>) -> Unit, onError: (String, String) -> Unit) -> Unit,
   ): Map<String, Any?> {
-    val result = completedProbes[probeId] ?: error("PROBE_NOT_FOUND: Board Probe is no longer finalizable")
-    val transport = BoardTransport.fromBridge(rawCandidate["transport"])
-      ?: error("PROBE_CANDIDATE_INVALID: Invalid Board Transport")
-    val candidate = result.candidates.firstOrNull { it.transport == transport }
-      ?: error("PROBE_CANDIDATE_UNVERIFIED: Candidate was not confirmed by this Board Probe")
-    val baseVersion = candidate.refloatBaseVersion
-      ?: error("PROBE_CONFIG_IDENTITY_MISSING: Refloat Tune Compatibility is required")
-    sendEvent("onBoardProbeProgress", mapOf("probeId" to probeId, "step" to "session", "elapsedMs" to 0, "transport" to BoardTransport.toBridge(transport)))
-    val appCtx = context.applicationContext
-    val repo = AppDataRepository.get(appCtx)
-    val previousCapturedAt = repo.getBoardConfigValues(boardId, baseVersion)?.capturedAtMs ?: Long.MIN_VALUE
-    val previousMotorCapturedAt = repo.getLatestMotorConfigValues(boardId)?.capturedAtMs ?: Long.MIN_VALUE
-    val connected = CompletableDeferred<Unit>()
-    CoreForegroundService.startBoardSession(
-      appCtx,
-      SessionConfig(
-        appBoardId = boardId,
-        deviceId = bleId,
-        deviceName = "Board Probe",
-        transport = transport,
-        linkVersion = 4,
-        hasBms = candidate.hasBms,
-        vescFirmwareVersion = candidate.vescFirmwareVersion,
-        refloatVersion = candidate.refloatVersion,
-        refloatBaseVersion = baseVersion,
-        pollIntervalMs = 100,
-        recordingEnabled = false,
-        telemetryRecordingEnabled = false,
-        autoReconnect = false,
-      ),
-      onSuccess = { connected.complete(Unit) },
-      onError = { code, message -> connected.completeExceptionally(IllegalStateException("$code: $message")) },
-    )
-    try {
-      connected.await()
-      sendEvent("onBoardProbeProgress", mapOf("probeId" to probeId, "step" to "config", "elapsedMs" to 0, "transport" to BoardTransport.toBridge(transport)))
-      if (!awaitUntil(120) { (repo.getBoardConfigValues(boardId, baseVersion)?.capturedAtMs ?: Long.MIN_VALUE) > previousCapturedAt }) {
-        error("PROBE_CONFIG_TIMEOUT: Full Refloat config was not acquired")
-      }
-      sendEvent("onBoardProbeProgress", mapOf("probeId" to probeId, "step" to "motor-config", "elapsedMs" to 0, "transport" to BoardTransport.toBridge(transport)))
-      if (!awaitUntil(80) { (repo.getLatestMotorConfigValues(boardId)?.capturedAtMs ?: Long.MIN_VALUE) > previousMotorCapturedAt }) {
-        error("PROBE_MOTOR_CONFIG_TIMEOUT: VESC motor config was not acquired — this firmware may not be supported yet")
-      }
-      PendingLinkConnect.arm(boardId)
-      return mapOf(
-        "linkVersion" to 4,
-        "bleId" to bleId,
-        "transport" to BoardTransport.toBridge(transport),
-        "hasBms" to candidate.hasBms,
-        "vescFirmwareVersion" to candidate.vescFirmwareVersion,
-        "refloatVersion" to candidate.refloatVersion,
-        "refloatBaseVersion" to baseVersion,
-      )
-    } finally {
-      val stopped = CompletableDeferred<Unit>()
-      CoreForegroundService.stopBoardSession(appCtx) { stopped.complete(Unit) }
-      stopped.await()
+    val result = CompletableDeferred<Map<String, Any?>>()
+    mainHandler.post {
+      start({ result.complete(it) }, { code, message -> result.completeExceptionally(CodedException(code, message, null)) })
     }
-  }
-
-  private suspend fun awaitUntil(attempts: Int, condition: suspend () -> Boolean): Boolean {
-    repeat(attempts) {
-      if (condition()) return true
-      delay(250)
-    }
-    return false
-  }
-
-  private fun probeResultToBridge(result: TransportDetection.Result): Map<String, Any?> {
-    val candidates = result.candidates.map {
-      mapOf(
-        "transport" to BoardTransport.toBridge(it.transport),
-        "hasBms" to it.hasBms,
-        "vescFirmwareVersion" to it.vescFirmwareVersion,
-        "refloatVersion" to it.refloatVersion,
-        "refloatBaseVersion" to it.refloatBaseVersion,
-      )
-    }
-    val outcome = when (result.outcome) {
-      is TransportDetection.Outcome.Resolved -> "resolved"
-      is TransportDetection.Outcome.NeedsPick -> "needs-pick"
-      TransportDetection.Outcome.None -> "none"
-    }
-    return mapOf(
-      "outcome" to outcome,
-      "transport" to BoardTransport.toBridge(result.resolvedTransport),
-      "candidates" to candidates,
-    )
+    return result.await()
   }
 
   private fun stopBoardSession(promise: Promise) {

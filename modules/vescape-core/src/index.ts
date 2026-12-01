@@ -3084,8 +3084,8 @@ export async function probeBoardLink(bleId: string, probeId: string): Promise<Bo
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `finalizeBoardLink`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `finalizeBoardLink`
+ * @parity /modules/vescape-core/core/swift/connection/BoardLinkFlow.swift `BoardLinkFlow`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardLinkFlow.kt `BoardLinkFlow`
  */
 export async function finalizeBoardLink(
   probeId: string,

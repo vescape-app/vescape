@@ -1,4 +1,5 @@
 import Foundation
+import VescapeCore
 import XCTest
 @testable import VescapeNative
 
@@ -58,6 +59,7 @@ final class CoreIntegrationTests: XCTestCase {
 
   private static let scenarios: [(String, Scenario)] = [
     ("discovery", discovery),
+    ("link", link),
     ("lifecycle", lifecycle),
     ("telemetry", telemetry),
     ("config", config),
@@ -93,6 +95,73 @@ final class CoreIntegrationTests: XCTestCase {
     mark = session.events.mark
     try await hub.power(board.boardId, on: true)
     try await waitForDevice(session, "onDevice", board.boardId, after: mark)
+  }
+
+  private static func link(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
+    let session = CoreSession()
+    defer { session.stop() }
+    let events = session.events
+    let flow = createBoardLinkFlow(controller: session.controller, scheduler: MainQueueScheduler()) {
+      events.record("onBoardProbeProgress", $0)
+    }
+    let boardId = "core-it-\(UUID().uuidString.lowercased())"
+    var mark = events.mark
+    let probeId = try await linkProbe(flow, board, events)
+    let linked: [String: Any?] = try await events.call("the Board Link of \(board.boardId)") { done, fail in
+      flow.finalize(
+        probeId: probeId, boardId: boardId, bleId: board.boardId, rawTransport: "direct",
+        onLinked: done, onError: fail
+      )
+    }
+    let steps = events.since(mark, "onBoardProbeProgress").compactMap { ($0["step"] ?? nil) as? String }
+    try TestFailure.check(
+      Array(steps.suffix(3)) == ["session", "config", "motor-config"], "Board Link progress was \(steps)"
+    )
+    try TestFailure.check(
+      (linked["refloatBaseVersion"] ?? nil) as? String == board.refloat, "Board Link returned \(linked)"
+    )
+    try TestFailure.check(
+      ((linked["vescFirmwareVersion"] ?? nil) as? String)?.contains(board.vesc) == true, "Board Link returned \(linked)"
+    )
+    try TestFailure.check(
+      try BoardConfigStore.shared.load(boardId: boardId, refloatBaseVersion: board.refloat) != nil
+        && MotorConfigStore.shared.loadLatest(boardId: boardId) != nil,
+      "Board Link finished without persisted board and motor config"
+    )
+    try TestFailure.check(session.phase == .idle, "Board Link left the session \(session.phase)")
+    try TestFailure.check(!BoardProbeAutoStartGate.active, "Board Link left the auto-start gate closed")
+    try TestFailure.check(PendingLinkConnect.consume(boardId: boardId), "Board Link armed no saved-link connect")
+
+    mark = events.mark
+    let cancelledProbeId = try await linkProbe(flow, board, events)
+    var outcome: Result<[String: Any?], CallFailure>?
+    flow.finalize(
+      probeId: cancelledProbeId, boardId: boardId, bleId: board.boardId, rawTransport: "direct",
+      onLinked: { outcome = .success($0); events.wake() },
+      onError: { outcome = .failure(CallFailure(code: $0, message: $1)); events.wake() }
+    )
+    try await events.until("the Board Link config step") {
+      events.since(mark, "onBoardProbeProgress").contains { ($0["step"] ?? nil) as? String == "config" }
+    }
+    flow.cancel(probeId: cancelledProbeId, reason: "core_integration")
+    let cancelled = try await expectFailure("a cancelled Board Link") {
+      try await events.await("the cancelled Board Link") { try outcome?.get() }
+    }
+    try TestFailure.check(cancelled.code == "PROBE_CANCELLED", "Cancelled Board Link failed with \(cancelled.code)")
+    try TestFailure.check(session.phase == .idle, "Cancelled Board Link left the session \(session.phase)")
+    try TestFailure.check(!PendingLinkConnect.consume(boardId: boardId), "Cancelled Board Link armed a connect")
+  }
+
+  private static func linkProbe(_ flow: BoardLinkFlow, _ board: CoreIntegrationCase, _ events: SessionEvents) async throws -> String {
+    let probeId = "core-it-probe-\(UUID().uuidString.lowercased())"
+    let probed: [String: Any?] = try await events.call("the Board Probe of \(board.boardId)") { done, fail in
+      flow.probe(probeId: probeId, bleId: board.boardId, onResult: done, onError: fail)
+    }
+    let candidates = (probed["candidates"] ?? nil) as? [[String: Any?]] ?? []
+    try TestFailure.check(
+      candidates.contains { ($0["transport"] ?? nil) as? String == "direct" }, "Board Probe found no direct link: \(probed)"
+    )
+    return probeId
   }
 
   private static func lifecycle(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
