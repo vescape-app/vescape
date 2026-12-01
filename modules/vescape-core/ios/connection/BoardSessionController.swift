@@ -1933,7 +1933,7 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     let seriesCount = config?.batteryConfig?["seriesCount"] as? Int
     let perCellSupported = ConfigSafetyDetector.supportsPerCellVoltage(vescLiveFirmware)
     let report: ConfigSafetyReport
-    do { report = try ConfigSafetyDetector.evaluate(values, seriesCount: seriesCount, perCell: perCellSupported) }
+    do { report = try ConfigSafetyDetector.evaluate(number: { values.number($0) }, seriesCount: seriesCount, perCell: perCellSupported) }
     catch {
       UnexpectedNativeError.report(operation: "config_safety_payload_encode", category: "serialization", error: error)
       return

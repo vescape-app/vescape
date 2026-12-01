@@ -1,8 +1,6 @@
-package expo.modules.vescapecore.warnings
+package app.vescape.core.warnings
 
-import expo.modules.vescapecore.config.BoardConfigFlagField
-import expo.modules.vescapecore.config.BoardConfigNumberField
-import expo.modules.vescapecore.config.BoardConfigValues
+import app.vescape.core.config.BoardConfigNumberField
 
 data class ConfigSafetyFinding(
   val kind: BoardWarningKind,
@@ -16,7 +14,7 @@ data class ConfigSafetyReport(
 )
 
 /**
- * @parity /modules/vescape-core/ios/warnings/ConfigSafetyDetector.swift
+ * @parity /modules/vescape-core/core/swift/warnings/ConfigSafetyDetector.swift
  */
 object ConfigSafetyDetector {
   const val CELL_LV_MIN_V = 3.0
@@ -38,7 +36,7 @@ object ConfigSafetyDetector {
   }
 
   /**
-   * @parity /modules/vescape-core/ios/warnings/ConfigSafetyDetector.swift
+   * @parity /src/modules/board/store/boardConfigValuesStore.ts `FAULT_ADC_IDS`
    */
   val FAULT_ADC1_ID = BoardConfigNumberField.FAULT_ADC1.id
   val FAULT_ADC2_ID = BoardConfigNumberField.FAULT_ADC2.id
@@ -46,12 +44,12 @@ object ConfigSafetyDetector {
   val TILTBACK_HV_ID = BoardConfigNumberField.TILTBACK_HV.id
   val TILTBACK_DUTY_ID = BoardConfigNumberField.TILTBACK_DUTY.id
 
-  internal fun evaluate(values: BoardConfigValues, seriesCount: Int?, perCell: Boolean?): ConfigSafetyReport {
+  fun evaluate(number: (BoardConfigNumberField) -> Double?, seriesCount: Int?, perCell: Boolean?): ConfigSafetyReport {
     val findings = mutableListOf<ConfigSafetyFinding>()
     val clean = mutableListOf<BoardWarningKind>()
 
-    val adc1 = values.number(BoardConfigNumberField.FAULT_ADC1)
-    val adc2 = values.number(BoardConfigNumberField.FAULT_ADC2)
+    val adc1 = number(BoardConfigNumberField.FAULT_ADC1)
+    val adc2 = number(BoardConfigNumberField.FAULT_ADC2)
     if (adc1 != null && adc2 != null) {
       if (adc1 == 0.0 && adc2 == 0.0) {
         findings += finding(BoardWarningKind.FOOTPAD_DISABLED, BoardWarningSeverity.CRITICAL, "$FAULT_ADC1_ID/$FAULT_ADC2_ID", 0.0, 0.0)
@@ -60,7 +58,7 @@ object ConfigSafetyDetector {
       }
     }
 
-    val lv = values.number(BoardConfigNumberField.TILTBACK_LV)
+    val lv = number(BoardConfigNumberField.TILTBACK_LV)
     val lvBound = voltageBound(lv, CELL_LV_MIN_V, perCell, seriesCount)
     if (lv != null && lvBound != null) {
       if (lv < lvBound) {
@@ -70,7 +68,7 @@ object ConfigSafetyDetector {
       }
     }
 
-    val hv = values.number(BoardConfigNumberField.TILTBACK_HV)
+    val hv = number(BoardConfigNumberField.TILTBACK_HV)
     val hvBound = voltageBound(hv, CELL_HV_MAX_V, perCell, seriesCount)
     if (hv != null && hvBound != null) {
       if (hv > hvBound) {
@@ -80,7 +78,7 @@ object ConfigSafetyDetector {
       }
     }
 
-    val duty = values.number(BoardConfigNumberField.TILTBACK_DUTY)
+    val duty = number(BoardConfigNumberField.TILTBACK_DUTY)
     if (duty != null) {
       if (duty > DUTY_MAX) {
         findings += finding(BoardWarningKind.DUTY_PUSHBACK_HIGH, BoardWarningSeverity.WARN, TILTBACK_DUTY_ID, duty, DUTY_MAX)
@@ -102,9 +100,9 @@ object ConfigSafetyDetector {
     ConfigSafetyFinding(kind, severity, payloadJson(param, value, bound))
 
   private fun payloadJson(param: String, value: Double, bound: Double): String =
-    boardWarningPayload {
-      put("param", param)
-      put("value", boardWarningRound4(value))
-      put("bound", boardWarningRound4(bound))
-    }
+    boardWarningPayload(
+      "param" to param,
+      "value" to boardWarningRound4(value),
+      "bound" to boardWarningRound4(bound),
+    )
 }

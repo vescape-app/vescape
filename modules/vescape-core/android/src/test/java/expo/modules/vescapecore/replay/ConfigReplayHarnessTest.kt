@@ -5,8 +5,8 @@ import app.vescape.core.protocol.BoardLightsState
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
 import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL
 import app.vescape.core.protocol.REFLOAT_MAGIC
-import expo.modules.vescapecore.warnings.BoardWarningKind
-import expo.modules.vescapecore.warnings.ConfigSafetyDetector
+import app.vescape.core.warnings.BoardWarningKind
+import app.vescape.core.warnings.ConfigSafetyDetector
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -40,7 +40,7 @@ class ConfigReplayHarnessTest {
   @Test
   fun realConfigSurfacesUnsafeDutyPushback() {
     val values = ConfigReplayHarness.decodeBoardConfigValues(jsonl)!!
-    val report = ConfigSafetyDetector.evaluate(values, seriesCount = 20, perCell = false)
+    val report = ConfigSafetyDetector.evaluate({ values.number(it) }, seriesCount = 20, perCell = false)
     assertTrue(report.findings.any { it.kind == BoardWarningKind.DUTY_PUSHBACK_HIGH })
     assertTrue(BoardWarningKind.FOOTPAD_DISABLED in report.cleanKinds)
     assertTrue(BoardWarningKind.LV_PUSHBACK_LOW in report.cleanKinds)

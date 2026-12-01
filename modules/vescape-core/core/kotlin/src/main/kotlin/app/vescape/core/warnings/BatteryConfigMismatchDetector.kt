@@ -1,7 +1,7 @@
-package expo.modules.vescapecore.warnings
+package app.vescape.core.warnings
 
 /**
- * @parity /modules/vescape-core/ios/warnings/BatteryConfigMismatchDetector.swift
+ * @parity /modules/vescape-core/core/swift/warnings/BatteryConfigMismatchDetector.swift
  */
 class BatteryConfigMismatchDetector(
   private val stableFrames: Int = STABLE_FRAMES,
@@ -39,10 +39,10 @@ class BatteryConfigMismatchDetector(
   fun sessionEndClean(): Boolean = evaluated && !fired
 
   private fun payloadJson(bmsCellCount: Int, configuredSeries: Int): String =
-    boardWarningPayload {
-      put("bmsCellCount", bmsCellCount)
-      put("configuredSeries", configuredSeries)
-    }
+    boardWarningPayload(
+      "bmsCellCount" to bmsCellCount,
+      "configuredSeries" to configuredSeries,
+    )
 
   companion object {
     const val STABLE_FRAMES = 3

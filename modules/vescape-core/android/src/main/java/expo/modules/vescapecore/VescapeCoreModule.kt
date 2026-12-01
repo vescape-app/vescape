@@ -26,7 +26,8 @@ import expo.modules.vescapecore.accessory.AccessoryDiscovery
 import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.alerts.AlertFeedback
-import expo.modules.vescapecore.alerts.normalizedAlertRepeatSeconds
+import app.vescape.core.alerts.AlertRule
+import app.vescape.core.alerts.normalizedAlertRepeatSeconds
 import expo.modules.vescapecore.alerts.AlertCoordinator
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
 import expo.modules.vescapecore.serviceconfig.ServiceConfigCoordinator
@@ -65,7 +66,7 @@ import expo.modules.vescapecore.watch.WatchRouteMirror
 import expo.modules.vescapecore.faults.VescFaultCaptureCoordinator
 import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.warnings.BoardWarningRegistry
-import expo.modules.vescapecore.warnings.BoardWarningSeverity
+import app.vescape.core.warnings.BoardWarningSeverity
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -98,7 +99,6 @@ import expo.modules.vescapecore.telemetry.RideHistoryRepository
 import expo.modules.vescapecore.database.DATABASE_NAME
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.database.VescapeDatabase
-import expo.modules.vescapecore.database.AlertRuleEntity
 import expo.modules.vescapecore.telemetry.AlertPresetPersistence
 import expo.modules.vescapecore.location.LegalPolicyResolver
 import expo.modules.vescapecore.location.LegalPolicyResolution
@@ -117,13 +117,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 private const val TAG = "VescapeCore"
 private const val SCAN_RETRY_LIMIT = 3
 
-private fun Map<String, Any?>.toAlertTestRule(): AlertRuleEntity? {
+private fun Map<String, Any?>.toAlertTestRule(): AlertRule? {
   val id = this["id"] as? String ?: return null
   val controlId = this["controlId"] as? String ?: return null
   val threshold = (this["threshold"] as? Number)?.toDouble() ?: return null
   val thresholdMax = (this["thresholdMax"] as? Number)?.toDouble()
   val spec = this["spec"] as? String ?: return null
-  return AlertRuleEntity(
+  return AlertRule(
     boardId = "alert-test",
     id = id,
     controlId = controlId,

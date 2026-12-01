@@ -1,11 +1,11 @@
-package expo.modules.vescapecore.warnings
+package app.vescape.core.warnings
 
 import kotlin.math.abs
 
 data class CellSpreadFinding(val severity: BoardWarningSeverity, val payloadJson: String)
 
 /**
- * @parity /modules/vescape-core/ios/warnings/CellSpreadDetector.swift
+ * @parity /modules/vescape-core/core/swift/warnings/CellSpreadDetector.swift
  */
 class CellSpreadDetector(
   private val warnThresholdV: Double = WARN_THRESHOLD_V,
@@ -99,12 +99,12 @@ class CellSpreadDetector(
   }
 
   private fun payloadJson(peakV: Double, worstGroup: Int, charging: Boolean, balancing: Boolean): String =
-    boardWarningPayload {
-      put("peakSpread", boardWarningRound4(peakV))
-      put("worstGroup", worstGroup)
-      put("charging", charging)
-      put("balancing", balancing)
-    }
+    boardWarningPayload(
+      "peakSpread" to boardWarningRound4(peakV),
+      "worstGroup" to worstGroup,
+      "charging" to charging,
+      "balancing" to balancing,
+    )
 
   companion object {
     /**

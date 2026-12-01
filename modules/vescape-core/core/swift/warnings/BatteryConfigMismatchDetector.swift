@@ -1,8 +1,8 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/BatteryConfigMismatchDetector.kt
-final class BatteryConfigMismatchDetector {
-  static let stableFrames = 3
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/BatteryConfigMismatchDetector.kt
+public final class BatteryConfigMismatchDetector {
+  public static let stableFrames = 3
 
   private let stableFrames: Int
 
@@ -13,11 +13,11 @@ final class BatteryConfigMismatchDetector {
   private var reportedCount = -1
   private var reportedSeries = -1
 
-  init(stableFrames: Int = BatteryConfigMismatchDetector.stableFrames) {
+  public init(stableFrames: Int = BatteryConfigMismatchDetector.stableFrames) {
     self.stableFrames = stableFrames
   }
 
-  func reset() {
+  public func reset() {
     runValue = 0
     runLen = 0
     evaluated = false
@@ -26,7 +26,7 @@ final class BatteryConfigMismatchDetector {
     reportedSeries = -1
   }
 
-  func onFrame(bmsCellCount: Int, configuredSeries: Int?) throws -> String? {
+  public func onFrame(bmsCellCount: Int, configuredSeries: Int?) throws -> String? {
     if bmsCellCount <= 0 { return nil }
     if bmsCellCount == runValue {
       runLen += 1
@@ -45,7 +45,7 @@ final class BatteryConfigMismatchDetector {
     return try payloadJson(bmsCellCount: bmsCellCount, configuredSeries: configuredSeries)
   }
 
-  func sessionEndClean() -> Bool { evaluated && !fired }
+  public func sessionEndClean() -> Bool { evaluated && !fired }
 
   private func payloadJson(bmsCellCount: Int, configuredSeries: Int) throws -> String {
     try BoardWarningPayload.json([

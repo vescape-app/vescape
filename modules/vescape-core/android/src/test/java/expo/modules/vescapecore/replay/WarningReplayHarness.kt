@@ -1,9 +1,9 @@
 package expo.modules.vescapecore.replay
 
 import app.vescape.core.protocol.BmsTelemetry
-import expo.modules.vescapecore.warnings.BatteryConfigMismatchDetector
-import expo.modules.vescapecore.warnings.CellSpreadDetector
-import expo.modules.vescapecore.warnings.CellSpreadFinding
+import app.vescape.core.warnings.BatteryConfigMismatchDetector
+import app.vescape.core.warnings.CellSpreadDetector
+import app.vescape.core.warnings.CellSpreadFinding
 
 /**
  * @parity /modules/vescape-core/ios/replay/WarningReplayHarnessTests.swift

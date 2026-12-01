@@ -40,8 +40,8 @@ const EXTREME_EPSILON_V = 0.0005
 const CHARGE_DETECT_MIN_V = 10
 
 /**
- * @parity /modules/vescape-core/ios/warnings/CellSpreadDetector.swift `warnThresholdV`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/CellSpreadDetector.kt `WARN_THRESHOLD_V`
+ * @parity /modules/vescape-core/core/swift/warnings/CellSpreadDetector.swift `warnThresholdV`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/CellSpreadDetector.kt `WARN_THRESHOLD_V`
  */
 export const CELL_SPREAD_WARN_V = 0.2
 export const CELL_SPREAD_CRITICAL_V = 0.5

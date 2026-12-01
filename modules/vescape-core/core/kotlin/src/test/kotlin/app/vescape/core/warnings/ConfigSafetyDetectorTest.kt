@@ -1,7 +1,6 @@
-package expo.modules.vescapecore.warnings
+package app.vescape.core.warnings
 
-import expo.modules.vescapecore.config.BoardConfigFreshness
-import expo.modules.vescapecore.config.BoardConfigValues
+import app.vescape.core.config.BoardConfigNumberField
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -9,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * @parity /modules/vescape-core/ios/warnings/ConfigSafetyDetectorTests.swift
+ * @parity /modules/vescape-core/core/swift/warnings/ConfigSafetyDetectorTests.swift
  */
 class ConfigSafetyDetectorTest {
   private fun values(
@@ -18,21 +17,14 @@ class ConfigSafetyDetectorTest {
     tiltbackLv: Double? = 45.0,
     tiltbackHv: Double? = 64.5,
     tiltbackDuty: Double? = 0.80,
-  ): BoardConfigValues {
-    val map = mutableMapOf<String, Any>()
+  ): (BoardConfigNumberField) -> Double? {
+    val map = mutableMapOf<String, Double>()
     faultAdc1?.let { map[ConfigSafetyDetector.FAULT_ADC1_ID] = it }
     faultAdc2?.let { map[ConfigSafetyDetector.FAULT_ADC2_ID] = it }
     tiltbackLv?.let { map[ConfigSafetyDetector.TILTBACK_LV_ID] = it }
     tiltbackHv?.let { map[ConfigSafetyDetector.TILTBACK_HV_ID] = it }
     tiltbackDuty?.let { map[ConfigSafetyDetector.TILTBACK_DUTY_ID] = it }
-    return BoardConfigValues(
-      boardId = "board",
-      refloatBaseVersion = "2.0",
-      capturedAtMs = 0,
-      freshness = BoardConfigFreshness.FRESH,
-      values = map,
-      writeBase = null,
-    )
+    return { map[it.id] }
   }
 
   private fun perCellValues(tiltbackLv: Double? = 3.0, tiltbackHv: Double? = 4.3) =

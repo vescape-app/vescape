@@ -36,7 +36,7 @@ final class ConfigReplayHarnessTests: XCTestCase {
 
   func testRealConfigSurfacesUnsafeDutyPushback() throws {
     let values = try XCTUnwrap(ConfigReplayHarness.decodeBoardConfigValues(jsonl))
-    let report = try ConfigSafetyDetector.evaluate(values, seriesCount: 20, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: { values.number($0) }, seriesCount: 20, perCell: false)
     XCTAssertTrue(report.findings.contains { $0.kind == .dutyPushbackHigh })
     XCTAssertTrue(report.cleanKinds.contains(.footpadDisabled))
     XCTAssertTrue(report.cleanKinds.contains(.lvPushbackLow))

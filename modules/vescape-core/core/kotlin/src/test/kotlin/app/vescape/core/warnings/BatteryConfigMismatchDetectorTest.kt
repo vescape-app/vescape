@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.warnings
+package app.vescape.core.warnings
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * @parity /modules/vescape-core/ios/warnings/BatteryConfigMismatchDetectorTests.swift
+ * @parity /modules/vescape-core/core/swift/warnings/BatteryConfigMismatchDetectorTests.swift
  */
 class BatteryConfigMismatchDetectorTest {
 

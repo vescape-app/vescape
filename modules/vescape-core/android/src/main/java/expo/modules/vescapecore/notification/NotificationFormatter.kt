@@ -1,12 +1,12 @@
 package expo.modules.vescapecore.notification
 
-import expo.modules.vescapecore.telemetry.formatValueWithUnit
+import app.vescape.core.alerts.formatValueWithUnit
 
 
 import app.vescape.core.protocol.RefloatTelemetry
 
 import app.vescape.core.connection.BoardPhase
-import expo.modules.vescapecore.telemetry.telemetryMetricByControlId
+import app.vescape.core.alerts.telemetryMetricByControlId
 import kotlin.math.roundToInt
 
 // @parity /modules/vescape-core/ios/notification/RideActivityContent.swift

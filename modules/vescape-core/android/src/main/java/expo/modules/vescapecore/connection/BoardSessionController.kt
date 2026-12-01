@@ -17,7 +17,7 @@ import expo.modules.vescapecore.service.ACTION_EXIT_FROM_NOTIFICATION
 import expo.modules.vescapecore.alerts.BoardLinkCue
 import expo.modules.vescapecore.alerts.AlertCoordinator
 import expo.modules.vescapecore.alerts.AlertFeedback
-import expo.modules.vescapecore.alerts.withLegalModeOverlay
+import app.vescape.core.alerts.withLegalModeOverlay
 import expo.modules.vescapecore.location.LegalPolicyCatalog
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.telemetry.BmsSeriesFrame
@@ -125,18 +125,18 @@ import expo.modules.vescapecore.service.foregroundServiceTypeForConnectedDeviceP
 import app.vescape.core.protocol.parseBmsValues
 import app.vescape.core.protocol.parseRefloatGetAllData
 import expo.modules.vescapecore.remoteTiltWire
-import expo.modules.vescapecore.warnings.BatteryConfigMismatchDetector
-import expo.modules.vescapecore.warnings.BoardWarningKind
+import app.vescape.core.warnings.BatteryConfigMismatchDetector
+import app.vescape.core.warnings.BoardWarningKind
 import expo.modules.vescapecore.faults.VescFaultCaptureCoordinator
 import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.faults.VescFaultLogReader
 import expo.modules.vescapecore.warnings.BoardWarningRegistry
-import expo.modules.vescapecore.warnings.BoardWarningSeverity
+import app.vescape.core.warnings.BoardWarningSeverity
 import expo.modules.vescapecore.warnings.BoardWarningStore
-import expo.modules.vescapecore.warnings.CellSpreadDetector
+import app.vescape.core.warnings.CellSpreadDetector
 import expo.modules.vescapecore.config.BoardConfigFreshness
 import expo.modules.vescapecore.config.BoardConfigValues
-import expo.modules.vescapecore.warnings.ConfigSafetyDetector
+import app.vescape.core.warnings.ConfigSafetyDetector
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
@@ -1782,7 +1782,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val boardId = boardConfig?.appBoardId ?: return@guardWarningEval
         val seriesCount = (batteryConfigCache?.get("seriesCount") as? Number)?.toInt()
         val perCellSupported = ConfigSafetyDetector.supportsPerCellVoltage(fwVersionString)
-        val report = ConfigSafetyDetector.evaluate(values, seriesCount, perCellSupported)
+        val report = ConfigSafetyDetector.evaluate({ values.number(it) }, seriesCount, perCellSupported)
         val registry = BoardWarningRegistry.get(service.applicationContext)
         launchWarningWrite {
             for (finding in report.findings) {
@@ -2982,7 +2982,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             val jurisdictionCode = repo.getTypedSettings().legalPolicy?.get("jurisdictionCode")
             val speeds = jurisdictionCode?.let(legalPolicyCatalog::speeds)
             val rules = withLegalModeOverlay(
-                repo.getEnabledAlertRuleEntities(boardId),
+                repo.getEnabledAlertRules(boardId),
                 boardId,
                 enabled,
                 speeds?.warningSpeedKmh,

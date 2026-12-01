@@ -1013,7 +1013,7 @@ public class VescapeCoreModule: Module {
       BoardWarningRegistry.shared.reportFinding(
         boardId: boardId,
         kind: kind,
-        severity: BoardWarningRegistry.Severity.fromWire(severity),
+        severity: try BoardWarningSeverity.fromWire(severity),
         payloadJson: payloadJson
       )
       promise.resolve(nil)

@@ -1,7 +1,7 @@
 import XCTest
-@testable import VescapeNative
+@testable import VescapeCore
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/warnings/BatteryConfigMismatchDetectorTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/warnings/BatteryConfigMismatchDetectorTest.kt
 final class BatteryConfigMismatchDetectorTests: XCTestCase {
 
   private func assertPayload(

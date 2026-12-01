@@ -476,7 +476,7 @@ export type AlertSpec = string
 
 /**
  * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `alertCategorySingle`, `alertCategoryGeiger`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `ALERT_CATEGORY_SINGLE`, `ALERT_CATEGORY_GEIGER`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `ALERT_CATEGORY_SINGLE`, `ALERT_CATEGORY_GEIGER`
  */
 export type AlertSoundCategory = 'single' | 'geiger'
 
@@ -500,7 +500,7 @@ export interface AlertTestRule {
 }
 
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AlertRuleEntity`
-// @parity /modules/vescape-core/ios/alerts/AlertEngine.swift `AlertRule`
+// @parity /modules/vescape-core/core/swift/alerts/AlertEngine.swift `AlertRule`
 export interface AlertRule {
   boardId: string
   id: string
@@ -522,8 +522,8 @@ export interface AlertRule {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `ALERT_REPEAT_MIN_SECONDS`
- * @parity /modules/vescape-core/ios/alerts/AlertEngine.swift `alertRepeatMinSeconds`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/AlertEngine.kt `ALERT_REPEAT_MIN_SECONDS`
+ * @parity /modules/vescape-core/core/swift/alerts/AlertEngine.swift `alertRepeatMinSeconds`
  */
 export const ALERT_REPEAT_MIN_SECONDS = 3
 
@@ -1820,14 +1820,14 @@ export interface AppDataChangedEvent {
 }
 
 /**
- * @parity /modules/vescape-core/ios/warnings/BoardWarningKind.swift `BoardWarningSeverity`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/BoardWarningRegistry.kt `BoardWarningSeverity`
+ * @parity /modules/vescape-core/core/swift/warnings/BoardWarningKind.swift `BoardWarningSeverity`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/BoardWarningKind.kt `BoardWarningSeverity`
  */
 export type BoardWarningSeverity = 'warn' | 'critical'
 
 /**
- * @parity /modules/vescape-core/ios/warnings/BoardWarningKind.swift `BoardWarningKind`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/BoardWarningKind.kt `BoardWarningKind`
+ * @parity /modules/vescape-core/core/swift/warnings/BoardWarningKind.swift `BoardWarningKind`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/BoardWarningKind.kt `BoardWarningKind`
  */
 export type BoardWarningKind =
   | 'cell-spread'
@@ -1937,6 +1937,8 @@ export type BoardConfigFreshness = 'fresh' | 'last-known'
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigFields.kt
  * @parity /modules/vescape-core/ios/config/BoardConfigFields.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigNumberField.kt
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigNumberField.swift
  */
 export type BoardConfigFieldId =
   | 'atr_amps_accel_ratio'
@@ -2938,7 +2940,7 @@ export async function requestCriticalRideNotificationPermission(): Promise<Criti
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `alertSoundMaps`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `alertSoundMaps`
  * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `alertSoundChoices`
  */
 const FALLBACK_SOUNDS: AlertSound[] = [

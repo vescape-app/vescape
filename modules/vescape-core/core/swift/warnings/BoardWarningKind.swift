@@ -1,8 +1,8 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/BoardWarningKind.kt
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/BoardWarningKind.kt
 /// @parity /modules/vescape-core/src/index.ts `BoardWarningKind`
-enum BoardWarningKind: String, CaseIterable {
+public enum BoardWarningKind: String, CaseIterable, Sendable {
   case cellSpread = "cell-spread"
   case batteryConfigMismatch = "battery-config-mismatch"
   case footpadDisabled = "footpad-disabled"
@@ -10,18 +10,24 @@ enum BoardWarningKind: String, CaseIterable {
   case hvPushbackHigh = "hv-pushback-high"
   case dutyPushbackHigh = "duty-pushback-high"
 
-  static let retiredWire = ["moving-fault-disabled"]
+  public static let retiredWire = ["moving-fault-disabled"]
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/BoardWarningRegistry.kt `BoardWarningSeverity`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/BoardWarningKind.kt `BoardWarningSeverity`
 /// @parity /modules/vescape-core/src/index.ts `BoardWarningSeverity`
-enum BoardWarningSeverity: String {
+public enum BoardWarningSeverity: String, Sendable {
   case warn
   case critical
 
-  static func fromWire(_ value: String) -> BoardWarningSeverity { BoardWarningSeverity(rawValue: value) ?? .warn }
+  public struct InvalidWire: Error {}
+
+  public static func fromWire(_ value: String) throws -> BoardWarningSeverity {
+    guard let severity = BoardWarningSeverity(rawValue: value) else { throw InvalidWire() }
+    return severity
+  }
 }
 
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/BoardWarningKind.kt `boardWarningPayload`
 enum BoardWarningPayload {
   static func round4(_ value: Double) -> Double { (value * 10_000).rounded() / 10_000 }
 

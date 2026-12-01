@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.warnings
 
+import app.vescape.core.warnings.BoardWarningSeverity
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

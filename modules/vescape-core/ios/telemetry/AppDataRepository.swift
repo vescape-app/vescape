@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `AppDataScope`
 /// @parity /modules/vescape-core/src/index.ts `AppDataChangedEvent`
@@ -279,7 +280,7 @@ final class AppDataRepository {
     return try AlertRulePersistence(writer: writer).presets(boardId: boardId)
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getEnabledAlertRuleEntities`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getEnabledAlertRules`
   func getEnabledAlertRules(_ boardId: String) throws -> [AlertRule] {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
     return try AlertRulePersistence(writer: writer).rules(boardId: boardId, reportPresetFailure: Self.reportPresetFailure).filter(\.enabled).map { row in

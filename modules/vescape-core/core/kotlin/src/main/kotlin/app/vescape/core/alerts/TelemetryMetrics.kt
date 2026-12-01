@@ -1,6 +1,9 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.alerts
 
-internal data class TelemetryMetricDef(
+/**
+ * @parity /modules/vescape-core/core/swift/alerts/TelemetryMetrics.swift
+ */
+data class TelemetryMetricDef(
     val controlId: String,
     val unit: String,
     val decimals: Int,
@@ -8,9 +11,7 @@ internal data class TelemetryMetricDef(
     val alertRearmMargin: Double,
 )
 
-// @parity /modules/vescape-core/ios/alerts/AlertEngine.swift `telemetryMetricDefs`
-
-internal val TELEMETRY_METRIC_DEFS = listOf(
+private val TELEMETRY_METRIC_DEFS = listOf(
     TelemetryMetricDef("speed",           "km/h", 0, alertRearmMargin = 3.0),
     TelemetryMetricDef("battery",         "V",    1, alertAbove = false, alertRearmMargin = 10.0),
     TelemetryMetricDef("duty",            "%",    0, alertRearmMargin = 5.0),
@@ -21,11 +22,10 @@ internal val TELEMETRY_METRIC_DEFS = listOf(
     TelemetryMetricDef("imu",             "°",    1, alertRearmMargin = 2.0),
 )
 
-internal val telemetryMetricByControlId: Map<String, TelemetryMetricDef> =
+val telemetryMetricByControlId: Map<String, TelemetryMetricDef> =
     TELEMETRY_METRIC_DEFS.associateBy { it.controlId }
 
-internal fun TelemetryMetricDef.formatValue(value: Double): String =
-    if (decimals == 0) "%.0f".format(value) else "%.${decimals}f".format(value)
+fun TelemetryMetricDef.formatValue(value: Double): String = "%.${decimals}f".format(value)
 
-internal fun TelemetryMetricDef.formatValueWithUnit(value: Double): String =
+fun TelemetryMetricDef.formatValueWithUnit(value: Double): String =
     "${formatValue(value)}$unit"

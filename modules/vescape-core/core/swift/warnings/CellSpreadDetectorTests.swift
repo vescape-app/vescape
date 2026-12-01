@@ -1,7 +1,7 @@
 import XCTest
-@testable import VescapeNative
+@testable import VescapeCore
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/warnings/CellSpreadDetectorTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/warnings/CellSpreadDetectorTest.kt
 final class CellSpreadDetectorTests: XCTestCase {
   private let noBalance = [false, false]
 

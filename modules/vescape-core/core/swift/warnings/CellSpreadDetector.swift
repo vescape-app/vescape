@@ -1,20 +1,20 @@
 import Foundation
 
-struct CellSpreadFinding {
-  let severity: BoardWarningSeverity
-  let payloadJson: String
+public struct CellSpreadFinding: Sendable {
+  public let severity: BoardWarningSeverity
+  public let payloadJson: String
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/CellSpreadDetector.kt
-final class CellSpreadDetector {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/CellSpreadDetector.kt
+public final class CellSpreadDetector {
   /// @parity /src/modules/battery/lib/bms.ts `CELL_SPREAD_WARN_V`
-  static let warnThresholdV = 0.20
+  public static let warnThresholdV = 0.20
   /// @parity /src/modules/battery/lib/bms.ts `CELL_SPREAD_CRITICAL_V`
-  static let criticalThresholdV = 0.50
-  static let sustainMs: Int64 = 3_000
-  static let maxFrameGapMs: Int64 = 3_000
-  static let reportPeakEpsilonV = 0.005
-  static let chargeDetectMinV = 10.0
+  public static let criticalThresholdV = 0.50
+  public static let sustainMs: Int64 = 3_000
+  public static let maxFrameGapMs: Int64 = 3_000
+  public static let reportPeakEpsilonV = 0.005
+  public static let chargeDetectMinV = 10.0
 
   private let warnThresholdV: Double
   private let criticalThresholdV: Double
@@ -29,7 +29,7 @@ final class CellSpreadDetector {
   private var reportedPeakV = 0.0
   private var reportedSeverity: BoardWarningSeverity?
 
-  init(
+  public init(
     warnThresholdV: Double = CellSpreadDetector.warnThresholdV,
     criticalThresholdV: Double = CellSpreadDetector.criticalThresholdV,
     sustainMs: Int64 = CellSpreadDetector.sustainMs
@@ -39,7 +39,7 @@ final class CellSpreadDetector {
     self.sustainMs = sustainMs
   }
 
-  func reset() {
+  public func reset() {
     sawData = false
     fired = false
     overSinceMs = nil
@@ -50,7 +50,7 @@ final class CellSpreadDetector {
     reportedSeverity = nil
   }
 
-  func onFrame(
+  public func onFrame(
     cellVoltages: [Double],
     balancing: [Bool],
     vCharge: Double,
@@ -107,7 +107,7 @@ final class CellSpreadDetector {
     )
   }
 
-  func sessionEndClean() -> Bool { sawData && !fired && overSinceMs == nil }
+  public func sessionEndClean() -> Bool { sawData && !fired && overSinceMs == nil }
 
   private func worstGroupIndex(_ cellVoltages: [Double], average: Double) -> Int {
     var worst = -1

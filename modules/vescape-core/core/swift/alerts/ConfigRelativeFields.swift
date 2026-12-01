@@ -2,26 +2,26 @@ import CoreFoundation
 import Foundation
 
 /// @parity /src/modules/alerts/lib/configRelativeFields.ts
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/ConfigRelativeFields.kt
-enum BoardConfigSource {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/ConfigRelativeFields.kt
+private enum BoardConfigSource {
   case refloat
   case motor
 }
 
-struct ConfigRelativeField {
+private struct ConfigRelativeField {
   let source: BoardConfigSource
   let scale: Double
   let disabledAtOrAbove: Double?
 }
 
-let configRelativeFields: [String: ConfigRelativeField] = [
+private let configRelativeFields: [String: ConfigRelativeField] = [
   "tiltback_duty": ConfigRelativeField(source: .refloat, scale: 100, disabledAtOrAbove: 1),
   "l_temp_fet_start": ConfigRelativeField(source: .motor, scale: 1, disabledAtOrAbove: nil),
   "l_temp_motor_start": ConfigRelativeField(source: .motor, scale: 1, disabledAtOrAbove: nil),
 ]
 
 /// @parity /src/modules/alerts/lib/configRelativeFields.ts `resolveConfigRelativeBase`
-func resolveConfigRelativeBase(
+public func resolveConfigRelativeBase(
   _ fieldId: String?,
   refloat: [String: Any],
   motor: [String: Any]

@@ -19,9 +19,9 @@ import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.RideHistoryRepository
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.virtualboard.VirtualBoards
-import expo.modules.vescapecore.warnings.BoardWarningKind
+import app.vescape.core.warnings.BoardWarningKind
 import expo.modules.vescapecore.warnings.BoardWarningRegistry
-import expo.modules.vescapecore.warnings.CellSpreadDetector
+import app.vescape.core.warnings.CellSpreadDetector
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.json.JSONArray

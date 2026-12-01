@@ -1,7 +1,8 @@
 import XCTest
-@testable import VescapeNative
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/warnings/ConfigSafetyDetectorTest.kt
+@testable import VescapeCore
+
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/warnings/ConfigSafetyDetectorTest.kt
 final class ConfigSafetyDetectorTests: XCTestCase {
   private func values(
     faultAdc1: Double? = 2.0,
@@ -9,21 +10,14 @@ final class ConfigSafetyDetectorTests: XCTestCase {
     tiltbackLv: Double? = 45.0,
     tiltbackHv: Double? = 64.5,
     tiltbackDuty: Double? = 0.80
-  ) -> BoardConfigValues {
-    var map: [String: Any] = [:]
+  ) -> (BoardConfigNumberField) -> Double? {
+    var map: [String: Double] = [:]
     map[ConfigSafetyDetector.faultAdc1Id] = faultAdc1
     map[ConfigSafetyDetector.faultAdc2Id] = faultAdc2
     map[ConfigSafetyDetector.tiltbackLvId] = tiltbackLv
     map[ConfigSafetyDetector.tiltbackHvId] = tiltbackHv
     map[ConfigSafetyDetector.tiltbackDutyId] = tiltbackDuty
-    return BoardConfigValues(
-      boardId: "board",
-      refloatBaseVersion: "2.0",
-      capturedAtMs: 0,
-      freshness: .fresh,
-      values: map,
-      writeBase: nil
-    )
+    return { map[$0.id] }
   }
 
   private func finding(_ report: ConfigSafetyReport, _ kind: BoardWarningKind) -> ConfigSafetyFinding? {
@@ -57,7 +51,7 @@ final class ConfigSafetyDetectorTests: XCTestCase {
   }
 
   func testAllSafeReportsEveryKindClean() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(), seriesCount: 15, perCell: false)
     XCTAssertTrue(report.findings.isEmpty)
     XCTAssertEqual(
       Set(report.cleanKinds),
@@ -71,62 +65,62 @@ final class ConfigSafetyDetectorTests: XCTestCase {
   }
 
   func testFootpadDisabledWhenBothAdcZero() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(faultAdc1: 0.0, faultAdc2: 0.0), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(faultAdc1: 0.0, faultAdc2: 0.0), seriesCount: 15, perCell: false)
     let f = finding(report, .footpadDisabled)
     XCTAssertEqual(f?.severity, .critical)
     assertPayload(f, param: "fault_adc1/fault_adc2", value: 0.0, bound: 0.0)
   }
 
   func testFootpadCleanWhenOneAdcNonZero() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(faultAdc1: 0.0, faultAdc2: 2.0), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(faultAdc1: 0.0, faultAdc2: 2.0), seriesCount: 15, perCell: false)
     XCTAssertNil(finding(report, .footpadDisabled))
     XCTAssertTrue(report.cleanKinds.contains(.footpadDisabled))
   }
 
   func testFootpadSkippedWhenAdcFieldMissing() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(faultAdc2: nil), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(faultAdc2: nil), seriesCount: 15, perCell: false)
     XCTAssertNil(finding(report, .footpadDisabled))
     XCTAssertFalse(report.cleanKinds.contains(.footpadDisabled))
   }
 
   func testLvPushbackLowFiresBelowPackMinimum() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(tiltbackLv: 44.0), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(tiltbackLv: 44.0), seriesCount: 15, perCell: false)
     let f = finding(report, .lvPushbackLow)
     XCTAssertEqual(f?.severity, .critical)
     assertPayload(f, param: "tiltback_lv", value: 44.0, bound: 45.0)
   }
 
   func testLvPushbackAtBoundIsClean() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(), seriesCount: 15, perCell: false)
     XCTAssertNil(finding(report, .lvPushbackLow))
     XCTAssertTrue(report.cleanKinds.contains(.lvPushbackLow))
   }
 
   func testHvPushbackHighFiresAbovePackMaximum() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(tiltbackHv: 66.0), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(tiltbackHv: 66.0), seriesCount: 15, perCell: false)
     let f = finding(report, .hvPushbackHigh)
     XCTAssertEqual(f?.severity, .warn)
     assertPayload(f, param: "tiltback_hv", value: 66.0, bound: 64.5)
   }
 
   func testPerCellFirmwareComparesRawVoltageWithoutSeries() throws {
-    let clean = try ConfigSafetyDetector.evaluate(values(tiltbackLv: 3.0, tiltbackHv: 4.3), seriesCount: nil, perCell: true)
+    let clean = try ConfigSafetyDetector.evaluate(number: values(tiltbackLv: 3.0, tiltbackHv: 4.3), seriesCount: nil, perCell: true)
     XCTAssertTrue(clean.cleanKinds.contains(.lvPushbackLow))
     XCTAssertTrue(clean.cleanKinds.contains(.hvPushbackHigh))
 
-    let lvLow = try ConfigSafetyDetector.evaluate(values(tiltbackLv: 2.9, tiltbackHv: 4.3), seriesCount: nil, perCell: true)
+    let lvLow = try ConfigSafetyDetector.evaluate(number: values(tiltbackLv: 2.9, tiltbackHv: 4.3), seriesCount: nil, perCell: true)
     let lv = finding(lvLow, .lvPushbackLow)
     XCTAssertEqual(lv?.severity, .critical)
     assertPayload(lv, param: "tiltback_lv", value: 2.9, bound: 3.0)
 
-    let hvHigh = try ConfigSafetyDetector.evaluate(values(tiltbackLv: 3.0, tiltbackHv: 4.5), seriesCount: nil, perCell: true)
+    let hvHigh = try ConfigSafetyDetector.evaluate(number: values(tiltbackLv: 3.0, tiltbackHv: 4.5), seriesCount: nil, perCell: true)
     let hv = finding(hvHigh, .hvPushbackHigh)
     XCTAssertEqual(hv?.severity, .warn)
     assertPayload(hv, param: "tiltback_hv", value: 4.5, bound: 4.3)
   }
 
   func testPerCellCapableFirmwareStillAcceptsPackVoltageThresholds() throws {
-    let clean = try ConfigSafetyDetector.evaluate(
+    let clean = try ConfigSafetyDetector.evaluate(number: 
       values(tiltbackLv: 57.0, tiltbackHv: 81.7),
       seriesCount: 19,
       perCell: true
@@ -136,7 +130,7 @@ final class ConfigSafetyDetectorTests: XCTestCase {
     XCTAssertTrue(clean.cleanKinds.contains(.lvPushbackLow))
     XCTAssertTrue(clean.cleanKinds.contains(.hvPushbackHigh))
 
-    let high = try ConfigSafetyDetector.evaluate(
+    let high = try ConfigSafetyDetector.evaluate(number: 
       values(tiltbackLv: 57.0, tiltbackHv: 82.0),
       seriesCount: 19,
       perCell: true
@@ -145,7 +139,7 @@ final class ConfigSafetyDetectorTests: XCTestCase {
   }
 
   func testPerCellRulesSkippedWithoutSeriesCountInPackMode() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(tiltbackLv: 10.0, tiltbackHv: 90.0), seriesCount: nil, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(tiltbackLv: 10.0, tiltbackHv: 90.0), seriesCount: nil, perCell: false)
     XCTAssertNil(finding(report, .lvPushbackLow))
     XCTAssertNil(finding(report, .hvPushbackHigh))
     XCTAssertFalse(report.cleanKinds.contains(.lvPushbackLow))
@@ -154,7 +148,7 @@ final class ConfigSafetyDetectorTests: XCTestCase {
   }
 
   func testVoltageRulesSkippedWhenFirmwareModeUnknown() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(tiltbackLv: 10.0, tiltbackHv: 90.0), seriesCount: 15, perCell: nil)
+    let report = try ConfigSafetyDetector.evaluate(number: values(tiltbackLv: 10.0, tiltbackHv: 90.0), seriesCount: 15, perCell: nil)
     XCTAssertNil(finding(report, .lvPushbackLow))
     XCTAssertNil(finding(report, .hvPushbackHigh))
     XCTAssertFalse(report.cleanKinds.contains(.lvPushbackLow))
@@ -163,7 +157,7 @@ final class ConfigSafetyDetectorTests: XCTestCase {
   }
 
   func testDutyPushbackHighFiresOverLimit() throws {
-    let report = try ConfigSafetyDetector.evaluate(values(tiltbackDuty: 0.90), seriesCount: 15, perCell: false)
+    let report = try ConfigSafetyDetector.evaluate(number: values(tiltbackDuty: 0.90), seriesCount: 15, perCell: false)
     let f = finding(report, .dutyPushbackHigh)
     XCTAssertEqual(f?.severity, .warn)
     assertPayload(f, param: "tiltback_duty", value: 0.9, bound: 0.85)

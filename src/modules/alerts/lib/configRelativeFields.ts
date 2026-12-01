@@ -1,6 +1,6 @@
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/ConfigRelativeFields.kt
- * @parity /modules/vescape-core/ios/alerts/ConfigRelativeFields.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/ConfigRelativeFields.kt
+ * @parity /modules/vescape-core/core/swift/alerts/ConfigRelativeFields.swift
  */
 
 export type BoardConfigSource = 'refloat' | 'motor'
@@ -26,7 +26,7 @@ export type ConfigRelativeBase =
   | { status: 'disabled'; value: number }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/ConfigRelativeFields.kt `resolveConfigRelativeBase`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/ConfigRelativeFields.kt `resolveConfigRelativeBase`
  */
 export function configRelativeBase(fieldId: string, bases: BoardConfigBases): ConfigRelativeBase {
   const field = CONFIG_RELATIVE_FIELDS[fieldId]

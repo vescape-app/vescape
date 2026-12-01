@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.warnings
+package app.vescape.core.warnings
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * @parity /modules/vescape-core/ios/warnings/CellSpreadDetectorTests.swift
+ * @parity /modules/vescape-core/core/swift/warnings/CellSpreadDetectorTests.swift
  */
 class CellSpreadDetectorTest {
   private val noBalance = listOf(false, false)
