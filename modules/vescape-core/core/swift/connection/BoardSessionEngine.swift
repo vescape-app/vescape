@@ -499,15 +499,14 @@ public final class BoardSessionEngine {
       let last = self.lastTelemetryAtMs
       let stillStale = last == armedAtMs || self.isTelemetryStale()
       guard self.phase == .connected, stillStale else { return }
-      self.transition(.stale) { listener in
-        self.record(
-          "telemetry_stale",
-          operation: Self.operationTelemetry,
-          message: "Telemetry stale",
-          extra: ["timeout_ms": Self.telemetryStaleMs, "last_telemetry_timestamp": last]
-        )
-        listener.onTelemetryStale(lastTelemetryAtMs: last)
-      }
+      self.transition(.stale)
+      self.record(
+        "telemetry_stale",
+        operation: Self.operationTelemetry,
+        message: "Telemetry stale",
+        extra: ["timeout_ms": Self.telemetryStaleMs, "last_telemetry_timestamp": last]
+      )
+      self.listener?.onTelemetryStale(lastTelemetryAtMs: last)
     }
   }
 

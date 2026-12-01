@@ -488,15 +488,14 @@ class BoardSessionEngine(
             val last = lastTelemetryAtMs
             val stillStale = last == armedAtMs || isTelemetryStale()
             if (phase == BoardPhase.Connected && stillStale) {
-                transition(BoardPhase.Stale) {
-                    record(
-                        "telemetry_stale",
-                        OPERATION_TELEMETRY,
-                        "Telemetry stale",
-                        mapOf("timeout_ms" to TELEMETRY_STALE_MS, "last_telemetry_timestamp" to last),
-                    )
-                    listener.onTelemetryStale(last)
-                }
+                transition(BoardPhase.Stale)
+                record(
+                    "telemetry_stale",
+                    OPERATION_TELEMETRY,
+                    "Telemetry stale",
+                    mapOf("timeout_ms" to TELEMETRY_STALE_MS, "last_telemetry_timestamp" to last),
+                )
+                listener.onTelemetryStale(last)
             }
         }
     }

@@ -2336,7 +2336,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     }
   }
 
-  private func recordWatchDiagnostic(_ name: String, _ props: [String: Any?]) {
+  nonisolated private func recordWatchDiagnostic(_ name: String, _ props: [String: Any?]) {
     DiagnosticsRecorder.shared.record(eventName: name, properties: props)
   }
 

@@ -3009,7 +3009,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @platform-diff Android also refreshes the selected-board idle notification title.
      */
     suspend fun reloadBoardDataForActiveBoard() {
-        val current = withContext(Dispatchers.Main.immediate) { boardConfig }
+        val (current, sessionId) = withContext(Dispatchers.Main.immediate) { boardConfig to currentSessionId }
         val repo = AppDataRepository.get(service.applicationContext)
         val selectedBoardId: String?
         val board: Map<String, Any?>?
@@ -3033,9 +3033,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 ?: selectedBoardName
                 ?: DEFAULT_BOARD_NAME
             if (selectedBoardId == boardId) selectedBoardName = name
-            if (current != null && activeBoardId == boardId) {
+            val live = boardConfig
+            if (live != null && activeBoardId == boardId && live.appBoardId == boardId && currentSessionId == sessionId) {
                 selectedBoardName = name
-                boardConfig = current.copy(deviceName = name)
+                boardConfig = live.copy(deviceName = name)
                 batteryConfigCache = board["batteryConfig"] as? Map<String, Any?>
             }
             refreshNotification(force = true)

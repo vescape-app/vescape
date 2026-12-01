@@ -13,7 +13,6 @@ import app.vescape.core.runtime.LinkIdentity
 import app.vescape.core.runtime.LinkIntegrity
 import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -154,7 +153,7 @@ class BoardSessionEngineTest {
     }
 
     @Test
-    fun `host reconnecting on stale skips the transient Stale announcement`() {
+    fun `Stale is announced before the host reconnects`() {
         host.onStale = { engine.enterReconnecting() }
         begin()
         linkReady()
@@ -162,7 +161,7 @@ class BoardSessionEngineTest {
         scheduler.advance(BoardSessionEngine.TELEMETRY_STALE_MS)
 
         assertEquals(BoardPhase.Reconnecting, engine.phase)
-        assertFalse(host.events.contains("Stale"))
+        assertTrue(host.events.contains("Stale"))
         assertNull(engine.lastTelemetryAtMs)
     }
 

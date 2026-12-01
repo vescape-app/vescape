@@ -753,8 +753,10 @@ public class VescapeCoreModule: Module {
     }
 
     AsyncFunction("stopDebugReplay") { (promise: Promise) in
-      onMain { self.coordinator.stopBoard() }
-      promise.resolve(nil)
+      onMain {
+        self.coordinator.stopBoard()
+        promise.resolve(nil)
+      }
     }
     Function("getDebugReplayState") { self.debugReplayStateMap { _ in } }
     Function("setDebugReplayPaused") { (paused: Bool) in self.debugReplayStateMap { $0.setPaused(paused) } }
@@ -1132,7 +1134,7 @@ public class VescapeCoreModule: Module {
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `stopNativeWorkForDatabaseRestore`
     AsyncFunction("restoreDatabase") { (uri: String, promise: Promise) in
-      onMain {
+      onMainSync {
         self.coordinator.stopScan()
         self.coordinator.stopBoard()
         self.coordinator.stopLocationUpdates()

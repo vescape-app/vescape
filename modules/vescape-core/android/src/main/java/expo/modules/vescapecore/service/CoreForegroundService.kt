@@ -528,9 +528,11 @@ class CoreForegroundService : Service() {
         internal fun isLatestAlertRulesGeneration(generation: Long): Boolean =
             alertRulesGeneration.get() == generation
 
-        internal fun legalModeEnableError(boardId: String): Pair<String, String>? =
-            onMainSync { instance?.controller?.legalModeEnableError(boardId) }
-                ?: ("LEGAL_MODE_BOARD_NOT_CONNECTED" to "Matching active Board Session required")
+        internal fun legalModeEnableError(boardId: String): Pair<String, String>? {
+            val controller = instance?.controller
+                ?: return "LEGAL_MODE_BOARD_NOT_CONNECTED" to "Matching active Board Session required"
+            return onMainSync { controller.legalModeEnableError(boardId) }
+        }
 
         fun reloadPrivacyZones(context: Context) {
             appDataScope.launch {

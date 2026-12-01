@@ -546,5 +546,3 @@ final class AlertEngineTests: XCTestCase {
     XCTAssertEqual(30, normalizedAlertRepeatSeconds(30.0))
   }
 }
-
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/alerts/AlertEngineTest.kt `VescAlertTemplateTest`

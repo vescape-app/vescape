@@ -147,7 +147,7 @@ final class BoardSessionEngineTests: XCTestCase {
     XCTAssertEqual(0, host.staleCount)
   }
 
-  func testHostReconnectingOnStaleSkipsTheTransientStaleAnnouncement() {
+  func testStaleIsAnnouncedBeforeTheHostReconnects() {
     host.onStale = { [unowned self] in self.engine.enterReconnecting() }
     begin()
     linkReady()
@@ -155,7 +155,7 @@ final class BoardSessionEngineTests: XCTestCase {
     scheduler.advance(BoardSessionEngine.telemetryStaleMs)
 
     XCTAssertEqual(.reconnecting, engine.phase)
-    XCTAssertFalse(host.events.contains("stale"))
+    XCTAssertTrue(host.events.contains("stale"))
     XCTAssertNil(engine.lastTelemetryAtMs)
   }
 
