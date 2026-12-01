@@ -2663,6 +2663,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         dropoutGraceHandle = null
     }
 
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setTelemetryRecordingEnabled`
+     */
     fun setTelemetryRecordingEnabled(enabled: Boolean) {
         val session = boardConfig
         if (enabled) {

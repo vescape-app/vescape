@@ -130,6 +130,10 @@ internal final class RecordingCoordinator {
     boardReadySeen = false
   }
 
+  func dropTelemetryRecordingRequest() {
+    requestedTelemetryRecordingEnabled = false
+  }
+
   func setTelemetryRecordingEnabled(_ requested: Bool) -> Bool {
     requestedTelemetryRecordingEnabled = requested
     if requested { explicitlyStopped = false }

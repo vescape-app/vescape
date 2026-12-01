@@ -199,6 +199,24 @@ final class BoardSessionRecoveryTests: XCTestCase {
     XCTAssertEqual(radio.connections.count, 1)
   }
 
+  func testRecordingIsRefusedDuringFirstConnectButNotDuringReconnect() throws {
+    var errors: [String] = []
+    controller.emit = { name, body in
+      if name == "onError", let message = body["message"] as? String { errors.append(message) }
+    }
+
+    XCTAssertFalse(controller.setTelemetryRecordingEnabled(true))
+    XCTAssertEqual(errors, ["Recording requires a connected board"])
+
+    ready()
+    try receiveTelemetry()
+    controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
+    XCTAssertTrue([.reconnecting, .rescanning].contains(controller.phase))
+    _ = controller.setTelemetryRecordingEnabled(true)
+    XCTAssertEqual(errors, ["Recording requires a connected board"])
+    _ = controller.setTelemetryRecordingEnabled(false)
+  }
+
   private func ready() {
     controller.onTransportConnected()
     controller.onTransportSubscribing()

@@ -101,6 +101,7 @@ internal struct ReplaySpec {
 /// board-ready and stale watchdogs live in `BoardSessionEngine` on both platforms.
 internal final class BoardSessionController: SessionTransportListener, BleScanListener {
   static let shared = BoardSessionController()
+  private static let recordingBlockedPhases: Set<BoardPhase> = [.idle, .connecting, .discovering, .subscribing, .error]
 
   var emit: ((String, [String: Any?]) -> Void)?
   var onStateChanged: (() -> Void)?
@@ -897,7 +898,15 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     onStateChanged?()
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setTelemetryRecordingEnabled`
   func setTelemetryRecordingEnabled(_ enabled: Bool) -> Bool {
+    if enabled, config != nil, Self.recordingBlockedPhases.contains(phase) {
+      recordingCoordinator.dropTelemetryRecordingRequest()
+      emit?("onError", ["message": "Recording requires a connected board"])
+      onStateChanged?()
+      return false
+    }
+    if !enabled { resetIdlePause() }
     let ok = recordingCoordinator.setTelemetryRecordingEnabled(enabled)
     syncResumeMarkerRecording()
     refreshGpsDemand()
