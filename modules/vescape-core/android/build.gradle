@@ -123,6 +123,7 @@ tasks.withType(Test).configureEach {
   inputs.property("coreIntegrationCases", coreIntegrationCases)
   if (coreIntegrationEnabled) {
     dependsOn syncSqliteHostNatives, syncRobolectricSdk
+    mustRunAfter ":vescape-core-jvm:test"
     systemProperty "androidx.sqlite.driver.bundled.path", sqliteHostNativesDir.get().asFile.absolutePath
     systemProperty "androidx.sqlite.driver.bundled.name", sqliteHostLibrary
     systemProperty "robolectric.offline", "true"

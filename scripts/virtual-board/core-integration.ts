@@ -20,7 +20,15 @@ import {
 
 const VESC = '6.05'
 const REFLOAT_VERSIONS = ['1.2.3', '1.3.1'] as const
-const SCENARIOS = ['discovery', 'lifecycle', 'telemetry', 'config', 'recording', 'alerts'] as const
+const SCENARIOS = [
+  'session',
+  'discovery',
+  'lifecycle',
+  'telemetry',
+  'config',
+  'recording',
+  'alerts',
+] as const
 const DEFAULT_TEST_TIMEOUT_MS = 30 * 60_000
 const CASES_ENV = 'VESCAPE_CORE_INTEGRATION_CASES'
 const platforms = [
@@ -35,7 +43,7 @@ const platforms = [
       '--scratch-path',
       join(ROOT, '.expo/core-integration-swift'),
       '--filter',
-      'CoreIntegrationTests',
+      'CoreSessionHubTests|CoreIntegrationTests',
     ],
     env: (scratch: string): Record<string, string> => ({
       CFFIXED_USER_HOME: join(scratch, 'ios-home'),
@@ -50,6 +58,9 @@ const platforms = [
       ':vescape-core:testDebugUnitTest',
       '--tests',
       'expo.modules.vescapecore.integration.CoreIntegrationTest',
+      ':vescape-core-jvm:test',
+      '--tests',
+      'app.vescape.core.integration.CoreSessionHubTest',
     ],
     env: (): Record<string, string> => ({}),
   },
