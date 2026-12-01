@@ -4,6 +4,7 @@ import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -74,15 +75,15 @@ class BoardLinkFlowTest {
   private var linked: Map<String, Any?>? = null
   private var error: Pair<String, String>? = null
 
-  private fun probed(): Map<String, Any?> {
+  private fun probed(probeId: String = "probe-1"): Map<String, Any?> {
     var result: Map<String, Any?>? = null
-    flow.probe("probe-1", "AA:BB", { result = it }, { code, message -> error = code to message })
+    flow.probe(probeId, "AA:BB", { result = it }, { code, message -> error = code to message })
     complete!!(TransportDetection.Result(listOf(candidate), TransportDetection.Outcome.Resolved(candidate.transport)))
     return result!!
   }
 
-  private fun finalize(transport: Any? = BoardTransport.toBridge(candidate.transport)) {
-    flow.finalize("probe-1", "board-1", "AA:BB", transport, { linked = it }, { code, message -> error = code to message })
+  private fun finalize(probeId: String = "probe-1", transport: Any? = BoardTransport.toBridge(candidate.transport)) {
+    flow.finalize(probeId, "board-1", "AA:BB", transport, { linked = it }, { code, message -> error = code to message })
   }
 
   @Test
@@ -99,11 +100,12 @@ class BoardLinkFlowTest {
   fun `finalize links once board and motor config are freshly persisted`() {
     probed()
     finalize()
+    val attemptId = host.sessionRequest!!.attemptId
     host.onStarted!!()
     scheduler.advance(1_000)
-    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, attemptId)
     scheduler.advance(500)
-    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor, attemptId)
 
     assertEquals("1.2", host.sessionRequest!!.refloatBaseVersion)
     assertEquals(listOf("session", "config", "motor-config"), host.progressSteps)
@@ -119,8 +121,9 @@ class BoardLinkFlowTest {
   fun `config saved before the session reports started still links`() {
     probed()
     finalize()
-    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor)
-    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board)
+    val attemptId = host.sessionRequest!!.attemptId
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor, attemptId)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, attemptId)
     assertNull(linked)
 
     host.onStarted!!()
@@ -134,10 +137,58 @@ class BoardLinkFlowTest {
   fun `config for another board does not advance the link`() {
     probed()
     finalize()
+    val attemptId = host.sessionRequest!!.attemptId
     host.onStarted!!()
-    flow.onFreshConfigPersisted("board-2", BoardLinkConfigKind.Board)
+    flow.onFreshConfigPersisted("board-2", BoardLinkConfigKind.Board, attemptId)
     scheduler.advance(BoardLinkFlow.CONFIG_TIMEOUT_MS)
 
+    assertEquals("PROBE_CONFIG_TIMEOUT", error!!.first)
+    assertNull(host.armedBoardId)
+  }
+
+  @Test
+  fun `late config save from a cancelled link attempt does not advance a retry for the same board`() {
+    probed("probe-1")
+    finalize("probe-1")
+    val firstAttemptId = host.sessionRequest!!.attemptId
+    host.onStarted!!()
+    flow.cancel("probe-1", "js_cancelled")
+    error = null
+
+    probed("probe-2")
+    finalize("probe-2")
+    val secondAttemptId = host.sessionRequest!!.attemptId
+    assertNotEquals(firstAttemptId, secondAttemptId)
+    host.onStarted!!()
+
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, firstAttemptId)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor, firstAttemptId)
+    assertNull(linked)
+    assertNull(host.armedBoardId)
+    assertEquals("config", host.progressSteps.last())
+
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, secondAttemptId)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor, secondAttemptId)
+    assertEquals(4, linked!!["linkVersion"])
+    assertEquals("board-1", host.armedBoardId)
+  }
+
+  @Test
+  fun `late config save during deferred stop of a replaced finalize does not advance the replacement`() {
+    probed()
+    finalize()
+    val firstAttemptId = host.sessionRequest!!.attemptId
+    host.deferStop = true
+    finalize()
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, firstAttemptId)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Motor, firstAttemptId)
+    host.deferStop = false
+    host.pendingStops.removeAt(0)()
+    error = null
+
+    host.onStarted!!()
+    assertNull(linked)
+    scheduler.advance(BoardLinkFlow.CONFIG_TIMEOUT_MS)
     assertEquals("PROBE_CONFIG_TIMEOUT", error!!.first)
     assertNull(host.armedBoardId)
   }
@@ -146,9 +197,10 @@ class BoardLinkFlowTest {
   fun `motor config timeout counts from the board config save and stops the session`() {
     probed()
     finalize()
+    val attemptId = host.sessionRequest!!.attemptId
     host.onStarted!!()
     scheduler.advance(25_000)
-    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board)
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, attemptId)
     scheduler.advance(BoardLinkFlow.MOTOR_CONFIG_TIMEOUT_MS - 1)
     assertNull(error)
 

@@ -1696,13 +1696,17 @@ internal class BoardSessionController(private val service: CoreForegroundService
         boardConfigValues = values
         syncBoardLightsFromConfig(values)
         alertCoordinator.updateBoardConfigValues(values.values)
+        val linkAttemptId = boardConfig?.linkAttemptId
         val repo = AppDataRepository.get(service.applicationContext)
         CoreForegroundService.appDataScope.launch(CoreForegroundService.configPersistenceDispatcher) {
             try {
                 when (origin) {
                     BoardConfigOperationOrigin.FreshRead -> {
                         repo.saveFreshBoardConfigValues(values)?.let { emitEvent("onBoardConfigChangeNotice", mapOf("notice" to it.toMap())) }
-                        values.boardId?.let { CoreForegroundService.freshConfigPersisted?.invoke(it, BoardLinkConfigKind.Board) }
+                        val boardId = values.boardId
+                        if (boardId != null && linkAttemptId != null) {
+                            CoreForegroundService.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Board, linkAttemptId)
+                        }
                     }
                     is BoardConfigOperationOrigin.VescapeWrite -> {
                         repo.saveBoardConfigValues(values, origin.source, origin.tuneProfileId)
@@ -1844,13 +1848,17 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     values = result.values,
                 )
                 motorConfigValues = values
+                val linkAttemptId = boardConfig?.linkAttemptId
                 val repo = AppDataRepository.get(service.applicationContext)
                 CoreForegroundService.appDataScope.launch {
                     try {
                         repo.saveFreshMotorConfigValues(values)?.let {
                             emitEvent("onBoardConfigChangeNotice", mapOf("notice" to it.toMap()))
                         }
-                        values.boardId?.let { CoreForegroundService.freshConfigPersisted?.invoke(it, BoardLinkConfigKind.Motor) }
+                        val boardId = values.boardId
+                        if (boardId != null && linkAttemptId != null) {
+                            CoreForegroundService.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Motor, linkAttemptId)
+                        }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                     catch (e: Throwable) { RecordingStorageFailure.report("motor_config_save", "write_failed", e) }
                 }

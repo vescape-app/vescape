@@ -12,6 +12,7 @@ public struct BoardLinkSessionRequest {
   public let bleId: String
   public let candidate: TransportDetection.Candidate
   public let refloatBaseVersion: String
+  public let attemptId: Int64
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardLinkFlow.kt `BoardProbeHandle`
@@ -66,6 +67,7 @@ public final class BoardLinkFlow {
   }
 
   private final class Finalizing {
+    let attemptId: Int64
     let probeId: String
     let boardId: String
     let bleId: String
@@ -80,9 +82,10 @@ public final class BoardLinkFlow {
     var timeout: Cancellable?
 
     init(
-      probeId: String, boardId: String, bleId: String, candidate: TransportDetection.Candidate,
+      attemptId: Int64, probeId: String, boardId: String, bleId: String, candidate: TransportDetection.Candidate,
       startMs: Int64, onLinked: @escaping ([String: Any?]) -> Void, onError: @escaping (String, String) -> Void
     ) {
+      self.attemptId = attemptId
       self.probeId = probeId
       self.boardId = boardId
       self.bleId = bleId
@@ -105,6 +108,7 @@ public final class BoardLinkFlow {
   private let nowMs: () -> Int64
   private var activeProbe: ActiveProbe?
   private var finalizing: Finalizing?
+  private var nextAttemptId: Int64 = 0
   private var completedProbes: [String: TransportDetection.Result] = [:]
   private var linkingReported = false
 
@@ -181,15 +185,17 @@ public final class BoardLinkFlow {
       return onError("PROBE_CONFIG_IDENTITY_MISSING", "Refloat Tune Compatibility is required")
     }
     let previous = finalizing
+    nextAttemptId += 1
+    let attemptId = nextAttemptId
     let state = Finalizing(
-      probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate,
+      attemptId: attemptId, probeId: probeId, boardId: boardId, bleId: bleId, candidate: candidate,
       startMs: nowMs(), onLinked: onLinked, onError: onError
     )
     finalizing = state
     reportLinking()
     emitFinalizeProgress(state, step: "session")
     let request = BoardLinkSessionRequest(
-      boardId: boardId, bleId: bleId, candidate: candidate, refloatBaseVersion: baseVersion
+      boardId: boardId, bleId: bleId, candidate: candidate, refloatBaseVersion: baseVersion, attemptId: attemptId
     )
     guard let previous else { return startLinkSession(state, request) }
     endFinalize(previous, .failed(code: "PROBE_CANCELLED", message: "Board Probe cancelled")) { [weak self] in
@@ -223,8 +229,8 @@ public final class BoardLinkFlow {
     )
   }
 
-  public func onFreshConfigPersisted(boardId: String, kind: BoardLinkConfigKind) {
-    guard let state = finalizing, state.boardId == boardId else { return }
+  public func onFreshConfigPersisted(boardId: String, kind: BoardLinkConfigKind, attemptId: Int64) {
+    guard let state = finalizing, state.boardId == boardId, state.attemptId == attemptId else { return }
     switch kind {
     case .board:
       state.boardConfigSaved = true

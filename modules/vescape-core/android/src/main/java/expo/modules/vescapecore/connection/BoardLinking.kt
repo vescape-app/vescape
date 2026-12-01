@@ -51,6 +51,7 @@ private class ServiceBoardLinkHost(
         pollIntervalMs = BoardLinkFlow.LINK_POLL_INTERVAL_MS,
         recordingEnabled = false,
         autoReconnect = false,
+        linkAttemptId = request.attemptId,
       ),
       onSuccess = { handler.post(onStarted) },
       onError = { code, message -> handler.post { onFailed(code, message) } },
@@ -98,8 +99,8 @@ internal fun createBoardLinkFlow(
     ),
     diagnostics = diagnostics,
   )
-  CoreForegroundService.freshConfigPersisted = { boardId, kind ->
-    handler.post { flow.onFreshConfigPersisted(boardId, kind) }
+  CoreForegroundService.freshConfigPersisted = { boardId, kind, attemptId ->
+    handler.post { flow.onFreshConfigPersisted(boardId, kind, attemptId) }
   }
   return flow
 }

@@ -23,6 +23,7 @@ internal struct BoardConnectConfig {
   var liveHistoryLimitMinutes: Int
   var recordingEnabled = false
   var autoReconnect = true
+  var linkAttemptId: Int64? = nil
   var replay: ReplaySpec?
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/SessionConfigBuilder.kt `buildSessionConfig`
@@ -487,7 +488,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     }
   }
 
-  var onFreshConfigPersisted: ((String, BoardLinkConfigKind) -> Void)?
+  var onFreshConfigPersisted: ((String, BoardLinkConfigKind, Int64) -> Void)?
 
   @discardableResult
   func stopBoard() -> Bool {
@@ -1907,7 +1908,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       switch origin {
       case .freshRead:
         try BoardConfigStore.shared.saveFresh(values)
-        if let boardId = values.boardId { onFreshConfigPersisted?(boardId, .board) }
+        if let boardId = values.boardId, let attemptId = config?.linkAttemptId {
+          onFreshConfigPersisted?(boardId, .board, attemptId)
+        }
       case .vescapeWrite(let source, let tuneProfileId):
         try BoardConfigStore.shared.saveWrite(values, source: source, tuneProfileId: tuneProfileId)
       }
@@ -2009,7 +2012,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       motorConfigValues = decoded
       do {
         try MotorConfigStore.shared.saveFresh(decoded)
-        if let boardId = decoded.boardId { onFreshConfigPersisted?(boardId, .motor) }
+        if let boardId = decoded.boardId, let attemptId = config?.linkAttemptId {
+          onFreshConfigPersisted?(boardId, .motor, attemptId)
+        }
       }
       catch { RecordingStorageFailure.report(operation: "motor_config_save", category: "write_failed", error: error) }
       NSLog("MCCONF decoded: \(firmware) signature=\(signature) fields=\(values.count)")

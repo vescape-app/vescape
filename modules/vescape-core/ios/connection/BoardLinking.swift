@@ -30,7 +30,7 @@ private final class ControllerBoardLinkHost: BoardLinkHost {
         vescFirmwareVersion: candidate.vescFirmwareVersion,
         refloatVersion: candidate.refloatVersion, refloatBaseVersion: request.refloatBaseVersion,
         pollIntervalMs: BoardLinkFlow.linkPollIntervalMs, batteryConfig: nil, liveHistoryLimitMinutes: 5,
-        autoReconnect: false
+        autoReconnect: false, linkAttemptId: request.attemptId
       ),
       onSuccess: onStarted,
       onError: onFailed
@@ -73,8 +73,8 @@ func createBoardLinkFlow(
     ),
     diagnostics: diagnostics
   )
-  controller.onFreshConfigPersisted = { [weak flow] boardId, kind in
-    flow?.onFreshConfigPersisted(boardId: boardId, kind: kind)
+  controller.onFreshConfigPersisted = { [weak flow] boardId, kind, attemptId in
+    flow?.onFreshConfigPersisted(boardId: boardId, kind: kind, attemptId: attemptId)
   }
   return flow
 }

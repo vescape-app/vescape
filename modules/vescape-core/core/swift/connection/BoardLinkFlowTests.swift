@@ -67,16 +67,16 @@ final class BoardLinkFlowTests: XCTestCase {
   )
 
   @discardableResult
-  private func probed() -> [String: Any?] {
+  private func probed(probeId: String = "probe-1") -> [String: Any?] {
     var result: [String: Any?]?
-    flow.probe(probeId: "probe-1", bleId: "AA:BB", onResult: { result = $0 }, onError: { self.error = ($0, $1) })
+    flow.probe(probeId: probeId, bleId: "AA:BB", onResult: { result = $0 }, onError: { self.error = ($0, $1) })
     complete!(TransportDetection.Result(candidates: [candidate], outcome: .resolved(candidate.transport)))
     return result!
   }
 
-  private func finalizeLink(transport: Any? = 84) {
+  private func finalizeLink(probeId: String = "probe-1", transport: Any? = 84) {
     flow.finalize(
-      probeId: "probe-1", boardId: "board-1", bleId: "AA:BB", rawTransport: transport,
+      probeId: probeId, boardId: "board-1", bleId: "AA:BB", rawTransport: transport,
       onLinked: { self.linked = $0 }, onError: { self.error = ($0, $1) }
     )
   }
@@ -93,11 +93,12 @@ final class BoardLinkFlowTests: XCTestCase {
   func testFinalizeLinksOnceBoardAndMotorConfigAreFreshlyPersisted() {
     probed()
     finalizeLink()
+    let attemptId = host.sessionRequest!.attemptId
     host.onStarted!()
     scheduler.advance(1_000)
-    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: attemptId)
     scheduler.advance(500)
-    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor, attemptId: attemptId)
 
     XCTAssertEqual(host.sessionRequest?.refloatBaseVersion, "1.2")
     XCTAssertEqual(host.progressSteps, ["session", "config", "motor-config"])
@@ -112,8 +113,9 @@ final class BoardLinkFlowTests: XCTestCase {
   func testConfigSavedBeforeSessionReportsStartedStillLinks() {
     probed()
     finalizeLink()
-    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor)
-    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board)
+    let attemptId = host.sessionRequest!.attemptId
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor, attemptId: attemptId)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: attemptId)
     XCTAssertNil(linked)
 
     host.onStarted!()
@@ -126,10 +128,56 @@ final class BoardLinkFlowTests: XCTestCase {
   func testConfigForAnotherBoardDoesNotAdvanceTheLink() {
     probed()
     finalizeLink()
+    let attemptId = host.sessionRequest!.attemptId
     host.onStarted!()
-    flow.onFreshConfigPersisted(boardId: "board-2", kind: .board)
+    flow.onFreshConfigPersisted(boardId: "board-2", kind: .board, attemptId: attemptId)
     scheduler.advance(BoardLinkFlow.configTimeoutMs)
 
+    XCTAssertEqual(error?.code, "PROBE_CONFIG_TIMEOUT")
+    XCTAssertNil(host.armedBoardId)
+  }
+
+  func testLateConfigSaveFromCancelledLinkAttemptDoesNotAdvanceRetryForSameBoard() {
+    probed(probeId: "probe-1")
+    finalizeLink(probeId: "probe-1")
+    let firstAttemptId = host.sessionRequest!.attemptId
+    host.onStarted!()
+    flow.cancel(probeId: "probe-1", reason: "js_cancelled")
+    error = nil
+
+    probed(probeId: "probe-2")
+    finalizeLink(probeId: "probe-2")
+    let secondAttemptId = host.sessionRequest!.attemptId
+    XCTAssertNotEqual(firstAttemptId, secondAttemptId)
+    host.onStarted!()
+
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: firstAttemptId)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor, attemptId: firstAttemptId)
+    XCTAssertNil(linked)
+    XCTAssertNil(host.armedBoardId)
+    XCTAssertEqual(host.progressSteps.last, "config")
+
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: secondAttemptId)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor, attemptId: secondAttemptId)
+    XCTAssertEqual(linked?["linkVersion"] as? Int, 4)
+    XCTAssertEqual(host.armedBoardId, "board-1")
+  }
+
+  func testLateConfigSaveDuringDeferredStopOfReplacedFinalizeDoesNotAdvanceReplacement() {
+    probed()
+    finalizeLink()
+    let firstAttemptId = host.sessionRequest!.attemptId
+    host.deferStop = true
+    finalizeLink()
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: firstAttemptId)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .motor, attemptId: firstAttemptId)
+    host.deferStop = false
+    host.pendingStops.removeFirst()()
+    error = nil
+
+    host.onStarted!()
+    XCTAssertNil(linked)
+    scheduler.advance(BoardLinkFlow.configTimeoutMs)
     XCTAssertEqual(error?.code, "PROBE_CONFIG_TIMEOUT")
     XCTAssertNil(host.armedBoardId)
   }
@@ -137,9 +185,10 @@ final class BoardLinkFlowTests: XCTestCase {
   func testMotorConfigTimeoutCountsFromBoardConfigSaveAndStopsSession() {
     probed()
     finalizeLink()
+    let attemptId = host.sessionRequest!.attemptId
     host.onStarted!()
     scheduler.advance(25_000)
-    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board)
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: attemptId)
     scheduler.advance(BoardLinkFlow.motorConfigTimeoutMs - 1)
     XCTAssertNil(error)
 

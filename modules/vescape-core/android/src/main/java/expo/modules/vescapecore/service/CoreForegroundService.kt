@@ -85,6 +85,7 @@ internal data class SessionConfig(
     val pollIntervalMs: Long,
     val recordingEnabled: Boolean,
     val autoReconnect: Boolean = false,
+    val linkAttemptId: Long? = null,
     val replay: ReplaySpec? = null,
 )
 
@@ -114,7 +115,7 @@ class CoreForegroundService : Service() {
 
         @Volatile var liveStateChanged: (() -> Unit)? = null
 
-        @Volatile var freshConfigPersisted: ((String, BoardLinkConfigKind) -> Unit)? = null
+        @Volatile var freshConfigPersisted: ((String, BoardLinkConfigKind, Long) -> Unit)? = null
 
         @Volatile
         private var instance: CoreForegroundService? = null

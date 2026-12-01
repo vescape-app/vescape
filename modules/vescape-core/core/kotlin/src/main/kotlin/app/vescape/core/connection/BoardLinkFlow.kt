@@ -16,6 +16,7 @@ data class BoardLinkSessionRequest(
   val bleId: String,
   val candidate: TransportDetection.Candidate,
   val refloatBaseVersion: String,
+  val attemptId: Long,
 )
 
 /** @parity /modules/vescape-core/core/swift/connection/BoardLinkFlow.swift `BoardProbeHandle` */
@@ -69,6 +70,7 @@ class BoardLinkFlow(
   }
 
   private class Finalizing(
+    val attemptId: Long,
     val probeId: String,
     val boardId: String,
     val bleId: String,
@@ -86,6 +88,7 @@ class BoardLinkFlow(
 
   private var activeProbe: ActiveProbe? = null
   private var finalizing: Finalizing? = null
+  private var nextAttemptId = 0L
   private val completedProbes = mutableMapOf<String, TransportDetection.Result>()
   private var linkingReported = false
 
@@ -144,11 +147,12 @@ class BoardLinkFlow(
     val baseVersion = candidate.refloatBaseVersion?.takeIf { it.isNotEmpty() }
       ?: return onError("PROBE_CONFIG_IDENTITY_MISSING", "Refloat Tune Compatibility is required")
     val previous = finalizing
-    val state = Finalizing(probeId, boardId, bleId, candidate, nowMs(), onLinked, onError)
+    val attemptId = ++nextAttemptId
+    val state = Finalizing(attemptId, probeId, boardId, bleId, candidate, nowMs(), onLinked, onError)
     finalizing = state
     reportLinking()
     emitFinalizeProgress(state, "session")
-    val request = BoardLinkSessionRequest(boardId, bleId, candidate, baseVersion)
+    val request = BoardLinkSessionRequest(boardId, bleId, candidate, baseVersion, attemptId)
     if (previous == null) return startLinkSession(state, request)
     endFinalize(previous, FinalizeEnd.Failed("PROBE_CANCELLED", "Board Probe cancelled")) {
       if (finalizing === state) startLinkSession(state, request)
@@ -176,8 +180,8 @@ class BoardLinkFlow(
     )
   }
 
-  fun onFreshConfigPersisted(boardId: String, kind: BoardLinkConfigKind) {
-    val state = finalizing?.takeIf { it.boardId == boardId } ?: return
+  fun onFreshConfigPersisted(boardId: String, kind: BoardLinkConfigKind, attemptId: Long) {
+    val state = finalizing?.takeIf { it.boardId == boardId && it.attemptId == attemptId } ?: return
     when (kind) {
       BoardLinkConfigKind.Board -> {
         state.boardConfigSaved = true
