@@ -52,7 +52,7 @@ export function getMapPointKindIcon(kind: MapPinKind) {
   return MAP_POINT_KIND_ICONS[kind]
 }
 
-const PLACE_CATEGORY_ICONS: Record<PlaceCategoryIconKey, Icon> = {
+const PLACE_CATEGORY_ICONS: Record<Exclude<PlaceCategoryIconKey, 'place'>, Icon> = {
   nature: TreeIcon,
   food: ForkKnifeIcon,
   coffee: CoffeeIcon,
@@ -74,9 +74,9 @@ const PLACE_CATEGORY_ICONS: Record<PlaceCategoryIconKey, Icon> = {
   sports: SoccerBallIcon,
   swimming: SwimmingPoolIcon,
   scenic: CameraIcon,
-  place: MapPinIcon,
 }
 
-export function getPlaceCategoryIcon(category: string | null) {
-  return PLACE_CATEGORY_ICONS[getPlaceCategoryIconKey(category)]
+export function getPlaceCategoryIcon(category: string | null, fallback: Icon = MapPinIcon) {
+  const key = getPlaceCategoryIconKey(category)
+  return key === 'place' ? fallback : PLACE_CATEGORY_ICONS[key]
 }

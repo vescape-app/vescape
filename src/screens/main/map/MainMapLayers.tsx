@@ -101,6 +101,13 @@ export function MainMapLayers(props: MainMapLayersProps) {
     riders,
     onSelectLegalCountry,
   } = props
+  const onPressMapPoint =
+    weatherActive || legalLimitsActive
+      ? undefined
+      : (id: string) => {
+          props.onSuppressNextMapPress()
+          props.onToggleMapPointSelection(id)
+        }
   const riderColor = useSelectedBoardRailColor()
   const showHistoryMapMarkers = useSettingsStore((state) => state.showHistoryMapMarkers)
 
@@ -139,6 +146,7 @@ export function MainMapLayers(props: MainMapLayersProps) {
             directionTextColor={riderColor ?? DESTINATION_POINT_TEXT_COLOR}
             routeColor={riderColor ?? NAVIGATION_ROUTE_COLOR}
             onFocusDirectionPoint={props.onFocusDirectionPoint}
+            onPressMapPoint={onPressMapPoint}
           />
           <LiveMapLayers
             liveTrailShape={props.liveTrailShape}
@@ -153,12 +161,9 @@ export function MainMapLayers(props: MainMapLayersProps) {
           <MapPointLayers
             mapPoints={props.mapPoints}
             hiddenMapPointCategories={props.hiddenMapPointCategories}
-            selectedMapPointId={props.selectedMapPointId}
-            activeNavigationTarget={props.activeNavigationTarget}
-            expandSelectedMapPoints={props.expandSelectedMapPoints}
-            interactive={!weatherActive && !legalLimitsActive}
-            onToggleMapPointSelection={props.onToggleMapPointSelection}
-            onSuppressNextMapPress={props.onSuppressNextMapPress}
+            selectedNavigationTarget={props.selectedNavigationTarget}
+            activeNavigationTarget={props.directionPoint ? props.activeNavigationTarget : null}
+            onPressMapPoint={onPressMapPoint}
           />
         </>
       )}
