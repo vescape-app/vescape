@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.protocol.lightsCommandChangesBoardConfig
+import app.vescape.core.protocol.lightsCommandChangesBoardConfig
 import expo.modules.vescapecore.runtime.Cancellable
 import expo.modules.vescapecore.runtime.Scheduler
 

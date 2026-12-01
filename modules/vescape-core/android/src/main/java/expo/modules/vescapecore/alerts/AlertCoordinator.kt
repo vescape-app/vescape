@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.alerts
 
-import expo.modules.vescapecore.protocol.RefloatTelemetry
+import app.vescape.core.protocol.RefloatTelemetry
 
 import expo.modules.vescapecore.database.AlertRuleEntity
 

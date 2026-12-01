@@ -1,41 +1,41 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt
 private let REFLOAT_FAULT_MODE = 69
-internal let COMM_FW_VERSION = 0
-internal let COMM_FORWARD_CAN = 34
-internal let COMM_CUSTOM_APP_DATA = 36
-internal let COMM_GET_VALUES_SETUP_SELECTIVE = 51
-internal let COMM_BMS_GET_VALUES = 96
-internal let COMM_GET_MCCONF = 14
-internal let COMM_GET_CUSTOM_CONFIG_XML = 92
-internal let COMM_GET_CUSTOM_CONFIG = 93
-internal let COMM_SET_CUSTOM_CONFIG = 95
-internal let COMM_PING_CAN = 62
-internal let COMM_SET_CHUCK_DATA = 35
+public let COMM_FW_VERSION = 0
+public let COMM_FORWARD_CAN = 34
+public let COMM_CUSTOM_APP_DATA = 36
+public let COMM_GET_VALUES_SETUP_SELECTIVE = 51
+public let COMM_BMS_GET_VALUES = 96
+public let COMM_GET_MCCONF = 14
+public let COMM_GET_CUSTOM_CONFIG_XML = 92
+public let COMM_GET_CUSTOM_CONFIG = 93
+public let COMM_SET_CUSTOM_CONFIG = 95
+public let COMM_PING_CAN = 62
+public let COMM_SET_CHUCK_DATA = 35
 
-internal let COMM_TERMINAL_CMD = 20
+public let COMM_TERMINAL_CMD = 20
 
-internal let COMM_PRINT = 21
-internal let REFLOAT_MAGIC = 101
-internal let REFLOAT_GET_INFO = 0
-internal let REFLOAT_GET_ALLDATA = 10
-internal let REFLOAT_RC_MOVE = 7
-internal let REFLOAT_REMOTE = 15
-internal let REFLOAT_LIGHTS_CONTROL = 20
+public let COMM_PRINT = 21
+public let REFLOAT_MAGIC = 101
+public let REFLOAT_GET_INFO = 0
+public let REFLOAT_GET_ALLDATA = 10
+public let REFLOAT_RC_MOVE = 7
+public let REFLOAT_REMOTE = 15
+public let REFLOAT_LIGHTS_CONTROL = 20
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `REFLOAT_LIGHTS_CONTROL_LEGACY`
-internal let REFLOAT_LIGHTS_CONTROL_LEGACY = 202
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `REMOTE_TILT_CENTER`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `REFLOAT_LIGHTS_CONTROL_LEGACY`
+public let REFLOAT_LIGHTS_CONTROL_LEGACY = 202
+// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `REMOTE_TILT_CENTER`
 // @parity /src/modules/board/lib/remoteTiltPresentation.ts `TILT_CENTER`
 // @parity /modules/vescape-core/ios/watch/WatchTiltStick.swift `center`
-internal let REMOTE_TILT_CENTER = 128
+public let REMOTE_TILT_CENTER = 128
 
 private let vescFaultsTerminalCommand = "faults"
 private let setupSelectiveOdometerMask: UInt32 = 1 << 20
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `buildOdometerSetupSelectiveCommand`
-internal func buildOdometerSetupSelectiveCommand(transport: BoardTransport) -> [UInt8] {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `buildOdometerSetupSelectiveCommand`
+public func buildOdometerSetupSelectiveCommand(transport: BoardTransport) -> [UInt8] {
   transport.frame([
     UInt8(COMM_GET_VALUES_SETUP_SELECTIVE),
     UInt8((setupSelectiveOdometerMask >> 24) & 0xff),
@@ -45,8 +45,8 @@ internal func buildOdometerSetupSelectiveCommand(transport: BoardTransport) -> [
   ])
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `parseSetupSelectiveOdometer`
-internal func parseSetupSelectiveOdometer(_ payload: [UInt8]) -> Double? {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `parseSetupSelectiveOdometer`
+public func parseSetupSelectiveOdometer(_ payload: [UInt8]) -> Double? {
   let start: Int
   if payload.count >= 9 && Int(payload[0]) == COMM_GET_VALUES_SETUP_SELECTIVE {
     start = 0
@@ -62,32 +62,40 @@ internal func parseSetupSelectiveOdometer(_ payload: [UInt8]) -> Double? {
   return Double(uint32(payload, start + 5))
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `buildFaultsTerminalCommand`
-internal func buildFaultsTerminalCommand(_ transport: BoardTransport) -> [UInt8] {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `buildFaultsTerminalCommand`
+public func buildFaultsTerminalCommand(_ transport: BoardTransport) -> [UInt8] {
   transport.frame([UInt8(COMM_TERMINAL_CMD)] + Array(vescFaultsTerminalCommand.utf8))
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `LIGHTS_CONTROL_MASK`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `LIGHTS_CONTROL_MASK`
 private let LIGHTS_CONTROL_MASK = 0x3
 
-internal struct BoardLightsState: Equatable {
-  let enabled: Bool
-  let headlightsEnabled: Bool
+public struct BoardLightsState: Equatable {
+  public let enabled: Bool
+  public let headlightsEnabled: Bool
+
+  public init(
+    enabled: Bool,
+    headlightsEnabled: Bool
+  ) {
+    self.enabled = enabled
+    self.headlightsEnabled = headlightsEnabled
+  }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `BoardLightsGeneration`
-internal enum BoardLightsGeneration {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `BoardLightsGeneration`
+public enum BoardLightsGeneration {
   case legacy
 
   case current
 
-  static func forBaseVersion(_ baseVersion: String?) -> BoardLightsGeneration {
+  public static func forBaseVersion(_ baseVersion: String?) -> BoardLightsGeneration {
     refloatVersionAtLeast(baseVersion, 1, 2, 0) == false ? .legacy : .current
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `lightsCommandChangesBoardConfig`
-internal func lightsCommandChangesBoardConfig(_ baseVersion: String?) -> Bool {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `lightsCommandChangesBoardConfig`
+public func lightsCommandChangesBoardConfig(_ baseVersion: String?) -> Bool {
   refloatVersionAtLeast(baseVersion, 1, 2, 2) == false
 }
 
@@ -103,8 +111,8 @@ private func refloatVersionAtLeast(_ baseVersion: String?, _ major: Int, _ minor
   return diff.0 > diff.1
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `buildLightsControlCommand`
-internal func buildLightsControlCommand(
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `buildLightsControlCommand`
+public func buildLightsControlCommand(
   transport: BoardTransport,
   generation: BoardLightsGeneration,
   enabled: Bool,
@@ -136,8 +144,8 @@ internal func buildLightsControlCommand(
   return transport.frame(payload)
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `parseLightsControlResponse`
-internal func parseLightsControlResponse(
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `parseLightsControlResponse`
+public func parseLightsControlResponse(
   _ payload: [UInt8],
   transport: BoardTransport? = nil
 ) -> BoardLightsState? {
@@ -158,20 +166,20 @@ internal func parseLightsControlResponse(
   return BoardLightsState(enabled: body[3] & 0x1 != 0, headlightsEnabled: body[3] & 0x2 != 0)
 }
 
-internal let BOARD_MOVE_INPUT_MAX = 127
+public let BOARD_MOVE_INPUT_MAX = 127
 
 private let RC_MOVE_CURRENT_MAX_DECIAMPS = 60
 
 private let RC_MOVE_TIME_STEPS = 8
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `BoardMoveGeneration`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `BoardMoveGeneration`
 /// @parity /modules/vescape-core/src/index.ts `startBoardMove`
-internal enum BoardMoveGeneration {
+public enum BoardMoveGeneration {
   case rcMove
 
   case remote
 
-  static func forBaseVersion(_ baseVersion: String?) -> BoardMoveGeneration {
+  public static func forBaseVersion(_ baseVersion: String?) -> BoardMoveGeneration {
     let parts = baseVersion?.split(separator: ".") ?? []
     guard let major = parts.first.flatMap({ Int($0) }) else { return .remote }
     let minor = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
@@ -179,8 +187,8 @@ internal enum BoardMoveGeneration {
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `buildBoardMoveCommand`
-internal func buildBoardMoveCommand(
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `buildBoardMoveCommand`
+public func buildBoardMoveCommand(
   transport: BoardTransport,
   generation: BoardMoveGeneration,
   input: Int
@@ -215,18 +223,18 @@ internal func buildBoardMoveCommand(
   return transport.frame(payload)
 }
 
-internal enum VescUartUUIDs {
-  static let service = UUID(uuidString: "6e400001-b5a3-f393-e0a9-e50e24dcca9e")!
-  static let tx = UUID(uuidString: "6e400002-b5a3-f393-e0a9-e50e24dcca9e")!
-  static let rx = UUID(uuidString: "6e400003-b5a3-f393-e0a9-e50e24dcca9e")!
+public enum VescUartUUIDs {
+  public static let service = UUID(uuidString: "6e400001-b5a3-f393-e0a9-e50e24dcca9e")!
+  public static let tx = UUID(uuidString: "6e400002-b5a3-f393-e0a9-e50e24dcca9e")!
+  public static let rx = UUID(uuidString: "6e400003-b5a3-f393-e0a9-e50e24dcca9e")!
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardTransport.kt
-internal enum BoardTransport: Equatable {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/BoardTransport.kt
+public enum BoardTransport: Equatable {
   case direct
   case can(Int)
 
-  func frame(_ command: [UInt8]) -> [UInt8] {
+  public func frame(_ command: [UInt8]) -> [UInt8] {
     switch self {
     case .direct:
       return command
@@ -236,14 +244,14 @@ internal enum BoardTransport: Equatable {
     }
   }
 
-  var bridgeValue: Any {
+  public var bridgeValue: Any {
     switch self {
     case .direct: return "direct"
     case .can(let canId): return canId
     }
   }
 
-  static func fromBridge(_ value: Any?) -> BoardTransport? {
+  public static func fromBridge(_ value: Any?) -> BoardTransport? {
     switch value {
     case let text as String where text == "direct":
       return .direct
@@ -255,7 +263,7 @@ internal enum BoardTransport: Equatable {
     }
   }
 
-  static func decode(_ stored: String?) -> BoardTransport? {
+  public static func decode(_ stored: String?) -> BoardTransport? {
     switch stored {
     case nil:
       return nil
@@ -267,7 +275,7 @@ internal enum BoardTransport: Equatable {
     }
   }
 
-  static func encode(_ transport: BoardTransport?) -> String? {
+  public static func encode(_ transport: BoardTransport?) -> String? {
     switch transport {
     case nil: return nil
     case .direct: return "direct"
@@ -276,7 +284,7 @@ internal enum BoardTransport: Equatable {
   }
 }
 
-internal func buildRemoteTiltCommand(transport: BoardTransport, value: Int) -> [UInt8] {
+public func buildRemoteTiltCommand(transport: BoardTransport, value: Int) -> [UInt8] {
   precondition((0...255).contains(value), "Remote tilt value must be between 0 and 255")
   return transport.frame([
     UInt8(COMM_SET_CHUCK_DATA),
@@ -285,7 +293,7 @@ internal func buildRemoteTiltCommand(transport: BoardTransport, value: Int) -> [
   ])
 }
 
-internal func parseFwVersion(payload: [UInt8]) -> String? {
+public func parseFwVersion(payload: [UInt8]) -> String? {
   guard payload.count >= 3 else { return nil }
   let major = Int(payload[1])
   let minor = Int(payload[2])
@@ -328,8 +336,8 @@ internal func parseFwVersion(payload: [UInt8]) -> String? {
   return parts.joined(separator: " · ")
 }
 
-internal enum VescPacketCodec {
-  static func buildPacket(_ payload: [UInt8]) -> [UInt8] {
+public enum VescPacketCodec {
+  public static func buildPacket(_ payload: [UInt8]) -> [UInt8] {
     let short = payload.count <= 255
     var frame: [UInt8] = []
     frame.reserveCapacity((short ? 2 : 3) + payload.count + 3)
@@ -351,18 +359,18 @@ internal enum VescPacketCodec {
     return frame
   }
 
-  static func encode(_ payload: [UInt8]) -> [UInt8] {
+  public static func encode(_ payload: [UInt8]) -> [UInt8] {
     buildPacket(payload)
   }
 
-  static func parsePacket(_ frame: [UInt8]) -> [UInt8]? {
+  public static func parsePacket(_ frame: [UInt8]) -> [UInt8]? {
     guard let packet = VescPacketReassembler().feed(frame).first else {
       return nil
     }
     return packet
   }
 
-  static func crc16(_ data: [UInt8]) -> UInt16 {
+  public static func crc16(_ data: [UInt8]) -> UInt16 {
     var crc = 0
     for byte in data {
       crc ^= Int(byte) << 8
@@ -380,14 +388,16 @@ internal enum VescPacketCodec {
 
 private let VESC_MAX_PAYLOAD_BYTES = 512
 
-internal final class VescPacketReassembler {
+public final class VescPacketReassembler {
+  public init() {}
+
   private var buffer: [UInt8] = []
 
-  func reset() {
+  public func reset() {
     buffer.removeAll()
   }
 
-  func feed(_ chunk: [UInt8]) -> [[UInt8]] {
+  public func feed(_ chunk: [UInt8]) -> [[UInt8]] {
     buffer.append(contentsOf: chunk)
     var packets: [[UInt8]] = []
 
@@ -435,32 +445,82 @@ internal final class VescPacketReassembler {
   }
 }
 
-internal struct RefloatTelemetry {
-  let hasFault: Bool
-  let faultCode: Int
-  let pitch: Double
-  let roll: Double
-  let balancePitch: Double
-  let balanceCurrent: Double
-  let speed: Double
-  let batteryVoltage: Double
-  let motorCurrent: Double
-  let batteryCurrent: Double
-  let erpm: Int
-  let dutyCycle: Double
-  let state: Int
-  let switchState: Int
-  let adc1: Double
-  let adc2: Double
-  let odometer: Double?
-  let totalOdometer: Double?
-  let tempMosfet: Double?
-  let tempMotor: Double?
-  let avgLatency: Int?
-  let pullRateHz: Double?
-  let lastPacketAt: Int64
+public struct RefloatTelemetry {
+  public let hasFault: Bool
+  public let faultCode: Int
+  public let pitch: Double
+  public let roll: Double
+  public let balancePitch: Double
+  public let balanceCurrent: Double
+  public let speed: Double
+  public let batteryVoltage: Double
+  public let motorCurrent: Double
+  public let batteryCurrent: Double
+  public let erpm: Int
+  public let dutyCycle: Double
+  public let state: Int
+  public let switchState: Int
+  public let adc1: Double
+  public let adc2: Double
+  public let odometer: Double?
+  public let totalOdometer: Double?
+  public let tempMosfet: Double?
+  public let tempMotor: Double?
+  public let avgLatency: Int?
+  public let pullRateHz: Double?
+  public let lastPacketAt: Int64
 
-  func toMap() -> [String: Any?] {
+  public init(
+    hasFault: Bool,
+    faultCode: Int,
+    pitch: Double,
+    roll: Double,
+    balancePitch: Double,
+    balanceCurrent: Double,
+    speed: Double,
+    batteryVoltage: Double,
+    motorCurrent: Double,
+    batteryCurrent: Double,
+    erpm: Int,
+    dutyCycle: Double,
+    state: Int,
+    switchState: Int,
+    adc1: Double,
+    adc2: Double,
+    odometer: Double?,
+    totalOdometer: Double?,
+    tempMosfet: Double?,
+    tempMotor: Double?,
+    avgLatency: Int?,
+    pullRateHz: Double?,
+    lastPacketAt: Int64
+  ) {
+    self.hasFault = hasFault
+    self.faultCode = faultCode
+    self.pitch = pitch
+    self.roll = roll
+    self.balancePitch = balancePitch
+    self.balanceCurrent = balanceCurrent
+    self.speed = speed
+    self.batteryVoltage = batteryVoltage
+    self.motorCurrent = motorCurrent
+    self.batteryCurrent = batteryCurrent
+    self.erpm = erpm
+    self.dutyCycle = dutyCycle
+    self.state = state
+    self.switchState = switchState
+    self.adc1 = adc1
+    self.adc2 = adc2
+    self.odometer = odometer
+    self.totalOdometer = totalOdometer
+    self.tempMosfet = tempMosfet
+    self.tempMotor = tempMotor
+    self.avgLatency = avgLatency
+    self.pullRateHz = pullRateHz
+    self.lastPacketAt = lastPacketAt
+  }
+
+  public func toMap() -> [String: Any?] {
     [
       "pitch": pitch,
       "roll": roll,
@@ -488,7 +548,7 @@ internal struct RefloatTelemetry {
   }
 }
 
-internal func parseRefloatGetAllData(
+public func parseRefloatGetAllData(
   payload: [UInt8],
   avgLatency: Int?,
   packetAt: Int64,
@@ -560,26 +620,64 @@ internal func parseRefloatGetAllData(
   )
 }
 
-internal struct BmsTelemetry {
-  let capturedAt: Int64
-  let voltageTotal: Double
-  let vCharge: Double
-  let current: Double
-  let currentIc: Double
-  let ampHours: Double
-  let wattHours: Double
-  let soc: Double?
-  let soh: Double?
-  let cellVoltages: [Double]
-  let balancing: [Bool]
-  let temps: [Double]
-  let tempIc: Double?
-  let tempHum: Double?
-  let humidity: Double?
-  let tempMaxCell: Double?
-  let canId: Int?
+public struct BmsTelemetry {
+  public let capturedAt: Int64
+  public let voltageTotal: Double
+  public let vCharge: Double
+  public let current: Double
+  public let currentIc: Double
+  public let ampHours: Double
+  public let wattHours: Double
+  public let soc: Double?
+  public let soh: Double?
+  public let cellVoltages: [Double]
+  public let balancing: [Bool]
+  public let temps: [Double]
+  public let tempIc: Double?
+  public let tempHum: Double?
+  public let humidity: Double?
+  public let tempMaxCell: Double?
+  public let canId: Int?
 
-  func toMap() -> [String: Any?] {
+  public init(
+    capturedAt: Int64,
+    voltageTotal: Double,
+    vCharge: Double,
+    current: Double,
+    currentIc: Double,
+    ampHours: Double,
+    wattHours: Double,
+    soc: Double?,
+    soh: Double?,
+    cellVoltages: [Double],
+    balancing: [Bool],
+    temps: [Double],
+    tempIc: Double?,
+    tempHum: Double?,
+    humidity: Double?,
+    tempMaxCell: Double?,
+    canId: Int?
+  ) {
+    self.capturedAt = capturedAt
+    self.voltageTotal = voltageTotal
+    self.vCharge = vCharge
+    self.current = current
+    self.currentIc = currentIc
+    self.ampHours = ampHours
+    self.wattHours = wattHours
+    self.soc = soc
+    self.soh = soh
+    self.cellVoltages = cellVoltages
+    self.balancing = balancing
+    self.temps = temps
+    self.tempIc = tempIc
+    self.tempHum = tempHum
+    self.humidity = humidity
+    self.tempMaxCell = tempMaxCell
+    self.canId = canId
+  }
+
+  public func toMap() -> [String: Any?] {
     [
       "capturedAt": capturedAt,
       "voltageTotal": voltageTotal,
@@ -602,8 +700,8 @@ internal struct BmsTelemetry {
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt (parseBmsValues)
-internal func parseBmsValues(_ payload: [UInt8], packetAt: Int64) -> BmsTelemetry? {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt (parseBmsValues)
+public func parseBmsValues(_ payload: [UInt8], packetAt: Int64) -> BmsTelemetry? {
   guard !payload.isEmpty else { return nil }
   guard Int(payload[0]) == COMM_BMS_GET_VALUES else { return nil }
   guard payload.count >= 26 else { return nil }
@@ -683,8 +781,8 @@ internal func parseBmsValues(_ payload: [UInt8], packetAt: Int64) -> BmsTelemetr
   )
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescTelemetryModels.kt `stateName`
-internal func stateName(_ state: Int) -> String {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescTelemetryModels.kt `stateName`
+public func stateName(_ state: Int) -> String {
   switch state & 0x0f {
   case 0: return "STARTUP"
   case 1: return "RUNNING"

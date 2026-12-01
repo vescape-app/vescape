@@ -1,10 +1,10 @@
 package expo.modules.vescapecore.replay
 
 import expo.modules.vescapecore.config.BoardConfigFreshness
-import expo.modules.vescapecore.protocol.BoardLightsState
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.REFLOAT_LIGHTS_CONTROL
-import expo.modules.vescapecore.protocol.REFLOAT_MAGIC
+import app.vescape.core.protocol.BoardLightsState
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL
+import app.vescape.core.protocol.REFLOAT_MAGIC
 import expo.modules.vescapecore.warnings.BoardWarningKind
 import expo.modules.vescapecore.warnings.ConfigSafetyDetector
 import org.junit.Assert.assertEquals

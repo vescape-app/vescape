@@ -1,25 +1,25 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescNumeric.kt
-enum VescNumeric {
-  static func uint16(_ bytes: [UInt8], _ offset: Int) -> UInt16 {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescNumeric.kt
+public enum VescNumeric {
+  public static func uint16(_ bytes: [UInt8], _ offset: Int) -> UInt16 {
     (UInt16(bytes[offset]) << 8) | UInt16(bytes[offset + 1])
   }
 
-  static func int16(_ bytes: [UInt8], _ offset: Int) -> Int16 {
+  public static func int16(_ bytes: [UInt8], _ offset: Int) -> Int16 {
     Int16(bitPattern: uint16(bytes, offset))
   }
 
-  static func uint32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
+  public static func uint32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
     (UInt32(bytes[offset]) << 24) | (UInt32(bytes[offset + 1]) << 16)
       | (UInt32(bytes[offset + 2]) << 8) | UInt32(bytes[offset + 3])
   }
 
-  static func int32(_ bytes: [UInt8], _ offset: Int) -> Int32 {
+  public static func int32(_ bytes: [UInt8], _ offset: Int) -> Int32 {
     Int32(bitPattern: uint32(bytes, offset))
   }
 
-  static func float32Auto(_ bytes: [UInt8], _ offset: Int) -> Double {
+  public static func float32Auto(_ bytes: [UInt8], _ offset: Int) -> Double {
     let raw = uint32(bytes, offset)
     let eRaw = (raw >> 23) & 0xff
     let sigI = raw & 0x7fffff

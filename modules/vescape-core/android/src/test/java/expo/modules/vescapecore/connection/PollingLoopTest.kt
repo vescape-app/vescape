@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.service.SessionConfig
 
 import expo.modules.vescapecore.runtime.BoardSession

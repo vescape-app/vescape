@@ -41,8 +41,8 @@ symlink; this is verified to compile on device.
 - `ios.appleTeamId` (via `APPLE_TEAM_ID` env) is **required** — apple-targets needs it to sign the
   extension. Set it in `.env`, EAS secrets, or the build environment; otherwise prebuild warns and
   device builds fail to sign.
-- App, widget, and `VescapeCore.podspec` deployment targets are `17.0`, required by Clerk's native
-  iOS SDK. Keep all three aligned; lowering only Vescape/Widget config makes prebuild produce an
+- App, widget, `VescapeNative.podspec`, and the iOS platform of `VescapeCore.podspec` deployment
+  targets are `17.0`, required by Clerk's native iOS SDK. Keep them aligned; lowering only Vescape/Widget config makes prebuild produce an
   invalid mixed-target project and CocoaPods rejects `ClerkExpo`. ActivityKit needs 16.1+, so the
   app's 17.0 floor also means its ActivityKit code needs no `@available` gating.
 - The `widget` target adds an App Group entitlement by default. It is unused (local `update`s pass

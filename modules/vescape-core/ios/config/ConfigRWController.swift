@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 private let CONFIG_CHUNK_LENGTH = 384

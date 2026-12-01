@@ -3,7 +3,7 @@ package expo.modules.vescapecore.connection
 import expo.modules.vescapecore.RiderSignalContext
 import expo.modules.vescapecore.RiderSignals
 import expo.modules.vescapecore.database.PrivacyZoneEntity
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 import expo.modules.vescapecore.telemetry.isInsideAnyPrivacyZone
 import kotlin.math.roundToInt
 

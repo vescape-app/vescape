@@ -1,14 +1,14 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.COMM_FORWARD_CAN
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG_XML
-import expo.modules.vescapecore.protocol.COMM_SET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.REFLOAT_GET_ALLDATA
-import expo.modules.vescapecore.protocol.REFLOAT_GET_INFO
-import expo.modules.vescapecore.protocol.REFLOAT_MAGIC
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_FORWARD_CAN
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG_XML
+import app.vescape.core.protocol.COMM_SET_CUSTOM_CONFIG
+import app.vescape.core.protocol.REFLOAT_GET_ALLDATA
+import app.vescape.core.protocol.REFLOAT_GET_INFO
+import app.vescape.core.protocol.REFLOAT_MAGIC
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

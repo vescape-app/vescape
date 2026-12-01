@@ -1,5 +1,12 @@
 package expo.modules.vescapecore.protocol
 
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_FW_VERSION
+import app.vescape.core.protocol.COMM_GET_MCCONF
+import app.vescape.core.protocol.REFLOAT_GET_INFO
+import app.vescape.core.protocol.REFLOAT_MAGIC
+import app.vescape.core.protocol.parseFwVersion
+import app.vescape.core.protocol.parseRefloatGetAllData
 import expo.modules.vescapecore.config.McconfDecodeResult
 import expo.modules.vescapecore.config.McconfDecoder
 import expo.modules.vescapecore.config.RefloatConfigEncoder
@@ -9,7 +16,7 @@ import expo.modules.vescapecore.config.RefloatConfigSchema
 import expo.modules.vescapecore.config.RefloatConfigWriteVerification
 import expo.modules.vescapecore.config.RefloatConfigWriteVerifier
 import expo.modules.vescapecore.config.RefloatFieldOverlay
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray

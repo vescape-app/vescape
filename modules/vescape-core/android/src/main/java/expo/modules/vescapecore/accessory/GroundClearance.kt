@@ -2,7 +2,7 @@ package expo.modules.vescapecore.accessory
 
 import expo.modules.vescapecore.RemoteInputArbiter
 import expo.modules.vescapecore.RemoteInputOwner
-import expo.modules.vescapecore.protocol.REMOTE_TILT_CENTER
+import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import expo.modules.vescapecore.runtime.Cancellable
 import kotlin.math.max
 import kotlin.math.roundToInt

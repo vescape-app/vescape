@@ -1,4 +1,6 @@
-package expo.modules.vescapecore.protocol
+package app.vescape.core.protocol
+
+import app.vescape.core.location.LocationSnapshot
 
 data class RefloatTelemetry(
     val hasFault: Boolean,
@@ -94,37 +96,7 @@ data class BmsTelemetry(
 }
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `TelemetryLocationCapture`
- * @parity /modules/vescape-core/src/index.ts `LocationEvent`
- */
-data class LocationSnapshot(
-    val latitude: Double,
-    val longitude: Double,
-    val speedMps: Double?,
-    val bearingDeg: Double?,
-    val accuracyM: Double?,
-    val altitudeM: Double?,
-    val timestamp: Long,
-    val precise: Boolean,
-    val courseDeg: Double? = null,
-    val courseSourceTimestamp: Long? = null,
-) {
-    fun toMap(): Map<String, Any?> = mapOf(
-        "latitude" to latitude,
-        "longitude" to longitude,
-        "speedMps" to speedMps,
-        "bearingDeg" to bearingDeg,
-        "accuracyM" to accuracyM,
-        "altitudeM" to altitudeM,
-        "timestamp" to timestamp,
-        "precise" to precise,
-        "courseDeg" to courseDeg,
-        "courseSourceTimestamp" to courseSourceTimestamp,
-    )
-}
-
-/**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `stateName`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `stateName`
  */
 private fun stateName(state: Int): String {
     return when (state and 0x0f) {

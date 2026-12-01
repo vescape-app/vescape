@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.notification
 
-import expo.modules.vescapecore.protocol.RefloatTelemetry
+import app.vescape.core.protocol.RefloatTelemetry
 
 import expo.modules.vescapecore.connection.BoardPhase
 import expo.modules.vescapecore.connection.displayText

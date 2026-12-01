@@ -1,21 +1,22 @@
 package expo.modules.vescapecore.connection
 
-import expo.modules.vescapecore.protocol.COMM_BMS_GET_VALUES
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.COMM_FORWARD_CAN
-import expo.modules.vescapecore.protocol.COMM_FW_VERSION
-import expo.modules.vescapecore.protocol.COMM_PING_CAN
-import expo.modules.vescapecore.protocol.REFLOAT_GET_ALLDATA
-import expo.modules.vescapecore.protocol.REFLOAT_MAGIC
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.COMM_BMS_GET_VALUES
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_FORWARD_CAN
+import app.vescape.core.protocol.COMM_FW_VERSION
+import app.vescape.core.protocol.COMM_PING_CAN
+import app.vescape.core.protocol.REFLOAT_GET_ALLDATA
+import app.vescape.core.protocol.REFLOAT_MAGIC
 import expo.modules.vescapecore.config.RefloatConfigProtocol
 import expo.modules.vescapecore.config.RefloatConfigProtocolResult
 import expo.modules.vescapecore.protocol.SessionTransport
 import expo.modules.vescapecore.virtualboard.VirtualBoardLink
 import expo.modules.vescapecore.protocol.VescGattListener
-import expo.modules.vescapecore.protocol.VescPacketReassembler
-import expo.modules.vescapecore.protocol.parseBmsValues
-import expo.modules.vescapecore.protocol.parseFwVersion
-import expo.modules.vescapecore.protocol.parseRefloatGetAllData
+import app.vescape.core.protocol.VescPacketReassembler
+import app.vescape.core.protocol.parseBmsValues
+import app.vescape.core.protocol.parseFwVersion
+import app.vescape.core.protocol.parseRefloatGetAllData
 
 import android.annotation.SuppressLint
 import android.os.Handler

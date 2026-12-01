@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 private let BOARD_MOVE_REMOTE_REPEAT_MS = 100

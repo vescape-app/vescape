@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.protocol
 
+import app.vescape.core.protocol.VescPacketCodec
 import expo.modules.vescapecore.recording.SessionRecorder
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 

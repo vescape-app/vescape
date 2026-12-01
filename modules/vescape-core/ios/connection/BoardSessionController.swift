@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 #if os(iOS)
 import UIKit
@@ -1132,7 +1133,7 @@ internal final class BoardSessionController: VescGattListener {
   }
 
   func legalModeEnableError(boardId: String) -> (String, String)? {
-    VescapeCore.legalModeEnableError(
+    VescapeNative.legalModeEnableError(
       phase: phase,
       activeBoardId: connectedBoardId,
       linkIntegrity: linkIntegrity,

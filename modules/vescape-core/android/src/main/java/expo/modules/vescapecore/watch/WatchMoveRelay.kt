@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.watch
 
-import expo.modules.vescapecore.protocol.BOARD_MOVE_INPUT_MAX
+import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
 import expo.modules.vescapecore.runtime.Cancellable
 import expo.modules.vescapecore.runtime.Scheduler
 

@@ -289,7 +289,7 @@ export interface AccessoryEnrollment {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescTelemetryModels.kt `LocationSnapshot`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/location/LocationSnapshot.kt `LocationSnapshot`
  * @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `TelemetryLocationCapture`
  */
 export interface LocationEvent {
@@ -3735,8 +3735,8 @@ export async function setBoardLights(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `buildBoardMoveCommand`
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `buildBoardMoveCommand`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `buildBoardMoveCommand`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildBoardMoveCommand`
  */
 export async function startBoardMove(input: number): Promise<boolean> {
   if (E2E_ENABLED) return true

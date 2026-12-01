@@ -7,7 +7,7 @@ import android.os.SystemClock
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.connection.BoardSessionController
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.connection.BoardTransportDetector
 import expo.modules.vescapecore.connection.TransportDetection
 import expo.modules.vescapecore.connection.buildSessionConfig

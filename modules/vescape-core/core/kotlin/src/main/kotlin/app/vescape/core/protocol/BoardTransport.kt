@@ -1,9 +1,8 @@
-package expo.modules.vescapecore.connection
+package app.vescape.core.protocol
 
-import expo.modules.vescapecore.protocol.COMM_FORWARD_CAN
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift
  */
 sealed interface BoardTransport {
   fun frame(cmd: ByteArray): ByteArray

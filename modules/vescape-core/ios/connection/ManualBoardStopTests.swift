@@ -1,6 +1,6 @@
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class ManualBoardStopTests: XCTestCase {
   private var defaults: UserDefaults!

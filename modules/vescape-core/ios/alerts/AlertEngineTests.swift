@@ -1,5 +1,6 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/alerts/AlertEngineTest.kt
 final class AlertEngineTests: XCTestCase {

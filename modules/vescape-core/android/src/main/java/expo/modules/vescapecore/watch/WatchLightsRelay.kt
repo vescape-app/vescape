@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.watch
 
-import expo.modules.vescapecore.protocol.BoardLightsState
+import app.vescape.core.protocol.BoardLightsState
 import expo.modules.vescapecore.runtime.Scheduler
 
 internal class WatchLightsRelay(

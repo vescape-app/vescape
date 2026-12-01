@@ -1,9 +1,10 @@
 package expo.modules.vescapecore.connection
 
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.COMM_FORWARD_CAN
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.REFLOAT_MAGIC
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_FORWARD_CAN
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG
+import app.vescape.core.protocol.REFLOAT_MAGIC
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

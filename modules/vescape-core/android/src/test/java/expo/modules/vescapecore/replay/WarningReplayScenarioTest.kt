@@ -22,7 +22,7 @@ class WarningReplayScenarioTest {
   private fun window(startMs: Long, endMs: Long) = (t0 + startMs)..(t0 + endMs)
 
   private fun spread(range: LongRange, group: Int, deltaV: Double) =
-    { bms: expo.modules.vescapecore.protocol.BmsTelemetry, t: Long ->
+    { bms: app.vescape.core.protocol.BmsTelemetry, t: Long ->
       if (t in range) {
         bms.copy(
           cellVoltages = bms.cellVoltages.mapIndexed { i, v -> if (i == group) v + deltaV else v },

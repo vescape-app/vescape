@@ -1,9 +1,9 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG_XML
-import expo.modules.vescapecore.protocol.COMM_SET_CUSTOM_CONFIG
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG_XML
+import app.vescape.core.protocol.COMM_SET_CUSTOM_CONFIG
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

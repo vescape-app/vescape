@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class GpsCourseDeriverTests: XCTestCase {
   func testTrustsReportedBearingWhileMoving() {

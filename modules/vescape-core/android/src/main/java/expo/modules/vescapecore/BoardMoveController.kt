@@ -1,9 +1,9 @@
 package expo.modules.vescapecore
 
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.protocol.BOARD_MOVE_INPUT_MAX
-import expo.modules.vescapecore.protocol.BoardMoveGeneration
-import expo.modules.vescapecore.protocol.buildBoardMoveCommand
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
+import app.vescape.core.protocol.BoardMoveGeneration
+import app.vescape.core.protocol.buildBoardMoveCommand
 import expo.modules.vescapecore.runtime.Cancellable
 import expo.modules.vescapecore.runtime.Scheduler
 

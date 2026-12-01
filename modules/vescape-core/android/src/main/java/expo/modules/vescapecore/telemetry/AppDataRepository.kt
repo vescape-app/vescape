@@ -15,7 +15,7 @@ import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 
 import expo.modules.vescapecore.service.CoreForegroundService
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.alerts.EFFECTS_PACK_FALLBACK
 import expo.modules.vescapecore.alerts.EFFECTS_PACK_IDS

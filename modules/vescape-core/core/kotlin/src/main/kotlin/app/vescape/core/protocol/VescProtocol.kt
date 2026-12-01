@@ -1,6 +1,7 @@
-package expo.modules.vescapecore.protocol
+package app.vescape.core.protocol
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.location.LocationSnapshot
+
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -8,41 +9,41 @@ import kotlin.math.abs
 import kotlin.math.pow
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift
  */
-internal const val COMM_FW_VERSION = 0
-internal const val COMM_FORWARD_CAN = 34
-internal const val COMM_CUSTOM_APP_DATA = 36
-internal const val COMM_GET_VALUES_SETUP_SELECTIVE = 51
-internal const val COMM_BMS_GET_VALUES = 96
-internal const val COMM_GET_MCCONF = 14
-internal const val COMM_GET_CUSTOM_CONFIG_XML = 92
-internal const val COMM_GET_CUSTOM_CONFIG = 93
-internal const val COMM_SET_CUSTOM_CONFIG = 95
-internal const val COMM_PING_CAN = 62
-internal const val COMM_SET_CHUCK_DATA = 35
+const val COMM_FW_VERSION = 0
+const val COMM_FORWARD_CAN = 34
+const val COMM_CUSTOM_APP_DATA = 36
+const val COMM_GET_VALUES_SETUP_SELECTIVE = 51
+const val COMM_BMS_GET_VALUES = 96
+const val COMM_GET_MCCONF = 14
+const val COMM_GET_CUSTOM_CONFIG_XML = 92
+const val COMM_GET_CUSTOM_CONFIG = 93
+const val COMM_SET_CUSTOM_CONFIG = 95
+const val COMM_PING_CAN = 62
+const val COMM_SET_CHUCK_DATA = 35
 
-internal const val COMM_TERMINAL_CMD = 20
+const val COMM_TERMINAL_CMD = 20
 
-internal const val COMM_PRINT = 21
-internal const val REFLOAT_MAGIC = 101
-internal const val REFLOAT_GET_INFO = 0
-internal const val REFLOAT_GET_ALLDATA = 10
-internal const val REFLOAT_RC_MOVE = 7
-internal const val REFLOAT_REMOTE = 15
-internal const val REFLOAT_LIGHTS_CONTROL = 20
+const val COMM_PRINT = 21
+const val REFLOAT_MAGIC = 101
+const val REFLOAT_GET_INFO = 0
+const val REFLOAT_GET_ALLDATA = 10
+const val REFLOAT_RC_MOVE = 7
+const val REFLOAT_REMOTE = 15
+const val REFLOAT_LIGHTS_CONTROL = 20
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `REFLOAT_LIGHTS_CONTROL_LEGACY`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `REFLOAT_LIGHTS_CONTROL_LEGACY`
  */
-internal const val REFLOAT_LIGHTS_CONTROL_LEGACY = 202
+const val REFLOAT_LIGHTS_CONTROL_LEGACY = 202
 private const val REFLOAT_FAULT_MODE = 69
 private const val SETUP_SELECTIVE_ODOMETER_MASK = 1L shl 20
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `buildOdometerSetupSelectiveCommand`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildOdometerSetupSelectiveCommand`
  */
-internal fun buildOdometerSetupSelectiveCommand(transport: BoardTransport): ByteArray =
+fun buildOdometerSetupSelectiveCommand(transport: BoardTransport): ByteArray =
     transport.frame(
         byteArrayOf(
             COMM_GET_VALUES_SETUP_SELECTIVE.toByte(),
@@ -54,9 +55,9 @@ internal fun buildOdometerSetupSelectiveCommand(transport: BoardTransport): Byte
     )
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `parseSetupSelectiveOdometer`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `parseSetupSelectiveOdometer`
  */
-internal fun parseSetupSelectiveOdometer(payload: ByteArray): Double? {
+fun parseSetupSelectiveOdometer(payload: ByteArray): Double? {
     val start = when {
         payload.size >= 9 && (payload[0].toInt() and 0xff) == COMM_GET_VALUES_SETUP_SELECTIVE -> 0
         payload.size >= 11 &&
@@ -71,24 +72,24 @@ internal fun parseSetupSelectiveOdometer(payload: ByteArray): Double? {
 private const val VESC_FAULTS_TERMINAL_COMMAND = "faults"
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `buildFaultsTerminalCommand`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildFaultsTerminalCommand`
  */
-internal fun buildFaultsTerminalCommand(transport: BoardTransport): ByteArray =
+fun buildFaultsTerminalCommand(transport: BoardTransport): ByteArray =
     transport.frame(
         byteArrayOf(COMM_TERMINAL_CMD.toByte()) + VESC_FAULTS_TERMINAL_COMMAND.toByteArray(Charsets.US_ASCII),
     )
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `LIGHTS_CONTROL_MASK`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `LIGHTS_CONTROL_MASK`
  */
 private const val LIGHTS_CONTROL_MASK = 0x3
 
-internal data class BoardLightsState(val enabled: Boolean, val headlightsEnabled: Boolean)
+data class BoardLightsState(val enabled: Boolean, val headlightsEnabled: Boolean)
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `BoardLightsGeneration`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `BoardLightsGeneration`
  */
-internal enum class BoardLightsGeneration {
+enum class BoardLightsGeneration {
     Legacy,
 
     Current;
@@ -100,9 +101,9 @@ internal enum class BoardLightsGeneration {
 }
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `lightsCommandChangesBoardConfig`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `lightsCommandChangesBoardConfig`
  */
-internal fun lightsCommandChangesBoardConfig(baseVersion: String?): Boolean =
+fun lightsCommandChangesBoardConfig(baseVersion: String?): Boolean =
     refloatVersionAtLeast(baseVersion, 1, 2, 2) == false
 
 private fun refloatVersionAtLeast(baseVersion: String?, major: Int, minor: Int, patch: Int): Boolean? {
@@ -118,9 +119,9 @@ private fun refloatVersionAtLeast(baseVersion: String?, major: Int, minor: Int, 
 }
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `buildLightsControlCommand`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildLightsControlCommand`
  */
-internal fun buildLightsControlCommand(
+fun buildLightsControlCommand(
     transport: BoardTransport,
     generation: BoardLightsGeneration,
     enabled: Boolean,
@@ -151,9 +152,9 @@ internal fun buildLightsControlCommand(
 }
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `parseLightsControlResponse`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `parseLightsControlResponse`
  */
-internal fun parseLightsControlResponse(
+fun parseLightsControlResponse(
     payload: ByteArray,
     transport: BoardTransport? = null,
 ): BoardLightsState? {
@@ -174,12 +175,12 @@ internal fun parseLightsControlResponse(
     return BoardLightsState(enabled = bits and 0x1 != 0, headlightsEnabled = bits and 0x2 != 0)
 }
 
-// @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
+// @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
 // @parity /src/modules/board/lib/remoteTiltPresentation.ts `TILT_CENTER`
 // @parity /watch/wearos/src/main/java/app/vescape/wear/TiltStick.kt `TILT_CENTER`
-internal const val REMOTE_TILT_CENTER = 128
+const val REMOTE_TILT_CENTER = 128
 
-internal fun buildRemoteTiltCommand(transport: BoardTransport, value: Int): ByteArray {
+fun buildRemoteTiltCommand(transport: BoardTransport, value: Int): ByteArray {
     require(value in 0..255) { "Remote tilt value must be between 0 and 255" }
     return transport.frame(
         byteArrayOf(
@@ -191,10 +192,10 @@ internal fun buildRemoteTiltCommand(transport: BoardTransport, value: Int): Byte
 }
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `BoardMoveGeneration`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `BoardMoveGeneration`
  * @parity /modules/vescape-core/src/index.ts `startBoardMove`
  */
-internal enum class BoardMoveGeneration {
+enum class BoardMoveGeneration {
     RcMove,
 
     Remote;
@@ -209,16 +210,16 @@ internal enum class BoardMoveGeneration {
     }
 }
 
-internal const val BOARD_MOVE_INPUT_MAX = 127
+const val BOARD_MOVE_INPUT_MAX = 127
 
 private const val RC_MOVE_CURRENT_MAX_DECIAMPS = 60
 
 private const val RC_MOVE_TIME_STEPS = 8
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `buildBoardMoveCommand`
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildBoardMoveCommand`
  */
-internal fun buildBoardMoveCommand(
+fun buildBoardMoveCommand(
     transport: BoardTransport,
     generation: BoardMoveGeneration,
     input: Int,
@@ -253,7 +254,7 @@ internal fun buildBoardMoveCommand(
     return transport.frame(payload)
 }
 
-internal fun parseFwVersion(payload: ByteArray): String? {
+fun parseFwVersion(payload: ByteArray): String? {
     if (payload.size < 3) return null
     val major = payload[1].toInt() and 0xff
     val minor = payload[2].toInt() and 0xff
@@ -279,7 +280,7 @@ internal fun parseFwVersion(payload: ByteArray): String? {
     }.joinToString(" · ")
 }
 
-internal object VescPacketCodec {
+object VescPacketCodec {
     fun encode(payload: ByteArray): ByteArray {
         val short = payload.size <= 255
         val frame = ByteArray((if (short) 2 else 3) + payload.size + 3)
@@ -304,7 +305,7 @@ internal object VescPacketCodec {
 
 private const val VESC_MAX_PAYLOAD_BYTES = 512
 
-internal class VescPacketReassembler {
+class VescPacketReassembler {
     private val buffer = ArrayList<Byte>()
 
     fun reset() {
@@ -352,7 +353,7 @@ internal class VescPacketReassembler {
     }
 }
 
-internal fun parseRefloatGetAllData(
+fun parseRefloatGetAllData(
     payload: ByteArray,
     avgLatency: Int?,
     packetAt: Long,
@@ -429,7 +430,7 @@ internal fun parseRefloatGetAllData(
     )
 }
 
-internal fun parseBmsValues(payload: ByteArray, packetAt: Long): BmsTelemetry? {
+fun parseBmsValues(payload: ByteArray, packetAt: Long): BmsTelemetry? {
     if (payload.isEmpty()) return null
     if ((payload[0].toInt() and 0xff) != COMM_BMS_GET_VALUES) return null
     if (payload.size < 26) return null

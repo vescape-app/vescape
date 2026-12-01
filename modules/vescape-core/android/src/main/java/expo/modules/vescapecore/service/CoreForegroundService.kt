@@ -4,7 +4,7 @@ import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.connection.BoardSessionController
 import expo.modules.vescapecore.weather.WeatherAlertLine
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.replay.SimulatedBoard
 import expo.modules.vescapecore.notification.NotificationController
@@ -27,7 +27,7 @@ import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.recording.RecordingStorageFailureKind
 import expo.modules.vescapecore.recording.recordingFailureState
 import expo.modules.vescapecore.liveStateWithStorageFailure
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 import expo.modules.vescapecore.location.GpsPowerMode
 import expo.modules.vescapecore.runtime.LinkIntegrity
 import expo.modules.vescapecore.telemetry.AccessoryPersistence

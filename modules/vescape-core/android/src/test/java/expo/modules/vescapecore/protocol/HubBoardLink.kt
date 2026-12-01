@@ -1,11 +1,14 @@
 package expo.modules.vescapecore.protocol
 
+import app.vescape.core.protocol.VescNumeric
+import app.vescape.core.protocol.VescPacketCodec
+import app.vescape.core.protocol.VescPacketReassembler
 import expo.modules.vescapecore.config.RefloatConfigBytes
 import expo.modules.vescapecore.config.RefloatConfigProtocol
 import expo.modules.vescapecore.config.RefloatConfigProtocolResult
 import expo.modules.vescapecore.config.RefloatConfigSchema
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response

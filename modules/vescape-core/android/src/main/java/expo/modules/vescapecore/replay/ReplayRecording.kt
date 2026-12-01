@@ -2,21 +2,21 @@ package expo.modules.vescapecore.replay
 
 import expo.modules.vescapecore.config.RefloatConfigProtocol
 import expo.modules.vescapecore.config.RefloatConfigProtocolResult
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.protocol.COMM_BMS_GET_VALUES
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.COMM_FORWARD_CAN
-import expo.modules.vescapecore.protocol.COMM_FW_VERSION
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG_XML
-import expo.modules.vescapecore.protocol.COMM_GET_MCCONF
-import expo.modules.vescapecore.protocol.COMM_SET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.REFLOAT_GET_INFO
-import expo.modules.vescapecore.protocol.REFLOAT_LIGHTS_CONTROL
-import expo.modules.vescapecore.protocol.REFLOAT_LIGHTS_CONTROL_LEGACY
-import expo.modules.vescapecore.protocol.REFLOAT_MAGIC
-import expo.modules.vescapecore.protocol.VescPacketReassembler
-import expo.modules.vescapecore.protocol.parseFwVersion
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.COMM_BMS_GET_VALUES
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_FORWARD_CAN
+import app.vescape.core.protocol.COMM_FW_VERSION
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG_XML
+import app.vescape.core.protocol.COMM_GET_MCCONF
+import app.vescape.core.protocol.COMM_SET_CUSTOM_CONFIG
+import app.vescape.core.protocol.REFLOAT_GET_INFO
+import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL
+import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL_LEGACY
+import app.vescape.core.protocol.REFLOAT_MAGIC
+import app.vescape.core.protocol.VescPacketReassembler
+import app.vescape.core.protocol.parseFwVersion
 
 import org.json.JSONObject
 

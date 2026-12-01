@@ -1,6 +1,6 @@
 package expo.modules.vescapecore
 
-import expo.modules.vescapecore.protocol.REMOTE_TILT_CENTER
+import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min

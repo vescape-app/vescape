@@ -1,4 +1,5 @@
 #if DEBUG
+import VescapeCore
 import Foundation
 
 private let initialReopenDelayMs: Int64 = 1_000

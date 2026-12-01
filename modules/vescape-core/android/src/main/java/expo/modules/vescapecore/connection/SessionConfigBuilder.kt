@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.replay.RecordedHardware
 import expo.modules.vescapecore.runtime.LinkIdentity
 import expo.modules.vescapecore.service.SessionConfig

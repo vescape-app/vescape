@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 
 internal const val CONFIG_CHUNK_LENGTH = 384
 internal const val CONFIG_SCHEMA_TIMEOUT_MS = 10_000L

@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.service.TELEMETRY_STALE_MS
 
 import expo.modules.vescapecore.reconnect.BOARD_READY_TIMEOUT_BASE_MS

@@ -7,7 +7,7 @@ import android.util.Log
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
 import expo.modules.vescapecore.protocol.VescGattListener
-import expo.modules.vescapecore.protocol.VescPacketCodec
+import app.vescape.core.protocol.VescPacketCodec
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
 import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.service.VESC_SESSION_TAG

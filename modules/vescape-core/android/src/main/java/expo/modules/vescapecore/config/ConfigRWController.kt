@@ -2,15 +2,15 @@ package expo.modules.vescapecore.config
 
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.connection.BoardPhase
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.connection.isPollingCapable
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.diagnostics.newOperationId
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.COMM_FORWARD_CAN
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG_XML
-import expo.modules.vescapecore.protocol.COMM_SET_CUSTOM_CONFIG
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_FORWARD_CAN
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG_XML
+import app.vescape.core.protocol.COMM_SET_CUSTOM_CONFIG
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.runtime.Cancellable
 import expo.modules.vescapecore.runtime.LinkIntegrity

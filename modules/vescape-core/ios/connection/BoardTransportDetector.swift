@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 private let PROBE_CONNECT_TIMEOUT_MS = 8_000

@@ -1,3 +1,4 @@
+import VescapeCore
 import ExpoModulesCore
 import os
 

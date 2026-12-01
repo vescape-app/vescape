@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.protocol.BoardTransport
+
 internal object TransportDetection {
   data class Probe(
     val transport: BoardTransport,

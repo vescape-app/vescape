@@ -1,6 +1,7 @@
+import VescapeCore
 import CoreBluetooth
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class VescGattRecoveryTests: XCTestCase {
   private let target = UUID(uuidString: "2AA724EF-104A-479A-A36F-004910FBD290")!

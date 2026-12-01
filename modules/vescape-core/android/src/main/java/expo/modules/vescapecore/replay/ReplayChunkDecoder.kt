@@ -1,8 +1,8 @@
 package expo.modules.vescapecore.replay
 
-import expo.modules.vescapecore.protocol.BmsTelemetry
-import expo.modules.vescapecore.protocol.VescPacketReassembler
-import expo.modules.vescapecore.protocol.parseBmsValues
+import app.vescape.core.protocol.BmsTelemetry
+import app.vescape.core.protocol.VescPacketReassembler
+import app.vescape.core.protocol.parseBmsValues
 
 import org.json.JSONObject
 import java.util.Base64

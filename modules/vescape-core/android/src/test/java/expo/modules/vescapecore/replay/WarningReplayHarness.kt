@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.replay
 
-import expo.modules.vescapecore.protocol.BmsTelemetry
+import app.vescape.core.protocol.BmsTelemetry
 import expo.modules.vescapecore.warnings.BatteryConfigMismatchDetector
 import expo.modules.vescapecore.warnings.CellSpreadDetector
 import expo.modules.vescapecore.warnings.CellSpreadFinding

@@ -1,5 +1,5 @@
 package expo.modules.vescapecore.diagnostics
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.service.SessionConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

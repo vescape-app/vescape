@@ -1,8 +1,8 @@
 package expo.modules.vescapecore
 
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.protocol.REMOTE_TILT_CENTER
-import expo.modules.vescapecore.protocol.buildRemoteTiltCommand
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.REMOTE_TILT_CENTER
+import app.vescape.core.protocol.buildRemoteTiltCommand
 
 import expo.modules.vescapecore.runtime.Cancellable
 import expo.modules.vescapecore.runtime.Scheduler

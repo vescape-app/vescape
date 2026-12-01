@@ -1,12 +1,12 @@
-package expo.modules.vescapecore.protocol
+package app.vescape.core.protocol
 
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescNumeric.swift
+ * @parity /modules/vescape-core/core/swift/protocol/VescNumeric.swift
  */
-internal object VescNumeric {
+object VescNumeric {
     fun uint16(bytes: ByteArray, offset: Int): Int =
         ByteBuffer.wrap(bytes, offset, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xffff
 

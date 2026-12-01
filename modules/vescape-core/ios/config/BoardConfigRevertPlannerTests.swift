@@ -1,6 +1,6 @@
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class BoardConfigRevertPlannerTests: XCTestCase {
   private func parseFixture(_ version: String) throws -> RefloatConfigSchema {

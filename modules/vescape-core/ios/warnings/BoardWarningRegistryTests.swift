@@ -1,6 +1,6 @@
 import XCTest
 import GRDB
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/warnings/BoardWarningRegistryTest.kt
 final class BoardWarningRegistryTests: XCTestCase {

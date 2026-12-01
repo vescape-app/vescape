@@ -30,7 +30,6 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/config/RefloatConfigSchema.kt",
       "expo/modules/vescapecore/config/RefloatConfigFieldDecoder.kt",
       "expo/modules/vescapecore/config/RefloatFieldOverlay.kt",
-      "expo/modules/vescapecore/protocol/VescNumeric.kt",
       "expo/modules/vescapecore/database/DatabaseEntities.kt",
       "expo/modules/vescapecore/weather/WeatherAlertDefaults.kt",
       "expo/modules/vescapecore/navigation/RerouteDistance.kt",
@@ -80,6 +79,7 @@ ksp { arg("room.schemaLocation", "$projectDir/../android/schemas") }
 tasks.named("compileKotlin") { dependsOn(extractProductionPersistence) }
 tasks.matching { it.name.startsWith("ksp") }.configureEach { dependsOn(extractProductionPersistence) }
 dependencies {
+  implementation("app.vescape:vescape-core-jvm")
   implementation("androidx.room:room-runtime:2.8.4")
   implementation("androidx.sqlite:sqlite-bundled:2.6.2")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")

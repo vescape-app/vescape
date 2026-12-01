@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.recording
 
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 import android.content.Context
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository

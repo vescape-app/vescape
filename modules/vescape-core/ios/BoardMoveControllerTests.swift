@@ -1,6 +1,7 @@
+import VescapeCore
 import XCTest
 
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class BoardMoveControllerTests: XCTestCase {
   private var sent: [[UInt8]] = []

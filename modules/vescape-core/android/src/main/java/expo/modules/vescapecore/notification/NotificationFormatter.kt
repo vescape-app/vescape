@@ -4,7 +4,7 @@ import expo.modules.vescapecore.telemetry.formatValueWithUnit
 
 import expo.modules.vescapecore.connection.shortCriticalSymbol
 
-import expo.modules.vescapecore.protocol.RefloatTelemetry
+import app.vescape.core.protocol.RefloatTelemetry
 
 import expo.modules.vescapecore.connection.BoardPhase
 import expo.modules.vescapecore.telemetry.telemetryMetricByControlId

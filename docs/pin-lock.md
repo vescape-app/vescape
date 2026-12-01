@@ -120,7 +120,7 @@ if ((magicnr == 101) && (floatcmd > 1)
     return;               // rejected
 ```
 
-`101` is our `REFLOAT_MAGIC` (`modules/vescape-core/ios/protocol/VescProtocol.swift`). So on a
+`101` is our `REFLOAT_MAGIC` (`modules/vescape-core/core/swift/protocol/VescProtocol.swift`). So on a
 locked board **telemetry polling is unaffected and Refloat tune writes are silently dropped**, with
 no error reply.
 

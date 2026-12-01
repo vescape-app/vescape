@@ -3,7 +3,7 @@ require 'json'
 package = JSON.parse(File.read(File.join(__dir__, '..', 'package.json')))
 
 Pod::Spec.new do |s|
-  s.name           = 'VescapeCore'
+  s.name           = 'VescapeNative'
   s.version        = package['version']
   s.summary        = package['description']
   s.description    = package['description']
@@ -18,6 +18,7 @@ Pod::Spec.new do |s|
   s.source         = { :git => '' }
 
   s.dependency 'ExpoModulesCore'
+  s.dependency 'VescapeCore'
   # Single on-device database (mirrors Android Room). App data + telemetry live in one GRDB file.
   # 6.24.1 is the newest GRDB published to CocoaPods trunk; the 6.25–6.29 tags are SPM-only. The
   # SPM test target in `../Package.swift` therefore pins 6.29.3, the first 6.x that compiles under

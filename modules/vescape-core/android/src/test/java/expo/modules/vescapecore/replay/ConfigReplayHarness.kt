@@ -8,11 +8,11 @@ import expo.modules.vescapecore.config.ConfigRWController
 import expo.modules.vescapecore.config.ConfigRWControllerPort
 import expo.modules.vescapecore.config.PendingConfigRead
 import expo.modules.vescapecore.connection.BoardPhase
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.protocol.BoardLightsState
-import expo.modules.vescapecore.protocol.VescPacketReassembler
-import expo.modules.vescapecore.protocol.parseLightsControlResponse
-import expo.modules.vescapecore.protocol.parseRefloatGetAllData
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.BoardLightsState
+import app.vescape.core.protocol.VescPacketReassembler
+import app.vescape.core.protocol.parseLightsControlResponse
+import app.vescape.core.protocol.parseRefloatGetAllData
 import expo.modules.vescapecore.runtime.LinkIntegrity
 import expo.modules.vescapecore.runtime.TestScheduler
 import expo.modules.vescapecore.service.SessionConfig

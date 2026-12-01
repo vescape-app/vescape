@@ -4,7 +4,7 @@ import expo.modules.vescapecore.telemetry.formatValue
 import expo.modules.vescapecore.telemetry.UnitPresentation
 import expo.modules.vescapecore.telemetry.AppDataRepository
 
-import expo.modules.vescapecore.protocol.RefloatTelemetry
+import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import expo.modules.vescapecore.telemetry.telemetryMetricByControlId

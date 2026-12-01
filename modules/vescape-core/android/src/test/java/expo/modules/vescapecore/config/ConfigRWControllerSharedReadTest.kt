@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.config
 
 import expo.modules.vescapecore.connection.BoardPhase
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.runtime.LinkIntegrity
 import expo.modules.vescapecore.runtime.TestScheduler
 import expo.modules.vescapecore.service.SessionConfig

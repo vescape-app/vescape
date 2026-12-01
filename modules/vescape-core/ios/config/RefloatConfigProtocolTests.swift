@@ -1,5 +1,6 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class RefloatConfigProtocolTests: XCTestCase {
   func testBuildsForwardedGetInfoRequest() {

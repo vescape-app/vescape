@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/src/index.ts `ALERT_REPEAT_MIN_SECONDS`
