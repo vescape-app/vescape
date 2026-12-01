@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.RefloatConfigBytes
+
 // @parity /modules/vescape-core/ios/config/RefloatConfigDecoder.swift
 internal class RefloatConfigDecodeException(message: String) : Exception(message)
 

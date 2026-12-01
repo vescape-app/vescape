@@ -9,7 +9,7 @@ final class VescGattRecoveryTests: XCTestCase {
   func testRestartRejectsCancelledLinksCallbacksWhenPeripheralObjectIsReused() {
     let fixture = ConnectedGattFixture(target: target)
     fixture.subscribe()
-    fixture.gatt.connect(peripheralId: target.uuidString)
+    fixture.gatt.connect(deviceId: target.uuidString)
     XCTAssertEqual(fixture.central.cancelCount, 1)
     fixture.gatt.didUpdateNotificationState(fixture.peripheral, characteristic: fixture.peripheral.rx, error: nil)
     fixture.gatt.didDiscoverServices(fixture.peripheral, error: nil)
@@ -76,7 +76,7 @@ final class VescGattRecoveryTests: XCTestCase {
     let central = RecoveryTestCentral()
     let listener = RecoveryTestGattListener()
     var constructions = 0
-    let gatt = VescGattClient(listener: listener, centralFactory: {
+    let gatt = VescGattClient(listener: listener, scanListener: listener, centralFactory: {
       constructions += 1
       return central
     })
@@ -89,9 +89,9 @@ final class VescGattRecoveryTests: XCTestCase {
   func testFreshRetryWithoutRetainedPeripheralKeepsSearchingAcrossScanWindows() {
     let central = RecoveryTestCentral()
     let listener = RecoveryTestGattListener()
-    let gatt = VescGattClient(listener: listener, centralFactory: { central })
-    gatt.connect(peripheralId: target.uuidString)
-    gatt.connect(peripheralId: target.uuidString)
+    let gatt = VescGattClient(listener: listener, scanListener: listener, centralFactory: { central })
+    gatt.connect(deviceId: target.uuidString)
+    gatt.connect(deviceId: target.uuidString)
     for _ in 0..<3 {
       gatt.startReconnectScan()
       gatt.stopReconnectScan()
@@ -106,8 +106,8 @@ final class VescGattRecoveryTests: XCTestCase {
     let central = RecoveryTestCentral()
     central.state = .poweredOff
     let listener = RecoveryTestGattListener()
-    let gatt = VescGattClient(listener: listener, centralFactory: { central })
-    gatt.connect(peripheralId: target.uuidString)
+    let gatt = VescGattClient(listener: listener, scanListener: listener, centralFactory: { central })
+    gatt.connect(deviceId: target.uuidString)
     XCTAssertFalse(central.scanning)
     central.state = .poweredOn
     gatt.centralStateDidChange(.poweredOn)
@@ -125,7 +125,7 @@ final class VescGattRecoveryTests: XCTestCase {
     fixture.central.state = .poweredOff
     fixture.gatt.centralStateDidChange(.poweredOff)
     XCTAssertEqual(fixture.listener.failures, ["BLE_OFF"])
-    fixture.gatt.connect(peripheralId: target.uuidString)
+    fixture.gatt.connect(deviceId: target.uuidString)
     fixture.scheduler.advance(1_000)
     XCTAssertEqual(fixture.central.connectCount, 1)
     XCTAssertEqual(fixture.listener.readyCount, 1)
@@ -142,8 +142,8 @@ final class VescGattRecoveryTests: XCTestCase {
     let central = RecoveryTestCentral()
     central.state = .poweredOff
     let listener = RecoveryTestGattListener()
-    let gatt = VescGattClient(listener: listener, centralFactory: { central })
-    gatt.connect(peripheralId: target.uuidString)
+    let gatt = VescGattClient(listener: listener, scanListener: listener, centralFactory: { central })
+    gatt.connect(deviceId: target.uuidString)
     gatt.disconnect()
     central.state = .poweredOn
     gatt.centralStateDidChange(.poweredOn)
@@ -154,12 +154,12 @@ final class VescGattRecoveryTests: XCTestCase {
   func testDiscoveryScanAndTargetScanDoNotCancelEachOther() {
     let central = RecoveryTestCentral()
     let listener = RecoveryTestGattListener()
-    let gatt = VescGattClient(listener: listener, centralFactory: { central })
+    let gatt = VescGattClient(listener: listener, scanListener: listener, centralFactory: { central })
     gatt.startScan()
-    gatt.connect(peripheralId: target.uuidString)
+    gatt.connect(deviceId: target.uuidString)
     gatt.disconnect()
     XCTAssertTrue(central.scanning, "Disconnect must preserve the user's discovery scan")
-    gatt.connect(peripheralId: target.uuidString)
+    gatt.connect(deviceId: target.uuidString)
     gatt.stopScan()
     XCTAssertTrue(central.scanning, "Stopping discovery must preserve the required target scan")
     gatt.stopReconnectScan()
@@ -171,7 +171,7 @@ final class VescGattRecoveryTests: XCTestCase {
   func testDiscoveryReportsBluetoothOffAndResumesWhenPoweredOn() {
     let central = RecoveryTestCentral()
     let listener = RecoveryTestGattListener()
-    let gatt = VescGattClient(listener: listener, centralFactory: { central })
+    let gatt = VescGattClient(listener: listener, scanListener: listener, centralFactory: { central })
 
     central.state = .poweredOff
     gatt.startScan()
@@ -203,7 +203,7 @@ private final class RecoveryTestCentral: VescCentralManager {
   func stopScan() { scanning = false }
 }
 
-private final class RecoveryTestGattListener: VescGattListener {
+private final class RecoveryTestGattListener: SessionTransportListener, BleScanListener {
   var connectedCount = 0
   var subscribingCount = 0
   var readyCount = 0
@@ -215,12 +215,12 @@ private final class RecoveryTestGattListener: VescGattListener {
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String]) {}
   func onScanFailure(_ message: String) { scanFailures.append(message) }
   func onScanResumed() { scanResumptions += 1 }
-  func onGattConnected() { connectedCount += 1 }
-  func onGattSubscribing() { subscribingCount += 1 }
-  func onGattReady() { readyCount += 1 }
-  func onGattDisconnected(intentional: Bool, message: String) { disconnects.append(intentional) }
-  func onGattFailure(code: String, message: String) { failures.append(code) }
-  func onGattFrameChunk(_ chunk: [UInt8]) { frameCount += 1 }
+  func onTransportConnected() { connectedCount += 1 }
+  func onTransportSubscribing() { subscribingCount += 1 }
+  func onTransportReady() { readyCount += 1 }
+  func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) { disconnects.append(intentional) }
+  func onTransportFailure(code: String, message: String) { failures.append(code) }
+  func onTransportBytes(_ chunk: [UInt8]) { frameCount += 1 }
   func onGattRestored(peripheralIds: [String]) {}
 }
 
@@ -258,8 +258,8 @@ private final class ConnectedGattFixture {
     peripheral = RecoveryTestPeripheral(identifier: target)
     central.peripheral = peripheral
     let central = central
-    gatt = VescGattClient(listener: listener, scheduler: scheduler, centralFactory: { central })
-    gatt.connect(peripheralId: target.uuidString)
+    gatt = VescGattClient(listener: listener, scanListener: listener, scheduler: scheduler, centralFactory: { central })
+    gatt.connect(deviceId: target.uuidString)
   }
   func subscribe() {
     gatt.didConnect(peripheral)

@@ -93,7 +93,7 @@ internal class ConnectionCoordinator(
     }
 
     fun retryStatus133Once(
-        status: Int,
+        status: Int?,
         wasConnecting: PendingStart,
         session: BoardSession?,
         retryDelayMs: Long,

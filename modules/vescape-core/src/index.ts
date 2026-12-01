@@ -357,8 +357,8 @@ export interface BoardProbeResult {
 }
 
 /**
- * @parity /modules/vescape-core/ios/connection/BoardTransportDetector.swift `emitProgress`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardTransportDetector.kt `emitProgress`
+ * @parity /modules/vescape-core/core/swift/connection/BoardTransportDetector.swift `emitProgress`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardTransportDetector.kt `emitProgress`
  */
 export type BoardProbeStep =
   | 'connecting'

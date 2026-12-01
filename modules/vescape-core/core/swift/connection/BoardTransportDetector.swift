@@ -1,10 +1,9 @@
-import VescapeCore
 import Foundation
 
 private let PROBE_CONNECT_TIMEOUT_MS = 8_000
 private let PROBE_HANDSHAKE_FW_DELAY_MS = 300
 private let PROBE_PING_DELAY_MS = 600
-private let PROBE_GATT_RELEASE_DELAY_MS = 600
+private let PROBE_TRANSPORT_RELEASE_DELAY_MS = 600
 private let PROBE_BMS_DELAY_MS = 300
 private let PROBE_IDENTITY_FW_DELAY_MS = 600
 private let PROBE_INFO_DELAY_MS = 900
@@ -14,10 +13,10 @@ private let PROBE_CONNECT_MAX_ATTEMPTS = 3
 private let PROBE_CAN_PING_TIMEOUT_MS = 3_500
 private let PROBE_TRANSPORT_TIMEOUT_MS = 2_500
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardTransportDetector.kt
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardTransportDetector.kt
 /// @platform-diff iOS gets no BLE disconnect status code from CoreBluetooth, so connect-phase
 /// retries key off attempt count alone.
-internal final class BoardTransportDetector: VescGattListener {
+public final class BoardTransportDetector: SessionTransportListener {
   private enum Phase { case connecting, pinging, probing }
 
   private let probeId: String
@@ -29,8 +28,8 @@ internal final class BoardTransportDetector: VescGattListener {
   private let nowMs: () -> Int64
   private let scheduler: Scheduler
 
-  private let openTransport: (VescGattListener, Scheduler) -> SessionTransport
-  private lazy var gatt: SessionTransport = openTransport(self, scheduler)
+  private let openTransport: (SessionTransportListener, Scheduler) -> SessionTransport
+  private lazy var sessionTransport: SessionTransport = openTransport(self, scheduler)
   private let reassembler = VescPacketReassembler()
 
   private var responders = Set<Int>()
@@ -48,10 +47,10 @@ internal final class BoardTransportDetector: VescGattListener {
   private var finished = false
   private var startMs: Int64 = 0
 
-  init(
+  public init(
     probeId: String,
     bleId: String,
-    openTransport: @escaping (VescGattListener, Scheduler) -> SessionTransport,
+    openTransport: @escaping (SessionTransportListener, Scheduler) -> SessionTransport,
     recordDiagnostic: @escaping (String, [String: Any?]) -> Void,
     onProgress: @escaping ([String: Any?]) -> Void,
     onComplete: @escaping (TransportDetection.Result) -> Void,
@@ -72,14 +71,12 @@ internal final class BoardTransportDetector: VescGattListener {
 
   private func elapsed() -> Int64 { nowMs() - startMs }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardTransportDetector.kt `emitProgress`
+  /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardTransportDetector.kt `emitProgress`
   /// @parity /modules/vescape-core/src/index.ts `BoardProbeStep`
   private func emitProgress(_ step: String, transport: BoardTransport? = nil, withCanIds: Bool = false) {
     var payload: [String: Any?] = ["probeId": probeId, "step": step, "elapsedMs": elapsed()]
     if let transport { payload["transport"] = transport.bridgeValue }
     if withCanIds { payload["canIds"] = Array(responders) }
-    NSLog("[VescDetect] progress step=%@ transport=%@ canIds=%@ elapsed=%dms",
-          step, String(describing: transport), String(describing: responders), Int(elapsed()))
     recordProbeDiagnostic(
       "board_probe_progress",
       [
@@ -105,7 +102,7 @@ internal final class BoardTransportDetector: VescGattListener {
     )
   }
 
-  func start() {
+  public func start() {
     startMs = nowMs()
     recordDiagnostic(
       "board_probe_started",
@@ -122,28 +119,25 @@ internal final class BoardTransportDetector: VescGattListener {
     let delay = initial ? PROBE_CONNECT_SETTLE_MS : PROBE_CONNECT_RETRY_BACKOFF_MS
     after(delay) { [weak self] in
       guard let self, !self.finished else { return }
-      self.gatt.connect(peripheralId: self.bleId)
+      self.sessionTransport.connect(deviceId: self.bleId)
       self.armStep(PROBE_CONNECT_TIMEOUT_MS) { [weak self] in
         self?.fail(code: "PROBE_CONNECT_TIMEOUT", message: "Probe could not connect to the board")
       }
     }
   }
 
-  func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String]) {}
-  func onScanFailure(_ message: String) {}
-  func onGattRestored(peripheralIds: [String]) {}
-  func onGattConnected() {
+  public func onTransportConnected() {
     recordDiagnostic(
       "board_probe_ble_connected",
       ["message": "BLE connected", "probe_id": probeId, "ble_id": bleId, "elapsed_ms": elapsed()]
     )
   }
-  func onGattSubscribing() {
+  public func onTransportSubscribing() {
     if finished || phase != .connecting { return }
     emitProgress("handshake")
   }
 
-  func onGattReady() {
+  public func onTransportReady() {
     if finished || phase != .connecting { return }
     cancelStep()
     recordDiagnostic(
@@ -154,16 +148,16 @@ internal final class BoardTransportDetector: VescGattListener {
     phase = .pinging
     after(PROBE_HANDSHAKE_FW_DELAY_MS) { [weak self] in
       guard let self, !self.finished else { return }
-      _ = self.gatt.sendPayload([UInt8(COMM_FW_VERSION)])
+      _ = self.sessionTransport.sendPayload([UInt8(COMM_FW_VERSION)])
     }
     after(PROBE_PING_DELAY_MS) { [weak self] in
       guard let self, !self.finished else { return }
-      _ = self.gatt.sendPayload([UInt8(COMM_PING_CAN)])
+      _ = self.sessionTransport.sendPayload([UInt8(COMM_PING_CAN)])
     }
     armStep(PROBE_CAN_PING_TIMEOUT_MS) { [weak self] in self?.beginProbing() }
   }
 
-  func onGattDisconnected(intentional: Bool, message: String) {
+  public func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) {
     if finished || intentional { return }
     if phase == .connecting {
       if connectAttempts < PROBE_CONNECT_MAX_ATTEMPTS {
@@ -197,11 +191,11 @@ internal final class BoardTransportDetector: VescGattListener {
     }
   }
 
-  func onGattFailure(code: String, message: String) {
+  public func onTransportFailure(code: String, message: String) {
     if !finished { fail(code: code, message: message) }
   }
 
-  func onGattFrameChunk(_ chunk: [UInt8]) {
+  public func onTransportBytes(_ chunk: [UInt8]) {
     if finished { return }
     for payload in reassembler.feed(chunk) { handlePayload(payload) }
   }
@@ -291,20 +285,20 @@ internal final class BoardTransportDetector: VescGattListener {
 
   private func sendProbeBurst(_ transport: BoardTransport) {
     if finished || current != transport { return }
-    _ = gatt.sendPayload(transport.frame([
+    _ = sessionTransport.sendPayload(transport.frame([
       UInt8(COMM_CUSTOM_APP_DATA), UInt8(REFLOAT_MAGIC), UInt8(REFLOAT_GET_ALLDATA), 2,
     ]))
     after(PROBE_BMS_DELAY_MS) { [weak self] in
       guard let self, !self.finished, self.current == transport else { return }
-      _ = self.gatt.sendPayload(transport.frame([UInt8(COMM_BMS_GET_VALUES)]))
+      _ = self.sessionTransport.sendPayload(transport.frame([UInt8(COMM_BMS_GET_VALUES)]))
     }
     after(PROBE_IDENTITY_FW_DELAY_MS) { [weak self] in
       guard let self, !self.finished, self.current == transport else { return }
-      _ = self.gatt.sendPayload(transport.frame([UInt8(COMM_FW_VERSION)]))
+      _ = self.sessionTransport.sendPayload(transport.frame([UInt8(COMM_FW_VERSION)]))
     }
     after(PROBE_INFO_DELAY_MS) { [weak self] in
       guard let self, !self.finished, self.current == transport else { return }
-      _ = self.gatt.sendPayload(RefloatConfigProtocol.buildGetInfo(transport: transport))
+      _ = self.sessionTransport.sendPayload(RefloatConfigProtocol.buildGetInfo(transport: transport))
     }
   }
 
@@ -436,7 +430,7 @@ internal final class BoardTransportDetector: VescGattListener {
     )
     emitProgress("completed")
     cleanup()
-    completeAfterGattRelease { [onComplete] in onComplete(result) }
+    completeAfterTransportRelease { [onComplete] in onComplete(result) }
   }
 
   private func fail(code: String, message: String) {
@@ -447,10 +441,10 @@ internal final class BoardTransportDetector: VescGattListener {
     )
     emitProgress("failed")
     cleanup()
-    completeAfterGattRelease { [onError] in onError(code, message) }
+    completeAfterTransportRelease { [onError] in onError(code, message) }
   }
 
-  func cancel(reason: String = "cancelled") {
+  public func cancel(reason: String = "cancelled") {
     if finished { return }
     recordProbeDiagnostic(
       "board_probe_cancelled",
@@ -465,8 +459,8 @@ internal final class BoardTransportDetector: VescGattListener {
   private func cleanup() {
     finished = true
     cancelStep()
-    gatt.disconnect()
-    (gatt as? VirtualBoardLink)?.close()
+    sessionTransport.disconnect()
+    sessionTransport.close()
   }
 
   private func after(_ ms: Int, _ block: @escaping () -> Void) {
@@ -487,8 +481,8 @@ internal final class BoardTransportDetector: VescGattListener {
     stepWork = nil
   }
 
-  private func completeAfterGattRelease(_ action: @escaping () -> Void) {
-    scheduler.postDelayed(Int64(PROBE_GATT_RELEASE_DELAY_MS), action)
+  private func completeAfterTransportRelease(_ action: @escaping () -> Void) {
+    scheduler.postDelayed(Int64(PROBE_TRANSPORT_RELEASE_DELAY_MS), action)
   }
 
   private func forwardedForCurrent(_ payload: [UInt8]) -> Bool {

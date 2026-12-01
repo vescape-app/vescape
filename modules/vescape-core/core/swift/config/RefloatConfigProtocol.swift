@@ -1,31 +1,47 @@
-import VescapeCore
 import Foundation
 
-struct RefloatConfigXmlChunk {
-  let confInd: Int
-  let totalLength: Int
-  let offset: Int
-  let chunk: [UInt8]
+public struct RefloatConfigXmlChunk {
+  public let confInd: Int
+  public let totalLength: Int
+  public let offset: Int
+  public let chunk: [UInt8]
+
+  public init(confInd: Int, totalLength: Int, offset: Int, chunk: [UInt8]) {
+    self.confInd = confInd
+    self.totalLength = totalLength
+    self.offset = offset
+    self.chunk = chunk
+  }
 }
 
-struct RefloatConfigBytes {
-  let confInd: Int
-  let packageSignature: UInt32
-  let config: [UInt8]
+public struct RefloatConfigBytes {
+  public let confInd: Int
+  public let packageSignature: UInt32
+  public let config: [UInt8]
+
+  public init(confInd: Int, packageSignature: UInt32, config: [UInt8]) {
+    self.confInd = confInd
+    self.packageSignature = packageSignature
+    self.config = config
+  }
 }
 
-struct RefloatPackageInfo {
-  let version: String
+public struct RefloatPackageInfo {
+  public let version: String
+
+  public init(version: String) {
+    self.version = version
+  }
 }
 
-enum RefloatConfigProtocolResult<T> {
+public enum RefloatConfigProtocolResult<T> {
   case success(T)
   case failure(String)
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigProtocol.kt
-enum RefloatConfigProtocol {
-  static func normalizeBaseVersion(_ version: String?) -> String? {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigProtocol.kt
+public enum RefloatConfigProtocol {
+  public static func normalizeBaseVersion(_ version: String?) -> String? {
     guard let version = version?.trimmingCharacters(in: .whitespacesAndNewlines), !version.isEmpty else {
       return nil
     }
@@ -35,7 +51,7 @@ enum RefloatConfigProtocol {
     return String(version[match])
   }
 
-  static func buildGetInfo(transport: BoardTransport, version: Int = 2) -> [UInt8] {
+  public static func buildGetInfo(transport: BoardTransport, version: Int = 2) -> [UInt8] {
     precondition((0...255).contains(version), "version must fit uint8")
     return transport.frame([
       UInt8(COMM_CUSTOM_APP_DATA),
@@ -45,7 +61,7 @@ enum RefloatConfigProtocol {
     ])
   }
 
-  static func buildGetAllData(transport: BoardTransport, version: Int = 2) -> [UInt8] {
+  public static func buildGetAllData(transport: BoardTransport, version: Int = 2) -> [UInt8] {
     precondition((0...255).contains(version), "version must fit uint8")
     return transport.frame([
       UInt8(COMM_CUSTOM_APP_DATA),
@@ -55,7 +71,7 @@ enum RefloatConfigProtocol {
     ])
   }
 
-  static func buildGetCustomConfigXml(
+  public static func buildGetCustomConfigXml(
     transport: BoardTransport,
     confInd: Int,
     length: Int,
@@ -70,12 +86,12 @@ enum RefloatConfigProtocol {
     ] + int32Bytes(length) + int32Bytes(offset))
   }
 
-  static func buildGetCustomConfig(transport: BoardTransport, confInd: Int) -> [UInt8] {
+  public static func buildGetCustomConfig(transport: BoardTransport, confInd: Int) -> [UInt8] {
     precondition((0...255).contains(confInd), "confInd must fit uint8")
     return transport.frame([UInt8(COMM_GET_CUSTOM_CONFIG), UInt8(confInd)])
   }
 
-  static func buildSetCustomConfig(
+  public static func buildSetCustomConfig(
     transport: BoardTransport,
     confInd: Int,
     packageSignature: UInt32,
@@ -91,7 +107,7 @@ enum RefloatConfigProtocol {
     return transport.frame(frame)
   }
 
-  static func matchesTransport(_ payload: [UInt8], transport: BoardTransport) -> Bool {
+  public static func matchesTransport(_ payload: [UInt8], transport: BoardTransport) -> Bool {
     guard let first = payload.first else { return false }
     if Int(first) != COMM_FORWARD_CAN { return true }
     guard payload.count >= 2 else { return false }
@@ -101,7 +117,7 @@ enum RefloatConfigProtocol {
     }
   }
 
-  static func parseSetCustomConfigResponse(
+  public static func parseSetCustomConfigResponse(
     _ payload: [UInt8],
     expectedConfInd: Int = 0,
     transport: BoardTransport? = nil
@@ -121,7 +137,7 @@ enum RefloatConfigProtocol {
     return .success(confInd)
   }
 
-  static func parseCustomConfigXmlResponse(
+  public static func parseCustomConfigXmlResponse(
     _ payload: [UInt8],
     expectedConfInd: Int = 0,
     transport: BoardTransport? = nil
@@ -153,7 +169,7 @@ enum RefloatConfigProtocol {
     return .success(RefloatConfigXmlChunk(confInd: confInd, totalLength: totalLength, offset: dataOffset, chunk: chunk))
   }
 
-  static func parseCustomConfigResponse(
+  public static func parseCustomConfigResponse(
     _ payload: [UInt8],
     expectedConfInd: Int = 0,
     transport: BoardTransport? = nil
@@ -179,7 +195,7 @@ enum RefloatConfigProtocol {
     )
   }
 
-  static func parseGetInfoResponse(
+  public static func parseGetInfoResponse(
     _ payload: [UInt8],
     transport: BoardTransport? = nil
   ) -> RefloatConfigProtocolResult<RefloatPackageInfo> {

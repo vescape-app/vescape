@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.config
+package app.vescape.core.config
 
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA

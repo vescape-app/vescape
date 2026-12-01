@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.replay
 
-import expo.modules.vescapecore.config.RefloatConfigProtocol
-import expo.modules.vescapecore.config.RefloatConfigProtocolResult
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_BMS_GET_VALUES
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA

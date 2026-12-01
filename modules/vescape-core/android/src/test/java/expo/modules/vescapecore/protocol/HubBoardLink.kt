@@ -3,9 +3,9 @@ package expo.modules.vescapecore.protocol
 import app.vescape.core.protocol.VescNumeric
 import app.vescape.core.protocol.VescPacketCodec
 import app.vescape.core.protocol.VescPacketReassembler
-import expo.modules.vescapecore.config.RefloatConfigBytes
-import expo.modules.vescapecore.config.RefloatConfigProtocol
-import expo.modules.vescapecore.config.RefloatConfigProtocolResult
+import app.vescape.core.config.RefloatConfigBytes
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
 import expo.modules.vescapecore.config.RefloatConfigSchema
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
 import app.vescape.core.protocol.BoardTransport

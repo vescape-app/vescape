@@ -1,8 +1,5 @@
-package expo.modules.vescapecore.connection
+package app.vescape.core.connection
 
-import app.vescape.core.connection.DETECT_CAN_PING_TIMEOUT_MS
-import app.vescape.core.connection.DETECT_PROBE_TIMEOUT_MS
-import app.vescape.core.connection.TransportDetection
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_BMS_GET_VALUES
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
@@ -11,25 +8,19 @@ import app.vescape.core.protocol.COMM_FW_VERSION
 import app.vescape.core.protocol.COMM_PING_CAN
 import app.vescape.core.protocol.REFLOAT_GET_ALLDATA
 import app.vescape.core.protocol.REFLOAT_MAGIC
-import expo.modules.vescapecore.config.RefloatConfigProtocol
-import expo.modules.vescapecore.config.RefloatConfigProtocolResult
-import expo.modules.vescapecore.protocol.SessionTransport
-import expo.modules.vescapecore.virtualboard.VirtualBoardLink
-import expo.modules.vescapecore.protocol.VescGattListener
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
 import app.vescape.core.protocol.VescPacketReassembler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 import app.vescape.core.protocol.parseBmsValues
 import app.vescape.core.protocol.parseFwVersion
 import app.vescape.core.protocol.parseRefloatGetAllData
 
-import android.annotation.SuppressLint
-import android.os.Handler
-import android.util.Log
-
-private const val DETECT_TAG = "VescDetect"
 private const val DETECT_CONNECT_TIMEOUT_MS = 8_000L
 private const val DETECT_FW_DELAY_MS = 300L
 private const val DETECT_PING_DELAY_MS = 600L
-private const val DETECT_GATT_RELEASE_DELAY_MS = 600L
+private const val DETECT_TRANSPORT_RELEASE_DELAY_MS = 600L
 
 private const val DETECT_PROBE_BMS_DELAY_MS = 300L
 private const val DETECT_PROBE_FW_DELAY_MS = 600L
@@ -39,25 +30,24 @@ private const val DETECT_CONNECT_RETRY_BACKOFF_MS = 400L
 private const val DETECT_CONNECT_MAX_ATTEMPTS = 3
 
 /**
- * @parity /modules/vescape-core/ios/connection/BoardTransportDetector.swift
+ * @parity /modules/vescape-core/core/swift/connection/BoardTransportDetector.swift
  */
-@SuppressLint("MissingPermission")
-internal class BoardTransportDetector(
-  private val handler: Handler,
+class BoardTransportDetector(
+  private val scheduler: Scheduler,
   private val probeId: String,
   private val deviceId: String,
-  openTransport: (VescGattListener) -> SessionTransport,
+  openTransport: (SessionTransportListener) -> SessionTransport,
   private val recordDiagnostic: (String, Map<String, Any?>) -> Unit,
   private val onProgress: (Map<String, Any?>) -> Unit,
   private val onComplete: (TransportDetection.Result) -> Unit,
   private val onError: (String, String) -> Unit,
   private val nowMs: () -> Long = { System.currentTimeMillis() },
-) : VescGattListener {
+) : SessionTransportListener {
 
   private enum class Phase { Connecting, Pinging, Probing }
 
   private val reassembler = VescPacketReassembler()
-  private val gatt: SessionTransport = openTransport(this)
+  private val sessionTransport: SessionTransport = openTransport(this)
 
   private val responders = linkedSetOf<Int>()
   private val probeQueue = ArrayDeque<BoardTransport>()
@@ -70,21 +60,20 @@ internal class BoardTransportDetector(
   private var currentRefloatBaseVersion: String? = null
   private var connectAttempts = 0
   private var phase = Phase.Connecting
-  private var stepTimeout: Runnable? = null
+  private var stepTimeout: Cancellable? = null
   private var finished = false
   private var startMs = 0L
 
   private fun elapsed(): Long = nowMs() - startMs
 
   /**
-   * @parity /modules/vescape-core/ios/connection/BoardTransportDetector.swift `emitProgress`
+   * @parity /modules/vescape-core/core/swift/connection/BoardTransportDetector.swift `emitProgress`
    * @parity /modules/vescape-core/src/index.ts `BoardProbeStep`
    */
   private fun emitProgress(step: String, transport: BoardTransport? = null, withCanIds: Boolean = false) {
     val payload = mutableMapOf<String, Any?>("probeId" to probeId, "step" to step, "elapsedMs" to elapsed())
     if (transport != null) payload["transport"] = BoardTransport.toBridge(transport)
     if (withCanIds) payload["canIds"] = responders.toList()
-    Log.d(DETECT_TAG, "progress step=$step transport=$transport canIds=$responders elapsed=${elapsed()}ms")
     recordProbeDiagnostic(
       "board_probe_progress",
       mapOf(
@@ -125,97 +114,86 @@ internal class BoardTransportDetector(
     connectAttempts++
     emitProgress("connecting")
     val delay = if (initial) DETECT_CONNECT_SETTLE_MS else DETECT_CONNECT_RETRY_BACKOFF_MS
-    handler.postDelayed({
+    scheduler.postDelayed(delay) {
       if (finished) return@postDelayed
-      gatt.clear(markIntentional = true)
-      gatt.connect(deviceId)
+      sessionTransport.disconnect(intentional = true)
+      sessionTransport.connect(deviceId)
       armStep(DETECT_CONNECT_TIMEOUT_MS) {
         fail("PROBE_CONNECT_TIMEOUT", "Probe could not connect to the board")
       }
-    }, delay)
-  }
-
-  override fun onGattConnected() {
-    handler.post {
-      if (finished) return@post
-      recordDiagnostic(
-        "board_probe_ble_connected",
-        mapOf("message" to "BLE connected", "probe_id" to probeId, "ble_id" to deviceId, "elapsed_ms" to elapsed()),
-      )
     }
   }
 
-  override fun onGattSubscribing() {
-    handler.post {
-      if (finished || phase != Phase.Connecting) return@post
-      emitProgress("handshake")
-    }
+  override fun onTransportConnected() {
+    if (finished) return
+    recordDiagnostic(
+      "board_probe_ble_connected",
+      mapOf("message" to "BLE connected", "probe_id" to probeId, "ble_id" to deviceId, "elapsed_ms" to elapsed()),
+    )
   }
 
-  override fun onGattReady() {
-    handler.post {
-      if (finished || phase != Phase.Connecting) return@post
-      cancelStep()
-      recordDiagnostic(
-        "board_probe_service_ready",
-        mapOf("message" to "VESC service ready", "probe_id" to probeId, "elapsed_ms" to elapsed()),
-      )
-      emitProgress("pinging")
-      phase = Phase.Pinging
-      handler.postDelayed({ if (!finished) gatt.sendPayload(byteArrayOf(COMM_FW_VERSION.toByte())) }, DETECT_FW_DELAY_MS)
-      handler.postDelayed({ if (!finished) gatt.sendPayload(byteArrayOf(COMM_PING_CAN.toByte())) }, DETECT_PING_DELAY_MS)
-      armStep(DETECT_CAN_PING_TIMEOUT_MS) { beginProbing() }
-    }
+  override fun onTransportSubscribing() {
+    if (finished || phase != Phase.Connecting) return
+    emitProgress("handshake")
   }
 
-  override fun onGattDisconnected(status: Int, intentional: Boolean) {
-    handler.post {
-      if (finished || intentional) return@post
-      if (phase == Phase.Connecting) {
-        if (connectAttempts < DETECT_CONNECT_MAX_ATTEMPTS) {
-          cancelStep()
-          recordDiagnostic(
-            "board_probe_connect_retry",
-            mapOf(
-              "message" to "Connect attempt failed, retrying",
-              "probe_id" to probeId,
-              "status" to status,
-              "attempt" to connectAttempts,
-              "elapsed_ms" to elapsed(),
-            ),
-          )
-          attemptConnect(initial = false)
-          return@post
-        }
-        fail("PROBE_DISCONNECTED", "Board disconnected during probe (status=$status)")
-      } else {
-        Log.w(DETECT_TAG, "disconnected mid-detection status=$status phase=$phase")
-        recordProbeDiagnostic(
-          "board_probe_disconnected_mid_detection",
+  override fun onTransportReady() {
+    if (finished || phase != Phase.Connecting) return
+    cancelStep()
+    recordDiagnostic(
+      "board_probe_service_ready",
+      mapOf("message" to "VESC service ready", "probe_id" to probeId, "elapsed_ms" to elapsed()),
+    )
+    emitProgress("pinging")
+    phase = Phase.Pinging
+    scheduler.postDelayed(DETECT_FW_DELAY_MS) { if (!finished) sessionTransport.sendPayload(byteArrayOf(COMM_FW_VERSION.toByte())) }
+    scheduler.postDelayed(DETECT_PING_DELAY_MS) { if (!finished) sessionTransport.sendPayload(byteArrayOf(COMM_PING_CAN.toByte())) }
+    armStep(DETECT_CAN_PING_TIMEOUT_MS) { beginProbing() }
+  }
+
+  override fun onTransportDisconnected(intentional: Boolean, status: Int?, message: String?) {
+    if (finished || intentional) return
+    if (phase == Phase.Connecting) {
+      if (connectAttempts < DETECT_CONNECT_MAX_ATTEMPTS) {
+        cancelStep()
+        recordDiagnostic(
+          "board_probe_connect_retry",
           mapOf(
-            "message" to "Board Probe disconnected mid-detection",
+            "message" to "Connect attempt failed, retrying",
+            "probe_id" to probeId,
             "status" to status,
-            "current_transport" to BoardTransport.toBridge(current),
-            "current_confirmed" to currentConfirmed,
-            "current_has_bms" to currentHasBms,
-            "confirmed_count" to observations.count { it.confirmed },
+            "attempt" to connectAttempts,
+            "elapsed_ms" to elapsed(),
           ),
         )
-        finalizeCurrentObservation()
-        finishResolved()
+        attemptConnect(initial = false)
+        return
       }
+      fail("PROBE_DISCONNECTED", "Board disconnected during probe (status=$status)")
+    } else {
+      recordProbeDiagnostic(
+        "board_probe_disconnected_mid_detection",
+        mapOf(
+          "message" to "Board Probe disconnected mid-detection",
+          "status" to status,
+          "current_transport" to BoardTransport.toBridge(current),
+          "current_confirmed" to currentConfirmed,
+          "current_has_bms" to currentHasBms,
+          "confirmed_count" to observations.count { it.confirmed },
+        ),
+      )
+      finalizeCurrentObservation()
+      finishResolved()
     }
   }
 
-  override fun onGattFailure(code: String, message: String) {
-    handler.post { if (!finished) fail(code, message) }
+  override fun onTransportFailure(code: String, message: String) {
+    if (!finished) fail(code, message)
   }
 
-  override fun onGattFrameChunk(chunk: ByteArray) {
-    handler.post {
-      if (finished) return@post
-      for (payload in reassembler.feed(chunk)) handlePayload(payload)
-    }
+  override fun onTransportBytes(chunk: ByteArray) {
+    if (finished) return
+    for (payload in reassembler.feed(chunk)) handlePayload(payload)
   }
 
   private fun handlePayload(payload: ByteArray) {
@@ -289,22 +267,22 @@ internal class BoardTransportDetector(
       ),
     )
     sendProbeBurst(transport)
-    handler.postDelayed({ sendProbeBurst(transport) }, DETECT_PROBE_TIMEOUT_MS / 2)
+    scheduler.postDelayed(DETECT_PROBE_TIMEOUT_MS / 2) { sendProbeBurst(transport) }
     armStep(DETECT_PROBE_TIMEOUT_MS) { finalizeProbe() }
   }
 
   private fun sendProbeBurst(transport: BoardTransport) {
     if (finished || current !== transport) return
-    gatt.sendPayload(probePayload(transport))
-    handler.postDelayed({
-      if (!finished && current === transport) gatt.sendPayload(bmsProbePayload(transport))
-    }, DETECT_PROBE_BMS_DELAY_MS)
-    handler.postDelayed({
-      if (!finished && current === transport) gatt.sendPayload(fwVersionPayload(transport))
-    }, DETECT_PROBE_FW_DELAY_MS)
-    handler.postDelayed({
-      if (!finished && current === transport) gatt.sendPayload(RefloatConfigProtocol.buildGetInfo(transport))
-    }, DETECT_PROBE_INFO_DELAY_MS)
+    sessionTransport.sendPayload(probePayload(transport))
+    scheduler.postDelayed(DETECT_PROBE_BMS_DELAY_MS) {
+      if (!finished && current === transport) sessionTransport.sendPayload(bmsProbePayload(transport))
+    }
+    scheduler.postDelayed(DETECT_PROBE_FW_DELAY_MS) {
+      if (!finished && current === transport) sessionTransport.sendPayload(fwVersionPayload(transport))
+    }
+    scheduler.postDelayed(DETECT_PROBE_INFO_DELAY_MS) {
+      if (!finished && current === transport) sessionTransport.sendPayload(RefloatConfigProtocol.buildGetInfo(transport))
+    }
   }
 
   private fun markConfirmed() {
@@ -433,7 +411,7 @@ internal class BoardTransportDetector(
     )
     emitProgress("completed")
     cleanup()
-    completeAfterGattRelease { onComplete(result) }
+    completeAfterTransportRelease { onComplete(result) }
   }
 
   private fun fail(code: String, message: String) {
@@ -444,47 +422,43 @@ internal class BoardTransportDetector(
     )
     emitProgress("failed")
     cleanup()
-    completeAfterGattRelease { onError(code, message) }
+    completeAfterTransportRelease { onError(code, message) }
   }
 
   fun cancel(reason: String = "cancelled") {
-    handler.post {
-      if (finished) return@post
-      recordProbeDiagnostic(
-        "board_probe_cancelled",
-        mapOf(
-          "message" to "Board Probe cancelled",
-          "reason" to reason,
-        ),
-      )
-      cleanup()
-    }
+    if (finished) return
+    recordProbeDiagnostic(
+      "board_probe_cancelled",
+      mapOf(
+        "message" to "Board Probe cancelled",
+        "reason" to reason,
+      ),
+    )
+    cleanup()
   }
 
   private fun cleanup() {
     finished = true
     cancelStep()
-    gatt.clear()
-    (gatt as? VirtualBoardLink)?.close()
+    sessionTransport.disconnect()
+    sessionTransport.close()
   }
 
   private fun armStep(delayMs: Long, action: () -> Unit) {
     cancelStep()
-    val runnable = Runnable {
+    stepTimeout = scheduler.postDelayed(delayMs) {
       stepTimeout = null
       if (!finished) action()
     }
-    stepTimeout = runnable
-    handler.postDelayed(runnable, delayMs)
   }
 
   private fun cancelStep() {
-    stepTimeout?.let { handler.removeCallbacks(it) }
+    stepTimeout?.cancel()
     stepTimeout = null
   }
 
-  private fun completeAfterGattRelease(action: () -> Unit) {
-    handler.postDelayed(action, DETECT_GATT_RELEASE_DELAY_MS)
+  private fun completeAfterTransportRelease(action: () -> Unit) {
+    scheduler.postDelayed(DETECT_TRANSPORT_RELEASE_DELAY_MS, action)
   }
 
   private fun probePayload(transport: BoardTransport): ByteArray = when (transport) {

@@ -11,7 +11,7 @@ import expo.modules.vescapecore.config.McconfDecodeResult
 import expo.modules.vescapecore.config.McconfDecoder
 import expo.modules.vescapecore.config.RefloatConfigEncoder
 import expo.modules.vescapecore.config.RefloatConfigFieldDecoder
-import expo.modules.vescapecore.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocol
 import expo.modules.vescapecore.config.RefloatConfigSchema
 import expo.modules.vescapecore.config.RefloatConfigWriteVerification
 import expo.modules.vescapecore.config.RefloatConfigWriteVerifier

@@ -86,8 +86,8 @@ import app.vescape.core.protocol.REFLOAT_GET_INFO
 import app.vescape.core.protocol.REFLOAT_MAGIC
 import expo.modules.vescapecore.reconnect.ReconnectBlePort
 import expo.modules.vescapecore.reconnect.ReconnectBleScanner
-import expo.modules.vescapecore.config.RefloatConfigProtocol
-import expo.modules.vescapecore.config.RefloatConfigProtocolResult
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
 import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.BoardMoveController
@@ -100,9 +100,9 @@ import expo.modules.vescapecore.service.virtualBoardId
 import app.vescape.core.connection.TELEMETRY_STALE_MS
 import expo.modules.vescapecore.TargetPoint
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
-import expo.modules.vescapecore.protocol.SessionTransport
+import app.vescape.core.connection.SessionTransport
 import expo.modules.vescapecore.protocol.VescGattClient
-import expo.modules.vescapecore.protocol.VescGattListener
+import app.vescape.core.connection.SessionTransportListener
 import expo.modules.vescapecore.replay.ReplayEvent
 import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.replay.SimulatedBoard
@@ -610,7 +610,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             connectionCoordinator.clearPending()
             cancelBoardReadyTimeout()
             stopPolling()
-            transport.clear(markIntentional = false)
+            transport.disconnect(intentional = false)
             packetReassembler.reset()
             bmsSeriesRing.clear()
             telemetryPipeline.clearLiveTelemetry()
@@ -1343,8 +1343,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
 
-    private val gattListener = object : VescGattListener {
-        override fun onGattConnected() {
+    private val gattListener = object : SessionTransportListener {
+        override fun onTransportConnected() {
             Log.d(VESC_SESSION_TAG, "connect phase: gatt connected")
             recordLocalDiagnostic(
                 "gatt_connected",
@@ -1358,7 +1358,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
         }
 
-        override fun onGattSubscribing() {
+        override fun onTransportSubscribing() {
             Log.d(VESC_SESSION_TAG, "connect phase: subscribing")
             recordLocalDiagnostic(
                 "gatt_subscribing",
@@ -1369,11 +1369,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
             setStatus(BoardPhase.Subscribing)
         }
 
-        override fun onGattDisconnected(status: Int, intentional: Boolean) {
+        override fun onTransportDisconnected(intentional: Boolean, status: Int?, message: String?) {
             val wasConnecting = connectionCoordinator.pendingConnect
             Log.w(
                 VESC_SESSION_TAG,
-                "gatt disconnected status=$status intentional=$intentional wasConnecting=${wasConnecting != null} boardStatus=$boardStatus",
+                "transport disconnected status=$status message=$message intentional=$intentional wasConnecting=${wasConnecting != null} boardStatus=$boardStatus",
             )
             connectionCoordinator.cancelConnectTimeout()
             stopPolling()
@@ -1429,7 +1429,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
         }
 
-        override fun onGattReady() {
+        override fun onTransportReady() {
             Log.d(VESC_SESSION_TAG, "connect phase: gatt ready")
             recordLocalDiagnostic(
                 "gatt_ready",
@@ -1440,12 +1440,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
             resolveBleConnect()
         }
 
-        override fun onGattFailure(code: String, message: String) {
+        override fun onTransportFailure(code: String, message: String) {
             Log.w(VESC_SESSION_TAG, "gatt failure code=$code message=$message boardStatus=$boardStatus")
             if (code == VirtualBoardError.GONE) failSessionTerminal(code, message) else failPendingConnect(code, message)
         }
 
-        override fun onGattFrameChunk(chunk: ByteArray) {
+        override fun onTransportBytes(chunk: ByteArray) {
             handleFrameChunk(chunk)
         }
     }
@@ -2617,7 +2617,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         reconnectScheduler.cancelAndReset()
         cancelBoardReadyTimeout()
         stopPolling()
-        transport.clear(markIntentional = true)
+        transport.disconnect(intentional = true)
         simulatedBoard = null
         virtualBoard?.close()
         virtualBoard = null
@@ -2749,7 +2749,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         connectionCoordinator.clearPending()
         cancelBoardReadyTimeout()
         stopPolling()
-        transport.clear(markIntentional = true)
+        transport.disconnect(intentional = true)
         updateBoardLink { it.failed() }
         resetBoardLinkCues()
         setError(message)

@@ -102,19 +102,19 @@ internal struct ReplaySpec {
 /// `onTelemetryStaleFired`) are ported. iOS has no distinct `Stale` phase: a stale trip routes
 /// straight into the shared reconnect path (`.reconnecting`), where Android first transitions
 /// through `BoardPhase.Stale`.
-internal final class BoardSessionController: VescGattListener {
+internal final class BoardSessionController: SessionTransportListener, BleScanListener {
   static let shared = BoardSessionController()
 
   var emit: ((String, [String: Any?]) -> Void)?
   var onStateChanged: (() -> Void)?
 
-  private let makeGatt: (VescGattListener, Scheduler) -> VescGattClient
+  private let makeGatt: (SessionTransportListener & BleScanListener, Scheduler) -> VescGattClient
   private lazy var gatt = makeGatt(self, scheduler)
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `transport`
   private var simulatedBoard: SimulatedBoard?
-  private let suppliedTransport: SessionTransport?
+  private let suppliedTransport: (SessionTransport & ReconnectScanning)?
   private var virtualBoard: VirtualBoardLink?
-  private var transport: SessionTransport { simulatedBoard ?? virtualBoard ?? suppliedTransport ?? gatt }
+  private var transport: SessionTransport & ReconnectScanning { simulatedBoard ?? virtualBoard ?? suppliedTransport ?? gatt }
   private var devBoardActive: Bool { simulatedBoard != nil || virtualBoard != nil }
   var replayPlayback: SimulatedBoard? { simulatedBoard }
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `remoteTiltController`
@@ -352,9 +352,9 @@ internal final class BoardSessionController: VescGattListener {
   init(
     appData: AppDataRepository = .shared,
     scheduler: Scheduler = MainQueueScheduler(),
-    transport: SessionTransport? = nil,
-    makeGatt: @escaping (VescGattListener, Scheduler) -> VescGattClient = {
-      VescGattClient(listener: $0, restoreIdentifier: VescGattClient.sessionRestoreIdentifier, scheduler: $1)
+    transport: (SessionTransport & ReconnectScanning)? = nil,
+    makeGatt: @escaping (SessionTransportListener & BleScanListener, Scheduler) -> VescGattClient = {
+      VescGattClient(listener: $0, scanListener: $0, restoreIdentifier: VescGattClient.sessionRestoreIdentifier, scheduler: $1)
     }
   ) {
     self.appData = appData
@@ -467,7 +467,7 @@ internal final class BoardSessionController: VescGattListener {
       return
     }
     armConnectTimeout()
-    transport.connect(peripheralId: config.bleId)
+    transport.connect(deviceId: config.bleId)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startDebugReplay`
@@ -1376,7 +1376,7 @@ internal final class BoardSessionController: VescGattListener {
         message: "Board Session resumed without a restored peripheral",
         extra: ["recording_active": marker.recordingActive]
       )
-      transport.connect(peripheralId: config.bleId)
+      transport.connect(deviceId: config.bleId)
     }
     clearPendingResume()
   }
@@ -1778,13 +1778,13 @@ internal final class BoardSessionController: VescGattListener {
       ) { [weak self] session in
         guard let self else { return }
         self.failureRetry = nil
-        self.transport.connect(peripheralId: config.bleId)
+        self.transport.connect(deviceId: config.bleId)
         self.scheduleRescanCycle(session: session)
       }
       return
     }
     if restartTransport {
-      transport.connect(peripheralId: config.bleId)
+      transport.connect(deviceId: config.bleId)
     } else {
       transport.reconnect()
     }
@@ -1882,7 +1882,7 @@ internal final class BoardSessionController: VescGattListener {
     onStateChanged?()
   }
 
-  func onGattConnected() {
+  func onTransportConnected() {
     guard session != nil else { return }
     stopReconnect()
     recordConnectionDiagnostic("gatt_connected", operation: "connect", message: "GATT connected")
@@ -1890,12 +1890,12 @@ internal final class BoardSessionController: VescGattListener {
     armConnectTimeout(timeoutSeconds: Double(gattHandshakeDeadline.timeoutMs) / 1000)
   }
 
-  func onGattSubscribing() {
+  func onTransportSubscribing() {
     guard session != nil else { return }
     setPhase(.subscribing)
   }
 
-  func onGattReady() {
+  func onTransportReady() {
     guard let session else { return }
     connectTimeout?.cancel()
     connectTimeout = nil
@@ -1906,7 +1906,7 @@ internal final class BoardSessionController: VescGattListener {
     startPolling(session: session)
   }
 
-  func onGattFailure(code: String, message: String) {
+  func onTransportFailure(code: String, message: String) {
     guard session != nil else { return }
     guard code != "INVALID_DEVICE", code != VirtualBoardError.gone else {
       fail(code: code, message: message)
@@ -1926,13 +1926,13 @@ internal final class BoardSessionController: VescGattListener {
     )
   }
 
-  func onGattDisconnected(intentional: Bool, message: String) {
+  func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) {
     if intentional { return }
     guard session != nil else { return }
     beginReconnect()
   }
 
-  func onGattFrameChunk(_ chunk: [UInt8]) {
+  func onTransportBytes(_ chunk: [UInt8]) {
     guard session != nil else { return }
     recordingCoordinator.recordChunk(direction: "rx", bytes: chunk)
     for payload in reassembler.feed(chunk) {

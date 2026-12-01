@@ -1,5 +1,8 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.RefloatConfigBytes
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
 import app.vescape.core.protocol.BoardTransport
 
 internal const val CONFIG_CHUNK_LENGTH = 384

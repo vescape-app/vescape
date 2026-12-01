@@ -36,7 +36,7 @@ import expo.modules.vescapecore.auth.NativeAuthCoordinator
 import expo.modules.vescapecore.service.BoardProbeAutoStartGate
 import expo.modules.vescapecore.connection.readPhoneBattery
 import app.vescape.core.protocol.BoardTransport
-import expo.modules.vescapecore.connection.BoardTransportDetector
+import app.vescape.core.connection.BoardTransportDetector
 import expo.modules.vescapecore.service.CompanionPresence
 import expo.modules.vescapecore.service.CompanionRestartGate
 import expo.modules.vescapecore.service.CoreForegroundService
@@ -51,9 +51,10 @@ import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualHubDevice
 import expo.modules.vescapecore.virtualboard.VirtualHubScan
 import expo.modules.vescapecore.protocol.NUS_SERVICE_UUID
-import expo.modules.vescapecore.protocol.SessionTransport
+import app.vescape.core.connection.SessionTransport
+import expo.modules.vescapecore.runtime.HandlerScheduler
 import expo.modules.vescapecore.protocol.VescGattClient
-import expo.modules.vescapecore.protocol.VescGattListener
+import app.vescape.core.connection.SessionTransportListener
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
@@ -2255,13 +2256,13 @@ class VescapeCoreModule : Module() {
       activeProbe = active
       mainHandler.post {
         if (activeProbe !== active) return@post
-        val openTransport: (VescGattListener) -> SessionTransport = if (virtual) {
+        val openTransport: (SessionTransportListener) -> SessionTransport = if (virtual) {
           { listener -> checkNotNull(VirtualBoards.create(appCtx, bleId, mainHandler, listener, { it() }, {})) }
         } else {
           { listener -> VescGattClient(appCtx, mainHandler, { null }, listener) }
         }
         val detector = BoardTransportDetector(
-          handler = mainHandler,
+          scheduler = HandlerScheduler(mainHandler),
           probeId = probeId,
           deviceId = bleId,
           openTransport = openTransport,
@@ -2303,7 +2304,7 @@ class VescapeCoreModule : Module() {
     val active = activeProbe ?: return
     if (probeId != null && active.id != probeId) return
     activeProbe = null
-    active.detector?.cancel(reason)
+    active.detector?.let { detector -> mainHandler.post { detector.cancel(reason) } }
     active.result.completeExceptionally(IllegalStateException("PROBE_CANCELLED: Board Probe cancelled"))
   }
 

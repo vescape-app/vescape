@@ -11,8 +11,8 @@ import app.vescape.core.protocol.REFLOAT_GET_ALLDATA
 import app.vescape.core.protocol.REFLOAT_GET_INFO
 import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL
 import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL_LEGACY
-import expo.modules.vescapecore.protocol.SessionTransport
-import expo.modules.vescapecore.protocol.VescGattListener
+import app.vescape.core.connection.SessionTransport
+import app.vescape.core.connection.SessionTransportListener
 import app.vescape.core.protocol.VescPacketCodec
 import expo.modules.vescapecore.reconnect.ReconnectBlePort
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
@@ -50,7 +50,7 @@ internal class SimulatedBoard(
     private val recording: ReplayRecording,
     warmupMs: Long,
     loop: Boolean,
-    private val listener: VescGattListener,
+    private val listener: SessionTransportListener,
     private val dispatchListener: ((() -> Unit) -> Unit),
     private val onLocation: (ReplayLocation) -> Unit,
     private val onEnded: () -> Unit,
@@ -110,7 +110,7 @@ internal class SimulatedBoard(
         }
     }
 
-    override fun sendPayload(payload: ByteArray): Boolean {
+    override fun sendPayload(payload: ByteArray, tag: String?): Boolean {
         if (!linked) return false
         val request = ReplayRecording.unwrapCan(payload) ?: return true
         onLink { answer(request)?.let(::reply) }
@@ -119,7 +119,7 @@ internal class SimulatedBoard(
 
     override fun sendRemoteInput(payload: ByteArray, urgent: Boolean): Boolean = linked
 
-    override fun clear(markIntentional: Boolean) {
+    override fun disconnect(intentional: Boolean) {
         onHandler { unlink() }
     }
 
@@ -158,16 +158,16 @@ internal class SimulatedBoard(
             if (!linked) return@onHandler
             unlink()
             Log.d(VESC_SESSION_TAG, "replay link dropped recording=${recording.name} positionMs=$positionMs")
-            dispatch { onGattDisconnected(DROPPED_LINK_STATUS, intentional = false) }
+            dispatch { onTransportDisconnected(intentional = false, status = DROPPED_LINK_STATUS, message = null) }
         }
     }
 
     private fun establish() {
         linked = true
         Log.d(VESC_SESSION_TAG, "replay connect recording=${recording.name} positionMs=$positionMs")
-        dispatch { onGattConnected() }
-        dispatch { onGattSubscribing() }
-        dispatch { onGattReady() }
+        dispatch { onTransportConnected() }
+        dispatch { onTransportSubscribing() }
+        dispatch { onTransportReady() }
         resumeTimeline()
         Log.d(VESC_SESSION_TAG, "replay playback started recording=${recording.name} wallMs=$originMs")
     }
@@ -188,7 +188,7 @@ internal class SimulatedBoard(
         handler.post { if (link == queuedOn) block() }
     }
 
-    private fun dispatch(call: VescGattListener.() -> Unit) {
+    private fun dispatch(call: SessionTransportListener.() -> Unit) {
         val queuedOn = link
         dispatchListener { if (link == queuedOn) listener.call() }
     }
@@ -254,7 +254,7 @@ internal class SimulatedBoard(
 
     private fun reply(payload: ByteArray) {
         val frame = VescPacketCodec.encode(payload)
-        dispatch { onGattFrameChunk(frame) }
+        dispatch { onTransportBytes(frame) }
     }
 
     private fun answer(request: ByteArray): ByteArray? {

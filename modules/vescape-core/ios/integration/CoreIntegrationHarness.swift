@@ -168,7 +168,7 @@ final class SessionEvents {
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationHarness.kt `CoreSession`
 @MainActor
 final class CoreSession {
-  let controller = BoardSessionController(appData: .shared, makeGatt: { VescGattClient(listener: $0, scheduler: $1) })
+  let controller = BoardSessionController(appData: .shared, makeGatt: { VescGattClient(listener: $0, scanListener: $0, scheduler: $1) })
   let events = SessionEvents()
 
   init() {

@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.RefloatConfigBytes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

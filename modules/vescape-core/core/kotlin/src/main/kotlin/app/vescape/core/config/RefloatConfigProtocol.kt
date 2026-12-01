@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.config
+package app.vescape.core.config
 
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
@@ -13,30 +13,30 @@ import app.vescape.core.protocol.REFLOAT_MAGIC
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-// @parity /modules/vescape-core/ios/config/RefloatConfigProtocol.swift
-internal data class RefloatConfigXmlChunk(
+// @parity /modules/vescape-core/core/swift/config/RefloatConfigProtocol.swift
+data class RefloatConfigXmlChunk(
   val confInd: Int,
   val totalLength: Int,
   val offset: Int,
   val chunk: ByteArray,
 )
 
-internal data class RefloatConfigBytes(
+data class RefloatConfigBytes(
   val confInd: Int,
   val packageSignature: Long,
   val config: ByteArray,
 )
 
-internal data class RefloatPackageInfo(
+data class RefloatPackageInfo(
   val version: String,
 )
 
-internal sealed class RefloatConfigProtocolResult<out T> {
+sealed class RefloatConfigProtocolResult<out T> {
   data class Success<T>(val value: T) : RefloatConfigProtocolResult<T>()
   data class Failure(val message: String) : RefloatConfigProtocolResult<Nothing>()
 }
 
-internal object RefloatConfigProtocol {
+object RefloatConfigProtocol {
   private val baseVersionPattern = Regex("""\b(\d+\.\d+(?:\.\d+)?)\b""")
 
   fun normalizeBaseVersion(version: String?): String? =

@@ -2,13 +2,14 @@ package expo.modules.vescapecore.integration
 
 import android.content.Context
 import android.os.Handler
+import expo.modules.vescapecore.runtime.HandlerScheduler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.connection.BoardSessionController
 import app.vescape.core.protocol.BoardTransport
-import expo.modules.vescapecore.connection.BoardTransportDetector
+import app.vescape.core.connection.BoardTransportDetector
 import app.vescape.core.connection.TransportDetection
 import expo.modules.vescapecore.connection.buildSessionConfig
 import app.vescape.core.runtime.LinkIdentity
@@ -326,7 +327,7 @@ internal object CoreIntegration {
         val handler = Handler(Looper.getMainLooper())
         var outcome: Result<TransportDetection.Result>? = null
         val detector = BoardTransportDetector(
-            handler = handler,
+            scheduler = HandlerScheduler(handler),
             probeId = "core-it-probe-${UUID.randomUUID()}",
             deviceId = bleId,
             openTransport = { listener ->

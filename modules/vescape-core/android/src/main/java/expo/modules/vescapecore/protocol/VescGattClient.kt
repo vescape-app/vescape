@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.protocol
 
+import app.vescape.core.connection.SessionTransport
+import app.vescape.core.connection.SessionTransportListener
 import app.vescape.core.protocol.VescPacketCodec
 import expo.modules.vescapecore.recording.SessionRecorder
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
@@ -25,35 +27,14 @@ private val NUS_TX_UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 private val NUS_RX_UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
 private val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
-internal interface VescGattListener {
-    fun onGattConnected()
-    fun onGattSubscribing()
-    fun onGattDisconnected(status: Int, intentional: Boolean)
-    fun onGattReady()
-    fun onGattFailure(code: String, message: String)
-    fun onGattFrameChunk(chunk: ByteArray)
-}
-
-/**
- * @parity /modules/vescape-core/ios/protocol/VescGattClient.swift `SessionTransport`
- */
-internal interface SessionTransport {
-    fun connect(deviceId: String)
-    fun sendPayload(payload: ByteArray): Boolean
-    fun sendPayload(payload: ByteArray, tag: String?): Boolean = sendPayload(payload)
-    fun cancelQueuedPayloads(tag: String) {}
-    fun sendRemoteInput(payload: ByteArray, urgent: Boolean = false): Boolean
-    fun clear(markIntentional: Boolean = true)
-}
-
 // @parity /modules/vescape-core/ios/protocol/VescGattClient.swift
 @SuppressLint("MissingPermission")
 internal class VescGattClient(
     private val context: Context,
     private val handler: Handler,
     private val recorder: () -> SessionRecorder?,
-    private val listener: VescGattListener,
-    private val dispatchListener: ((() -> Unit) -> Unit) = { it() },
+    private val listener: SessionTransportListener,
+    private val dispatchListener: ((() -> Unit) -> Unit) = { handler.post(it) },
 ) : SessionTransport {
     private var gatt: BluetoothGatt? = null
     private var txChar: BluetoothGattCharacteristic? = null
@@ -68,12 +49,10 @@ internal class VescGattClient(
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
         val device = adapter.getRemoteDevice(deviceId)
         Log.d(VESC_SESSION_TAG, "gatt connect request device=${device.address}")
-        if (gatt != null) clear(markIntentional = true)
+        if (gatt != null) disconnect(intentional = true)
         intentionalDisconnect = false
         gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE)
     }
-
-    override fun sendPayload(payload: ByteArray): Boolean = sendPayload(payload, tag = null)
 
     override fun sendPayload(payload: ByteArray, tag: String?): Boolean {
         if (gatt == null || txChar == null) return false
@@ -93,13 +72,13 @@ internal class VescGattClient(
         return true
     }
 
-    override fun clear(markIntentional: Boolean) {
+    override fun disconnect(intentional: Boolean) {
         try {
             cancelCccdTimeout()
             writeRetry?.let { handler.removeCallbacks(it) }
             writeRetry = null
             writeQueue.clear()
-            if (markIntentional && gatt != null) intentionalDisconnect = true
+            if (intentional && gatt != null) intentionalDisconnect = true
             gatt?.disconnect()
             gatt?.close()
         } catch (e: Exception) {
@@ -120,15 +99,15 @@ internal class VescGattClient(
             recorder()?.recordState("gatt:$newState", mapOf("status" to status))
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
-                    dispatchListener { listener.onGattConnected() }
+                    dispatchListener { listener.onTransportConnected() }
                     val requested = gatt.requestMtu(517)
                     Log.d(VESC_SESSION_TAG, "gatt requestMtu requested=$requested")
                 }
                 BluetoothProfile.STATE_DISCONNECTED -> {
                     val wasIntentional = intentionalDisconnect
-                    clear(markIntentional = false)
+                    disconnect(intentional = false)
                     if (wasIntentional) intentionalDisconnect = false
-                    dispatchListener { listener.onGattDisconnected(status, wasIntentional) }
+                    dispatchListener { listener.onTransportDisconnected(intentional = wasIntentional, status = status, message = null) }
                 }
             }
         }
@@ -143,7 +122,7 @@ internal class VescGattClient(
             val discoveryStarted = gatt.discoverServices()
             Log.d(VESC_SESSION_TAG, "gatt discoverServices started=$discoveryStarted")
             if (!discoveryStarted) {
-                dispatchListener { listener.onGattFailure("DISCOVERY_FAILED", "Could not start service discovery") }
+                dispatchListener { listener.onTransportFailure("DISCOVERY_FAILED", "Could not start service discovery") }
             }
         }
 
@@ -151,16 +130,16 @@ internal class VescGattClient(
         override fun onServicesDiscovered(gatt: BluetoothGatt, status: Int) {
             if (gatt !== this@VescGattClient.gatt) return
             Log.d(VESC_SESSION_TAG, "onServicesDiscovered status=$status")
-            dispatchListener { listener.onGattSubscribing() }
+            dispatchListener { listener.onTransportSubscribing() }
             if (status != BluetoothGatt.GATT_SUCCESS) {
-                dispatchListener { listener.onGattFailure("DISCOVERY_FAILED", "Service discovery failed status=$status") }
+                dispatchListener { listener.onTransportFailure("DISCOVERY_FAILED", "Service discovery failed status=$status") }
                 return
             }
             val service = gatt.getService(NUS_SERVICE_UUID)
             val tx = service?.getCharacteristic(NUS_TX_UUID)
             val rx = service?.getCharacteristic(NUS_RX_UUID)
             if (service == null || tx == null || rx == null) {
-                dispatchListener { listener.onGattFailure("NO_CHAR", "NUS service/characteristics not found") }
+                dispatchListener { listener.onTransportFailure("NO_CHAR", "NUS service/characteristics not found") }
                 return
             }
             txChar = tx
@@ -172,7 +151,7 @@ internal class VescGattClient(
 
             val rxCccd = rx.getDescriptor(CCCD_UUID)
             if (rxCccd == null) {
-                dispatchListener { listener.onGattReady() }
+                dispatchListener { listener.onTransportReady() }
                 return
             }
             pendingCccdWrites = 1
@@ -182,7 +161,7 @@ internal class VescGattClient(
 
             cccdTimeout = Runnable {
                 Log.w(VESC_SESSION_TAG, "CCCD ack timeout, resolving connect pending=$pendingCccdWrites")
-                dispatchListener { listener.onGattReady() }
+                dispatchListener { listener.onTransportReady() }
             }
             handler.postDelayed(cccdTimeout!!, 1_000)
         }
@@ -203,7 +182,7 @@ internal class VescGattClient(
                 }
             }
             cancelCccdTimeout()
-            dispatchListener { listener.onGattReady() }
+            dispatchListener { listener.onTransportReady() }
         }
 
         @BinderThread
@@ -233,7 +212,7 @@ internal class VescGattClient(
             if (gatt !== this@VescGattClient.gatt) return
             if (characteristic.uuid == NUS_RX_UUID || characteristic.uuid == NUS_TX_UUID) {
                 val chunk = value.copyOf()
-                dispatchListener { listener.onGattFrameChunk(chunk) }
+                dispatchListener { listener.onTransportBytes(chunk) }
             }
         }
 

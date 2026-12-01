@@ -40,8 +40,8 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testDropThenStalledDiscoveryStartsFreshConnection() {
-    controller.onGattDisconnected(intentional: false, message: "out of range")
-    controller.onGattConnected()
+    controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
+    controller.onTransportConnected()
     scheduler.advance(1_999)
     XCTAssertEqual(radio.connections.count, 1)
     scheduler.advance(1)
@@ -49,9 +49,9 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testDropThenStalledSubscriptionStartsFreshConnection() {
-    controller.onGattDisconnected(intentional: false, message: "out of range")
-    controller.onGattConnected()
-    controller.onGattSubscribing()
+    controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
+    controller.onTransportConnected()
+    controller.onTransportSubscribing()
     scheduler.advance(2_000)
     XCTAssertEqual(radio.connections, [bleId, bleId])
   }
@@ -74,9 +74,9 @@ final class BoardSessionRecoveryTests: XCTestCase {
 
   func testGattFailureRetriesAndCanReachTelemetryAgain() throws {
     ready()
-    controller.onGattDisconnected(intentional: false, message: "out of range")
-    controller.onGattConnected()
-    controller.onGattFailure(code: "DISCOVERY_FAILED", message: "discovery interrupted")
+    controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
+    controller.onTransportConnected()
+    controller.onTransportFailure(code: "DISCOVERY_FAILED", message: "discovery interrupted")
     XCTAssertNotEqual(controller.phase, .error)
     XCTAssertEqual(radio.connections.count, 1)
     scheduler.advance(500)
@@ -87,7 +87,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testConnectFailureRetries() {
-    controller.onGattFailure(code: "CONNECT_FAILED", message: "temporary radio error")
+    controller.onTransportFailure(code: "CONNECT_FAILED", message: "temporary radio error")
     XCTAssertNotEqual(controller.phase, .error)
     scheduler.advance(499)
     XCTAssertEqual(radio.connections.count, 1)
@@ -97,9 +97,9 @@ final class BoardSessionRecoveryTests: XCTestCase {
 
   func testRepeatedGattFailuresBackOffUntilTelemetryAndThenReset() throws {
     for (index, delay) in [500, 1_000, 1_500, 2_000, 2_500, 3_000, 3_500, 4_000, 4_500, 5_000, 5_000].enumerated() {
-      controller.onGattConnected()
-      controller.onGattFailure(code: "NO_CHAR", message: "missing characteristic")
-      controller.onGattFailure(code: "DISCOVERY_FAILED", message: "duplicate callback")
+      controller.onTransportConnected()
+      controller.onTransportFailure(code: "NO_CHAR", message: "missing characteristic")
+      controller.onTransportFailure(code: "DISCOVERY_FAILED", message: "duplicate callback")
       scheduler.advance(Int64(delay - 1))
       XCTAssertEqual(radio.connections.count, index + 1)
       scheduler.advance(1)
@@ -108,7 +108,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
     ready()
     try receiveTelemetry()
     let attempts = radio.connections.count
-    controller.onGattFailure(code: "CONNECT_FAILED", message: "new failure after recovery")
+    controller.onTransportFailure(code: "CONNECT_FAILED", message: "new failure after recovery")
     scheduler.advance(499)
     XCTAssertEqual(radio.connections.count, attempts)
     scheduler.advance(1)
@@ -116,7 +116,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testManualStopCancelsDelayedFailureRetry() {
-    controller.onGattFailure(code: "CONNECT_FAILED", message: "temporary radio error")
+    controller.onTransportFailure(code: "CONNECT_FAILED", message: "temporary radio error")
     XCTAssertEqual(radio.connections.count, 1)
     XCTAssertTrue(controller.stopBoard())
     scheduler.advance(30_000)
@@ -126,8 +126,8 @@ final class BoardSessionRecoveryTests: XCTestCase {
 
   func testRepeatedHandshakeTimeoutsCanStillRecover() throws {
     for (index, deadlineMs) in [2_000, 4_000, 6_000, 6_000].enumerated() {
-      controller.onGattConnected()
-      controller.onGattSubscribing()
+      controller.onTransportConnected()
+      controller.onTransportSubscribing()
       scheduler.advance(Int64(deadlineMs - 1))
       XCTAssertEqual(radio.connections.count, index + 1)
       scheduler.advance(1)
@@ -139,19 +139,19 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testSlowerFallbackSucceedsOnRetryAndTelemetryResetsDeadline() throws {
-    controller.onGattConnected()
+    controller.onTransportConnected()
     scheduler.advance(2_000)
     XCTAssertEqual(radio.connections.count, 2)
-    controller.onGattConnected()
+    controller.onTransportConnected()
     scheduler.advance(1_200)
-    controller.onGattSubscribing()
+    controller.onTransportSubscribing()
     scheduler.advance(1_000)
     XCTAssertEqual(radio.connections.count, 2, "The second deadline must allow the 2.2s fallback")
-    controller.onGattReady()
+    controller.onTransportReady()
     try receiveTelemetry()
     XCTAssertEqual(controller.phase, .connected)
-    controller.onGattDisconnected(intentional: false, message: "out of range")
-    controller.onGattConnected()
+    controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
+    controller.onTransportConnected()
     scheduler.advance(1_999)
     XCTAssertEqual(radio.connections.count, 2)
     scheduler.advance(1)
@@ -159,11 +159,11 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testNewSessionResetsLongerHandshakeDeadline() {
-    controller.onGattConnected()
+    controller.onTransportConnected()
     scheduler.advance(2_000)
     controller.connect(config: config, onSuccess: {}, onError: { _, _ in })
     let attempts = radio.connections.count
-    controller.onGattConnected()
+    controller.onTransportConnected()
     scheduler.advance(1_999)
     XCTAssertEqual(radio.connections.count, attempts)
     scheduler.advance(1)
@@ -172,7 +172,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
 
   func testBluetoothOffSchedulesRecoverableRetry() {
     ready()
-    controller.onGattFailure(code: "BLE_OFF", message: "Bluetooth is off")
+    controller.onTransportFailure(code: "BLE_OFF", message: "Bluetooth is off")
     XCTAssertNotEqual(controller.phase, .error)
     scheduler.advance(500)
     XCTAssertEqual(radio.connections, [bleId, bleId])
@@ -180,29 +180,29 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testManualStopCancelsRecoveryAndLateCallbacks() {
-    controller.onGattDisconnected(intentional: false, message: "out of range")
-    controller.onGattConnected()
-    controller.onGattSubscribing()
+    controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
+    controller.onTransportConnected()
+    controller.onTransportSubscribing()
     XCTAssertTrue(controller.stopBoard())
     let attempts = radio.connections.count
-    controller.onGattReady()
-    controller.onGattFailure(code: "CONNECT_FAILED", message: "late failure")
+    controller.onTransportReady()
+    controller.onTransportFailure(code: "CONNECT_FAILED", message: "late failure")
     scheduler.advance(30_000)
     XCTAssertEqual(controller.phase, .idle)
     XCTAssertEqual(radio.connections.count, attempts)
   }
 
   func testInvalidIdentifierRemainsTerminal() {
-    controller.onGattFailure(code: "INVALID_DEVICE", message: "invalid identifier")
+    controller.onTransportFailure(code: "INVALID_DEVICE", message: "invalid identifier")
     scheduler.advance(30_000)
     XCTAssertEqual(controller.phase, .error)
     XCTAssertEqual(radio.connections.count, 1)
   }
 
   private func ready() {
-    controller.onGattConnected()
-    controller.onGattSubscribing()
-    controller.onGattReady()
+    controller.onTransportConnected()
+    controller.onTransportSubscribing()
+    controller.onTransportReady()
     XCTAssertEqual(controller.phase, .waitingForTelemetry)
   }
 
@@ -212,20 +212,20 @@ final class BoardSessionRecoveryTests: XCTestCase {
       .deletingLastPathComponent().deletingLastPathComponent()
     let jsonl = try String(contentsOf: root.appendingPathComponent("shared/fixtures/replay-thor301.jsonl"), encoding: .utf8)
     for chunk in ReplayChunkDecoder.rxChunks(jsonl) {
-      controller.onGattFrameChunk(chunk.bytes)
+      controller.onTransportBytes(chunk.bytes)
       if controller.phase == .connected { return }
     }
     XCTFail("Recorded board traffic must reach connected")
   }
 }
 
-private final class RecoveryTestTransport: SessionTransport {
+private final class RecoveryTestTransport: SessionTransport, ReconnectScanning {
   var connections: [String] = []
-  func connect(peripheralId: String) { connections.append(peripheralId) }
+  func connect(deviceId: String) { connections.append(deviceId) }
   func disconnect() {}
   func reconnect() {}
   func startReconnectScan() {}
   func stopReconnectScan() {}
-  func sendPayload(_ payload: [UInt8]) -> Bool { true }
+  func sendPayload(_ payload: [UInt8], tag: String?) -> Bool { true }
   func sendRemoteInput(_ payload: [UInt8], urgent: Bool) -> Bool { true }
 }

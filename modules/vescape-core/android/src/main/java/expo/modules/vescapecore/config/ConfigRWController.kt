@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
 import androidx.annotation.MainThread
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.protocol.BoardTransport
