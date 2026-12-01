@@ -109,28 +109,28 @@ class ConnectionLogicTest {
     @Test
     fun `start polling when no pollRunnable and capable`() {
         assertTrue(
-            shouldStartPollingOnReady(BoardTransport.Direct, pollRunnable = null),
+            shouldStartPollingOnReady(BoardTransport.Direct, pollingActive = false),
         )
     }
 
     @Test
     fun `no start polling when already polling`() {
         assertFalse(
-            shouldStartPollingOnReady(BoardTransport.Direct, pollRunnable = Any()),
+            shouldStartPollingOnReady(BoardTransport.Direct, pollingActive = true),
         )
     }
 
     @Test
     fun `no start polling when not capable`() {
         assertFalse(
-            shouldStartPollingOnReady(null, pollRunnable = null),
+            shouldStartPollingOnReady(null, pollingActive = false),
         )
     }
 
     @Test
     fun `start polling on a CAN transport`() {
         assertTrue(
-            shouldStartPollingOnReady(BoardTransport.Can(2), pollRunnable = null),
+            shouldStartPollingOnReady(BoardTransport.Can(2), pollingActive = false),
         )
     }
 

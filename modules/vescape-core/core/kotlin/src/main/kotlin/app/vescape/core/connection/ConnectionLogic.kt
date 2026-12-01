@@ -16,9 +16,9 @@ fun isPollingCapable(transport: BoardTransport?): Boolean = transport != null
 
 fun shouldStartPollingOnReady(
     transport: BoardTransport?,
-    pollRunnable: Any?,
+    pollingActive: Boolean,
 ): Boolean =
-    pollRunnable == null && isPollingCapable(transport)
+    !pollingActive && isPollingCapable(transport)
 
 data class ReportedBoardPhaseInput(
     val rawPhase: BoardPhase,

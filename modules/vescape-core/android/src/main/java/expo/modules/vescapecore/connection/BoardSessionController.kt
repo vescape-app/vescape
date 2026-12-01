@@ -2,7 +2,9 @@ package expo.modules.vescapecore.connection
 
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.connection.GattHandshakeDeadline
-import app.vescape.core.connection.PollingLoop
+import app.vescape.core.connection.BoardSessionEngine
+import app.vescape.core.connection.BoardSessionEngineListener
+import app.vescape.core.connection.BoardSessionSpec
 import app.vescape.core.connection.ReportedBoardPhaseInput
 import app.vescape.core.connection.boardReadyTimeoutMs
 import app.vescape.core.connection.deriveReportedBoardPhase
@@ -31,19 +33,10 @@ import app.vescape.core.protocol.BoardMoveGeneration
 import expo.modules.vescapecore.service.BoardProbeAutoStartGate
 import app.vescape.core.protocol.COMM_BMS_GET_VALUES
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
-import app.vescape.core.protocol.COMM_FORWARD_CAN
-import app.vescape.core.protocol.COMM_FW_VERSION
-import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG
-import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG_XML
 import app.vescape.core.protocol.COMM_GET_MCCONF
-import app.vescape.core.protocol.COMM_GET_VALUES_SETUP_SELECTIVE
-import app.vescape.core.protocol.COMM_PRINT
-import app.vescape.core.protocol.COMM_SET_CUSTOM_CONFIG
 import app.vescape.core.protocol.buildFaultsTerminalCommand
 import app.vescape.core.protocol.buildLightsControlCommand
-import app.vescape.core.protocol.buildOdometerSetupSelectiveCommand
 import app.vescape.core.protocol.lightsCommandChangesBoardConfig
-import app.vescape.core.protocol.parseSetupSelectiveOdometer
 import expo.modules.vescapecore.config.RefloatConfigEncodeException
 import expo.modules.vescapecore.service.CompanionRestartGate
 import expo.modules.vescapecore.config.ConfigConnectionSnapshot
@@ -82,12 +75,8 @@ import expo.modules.vescapecore.config.MotorConfigValues
 import expo.modules.vescapecore.config.McconfDecoder
 import expo.modules.vescapecore.config.PendingConfigRead
 import expo.modules.vescapecore.service.PendingStart
-import app.vescape.core.protocol.REFLOAT_GET_INFO
-import app.vescape.core.protocol.REFLOAT_MAGIC
 import expo.modules.vescapecore.reconnect.ReconnectBlePort
 import expo.modules.vescapecore.reconnect.ReconnectBleScanner
-import app.vescape.core.config.RefloatConfigProtocol
-import app.vescape.core.config.RefloatConfigProtocolResult
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
 import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.BoardMoveController
@@ -110,7 +99,6 @@ import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualBoardLink
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.VescLiveStateSnapshot
-import app.vescape.core.protocol.VescPacketReassembler
 import expo.modules.vescapecore.navigation.NavigationController
 import expo.modules.vescapecore.watch.GeoPoint
 import expo.modules.vescapecore.watch.WatchBoard
@@ -140,8 +128,6 @@ import expo.modules.vescapecore.telemetry.encodeBmsSeriesColumns
 import expo.modules.vescapecore.telemetry.weatherObservationRecorder
 import expo.modules.vescapecore.service.foregroundServiceTypeForConnectedDevicePromotion
 import app.vescape.core.protocol.parseBmsValues
-import app.vescape.core.protocol.parseFwVersion
-import app.vescape.core.protocol.parseLightsControlResponse
 import app.vescape.core.protocol.parseRefloatGetAllData
 import expo.modules.vescapecore.remoteTiltWire
 import expo.modules.vescapecore.warnings.BatteryConfigMismatchDetector
@@ -258,12 +244,29 @@ internal suspend fun reloadGroupRideTarget(
 internal class BoardSessionController(private val service: CoreForegroundService) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scheduler: Scheduler = HandlerScheduler(mainHandler)
-    private val packetReassembler = VescPacketReassembler()
-    private val pollingLoop = PollingLoop(
+    private val engine: BoardSessionEngine = BoardSessionEngine(
         scheduler = scheduler,
-        isCurrentSession = ::isCurrentBoardSession,
-        sendPayloadWithRetry = { payload, session -> sendPayloadWithRetry(payload, session) },
+        listener = object : BoardSessionEngineListener {
+            override fun onRxChunk(chunk: ByteArray) = recordingCoordinator.recordChunk("rx", chunk)
+            override fun onTelemetry(frame: RefloatTelemetry, session: BoardSession) =
+                handleTelemetryFrame(frame.copy(location = locationTracker.latestLocation), session)
+            override fun onFaultFrame(frame: RefloatTelemetry, session: BoardSession) = handleFaultFrame(frame, session)
+            override fun onTelemetryParseFailed(payload: ByteArray) = captureTelemetryParseFailed(payload)
+            override fun onBms(bms: BmsTelemetry) = handleBms(bms)
+            override fun onFirmwareVersion(version: String) {
+                fwVersionString = version
+            }
+            override fun onOdometer(meters: Double) = persistLastOdometer(meters, System.currentTimeMillis())
+            override fun onLinkIntegrityChanged(integrity: LinkIntegrity) = handleLinkIntegrityChanged(integrity)
+            override fun onLightsEcho(lights: BoardLightsState) = onBoardLightsEcho(lights)
+            override fun onConfigPayload(payload: ByteArray) {
+                configController.onPayload(payload, System.currentTimeMillis())
+            }
+            override fun onMcconfPayload(body: ByteArray) = handleMcconfPayload(body)
+            override fun onPrintPayload(body: ByteArray) = handlePrintPayload(body)
+        },
     )
+    private val boardSession: BoardSession? get() = engine.session
     private val idlePauseDetector = IdlePauseDetector()
     private var configuredPollIntervalMs: Long = 0L
     private val connectionCoordinator = ConnectionCoordinator(
@@ -347,8 +350,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     autoReconnectAttempt = reconnectScheduler.currentAttempt,
                     canId = currentCanId,
                     directConnection = currentBoardTransport() == BoardTransport.Direct,
-                    lastSentCommand = lastSentCommand,
-                    lastReceivedCommandByte = lastReceivedCommandByte,
+                    lastSentCommand = engine.lastSentCommand,
+                    lastReceivedCommandByte = engine.lastReceivedCommand,
                     lastTelemetryAt = telemetryPipeline.lastTelemetryAt,
                 )
             },
@@ -451,7 +454,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         if (legacyLightsConfigGate.isEchoPending) boardConfigValues?.demotedToProvisional() else boardConfigValues,
                         telemetry?.let { BoardRideState(it.state, it.switchState, it.lastPacketAt) },
                     )
-                override fun isPollingActive() = pollingLoop.isActive
+                override fun isPollingActive() = engine.isPolling
                 override fun stopPolling() = this@BoardSessionController.stopPolling()
                 override fun startPolling() = this@BoardSessionController.startPolling()
                 override fun sendPayload(payload: ByteArray) = this@BoardSessionController.sendPayload(payload)
@@ -552,7 +555,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         set(value) {
             if (field == value) return
             field = value
-            pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
+            engine.setPollIntervalMs(effectivePollIntervalMs())
             refreshGpsDemand()
         }
 
@@ -611,7 +614,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             cancelBoardReadyTimeout()
             stopPolling()
             transport.disconnect(intentional = false)
-            packetReassembler.reset()
+            engine.resetLink()
             bmsSeriesRing.clear()
             telemetryPipeline.clearLiveTelemetry()
             boardConfigValues = boardConfigValues?.demotedToProvisional()
@@ -627,7 +630,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 recordName = "reconnecting",
                 recordProperties = mapOf("attempt" to nextAttempt, "status" to gattStatus),
             )
-            updateLinkIntegrity(session.restartLinkIntegrityCheck(cfg.linkIdentity(), lastEmittedLinkIntegrity))
+            engine.restartLinkIntegrityCheck()
         }
 
         override fun onScanStart(session: BoardSession) {
@@ -761,8 +764,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var bmsSeriesFocused = false
     private var lastBatteryPersistedAt = 0L
     private var lastOdometerPersistedAt = 0L
-    private var fallbackTotalOdometerM: Double? = null
-    private var lastOdometerFallbackPollAt = 0L
     private var boardStatus: BoardPhase = BoardPhase.Idle
     private var boardError: String? = null
     private var telemetry: RefloatTelemetry? = null
@@ -781,7 +782,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var gpsFirstFixAt: Long? = null
     private var gpsFirstPreciseFixAt: Long? = null
     private var gpsLastFixAt: Long? = null
-    private var isStoppingService = false
+    private var isStoppingService: Boolean
+        get() = engine.halted
+        set(value) {
+            engine.halted = value
+        }
     private var connectionSoundsEnabled = true
     @Volatile
     private var lastAppliedSettings = AppSettings()
@@ -792,11 +797,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var autoCloseEnabled = false
     private var autoCloseDelayMinutes = 15
     private var autoCloseHandle: Cancellable? = null
-    private var lastSentCommand: Int? = null
-    private var lastReceivedCommandByte: Int? = null
-    private var boardSession: BoardSession? = null
-    private var sessionSequence: Long = 0L
-    private val currentSessionId: Long get() = boardSession?.id ?: sessionSequence
+    private val currentSessionId: Long get() = boardSession?.id ?: engine.sessionSequence
     private val bluetoothAdapter: BluetoothAdapter
         get() = (service.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
@@ -1227,9 +1228,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         clearDropoutGrace()
         selectedBoardName = start.boardConfig.deviceName
-        sessionSequence += 1
-        val session = BoardSession(id = sessionSequence)
-        boardSession = session
+        val session = engine.beginSession(
+            BoardSessionSpec(
+                transport = start.boardConfig.transport,
+                hasBms = start.boardConfig.hasBms == true,
+                linkIdentity = start.boardConfig.linkIdentity(),
+            ),
+            transport,
+        )
         boardError = null
         telemetry = null
         latestBatterySoc = null
@@ -1250,7 +1256,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         simulatedBoard?.let { prefillReplayWarmup(it, start.boardConfig.replay?.warmupMs ?: 0L, session) }
         wireFaultCaptures()
         telemetryPipeline.updateCanId(currentCanId)
-        packetReassembler.reset()
         diagnosticsRecorder.resetTelemetryParseFailedCounters()
         connectionCoordinator.reset()
         gattHandshakeDeadline.reset()
@@ -1264,11 +1269,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
             registry.beginSession(it)
             registry.onManualClear = ::onWarningManuallyCleared
         }
-        lastEmittedLinkIntegrity = session.startLinkIntegrityCheck(start.boardConfig.linkIdentity())
         refreshGpsDemand()
         setStatus(BoardPhase.Connecting)
         emitState()
-        updateLinkIntegrity(session.markOutdatedIfIncomplete(start.boardConfig.linkIdentity()))
+        engine.markOutdatedIfIncomplete()
         reassertForeground()
 
         startBleSession(start)
@@ -1445,9 +1449,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             if (code == VirtualBoardError.GONE) failSessionTerminal(code, message) else failPendingConnect(code, message)
         }
 
-        override fun onTransportBytes(chunk: ByteArray) {
-            handleFrameChunk(chunk)
-        }
+        override fun onTransportBytes(chunk: ByteArray) = engine.onTransportBytes(chunk)
     }
 
     @AnyThread
@@ -1473,145 +1475,51 @@ internal class BoardSessionController(private val service: CoreForegroundService
         startPolling()
     }
 
-    private fun handleFrameChunk(chunk: ByteArray) {
-        recordingCoordinator.recordChunk("rx", chunk)
-        for (payload in packetReassembler.feed(chunk)) {
-            handlePayload(payload)
-        }
+    private fun handleFaultFrame(frame: RefloatTelemetry, session: BoardSession) {
+        telemetryPipeline.noteResponse(frame, session)
+        markBoardReady()
+        AccessorySessionManager.setRiding(false)
+        AccessorySessionManager.clearLightTelemetry()
+        onRefloatFaultFrame(frame.faultCode)
     }
 
-    private fun handlePayload(payload: ByteArray) {
-        if (payload.isEmpty()) return
-        lastReceivedCommandByte = payload[0].toInt() and 0xff
-        when (payload[0].toInt() and 0xff) {
-            COMM_FW_VERSION -> handleFwVersionPayload(payload)
-            COMM_BMS_GET_VALUES -> handleBmsPayload(payload)
-            COMM_GET_VALUES_SETUP_SELECTIVE -> handleSetupSelectiveOdometerPayload(payload)
-            COMM_GET_CUSTOM_CONFIG_XML,
-            COMM_GET_CUSTOM_CONFIG,
-            COMM_SET_CUSTOM_CONFIG,
-            -> configController.onPayload(payload, System.currentTimeMillis())
-            COMM_GET_MCCONF -> handleMcconfPayload(payload.copyOfRange(1, payload.size))
-            COMM_PRINT -> handlePrintPayload(payload.copyOfRange(1, payload.size))
-            COMM_FORWARD_CAN -> {
-                if (payload.size >= 3) {
-                    when (payload[2].toInt() and 0xff) {
-                        COMM_BMS_GET_VALUES -> handleBmsPayload(payload.copyOfRange(2, payload.size))
-                        COMM_GET_VALUES_SETUP_SELECTIVE ->
-                            handleSetupSelectiveOdometerPayload(payload.copyOfRange(2, payload.size))
-                        COMM_FW_VERSION -> handleFwVersionPayload(payload.copyOfRange(2, payload.size))
-                        COMM_CUSTOM_APP_DATA -> handleCustomAppPayload(payload)
-                        COMM_GET_CUSTOM_CONFIG_XML,
-                        COMM_GET_CUSTOM_CONFIG,
-                        COMM_SET_CUSTOM_CONFIG,
-                        -> configController.onPayload(payload, System.currentTimeMillis())
-                        COMM_GET_MCCONF -> handleMcconfPayload(payload.copyOfRange(3, payload.size))
-                        COMM_PRINT -> handlePrintPayload(payload.copyOfRange(3, payload.size))
-                    }
-                }
-            }
-            COMM_CUSTOM_APP_DATA -> handleCustomAppPayload(payload)
+    private fun handleTelemetryFrame(frame: RefloatTelemetry, session: BoardSession) {
+        val now = frame.lastPacketAt
+        onRefloatNormalFrame()
+        val processed = telemetryPipeline.process(frame, session) ?: return
+        markBoardReady()
+        telemetry = frame
+        configController.onRideState(BoardRideState(frame.state, frame.switchState, frame.lastPacketAt))
+        val batteryPct = BatterySocEstimator.estimateBatteryPercent(
+            frame.batteryVoltage,
+            batteryConfigCache,
+            frame.batteryCurrent,
+        )
+        val batteryEstimate = batteryPct?.let { socWindow.median(it, now) }
+        val firedAlerts = evaluateAlerts(frame, batteryEstimate)
+        val eventMap = processed.eventMap
+        latestBatterySoc = batteryEstimate
+        persistLastBattery(batteryEstimate, frame.batteryVoltage, now)
+        persistLastOdometer(frame.totalOdometer, now)
+        latestDutyExcluded = (eventMap["metricExclusions"] as? Map<*, *>)?.get(METRIC_MAX_DUTY) == true
+        if (firedAlerts.isNotEmpty()) eventMap["firedAlerts"] = firedAlerts
+        eventMap["generation"] = currentSessionId
+        eventMap["batteryPercent"] = batteryEstimate
+        refreshNotification(telemetry = frame, batteryPercent = batteryEstimate)
+        emitEvent("onLiveTick", buildLiveTick(frame, processed, batteryEstimate, currentSessionId, firedAlerts))
+        liveSeriesEmitter.primeLiveSeriesIfNeeded()
+        updateIdlePause(processed.capture)
+        val engaged = isRefloatEngaged(processed.capture.state)
+        updateBoardLink { it.sample(engaged, SystemClock.elapsedRealtime()) }
+        AccessorySessionManager.setRiding(engaged)
+        AccessorySessionManager.setLightTelemetry(frame.speed, engaged)
+        if (!idlePauseDetector.isPaused) {
+            recordingCoordinator.recordTelemetry(processed.capture)
         }
     }
-
-    private fun handleCustomAppPayload(payload: ByteArray) {
-        if ((payload[0].toInt() and 0xff) == COMM_CUSTOM_APP_DATA &&
-            payload.size >= 3 &&
-            (payload[1].toInt() and 0xff) == REFLOAT_MAGIC &&
-            (payload[2].toInt() and 0xff) == REFLOAT_GET_INFO
-        ) {
-            handleLinkIntegrityRefloat(payload)
-            configController.onPayload(payload, System.currentTimeMillis())
-            return
-        }
-        if (payload.size >= 5 &&
-            (payload[0].toInt() and 0xff) == COMM_FORWARD_CAN &&
-            (payload[2].toInt() and 0xff) == COMM_CUSTOM_APP_DATA &&
-            (payload[3].toInt() and 0xff) == REFLOAT_MAGIC &&
-            (payload[4].toInt() and 0xff) == REFLOAT_GET_INFO
-        ) {
-            handleLinkIntegrityRefloat(payload)
-            configController.onPayload(payload, System.currentTimeMillis())
-            return
-        }
-        parseLightsControlResponse(payload, transport = currentBoardTransport())?.let { lights ->
-            onBoardLightsEcho(lights)
-            return
-        }
-        if ((payload[0].toInt() and 0xff) == COMM_CUSTOM_APP_DATA) {
-            val now = System.currentTimeMillis()
-            val parsed = parseRefloatGetAllData(
-                payload = payload,
-                avgLatency = updateLatency(now),
-                packetAt = now,
-                location = locationTracker.latestLocation,
-                pullRateHz = pollingLoop.measuredRateHz(),
-            ) ?: run {
-                captureTelemetryParseFailed(payload)
-                return
-            }
-            val sessionToken = boardSession ?: return
-            pollingLoop.onResponse()
-            if (parsed.hasFault) {
-                telemetryPipeline.noteResponse(parsed, sessionToken)
-                markBoardReady()
-                startLinkIntegrityProbe(sessionToken)
-                AccessorySessionManager.setRiding(false)
-                AccessorySessionManager.clearLightTelemetry()
-                onRefloatFaultFrame(parsed.faultCode)
-                return
-            }
-            onRefloatNormalFrame()
-            if (parsed.totalOdometer == null) {
-                pollOdometerFallbackIfNeeded(sessionToken, now)
-            }
-            val effectiveTelemetry = if (parsed.totalOdometer == null && fallbackTotalOdometerM != null) {
-                parsed.copy(totalOdometer = fallbackTotalOdometerM)
-            } else {
-                parsed
-            }
-            val processed = telemetryPipeline.process(effectiveTelemetry, sessionToken) ?: return
-            markBoardReady()
-            startLinkIntegrityProbe(sessionToken)
-            telemetry = effectiveTelemetry
-            configController.onRideState(BoardRideState(effectiveTelemetry.state, effectiveTelemetry.switchState, effectiveTelemetry.lastPacketAt))
-            val batteryPct = BatterySocEstimator.estimateBatteryPercent(
-                effectiveTelemetry.batteryVoltage,
-                batteryConfigCache,
-                effectiveTelemetry.batteryCurrent,
-            )
-            val batteryEstimate = batteryPct?.let { socWindow.median(it, now) }
-            val firedAlerts = evaluateAlerts(effectiveTelemetry, batteryEstimate)
-            val eventMap = processed.eventMap
-            latestBatterySoc = batteryEstimate
-            persistLastBattery(batteryEstimate, effectiveTelemetry.batteryVoltage, now)
-            persistLastOdometer(effectiveTelemetry.totalOdometer, now)
-            latestDutyExcluded = (eventMap["metricExclusions"] as? Map<*, *>)?.get(METRIC_MAX_DUTY) == true
-            if (firedAlerts.isNotEmpty()) eventMap["firedAlerts"] = firedAlerts
-            eventMap["generation"] = currentSessionId
-            eventMap["batteryPercent"] = batteryEstimate
-                refreshNotification(telemetry = effectiveTelemetry, batteryPercent = batteryEstimate)
-                emitEvent("onLiveTick", buildLiveTick(effectiveTelemetry, processed, batteryEstimate, currentSessionId, firedAlerts))
-                liveSeriesEmitter.primeLiveSeriesIfNeeded()
-                updateIdlePause(processed.capture)
-                val engaged = isRefloatEngaged(processed.capture.state)
-                updateBoardLink { it.sample(engaged, SystemClock.elapsedRealtime()) }
-                AccessorySessionManager.setRiding(engaged)
-                AccessorySessionManager.setLightTelemetry(parsed.speed, engaged)
-                if (!idlePauseDetector.isPaused) {
-                    recordingCoordinator.recordTelemetry(processed.capture)
-                }
-            }
-        }
 
     // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift (handleBms)
-    private fun handleBmsPayload(payload: ByteArray) {
-        val bms = parseBmsValues(payload, System.currentTimeMillis()) ?: return
-        val session = boardSession
-        val config = boardConfig
-        if (session != null && config != null) {
-            updateLinkIntegrity(session.observeBms(config.linkIdentity()))
-        }
+    private fun handleBms(bms: BmsTelemetry) {
         emitEvent("onBms", bms.toMap())
         evaluateCellSpread(bms)
         evaluateBatteryConfigMismatch(bms)
@@ -1829,7 +1737,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         origin: BoardConfigOperationOrigin,
         onPersisted: (() -> Unit)? = null,
     ) {
-        if (values.boardId != boardConfig?.appBoardId || lastEmittedLinkIntegrity != LinkIntegrity.Trusted) {
+        if (values.boardId != boardConfig?.appBoardId || engine.linkIntegrity != LinkIntegrity.Trusted) {
             onPersisted?.invoke()
             return
         }
@@ -1875,7 +1783,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 if (session == null || !isCurrentBoardSession(session)) return@post
                 if (boardConfig?.appBoardId != boardId) return@post
                 if (boardConfig?.refloatBaseVersion != refloatBaseVersion) return@post
-                if (lastEmittedLinkIntegrity == LinkIntegrity.Mismatched) return@post
+                if (engine.linkIntegrity == LinkIntegrity.Mismatched) return@post
                 if (boardConfigValues != null) return@post
                 boardConfigValues = restored
                 syncBoardLightsFromConfig(restored)
@@ -1899,7 +1807,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             scheduler.post {
                 if (session == null || !isCurrentBoardSession(session)) return@post
                 if (boardConfig?.appBoardId != boardId) return@post
-                if (lastEmittedLinkIntegrity == LinkIntegrity.Mismatched) return@post
+                if (engine.linkIntegrity == LinkIntegrity.Mismatched) return@post
                 if (motorConfigValues != null) return@post
                 motorConfigValues = restored
             }
@@ -1959,7 +1867,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     private fun requestMotorConfig(session: BoardSession) {
         if (!isCurrentBoardSession(session) || motorConfigRequested) return
-        if (lastEmittedLinkIntegrity != LinkIntegrity.Trusted) return
+        if (engine.linkIntegrity != LinkIntegrity.Trusted) return
         val transport = currentBoardTransport() ?: return
         motorConfigRequested = true
         sendPayloadWithRetry(transport.frame(byteArrayOf(COMM_GET_MCCONF.toByte())), session)
@@ -1971,7 +1879,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun handleMcconfPayload(body: ByteArray) {
         val session = boardSession ?: return
         if (!isCurrentBoardSession(session) || !motorConfigRequested) return
-        if (lastEmittedLinkIntegrity != LinkIntegrity.Trusted) return
+        if (engine.linkIntegrity != LinkIntegrity.Trusted) return
         when (val result = McconfDecoder.decode(body)) {
             is McconfDecodeResult.Decoded -> {
                 val values = MotorConfigValues(
@@ -2026,7 +1934,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     fun setFocusedSeriesMetrics(metrics: List<String>) {
         imuSeriesFocused = "roll" in metrics
-        pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
+        engine.setPollIntervalMs(effectivePollIntervalMs())
         liveSeriesEmitter.setFocusedMetrics(metrics.toSet())
     }
 
@@ -2054,48 +1962,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
 
-    private fun handleFwVersionPayload(payload: ByteArray) {
-        val hex = payload.joinToString(" ") { "%02x".format(it) }
-        Log.d(VESC_SESSION_TAG, "FW version raw (${payload.size} bytes): $hex")
-        fwVersionString = parseFwVersion(payload) ?: return
-        val session = boardSession
-        val config = boardConfig
-        val firmware = fwVersionString
-        if (session != null && config != null && firmware != null) {
-            updateLinkIntegrity(session.observeFirmware(config.linkIdentity(), firmware))
-        }
-        Log.d(VESC_SESSION_TAG, "FW version: $fwVersionString")
-    }
-
-    private fun handleLinkIntegrityRefloat(payload: ByteArray) {
-        val session = boardSession ?: return
-        val config = boardConfig ?: return
-        val version = when (val result = RefloatConfigProtocol.parseGetInfoResponse(payload, currentBoardTransport())) {
-            is RefloatConfigProtocolResult.Success -> result.value.version
-            is RefloatConfigProtocolResult.Failure -> return
-        }
-        updateLinkIntegrity(session.observeRefloat(config.linkIdentity(), version))
-    }
-
-    private fun startLinkIntegrityProbe(session: BoardSession) {
-        if (!isCurrentBoardSession(session) || session.linkIntegrity != LinkIntegrity.Checking) return
-        val config = boardConfig ?: return
-        val transport = currentBoardTransport() ?: return
-        if (!session.claimLinkIntegrityProbe()) return
-        val checkId = session.linkIntegrityCheckId
-        sendPayloadWithRetry(transport.frame(byteArrayOf(COMM_FW_VERSION.toByte())), session)
-        sendPayloadWithRetry(RefloatConfigProtocol.buildGetInfo(transport), session)
-        if (config.hasBms == true) {
-            scheduler.postDelayedForSession(session, LINK_INTEGRITY_BMS_TIMEOUT_MS, ::isCurrentBoardSession) {
-                if (session.linkIntegrityCheckId == checkId) updateLinkIntegrity(session.markBmsMissing(config.linkIdentity()))
-            }
-        }
-        scheduler.postDelayedForSession(session, LINK_INTEGRITY_CHECK_TIMEOUT_MS, ::isCurrentBoardSession) {
-            if (session.linkIntegrityCheckId == checkId) updateLinkIntegrity(session.markCheckTimedOut())
-        }
-    }
-
-    private var lastEmittedLinkIntegrity = LinkIntegrity.Unknown
     private var boardConfigReadScheduled = false
     private var motorConfigRequested = false
 
@@ -2134,9 +2000,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     internal fun currentBoardConfigValues(): BoardConfigValues? = boardConfigValues
 
-    private fun updateLinkIntegrity(next: LinkIntegrity) {
-        if (next == lastEmittedLinkIntegrity) return
-        lastEmittedLinkIntegrity = next
+    private fun handleLinkIntegrityChanged(next: LinkIntegrity) {
         emitState()
         pushWatchBoard()
         if (next == LinkIntegrity.Trusted) scheduleBoardConfigRead()
@@ -2199,7 +2063,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             ),
         )
         idlePauseDetector.reset()
-        pollingLoop.start(sessionToken, transport, hasBms = session.hasBms == true, pollIntervalMs = session.pollIntervalMs)
+        engine.startPolling(session.pollIntervalMs)
         liveSeriesEmitter.start()
         startGroundClearanceTilt(sessionToken)
     }
@@ -2212,7 +2076,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private val currentCanId: Int? get() = (currentBoardTransport() as? BoardTransport.Can)?.canId
 
     private fun stopPolling() {
-        pollingLoop.stop()
+        engine.stopPolling()
         stopGroundClearanceTilt()
         AccessorySessionManager.setRiding(false)
         AccessorySessionManager.clearLightTelemetry()
@@ -2348,7 +2212,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             return
         }
         cancelBoardReadyTimeout()
-        if (shouldStartPollingOnReady(currentBoardTransport(), pollingLoop.takeIf { it.isActive })) {
+        if (shouldStartPollingOnReady(currentBoardTransport(), pollingActive = engine.isPolling)) {
             startPolling()
         }
         if (boardStatus == BoardPhase.Connected) return
@@ -2384,10 +2248,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
     }
 
-    private fun sendPayload(payload: ByteArray, tag: String? = null): Boolean {
-        lastSentCommand = payload.getOrNull(0)?.toInt()?.and(0xff)
-        return transport.sendPayload(payload, tag)
-    }
+    private fun sendPayload(payload: ByteArray, tag: String? = null): Boolean = engine.sendPayload(payload, tag)
 
     private fun firmwareCommandsTrusted(): Boolean =
         boardStatus == BoardPhase.Connected && boardSession?.linkIntegrity == LinkIntegrity.Trusted
@@ -2582,32 +2443,15 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
 
     // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `sendPayloadWithRetry`
-    private fun sendPayloadWithRetry(payload: ByteArray, session: BoardSession? = boardSession): Boolean {
-        if (session != null && !isCurrentBoardSession(session)) return false
-        val sent = sendPayload(payload)
-        if (!sent) {
-            if (session != null) {
-                scheduler.postDelayedForSession(session, 120L, ::isCurrentBoardSession) {
-                    sendPayload(payload)
-                }
-            }
-        }
-        return sent
-    }
+    private fun sendPayloadWithRetry(payload: ByteArray, session: BoardSession? = boardSession): Boolean =
+        engine.sendPayloadWithRetry(payload, session)
 
-    private fun isCurrentBoardSession(session: BoardSession): Boolean =
-        session.isActive && session === boardSession && !isStoppingService
-
-    private fun updateLatency(now: Long): Int? {
-        return pollingLoop.updateLatency(now)
-    }
+    private fun isCurrentBoardSession(session: BoardSession): Boolean = engine.isCurrent(session)
 
     private fun stopCurrentBoardSession(emitDisconnected: Boolean) {
         persistLastBattery(latestBatterySoc, telemetry?.batteryVoltage, System.currentTimeMillis(), force = true)
-        persistLastOdometer(telemetry?.totalOdometer ?: fallbackTotalOdometerM, System.currentTimeMillis(), force = true)
+        persistLastOdometer(telemetry?.totalOdometer ?: engine.totalOdometerFallbackM, System.currentTimeMillis(), force = true)
         lastOdometerPersistedAt = 0L
-        fallbackTotalOdometerM = null
-        lastOdometerFallbackPollAt = 0L
         stopGroundClearanceTilt()
         remoteInput.reset()
         flushTelemetryDiagnostics("stop")
@@ -2640,8 +2484,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         motorConfigRequested = false
         boardLights = null
         publishBoardLights()
-        boardSession?.invalidate()
-        boardSession = null
+        engine.endSession()
         if (boardWarningsEnabled) stoppedConfig?.appBoardId?.let { boardId ->
             val cellSpreadClean = cellSpreadDetector.sessionEndClean()
             val mismatchClean = batteryConfigMismatchDetector.sessionEndClean()
@@ -2659,7 +2502,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         faultLogReader?.cancel()
         faultLogReader = null
         telemetryPipeline.endSession()
-        sessionSequence += 1
         boardConfig = null
         boardError = null
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `releaseGpsFromSession`
@@ -2685,20 +2527,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `handleSetupSelectiveOdometer` */
-    private fun handleSetupSelectiveOdometerPayload(payload: ByteArray) {
-        val meters = parseSetupSelectiveOdometer(payload) ?: return
-        fallbackTotalOdometerM = meters
-        persistLastOdometer(meters, System.currentTimeMillis())
-    }
-
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `pollOdometerFallbackIfNeeded` */
-    private fun pollOdometerFallbackIfNeeded(session: BoardSession, now: Long) {
-        if (now - lastOdometerFallbackPollAt < ODOMETER_FALLBACK_POLL_MS) return
-        val transport = currentBoardTransport() ?: return
-        lastOdometerFallbackPollAt = now
-        sendPayloadWithRetry(buildOdometerSetupSelectiveCommand(transport), session)
-    }
-
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `persistLastOdometer` */
     private fun persistLastOdometer(meters: Double?, now: Long, force: Boolean = false) {
         if (meters == null || !meters.isFinite() || meters < 0.0) return
@@ -3436,7 +3264,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         boardWarningsEnabled = settings.boardWarningsEnabled
         if (!warningsWereEnabled && boardWarningsEnabled) {
             scheduler.post {
-                if (lastEmittedLinkIntegrity != LinkIntegrity.Trusted) return@post
+                if (engine.linkIntegrity != LinkIntegrity.Trusted) return@post
                 val values = boardConfigValues
                 if (values != null && values.freshness == BoardConfigFreshness.FRESH) {
                     evaluateConfigSafety(values)
@@ -3447,7 +3275,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
         }
         configuredPollIntervalMs = pollIntervalMsForHz(settings.telemetryPollRateHz)
-        pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
+        engine.setPollIntervalMs(effectivePollIntervalMs())
         scheduler.post {
             watchMirror.applySettings(
                 settings.toWatchSettings(),
@@ -3487,7 +3315,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (transition == IdlePauseTransition.Paused) {
             recordingCoordinator.recordIdlePauseMarker(boardConfig)
         }
-        pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
+        engine.setPollIntervalMs(effectivePollIntervalMs())
         refreshGpsDemand()
         emitState()
     }
@@ -3495,7 +3323,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun resetIdlePause() {
         val wasPaused = idlePauseDetector.isPaused
         idlePauseDetector.reset()
-        pollingLoop.setPollIntervalMs(effectivePollIntervalMs())
+        engine.setPollIntervalMs(effectivePollIntervalMs())
         if (wasPaused) refreshGpsDemand()
     }
 
@@ -3580,15 +3408,7 @@ internal fun companionBoardIdForAddress(
     (board["id"] as? String)?.takeIf { bleId.equals(address, ignoreCase = true) }
 }
 
-private const val LINK_INTEGRITY_BMS_TIMEOUT_MS = 12_000L
-
-// @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `linkIntegrityCheckTimeoutSeconds`
-private const val LINK_INTEGRITY_CHECK_TIMEOUT_MS = 20_000L
-
 private const val CONFIG_SAFETY_READ_DELAY_MS = 400L
-
-// @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `odometerFallbackPollMs`
-private const val ODOMETER_FALLBACK_POLL_MS = 2_000L
 
 private fun SessionConfig.linkIdentity(): LinkIdentity =
     LinkIdentity(
