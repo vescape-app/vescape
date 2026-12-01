@@ -1610,6 +1610,7 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
       message: reason,
       extra: ["reason": reason, "auto_reconnect_next_attempt": engine.linkAttempt + 1]
     )
+    recordingCoordinator.recordConnectionLost(config: config, lastTelemetryAtMs: engine.lastTelemetryAtMs, reason: reason)
     if wasConnected { updateBoardLink { $0.lost(nowMs: elapsedMs()) } }
     stopPolling()
     cancelFaultLogRead()

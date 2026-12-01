@@ -60,7 +60,6 @@ internal suspend fun buildSessionConfig(
             refloatBaseVersion = hardware.refloatVersion?.let(LinkIdentity::normalizeRefloatBaseVersion),
             pollIntervalMs = pollIntervalMs,
             recordingEnabled = recordingEnabled,
-            telemetryRecordingEnabled = false,
             autoReconnect = true,
         )
     }
@@ -79,7 +78,6 @@ internal suspend fun buildSessionConfig(
         refloatBaseVersion = link["refloatBaseVersion"] as? String,
         pollIntervalMs = pollIntervalMs,
         recordingEnabled = recordingEnabled,
-        telemetryRecordingEnabled = false,
         autoReconnect = true,
     )
 }

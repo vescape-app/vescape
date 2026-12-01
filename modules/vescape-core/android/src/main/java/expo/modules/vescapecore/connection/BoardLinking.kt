@@ -50,7 +50,6 @@ private class ServiceBoardLinkHost(
         refloatBaseVersion = request.refloatBaseVersion,
         pollIntervalMs = BoardLinkFlow.LINK_POLL_INTERVAL_MS,
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
         autoReconnect = false,
       ),
       onSuccess = { handler.post(onStarted) },

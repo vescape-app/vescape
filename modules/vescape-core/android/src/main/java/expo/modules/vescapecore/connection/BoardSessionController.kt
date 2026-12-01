@@ -570,7 +570,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             val cfg = boardConfig ?: return
             recordingCoordinator.recordConnectionLost(
                 cfg,
-                engine.lastTelemetryAtMs ?: 0L,
+                engine.lastTelemetryAtMs,
                 reason,
             )
             recordLocalDiagnostic(

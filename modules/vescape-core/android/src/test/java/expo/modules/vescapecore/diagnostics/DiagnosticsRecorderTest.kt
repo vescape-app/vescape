@@ -16,7 +16,6 @@ class DiagnosticsRecorderTest {
         transport = BoardTransport.Can(10),
         pollIntervalMs = 100L,
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
         autoReconnect = true,
     )
 

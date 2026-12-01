@@ -44,7 +44,6 @@ internal object ConfigReplayHarness {
       transport = BoardTransport.Direct,
       pollIntervalMs = 1000,
       recordingEnabled = false,
-      telemetryRecordingEnabled = false,
       refloatVersion = "Refloat 3.0.7",
     )
     val controller = ConfigRWController(

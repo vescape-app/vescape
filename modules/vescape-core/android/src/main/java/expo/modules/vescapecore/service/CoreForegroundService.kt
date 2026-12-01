@@ -80,7 +80,6 @@ internal data class SessionConfig(
     val refloatBaseVersion: String? = null,
     val pollIntervalMs: Long,
     val recordingEnabled: Boolean,
-    val telemetryRecordingEnabled: Boolean,
     val autoReconnect: Boolean = false,
     val replay: ReplaySpec? = null,
 )

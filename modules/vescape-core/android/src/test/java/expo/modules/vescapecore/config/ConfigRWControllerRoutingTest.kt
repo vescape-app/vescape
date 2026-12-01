@@ -127,7 +127,6 @@ class ConfigRWControllerRoutingTest {
             transport = BoardTransport.Direct,
             pollIntervalMs = 1000,
             recordingEnabled = false,
-            telemetryRecordingEnabled = false,
             refloatBaseVersion = "3.0.7",
             refloatVersion = "Refloat 3.0.7",
         )
@@ -290,7 +289,6 @@ class ConfigRWControllerRoutingTest {
             transport = transport,
             pollIntervalMs = 1000,
             recordingEnabled = false,
-            telemetryRecordingEnabled = false,
             refloatBaseVersion = "3.0.7",
             refloatVersion = "Refloat 3.0.7",
         )
