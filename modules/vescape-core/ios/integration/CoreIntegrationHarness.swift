@@ -293,7 +293,7 @@ enum CoreIntegration {
         }
         return VescGattClient(listener: listener, scheduler: scheduler)
       },
-      recordDiagnostic: { _, _ in },
+      diagnostics: { _, _ in },
       onProgress: { _ in },
       onComplete: { [events] result in
         outcome = .success(result)

@@ -28,6 +28,7 @@ import app.vescape.core.protocol.parseRefloatGetAllData
 import app.vescape.core.protocol.parseSetupSelectiveOdometer
 import app.vescape.core.runtime.BoardSession
 import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.DiagnosticsSink
 import app.vescape.core.runtime.LinkIdentity
 import app.vescape.core.runtime.LinkIntegrity
 import app.vescape.core.runtime.Scheduler
@@ -72,6 +73,7 @@ interface BoardSessionEngineListener {
 class BoardSessionEngine(
     private val scheduler: Scheduler,
     private val listener: BoardSessionEngineListener,
+    private val diagnostics: DiagnosticsSink,
     private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) {
     private val reassembler = VescPacketReassembler()
@@ -153,37 +155,39 @@ class BoardSessionEngine(
         val transport = transport ?: return
         val spec = spec ?: return
         cancelLinkTimers()
-        transition(BoardPhase.Connecting)
         armConnectTimeout(spec.connectTimeoutMs)
+        transition(BoardPhase.Connecting)
         transport.connect(deviceId)
+        record("ble_connect_started", OPERATION_CONNECT, "BLE connect started")
     }
 
     fun onTransportConnected(): Boolean {
         if (session == null || phase !in LINK_START_PHASES) return false
-        transition(BoardPhase.Discovering)
+        record("gatt_connected", OPERATION_CONNECT, "GATT connected")
         armConnectTimeout(handshakeDeadline.timeoutMs)
+        transition(BoardPhase.Discovering)
         return true
     }
 
     fun onTransportSubscribing(): Boolean {
         if (session == null || (phase != BoardPhase.Connecting && phase != BoardPhase.Discovering)) return false
+        record("gatt_subscribing", OPERATION_CONNECT, "GATT subscribing")
         transition(BoardPhase.Subscribing)
         return true
     }
 
     fun onTransportReady(): Boolean {
         if (session == null || phase !in HANDSHAKE_PHASES) return false
+        record("gatt_ready", OPERATION_CONNECT, "GATT ready")
         cancelConnectTimeout()
         transition(BoardPhase.WaitingForTelemetry)
         return true
     }
 
-    fun onLinkDropped() {
-        cancelConnectTimeout()
-        cancelBoardReadyTimeout()
-    }
+    fun onLinkDropped() = cancelLinkTimers()
 
     fun enterReconnecting() {
+        if (session == null) return
         cancelLinkTimers()
         pollingLoop.stop()
         reassembler.reset()
@@ -225,8 +229,24 @@ class BoardSessionEngine(
     fun startPolling(pollIntervalMs: Long): Boolean {
         val session = session ?: return false
         val spec = spec ?: return false
-        val boardTransport = spec.transport ?: return false
+        val boardTransport = spec.transport ?: run {
+            record(
+                "telemetry_polling_unavailable",
+                OPERATION_TELEMETRY,
+                "Telemetry polling unavailable: Board Link has no detected transport",
+            )
+            return false
+        }
         pollingLoop.start(session, boardTransport, hasBms = spec.hasBms, pollIntervalMs = pollIntervalMs)
+        record(
+            "telemetry_polling_started",
+            OPERATION_TELEMETRY,
+            "Telemetry polling started",
+            mapOf(
+                "polling_mode" to if (boardTransport is BoardTransport.Can) "can" else "direct",
+                "poll_interval_ms" to pollIntervalMs,
+            ),
+        )
         armStaleWatchdog(session)
         if (phase == BoardPhase.WaitingForTelemetry) armBoardReadyTimeout(session)
         return true
@@ -312,6 +332,7 @@ class BoardSessionEngine(
     }
 
     private fun handleTelemetry(payload: ByteArray, session: BoardSession) {
+        if (phase !in TELEMETRY_PHASES) return
         val now = nowMs()
         val parsed = parseRefloatGetAllData(
             payload = payload,
@@ -401,7 +422,10 @@ class BoardSessionEngine(
         cancelBoardReadyTimeout()
         handshakeDeadline.reset()
         linkAttempt = 0
-        transition(BoardPhase.Connected) { listener.onBoardReady() }
+        transition(BoardPhase.Connected) {
+            record("board_ready", OPERATION_CONNECT, "Board telemetry received")
+            listener.onBoardReady()
+        }
     }
 
     private fun armConnectTimeout(timeoutMs: Long) {
@@ -413,7 +437,18 @@ class BoardSessionEngine(
             val stage = phase
             if (stage !in HANDSHAKE_PHASES) return@postDelayedForSession
             if (stage != BoardPhase.Connecting) handshakeDeadline.timedOut()
-            listener.onConnectTimeout(stage, nowMs() - startedAtMs, timeoutMs)
+            val elapsedMs = nowMs() - startedAtMs
+            record(
+                "connect_phase_timeout",
+                OPERATION_CONNECT,
+                "BLE connect phase timed out",
+                mapOf(
+                    "connect_phase" to if (stage == BoardPhase.Connecting) "gatt_connect" else "gatt_ready",
+                    "elapsed_ms" to elapsedMs,
+                    "timeout_ms" to timeoutMs,
+                ),
+            )
+            listener.onConnectTimeout(stage, elapsedMs, timeoutMs)
         }
     }
 
@@ -422,7 +457,14 @@ class BoardSessionEngine(
         val timeoutMs = ReconnectPolicy.boardReadyTimeoutMs(linkAttempt)
         boardReadyTimeout = scheduler.postDelayedForSession(session, timeoutMs, ::isCurrent) {
             boardReadyTimeout = null
-            if (phase == BoardPhase.WaitingForTelemetry && lastTelemetryAtMs == null) listener.onBoardReadyTimeout(timeoutMs)
+            if (phase != BoardPhase.WaitingForTelemetry || lastTelemetryAtMs != null) return@postDelayedForSession
+            record(
+                "board_ready_timeout",
+                OPERATION_CONNECT,
+                "Board telemetry unavailable before ready timeout",
+                mapOf("timeout_ms" to timeoutMs),
+            )
+            listener.onBoardReadyTimeout(timeoutMs)
         }
     }
 
@@ -434,7 +476,15 @@ class BoardSessionEngine(
             val last = lastTelemetryAtMs
             val stillStale = last == armedAtMs || isTelemetryStale()
             if (phase == BoardPhase.Connected && stillStale) {
-                transition(BoardPhase.Stale) { listener.onTelemetryStale(last) }
+                transition(BoardPhase.Stale) {
+                    record(
+                        "telemetry_stale",
+                        OPERATION_TELEMETRY,
+                        "Telemetry stale",
+                        mapOf("timeout_ms" to TELEMETRY_STALE_MS, "last_telemetry_timestamp" to last),
+                    )
+                    listener.onTelemetryStale(last)
+                }
             }
         }
     }
@@ -467,6 +517,10 @@ class BoardSessionEngine(
         if (phase == next) listener.onPhaseChanged(next)
     }
 
+    private fun record(eventName: String, operation: String, message: String, extra: Map<String, Any?> = emptyMap()) {
+        diagnostics.record(eventName, mapOf("operation" to operation, "message" to message) + extra)
+    }
+
     private fun updateLinkIntegrity(next: LinkIntegrity) {
         if (next == linkIntegrity) return
         linkIntegrity = next
@@ -480,8 +534,11 @@ class BoardSessionEngine(
         const val ODOMETER_FALLBACK_POLL_MS = 2_000L
         const val LINK_INTEGRITY_BMS_TIMEOUT_MS = 12_000L
         const val LINK_INTEGRITY_CHECK_TIMEOUT_MS = 20_000L
+        private const val OPERATION_CONNECT = "connect"
+        private const val OPERATION_TELEMETRY = "telemetry"
         private val LINK_START_PHASES = setOf(BoardPhase.Connecting, BoardPhase.Reconnecting, BoardPhase.Rescanning)
         private val HANDSHAKE_PHASES = setOf(BoardPhase.Connecting, BoardPhase.Discovering, BoardPhase.Subscribing)
-        private val READY_FROM_PHASES = HANDSHAKE_PHASES + setOf(BoardPhase.WaitingForTelemetry, BoardPhase.Stale)
+        private val READY_FROM_PHASES = setOf(BoardPhase.WaitingForTelemetry, BoardPhase.Stale)
+        private val TELEMETRY_PHASES = READY_FROM_PHASES + BoardPhase.Connected
     }
 }

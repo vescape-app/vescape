@@ -37,6 +37,7 @@ object ReconnectPolicy {
 
     fun scanTimeoutMs(): Long = RECONNECT_SCAN_TIMEOUT_MS
 
+    /** @parity /modules/vescape-core/core/swift/connection/ReconnectPolicy.swift `boardReadyTimeoutMs` */
     fun boardReadyTimeoutMs(attempt: Int): Long {
         val ms = BOARD_READY_TIMEOUT_BASE_MS + (attempt * BOARD_READY_TIMEOUT_STEP_MS)
         return ms.coerceAtMost(BOARD_READY_TIMEOUT_MAX_MS)

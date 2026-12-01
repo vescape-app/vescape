@@ -266,10 +266,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
             override fun onBoardReady() = handleBoardReady()
             override fun onConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long) =
                 handleConnectTimeout(stage, elapsedMs, timeoutMs)
-            override fun onBoardReadyTimeout(timeoutMs: Long) = handleBoardReadyTimeout(timeoutMs)
+            override fun onBoardReadyTimeout(timeoutMs: Long) = handleBoardReadyTimeout()
             override fun onTelemetryStale(lastTelemetryAtMs: Long?) {
                 boardConfig?.takeIf { it.autoReconnect }?.let { scheduleAutoReconnect(it, null, "telemetry stale") }
             }
+        },
+        diagnostics = { name, properties ->
+            recordLocalDiagnostic(name, boardConfig, properties.getValue("operation") as String, properties)
         },
     )
     private val boardSession: BoardSession? get() = engine.session
@@ -599,19 +602,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     "auto_reconnect_next_attempt" to nextAttempt,
                 ),
             )
-            if (reason.contains("telemetry", ignoreCase = true)) {
-                captureDiagnostic(
-                    if (reason.contains("stale", ignoreCase = true)) "telemetry_stale" else "telemetry_unavailable",
-                    diagnosticProperties(cfg, "telemetry") + mapOf(
-                        "message" to reason,
-                        "reason" to reason,
-                        "gatt_status" to gattStatus,
-                        "auto_reconnect_enabled" to cfg.autoReconnect,
-                        "last_telemetry_timestamp" to engine.lastTelemetryAtMs,
-                        "telemetry_parse_failed_count" to diagnosticsRecorder.telemetryParseFailedCount(),
-                    ),
-                )
-            }
             connectionCoordinator.clearPending()
             stopPolling()
             transport.disconnect(intentional = false)
@@ -625,7 +615,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
             motorConfigValues = motorConfigValues?.demotedToLastKnown()
             motorConfigRequested = false
             boardError = reason
+            val retrying = boardStatus == BoardPhase.Reconnecting
             engine.enterReconnecting()
+            if (retrying) {
+                refreshNotification()
+                emitState()
+            }
         }
 
         override fun onScanStart(session: BoardSession) {
@@ -1332,34 +1327,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
             VESC_SESSION_TAG,
             "connect start device=$deviceId attempt=$attempt autoReconnect=${start.boardConfig.autoReconnect}",
         )
-        recordLocalDiagnostic(
-            "ble_connect_started",
-            start.boardConfig,
-            "connect",
-            mapOf("message" to "BLE connect started"),
-        )
     }
 
     private val gattListener = object : SessionTransportListener {
         override fun onTransportConnected() {
             Log.d(VESC_SESSION_TAG, "connect phase: gatt connected")
-            recordLocalDiagnostic(
-                "gatt_connected",
-                connectionCoordinator.pendingConnect?.boardConfig ?: boardConfig,
-                "connect",
-                mapOf("message" to "GATT connected"),
-            )
             engine.onTransportConnected()
         }
 
         override fun onTransportSubscribing() {
             Log.d(VESC_SESSION_TAG, "connect phase: subscribing")
-            recordLocalDiagnostic(
-                "gatt_subscribing",
-                connectionCoordinator.pendingConnect?.boardConfig ?: boardConfig,
-                "connect",
-                mapOf("message" to "GATT subscribing"),
-            )
             engine.onTransportSubscribing()
         }
 
@@ -1425,12 +1402,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
         override fun onTransportReady() {
             Log.d(VESC_SESSION_TAG, "connect phase: gatt ready")
-            recordLocalDiagnostic(
-                "gatt_ready",
-                connectionCoordinator.pendingConnect?.boardConfig ?: boardConfig,
-                "connect",
-                mapOf("message" to "GATT ready"),
-            )
             resolveBleConnect()
         }
 
@@ -1456,12 +1427,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         connectionCoordinator.resolvePending()
         Log.d(VESC_SESSION_TAG, "connect resolved attempt=${connectionCoordinator.connectAttempt} transport=${currentBoardTransport()}")
         boardError = null
-        recordLocalDiagnostic(
-            "waiting_for_telemetry_started",
-            start.boardConfig,
-            "connect",
-            mapOf("message" to "Waiting for board telemetry"),
-        )
         start.onSuccess()
         startPolling()
     }
@@ -2024,37 +1989,18 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
     }
 
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startPolling`
+     */
     private fun startPolling() {
         val session = boardConfig ?: return
         val sessionToken = boardSession ?: return
-        val transport = currentBoardTransport() ?: run {
-            recordLocalDiagnostic(
-                "telemetry_polling_unavailable",
-                session,
-                "telemetry",
-                mapOf("message" to "Telemetry polling unavailable: Board Link has no detected transport"),
-            )
-            return
-        }
-        recordLocalDiagnostic(
-            "telemetry_polling_started",
-            session,
-            "telemetry",
-            mapOf(
-                "message" to "Telemetry polling started",
-                "polling_mode" to if (currentCanId != null) "can" else "direct",
-                "poll_interval_ms" to session.pollIntervalMs,
-            ),
-        )
+        if (!engine.startPolling(session.pollIntervalMs)) return
         idlePauseDetector.reset()
-        engine.startPolling(session.pollIntervalMs)
         liveSeriesEmitter.start()
         startGroundClearanceTilt(sessionToken)
     }
 
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startPolling`
-     */
     private fun currentBoardTransport(): BoardTransport? = boardConfig?.transport
 
     private val currentCanId: Int? get() = (currentBoardTransport() as? BoardTransport.Can)?.canId
@@ -2152,29 +2098,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
         return tick
     }
 
-    private fun handleBoardReadyTimeout(timeoutMs: Long) {
+    private fun handleBoardReadyTimeout() {
         val session = boardConfig?.takeIf { it.autoReconnect } ?: return
-        recordLocalDiagnostic(
-            "board_ready_timeout",
-            session,
-            "connect",
-            mapOf(
-                "message" to "Board telemetry unavailable before ready timeout",
-                "timeout_ms" to timeoutMs,
-            ),
-        )
         scheduleAutoReconnect(session, null, "board telemetry unavailable")
     }
 
     private fun handleBoardReady() {
         reconnectScheduler.resetAttempts()
         boardError = null
-        recordLocalDiagnostic(
-            "board_ready",
-            boardConfig,
-            "connect",
-            mapOf("message" to "Board telemetry received"),
-        )
         boardConfig?.let { recordingCoordinator.markBoardReady(it) }
         alertFeedback.wake()
         updateBoardLink { it.ready() }
@@ -3277,17 +3208,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         Log.w(
             VESC_SESSION_TAG,
             "connect phase timeout phase=$phase device=${start.boardConfig.deviceId} attempt=${connectionCoordinator.connectAttempt} elapsedMs=$elapsedMs status=$stage canId=$currentCanId",
-        )
-        recordLocalDiagnostic(
-            "connect_phase_timeout",
-            start.boardConfig,
-            "connect",
-            mapOf(
-                "message" to "BLE connect phase timed out",
-                "connect_phase" to phase,
-                "elapsed_ms" to elapsedMs,
-                "timeout_ms" to timeoutMs,
-            ),
         )
         failStart(start, "CONNECT_TIMEOUT", "Timed out connecting to board")
     }

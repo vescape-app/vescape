@@ -68,7 +68,7 @@ class CoreSessionHubTest {
                     probeId = "core-session",
                     deviceId = boardId,
                     openTransport = { listener -> HubSessionTransport(socketUrl, scheduler, listener) },
-                    recordDiagnostic = { _, _ -> },
+                    diagnostics = { _, _ -> },
                     onProgress = {},
                     onComplete = { detection.complete(it) },
                     onError = { code, message -> detection.completeExceptionally(IllegalStateException("$code: $message")) },
@@ -129,7 +129,7 @@ class CoreSessionHubTest {
         val boardReady = CompletableFuture<Unit>()
         val firstTelemetry = CompletableFuture<RefloatTelemetry>()
         val trusted = CompletableFuture<Unit>()
-        private val engine = BoardSessionEngine(scheduler, this)
+        private val engine = BoardSessionEngine(scheduler, this, diagnostics = { _, _ -> })
         private val transport = HubSessionTransport(socketUrl, scheduler, this)
 
         init {

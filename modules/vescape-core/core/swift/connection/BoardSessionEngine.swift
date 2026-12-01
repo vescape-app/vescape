@@ -48,10 +48,14 @@ public final class BoardSessionEngine {
   public static let telemetryStaleMs: Int64 = 4_000
   private static let linkStartPhases: Set<BoardPhase> = [.connecting, .reconnecting, .rescanning]
   private static let handshakePhases: Set<BoardPhase> = [.connecting, .discovering, .subscribing]
-  private static let readyFromPhases = handshakePhases.union([.waitingForTelemetry, .stale])
+  private static let readyFromPhases: Set<BoardPhase> = [.waitingForTelemetry, .stale]
+  private static let telemetryPhases = readyFromPhases.union([.connected])
+  private static let operationConnect = "connect"
+  private static let operationTelemetry = "telemetry"
 
   private let scheduler: Scheduler
   private weak var listener: BoardSessionEngineListener?
+  private let diagnostics: DiagnosticsSink
   private let nowMs: () -> Int64
   private let reassembler = VescPacketReassembler()
   private lazy var pollingLoop = PollingLoop(
@@ -83,9 +87,15 @@ public final class BoardSessionEngine {
   public var isPolling: Bool { pollingLoop.isActive }
   public var measuredPollRateHz: Double? { pollingLoop.measuredRateHz() }
 
-  public init(scheduler: Scheduler, listener: BoardSessionEngineListener, nowMs: @escaping () -> Int64) {
+  public init(
+    scheduler: Scheduler,
+    listener: BoardSessionEngineListener,
+    diagnostics: @escaping DiagnosticsSink,
+    nowMs: @escaping () -> Int64
+  ) {
     self.scheduler = scheduler
     self.listener = listener
+    self.diagnostics = diagnostics
     self.nowMs = nowMs
   }
 
@@ -128,29 +138,32 @@ public final class BoardSessionEngine {
   }
 
   public func connect(deviceId: String) {
-    guard let transport else { return }
+    guard let transport, spec != nil else { return }
     adopt()
     transport.connect(deviceId: deviceId)
+    record("ble_connect_started", operation: Self.operationConnect, message: "BLE connect started")
   }
 
   public func adopt() {
     guard let spec else { return }
     cancelLinkTimers()
-    transition(.connecting)
     armConnectTimeout(timeoutMs: spec.connectTimeoutMs)
+    transition(.connecting)
   }
 
   @discardableResult
   public func onTransportConnected() -> Bool {
     guard session != nil, Self.linkStartPhases.contains(phase) else { return false }
-    transition(.discovering)
+    record("gatt_connected", operation: Self.operationConnect, message: "GATT connected")
     armConnectTimeout(timeoutMs: handshakeDeadline.timeoutMs)
+    transition(.discovering)
     return true
   }
 
   @discardableResult
   public func onTransportSubscribing() -> Bool {
     guard session != nil, phase == .connecting || phase == .discovering else { return false }
+    record("gatt_subscribing", operation: Self.operationConnect, message: "GATT subscribing")
     transition(.subscribing)
     return true
   }
@@ -158,14 +171,14 @@ public final class BoardSessionEngine {
   @discardableResult
   public func onTransportReady() -> Bool {
     guard session != nil, Self.handshakePhases.contains(phase) else { return false }
+    record("gatt_ready", operation: Self.operationConnect, message: "GATT ready")
     cancelConnectTimeout()
     transition(.waitingForTelemetry)
     return true
   }
 
   public func onLinkDropped() {
-    cancelConnectTimeout()
-    cancelBoardReadyTimeout()
+    cancelLinkTimers()
   }
 
   public func enterReconnecting() {
@@ -207,12 +220,31 @@ public final class BoardSessionEngine {
 
   @discardableResult
   public func startPolling(pollIntervalMs: Int) -> Bool {
-    guard let session, let spec, let boardTransport = spec.transport else { return false }
+    guard let session, let spec else { return false }
+    guard let boardTransport = spec.transport else {
+      record(
+        "telemetry_polling_unavailable",
+        operation: Self.operationTelemetry,
+        message: "Telemetry polling unavailable: Board Link has no detected transport"
+      )
+      return false
+    }
     pollingLoop.start(
       session: session,
       pollPayload: boardTransport.frame([UInt8(COMM_CUSTOM_APP_DATA), UInt8(REFLOAT_MAGIC), UInt8(REFLOAT_GET_ALLDATA), 3]),
       bmsPayload: spec.hasBms ? boardTransport.frame([UInt8(COMM_BMS_GET_VALUES)]) : nil,
       pollIntervalMs: pollIntervalMs
+    )
+    let pollingMode: String
+    switch boardTransport {
+    case .can: pollingMode = "can"
+    case .direct: pollingMode = "direct"
+    }
+    record(
+      "telemetry_polling_started",
+      operation: Self.operationTelemetry,
+      message: "Telemetry polling started",
+      extra: ["polling_mode": pollingMode, "poll_interval_ms": pollIntervalMs]
     )
     armStaleWatchdog(session: session)
     if phase == .waitingForTelemetry { armBoardReadyTimeout(session: session) }
@@ -308,6 +340,7 @@ public final class BoardSessionEngine {
   }
 
   private func handleTelemetry(_ payload: [UInt8], session: BoardSession) {
+    guard Self.telemetryPhases.contains(phase) else { return }
     let now = nowMs()
     guard let parsed = parseRefloatGetAllData(
       payload: payload,
@@ -400,7 +433,10 @@ public final class BoardSessionEngine {
     cancelBoardReadyTimeout()
     handshakeDeadline.reset()
     linkAttempt = 0
-    transition(.connected) { $0.onBoardReady() }
+    transition(.connected) { listener in
+      self.record("board_ready", operation: Self.operationConnect, message: "Board telemetry received")
+      listener.onBoardReady()
+    }
   }
 
   private func armConnectTimeout(timeoutMs: Int64) {
@@ -413,7 +449,18 @@ public final class BoardSessionEngine {
       let stage = self.phase
       guard Self.handshakePhases.contains(stage) else { return }
       if stage != .connecting { self.handshakeDeadline.timedOut() }
-      self.listener?.onConnectTimeout(stage: stage, elapsedMs: self.nowMs() - startedAtMs, timeoutMs: timeoutMs)
+      let elapsedMs = self.nowMs() - startedAtMs
+      self.record(
+        "connect_phase_timeout",
+        operation: Self.operationConnect,
+        message: "BLE connect phase timed out",
+        extra: [
+          "connect_phase": stage == .connecting ? "gatt_connect" : "gatt_ready",
+          "elapsed_ms": elapsedMs,
+          "timeout_ms": timeoutMs,
+        ]
+      )
+      self.listener?.onConnectTimeout(stage: stage, elapsedMs: elapsedMs, timeoutMs: timeoutMs)
     }
   }
 
@@ -424,6 +471,12 @@ public final class BoardSessionEngine {
       guard let self else { return }
       self.boardReadyTimeout = nil
       guard self.phase == .waitingForTelemetry, self.lastTelemetryAtMs == nil else { return }
+      self.record(
+        "board_ready_timeout",
+        operation: Self.operationConnect,
+        message: "Board telemetry unavailable before ready timeout",
+        extra: ["timeout_ms": timeoutMs]
+      )
       self.listener?.onBoardReadyTimeout(timeoutMs: timeoutMs)
     }
   }
@@ -437,7 +490,15 @@ public final class BoardSessionEngine {
       let last = self.lastTelemetryAtMs
       let stillStale = last == armedAtMs || self.isTelemetryStale()
       guard self.phase == .connected, stillStale else { return }
-      self.transition(.stale) { $0.onTelemetryStale(lastTelemetryAtMs: last) }
+      self.transition(.stale) { listener in
+        self.record(
+          "telemetry_stale",
+          operation: Self.operationTelemetry,
+          message: "Telemetry stale",
+          extra: ["timeout_ms": Self.telemetryStaleMs, "last_telemetry_timestamp": last]
+        )
+        listener.onTelemetryStale(lastTelemetryAtMs: last)
+      }
     }
   }
 
@@ -471,6 +532,12 @@ public final class BoardSessionEngine {
     phase = next
     if let listener { announce(listener) }
     if phase == next { listener?.onPhaseChanged(next) }
+  }
+
+  private func record(_ eventName: String, operation: String, message: String, extra: [String: Any?] = [:]) {
+    var properties: [String: Any?] = ["operation": operation, "message": message]
+    properties.merge(extra) { _, new in new }
+    diagnostics(eventName, properties)
   }
 
   private func updateLinkIntegrity(_ next: LinkIntegrity) {

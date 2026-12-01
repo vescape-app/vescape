@@ -2084,7 +2084,7 @@ public class VescapeCoreModule: Module {
         }
         return VescGattClient(listener: listener, scheduler: scheduler)
       },
-      recordDiagnostic: { name, props in
+      diagnostics: { name, props in
         DiagnosticsRecorder.shared.record(eventName: name, properties: props)
       },
       onProgress: { [weak self] progress in

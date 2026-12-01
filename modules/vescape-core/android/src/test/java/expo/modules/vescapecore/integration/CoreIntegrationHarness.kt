@@ -335,7 +335,7 @@ internal object CoreIntegration {
                     "Virtual Boards are unavailable"
                 }
             },
-            recordDiagnostic = { _, _ -> },
+            diagnostics = { _, _ -> },
             onProgress = {},
             onComplete = {
                 outcome = Result.success(it)

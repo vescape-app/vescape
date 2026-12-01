@@ -13,6 +13,7 @@ import app.vescape.core.config.RefloatConfigProtocol
 import app.vescape.core.config.RefloatConfigProtocolResult
 import app.vescape.core.protocol.VescPacketReassembler
 import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.DiagnosticsSink
 import app.vescape.core.runtime.Scheduler
 import app.vescape.core.protocol.parseBmsValues
 import app.vescape.core.protocol.parseFwVersion
@@ -39,7 +40,7 @@ class BoardTransportDetector(
   private val probeId: String,
   private val deviceId: String,
   openTransport: (SessionTransportListener) -> SessionTransport,
-  private val recordDiagnostic: (String, Map<String, Any?>) -> Unit,
+  private val diagnostics: DiagnosticsSink,
   private val onProgress: (Map<String, Any?>) -> Unit,
   private val onComplete: (TransportDetection.Result) -> Unit,
   private val onError: (String, String) -> Unit,
@@ -89,7 +90,7 @@ class BoardTransportDetector(
   }
 
   private fun recordProbeDiagnostic(eventName: String, properties: Map<String, Any?> = emptyMap()) {
-    recordDiagnostic(
+    diagnostics.record(
       eventName,
       mapOf(
         "operation" to "board_probe",
@@ -103,7 +104,7 @@ class BoardTransportDetector(
 
   fun start() {
     startMs = nowMs()
-    recordDiagnostic(
+    diagnostics.record(
       "board_probe_started",
       mapOf("message" to "Board Probe started", "probe_id" to probeId, "ble_id" to deviceId),
     )
@@ -128,7 +129,7 @@ class BoardTransportDetector(
 
   override fun onTransportConnected() {
     if (finished) return
-    recordDiagnostic(
+    diagnostics.record(
       "board_probe_ble_connected",
       mapOf("message" to "BLE connected", "probe_id" to probeId, "ble_id" to deviceId, "elapsed_ms" to elapsed()),
     )
@@ -142,7 +143,7 @@ class BoardTransportDetector(
   override fun onTransportReady() {
     if (finished || phase != Phase.Connecting) return
     cancelStep()
-    recordDiagnostic(
+    diagnostics.record(
       "board_probe_service_ready",
       mapOf("message" to "VESC service ready", "probe_id" to probeId, "elapsed_ms" to elapsed()),
     )
@@ -158,7 +159,7 @@ class BoardTransportDetector(
     if (phase == Phase.Connecting) {
       if (connectAttempts < DETECT_CONNECT_MAX_ATTEMPTS) {
         cancelStep()
-        recordDiagnostic(
+        diagnostics.record(
           "board_probe_connect_retry",
           mapOf(
             "message" to "Connect attempt failed, retrying",
@@ -259,7 +260,7 @@ class BoardTransportDetector(
     current = probeQueue.removeFirstOrNull()
     val transport = current ?: return finishResolved()
     emitProgress("probing", transport, withCanIds = true)
-    recordDiagnostic(
+    diagnostics.record(
       "board_probe_transport_probe_started",
       mapOf(
         "message" to "Probing transport",
@@ -376,7 +377,7 @@ class BoardTransportDetector(
       ),
     )
     if (currentConfirmed) {
-      recordDiagnostic(
+      diagnostics.record(
         "board_probe_transport_confirmed",
         mapOf(
           "message" to "Transport confirmed by telemetry sample",
@@ -401,7 +402,7 @@ class BoardTransportDetector(
       is TransportDetection.Outcome.NeedsPick -> "needs-pick"
       TransportDetection.Outcome.None -> "none"
     }
-    recordDiagnostic(
+    diagnostics.record(
       "board_probe_completed",
       mapOf(
         "message" to "Board Probe completed",
@@ -418,7 +419,7 @@ class BoardTransportDetector(
 
   private fun fail(code: String, message: String) {
     if (finished) return
-    recordDiagnostic(
+    diagnostics.record(
       "board_probe_failed",
       mapOf("message" to message, "probe_id" to probeId, "code" to code, "elapsed_ms" to elapsed()),
     )

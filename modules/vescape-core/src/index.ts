@@ -308,8 +308,8 @@ export interface LocationEvent {
 /**
  * @parity /modules/vescape-core/core/swift/connection/BoardPhase.swift `BoardPhase`
  * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardPhase.kt `BoardPhase`
- * @platform-diff `stale` and `disconnecting` are Android-only. iOS routes stale telemetry through
- * `reconnecting` and stops straight to `idle`/`error`, so JS must treat both as optional.
+ * @platform-diff `disconnecting` is Android-only: iOS stops straight to `idle`/`error`, so JS must
+ * treat it as optional.
  */
 export type SessionStatus =
   | 'idle'

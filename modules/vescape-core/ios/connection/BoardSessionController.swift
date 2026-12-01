@@ -162,7 +162,12 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   private(set) var boardError: String?
   var linkIntegrity: LinkIntegrity { session?.linkIntegrity ?? .unknown }
 
-  private lazy var engine = BoardSessionEngine(scheduler: scheduler, listener: self, nowMs: { Self.wallMs() })
+  private lazy var engine = BoardSessionEngine(
+    scheduler: scheduler,
+    listener: self,
+    diagnostics: { [weak self] name, properties in self?.recordSessionDiagnostic(name, properties: properties) },
+    nowMs: { Self.wallMs() }
+  )
   private var session: BoardSession? { engine.session }
   private var config: BoardConnectConfig?
   private let batteryEstimator = BatterySocEstimator()
@@ -309,7 +314,6 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   private var hubScan: VirtualHubScan?
   private(set) var scanError: String?
 
-  private var polling = false
   private let idlePauseDetector = IdlePauseDetector()
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `boardWarningsEnabled`
   private var boardWarningsEnabled = true
@@ -1367,7 +1371,6 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     failureRetryAttempt = 0
     faultLogReader?.cancel()
     faultLogReader = nil
-    session?.invalidate()
     stopPolling()
     stopReconnect()
     legacyLightsConfigGate.reset()
@@ -1744,7 +1747,6 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   func onTransportConnected() {
     guard session != nil else { return }
     stopReconnect()
-    recordConnectionDiagnostic("gatt_connected", operation: "connect", message: "GATT connected")
     engine.onTransportConnected()
   }
 
@@ -1756,7 +1758,6 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   func onTransportReady() {
     guard let session, engine.onTransportReady() else { return }
     boardError = nil
-    recordConnectionDiagnostic("gatt_ready", operation: "connect", message: "GATT ready")
     settleConnect(success: true, code: nil, message: nil)
     startPolling(session: session)
   }
@@ -2087,7 +2088,6 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   private func handleBoardReady() {
     failureRetryAttempt = 0
     boardError = nil
-    recordConnectionDiagnostic("board_ready", operation: "connect", message: "Board telemetry received")
     if let config {
       recordingCoordinator.markBoardReady(config: config)
       syncResumeMarkerRecording()
@@ -2193,16 +2193,20 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     message: String,
     extra: [String: Any?] = [:]
   ) {
+    var properties: [String: Any?] = ["operation": operation, "message": message]
+    properties.merge(extra) { _, new in new }
+    recordSessionDiagnostic(eventName, properties: properties)
+  }
+
+  private func recordSessionDiagnostic(_ eventName: String, properties: [String: Any?]) {
     var props: [String: Any?] = [
       "board_id": connectedBoardId ?? config?.appBoardId,
       "ble_id": bleId ?? config?.bleId,
       "board_nickname": boardName ?? config?.name,
-      "operation": operation,
       "phase": phase.rawValue,
       "connection_seq": connectionSeq,
-      "message": message,
     ]
-    for (key, value) in extra { props[key] = value }
+    props.merge(properties) { _, new in new }
     DiagnosticsRecorder.shared.record(eventName: eventName, properties: props)
   }
 
@@ -2668,30 +2672,16 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     gpsSessionStartedAt = nil
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `currentBoardTransport`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `startPolling`
   private func startPolling(session: BoardSession) {
     engine.stopPolling()
     idlePauseDetector.reset()
-    polling = true
-    let transport = config?.transport ?? .direct
-    let pollingMode: String
-    switch transport {
-    case .can: pollingMode = "can"
-    case .direct: pollingMode = "direct"
-    }
-    recordConnectionDiagnostic(
-      "telemetry_polling_started",
-      operation: "telemetry",
-      message: "Telemetry polling started",
-      extra: ["polling_mode": pollingMode, "poll_interval_ms": config?.pollIntervalMs]
-    )
+    guard engine.startPolling(pollIntervalMs: effectivePollIntervalMs()) else { return }
     liveSeries.start()
-    engine.startPolling(pollIntervalMs: effectivePollIntervalMs())
     startGroundClearanceTilt(session: session)
   }
 
   private func stopPolling() {
-    polling = false
     engine.stopPolling()
     stopGroundClearanceTilt()
     AccessorySessionController.shared.setRiding(false)
@@ -2755,7 +2745,7 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
       refloatBaseVersion: config.refloatBaseVersion,
       linkIntegrity: linkIntegrity,
       boardConfigValues: legacyLightsConfigGate.isEchoPending ? boardConfigValues?.demotedToProvisional() : boardConfigValues,
-      isPollingActive: { [weak self] in self?.polling ?? false },
+      isPollingActive: { [weak self] in self?.engine.isPolling ?? false },
       stopPolling: { [weak self] in self?.stopPolling() },
       startPolling: { [weak self] in self?.restartPollingForConfigRead() },
       sendPayload: { [weak self] payload in self?.engine.sendPayload(payload) ?? false },
@@ -2909,36 +2899,14 @@ extension BoardSessionController: BoardSessionEngineListener {
   }
 
   func onConnectTimeout(stage: BoardPhase, elapsedMs: Int64, timeoutMs: Int64) {
-    recordConnectionDiagnostic(
-      "connect_phase_timeout",
-      operation: "connect",
-      message: "BLE connect phase timed out",
-      extra: ["connect_phase": stage.rawValue, "timeout_ms": timeoutMs, "elapsed_ms": elapsedMs]
-    )
     beginReconnect(restartTransport: true)
   }
 
   func onBoardReadyTimeout(timeoutMs: Int64) {
-    recordConnectionDiagnostic(
-      "board_ready_timeout",
-      operation: "connect",
-      message: "Board telemetry unavailable before ready timeout",
-      extra: ["timeout_ms": timeoutMs]
-    )
     beginReconnect(restartTransport: true)
   }
 
   func onTelemetryStale(lastTelemetryAtMs: Int64?) {
-    recordConnectionDiagnostic(
-      "telemetry_stale",
-      operation: "telemetry",
-      message: "telemetry stale",
-      extra: [
-        "reason": "telemetry stale",
-        "timeout_ms": BoardSessionEngine.telemetryStaleMs,
-        "last_telemetry_timestamp": lastTelemetryAtMs,
-      ]
-    )
     beginReconnect(restartTransport: true)
   }
 }

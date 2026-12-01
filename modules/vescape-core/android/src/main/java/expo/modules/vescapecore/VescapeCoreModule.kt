@@ -2266,7 +2266,7 @@ class VescapeCoreModule : Module() {
           probeId = probeId,
           deviceId = bleId,
           openTransport = openTransport,
-          recordDiagnostic = { name, props ->
+          diagnostics = { name, props ->
             TelemetryRepository.get(appCtx).recordDiagnosticEvent(name, props)
           },
           onProgress = { progress ->

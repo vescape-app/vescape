@@ -18,7 +18,13 @@ final class BoardSessionEngineTests: XCTestCase {
     self.scheduler = scheduler
     host = RecordingHost()
     transport = FakeTransport()
-    engine = BoardSessionEngine(scheduler: scheduler, listener: host, nowMs: { scheduler.currentTimeMs })
+    let host = host!
+    engine = BoardSessionEngine(
+      scheduler: scheduler,
+      listener: host,
+      diagnostics: { name, _ in host.diagnostics.append(name) },
+      nowMs: { scheduler.currentTimeMs }
+    )
   }
 
   private func begin() {
@@ -59,6 +65,10 @@ final class BoardSessionEngineTests: XCTestCase {
     XCTAssertEqual(.connected, engine.phase)
     XCTAssertEqual([Self.deviceId], transport.connections)
     XCTAssertEqual(["discovering", "subscribing", "waiting_for_telemetry", "ready", "connected", "telemetry"], host.events)
+    XCTAssertEqual(
+      ["ble_connect_started", "gatt_connected", "gatt_subscribing", "gatt_ready", "telemetry_polling_started", "board_ready"],
+      host.diagnostics
+    )
   }
 
   func testInitialConnectTimesOutAfterTheSpecTimeout() {
@@ -148,13 +158,21 @@ final class BoardSessionEngineTests: XCTestCase {
     XCTAssertNil(engine.lastTelemetryAtMs)
   }
 
-  func testLateFramesWhileReconnectingDoNotReportTheBoardReady() {
+  func testFramesOutsideTheTelemetryPhasesAreIgnored() {
     begin()
-    linkReady()
+    XCTAssertTrue(engine.onTransportConnected())
+    XCTAssertTrue(engine.onTransportSubscribing())
     receiveTelemetry()
+    XCTAssertTrue(engine.onTransportReady())
+    XCTAssertTrue(engine.startPolling(pollIntervalMs: Self.pollIntervalMs))
+    receiveTelemetry()
+    XCTAssertEqual(.connected, engine.phase)
+
     engine.enterReconnecting()
     receiveTelemetry()
     XCTAssertEqual(.reconnecting, engine.phase)
+    XCTAssertNil(engine.lastTelemetryAtMs)
+    XCTAssertEqual(1, host.telemetryCount)
   }
 
   func testEndingTheSessionCancelsPendingLinkTimers() {
@@ -184,9 +202,11 @@ private final class FakeTransport: SessionTransport {
 
 private final class RecordingHost: BoardSessionEngineListener {
   private(set) var events: [String] = []
+  var diagnostics: [String] = []
   private(set) var connectTimeouts: [TimeoutRecord] = []
   private(set) var readyTimeouts: [Int64] = []
   private(set) var staleCount = 0
+  private(set) var telemetryCount = 0
   var onStale: () -> Void = {}
 
   func onPhaseChanged(_ phase: BoardPhase) { events.append(phase.rawValue) }
@@ -204,6 +224,7 @@ private final class RecordingHost: BoardSessionEngineListener {
   }
 
   func onTelemetry(_ frame: RefloatTelemetry, session: BoardSession) {
+    telemetryCount += 1
     if events.last != "telemetry" { events.append("telemetry") }
   }
 

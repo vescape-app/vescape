@@ -23,7 +23,7 @@ class BoardSessionEngineTest {
     private val scheduler = TestScheduler()
     private val host = RecordingHost()
     private val transport = FakeTransport()
-    private val engine = BoardSessionEngine(scheduler, host, nowMs = { scheduler.currentTimeMs })
+    private val engine = BoardSessionEngine(scheduler, host, diagnostics = { name, _ -> host.diagnostics += name }, nowMs = { scheduler.currentTimeMs })
 
     private fun begin() {
         engine.beginSession(
@@ -66,6 +66,10 @@ class BoardSessionEngineTest {
         assertEquals(
             listOf("Discovering", "Subscribing", "WaitingForTelemetry", "ready", "Connected", "telemetry"),
             host.events,
+        )
+        assertEquals(
+            listOf("ble_connect_started", "gatt_connected", "gatt_subscribing", "gatt_ready", "telemetry_polling_started", "board_ready"),
+            host.diagnostics,
         )
     }
 
@@ -163,13 +167,21 @@ class BoardSessionEngineTest {
     }
 
     @Test
-    fun `late frames while reconnecting do not report the board ready`() {
+    fun `frames outside the telemetry phases are ignored`() {
         begin()
-        linkReady()
+        assertTrue(engine.onTransportConnected())
+        assertTrue(engine.onTransportSubscribing())
         receiveTelemetry()
+        assertTrue(engine.onTransportReady())
+        assertTrue(engine.startPolling(POLL_INTERVAL_MS))
+        receiveTelemetry()
+        assertEquals(BoardPhase.Connected, engine.phase)
+
         engine.enterReconnecting()
         receiveTelemetry()
         assertEquals(BoardPhase.Reconnecting, engine.phase)
+        assertNull(engine.lastTelemetryAtMs)
+        assertEquals(1, host.telemetryCount)
     }
 
     @Test
@@ -195,9 +207,11 @@ class BoardSessionEngineTest {
 
     private class RecordingHost : BoardSessionEngineListener {
         val events = mutableListOf<String>()
+        val diagnostics = mutableListOf<String>()
         val connectTimeouts = mutableListOf<Pair<BoardPhase, Long>>()
         val readyTimeouts = mutableListOf<Long>()
         var staleCount = 0
+        var telemetryCount = 0
         var onStale: () -> Unit = {}
 
         override fun onPhaseChanged(phase: BoardPhase) {
@@ -217,6 +231,7 @@ class BoardSessionEngineTest {
             onStale()
         }
         override fun onTelemetry(frame: RefloatTelemetry, session: BoardSession) {
+            telemetryCount += 1
             if (events.lastOrNull() != "telemetry") events += "telemetry"
         }
         override fun onRxChunk(chunk: ByteArray) = Unit

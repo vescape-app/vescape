@@ -21,7 +21,7 @@ public final class BoardTransportDetector: SessionTransportListener {
 
   private let probeId: String
   private let bleId: String
-  private let recordDiagnostic: (String, [String: Any?]) -> Void
+  private let diagnostics: DiagnosticsSink
   private let onProgress: ([String: Any?]) -> Void
   private let onComplete: (TransportDetection.Result) -> Void
   private let onError: (String, String) -> Void
@@ -51,7 +51,7 @@ public final class BoardTransportDetector: SessionTransportListener {
     probeId: String,
     bleId: String,
     openTransport: @escaping (SessionTransportListener, Scheduler) -> SessionTransport,
-    recordDiagnostic: @escaping (String, [String: Any?]) -> Void,
+    diagnostics: @escaping DiagnosticsSink,
     onProgress: @escaping ([String: Any?]) -> Void,
     onComplete: @escaping (TransportDetection.Result) -> Void,
     onError: @escaping (String, String) -> Void,
@@ -61,7 +61,7 @@ public final class BoardTransportDetector: SessionTransportListener {
     self.probeId = probeId
     self.bleId = bleId
     self.openTransport = openTransport
-    self.recordDiagnostic = recordDiagnostic
+    self.diagnostics = diagnostics
     self.onProgress = onProgress
     self.onComplete = onComplete
     self.onError = onError
@@ -90,7 +90,7 @@ public final class BoardTransportDetector: SessionTransportListener {
   }
 
   private func recordProbeDiagnostic(_ eventName: String, _ properties: [String: Any?] = [:]) {
-    recordDiagnostic(
+    diagnostics(
       eventName,
       [
         "operation": "board_probe",
@@ -104,7 +104,7 @@ public final class BoardTransportDetector: SessionTransportListener {
 
   public func start() {
     startMs = nowMs()
-    recordDiagnostic(
+    diagnostics(
       "board_probe_started",
       ["message": "Board Probe started", "probe_id": probeId, "ble_id": bleId]
     )
@@ -127,7 +127,7 @@ public final class BoardTransportDetector: SessionTransportListener {
   }
 
   public func onTransportConnected() {
-    recordDiagnostic(
+    diagnostics(
       "board_probe_ble_connected",
       ["message": "BLE connected", "probe_id": probeId, "ble_id": bleId, "elapsed_ms": elapsed()]
     )
@@ -140,7 +140,7 @@ public final class BoardTransportDetector: SessionTransportListener {
   public func onTransportReady() {
     if finished || phase != .connecting { return }
     cancelStep()
-    recordDiagnostic(
+    diagnostics(
       "board_probe_service_ready",
       ["message": "VESC service ready", "probe_id": probeId, "elapsed_ms": elapsed()]
     )
@@ -162,7 +162,7 @@ public final class BoardTransportDetector: SessionTransportListener {
     if phase == .connecting {
       if connectAttempts < PROBE_CONNECT_MAX_ATTEMPTS {
         cancelStep()
-        recordDiagnostic(
+        diagnostics(
           "board_probe_connect_retry",
           [
             "message": "Connect attempt failed, retrying",
@@ -269,7 +269,7 @@ public final class BoardTransportDetector: SessionTransportListener {
     let transport = probeQueue.removeFirst()
     current = transport
     emitProgress("probing", transport: transport, withCanIds: true)
-    recordDiagnostic(
+    diagnostics(
       "board_probe_transport_probe_started",
       [
         "message": "Probing transport",
@@ -392,7 +392,7 @@ public final class BoardTransportDetector: SessionTransportListener {
       ]
     )
     if currentConfirmed {
-      recordDiagnostic(
+      diagnostics(
         "board_probe_transport_confirmed",
         [
           "message": "Transport confirmed by telemetry sample",
@@ -418,7 +418,7 @@ public final class BoardTransportDetector: SessionTransportListener {
     case .needsPick: outcome = "needs-pick"
     case .none: outcome = "none"
     }
-    recordDiagnostic(
+    diagnostics(
       "board_probe_completed",
       [
         "message": "Board Probe completed",
@@ -435,7 +435,7 @@ public final class BoardTransportDetector: SessionTransportListener {
 
   private func fail(code: String, message: String) {
     if finished { return }
-    recordDiagnostic(
+    diagnostics(
       "board_probe_failed",
       ["message": message, "probe_id": probeId, "code": code, "elapsed_ms": elapsed()]
     )

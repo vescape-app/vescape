@@ -43,11 +43,13 @@ const GOOD_EVENTS = new Set([
 ])
 
 const INFO_EVENTS = new Set([
+  'ble_connect_started',
   'board_probe_can_responders_updated',
   'board_probe_progress',
   'board_probe_started',
   'board_probe_transport_finished',
   'board_probe_transport_probe_started',
+  'gatt_subscribing',
   'gps_session_summary',
 ])
 
@@ -75,8 +77,8 @@ const BAD_EVENTS = new Set([
   'reconnect_scan_timeout',
   'connect_phase_timeout',
   'telemetry_parse_failed',
+  'telemetry_polling_unavailable',
   'telemetry_stale',
-  'telemetry_unavailable',
   'watch_frame_send_failed',
   'watch_frame_no_nodes',
   'watch_nodes_lookup_failed',

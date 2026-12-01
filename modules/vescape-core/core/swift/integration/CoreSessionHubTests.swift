@@ -51,7 +51,7 @@ final class CoreSessionHubTests: XCTestCase {
       openTransport: { listener, scheduler in
         HubSessionTransport(socketUrl: socketUrl, listener: listener, scheduler: scheduler)
       },
-      recordDiagnostic: { _, _ in },
+      diagnostics: { _, _ in },
       onProgress: { _ in },
       onComplete: { detection = $0 },
       onError: { code, message in probeError = "\(code): \(message)" },
@@ -153,7 +153,7 @@ private final class SessionHost: SessionTransportListener, BoardSessionEngineLis
 
   init(scheduler: Scheduler, socketUrl: URL, boardId: String, spec: BoardSessionSpec, pollIntervalMs: Int) {
     self.pollIntervalMs = pollIntervalMs
-    let engine = BoardSessionEngine(scheduler: scheduler, listener: self, nowMs: { Int64(Date().timeIntervalSince1970 * 1000) })
+    let engine = BoardSessionEngine(scheduler: scheduler, listener: self, diagnostics: { _, _ in }, nowMs: { Int64(Date().timeIntervalSince1970 * 1000) })
     let transport = HubSessionTransport(socketUrl: socketUrl, listener: self, scheduler: scheduler)
     self.engine = engine
     self.transport = transport
