@@ -1,7 +1,6 @@
-import VescapeCore
 import XCTest
 
-@testable import VescapeNative
+@testable import VescapeCore
 
 final class BoardMoveControllerTests: XCTestCase {
   private var sent: [[UInt8]] = []
@@ -53,7 +52,7 @@ final class BoardMoveControllerTests: XCTestCase {
 
     XCTAssertTrue(controller.stop())
     XCTAssertEqual(move(0), sent.last)
-    XCTAssertNil(controller.currentInput)
+    XCTAssertFalse(controller.isMoving)
 
     let afterStop = sent.count
     tick()

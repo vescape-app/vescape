@@ -1,4 +1,4 @@
-package expo.modules.vescapecore
+package app.vescape.core.remote
 
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
@@ -17,9 +17,9 @@ private fun boardMoveRepeatMs(generation: BoardMoveGeneration): Long = when (gen
 }
 
 /**
- * @parity /modules/vescape-core/ios/BoardMoveController.swift
+ * @parity /modules/vescape-core/core/swift/remote/BoardMoveController.swift
  */
-internal class BoardMoveController(
+class BoardMoveController(
     private val scheduler: Scheduler,
     private val transport: () -> BoardTransport?,
     private val canMove: () -> Boolean,
@@ -28,9 +28,6 @@ internal class BoardMoveController(
 ) {
     private var input: Int? = null
     private var repeat: Cancellable? = null
-
-    val currentInput: Int?
-        get() = input
 
     val isMoving: Boolean
         get() = input != null

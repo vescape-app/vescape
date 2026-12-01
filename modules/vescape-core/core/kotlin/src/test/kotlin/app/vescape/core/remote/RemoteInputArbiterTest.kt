@@ -1,9 +1,5 @@
-package expo.modules.vescapecore
+package app.vescape.core.remote
 
-import expo.modules.vescapecore.accessory.GroundClearance
-import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
-import expo.modules.vescapecore.accessory.GroundClearanceInput
-import expo.modules.vescapecore.accessory.GroundClearanceRelease
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
 import app.vescape.core.protocol.BoardMoveGeneration
@@ -20,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * @parity /modules/vescape-core/ios/RemoteInputArbiterTests.swift
+ * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiterTests.swift
  */
 class RemoteInputArbiterTest {
     private val scheduler = TestScheduler()
@@ -225,34 +221,6 @@ class RemoteInputArbiterTest {
     }
 
     @Test
-    fun aBoundBindingKeepsReleasingAManualTiltItDidNotCatchWhenItArmed() {
-        assertTrue(arbiter.manualLock(255))
-        assertEquals(RemoteInputOwner.MANUAL, arbiter.owner)
-        sensorBound = true
-
-        val binding = BoardGroundClearanceBinding(
-            remoteInput = arbiter,
-            boundInput = { true },
-            tiltInput = { GroundClearanceInput.Drive(1.0, 5.0) },
-        )
-        val board = BoardGroundClearanceBinding.BoardInput(commandsTrusted = true, telemetryFresh = true)
-
-        binding.tick(board)
-        assertEquals("manual-tilt", binding.state()["release"])
-        assertEquals(RemoteTiltPhase.Decaying, tilt.phase)
-        val total = tilt.decayProgress?.totalMs
-
-        scheduler.advance(200)
-        binding.tick(board)
-        assertEquals(total, tilt.decayProgress?.totalMs)
-
-        scheduler.advance(600)
-        binding.tick(board)
-        assertEquals("the binding takes the slot once the ease finishes", RemoteInputOwner.SENSOR, arbiter.owner)
-        assertNull(binding.state()["release"])
-    }
-
-    @Test
     fun resetLeavesNothingStreamingOnEitherChannel() {
         settleSensorAt(255)
         arbiter.reset()
@@ -277,54 +245,4 @@ class RemoteInputArbiterTest {
         assertEquals(RemoteInputOwner.NONE, arbiter.owner)
     }
 
-    @Test
-    fun correctionMapsOntoThePadsOwnScaleAndSaturates() {
-        assertEquals(REMOTE_TILT_CENTER, GroundClearance.tiltCommand(0.0))
-        assertEquals(255, GroundClearance.tiltCommand(1.0))
-        assertEquals(1, GroundClearance.tiltCommand(-1.0))
-        assertEquals(255, GroundClearance.tiltCommand(4.0))
-        assertEquals(1, GroundClearance.tiltCommand(-4.0))
-        assertEquals(REMOTE_TILT_CENTER, GroundClearance.tiltCommand(Double.NaN))
-    }
-
-    @Test
-    fun boardBindingOwnsTickCancellationAndBoardReasonPrecedence() {
-        var sourceReads = 0
-        val binding = BoardGroundClearanceBinding(
-            remoteInput = arbiter,
-            boundInput = { sourceReads += 1; true },
-            tiltInput = { GroundClearanceInput.Drive(1.0, 5.0) },
-        )
-        fun schedule(tick: () -> Unit) =
-            scheduler.postDelayed(BoardGroundClearanceBinding.TICK_MS, tick)
-
-        binding.start(::schedule) {
-            BoardGroundClearanceBinding.BoardInput(commandsTrusted = false, telemetryFresh = false)
-        }
-        scheduler.advance(BoardGroundClearanceBinding.TICK_MS)
-        assertEquals("board trust wins over stale telemetry and a valid sensor", "board-untrusted", binding.state()["release"])
-        assertEquals(RemoteInputOwner.NONE, arbiter.owner)
-
-        binding.stop()
-        val readsAfterStop = sourceReads
-        binding.start(::schedule) {
-            BoardGroundClearanceBinding.BoardInput(commandsTrusted = true, telemetryFresh = false)
-        }
-        scheduler.advance(BoardGroundClearanceBinding.TICK_MS)
-        assertEquals("board-stale", binding.state()["release"])
-        assertEquals(readsAfterStop + 1, sourceReads)
-
-        binding.stop()
-        binding.start(::schedule) {
-            BoardGroundClearanceBinding.BoardInput(commandsTrusted = true, telemetryFresh = true)
-        }
-        scheduler.advance(BoardGroundClearanceBinding.TICK_MS * 2)
-        assertEquals(RemoteInputOwner.SENSOR, arbiter.owner)
-        binding.stop()
-        assertEquals(REMOTE_TILT_CENTER, arbiter.sensorCommand)
-        assertEquals(RemoteTiltPhase.Decaying, tilt.phase)
-        val finalReads = sourceReads
-        scheduler.advance(BoardGroundClearanceBinding.TICK_MS * 2)
-        assertEquals("a stopped session cannot receive its old callback", finalReads, sourceReads)
-    }
 }

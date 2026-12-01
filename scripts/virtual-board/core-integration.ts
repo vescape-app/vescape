@@ -29,6 +29,7 @@ const SCENARIOS = [
   'config',
   'recording',
   'alerts',
+  'move',
 ] as const
 const DEFAULT_TEST_TIMEOUT_MS = 30 * 60_000
 const CASES_ENV = 'VESCAPE_CORE_INTEGRATION_CASES'

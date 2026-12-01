@@ -1,4 +1,4 @@
-package expo.modules.vescapecore
+package app.vescape.core.remote
 
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BoardMoveGeneration
@@ -7,7 +7,6 @@ import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -48,7 +47,7 @@ class BoardMoveControllerTest {
         assertTrue(controller.stop())
         assertArrayEquals(move(0), sent.last())
         assertTrue(urgent.last())
-        assertNull(controller.currentInput)
+        assertFalse(controller.isMoving)
 
         val afterStop = sent.size
         scheduler.advance(1_000)

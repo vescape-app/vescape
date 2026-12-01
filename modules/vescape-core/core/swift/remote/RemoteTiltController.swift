@@ -1,31 +1,31 @@
-import VescapeCore
+
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteTiltController.kt `REMOTE_TILT_REPEAT_MS`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt `REMOTE_TILT_REPEAT_MS`
 private let REMOTE_TILT_REPEAT_MS: Int64 = 100
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteTiltController.kt `REMOTE_TILT_CANCEL_FULL_RANGE_MS`
-internal let REMOTE_TILT_CANCEL_FULL_RANGE_MS: Int64 = 600
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt `REMOTE_TILT_CANCEL_FULL_RANGE_MS`
+let REMOTE_TILT_CANCEL_FULL_RANGE_MS: Int64 = 600
 
 /// @parity /modules/vescape-core/src/index.ts `RemoteTiltPhase`
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteTiltController.kt `RemoteTiltPhase`
-internal enum RemoteTiltPhase: String {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt `RemoteTiltPhase`
+public enum RemoteTiltPhase: String {
   case idle
   case holding
   case decaying
   case locked
 
-  var wireValue: String { rawValue }
+  public var wireValue: String { rawValue }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteTiltController.kt `RemoteTiltDecayProgress`
-internal struct RemoteTiltDecayProgress: Equatable {
-  let elapsedMs: Int64
-  let totalMs: Int64
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt `RemoteTiltDecayProgress`
+public struct RemoteTiltDecayProgress: Equatable {
+  public let elapsedMs: Int64
+  public let totalMs: Int64
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteTiltController.kt
-internal final class RemoteTiltController {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt
+public final class RemoteTiltController {
   private enum Stream {
     case hold(value: Int)
     case decay(from: Int, steps: Int)
@@ -58,7 +58,7 @@ internal final class RemoteTiltController {
   private var repeatWork: Cancellable?
   private var locked = false
 
-  init(
+  public init(
     transport: @escaping () -> BoardTransport?,
     send: @escaping (_ payload: [UInt8], _ urgent: Bool) -> Bool,
     scheduler: Scheduler = MainQueueScheduler()
@@ -68,18 +68,16 @@ internal final class RemoteTiltController {
     self.scheduler = scheduler
   }
 
-  var currentValue: Int { stream?.valueAt(tick) ?? REMOTE_TILT_CENTER }
+  public var currentValue: Int { stream?.valueAt(tick) ?? REMOTE_TILT_CENTER }
 
-  var isLocked: Bool { locked }
-
-  var phase: RemoteTiltPhase {
+  public var phase: RemoteTiltPhase {
     guard let stream else { return .idle }
     if locked { return .locked }
     if case .decay = stream { return .decaying }
     return .holding
   }
 
-  var decayProgress: RemoteTiltDecayProgress? {
+  public var decayProgress: RemoteTiltDecayProgress? {
     guard case .decay(_, let steps) = stream else { return nil }
     return RemoteTiltDecayProgress(
       elapsedMs: Int64(tick) * REMOTE_TILT_REPEAT_MS,
@@ -88,21 +86,21 @@ internal final class RemoteTiltController {
   }
 
   @discardableResult
-  func hold(_ value: Int) -> Bool {
+  public func hold(_ value: Int) -> Bool {
     let started = start(.hold(value: clampTilt(value)))
     if started { locked = false }
     return started
   }
 
   @discardableResult
-  func lock(_ value: Int) -> Bool {
+  public func lock(_ value: Int) -> Bool {
     let started = start(.hold(value: clampTilt(value)))
     locked = started
     return started
   }
 
   @discardableResult
-  func release(_ value: Int, durationMs: Int64) -> Bool {
+  public func release(_ value: Int, durationMs: Int64) -> Bool {
     let steps = Int(durationMs / REMOTE_TILT_REPEAT_MS)
     if steps <= 0 { return stop() }
     let started = start(.decay(from: clampTilt(value), steps: steps))
@@ -111,7 +109,7 @@ internal final class RemoteTiltController {
   }
 
   @discardableResult
-  func cancel() -> Bool {
+  public func cancel() -> Bool {
     let value = currentValue
     let distance = abs(value - REMOTE_TILT_CENTER)
     if distance == 0 { return stop() }
@@ -121,7 +119,7 @@ internal final class RemoteTiltController {
   }
 
   @discardableResult
-  func stop() -> Bool {
+  public func stop() -> Bool {
     let wasActive = stream != nil
     clear()
 

@@ -1,4 +1,4 @@
-package expo.modules.vescapecore
+package app.vescape.core.remote
 
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
@@ -9,6 +9,7 @@ import kotlin.math.roundToInt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -133,7 +134,7 @@ class RemoteTiltControllerTest {
     scheduler.advance(500)
     assertArrayEquals(tilt(REMOTE_TILT_CENTER), sent.last())
     assertEquals(REMOTE_TILT_CENTER, controller.currentValue)
-    assertFalse(controller.isLocked)
+    assertNotEquals(RemoteTiltPhase.Locked, controller.phase)
     assertEquals(RemoteTiltPhase.Idle, controller.phase)
   }
 
@@ -152,36 +153,36 @@ class RemoteTiltControllerTest {
   fun exposesCommandedValueAndLockState() {
     val controller = controller()
     assertEquals(REMOTE_TILT_CENTER, controller.currentValue)
-    assertFalse(controller.isLocked)
+    assertNotEquals(RemoteTiltPhase.Locked, controller.phase)
 
     controller.lock(200)
     assertEquals(200, controller.currentValue)
-    assertTrue(controller.isLocked)
+    assertEquals(RemoteTiltPhase.Locked, controller.phase)
 
     controller.hold(160)
     assertEquals(160, controller.currentValue)
-    assertFalse(controller.isLocked)
+    assertNotEquals(RemoteTiltPhase.Locked, controller.phase)
 
     controller.lock(255)
-    assertTrue(controller.isLocked)
+    assertEquals(RemoteTiltPhase.Locked, controller.phase)
     controller.release(255, 400)
-    assertFalse(controller.isLocked)
+    assertNotEquals(RemoteTiltPhase.Locked, controller.phase)
     scheduler.advance(200)
     assertTrue(controller.currentValue in REMOTE_TILT_CENTER until 255)
 
     scheduler.advance(400)
     assertEquals(REMOTE_TILT_CENTER, controller.currentValue)
-    assertFalse(controller.isLocked)
+    assertNotEquals(RemoteTiltPhase.Locked, controller.phase)
   }
 
   @Test
   fun stopClearsLockState() {
     val controller = controller()
     controller.lock(200)
-    assertTrue(controller.isLocked)
+    assertEquals(RemoteTiltPhase.Locked, controller.phase)
 
     controller.stop()
-    assertFalse(controller.isLocked)
+    assertNotEquals(RemoteTiltPhase.Locked, controller.phase)
     assertEquals(REMOTE_TILT_CENTER, controller.currentValue)
   }
 

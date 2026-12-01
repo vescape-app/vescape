@@ -65,6 +65,7 @@ final class CoreIntegrationTests: XCTestCase {
     ("config", config),
     ("recording", recording),
     ("alerts", alerts),
+    ("move", move),
   ]
 
   private static func discovery(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
@@ -398,6 +399,46 @@ final class CoreIntegrationTests: XCTestCase {
       try !BoardWarningRegistry.shared.warningsForBoard(appBoardId).contains { $0.kind == BoardWarningKind.cellSpread.rawValue }
     }
   }
+
+  private static func move(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
+    let session = CoreSession()
+    defer { session.stop() }
+    let controller = session.controller
+    let appBoardId = try await CoreIntegration.pair(name: board.label, bleId: board.boardId, events: session.events)
+    try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
+    let (moveCommand, otherCommand) = board.refloat.hasPrefix("1.2.") ? ("RC_MOVE", "REMOTE") : ("REMOTE", "RC_MOVE")
+    func received(since sinceMs: Int64) async throws -> [String] {
+      try await hub.receivedCommands(board.boardId, sinceMs: sinceMs)
+    }
+
+    let moveSinceMs = nowMs()
+    try await session.events.until("Board Move to be accepted on a trusted link") { controller.startBoardMove(input: 40) }
+    try TestFailure.check(!controller.setRemoteTilt(value: 200), "Remote Tilt took the slot from Board Move")
+    try await session.events.until("repeated \(moveCommand) packets") {
+      try await received(since: moveSinceMs).filter { $0 == moveCommand }.count >= 3
+    }
+    try TestFailure.check(controller.stopBoardMove(), "Board Move was not running")
+    try await session.events.until("the \(moveCommand) stop packet to arrive") {
+      try await received(since: moveSinceMs).filter { $0 == moveCommand }.count >= 4
+    }
+    let moveTraffic = try await received(since: moveSinceMs)
+    try TestFailure.check(!moveTraffic.contains(otherCommand), "Refloat \(board.refloat) received \(otherCommand)")
+
+    let tiltSinceMs = nowMs()
+    try TestFailure.check(controller.setRemoteTilt(value: 200), "Remote Tilt was refused once Board Move stopped")
+    try await session.events.until("repeated Remote Tilt packets") {
+      try await received(since: tiltSinceMs).filter { $0 == "SET_CHUCK_DATA" }.count >= 3
+    }
+    try TestFailure.check(controller.startBoardMove(input: -40), "Board Move did not take over from manual Remote Tilt")
+    try TestFailure.check(controller.remoteTiltState() == nil, "Remote Tilt kept streaming under Board Move")
+    try TestFailure.check(controller.stopBoardMove(), "Board Move was not running")
+    try TestFailure.check(controller.setRemoteTilt(value: 200), "Remote Tilt was refused after Board Move")
+    try TestFailure.check(controller.stopRemoteTilt(), "Remote Tilt was not running")
+    try await session.events.until("Remote Tilt to ease back to centre") { controller.remoteTiltState() == nil }
+    try TestFailure.check(session.phase == .connected, "Session left connected state during Board Move")
+  }
+
+  private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
   private static func waitForDevice(_ session: CoreSession, _ event: String, _ id: String, after mark: Int) async throws {
     try await session.events.until("\(event) for \(id)") {

@@ -1,4 +1,4 @@
-package expo.modules.vescapecore
+package app.vescape.core.remote
 
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import kotlin.math.abs
@@ -6,10 +6,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * @parity /modules/vescape-core/ios/RemoteInputArbiter.swift `RemoteInputOwner`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiter.swift `RemoteInputOwner`
  * @parity /modules/vescape-core/src/index.ts `RemoteTiltOwner`
  */
-internal enum class RemoteInputOwner(val wire: String) {
+enum class RemoteInputOwner(val wire: String) {
     NONE("none"),
 
     MANUAL("manual"),
@@ -20,14 +20,14 @@ internal enum class RemoteInputOwner(val wire: String) {
 }
 
 /**
- * @parity /modules/vescape-core/ios/RemoteInputArbiter.swift `SENSOR_TILT_SLEW_FULL_RANGE_MS`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiter.swift `SENSOR_TILT_SLEW_FULL_RANGE_MS`
  */
 private const val SENSOR_TILT_SLEW_FULL_RANGE_MS = REMOTE_TILT_CANCEL_FULL_RANGE_MS
 
 /**
- * @parity /modules/vescape-core/ios/RemoteInputArbiter.swift
+ * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiter.swift
  */
-internal class RemoteInputArbiter(
+class RemoteInputArbiter(
     private val tilt: RemoteTiltController,
     private val move: BoardMoveController,
     private val nowMs: () -> Long,
@@ -58,7 +58,7 @@ internal class RemoteInputArbiter(
         claimManual { tilt.release(value, durationMs) }
 
     /**
-     * @parity /modules/vescape-core/ios/RemoteInputArbiter.swift `manualBlocker`
+     * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiter.swift `manualBlocker`
      */
     val manualBlocker: RemoteInputOwner?
         get() = when {

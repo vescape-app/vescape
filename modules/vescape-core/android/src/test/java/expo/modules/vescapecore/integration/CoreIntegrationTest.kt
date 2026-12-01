@@ -87,6 +87,7 @@ class CoreIntegrationTest {
         "config" to ::config,
         "recording" to ::recording,
         "alerts" to ::alerts,
+        "move" to ::move,
     )
 
     // @platform-diff Android scans the Virtual Hub directly; module-level scanning needs a live Expo module.
@@ -440,6 +441,41 @@ class CoreIntegrationTest {
         session.events.until("the cell spread warning to clear") {
             runBlocking { warnings.warningsForBoard(appBoardId) }.none { it.kind == BoardWarningKind.CELL_SPREAD.wire }
         }
+    }
+
+    private fun move(board: CoreIntegrationCase, hub: HubControl) = withSession { session ->
+        val context = session.context
+        val appBoardId = CoreIntegration.pair(context, board.label, board.boardId, session.events)
+        session.connect(CoreIntegration.connectConfig(context, appBoardId))
+        val (moveCommand, otherCommand) =
+            if (board.refloat.startsWith("1.2.")) "RC_MOVE" to "REMOTE" else "REMOTE" to "RC_MOVE"
+
+        val moveSinceMs = System.currentTimeMillis()
+        session.events.until("Board Move to be accepted on a trusted link") { CoreForegroundService.startBoardMove(40) }
+        check(!CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt took the slot from Board Move" }
+        session.events.until("repeated $moveCommand packets") {
+            hub.receivedCommands(board.boardId, moveSinceMs).count { it == moveCommand } >= 3
+        }
+        check(CoreForegroundService.stopBoardMove()) { "Board Move was not running" }
+        session.events.until("the $moveCommand stop packet to arrive") {
+            hub.receivedCommands(board.boardId, moveSinceMs).count { it == moveCommand } >= 4
+        }
+        check(otherCommand !in hub.receivedCommands(board.boardId, moveSinceMs)) {
+            "Refloat ${board.refloat} received $otherCommand"
+        }
+
+        val tiltSinceMs = System.currentTimeMillis()
+        check(CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt was refused once Board Move stopped" }
+        session.events.until("repeated Remote Tilt packets") {
+            hub.receivedCommands(board.boardId, tiltSinceMs).count { it == "SET_CHUCK_DATA" } >= 3
+        }
+        check(CoreForegroundService.startBoardMove(-40)) { "Board Move did not take over from manual Remote Tilt" }
+        check(CoreForegroundService.currentRemoteTiltState() == null) { "Remote Tilt kept streaming under Board Move" }
+        check(CoreForegroundService.stopBoardMove()) { "Board Move was not running" }
+        check(CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt was refused after Board Move" }
+        check(CoreForegroundService.stopRemoteTilt()) { "Remote Tilt was not running" }
+        session.events.until("Remote Tilt to ease back to centre") { CoreForegroundService.currentRemoteTiltState() == null }
+        check(session.phase == "connected") { "Session left connected state during Board Move" }
     }
 
     private fun withSession(body: (CoreSession) -> Unit) {

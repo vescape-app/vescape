@@ -75,10 +75,10 @@ import expo.modules.vescapecore.reconnect.ReconnectBlePort
 import expo.modules.vescapecore.reconnect.ReconnectBleScanner
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
 import app.vescape.core.protocol.RefloatTelemetry
-import expo.modules.vescapecore.BoardMoveController
-import expo.modules.vescapecore.RemoteInputArbiter
-import expo.modules.vescapecore.RemoteInputOwner
-import expo.modules.vescapecore.RemoteTiltController
+import app.vescape.core.remote.BoardMoveController
+import app.vescape.core.remote.RemoteInputArbiter
+import app.vescape.core.remote.RemoteInputOwner
+import app.vescape.core.remote.RemoteTiltController
 import expo.modules.vescapecore.RiderPresence
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.service.virtualBoardId

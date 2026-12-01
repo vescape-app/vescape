@@ -23,6 +23,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -94,7 +95,17 @@ internal class HubControl(private val hubUrl: String, private val client: OkHttp
         hubUrl.toHttpUrl().newBuilder().addPathSegment("board").addQueryParameter("id", boardId).build()
             .toString().replaceFirst("http", "ws")
 
-    private fun call(method: String, path: String, body: JSONObject?): JSONObject {
+    fun receivedCommands(boardId: String, sinceMs: Long): List<String> {
+        val traffic = JSONArray(request("GET", "/api/boards/$boardId/traffic?sinceMs=$sinceMs", null))
+        return (0 until traffic.length()).map { traffic.getJSONObject(it) }
+            .filter { it.getString("direction") == "rx" }
+            .map { it.getString("command") }
+    }
+
+    private fun call(method: String, path: String, body: JSONObject?): JSONObject =
+        request(method, path, body).let { if (it.isEmpty()) JSONObject() else JSONObject(it) }
+
+    private fun request(method: String, path: String, body: JSONObject?): String {
         val request = Request.Builder()
             .url(hubUrl.trimEnd('/') + path)
             .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
@@ -102,7 +113,7 @@ internal class HubControl(private val hubUrl: String, private val client: OkHttp
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             check(response.isSuccessful) { "$method $path returned ${response.code}: $text" }
-            return if (text.isEmpty()) JSONObject() else JSONObject(text)
+            return text
         }
     }
 }

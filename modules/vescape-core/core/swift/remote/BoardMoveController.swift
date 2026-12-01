@@ -1,4 +1,4 @@
-import VescapeCore
+
 import Foundation
 
 private let BOARD_MOVE_REMOTE_REPEAT_MS = 100
@@ -12,8 +12,8 @@ private func boardMoveRepeatMs(_ generation: BoardMoveGeneration) -> Int {
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/BoardMoveController.kt
-internal final class BoardMoveController {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/BoardMoveController.kt
+public final class BoardMoveController {
   private let transport: () -> BoardTransport?
   private let canMove: () -> Bool
   private let generation: () -> BoardMoveGeneration
@@ -23,7 +23,7 @@ internal final class BoardMoveController {
   private var input: Int?
   private var repeatWork: Cancellable?
 
-  init(
+  public init(
     transport: @escaping () -> BoardTransport?,
     canMove: @escaping () -> Bool,
     generation: @escaping () -> BoardMoveGeneration,
@@ -37,12 +37,10 @@ internal final class BoardMoveController {
     self.scheduler = scheduler
   }
 
-  var currentInput: Int? { input }
-
-  var isMoving: Bool { input != nil }
+  public var isMoving: Bool { input != nil }
 
   @discardableResult
-  func hold(_ input: Int) -> Bool {
+  public func hold(_ input: Int) -> Bool {
     let clamped = min(max(input, -BOARD_MOVE_INPUT_MAX), BOARD_MOVE_INPUT_MAX)
     if clamped == 0 { return stop() }
     guard canMove(), let transport = transport() else { return false }
@@ -59,7 +57,7 @@ internal final class BoardMoveController {
   }
 
   @discardableResult
-  func stop() -> Bool {
+  public func stop() -> Bool {
     let wasMoving = input != nil
     clear()
     if let transport = transport() {

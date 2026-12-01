@@ -790,14 +790,14 @@ export type GpsPhase = 'idle' | 'starting' | 'active' | 'error'
 export type GpsPowerMode = 'off' | 'map' | 'ride'
 export type ScanPhase = ScanStatus
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteTiltController.kt `RemoteTiltPhase`
- * @parity /modules/vescape-core/ios/RemoteTiltController.swift `RemoteTiltPhase`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt `RemoteTiltPhase`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `RemoteTiltPhase`
  */
 export type RemoteTiltPhase = 'idle' | 'holding' | 'decaying' | 'locked'
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteInputArbiter.kt `RemoteInputOwner`
- * @parity /modules/vescape-core/ios/RemoteInputArbiter.swift `RemoteInputOwner`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteInputArbiter.kt `RemoteInputOwner`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiter.swift `RemoteInputOwner`
  */
 export type RemoteTiltOwner = 'none' | 'manual' | 'sensor' | 'move'
 

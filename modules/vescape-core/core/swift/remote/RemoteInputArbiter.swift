@@ -1,22 +1,22 @@
-import VescapeCore
+
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteInputArbiter.kt `RemoteInputOwner`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteInputArbiter.kt `RemoteInputOwner`
 /// @parity /modules/vescape-core/src/index.ts `RemoteTiltOwner`
-internal enum RemoteInputOwner: String {
+public enum RemoteInputOwner: String {
   case none
   case manual
   case sensor
   case move
 
-  var wire: String { rawValue }
+  public var wire: String { rawValue }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteInputArbiter.kt `SENSOR_TILT_SLEW_FULL_RANGE_MS`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteInputArbiter.kt `SENSOR_TILT_SLEW_FULL_RANGE_MS`
 private let SENSOR_TILT_SLEW_FULL_RANGE_MS = REMOTE_TILT_CANCEL_FULL_RANGE_MS
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteInputArbiter.kt
-internal final class RemoteInputArbiter {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteInputArbiter.kt
+public final class RemoteInputArbiter {
   private let tilt: RemoteTiltController
   private let move: BoardMoveController
   private let nowMs: () -> Int64
@@ -30,7 +30,7 @@ internal final class RemoteInputArbiter {
   private var sensorValue = REMOTE_TILT_CENTER
   private var sensorAtMs: Int64 = 0
 
-  init(
+  public init(
     tilt: RemoteTiltController,
     move: BoardMoveController,
     nowMs: @escaping () -> Int64,
@@ -42,27 +42,27 @@ internal final class RemoteInputArbiter {
     self.sensorBound = sensorBound
   }
 
-  var owner: RemoteInputOwner {
+  public var owner: RemoteInputOwner {
     if move.isMoving { return .move }
     if tilt.phase == .idle { return .none }
     return tiltOwner
   }
 
-  var sensorCommand: Int { sensorEngaged ? sensorValue : REMOTE_TILT_CENTER }
+  public var sensorCommand: Int { sensorEngaged ? sensorValue : REMOTE_TILT_CENTER }
 
   @discardableResult
-  func manualHold(_ value: Int) -> Bool { claimManual { self.tilt.hold(value) } }
+  public func manualHold(_ value: Int) -> Bool { claimManual { self.tilt.hold(value) } }
 
   @discardableResult
-  func manualLock(_ value: Int) -> Bool { claimManual { self.tilt.lock(value) } }
+  public func manualLock(_ value: Int) -> Bool { claimManual { self.tilt.lock(value) } }
 
   @discardableResult
-  func manualRelease(_ value: Int, durationMs: Int64) -> Bool {
+  public func manualRelease(_ value: Int, durationMs: Int64) -> Bool {
     claimManual { self.tilt.release(value, durationMs: durationMs) }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RemoteInputArbiter.kt `manualBlocker`
-  var manualBlocker: RemoteInputOwner? {
+  /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteInputArbiter.kt `manualBlocker`
+  public var manualBlocker: RemoteInputOwner? {
     if sensorBound() { return .sensor }
     switch owner {
     case .sensor, .move: return owner
@@ -78,20 +78,20 @@ internal final class RemoteInputArbiter {
   }
 
   @discardableResult
-  func cancelTilt() -> Bool {
+  public func cancelTilt() -> Bool {
     _ = releaseSensor()
     return tilt.cancel()
   }
 
   @discardableResult
-  func releaseManual() -> Bool {
+  public func releaseManual() -> Bool {
     guard owner == .manual else { return false }
     guard tilt.phase != .decaying else { return false }
     return tilt.cancel()
   }
 
   @discardableResult
-  func sensorDrive(_ target: Int) -> Bool {
+  public func sensorDrive(_ target: Int) -> Bool {
     switch owner {
     case .move, .manual:
       sensorEngaged = false
@@ -118,7 +118,7 @@ internal final class RemoteInputArbiter {
   }
 
   @discardableResult
-  func sensorRelease() -> Bool {
+  public func sensorRelease() -> Bool {
     guard releaseSensor() else { return false }
     guard owner == .sensor else { return false }
     return tilt.cancel()
@@ -132,7 +132,7 @@ internal final class RemoteInputArbiter {
   }
 
   @discardableResult
-  func startMove(_ input: Int) -> Bool {
+  public func startMove(_ input: Int) -> Bool {
     if sensorEngaged { return false }
     if tilt.phase != .idle { _ = tilt.stop() }
     _ = releaseSensor()
@@ -141,9 +141,9 @@ internal final class RemoteInputArbiter {
   }
 
   @discardableResult
-  func stopMove() -> Bool { move.stop() }
+  public func stopMove() -> Bool { move.stop() }
 
-  func reset() {
+  public func reset() {
     _ = releaseSensor()
     tiltOwner = .none
     _ = tilt.stop()

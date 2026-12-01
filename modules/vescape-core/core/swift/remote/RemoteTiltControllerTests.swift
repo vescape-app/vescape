@@ -1,9 +1,8 @@
-import VescapeCore
 import XCTest
 
-@testable import VescapeNative
+@testable import VescapeCore
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/RemoteTiltControllerTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/remote/RemoteTiltControllerTest.kt
 final class RemoteTiltControllerTests: XCTestCase {
   private var sent: [[UInt8]] = []
   private var urgentSent: [[UInt8]] = []
@@ -137,7 +136,7 @@ final class RemoteTiltControllerTests: XCTestCase {
     scheduler.advance(500)
     XCTAssertEqual(sent.last, tilt(REMOTE_TILT_CENTER))
     XCTAssertEqual(controller.currentValue, REMOTE_TILT_CENTER)
-    XCTAssertFalse(controller.isLocked)
+    XCTAssertNotEqual(controller.phase, .locked)
     XCTAssertEqual(controller.phase, .idle)
   }
 
@@ -154,35 +153,35 @@ final class RemoteTiltControllerTests: XCTestCase {
   func testExposesCommandedValueAndLockState() {
     let controller = makeController()
     XCTAssertEqual(controller.currentValue, REMOTE_TILT_CENTER)
-    XCTAssertFalse(controller.isLocked)
+    XCTAssertNotEqual(controller.phase, .locked)
 
     controller.lock(200)
     XCTAssertEqual(controller.currentValue, 200)
-    XCTAssertTrue(controller.isLocked)
+    XCTAssertEqual(controller.phase, .locked)
 
     controller.hold(160)
     XCTAssertEqual(controller.currentValue, 160)
-    XCTAssertFalse(controller.isLocked)
+    XCTAssertNotEqual(controller.phase, .locked)
 
     controller.lock(255)
-    XCTAssertTrue(controller.isLocked)
+    XCTAssertEqual(controller.phase, .locked)
     controller.release(255, durationMs: 400)
-    XCTAssertFalse(controller.isLocked)
+    XCTAssertNotEqual(controller.phase, .locked)
     scheduler.advance(200)
     XCTAssertTrue((REMOTE_TILT_CENTER..<255).contains(controller.currentValue))
 
     scheduler.advance(400)
     XCTAssertEqual(controller.currentValue, REMOTE_TILT_CENTER)
-    XCTAssertFalse(controller.isLocked)
+    XCTAssertNotEqual(controller.phase, .locked)
   }
 
   func testStopClearsLockState() {
     let controller = makeController()
     controller.lock(200)
-    XCTAssertTrue(controller.isLocked)
+    XCTAssertEqual(controller.phase, .locked)
 
     controller.stop()
-    XCTAssertFalse(controller.isLocked)
+    XCTAssertNotEqual(controller.phase, .locked)
     XCTAssertEqual(controller.currentValue, REMOTE_TILT_CENTER)
   }
 

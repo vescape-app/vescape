@@ -1,4 +1,4 @@
-package expo.modules.vescapecore
+package app.vescape.core.remote
 
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
@@ -10,33 +10,33 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * @parity /modules/vescape-core/ios/RemoteTiltController.swift `REMOTE_TILT_REPEAT_MS`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `REMOTE_TILT_REPEAT_MS`
  */
 private const val REMOTE_TILT_REPEAT_MS = 100L
 
 /**
- * @parity /modules/vescape-core/ios/RemoteTiltController.swift `REMOTE_TILT_CANCEL_FULL_RANGE_MS`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `REMOTE_TILT_CANCEL_FULL_RANGE_MS`
  */
 internal const val REMOTE_TILT_CANCEL_FULL_RANGE_MS = 600L
 
 // @parity /modules/vescape-core/src/index.ts `RemoteTiltPhase`
-// @parity /modules/vescape-core/ios/RemoteTiltController.swift `RemoteTiltPhase`
-internal enum class RemoteTiltPhase(val wireValue: String) {
+// @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `RemoteTiltPhase`
+enum class RemoteTiltPhase(val wireValue: String) {
     Idle("idle"),
     Holding("holding"),
     Decaying("decaying"),
     Locked("locked"),
 }
 
-internal data class RemoteTiltDecayProgress(
+data class RemoteTiltDecayProgress(
     val elapsedMs: Long,
     val totalMs: Long,
 )
 
 /**
- * @parity /modules/vescape-core/ios/RemoteTiltController.swift
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift
  */
-internal class RemoteTiltController(
+class RemoteTiltController(
     private val scheduler: Scheduler,
     private val transport: () -> BoardTransport?,
     private val send: (payload: ByteArray, urgent: Boolean) -> Boolean,
@@ -70,9 +70,6 @@ internal class RemoteTiltController(
 
     val currentValue: Int
         get() = stream?.valueAt(tick) ?: REMOTE_TILT_CENTER
-
-    val isLocked: Boolean
-        get() = locked
 
     val phase: RemoteTiltPhase
         get() = when {
