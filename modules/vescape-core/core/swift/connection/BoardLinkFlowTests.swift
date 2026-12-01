@@ -40,6 +40,7 @@ private struct FakeProbeHandle: BoardProbeHandle {
   func cancel(reason: String) { onCancel(reason) }
 }
 
+@MainActor
 final class BoardLinkFlowTests: XCTestCase {
   private let scheduler = TestScheduler()
   private let host = FakeLinkHost()

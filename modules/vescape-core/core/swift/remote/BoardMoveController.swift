@@ -13,6 +13,7 @@ private func boardMoveRepeatMs(_ generation: BoardMoveGeneration) -> Int {
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/BoardMoveController.kt
+@MainActor
 public final class BoardMoveController {
   private let transport: () -> BoardTransport?
   private let canMove: () -> Bool

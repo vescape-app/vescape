@@ -2,6 +2,7 @@ import XCTest
 @testable import VescapeCore
 
 /// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/connection/BoardSessionEngineTest.kt
+@MainActor
 final class BoardSessionEngineTests: XCTestCase {
   private static let deviceId = "board"
   private static let connectTimeoutMs: Int64 = 20_000

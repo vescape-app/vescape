@@ -2,6 +2,7 @@ import Foundation
 import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardLinking.kt `ServiceBoardLinkHost`
+@MainActor
 private final class ControllerBoardLinkHost: BoardLinkHost {
   private let controller: BoardSessionController
   private let onProgress: ([String: Any?]) -> Void
@@ -46,6 +47,7 @@ private final class ControllerBoardLinkHost: BoardLinkHost {
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardLinking.kt `createBoardLinkFlow`
+@MainActor
 func createBoardLinkFlow(
   controller: BoardSessionController,
   scheduler: Scheduler,

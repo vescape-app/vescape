@@ -23,6 +23,8 @@ import android.content.Intent
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.FutureTask
 import expo.modules.vescapecore.recording.RecordingCoordinator
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.recording.RecordingStorageFailureKind
@@ -118,6 +120,20 @@ class CoreForegroundService : Service() {
         private fun onMain(block: () -> Unit) {
             if (Looper.myLooper() == Looper.getMainLooper()) block() else Handler(Looper.getMainLooper()).post(block)
         }
+
+        /**
+         * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `onMainSync`
+         */
+        internal fun <T> onMainSync(block: () -> T): T {
+            if (Looper.myLooper() == Looper.getMainLooper()) return block()
+            val task = FutureTask(block)
+            Handler(Looper.getMainLooper()).post(task)
+            return try {
+                task.get()
+            } catch (e: ExecutionException) {
+                throw e.cause ?: e
+            }
+        }
         internal var pendingStart: PendingStart? = null
         internal var pendingStop: PendingStop? = null
         internal var pendingGpsStart = false
@@ -191,8 +207,12 @@ class CoreForegroundService : Service() {
         }
 
         fun exitApp(context: Context) {
-            instance?.controller?.exitFromNotification()
-                ?: NotificationController.closeAppTask(context.applicationContext)
+            val controller = instance?.controller
+            if (controller == null) {
+                NotificationController.closeAppTask(context.applicationContext)
+            } else {
+                onMain { controller.exitFromNotification() }
+            }
         }
 
         fun onCompanionDeviceAppeared(context: Context, address: String) {
@@ -230,7 +250,7 @@ class CoreForegroundService : Service() {
                     result.logIfSkipped("Auto-connect service start skipped")
                     return@launch
                 }
-                instance?.controller?.autoConnectSelectedBoard()
+                onMain { instance?.controller?.autoConnectSelectedBoard() }
             }
         }
 
@@ -269,11 +289,11 @@ class CoreForegroundService : Service() {
             }
         }
 
-        fun getBoardConfigValues(): Map<String, Any?>? = instance?.controller?.boardConfigValuesMap()
+        fun getBoardConfigValues(): Map<String, Any?>? = onMainSync { instance?.controller?.boardConfigValuesMap() }
 
-        internal fun currentBoardConfigValues(): BoardConfigValues? = instance?.controller?.currentBoardConfigValues()
+        internal fun currentBoardConfigValues(): BoardConfigValues? = onMainSync { instance?.controller?.currentBoardConfigValues() }
 
-        fun getMotorConfigValues(): Map<String, Any?>? = instance?.controller?.motorConfigValuesMap()
+        fun getMotorConfigValues(): Map<String, Any?>? = onMainSync { instance?.controller?.motorConfigValuesMap() }
 
         fun readVescFaultLog(
             boardId: String,
@@ -285,48 +305,48 @@ class CoreForegroundService : Service() {
                 onError("VESC_FAULT_LOG_BOARD_NOT_CONNECTED", "Matching Board must be connected")
                 return
             }
-            service.controller.readVescFaultLog(boardId, onSuccess, onError)
+            onMain { service.controller.readVescFaultLog(boardId, onSuccess, onError) }
         }
 
         internal fun replayPlayback(): SimulatedBoard? = instance?.controller?.replayPlayback
 
-        fun setRemoteTilt(value: Int): Boolean = instance?.controller?.setRemoteTilt(value) ?: false
+        fun setRemoteTilt(value: Int): Boolean = onMainSync { instance?.controller?.setRemoteTilt(value) ?: false }
 
-        fun lockRemoteTilt(value: Int): Boolean = instance?.controller?.lockRemoteTilt(value) ?: false
+        fun lockRemoteTilt(value: Int): Boolean = onMainSync { instance?.controller?.lockRemoteTilt(value) ?: false }
 
         fun releaseRemoteTilt(value: Int, durationMs: Long): Boolean =
-            instance?.controller?.releaseRemoteTilt(value, durationMs) ?: false
+            onMainSync { instance?.controller?.releaseRemoteTilt(value, durationMs) ?: false }
 
-        fun stopRemoteTilt(): Boolean = instance?.controller?.stopRemoteTilt() ?: false
+        fun stopRemoteTilt(): Boolean = onMainSync { instance?.controller?.stopRemoteTilt() ?: false }
 
         fun setBoardLights(enabled: Boolean, headlightsEnabled: Boolean): Boolean =
-            instance?.controller?.setBoardLights(enabled, headlightsEnabled) ?: false
+            onMainSync { instance?.controller?.setBoardLights(enabled, headlightsEnabled) ?: false }
 
         fun lightsEventBody(): Map<String, Any?> =
-            instance?.controller?.lightsEventBody() ?: mapOf("enabled" to null, "headlightsEnabled" to null)
+            onMainSync { instance?.controller?.lightsEventBody() } ?: mapOf("enabled" to null, "headlightsEnabled" to null)
 
-        fun startBoardMove(input: Int): Boolean = instance?.controller?.startBoardMove(input) ?: false
+        fun startBoardMove(input: Int): Boolean = onMainSync { instance?.controller?.startBoardMove(input) ?: false }
 
-        fun stopBoardMove(): Boolean = instance?.controller?.stopBoardMove() ?: false
+        fun stopBoardMove(): Boolean = onMainSync { instance?.controller?.stopBoardMove() ?: false }
 
         fun watchMove(direction: Int) {
-            instance?.controller?.watchMove(direction)
+            onMain { instance?.controller?.watchMove(direction) }
         }
 
         internal fun watchLights(switch: WatchLightsSwitch, on: Boolean) {
-            instance?.controller?.watchLights(switch, on)
+            onMain { instance?.controller?.watchLights(switch, on) }
         }
 
         fun watchTiltLock(value: Int) {
-            instance?.controller?.watchTiltLock(value)
+            onMain { instance?.controller?.watchTiltLock(value) }
         }
 
         fun watchTiltCancel() {
-            instance?.controller?.watchTiltCancel()
+            onMain { instance?.controller?.watchTiltCancel() }
         }
 
         internal fun watchMirrorWakeLevel(level: WatchMirrorWakeLevel) {
-            instance?.controller?.watchMirrorWakeLevel(level)
+            onMain { instance?.controller?.watchMirrorWakeLevel(level) }
         }
 
         internal fun applyBoardConfigChangeset(
@@ -372,7 +392,7 @@ class CoreForegroundService : Service() {
 
         fun setAppVisible(@Suppress("UNUSED_PARAMETER") context: Context, visible: Boolean) {
             appVisible = visible
-            instance?.controller?.appVisible = visible
+            onMain { instance?.controller?.appVisible = visible }
         }
 
         fun startGpsMonitoring(context: Context) {
@@ -384,7 +404,7 @@ class CoreForegroundService : Service() {
                 result.logIfSkipped("GPS service start skipped")
                 return
             }
-            instance?.controller?.consumePendingGpsStart()
+            onMain { instance?.controller?.consumePendingGpsStart() }
         }
 
         fun stopGpsMonitoring(context: Context) {
@@ -394,7 +414,7 @@ class CoreForegroundService : Service() {
                 action = ACTION_STOP_GPS_MONITORING
             }
             context.startService(intent)
-            service.controller.stopGpsMonitoring()
+            onMain { service.controller.stopGpsMonitoring() }
         }
 
         fun startGroupRideObserve(context: Context, url: String) {
@@ -415,73 +435,73 @@ class CoreForegroundService : Service() {
         }
 
         fun resyncGroupRide() {
-            instance?.controller?.resyncGroupRide()
+            onMain { instance?.controller?.resyncGroupRide() }
         }
 
         fun replayGroupRideEvent(name: String) {
-            instance?.controller?.replayGroupRideEvent(name)
+            onMain { instance?.controller?.replayGroupRideEvent(name) }
         }
 
         fun sendGroupRideSignal(kind: String) {
-            instance?.controller?.sendGroupRideSignal(kind)
+            onMain { instance?.controller?.sendGroupRideSignal(kind) }
         }
 
         fun clearGroupRideSignal() {
-            instance?.controller?.clearGroupRideSignal()
+            onMain { instance?.controller?.clearGroupRideSignal() }
         }
 
         fun sendGroupRideHazard(kind: String) {
-            instance?.controller?.sendGroupRideHazard(kind)
+            onMain { instance?.controller?.sendGroupRideHazard(kind) }
         }
 
         fun clearGroupRideHazard() {
-            instance?.controller?.clearGroupRideHazard()
+            onMain { instance?.controller?.clearGroupRideHazard() }
         }
 
         fun setPublicRide(on: Boolean, until: Long?) {
-            instance?.controller?.setPublicRide(on, until)
+            onMain { instance?.controller?.setPublicRide(on, until) }
         }
 
         fun setManualPublicRideSharing(enabled: Boolean) {
-            instance?.controller?.setManualPublicRideSharing(enabled)
+            onMain { instance?.controller?.setManualPublicRideSharing(enabled) }
         }
 
         fun watchPublicRiders() {
             lookAroundRequested = true
-            instance?.controller?.watchPublicRiders()
+            onMain { instance?.controller?.watchPublicRiders() }
         }
 
         fun stopWatchingPublicRiders() {
             lookAroundRequested = false
-            instance?.controller?.stopWatchingPublicRiders()
+            onMain { instance?.controller?.stopWatchingPublicRiders() }
         }
 
         fun setTelemetryRecordingEnabled(context: Context, enabled: Boolean) {
             RecordingCoordinator.requestTelemetryRecording(enabled)
-            instance?.controller?.setTelemetryRecordingEnabled(enabled)
+            onMainSync { instance?.controller?.setTelemetryRecordingEnabled(enabled) }
             if (!enabled && RecordingStorageFailure.value() == null) {
                 TelemetryRepository.get(context.applicationContext).flushBlocking()
             }
         }
 
         fun setBmsSeriesFocused(focused: Boolean) {
-            instance?.controller?.setBmsSeriesFocused(focused)
+            onMain { instance?.controller?.setBmsSeriesFocused(focused) }
         }
 
         fun setFocusedSeriesMetrics(metrics: List<String>) {
-            instance?.controller?.setFocusedSeriesMetrics(metrics)
+            onMain { instance?.controller?.setFocusedSeriesMetrics(metrics) }
         }
 
         fun setLiveSeriesMetrics(metrics: List<String>) {
-            instance?.controller?.setLiveSeriesMetrics(metrics)
+            onMain { instance?.controller?.setLiveSeriesMetrics(metrics) }
         }
 
-        fun recentTelemetry(): List<Map<String, Any?>> = instance?.controller?.recentTelemetry().orEmpty()
+        fun recentTelemetry(): List<Map<String, Any?>> = onMainSync { instance?.controller?.recentTelemetry().orEmpty() }
 
         fun setLiveHistoryLimit(limit: Number?) {
             val minutes = (limit?.toInt() ?: DEFAULT_LIVE_HISTORY_LIMIT_MINUTES)
                 .coerceIn(MIN_LIVE_HISTORY_LIMIT_MINUTES, MAX_LIVE_HISTORY_LIMIT_MINUTES)
-            instance?.controller?.applyLiveHistoryLimitMinutes(minutes)
+            onMain { instance?.controller?.applyLiveHistoryLimitMinutes(minutes) }
         }
 
         fun reloadTelemetrySettings(context: Context) {
@@ -509,7 +529,7 @@ class CoreForegroundService : Service() {
             alertRulesGeneration.get() == generation
 
         internal fun legalModeEnableError(boardId: String): Pair<String, String>? =
-            instance?.controller?.legalModeEnableError(boardId)
+            onMainSync { instance?.controller?.legalModeEnableError(boardId) }
                 ?: ("LEGAL_MODE_BOARD_NOT_CONNECTED" to "Matching active Board Session required")
 
         fun reloadPrivacyZones(context: Context) {
@@ -531,11 +551,15 @@ class CoreForegroundService : Service() {
         }
 
         fun previewAlertSound(context: Context, spec: String) {
-            instance?.controller?.previewAlertSound(spec) ?: AlertFeedback.preview(context, spec, kotlinx.coroutines.runBlocking { AppDataRepository.get(context).getTypedSettings().audioSource })
+            val controller = instance?.controller
+            if (controller != null) return onMain { controller.previewAlertSound(spec) }
+            AlertFeedback.preview(context, spec, kotlinx.coroutines.runBlocking { AppDataRepository.get(context).getTypedSettings().audioSource })
         }
 
         internal fun previewWeatherAlert(context: Context, line: WeatherAlertLine) {
-            instance?.controller?.previewWeatherAlert(line) ?: AlertFeedback.previewVoice(context, line.voiceAnnouncement(), kotlinx.coroutines.runBlocking { AppDataRepository.get(context).getTypedSettings().audioSource })
+            val controller = instance?.controller
+            if (controller != null) return onMain { controller.previewWeatherAlert(line) }
+            AlertFeedback.previewVoice(context, line.voiceAnnouncement(), kotlinx.coroutines.runBlocking { AppDataRepository.get(context).getTypedSettings().audioSource })
         }
 
         fun playPackSound(context: Context, pack: String, slot: String) {
@@ -546,23 +570,25 @@ class CoreForegroundService : Service() {
 
         fun currentLiveState(context: Context, includeRecent: Boolean = true): Map<String, Any?> {
             RecordingStorageFailure.initialize(context.applicationContext)
-            return instance?.controller?.liveStateMap(includeRecent)
-                ?: idleState(AppDataRepository.get(context.applicationContext))
+            val repository = AppDataRepository.get(context.applicationContext)
+            val controller = instance?.controller ?: return idleState(repository)
+            val settings = kotlinx.coroutines.runBlocking { repository.getTypedSettings() }
+            return onMainSync { controller.liveStateMap(settings, includeRecent) }
         }
 
         fun storageUnavailableLiveState(): Map<String, Any?> =
             liveStateWithStorageFailure(
-                instance?.controller?.liveStateMapWithoutStorage() ?: idleState(null),
+                onMainSync { instance?.controller?.liveStateMapWithoutStorage() } ?: idleState(null),
                 RecordingStorageFailure.value() ?: RecordingStorageFailureKind.StorageUnavailable,
             )
 
-        fun currentRemoteTiltState(): Map<String, Any?>? = instance?.controller?.remoteTiltState()
+        fun currentRemoteTiltState(): Map<String, Any?>? = onMainSync { instance?.controller?.remoteTiltState() }
 
         fun currentGroundClearanceTilt(): Map<String, Any?> =
-            instance?.controller?.groundClearanceTiltState()
+            onMainSync { instance?.controller?.groundClearanceTiltState() }
                 ?: mapOf("bound" to false, "driving" to false, "release" to null)
 
-        fun currentRiderPosition(): LocationSnapshot? = instance?.controller?.riderPosition()
+        fun currentRiderPosition(): LocationSnapshot? = onMainSync { instance?.controller?.riderPosition() }
 
         private fun idleState(repository: AppDataRepository?): Map<String, Any?> {
             val settings = repository?.let { kotlinx.coroutines.runBlocking { it.getTypedSettings() } }

@@ -111,7 +111,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.FutureTask
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "VescapeCore"
@@ -2195,7 +2194,7 @@ class VescapeCoreModule : Module() {
    * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `debugReplayStateMap`
    */
   private fun debugReplayStateMap(control: (SimulatedBoard) -> Unit): Map<String, Any?>? {
-    val read = FutureTask {
+    return CoreForegroundService.onMainSync {
       CoreForegroundService.replayPlayback()?.let { board ->
         control(board)
         val state = board.state()
@@ -2209,8 +2208,6 @@ class VescapeCoreModule : Module() {
         )
       }
     }
-    if (Looper.myLooper() == Looper.getMainLooper()) read.run() else Handler(Looper.getMainLooper()).post(read)
-    return read.get()
   }
 
   private suspend fun probeBoardLink(bleId: String, probeId: String): Map<String, Any?> {

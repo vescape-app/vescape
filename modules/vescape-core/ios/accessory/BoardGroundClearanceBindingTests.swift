@@ -5,6 +5,7 @@ import VescapeCore
 @testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/accessory/BoardGroundClearanceBindingTest.kt
+@MainActor
 final class BoardGroundClearanceBindingTests: XCTestCase {
   private var sent: [[UInt8]] = []
   private var transport: BoardTransport? = .direct

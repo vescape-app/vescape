@@ -29,6 +29,7 @@ public typealias BoardProbeDetection = (
 ) -> BoardProbeHandle
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardLinkFlow.kt `BoardLinkHost`
+@MainActor
 public protocol BoardLinkHost: AnyObject {
   func stopBoardSession(onStopped: @escaping () -> Void)
   func startLinkSession(
@@ -45,6 +46,7 @@ extension BoardTransportDetector: BoardProbeHandle {}
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardLinkFlow.kt `BoardLinkFlow`
 /// @parity /modules/vescape-core/src/index.ts `finalizeBoardLink`
+@MainActor
 public final class BoardLinkFlow {
   public static let configTimeoutMs: Int64 = 30_000
   public static let motorConfigTimeoutMs: Int64 = 20_000

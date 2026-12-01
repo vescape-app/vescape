@@ -25,6 +25,7 @@ public struct RemoteTiltDecayProgress: Equatable {
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt
+@MainActor
 public final class RemoteTiltController {
   private enum Stream {
     case hold(value: Int)

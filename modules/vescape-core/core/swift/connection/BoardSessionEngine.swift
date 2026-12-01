@@ -16,6 +16,7 @@ public struct BoardSessionSpec {
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardSessionEngine.kt `BoardSessionEngineListener`
+@MainActor
 public protocol BoardSessionEngineListener: AnyObject {
   func onRxChunk(_ chunk: [UInt8])
   func onTelemetry(_ frame: RefloatTelemetry, session: BoardSession)
@@ -39,7 +40,7 @@ public protocol BoardSessionEngineListener: AnyObject {
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardSessionEngine.kt
 /// @platform-diff iOS replaces the Board Session in `enterReconnecting`; Android keeps it. iOS adopts a
 /// peripheral restored by CoreBluetooth through `adopt`, and has no `disconnecting` phase.
-/// TODO(iOS parity): mark the core session types `@MainActor` once `BoardSessionController` is main-actor isolated (#737).
+@MainActor
 public final class BoardSessionEngine {
   public static let sendRetryDelayMs: Int64 = 120
   public static let odometerFallbackPollMs: Int64 = 2_000

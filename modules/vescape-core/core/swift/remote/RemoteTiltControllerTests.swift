@@ -3,6 +3,7 @@ import XCTest
 @testable import VescapeCore
 
 /// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/remote/RemoteTiltControllerTest.kt
+@MainActor
 final class RemoteTiltControllerTests: XCTestCase {
   private var sent: [[UInt8]] = []
   private var urgentSent: [[UInt8]] = []

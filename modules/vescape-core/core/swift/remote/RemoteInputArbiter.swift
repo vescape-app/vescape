@@ -16,6 +16,7 @@ public enum RemoteInputOwner: String {
 private let SENSOR_TILT_SLEW_FULL_RANGE_MS = REMOTE_TILT_CANCEL_FULL_RANGE_MS
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteInputArbiter.kt
+@MainActor
 public final class RemoteInputArbiter {
   private let tilt: RemoteTiltController
   private let move: BoardMoveController

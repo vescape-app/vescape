@@ -356,6 +356,7 @@ final class GroundClearanceBindingController {
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/accessory/GroundClearance.kt `BoardGroundClearanceBinding`
+@MainActor
 final class BoardGroundClearanceBinding {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/accessory/GroundClearance.kt `TICK_MS`
   static let tickMs: Int64 = 100

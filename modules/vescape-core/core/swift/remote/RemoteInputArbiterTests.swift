@@ -3,6 +3,7 @@ import XCTest
 @testable import VescapeCore
 
 /// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/remote/RemoteInputArbiterTest.kt
+@MainActor
 final class RemoteInputArbiterTests: XCTestCase {
   private var sent: [[UInt8]] = []
   private var transport: BoardTransport? = .direct

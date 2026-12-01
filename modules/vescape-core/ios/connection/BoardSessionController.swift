@@ -99,7 +99,8 @@ internal struct ReplaySpec {
 /// @platform-diff iOS relies on CoreBluetooth persistent connect for retry timing instead of
 /// Android's backoff scheduler (`ReconnectPolicy.nextRetry`). Phases, connect timeouts and the
 /// board-ready and stale watchdogs live in `BoardSessionEngine` on both platforms.
-internal final class BoardSessionController: SessionTransportListener, BleScanListener {
+@MainActor
+internal final class BoardSessionController: @preconcurrency SessionTransportListener, @preconcurrency BleScanListener {
   static let shared = BoardSessionController()
   private static let recordingBlockedPhases: Set<BoardPhase> = [.idle, .connecting, .discovering, .subscribing, .error]
 
@@ -352,10 +353,9 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `storeWeatherObservation`
   private static func storeWeatherObservation(_ weather: Weather) {
     guard let observation = weather.observation else { return }
-    let recorder = WeatherObservationRecorder.process
-    let ticket = recorder.ticket()
+    let ticket = WeatherObservationRecorder.process.ticket()
     DispatchQueue.global(qos: .utility).async {
-      do { _ = try recorder.record(observation, ticket: ticket) }
+      do { _ = try WeatherObservationRecorder.process.record(observation, ticket: ticket) }
       catch { RecordingStorageFailure.report(operation: "weather_observations", category: "write_failed", error: error) }
     }
   }
@@ -2532,10 +2532,10 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     guard criticalNotificationFaultCode != faultCode else { return }
     criticalNotificationFaultCode = faultCode
 
-    let center = UNUserNotificationCenter.current()
-    center.getNotificationSettings { [weak self] settings in
+    let displayName = criticalNotificationBoardName()
+    let identifier = "vescape.criticalRideFault.\(connectionSeq).\(faultCode)"
+    UNUserNotificationCenter.current().getNotificationSettings { settings in
       guard Self.allowsCriticalNotificationDelivery(settings.authorizationStatus) else { return }
-      let displayName = self?.criticalNotificationBoardName() ?? "VESC"
       let notification = UNMutableNotificationContent()
       notification.title = "Ride fault detected"
       notification.body = faultCode > 0
@@ -2543,8 +2543,8 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
         : "\(displayName) reported a fault."
       notification.sound = .default
       notification.interruptionLevel = .timeSensitive
-      center.add(UNNotificationRequest(
-        identifier: "vescape.criticalRideFault.\(self?.connectionSeq ?? 0).\(faultCode)",
+      UNUserNotificationCenter.current().add(UNNotificationRequest(
+        identifier: identifier,
         content: notification,
         trigger: nil
       ))
@@ -2557,7 +2557,7 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
     return trimmed.isEmpty ? "VESC" : trimmed
   }
 
-  private static func allowsCriticalNotificationDelivery(_ status: UNAuthorizationStatus) -> Bool {
+  nonisolated private static func allowsCriticalNotificationDelivery(_ status: UNAuthorizationStatus) -> Bool {
     switch status {
     case .authorized, .provisional, .ephemeral:
       return true
@@ -2837,14 +2837,15 @@ internal final class BoardSessionController: SessionTransportListener, BleScanLi
   }
 
   private func nowMs() -> Int64 { Self.wallMs() }
-  private static func wallMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+  nonisolated private static func wallMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
   private func elapsedMs() -> Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000.0) }
 }
 
 @MainActor
 enum BoardSessionCommands {
   @discardableResult
-  static func stopRide(controller: BoardSessionController = .shared) async -> Bool {
+  static func stopRide(controller: BoardSessionController? = nil) async -> Bool {
+    let controller = controller ?? .shared
     let accepted = ManualBoardStop(
       defaults: .standard,
       activeBoardId: { controller.manualStopBoardId },

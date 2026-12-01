@@ -157,6 +157,8 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import expo.modules.kotlin.jni.NativeArrayBuffer
 import expo.modules.vescapecore.diagnostics.DiagnosticContext
 import expo.modules.vescapecore.diagnostics.DiagnosticsRecorder
@@ -2916,17 +2918,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
         })
         if (!reload.loaded) return
-        groupRideTarget = reload.target
-        mainHandler.post { latestRiderPresence()?.let(groupRideObserver::pushPresence) }
+        withContext(Dispatchers.Main.immediate) {
+            groupRideTarget = reload.target
+            latestRiderPresence()?.let(groupRideObserver::pushPresence)
+        }
     }
 
     /**
      * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `liveState`
      */
-    fun liveStateMap(includeRecent: Boolean = false): Map<String, Any?> {
-        val settings = kotlinx.coroutines.runBlocking {
-            AppDataRepository.get(service.applicationContext).getTypedSettings()
-        }
+    fun liveStateMap(settings: AppSettings, includeRecent: Boolean = false): Map<String, Any?> {
         applyTelemetrySettings(settings)
         return liveStateMapWithoutStorage(settings, includeRecent)
     }
@@ -2968,10 +2969,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     suspend fun loadAlertRules(context: Context, generation: Long) {
-        val boardId = boardConfig?.appBoardId
+        val boardId = withContext(Dispatchers.Main.immediate) { boardConfig?.appBoardId }
         if (boardId == null) {
-            if (CoreForegroundService.isLatestAlertRulesGeneration(generation)) {
-                alertCoordinator.replaceRules(emptyList())
+            withContext(Dispatchers.Main.immediate) {
+                if (CoreForegroundService.isLatestAlertRulesGeneration(generation)) {
+                    alertCoordinator.replaceRules(emptyList())
+                }
             }
             return
         }
@@ -2988,9 +2991,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 speeds?.warningSpeedKmh,
                 speeds?.limitSpeedKmh,
             )
-            if (!CoreForegroundService.isLatestAlertRulesGeneration(generation)) return
-            alertCoordinator.replaceRules(rules)
-            Log.d(VESC_SESSION_TAG, "Loaded ${rules.size} alert rule(s)")
+            withContext(Dispatchers.Main.immediate) {
+                if (!CoreForegroundService.isLatestAlertRulesGeneration(generation)) return@withContext
+                alertCoordinator.replaceRules(rules)
+                Log.d(VESC_SESSION_TAG, "Loaded ${rules.size} alert rule(s)")
+            }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -3004,7 +3009,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @platform-diff Android also refreshes the selected-board idle notification title.
      */
     suspend fun reloadBoardDataForActiveBoard() {
-        val current = boardConfig
+        val current = withContext(Dispatchers.Main.immediate) { boardConfig }
         val repo = AppDataRepository.get(service.applicationContext)
         val selectedBoardId: String?
         val board: Map<String, Any?>?
@@ -3022,17 +3027,17 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         val boardId = activeBoardId ?: selectedBoardId ?: return
         board ?: return
-        val name = (board["name"] as? String)?.takeIf { it.isNotEmpty() }
-            ?: current?.deviceName
-            ?: selectedBoardName
-            ?: DEFAULT_BOARD_NAME
-        if (selectedBoardId == boardId) selectedBoardName = name
-        if (current != null && activeBoardId == boardId) {
-            selectedBoardName = name
-            boardConfig = current.copy(deviceName = name)
-            batteryConfigCache = board["batteryConfig"] as? Map<String, Any?>
-        }
-        scheduler.post {
+        withContext(Dispatchers.Main.immediate) {
+            val name = (board["name"] as? String)?.takeIf { it.isNotEmpty() }
+                ?: current?.deviceName
+                ?: selectedBoardName
+                ?: DEFAULT_BOARD_NAME
+            if (selectedBoardId == boardId) selectedBoardName = name
+            if (current != null && activeBoardId == boardId) {
+                selectedBoardName = name
+                boardConfig = current.copy(deviceName = name)
+                batteryConfigCache = board["batteryConfig"] as? Map<String, Any?>
+            }
             refreshNotification(force = true)
             emitState()
         }
@@ -3078,7 +3083,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     suspend fun loadTelemetrySettings(context: Context) {
-        applyTelemetrySettings(AppDataRepository.get(context).getTypedSettings())
+        val settings = AppDataRepository.get(context).getTypedSettings()
+        withContext(Dispatchers.Main.immediate) { applyTelemetrySettings(settings) }
     }
 
     private fun applyTelemetrySettings(settings: AppSettings) {

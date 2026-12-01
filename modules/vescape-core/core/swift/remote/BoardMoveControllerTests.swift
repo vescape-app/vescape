@@ -2,6 +2,7 @@ import XCTest
 
 @testable import VescapeCore
 
+@MainActor
 final class BoardMoveControllerTests: XCTestCase {
   private var sent: [[UInt8]] = []
   private var transport: BoardTransport? = .direct

@@ -3,6 +3,7 @@ import GRDB
 import XCTest
 @testable import VescapeNative
 
+@MainActor
 final class BoardSessionRecoveryTests: XCTestCase {
   private var scheduler: TestScheduler!
   private var radio: RecoveryTestTransport!
