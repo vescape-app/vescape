@@ -1,3 +1,4 @@
+import VescapeCore
 import AVFoundation
 import Foundation
 #if canImport(UIKit)

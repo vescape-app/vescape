@@ -1,10 +1,11 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.connection.TELEMETRY_STALE_MS
 import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.service.SessionConfig
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinMetricSanitizer
 import expo.modules.vescapecore.telemetry.sanitizers.LowSpeedAverageSpeedSanitizer
@@ -12,7 +13,6 @@ import expo.modules.vescapecore.telemetry.sanitizers.LowSpeedAverageSpeedSanitiz
 internal const val DEFAULT_LIVE_HISTORY_LIMIT_MINUTES = 5
 internal const val MIN_LIVE_HISTORY_LIMIT_MINUTES = 1
 internal const val MAX_LIVE_HISTORY_LIMIT_MINUTES = 50
-internal const val DEFAULT_TELEMETRY_STALE_MS = 4_000L
 
 internal data class LiveSeriesMetric(val key: String, val select: (Map<String, Any?>) -> Double?)
 
@@ -77,7 +77,7 @@ internal class TelemetryPipeline(
     private val onTelemetryStale: () -> Unit,
     private val captureBuilder: (RefloatTelemetry, SessionConfig, Int?) -> TelemetryCapture,
     private val nowMs: () -> Long = System::currentTimeMillis,
-    private val staleTimeoutMs: Long = DEFAULT_TELEMETRY_STALE_MS,
+    private val staleTimeoutMs: Long = TELEMETRY_STALE_MS,
 ) {
     private data class LivePoint(
         val bucketPoint: BucketTelemetryPoint,

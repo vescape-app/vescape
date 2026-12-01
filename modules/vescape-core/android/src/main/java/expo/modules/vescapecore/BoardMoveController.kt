@@ -4,8 +4,8 @@ import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
 import app.vescape.core.protocol.BoardMoveGeneration
 import app.vescape.core.protocol.buildBoardMoveCommand
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 
 private const val BOARD_MOVE_REMOTE_REPEAT_MS = 100L
 

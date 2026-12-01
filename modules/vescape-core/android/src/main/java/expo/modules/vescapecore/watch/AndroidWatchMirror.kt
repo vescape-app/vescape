@@ -5,7 +5,7 @@ import android.os.SystemClock
 import expo.modules.vescapecore.maptiles.MapTiles
 import expo.modules.vescapecore.navigation.NavigationController
 import expo.modules.vescapecore.navigation.NavigationStatus
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Scheduler
 import expo.modules.vescapecore.weather.WeatherCoordinator
 import kotlinx.coroutines.CoroutineScope
 

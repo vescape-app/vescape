@@ -10,7 +10,7 @@ import app.vescape.core.protocol.BoardMoveGeneration
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import app.vescape.core.protocol.buildBoardMoveCommand
 import app.vescape.core.protocol.buildRemoteTiltCommand
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

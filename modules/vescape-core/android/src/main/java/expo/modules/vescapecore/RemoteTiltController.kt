@@ -4,8 +4,8 @@ import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import app.vescape.core.protocol.buildRemoteTiltCommand
 
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 import kotlin.math.abs
 import kotlin.math.roundToInt
 

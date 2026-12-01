@@ -29,7 +29,7 @@ import expo.modules.vescapecore.recording.recordingFailureState
 import expo.modules.vescapecore.liveStateWithStorageFailure
 import app.vescape.core.location.LocationSnapshot
 import expo.modules.vescapecore.location.GpsPowerMode
-import expo.modules.vescapecore.runtime.LinkIntegrity
+import app.vescape.core.runtime.LinkIntegrity
 import expo.modules.vescapecore.telemetry.AccessoryPersistence
 import expo.modules.vescapecore.watch.WatchSettingsPusher
 import expo.modules.vescapecore.watch.toWatchSettings
@@ -66,7 +66,6 @@ internal const val ACTION_AUTO_CONNECT_SELECTED_BOARD = "expo.modules.vescapecor
 internal const val ACTION_AUTO_CONNECT_ACCESSORIES = "expo.modules.vescapecore.ACTION_AUTO_CONNECT_ACCESSORIES"
 internal const val ACTION_COMPANION_DEVICE_APPEARED = "expo.modules.vescapecore.ACTION_COMPANION_DEVICE_APPEARED"
 internal const val EXTRA_COMPANION_ADDRESS = "expo.modules.vescapecore.EXTRA_COMPANION_ADDRESS"
-internal const val TELEMETRY_STALE_MS = 4_000L
 
 internal data class SessionConfig(
     val appBoardId: String?,

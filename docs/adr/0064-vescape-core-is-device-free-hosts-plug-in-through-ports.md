@@ -15,7 +15,7 @@ The core gets a **port** (an interface it defines and the host implements) only 
 
 Core output is one plain listener interface per platform, mirrored 1:1 with `@parity`; Combine and Flow are not used for it. Core code is confined to the main thread (`@MainActor` in Swift, `@MainThread` in Kotlin) and schedules timers only through the injected scheduler.
 
-Today the split holds the VESC/Refloat protocol, Board Transport and telemetry models. Ports, events and the `BoardSessionEngine` that carries Board Probe → connect → first telemetry are the agreed next step (#737); until they land, `BoardSessionController` in `VescapeNative` still runs that path.
+Today the split holds the VESC/Refloat protocol, Board Transport, telemetry models, the `Scheduler` port with its dispatch and test implementations, Board Session identity and Link Integrity, the polling loop, transport detection, Board Phase, and the reconnect and handshake timing policies. Ports, events and the `BoardSessionEngine` that carries Board Probe → connect → first telemetry are the agreed next step (#737); until they land, `BoardSessionController` in `VescapeNative` still runs that path.
 
 ## Considered Options
 

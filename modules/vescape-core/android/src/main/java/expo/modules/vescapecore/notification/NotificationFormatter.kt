@@ -2,11 +2,11 @@ package expo.modules.vescapecore.notification
 
 import expo.modules.vescapecore.telemetry.formatValueWithUnit
 
-import expo.modules.vescapecore.connection.shortCriticalSymbol
+import app.vescape.core.connection.shortCriticalSymbol
 
 import app.vescape.core.protocol.RefloatTelemetry
 
-import expo.modules.vescapecore.connection.BoardPhase
+import app.vescape.core.connection.BoardPhase
 import expo.modules.vescapecore.telemetry.telemetryMetricByControlId
 import kotlin.math.roundToInt
 

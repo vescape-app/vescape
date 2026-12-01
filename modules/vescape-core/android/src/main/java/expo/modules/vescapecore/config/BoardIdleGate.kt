@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.service.TELEMETRY_STALE_MS
+import app.vescape.core.connection.TELEMETRY_STALE_MS
 import expo.modules.vescapecore.telemetry.isRefloatEngaged
 
 internal data class BoardRideState(

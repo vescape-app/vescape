@@ -1,5 +1,14 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.connection.BoardPhase
+import app.vescape.core.connection.GattHandshakeDeadline
+import app.vescape.core.connection.PollingLoop
+import app.vescape.core.connection.ReportedBoardPhaseInput
+import app.vescape.core.connection.boardReadyTimeoutMs
+import app.vescape.core.connection.deriveReportedBoardPhase
+import app.vescape.core.connection.pollIntervalMsForHz
+import app.vescape.core.connection.recordName
+import app.vescape.core.connection.shouldStartPollingOnReady
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
@@ -88,7 +97,7 @@ import expo.modules.vescapecore.RemoteTiltController
 import expo.modules.vescapecore.RiderPresence
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.service.virtualBoardId
-import expo.modules.vescapecore.service.TELEMETRY_STALE_MS
+import app.vescape.core.connection.TELEMETRY_STALE_MS
 import expo.modules.vescapecore.TargetPoint
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import expo.modules.vescapecore.protocol.SessionTransport
@@ -174,16 +183,16 @@ import expo.modules.vescapecore.notification.NotificationPresenter
 import expo.modules.vescapecore.notification.NotificationUpdateGate
 import expo.modules.vescapecore.recording.RecordingCoordinator
 import expo.modules.vescapecore.reconnect.ReconnectListener
-import expo.modules.vescapecore.reconnect.ReconnectPolicy
+import app.vescape.core.connection.ReconnectPolicy
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
 import expo.modules.vescapecore.reconnect.ReconnectScheduler
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.Cancellable
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.Cancellable
 import expo.modules.vescapecore.runtime.HandlerScheduler
-import expo.modules.vescapecore.runtime.LinkIdentity
-import expo.modules.vescapecore.runtime.LinkIntegrity
-import expo.modules.vescapecore.runtime.Scheduler
-import expo.modules.vescapecore.runtime.postDelayedForSession
+import app.vescape.core.runtime.LinkIdentity
+import app.vescape.core.runtime.LinkIntegrity
+import app.vescape.core.runtime.Scheduler
+import app.vescape.core.runtime.postDelayedForSession
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.telemetry.BatterySocEstimator
@@ -2190,7 +2199,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             ),
         )
         idlePauseDetector.reset()
-        pollingLoop.start(session, sessionToken, transport)
+        pollingLoop.start(sessionToken, transport, hasBms = session.hasBms == true, pollIntervalMs = session.pollIntervalMs)
         liveSeriesEmitter.start()
         startGroundClearanceTilt(sessionToken)
     }

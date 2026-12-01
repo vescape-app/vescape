@@ -2,8 +2,8 @@ package expo.modules.vescapecore
 
 import android.os.Handler
 import expo.modules.vescapecore.appstatus.OnlineCapability
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.TestScheduler
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Protocol

@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.watch
 
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test

@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.watch
 
 import app.vescape.core.protocol.BoardLightsState
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

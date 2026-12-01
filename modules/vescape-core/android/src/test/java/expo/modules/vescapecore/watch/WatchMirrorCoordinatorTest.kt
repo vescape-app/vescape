@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.watch
 
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.TestScheduler
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertFalse

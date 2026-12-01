@@ -1,10 +1,11 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.connection.BoardPhase
 import expo.modules.vescapecore.service.PendingStart
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
-import expo.modules.vescapecore.runtime.postDelayedForSession
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
+import app.vescape.core.runtime.postDelayedForSession
 
 internal data class ConnectPhaseTimeout(
     val start: PendingStart,

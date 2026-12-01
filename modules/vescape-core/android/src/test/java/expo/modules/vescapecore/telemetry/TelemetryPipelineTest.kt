@@ -1,8 +1,8 @@
 package expo.modules.vescapecore.telemetry
 import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.service.SessionConfig
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull

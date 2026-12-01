@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.watch
 
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 
 /**
  * @parity /modules/vescape-core/ios/watch/GroupRideFrameTick.swift `GROUP_RIDE_FRAME_INTERVAL_MS`

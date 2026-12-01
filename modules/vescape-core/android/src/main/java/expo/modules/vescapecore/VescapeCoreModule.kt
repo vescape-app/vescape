@@ -59,7 +59,7 @@ import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
 import expo.modules.vescapecore.service.ReplaySpec
 import expo.modules.vescapecore.service.SessionConfig
-import expo.modules.vescapecore.connection.TransportDetection
+import app.vescape.core.connection.TransportDetection
 import expo.modules.vescapecore.connection.PendingLinkConnect
 import expo.modules.vescapecore.connection.buildSessionConfig
 

@@ -1,0 +1,58 @@
+package app.vescape.core.connection
+
+import app.vescape.core.protocol.BoardTransport
+
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.TestScheduler
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** @parity /modules/vescape-core/core/swift/connection/PollingLoopTests.swift */
+class PollingLoopTest {
+    private val scheduler = TestScheduler()
+    private val session = BoardSession(1)
+
+    private fun loop() = PollingLoop(
+        scheduler = scheduler,
+        isCurrentSession = { true },
+        sendPayloadWithRetry = { _, _ -> true },
+        nowMs = { scheduler.currentTimeMs },
+    )
+
+    private fun cycle(loop: PollingLoop, roundTripMs: Long, floorMs: Long) {
+        scheduler.advance(roundTripMs)
+        loop.onResponse()
+        scheduler.advance(floorMs - roundTripMs)
+    }
+
+    @Test
+    fun rateUnknownUntilSecondPoll() {
+        val loop = loop()
+        assertNull(loop.measuredRateHz())
+
+        loop.start(session, BoardTransport.Direct, hasBms = false, pollIntervalMs = pollIntervalMsForHz(20))
+        assertNull(loop.measuredRateHz())
+    }
+
+    @Test
+    fun rateTracksResponsePacedCadence() {
+        val loop = loop()
+        loop.start(session, BoardTransport.Direct, hasBms = false, pollIntervalMs = pollIntervalMsForHz(20))
+
+        repeat(10) { cycle(loop, roundTripMs = 20, floorMs = 50) }
+
+        assertEquals(20.0, loop.measuredRateHz()!!, 0.001)
+    }
+
+    @Test
+    fun restartResetsRate() {
+        val loop = loop()
+        loop.start(session, BoardTransport.Direct, hasBms = false, pollIntervalMs = pollIntervalMsForHz(20))
+        repeat(5) { cycle(loop, roundTripMs = 20, floorMs = 50) }
+        assertEquals(20.0, loop.measuredRateHz()!!, 0.001)
+
+        loop.start(BoardSession(2), BoardTransport.Direct, hasBms = false, pollIntervalMs = pollIntervalMsForHz(10))
+        assertNull(loop.measuredRateHz())
+    }
+}

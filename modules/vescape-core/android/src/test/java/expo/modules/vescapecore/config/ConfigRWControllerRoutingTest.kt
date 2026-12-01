@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardPhase
+import app.vescape.core.connection.BoardPhase
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BoardLightsState
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
@@ -14,8 +14,8 @@ import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL
 import app.vescape.core.protocol.REFLOAT_MAGIC
 import app.vescape.core.protocol.parseLightsControlResponse
 import app.vescape.core.protocol.parseRefloatGetAllData
-import expo.modules.vescapecore.runtime.LinkIntegrity
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.LinkIntegrity
+import app.vescape.core.runtime.TestScheduler
 import expo.modules.vescapecore.service.SessionConfig
 import java.nio.ByteBuffer
 import java.nio.ByteOrder

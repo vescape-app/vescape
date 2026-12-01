@@ -306,8 +306,8 @@ export interface LocationEvent {
 }
 
 /**
- * @parity /modules/vescape-core/ios/connection/BoardPhase.swift `BoardPhase`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardPhase.kt `BoardPhase`
+ * @parity /modules/vescape-core/core/swift/connection/BoardPhase.swift `BoardPhase`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardPhase.kt `BoardPhase`
  * @platform-diff `stale` and `disconnecting` are Android-only. iOS routes stale telemetry through
  * `reconnecting` and stops straight to `idle`/`error`, so JS must treat both as optional.
  */
@@ -382,8 +382,8 @@ export interface BoardProbeProgressEvent {
 }
 
 /**
- * @parity /modules/vescape-core/ios/runtime/BoardSession.swift `LinkIntegrity`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/runtime/BoardSession.kt `LinkIntegrity`
+ * @parity /modules/vescape-core/core/swift/runtime/BoardSession.swift `LinkIntegrity`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/runtime/BoardSession.kt `LinkIntegrity`
  */
 export type LinkIntegrity = 'unknown' | 'checking' | 'trusted' | 'outdated' | 'mismatched'
 

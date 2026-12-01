@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VIRTUAL_BOARD_ID_PREFIX`

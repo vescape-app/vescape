@@ -3,7 +3,7 @@ package expo.modules.vescapecore
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BoardMoveGeneration
 import app.vescape.core.protocol.buildBoardMoveCommand
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

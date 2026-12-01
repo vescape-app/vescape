@@ -8,7 +8,7 @@ import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.util.Log
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Scheduler
 import java.util.Locale
 
 @SuppressLint("MissingPermission")

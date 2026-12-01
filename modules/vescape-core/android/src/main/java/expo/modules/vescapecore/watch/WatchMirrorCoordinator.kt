@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.watch
 
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Scheduler
 
 /**
  * @parity /modules/vescape-core/ios/watch/WatchMirrorCoordinator.swift `WATCH_FRAME_INTERVAL_MS`

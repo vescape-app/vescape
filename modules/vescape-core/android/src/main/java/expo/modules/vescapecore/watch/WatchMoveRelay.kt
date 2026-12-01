@@ -1,8 +1,8 @@
 package expo.modules.vescapecore.watch
 
 import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 
 /**
  * @parity /modules/vescape-core/ios/watch/WatchMoveRelay.swift

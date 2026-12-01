@@ -9,9 +9,9 @@ import androidx.annotation.MainThread
 import expo.modules.vescapecore.connection.BoardSessionController
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.connection.BoardTransportDetector
-import expo.modules.vescapecore.connection.TransportDetection
+import app.vescape.core.connection.TransportDetection
 import expo.modules.vescapecore.connection.buildSessionConfig
-import expo.modules.vescapecore.runtime.LinkIdentity
+import app.vescape.core.runtime.LinkIdentity
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository

@@ -1,5 +1,8 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.connection.DETECT_CAN_PING_TIMEOUT_MS
+import app.vescape.core.connection.DETECT_PROBE_TIMEOUT_MS
+import app.vescape.core.connection.TransportDetection
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_BMS_GET_VALUES
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA

@@ -1133,7 +1133,7 @@ internal final class BoardSessionController: VescGattListener {
   }
 
   func legalModeEnableError(boardId: String) -> (String, String)? {
-    VescapeNative.legalModeEnableError(
+    VescapeCore.legalModeEnableError(
       phase: phase,
       activeBoardId: connectedBoardId,
       linkIntegrity: linkIntegrity,

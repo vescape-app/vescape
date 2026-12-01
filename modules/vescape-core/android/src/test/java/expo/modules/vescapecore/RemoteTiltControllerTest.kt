@@ -4,7 +4,7 @@ import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.REMOTE_TILT_CENTER
 import app.vescape.core.protocol.buildRemoteTiltCommand
 
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.TestScheduler
 import kotlin.math.roundToInt
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
