@@ -27,6 +27,7 @@ import app.vescape.core.protocol.parseLightsControlResponse
 import app.vescape.core.protocol.parseRefloatGetAllData
 import app.vescape.core.protocol.parseSetupSelectiveOdometer
 import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.Cancellable
 import app.vescape.core.runtime.LinkIdentity
 import app.vescape.core.runtime.LinkIntegrity
 import app.vescape.core.runtime.Scheduler
@@ -37,6 +38,7 @@ data class BoardSessionSpec(
     val transport: BoardTransport?,
     val hasBms: Boolean,
     val linkIdentity: LinkIdentity,
+    val connectTimeoutMs: Long,
 )
 
 /** @parity /modules/vescape-core/core/swift/connection/BoardSessionEngine.swift `BoardSessionEngineListener` */
@@ -54,11 +56,17 @@ interface BoardSessionEngineListener {
     fun onConfigPayload(payload: ByteArray)
     fun onMcconfPayload(body: ByteArray)
     fun onPrintPayload(body: ByteArray)
+    fun onPhaseChanged(phase: BoardPhase)
+    fun onConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long)
+    fun onBoardReadyTimeout(timeoutMs: Long)
+    fun onBoardReady()
+    fun onTelemetryStale(lastTelemetryAtMs: Long?)
 }
 
 /**
  * @parity /modules/vescape-core/core/swift/connection/BoardSessionEngine.swift
- * @platform-diff Android reconnects within the same Board Session and calls `resetLink`; iOS replaces the session through `renewSession`.
+ * @platform-diff Android reconnects within the same Board Session; iOS replaces it in `enterReconnecting`.
+ * Android also has the `Disconnecting` phase for its foreground-service teardown.
  */
 @MainThread
 class BoardSessionEngine(
@@ -73,9 +81,13 @@ class BoardSessionEngine(
         sendPayloadWithRetry = { payload, session -> sendPayloadWithRetry(payload, session) },
         nowMs = nowMs,
     )
+    private val handshakeDeadline = GattHandshakeDeadline()
     private var transport: SessionTransport? = null
     private var fallbackTotalOdometerM: Double? = null
     private var lastOdometerFallbackPollAtMs = 0L
+    private var connectTimeout: Cancellable? = null
+    private var boardReadyTimeout: Cancellable? = null
+    private var staleWatchdog: Cancellable? = null
 
     var session: BoardSession? = null
         private set
@@ -90,6 +102,12 @@ class BoardSessionEngine(
         private set
     var lastReceivedCommand: Int? = null
         private set
+    var phase: BoardPhase = BoardPhase.Idle
+        private set
+    var lastTelemetryAtMs: Long? = null
+        private set
+    var linkAttempt: Int = 0
+        private set
 
     val totalOdometerFallbackM: Double? get() = fallbackTotalOdometerM
     val isPolling: Boolean get() = pollingLoop.isActive
@@ -98,6 +116,11 @@ class BoardSessionEngine(
     fun isCurrent(session: BoardSession): Boolean =
         session.isActive && session === this.session && !halted
 
+    fun isTelemetryStale(nowMs: Long = nowMs()): Boolean {
+        val last = lastTelemetryAtMs ?: return true
+        return nowMs - last >= TELEMETRY_STALE_MS
+    }
+
     fun beginSession(spec: BoardSessionSpec, transport: SessionTransport): BoardSession {
         endSession()
         this.spec = spec
@@ -105,10 +128,14 @@ class BoardSessionEngine(
         val next = BoardSession(id = sessionSequence)
         session = next
         linkIntegrity = next.startLinkIntegrityCheck(spec.linkIdentity)
+        handshakeDeadline.reset()
+        linkAttempt = 0
+        phase = BoardPhase.Connecting
         return next
     }
 
     fun endSession() {
+        cancelLinkTimers()
         pollingLoop.stop()
         session?.invalidate()
         session = null
@@ -117,12 +144,70 @@ class BoardSessionEngine(
         reassembler.reset()
         fallbackTotalOdometerM = null
         lastOdometerFallbackPollAtMs = 0L
+        lastTelemetryAtMs = null
+        phase = BoardPhase.Idle
         sessionSequence += 1
     }
 
-    fun resetLink() {
+    fun connect(deviceId: String) {
+        val transport = transport ?: return
+        val spec = spec ?: return
+        cancelLinkTimers()
+        transition(BoardPhase.Connecting)
+        armConnectTimeout(spec.connectTimeoutMs)
+        transport.connect(deviceId)
+    }
+
+    fun onTransportConnected(): Boolean {
+        if (session == null || phase !in LINK_START_PHASES) return false
+        transition(BoardPhase.Discovering)
+        armConnectTimeout(handshakeDeadline.timeoutMs)
+        return true
+    }
+
+    fun onTransportSubscribing(): Boolean {
+        if (session == null || (phase != BoardPhase.Connecting && phase != BoardPhase.Discovering)) return false
+        transition(BoardPhase.Subscribing)
+        return true
+    }
+
+    fun onTransportReady(): Boolean {
+        if (session == null || phase !in HANDSHAKE_PHASES) return false
+        cancelConnectTimeout()
+        transition(BoardPhase.WaitingForTelemetry)
+        return true
+    }
+
+    fun onLinkDropped() {
+        cancelConnectTimeout()
+        cancelBoardReadyTimeout()
+    }
+
+    fun enterReconnecting() {
+        cancelLinkTimers()
         pollingLoop.stop()
         reassembler.reset()
+        lastTelemetryAtMs = null
+        linkAttempt += 1
+        transition(BoardPhase.Reconnecting)
+        restartLinkIntegrityCheck()
+    }
+
+    fun setRescanning(active: Boolean) {
+        when {
+            active && phase == BoardPhase.Reconnecting -> transition(BoardPhase.Rescanning)
+            !active && phase == BoardPhase.Rescanning -> transition(BoardPhase.Reconnecting)
+        }
+    }
+
+    fun beginDisconnecting() {
+        cancelLinkTimers()
+        transition(BoardPhase.Disconnecting)
+    }
+
+    fun fail() {
+        cancelLinkTimers()
+        transition(BoardPhase.Error)
     }
 
     fun markOutdatedIfIncomplete() {
@@ -142,10 +227,15 @@ class BoardSessionEngine(
         val spec = spec ?: return false
         val boardTransport = spec.transport ?: return false
         pollingLoop.start(session, boardTransport, hasBms = spec.hasBms, pollIntervalMs = pollIntervalMs)
+        armStaleWatchdog(session)
+        if (phase == BoardPhase.WaitingForTelemetry) armBoardReadyTimeout(session)
         return true
     }
 
-    fun stopPolling() = pollingLoop.stop()
+    fun stopPolling() {
+        pollingLoop.stop()
+        cancelStaleWatchdog()
+    }
 
     fun setPollIntervalMs(intervalMs: Long) = pollingLoop.setPollIntervalMs(intervalMs)
 
@@ -234,6 +324,10 @@ class BoardSessionEngine(
             return
         }
         pollingLoop.onResponse()
+        lastTelemetryAtMs = now
+        if (pollingLoop.isActive) armStaleWatchdog(session)
+        markBoardReady()
+        if (!isCurrent(session)) return
         if (parsed.hasFault) {
             listener.onFaultFrame(parsed, session)
         } else {
@@ -302,6 +396,77 @@ class BoardSessionEngine(
         }
     }
 
+    private fun markBoardReady() {
+        if (phase !in READY_FROM_PHASES) return
+        cancelBoardReadyTimeout()
+        handshakeDeadline.reset()
+        linkAttempt = 0
+        transition(BoardPhase.Connected) { listener.onBoardReady() }
+    }
+
+    private fun armConnectTimeout(timeoutMs: Long) {
+        val session = session ?: return
+        cancelConnectTimeout()
+        val startedAtMs = nowMs()
+        connectTimeout = scheduler.postDelayedForSession(session, timeoutMs, ::isCurrent) {
+            connectTimeout = null
+            val stage = phase
+            if (stage !in HANDSHAKE_PHASES) return@postDelayedForSession
+            if (stage != BoardPhase.Connecting) handshakeDeadline.timedOut()
+            listener.onConnectTimeout(stage, nowMs() - startedAtMs, timeoutMs)
+        }
+    }
+
+    private fun armBoardReadyTimeout(session: BoardSession) {
+        cancelBoardReadyTimeout()
+        val timeoutMs = ReconnectPolicy.boardReadyTimeoutMs(linkAttempt)
+        boardReadyTimeout = scheduler.postDelayedForSession(session, timeoutMs, ::isCurrent) {
+            boardReadyTimeout = null
+            if (phase == BoardPhase.WaitingForTelemetry && lastTelemetryAtMs == null) listener.onBoardReadyTimeout(timeoutMs)
+        }
+    }
+
+    private fun armStaleWatchdog(session: BoardSession) {
+        cancelStaleWatchdog()
+        val armedAtMs = lastTelemetryAtMs
+        staleWatchdog = scheduler.postDelayedForSession(session, TELEMETRY_STALE_MS, ::isCurrent) {
+            staleWatchdog = null
+            val last = lastTelemetryAtMs
+            val stillStale = last == armedAtMs || isTelemetryStale()
+            if (phase == BoardPhase.Connected && stillStale) {
+                transition(BoardPhase.Stale) { listener.onTelemetryStale(last) }
+            }
+        }
+    }
+
+    private fun cancelLinkTimers() {
+        cancelConnectTimeout()
+        cancelBoardReadyTimeout()
+        cancelStaleWatchdog()
+    }
+
+    private fun cancelConnectTimeout() {
+        connectTimeout?.cancel()
+        connectTimeout = null
+    }
+
+    private fun cancelBoardReadyTimeout() {
+        boardReadyTimeout?.cancel()
+        boardReadyTimeout = null
+    }
+
+    private fun cancelStaleWatchdog() {
+        staleWatchdog?.cancel()
+        staleWatchdog = null
+    }
+
+    private inline fun transition(next: BoardPhase, announce: () -> Unit = {}) {
+        if (phase == next) return
+        phase = next
+        announce()
+        if (phase == next) listener.onPhaseChanged(next)
+    }
+
     private fun updateLinkIntegrity(next: LinkIntegrity) {
         if (next == linkIntegrity) return
         linkIntegrity = next
@@ -315,5 +480,8 @@ class BoardSessionEngine(
         const val ODOMETER_FALLBACK_POLL_MS = 2_000L
         const val LINK_INTEGRITY_BMS_TIMEOUT_MS = 12_000L
         const val LINK_INTEGRITY_CHECK_TIMEOUT_MS = 20_000L
+        private val LINK_START_PHASES = setOf(BoardPhase.Connecting, BoardPhase.Reconnecting, BoardPhase.Rescanning)
+        private val HANDSHAKE_PHASES = setOf(BoardPhase.Connecting, BoardPhase.Discovering, BoardPhase.Subscribing)
+        private val READY_FROM_PHASES = HANDSHAKE_PHASES + setOf(BoardPhase.WaitingForTelemetry, BoardPhase.Stale)
     }
 }

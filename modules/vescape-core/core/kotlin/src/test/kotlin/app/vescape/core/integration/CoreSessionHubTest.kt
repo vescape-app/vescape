@@ -1,5 +1,6 @@
 package app.vescape.core.integration
 
+import app.vescape.core.connection.BoardPhase
 import app.vescape.core.connection.BoardSessionEngine
 import app.vescape.core.connection.BoardSessionEngineListener
 import app.vescape.core.connection.BoardSessionSpec
@@ -92,11 +93,13 @@ class CoreSessionHubTest {
                     refloatVersion = candidate.refloatVersion,
                     refloatBaseVersion = candidate.refloatBaseVersion,
                 ),
+                connectTimeoutMs = CONNECT_TIMEOUT_MS,
             )
             val host = CompletableFuture<SessionHost>()
             scheduler.post { host.complete(SessionHost(scheduler, socketUrl, boardId, spec, failure)) }
             val session = host.get(PROBE_TIMEOUT_S, TimeUnit.SECONDS)
             try {
+                awaitEither(session.boardReady, failure, TELEMETRY_TIMEOUT_S, "board ready")
                 val frame = awaitEither(session.firstTelemetry, failure, TELEMETRY_TIMEOUT_S, "first telemetry")
                 check(frame.batteryVoltage > 0.0) { "First telemetry frame has no battery voltage" }
                 awaitEither(session.trusted, failure, TELEMETRY_TIMEOUT_S, "Link Integrity Check")
@@ -123,6 +126,7 @@ class CoreSessionHubTest {
         spec: BoardSessionSpec,
         private val failure: CompletableFuture<Unit>,
     ) : SessionTransportListener, BoardSessionEngineListener {
+        val boardReady = CompletableFuture<Unit>()
         val firstTelemetry = CompletableFuture<RefloatTelemetry>()
         val trusted = CompletableFuture<Unit>()
         private val engine = BoardSessionEngine(scheduler, this)
@@ -130,7 +134,7 @@ class CoreSessionHubTest {
 
         init {
             engine.beginSession(spec, transport)
-            transport.connect(boardId)
+            engine.connect(boardId)
         }
 
         fun stop() {
@@ -139,13 +143,21 @@ class CoreSessionHubTest {
             transport.close()
         }
 
-        override fun onTransportConnected() = Unit
-        override fun onTransportSubscribing() = Unit
+        override fun onTransportConnected() {
+            engine.onTransportConnected()
+        }
+
+        override fun onTransportSubscribing() {
+            engine.onTransportSubscribing()
+        }
+
         override fun onTransportReady() {
+            if (!engine.onTransportReady()) return
             check(engine.startPolling(POLL_INTERVAL_MS)) { "Polling did not start on transport ready" }
         }
 
         override fun onTransportDisconnected(intentional: Boolean, status: Int?, message: String?) {
+            engine.onLinkDropped()
             failure.completeExceptionally(IllegalStateException("Link lost (status $status): $message"))
         }
 
@@ -172,6 +184,23 @@ class CoreSessionHubTest {
             failure.completeExceptionally(IllegalStateException("Telemetry payload of ${payload.size} bytes did not parse"))
         }
 
+        override fun onBoardReady() {
+            boardReady.complete(Unit)
+        }
+
+        override fun onConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long) {
+            failure.completeExceptionally(IllegalStateException("Connect timed out in $stage after ${elapsedMs}ms"))
+        }
+
+        override fun onBoardReadyTimeout(timeoutMs: Long) {
+            failure.completeExceptionally(IllegalStateException("No telemetry within ${timeoutMs}ms of the link being ready"))
+        }
+
+        override fun onTelemetryStale(lastTelemetryAtMs: Long?) {
+            failure.completeExceptionally(IllegalStateException("Telemetry went stale"))
+        }
+
+        override fun onPhaseChanged(phase: BoardPhase) = Unit
         override fun onRxChunk(chunk: ByteArray) = Unit
         override fun onFaultFrame(frame: RefloatTelemetry, session: BoardSession) = Unit
         override fun onBms(bms: BmsTelemetry) = Unit
@@ -189,5 +218,6 @@ class CoreSessionHubTest {
         const val PROBE_TIMEOUT_S = 30L
         const val TELEMETRY_TIMEOUT_S = 30L
         const val POLL_INTERVAL_MS = 50L
+        const val CONNECT_TIMEOUT_MS = 10_000L
     }
 }

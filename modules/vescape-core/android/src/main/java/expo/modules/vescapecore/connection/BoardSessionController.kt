@@ -1,16 +1,13 @@
 package expo.modules.vescapecore.connection
 
 import app.vescape.core.connection.BoardPhase
-import app.vescape.core.connection.GattHandshakeDeadline
 import app.vescape.core.connection.BoardSessionEngine
 import app.vescape.core.connection.BoardSessionEngineListener
 import app.vescape.core.connection.BoardSessionSpec
 import app.vescape.core.connection.ReportedBoardPhaseInput
-import app.vescape.core.connection.boardReadyTimeoutMs
 import app.vescape.core.connection.deriveReportedBoardPhase
 import app.vescape.core.connection.pollIntervalMsForHz
 import app.vescape.core.connection.recordName
-import app.vescape.core.connection.shouldStartPollingOnReady
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
@@ -86,7 +83,6 @@ import expo.modules.vescapecore.RemoteTiltController
 import expo.modules.vescapecore.RiderPresence
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.service.virtualBoardId
-import app.vescape.core.connection.TELEMETRY_STALE_MS
 import expo.modules.vescapecore.TargetPoint
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import app.vescape.core.connection.SessionTransport
@@ -205,6 +201,8 @@ private const val FAULT_CODE_UNKNOWN = -1
 private const val FAULT_OBSERVATION_INTERVAL_MS = 1_000L
 private const val MANUAL_FAULT_LOG_MAX_SPEED_KMH = 1.0
 
+// @platform-diff Android's GATT connect fails fast on its own; iOS waits 20 s because CoreBluetooth
+// `connect` never times out.
 private const val GATT_CONNECT_TIMEOUT_MS = 6_000L
 
 /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `legalModeEnableError` */
@@ -264,6 +262,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
             override fun onMcconfPayload(body: ByteArray) = handleMcconfPayload(body)
             override fun onPrintPayload(body: ByteArray) = handlePrintPayload(body)
+            override fun onPhaseChanged(phase: BoardPhase) = publishPhase()
+            override fun onBoardReady() = handleBoardReady()
+            override fun onConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long) =
+                handleConnectTimeout(stage, elapsedMs, timeoutMs)
+            override fun onBoardReadyTimeout(timeoutMs: Long) = handleBoardReadyTimeout(timeoutMs)
+            override fun onTelemetryStale(lastTelemetryAtMs: Long?) {
+                boardConfig?.takeIf { it.autoReconnect }?.let { scheduleAutoReconnect(it, null, "telemetry stale") }
+            }
         },
     )
     private val boardSession: BoardSession? get() = engine.session
@@ -273,7 +279,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         scheduler = scheduler,
         isCurrentSession = ::isCurrentBoardSession,
     )
-    private val gattHandshakeDeadline = GattHandshakeDeadline()
     private val remoteTiltController = RemoteTiltController(
         scheduler = scheduler,
         transport = {
@@ -352,17 +357,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     directConnection = currentBoardTransport() == BoardTransport.Direct,
                     lastSentCommand = engine.lastSentCommand,
                     lastReceivedCommandByte = engine.lastReceivedCommand,
-                    lastTelemetryAt = telemetryPipeline.lastTelemetryAt,
+                    lastTelemetryAt = engine.lastTelemetryAtMs ?: 0L,
                 )
             },
         )
     }
     private val telemetryPipeline: TelemetryPipeline = TelemetryPipeline(
-        scheduler = scheduler,
-        onTelemetryStale = ::onTelemetryStaleFired,
         captureBuilder = { parsed, cfg, id -> parsed.toCapture(cfg, id) },
         nowMs = System::currentTimeMillis,
-        staleTimeoutMs = TELEMETRY_STALE_MS,
     )
     private val recordingCoordinator by lazy {
         RecordingCoordinator(
@@ -583,7 +585,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             flushTelemetryDiagnostics("reconnect")
             recordingCoordinator.recordConnectionLost(
                 cfg,
-                telemetryPipeline.lastTelemetryAt,
+                engine.lastTelemetryAtMs ?: 0L,
                 reason,
             )
             recordLocalDiagnostic(
@@ -605,16 +607,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         "reason" to reason,
                         "gatt_status" to gattStatus,
                         "auto_reconnect_enabled" to cfg.autoReconnect,
-                        "last_telemetry_timestamp" to telemetryPipeline.lastTelemetryAt.takeIf { it > 0L },
+                        "last_telemetry_timestamp" to engine.lastTelemetryAtMs,
                         "telemetry_parse_failed_count" to diagnosticsRecorder.telemetryParseFailedCount(),
                     ),
                 )
             }
             connectionCoordinator.clearPending()
-            cancelBoardReadyTimeout()
             stopPolling()
             transport.disconnect(intentional = false)
-            engine.resetLink()
             bmsSeriesRing.clear()
             telemetryPipeline.clearLiveTelemetry()
             boardConfigValues = boardConfigValues?.demotedToProvisional()
@@ -625,16 +625,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
             motorConfigValues = motorConfigValues?.demotedToLastKnown()
             motorConfigRequested = false
             boardError = reason
-            transitionBoardPhase(
-                next = BoardPhase.Reconnecting,
-                recordName = "reconnecting",
-                recordProperties = mapOf("attempt" to nextAttempt, "status" to gattStatus),
-            )
-            engine.restartLinkIntegrityCheck()
+            engine.enterReconnecting()
         }
 
         override fun onScanStart(session: BoardSession) {
-            transitionBoardPhase(BoardPhase.Rescanning)
+            engine.setRescanning(true)
             recordLocalDiagnostic(
                 "reconnect_scan_started",
                 boardConfig,
@@ -713,7 +708,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
             connectionCoordinator.resetAttempts()
             boardError = null
-            setStatus(BoardPhase.Connecting)
             startBleSession(PendingStart(cfg, onSuccess = {}, onError = { _, _ -> }))
         }
     }
@@ -764,13 +758,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var bmsSeriesFocused = false
     private var lastBatteryPersistedAt = 0L
     private var lastOdometerPersistedAt = 0L
-    private var boardStatus: BoardPhase = BoardPhase.Idle
+    private val boardStatus: BoardPhase get() = engine.phase
+    private var publishedPhase: BoardPhase = BoardPhase.Idle
     private var boardError: String? = null
     private var telemetry: RefloatTelemetry? = null
     private var latestBatterySoc: Double? = null
     private var latestDutyExcluded = false
     private var fwVersionString: String? = null
-    private var boardReadyTimeoutHandle: Cancellable? = null
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `gpsError`
      */
@@ -948,7 +942,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     fun disconnectFromNotification() {
         if (boardConfig == null) return
-        setStatus(BoardPhase.Disconnecting)
+        engine.beginDisconnecting()
         ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
         stopCurrentBoardSession(emitDisconnected = true)
     }
@@ -996,7 +990,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     fun consumePendingStop() {
         val stop = CoreForegroundService.claimPendingStop() ?: return
         if (boardConfig != null) {
-            setStatus(BoardPhase.Disconnecting)
+            engine.beginDisconnecting()
             ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
             stopCurrentBoardSession(emitDisconnected = true)
             stop.onSuccess()
@@ -1233,6 +1227,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 transport = start.boardConfig.transport,
                 hasBms = start.boardConfig.hasBms == true,
                 linkIdentity = start.boardConfig.linkIdentity(),
+                connectTimeoutMs = GATT_CONNECT_TIMEOUT_MS,
             ),
             transport,
         )
@@ -1258,7 +1253,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         telemetryPipeline.updateCanId(currentCanId)
         diagnosticsRecorder.resetTelemetryParseFailedCounters()
         connectionCoordinator.reset()
-        gattHandshakeDeadline.reset()
         reconnectScheduler.cancelAndReset()
         recordingCoordinator.beginBoardSession(start.boardConfig)
         liveFaultCode = FAULT_CODE_UNKNOWN
@@ -1270,7 +1264,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             registry.onManualClear = ::onWarningManuallyCleared
         }
         refreshGpsDemand()
-        setStatus(BoardPhase.Connecting)
+        publishPhase()
         emitState()
         engine.markOutdatedIfIncomplete()
         reassertForeground()
@@ -1333,8 +1327,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         val attempt = connectionCoordinator.markConnectStarting(start)
         reconnectScheduler.stopScan()
-        transport.connect(deviceId)
-        armConnectPhaseTimeout(start, "gatt_connect", GATT_CONNECT_TIMEOUT_MS)
+        engine.connect(deviceId)
         Log.d(
             VESC_SESSION_TAG,
             "connect start device=$deviceId attempt=$attempt autoReconnect=${start.boardConfig.autoReconnect}",
@@ -1356,10 +1349,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 "connect",
                 mapOf("message" to "GATT connected"),
             )
-            setStatus(BoardPhase.Discovering)
-            connectionCoordinator.pendingConnect?.let {
-                armConnectPhaseTimeout(it, "gatt_ready", gattHandshakeDeadline.timeoutMs)
-            }
+            engine.onTransportConnected()
         }
 
         override fun onTransportSubscribing() {
@@ -1370,7 +1360,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 "connect",
                 mapOf("message" to "GATT subscribing"),
             )
-            setStatus(BoardPhase.Subscribing)
+            engine.onTransportSubscribing()
         }
 
         override fun onTransportDisconnected(intentional: Boolean, status: Int?, message: String?) {
@@ -1379,7 +1369,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 VESC_SESSION_TAG,
                 "transport disconnected status=$status message=$message intentional=$intentional wasConnecting=${wasConnecting != null} boardStatus=$boardStatus",
             )
-            connectionCoordinator.cancelConnectTimeout()
+            engine.onLinkDropped()
             stopPolling()
             if (!intentional) configController.onSessionTerminated("Board disconnected during Refloat config op")
             if (intentional) {
@@ -1461,7 +1451,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun resolveBleConnect() {
-        val start = connectionCoordinator.resolvePending() ?: return
+        val start = connectionCoordinator.pendingConnect ?: return
+        if (!engine.onTransportReady()) return
+        connectionCoordinator.resolvePending()
         Log.d(VESC_SESSION_TAG, "connect resolved attempt=${connectionCoordinator.connectAttempt} transport=${currentBoardTransport()}")
         boardError = null
         recordLocalDiagnostic(
@@ -1470,14 +1462,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
             "connect",
             mapOf("message" to "Waiting for board telemetry"),
         )
-        transitionBoardPhase(BoardPhase.WaitingForTelemetry)
         start.onSuccess()
         startPolling()
     }
 
     private fun handleFaultFrame(frame: RefloatTelemetry, session: BoardSession) {
-        telemetryPipeline.noteResponse(frame, session)
-        markBoardReady()
         AccessorySessionManager.setRiding(false)
         AccessorySessionManager.clearLightTelemetry()
         onRefloatFaultFrame(frame.faultCode)
@@ -1487,7 +1476,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val now = frame.lastPacketAt
         onRefloatNormalFrame()
         val processed = telemetryPipeline.process(frame, session) ?: return
-        markBoardReady()
         telemetry = frame
         configController.onRideState(BoardRideState(frame.state, frame.switchState, frame.lastPacketAt))
         val batteryPct = BatterySocEstimator.estimateBatteryPercent(
@@ -2039,9 +2027,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun startPolling() {
         val session = boardConfig ?: return
         val sessionToken = boardSession ?: return
-        if (boardStatus == BoardPhase.WaitingForTelemetry) {
-            armBoardReadyTimeout(session)
-        }
         val transport = currentBoardTransport() ?: run {
             recordLocalDiagnostic(
                 "telemetry_polling_unavailable",
@@ -2051,7 +2036,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
             return
         }
-        telemetryPipeline.armStaleWatchdog()
         recordLocalDiagnostic(
             "telemetry_polling_started",
             session,
@@ -2081,7 +2065,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         AccessorySessionManager.setRiding(false)
         AccessorySessionManager.clearLightTelemetry()
         idlePauseDetector.reset()
-        telemetryPipeline.cancelStaleWatchdog()
         liveSeriesEmitter.stop()
     }
 
@@ -2149,7 +2132,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `isTelemetryStale` */
     private fun isTelemetryStale(now: Long = System.currentTimeMillis()): Boolean =
-        now - telemetryPipeline.lastTelemetryAt >= TELEMETRY_STALE_MS
+        engine.isTelemetryStale(now)
 
     private fun buildLiveTick(
         parsed: RefloatTelemetry,
@@ -2169,54 +2152,21 @@ internal class BoardSessionController(private val service: CoreForegroundService
         return tick
     }
 
-    private fun boardReadyTimeoutMs(): Long =
-        ReconnectPolicy.boardReadyTimeoutMs(reconnectScheduler.currentAttempt)
-
-    private fun armBoardReadyTimeout(session: SessionConfig) {
-        if (!session.autoReconnect) return
-        cancelBoardReadyTimeout()
-        val sessionToken = boardSession ?: return
-        val timeoutMs = boardReadyTimeoutMs()
-        boardReadyTimeoutHandle = scheduler.postDelayedForSession(sessionToken, timeoutMs, ::isCurrentBoardSession) {
-            boardReadyTimeoutHandle = null
-            if (
-                (boardStatus == BoardPhase.Connecting || boardStatus == BoardPhase.WaitingForTelemetry) &&
-                boardConfig?.autoReconnect == true &&
-                telemetry == null
-            ) {
-                recordLocalDiagnostic(
-                    "board_ready_timeout",
-                    session,
-                    "connect",
-                    mapOf(
-                        "message" to "Board telemetry unavailable before ready timeout",
-                        "timeout_ms" to timeoutMs,
-                    ),
-                )
-                scheduleAutoReconnect(session, null, "board telemetry unavailable")
-            }
-        }
+    private fun handleBoardReadyTimeout(timeoutMs: Long) {
+        val session = boardConfig?.takeIf { it.autoReconnect } ?: return
+        recordLocalDiagnostic(
+            "board_ready_timeout",
+            session,
+            "connect",
+            mapOf(
+                "message" to "Board telemetry unavailable before ready timeout",
+                "timeout_ms" to timeoutMs,
+            ),
+        )
+        scheduleAutoReconnect(session, null, "board telemetry unavailable")
     }
 
-    private fun cancelBoardReadyTimeout() {
-        boardReadyTimeoutHandle?.cancel()
-        boardReadyTimeoutHandle = null
-    }
-
-    private fun markBoardReady() {
-        if (isStoppingService ||
-            boardStatus == BoardPhase.Disconnecting ||
-            boardStatus == BoardPhase.Idle ||
-            boardConfig == null
-        ) {
-            return
-        }
-        cancelBoardReadyTimeout()
-        if (shouldStartPollingOnReady(currentBoardTransport(), pollingActive = engine.isPolling)) {
-            startPolling()
-        }
-        if (boardStatus == BoardPhase.Connected) return
-        gattHandshakeDeadline.reset()
+    private fun handleBoardReady() {
         reconnectScheduler.resetAttempts()
         boardError = null
         recordLocalDiagnostic(
@@ -2230,22 +2180,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         updateBoardLink { it.ready() }
         watchMirror.boardConnected(currentSessionId)
         setLinkLost(false)
-        transitionBoardPhase(BoardPhase.Connected)
         weatherCoordinator.refresh()
-    }
-
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onTelemetryStaleFired` */
-    private fun onTelemetryStaleFired() {
-        val now = System.currentTimeMillis()
-        if (
-            boardStatus != BoardPhase.Connected ||
-            now - telemetryPipeline.lastTelemetryAt < TELEMETRY_STALE_MS
-        ) return
-
-        transitionBoardPhase(BoardPhase.Stale)
-        boardConfig?.takeIf { it.autoReconnect }?.let {
-            scheduleAutoReconnect(it, null, "telemetry stale")
-        }
     }
 
     private fun sendPayload(payload: ByteArray, tag: String? = null): Boolean = engine.sendPayload(payload, tag)
@@ -2459,7 +2394,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val stoppedConfig = boardConfig
         val wasReplay = devBoardActive
         reconnectScheduler.cancelAndReset()
-        cancelBoardReadyTimeout()
         stopPolling()
         transport.disconnect(intentional = true)
         simulatedBoard = null
@@ -2507,7 +2441,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `releaseGpsFromSession`
         if (wasReplay) locationTracker.resetTrail()
         clearDropoutGrace()
-        transitionBoardPhase(BoardPhase.Idle)
+        publishPhase()
         refreshGpsDemand()
     }
 
@@ -2575,7 +2509,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private fun failStartTerminal(start: PendingStart, code: String, message: String) {
         connectionCoordinator.clearPending()
-        cancelBoardReadyTimeout()
         stopPolling()
         transport.disconnect(intentional = true)
         updateBoardLink { it.failed() }
@@ -2585,15 +2518,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
         start.onError(code, message)
     }
 
-    private fun transitionBoardPhase(
-        next: BoardPhase,
-        recordName: String? = null,
-        recordProperties: Map<String, Any?> = emptyMap(),
-    ) {
-        boardStatus = next
+    private fun publishPhase() {
+        val next = boardStatus
+        if (next == publishedPhase) return
+        publishedPhase = next
         publicRideBoardPhase(next)
         pushWatchBoard()
-        recordName?.let { recordingCoordinator.recordState(it, recordProperties) }
+        recordingCoordinator.recordState(next.recordName())
         rescheduleAutoClose()
         refreshNotification()
         emitState()
@@ -2638,9 +2569,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
         service.stopSelf()
     }
 
-    private fun setStatus(next: BoardPhase) =
-        transitionBoardPhase(next, recordName = next.recordName())
-
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `beginReconnect`
      */
@@ -2664,7 +2592,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         boardError = message
         recordingCoordinator.recordError(boardConfig, message)
         emitEvent("onError", mapOf("message" to message))
-        transitionBoardPhase(BoardPhase.Error)
+        engine.fail()
     }
 
     /**
@@ -2679,8 +2607,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 hasBoardConfig = boardConfig != null,
                 hasActiveBoardSession = boardSession?.let(::isCurrentBoardSession) == true,
                 isStoppingService = isStoppingService,
-                lastTelemetryAt = telemetryPipeline.lastTelemetryAt,
-                nowMs = atMs,
+                telemetryStale = engine.isTelemetryStale(atMs),
             ),
         )
 
@@ -2888,7 +2815,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
         }
         telemetryPipeline.finishPrefill()
-        telemetryPipeline.cancelStaleWatchdog()
     }
 
     private fun prefillFrame(payload: ByteArray, stamp: Long, session: BoardSession) {
@@ -3345,35 +3271,25 @@ internal class BoardSessionController(private val service: CoreForegroundService
         notificationController.closeAppTask()
     }
 
-    private fun armConnectPhaseTimeout(start: PendingStart, phase: String, timeoutMs: Long) {
-        connectionCoordinator.armConnectPhaseTimeout(
-            start = start,
-            phase = phase,
-            timeoutMs = timeoutMs,
-            status = { boardStatus },
-            canId = { currentCanId },
-            onTimeout = ::onConnectPhaseTimeout,
-        )
-    }
-
-    private fun onConnectPhaseTimeout(timeout: ConnectPhaseTimeout) {
-        if (timeout.phase == "gatt_ready") gattHandshakeDeadline.timedOut()
+    private fun handleConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long) {
+        val start = connectionCoordinator.pendingConnect ?: return
+        val phase = if (stage == BoardPhase.Connecting) "gatt_connect" else "gatt_ready"
         Log.w(
             VESC_SESSION_TAG,
-            "connect phase timeout phase=${timeout.phase} device=${timeout.start.boardConfig.deviceId} attempt=${timeout.attempt} elapsedMs=${timeout.elapsedMs} status=${timeout.boardStatus} canId=${timeout.canId}",
+            "connect phase timeout phase=$phase device=${start.boardConfig.deviceId} attempt=${connectionCoordinator.connectAttempt} elapsedMs=$elapsedMs status=$stage canId=$currentCanId",
         )
         recordLocalDiagnostic(
             "connect_phase_timeout",
-            timeout.start.boardConfig,
+            start.boardConfig,
             "connect",
             mapOf(
                 "message" to "BLE connect phase timed out",
-                "connect_phase" to timeout.phase,
-                "elapsed_ms" to timeout.elapsedMs,
-                "timeout_ms" to timeout.timeoutMs,
+                "connect_phase" to phase,
+                "elapsed_ms" to elapsedMs,
+                "timeout_ms" to timeoutMs,
             ),
         )
-        failStart(timeout.start, "CONNECT_TIMEOUT", "Timed out connecting to board")
+        failStart(start, "CONNECT_TIMEOUT", "Timed out connecting to board")
     }
 
     private fun captureTelemetryParseFailed(payload: ByteArray): Unit =

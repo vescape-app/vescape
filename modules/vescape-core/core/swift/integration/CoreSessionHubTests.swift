@@ -10,6 +10,7 @@ final class CoreSessionHubTests: XCTestCase {
   private static let probeTimeoutS = 30.0
   private static let telemetryTimeoutS = 30.0
   private static let pollIntervalMs = 50
+  private static let connectTimeoutMs: Int64 = 10_000
 
   private var detector: BoardTransportDetector?
   private var host: SessionHost?
@@ -85,7 +86,8 @@ final class CoreSessionHubTests: XCTestCase {
         firmware: candidate.vescFirmwareVersion,
         refloatVersion: candidate.refloatVersion,
         refloatBaseVersion: candidate.refloatBaseVersion
-      )
+      ),
+      connectTimeoutMs: Self.connectTimeoutMs
     )
     let host = SessionHost(
       scheduler: scheduler,
@@ -98,6 +100,10 @@ final class CoreSessionHubTests: XCTestCase {
     defer {
       host.stop()
       self.host = nil
+    }
+    try await waitFor("board ready", timeoutS: Self.telemetryTimeoutS) {
+      if let failure = host.failure { throw HubFailure(failure) }
+      return host.boardReady
     }
     try await waitFor("first telemetry", timeoutS: Self.telemetryTimeoutS) {
       if let failure = host.failure { throw HubFailure(failure) }
@@ -139,6 +145,7 @@ private struct HubFailure: LocalizedError {
 private final class SessionHost: SessionTransportListener, BoardSessionEngineListener {
   private(set) var firstTelemetry: RefloatTelemetry?
   private(set) var trusted = false
+  private(set) var boardReady = false
   private(set) var failure: String?
   private let pollIntervalMs: Int
   private var engine: BoardSessionEngine?
@@ -150,8 +157,8 @@ private final class SessionHost: SessionTransportListener, BoardSessionEngineLis
     let transport = HubSessionTransport(socketUrl: socketUrl, listener: self, scheduler: scheduler)
     self.engine = engine
     self.transport = transport
-    _ = engine.beginSession(spec: spec, transport: transport)
-    transport.connect(deviceId: boardId)
+    engine.beginSession(spec: spec, transport: transport)
+    engine.connect(deviceId: boardId)
   }
 
   func stop() {
@@ -160,14 +167,16 @@ private final class SessionHost: SessionTransportListener, BoardSessionEngineLis
     transport?.close()
   }
 
-  func onTransportConnected() {}
-  func onTransportSubscribing() {}
+  func onTransportConnected() { engine?.onTransportConnected() }
+  func onTransportSubscribing() { engine?.onTransportSubscribing() }
 
   func onTransportReady() {
+    guard engine?.onTransportReady() == true else { return }
     if engine?.startPolling(pollIntervalMs: pollIntervalMs) != true { failure = "Polling did not start on transport ready" }
   }
 
   func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) {
+    engine?.onLinkDropped()
     failure = "Link lost (status \(status.map(String.init) ?? "nil")): \(message ?? "")"
   }
 
@@ -189,6 +198,16 @@ private final class SessionHost: SessionTransportListener, BoardSessionEngineLis
 
   func onTelemetryParseFailed(_ payload: [UInt8]) { failure = "Telemetry payload of \(payload.count) bytes did not parse" }
 
+  func onBoardReady() { boardReady = true }
+
+  func onConnectTimeout(stage: BoardPhase, elapsedMs: Int64, timeoutMs: Int64) {
+    failure = "Connect timed out in \(stage.rawValue) after \(elapsedMs)ms"
+  }
+
+  func onBoardReadyTimeout(timeoutMs: Int64) { failure = "No telemetry within \(timeoutMs)ms of the link being ready" }
+  func onTelemetryStale(lastTelemetryAtMs: Int64?) { failure = "Telemetry went stale" }
+
+  func onPhaseChanged(_ phase: BoardPhase) {}
   func onRxChunk(_ chunk: [UInt8]) {}
   func onFaultFrame(_ frame: RefloatTelemetry, session: BoardSession) {}
   func onBms(_ bms: BmsTelemetry) {}

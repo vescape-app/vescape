@@ -3,7 +3,7 @@ package app.vescape.core.connection
 /**
  * @parity /modules/vescape-core/core/swift/connection/GattHandshakeDeadline.swift
  */
-class GattHandshakeDeadline {
+internal class GattHandshakeDeadline {
     var timeoutMs: Long = 2_000L
         private set
 

@@ -61,6 +61,7 @@ enum RideActivityContent {
       if let batteryVoltage { return formatAlertValue(batteryVoltage, "battery") + alertControlUnit("battery") }
       return "—"
     case .error: return "✕"
+    case .stale: return "⚠"
     case .connecting, .discovering, .subscribing, .waitingForTelemetry, .reconnecting, .rescanning:
       return "…"
     }
@@ -74,6 +75,7 @@ enum RideActivityContent {
     case .subscribing: return "Subscribing…"
     case .waitingForTelemetry: return "Waiting for telemetry…"
     case .connected: return "Connected"
+    case .stale: return "Telemetry stale"
     case .reconnecting: return "Reconnecting…"
     case .rescanning: return "Searching…"
     case .error: return "Connection error"

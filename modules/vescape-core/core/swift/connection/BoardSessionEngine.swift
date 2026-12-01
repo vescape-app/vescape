@@ -5,11 +5,13 @@ public struct BoardSessionSpec {
   public let transport: BoardTransport?
   public let hasBms: Bool
   public let linkIdentity: LinkIdentity
+  public let connectTimeoutMs: Int64
 
-  public init(transport: BoardTransport?, hasBms: Bool, linkIdentity: LinkIdentity) {
+  public init(transport: BoardTransport?, hasBms: Bool, linkIdentity: LinkIdentity, connectTimeoutMs: Int64) {
     self.transport = transport
     self.hasBms = hasBms
     self.linkIdentity = linkIdentity
+    self.connectTimeoutMs = connectTimeoutMs
   }
 }
 
@@ -27,16 +29,26 @@ public protocol BoardSessionEngineListener: AnyObject {
   func onConfigPayload(_ payload: [UInt8])
   func onMcconfPayload(_ body: [UInt8])
   func onPrintPayload(_ body: [UInt8])
+  func onPhaseChanged(_ phase: BoardPhase)
+  func onConnectTimeout(stage: BoardPhase, elapsedMs: Int64, timeoutMs: Int64)
+  func onBoardReadyTimeout(timeoutMs: Int64)
+  func onBoardReady()
+  func onTelemetryStale(lastTelemetryAtMs: Int64?)
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardSessionEngine.kt
-/// @platform-diff iOS replaces the Board Session on reconnect through `renewSession`; Android keeps it and calls `resetLink`.
+/// @platform-diff iOS replaces the Board Session in `enterReconnecting`; Android keeps it. iOS adopts a
+/// peripheral restored by CoreBluetooth through `adopt`, and has no `disconnecting` phase.
 /// TODO(iOS parity): mark the core session types `@MainActor` once `BoardSessionController` is main-actor isolated (#737).
 public final class BoardSessionEngine {
   public static let sendRetryDelayMs: Int64 = 120
   public static let odometerFallbackPollMs: Int64 = 2_000
   public static let linkIntegrityBmsTimeoutMs: Int64 = 12_000
   public static let linkIntegrityCheckTimeoutMs: Int64 = 20_000
+  public static let telemetryStaleMs: Int64 = 4_000
+  private static let linkStartPhases: Set<BoardPhase> = [.connecting, .reconnecting, .rescanning]
+  private static let handshakePhases: Set<BoardPhase> = [.connecting, .discovering, .subscribing]
+  private static let readyFromPhases = handshakePhases.union([.waitingForTelemetry, .stale])
 
   private let scheduler: Scheduler
   private weak var listener: BoardSessionEngineListener?
@@ -48,9 +60,13 @@ public final class BoardSessionEngine {
     sendPayload: { [weak self] payload, session in self?.sendPayloadWithRetry(payload, session: session) ?? false },
     nowMs: nowMs
   )
+  private let handshakeDeadline = GattHandshakeDeadline()
   private var transport: SessionTransport?
   private var fallbackTotalOdometerM: Double?
   private var lastOdometerFallbackPollAtMs: Int64 = 0
+  private var connectTimeout: Cancellable?
+  private var boardReadyTimeout: Cancellable?
+  private var staleWatchdog: Cancellable?
 
   public private(set) var session: BoardSession?
   public private(set) var spec: BoardSessionSpec?
@@ -59,6 +75,9 @@ public final class BoardSessionEngine {
   public private(set) var linkIntegrity: LinkIntegrity = .unknown
   public private(set) var lastSentCommand: Int?
   public private(set) var lastReceivedCommand: Int?
+  public private(set) var phase: BoardPhase = .idle
+  public private(set) var lastTelemetryAtMs: Int64?
+  public private(set) var linkAttempt = 0
 
   public var totalOdometerFallbackM: Double? { fallbackTotalOdometerM }
   public var isPolling: Bool { pollingLoop.isActive }
@@ -74,6 +93,11 @@ public final class BoardSessionEngine {
     session.isActive && session === self.session && !halted
   }
 
+  public func isTelemetryStale(nowMs: Int64? = nil) -> Bool {
+    guard let last = lastTelemetryAtMs else { return true }
+    return (nowMs ?? self.nowMs()) - last >= Self.telemetryStaleMs
+  }
+
   @discardableResult
   public func beginSession(spec: BoardSessionSpec, transport: SessionTransport) -> BoardSession {
     endSession()
@@ -82,22 +106,14 @@ public final class BoardSessionEngine {
     let next = BoardSession(id: sessionSequence)
     session = next
     linkIntegrity = next.startLinkIntegrityCheck(expected: spec.linkIdentity)
-    return next
-  }
-
-  @discardableResult
-  public func renewSession() -> BoardSession? {
-    guard let previous = session else { return nil }
-    previous.invalidate()
-    pollingLoop.stop()
-    reassembler.reset()
-    sessionSequence += 1
-    let next = BoardSession(id: sessionSequence)
-    session = next
+    handshakeDeadline.reset()
+    linkAttempt = 0
+    phase = .connecting
     return next
   }
 
   public func endSession() {
+    cancelLinkTimers()
     pollingLoop.stop()
     session?.invalidate()
     session = nil
@@ -106,7 +122,77 @@ public final class BoardSessionEngine {
     reassembler.reset()
     fallbackTotalOdometerM = nil
     lastOdometerFallbackPollAtMs = 0
+    lastTelemetryAtMs = nil
+    phase = .idle
     sessionSequence += 1
+  }
+
+  public func connect(deviceId: String) {
+    guard let transport else { return }
+    adopt()
+    transport.connect(deviceId: deviceId)
+  }
+
+  public func adopt() {
+    guard let spec else { return }
+    cancelLinkTimers()
+    transition(.connecting)
+    armConnectTimeout(timeoutMs: spec.connectTimeoutMs)
+  }
+
+  @discardableResult
+  public func onTransportConnected() -> Bool {
+    guard session != nil, Self.linkStartPhases.contains(phase) else { return false }
+    transition(.discovering)
+    armConnectTimeout(timeoutMs: handshakeDeadline.timeoutMs)
+    return true
+  }
+
+  @discardableResult
+  public func onTransportSubscribing() -> Bool {
+    guard session != nil, phase == .connecting || phase == .discovering else { return false }
+    transition(.subscribing)
+    return true
+  }
+
+  @discardableResult
+  public func onTransportReady() -> Bool {
+    guard session != nil, Self.handshakePhases.contains(phase) else { return false }
+    cancelConnectTimeout()
+    transition(.waitingForTelemetry)
+    return true
+  }
+
+  public func onLinkDropped() {
+    cancelConnectTimeout()
+    cancelBoardReadyTimeout()
+  }
+
+  public func enterReconnecting() {
+    guard let previous = session else { return }
+    cancelLinkTimers()
+    previous.invalidate()
+    pollingLoop.stop()
+    reassembler.reset()
+    sessionSequence += 1
+    session = BoardSession(id: sessionSequence)
+    lastTelemetryAtMs = nil
+    linkAttempt += 1
+    transition(.reconnecting)
+    restartLinkIntegrityCheck()
+  }
+
+  public func setRescanning(_ active: Bool) {
+    if active && phase == .reconnecting {
+      transition(.rescanning)
+    } else if !active && phase == .rescanning {
+      transition(.reconnecting)
+    }
+  }
+
+  public func fail() {
+    cancelLinkTimers()
+    transition(.error)
   }
 
   public func markOutdatedIfIncomplete() {
@@ -128,11 +214,14 @@ public final class BoardSessionEngine {
       bmsPayload: spec.hasBms ? boardTransport.frame([UInt8(COMM_BMS_GET_VALUES)]) : nil,
       pollIntervalMs: pollIntervalMs
     )
+    armStaleWatchdog(session: session)
+    if phase == .waitingForTelemetry { armBoardReadyTimeout(session: session) }
     return true
   }
 
   public func stopPolling() {
     pollingLoop.stop()
+    cancelStaleWatchdog()
   }
 
   public func setPollIntervalMs(_ intervalMs: Int) {
@@ -230,6 +319,10 @@ public final class BoardSessionEngine {
       return
     }
     pollingLoop.onResponse()
+    lastTelemetryAtMs = now
+    if pollingLoop.isActive { armStaleWatchdog(session: session) }
+    markBoardReady()
+    guard isCurrent(session) else { return }
     if parsed.hasFault {
       listener?.onFaultFrame(parsed, session: session)
     } else {
@@ -300,6 +393,84 @@ public final class BoardSessionEngine {
       guard session.linkIntegrityCheckId == checkId else { return }
       self?.updateLinkIntegrity(session.markCheckTimedOut())
     }
+  }
+
+  private func markBoardReady() {
+    guard Self.readyFromPhases.contains(phase) else { return }
+    cancelBoardReadyTimeout()
+    handshakeDeadline.reset()
+    linkAttempt = 0
+    transition(.connected) { $0.onBoardReady() }
+  }
+
+  private func armConnectTimeout(timeoutMs: Int64) {
+    guard let session else { return }
+    cancelConnectTimeout()
+    let startedAtMs = nowMs()
+    connectTimeout = scheduler.postDelayedForSession(session, delayMs: timeoutMs, isCurrent: isCurrentSession) { [weak self] _ in
+      guard let self else { return }
+      self.connectTimeout = nil
+      let stage = self.phase
+      guard Self.handshakePhases.contains(stage) else { return }
+      if stage != .connecting { self.handshakeDeadline.timedOut() }
+      self.listener?.onConnectTimeout(stage: stage, elapsedMs: self.nowMs() - startedAtMs, timeoutMs: timeoutMs)
+    }
+  }
+
+  private func armBoardReadyTimeout(session: BoardSession) {
+    cancelBoardReadyTimeout()
+    let timeoutMs = ReconnectPolicy.boardReadyTimeoutMs(attempt: linkAttempt)
+    boardReadyTimeout = scheduler.postDelayedForSession(session, delayMs: timeoutMs, isCurrent: isCurrentSession) { [weak self] _ in
+      guard let self else { return }
+      self.boardReadyTimeout = nil
+      guard self.phase == .waitingForTelemetry, self.lastTelemetryAtMs == nil else { return }
+      self.listener?.onBoardReadyTimeout(timeoutMs: timeoutMs)
+    }
+  }
+
+  private func armStaleWatchdog(session: BoardSession) {
+    cancelStaleWatchdog()
+    let armedAtMs = lastTelemetryAtMs
+    staleWatchdog = scheduler.postDelayedForSession(session, delayMs: Self.telemetryStaleMs, isCurrent: isCurrentSession) { [weak self] _ in
+      guard let self else { return }
+      self.staleWatchdog = nil
+      let last = self.lastTelemetryAtMs
+      let stillStale = last == armedAtMs || self.isTelemetryStale()
+      guard self.phase == .connected, stillStale else { return }
+      self.transition(.stale) { $0.onTelemetryStale(lastTelemetryAtMs: last) }
+    }
+  }
+
+  private var isCurrentSession: (BoardSession) -> Bool {
+    { [weak self] in self?.isCurrent($0) ?? false }
+  }
+
+  private func cancelLinkTimers() {
+    cancelConnectTimeout()
+    cancelBoardReadyTimeout()
+    cancelStaleWatchdog()
+  }
+
+  private func cancelConnectTimeout() {
+    connectTimeout?.cancel()
+    connectTimeout = nil
+  }
+
+  private func cancelBoardReadyTimeout() {
+    boardReadyTimeout?.cancel()
+    boardReadyTimeout = nil
+  }
+
+  private func cancelStaleWatchdog() {
+    staleWatchdog?.cancel()
+    staleWatchdog = nil
+  }
+
+  private func transition(_ next: BoardPhase, announce: (BoardSessionEngineListener) -> Void = { _ in }) {
+    guard phase != next else { return }
+    phase = next
+    if let listener { announce(listener) }
+    if phase == next { listener?.onPhaseChanged(next) }
   }
 
   private func updateLinkIntegrity(_ next: LinkIntegrity) {

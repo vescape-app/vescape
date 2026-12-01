@@ -24,18 +24,13 @@ class TelemetryPipelineTest {
 
     private fun buildPipeline(
         scheduler: TestScheduler = TestScheduler(),
-        staleTimeoutMs: Long = 1_000L,
-        onTelemetryStale: () -> Unit = {},
     ): TelemetryPipeline = TelemetryPipeline(
-        scheduler = scheduler,
-        onTelemetryStale = onTelemetryStale,
         captureBuilder = { parsed, cfg, canId -> testCapture(parsed, cfg, canId) },
         nowMs = { scheduler.currentTimeMs },
-        staleTimeoutMs = staleTimeoutMs,
     )
 
     @Test
-    fun `process appends sample and updates lastTelemetryAt`() {
+    fun `process appends sample`() {
         val scheduler = TestScheduler()
         val pipeline = buildPipeline(scheduler)
         val session = BoardSession(id = 1)
@@ -44,7 +39,6 @@ class TelemetryPipelineTest {
         val processed = pipeline.process(telemetry(speed = 20.0, packetAt = 5_000L), session)
 
         assertNotNull(processed)
-        assertEquals(5_000L, pipeline.lastTelemetryAt)
         assertEquals(1, pipeline.recentSnapshot().size)
         assertEquals(20.0, pipeline.recentSnapshot()[0]["speed"])
     }
@@ -59,7 +53,6 @@ class TelemetryPipelineTest {
         val processed = pipeline.process(telemetry(packetAt = 1_000L), session)
 
         assertNull(processed)
-        assertEquals(0L, pipeline.lastTelemetryAt)
         assertTrue(pipeline.recentSnapshot().isEmpty())
     }
 
@@ -130,84 +123,15 @@ class TelemetryPipelineTest {
     }
 
     @Test
-    fun `stale watchdog fires after configured delay`() {
-        val scheduler = TestScheduler()
-        var stale = 0
-        val pipeline = buildPipeline(
-            scheduler = scheduler,
-            staleTimeoutMs = 4_000L,
-            onTelemetryStale = { stale += 1 },
-        )
-        val session = BoardSession(id = 1)
-        pipeline.beginSession(session, sessionConfig)
-        pipeline.process(telemetry(packetAt = 0L), session)
-
-        scheduler.advance(3_999L)
-        assertEquals(0, stale)
-
-        scheduler.advance(1L)
-        assertEquals(1, stale)
-    }
-
-    @Test
-    fun `stale watchdog fires when autoReconnect disabled`() {
-        val scheduler = TestScheduler()
-        var stale = 0
-        val pipeline = buildPipeline(
-            scheduler = scheduler,
-            staleTimeoutMs = 1_000L,
-            onTelemetryStale = { stale += 1 },
-        )
-        val session = BoardSession(id = 1)
-        pipeline.beginSession(session, sessionConfig.copy(autoReconnect = false))
-        pipeline.process(telemetry(packetAt = 0L), session)
-
-        scheduler.advance(1_000L)
-        assertEquals(1, stale)
-    }
-
-    @Test
-    fun `stale watchdog skipped when fresh telemetry arrives before timeout`() {
-        val scheduler = TestScheduler()
-        var stale = 0
-        val pipeline = buildPipeline(
-            scheduler = scheduler,
-            staleTimeoutMs = 1_000L,
-            onTelemetryStale = { stale += 1 },
-        )
-        val session = BoardSession(id = 1)
-        pipeline.beginSession(session, sessionConfig)
-        pipeline.process(telemetry(packetAt = 0L), session)
-
-        scheduler.advance(500L)
-        pipeline.process(telemetry(packetAt = 500L), session)
-
-        scheduler.advance(700L)
-        assertEquals(0, stale)
-
-        scheduler.advance(500L)
-        assertEquals(1, stale)
-    }
-
-    @Test
-    fun `endSession clears buffers and cancels watchdog`() {
-        val scheduler = TestScheduler()
-        var stale = 0
-        val pipeline = buildPipeline(
-            scheduler = scheduler,
-            staleTimeoutMs = 1_000L,
-            onTelemetryStale = { stale += 1 },
-        )
+    fun `endSession clears buffers`() {
+        val pipeline = buildPipeline()
         val session = BoardSession(id = 1)
         pipeline.beginSession(session, sessionConfig)
         pipeline.process(telemetry(packetAt = 100L), session)
 
         pipeline.endSession()
-        scheduler.advance(5_000L)
 
-        assertEquals(0, stale)
         assertTrue(pipeline.recentSnapshot().isEmpty())
-        assertEquals(0L, pipeline.lastTelemetryAt)
     }
 
     @Test
@@ -222,7 +146,6 @@ class TelemetryPipelineTest {
         val next = pipeline.process(telemetry(speed = 5.0, packetAt = 200L), session)
 
         assertNotNull(next)
-        assertEquals(200L, pipeline.lastTelemetryAt)
         assertEquals(listOf(5.0), pipeline.recentSnapshot().map { it["speed"] })
     }
 

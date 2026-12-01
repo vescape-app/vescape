@@ -2,8 +2,8 @@ package app.vescape.core.connection
 
 // @parity /modules/vescape-core/core/swift/connection/BoardPhase.swift `BoardPhase`
 // @parity /modules/vescape-core/src/index.ts `SessionStatus`
-// @platform-diff Android also exposes Stale/Disconnecting for foreground-service notification and
-// stale-telemetry reporting windows; iOS documents those as accepted wire differences on its enum.
+// @platform-diff Android also exposes Disconnecting for its foreground-service teardown window; iOS
+// documents that as an accepted wire difference on its enum.
 enum class BoardPhase(val wireValue: String) {
     Idle("idle"),
     Connecting("connecting"),

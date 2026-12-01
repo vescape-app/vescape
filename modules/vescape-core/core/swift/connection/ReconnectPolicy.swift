@@ -22,4 +22,13 @@ public enum ReconnectPolicy {
     if appForeground { return foregroundIdleMs }
     return attempt > slowAfterAttempts ? slowIdleMs : backgroundIdleMs
   }
+
+  /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/ReconnectPolicy.kt `boardReadyTimeoutMs`
+  public static func boardReadyTimeoutMs(attempt: Int) -> Int64 {
+    min(boardReadyTimeoutBaseMs + Int64(attempt) * boardReadyTimeoutStepMs, boardReadyTimeoutMaxMs)
+  }
+
+  private static let boardReadyTimeoutBaseMs: Int64 = 4000
+  private static let boardReadyTimeoutStepMs: Int64 = 2000
+  private static let boardReadyTimeoutMaxMs: Int64 = 15000
 }
