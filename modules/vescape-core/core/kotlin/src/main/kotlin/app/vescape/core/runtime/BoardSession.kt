@@ -1,6 +1,9 @@
 package app.vescape.core.runtime
 
+import androidx.annotation.MainThread
+
 // @parity /modules/vescape-core/core/swift/runtime/BoardSession.swift
+@MainThread
 class BoardSession(val id: Long) {
     @Volatile
     var isActive: Boolean = true

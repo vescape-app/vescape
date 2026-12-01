@@ -1,5 +1,6 @@
 package app.vescape.core.connection
 
+import androidx.annotation.MainThread
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_BMS_GET_VALUES
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
@@ -32,6 +33,7 @@ private const val DETECT_CONNECT_MAX_ATTEMPTS = 3
 /**
  * @parity /modules/vescape-core/core/swift/connection/BoardTransportDetector.swift
  */
+@MainThread
 class BoardTransportDetector(
   private val scheduler: Scheduler,
   private val probeId: String,

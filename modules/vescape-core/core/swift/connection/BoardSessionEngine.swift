@@ -31,6 +31,7 @@ public protocol BoardSessionEngineListener: AnyObject {
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardSessionEngine.kt
 /// @platform-diff iOS replaces the Board Session on reconnect through `renewSession`; Android keeps it and calls `resetLink`.
+/// TODO(iOS parity): mark the core session types `@MainActor` once `BoardSessionController` is main-actor isolated (#737).
 public final class BoardSessionEngine {
   public static let sendRetryDelayMs: Int64 = 120
   public static let odometerFallbackPollMs: Int64 = 2_000

@@ -1,6 +1,9 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
-plugins { kotlin("jvm") }
+plugins {
+  kotlin("jvm")
+  id("com.android.lint")
+}
 
 group = "app.vescape"
 
@@ -12,8 +15,14 @@ java {
 kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
+  implementation("androidx.annotation:annotation:1.9.1")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.json:json:20231013")
+}
+
+lint {
+  checkOnly += "WrongThread"
+  abortOnError = true
 }
 
 tasks.test {

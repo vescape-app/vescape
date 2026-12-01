@@ -1,6 +1,9 @@
 package app.vescape.core.connection
 
+import androidx.annotation.MainThread
+
 /** @parity /modules/vescape-core/core/swift/connection/SessionTransport.swift `SessionTransportListener` */
+@MainThread
 interface SessionTransportListener {
     fun onTransportConnected()
     fun onTransportSubscribing()
@@ -15,6 +18,7 @@ interface SessionTransportListener {
  * @platform-diff Android can drop a link without marking it intentional, so the next disconnect
  * callback still drives reconnect; iOS always disconnects intentionally.
  */
+@MainThread
 interface SessionTransport {
     fun connect(deviceId: String)
     fun disconnect(intentional: Boolean = true)

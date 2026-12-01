@@ -1,5 +1,6 @@
 package app.vescape.core.connection
 
+import androidx.annotation.MainThread
 import app.vescape.core.config.RefloatConfigProtocol
 import app.vescape.core.config.RefloatConfigProtocolResult
 import app.vescape.core.protocol.BmsTelemetry
@@ -39,6 +40,7 @@ data class BoardSessionSpec(
 )
 
 /** @parity /modules/vescape-core/core/swift/connection/BoardSessionEngine.swift `BoardSessionEngineListener` */
+@MainThread
 interface BoardSessionEngineListener {
     fun onRxChunk(chunk: ByteArray)
     fun onTelemetry(frame: RefloatTelemetry, session: BoardSession)
@@ -58,6 +60,7 @@ interface BoardSessionEngineListener {
  * @parity /modules/vescape-core/core/swift/connection/BoardSessionEngine.swift
  * @platform-diff Android reconnects within the same Board Session and calls `resetLink`; iOS replaces the session through `renewSession`.
  */
+@MainThread
 class BoardSessionEngine(
     private val scheduler: Scheduler,
     private val listener: BoardSessionEngineListener,

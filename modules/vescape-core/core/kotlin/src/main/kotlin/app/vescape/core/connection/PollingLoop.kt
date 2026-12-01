@@ -1,5 +1,6 @@
 package app.vescape.core.connection
 
+import androidx.annotation.MainThread
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_BMS_GET_VALUES
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
@@ -13,6 +14,7 @@ import app.vescape.core.runtime.postDelayedForSession
 import kotlin.math.max
 
 /** @parity /modules/vescape-core/core/swift/connection/PollingLoop.swift */
+@MainThread
 class PollingLoop(
     private val scheduler: Scheduler,
     private val isCurrentSession: (BoardSession) -> Boolean,
