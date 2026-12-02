@@ -66,8 +66,6 @@ private struct ConfigWriteContext {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/ConfigRWController.kt
 internal final class ConfigRWController {
   private let scheduler: Scheduler
-  private let profileExecutor: (@escaping () -> Void) -> Void
-  private let completeOnSession: (@escaping () -> Void) -> Void
   private let nowMs: () -> Int64
   private var state: ConfigRWState = .idle
   private var readCallbacks: [PendingConfigRead] = []
@@ -77,13 +75,9 @@ internal final class ConfigRWController {
 
   init(
     scheduler: Scheduler = MainQueueScheduler(),
-    profileExecutor: @escaping (@escaping () -> Void) -> Void = { $0() },
-    completeOnSession: @escaping (@escaping () -> Void) -> Void = { $0() },
     nowMs: @escaping () -> Int64 = wallNowMs
   ) {
     self.scheduler = scheduler
-    self.profileExecutor = profileExecutor
-    self.completeOnSession = completeOnSession
     self.nowMs = nowMs
   }
 
@@ -210,7 +204,7 @@ internal final class ConfigRWController {
       onError(RefloatConfigErrorCode.CONFIG_REQUEST_IN_FLIGHT.rawValue, "Config operation already in flight")
       return
     }
-    guard connection.liveConnected, let initialBoardId = connection.appBoardId, !initialBoardId.isEmpty else {
+    guard connection.liveConnected, let connectedBoardId = connection.appBoardId, !connectedBoardId.isEmpty else {
       onError(RefloatConfigErrorCode.BOARD_NOT_CONNECTED.rawValue, "Board must be connected before pushing config")
       return
     }
@@ -221,68 +215,41 @@ internal final class ConfigRWController {
       )
       return
     }
-    let initialStartedAtMs = nowMs()
-    if let reason = idleBlockReason(connection, initialStartedAtMs) {
+    let startedAtMs = nowMs()
+    if let reason = idleBlockReason(connection, startedAtMs) {
       onError(RefloatConfigErrorCode.BOARD_NOT_IDLE.rawValue, reason)
       return
     }
-    profileExecutor { [weak self] in
-      let loadedProfile: [String: Any?]?
-      do {
-        loadedProfile = try connection.loadProfile(profileId)
-      } catch {
-        self?.completeOnSession {
-          onError(RefloatConfigErrorCode.CONFIG_READ_FAILED.rawValue, "Tune profile could not be loaded")
-        }
-        return
-      }
-      self?.completeOnSession { [weak self] in
-        guard let self else { return }
-        guard let profile = loadedProfile else {
-          onError(RefloatConfigErrorCode.PROFILE_NOT_FOUND.rawValue, "Tune profile not found: \(profileId)")
-          return
-        }
-        if self.isInFlight {
-          onError(RefloatConfigErrorCode.CONFIG_REQUEST_IN_FLIGHT.rawValue, "Config operation already in flight")
-          return
-        }
-        guard connection.liveConnected, let connectedBoardId = connection.appBoardId, !connectedBoardId.isEmpty else {
-          onError(RefloatConfigErrorCode.BOARD_NOT_CONNECTED.rawValue, "Board must be connected before pushing config")
-          return
-        }
-        guard connection.currentLinkIntegrity == .trusted else {
-          onError(
-            RefloatConfigErrorCode.LINK_NOT_TRUSTED.rawValue,
-            "Trusted board link required before pushing config"
-          )
-          return
-        }
-        let profileBoardId = (profile["boardId"] ?? nil) as? String
-        if profileBoardId == nil || profileBoardId!.isEmpty || profileBoardId != connectedBoardId {
-          onError(RefloatConfigErrorCode.PROFILE_BOARD_MISMATCH.rawValue, "Tune profile does not belong to the connected board")
-          return
-        }
-        let profileRefloatBaseVersion = TuneProfileStore.validRefloatBaseVersion((profile["refloatBaseVersion"] ?? nil) as? String)
-        if profileRefloatBaseVersion == nil || profileRefloatBaseVersion!.isEmpty || profileRefloatBaseVersion != TuneProfileStore.validRefloatBaseVersion(connection.refloatBaseVersion) {
-          onError(RefloatConfigErrorCode.PROFILE_BOARD_MISMATCH.rawValue, "Tune profile does not match the connected board Refloat Tune Compatibility")
-          return
-        }
-        let startedAtMs = self.nowMs()
-        if let reason = self.idleBlockReason(connection, startedAtMs) {
-          onError(RefloatConfigErrorCode.BOARD_NOT_IDLE.rawValue, reason)
-          return
-        }
-        let storedFields = ((profile["fields"] ?? nil) as? [String: Any]) ?? [:]
-        self.startWriteOperation(
-          intent: .profile(id: profileId, fields: storedFields),
-          connectedBoardId: connectedBoardId,
-          startedAtMs: startedAtMs,
-          connection: connection,
-          onSuccess: onSuccess,
-          onError: onError
-        )
-      }
+    let loadedProfile: [String: Any?]?
+    do {
+      loadedProfile = try connection.loadProfile(profileId)
+    } catch {
+      onError(RefloatConfigErrorCode.CONFIG_READ_FAILED.rawValue, "Tune profile could not be loaded")
+      return
     }
+    guard let profile = loadedProfile else {
+      onError(RefloatConfigErrorCode.PROFILE_NOT_FOUND.rawValue, "Tune profile not found: \(profileId)")
+      return
+    }
+    let profileBoardId = (profile["boardId"] ?? nil) as? String
+    if profileBoardId == nil || profileBoardId!.isEmpty || profileBoardId != connectedBoardId {
+      onError(RefloatConfigErrorCode.PROFILE_BOARD_MISMATCH.rawValue, "Tune profile does not belong to the connected board")
+      return
+    }
+    let profileRefloatBaseVersion = TuneProfileStore.validRefloatBaseVersion((profile["refloatBaseVersion"] ?? nil) as? String)
+    if profileRefloatBaseVersion == nil || profileRefloatBaseVersion!.isEmpty || profileRefloatBaseVersion != TuneProfileStore.validRefloatBaseVersion(connection.refloatBaseVersion) {
+      onError(RefloatConfigErrorCode.PROFILE_BOARD_MISMATCH.rawValue, "Tune profile does not match the connected board Refloat Tune Compatibility")
+      return
+    }
+    let storedFields = ((profile["fields"] ?? nil) as? [String: Any]) ?? [:]
+    startWriteOperation(
+      intent: .profile(id: profileId, fields: storedFields),
+      connectedBoardId: connectedBoardId,
+      startedAtMs: startedAtMs,
+      connection: connection,
+      onSuccess: onSuccess,
+      onError: onError
+    )
   }
 
   private func startWriteOperation(

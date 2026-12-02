@@ -467,39 +467,6 @@ final class ConfigRWControllerWriteBaseTests: XCTestCase {
     XCTAssertEqual(cancelledTags, [setTag])
   }
 
-  func testAsyncProfileLoadRevalidatesSessionBeforeStartingWrite() {
-    var pendingIo: (() -> Void)?
-    var pendingMain: (() -> Void)?
-    var active = true
-    let sent = SentFrames()
-    var errors: [String] = []
-    let controller = ConfigRWController(
-      profileExecutor: { block in pendingIo = block },
-      completeOnSession: { block in pendingMain = block }
-    )
-    let conn = connection(
-      fresh(),
-      sent,
-      isSessionActive: { active }
-    )
-
-    controller.consumeWrite(
-      profileId: "profile-1",
-      connection: conn,
-      onSuccess: { _ in XCTFail("write should not succeed after disconnect") },
-      onError: { code, _ in errors.append(code) }
-    )
-    XCTAssertNotNil(pendingIo)
-    XCTAssertTrue(sent.frames.isEmpty)
-
-    pendingIo?()
-    active = false
-    pendingMain?()
-
-    XCTAssertEqual(errors, [RefloatConfigErrorCode.BOARD_NOT_CONNECTED.rawValue])
-    XCTAssertTrue(sent.frames.isEmpty)
-  }
-
   func testProfilePushFiltersInternalFieldsWhileChangesetRejectsThem() {
     let internalSchema = RefloatConfigSchema(
       hash: "internal-filter",

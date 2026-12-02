@@ -194,11 +194,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private lazy var legacyLightsConfigGate = LegacyLightsConfigGate(scheduler: scheduler) { [weak self] in
     self?.onLegacyLightsEchoTimeout()
   }
-  private lazy var configController = ConfigRWController(
-    scheduler: scheduler,
-    profileExecutor: { DispatchQueue.global(qos: .userInitiated).async(execute: $0) },
-    completeOnSession: { [weak self] block in self?.scheduler.post(block) }
-  )
+  private lazy var configController = ConfigRWController(scheduler: scheduler)
   private lazy var locationTracker = LocationTracker(
     recentWindowMs: { [weak self] in Int64(max(1, self?.config?.liveHistoryLimitMinutes ?? 5)) * 60_000 },
     recordLocation: { [weak self] in self?.recordingCoordinator.recordLocation($0) },
@@ -905,7 +901,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setTelemetryRecordingEnabled`
   func setTelemetryRecordingEnabled(_ enabled: Bool) -> Bool {
-    if enabled, config != nil, Self.recordingBlockedPhases.contains(phase) {
+    if enabled, config == nil || Self.recordingBlockedPhases.contains(phase) {
       recordingCoordinator.dropTelemetryRecordingRequest()
       emit?("onError", ["message": "Recording requires a connected board"])
       onStateChanged?()

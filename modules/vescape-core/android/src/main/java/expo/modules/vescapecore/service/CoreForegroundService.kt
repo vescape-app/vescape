@@ -492,8 +492,18 @@ class CoreForegroundService : Service() {
         }
 
         fun setTelemetryRecordingEnabled(context: Context, enabled: Boolean) {
-            RecordingCoordinator.requestTelemetryRecording(enabled)
-            onMainSync { instance?.controller?.setTelemetryRecordingEnabled(enabled) }
+            onMainSync {
+                val controller = instance?.controller
+                if (controller != null) {
+                    RecordingCoordinator.requestTelemetryRecording(enabled)
+                    controller.setTelemetryRecordingEnabled(enabled)
+                } else if (enabled) {
+                    RecordingCoordinator.requestTelemetryRecording(false)
+                    emitEvent?.invoke("onError", mapOf("message" to "Recording requires a connected board"))
+                } else {
+                    RecordingCoordinator.requestTelemetryRecording(false)
+                }
+            }
             if (!enabled && RecordingStorageFailure.value() == null) {
                 TelemetryRepository.get(context.applicationContext).flushBlocking()
             }

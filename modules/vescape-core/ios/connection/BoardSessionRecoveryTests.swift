@@ -252,6 +252,25 @@ final class BoardSessionRecoveryTests: XCTestCase {
     _ = controller.setTelemetryRecordingEnabled(false)
   }
 
+  func testRecordingIsRefusedWithNoBoardSessionAndNotQueuedForNextConnect() throws {
+    _ = controller.stopBoard()
+    XCTAssertEqual(controller.phase, .idle)
+
+    var errors: [String] = []
+    controller.emit = { name, body in
+      if name == "onError", let message = body["message"] as? String { errors.append(message) }
+    }
+
+    XCTAssertFalse(controller.setTelemetryRecordingEnabled(true))
+    XCTAssertEqual(errors, ["Recording requires a connected board"])
+    XCTAssertFalse(controller.telemetryRecordingEnabled())
+
+    controller.connect(config: config, onSuccess: {}, onError: { _, _ in })
+    ready()
+    try receiveTelemetry()
+    XCTAssertFalse(controller.telemetryRecordingEnabled())
+  }
+
   func testTemporaryLinkSessionNeverStartsAutoRecording() throws {
     try repository.updateSetting("autoRecording", rawValue: true)
     let draftBoardId = "draft-board-\(UUID().uuidString)"
