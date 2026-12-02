@@ -494,7 +494,12 @@ class CoreIntegrationTest {
 
     private fun waitForInitialConfigRead(session: CoreSession, after: Int) {
         session.events.until("the initial board config read to finish") {
-            session.events.since(after, "onMotorConfigValues").any { it["values"] != null }
+            val hasMotor = session.events.since(after, "onMotorConfigValues").any { it["values"] != null }
+            val hasBoard = session.events.since(after, "onBoardConfigValues").any { event ->
+                val values = event["values"] as? Map<*, *> ?: return@any false
+                values["freshness"] == "fresh"
+            }
+            hasMotor && hasBoard
         }
     }
 

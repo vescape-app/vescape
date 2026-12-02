@@ -448,7 +448,12 @@ final class CoreIntegrationTests: XCTestCase {
 
   private static func waitForInitialConfigRead(_ session: CoreSession, after mark: Int) async throws {
     try await session.events.until("the initial board config read to finish") {
-      session.events.since(mark, "onMotorConfigValues").contains { ($0["values"] ?? nil) != nil }
+      let hasMotor = session.events.since(mark, "onMotorConfigValues").contains { ($0["values"] ?? nil) != nil }
+      let hasBoard = session.events.since(mark, "onBoardConfigValues").contains {
+        guard let values = ($0["values"] ?? nil) as? [String: Any?] else { return false }
+        return (values["freshness"] as? String) == "fresh"
+      }
+      return hasMotor && hasBoard
     }
   }
 
