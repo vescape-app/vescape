@@ -2142,18 +2142,25 @@ class VescapeCoreModule : Module() {
     )
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `selectBoard`
+   */
   private suspend fun selectBoard(boardId: String) {
     val appCtx = context.applicationContext
     try {
       AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
     } catch (error: Exception) {
       RecordingStorageFailure.report("setting_save", "write_failed", error)
-      throw error
+      throw CodedException("APP_STORAGE_WRITE_FAILED", "Could not select Board", error)
     }
     WatchLastBatteryPusher.push(appCtx)
     ManualDisconnectAutoStartGate.clear(appCtx)
     companionPresence.refreshForSelectedBoard()
-    val config = buildSessionConfig(appCtx, boardId, requestedDebugRecordingEnabled)
+    val config = try {
+      buildSessionConfig(appCtx, boardId, requestedDebugRecordingEnabled)
+    } catch (error: IllegalArgumentException) {
+      throw CodedException("NO_LINK", error.message ?: "Board has no Board Link: $boardId", error)
+    }
     CoreForegroundService.startBoardSession(
       appCtx,
       config,

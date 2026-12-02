@@ -63,14 +63,15 @@ internal suspend fun buildSessionConfig(
             autoReconnect = true,
         )
     }
-    if (link == null || bleId == null) {
+    val transport = link?.let { BoardTransport.fromBridge(it["transport"]) }
+    if (link == null || bleId == null || transport == null) {
         throw IllegalArgumentException("Board has no Board Link: $boardId")
     }
     return SessionConfig(
         appBoardId = boardId,
         deviceId = bleId,
         deviceName = boardName,
-        transport = BoardTransport.fromBridge(link["transport"]),
+        transport = transport,
         linkVersion = (link["linkVersion"] as? Number)?.toInt(),
         hasBms = link["hasBms"] as? Boolean,
         vescFirmwareVersion = link["vescFirmwareVersion"] as? String,
