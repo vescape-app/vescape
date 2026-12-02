@@ -1,8 +1,8 @@
 import { resolve } from 'path'
 import { pathToFileURL } from 'url'
-import { E2E_ACCOUNTS } from './groupRideAccounts.ts'
+import { E2E_ACCOUNTS } from './publicRideAccounts.ts'
 
-const root = resolve(process.env.GROUP_RIDE_SERVER_DIR ?? '../vescape-server')
+const root = resolve(process.env.PUBLIC_RIDE_SERVER_DIR ?? '../vescape-server')
 const source = (path: string) => import(pathToFileURL(resolve(root, path)).href)
 const { Elysia } = await import(Bun.resolveSync('elysia', root))
 const { groupRideRelay } = await source('src/groupRide/relay.ts')
@@ -58,8 +58,8 @@ const app = new Elysia()
       findFriends: async () => new Set<string>(),
     }),
   )
-  .listen({ hostname: '127.0.0.1', port: Number(process.env.GROUP_RIDE_PORT) })
-console.log(`Group Ride relay listening on ${app.server.port}`)
+  .listen({ hostname: '127.0.0.1', port: Number(process.env.PUBLIC_RIDE_PORT) })
+console.log(`Public Ride relay listening on ${app.server.port}`)
 const stop = async () => {
   await app.stop(true)
   process.exit(0)

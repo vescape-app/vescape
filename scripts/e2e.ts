@@ -33,13 +33,13 @@ async function ensureMaestro() {
 async function main() {
   const args = readE2eArgs(Bun.argv.slice(2))
   if (args.help || args.list) {
-    console.log(`bun run e2e [--suite all|smoke|phone|ui|watch|group] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
+    console.log(`bun run e2e [--suite all|smoke|phone|ui|watch|public-ride] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
 
 All suites run by default. In a terminal, press Enter for all or choose one suite.
 --flow selects one phone, ui, or smoke flow.
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
-Group rides need ../vescape-server with dependencies, or GROUP_RIDE_SERVER_DIR.
+Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER_DIR.
 `)
     for (const workflow of WORKFLOWS)
       console.log(`  ${workflow.id}: ${workflow.label}, ${workflow.hint}`)
@@ -52,7 +52,7 @@ Group rides need ../vescape-server with dependencies, or GROUP_RIDE_SERVER_DIR.
           {
             label: 'All tests',
             value: 'all' as const,
-            hint: 'smoke → phone → ui → watch telemetry → group ride',
+            hint: 'smoke → phone → ui → watch telemetry → Public Ride',
           },
           ...WORKFLOWS.map((workflow) => ({
             label: workflow.label,
@@ -76,17 +76,17 @@ Group rides need ../vescape-server with dependencies, or GROUP_RIDE_SERVER_DIR.
   const release = acquireE2eLock()
   try {
     if (plan.some((item) => item !== 'watch')) await ensureMaestro()
-    if (plan.includes('group')) {
+    if (plan.includes('public-ride')) {
       const server = resolve(
-        process.env.GROUP_RIDE_SERVER_DIR ?? resolve(import.meta.dir, '../../vescape-server'),
+        process.env.PUBLIC_RIDE_SERVER_DIR ?? resolve(import.meta.dir, '../../vescape-server'),
       )
       if (!existsSync(resolve(server, 'node_modules')) || !existsSync(resolve(server, 'src')))
         throw new Error(
-          `Group ride requires a vescape-server checkout with dependencies at ${server}. Set GROUP_RIDE_SERVER_DIR or choose another --suite.`,
+          `Public Ride E2E requires a vescape-server checkout with dependencies at ${server}. Set PUBLIC_RIDE_SERVER_DIR or choose another --suite.`,
         )
     }
     const devices = await e2eDevices(
-      plan.includes('watch') || plan.includes('group'),
+      plan.includes('watch') || plan.includes('public-ride'),
       args.device,
       args.watch,
     )

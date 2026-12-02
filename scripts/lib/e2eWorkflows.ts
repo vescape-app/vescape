@@ -20,9 +20,9 @@ export const WORKFLOWS = [
     hint: 'phone replay → Data Layer → changing wrist readouts',
   },
   {
-    id: 'group',
-    label: 'Group ride',
-    hint: 'real local relay → phone + watch join, update and leave',
+    id: 'public-ride',
+    label: 'Public Ride',
+    hint: 'real local relay → phone sharing, rider signals and hazards, live watch roster',
   },
 ] as const
 export type Workflow = (typeof WORKFLOWS)[number]['id']
@@ -91,7 +91,7 @@ export function workflowCommand(
     phone: 'scripts/phone-e2e.ts',
     ui: 'scripts/phone-e2e.ts',
     watch: 'e2e:watch',
-    group: 'e2e:group',
+    'public-ride': 'e2e:public-ride',
   }[suite]
   return [
     'bun',
@@ -99,7 +99,7 @@ export function workflowCommand(
     script,
     ...(suite === 'ui' ? ['--suite', 'ui'] : []),
     '--device',
-    suite === 'watch' || suite === 'group' ? phone.name : phone.serial,
+    suite === 'watch' || suite === 'public-ride' ? phone.name : phone.serial,
     ...(flow ? ['--flow', flow] : []),
   ]
 }

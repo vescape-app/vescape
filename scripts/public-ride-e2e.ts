@@ -6,8 +6,8 @@ import { pickAvd } from './lib/avds.ts'
 import { E2eSession } from './lib/e2eSession.ts'
 import { maestroCommand } from './lib/maestro.ts'
 import { adb, appNodes, appUi } from './lib/androidUiE2e.ts'
-import { GroupRidePeer, PHONE_FIX } from './lib/groupRidePeer.ts'
-import { PHONE_ACCOUNT } from './lib/groupRideAccounts.ts'
+import { PublicRidePeer, PHONE_FIX } from './lib/publicRidePeer.ts'
+import { PHONE_ACCOUNT } from './lib/publicRideAccounts.ts'
 import { version } from '../package.json'
 
 const ROOT = resolve(import.meta.dir, '..')
@@ -18,18 +18,18 @@ if (flag >= 0 && !args[flag + 1]) throw new Error('--device requires a phone AVD
 const artifacts = join(
   ROOT,
   '.expo',
-  'group-ride-e2e',
+  'public-ride-e2e',
   new Date().toISOString().replaceAll(':', '-'),
 )
 mkdirSync(artifacts, { recursive: true })
-let peer: GroupRidePeer | undefined
+let peer: PublicRidePeer | undefined
 let gpsTimer: ReturnType<typeof setInterval> | undefined
 const session = new E2eSession(process.env)
 const env = session.env
 const start = (command: string[], log?: string) =>
   session.start(command, log ? join(artifacts, log) : undefined)
 const run = (command: string[], timeout?: number) => session.run(command, timeout)
-const interrupt = () => session.abort.abort(new Error('Group Ride E2E interrupted'))
+const interrupt = () => session.abort.abort(new Error('Public Ride E2E interrupted'))
 process.on('SIGINT', interrupt)
 process.on('SIGTERM', interrupt)
 try {
@@ -38,24 +38,24 @@ try {
   const watchAvd = await pickAvd(true, process.env.WEAR_AVD ?? null)
   env.WEAR_AVD = watchAvd.name
   const serverRoot = resolve(
-    process.env.GROUP_RIDE_SERVER_DIR ?? join(ROOT, '..', 'vescape-server'),
+    process.env.PUBLIC_RIDE_SERVER_DIR ?? join(ROOT, '..', 'vescape-server'),
   )
-  env.GROUP_RIDE_SERVER_DIR = serverRoot
+  env.PUBLIC_RIDE_SERVER_DIR = serverRoot
   const revision = Bun.spawnSync(['git', '-C', serverRoot, 'rev-parse', 'HEAD'])
   if (!revision.success) throw new Error(`Missing server checkout: ${serverRoot}`)
   await Bun.write(join(artifacts, 'server-revision.txt'), revision.stdout)
   const relayPort = await session.port()
-  env.GROUP_RIDE_PORT = String(relayPort)
+  env.PUBLIC_RIDE_PORT = String(relayPort)
   env.EXPO_PUBLIC_SERVER_URL = `http://127.0.0.1:${relayPort}`
   env.EXPO_PUBLIC_E2E_DEVICE_TOKEN = PHONE_ACCOUNT.token
   env.EXPO_PUBLIC_E2E_ACCOUNT_ID = PHONE_ACCOUNT.id
   const metroPort = await session.port()
   env.E2E_METRO_PORT = String(metroPort)
-  const relay = start(['bun', 'run', 'scripts/lib/groupRideRelayHost.ts'], 'relay.log')
+  const relay = start(['bun', 'run', 'scripts/lib/publicRideRelayHost.ts'], 'relay.log')
   await session.ready(`${env.EXPO_PUBLIC_SERVER_URL}/health`, relay)
-  peer = new GroupRidePeer(`ws://127.0.0.1:${relayPort}/ws/group-rides`, version)
+  peer = new PublicRidePeer(`ws://127.0.0.1:${relayPort}/ws/group-rides`, version)
   await peer.start()
-  console.log('group E2E: real local relay and peer ready')
+  console.log('Public Ride E2E: real local relay and peer ready')
   const metro = start(
     ['bunx', 'expo', 'start', '--host', 'lan', '--clear', '--port', env.E2E_METRO_PORT],
     'metro.log',
@@ -93,7 +93,7 @@ try {
         `APP_ID=${applicationId}`,
         '-e',
         `METRO_PORT=${env.E2E_METRO_PORT}`,
-        `e2e/group-ride/${name}.yaml`,
+        `e2e/public-ride/${name}.yaml`,
       ),
       5 * 60_000,
     )
@@ -140,7 +140,7 @@ try {
             )
         )
           throw new Error('Watch app is not in the foreground')
-        const groupVisible =
+        const rosterVisible =
           snapshot.labels.includes('Peer') && snapshot.labels.includes('Group · 1')
         const left =
           appNodes(snapshot.xml, applicationId).length > 0 &&
@@ -151,7 +151,7 @@ try {
         if (
           battery === null
             ? leftObservations >= 3
-            : groupVisible && snapshot.labels.includes(battery)
+            : rosterVisible && snapshot.labels.includes(battery)
         ) {
           await Bun.write(
             join(artifacts, `watch-${name}.png`),
@@ -160,10 +160,12 @@ try {
           const distance = snapshot.labels.find((label) => /^\d+m$/.test(label))
           if (battery !== null && !distance)
             throw new Error('Wrist roster has no displayed distance')
-          console.log(`group E2E: wrist ${name} passed${distance ? `, distance ${distance}` : ''}`)
+          console.log(
+            `Public Ride E2E: wrist ${name} passed${distance ? `, distance ${distance}` : ''}`,
+          )
           return distance ? Number(distance.slice(0, -1)) : 0
         }
-        if (battery !== null && !groupVisible) {
+        if (battery !== null && !rosterVisible) {
           await swipeUp()
         }
       } catch (error) {
@@ -178,7 +180,7 @@ try {
   }
   await flow('public-on')
   await peer.verifyPhone()
-  console.log('group E2E: peer received phone GPS presence without a Board Session')
+  console.log('Public Ride E2E: peer received phone GPS presence without a Board Session')
   const initialDistance = await watchCheck('joined', '12%')
   peer.update()
   await flow('update')
@@ -194,19 +196,19 @@ try {
   await flow('peer-signal')
   peer.clearSignal()
   await flow('peer-signal-cleared')
-  console.log('group E2E: phone showed and cleared the peer Rider Signal')
+  console.log('Public Ride E2E: phone showed and cleared the peer Rider Signal')
   await flow('send-pins')
   await peer.verifyPhonePins({ signal: 'wait', hazard: 'police' })
   await flow('clear-pins')
   await peer.verifyPhonePins({ signal: null, hazard: null })
-  console.log('group E2E: peer received and lost the phone Rider Signal and Ride Hazard')
+  console.log('Public Ride E2E: peer received and lost the phone Rider Signal and Ride Hazard')
   await flow('public-off')
   await peer.verifyPhoneOff()
   await peer.stop()
   await flow('peer-gone')
   await watchCheck('left', null)
   console.log(
-    'Group Ride E2E passed: Public Ride on/presence/update/signals/hazard/off + live Wear roster/update/removal',
+    'Public Ride E2E passed: sharing, presence, rider signals, hazards, and live Wear roster',
   )
 } catch (error) {
   process.exitCode = 1
@@ -221,9 +223,9 @@ try {
     await session.close()
   } catch (error) {
     process.exitCode = 1
-    console.error('Group Ride E2E cleanup failed:', error)
+    console.error('Public Ride E2E cleanup failed:', error)
   }
   process.off('SIGINT', interrupt)
   process.off('SIGTERM', interrupt)
-  console.log(`Group Ride E2E artifacts: ${artifacts}`)
+  console.log(`Public Ride E2E artifacts: ${artifacts}`)
 }

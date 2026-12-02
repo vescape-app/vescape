@@ -1,4 +1,4 @@
-import { PEER_ACCOUNT, PHONE_ACCOUNT } from './groupRideAccounts.ts'
+import { PEER_ACCOUNT, PHONE_ACCOUNT } from './publicRideAccounts.ts'
 
 interface PeerPresence {
   lat: number
@@ -48,7 +48,7 @@ const INITIAL_PRESENCE: PeerPresence = {
   boardName: 'E2E Board Alpha',
 }
 
-export class GroupRidePeer {
+export class PublicRidePeer {
   private socket: WebSocket
   private timer?: ReturnType<typeof setInterval>
   private error: Error | null = null

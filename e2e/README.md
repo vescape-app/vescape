@@ -18,15 +18,16 @@ If Maestro is missing or has a different version, the terminal offers to install
 Non-interactive shells must prepare it first with `bun run maestro:setup`.
 
 The terminal menu defaults to **All tests**. Press Enter to run native smoke, phone flows,
-watch telemetry, and group rides in that order, or choose one suite. The shared device picker asks
-for the phone and, when needed, a Wear emulator before any build. It can boot an existing AVD.
+UI components, watch telemetry, and Public Ride in that order, or choose one suite. The shared
+device picker asks for the phone and, when needed, a Wear emulator before any build. It can boot
+an existing AVD.
 Suites run sequentially because they install different app modes on the same phone. A workspace
 lock rejects a second `bun run e2e` while one is active.
 
-Each suite builds the current app and prepares its state. Phone, watch, and group suites own
-isolated Metro servers. Phone E2E also starts Virtual Hub and a fixture server. Group rides
-start a local relay. Servers, child processes, and temporary
-ADB reverse listeners are cleaned up after success, failure, or Ctrl-C. Existing development
+Each suite builds the current app and prepares its state. Phone, UI, watch, and Public Ride suites own
+isolated Metro servers. Phone E2E also starts Virtual Hub and a fixture server. The Public Ride suite
+starts a local relay. Servers, child processes, and temporary ADB reverse listeners are cleaned up
+after success, failure, or Ctrl-C. Existing development
 Metro sessions and unrelated tunnels are preserved. Flows reset the selected app's data.
 The summary reports passed, failed, and not-run suites; a failure stops subsequent installs.
 
@@ -35,6 +36,7 @@ Use flags to skip the menus, including in non-interactive shells:
 ```sh
 bun run e2e --all --device Medium_Phone --watch WearLarge
 bun run e2e --suite phone --device Medium_Phone
+bun run e2e --suite public-ride --device Medium_Phone --watch WearLarge
 bun run e2e --suite smoke --flow 02-alerts-speed --device Medium_Phone
 bun run e2e --flow connect-board --device Medium_Phone
 bun run e2e --help
@@ -42,14 +44,14 @@ bun run e2e --help
 
 Without a terminal, the workflow defaults to all. An ambiguous device choice requires `--device`
 or `--watch`; the runner never chooses a different device midway through the run.
-`--flow` alone selects the phone suite. It cannot be combined with all, watch, or group.
-All means the four Android validation suites, excluding screenshot capture, preview tours,
+`--flow` alone selects the phone suite. It cannot be combined with all, watch, or Public Ride.
+All means the five Android validation suites, excluding screenshot capture, preview tours,
 performance measurements, and iOS tests.
 
-Watch and group require paired Google Play phone/Wear AVDs. Initial companion pairing can require
-one manual "Pair with emulator" action, described in
-[watch emulator setup](../docs/agents/watch-emulators.md). Group rides require the sibling
-`../vescape-server` checkout with Bun dependencies installed, or `GROUP_RIDE_SERVER_DIR`.
+The watch and Public Ride suites require paired Google Play phone/Wear AVDs. Initial companion
+pairing can require one manual "Pair with emulator" action, described in
+[watch emulator setup](../docs/agents/watch-emulators.md). Public Ride E2E requires the sibling
+`../vescape-server` checkout with Bun dependencies installed, or `PUBLIC_RIDE_SERVER_DIR`.
 Missing Maestro or server prerequisites are handled before builds.
 
 For a fast phone rerun against an already prepared app with Metro, Virtual Hub, and the fixture server still running:
@@ -89,26 +91,26 @@ placeholders, and another app's UI do not match. UI dumps and a screenshot are s
 Maestro is not used here because its Android device discovery excludes the Wear emulator. Owned Metro processes and reverse tunnels are removed afterward; installed apps remain.
 Apple Watch is not covered by this command.
 
-## Group Ride E2E, phone + Wear OS
+## Public Ride E2E, phone + Wear OS
 
 ```sh
-bun run e2e:group --device Medium_Phone
+bun run e2e:public-ride --device Medium_Phone
 ```
 
 Requires the sibling `../vescape-server` checkout with its Bun dependencies installed, Maestro,
-and a paired phone + Wear OS emulator with Google Play services. Set `GROUP_RIDE_SERVER_DIR` for
+and a paired phone + Wear OS emulator with Google Play services. Set `PUBLIC_RIDE_SERVER_DIR` for
 another server checkout and `WEAR_AVD` for another watch AVD. The selected pair is used even when other emulators are connected. Initial pairing follows [watch emulator setup](../docs/agents/watch-emulators.md).
 
 The command owns an isolated Metro and a local server process on temporary ports. It rebuilds
 both current development apps and sets emulator GPS. Phone state is cleared before starting the
 Mirror, with location, nearby-device, activity and notification permissions granted for the test. The UI
 flow preserves that state and the established phone/watch connection. It mounts
-the server's real Group Ride relay, protocol validation, version gate, and App Status routes using
+the server's real Public Ride relay, protocol validation, version gate, and App Status routes using
 `MemoryStore` and the server's discarding ride history and Ride Store. No database, Redis, Clerk, server
 credentials, JS native fake, or watch fixture replay are used. The sibling server revision is the
 implementation under test.
 
-Accounts are stubbed, not authenticated: `scripts/lib/groupRideAccounts.ts` fixes a phone and a peer
+Accounts are stubbed, not authenticated: `scripts/lib/publicRideAccounts.ts` fixes a phone and a peer
 Account, each with a Device Token and nick. The host resolves those tokens for the relay and answers
 `/api/account`, `/api/rider-profile`, `/api/friends` and rider-stats uploads for them. The phone build
 receives its token through `EXPO_PUBLIC_E2E_DEVICE_TOKEN` and `EXPO_PUBLIC_E2E_ACCOUNT_ID` and
@@ -120,11 +122,11 @@ phone's Nearby list and the watch's roster must show the peer and its battery. C
 presence must update the phone battery and the wrist battery/distance. The peer's Rider Signal must
 appear and clear on the phone's Nearby row. The phone's Rider Signal and Ride Hazard, sent from the
 signal picker, must reach the peer and clear there. Turning the phone off must remove it from the
-peer's nearby riders; the peer then turns off, which must remove it from the phone and the wrist group page.
+peer's nearby riders; the peer then turns off, which must remove it from the phone and the watch roster.
 
 Android UI Automator checks the Wear UI; Maestro drives the phone. Logs, the peer's protocol
 transcript, phone Maestro artifacts, and watch XML/screenshots are saved under
-`.expo/group-ride-e2e/<timestamp>/`. Failures exit nonzero. Owned server/Metro processes stop and their ADB reverse tunnels are removed on success or failure; installed apps remain. Already running emulators are left running. This suite is separate from smoke, Virtual Hub
+`.expo/public-ride-e2e/<timestamp>/`. Failures exit nonzero. Owned server/Metro processes stop and their ADB reverse tunnels are removed on success or failure; installed apps remain. Already running emulators are left running. This suite is separate from smoke, Virtual Hub
 phone E2E, and `e2e:watch`. Apple Watch, BLE reception, reconnect, friends, timed Public Rides, a peer Ride Hazard on the
 phone map and Privacy Zone suppression are outside this flow.
 

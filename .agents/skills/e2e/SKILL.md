@@ -17,18 +17,19 @@ zsh -lc 'bun run e2e'
 ```
 
 - `bun run e2e` opens the shared workflow picker. Enter selects all: native smoke → phone flows →
-  UI components → watch telemetry → group ride, sequentially on one selected phone and Wear pair.
+  UI components → watch telemetry → Public Ride, sequentially on one selected phone and Wear pair.
 - Non-interactive runs default to all. Use `--all --device <phone AVD> --watch <Wear AVD>` to skip
-  prompts, or `--suite phone|ui|smoke|watch|group` to select one workflow.
+  prompts, or `--suite phone|ui|smoke|watch|public-ride` to select one workflow.
 - `bun run e2e --flow connect-board` selects one Virtual Hub phone flow (or a UI flow from `e2e/flows/ui/`).
-- Watch/group require paired Google Play AVDs. Group requires sibling `../vescape-server` with deps,
-  or `GROUP_RIDE_SERVER_DIR`. Initial Wear companion pairing may need manual interaction.
-- Each workflow prepares the current build. Dev suites own Metro; group also owns a local relay.
+- The watch and Public Ride suites require paired Google Play AVDs. Public Ride E2E requires
+  `../vescape-server` with dependencies installed, or a checkout set via `PUBLIC_RIDE_SERVER_DIR`.
+  Initial Wear companion pairing may need manual interaction.
+- Each workflow prepares the current build. Dev suites own Metro. The Public Ride suite also owns a local relay.
   Shared teardown stops owned processes and removes temporary reverse listeners on success,
   failure, and cancellation. Existing Metro and unrelated tunnels stay intact.
 - `bun run e2e:run --device <phone>` reruns public Virtual Hub phone flows (or `--suite ui` for UI
   showcase flows) against an already prepared dev build and Metro. `--flow <name>` narrows that rerun.
-  It does not run smoke, watch, or group.
+  It does not run smoke, watch, or Public Ride.
 - Helper flows start with `_` and are excluded from suite runs.
 - `bun run e2e:smoke` remains the standalone fixture-backed native suite. It restores the database and
   replays a recording through the native telemetry pipeline in a Release build.
