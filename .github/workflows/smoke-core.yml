@@ -1,0 +1,136 @@
+# Run the fast Virtual Hub + native bridge smoke:core suite against the Android debug app.
+name: Smoke Core
+
+on:
+  pull_request:
+    paths:
+      - 'modules/vescape-core/**'
+      - 'scripts/smoke-core.ts'
+      - 'scripts/lib/metroInspector.ts'
+      - 'scripts/virtual-board/**'
+      - '.github/workflows/smoke-core.yml'
+  push:
+    branches: [dev]
+    paths:
+      - 'modules/vescape-core/**'
+      - 'scripts/smoke-core.ts'
+      - 'scripts/lib/metroInspector.ts'
+      - 'scripts/virtual-board/**'
+      - '.github/workflows/smoke-core.yml'
+  workflow_dispatch:
+    inputs:
+      case:
+        description: Single smoke:core case to run (e.g. silent-drop). Empty runs all cases.
+        required: false
+        type: string
+
+concurrency:
+  group: smoke-core-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-core-android:
+    name: Android / smoke:core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_SERVER_URL: https://api.vescape.app
+      EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN: ${{ secrets.EXPO_PUBLIC_MAPBOX_ACCESS_TOKEN }}
+      EXPO_PUBLIC_MAPY_API_KEY: ${{ secrets.EXPO_PUBLIC_MAPY_API_KEY }}
+      EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+      SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+      ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
+      GRADLE_OPTS: -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache/restore@v5
+        id: gradle-cache
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-smoke-core-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts') }}-${{ github.sha }}
+          restore-keys: |
+            gradle-smoke-core-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts') }}-
+            gradle-smoke-core-${{ runner.os }}-
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: ''
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+      - run: bun install --frozen-lockfile
+      - name: Sync Android native project
+        run: bun run native:sync android
+      - name: Build Android debug APK
+        run: |
+          android/gradlew -p android :app:assembleDebug -x lint -x test --build-cache
+      - name: Save Gradle cache
+        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run smoke:core on Android emulator
+        timeout-minutes: 15
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          SMOKE_CASE: ${{ inputs.case }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: >-
+            -no-window -no-snapshot -no-boot-anim -gpu swiftshader_indirect
+            -noaudio -camera-back none
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb -s emulator-5554 install -r android/app/build/outputs/apk/debug/app-debug.apk
+            adb -s emulator-5554 reverse tcp:8081 tcp:8081
+            bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
+            METRO_PID=$!
+            trap 'kill $METRO_PID 2>/dev/null || true' EXIT
+            for _ in $(seq 1 60); do
+              curl -sf http://127.0.0.1:8081/status >/dev/null && break
+              sleep 1
+            done
+            adb -s emulator-5554 shell am start -a android.intent.action.VIEW \
+              -d "vescape://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081" \
+              app.vescape.dev
+            for _ in $(seq 1 60); do
+              if curl -sf http://127.0.0.1:8081/json/list | grep -q "app.vescape.dev"; then
+                break
+              fi
+              sleep 1
+            done
+            sleep 3
+            args=(--platform android --device emulator-5554 --metro-port 8081)
+            if [ -n "${SMOKE_CASE:-}" ]; then args+=(--case "$SMOKE_CASE"); fi
+            bun run smoke:core "${args[@]}"
+      - name: Upload Metro log on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-core-android-metro-log
+          path: /tmp/smoke-core-metro.log
+          if-no-files-found: warn
+          retention-days: 3
