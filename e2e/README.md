@@ -59,8 +59,7 @@ bun run e2e:run --device Medium_Phone
 bun run e2e:run --device Medium_Phone --flow connect-board
 ```
 
-`e2e:run` only runs public phone flows in `e2e/flows/*.yaml`, excluding `_` helpers and the legacy
-`e2e.yaml` aggregate. It defaults to port 8081; set `E2E_METRO_PORT` to reuse another Metro.
+`e2e:run` runs public phone flows in `e2e/flows/*.yaml` (or UI showcase flows in `e2e/flows/ui/*.yaml` with `--suite ui`), excluding `_` helpers. It defaults to port 8081; set `E2E_METRO_PORT` to reuse another Metro.
 
 The setup-board flow clears app state, discovers `E2E VESC Board` through Virtual Hub, reviews and saves its Direct link, names it `E2E Board`, adjusts the battery config, skips alert customization, and saves. It then connects the saved board and checks that telemetry appears.
 
@@ -251,7 +250,14 @@ continuously animated telemetry does not need to become visually idle before eve
 
 Smoke and screenshot capture use a Release build, a restored SQLite fixture, and a Debug
 Recording replayed through the native telemetry pipeline. Phone E2E uses a development build
-with Virtual Hub and native SQLite. The former `e2eFake` module has been removed.
+with Virtual Hub and native SQLite.
+
+Quick suite map:
+
+- `bun run e2e:smoke` (`--suite smoke`, `.github/workflows/smoke.yml`): Release build + SQLite fixture + Debug Recording replay.
+- `bun run smoke:core` (`.github/workflows/smoke-core.yml`): Debug build + Virtual Hub + native bridge assertions (no Maestro).
+- `bun run e2e --suite phone`: Debug build + Virtual Hub + real SQLite Maestro flows (`e2e/flows/*.yaml`).
+- `bun run e2e --suite ui`: Debug build Maestro UI component/drawer flows (`e2e/flows/ui/*.yaml`).
 
 Simulator boot has two CI-specific requirements. The iOS runner ad-hoc signs the built app with a
 stable simulator application identifier and keychain group; an unsigned app throws OSStatus

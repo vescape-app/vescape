@@ -2,6 +2,7 @@ import { applicationId } from '../src/config/appVariant.ts'
 import { adb } from './lib/androidUiE2e.ts'
 import { FIXTURE_ZIP } from './lib/captureDriver.ts'
 import { listAdbDevices, pickDevice } from './lib/devices.ts'
+import { parsePhoneSuite } from './lib/e2eFlows.ts'
 import { withE2eSession } from './lib/e2eSession.ts'
 import { maestroCommand } from './lib/maestro.ts'
 import { startServer } from './virtual-board/server.ts'
@@ -37,10 +38,7 @@ async function main(): Promise<void> {
   const device = deviceFlag < 0 ? [] : args.splice(deviceFlag, 2)
   if (device.length && !device[1]) throw new Error('--device requires a name or serial')
   const suiteFlag = args.indexOf('--suite')
-  const suiteArg = suiteFlag < 0 ? 'phone' : args[suiteFlag + 1]
-  if (suiteArg !== 'phone' && suiteArg !== 'ui') {
-    throw new Error(`Unknown suite "${suiteArg ?? ''}". Choose phone or ui`)
-  }
+  const suiteArg = suiteFlag < 0 ? 'phone' : parsePhoneSuite(args[suiteFlag + 1])
   const target = await pickDevice({
     title: 'E2E phone',
     items: listAdbDevices().filter((item) => !item.isWatch),
@@ -107,8 +105,7 @@ async function main(): Promise<void> {
       await hub?.stop()
     }
   })
-  process.exitCode = 0
-  if (process.exitCode === 0) console.log('E2E passed.')
+  console.log('E2E passed.')
 }
 
 if (import.meta.main) {

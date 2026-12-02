@@ -7,7 +7,11 @@ on:
       - 'modules/vescape-core/**'
       - 'scripts/smoke-core.ts'
       - 'scripts/lib/metroInspector.ts'
+      - 'scripts/lib/e2eSession.ts'
       - 'scripts/virtual-board/**'
+      - 'src/bootstrap/virtualHubSync.ts'
+      - 'src/modules/diagnostics/lib/virtualHub.ts'
+      - 'package.json'
       - '.github/workflows/smoke-core.yml'
   push:
     branches: [dev]
@@ -15,7 +19,11 @@ on:
       - 'modules/vescape-core/**'
       - 'scripts/smoke-core.ts'
       - 'scripts/lib/metroInspector.ts'
+      - 'scripts/lib/e2eSession.ts'
       - 'scripts/virtual-board/**'
+      - 'src/bootstrap/virtualHubSync.ts'
+      - 'src/modules/diagnostics/lib/virtualHub.ts'
+      - 'package.json'
       - '.github/workflows/smoke-core.yml'
   workflow_dispatch:
     inputs:
@@ -99,24 +107,42 @@ jobs:
           cat <<'EOF' > /tmp/run-smoke-core.sh
           #!/usr/bin/env bash
           set -euo pipefail
+          APP_ID=$(bun -e "import { applicationId } from './src/config/appVariant.ts'; console.log(applicationId)")
           adb -s emulator-5554 install -r android/app/build/outputs/apk/debug/app-debug.apk
+          for perm in ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION BLUETOOTH_CONNECT BLUETOOTH_SCAN ACTIVITY_RECOGNITION POST_NOTIFICATIONS; do
+            adb -s emulator-5554 shell pm grant "$APP_ID" "android.permission.$perm" || true
+          done
           adb -s emulator-5554 reverse tcp:8081 tcp:8081
           bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
           METRO_PID=$!
           trap 'kill $METRO_PID 2>/dev/null || true' EXIT
+          metro_ready=0
           for _ in $(seq 1 60); do
-            curl -sf http://127.0.0.1:8081/status >/dev/null && break
-            sleep 1
-          done
-          adb -s emulator-5554 shell am start -a android.intent.action.VIEW \
-            -d "exp+vescape://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081" \
-            app.vescape
-          for _ in $(seq 1 120); do
-            if curl -sf http://127.0.0.1:8081/json/list | grep -q '"appId": *"app.vescape"'; then
+            if curl -sf http://127.0.0.1:8081/status >/dev/null; then
+              metro_ready=1
               break
             fi
             sleep 1
           done
+          if [ "$metro_ready" -ne 1 ]; then
+            echo "Metro did not become ready within 60s" >&2
+            exit 1
+          fi
+          adb -s emulator-5554 shell am start -a android.intent.action.VIEW \
+            -d "exp+vescape://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081" \
+            "$APP_ID"
+          app_ready=0
+          for _ in $(seq 1 120); do
+            if curl -sf http://127.0.0.1:8081/json/list | grep -q "\"appId\": *\"$APP_ID\""; then
+              app_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$app_ready" -ne 1 ]; then
+            echo "$APP_ID did not connect to Metro within 120s" >&2
+            exit 1
+          fi
           sleep 3
           args=(--platform android --device emulator-5554 --metro-port 8081)
           if [ -n "${SMOKE_CASE:-}" ]; then args+=(--case "$SMOKE_CASE"); fi

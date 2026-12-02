@@ -17,18 +17,19 @@ zsh -lc 'bun run e2e'
 ```
 
 - `bun run e2e` opens the shared workflow picker. Enter selects all: native smoke → phone flows →
-  watch telemetry → group ride, sequentially on one selected phone and Wear pair.
+  UI components → watch telemetry → group ride, sequentially on one selected phone and Wear pair.
 - Non-interactive runs default to all. Use `--all --device <phone AVD> --watch <Wear AVD>` to skip
-  prompts, or `--suite phone|smoke|watch|group` to select one workflow.
-- `bun run e2e --flow connect-board` selects one Virtual Hub phone flow.
+  prompts, or `--suite phone|ui|smoke|watch|group` to select one workflow.
+- `bun run e2e --flow connect-board` selects one Virtual Hub phone flow (or a UI flow from `e2e/flows/ui/`).
 - Watch/group require paired Google Play AVDs. Group requires sibling `../vescape-server` with deps,
   or `GROUP_RIDE_SERVER_DIR`. Initial Wear companion pairing may need manual interaction.
 - Each workflow prepares the current build. Dev suites own Metro; group also owns a local relay.
   Shared teardown stops owned processes and removes temporary reverse listeners on success,
   failure, and cancellation. Existing Metro and unrelated tunnels stay intact.
-- `bun run e2e:run --device <phone>` reruns public Virtual Hub phone flows against an already prepared
-  E2E build and Metro. `--flow <name>` narrows that rerun. It does not run smoke, watch, or group.
-- Phone helpers start with `_`; they and the legacy `e2e.yaml` aggregate are excluded.
+- `bun run e2e:run --device <phone>` reruns public Virtual Hub phone flows (or `--suite ui` for UI
+  showcase flows) against an already prepared dev build and Metro. `--flow <name>` narrows that rerun.
+  It does not run smoke, watch, or group.
+- Helper flows start with `_` and are excluded from suite runs.
 - `bun run e2e:smoke` remains the standalone fixture-backed native suite. It restores the database and
   replays a recording through the native telemetry pipeline in a Release build.
 - `bun run e2e:watch` owns its Metro, rebuilds both apps, and checks changing live wrist telemetry.

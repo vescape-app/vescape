@@ -1,4 +1,5 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import { Text, View } from 'react-native'
 import { File, Paths } from 'expo-file-system'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import {
@@ -99,6 +100,7 @@ async function seedFlow(flow: string): Promise<void> {
 export default function E2ESeedScreen() {
   const { flow } = useLocalSearchParams<{ flow: string }>()
   const router = useRouter()
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
   useEffect(() => {
     let active = true
@@ -107,10 +109,11 @@ export default function E2ESeedScreen() {
         if (flow) {
           await seedFlow(flow)
         }
-      } catch (error) {
-        console.error('[e2e-seed] failed', error)
-      } finally {
         if (active) router.replace('/')
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error('[e2e-seed] failed', error)
+        if (active) setErrorMessage(message)
       }
     })()
     return () => {
@@ -118,5 +121,10 @@ export default function E2ESeedScreen() {
     }
   }, [flow, router])
 
-  return null
+  if (!errorMessage) return null
+  return (
+    <View testID="e2e-seed-error">
+      <Text>E2E seed failed: {errorMessage}</Text>
+    </View>
+  )
 }

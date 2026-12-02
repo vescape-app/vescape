@@ -1,7 +1,8 @@
-import { existsSync, readdirSync } from 'fs'
+import { existsSync } from 'fs'
 import { resolve } from 'path'
 import { acquireE2eLock } from './lib/e2eLock.ts'
 import { e2eDevices } from './lib/e2eDevices.ts'
+import { listSuiteFlows, resolvePhoneFlow } from './lib/e2eFlows.ts'
 import { withE2eSession } from './lib/e2eSession.ts'
 import {
   readE2eArgs,
@@ -62,18 +63,14 @@ Group rides need ../vescape-server with dependencies, or GROUP_RIDE_SERVER_DIR.
       : 'all')
   if (args.flow) {
     args.flow = args.flow.replace(/\.yaml$/, '')
-    const listDir = (sub: string) =>
-      readdirSync(resolve(import.meta.dir, '../e2e/flows', sub))
-        .filter((file) => file.endsWith('.yaml') && !file.startsWith('_') && file !== 'e2e.yaml')
-        .map((file) => file.slice(0, -5))
-    const subdir = suite === 'smoke' ? 'smoke' : suite === 'ui' ? 'ui' : '.'
-    let flows = listDir(subdir)
-    if (suite === 'phone' && !flows.includes(args.flow) && listDir('ui').includes(args.flow)) {
-      suite = 'ui'
-      flows = listDir('ui')
+    if (suite === 'smoke') {
+      const flows = listSuiteFlows('smoke')
+      if (!flows.includes(args.flow))
+        throw new Error(`Unknown smoke flow "${args.flow}". Available: ${flows.join(', ')}`)
+    } else if (suite === 'phone' || suite === 'ui') {
+      const explicitSuite = Bun.argv.includes('--suite')
+      suite = resolvePhoneFlow(args.flow, suite, explicitSuite).suite
     }
-    if (!flows.includes(args.flow))
-      throw new Error(`Unknown ${suite} flow "${args.flow}". Available: ${flows.join(', ')}`)
   }
   const plan = workflowPlan(suite)
   const release = acquireE2eLock()

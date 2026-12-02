@@ -1,4 +1,7 @@
 # Add-board wizard, end to end, using smokeFakeScan in the Release smoke build.
+# `EXPO_PUBLIC_SMOKE=1` stubs only `scan`, `stopScan`, `addDeviceListener`, and
+# `addDeviceLostListener` (in `modules/vescape-core/src/smokeFakeScan.ts`); probe,
+# accessory scan, and connect still hit the real native BLE stack.
 #
 # Runs LAST on purpose. Saving a board hands it to the connection manager, which goes at the real
 # native BLE stack — the scan result is a fake standing in for absent radio hardware, so nothing
