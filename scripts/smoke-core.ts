@@ -287,20 +287,29 @@ const CASES: SmokeCase[] = [
     async run(ctx) {
       applyControl({ type: 'faults', faults: { handshakeDelayMs: 4_000 } }, ctx.boardA)
       try {
-        const result = await ctx.inspector.eval<{ r1Ms: number; r2Ms: number }>(`
+        await ctx.inspector.eval(`
           const core = globalThis.expo.modules.VescapeCore;
           await core.stopBoard();
           const t0 = Date.now();
-          const p1 = core.selectBoard(${JSON.stringify(ctx.boardAId)}).then(
-            () => Date.now() - t0,
-            () => Date.now() - t0,
-          );
-          await new Promise((r) => setTimeout(r, 300));
+          globalThis.__smokeOverlap = {
+            t0,
+            p1: core.selectBoard(${JSON.stringify(ctx.boardAId)}).then(
+              () => Date.now() - t0,
+              () => Date.now() - t0,
+            ),
+          };
+          return true;
+        `)
+        await Bun.sleep(300)
+        const result = await ctx.inspector.eval<{ r1Ms: number; r2Ms: number }>(`
+          const core = globalThis.expo.modules.VescapeCore;
+          const pending = globalThis.__smokeOverlap;
+          delete globalThis.__smokeOverlap;
           const p2 = core.selectBoard(${JSON.stringify(ctx.boardBId)}).then(
-            () => Date.now() - t0,
-            () => Date.now() - t0,
+            () => Date.now() - pending.t0,
+            () => Date.now() - pending.t0,
           );
-          const [r1Ms, r2Ms] = await Promise.all([p1, p2]);
+          const [r1Ms, r2Ms] = await Promise.all([pending.p1, p2]);
           return { r1Ms, r2Ms };
         `)
         const state = await waitForPhase(
