@@ -5,6 +5,7 @@ import XCTest
 
 @MainActor
 final class BoardSessionRecoveryTests: XCTestCase {
+  private var repository: AppDataRepository!
   private var scheduler: TestScheduler!
   private var radio: RecoveryTestTransport!
   private var controller: BoardSessionController!
@@ -16,6 +17,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
     let queue = try DatabaseQueue()
     try VescapeDatabase.migrator.migrate(queue)
     let repository = AppDataRepository.forTesting(dbWriter: queue)
+    self.repository = repository
     for key in ["connectionSoundsEnabled", "boardWarningsEnabled", "autoRecording", "vescFaultCollectionEnabled"] {
       try repository.updateSetting(key, rawValue: false)
     }
@@ -250,6 +252,48 @@ final class BoardSessionRecoveryTests: XCTestCase {
     _ = controller.setTelemetryRecordingEnabled(false)
   }
 
+  func testTemporaryLinkSessionNeverStartsAutoRecording() throws {
+    try repository.updateSetting("autoRecording", rawValue: true)
+    let draftBoardId = "draft-board-\(UUID().uuidString)"
+    let linkConfig = BoardConnectConfig(
+      appBoardId: draftBoardId,
+      bleId: bleId,
+      name: "Board Probe",
+      transport: .direct,
+      linkVersion: LinkIdentity.currentLinkVersion,
+      hasBms: true,
+      vescFirmwareVersion: nil,
+      refloatVersion: nil,
+      refloatBaseVersion: nil,
+      pollIntervalMs: 250,
+      batteryConfig: nil,
+      liveHistoryLimitMinutes: 5,
+      autoReconnect: false,
+      linkAttemptId: 42
+    )
+    controller.connect(config: linkConfig, onSuccess: {}, onError: { _, _ in })
+    ready()
+    try receiveTelemetry()
+
+    XCTAssertFalse(controller.telemetryRecordingEnabled())
+    XCTAssertNil(controller.recordingActiveBoardId())
+    XCTAssertNil(try repository.getBoard(draftBoardId))
+  }
+
+  func testStaleTelemetryDisconnectsBeforeRestartingTransport() throws {
+    ready()
+    try receiveTelemetry()
+    let disconnectsBefore = radio.disconnects
+    let connectionsBefore = radio.connections.count
+
+    scheduler.advance(4_000)
+
+    XCTAssertTrue([.reconnecting, .rescanning].contains(controller.phase))
+    XCTAssertEqual(radio.disconnects, disconnectsBefore + 1)
+    XCTAssertEqual(radio.connections.count, connectionsBefore + 1)
+    XCTAssertEqual(radio.events.suffix(2), ["disconnect", "connect"])
+  }
+
   private func ready() {
     controller.onTransportConnected()
     controller.onTransportSubscribing()
@@ -272,8 +316,16 @@ final class BoardSessionRecoveryTests: XCTestCase {
 
 private final class RecoveryTestTransport: SessionTransport, ReconnectScanning {
   var connections: [String] = []
-  func connect(deviceId: String) { connections.append(deviceId) }
-  func disconnect() {}
+  var disconnects = 0
+  var events: [String] = []
+  func connect(deviceId: String) {
+    connections.append(deviceId)
+    events.append("connect")
+  }
+  func disconnect() {
+    disconnects += 1
+    events.append("disconnect")
+  }
   func reconnect() {}
   func startReconnectScan() {}
   func stopReconnectScan() {}

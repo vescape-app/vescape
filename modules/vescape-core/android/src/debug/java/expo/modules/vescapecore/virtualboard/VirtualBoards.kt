@@ -81,9 +81,11 @@ internal class RemoteVirtualBoard(
 
     override fun connect(deviceId: String) {
         onHandler {
+            val wasActive = linked || wantLink
             link += 1
             linked = false
             wantLink = true
+            if (wasActive) sendText("disconnect")
             sendText("connect")
         }
     }

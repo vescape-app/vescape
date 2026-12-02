@@ -86,9 +86,11 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   }
 
   private func requestLink() {
+    let wasActive = linked || wantLink
     link += 1
     linked = false
     wantLink = true
+    if wasActive { sendText("disconnect") }
     sendText("connect")
   }
 

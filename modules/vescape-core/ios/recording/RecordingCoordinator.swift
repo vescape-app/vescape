@@ -59,7 +59,7 @@ internal final class RecordingCoordinator {
     }
     let startRecording = gate.beginBoardSession(
       boardId: config.appBoardId,
-      startRequested: requestedTelemetryRecordingEnabled
+      startRequested: config.linkAttemptId == nil && requestedTelemetryRecordingEnabled
     )
     store.resetSessionState()
     privacyZonesReady = false
@@ -74,6 +74,7 @@ internal final class RecordingCoordinator {
 
   func markBoardReady(config: BoardConnectConfig) {
     activeConfig = config
+    guard config.linkAttemptId == nil else { return }
     guard let settings = readSettings(operation: "auto_recording_settings_read") else { return }
     if gate.boardReady(autoRecording: settings["autoRecording"] as? Bool ?? false) {
       _ = enableTelemetryRecording(config: config)
@@ -170,7 +171,7 @@ internal final class RecordingCoordinator {
   }
 
   private func enableTelemetryRecording(config: BoardConnectConfig) -> Bool {
-    guard RecordingStorageFailure.value() == nil, privacyZonesReady,
+    guard config.linkAttemptId == nil, RecordingStorageFailure.value() == nil, privacyZonesReady,
       let settings = readSettings(operation: "recording_settings_read") else { return false }
     store.applySettings(settings)
     gate.started(boardId: config.appBoardId, nowMs: nowMs())

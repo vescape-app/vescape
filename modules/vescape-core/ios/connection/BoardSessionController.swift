@@ -1656,6 +1656,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       return
     }
     if restartTransport {
+      transport.disconnect()
       transport.connect(deviceId: config.bleId)
     } else {
       transport.reconnect()

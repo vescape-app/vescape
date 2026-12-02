@@ -48,10 +48,13 @@ internal class RecordingCoordinator(
             )
             null
         } else null
-        if (gate.beginBoardSession(config.appBoardId, requestedTelemetryRecordingEnabled)) startRecording(config)
+        if (gate.beginBoardSession(config.appBoardId, config.linkAttemptId == null && requestedTelemetryRecordingEnabled)) {
+            startRecording(config)
+        }
     }
 
     fun markBoardReady(config: SessionConfig) {
+        if (config.linkAttemptId != null) return
         val autoRecording = readSettings("auto_recording_settings_read")?.autoRecording ?: return
         if (gate.boardReady(autoRecording)) startRecording(config)
         recordMarker("connected", config)
@@ -145,6 +148,7 @@ internal class RecordingCoordinator(
     }
 
     private fun startRecording(config: SessionConfig): Boolean {
+        if (config.linkAttemptId != null) return false
         if (RecordingStorageFailure.value() != null) return false
         val settings = readSettings("recording_settings_read") ?: return false
         val zones = try {
