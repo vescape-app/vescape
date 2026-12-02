@@ -152,26 +152,42 @@ async function linkBoard(
   name: string,
 ): Promise<void> {
   ctx.createdBoardIds.add(boardId)
-  await ctx.inspector.eval(
-    `
-    const core = globalThis.expo.modules.VescapeCore;
-    const probeId = "smoke-probe-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
-    const probe = await core.probeBoardLink(${JSON.stringify(bleId)}, probeId);
-    const candidate = probe?.candidates?.[0];
-    if (!candidate) throw new Error("No probe candidate for " + ${JSON.stringify(bleId)});
-    const finalized = await core.finalizeBoardLink(probeId, ${JSON.stringify(boardId)}, ${JSON.stringify(bleId)}, candidate);
-    const now = Date.now();
-    await core.upsertBoard({
-      id: ${JSON.stringify(boardId)},
-      name: ${JSON.stringify(name)},
-      createdAt: now,
-      updatedAt: now,
-      link: finalized.link ?? finalized,
-    });
-    return true;
-    `,
-    25_000,
-  )
+  let lastError: unknown = null
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      await ctx.inspector.eval(
+        `
+        const core = globalThis.expo.modules.VescapeCore;
+        const probeId = "smoke-probe-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
+        const probe = await core.probeBoardLink(${JSON.stringify(bleId)}, probeId);
+        const candidate = probe?.candidates?.[0];
+        if (!candidate) throw new Error("No probe candidate for " + ${JSON.stringify(bleId)});
+        const finalized = await core.finalizeBoardLink(probeId, ${JSON.stringify(boardId)}, ${JSON.stringify(bleId)}, candidate);
+        const now = Date.now();
+        await core.upsertBoard({
+          id: ${JSON.stringify(boardId)},
+          name: ${JSON.stringify(name)},
+          createdAt: now,
+          updatedAt: now,
+          link: finalized.link ?? finalized,
+        });
+        return true;
+        `,
+        25_000,
+      )
+      return
+    } catch (error) {
+      lastError = error
+      const message = error instanceof Error ? error.message : String(error)
+      const transient =
+        message.includes('PROBE_CONFIG_IDENTITY_MISSING') ||
+        message.includes('Refloat Tune Compatibility is required') ||
+        message.includes('No probe candidate')
+      if (!transient || attempt === 3) throw error
+      await Bun.sleep(1_500)
+    }
+  }
+  throw lastError
 }
 
 async function ensureConnected(
@@ -458,7 +474,7 @@ const CASES: SmokeCase[] = [
       applyControl({ type: 'cruise', speedKmh: 25 }, ctx.boardA)
       applyControl({ type: 'soc', soc: 20 }, ctx.boardA)
       await Bun.sleep(1_500)
-      const testResult = await ctx.inspector.eval<{ alertTest: boolean; geiger: boolean }>(`
+      await ctx.inspector.eval(`
         const core = globalThis.expo.modules.VescapeCore;
         core.startAlertTest([
           {
@@ -472,15 +488,21 @@ const CASES: SmokeCase[] = [
           },
         ]);
         core.updateAlertTest(30);
-        await new Promise((r) => setTimeout(r, 250));
+        return true;
+      `)
+      await Bun.sleep(250)
+      await ctx.inspector.eval(`
+        const core = globalThis.expo.modules.VescapeCore;
         core.stopAlertTest();
         core.startGeigerSimulation("geiger:mid", 60);
-        await new Promise((r) => setTimeout(r, 250));
-        core.stopGeigerSimulation();
-        return { alertTest: true, geiger: true };
+        return true;
+      `)
+      await Bun.sleep(250)
+      await ctx.inspector.eval(`
+        globalThis.expo.modules.VescapeCore.stopGeigerSimulation();
+        return true;
       `)
       applyControl({ type: 'scenario', name: 'reset' }, ctx.boardA)
-      assert(testResult.alertTest && testResult.geiger, 'Alert test or geiger simulation failed')
       return 'rules + alertTest + geiger ok'
     },
   },
@@ -544,14 +566,12 @@ const CASES: SmokeCase[] = [
       const boardId = `smoke-core-emu131-${Date.now()}`
       await linkBoard(ctx, board.id, boardId, 'Smoke Emulated 1.3.1')
       await ensureConnected(ctx.inspector, boardId, 20_000)
-      const result = await ctx.inspector.eval<{
+      const step1 = await ctx.inspector.eval<{
         holdOk: boolean
         holdPhase: string | null
         lockOk: boolean
         lockPhase: string | null
         releaseOk: boolean
-        afterRelease: string | null
-        afterMovePhase: string | null
       }>(`
         const core = globalThis.expo.modules.VescapeCore;
         const holdOk = await core.setRemoteTilt(0.4);
@@ -559,22 +579,31 @@ const CASES: SmokeCase[] = [
         const lockOk = await core.lockRemoteTilt(0.4);
         const lockState = await core.getRemoteTiltState();
         const releaseOk = await core.releaseRemoteTilt(0.4, 200);
-        await new Promise((r) => setTimeout(r, 400));
-        const afterReleaseState = await core.getRemoteTiltState();
-        await core.setRemoteTilt(0.4);
-        await core.startBoardMove(0.5).catch(() => false);
-        const afterMoveState = await core.getRemoteTiltState();
-        await core.stopRemoteTilt().catch(() => {});
         return {
           holdOk,
           holdPhase: holdState?.phase ?? null,
           lockOk,
           lockPhase: lockState?.phase ?? null,
           releaseOk,
+        };
+      `)
+      await Bun.sleep(400)
+      const step2 = await ctx.inspector.eval<{
+        afterRelease: string | null
+        afterMovePhase: string | null
+      }>(`
+        const core = globalThis.expo.modules.VescapeCore;
+        const afterReleaseState = await core.getRemoteTiltState();
+        await core.setRemoteTilt(0.4);
+        await core.startBoardMove(0.5).catch(() => false);
+        const afterMoveState = await core.getRemoteTiltState();
+        await core.stopRemoteTilt().catch(() => {});
+        return {
           afterRelease: afterReleaseState?.phase ?? null,
           afterMovePhase: afterMoveState?.phase ?? null,
         };
       `)
+      const result = { ...step1, ...step2 }
       assert(
         result.holdOk && result.holdPhase === 'holding',
         `Expected holding, got ${JSON.stringify(result)}`,
@@ -625,20 +654,28 @@ const CASES: SmokeCase[] = [
         const targetFixture = fixtures.find((f) => f.name === "replay-synthetic-bms.jsonl") ?? fixtures[0];
         if (!targetFixture) throw new Error("No bundled debug fixtures found");
         await core.startDebugReplay(targetFixture.name, { loop: false });
-        await new Promise((r) => setTimeout(r, 800));
-        const activeState = await core.getDebugReplayState();
-        await core.stopDebugReplay();
-        const afterStop = await core.getDebugReplayState();
         return {
           burstMs,
           eventCount: Array.isArray(events) ? events.length : 0,
           fixtureCount: fixtures.length,
+        };
+      `)
+      await Bun.sleep(800)
+      const replay = await ctx.inspector.eval<{
+        replayActive: boolean
+        replayAfterStop: unknown
+      }>(`
+        const core = globalThis.expo.modules.VescapeCore;
+        const activeState = await core.getDebugReplayState();
+        await core.stopDebugReplay();
+        const afterStop = await core.getDebugReplayState();
+        return {
           replayActive: Boolean(activeState),
           replayAfterStop: afterStop ?? null,
         };
       `)
-      assert(result.replayActive, 'Expected debug replay state to be active')
-      assert(result.replayAfterStop === null, 'Expected debug replay state to clear after stop')
+      assert(replay.replayActive, 'Expected debug replay state to be active')
+      assert(replay.replayAfterStop === null, 'Expected debug replay state to clear after stop')
       return `burst=${result.burstMs}ms events=${result.eventCount} fixtures=${result.fixtureCount} replay=ok`
     },
   },
