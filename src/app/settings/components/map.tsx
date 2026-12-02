@@ -291,7 +291,9 @@ export default function MapComponentsShowcase() {
         />
         <ToggleRow label="Navigating" value={navigating} onToggle={setNavigating} />
         <ValueRow label="Last interaction" value={lastEvent ?? DASH} />
-        <Text style={styles.hint}>Tap a Map Point to preview it.</Text>
+        <Text style={styles.hint}>
+          Turn off Navigating to preview the selection reticle. Tap a Map Point to select it.
+        </Text>
       </EdgeDrawer>
     </View>
   )

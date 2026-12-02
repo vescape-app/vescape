@@ -84,7 +84,12 @@ function TargetMarker({
     failed ? theme.status.warning.text : category ? getMapPointKindTextColor(category) : iconColor,
   )
   const marker = pending ? (
-    <MapTargetReticle color={pinColor} fill={theme.alpha(neutral.surfaceDeep, 0.4)} />
+    <MapTargetReticle
+      color={pinColor}
+      fill={theme.alpha(neutral.surfaceDeep, 0.4)}
+      icon={icon === CircleIcon ? undefined : icon}
+      iconColor={pinIconColor}
+    />
   ) : (
     <NavigationTargetPin
       color={pinColor}

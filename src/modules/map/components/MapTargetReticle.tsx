@@ -1,9 +1,24 @@
+import type { Icon } from 'phosphor-react-native'
 import { StyleSheet, View } from 'react-native'
 
-export function MapTargetReticle({ color, fill }: { color: string; fill: string }) {
+export function MapTargetReticle({
+  color,
+  fill,
+  icon: IconComponent,
+  iconColor = color,
+}: {
+  color: string
+  fill: string
+  icon?: Icon
+  iconColor?: string
+}) {
   return (
     <View style={[styles.lens, { backgroundColor: fill, borderColor: color }]} pointerEvents="none">
-      <View style={[styles.dot, { backgroundColor: color }]} />
+      {IconComponent ? (
+        <IconComponent size={24} color={iconColor} weight="bold" />
+      ) : (
+        <View style={[styles.dot, { backgroundColor: color }]} />
+      )}
     </View>
   )
 }
