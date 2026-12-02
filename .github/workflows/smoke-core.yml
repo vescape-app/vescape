@@ -61,9 +61,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-smoke-core-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts') }}-${{ github.sha }}
+          key: gradle-smoke-core-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'watch/wearos/build.gradle') }}
           restore-keys: |
-            gradle-smoke-core-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts') }}-
             gradle-smoke-core-v2-${{ runner.os }}-
             gradle-ci-android-lint-v1-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
@@ -77,6 +76,9 @@ jobs:
       - name: Build Android debug APK
         run: |
           android/gradlew -p android :app:assembleDebug -x lint -x test --build-cache
+      - name: Release Gradle file handles
+        if: always()
+        run: cd android && ./gradlew --stop || true
       - name: Save Gradle cache
         if: success() && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
