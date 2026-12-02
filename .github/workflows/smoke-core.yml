@@ -110,9 +110,9 @@ jobs:
           done
           adb -s emulator-5554 shell am start -a android.intent.action.VIEW \
             -d "exp+vescape://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081" \
-            app.vescape.dev
-          for _ in $(seq 1 60); do
-            if curl -sf http://127.0.0.1:8081/json/list | grep -q "app.vescape.dev"; then
+            app.vescape
+          for _ in $(seq 1 120); do
+            if curl -sf http://127.0.0.1:8081/json/list | grep -q '"appId": *"app.vescape"'; then
               break
             fi
             sleep 1
