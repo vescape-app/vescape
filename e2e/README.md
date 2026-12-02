@@ -131,11 +131,11 @@ phone map and Privacy Zone suppression are outside this flow.
 
 ## Component-library smoke
 
-`components.yaml` opens the buttons preview and exercises the IconButton progress ring. It preserves app data and does not require E2E mode.
-Run it against a development app already connected to Metro for the current workspace:
+`e2e/flows/ui/components.yaml` opens the buttons preview and exercises the IconButton progress ring. It preserves app data and lives in the `ui` suite (`bun run e2e --suite ui`).
+Run it directly against a development app already connected to Metro for the current workspace:
 
 ```sh
-maestro --device emulator-5554 test -e APP_ID=app.vescape.dev e2e/flows/components.yaml
+maestro --device emulator-5554 test -e APP_ID=app.vescape.dev e2e/flows/ui/components.yaml
 ```
 
 Confirm the device appears in Metro's `http://localhost:8081/json/list` before using
@@ -165,7 +165,7 @@ rendered state, not animation smoothness or the correctness of the initial refer
 `edge-drawer-focus` also checks row 1 through ScrollView expansion and reopening, FlatList focus
 on row 80 outside the initial render window, and rows arriving after opening. Emptying and
 refilling the late list must restore the same rendered height and opacity.
-Both flows join the regular phone suite automatically.
+Both flows live in `e2e/flows/ui/` and run under `bun run e2e --suite ui`.
 
 ## Seeded live telemetry
 

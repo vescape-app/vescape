@@ -32,10 +32,10 @@ async function ensureMaestro() {
 async function main() {
   const args = readE2eArgs(Bun.argv.slice(2))
   if (args.help || args.list) {
-    console.log(`bun run e2e [--suite all|smoke|phone|watch|group] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
+    console.log(`bun run e2e [--suite all|smoke|phone|ui|watch|group] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
 
 All suites run by default. In a terminal, press Enter for all or choose one suite.
---flow selects one phone flow, or one smoke flow with --suite smoke.
+--flow selects one phone, ui, or smoke flow.
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
 Group rides need ../vescape-server with dependencies, or GROUP_RIDE_SERVER_DIR.
@@ -44,14 +44,14 @@ Group rides need ../vescape-server with dependencies, or GROUP_RIDE_SERVER_DIR.
       console.log(`  ${workflow.id}: ${workflow.label}, ${workflow.hint}`)
     return
   }
-  const suite =
+  let suite =
     args.suite ??
     (process.stdin.isTTY
       ? await select('E2E workflows', [
           {
             label: 'All tests',
             value: 'all' as const,
-            hint: 'smoke → phone → watch telemetry → group ride',
+            hint: 'smoke → phone → ui → watch telemetry → group ride',
           },
           ...WORKFLOWS.map((workflow) => ({
             label: workflow.label,
@@ -60,16 +60,22 @@ Group rides need ../vescape-server with dependencies, or GROUP_RIDE_SERVER_DIR.
           })),
         ])
       : 'all')
-  const plan = workflowPlan(suite)
   if (args.flow) {
-    const directory = resolve(import.meta.dir, '../e2e/flows', suite === 'smoke' ? 'smoke' : '.')
-    const flows = readdirSync(directory)
-      .filter((file) => file.endsWith('.yaml') && !file.startsWith('_') && file !== 'e2e.yaml')
-      .map((file) => file.slice(0, -5))
     args.flow = args.flow.replace(/\.yaml$/, '')
+    const listDir = (sub: string) =>
+      readdirSync(resolve(import.meta.dir, '../e2e/flows', sub))
+        .filter((file) => file.endsWith('.yaml') && !file.startsWith('_') && file !== 'e2e.yaml')
+        .map((file) => file.slice(0, -5))
+    const subdir = suite === 'smoke' ? 'smoke' : suite === 'ui' ? 'ui' : '.'
+    let flows = listDir(subdir)
+    if (suite === 'phone' && !flows.includes(args.flow) && listDir('ui').includes(args.flow)) {
+      suite = 'ui'
+      flows = listDir('ui')
+    }
     if (!flows.includes(args.flow))
       throw new Error(`Unknown ${suite} flow "${args.flow}". Available: ${flows.join(', ')}`)
   }
+  const plan = workflowPlan(suite)
   const release = acquireE2eLock()
   try {
     if (plan.some((item) => item !== 'watch')) await ensureMaestro()

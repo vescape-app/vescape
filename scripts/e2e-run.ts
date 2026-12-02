@@ -6,21 +6,42 @@ import { listAdbDevices, pickDevice } from './lib/devices.ts'
 
 const ROOT = join(import.meta.dir, '..')
 const FLOWS_DIR = join(ROOT, 'e2e', 'flows')
+const UI_FLOWS_DIR = join(FLOWS_DIR, 'ui')
 const LEGACY_ALL_FLOW = 'e2e'
+const PHONE_FLOW_ORDER = [
+  'setup-board',
+  'connect-board',
+  'edit-board-drawers',
+  'history',
+  'privacy-zones',
+]
+
+type Suite = 'phone' | 'ui'
 
 type Args = {
   all: boolean
+  suite: Suite
+  suiteExplicit: boolean
   flow: string | null
   device: string | null
 }
 
 function readArgs(argv: string[]): Args {
-  const args: Args = { all: false, flow: null, device: null }
+  const args: Args = { all: false, suite: 'phone', suiteExplicit: false, flow: null, device: null }
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
     if (arg === '--all') {
       args.all = true
+      continue
+    }
+    if (arg === '--suite') {
+      const value = argv[index + 1]
+      if (value !== 'phone' && value !== 'ui')
+        throw new Error(`Unknown suite "${value ?? ''}". Choose phone or ui`)
+      args.suite = value
+      args.suiteExplicit = true
+      index += 1
       continue
     }
     if (arg === '--device') {
@@ -47,20 +68,26 @@ function readArgs(argv: string[]): Args {
   return args
 }
 
-function listFlows(): string[] {
-  return readdirSync(FLOWS_DIR)
+function listFlowsIn(dir: string, order: string[] = []): string[] {
+  const found = readdirSync(dir)
     .filter((file) => file.endsWith('.yaml'))
     .filter((file) => !file.startsWith('_'))
     .map((file) => basename(file, '.yaml'))
     .filter((flow) => flow !== LEGACY_ALL_FLOW)
     .sort()
+  if (order.length === 0) return found
+  const rank = (name: string) => {
+    const index = order.indexOf(name)
+    return index === -1 ? order.length : index
+  }
+  return found.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
 }
 
-function flowPath(flow: string): string {
-  return join(FLOWS_DIR, `${flow}.yaml`)
+function suiteDir(suite: Suite): string {
+  return suite === 'ui' ? UI_FLOWS_DIR : FLOWS_DIR
 }
 
-async function runFlow(flow: string): Promise<void> {
+async function runFlow(dir: string, flow: string): Promise<void> {
   const proc = Bun.spawn(
     await maestroCommand(
       '--device',
@@ -72,7 +99,7 @@ async function runFlow(flow: string): Promise<void> {
       `E2E_FLOW=${flow}`,
       '-e',
       `METRO_PORT=${process.env.E2E_METRO_PORT ?? '8081'}`,
-      flowPath(flow),
+      join(dir, `${flow}.yaml`),
     ),
     {
       cwd: ROOT,
@@ -83,12 +110,6 @@ async function runFlow(flow: string): Promise<void> {
   )
   const code = await proc.exited
   if (code !== 0) process.exit(code)
-}
-
-async function runAll(flows: string[]): Promise<void> {
-  for (const flow of flows) {
-    await runFlow(flow)
-  }
 }
 
 let args: Args
@@ -110,14 +131,21 @@ const device = await pickDevice({
   emptyMessage: 'No Android phone connected',
 })
 
-const flows = listFlows()
+const phoneFlows = listFlowsIn(FLOWS_DIR, PHONE_FLOW_ORDER)
+const uiFlows = listFlowsIn(UI_FLOWS_DIR)
+const flows = args.suite === 'ui' ? uiFlows : phoneFlows
 const flow = args.flow ?? 'all'
 
 if (flow === 'all') {
-  await runAll(flows)
-} else if (!flows.includes(flow)) {
-  console.error(`Unknown flow "${flow}". Available: ${flows.join(', ')}`)
-  process.exit(1)
+  for (const name of flows) {
+    await runFlow(suiteDir(args.suite), name)
+  }
+} else if (flows.includes(flow)) {
+  await runFlow(suiteDir(args.suite), flow)
+} else if (!args.suiteExplicit && uiFlows.includes(flow)) {
+  await runFlow(UI_FLOWS_DIR, flow)
 } else {
-  await runFlow(flow)
+  const available = args.suiteExplicit ? flows : [...phoneFlows, ...uiFlows]
+  console.error(`Unknown flow "${flow}". Available: ${available.join(', ')}`)
+  process.exit(1)
 }

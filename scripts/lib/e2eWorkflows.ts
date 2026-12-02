@@ -7,7 +7,12 @@ export const WORKFLOWS = [
   {
     id: 'phone',
     label: 'Phone flows',
-    hint: 'fake board setup, connection, privacy zones, tune, components',
+    hint: 'virtual board setup, connect, edit, history, privacy zones',
+  },
+  {
+    id: 'ui',
+    label: 'UI components',
+    hint: 'component showcase, edge drawer, tune editor',
   },
   {
     id: 'watch',
@@ -66,8 +71,8 @@ export function readE2eArgs(argv: string[]): E2eArgs {
   }
   if (args.flow) {
     args.suite ??= 'phone'
-    if (args.suite !== 'phone' && args.suite !== 'smoke')
-      throw new Error('--flow requires --suite phone or --suite smoke')
+    if (args.suite !== 'phone' && args.suite !== 'ui' && args.suite !== 'smoke')
+      throw new Error('--flow requires --suite phone, --suite ui, or --suite smoke')
   }
   return args
 }
@@ -84,6 +89,7 @@ export function workflowCommand(
   const script = {
     smoke: 'e2e:smoke',
     phone: 'scripts/phone-e2e.ts',
+    ui: 'scripts/phone-e2e.ts',
     watch: 'e2e:watch',
     group: 'e2e:group',
   }[suite]
@@ -91,6 +97,7 @@ export function workflowCommand(
     'bun',
     'run',
     script,
+    ...(suite === 'ui' ? ['--suite', 'ui'] : []),
     '--device',
     suite === 'watch' || suite === 'group' ? phone.name : phone.serial,
     ...(flow ? ['--flow', flow] : []),

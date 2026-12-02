@@ -36,12 +36,17 @@ async function main(): Promise<void> {
   const deviceFlag = args.indexOf('--device')
   const device = deviceFlag < 0 ? [] : args.splice(deviceFlag, 2)
   if (device.length && !device[1]) throw new Error('--device requires a name or serial')
+  const suiteFlag = args.indexOf('--suite')
+  const suiteArg = suiteFlag < 0 ? 'phone' : args[suiteFlag + 1]
+  if (suiteArg !== 'phone' && suiteArg !== 'ui') {
+    throw new Error(`Unknown suite "${suiteArg ?? ''}". Choose phone or ui`)
+  }
   const target = await pickDevice({
     title: 'E2E phone',
-    items: listAdbDevices().filter((device) => !device.isWatch),
-    id: (device) => device.hardware,
-    label: (device) => device.name,
-    aliases: (device) => [device.serial, device.expoName],
+    items: listAdbDevices().filter((item) => !item.isWatch),
+    id: (item) => item.hardware,
+    label: (item) => item.name,
+    aliases: (item) => [item.serial, item.expoName],
     requested: device[1] ?? null,
     cacheKey: 'e2e-phone',
     emptyMessage: 'No Android phone connected',
@@ -49,33 +54,42 @@ async function main(): Promise<void> {
 
   await withE2eSession(async (session) => {
     const port = await session.port()
-    const hubPort = await session.port()
-    const fixturePort = await session.port()
-
-    const hub = await startServer({
-      port: hubPort,
-      lan: false,
-      recording: 'replay-thor301',
-      seed: 1,
-      initial: { name: 'E2E VESC Board', topology: 'direct' },
-    })
-    const fixtureServer = Bun.serve({
-      hostname: '127.0.0.1',
-      port: fixturePort,
-      fetch: () => new Response(Bun.file(FIXTURE_ZIP)),
-    })
+    const hub =
+      suiteArg === 'phone'
+        ? await startServer({
+            port: await session.port(),
+            lan: false,
+            recording: 'replay-thor301.jsonl',
+            seed: 1,
+            initial: { name: 'E2E VESC Board', topology: 'direct' },
+          })
+        : null
+    const fixturePort = suiteArg === 'phone' ? await session.port() : null
+    const fixtureServer =
+      fixturePort != null
+        ? Bun.serve({
+            hostname: '127.0.0.1',
+            port: fixturePort,
+            fetch: () => new Response(Bun.file(FIXTURE_ZIP)),
+          })
+        : null
 
     try {
-      await adb(target.serial, 'reverse', `tcp:${hubPort}`, `tcp:${hubPort}`)
-      await adb(target.serial, 'reverse', `tcp:${fixturePort}`, `tcp:${fixturePort}`)
+      if (hub && fixturePort != null) {
+        const hubPort = hub.server.port!
+        await adb(target.serial, 'reverse', `tcp:${hubPort}`, `tcp:${hubPort}`)
+        await adb(target.serial, 'reverse', `tcp:${fixturePort}`, `tcp:${fixturePort}`)
+        session.env.EXPO_PUBLIC_VIRTUAL_HUB_URL = `http://127.0.0.1:${hubPort}`
+        session.env.EXPO_PUBLIC_E2E_FIXTURE_URL = `http://127.0.0.1:${fixturePort}/screenshot-db.zip`
+        console.log(
+          `› Preparing Android E2E (Metro :${port}, Virtual Hub :${hubPort}, fixture :${fixturePort})…`,
+        )
+      } else {
+        console.log(`› Preparing Android UI E2E (Metro :${port})…`)
+      }
 
       session.env.E2E_METRO_PORT = String(port)
-      session.env.EXPO_PUBLIC_VIRTUAL_HUB_URL = `http://127.0.0.1:${hubPort}`
-      session.env.EXPO_PUBLIC_E2E_FIXTURE_URL = `http://127.0.0.1:${fixturePort}/screenshot-db.zip`
 
-      console.log(
-        `› Preparing Android E2E (Metro :${port}, Virtual Hub :${hubPort}, fixture :${fixturePort})…`,
-      )
       const setup = session.start([
         'bun',
         'run',
@@ -89,8 +103,8 @@ async function main(): Promise<void> {
       console.log('› App connected. Running E2E flows…')
       await session.run(['bun', 'run', 'e2e:run', '--device', target.serial, ...args])
     } finally {
-      await fixtureServer.stop(true)
-      await hub.stop()
+      await fixtureServer?.stop(true)
+      await hub?.stop()
     }
   })
   process.exitCode = 0
