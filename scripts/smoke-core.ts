@@ -354,7 +354,21 @@ const CASES: SmokeCase[] = [
     description: 'Recover to connected after silent 100% packet drop (#744)',
     async run(ctx) {
       await ensureConnected(ctx.inspector, ctx.boardAId)
-      await Bun.sleep(1_000)
+      const settleDeadline = Date.now() + 8_000
+      let prevPacketAt = 0
+      let freshTicks = 0
+      while (Date.now() < settleDeadline) {
+        const packetAt = await ctx.inspector.eval<number>(`
+          const live = await globalThis.expo.modules.VescapeCore.getLiveState();
+          return live?.telemetry?.lastPacketAt ?? 0;
+        `)
+        if (packetAt > prevPacketAt && prevPacketAt > 0) {
+          freshTicks += 1
+          if (freshTicks >= 3) break
+        }
+        if (packetAt > 0) prevPacketAt = packetAt
+        await Bun.sleep(400)
+      }
       applyControl({ type: 'faults', faults: { dropPercent: 100 } }, ctx.boardA)
       try {
         const dropped = await waitForPhase(
@@ -782,7 +796,9 @@ async function main(): Promise<void> {
           if (saved) {
             await core.updateSetting("autoConnect", saved.autoConnect).catch(() => {});
             await core.updateSetting("autoRecording", saved.autoRecording).catch(() => {});
-            await core.setVirtualHubOverrideUrl(saved.overrideUrl).catch(() => {});
+            try {
+              core.setVirtualHubOverrideUrl(saved.overrideUrl);
+            } catch {}
           }
           return true;
           `,
