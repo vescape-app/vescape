@@ -110,7 +110,7 @@ jobs:
             -noaudio -camera-back none
           disable-animations: true
           script: |
-            set -euo pipefail
+            bash -euo pipefail <<'EOF'
             adb -s emulator-5554 install -r android/app/build/outputs/apk/debug/app-debug.apk
             adb -s emulator-5554 reverse tcp:8081 tcp:8081
             bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
@@ -133,6 +133,7 @@ jobs:
             args=(--platform android --device emulator-5554 --metro-port 8081)
             if [ -n "${SMOKE_CASE:-}" ]; then args+=(--case "$SMOKE_CASE"); fi
             bun run smoke:core "${args[@]}"
+            EOF
       - name: Upload Metro log on failure
         if: failure() || cancelled()
         uses: actions/upload-artifact@v4
