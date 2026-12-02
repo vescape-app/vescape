@@ -57,6 +57,7 @@
     "screenshots": "bun run scripts/screenshots.ts",
     "preview": "bun run scripts/preview.ts",
     "smoke": "bun run scripts/smoke.ts",
+    "smoke:core": "bun run scripts/smoke-core.ts",
     "perf": "bun run scripts/perf-telemetry.ts",
     "test": "bun run theme:android && bun run copy:shared && bun run test:bun && bun run test:core:jvm && bun run test:android && bun run test:ios",
     "test:ci": "bun run theme:android && bun run copy:shared && bun run test:bun && bun run test:android",
