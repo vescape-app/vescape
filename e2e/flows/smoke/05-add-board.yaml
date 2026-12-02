@@ -1,4 +1,4 @@
-# Add-board wizard, end to end, against the fake BLE scan.
+# Add-board wizard, end to end, using smokeFakeScan in the Release smoke build.
 #
 # Runs LAST on purpose. Saving a board hands it to the connection manager, which goes at the real
 # native BLE stack — the scan result is a fake standing in for absent radio hardware, so nothing
@@ -6,7 +6,7 @@
 # telemetry has already run by then.
 #
 # Connecting the created board is deliberately not asserted here; the board-connect path stays
-# covered by the E2E suite's `connect-board` flow against `e2eFake`.
+# covered by the E2E suite's `connect-board` flow against Virtual Hub.
 #
 # The wizard is therefore driven down its offline branch, which is a real product path rather than a
 # workaround: it is what a rider gets when the board is out of range.
@@ -109,7 +109,7 @@ appId: ${APP_ID}
 - assertVisible: Review & save
 - assertVisible: Smoke Board
 # No linked device on the review step, on purpose: this board was created offline, so there is
-# nothing paired to name. The E2E suite's linked-board flow is what covers the paired variant.
+# nothing paired to name. The E2E suite's setup-board flow is what covers the paired variant.
 - tapOn:
     id: add-board-save
 

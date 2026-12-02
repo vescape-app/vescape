@@ -82,7 +82,7 @@ export function workflowCommand(
   flow: string | null,
 ): string[] {
   const script = {
-    smoke: 'smoke',
+    smoke: 'e2e:smoke',
     phone: 'scripts/phone-e2e.ts',
     watch: 'e2e:watch',
     group: 'e2e:group',

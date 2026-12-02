@@ -5,7 +5,7 @@
 
 import { requireNativeModule, type EventSubscription } from 'expo-modules-core'
 
-import { e2eFake } from './e2eFake'
+import { smokeFakeScan } from './smokeFakeScan'
 import { decodeBmsSeriesFrames, type BmsSeriesFrame } from './bmsSeries'
 
 export type { BmsSeriesFrame } from './bmsSeries'
@@ -2756,13 +2756,11 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
 
 const native = requireNativeModule<VescapeCoreNativeModule>('VescapeCore')
 const emitter = native
-const E2E_ENABLED = process.env.EXPO_PUBLIC_E2E === '1'
-
-const FAKE_SCAN = E2E_ENABLED || process.env.EXPO_PUBLIC_SMOKE === '1'
+const SMOKE_FAKE_SCAN = process.env.EXPO_PUBLIC_SMOKE === '1'
 
 export function scan(): void {
-  if (FAKE_SCAN) {
-    e2eFake.scan()
+  if (SMOKE_FAKE_SCAN) {
+    smokeFakeScan.scan()
     return
   }
 
@@ -2770,8 +2768,8 @@ export function scan(): void {
 }
 
 export function stopScan(): void {
-  if (FAKE_SCAN) {
-    e2eFake.stopScan()
+  if (SMOKE_FAKE_SCAN) {
+    smokeFakeScan.stopScan()
     return
   }
 
@@ -2846,32 +2844,26 @@ export function refreshLocationDemand(): void {
 }
 
 export function startGroupRideObserve(serverUrl: string): void {
-  if (E2E_ENABLED) return
   native.startGroupRideObserve(serverUrl)
 }
 
 export function stopGroupRideObserve(): void {
-  if (E2E_ENABLED) return
   native.stopGroupRideObserve()
 }
 
 export function sendGroupRideSignal(kind: RiderSignalKind): void {
-  if (E2E_ENABLED) return
   native.sendGroupRideSignal(kind)
 }
 
 export function clearGroupRideSignal(): void {
-  if (E2E_ENABLED) return
   native.clearGroupRideSignal()
 }
 
 export function sendGroupRideHazard(kind: RideHazardKind): void {
-  if (E2E_ENABLED) return
   native.sendGroupRideHazard(kind)
 }
 
 export function clearGroupRideHazard(): void {
-  if (E2E_ENABLED) return
   native.clearGroupRideHazard()
 }
 
@@ -2880,7 +2872,6 @@ export function clearGroupRideHazard(): void {
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPublicRide`
  */
 export function setPublicRide(on: boolean, until: number | null): void {
-  if (E2E_ENABLED) return
   native.setPublicRide(on, until)
 }
 
@@ -2889,17 +2880,14 @@ export function setPublicRide(on: boolean, until: number | null): void {
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setManualPublicRideSharing`
  */
 export function setManualPublicRideSharing(enabled: boolean): void {
-  if (E2E_ENABLED) return
   native.setManualPublicRideSharing(enabled)
 }
 
 export function watchPublicRiders(): void {
-  if (E2E_ENABLED) return
   native.watchPublicRiders()
 }
 
 export function stopWatchingPublicRiders(): void {
-  if (E2E_ENABLED) return
   native.stopWatchingPublicRiders()
 }
 
@@ -3055,33 +3043,18 @@ export function stopAlertTest(): void {
 }
 
 export async function selectBoard(boardId: string): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.selectBoard(boardId)
-    return
-  }
-
   return native.selectBoard(boardId)
 }
 
 export async function stopBoard(): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.stopBoard()
-    return
-  }
-
   return native.stopBoard()
 }
 
 export function exitApp(): void {
-  if (E2E_ENABLED) return
   native.exitApp()
 }
 
 export async function probeBoardLink(bleId: string, probeId: string): Promise<BoardProbeResult> {
-  if (E2E_ENABLED) {
-    return e2eFake.probeBoardLink(bleId, probeId)
-  }
-
   return native.probeBoardLink(bleId, probeId)
 }
 
@@ -3095,12 +3068,10 @@ export async function finalizeBoardLink(
   bleId: string,
   candidate: BoardCandidate,
 ): Promise<BoardLink> {
-  if (E2E_ENABLED) return e2eFake.finalizeBoardLink(bleId, candidate)
   return native.finalizeBoardLink(probeId, boardId, bleId, candidate)
 }
 
 export function cancelBoardProbe(probeId: string): void {
-  if (E2E_ENABLED) return
   native.cancelBoardProbe(probeId)
 }
 
@@ -3185,12 +3156,10 @@ export async function getPhoneBatteryLevel(): Promise<number | null> {
 }
 
 export function getLiveState(): LiveStateEvent {
-  if (E2E_ENABLED) return e2eFake.getLiveState(native.getLiveState())
   return native.getLiveState()
 }
 
 export function getAppStatus(): AppStatus | null {
-  if (E2E_ENABLED) return null
   return native.getAppStatus()
 }
 
@@ -3199,7 +3168,6 @@ export function getServiceConfig(): ServiceConfig {
 }
 
 export function getWeather(): Weather | null {
-  if (E2E_ENABLED) return null
   return native.getWeather()
 }
 
@@ -3212,12 +3180,10 @@ export type WeatherAlertThresholds = Partial<
 >
 
 export function getWeatherAlertThresholds(): WeatherAlertThresholds {
-  if (E2E_ENABLED) return {}
   return native.getWeatherAlertThresholds()
 }
 
 export function refreshWeather(): void {
-  if (E2E_ENABLED) return
   native.refreshWeather()
 }
 
@@ -3246,7 +3212,6 @@ export function clearDeviceCredential(): void {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `requestAppleAuthorizationCode`
  */
 export async function requestAppleAuthorizationCode(): Promise<string | null> {
-  if (E2E_ENABLED) return null
   return native.requestAppleAuthorizationCode()
 }
 
@@ -3255,14 +3220,12 @@ export async function requestAppleAuthorizationCode(): Promise<string | null> {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `openAppUpdate`
  */
 export function openAppUpdate(): void {
-  if (E2E_ENABLED) return
   native.openAppUpdate()
 }
 
 // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getRemoteTiltState`
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getRemoteTiltState`
 export async function getRemoteTiltState(): Promise<RemoteTiltState | null> {
-  if (E2E_ENABLED) return null
   return native.getRemoteTiltState()
 }
 
@@ -3271,32 +3234,22 @@ export async function getRemoteTiltState(): Promise<RemoteTiltState | null> {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getGroundClearanceTilt`
  */
 export async function getGroundClearanceTilt(): Promise<GroundClearanceTiltState> {
-  if (E2E_ENABLED) return { bound: false, driving: false, release: null }
   return native.getGroundClearanceTilt()
 }
 
 export function setSelectedBoard(boardId: string | null): void {
-  if (E2E_ENABLED) {
-    e2eFake.setSelectedBoard(boardId)
-    return
-  }
-
   native.setSelectedBoard(boardId)
 }
 
 export async function getTelemetryHistory(
   options: TelemetryHistoryOptions = {},
 ): Promise<TelemetryMinuteBucket[]> {
-  if (E2E_ENABLED) {
-    return e2eFake.getTelemetryHistory(options)
-  }
   return native.getTelemetryHistory(options)
 }
 
 export async function getRideHistoryPage(
   options: RideHistoryPageOptions = {},
 ): Promise<RideHistoryPage> {
-  if (E2E_ENABLED) return e2eFake.getRideHistoryPage(options)
   return native.getRideHistoryPage(options)
 }
 
@@ -3305,7 +3258,6 @@ export async function getRideHistoryPage(
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `countRideHistory`
  */
 export async function countRideHistory(filter: RideHistoryFilter = {}): Promise<number> {
-  if (E2E_ENABLED) return e2eFake.countRideHistory(filter)
   return native.countRideHistory(filter)
 }
 
@@ -3314,7 +3266,6 @@ export async function countRideHistory(filter: RideHistoryFilter = {}): Promise<
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getRideSession`
  */
 export async function getRideSession(id: string): Promise<RideHistorySession | null> {
-  if (E2E_ENABLED) return e2eFake.getRideSession(id)
   return native.getRideSession(id)
 }
 
@@ -3324,10 +3275,6 @@ export async function getTelemetrySamples(options: {
   boardId?: string
   limit?: number
 }): Promise<TelemetrySample[]> {
-  if (E2E_ENABLED) {
-    const range = await e2eFake.getHistoryRange(options)
-    return decodeBoardSamples(range)
-  }
   return native.getTelemetrySamples(options)
 }
 
@@ -3437,9 +3384,7 @@ export async function getHistoryRange(options: {
   boardId?: string
   limit?: number
 }): Promise<HistoryRange> {
-  const range: NativeHistoryRange = E2E_ENABLED
-    ? e2eFake.getHistoryRange(options)
-    : await native.getHistoryRange(options)
+  const range: NativeHistoryRange = await native.getHistoryRange(options)
   return {
     boardSamples: decodeBoardSamples(range),
     chartSamples:
@@ -3453,9 +3398,6 @@ export async function getHistoryRange(options: {
 }
 
 export async function getTelemetrySummary(): Promise<TelemetrySummary> {
-  if (E2E_ENABLED) {
-    return e2eFake.getTelemetrySummary()
-  }
   return native.getTelemetrySummary()
 }
 
@@ -3694,28 +3636,24 @@ export async function refreshBoardConfigValues(): Promise<BoardConfigValues> {
 // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setRemoteTilt`
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setRemoteTilt`
 export async function setRemoteTilt(value: number): Promise<boolean> {
-  if (E2E_ENABLED) return true
   return native.setRemoteTilt(value)
 }
 
 // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `lockRemoteTilt`
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `lockRemoteTilt`
 export async function lockRemoteTilt(value: number): Promise<boolean> {
-  if (E2E_ENABLED) return true
   return native.lockRemoteTilt(value)
 }
 
 // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `releaseRemoteTilt`
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `releaseRemoteTilt`
 export async function releaseRemoteTilt(value: number, durationMs: number): Promise<boolean> {
-  if (E2E_ENABLED) return true
   return native.releaseRemoteTilt(value, durationMs)
 }
 
 // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `stopRemoteTilt`
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `stopRemoteTilt`
 export async function stopRemoteTilt(): Promise<boolean> {
-  if (E2E_ENABLED) return true
   return native.stopRemoteTilt()
 }
 
@@ -3732,7 +3670,6 @@ export async function setBoardLights(
   enabled: boolean,
   headlightsEnabled: boolean,
 ): Promise<boolean> {
-  if (E2E_ENABLED) return true
   return native.setBoardLights(enabled, headlightsEnabled)
 }
 
@@ -3741,12 +3678,10 @@ export async function setBoardLights(
  * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildBoardMoveCommand`
  */
 export async function startBoardMove(input: number): Promise<boolean> {
-  if (E2E_ENABLED) return true
   return native.startBoardMove(input)
 }
 
 export async function stopBoardMove(): Promise<boolean> {
-  if (E2E_ENABLED) return true
   return native.stopBoardMove()
 }
 
@@ -3917,17 +3852,10 @@ export async function deleteTelemetryRange(options: TelemetryDeleteRangeOptions)
 }
 
 export async function clearTelemetryHistory(): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.clearTelemetryHistory()
-    return
-  }
   return native.clearTelemetryHistory()
 }
 
 export async function getBoards(): Promise<Board[]> {
-  if (E2E_ENABLED) {
-    return e2eFake.getBoards()
-  }
   return native.getBoards()
 }
 
@@ -3935,10 +3863,6 @@ export async function upsertBoard(
   board: BoardInput,
   initialAlerts?: InitialBoardAlerts,
 ): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.upsertBoard(board)
-    return
-  }
   return native.upsertBoard(
     board,
     initialAlerts
@@ -4038,31 +3962,18 @@ export async function deleteAlertRule(boardId: string, id: string): Promise<void
 }
 
 export async function getPrivacyZones(): Promise<PrivacyZone[]> {
-  if (E2E_ENABLED) return e2eFake.getPrivacyZones()
   return native.getPrivacyZones()
 }
 
 export async function upsertPrivacyZone(zone: PrivacyZone): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.upsertPrivacyZone(zone)
-    return
-  }
   return native.upsertPrivacyZone(zone)
 }
 
 export async function setPrivacyZoneEnabled(id: string, enabled: boolean): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.setPrivacyZoneEnabled(id, enabled)
-    return
-  }
   return native.setPrivacyZoneEnabled(id, enabled)
 }
 
 export async function deletePrivacyZone(id: string): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.deletePrivacyZone(id)
-    return
-  }
   return native.deletePrivacyZone(id)
 }
 
@@ -4192,9 +4103,6 @@ export async function setNavigationProfile(profile: NavigationProfile): Promise<
 }
 
 export async function getSettings(): Promise<AppSettings> {
-  if (E2E_ENABLED) {
-    return e2eFake.getSettings()
-  }
   return native.getSettings()
 }
 
@@ -4203,7 +4111,6 @@ export async function getSettings(): Promise<AppSettings> {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `refreshLegalPolicy`
  */
 export async function refreshLegalPolicy(): Promise<void> {
-  if (E2E_ENABLED) return
   return native.refreshLegalPolicy()
 }
 
@@ -4212,10 +4119,6 @@ export async function refreshLegalPolicy(): Promise<void> {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setLegalMode`
  */
 export async function setLegalMode(boardId: string, enabled: boolean): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.setLegalMode(boardId, enabled)
-    return
-  }
   return native.setLegalMode(boardId, enabled)
 }
 
@@ -4223,52 +4126,35 @@ export async function updateSetting(
   key: string,
   value: number | boolean | string | string[] | Record<string, unknown> | null,
 ): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.updateSetting(key, value)
-    return
-  }
   return native.updateSetting(key, value)
 }
 
 export async function setCompanionPresenceEnabled(enabled: boolean): Promise<void> {
-  if (E2E_ENABLED) {
-    e2eFake.updateSetting('companionPresenceEnabled', enabled)
-    return
-  }
   return native.setCompanionPresenceEnabled(enabled)
 }
 
 export async function getCompanionPresenceBoards(): Promise<CompanionPresenceBoard[]> {
-  if (E2E_ENABLED) return e2eFake.getCompanionPresenceBoards()
   return native.getCompanionPresenceBoards()
 }
 
 export async function addCompanionPresenceBoard(boardId: string): Promise<void> {
-  if (E2E_ENABLED) return e2eFake.addCompanionPresenceBoard(boardId)
   return native.addCompanionPresenceBoard(boardId)
 }
 
 export async function removeCompanionPresenceBoard(boardId: string): Promise<void> {
-  if (E2E_ENABLED) return e2eFake.removeCompanionPresenceBoard(boardId)
   return native.removeCompanionPresenceBoard(boardId)
 }
 
-export function seedE2EData(flow: string): void {
-  if (E2E_ENABLED) {
-    e2eFake.seedE2EData(flow)
-  }
-}
-
 export function addDeviceListener(cb: (event: DeviceFoundEvent) => void): EventSubscription {
-  if (FAKE_SCAN) {
-    return e2eFake.addDeviceListener(cb)
+  if (SMOKE_FAKE_SCAN) {
+    return smokeFakeScan.addDeviceListener(cb)
   }
 
   return emitter.addListener('onDevice', cb)
 }
 
 export function addDeviceLostListener(cb: (event: DeviceLostEvent) => void): EventSubscription {
-  if (FAKE_SCAN) return { remove() {} }
+  if (SMOKE_FAKE_SCAN) return { remove() {} }
   return emitter.addListener('onDeviceLost', cb)
 }
 
@@ -4361,26 +4247,14 @@ export function addRouteProgressListener(
 }
 
 export function addLiveStateListener(cb: (event: LiveStateEvent) => void): EventSubscription {
-  if (E2E_ENABLED) {
-    return e2eFake.addLiveStateListener(cb)
-  }
-
   return emitter.addListener('onLiveState', cb)
 }
 
 export function addLiveTickListener(cb: (event: TelemetryEvent) => void): EventSubscription {
-  if (E2E_ENABLED) {
-    return e2eFake.addLiveTickListener(cb)
-  }
-
   return emitter.addListener('onLiveTick', cb)
 }
 
 export function addLiveSeriesListener(cb: (event: LiveSeriesEvent) => void): EventSubscription {
-  if (E2E_ENABLED) {
-    return e2eFake.addLiveSeriesListener(cb)
-  }
-
   return emitter.addListener('onLiveSeries', cb)
 }
 
@@ -4426,10 +4300,6 @@ export function addMaintenanceStateListener(
 export function addBoardProbeProgressListener(
   cb: (event: BoardProbeProgressEvent) => void,
 ): EventSubscription {
-  if (E2E_ENABLED) {
-    return e2eFake.addBoardProbeProgressListener(cb)
-  }
-
   return emitter.addListener('onBoardProbeProgress', cb)
 }
 

@@ -24,7 +24,8 @@ Suites run sequentially because they install different app modes on the same pho
 lock rejects a second `bun run e2e` while one is active.
 
 Each suite builds the current app and prepares its state. Phone, watch, and group suites own
-isolated Metro servers; group rides also own a local relay. Servers, child processes, and temporary
+isolated Metro servers. Phone E2E also starts Virtual Hub and a fixture server. Group rides
+start a local relay. Servers, child processes, and temporary
 ADB reverse listeners are cleaned up after success, failure, or Ctrl-C. Existing development
 Metro sessions and unrelated tunnels are preserved. Flows reset the selected app's data.
 The summary reports passed, failed, and not-run suites; a failure stops subsequent installs.
@@ -51,7 +52,7 @@ one manual "Pair with emulator" action, described in
 `../vescape-server` checkout with Bun dependencies installed, or `GROUP_RIDE_SERVER_DIR`.
 Missing Maestro or server prerequisites are handled before builds.
 
-For a fast phone rerun against an already prepared E2E app and Metro:
+For a fast phone rerun against an already prepared app with Metro, Virtual Hub, and the fixture server still running:
 
 ```sh
 bun run e2e:run --device Medium_Phone
@@ -61,7 +62,7 @@ bun run e2e:run --device Medium_Phone --flow connect-board
 `e2e:run` only runs public phone flows in `e2e/flows/*.yaml`, excluding `_` helpers and the legacy
 `e2e.yaml` aggregate. It defaults to port 8081; set `E2E_METRO_PORT` to reuse another Metro.
 
-The setup-board flow clears app state, discovers `E2E VESC Board` through `EXPO_PUBLIC_E2E=1`, reviews and saves its Direct link, names it `E2E Board`, adjusts the battery config, skips alert customization, and saves. It then connects the saved board and checks that telemetry appears.
+The setup-board flow clears app state, discovers `E2E VESC Board` through Virtual Hub, reviews and saves its Direct link, names it `E2E Board`, adjusts the battery config, skips alert customization, and saves. It then connects the saved board and checks that telemetry appears.
 
 Because this repo currently installs an Expo development build, the launch helper waits for the Expo dev-client launcher, then opens this run's Metro URL directly. The dev-client config hides the tools button, skips onboarding, and prevents the dev menu from opening at launch. Those settings are native config plugin values, so rebuild the Android app after changing them.
 
@@ -124,7 +125,7 @@ peer's nearby riders; the peer then turns off, which must remove it from the pho
 
 Android UI Automator checks the Wear UI; Maestro drives the phone. Logs, the peer's protocol
 transcript, phone Maestro artifacts, and watch XML/screenshots are saved under
-`.expo/group-ride-e2e/<timestamp>/`. Failures exit nonzero. Owned server/Metro processes stop and their ADB reverse tunnels are removed on success or failure; installed apps remain. Already running emulators are left running. This suite is separate from smoke, regular fake
+`.expo/group-ride-e2e/<timestamp>/`. Failures exit nonzero. Owned server/Metro processes stop and their ADB reverse tunnels are removed on success or failure; installed apps remain. Already running emulators are left running. This suite is separate from smoke, Virtual Hub
 phone E2E, and `e2e:watch`. Apple Watch, BLE reception, reconnect, friends, timed Public Rides, a peer Ride Hazard on the
 phone map and Privacy Zone suppression are outside this flow.
 
@@ -168,32 +169,11 @@ Both flows join the regular phone suite automatically.
 
 ## Seeded live telemetry
 
-Use the private `e2e-seed` route to put the app into a deterministic connected-board state. It
-creates `E2E Board`, connects it, and starts the native fake telemetry feed. This is useful for
-visual checks and rendering/performance work without manually completing the add-board flow.
-
-The seed requires an E2E build and a Metro server:
-
-```sh
-bun run android:e2e
-```
-
-Run the helper flow to clear app state, open Metro, seed/connect the fake board, and land on the
-live telemetry screen:
-
-```sh
-maestro test e2e/flows/_perf-home.yaml
-```
-
-`_perf-home.yaml` is deliberately private: helper flows start with `_` and are excluded from
-`bun run e2e --all`. Its deep link is:
-
-```text
-vescape://e2e-seed?flow=connect-board
-```
-
-Do not use the deep link alone for perf baselines: it does not clear prior app state or open the
-dev-client Metro server. Use `_perf-home.yaml` first.
+The performance harness starts Virtual Hub and serves the fixture backup. Its private
+`_perf-home.yaml` flow clears app state and opens `vescape://e2e-seed?flow=connect-board`.
+The seed route saves `E2E Board` in native SQLite, and the flow connects it to Virtual Hub.
+The live screen receives telemetry through the native Board Session. The history flow restores
+the fixture backup into native SQLite.
 
 Measure a seeded telemetry screen with the bundled harness:
 
@@ -208,24 +188,21 @@ best-effort per-thread CPU. After manually preparing the same screen, skip setup
 bun run perf --label telemetry --seconds 20 --no-setup
 ```
 
-Future board-session flows should use an E2E native simulation mode instead of mocking JS stores. Native still owns Board Session, BLE/GPS, telemetry, and durable storage. The smoke run below is
-the first step of that: it boots from fixtures and a replay instead of `e2eFake`.
-
 ## Smoke
 
-`bun run smoke` walks the screens a rider actually opens — live telemetry, custom alerts alongside persisted presets,
+`bun run e2e:smoke` walks the screens a rider actually opens — live telemetry, custom alerts alongside persisted presets,
 map modes, Ride History, Profile stats, and the add-board wizard — and asserts on them on Android
 and iOS.
 
 ```sh
-bun run smoke                      # picks a device, builds, runs every flow
-bun run smoke --no-build           # reuse the smoke build already installed
-bun run smoke --flow 03-history    # build and run one flow
-bun run smoke --no-build --flow 02-alerts-speed # speed alerts against an installed smoke build
-bun run smoke --device <serial>    # skip the picker
-bun run smoke --platform ios       # use an iOS simulator
-bun run smoke --build-only --output .expo/smoke/app.apk
-bun run smoke --app .expo/smoke/app.apk --flow 03-history
+bun run e2e:smoke                      # picks a device, builds, runs every flow
+bun run e2e:smoke --no-build           # reuse the smoke build already installed
+bun run e2e:smoke --flow 03-history    # build and run one flow
+bun run e2e:smoke --no-build --flow 02-alerts-speed # speed alerts against an installed smoke build
+bun run e2e:smoke --device <serial>    # skip the picker
+bun run e2e:smoke --platform ios       # use an iOS simulator
+bun run e2e:smoke --build-only --output .expo/smoke/app.apk
+bun run e2e:smoke --app .expo/smoke/app.apk --flow 03-history
 ```
 
 `02-alerts-battery` selects HEV effects, previews its Warning sound, and overrides the matching Radio
@@ -272,12 +249,9 @@ Android keeps the Pixel 6 layout in dp at a lower render resolution for the soft
 Smoke flows use known exit controls and bounded settling waits, then assert the destination;
 continuously animated telemetry does not need to become visually idle before every tap.
 
-It shares its boot with the screenshot capture below — Release build, restored fixture database,
-Debug Recording replayed through the real telemetry pipeline — and that is the whole point.
-`EXPO_PUBLIC_E2E=1` reroutes board and telemetry reads to `e2eFake` (~40 call sites in
-`modules/vescape-core/src/index.ts`), so the flows in `e2e/flows/*.yaml` assert against a fake and
-cannot catch a native regression. A smoke build sets `EXPO_PUBLIC_SMOKE=1` instead: nothing between
-the recorded BLE chunks and the rendered gauge is faked.
+Smoke and screenshot capture use a Release build, a restored SQLite fixture, and a Debug
+Recording replayed through the native telemetry pipeline. Phone E2E uses a development build
+with Virtual Hub and native SQLite. The former `e2eFake` module has been removed.
 
 Simulator boot has two CI-specific requirements. The iOS runner ad-hoc signs the built app with a
 stable simulator application identifier and keychain group; an unsigned app throws OSStatus
@@ -287,10 +261,8 @@ Normal and screenshot builds retain the default GWP-ASan setting. Native sync tr
 flag so switching modes regenerates the manifest. Remove this workaround once the runtime crash
 is resolved; a passing smoke run does not validate GWP-ASan compatibility.
 
-One thing stays faked, and only one. An emulator or a desk-bound phone has no board to advertise, so
-BLE _discovery_ falls back to `e2eFake.scan()` — `FAKE_SCAN` in `modules/vescape-core/src/index.ts`.
-That fake stands in for absent hardware; every other `E2E_ENABLED` branch stands in for absent data,
-which fixtures and replay now supply.
+The Release smoke build sets `EXPO_PUBLIC_SMOKE=1`. Its `05-add-board` flow uses
+`smokeFakeScan` to discover a board and exercises the offline path when the native BLE probe fails.
 
 Smoke replays `replay-thor301-1hz.jsonl`: the same 13-minute ride as `replay-thor301.jsonl`, thinned
 by `scripts/thin-replay-fixture.ts` to one telemetry frame and one heading per second. At the
@@ -386,12 +358,8 @@ zip is copied straight into the simulator container
 (`xcrun simctl get_app_container <udid> <bundle> data` → `Documents/`); Android pushes it to the
 app's external files dir with `adb`.
 
-A screenshot build is a **Release** build with `EXPO_PUBLIC_SCREENSHOTS=1` and `EXPO_PUBLIC_E2E`
-**unset**. That distinction is load-bearing: `EXPO_PUBLIC_E2E=1` reroutes `getBoards`,
-`getLiveState`, `getTelemetryHistory` and friends to `e2eFake`, while `startDebugReplay` always goes
-to native — an E2E build would run a replay session the UI never sees. Screenshot mode uses the real
-native module end to end, and only suppresses developer chrome (`REC`, no-board pill,
-render-rate warning).
+A screenshot build is a **Release** build with `EXPO_PUBLIC_SCREENSHOTS=1`. It uses
+the native module and suppresses developer chrome (REC, no-board pill, render-rate warning).
 
 Data comes from two existing mechanisms, no new native code:
 

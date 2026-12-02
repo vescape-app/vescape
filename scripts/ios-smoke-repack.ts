@@ -66,7 +66,6 @@ function requireFingerprint(value: string | undefined): string {
 async function main() {
   const [command, hash] = process.argv.slice(2)
   const env = fixtureBuildEnv('smoke', DEFAULT_REPLAY)
-  delete process.env.EXPO_PUBLIC_E2E
   delete process.env.EXPO_PUBLIC_SCREENSHOTS
   delete process.env.EXPO_PUBLIC_PREVIEW
   Object.assign(process.env, env)
