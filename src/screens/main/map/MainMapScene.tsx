@@ -4,7 +4,6 @@ import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from '
 
 import { theme } from '@/constants/theme'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
-import type { MainViewState } from '@/screens/main/mainViewState'
 import { InMapLayerHostContext } from '@/components/map/inMapLayer'
 import { MainMapLayers } from '@/screens/main/map/MainMapLayers'
 import { MainMapOverlays } from '@/screens/main/map/MainMapOverlays'
@@ -42,7 +41,6 @@ interface MainMapSceneProps {
   getLiveFollowCamera: () => CameraSnapshot
   historyActive: boolean
   accuracyFix: LayerProps['accuracyFix']
-  mode: MainViewState
   weatherActive: boolean
   legalLimitsActive: boolean
   liveTrailShape: LayerProps['liveTrailShape']
@@ -90,7 +88,6 @@ export function MainMapScene({
   getLiveFollowCamera,
   historyActive,
   accuracyFix,
-  mode,
   weatherActive,
   legalLimitsActive,
   liveTrailShape,
@@ -166,7 +163,6 @@ export function MainMapScene({
             <InMapLayerHostContext value>
               <MainMapLayers
                 historyActive={historyActive}
-                expandSelectedMapPoints={mode === 'map'}
                 isMapy={mapStyle.isMapy}
                 isOneDark={mapStyle.isOneDark}
                 isSatellite={mapStyle.isSatelliteOverlay}
@@ -194,7 +190,6 @@ export function MainMapScene({
                 activeNavigationTarget={activeNavigationTarget}
                 selectedNavigationTarget={selectedNavigationTarget}
                 mapPoints={mapPointProps.points}
-                selectedMapPointId={mapPointProps.selectedId}
                 hiddenMapPointCategories={mapPointProps.hiddenCategories}
                 onToggleMapPointSelection={mapPointProps.onToggleSelection}
                 onSuppressNextMapPress={onSuppressNextMapPress}

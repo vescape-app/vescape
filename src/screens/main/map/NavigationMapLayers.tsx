@@ -1,18 +1,26 @@
 import { LineLayer, ShapeSource } from '@rnmapbox/maps'
-import { WarningIcon } from 'phosphor-react-native'
+import { CircleIcon, WarningIcon } from 'phosphor-react-native'
 import { useMemo } from 'react'
+import { Pressable, StyleSheet, View } from 'react-native'
 import Animated, { withTiming } from 'react-native-reanimated'
 
 import { InMapMarker } from '@/components/map/InMapMarker'
-import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors, useResolvedColor } from '@/hooks/useTheme'
+import { theme, type ThemeColor } from '@/constants/theme'
+import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
+import {
+  NAVIGATION_TARGET_PIN_SIZE,
+  NavigationTargetPin,
+} from '@/modules/map/components/NavigationTargetPin'
 import { MapTargetReticle } from '@/modules/map/components/MapTargetReticle'
-import { MapPin } from '@/modules/map/components/MapPin'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
 import {
   getMapPointKindIcon,
   getPlaceCategoryIcon,
 } from '@/modules/map-points/constants/mapPointIcons'
+import {
+  getMapPointKindColor,
+  getMapPointKindTextColor,
+} from '@/modules/map-points/constants/mapPoints'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { useMapStore } from '@/modules/map/store/mapStore'
 import { navigationPathShape } from '@/modules/map/lib/navigationPath'
@@ -34,14 +42,10 @@ function navigationDots(lineWidth: number): [number, number] {
 }
 
 const PENDING_TARGET_ENTERING_MS = 260
-
-const pendingNavigationTargetEntering = () => {
+const pendingTargetEntering = () => {
   'worklet'
   return {
-    initialValues: {
-      opacity: 0,
-      transform: [{ scale: 1.8 }],
-    },
+    initialValues: { opacity: 0, transform: [{ scale: 1.8 }] },
     animations: {
       opacity: withTiming(1, { duration: PENDING_TARGET_ENTERING_MS }),
       transform: [{ scale: withTiming(1, { duration: PENDING_TARGET_ENTERING_MS }) }],
@@ -49,25 +53,74 @@ const pendingNavigationTargetEntering = () => {
   }
 }
 
-function PendingNavigationTargetPin({
+function TargetMarker({
   coordinate,
+  target,
   color,
+  iconColor,
+  pending = false,
+  failed = false,
+  onPress,
 }: {
   coordinate: [number, number]
-  color: string
+  target: MapSelection | null
+  color: ThemeColor
+  iconColor: ThemeColor
+  pending?: boolean
+  failed?: boolean
+  onPress?: () => void
 }) {
+  const category = target?.type === 'mapPoint' ? target.point.category : null
+  const icon = category
+    ? getMapPointKindIcon(category)
+    : target?.type === 'place'
+      ? getPlaceCategoryIcon(target.category, CircleIcon)
+      : undefined
+  const neutral = useResolvedNeutralColors()
+  const pinColor = useResolvedColor(
+    failed ? theme.status.warning.color : category ? getMapPointKindColor(category) : color,
+  )
+  const pinIconColor = useResolvedColor(
+    failed ? theme.status.warning.text : category ? getMapPointKindTextColor(category) : iconColor,
+  )
+  const marker = pending ? (
+    <MapTargetReticle
+      color={pinColor}
+      fill={theme.alpha(neutral.surfaceDeep, 0.4)}
+      icon={icon === CircleIcon ? undefined : icon}
+      iconColor={pinIconColor}
+    />
+  ) : (
+    <NavigationTargetPin
+      color={pinColor}
+      iconColor={pinIconColor}
+      fill={theme.alpha(neutral.surfaceDeep, 0.6)}
+      icon={failed ? WarningIcon : icon}
+    />
+  )
+
   return (
-    <InMapMarker coordinate={coordinate} animationMs={PENDING_TARGET_ENTERING_MS}>
-      <Animated.View entering={pendingNavigationTargetEntering}>
-        <MapTargetReticle color={color} />
-      </Animated.View>
+    <InMapMarker coordinate={coordinate} animationMs={pending ? PENDING_TARGET_ENTERING_MS : 0}>
+      <View style={pending ? undefined : styles.markerFrame} pointerEvents="box-none">
+        <Animated.View
+          entering={pending ? pendingTargetEntering : undefined}
+          pointerEvents="box-none"
+        >
+          {onPress ? (
+            <Pressable
+              onPress={onPress}
+              accessibilityRole="button"
+              accessibilityLabel={target?.title ?? 'Direction point'}
+            >
+              {marker}
+            </Pressable>
+          ) : (
+            marker
+          )}
+        </Animated.View>
+      </View>
     </InMapMarker>
   )
-}
-
-function getNavigationTargetIcon(target: MapSelection | null) {
-  if (target?.type === 'place') return getPlaceCategoryIcon(target.category)
-  return getMapPointKindIcon('direction')
 }
 
 export function NavigationMapLayers({
@@ -78,6 +131,7 @@ export function NavigationMapLayers({
   directionTextColor,
   routeColor,
   onFocusDirectionPoint,
+  onPressMapPoint,
 }: {
   directionPoint: MainMapLayersProps['directionPoint']
   activeNavigationTarget: MainMapLayersProps['activeNavigationTarget']
@@ -86,6 +140,7 @@ export function NavigationMapLayers({
   directionTextColor: string
   routeColor: string
   onFocusDirectionPoint: MainMapLayersProps['onFocusDirectionPoint']
+  onPressMapPoint?: MainMapLayersProps['onToggleMapPointSelection']
 }) {
   const neutral = useResolvedNeutralColors()
   const navigation = useMapStore((state) => state.navigation)
@@ -114,14 +169,18 @@ export function NavigationMapLayers({
         }
       : null
 
-  const showDirectionPoint = directionPoint != null && activeNavigationTarget?.type !== 'mapPoint'
-  const pinColor = useResolvedColor(navigationFailed ? theme.status.warning.color : directionColor)
-  const pinTextColor = navigationFailed ? theme.status.warning.text : directionTextColor
-  const pinIcon = navigationFailed ? WarningIcon : getNavigationTargetIcon(activeNavigationTarget)
+  const selectedAtDirectionPoint =
+    directionPoint != null &&
+    selectedNavigationTarget?.longitude === directionPoint.longitude &&
+    selectedNavigationTarget.latitude === directionPoint.latitude
+  const mapPointPress = (target: MapSelection | null) =>
+    target?.type === 'mapPoint' && onPressMapPoint
+      ? () => onPressMapPoint(target.point.id)
+      : undefined
 
   return (
     <>
-      {showDirectionPoint && navigationShape && (
+      {directionPoint && navigationShape && (
         <ShapeSource id="center-navigation-source" shape={navigationShape} lineMetrics>
           <LineLayer
             id="center-navigation-casing"
@@ -147,7 +206,7 @@ export function NavigationMapLayers({
           />
         </ShapeSource>
       )}
-      {connector && showDirectionPoint && (
+      {connector && directionPoint && (
         <ShapeSource id="navigation-projection-source" shape={connector}>
           <LineLayer
             id="navigation-projection-line"
@@ -155,25 +214,35 @@ export function NavigationMapLayers({
           />
         </ShapeSource>
       )}
-      {showDirectionPoint && (
-        <MapPin
-          id="center-direction-position"
+      {directionPoint && !selectedAtDirectionPoint && (
+        <TargetMarker
           coordinate={[directionPoint.longitude, directionPoint.latitude]}
-          color={pinColor}
-          icon={pinIcon}
-          iconColor={pinTextColor}
-          selected
-          navigationActive
-          onSelected={onFocusDirectionPoint}
+          target={activeNavigationTarget}
+          color={directionColor}
+          iconColor={directionTextColor}
+          failed={navigationFailed}
+          onPress={
+            activeNavigationTarget?.type === 'mapPoint'
+              ? mapPointPress(activeNavigationTarget)
+              : onFocusDirectionPoint
+          }
         />
       )}
-      {selectedNavigationTarget && selectedNavigationTarget.type !== 'mapPoint' ? (
-        <PendingNavigationTargetPin
-          key={`center-selected-navigation-target-${selectedNavigationTarget.id}`}
+      {selectedNavigationTarget && (
+        <TargetMarker
+          key={selectedNavigationTarget.id}
           coordinate={[selectedNavigationTarget.longitude, selectedNavigationTarget.latitude]}
+          target={selectedNavigationTarget}
           color={directionColor}
+          iconColor={directionTextColor}
+          pending
+          onPress={mapPointPress(selectedNavigationTarget)}
         />
-      ) : null}
+      )}
     </>
   )
 }
+
+const styles = StyleSheet.create({
+  markerFrame: { height: NAVIGATION_TARGET_PIN_SIZE * 2 },
+})
