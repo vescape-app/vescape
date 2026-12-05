@@ -138,9 +138,12 @@ class CoreIntegrationTest {
         val flow = createBoardLinkFlow(context, Handler(Looper.getMainLooper())) {
             events.record("onBoardProbeProgress", it)
         }
+        val repo = AppDataRepository.get(context)
+        runBlocking { repo.updateSetting("autoRecording", true) }
         try {
             val boardId = "core-it-${UUID.randomUUID()}"
-            var mark = events.mark
+            val start = events.mark
+            var mark = start
             val probeId = linkProbe(flow, board, events)
             val linked = events.call<Map<String, Any?>>("the Board Link of ${board.boardId}") { done, fail ->
                 flow.finalize(probeId, boardId, board.boardId, "direct", done, fail)
@@ -149,7 +152,6 @@ class CoreIntegrationTest {
             check(steps.takeLast(3) == listOf("session", "config", "motor-config")) { "Board Link progress was $steps" }
             check(linked["refloatBaseVersion"] == board.refloat) { "Board Link returned $linked" }
             check((linked["vescFirmwareVersion"] as? String)?.contains(board.vesc) == true) { "Board Link returned $linked" }
-            val repo = AppDataRepository.get(context)
             check(
                 runBlocking {
                     repo.getBoardConfigValues(boardId, board.refloat) != null &&
@@ -159,6 +161,17 @@ class CoreIntegrationTest {
             check(session.phase == "idle") { "Board Link left the session ${session.phase}" }
             check(!BoardProbeAutoStartGate.active) { "Board Link left the auto-start gate closed" }
             check(PendingLinkConnect.consume(boardId)) { "Board Link armed no saved-link connect" }
+            check(events.since(start, "recording").none { it["enabled"] == true }) { "Board Link session started recording" }
+            TelemetryRepository.get(context).flushBlocking()
+            runBlocking {
+                repo.upsertBoard(
+                    mapOf("id" to boardId, "name" to board.label, "createdAt" to System.currentTimeMillis(), "link" to linked),
+                    mapOf("presets" to mapOf("speed" to "preset(safe)"), "rules" to emptyList<Any>()),
+                )
+            }
+            check(runBlocking { repo.getBoards() }.any { it["id"] == boardId }) {
+                "The Board saved after its Board Link is not listed"
+            }
 
             mark = events.mark
             val cancelledProbeId = linkProbe(flow, board, events)
@@ -187,6 +200,7 @@ class CoreIntegrationTest {
             check(cancelled.code == "PROBE_CANCELLED") { "Cancelled Board Link failed with ${cancelled.code}" }
             check(session.phase == "idle") { "Cancelled Board Link left the session ${session.phase}" }
             check(!PendingLinkConnect.consume(boardId)) { "Cancelled Board Link armed a connect" }
+            check(events.since(start, "recording").none { it["enabled"] == true }) { "Board Link session started recording" }
         } finally {
             CoreForegroundService.freshConfigPersisted = null
             CoreForegroundService.linkSessionEnded = null

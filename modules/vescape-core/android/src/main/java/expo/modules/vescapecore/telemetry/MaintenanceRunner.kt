@@ -191,10 +191,9 @@ internal object MaintenanceRunner {
       throw cancelled
     } catch (error: Throwable) {
       Log.e(TAG, "Maintenance Job ${job.id} failed", error)
-      Sentry.withScope { sentryScope ->
+      Sentry.captureException(error) { sentryScope ->
         sentryScope.setTag("maintenance.job", job.id)
         sentryScope.setExtra("maintenance.fingerprint", fingerprint)
-        Sentry.captureException(error)
       }
       next = states.getValue(job.id).copy(
         status = MaintenanceJobStatus.FAILED,

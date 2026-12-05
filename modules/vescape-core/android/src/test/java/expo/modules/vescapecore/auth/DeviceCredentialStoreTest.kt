@@ -1,11 +1,15 @@
 package expo.modules.vescapecore.auth
 
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.security.ProviderException
+import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 
 class DeviceCredentialStoreTest {
   private class MemoryPersistence(
@@ -23,17 +27,104 @@ class DeviceCredentialStoreTest {
   }
 
   private val codec = CredentialCodec { value, _ -> value }
+  private val silentReport: (String, String, Throwable) -> Unit = { _, _, _ -> }
   private val old = DeviceCredential("https://old.example", "old-token", "old-account", null)
 
   @Test fun `missing credential is quiet`() {
-    assertNull(DeviceCredentialStore(MemoryPersistence(), codec).read())
+    assertNull(DeviceCredentialStore(MemoryPersistence(), codec, silentReport).read())
   }
 
-  @Test fun `malformed credential preserves stored bytes`() {
-    val persistence = MemoryPersistence("not-json", DeviceCredentialState.READY.slug)
-    assertThrows(Exception::class.java) { DeviceCredentialStore(persistence, codec).read() }
-    assertEquals("not-json", persistence.encoded)
+  @Test fun `malformed json credential self-heals to unavailable and notifies listeners`() {
+    val reported = mutableListOf<String>()
+    var notified = 0
+    val remove = DeviceCredentialStore.addChangeListener { notified += 1 }
+    try {
+      val persistence = MemoryPersistence("not-json", DeviceCredentialState.READY.slug)
+      val store = DeviceCredentialStore(persistence, codec) { op, _, _ -> reported += op }
+
+      assertNull(store.read())
+      assertNull(persistence.encoded)
+      assertEquals(DeviceCredentialState.UNAVAILABLE.slug, persistence.storedState)
+      assertEquals(listOf("device_credential_discard"), reported)
+      assertEquals(1, notified)
+    } finally {
+      remove()
+    }
+  }
+
+  @Test fun `bad padding and bad gcm tag clear stored credential to unavailable`() {
+    for (error in listOf(AEADBadTagException("tag mismatch"), BadPaddingException("corrupt"), KeyPermanentlyInvalidatedException())) {
+      val reported = mutableListOf<String>()
+      val persistence = MemoryPersistence("ciphertext", DeviceCredentialState.READY.slug)
+      val failingCodec = CredentialCodec { _, encrypt ->
+        if (!encrypt) throw error else "enc"
+      }
+      val store = DeviceCredentialStore(persistence, failingCodec) { op, _, _ -> reported += op }
+
+      assertNull(store.read())
+      assertNull(persistence.encoded)
+      assertEquals(DeviceCredentialState.UNAVAILABLE.slug, persistence.storedState)
+      assertEquals(listOf("device_credential_discard"), reported)
+    }
+  }
+
+  @Test fun `permanent failure reached through updateExpiry self-heals and notifies listeners`() {
+    val reported = mutableListOf<String>()
+    var notified = 0
+    val remove = DeviceCredentialStore.addChangeListener { notified += 1 }
+    try {
+      val persistence = MemoryPersistence("not-json", DeviceCredentialState.READY.slug)
+      val store = DeviceCredentialStore(persistence, codec) { op, _, _ -> reported += op }
+
+      store.updateExpiry("2030-01-01T00:00:00Z")
+      assertNull(persistence.encoded)
+      assertEquals(DeviceCredentialState.UNAVAILABLE.slug, persistence.storedState)
+      assertEquals(listOf("device_credential_discard"), reported)
+      assertEquals(1, notified)
+    } finally {
+      remove()
+    }
+  }
+
+  @Test fun `transient keystore failure throws on read and preserves bytes while readOrNull returns null`() {
+    val reported = mutableListOf<String>()
+    val persistence = MemoryPersistence("ciphertext", DeviceCredentialState.READY.slug)
+    val transientCodec = CredentialCodec { _, encrypt ->
+      if (!encrypt) throw ProviderException("keystore busy") else "enc"
+    }
+    val store = DeviceCredentialStore(persistence, transientCodec) { op, _, _ -> reported += op }
+
+    assertThrows(ProviderException::class.java) { store.read() }
+    assertEquals("ciphertext", persistence.encoded)
     assertEquals(DeviceCredentialState.READY.slug, persistence.storedState)
+    assertNull(store.readOrNull("rider_stats_credential_read", "monthly_stats"))
+    assertEquals("ciphertext", persistence.encoded)
+    assertEquals(listOf("rider_stats_credential_read"), reported)
+  }
+
+  @Test fun `failed clear during permanent read failure still returns null`() {
+    val reported = mutableListOf<String>()
+    val persistence = MemoryPersistence("not-json", DeviceCredentialState.READY.slug).apply {
+      failuresRemaining = 1
+    }
+    val store = DeviceCredentialStore(persistence, codec) { op, _, _ -> reported += op }
+
+    assertNull(store.read())
+    assertEquals(listOf("device_credential_discard", "device_credential_clear"), reported)
+  }
+
+  @Test fun `throwing change listener does not break write or other listeners`() {
+    var secondCalled = 0
+    val removeFirst = DeviceCredentialStore.addChangeListener { throw IllegalStateException("boom") }
+    val removeSecond = DeviceCredentialStore.addChangeListener { secondCalled += 1 }
+    try {
+      val store = DeviceCredentialStore(MemoryPersistence(), codec, silentReport)
+      store.write(old)
+      assertEquals(1, secondCalled)
+    } finally {
+      removeFirst()
+      removeSecond()
+    }
   }
 
   @Test fun `failed write restores the previous credential and state`() {

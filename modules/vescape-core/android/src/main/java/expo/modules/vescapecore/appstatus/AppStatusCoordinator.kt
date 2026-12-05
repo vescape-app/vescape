@@ -51,13 +51,7 @@ class AppStatusCoordinator internal constructor(
   private val baseUrl: String,
   private val transport: AppStatusTransport,
   private val credentialStore: DeviceCredentialStore? = null,
-  private val deviceTokenProvider: () -> String? = {
-    try { credentialStore?.read()?.token }
-    catch (error: Exception) {
-      UnexpectedNativeError.report("device_credential_read", "secure_store_read", error)
-      null
-    }
-  },
+  private val deviceTokenProvider: () -> String? = { credentialStore?.readOrNull()?.token },
 ) : OnlineCapability {
   @get:AnyThread
   @Volatile

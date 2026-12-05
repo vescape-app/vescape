@@ -64,6 +64,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
           {wizard.name || ' '}
         </Text>
         <TextInput
+          allowFontScaling={false}
           ref={nameInputRef}
           value={wizard.name}
           onChangeText={wizard.setName}

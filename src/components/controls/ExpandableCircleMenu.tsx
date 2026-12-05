@@ -279,6 +279,7 @@ function CircleMenuOptionButton({
           {icon}
         </View>
         <Animated.Text
+          allowFontScaling={false}
           numberOfLines={1}
           style={[
             styles.selectedLabel,

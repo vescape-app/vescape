@@ -215,8 +215,17 @@ internal class CoreSession private constructor(
     val phase: String? get() = board["phase"] as? String
     val recordingEnabled: Boolean get() = (liveState["recording"] as Map<*, *>)["enabled"] == true
     private var recordedPhase: String? = null
+    private var recordedRecording = false
 
-    private fun recordPhase() {
+    fun recordRecording() {
+        val enabled = recordingEnabled
+        if (enabled == recordedRecording) return
+        recordedRecording = enabled
+        events.record("recording", mapOf("enabled" to enabled))
+    }
+
+    private fun recordLiveState() {
+        recordRecording()
         val current = phase
         if (current == recordedPhase) return events.wake()
         recordedPhase = current
@@ -287,10 +296,15 @@ internal class CoreSession private constructor(
         @MainThread
         fun start(): CoreSession {
             val events = SessionEvents()
-            CoreForegroundService.emitEvent = events::record
+            var started: CoreSession? = null
+            CoreForegroundService.emitEvent = { name, body ->
+                events.record(name, body)
+                started?.recordRecording()
+            }
             val serviceController = Robolectric.buildService(CoreForegroundService::class.java).create()
             return CoreSession(serviceController, events).also { session ->
-                CoreForegroundService.liveStateChanged = session::recordPhase
+                started = session
+                CoreForegroundService.liveStateChanged = session::recordLiveState
             }
         }
     }

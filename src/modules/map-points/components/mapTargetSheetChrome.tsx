@@ -209,6 +209,7 @@ export function MapTargetEditHeader({
 
   return (
     <TextInput
+      allowFontScaling={false}
       value={name}
       onChangeText={onChangeName}
       placeholder={getMapPointKindLabel(point.category)}

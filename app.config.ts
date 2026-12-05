@@ -66,7 +66,7 @@ const config: ExpoConfig = {
         theme: './clerk-theme.json',
       },
     ],
-    'expo-secure-store',
+    ['expo-secure-store', { configureAndroidBackup: false }],
     [
       '@sentry/react-native/expo',
       {

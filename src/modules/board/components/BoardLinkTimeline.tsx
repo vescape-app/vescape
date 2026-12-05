@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import {
@@ -110,7 +110,6 @@ interface Props {
   deviceLabel: string
   hideHeader?: boolean
   bleId?: string | null
-  actions?: ReactNode
   failureNote?: string
   onActiveStepIndexChange?: (index: number) => void
   testIDPrefix: string
@@ -125,7 +124,6 @@ export function BoardLinkTimeline({
   deviceLabel,
   hideHeader,
   bleId,
-  actions,
   failureNote,
   onActiveStepIndexChange,
   testIDPrefix,
@@ -156,8 +154,6 @@ export function BoardLinkTimeline({
       {phase === 'failed' && failureNote ? (
         <Text style={styles.failureNote}>{failureNote}</Text>
       ) : null}
-
-      {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>
   )
 }
@@ -472,8 +468,5 @@ const styles = StyleSheet.create({
     color: theme.neutral.textMuted,
     fontSize: 13,
     fontWeight: '600',
-  },
-  actions: {
-    gap: 10,
   },
 })

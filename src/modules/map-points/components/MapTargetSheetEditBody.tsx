@@ -93,6 +93,7 @@ export function MapTargetEditBody({
         >
           <View style={styles.draftFields}>
             <TextInput
+              allowFontScaling={false}
               value={description}
               onChangeText={setDescription}
               placeholder="Description"

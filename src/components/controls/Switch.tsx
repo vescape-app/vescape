@@ -212,10 +212,16 @@ export function Switch({
         {...(testID ? { testID } : {})}
       >
         <Animated.View style={[styles.track, disabled ? styles.trackDisabled : null, trackStyle]}>
-          <Animated.Text style={[styles.caption, styles.captionOn, onCaptionStyle]}>
+          <Animated.Text
+            allowFontScaling={false}
+            style={[styles.caption, styles.captionOn, onCaptionStyle]}
+          >
             ON
           </Animated.Text>
-          <Animated.Text style={[styles.caption, styles.captionOff, offCaptionStyle]}>
+          <Animated.Text
+            allowFontScaling={false}
+            style={[styles.caption, styles.captionOff, offCaptionStyle]}
+          >
             OFF
           </Animated.Text>
           <Animated.View style={[styles.thumb, thumbStyle]}>

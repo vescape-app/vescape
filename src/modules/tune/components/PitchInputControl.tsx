@@ -68,9 +68,15 @@ export function PitchInputControl({ angleDegrees, active }: PitchInputControlPro
         </View>
       </GestureDetector>
       <View style={styles.labels}>
-        <Text style={styles.edgeLabel}>Tail</Text>
-        <Text style={styles.hint}>Hold to add pitch rate · release to recover</Text>
-        <Text style={styles.edgeLabel}>Nose</Text>
+        <Text allowFontScaling={false} style={styles.edgeLabel}>
+          Tail
+        </Text>
+        <Text allowFontScaling={false} style={styles.hint}>
+          Hold to add pitch rate · release to recover
+        </Text>
+        <Text allowFontScaling={false} style={styles.edgeLabel}>
+          Nose
+        </Text>
       </View>
     </View>
   )

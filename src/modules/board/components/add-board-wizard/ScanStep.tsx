@@ -47,62 +47,64 @@ function LinkStep({ wizard, onLinkActiveStepIndexChange, scrollRef }: Props) {
   const link = useBoardLink(wizard.bleId || null, wizard.boardId)
 
   return (
-    <ScrollView
-      ref={scrollRef}
-      style={styles.scroll}
-      contentContainerStyle={styles.step}
-      keyboardShouldPersistTaps="handled"
-    >
-      <BoardLinkTimeline
-        phase={link.phase}
-        progress={link.progress}
-        candidates={link.candidates}
-        selected={link.selected}
-        onSelect={link.select}
-        deviceLabel={wizard.bleName || wizard.bleId}
-        bleId={wizard.bleId}
-        testIDPrefix="add-board-link"
-        onActiveStepIndexChange={onLinkActiveStepIndexChange}
-        actions={
-          link.phase === 'picking' ? (
+    <View style={styles.scroll}>
+      <ScrollView
+        ref={scrollRef}
+        style={styles.scroll}
+        contentContainerStyle={styles.step}
+        keyboardShouldPersistTaps="handled"
+      >
+        <BoardLinkTimeline
+          phase={link.phase}
+          progress={link.progress}
+          candidates={link.candidates}
+          selected={link.selected}
+          onSelect={link.select}
+          deviceLabel={wizard.bleName || wizard.bleId}
+          bleId={wizard.bleId}
+          testIDPrefix="add-board-link"
+          onActiveStepIndexChange={onLinkActiveStepIndexChange}
+        />
+      </ScrollView>
+      <View style={styles.footer}>
+        {link.phase === 'failed' ? (
+          <>
             <Button
-              label="Save link"
+              label="Retry"
               variant="tune"
-              icon={CheckCircleIcon}
-              disabled={link.selectedLink == null || link.isFinalizing}
-              loading={link.isFinalizing}
-              onPress={() => {
-                if (link.selectedLink) wizard.onDeviceProbed(link.selectedLink)
-              }}
-              testID="add-board-link-save"
+              icon={WifiHighIcon}
+              onPress={link.retry}
+              testID="add-board-link-retry"
             />
-          ) : link.phase === 'failed' ? (
-            <>
-              <Button
-                label="Retry"
-                variant="tune"
-                icon={WifiHighIcon}
-                onPress={link.retry}
-                testID="add-board-link-retry"
-              />
-              <Button
-                label="Choose another device"
-                variant="secondary"
-                icon={BluetoothIcon}
-                onPress={wizard.clearDevice}
-                testID="add-board-link-choose-another"
-              />
-              <Button
-                label="Create offline"
-                variant="secondary"
-                onPress={wizard.continueOffline}
-                testID="add-board-link-offline"
-              />
-            </>
-          ) : null
-        }
-      />
-    </ScrollView>
+            <Button
+              label="Choose another device"
+              variant="secondary"
+              icon={BluetoothIcon}
+              onPress={wizard.clearDevice}
+              testID="add-board-link-choose-another"
+            />
+            <Button
+              label="Create offline"
+              variant="secondary"
+              onPress={wizard.continueOffline}
+              testID="add-board-link-offline"
+            />
+          </>
+        ) : (
+          <Button
+            label="Continue"
+            variant="tune"
+            icon={CheckCircleIcon}
+            disabled={link.phase !== 'picking' || link.selectedLink == null || link.isFinalizing}
+            loading={link.isFinalizing}
+            onPress={() => {
+              if (link.selectedLink) wizard.onDeviceProbed(link.selectedLink)
+            }}
+            testID="add-board-link-save"
+          />
+        )}
+      </View>
+    </View>
   )
 }
 
@@ -265,6 +267,10 @@ const styles = StyleSheet.create({
   step: {
     flexGrow: 1,
     gap: 14,
+  },
+  footer: {
+    gap: 10,
+    paddingTop: 12,
   },
   header: {
     flexDirection: 'row',

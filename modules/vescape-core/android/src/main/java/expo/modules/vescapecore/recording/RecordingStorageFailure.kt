@@ -88,13 +88,11 @@ internal object RecordingStorageFailure {
     private val reportExecutor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "vescape-storage-report").apply { isDaemon = true } }
     private var startupChecked = false
     private val reporter = NativeFailureReporter { report ->
-        Sentry.withScope { scope ->
-            scope.level = SentryLevel.ERROR
+        Sentry.captureMessage("Local persistence operation failed", SentryLevel.ERROR) { scope ->
             scope.fingerprint = listOf("persistence", report.category, report.operation)
             scope.setTag("persistence.operation", report.operation)
             scope.setTag("persistence.category", report.category)
             scope.setExtra("persistence.error_type", report.errorType)
-            Sentry.captureMessage("Local persistence operation failed")
         }
     }
 

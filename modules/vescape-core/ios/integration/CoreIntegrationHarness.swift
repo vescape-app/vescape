@@ -190,8 +190,14 @@ final class CoreSession {
   let events = SessionEvents()
 
   init() {
-    controller.emit = { [events] name, body in events.record(name, body) }
-    controller.onStateChanged = { [weak self] in self?.recordPhase() }
+    controller.emit = { [weak self, events] name, body in
+      events.record(name, body)
+      self?.recordRecording()
+    }
+    controller.onStateChanged = { [weak self] in
+      self?.recordRecording()
+      self?.recordPhase()
+    }
     BoardConfigStore.onNoticeChanged = { [events] notice in
       events.record("onBoardConfigChangeNotice", ["notice": notice?.toMap()])
     }
@@ -201,6 +207,14 @@ final class CoreSession {
 
   var phase: BoardPhase { controller.phase }
   private var recordedPhase: BoardPhase?
+  private var recordedRecording = false
+
+  private func recordRecording() {
+    let enabled = controller.telemetryRecordingEnabled()
+    guard enabled != recordedRecording else { return }
+    recordedRecording = enabled
+    events.record("recording", ["enabled": enabled])
+  }
 
   private func recordPhase() {
     let current = controller.phase

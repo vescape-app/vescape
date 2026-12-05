@@ -22,7 +22,10 @@ trace IDs, or dashboard exports in this repository, issues, logs, screenshots, o
 
 The integration is owned by these durable files:
 
-- `app.config.ts` enables the Clerk and SecureStore Expo plugins.
+- `app.config.ts` enables the Clerk and SecureStore Expo plugins (`configureAndroidBackup: false` on
+  `expo-secure-store`, because `modules/vescape-core/android` owns `vescape_backup_rules.xml` and
+  `vescape_data_extraction_rules.xml` to exclude both `SecureStore` and `vescape_device_auth.xml`
+  from Android Auto Backup and device transfer).
 - `src/app/_layout.tsx` creates `ClerkProvider` with the publishable key and Clerk token cache.
 - `src/modules/profile/screens/ClerkAuthScreen.tsx` renders the native `AuthView`.
 - `src/modules/profile/screens/ClerkAccountScreen.tsx` owns sign-out and account deletion teardown.
@@ -82,6 +85,13 @@ request. Provisioning resumes when Clerk reports signed out. A failed Device Tok
 routes the account pill to the account screen, so Online-Blocked builds keep Sign out and Delete
 account reachable.
 `DELETE /api/account` is exempt from Online Block so outdated builds can still delete accounts.
+
+The account screen shows the account whenever the Device Token is ready or Clerk is signed in
+(`src/modules/profile/lib/accountScreen.ts`). The two can disagree: a Clerk session can end without
+a sign-out while the Device Token stays ready. Rider Profile edits and Sign out need only the Device
+Token, so they stay available. Account deletion needs a Clerk token, so without a Clerk session the
+screen offers sign-in instead. With neither, it shows a signed-out state with Sign in. The screen
+never navigates away on its own; it leaves only after a sign-out or deletion the rider started there.
 Deleting a Vescape Account never touches local phone data.
 
 Do not fix Clerk integration in generated `android/` or `ios/` folders. Plugin or dependency changes

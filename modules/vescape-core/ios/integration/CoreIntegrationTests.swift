@@ -99,6 +99,7 @@ final class CoreIntegrationTests: XCTestCase {
   }
 
   private static func link(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
+    try AppDataRepository.shared.updateSetting("autoRecording", rawValue: true)
     let session = CoreSession()
     defer { session.stop() }
     let events = session.events
@@ -106,7 +107,8 @@ final class CoreIntegrationTests: XCTestCase {
       events.record("onBoardProbeProgress", $0)
     }
     let boardId = "core-it-\(UUID().uuidString.lowercased())"
-    var mark = events.mark
+    let start = events.mark
+    var mark = start
     let probeId = try await linkProbe(flow, board, events)
     let linked: [String: Any?] = try await events.call("the Board Link of \(board.boardId)") { done, fail in
       flow.finalize(
@@ -132,6 +134,19 @@ final class CoreIntegrationTests: XCTestCase {
     try TestFailure.check(session.phase == .idle, "Board Link left the session \(session.phase)")
     try TestFailure.check(!BoardProbeAutoStartGate.active, "Board Link left the auto-start gate closed")
     try TestFailure.check(PendingLinkConnect.consume(boardId: boardId), "Board Link armed no saved-link connect")
+    try TestFailure.check(
+      !events.since(start, "recording").contains { ($0["enabled"] ?? nil) as? Bool == true },
+      "Board Link session started recording"
+    )
+    TelemetryRepository.shared.flushBlocking()
+    try AppDataRepository.shared.upsertBoard(
+      ["id": boardId, "name": board.label, "createdAt": CoreIntegration.nowMs(), "link": linked] as [String: Any?],
+      initialAlerts: ["presets": ["speed": "preset(safe)"], "rules": [] as [Any]]
+    )
+    try TestFailure.check(
+      try AppDataRepository.shared.getBoards().contains { ($0["id"] ?? nil) as? String == boardId },
+      "The Board saved after its Board Link is not listed"
+    )
 
     mark = events.mark
     let cancelledProbeId = try await linkProbe(flow, board, events)
@@ -151,6 +166,10 @@ final class CoreIntegrationTests: XCTestCase {
     try TestFailure.check(cancelled.code == "PROBE_CANCELLED", "Cancelled Board Link failed with \(cancelled.code)")
     try TestFailure.check(session.phase == .idle, "Cancelled Board Link left the session \(session.phase)")
     try TestFailure.check(!PendingLinkConnect.consume(boardId: boardId), "Cancelled Board Link armed a connect")
+    try TestFailure.check(
+      !events.since(start, "recording").contains { ($0["enabled"] ?? nil) as? Bool == true },
+      "Board Link session started recording"
+    )
   }
 
   private static func linkProbe(_ flow: BoardLinkFlow, _ board: CoreIntegrationCase, _ events: SessionEvents) async throws -> String {

@@ -48,6 +48,8 @@ import expo.modules.vescapecore.watch.WatchLightsSwitch
 import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
+import io.sentry.Sentry
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -149,7 +151,12 @@ class CoreForegroundService : Service() {
          * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `appVisible`
          */
         internal var appVisible = false
-        internal val appDataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val appDataExceptionHandler = CoroutineExceptionHandler { _, error ->
+            Sentry.captureException(error) { scope ->
+                scope.setTag("native.operation", "app_data_coroutine")
+            }
+        }
+        internal val appDataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO + appDataExceptionHandler)
 
         @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
         internal val configPersistenceDispatcher = Dispatchers.IO.limitedParallelism(1)
