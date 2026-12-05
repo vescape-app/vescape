@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { router } from 'expo-router'
 import { useShallow } from 'zustand/react/shallow'
 import type { BatteryConfig, BoardLink } from 'vescape-core'
@@ -22,6 +22,8 @@ import {
   parseVoltage,
 } from '@/modules/board/lib/boardSetup'
 import { useBoardStore } from '@/modules/board/store/boardStore'
+import { reportUnexpectedError } from '@/config/sentry'
+import { errorMessage } from '@/helpers/error'
 import { generateId } from '@/helpers/id'
 import { DEFAULT_RAIL_COLOR_ID, type RailColorId } from '@/modules/board/lib/railColor'
 import type { RailId } from '@/modules/board/lib/railPresets'
@@ -69,6 +71,8 @@ interface AddBoardWizardState {
   hasBatteryConfig: boolean
   batteryConfig: DerivedBatteryConfig | null
   canSave: boolean
+  saving: boolean
+  saveError: string | null
 }
 
 interface AddBoardWizardActions {
@@ -126,6 +130,9 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   const [manualMaxVoltage, setManualMaxVoltage] = useState('84')
   const [topSpeedKmh, setTopSpeedKmh] = useState(DEFAULT_BOARD_TOP_SPEED_KMH)
   const [alertSetup, setAlertSetup] = useState<DraftAlertSetupBag>(DEFAULT_DRAFT_ALERT_SETUP)
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const setMetricAlertSetup = (metric: AlertPresetMetric, setup: DraftAlertSetup) =>
     setAlertSetup((prev) => ({ ...prev, [metric]: setup }))
@@ -190,7 +197,10 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   )
 
   const next = () => setStep((s) => Math.min(s + 1, steps.length - 1))
-  const back = () => setStep((s) => Math.max(s - 1, 0))
+  const back = () => {
+    setSaveError(null)
+    setStep((s) => Math.max(s - 1, 0))
+  }
 
   const selectDevice = (id: string, deviceName: string) => {
     setBleId(id)
@@ -219,7 +229,22 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   }
 
   const save = async () => {
-    if (!canSave) return
+    if (!canSave || savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await persistBoard()
+    } catch (error) {
+      reportUnexpectedError(error, 'add_board_save')
+      setSaveError(errorMessage(error, 'The board could not be saved. Please try again.'))
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
+  const persistBoard = async () => {
     const batteryConfig = buildBatteryConfig(
       batteryMode,
       cellPresetId,
@@ -281,6 +306,8 @@ export function useAddBoardWizard(): UseAddBoardWizard {
     hasBatteryConfig,
     batteryConfig: draftBatteryConfig,
     canSave,
+    saving,
+    saveError,
     setStep,
     next,
     back,

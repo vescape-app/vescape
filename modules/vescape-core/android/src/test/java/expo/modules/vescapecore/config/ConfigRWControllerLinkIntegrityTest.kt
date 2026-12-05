@@ -26,7 +26,6 @@ class ConfigRWControllerLinkIntegrityTest {
         transport = BoardTransport.Direct,
         pollIntervalMs = 1000,
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
     )
 
     private fun controller() = ConfigRWController(

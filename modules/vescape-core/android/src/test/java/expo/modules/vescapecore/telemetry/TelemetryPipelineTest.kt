@@ -18,7 +18,6 @@ class TelemetryPipelineTest {
         transport = null,
         pollIntervalMs = 100L,
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
         autoReconnect = true,
     )
 

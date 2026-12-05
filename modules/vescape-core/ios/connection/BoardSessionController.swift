@@ -22,6 +22,7 @@ internal struct BoardConnectConfig {
   let liveHistoryLimitMinutes: Int
   var recordingEnabled = false
   var replay: ReplaySpec?
+  var boardProbe = false
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/SessionConfigBuilder.kt `buildSessionConfig`
   static func resolve(
@@ -1163,7 +1164,8 @@ internal final class BoardSessionController: VescGattListener {
       pollIntervalMs: current.pollIntervalMs,
       batteryConfig: AppDataRepository.normalizeBatteryConfig(board["batteryConfig"] ?? nil),
       liveHistoryLimitMinutes: current.liveHistoryLimitMinutes,
-      recordingEnabled: current.recordingEnabled
+      recordingEnabled: current.recordingEnabled,
+      boardProbe: current.boardProbe
     )
     config = updated
     recordingCoordinator.updateBoardSessionConfig(updated)
@@ -1198,7 +1200,8 @@ internal final class BoardSessionController: VescGattListener {
       pollIntervalMs: hz > 0 ? 1000 / hz : 0,
       batteryConfig: current.batteryConfig,
       liveHistoryLimitMinutes: liveHistoryLimit,
-      recordingEnabled: current.recordingEnabled
+      recordingEnabled: current.recordingEnabled,
+      boardProbe: current.boardProbe
     )
     let warningsWereEnabled = boardWarningsEnabled
     let collectionWasEnabled = VescFaultCoordinator.shared.collectionEnabled

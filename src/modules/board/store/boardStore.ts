@@ -102,11 +102,14 @@ export const useBoardStore = create<BoardState & BoardActions>((set, get) => ({
       link: link ?? null,
     }
     await upsertBoard(board, alerts)
+    const boards = await getBoards()
+    const saved = boards.find((b) => b.id === board.id)
+    if (!saved) throw new Error('The board could not be saved. Please try again.')
     set((state) => ({
-      boards: [...state.boards, board],
-      activeBoardId: state.activeBoardId ?? board.id,
+      boards: mergeBoards(state.boards, boards),
+      activeBoardId: state.activeBoardId ?? saved.id,
     }))
-    return board
+    return saved
   },
 
   async updateBoard(board) {

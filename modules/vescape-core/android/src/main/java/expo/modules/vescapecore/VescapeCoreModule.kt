@@ -2216,7 +2216,7 @@ class VescapeCoreModule : Module() {
         refloatBaseVersion = baseVersion,
         pollIntervalMs = 100,
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
+        boardProbe = true,
         autoReconnect = false,
       ),
       onSuccess = { connected.complete(Unit) },
