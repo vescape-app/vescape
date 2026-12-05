@@ -75,6 +75,27 @@ server's `INTERNAL_API_KEY`.
 Every production promotion goes to 100% at once. Staged rollout — percentages, halt, resume,
 advance — was removed deliberately; the only production operations are `promote` and `status`.
 
+## Android signing
+
+Play App Signing is on: Google holds the app signing key and re-signs every install, so the key
+CI uses is only the **upload key**. Replacing the upload key never affects installed apps, updates,
+Clerk (it trusts the app signing key and the debug keystore), or the Wear Data Layer pairing.
+
+- **Where the key lives** — the Bitwarden secure note "Vescape Android upload keystore" is the only
+  durable copy: keystore as base64, password, alias, SHA-256, and restore steps. GitHub secrets are
+  write-only and cannot serve as a backup.
+- **Secrets** — `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`
+  (same value, PKCS12), `ANDROID_KEY_ALIAS`. Set them from files or stdin
+  (`gh secret set NAME < file`), never as command arguments.
+- **Secrets never go on a command line** — the repository and its Actions logs are public, and
+  GitHub masks only the exact secret string, so a shell-escaped copy (`\!`) prints in clear.
+  `release-android.yml` hands signing values to Gradle as `ORG_GRADLE_PROJECT_*` environment
+  variables, and the `build_internal` lane passes only version numbers as `-P` properties.
+- **Lost or exposed upload key** — Play Console → App integrity → App signing → **Request reset**,
+  with the new key's `.pem` certificate (`keytool -export -rfc`). Only the account owner can request
+  it. The old key keeps working until the new one becomes valid at the time Play shows, then stops;
+  switch the four secrets right after that time and avoid Android releases in between.
+
 ## iOS signing
 
 `fastlane ios release` signs on CI with `match` in read-only mode (`CI=true`): certificates and

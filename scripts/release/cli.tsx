@@ -90,6 +90,7 @@ const versionBumps: ReadonlyArray<{ bump: VersionBump; label: string }> = [
 ]
 
 const sleep = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+const MAX_CONSECUTIVE_POLL_FAILURES = 6
 
 const CONFIRM_INDEX = 0
 
@@ -428,15 +429,22 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
     setWorkflowJobs(await getWorkflowJobs(repo, workflowRun.id))
     setClock(Date.now())
     goto('running')
+    let consecutivePollFailures = 0
     while (workflowRun.status !== 'completed') {
       await sleep(10_000)
-      const [nextRun, jobs] = await Promise.all([
-        getWorkflowRun(repo, workflowRun.id),
-        getWorkflowJobs(repo, workflowRun.id),
-      ])
-      workflowRun = nextRun
-      setWatchedRun(nextRun)
-      setWorkflowJobs(jobs)
+      try {
+        const [nextRun, jobs] = await Promise.all([
+          getWorkflowRun(repo, workflowRun.id),
+          getWorkflowJobs(repo, workflowRun.id),
+        ])
+        consecutivePollFailures = 0
+        workflowRun = nextRun
+        setWatchedRun(nextRun)
+        setWorkflowJobs(jobs)
+      } catch (caught) {
+        consecutivePollFailures += 1
+        if (consecutivePollFailures >= MAX_CONSECUTIVE_POLL_FAILURES) throw caught
+      }
     }
     if (workflowRun.conclusion !== 'success') setRetryRunId(workflowRun.id)
     return workflowRun

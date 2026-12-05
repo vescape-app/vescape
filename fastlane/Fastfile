@@ -8,7 +8,7 @@ def require_release_env(*names)
   UI.user_error!("Missing Android release env: #{missing.join(", ")}") unless missing.empty?
 end
 
-def signing_properties
+def gradle_properties
   require_release_env(
     "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_STORE_FILE",
     "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_STORE_PASSWORD",
@@ -167,7 +167,7 @@ end
 platform :android do
   desc "Build the signed phone and Wear AABs once"
   lane :build_internal do
-    properties = signing_properties
+    properties = gradle_properties
     gradle(project_dir: "android", task: ":app:bundleRelease", properties: properties)
     gradle(project_dir: "android", task: ":wearos:bundleRelease", properties: properties)
   end
