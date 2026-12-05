@@ -274,6 +274,9 @@ class CoreIntegrationTest {
         val context = session.context
         runBlocking { AppDataRepository.get(context).updateSetting("autoRecording", true) }
         val appBoardId = CoreIntegration.pair(context, board.label, board.boardId, session.events)
+        session.connect(CoreIntegration.connectConfig(context, appBoardId).copy(boardProbe = true))
+        check(!session.recordingEnabled) { "Board Probe session started recording" }
+        session.disconnect()
         session.connect(CoreIntegration.connectConfig(context, appBoardId))
         check(session.recordingEnabled) { "Auto-recording did not start" }
         val mark = session.events.mark

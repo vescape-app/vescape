@@ -41,7 +41,6 @@ class SessionRecorderTest {
         transport = BoardTransport.Can(10),
         pollIntervalMs = 100L,
         recordingEnabled = true,
-        telemetryRecordingEnabled = false,
     )
 
     @Test

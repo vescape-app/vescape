@@ -195,7 +195,7 @@ internal final class RecordingCoordinator {
   }
 
   private func enableTelemetryRecording(config: BoardConnectConfig, emitConnectedMarker: Bool = true) {
-    guard RecordingStorageFailure.value() == nil, privacyZonesReady,
+    guard !config.boardProbe, RecordingStorageFailure.value() == nil, privacyZonesReady,
       let settings = readSettings(operation: "recording_settings_read") else { return }
     store.applySettings(settings)
     if !enabled {

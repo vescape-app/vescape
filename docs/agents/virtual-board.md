@@ -356,7 +356,7 @@ config.
 | `lifecycle` | reconnect after a dropped link and a power cycle; switching boards, 4409 takeover and 4404 removal end cleanly     |
 | `telemetry` | speed, duty, pitch, voltage, peaks, trip distance, and a Refloat fault opening and clearing                        |
 | `config`    | config read, write and read-back, stale schema, unapplied write, bad signature, external change notice, revert     |
-| `recording` | auto-recording persists one ride with stats and telemetry chunks                                                   |
+| `recording` | a Board Probe session never records; auto-recording persists one ride with stats and telemetry chunks              |
 | `alerts`    | a speed alert fires, re-arms and fires again; a cell spread Board Warning fires and clears after a healthy session |
 
 Like the firmware protocol tests, the Swift suite runs headless on the macOS host with `swift test`.

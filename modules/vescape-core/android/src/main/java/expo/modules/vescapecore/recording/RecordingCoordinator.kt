@@ -56,8 +56,7 @@ internal class RecordingCoordinator(
             null
         } else null
         telemetryStore = if (
-            RecordingStorageFailure.value() == null &&
-            (config.telemetryRecordingEnabled || requestedTelemetryRecordingEnabled || wasRecording)
+            canRecord(config) && (requestedTelemetryRecordingEnabled || wasRecording)
         ) {
             configuredTelemetryStore(config)
         } else {
@@ -79,7 +78,7 @@ internal class RecordingCoordinator(
             return
         }
         boardReadySeen = true
-        if (autoRecording && telemetryStore == null && firstReady && !explicitlyStopped && RecordingStorageFailure.value() == null) {
+        if (autoRecording && telemetryStore == null && firstReady && !explicitlyStopped && canRecord(config)) {
             telemetryStore = configuredTelemetryStore(config)
         }
         recordMarker("connected", config)
@@ -149,7 +148,7 @@ internal class RecordingCoordinator(
     }
 
     fun enableTelemetryRecording(config: SessionConfig) {
-        if (RecordingStorageFailure.value() != null) return
+        if (!canRecord(config)) return
         explicitlyStopped = false
         if (telemetryStore == null) {
             telemetryStore = configuredTelemetryStore(config)
@@ -168,6 +167,9 @@ internal class RecordingCoordinator(
     fun applySettings(settings: AppSettings) {
         telemetryStore?.applySettings(settings)
     }
+
+    private fun canRecord(config: SessionConfig): Boolean =
+        !config.boardProbe && RecordingStorageFailure.value() == null
 
     private fun finishRecording(status: String) {
         recorder?.finish(status = status)

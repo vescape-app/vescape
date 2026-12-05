@@ -57,25 +57,33 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
       icon={CheckCircleIcon}
       color={theme.palette.purple.color}
       footer={
-        <View style={styles.actions}>
-          <Button
-            style={styles.action}
-            label="Back"
-            variant="secondary"
-            icon={ArrowLeftIcon}
-            onPress={wizard.back}
-            testID="add-board-confirm-back"
-          />
-          <Button
-            style={styles.action}
-            label="Save"
-            variant="accent"
-            icon={CheckCircleIcon}
-            iconPosition="right"
-            onPress={() => void wizard.save()}
-            disabled={!wizard.canSave || previewErrors.length > 0}
-            testID="add-board-save"
-          />
+        <View style={styles.footer}>
+          {wizard.saveError ? (
+            <Text style={{ color: theme.status.error.color }} testID="add-board-save-error">
+              {wizard.saveError}
+            </Text>
+          ) : null}
+          <View style={styles.actions}>
+            <Button
+              style={styles.action}
+              label="Back"
+              variant="secondary"
+              icon={ArrowLeftIcon}
+              onPress={wizard.back}
+              testID="add-board-confirm-back"
+            />
+            <Button
+              style={styles.action}
+              label="Save"
+              variant="accent"
+              icon={CheckCircleIcon}
+              iconPosition="right"
+              onPress={() => void wizard.save()}
+              loading={wizard.saving}
+              disabled={!wizard.canSave || previewErrors.length > 0}
+              testID="add-board-save"
+            />
+          </View>
         </View>
       }
     >
@@ -143,6 +151,9 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
 }
 
 const styles = StyleSheet.create({
+  footer: {
+    gap: 10,
+  },
   actions: {
     flexDirection: 'row',
     gap: 10,

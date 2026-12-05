@@ -27,7 +27,6 @@ class PollingLoopTest {
         transport = BoardTransport.Direct,
         pollIntervalMs = pollIntervalMsForHz(hz),
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
     )
 
     private fun cycle(loop: PollingLoop, roundTripMs: Long, floorMs: Long) {

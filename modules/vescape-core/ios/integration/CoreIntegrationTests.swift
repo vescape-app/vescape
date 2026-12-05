@@ -250,6 +250,11 @@ final class CoreIntegrationTests: XCTestCase {
     let session = CoreSession()
     defer { session.stop() }
     let appBoardId = try await CoreIntegration.pair(name: board.label, bleId: board.boardId, events: session.events)
+    var probeConfig = try CoreIntegration.connectConfig(appBoardId: appBoardId)
+    probeConfig.boardProbe = true
+    try await session.connect(probeConfig)
+    try TestFailure.check(!session.controller.telemetryRecordingEnabled(), "Board Probe session started recording")
+    try await session.disconnect()
     try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
     try TestFailure.check(session.controller.telemetryRecordingEnabled(), "Auto-recording did not start")
     let mark = session.events.mark
