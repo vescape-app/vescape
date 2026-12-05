@@ -6,6 +6,7 @@ import {
   getTuneProfiles as nativeGetTuneProfiles,
   copyProfileToBoard as nativeCopyProfileToBoard,
   type BoardConfigValues,
+  type TuneProfile,
 } from 'vescape-core'
 
 import { errorMessage } from '@/helpers/error'
@@ -83,10 +84,24 @@ type SliceFactory = (
   get: StoreApi<TuneProfileStore>['getState'],
 ) => TuneProfileLibrarySlice
 
+function keepsDrafts(
+  options: { keepDrafts?: boolean } | undefined,
+  compatibilityChanged: boolean,
+  previousActive: TuneProfile | null,
+  nextActive: TuneProfile | null,
+): boolean {
+  return (
+    options?.keepDrafts === true &&
+    !compatibilityChanged &&
+    nextActive != null &&
+    nextActive.id === previousActive?.id
+  )
+}
+
 export const createTuneProfileLibrarySlice: SliceFactory = (set, get) => ({
   ...INITIAL_TUNE_PROFILE_STATE,
 
-  async loadProfiles(boardId, refloatBaseVersion) {
+  async loadProfiles(boardId, refloatBaseVersion, options) {
     const requestId = ++profileLoadRequestId
     const state = get()
     const currentActive = state.activeProfile
@@ -160,11 +175,11 @@ export const createTuneProfileLibrarySlice: SliceFactory = (set, get) => ({
         get().boardFields,
         schemaFieldMap(storeValues.values?.schema ?? storeValues.lastKnown?.schema),
       )
+      const keepDrafts = keepsDrafts(options, compatibilityChanged, currentActive, activeProfile)
       set((prevState) => ({
         profiles,
         activeProfile,
-        draftFields: {},
-        hasDirtyFields: false,
+        ...(keepDrafts ? {} : { draftFields: {}, hasDirtyFields: false }),
         pendingBoardChangeset:
           !compatibilityChanged &&
           activeProfile != null &&

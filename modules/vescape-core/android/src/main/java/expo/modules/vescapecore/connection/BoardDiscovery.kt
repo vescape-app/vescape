@@ -20,6 +20,7 @@ private const val REGISTRATION_RETRY_STEP_MS = 750L
 internal const val SCANNER_SLOTS_EXHAUSTED_MESSAGE =
     "Your phone's Bluetooth is stuck and can't scan. Turn Bluetooth off and back on, then try again."
 
+@SuppressLint("MissingPermission")
 internal class BoardDiscovery(
     private val context: Context,
     private val mainHandler: Handler,
@@ -76,8 +77,8 @@ internal class BoardDiscovery(
 
     @MainThread
     private fun startBleScan() {
-        val leScanner = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager)
-            .adapter?.bluetoothLeScanner
+        val leScanner = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
+            ?.adapter?.bluetoothLeScanner
             ?: return fail("BLE scanner unavailable (BT off?)")
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -113,10 +114,10 @@ internal class BoardDiscovery(
                     .build(),
                 cb,
             )
-        } catch (e: SecurityException) {
+        } catch (e: Exception) {
             scanner = null
             callback = null
-            return fail(e.message ?: "Bluetooth permission denied")
+            return fail(e.message ?: "Bluetooth scan could not start")
         }
         Log.d(TAG, "scan started")
         setState("scanning", null)

@@ -468,9 +468,9 @@ Within one base version the Tune field set can still grow, e.g. when a new schem
 booster settings or `noseangling_speed`. On every fresh board config read with a schema, native
 adds each Tune field a compatible profile lacks, using the value just read, and never changes
 values the profile already holds. A profile without a field never wrote it, so the board's value is
-what riding that profile already meant. Schema defaults are never used. The fill-in keeps
-`updated_at`, and JS reloads the profiles on the `tuneProfiles` data-changed scope unless the
-rider has unsaved edits.
+what riding that profile already meant. Schema defaults are never used, and a schema without an
+explicit Tune subgroup fills nothing. The fill-in keeps `updated_at`, and JS reloads the profiles
+on the `tuneProfiles` data-changed scope while keeping the rider's unsaved edits.
 
 Known version-sensitive field semantics:
 

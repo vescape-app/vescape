@@ -17,11 +17,12 @@ const RELOADERS: Record<AppDataChangedEvent['scope'], () => void> = {
       .catch(() => undefined)
   },
   tuneProfiles: () => {
-    const { activeBoardId, refloatBaseVersion, hasDirtyFields, loadProfiles } =
-      useTuneProfileStore.getState()
-    if (!activeBoardId || hasDirtyFields) return
+    const { activeBoardId, refloatBaseVersion, loadProfiles } = useTuneProfileStore.getState()
+    if (!activeBoardId) return
     // intentional-suppression: Tune store error is rendered by the Tune screen
-    void loadProfiles(activeBoardId, refloatBaseVersion).catch(() => undefined)
+    void loadProfiles(activeBoardId, refloatBaseVersion, { keepDrafts: true }).catch(
+      () => undefined,
+    )
   },
 }
 

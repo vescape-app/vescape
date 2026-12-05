@@ -1834,6 +1834,35 @@ func runBoardConfigSchemaContract() throws {
     refloatVersion: "1.3.1"
   ))
   try require(try reopenedStore.loadRevisions(boardId: "board-dedup").count == 4, "schema hash change must record revision")
+
+  try queue.write { db in
+    try db.execute(
+      sql: "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('legacy-tune', 'board-tune', '1.3', 'Main', '{\"kp\":18.0}', 500, 500)"
+    )
+  }
+  var tuneProfilesCompletedEvents = 0
+  let previousTuneProfilesCompleted = BoardConfigStore.onTuneProfilesCompleted
+  BoardConfigStore.onTuneProfilesCompleted = { tuneProfilesCompletedEvents += 1 }
+  defer { BoardConfigStore.onTuneProfilesCompleted = previousTuneProfilesCompleted }
+  let tuneRead = BoardConfigValues(
+    boardId: "board-tune",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 13_000,
+    freshness: .fresh,
+    values: ["kp": 20.0, "leds.on": true],
+    writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 200, 1], packageSignature: 1)
+  )
+  try reopenedStore.saveFresh(tuneRead)
+  let filled = try queue.read { db in
+    try Row.fetchOne(db, sql: "SELECT fields_json, updated_at FROM tune_profiles WHERE id = 'legacy-tune'")
+  }
+  let filledFields = try JSONSerialization.jsonObject(with: Data((filled?["fields_json"] as String? ?? "{}").utf8)) as? [String: Any]
+  try require((filledFields?["kp"] as? NSNumber)?.doubleValue == 18.0, "fill-in keeps the profile's own Tune values")
+  try require((filledFields?["leds.on"] as? Bool) == true, "fill-in adds Tune fields missing from a saved profile")
+  try require((filled?["updated_at"] as Int64?) == 500, "fill-in keeps the profile's updated_at")
+  try require(tuneProfilesCompletedEvents == 1, "fill-in reports tuneProfiles once after commit")
+  try reopenedStore.saveFresh(tuneRead)
+  try require(tuneProfilesCompletedEvents == 1, "complete profiles do not report tuneProfiles again")
   try queue.close()
 }
 

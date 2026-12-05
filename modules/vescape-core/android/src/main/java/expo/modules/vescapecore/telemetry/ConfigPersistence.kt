@@ -89,7 +89,8 @@ internal class ConfigPersistence(
     rawConfig: ByteArray? = null,
     packageSignature: Long? = null,
   ): FreshBoardConfigSave {
-    val boardTuneFields = schema?.let { RefloatFieldOverlay.shared.tuneFields(values, it) }.orEmpty()
+    val tuneFieldIds = RefloatFieldOverlay.shared.tuneFieldIds(schema)
+    val boardTuneFields = values.filterKeys { it in tuneFieldIds }
     var tuneProfilesCompleted = false
     val schemaEntity = schema?.takeIf { it.hash.isNotBlank() && it.rawXml.isNotBlank() }?.let {
       BoardConfigSchemaEntity(schemaHash = it.hash, rawXml = it.rawXml, createdAt = capturedAt)
@@ -129,8 +130,10 @@ internal class ConfigPersistence(
       buildDefaultTuneProfile = {
         buildDefaultTuneProfile(boardId, base, values, schema, capturedAt)
       },
-      completeTuneProfileFields = { profile ->
-        completedTuneProfileFieldsJson(profile.fieldsJson, boardTuneFields)?.also { tuneProfilesCompleted = true }
+      completeTuneProfileFields = boardTuneFields.takeIf { it.isNotEmpty() }?.let { fields ->
+        { profile ->
+          completedTuneProfileFieldsJson(profile.fieldsJson, fields)?.also { tuneProfilesCompleted = true }
+        }
       },
     )
     return FreshBoardConfigSave(
