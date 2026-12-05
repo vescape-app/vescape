@@ -1,6 +1,8 @@
-# Tells the Vescape server which marketing version a store now serves.
+# Records a marketing version on the Vescape server as pending. A pending version prompts no
+# Rider: the owner activates it in the Admin panel once the store actually serves it, and only
+# then does App Status advertise it.
 #
-# Android does this automatically at the end of promote-production.yml. iOS has no automated
+# Android is recorded automatically at the end of promote-production.yml. iOS has no automated
 # production moment — `fastlane ios release` ships to TestFlight and stages an App Store draft,
 # and a human releases it in App Store Connect — so iOS is recorded here by hand. This workflow
 # is also the retry path when the automatic Android push fails.
@@ -12,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       platform:
-        description: Store now serving this version
+        description: Store this version ships to
         required: true
         type: choice
         options: [ios, android]
@@ -30,22 +32,23 @@ concurrency:
 
 jobs:
   record:
-    name: Push the Released App Version
+    name: Record the pending Released App Version
     runs-on: ubuntu-latest
     environment: production
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
-      # The version must already be tagged and released here: recording one the store does not
-      # serve would tell every Rider to install a build they cannot get.
+      # Only a tagged release on main can be recorded. Whether the store serves it yet is
+      # confirmed by the owner when activating it in the Admin panel, not here.
       - name: Verify the version is a released tag on main
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          git fetch origin main --tags
           git merge-base --is-ancestor "v$VERSION^{commit}" origin/main
         env:
           VERSION: ${{ inputs.version }}
-      - name: Tell the server this version is released
+      - name: Record the version as pending in Admin
         run: bun run scripts/release/releasedVersion.ts "$PLATFORM" "$VERSION"
         env:
           PLATFORM: ${{ inputs.platform }}

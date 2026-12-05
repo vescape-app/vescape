@@ -67,9 +67,9 @@ describe('production promotion workflow contract', () => {
     expect(workflow).toContain('echo skipped > github-release-status.txt')
   })
 
-  test('tells the server about the Android version only after Play succeeded', () => {
+  test('records the Android version as pending only after Play succeeded', () => {
     const play = workflow.indexOf('Apply Wear production operation')
-    const push = workflow.indexOf('Tell the server Android now serves this version')
+    const push = workflow.indexOf('Record Android version as pending in Admin')
     expect(play).toBeGreaterThan(0)
     expect(push).toBeGreaterThan(play)
     expect(workflow).toContain('bun run scripts/release/releasedVersion.ts android')
@@ -79,6 +79,7 @@ describe('production promotion workflow contract', () => {
 
   test('records iOS by hand, since nothing here releases it to the App Store', () => {
     expect(recordWorkflow).toContain('options: [ios, android]')
+    expect(recordWorkflow).toContain('fetch-depth: 0')
     expect(recordWorkflow).toContain(
       'git merge-base --is-ancestor "v$VERSION^{commit}" origin/main',
     )
