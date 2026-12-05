@@ -88,5 +88,7 @@ if (import.meta.main) {
       serverUrl,
     }),
   )
-  console.log(`Recorded ${platform} ${version} as released`)
+  console.log(
+    `Recorded ${platform} ${version} as pending; activate it in the Admin panel once the store serves it`,
+  )
 }

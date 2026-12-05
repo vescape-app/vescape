@@ -174,12 +174,13 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           SOURCE_SHA: ${{ inputs.source_sha }}
           MARKETING_VERSION: ${{ inputs.marketing_version }}
-      # After Play, because the server must never advertise a version the store is not serving.
-      # Not fatal: the version is live either way, and the push can be repeated by hand from
+      # Records the version as pending; it prompts no Rider until the owner activates it in the
+      # Admin panel once Google Play actually serves it. After Play so only a promoted version is
+      # recorded. Not fatal: the push can be repeated by hand from
       # .github/workflows/record-released-version.yml.
       - uses: oven-sh/setup-bun@v2
         if: ${{ inputs.operation == 'promote' && steps.phone.outcome == 'success' && steps.wear.outcome == 'success' }}
-      - name: Tell the server Android now serves this version
+      - name: Record Android version as pending in Admin
         if: ${{ inputs.operation == 'promote' && steps.phone.outcome == 'success' && steps.wear.outcome == 'success' }}
         continue-on-error: true
         run: bun run scripts/release/releasedVersion.ts android "$MARKETING_VERSION"
