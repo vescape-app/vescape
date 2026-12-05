@@ -62,12 +62,15 @@ export function SelectCard<T extends string = string>({
         <View style={styles.titleRow}>
           <Icon size={16} color={iconColor} weight="duotone" />
           <View>
-            <Text style={styles.title}>{title}</Text>
+            <Text allowFontScaling={false} style={styles.title}>
+              {title}
+            </Text>
             {description ? <Text style={styles.description}>{description}</Text> : null}
           </View>
         </View>
         <View style={styles.valueRow}>
           <Text
+            allowFontScaling={false}
             style={[styles.valueText, !selectedOption && styles.placeholderText]}
             numberOfLines={1}
           >

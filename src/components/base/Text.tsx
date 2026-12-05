@@ -27,6 +27,7 @@ export function Text({ style, textBreakStrategy, lineBreakStrategyIOS, ...rest }
     TextStyle['color'] | undefined
   return (
     <RNText
+      allowFontScaling={false}
       style={[style, { color }, raleway]}
       textBreakStrategy={textBreakStrategy ?? (isCentered ? 'balanced' : undefined)}
       lineBreakStrategyIOS={lineBreakStrategyIOS ?? (isCentered ? 'standard' : undefined)}

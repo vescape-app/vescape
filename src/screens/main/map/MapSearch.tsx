@@ -67,6 +67,7 @@ function MapSearchSheet({
         >
           <MagnifyingGlassIcon size={22} color={neutral.textSecondary} weight="bold" />
           <TextInput
+            allowFontScaling={false}
             autoFocus
             selectTextOnFocus
             value={searchQuery}

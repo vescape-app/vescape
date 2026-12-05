@@ -210,7 +210,9 @@ export function MainMapScene({
       )}
       {mapLoadFailed && (
         <View style={styles.styleLoadFailed}>
-          <Text style={styles.styleLoadFailedTitle}>Map style failed to load</Text>
+          <Text allowFontScaling={false} style={styles.styleLoadFailedTitle}>
+            Map style failed to load
+          </Text>
           <Pressable
             onPress={onRetryStyleLoad}
             style={({ pressed }) => [
@@ -218,7 +220,9 @@ export function MainMapScene({
               pressed && styles.styleLoadFailedButtonPressed,
             ]}
           >
-            <Text style={styles.styleLoadFailedButtonText}>Retry</Text>
+            <Text allowFontScaling={false} style={styles.styleLoadFailedButtonText}>
+              Retry
+            </Text>
           </Pressable>
         </View>
       )}

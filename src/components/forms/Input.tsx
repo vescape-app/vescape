@@ -26,6 +26,7 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
   return (
     <TextInput
       ref={ref}
+      allowFontScaling={false}
       style={[
         styles.input,
         {

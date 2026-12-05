@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -10,11 +10,10 @@ import { BoardLinkTimeline } from '@/modules/board/components/BoardLinkTimeline'
 import { IconHero } from '@/components/settings/IconHero'
 import { Button } from '@/components/base/Button'
 import { useBoardLink } from '@/modules/board/hooks/useBoardLink'
+import { useLinkTimelineAutoScroll } from '@/modules/board/hooks/useLinkTimelineAutoScroll'
 import { routes } from '@/navigation/routes'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { theme } from '@/constants/theme'
-
-const LINK_STEP_ROW_HEIGHT = 76
 
 export default function BoardLinkScreen() {
   const {
@@ -38,16 +37,7 @@ export default function BoardLinkScreen() {
 
   const link = useBoardLink(bleId, boardId)
   const [saving, setSaving] = useState(false)
-  const scrollRef = useRef<ScrollView>(null)
-
-  const handleActiveStepIndexChange = useCallback((index: number) => {
-    requestAnimationFrame(() => {
-      scrollRef.current?.scrollTo({
-        y: index < 0 ? 0 : Math.max(0, index * LINK_STEP_ROW_HEIGHT - LINK_STEP_ROW_HEIGHT),
-        animated: true,
-      })
-    })
-  }, [])
+  const { scrollRef, onActiveStepIndexChange } = useLinkTimelineAutoScroll()
 
   const handleSave = async () => {
     if (!board || !link.selectedLink) return
@@ -88,7 +78,7 @@ export default function BoardLinkScreen() {
             bleId={bleId}
             testIDPrefix="board-link"
             failureNote={existingLink ? 'Existing link kept — your board still works' : undefined}
-            onActiveStepIndexChange={handleActiveStepIndexChange}
+            onActiveStepIndexChange={onActiveStepIndexChange}
           />
         ) : null}
       </ScrollView>
@@ -113,7 +103,7 @@ export default function BoardLinkScreen() {
       ) : (
         <View style={styles.footer}>
           <Button
-            label="Save link"
+            label="Done"
             variant="tune"
             onPress={handleSave}
             disabled={link.phase !== 'picking' || link.selectedLink == null || link.isFinalizing}

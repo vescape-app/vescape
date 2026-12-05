@@ -300,6 +300,7 @@ export default function SoundsSettingsScreen() {
               <View key={sound.id} style={styles.soundRow}>
                 {editingName ? (
                   <TextInput
+                    allowFontScaling={false}
                     value={name}
                     onChangeText={setName}
                     maxLength={60}

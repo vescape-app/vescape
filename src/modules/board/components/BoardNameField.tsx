@@ -24,6 +24,7 @@ export function BoardNameField({ name, saving = false, statusColor, onSave }: Bo
   if (draft !== null) {
     return (
       <TextInput
+        allowFontScaling={false}
         style={[styles.title, styles.input]}
         value={draft}
         onChangeText={setDraft}
