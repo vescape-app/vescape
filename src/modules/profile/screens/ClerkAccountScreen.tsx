@@ -1,8 +1,8 @@
 import { useAuth, useUser } from '@clerk/expo'
 import { useNetworkState } from 'expo-network'
 import { useRouter } from 'expo-router'
-import { useCallback, useEffect, useState } from 'react'
-import { Platform, Pressable, StyleSheet, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { ArrowLeftIcon, UserCircleIcon, WifiSlashIcon } from 'phosphor-react-native'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 
@@ -11,6 +11,8 @@ import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import { SERVER_URL } from '@/config/server'
 import { RiderNickForm } from '@/modules/profile/components/RiderNickForm'
+import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
+import { accountScreenView } from '@/modules/profile/lib/accountScreen'
 import { deleteAccount } from '@/modules/profile/lib/deviceAuth'
 import { stopAccountAndDelete, stopAccountAndSignOut } from '@/modules/profile/lib/accountTeardown'
 import { useDeviceAuthStore } from '@/modules/profile/store/deviceAuthStore'
@@ -51,35 +53,39 @@ export function ClerkAccountScreen() {
     else router.replace(routes.home)
   }, [router])
 
-  useEffect(() => {
-    if (!isLoaded || isSignedIn) return
-    leaveAccount()
-  }, [isLoaded, isSignedIn, leaveAccount])
+  const clerkSignedIn = isLoaded && isSignedIn
+  const view = accountScreenView({
+    clerkLoaded: isLoaded,
+    clerkSignedIn,
+    deviceLinked: useDeviceAccountReady(),
+  })
 
   const handleSignOut = useCallback(async () => {
     setSigningOut(true)
     setError(null)
     try {
       await stopAccountAndSignOut({ revokeCredential: revokeDeviceCredential, signOut })
+      leaveAccount()
     } catch {
       retryDeviceAuth()
       setError('Could not sign out. Check your connection and try again.')
     } finally {
       setSigningOut(false)
     }
-  }, [retryDeviceAuth, signOut])
+  }, [leaveAccount, retryDeviceAuth, signOut])
 
   const finishAccountDeletion = useCallback(async () => {
     try {
       useRiderProfileStore.getState().clear()
       await signOut()
+      leaveAccount()
     } catch {
       setDeleting(false)
       setDeleteError(
         'Your account was deleted, but this phone could not finish signing out. Try again.',
       )
     }
-  }, [signOut])
+  }, [leaveAccount, signOut])
 
   const handleDeleteAccount = useCallback(async () => {
     setDeleting(true)
@@ -132,7 +138,27 @@ export function ClerkAccountScreen() {
     await finishAccountDeletion()
   }, [deletionAccepted, finishAccountDeletion, getToken, retryDeviceAuth, user?.externalAccounts])
 
-  if (!isLoaded || !isSignedIn) return null
+  if (view === 'loading') {
+    return (
+      <View style={styles.container}>
+        <ActivityIndicator color={theme.neutral.textMuted} />
+      </View>
+    )
+  }
+
+  if (view === 'signed-out') {
+    return (
+      <View style={styles.container}>
+        <UserCircleIcon size={48} color={theme.neutral.textMuted} weight="duotone" />
+        <Text style={styles.title}>You’re signed out</Text>
+        <Text style={styles.message}>Sign in to ride public and see your friends.</Text>
+        <View style={styles.actions}>
+          <Button label="Sign in" variant="primary" onPress={() => router.push(routes.signIn)} />
+          <Button label="Go back" variant="secondary" icon={ArrowLeftIcon} onPress={leaveAccount} />
+        </View>
+      </View>
+    )
+  }
 
   const offline = networkState.isInternetReachable === false
   const busy = signingOut || deleting
@@ -145,7 +171,11 @@ export function ClerkAccountScreen() {
         <UserCircleIcon size={48} color={theme.neutral.textMuted} weight="duotone" />
       )}
       <Text style={styles.title}>{user?.fullName ?? 'Vescape account'}</Text>
-      <Text style={styles.detail}>{user?.primaryEmailAddress?.emailAddress ?? 'Signed in'}</Text>
+      <Text style={styles.detail}>
+        {clerkSignedIn
+          ? (user?.primaryEmailAddress?.emailAddress ?? 'Signed in')
+          : 'Linked on this phone'}
+      </Text>
       {profileLoaded ? (
         <RiderNickForm title={hasNick ? 'Your nick' : 'Pick a nick to ride under'} />
       ) : profileError ? (
@@ -173,14 +203,22 @@ export function ClerkAccountScreen() {
           disabled={busy || offline}
           onPress={() => setConfirmSignOut(true)}
         />
-        <DestructiveAction
-          label={deleting ? 'Deleting account…' : 'Delete account'}
-          disabled={busy || offline}
-          onPress={() => {
-            setDeleteError(null)
-            setConfirmDelete(true)
-          }}
-        />
+        {clerkSignedIn ? (
+          <DestructiveAction
+            label={deleting ? 'Deleting account…' : 'Delete account'}
+            disabled={busy || offline}
+            onPress={() => {
+              setDeleteError(null)
+              setConfirmDelete(true)
+            }}
+          />
+        ) : (
+          <Button
+            label="Sign in to delete account"
+            variant="secondary"
+            onPress={() => router.push(routes.signIn)}
+          />
+        )}
       </View>
       <ConfirmModal
         visible={confirmSignOut}
