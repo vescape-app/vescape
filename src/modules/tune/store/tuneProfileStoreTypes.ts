@@ -30,7 +30,11 @@ export interface TuneProfileState {
 }
 
 export interface TuneProfileActions {
-  loadProfiles: (boardId: string, refloatBaseVersion: string | null) => Promise<TuneProfile[]>
+  loadProfiles: (
+    boardId: string,
+    refloatBaseVersion: string | null,
+    options?: { keepDrafts?: boolean },
+  ) => Promise<TuneProfile[]>
   loadProfile: (profileId: string) => Promise<TuneProfile | null>
   setActiveProfile: (profileId: string) => void
   createProfile: (

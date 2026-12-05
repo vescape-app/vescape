@@ -140,6 +140,26 @@ test('tracks draft field edits as an overlay on the saved Tune Profile', async (
   expect(useTuneProfileStore.getState().hasDirtyFields).toBe(false)
 })
 
+test('keepDrafts refreshes saved profile fields without dropping unsaved edits', async () => {
+  const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
+
+  await useTuneProfileStore.getState().loadProfiles('board-1', '1.3.0')
+  useTuneProfileStore.getState().setDraftField('kp', 23)
+  getTuneProfiles.mockImplementation(async () => [
+    { ...profile, fields: { ...profile.fields, atr_strength: 0.5 } },
+  ])
+
+  await useTuneProfileStore.getState().loadProfiles('board-1', '1.3.0', { keepDrafts: true })
+
+  expect(useTuneProfileStore.getState().activeProfile?.fields.atr_strength).toBe(0.5)
+  expect(useTuneProfileStore.getState().draftFields).toEqual({ kp: 23 })
+  expect(useTuneProfileStore.getState().hasDirtyFields).toBe(true)
+
+  await useTuneProfileStore.getState().loadProfiles('board-1', '1.3.0')
+
+  expect(useTuneProfileStore.getState().draftFields).toEqual({})
+})
+
 test('loads and creates profiles scoped to normalized Refloat base compatibility', async () => {
   const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
 

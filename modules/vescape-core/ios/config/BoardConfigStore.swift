@@ -632,14 +632,13 @@ struct BoardConfigStore {
         fields: tuneFields,
         createdAt: values.capturedAtMs
       )
-      if schema != nil {
-        tuneProfilesCompleted = try TuneProfileStore.completeMissingFields(
-          db,
-          boardId: boardId,
-          refloatBaseVersion: base,
-          boardTuneFields: tuneFields
-        )
-      }
+      let tuneFieldIds = RefloatFieldOverlay.shared.tuneFieldIds(schema)
+      tuneProfilesCompleted = try TuneProfileStore.completeMissingFields(
+        db,
+        boardId: boardId,
+        refloatBaseVersion: base,
+        boardTuneFields: values.values.filter { tuneFieldIds.contains($0.key) }
+      )
       committed = true
     }
     if committed, let notice { Self.onNoticeChanged?(notice) }

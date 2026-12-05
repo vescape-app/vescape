@@ -139,7 +139,7 @@ class VescapeCoreModule : Module() {
   private var frontendActive = true
   private val observedEvents: MutableSet<String> = ConcurrentHashMap.newKeySet()
   private val mainHandler = Handler(Looper.getMainLooper())
-  private val boardDiscovery by lazy {
+  private val boardDiscoveryInstance = lazy {
     BoardDiscovery(context.applicationContext, mainHandler, object : BoardDiscovery.Listener {
       override fun onDevice(device: Map<String, Any?>) = sendEvent("onDevice", device)
       override fun onDeviceLost(id: String) = sendEvent("onDeviceLost", mapOf("id" to id))
@@ -147,6 +147,7 @@ class VescapeCoreModule : Module() {
       override fun onStateChanged() = liveStateListener()
     })
   }
+  private val boardDiscovery by boardDiscoveryInstance
   private val rideExportCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
   private val boardLinkFlow by lazy {
     createBoardLinkFlow(context, mainHandler) { sendEvent("onBoardProbeProgress", it) }
@@ -476,7 +477,7 @@ class VescapeCoreModule : Module() {
       previewAlertFeedback = null
       stopAlertTest()
       mainHandler.post { boardLinkFlow.cancel(null, "module_destroyed") }
-      mainHandler.post { boardDiscovery.stop() }
+      if (boardDiscoveryInstance.isInitialized()) mainHandler.post { boardDiscovery.stop() }
       AccessoryDiscovery.emit = null
       AccessoryDiscovery.stopScan()
       AccessoryDiscovery.cancelInspection()

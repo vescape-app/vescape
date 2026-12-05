@@ -5,10 +5,13 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import expo.modules.vescapecore.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
 import expo.modules.vescapecore.database.BoardConfigValuesEntity
+import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -79,7 +82,7 @@ class BoardConfigSchemaPersistenceHostTest {
           capturedAt = 2000L,
           schema = schema,
         )
-        assertNull("Upgrade from 1.0 to true on BOOL field must not raise Change Notice", notice)
+        assertNull("Upgrade from 1.0 to true on BOOL field must not raise Change Notice", notice.notice)
         assertEquals(1, dao.countBoardConfigSchemas())
         assertEquals(schema.hash, dao.getBoardConfigValues("board-a", "1.3")?.schemaHash)
 
@@ -123,6 +126,67 @@ class BoardConfigSchemaPersistenceHostTest {
   }
 
   @Test
+  fun fillsMissingTuneFieldsInSavedProfilesInsideTheBoardConfigSave(): Unit = runBlocking {
+    val file = Files.createTempFile("vescape-tune-fill-contract", ".db").toFile()
+    try {
+      val schema = RefloatConfigSchemaParser.parse(sampleXml.encodeToByteArray())
+      val room = open(file.path)
+      try {
+        val dao = room.vescapeDao()
+        val persistence = ConfigPersistence(dao)
+        dao.upsertTuneProfile(
+          TuneProfileEntity(
+            id = "legacy-tune",
+            boardId = "board-tune",
+            refloatBaseVersion = "1.3",
+            name = "Main",
+            fieldsJson = """{"kp":18.0}""",
+            createdAt = 500L,
+            updatedAt = 500L,
+          ),
+        )
+
+        val filled = persistence.saveFreshBoard(
+          boardId = "board-tune",
+          base = "1.3",
+          values = mapOf("kp" to 20.0, "leds.on" to true),
+          capturedAt = 13_000L,
+          schema = schema,
+        )
+        assertTrue(filled.tuneProfilesCompleted)
+        val profile = dao.getTuneProfile("legacy-tune")
+        val fields = JSONObject(profile!!.fieldsJson)
+        assertEquals(18.0, fields.getDouble("kp"), 0.0)
+        assertTrue(fields.getBoolean("leds.on"))
+        assertEquals(500L, profile.updatedAt)
+
+        val repeated = persistence.saveFreshBoard(
+          boardId = "board-tune",
+          base = "1.3",
+          values = mapOf("kp" to 20.0, "leds.on" to true),
+          capturedAt = 14_000L,
+          schema = schema,
+        )
+        assertFalse(repeated.tuneProfilesCompleted)
+
+        val withoutSchema = persistence.saveFreshBoard(
+          boardId = "board-tune",
+          base = "1.3",
+          values = mapOf("kp" to 20.0, "leds.on" to true, "extra" to 1.0),
+          capturedAt = 15_000L,
+          schema = null,
+        )
+        assertFalse(withoutSchema.tuneProfilesCompleted)
+        assertFalse(JSONObject(dao.getTuneProfile("legacy-tune")!!.fieldsJson).has("extra"))
+      } finally {
+        room.close()
+      }
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
   fun recordsRevisionsForReadsWritesIgnoredFieldsAndSurvivesLinkIntegrityClear(): Unit = runBlocking {
     val file = Files.createTempFile("vescape-revision-contract", ".db").toFile()
     try {
@@ -150,7 +214,7 @@ class BoardConfigSchemaPersistenceHostTest {
           rawConfig = rawBytes(20.0, true),
           packageSignature = 99L,
         )
-        assertNull(firstNotice)
+        assertNull(firstNotice.notice)
         val afterSeed = persistence.loadRevisions("board-rev")
         assertEquals(1, afterSeed.size)
         assertEquals(BoardConfigRevisionSource.EXTERNAL, afterSeed[0].source)
@@ -212,7 +276,7 @@ class BoardConfigSchemaPersistenceHostTest {
           rawConfig = rawBytes(25.0, false),
           packageSignature = 99L,
         )
-        assertNull("Ignored field must not trigger Change Notice", ignoredNotice)
+        assertNull("Ignored field must not trigger Change Notice", ignoredNotice.notice)
         val afterExternal = persistence.loadRevisions("board-rev")
         assertEquals(3, afterExternal.size)
         assertEquals(BoardConfigRevisionSource.EXTERNAL, afterExternal[0].source)
