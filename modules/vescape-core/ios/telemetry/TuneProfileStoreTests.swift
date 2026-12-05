@@ -202,6 +202,28 @@ final class TuneProfileStoreTests: XCTestCase {
     XCTAssertNil(fieldsOf(profiles[0])["haptic_buzz_intensity"])
   }
 
+  func testCompleteMissingFieldsAddsBoardValuesWithoutOverwritingProfileValues() throws {
+    let legacy = try createProfile(boardId: "board-1", name: "From Board", fields: ["kp": 20.0])
+    _ = try createProfile(boardId: "board-1", name: "Other base", fields: ["kp": 1.0], refloatBaseVersion: "1.2.0")
+    let boardTuneFields: [String: Any] = ["kp": 22.5, "booster_angle": 8.0]
+
+    let first = try queue.write { db in
+      try TuneProfileStore.completeMissingFields(db, boardId: "board-1", refloatBaseVersion: "1.3.1", boardTuneFields: boardTuneFields)
+    }
+    let second = try queue.write { db in
+      try TuneProfileStore.completeMissingFields(db, boardId: "board-1", refloatBaseVersion: "1.3.1", boardTuneFields: boardTuneFields)
+    }
+
+    XCTAssertTrue(first)
+    XCTAssertFalse(second)
+    let completed = try XCTUnwrap(store.getTuneProfile(legacy["id"] as! String))
+    XCTAssertEqual(fieldsOf(completed)["kp"] as? Double, 20.0)
+    XCTAssertEqual(fieldsOf(completed)["booster_angle"] as? Double, 8.0)
+    XCTAssertEqual(completed["updatedAt"] as? Int64, legacy["updatedAt"] as? Int64)
+    let otherBase = try store.getTuneProfiles("board-1", refloatBaseVersion: "1.2.0")
+    XCTAssertNil(fieldsOf(otherBase[0])["booster_angle"])
+  }
+
   func testEnsureDefaultTuneProfileSeedsFromStoredBoardConfigAndIsIdempotent() throws {
     let migratedQueue = try DatabaseQueue()
     try VescapeDatabase.migrator.migrate(migratedQueue)

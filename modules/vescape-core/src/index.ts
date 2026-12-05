@@ -1816,7 +1816,7 @@ export interface PublicPinsEvent {
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `AppDataScope`
  */
 export interface AppDataChangedEvent {
-  scope: 'boards' | 'settings' | 'alerts'
+  scope: 'boards' | 'settings' | 'alerts' | 'tuneProfiles'
 }
 
 /**

@@ -1311,6 +1311,7 @@ interface VescapeDao {
     buildNotice: (BoardConfigValuesEntity?, BoardConfigChangeNoticeEntity?, String?) -> BoardConfigChangeNoticeEntity?,
     buildRevision: suspend (BoardConfigRevisionEntity?) -> BoardConfigRevisionEntity? = { null },
     buildDefaultTuneProfile: () -> TuneProfileEntity? = { null },
+    completeTuneProfileFields: (TuneProfileEntity) -> String? = { null },
   ): BoardConfigChangeNoticeEntity? {
     if (schema != null) insertBoardConfigSchemaIfAbsent(schema)
     val ignoredJson = getBoardSetting(values.boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)?.valueJson
@@ -1320,6 +1321,9 @@ interface VescapeDao {
     val latest = getLatestBoardConfigRevision(values.boardId)
     buildRevision(latest)?.let { insertBoardConfigRevision(it) }
     buildDefaultTuneProfile()?.let { insertTuneProfileIfBoardHasNone(it) }
+    for (profile in getTuneProfilesByBoard(values.boardId, values.refloatBaseVersion)) {
+      completeTuneProfileFields(profile)?.let { updateProfileFields(profile.id, it, profile.updatedAt) }
+    }
     return notice
   }
 

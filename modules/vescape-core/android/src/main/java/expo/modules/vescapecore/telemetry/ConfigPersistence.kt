@@ -53,6 +53,22 @@ internal data class BoardConfigRevision(
   )
 }
 
+internal data class FreshBoardConfigSave(
+  val notice: BoardConfigChangeNotice?,
+  val tuneProfilesCompleted: Boolean,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `completedFieldsJson`
+ */
+internal fun completedTuneProfileFieldsJson(fieldsJson: String, boardTuneFields: Map<String, Any>): String? {
+  val fields = JSONObject(fieldsJson)
+  val missing = boardTuneFields.filterKeys { !fields.has(it) }
+  if (missing.isEmpty()) return null
+  for ((fieldId, value) in missing) fields.put(fieldId, value)
+  return fields.toString()
+}
+
 internal class ConfigPersistence(
   private val dao: VescapeDao,
   private val onInvalidIgnoredFields: (Throwable) -> Unit = {},
@@ -61,6 +77,7 @@ internal class ConfigPersistence(
   /**
    * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `saveFresh`
    * @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `seedMainIfMissing`
+   * @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `completeMissingFields`
    */
   suspend fun saveFreshBoard(
     boardId: String,
@@ -71,7 +88,9 @@ internal class ConfigPersistence(
     refloatVersion: String? = null,
     rawConfig: ByteArray? = null,
     packageSignature: Long? = null,
-  ): BoardConfigChangeNotice? {
+  ): FreshBoardConfigSave {
+    val boardTuneFields = schema?.let { RefloatFieldOverlay.shared.tuneFields(values, it) }.orEmpty()
+    var tuneProfilesCompleted = false
     val schemaEntity = schema?.takeIf { it.hash.isNotBlank() && it.rawXml.isNotBlank() }?.let {
       BoardConfigSchemaEntity(schemaHash = it.hash, rawXml = it.rawXml, createdAt = capturedAt)
     }
@@ -110,8 +129,14 @@ internal class ConfigPersistence(
       buildDefaultTuneProfile = {
         buildDefaultTuneProfile(boardId, base, values, schema, capturedAt)
       },
+      completeTuneProfileFields = { profile ->
+        completedTuneProfileFieldsJson(profile.fieldsJson, boardTuneFields)?.also { tuneProfilesCompleted = true }
+      },
     )
-    return row?.let { BoardConfigChangeNotice.from(it.boardId, it.detectedAt, it.diffsJson) }
+    return FreshBoardConfigSave(
+      notice = row?.let { BoardConfigChangeNotice.from(it.boardId, it.detectedAt, it.diffsJson) },
+      tuneProfilesCompleted = tuneProfilesCompleted,
+    )
   }
 
   /**

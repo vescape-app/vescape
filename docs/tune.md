@@ -462,7 +462,15 @@ under one base version is retained for that version and hidden from normal use w
 reports a different base version. Suffixes and fork labels stay in the exact Refloat version used
 for link integrity, but they do not split Tune Profile compatibility. If the board later returns to
 the old base version, those profiles can be shown again. When no profile exists for the current
-trusted base version, the rider explicitly creates one from the current board config.
+trusted base version, native seeds a `Main` profile from the fresh board config read.
+
+Within one base version the Tune field set can still grow, e.g. when a new schema exposes
+booster settings or `noseangling_speed`. On every fresh board config read with a schema, native
+adds each Tune field a compatible profile lacks, using the value just read, and never changes
+values the profile already holds. A profile without a field never wrote it, so the board's value is
+what riding that profile already meant. Schema defaults are never used. The fill-in keeps
+`updated_at`, and JS reloads the profiles on the `tuneProfiles` data-changed scope unless the
+rider has unsaved edits.
 
 Known version-sensitive field semantics:
 

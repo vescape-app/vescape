@@ -4,6 +4,7 @@ import { addAppDataChangedListener, type AppDataChangedEvent } from 'vescape-cor
 import { useAlertsStore } from '@/modules/alerts/store/alertsStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 
 const RELOADERS: Record<AppDataChangedEvent['scope'], () => void> = {
   boards: () => void useBoardStore.getState().load(),
@@ -14,6 +15,13 @@ const RELOADERS: Record<AppDataChangedEvent['scope'], () => void> = {
       .getState()
       .load(useBoardStore.getState().activeBoardId)
       .catch(() => undefined)
+  },
+  tuneProfiles: () => {
+    const { activeBoardId, refloatBaseVersion, hasDirtyFields, loadProfiles } =
+      useTuneProfileStore.getState()
+    if (!activeBoardId || hasDirtyFields) return
+    // intentional-suppression: Tune store error is rendered by the Tune screen
+    void loadProfiles(activeBoardId, refloatBaseVersion).catch(() => undefined)
   },
 }
 
