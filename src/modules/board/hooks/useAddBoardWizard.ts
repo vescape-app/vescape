@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { router } from 'expo-router'
 import { useShallow } from 'zustand/react/shallow'
 import type { BatteryConfig, BoardLink } from 'vescape-core'
@@ -131,6 +131,7 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   const [topSpeedKmh, setTopSpeedKmh] = useState(DEFAULT_BOARD_TOP_SPEED_KMH)
   const [alertSetup, setAlertSetup] = useState<DraftAlertSetupBag>(DEFAULT_DRAFT_ALERT_SETUP)
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
   const [saveError, setSaveError] = useState<string | null>(null)
 
   const setMetricAlertSetup = (metric: AlertPresetMetric, setup: DraftAlertSetup) =>
@@ -196,7 +197,10 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   )
 
   const next = () => setStep((s) => Math.min(s + 1, steps.length - 1))
-  const back = () => setStep((s) => Math.max(s - 1, 0))
+  const back = () => {
+    setSaveError(null)
+    setStep((s) => Math.max(s - 1, 0))
+  }
 
   const selectDevice = (id: string, deviceName: string) => {
     setBleId(id)
@@ -225,7 +229,8 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   }
 
   const save = async () => {
-    if (!canSave || saving) return
+    if (!canSave || savingRef.current) return
+    savingRef.current = true
     setSaving(true)
     setSaveError(null)
     try {
@@ -234,6 +239,7 @@ export function useAddBoardWizard(): UseAddBoardWizard {
       reportUnexpectedError(error, 'add_board_save')
       setSaveError(errorMessage(error, 'The board could not be saved. Please try again.'))
     } finally {
+      savingRef.current = false
       setSaving(false)
     }
   }

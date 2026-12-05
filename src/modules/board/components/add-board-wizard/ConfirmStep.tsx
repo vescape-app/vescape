@@ -70,6 +70,7 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
               variant="secondary"
               icon={ArrowLeftIcon}
               onPress={wizard.back}
+              disabled={wizard.saving}
               testID="add-board-confirm-back"
             />
             <Button
