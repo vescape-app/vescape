@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup rules for Android 11 and lower: exclude hardware-keystore-backed SharedPreferences. -->
+<full-backup-content>
+  <include domain="sharedpref" path="."/>
+  <exclude domain="sharedpref" path="SecureStore"/>
+  <exclude domain="sharedpref" path="SecureStore.xml"/>
+  <exclude domain="sharedpref" path="vescape_device_auth.xml"/>
+</full-backup-content>

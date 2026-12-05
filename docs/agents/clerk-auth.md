@@ -22,7 +22,10 @@ trace IDs, or dashboard exports in this repository, issues, logs, screenshots, o
 
 The integration is owned by these durable files:
 
-- `app.config.ts` enables the Clerk and SecureStore Expo plugins.
+- `app.config.ts` enables the Clerk and SecureStore Expo plugins (`configureAndroidBackup: false` on
+  `expo-secure-store`, because `modules/vescape-core/android` owns `vescape_backup_rules.xml` and
+  `vescape_data_extraction_rules.xml` to exclude both `SecureStore` and `vescape_device_auth.xml`
+  from Android Auto Backup and device transfer).
 - `src/app/_layout.tsx` creates `ClerkProvider` with the publishable key and Clerk token cache.
 - `src/modules/profile/screens/ClerkAuthScreen.tsx` renders the native `AuthView`.
 - `src/modules/profile/screens/ClerkAccountScreen.tsx` owns sign-out and account deletion teardown.

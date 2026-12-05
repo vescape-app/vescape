@@ -11,6 +11,7 @@ import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +24,10 @@ import org.json.JSONObject
  * @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift
  */
 class RiderStatsSender private constructor(private val context: Context) {
-  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val exceptionHandler = CoroutineExceptionHandler { _, error ->
+    UnexpectedNativeError.report("rider_stats_send", "monthly_stats", error)
+  }
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + exceptionHandler)
   private val sends = Mutex()
   private val store = DeviceCredentialStore(context)
   private val preferences = context.getSharedPreferences("vescape_rider_stats", Context.MODE_PRIVATE)
@@ -32,14 +36,8 @@ class RiderStatsSender private constructor(private val context: Context) {
     markBackfilled = { preferences.edit().putBoolean("backfilled:$it", true).apply() },
     lastForeground = { preferences.getLong("foreground:$it", 0) },
     markForeground = { account, now -> preferences.edit().putLong("foreground:$account", now).apply() },
-    initialAccountId = store.read()?.accountId,
   )
-
-  init {
-    DeviceCredentialStore.addChangeListener {
-      if (policy.accountChanged(store.read()?.accountId)) trigger(foreground = false)
-    }
-  }
+  private var listenerRegistered = false
 
   fun foreground() = trigger(foreground = true)
 
@@ -47,10 +45,32 @@ class RiderStatsSender private constructor(private val context: Context) {
     foreground = false, recording = Triple(boardId, sinceMs, System.currentTimeMillis()),
   )
 
+  private fun ensureInitialized(): Boolean {
+    if (listenerRegistered) return true
+    val initialAccount = try {
+      store.read()?.accountId
+    } catch (error: Exception) {
+      UnexpectedNativeError.report("rider_stats_credential_read", "monthly_stats", error)
+      return false
+    }
+    policy.setInitialAccount(initialAccount)
+    listenerRegistered = true
+    DeviceCredentialStore.addChangeListener {
+      scope.launch {
+        val next = store.readOrNull("rider_stats_credential_read", "monthly_stats")?.accountId
+        if (policy.accountChanged(next)) trigger(foreground = false)
+      }
+    }
+    return true
+  }
+
   private fun trigger(foreground: Boolean, recording: Triple<String, Long, Long>? = null) {
     scope.launch {
       sends.withLock {
-        try { send(foreground, recording) }
+        try {
+          if (!ensureInitialized()) return@withLock
+          send(foreground, recording)
+        }
         catch (error: CancellationException) { throw error }
         catch (error: Exception) {
           UnexpectedNativeError.report("rider_stats_send", "monthly_stats", error)
@@ -123,9 +143,11 @@ internal class RiderStatsUploadPolicy(
   private val markBackfilled: (String) -> Unit,
   private val lastForeground: (String) -> Long,
   private val markForeground: (String, Long) -> Unit,
-  initialAccountId: String? = null,
 ) {
-  private var accountId = initialAccountId
+  private var accountId: String? = null
+  @Synchronized fun setInitialAccount(initial: String?) {
+    accountId = initial
+  }
   @Synchronized fun accountChanged(next: String?): Boolean {
     if (accountId == next) return false
     accountId = next

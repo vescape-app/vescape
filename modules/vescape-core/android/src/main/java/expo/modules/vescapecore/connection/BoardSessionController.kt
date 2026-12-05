@@ -474,6 +474,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             record = ::captureDiagnostic,
         )
     }
+    private val credentialStore by lazy { DeviceCredentialStore(service.applicationContext) }
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `groupRideObserver` */
     private val groupRideObserver by lazy {
         GroupRideObserver(
@@ -483,7 +484,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             onCue = alertFeedback::playAppCue,
             ownLocation = { locationTracker.latestLocation?.let { it.latitude to it.longitude } },
             signalContext = ::riderSignalContext,
-            deviceCredential = { DeviceCredentialStore(service.applicationContext).read() },
+            deviceCredential = { credentialStore.readOrNull("group_ride_credential_read", "group_ride") },
             onPublicRideDemandChanged = {
                 syncPublicRideLink()
                 mainHandler.post { if (!isStoppingService) refreshGpsDemand() }
@@ -1068,13 +1069,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val context = service.applicationContext
         CoreForegroundService.appDataScope.launch {
             val stored = PublicRideStore(context).read()
-            val accountId = DeviceCredentialStore(context).read()?.accountId
+            val accountId = credentialStore.readOrNull("public_ride_credential_read", "group_ride")?.accountId
             mainHandler.post {
                 groupRideObserver.loadPublicRide(stored, accountId)
                 credentialUnsubscribe?.invoke()
                 credentialUnsubscribe = DeviceCredentialStore.addChangeListener {
                     CoreForegroundService.appDataScope.launch {
-                        val account = DeviceCredentialStore(context).read()?.accountId
+                        val account = credentialStore.readOrNull("public_ride_credential_read", "group_ride")?.accountId
                         mainHandler.post { groupRideObserver.setAccount(account) }
                     }
                 }
