@@ -1,8 +1,8 @@
 package expo.modules.vescapecore.replay
 
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.REFLOAT_GET_INFO
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.REFLOAT_GET_INFO
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

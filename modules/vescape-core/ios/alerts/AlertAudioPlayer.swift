@@ -1,18 +1,19 @@
+import VescapeCore
 import AVFoundation
 import Foundation
 #if canImport(UIKit)
 import UIKit
 #endif
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `ALERT_CATEGORY_SINGLE`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `ALERT_CATEGORY_SINGLE`
 /// @parity /modules/vescape-core/src/index.ts `AlertSoundCategory`
 internal let alertCategorySingle = "single"
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `ALERT_CATEGORY_GEIGER`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `ALERT_CATEGORY_GEIGER`
 /// @parity /modules/vescape-core/src/index.ts `AlertSoundCategory`
 internal let alertCategoryGeiger = "geiger"
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `alertSoundMaps`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `alertSoundMaps`
 /// @parity /modules/vescape-core/src/index.ts `FALLBACK_SOUNDS`
 internal func alertSoundChoices() -> [[String: Any]] {
   [
@@ -67,10 +68,10 @@ private struct LeasedNode {
   let lease: UUID
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `ALERT_AUDIO_LATENCY_REPORT_MS`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `ALERT_AUDIO_LATENCY_REPORT_MS`
 internal let alertAudioLatencyReportMs: Int64 = 150
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `AlertFeedback`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `AlertFeedback`
 /// @platform-diff iOS uses `AVAudioEngine` + `AVAudioPlayerNode` with pre-loaded `AVAudioPCMBuffer`s
 /// instead of `SoundPool`; geiger tick scheduling uses a dedicated dispatch-backed scheduler;
 /// sustained loops schedule the buffer with a completion callback instead of SoundPool
@@ -231,7 +232,7 @@ internal final class AlertAudioPlayer {
     #endif
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `goIdle`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `goIdle`
   func goIdle() {
     geigerQueue.async { [weak self] in
       guard let self, !self.isReleased else { return }
@@ -240,7 +241,7 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `wake`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `wake`
   func wake() {
     onGeigerQueue { owner in
       owner.lateReported.removeAll()
@@ -248,7 +249,7 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `prepare`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `prepare`
   func prepare(Specs: [String]) {
     onGeigerQueue { owner in
       let slots = Set(owner.buffersBySlot.keys.compactMap { $0.split(separator: "/").last.map(String.init) })
@@ -406,7 +407,7 @@ internal final class AlertAudioPlayer {
     return nil
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `setSoundSettings`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `setSoundSettings`
   func applySoundSettings(_ settings: [String: Any?]) {
     soundPack = settings["soundPack"] as? String ?? soundPack
     voice = settings["voice"] as? String ?? voice
@@ -419,7 +420,7 @@ internal final class AlertAudioPlayer {
     voicePackId(voice, effectsVoice: effectsVoices[effectsPackId(soundPack)])
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `boardLinkCue`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `boardLinkCue`
   func boardLinkCue(_ cue: BoardLinkCue, playCue: Bool) {
     onGeigerQueue { player in
       switch cue {
@@ -431,7 +432,7 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `playAppCue`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `playAppCue`
   func playAppCue(_ cue: String, onDone: @escaping PlaybackDone = { _ in }) {
     guard appCuePriority(cue) != nil else {
       onDone(.failed)
@@ -476,7 +477,7 @@ internal final class AlertAudioPlayer {
 
   private static func uptimeMs() -> Int64 { Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000) }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `announce`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `announce`
   private func announce(
     priority: AnnouncementPriority,
     ttlMs: Int64? = nil,
@@ -561,7 +562,7 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `track`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `track`
   private func track(_ onDone: @escaping PlaybackDone) -> PlaybackCompletion {
     let done = playback.start(onDone)
     scheduler.postDelayed(playbackDoneTimeoutMs) { done.finish(.failed) }
@@ -572,7 +573,7 @@ internal final class AlertAudioPlayer {
     play(clipKey(slot, pack: pack))
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `playSingle`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `playSingle`
   func playSingle(spec: String, onDone: @escaping PlaybackDone = { _ in }) {
     startCritical(onDone) { player, done in
       player.playSeverity(parseSlotAlertSound(spec), my: mySoundId(spec)) { done.finish($0) }
@@ -597,7 +598,7 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `speakAfterSeverity`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `speakAfterSeverity`
   func speakAfterSeverity(_ severity: AlertSeverity, text: String, onDone: @escaping PlaybackDone = { _ in }) {
     startCritical(onDone) { player, done in player.speakAfterSeverityOnQueue(severity, text: text, done: done) }
   }
@@ -633,12 +634,12 @@ internal final class AlertAudioPlayer {
 
   var presetVoiceEnabled: Bool { voiceLevel != "off" }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `speakVoice`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `speakVoice`
   func speakVoice(_ announcement: VoiceAnnouncement, slot: String? = nil, onDone: @escaping PlaybackDone = { _ in }) {
     startCritical(onDone) { player, done in player.speakVoiceTracked(announcement, slot: slot, done: done) }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `speakAdvisory`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `speakAdvisory`
   func speakAdvisory(_ announcement: VoiceAnnouncement, onDone: @escaping PlaybackDone = { _ in }) {
     onGeigerQueue { player in
       guard player.presetVoiceEnabled else {

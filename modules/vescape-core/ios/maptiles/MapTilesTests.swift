@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 private actor FetchGate {
   private(set) var fetches = 0

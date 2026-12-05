@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class RefloatConfigSchemaTests: XCTestCase {
   private func parseFixture(_ version: String) throws -> RefloatConfigSchema {

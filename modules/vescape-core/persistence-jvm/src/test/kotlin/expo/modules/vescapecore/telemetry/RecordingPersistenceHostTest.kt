@@ -5,7 +5,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import expo.modules.vescapecore.config.BoardConfigChangeDiff
 import expo.modules.vescapecore.config.BoardConfigChangeNotice
-import expo.modules.vescapecore.warnings.BoardWarningSeverity
+import app.vescape.core.warnings.BoardWarningSeverity
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async

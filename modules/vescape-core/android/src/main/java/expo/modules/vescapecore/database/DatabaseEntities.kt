@@ -12,7 +12,7 @@ import expo.modules.vescapecore.telemetry.DEFAULT_RIDE_SPLIT_GAP_MINUTES
 import expo.modules.vescapecore.telemetry.RideWeather
 import expo.modules.vescapecore.telemetry.WeatherObservation
 
-// @parity /modules/vescape-core/ios/alerts/AlertEngine.swift
+// @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `TELEMETRY_FLAG_KEYFRAME`
 const val TELEMETRY_FLAG_KEYFRAME = 1
 
 const val TELEMETRY_MASK_SPEED = 1

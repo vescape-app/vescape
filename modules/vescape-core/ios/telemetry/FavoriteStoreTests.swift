@@ -1,6 +1,6 @@
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class FavoriteStoreTests: XCTestCase {
   private var queue: DatabaseQueue!

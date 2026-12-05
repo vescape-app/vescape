@@ -1,8 +1,9 @@
 package expo.modules.vescapecore.reconnect
 
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.connection.ReconnectPolicy
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 
 internal interface ReconnectListener {
     fun isReconnectActive(session: BoardSession): Boolean

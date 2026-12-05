@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class WatchRouteTests: XCTestCase {
   private let warsaw = WatchGeoPoint(latitude: 52.2297, longitude: 21.0122)

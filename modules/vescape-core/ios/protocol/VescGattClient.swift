@@ -1,57 +1,34 @@
+import VescapeCore
 import CoreBluetooth
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt
-internal protocol VescGattListener: AnyObject {
+/// @platform-diff No Android peer: Android scans from `VescapeCoreModule` and needs no
+/// CoreBluetooth state restoration, because `CoreForegroundService` keeps the process alive.
+internal protocol BleScanListener: AnyObject {
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String])
   func onScanFailure(_ message: String)
   func onScanResumed()
-  func onGattConnected()
-  func onGattSubscribing()
-  func onGattReady()
-  func onGattDisconnected(intentional: Bool, message: String)
-  func onGattFailure(code: String, message: String)
-  func onGattFrameChunk(_ chunk: [UInt8])
-  /// @platform-diff No Android peer: its `CoreForegroundService` keeps the process alive, so there
-  /// is nothing to restore.
   func onGattRestored(peripheralIds: [String])
 }
 
-extension VescGattListener {
+extension BleScanListener {
   func onScanResumed() {}
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `SessionTransport`
-internal protocol SessionTransport: AnyObject {
-  func connect(peripheralId: String)
-  func disconnect()
+/// @platform-diff Android reconnects through `ReconnectBlePort` and `ReconnectScheduler`;
+/// iOS lets the transport own reconnect scanning so CoreBluetooth can hold a pending connect.
+internal protocol ReconnectScanning: AnyObject {
   func reconnect()
   func startReconnectScan()
   func stopReconnectScan()
-  @discardableResult
-  func sendPayload(_ payload: [UInt8]) -> Bool
-  @discardableResult
-  func sendPayload(_ payload: [UInt8], tag: String?) -> Bool
-  func cancelQueuedPayloads(tag: String)
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `sendRemoteInput`
-  @discardableResult
-  func sendRemoteInput(_ payload: [UInt8], urgent: Bool) -> Bool
-}
-
-extension SessionTransport {
-  @discardableResult
-  func sendPayload(_ payload: [UInt8], tag: String?) -> Bool {
-    sendPayload(payload)
-  }
-
-  func cancelQueuedPayloads(tag: String) {}
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt
-internal final class VescGattClient: NSObject, SessionTransport {
+internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanning {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `recorder`
   var recorder: (() -> SessionRecorder?)?
-  private weak var listener: VescGattListener?
+  private weak var listener: SessionTransportListener?
+  private weak var scanListener: BleScanListener?
   private let scheduler: Scheduler
   static let sessionRestoreIdentifier = "com.vescape.core.session-central"
   private let restoreIdentifier: String?
@@ -88,12 +65,14 @@ internal final class VescGattClient: NSObject, SessionTransport {
   private var lastConnectId: UUID?
 
   init(
-    listener: VescGattListener,
+    listener: SessionTransportListener,
+    scanListener: BleScanListener? = nil,
     restoreIdentifier: String? = nil,
     scheduler: Scheduler = MainQueueScheduler(),
     centralFactory: (() -> VescCentralManager)? = nil
   ) {
     self.listener = listener
+    self.scanListener = scanListener
     self.restoreIdentifier = restoreIdentifier
     self.scheduler = scheduler
     self.centralFactory = centralFactory
@@ -115,8 +94,8 @@ internal final class VescGattClient: NSObject, SessionTransport {
   private func reportDiscoveryScanFailure(_ state: CBManagerState) {
     guard isDiscoveryScanning else { return }
     switch state {
-    case .poweredOff: listener?.onScanFailure("Bluetooth is off")
-    case .unauthorized: listener?.onScanFailure("Bluetooth permission denied")
+    case .poweredOff: scanListener?.onScanFailure("Bluetooth is off")
+    case .unauthorized: scanListener?.onScanFailure("Bluetooth permission denied")
     default: break
     }
   }
@@ -129,9 +108,9 @@ internal final class VescGattClient: NSObject, SessionTransport {
     }
   }
 
-  func connect(peripheralId: String) {
-    guard let uuid = UUID(uuidString: peripheralId) else {
-      listener?.onGattFailure(code: "INVALID_DEVICE", message: "Malformed BLE id: \(peripheralId)")
+  func connect(deviceId: String) {
+    guard let uuid = UUID(uuidString: deviceId) else {
+      listener?.onTransportFailure(code: "INVALID_DEVICE", message: "Malformed BLE id: \(deviceId)")
       return
     }
     clear(markIntentional: true)
@@ -197,7 +176,7 @@ internal final class VescGattClient: NSObject, SessionTransport {
     if peripheral.state == .connected {
       linkUp = true
       intentionalDisconnect = false
-      listener?.onGattConnected()
+      listener?.onTransportConnected()
       peripheral.discoverServices([VescGattUUIDs.service])
     } else {
       central.connect(peripheral, options: nil)
@@ -223,7 +202,7 @@ internal final class VescGattClient: NSObject, SessionTransport {
 
   private func reconnectViaTargetResolve() {
     guard let target = lastConnectId else {
-      listener?.onGattFailure(code: "RECONNECT_FAILED", message: "No peripheral to reconnect")
+      listener?.onTransportFailure(code: "RECONNECT_FAILED", message: "No peripheral to reconnect")
       return
     }
     connectResolved(target)
@@ -240,10 +219,6 @@ internal final class VescGattClient: NSObject, SessionTransport {
     if !isDiscoveryScanning && !needsTargetScan {
       central.stopScan()
     }
-  }
-
-  func sendPayload(_ payload: [UInt8]) -> Bool {
-    sendPayload(payload, tag: nil)
   }
 
   func sendPayload(_ payload: [UInt8], tag: String?) -> Bool {
@@ -319,7 +294,7 @@ internal final class VescGattClient: NSObject, SessionTransport {
     notifyTimeout = nil
     guard linkUp, txChar != nil, !readyResolved else { return }
     readyResolved = true
-    listener?.onGattReady()
+    listener?.onTransportReady()
   }
 }
 
@@ -338,7 +313,7 @@ extension VescGattClient: CBCentralManagerDelegate {
       if pendingDiscoveryScan {
         pendingDiscoveryScan = false
         beginScan()
-        listener?.onScanResumed()
+        scanListener?.onScanResumed()
       }
       if let uuid = pendingConnectId {
         pendingConnectId = nil
@@ -358,7 +333,7 @@ extension VescGattClient: CBCentralManagerDelegate {
       if pendingRestoreAdoptId != nil { return }
       if peripheral != nil || connectTargetId != nil || pendingConnectId != nil {
         resetLinkState()
-        listener?.onGattFailure(code: "BLE_OFF", message: "Bluetooth is off")
+        listener?.onTransportFailure(code: "BLE_OFF", message: "Bluetooth is off")
       }
     default:
       break
@@ -371,7 +346,7 @@ extension VescGattClient: CBCentralManagerDelegate {
       peripheral.delegate = self
     }
     restoredPeripherals = peripherals
-    listener?.onGattRestored(peripheralIds: peripherals.map { $0.identifier.uuidString })
+    scanListener?.onGattRestored(peripheralIds: peripherals.map { $0.identifier.uuidString })
   }
 
   func centralManager(
@@ -392,7 +367,7 @@ extension VescGattClient: CBCentralManagerDelegate {
       ?? ""
     let serviceUUIDs = (advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID])?
       .map { $0.uuidString.lowercased() } ?? []
-    listener?.onDeviceDiscovered(
+    scanListener?.onDeviceDiscovered(
       id: peripheral.identifier.uuidString,
       name: name,
       rssi: RSSI.intValue,
@@ -408,7 +383,7 @@ extension VescGattClient: CBCentralManagerDelegate {
     guard peripheral === self.peripheral else { return }
     linkUp = true
     intentionalDisconnect = false
-    listener?.onGattConnected()
+    listener?.onTransportConnected()
     peripheral.discoverServices([VescGattUUIDs.service])
   }
 
@@ -422,7 +397,7 @@ extension VescGattClient: CBCentralManagerDelegate {
 
   func didFailToConnect(_ peripheral: VescPeripheral, error: Error?) {
     guard peripheral === self.peripheral else { return }
-    listener?.onGattFailure(code: "CONNECT_FAILED", message: error?.localizedDescription ?? "Connect failed")
+    listener?.onTransportFailure(code: "CONNECT_FAILED", message: error?.localizedDescription ?? "Connect failed")
   }
 
   func centralManager(
@@ -438,8 +413,9 @@ extension VescGattClient: CBCentralManagerDelegate {
     let wasIntentional = intentionalDisconnect
     intentionalDisconnect = false
     resetLinkState()
-    listener?.onGattDisconnected(
+    listener?.onTransportDisconnected(
       intentional: wasIntentional,
+      status: nil,
       message: error?.localizedDescription ?? "Board disconnected"
     )
   }
@@ -479,13 +455,13 @@ extension VescGattClient: CBPeripheralDelegate {
 
   func didDiscoverServices(_ peripheral: VescPeripheral, error: Error?) {
     guard linkUp, peripheral === self.peripheral else { return }
-    listener?.onGattSubscribing()
+    listener?.onTransportSubscribing()
     if let error {
-      listener?.onGattFailure(code: "DISCOVERY_FAILED", message: error.localizedDescription)
+      listener?.onTransportFailure(code: "DISCOVERY_FAILED", message: error.localizedDescription)
       return
     }
     guard let service = peripheral.services?.first(where: { $0.uuid == VescGattUUIDs.service }) else {
-      listener?.onGattFailure(code: "NO_CHAR", message: "NUS service not found")
+      listener?.onTransportFailure(code: "NO_CHAR", message: "NUS service not found")
       return
     }
     peripheral.discoverCharacteristics([VescGattUUIDs.tx, VescGattUUIDs.rx], for: service)
@@ -502,7 +478,7 @@ extension VescGattClient: CBPeripheralDelegate {
   func didDiscoverCharacteristics(_ peripheral: VescPeripheral, service: CBService, error: Error?) {
     guard linkUp, peripheral === self.peripheral else { return }
     if let error {
-      listener?.onGattFailure(code: "DISCOVERY_FAILED", message: error.localizedDescription)
+      listener?.onTransportFailure(code: "DISCOVERY_FAILED", message: error.localizedDescription)
       return
     }
     let chars = service.characteristics ?? []
@@ -510,7 +486,7 @@ extension VescGattClient: CBPeripheralDelegate {
       let tx = chars.first(where: { $0.uuid == VescGattUUIDs.tx }),
       let rx = chars.first(where: { $0.uuid == VescGattUUIDs.rx })
     else {
-      listener?.onGattFailure(code: "NO_CHAR", message: "NUS characteristics not found")
+      listener?.onTransportFailure(code: "NO_CHAR", message: "NUS characteristics not found")
       return
     }
     txChar = tx
@@ -518,7 +494,7 @@ extension VescGattClient: CBPeripheralDelegate {
 
     let notifiers = [rx, tx].filter { $0.properties.contains(.notify) || $0.properties.contains(.indicate) }
     guard !notifiers.isEmpty else {
-      listener?.onGattFailure(code: "NO_CHAR", message: "No notifying NUS characteristic")
+      listener?.onTransportFailure(code: "NO_CHAR", message: "No notifying NUS characteristic")
       return
     }
     pendingNotifyEnables = notifiers.count
@@ -561,7 +537,7 @@ extension VescGattClient: CBPeripheralDelegate {
     guard linkUp, peripheral === self.peripheral else { return }
     guard characteristic.uuid == VescGattUUIDs.rx || characteristic.uuid == VescGattUUIDs.tx else { return }
     guard let value = characteristic.value else { return }
-    listener?.onGattFrameChunk([UInt8](value))
+    listener?.onTransportBytes([UInt8](value))
   }
 }
 

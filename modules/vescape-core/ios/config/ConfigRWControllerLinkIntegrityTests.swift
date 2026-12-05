@@ -1,5 +1,6 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class ConfigRWControllerLinkIntegrityTests: XCTestCase {
   private var stoppedPolling = false

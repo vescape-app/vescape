@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescTelemetryMapper.kt `freshEnoughToRecord`
 final class TelemetryLocationAgeGateTests: XCTestCase {

@@ -1,7 +1,9 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/watch/WatchNoticeDismissTest.kt
+@MainActor
 final class WatchNoticeDismissTests: XCTestCase {
   private var controller: BoardSessionController!
   private let keys = ["watch-dismiss-a", "watch-dismiss-b"]

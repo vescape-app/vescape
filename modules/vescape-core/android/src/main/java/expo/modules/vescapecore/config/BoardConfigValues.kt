@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.BoardConfigNumberField
 import org.json.JSONObject
 
 /**

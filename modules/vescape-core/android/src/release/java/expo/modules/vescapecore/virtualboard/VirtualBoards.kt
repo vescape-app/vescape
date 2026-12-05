@@ -2,7 +2,7 @@ package expo.modules.vescapecore.virtualboard
 
 import android.content.Context
 import android.os.Handler
-import expo.modules.vescapecore.protocol.VescGattListener
+import app.vescape.core.connection.SessionTransportListener
 import expo.modules.vescapecore.replay.ReplayLocation
 
 internal object VirtualBoards {
@@ -22,7 +22,7 @@ internal object VirtualBoards {
         context: Context,
         deviceId: String,
         handler: Handler,
-        listener: VescGattListener,
+        listener: SessionTransportListener,
         dispatchListener: ((() -> Unit) -> Unit),
         onLocation: (ReplayLocation) -> Unit,
     ): VirtualBoardLink? = null

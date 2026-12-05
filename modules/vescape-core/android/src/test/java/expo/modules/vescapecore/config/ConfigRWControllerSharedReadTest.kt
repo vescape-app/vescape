@@ -1,9 +1,9 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardPhase
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.runtime.LinkIntegrity
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.connection.BoardPhase
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.runtime.LinkIntegrity
+import app.vescape.core.runtime.TestScheduler
 import expo.modules.vescapecore.service.SessionConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

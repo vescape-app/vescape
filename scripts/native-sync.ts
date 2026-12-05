@@ -1,6 +1,6 @@
 import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs'
-import { join, relative } from 'path'
+import { dirname, join, relative } from 'path'
 import { wearSharedSources } from '../plugins/wearSharedSources.ts'
 import {
   copyShared,
@@ -111,22 +111,34 @@ export function prebuildFingerprint(platform: Platform, root = ROOT): Fingerprin
   return fingerprint
 }
 
+function podDirs(module: string): string[] {
+  const configPath = join(module, 'expo-module.config.json')
+  const podspecPath = existsSync(configPath)
+    ? JSON.parse(readFileSync(configPath, 'utf8')).ios?.podspecPath
+    : undefined
+  const podspecs: string[] = podspecPath == null ? [] : [podspecPath].flat()
+  return podspecs.length
+    ? podspecs.map((podspec) => dirname(join(module, podspec)))
+    : [join(module, 'ios')]
+}
+
 export function podsFingerprint(root = ROOT): Fingerprint {
   const fingerprint: Fingerprint = {}
 
   for (const module of moduleDirs(root)) {
-    const iosDir = join(module, 'ios')
-    if (!existsSync(iosDir)) continue
+    for (const podDir of podDirs(module)) {
+      if (!existsSync(podDir)) continue
 
-    const files = walk(iosDir)
-    hashFiles(
-      files.filter((path) => path.endsWith('.podspec')),
-      root,
-      fingerprint,
-    )
+      const files = walk(podDir)
+      hashFiles(
+        files.filter((path) => path.endsWith('.podspec')),
+        root,
+        fingerprint,
+      )
 
-    const layout = files.map((path) => relative(root, path)).join('\n')
-    fingerprint[`${relative(root, iosDir)}#layout`] = hash(layout)
+      const layout = files.map((path) => relative(root, path)).join('\n')
+      fingerprint[`${relative(root, podDir)}#layout`] = hash(layout)
+    }
   }
 
   return fingerprint

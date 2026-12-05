@@ -65,10 +65,6 @@ class DiagnosticReporter private constructor(
             shared = null
         }
 
-        fun telemetryPayloadProperties(payload: ByteArray): Map<String, Any?> {
-            return DiagnosticPayloadProperties.telemetry(payload)
-        }
-
         fun configBlobProperties(config: ByteArray?): Map<String, Any?> {
             return DiagnosticPayloadProperties.configBlob(config)
         }

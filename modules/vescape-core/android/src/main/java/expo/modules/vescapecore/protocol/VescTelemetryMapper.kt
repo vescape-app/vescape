@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.protocol
 
+import app.vescape.core.location.LocationSnapshot
+import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.service.SessionConfig
 
 import android.os.SystemClock

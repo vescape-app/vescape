@@ -1,7 +1,8 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/notification/NotificationFormatter.kt
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardPhase.kt
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardPhase.kt
 enum RideActivityContent {
   static func state(
     deviceName: String?,
@@ -60,6 +61,7 @@ enum RideActivityContent {
       if let batteryVoltage { return formatAlertValue(batteryVoltage, "battery") + alertControlUnit("battery") }
       return "—"
     case .error: return "✕"
+    case .stale: return "⚠"
     case .connecting, .discovering, .subscribing, .waitingForTelemetry, .reconnecting, .rescanning:
       return "…"
     }
@@ -73,6 +75,7 @@ enum RideActivityContent {
     case .subscribing: return "Subscribing…"
     case .waitingForTelemetry: return "Waiting for telemetry…"
     case .connected: return "Connected"
+    case .stale: return "Telemetry stale"
     case .reconnecting: return "Reconnecting…"
     case .rescanning: return "Searching…"
     case .error: return "Connection error"

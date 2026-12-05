@@ -7,7 +7,7 @@ import kotlin.math.sign
 // @parity /modules/vescape-core/ios/watch/WatchTiltStick.swift
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `REMOTE_TILT_CENTER`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `REMOTE_TILT_CENTER`
  */
 const val TILT_CENTER = 128
 private const val TILT_HALF_RANGE = 255 - TILT_CENTER

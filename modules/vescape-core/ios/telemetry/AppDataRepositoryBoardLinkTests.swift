@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class AppDataRepositoryBoardLinkTests: XCTestCase {
   private func roundTrip(_ link: [String: Any?]) -> [String: Any?]? {

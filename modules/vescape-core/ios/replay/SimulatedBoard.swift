@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 private let endTailMs: Int64 = 250
@@ -14,11 +15,11 @@ internal struct ReplayPlaybackState {
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/replay/SimulatedBoard.kt
-internal final class SimulatedBoard: SessionTransport {
+internal final class SimulatedBoard: SessionTransport, ReconnectScanning {
   private let recording: ReplayRecording
   private let timeline: [ReplayEvent]
   private let warmupEnd: Int
-  private weak var listener: VescGattListener?
+  private weak var listener: SessionTransportListener?
   private let scheduler: Scheduler
   private let onLocation: (ReplayLocation) -> Void
   private let onEnded: () -> Void
@@ -41,7 +42,7 @@ internal final class SimulatedBoard: SessionTransport {
     recording: ReplayRecording,
     warmupMs: Int64,
     loop: Bool,
-    listener: VescGattListener,
+    listener: SessionTransportListener,
     scheduler: Scheduler,
     onLocation: @escaping (ReplayLocation) -> Void,
     onEnded: @escaping () -> Void
@@ -78,7 +79,7 @@ internal final class SimulatedBoard: SessionTransport {
     )
   }
 
-  func connect(peripheralId: String) {
+  func connect(deviceId: String) {
     unlink()
     relink()
   }
@@ -95,7 +96,7 @@ internal final class SimulatedBoard: SessionTransport {
   func stopReconnectScan() {}
 
   @discardableResult
-  func sendPayload(_ payload: [UInt8]) -> Bool {
+  func sendPayload(_ payload: [UInt8], tag: String?) -> Bool {
     guard linked else { return false }
     guard let request = ReplayRecording.unwrapCan(payload) else { return true }
     onLink { $0.answer(request).map($0.reply) }
@@ -122,7 +123,7 @@ internal final class SimulatedBoard: SessionTransport {
     guard linked else { return }
     unlink()
     Self.log("replay link dropped recording=\(recording.name) positionMs=\(positionMs)")
-    dispatch { $0.onGattDisconnected(intentional: false, message: "Replay link dropped") }
+    dispatch { $0.onTransportDisconnected(intentional: false, status: nil, message: "Replay link dropped") }
   }
 
   private func relink() {
@@ -132,9 +133,9 @@ internal final class SimulatedBoard: SessionTransport {
   private func establish() {
     linked = true
     Self.log("replay connect recording=\(recording.name) positionMs=\(positionMs)")
-    dispatch { $0.onGattConnected() }
-    dispatch { $0.onGattSubscribing() }
-    dispatch { $0.onGattReady() }
+    dispatch { $0.onTransportConnected() }
+    dispatch { $0.onTransportSubscribing() }
+    dispatch { $0.onTransportReady() }
     resumeTimeline()
     Self.log("replay playback started recording=\(recording.name) wallMs=\(originMs)")
   }
@@ -218,10 +219,10 @@ internal final class SimulatedBoard: SessionTransport {
 
   private func reply(_ payload: [UInt8]) {
     let frame = VescPacketCodec.encode(payload)
-    dispatch { $0.onGattFrameChunk(frame) }
+    dispatch { $0.onTransportBytes(frame) }
   }
 
-  private func dispatch(_ call: @escaping (VescGattListener) -> Void) {
+  private func dispatch(_ call: @escaping (SessionTransportListener) -> Void) {
     onLink { board in board.listener.map(call) }
   }
 

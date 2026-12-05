@@ -15,7 +15,7 @@ import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 
 import expo.modules.vescapecore.service.CoreForegroundService
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.alerts.EFFECTS_PACK_FALLBACK
 import expo.modules.vescapecore.alerts.EFFECTS_PACK_IDS
@@ -33,7 +33,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
-import expo.modules.vescapecore.alerts.normalizedAlertRepeatSeconds
+import app.vescape.core.alerts.AlertRule
+import app.vescape.core.alerts.normalizedAlertRepeatSeconds
 import expo.modules.vescapecore.database.AlertRuleEntity
 import expo.modules.vescapecore.database.AppSettingEntity
 import expo.modules.vescapecore.database.AppSettings
@@ -442,9 +443,9 @@ class AppDataRepository private constructor(private val context: Context) {
     AlertPresetPersistence.specs(dao, boardId)
   }
 
-  suspend fun getEnabledAlertRuleEntities(boardId: String): List<AlertRuleEntity> =
+  suspend fun getEnabledAlertRules(boardId: String): List<AlertRule> =
     withContext(Dispatchers.IO) {
-      tuneAlerts.alertRules(boardId, ::reportPresetFailure).filter { it.enabled }
+      tuneAlerts.alertRules(boardId, ::reportPresetFailure).filter { it.enabled }.map { it.toAlertRule() }
     }
 
   suspend fun upsertAlertRule(rule: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
@@ -1383,6 +1384,22 @@ private fun parseLegacyMapString(value: String): Map<String, Any?>? {
     key to (raw.toIntOrNull() ?: raw.toDoubleOrNull() ?: raw)
   }.toMap()
 }
+
+private fun AlertRuleEntity.toAlertRule() = AlertRule(
+  boardId = boardId,
+  id = id,
+  controlId = controlId,
+  threshold = threshold,
+  thresholdMax = thresholdMax,
+  thresholdKind = thresholdKind,
+  configFieldId = configFieldId,
+  thresholdOffset = thresholdOffset,
+  thresholdMaxOffset = thresholdMaxOffset,
+  enabled = enabled,
+  spec = spec,
+  createdAt = createdAt,
+  repeatEverySeconds = repeatEverySeconds,
+)
 
 private fun Map<String, Any?>.toAlertRuleEntity(): AlertRuleEntity = AlertRuleEntity(
   boardId = getString("boardId"),

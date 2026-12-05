@@ -1,6 +1,7 @@
+import VescapeCore
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class TelemetryPersistenceTests: XCTestCase {
   private var dbQueue: DatabaseQueue!

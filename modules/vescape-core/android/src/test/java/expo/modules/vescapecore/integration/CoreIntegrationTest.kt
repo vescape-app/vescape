@@ -3,21 +3,25 @@ package expo.modules.vescapecore.integration
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import app.vescape.core.connection.BoardLinkFlow
 import expo.modules.vescapecore.config.BoardConfigRevisionSource
+import expo.modules.vescapecore.connection.PendingLinkConnect
+import expo.modules.vescapecore.connection.createBoardLinkFlow
 import expo.modules.vescapecore.config.RefloatConfigEncoder
 import expo.modules.vescapecore.config.RefloatFieldOverlay
 import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.faults.VescFaultOccurrence
 import expo.modules.vescapecore.protocol.HubBoardLink
 import expo.modules.vescapecore.protocol.writeTestResult
+import expo.modules.vescapecore.service.BoardProbeAutoStartGate
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.RideHistoryRepository
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.virtualboard.VirtualBoards
-import expo.modules.vescapecore.warnings.BoardWarningKind
+import app.vescape.core.warnings.BoardWarningKind
 import expo.modules.vescapecore.warnings.BoardWarningRegistry
-import expo.modules.vescapecore.warnings.CellSpreadDetector
+import app.vescape.core.warnings.CellSpreadDetector
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.json.JSONArray
@@ -77,11 +81,13 @@ class CoreIntegrationTest {
 
     private val scenarios: List<Pair<String, (CoreIntegrationCase, HubControl) -> Unit>> = listOf(
         "discovery" to ::discovery,
+        "link" to ::link,
         "lifecycle" to ::lifecycle,
         "telemetry" to ::telemetry,
         "config" to ::config,
         "recording" to ::recording,
         "alerts" to ::alerts,
+        "move" to ::move,
     )
 
     // @platform-diff Android scans the Virtual Hub directly; module-level scanning needs a live Expo module.
@@ -124,6 +130,93 @@ class CoreIntegrationTest {
         } finally {
             scan.stop()
         }
+    }
+
+    private fun link(board: CoreIntegrationCase, hub: HubControl) = withSession { session ->
+        val context = session.context
+        val events = session.events
+        val flow = createBoardLinkFlow(context, Handler(Looper.getMainLooper())) {
+            events.record("onBoardProbeProgress", it)
+        }
+        val repo = AppDataRepository.get(context)
+        runBlocking { repo.updateSetting("autoRecording", true) }
+        try {
+            val boardId = "core-it-${UUID.randomUUID()}"
+            val start = events.mark
+            var mark = start
+            val probeId = linkProbe(flow, board, events)
+            val linked = events.call<Map<String, Any?>>("the Board Link of ${board.boardId}") { done, fail ->
+                flow.finalize(probeId, boardId, board.boardId, "direct", done, fail)
+            }
+            val steps = events.since(mark, "onBoardProbeProgress").mapNotNull { it["step"] as? String }
+            check(steps.takeLast(3) == listOf("session", "config", "motor-config")) { "Board Link progress was $steps" }
+            check(linked["refloatBaseVersion"] == board.refloat) { "Board Link returned $linked" }
+            check((linked["vescFirmwareVersion"] as? String)?.contains(board.vesc) == true) { "Board Link returned $linked" }
+            check(
+                runBlocking {
+                    repo.getBoardConfigValues(boardId, board.refloat) != null &&
+                        repo.getLatestMotorConfigValues(boardId) != null
+                },
+            ) { "Board Link finished without persisted board and motor config" }
+            check(session.phase == "idle") { "Board Link left the session ${session.phase}" }
+            check(!BoardProbeAutoStartGate.active) { "Board Link left the auto-start gate closed" }
+            check(PendingLinkConnect.consume(boardId)) { "Board Link armed no saved-link connect" }
+            check(events.since(start, "recording").none { it["enabled"] == true }) { "Board Link session started recording" }
+            TelemetryRepository.get(context).flushBlocking()
+            runBlocking {
+                repo.upsertBoard(
+                    mapOf("id" to boardId, "name" to board.label, "createdAt" to System.currentTimeMillis(), "link" to linked),
+                    mapOf("presets" to mapOf("speed" to "preset(safe)"), "rules" to emptyList<Any>()),
+                )
+            }
+            check(runBlocking { repo.getBoards() }.any { it["id"] == boardId }) {
+                "The Board saved after its Board Link is not listed"
+            }
+
+            mark = events.mark
+            val cancelledProbeId = linkProbe(flow, board, events)
+            var outcome: Result<Map<String, Any?>>? = null
+            flow.finalize(
+                cancelledProbeId,
+                boardId,
+                board.boardId,
+                "direct",
+                {
+                    outcome = Result.success(it)
+                    events.wake()
+                },
+                { code, message ->
+                    outcome = Result.failure(CallFailure(code, message))
+                    events.wake()
+                },
+            )
+            events.until("the Board Link config step") {
+                events.since(mark, "onBoardProbeProgress").any { it["step"] == "config" }
+            }
+            flow.cancel(cancelledProbeId, "core_integration")
+            val cancelled = expectFailure("a cancelled Board Link") {
+                events.until("the cancelled Board Link") { outcome?.getOrThrow() != null }
+            }
+            check(cancelled.code == "PROBE_CANCELLED") { "Cancelled Board Link failed with ${cancelled.code}" }
+            check(session.phase == "idle") { "Cancelled Board Link left the session ${session.phase}" }
+            check(!PendingLinkConnect.consume(boardId)) { "Cancelled Board Link armed a connect" }
+            check(events.since(start, "recording").none { it["enabled"] == true }) { "Board Link session started recording" }
+        } finally {
+            CoreForegroundService.freshConfigPersisted = null
+            CoreForegroundService.linkSessionEnded = null
+        }
+    }
+
+    private fun linkProbe(flow: BoardLinkFlow, board: CoreIntegrationCase, events: SessionEvents): String {
+        val probeId = "core-it-probe-${UUID.randomUUID()}"
+        val probed = events.call<Map<String, Any?>>("the Board Probe of ${board.boardId}") { done, fail ->
+            flow.probe(probeId, board.boardId, done, fail)
+        }
+        val candidates = probed["candidates"] as? List<*> ?: emptyList<Any>()
+        check(candidates.any { (it as? Map<*, *>)?.get("transport") == "direct" }) {
+            "Board Probe found no direct link: $probed"
+        }
+        return probeId
     }
 
     private fun lifecycle(board: CoreIntegrationCase, hub: HubControl) = withSession { session ->
@@ -274,9 +367,6 @@ class CoreIntegrationTest {
         val context = session.context
         runBlocking { AppDataRepository.get(context).updateSetting("autoRecording", true) }
         val appBoardId = CoreIntegration.pair(context, board.label, board.boardId, session.events)
-        session.connect(CoreIntegration.connectConfig(context, appBoardId).copy(boardProbe = true))
-        check(!session.recordingEnabled) { "Board Probe session started recording" }
-        session.disconnect()
         session.connect(CoreIntegration.connectConfig(context, appBoardId))
         check(session.recordingEnabled) { "Auto-recording did not start" }
         val mark = session.events.mark
@@ -368,6 +458,41 @@ class CoreIntegrationTest {
         }
     }
 
+    private fun move(board: CoreIntegrationCase, hub: HubControl) = withSession { session ->
+        val context = session.context
+        val appBoardId = CoreIntegration.pair(context, board.label, board.boardId, session.events)
+        session.connect(CoreIntegration.connectConfig(context, appBoardId))
+        val (moveCommand, otherCommand) =
+            if (board.refloat.startsWith("1.2.")) "RC_MOVE" to "REMOTE" else "REMOTE" to "RC_MOVE"
+
+        val moveSinceMs = System.currentTimeMillis()
+        session.events.until("Board Move to be accepted on a trusted link") { CoreForegroundService.startBoardMove(40) }
+        check(!CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt took the slot from Board Move" }
+        session.events.until("repeated $moveCommand packets") {
+            hub.receivedCommands(board.boardId, moveSinceMs).count { it == moveCommand } >= 3
+        }
+        check(CoreForegroundService.stopBoardMove()) { "Board Move was not running" }
+        session.events.until("the $moveCommand stop packet to arrive") {
+            hub.receivedCommands(board.boardId, moveSinceMs).count { it == moveCommand } >= 4
+        }
+        check(otherCommand !in hub.receivedCommands(board.boardId, moveSinceMs)) {
+            "Refloat ${board.refloat} received $otherCommand"
+        }
+
+        val tiltSinceMs = System.currentTimeMillis()
+        check(CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt was refused once Board Move stopped" }
+        session.events.until("repeated Remote Tilt packets") {
+            hub.receivedCommands(board.boardId, tiltSinceMs).count { it == "SET_CHUCK_DATA" } >= 3
+        }
+        check(CoreForegroundService.startBoardMove(-40)) { "Board Move did not take over from manual Remote Tilt" }
+        check(CoreForegroundService.currentRemoteTiltState() == null) { "Remote Tilt kept streaming under Board Move" }
+        check(CoreForegroundService.stopBoardMove()) { "Board Move was not running" }
+        check(CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt was refused after Board Move" }
+        check(CoreForegroundService.stopRemoteTilt()) { "Remote Tilt was not running" }
+        session.events.until("Remote Tilt to ease back to centre") { CoreForegroundService.currentRemoteTiltState() == null }
+        check(session.phase == "connected") { "Session left connected state during Board Move" }
+    }
+
     private fun withSession(body: (CoreSession) -> Unit) {
         val session = CoreSession.start()
         try {
@@ -383,7 +508,12 @@ class CoreIntegrationTest {
 
     private fun waitForInitialConfigRead(session: CoreSession, after: Int) {
         session.events.until("the initial board config read to finish") {
-            session.events.since(after, "onMotorConfigValues").any { it["values"] != null }
+            val hasMotor = session.events.since(after, "onMotorConfigValues").any { it["values"] != null }
+            val hasBoard = session.events.since(after, "onBoardConfigValues").any { event ->
+                val values = event["values"] as? Map<*, *> ?: return@any false
+                values["freshness"] == "fresh"
+            }
+            hasMotor && hasBoard
         }
     }
 

@@ -268,12 +268,14 @@ rider stopped. Auto-recording is therefore a _connect_ rule: enabling the settin
 not start a recording, and a later reconnect's board-ready does not either. The next Board Session
 picks it up.
 
-A Board Probe session never records, whatever the auto-recording setting or a pending record
-request says. It runs under the Add Board wizard's draft Board id before any Board row exists, and a
-telemetry or Ride Track write for an unknown Board id mints a tombstoned Board row
-([ADR 0028](adr/0028-telemetry-is-keyed-on-board-id.md)). That tombstone would then make the save
-from the wizard keep the board deleted. Both platforms carry this as `boardProbe` on the session
-config (`SessionConfig` / `BoardConnectConfig`), checked by `RecordingCoordinator`.
+A Board Link session (the finalize step of Add Board) never records, whatever the auto-recording
+setting or a pending record request says. It runs under the Add Board wizard's draft Board id before
+any Board row exists, and a telemetry or Ride Track write for an unknown Board id mints a tombstoned
+Board row ([ADR 0028](adr/0028-telemetry-is-keyed-on-board-id.md)). That tombstone would then make
+the save from the wizard keep the board deleted. Both platforms mark the session with
+`linkAttemptId` on the session config (`SessionConfig` / `BoardConnectConfig`), and
+`RecordingCoordinator` refuses to record while it is set. The `link` scenario of
+`test:core-integration` guards this with auto-recording on and GPS fixes flowing.
 
 ### Idle Pause and disconnection
 

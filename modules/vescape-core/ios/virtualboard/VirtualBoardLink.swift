@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VIRTUAL_BOARD_ID_PREFIX`
@@ -37,9 +38,7 @@ internal struct VirtualHubDevice {
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt
-internal protocol VirtualBoardLink: SessionTransport {
-  func close()
-}
+internal protocol VirtualBoardLink: SessionTransport, ReconnectScanning {}
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VirtualHubScan`
 internal protocol VirtualHubScan: AnyObject {
@@ -74,7 +73,7 @@ internal enum VirtualBoards {
 
   static func create(
     deviceId: String,
-    listener: VescGattListener,
+    listener: SessionTransportListener,
     scheduler: Scheduler,
     onLocation: @escaping (ReplayLocation) -> Void
   ) -> VirtualBoardLink? {

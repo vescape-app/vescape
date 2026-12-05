@@ -1,7 +1,7 @@
 import CryptoKit
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/telemetry/FavoriteMediaTest.kt
 final class FavoriteMediaStoreTests: XCTestCase {

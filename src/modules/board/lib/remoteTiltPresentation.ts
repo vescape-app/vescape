@@ -6,8 +6,8 @@ export interface TiltPresentation {
   phase: 'idle' | 'holding' | 'locked' | 'decaying' | 'pending'
 }
 
-// @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescProtocol.kt `REMOTE_TILT_CENTER`
+// @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
+// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `REMOTE_TILT_CENTER`
 export const TILT_CENTER = 128
 
 export const idleTiltPresentation: TiltPresentation = {

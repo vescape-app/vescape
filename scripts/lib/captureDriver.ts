@@ -67,7 +67,6 @@ export function fixtureBuildEnv(
     EXPO_PUBLIC_FIXTURE_REPLAY: replay,
     EXPO_PUBLIC_FIXTURE_DB: existsSync(FIXTURE_ZIP) ? basename(FIXTURE_ZIP) : '',
   }
-  delete env.EXPO_PUBLIC_E2E
   delete env.EXPO_PUBLIC_SCREENSHOTS
   delete env.EXPO_PUBLIC_SMOKE
   delete env.EXPO_PUBLIC_PREVIEW
