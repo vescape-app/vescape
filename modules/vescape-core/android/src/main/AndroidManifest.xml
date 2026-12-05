@@ -22,7 +22,9 @@
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
 
-  <application>
+  <application
+    android:fullBackupContent="@xml/vescape_backup_rules"
+    android:dataExtractionRules="@xml/vescape_data_extraction_rules">
     <service
       android:name=".service.CoreForegroundService"
       android:exported="false"
@@ -49,6 +51,6 @@
       android:name=".service.AutoConnectProvider"
       android:authorities="${applicationId}.auto-connect"
       android:exported="false"
-      android:initOrder="100"/>
+      android:initOrder="-100"/>
   </application>
 </manifest>

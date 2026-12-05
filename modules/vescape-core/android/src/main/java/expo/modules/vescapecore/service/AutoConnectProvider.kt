@@ -1,10 +1,11 @@
 package expo.modules.vescapecore.service
 
-import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
+import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
+import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 
 /**
  * @parity /modules/vescape-core/ios/connection/VescapeLaunchSubscriber.swift
@@ -12,10 +13,14 @@ import android.net.Uri
 class AutoConnectProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         context?.applicationContext?.let { app ->
-            RiderStatsSender.get(app).foreground()
-            CoreForegroundService.reloadTelemetrySettings(app)
-            CoreForegroundService.autoConnectSelectedBoard(app)
-            CoreForegroundService.autoConnectAccessories(app)
+            try {
+                RiderStatsSender.get(app).foreground()
+                CoreForegroundService.reloadTelemetrySettings(app)
+                CoreForegroundService.autoConnectSelectedBoard(app)
+                CoreForegroundService.autoConnectAccessories(app)
+            } catch (error: Exception) {
+                UnexpectedNativeError.report("auto_connect_provider_create", "startup", error)
+            }
         }
         return true
     }
