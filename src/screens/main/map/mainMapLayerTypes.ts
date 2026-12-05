@@ -21,7 +21,6 @@ import type { DirectionPoint } from '@/modules/map/store/mapStore'
 
 export interface MainMapLayersProps {
   historyActive: boolean
-  expandSelectedMapPoints: boolean
   isMapy: boolean
   isOneDark: boolean
   isSatellite: boolean
@@ -53,7 +52,6 @@ export interface MainMapLayersProps {
   activeNavigationTarget: MapSelection | null
   selectedNavigationTarget: MapSelection | null
   mapPoints: MapPoint[]
-  selectedMapPointId: string | null
   hiddenMapPointCategories: MapPointCategory[]
   onToggleMapPointSelection: (id: string) => void
   onSuppressNextMapPress: () => void

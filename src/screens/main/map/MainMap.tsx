@@ -509,7 +509,6 @@ export const MainMap = memo(
           getLiveFollowCamera={getLiveFollowCamera}
           historyActive={historyActive}
           accuracyFix={accuracyFix}
-          mode={mode}
           weatherActive={weatherActive}
           legalLimitsActive={legalLimitsActive}
           liveTrailShape={liveTrailShape}

@@ -45,11 +45,9 @@ import expo.modules.vescapecore.recording.StorageOutageEventBridge
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.replay.ReplayRecordings
 import expo.modules.vescapecore.replay.SimulatedBoard
+import expo.modules.vescapecore.connection.BoardDiscovery
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.virtualboard.VirtualBoardError
-import expo.modules.vescapecore.virtualboard.VirtualHubDevice
-import expo.modules.vescapecore.virtualboard.VirtualHubScan
-import expo.modules.vescapecore.protocol.NUS_SERVICE_UUID
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
@@ -70,9 +68,6 @@ import app.vescape.core.warnings.BoardWarningSeverity
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
-import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanResult
-import android.bluetooth.le.ScanSettings
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -114,7 +109,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val TAG = "VescapeCore"
-private const val SCAN_RETRY_LIMIT = 3
 
 private fun Map<String, Any?>.toAlertTestRule(): AlertRule? {
   val id = this["id"] as? String ?: return null
@@ -140,18 +134,19 @@ private fun Map<String, Any?>.toAlertTestRule(): AlertRule? {
  */
 @SuppressLint("MissingPermission")
 class VescapeCoreModule : Module() {
-  private var scanner: android.bluetooth.le.BluetoothLeScanner? = null
-  private var scanCallback: ScanCallback? = null
-  private var scanRetryCount = 0
-  private var scanRetryRunnable: Runnable? = null
-  private var scanStatus: String = "idle"
-  private var scanError: String? = null
-  private var hubScan: VirtualHubScan? = null
   private var requestedDebugRecordingEnabled = false
   @Volatile
   private var frontendActive = true
   private val observedEvents: MutableSet<String> = ConcurrentHashMap.newKeySet()
   private val mainHandler = Handler(Looper.getMainLooper())
+  private val boardDiscovery by lazy {
+    BoardDiscovery(context.applicationContext, mainHandler, object : BoardDiscovery.Listener {
+      override fun onDevice(device: Map<String, Any?>) = sendEvent("onDevice", device)
+      override fun onDeviceLost(id: String) = sendEvent("onDeviceLost", mapOf("id" to id))
+      override fun onFailure(message: String) = sendEvent("onError", mapOf("message" to message))
+      override fun onStateChanged() = liveStateListener()
+    })
+  }
   private val rideExportCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
   private val boardLinkFlow by lazy {
     createBoardLinkFlow(context, mainHandler) { sendEvent("onBoardProbeProgress", it) }
@@ -481,7 +476,7 @@ class VescapeCoreModule : Module() {
       previewAlertFeedback = null
       stopAlertTest()
       mainHandler.post { boardLinkFlow.cancel(null, "module_destroyed") }
-      stopScanInternal()
+      mainHandler.post { boardDiscovery.stop() }
       AccessoryDiscovery.emit = null
       AccessoryDiscovery.stopScan()
       AccessoryDiscovery.cancelInspection()
@@ -495,8 +490,8 @@ class VescapeCoreModule : Module() {
       }
     }
 
-    Function("scan") { startScan(resetRetries = true) }
-    Function("stopScan") { stopScanInternal() }
+    Function("scan") { mainHandler.post { boardDiscovery.start() } }
+    Function("stopScan") { mainHandler.post { boardDiscovery.stop() } }
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startAccessoryScan`
     // @parity /modules/vescape-core/src/index.ts `startAccessoryScan`
@@ -1967,145 +1962,21 @@ class VescapeCoreModule : Module() {
   private fun liveStateWithScan(state: Map<String, Any?>): Map<String, Any?> {
     return state + mapOf(
       "scan" to mapOf(
-        "phase" to scanStatus,
+        "phase" to boardDiscovery.phase,
         "devices" to emptyList<Map<String, Any?>>(),
-        "error" to scanError,
+        "error" to boardDiscovery.error,
       ),
     )
   }
 
   private suspend fun stopNativeWorkForDatabaseRestore() {
-    stopScanInternal()
+    withContext(Dispatchers.Main) { boardDiscovery.stop() }
     val stopped = CompletableDeferred<Unit>()
     CoreForegroundService.stopBoardSession(context.applicationContext) {
       stopped.complete(Unit)
     }
     stopped.await()
     CoreForegroundService.stopGpsMonitoring(context.applicationContext)
-  }
-
-  /**
-   * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `scan`
-   */
-  private fun startScan(resetRetries: Boolean = true) {
-    if (resetRetries) {
-      scanRetryCount = 0
-      stopScanInternal()
-      hubScan = VirtualBoards.scan(context, mainHandler, ::emitVirtualHubDevice, ::emitVirtualHubDeviceLost)
-    } else {
-      stopBleScan()
-    }
-
-    val cb = object : ScanCallback() {
-      override fun onScanResult(callbackType: Int, result: ScanResult) {
-        val device = result.device
-        val name = result.scanRecord?.deviceName ?: device.name ?: ""
-        val serviceUUIDs = result.scanRecord?.serviceUuids
-          ?.map { it.uuid.toString() }
-          ?: emptyList()
-
-        sendEvent("onDevice", mapOf(
-          "id" to device.address,
-          "name" to name,
-          "rssi" to result.rssi,
-          "serviceUUIDs" to serviceUUIDs,
-        ))
-      }
-
-      override fun onBatchScanResults(results: MutableList<ScanResult>) {
-        results.forEach { onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, it) }
-      }
-
-      override fun onScanFailed(errorCode: Int) {
-        Log.e(TAG, "Scan failed errorCode=$errorCode")
-        scanner = null
-        scanCallback = null
-
-        if (
-          errorCode == ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED &&
-          scanRetryCount < SCAN_RETRY_LIMIT
-        ) {
-          scanRetryCount += 1
-          val delayMs = 750L * scanRetryCount
-          Log.w(TAG, "Retrying scan after registration failure in ${delayMs}ms")
-          val retry = Runnable {
-            scanRetryRunnable = null
-            startScan(resetRetries = false)
-          }
-          scanRetryRunnable = retry
-          mainHandler.postDelayed(retry, delayMs)
-          return
-        }
-
-        onBleScanFailure("Scan failed: $errorCode")
-      }
-    }
-
-    try {
-      val s = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter?.bluetoothLeScanner
-        ?: return onBleScanFailure("BLE scanner unavailable (BT off?)")
-      s.startScan(
-        null,
-        ScanSettings.Builder()
-          .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-          .setCallbackType(ScanSettings.CALLBACK_TYPE_ALL_MATCHES)
-          .build(),
-        cb,
-      )
-      scanner = s
-    } catch (error: SecurityException) {
-      return onBleScanFailure(error.message ?: "Bluetooth permission denied")
-    }
-
-    scanCallback = cb
-    scanStatus = "scanning"
-    Log.d(TAG, "scan started")
-  }
-
-  /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onScanFailure` */
-  private fun onBleScanFailure(message: String) {
-    scanError = message
-    scanStatus = "error"
-    sendEvent("onError", mapOf("message" to message))
-  }
-
-  private fun stopScanInternal() {
-    hubScan?.stop()
-    hubScan = null
-    stopBleScan()
-    scanStatus = "idle"
-    scanError = null
-  }
-
-  private fun stopBleScan() {
-    scanRetryRunnable?.let { mainHandler.removeCallbacks(it) }
-    scanRetryRunnable = null
-    try {
-      scanner?.stopScan(scanCallback)
-    } catch (e: Exception) {
-      Log.w(TAG, "stopScan failed: ${e.message}")
-    }
-    scanner = null
-    scanCallback = null
-  }
-
-  /**
-   * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onVirtualHubDevice`
-   */
-  private fun emitVirtualHubDevice(device: VirtualHubDevice) {
-    sendEvent("onDevice", mapOf(
-      "id" to device.id,
-      "name" to device.name,
-      "rssi" to device.rssi,
-      "serviceUUIDs" to listOf(NUS_SERVICE_UUID.toString()),
-    ))
-  }
-
-  /**
-   * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onVirtualHubDeviceLost`
-   */
-  private fun emitVirtualHubDeviceLost(id: String) {
-    sendEvent("onDeviceLost", mapOf("id" to id))
   }
 
   private fun refreshLocationDemand() {

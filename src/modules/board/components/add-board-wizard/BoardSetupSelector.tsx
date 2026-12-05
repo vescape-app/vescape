@@ -180,7 +180,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
                     railId={preset.railId}
                     railColorId={wizard.railColorId}
                     size={60}
-                    rollDegrees={0}
+                    simple
                   />
                   <Text style={styles.sheetName} numberOfLines={2}>
                     {preset.name}

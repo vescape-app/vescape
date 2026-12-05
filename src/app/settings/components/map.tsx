@@ -21,6 +21,7 @@ import {
 import { ONE_DARK_MAP_STYLE } from '@/modules/map/constants/oneDarkMapStyle'
 import { theme } from '@/constants/theme'
 import { useThemeStore } from '@/hooks/useTheme'
+import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { mapStyleForTheme } from '@/modules/map/lib/mapTheme'
 import type { HistoryMetricKey } from '@/modules/history/lib/metricColorScale'
 import {
@@ -58,6 +59,25 @@ const HISTORY_METRIC_OPTIONS: { key: HistoryMetricKey; label: string }[] = [
   { key: 'batteryCurrent', label: 'Battery current' },
 ]
 
+const TARGET_PIN_OPTIONS = ['Dropped pin', 'Park']
+
+const DROPPED_TARGET: MapSelection = {
+  ...FIXTURE_DIRECTION_POINT,
+  type: 'coordinate',
+  id: 'fixture-dropped-target',
+  title: 'Dropped pin',
+  subtitle: null,
+}
+
+const PARK_TARGET: MapSelection = {
+  ...FIXTURE_DIRECTION_POINT,
+  type: 'place',
+  id: 'fixture-park',
+  title: 'Park',
+  subtitle: null,
+  category: 'park',
+}
+
 export default function MapComponentsShowcase() {
   const [styleKey, setStyleKey] = useState<MapStyleKey>('onedark')
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
@@ -66,8 +86,22 @@ export default function MapComponentsShowcase() {
   const [styleExpanded, setStyleExpanded] = useState(false)
   const [weatherActive, setWeatherActive] = useState(false)
   const [legalLimitsActive, setLegalLimitsActive] = useState(false)
-  const [mapPoints] = useState<MapPoint[]>(FIXTURE_MAP_POINTS)
-  const [selectedMapPointId, setSelectedMapPointId] = useState<string | null>(null)
+  const [targetPin, setTargetPin] = useState<string>('Dropped pin')
+  const [navigating, setNavigating] = useState(true)
+  const [selectedPoint, setSelectedPoint] = useState<MapPoint | null>(null)
+  const target: MapSelection = selectedPoint
+    ? {
+        type: 'mapPoint',
+        id: selectedPoint.id,
+        latitude: selectedPoint.latitude,
+        longitude: selectedPoint.longitude,
+        title: selectedPoint.category,
+        subtitle: null,
+        point: selectedPoint,
+      }
+    : targetPin === 'Park'
+      ? PARK_TARGET
+      : DROPPED_TARGET
   const [activeHistoryMapMetric, setActiveHistoryMapMetric] = useState<HistoryMetricKey>('speed')
   const [lastEvent, setLastEvent] = useState<string | null>(null)
   const [sheetVisible, setSheetVisible] = useState(false)
@@ -131,7 +165,6 @@ export default function MapComponentsShowcase() {
         {isSatellite && <SatelliteImageryLayer paint={getSatelliteImageryPaint()} />}
         <MainMapLayers
           historyActive={false}
-          expandSelectedMapPoints
           isMapy={isMapy}
           isOneDark={isOneDark}
           isSatellite={isSatellite}
@@ -155,14 +188,17 @@ export default function MapComponentsShowcase() {
           mapZoom={FIXTURE_CAMERA_ZOOM}
           historyMetricGradientsEnabled
           historyMetricHotRanges={FIXTURE_HISTORY_METRIC_HOT_RANGES}
-          directionPoint={FIXTURE_DIRECTION_POINT}
-          activeNavigationTarget={null}
-          selectedNavigationTarget={null}
-          mapPoints={mapPoints}
-          selectedMapPointId={selectedMapPointId}
+          directionPoint={navigating ? target : null}
+          activeNavigationTarget={navigating ? target : null}
+          selectedNavigationTarget={navigating ? null : target}
+          mapPoints={FIXTURE_MAP_POINTS}
           hiddenMapPointCategories={[]}
           onToggleMapPointSelection={(id) =>
-            setSelectedMapPointId((current) => (current === id ? null : id))
+            setSelectedPoint((current) =>
+              current?.id === id
+                ? null
+                : (FIXTURE_MAP_POINTS.find((point) => point.id === id) ?? null),
+            )
           }
           onSuppressNextMapPress={() => {}}
           onSelectMarker={() => {}}
@@ -244,10 +280,19 @@ export default function MapComponentsShowcase() {
             if (match) setActiveHistoryMapMetric(match.key)
           }}
         />
+        <ChipRow
+          label="Navigation target"
+          options={TARGET_PIN_OPTIONS}
+          selected={targetPin}
+          onSelect={(label) => {
+            setSelectedPoint(null)
+            setTargetPin(label)
+          }}
+        />
+        <ToggleRow label="Navigating" value={navigating} onToggle={setNavigating} />
         <ValueRow label="Last interaction" value={lastEvent ?? DASH} />
         <Text style={styles.hint}>
-          Tap a pin to expand its label + delete button. Buildings 3D follows the style (Outdoors,
-          One Dark).
+          Turn off Navigating to preview the selection reticle. Tap a Map Point to select it.
         </Text>
       </EdgeDrawer>
     </View>
