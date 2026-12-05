@@ -9,15 +9,13 @@ def require_release_env(*names)
 end
 
 def signing_properties
-  names = %w[
-    VESCAPE_UPLOAD_STORE_FILE
-    VESCAPE_UPLOAD_STORE_PASSWORD
-    VESCAPE_UPLOAD_KEY_ALIAS
-    VESCAPE_UPLOAD_KEY_PASSWORD
-    APP_VERSION
-    VERSION_CODE
-    WEAR_VERSION_CODE
-  ]
+  require_release_env(
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_STORE_FILE",
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_STORE_PASSWORD",
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_KEY_ALIAS",
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_KEY_PASSWORD"
+  )
+  names = %w[APP_VERSION VERSION_CODE WEAR_VERSION_CODE]
   require_release_env(*names)
   names.to_h { |name| [name, ENV.fetch(name)] }
 end
