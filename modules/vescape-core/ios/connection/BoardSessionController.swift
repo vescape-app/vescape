@@ -389,7 +389,7 @@ internal final class BoardSessionController: VescGattListener {
     removeCredentialListener?()
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startScan`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `start`
   func scan() {
     scanError = nil
     scanPhase = "scanning"
@@ -1852,7 +1852,7 @@ internal final class BoardSessionController: VescGattListener {
     resumeSession(marker: marker, restoredPeripheralIds: peripheralIds)
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `emitVirtualHubDevice`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `start`
   private func onVirtualHubDevice(_ device: VirtualHubDevice) {
     onDeviceDiscovered(
       id: device.id,
@@ -1862,12 +1862,12 @@ internal final class BoardSessionController: VescGattListener {
     )
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `emitVirtualHubDeviceLost`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `start`
   private func onVirtualHubDeviceLost(_ id: String) {
     emit?("onDeviceLost", ["id": id])
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onBleScanFailure`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `fail`
   func onScanFailure(_ message: String) {
     scanPhase = "error"
     scanError = message
