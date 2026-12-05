@@ -239,6 +239,7 @@ struct BoardConfigChangeNotice {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getBoardConfigValues`
 struct BoardConfigStore {
   static var onNoticeChanged: ((BoardConfigChangeNotice?) -> Void)?
+  static var onTuneProfilesCompleted: (() -> Void)?
   static var onInvalidIgnoredFields: ((Error) -> Void)?
   static var onInvalidSchemaXml: ((Error) -> Void)?
   private static let schemaCacheLock = NSLock()
@@ -586,6 +587,7 @@ struct BoardConfigStore {
     guard let boardId = values.boardId, let base = values.refloatBaseVersion else { return }; guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     var notice: BoardConfigChangeNotice?
     var committed = false
+    var tuneProfilesCompleted = false
     let schema = values.schema ?? values.writeBase?.schema
     let schemaHash = (values.schemaHash ?? schema?.hash).flatMap { $0.isEmpty ? nil : $0 }
     try writer.write { db in
@@ -630,9 +632,18 @@ struct BoardConfigStore {
         fields: tuneFields,
         createdAt: values.capturedAtMs
       )
+      if schema != nil {
+        tuneProfilesCompleted = try TuneProfileStore.completeMissingFields(
+          db,
+          boardId: boardId,
+          refloatBaseVersion: base,
+          boardTuneFields: tuneFields
+        )
+      }
       committed = true
     }
     if committed, let notice { Self.onNoticeChanged?(notice) }
+    if committed, tuneProfilesCompleted { Self.onTuneProfilesCompleted?() }
   }
 
   func loadNotice(boardId: String) throws -> BoardConfigChangeNotice? {

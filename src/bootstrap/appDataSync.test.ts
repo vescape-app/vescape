@@ -151,3 +151,30 @@ test('stop unsubscribes both the native and app-state listeners', async () => {
   expect(remove).toHaveBeenCalledTimes(1)
   expect(appStateRemove).toHaveBeenCalledTimes(1)
 })
+
+test('tuneProfiles scope reloads the active Board profiles unless the rider has unsaved edits', async () => {
+  const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
+  const { startAppDataSync } = await import('@/bootstrap/appDataSync')
+  const previous = useTuneProfileStore.getState()
+  const loadProfiles = mock(async (_boardId: string, _base: string | null) => [])
+  useTuneProfileStore.setState({
+    activeBoardId: 'tune-board',
+    refloatBaseVersion: '1.1',
+    hasDirtyFields: false,
+    loadProfiles,
+  })
+  const stop = startAppDataSync()
+  try {
+    capturedCb?.({ scope: 'tuneProfiles' })
+    expect(loadProfiles).toHaveBeenCalledWith('tune-board', '1.1')
+
+    loadProfiles.mockClear()
+    useTuneProfileStore.setState({ hasDirtyFields: true })
+    capturedCb?.({ scope: 'tuneProfiles' })
+    expect(loadProfiles).not.toHaveBeenCalled()
+    expect(boardLoad).not.toHaveBeenCalled()
+  } finally {
+    stop()
+    useTuneProfileStore.setState(previous, true)
+  }
+})

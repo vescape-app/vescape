@@ -8,6 +8,7 @@ enum AppDataScope: String {
   case boards
   case alerts
   case settings
+  case tuneProfiles
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt

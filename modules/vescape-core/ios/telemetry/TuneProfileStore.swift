@@ -161,6 +161,39 @@ struct TuneProfileStore {
     ).insert(db)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `saveFreshBoard`
+  static func completeMissingFields(
+    _ db: Database,
+    boardId: String,
+    refloatBaseVersion: String,
+    boardTuneFields: [String: Any]
+  ) throws -> Bool {
+    guard let compatibility = Self.validRefloatBaseVersion(refloatBaseVersion), !boardTuneFields.isEmpty else {
+      return false
+    }
+    var completed = false
+    for row in try Self.compatibleProfileRows(db, boardId: boardId, compatibility: compatibility) {
+      guard let fieldsJson = try Self.completedFieldsJson(row["fields_json"], boardTuneFields: boardTuneFields) else {
+        continue
+      }
+      try db.execute(
+        sql: "UPDATE tune_profiles SET fields_json = ? WHERE id = ?",
+        arguments: [fieldsJson, row["id"] as String]
+      )
+      completed = true
+    }
+    return completed
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `completedTuneProfileFieldsJson`
+  static func completedFieldsJson(_ fieldsJson: String, boardTuneFields: [String: Any]) throws -> String? {
+    var fields = try Self.decodeFields(fieldsJson)
+    let missing = boardTuneFields.filter { fields[$0.key] == nil }
+    guard !missing.isEmpty else { return nil }
+    fields.merge(missing) { current, _ in current }
+    return try Self.encodeFields(fields)
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `createProfile`
   func createProfile(
     boardId: String,

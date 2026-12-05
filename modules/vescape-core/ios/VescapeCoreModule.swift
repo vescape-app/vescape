@@ -232,6 +232,7 @@ public class VescapeCoreModule: Module {
         self?.sendBoardWarnings(boardId, warnings)
       }
       BoardConfigStore.onNoticeChanged = { [weak self] notice in self?.sendEvent("onBoardConfigChangeNotice", ["notice": notice?.toMap()]) }
+      BoardConfigStore.onTuneProfilesCompleted = { AppDataRepository.onDataChanged?(AppDataScope.tuneProfiles.rawValue) }
       BoardConfigStore.onInvalidIgnoredFields = { error in
         RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
       }
@@ -267,6 +268,7 @@ public class VescapeCoreModule: Module {
       BoardWarningRegistry.shared.onChange = nil
       VescFaultCoordinator.shared.onChange = nil
       BoardConfigStore.onNoticeChanged = nil
+      BoardConfigStore.onTuneProfilesCompleted = nil
       self.appStatusUnsubscribe?()
       self.appStatusUnsubscribe = nil
       self.serviceConfigUnsubscribe?()

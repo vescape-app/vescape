@@ -51,6 +51,7 @@ internal enum class AppDataScope(val wire: String) {
   BOARDS("boards"),
   ALERTS("alerts"),
   SETTINGS("settings"),
+  TUNE_PROFILES("tuneProfiles"),
 }
 
 /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `voice` */
@@ -354,7 +355,7 @@ class AppDataRepository private constructor(private val context: Context) {
   internal suspend fun saveFreshBoardConfigValues(values: BoardConfigValues): BoardConfigChangeNotice? = withContext(Dispatchers.IO) {
     val boardId = values.boardId ?: return@withContext null
     val base = values.refloatBaseVersion ?: return@withContext null
-    configPersistence().saveFreshBoard(
+    val saved = configPersistence().saveFreshBoard(
       boardId = boardId,
       base = base,
       values = values.values,
@@ -364,6 +365,8 @@ class AppDataRepository private constructor(private val context: Context) {
       rawConfig = values.writeBase?.rawConfig,
       packageSignature = values.writeBase?.packageSignature,
     )
+    if (saved.tuneProfilesCompleted) notifyDataChanged(AppDataScope.TUNE_PROFILES)
+    saved.notice
   }
 
   internal suspend fun getBoardConfigChangeNotice(boardId: String): BoardConfigChangeNotice? = withContext(Dispatchers.IO) {

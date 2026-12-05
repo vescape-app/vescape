@@ -109,4 +109,23 @@ class TuneProfileCompatibilityTest {
 
     assertEquals(mapOf("kp" to 22.5), filtered)
   }
+
+  @Test
+  fun completedTuneProfileFieldsAddOnlyMissingBoardFields() {
+    val completed = completedTuneProfileFieldsJson(
+      """{"kp":20.0,"booster_angle":4.0}""",
+      mapOf("kp" to 22.5, "booster_angle" to 8.0, "noseangling_speed" to 5.0),
+    )
+
+    val fields = org.json.JSONObject(checkNotNull(completed))
+    assertEquals(20.0, fields.getDouble("kp"), 0.0)
+    assertEquals(4.0, fields.getDouble("booster_angle"), 0.0)
+    assertEquals(5.0, fields.getDouble("noseangling_speed"), 0.0)
+    assertEquals(3, fields.length())
+  }
+
+  @Test
+  fun completedTuneProfileFieldsIsNullWhenNothingIsMissing() {
+    assertEquals(null, completedTuneProfileFieldsJson("""{"kp":20.0}""", mapOf("kp" to 22.5)))
+  }
 }
