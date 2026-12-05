@@ -1,5 +1,6 @@
+import VescapeCore
 import Foundation
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationHarness.kt `CoreIntegrationCase`
 struct CoreIntegrationCase: Decodable {
@@ -60,6 +61,16 @@ struct HubControl {
     return url
   }
 
+  func receivedCommands(_ boardId: String, sinceMs: Int64) async throws -> [String] {
+    guard var components = URLComponents(url: hubUrl.appendingPathComponent("api/boards/\(boardId)/traffic"), resolvingAgainstBaseURL: false)
+    else { throw TestFailure("Invalid traffic URL") }
+    components.queryItems = [URLQueryItem(name: "sinceMs", value: String(sinceMs))]
+    guard let url = components.url else { throw TestFailure("Invalid traffic URL") }
+    let data = try await send(URLRequest(url: url), "GET", "/api/boards/\(boardId)/traffic")
+    let traffic = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] ?? []
+    return traffic.filter { $0["direction"] as? String == "rx" }.compactMap { $0["command"] as? String }
+  }
+
   private func call(_ method: String, _ path: String, body: [String: Any]?) async throws -> [String: Any] {
     var request = URLRequest(url: hubUrl.appendingPathComponent(path))
     request.httpMethod = method
@@ -68,13 +79,21 @@ struct HubControl {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
     }
+    let data = try await send(request, method, path)
+    if data.isEmpty { return [:] }
+    return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+  }
+
+  private func send(_ request: URLRequest, _ method: String, _ path: String) async throws -> Data {
+    var request = request
+    request.httpMethod = method
+    request.timeoutInterval = 30
     let (data, response) = try await URLSession.shared.data(for: request)
     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(status) else {
       throw TestFailure("\(method) \(path) returned \(status): \(String(decoding: data, as: UTF8.self))")
     }
-    if data.isEmpty { return [:] }
-    return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+    return data
   }
 }
 
@@ -167,7 +186,7 @@ final class SessionEvents {
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationHarness.kt `CoreSession`
 @MainActor
 final class CoreSession {
-  let controller = BoardSessionController(appData: .shared, makeGatt: { VescGattClient(listener: $0, scheduler: $1) })
+  let controller = BoardSessionController(appData: .shared, makeGatt: { VescGattClient(listener: $0, scanListener: $0, scheduler: $1) })
   let events = SessionEvents()
 
   init() {
@@ -292,7 +311,7 @@ enum CoreIntegration {
         }
         return VescGattClient(listener: listener, scheduler: scheduler)
       },
-      recordDiagnostic: { _, _ in },
+      diagnostics: { _, _ in },
       onProgress: { _ in },
       onComplete: { [events] result in
         outcome = .success(result)

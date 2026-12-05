@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class LocationTrackerTests: XCTestCase {
   private func fix(_ timestamp: Int64, precise: Bool = true, bearing: Double? = 90, latitude: Double = 52) -> TelemetryLocationCapture {

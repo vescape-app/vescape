@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/GroupRideFrameTick.kt `GROUP_RIDE_FRAME_INTERVAL_MS`

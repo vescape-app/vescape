@@ -164,11 +164,11 @@ internal final class TelemetryRepository {
     }
   }
 
-  func recordMarker(type: String, boardId: String?, message: String? = nil) {
+  func recordMarker(type: String, boardId: String?, message: String? = nil, occurredAtMs: Int64? = nil) {
     queue.async {
       guard !self.databaseSwapInProgress else { return }
       self.pendingMarkers.append([
-        "occurredAtMs": telemetryNowMs(),
+        "occurredAtMs": occurredAtMs ?? telemetryNowMs(),
         "elapsedRealtimeMs": telemetryElapsedMs(),
         "type": type,
         "boardId": boardId,

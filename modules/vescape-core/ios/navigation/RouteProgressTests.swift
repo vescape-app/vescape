@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/navigation/RouteProgressTest.kt
 final class RouteProgressTests: XCTestCase {

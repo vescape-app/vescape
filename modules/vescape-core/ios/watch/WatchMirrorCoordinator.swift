@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchMirrorCoordinator.kt `WATCH_FRAME_INTERVAL_MS`

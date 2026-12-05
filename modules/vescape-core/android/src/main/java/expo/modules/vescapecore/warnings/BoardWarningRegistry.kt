@@ -1,16 +1,14 @@
 package expo.modules.vescapecore.warnings
 
 import android.content.Context
+import app.vescape.core.warnings.BoardWarningKind
+import app.vescape.core.warnings.BoardWarningSeverity
 import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import kotlinx.coroutines.CancellationException
 
-/**
- * @parity /modules/vescape-core/ios/warnings/BoardWarningKind.swift `BoardWarningSeverity`
- * @parity /modules/vescape-core/src/index.ts `BoardWarningSeverity`
- */
 /**
  * @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift `BoardWarning`
  * @parity /modules/vescape-core/src/index.ts `BoardWarning`

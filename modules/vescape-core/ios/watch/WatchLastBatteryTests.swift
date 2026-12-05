@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class WatchLastBatteryTests: XCTestCase {
   func testPayloadRoundTripUnknownClearAndInvalidReading() throws {

@@ -1,8 +1,8 @@
 package expo.modules.vescapecore.telemetry
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
-import expo.modules.vescapecore.runtime.postDelayedForSession
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
+import app.vescape.core.runtime.postDelayedForSession
 
 internal class LiveSeriesEmitter(
     private val scheduler: Scheduler,

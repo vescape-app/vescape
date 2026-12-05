@@ -1,4 +1,5 @@
 #if DEBUG
+import VescapeCore
 import Foundation
 
 private let initialReopenDelayMs: Int64 = 1_000
@@ -10,7 +11,7 @@ private let httpNotFound = 404
 /// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualBoards.kt `RemoteVirtualBoard`
 internal final class RemoteVirtualBoard: VirtualBoardLink {
   private let deviceId: String
-  private weak var listener: VescGattListener?
+  private weak var listener: SessionTransportListener?
   private let scheduler: Scheduler
   private let onLocation: (ReplayLocation) -> Void
   private let session = URLSession(configuration: .ephemeral)
@@ -28,7 +29,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
 
   init(
     deviceId: String,
-    listener: VescGattListener,
+    listener: SessionTransportListener,
     scheduler: Scheduler,
     onLocation: @escaping (ReplayLocation) -> Void
   ) {
@@ -39,7 +40,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
     openSocket()
   }
 
-  func connect(peripheralId: String) { requestLink() }
+  func connect(deviceId: String) { requestLink() }
 
   func reconnect() { requestLink() }
 
@@ -62,7 +63,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   }
 
   @discardableResult
-  func sendPayload(_ payload: [UInt8]) -> Bool {
+  func sendPayload(_ payload: [UInt8], tag: String?) -> Bool {
     guard linked, let socket else { return false }
     socket.send(.data(Data(VescPacketCodec.encode(payload)))) { _ in }
     return true
@@ -85,9 +86,11 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
   }
 
   private func requestLink() {
+    let wasActive = linked || wantLink
     link += 1
     linked = false
     wantLink = true
+    if wasActive { sendText("disconnect") }
     sendText("connect")
   }
 
@@ -185,7 +188,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
     link += 1
     linked = false
     wantLink = false
-    dispatch(link) { $0.onGattFailure(code: VirtualBoardError.gone, message: message) }
+    dispatch(link) { $0.onTransportFailure(code: VirtualBoardError.gone, message: message) }
   }
 
   private func scheduleReopen() {
@@ -198,7 +201,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
     link += 1
     linked = false
     wantLink = false
-    dispatch(link) { $0.onGattDisconnected(intentional: false, message: message) }
+    dispatch(link) { $0.onTransportDisconnected(intentional: false, status: nil, message: message) }
   }
 
   private func onText(_ text: String) {
@@ -215,9 +218,9 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
       guard wantLink else { return }
       linked = true
       let current = link
-      dispatch(current) { $0.onGattConnected() }
-      dispatch(current) { $0.onGattSubscribing() }
-      dispatch(current) { $0.onGattReady() }
+      dispatch(current) { $0.onTransportConnected() }
+      dispatch(current) { $0.onTransportSubscribing() }
+      dispatch(current) { $0.onTransportReady() }
     case "lost":
       guard linked || wantLink else { return }
       loseLink(message: message["message"] as? String ?? "Virtual Board link lost")
@@ -234,7 +237,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
 
   private func onBinary(_ bytes: [UInt8]) {
     guard linked else { return }
-    dispatch(link) { $0.onGattFrameChunk(bytes) }
+    dispatch(link) { $0.onTransportBytes(bytes) }
   }
 
   private func sendText(_ type: String, extra: [String: Any] = [:]) {
@@ -249,7 +252,7 @@ internal final class RemoteVirtualBoard: VirtualBoardLink {
     socket.send(.string(text)) { _ in }
   }
 
-  private func dispatch(_ queuedOn: Int, _ call: @escaping (VescGattListener) -> Void) {
+  private func dispatch(_ queuedOn: Int, _ call: @escaping (SessionTransportListener) -> Void) {
     scheduler.post { [weak self] in
       guard let self, self.link == queuedOn, let listener = self.listener else { return }
       call(listener)

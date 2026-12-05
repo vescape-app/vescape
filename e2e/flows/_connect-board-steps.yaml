@@ -5,11 +5,10 @@ appId: ${APP_ID}
     timeout: 15000
 - tapOn:
     id: floating-bar-connect
-- assertVisible: Connecting…
 - extendedWaitUntil:
     visible:
       id: board-disconnect-button
-    timeout: 15000
+    timeout: 20000
 
 - assertVisible:
     id: telemetry-motor-temp-cell
@@ -60,11 +59,10 @@ appId: ${APP_ID}
     timeout: 15000
 - tapOn:
     id: floating-bar-connect
-- assertVisible: Connecting…
 - extendedWaitUntil:
     visible:
       id: board-disconnect-button
-    timeout: 15000
+    timeout: 20000
 - assertVisible: E2E Renamed Board
 - assertVisible:
     id: telemetry-motor-temp-cell

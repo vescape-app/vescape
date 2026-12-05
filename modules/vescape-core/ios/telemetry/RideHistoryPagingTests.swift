@@ -1,6 +1,6 @@
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class RideHistoryPagingTests: XCTestCase {
   private let hour: Int64 = 3_600_000

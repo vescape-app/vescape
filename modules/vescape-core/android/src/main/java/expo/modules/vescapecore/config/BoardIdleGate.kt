@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.service.TELEMETRY_STALE_MS
+import app.vescape.core.connection.BoardSessionEngine
 import expo.modules.vescapecore.telemetry.isRefloatEngaged
 
 internal data class BoardRideState(
@@ -13,7 +13,7 @@ internal data class BoardRideState(
 internal object BoardIdleGate {
     private const val HANDTEST_SWITCH_BIT = 0x08
 
-    fun freshSinceMs(referenceMs: Long): Long = referenceMs - TELEMETRY_STALE_MS
+    fun freshSinceMs(referenceMs: Long): Long = referenceMs - BoardSessionEngine.TELEMETRY_STALE_MS
 
     fun blockReason(rideState: BoardRideState?, freshSinceMs: Long): String? = when {
         rideState == null || rideState.receivedAtMs < freshSinceMs -> "No fresh telemetry shows the board idle"

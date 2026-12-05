@@ -3,7 +3,7 @@ package expo.modules.vescapecore.telemetry
 import expo.modules.vescapecore.alerts.AlertPresetSpec
 import expo.modules.vescapecore.alerts.GeigerLevel
 import expo.modules.vescapecore.alerts.PRESET_RULE_PREFIX
-import expo.modules.vescapecore.alerts.resolveConfigRelativeBase
+import app.vescape.core.alerts.resolveConfigRelativeBase
 import kotlin.coroutines.cancellation.CancellationException
 import org.json.JSONObject
 import expo.modules.vescapecore.database.AlertRuleEntity

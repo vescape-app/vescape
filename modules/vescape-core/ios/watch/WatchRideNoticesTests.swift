@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /watch/wearos/src/test/java/app/vescape/wear/WatchRideNoticesTest.kt
 final class WatchRideNoticesTests: XCTestCase {

@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.recording
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.service.SessionConfig
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -41,7 +41,6 @@ class SessionRecorderTest {
         transport = BoardTransport.Can(10),
         pollIntervalMs = 100L,
         recordingEnabled = true,
-        telemetryRecordingEnabled = false,
     )
 
     @Test

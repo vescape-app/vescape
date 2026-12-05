@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/recording/RecordingStorageFailureTest.kt
 final class RecordingStorageFailureTests: XCTestCase {

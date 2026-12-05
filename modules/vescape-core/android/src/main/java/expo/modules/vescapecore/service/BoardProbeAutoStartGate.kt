@@ -1,18 +1,9 @@
 package expo.modules.vescapecore.service
 
+/**
+ * @parity /modules/vescape-core/ios/connection/BoardProbeAutoStartGate.swift
+ */
 internal object BoardProbeAutoStartGate {
-    private var activeProbeCount = 0
-
-    @Synchronized
-    fun enter() {
-        activeProbeCount += 1
-    }
-
-    @Synchronized
-    fun leave() {
-        activeProbeCount = (activeProbeCount - 1).coerceAtLeast(0)
-    }
-
-    @Synchronized
-    fun isActive(): Boolean = activeProbeCount > 0
+    @Volatile
+    var active = false
 }

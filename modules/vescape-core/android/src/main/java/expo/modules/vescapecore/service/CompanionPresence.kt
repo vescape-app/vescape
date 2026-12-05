@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.service
 
-import expo.modules.vescapecore.connection.BoardPhase
+import app.vescape.core.connection.BoardPhase
 
 import android.Manifest
 import android.annotation.SuppressLint

@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class WatchDiagnosticsTests: XCTestCase {
   func testFirstFrameIsAnnouncedOnceAndLaterFramesOnlyCount() {

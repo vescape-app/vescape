@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class BoardConfigXmlCodecTests: XCTestCase {
   private func repoRoot() -> URL {

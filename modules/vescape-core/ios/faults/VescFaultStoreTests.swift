@@ -1,7 +1,7 @@
 import GRDB
 import XCTest
 
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt
 final class VescFaultStoreTests: XCTestCase {

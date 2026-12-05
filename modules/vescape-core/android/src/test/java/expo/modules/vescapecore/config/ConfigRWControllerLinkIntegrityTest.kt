@@ -1,10 +1,10 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardPhase
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.connection.BoardPhase
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.service.SessionConfig
-import expo.modules.vescapecore.runtime.LinkIntegrity
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.LinkIntegrity
+import app.vescape.core.runtime.TestScheduler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
@@ -26,7 +26,6 @@ class ConfigRWControllerLinkIntegrityTest {
         transport = BoardTransport.Direct,
         pollIntervalMs = 1000,
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
     )
 
     private fun controller() = ConfigRWController(

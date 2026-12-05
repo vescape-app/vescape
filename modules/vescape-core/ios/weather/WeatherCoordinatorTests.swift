@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 private func forecastBody(_ temperatureC: Int) -> Data {
   Data(#"{"current":{"time":"2026-06-10T12:00","temperature_2m":\#(temperatureC).0,"weather_code":3}}"#.utf8)

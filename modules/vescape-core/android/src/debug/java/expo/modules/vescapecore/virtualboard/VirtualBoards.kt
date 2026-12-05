@@ -6,8 +6,8 @@ import android.os.Looper
 import android.util.Log
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
-import expo.modules.vescapecore.protocol.VescGattListener
-import expo.modules.vescapecore.protocol.VescPacketCodec
+import app.vescape.core.connection.SessionTransportListener
+import app.vescape.core.protocol.VescPacketCodec
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
 import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
@@ -41,7 +41,7 @@ internal object VirtualBoards {
         context: Context,
         deviceId: String,
         handler: Handler,
-        listener: VescGattListener,
+        listener: SessionTransportListener,
         dispatchListener: ((() -> Unit) -> Unit),
         onLocation: (ReplayLocation) -> Unit,
     ): VirtualBoardLink? = RemoteVirtualBoard(context, deviceId, handler, listener, dispatchListener, onLocation)
@@ -61,7 +61,7 @@ internal class RemoteVirtualBoard(
     context: Context,
     private val deviceId: String,
     private val handler: Handler,
-    private val listener: VescGattListener,
+    private val listener: SessionTransportListener,
     private val dispatchListener: ((() -> Unit) -> Unit),
     private val onLocation: (ReplayLocation) -> Unit,
     private val sockets: WebSocket.Factory = virtualHubHttp,
@@ -81,21 +81,23 @@ internal class RemoteVirtualBoard(
 
     override fun connect(deviceId: String) {
         onHandler {
+            val wasActive = linked || wantLink
             link += 1
             linked = false
             wantLink = true
+            if (wasActive) sendText("disconnect")
             sendText("connect")
         }
     }
 
-    override fun sendPayload(payload: ByteArray): Boolean {
+    override fun sendPayload(payload: ByteArray, tag: String?): Boolean {
         if (!linked) return false
         return socket?.send(VescPacketCodec.encode(payload).toByteString()) ?: false
     }
 
     override fun sendRemoteInput(payload: ByteArray, urgent: Boolean): Boolean = sendPayload(payload)
 
-    override fun clear(markIntentional: Boolean) {
+    override fun disconnect(intentional: Boolean) {
         onHandler {
             val wasActive = linked || wantLink
             link += 1
@@ -197,7 +199,7 @@ internal class RemoteVirtualBoard(
         linked = false
         wantLink = false
         val current = link
-        dispatch(current) { onGattFailure(VirtualBoardError.GONE, message) }
+        dispatch(current) { onTransportFailure(VirtualBoardError.GONE, message) }
     }
 
     @MainThread
@@ -205,7 +207,7 @@ internal class RemoteVirtualBoard(
         link += 1
         linked = false
         wantLink = false
-        dispatch(link) { onGattDisconnected(status, intentional = false) }
+        dispatch(link) { onTransportDisconnected(intentional = false, status = status, message = null) }
     }
 
     @MainThread
@@ -220,9 +222,9 @@ internal class RemoteVirtualBoard(
             "ready" -> if (wantLink) {
                 linked = true
                 val current = link
-                dispatch(current) { onGattConnected() }
-                dispatch(current) { onGattSubscribing() }
-                dispatch(current) { onGattReady() }
+                dispatch(current) { onTransportConnected() }
+                dispatch(current) { onTransportSubscribing() }
+                dispatch(current) { onTransportReady() }
             }
             "lost" -> if (linked || wantLink) loseLink(message.optInt("status", LINK_LOST_STATUS))
             "found" -> scan?.let { (targetId, onFound) ->
@@ -235,10 +237,10 @@ internal class RemoteVirtualBoard(
 
     @MainThread
     private fun onBinary(bytes: ByteArray) {
-        if (linked) dispatch(link) { onGattFrameChunk(bytes) }
+        if (linked) dispatch(link) { onTransportBytes(bytes) }
     }
 
-    private fun dispatch(queuedOn: Int, call: VescGattListener.() -> Unit) {
+    private fun dispatch(queuedOn: Int, call: SessionTransportListener.() -> Unit) {
         dispatchListener { if (link == queuedOn) listener.call() }
     }
 

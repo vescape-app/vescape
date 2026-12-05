@@ -1,8 +1,10 @@
 package expo.modules.vescapecore.alerts
 
-import expo.modules.vescapecore.protocol.RefloatTelemetry
+import app.vescape.core.protocol.RefloatTelemetry
 
-import expo.modules.vescapecore.database.AlertRuleEntity
+import app.vescape.core.alerts.AlertEngine
+import app.vescape.core.alerts.AlertRule
+import app.vescape.core.alerts.FiredAlert
 
 internal class AlertCoordinator(
     private val feedback: () -> AlertFeedback,
@@ -12,13 +14,13 @@ internal class AlertCoordinator(
     var distanceUnit: String = "km"
     var temperatureUnit: String = "celsius"
     private val engine = AlertEngine()
-    private var rules: List<AlertRuleEntity> = emptyList()
+    private var rules: List<AlertRule> = emptyList()
     private var activeGeigerRuleIds: Set<String> = emptySet()
     fun updateBoardConfigValues(values: Map<String, Any>) = engine.updateBoardConfigValues(values)
 
     fun updateMotorConfigValues(values: Map<String, Any>) = engine.updateMotorConfigValues(values)
 
-    fun replaceRules(value: List<AlertRuleEntity>) {
+    fun replaceRules(value: List<AlertRule>) {
         val geigerRuleIds = value
             .asSequence()
             .filter { it.thresholdMax != null }

@@ -1,4 +1,5 @@
 #if DEBUG
+import VescapeCore
 import Foundation
 
 private let defaultUrlKey = "vescape.virtualHub.defaultUrl"

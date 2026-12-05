@@ -1,7 +1,9 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.connection.pollIntervalMsForHz
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.replay.RecordedHardware
-import expo.modules.vescapecore.runtime.LinkIdentity
+import app.vescape.core.runtime.LinkIdentity
 import expo.modules.vescapecore.service.SessionConfig
 
 import android.content.Context
@@ -58,18 +60,18 @@ internal suspend fun buildSessionConfig(
             refloatBaseVersion = hardware.refloatVersion?.let(LinkIdentity::normalizeRefloatBaseVersion),
             pollIntervalMs = pollIntervalMs,
             recordingEnabled = recordingEnabled,
-            telemetryRecordingEnabled = false,
             autoReconnect = true,
         )
     }
-    if (link == null || bleId == null) {
+    val transport = link?.let { BoardTransport.fromBridge(it["transport"]) }
+    if (link == null || bleId == null || transport == null) {
         throw IllegalArgumentException("Board has no Board Link: $boardId")
     }
     return SessionConfig(
         appBoardId = boardId,
         deviceId = bleId,
         deviceName = boardName,
-        transport = BoardTransport.fromBridge(link["transport"]),
+        transport = transport,
         linkVersion = (link["linkVersion"] as? Number)?.toInt(),
         hasBms = link["hasBms"] as? Boolean,
         vescFirmwareVersion = link["vescFirmwareVersion"] as? String,
@@ -77,7 +79,6 @@ internal suspend fun buildSessionConfig(
         refloatBaseVersion = link["refloatBaseVersion"] as? String,
         pollIntervalMs = pollIntervalMs,
         recordingEnabled = recordingEnabled,
-        telemetryRecordingEnabled = false,
         autoReconnect = true,
     )
 }

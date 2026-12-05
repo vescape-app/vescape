@@ -1,9 +1,9 @@
 package expo.modules.vescapecore.recording
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.service.SessionConfig
 
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 
 import android.content.Context
