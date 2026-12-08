@@ -45,10 +45,11 @@ Signatures observed in `vedderb/bldc` (`confgenerator.h`, read 2026-08-24):
 | `release_6_05` | 1065524471         | `0x3F829CF7` | 197    | 477         |
 | `release_6_06` | 788332866          | `0x2EFD0142` | 201    | 483         |
 | `release_7_00` | 1470992211         | `0x57AD8F53` | 203    | 488         |
-| `master`       | 3154770096         | `0xBC09F8B0` | 203    | 488         |
+| `release_8_00` | 471314414          | `0x1C17AFEE` | 206    | 492         |
 
-`master` is FW 7.01 test 1 and is **not** what riders are on. Use the release branch matching the
-target board, not `master`.
+`release_8_00` does not exist yet. VESC 8.00 is due in January 2027, and the generator reads its
+table from `master` pinned at `fac9bbe9` (FW 8.00 test 1, read 2026-12-08). Regenerate it from the
+release branch once 8.00 ships, because its signature can still change before then.
 
 Firmware source is on branches, not tags: `release_6_05`, `release_6_06`, `release_7_00`. There is
 no `6.05` tag in the repo.
