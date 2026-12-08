@@ -152,33 +152,62 @@ async function linkBoard(
   name: string,
 ): Promise<void> {
   ctx.createdBoardIds.add(boardId)
-  let lastError: unknown = null
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; ; attempt++) {
+    const probeId = `smoke-probe-${Date.now()}-${attempt}`
+    const trace = new BoardLinkTrace(ctx.inspector, probeId)
+    let stage = 'probe'
     try {
+      await trace.start()
+      const candidate = await ctx.inspector.eval<unknown>(
+        `
+        const probe = await globalThis.expo.modules.VescapeCore.probeBoardLink(${JSON.stringify(bleId)}, ${JSON.stringify(probeId)});
+        const candidate = probe?.candidates?.[0];
+        if (!candidate) throw new Error("No probe candidate for " + ${JSON.stringify(bleId)} + " (" + probe?.outcome + ")");
+        return candidate;
+        `,
+        25_000,
+      )
+      stage = 'finalize'
+      const link = await ctx.inspector.eval<unknown>(
+        `
+        const finalized = await globalThis.expo.modules.VescapeCore.finalizeBoardLink(${JSON.stringify(probeId)}, ${JSON.stringify(boardId)}, ${JSON.stringify(bleId)}, ${JSON.stringify(candidate)});
+        return finalized.link ?? finalized;
+        `,
+        20_000,
+      )
+      stage = 'save'
       await ctx.inspector.eval(
         `
-        const core = globalThis.expo.modules.VescapeCore;
-        const probeId = "smoke-probe-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6);
-        const probe = await core.probeBoardLink(${JSON.stringify(bleId)}, probeId);
-        const candidate = probe?.candidates?.[0];
-        if (!candidate) throw new Error("No probe candidate for " + ${JSON.stringify(bleId)});
-        const finalized = await core.finalizeBoardLink(probeId, ${JSON.stringify(boardId)}, ${JSON.stringify(bleId)}, candidate);
         const now = Date.now();
-        await core.upsertBoard({
+        await globalThis.expo.modules.VescapeCore.upsertBoard({
           id: ${JSON.stringify(boardId)},
           name: ${JSON.stringify(name)},
           createdAt: now,
           updatedAt: now,
-          link: finalized.link ?? finalized,
+          link: ${JSON.stringify(link)},
         });
         return true;
         `,
-        25_000,
+        10_000,
       )
+      await trace.stop()
       return
     } catch (error) {
-      lastError = error
       const message = error instanceof Error ? error.message : String(error)
+      const steps = await trace.steps()
+      console.warn(
+        `Board Link of ${bleId} failed at ${stage} (attempt ${attempt}, probe steps: ${steps.join(' → ') || 'none'}): ${message}`,
+      )
+      if (stage !== 'save')
+        await ctx.inspector
+          .eval(
+            `globalThis.expo.modules.VescapeCore.cancelBoardProbe(${JSON.stringify(probeId)}); return true;`,
+            5_000,
+          )
+          .catch((cancelError) => {
+            console.warn(`Board Probe ${probeId} cancel failed:`, cancelError)
+          })
+      await trace.stop()
       const transient =
         message.includes('PROBE_CONFIG_IDENTITY_MISSING') ||
         message.includes('Refloat Tune Compatibility is required') ||
@@ -187,7 +216,51 @@ async function linkBoard(
       await Bun.sleep(1_500)
     }
   }
-  throw lastError
+}
+
+class BoardLinkTrace {
+  private readonly key: string
+
+  constructor(
+    private readonly inspector: MetroInspector,
+    probeId: string,
+  ) {
+    this.key = JSON.stringify(`__smokeProbe_${probeId}`)
+  }
+
+  async start(): Promise<void> {
+    await this.inspector.eval(
+      `
+      const steps = [];
+      const subscription = globalThis.expo.modules.VescapeCore.addListener("onBoardProbeProgress", (event) => {
+        steps.push(event.step + "@" + event.elapsedMs + "ms");
+      });
+      globalThis[${this.key}] = { steps, subscription };
+      return true;
+      `,
+      5_000,
+    )
+  }
+
+  async steps(): Promise<string[]> {
+    return this.inspector
+      .eval<string[]>(`return globalThis[${this.key}]?.steps ?? [];`, 5_000)
+      .catch((error) => {
+        console.warn(`Board Link trace read failed:`, error)
+        return []
+      })
+  }
+
+  async stop(): Promise<void> {
+    await this.inspector
+      .eval(
+        `globalThis[${this.key}]?.subscription.remove(); delete globalThis[${this.key}]; return true;`,
+        5_000,
+      )
+      .catch((error) => {
+        console.warn(`Board Link trace cleanup failed:`, error)
+      })
+  }
 }
 
 async function ensureConnected(

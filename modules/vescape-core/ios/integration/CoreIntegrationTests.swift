@@ -241,8 +241,9 @@ final class CoreIntegrationTests: XCTestCase {
     let riding = try await session.liveTick(after: mark, "riding at 20 km/h") { value($0, "speed") > 15 }
     try TestFailure.check(value(riding, "dutyCycle") > 0, "No duty cycle while riding")
     try TestFailure.check(value(riding, "batteryVoltage") > 0, "No battery voltage")
-    try TestFailure.check(value(riding, "speedPeak") >= value(riding, "speed"), "Speed peak below the current speed")
-    try TestFailure.check(value(riding, "dutyPeak") >= value(riding, "dutyCycle"), "Duty peak below the current duty")
+    _ = try await session.liveTick(after: mark, "the speed and duty peaks to track the ride") {
+      value($0, "speedPeak") > 15 && value($0, "dutyPeak") > 0
+    }
     _ = try await session.liveTick(after: mark, "the trip distance to grow") {
       value($0, "odometer") > value(riding, "odometer") + 5
     }

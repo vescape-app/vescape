@@ -69,7 +69,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-smoke-core-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'watch/wearos/build.gradle') }}
+          key: gradle-smoke-core-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle') }}
           restore-keys: |
             gradle-smoke-core-v2-${{ runner.os }}-
             gradle-ci-android-lint-v1-${{ runner.os }}-
@@ -115,7 +115,10 @@ jobs:
           adb -s emulator-5554 reverse tcp:8081 tcp:8081
           bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
           METRO_PID=$!
-          trap 'kill $METRO_PID 2>/dev/null || true' EXIT
+          adb -s emulator-5554 logcat -c || true
+          adb -s emulator-5554 logcat -v threadtime > /tmp/smoke-core-logcat.txt 2>&1 &
+          LOGCAT_PID=$!
+          trap 'kill $METRO_PID $LOGCAT_PID 2>/dev/null || true' EXIT
           metro_ready=0
           for _ in $(seq 1 60); do
             if curl -sf http://127.0.0.1:8081/status >/dev/null; then
@@ -166,11 +169,13 @@ jobs:
             -noaudio -camera-back none
           disable-animations: true
           script: bash /tmp/run-smoke-core.sh
-      - name: Upload Metro log on failure
+      - name: Upload Metro and logcat logs on failure
         if: failure() || cancelled()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-core-android-metro-log
-          path: /tmp/smoke-core-metro.log
+          name: smoke-core-android-logs
+          path: |
+            /tmp/smoke-core-metro.log
+            /tmp/smoke-core-logcat.txt
           if-no-files-found: warn
           retention-days: 3

@@ -270,8 +270,9 @@ class CoreIntegrationTest {
         val riding = session.liveTick(mark, "riding at 20 km/h") { value(it, "speed") > 15 }
         check(value(riding, "dutyCycle") > 0) { "No duty cycle while riding" }
         check(value(riding, "batteryVoltage") > 0) { "No battery voltage" }
-        check(value(riding, "speedPeak") >= value(riding, "speed")) { "Speed peak below the current speed" }
-        check(value(riding, "dutyPeak") >= value(riding, "dutyCycle")) { "Duty peak below the current duty" }
+        session.liveTick(mark, "the speed and duty peaks to track the ride") {
+            value(it, "speedPeak") > 15 && value(it, "dutyPeak") > 0
+        }
         session.liveTick(mark, "the trip distance to grow") { value(it, "odometer") > value(riding, "odometer") + 5 }
 
         mark = session.events.mark

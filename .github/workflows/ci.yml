@@ -110,7 +110,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-ci-android-lint-v1-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'watch/wearos/build.gradle') }}
+          key: gradle-ci-android-lint-v1-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle') }}
           restore-keys: |
             gradle-ci-android-lint-v1-${{ runner.os }}-
             gradle-${{ runner.os }}-
@@ -207,7 +207,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'watch/wearos/build.gradle', 'plugins/**') }}
+          key: core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
           restore-keys: |
             core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-
             gradle-ci-android-lint-v1-${{ runner.os }}-
