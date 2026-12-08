@@ -122,6 +122,13 @@ final class HubBoardLink: @unchecked Sendable {
     _ = try TestFailure.decoded(RefloatConfigProtocol.parseSetCustomConfigResponse(reply))
   }
 
+  func sendConfig(_ bytes: [UInt8], signature: UInt32) async throws {
+    let request = RefloatConfigProtocol.buildSetCustomConfig(
+      transport: .direct, confInd: 0, packageSignature: signature, configBytes: bytes
+    )
+    try await socket.send(.data(Data(VescPacketCodec.encode(request))))
+  }
+
   private func messageType(_ text: String) throws -> String? {
     let message = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
     let type = message?["type"] as? String

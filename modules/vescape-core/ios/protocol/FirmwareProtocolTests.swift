@@ -56,7 +56,7 @@ final class FirmwareProtocolTests: XCTestCase {
       try await checkMotorConfig(board, firmware: pair.firmware)
       try await checkTelemetry(board, pitchDeg: pair.pitchDeg)
       let schema = try await board.readSchema()
-      try await checkConfigWrites(board, schema: schema)
+      try await checkConfigWrites(board, schema: schema, firmware: pair.firmware)
       var request = URLRequest(url: pair.stateUrl)
       request.timeoutInterval = 5
       let (data, response) = try await URLSession.shared.data(for: request)
@@ -143,7 +143,9 @@ final class FirmwareProtocolTests: XCTestCase {
     try TestFailure.check(value.batteryVoltage > 0 && value.totalOdometer != nil, "Missing ALLDATA voltage or total odometer")
   }
 
-  private static func checkConfigWrites(_ board: HubBoardLink, schema: RefloatConfigSchema) async throws {
+  private static func checkConfigWrites(
+    _ board: HubBoardLink, schema: RefloatConfigSchema, firmware: String
+  ) async throws {
     let original = try await board.readConfig()
     let schemaBytes = schema.fields.last.map { $0.offset + $0.type.byteSize }
     try TestFailure.check(original.config.count == schemaBytes, "Custom config byte count disagrees with confxml schema")
@@ -163,7 +165,12 @@ final class FirmwareProtocolTests: XCTestCase {
     ) {
       throw TestFailure(reason)
     }
-    try await board.writeConfig(original.config, signature: original.packageSignature ^ 1)
+    let acksRejectedWrites = firmware.split(separator: ".").first.flatMap { Int($0) }.map { $0 < 8 } ?? true
+    if acksRejectedWrites {
+      try await board.writeConfig(original.config, signature: original.packageSignature ^ 1)
+    } else {
+      try await board.sendConfig(original.config, signature: original.packageSignature ^ 1)
+    }
     let afterBad = try await board.readConfig()
     try TestFailure.check(
       afterBad.packageSignature == original.packageSignature && afterBad.config == afterGood.config,

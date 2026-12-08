@@ -12,6 +12,7 @@ import type {
 } from './board.ts'
 import { FIRMWARE_CACHE_DIR, buildPair, type BuiltPair } from './firmware/builder.ts'
 import {
+  DEFAULT_PACKAGE_ID,
   FIRMWARE,
   PACKAGES,
   firmwareEntry,
@@ -49,7 +50,7 @@ export function resolvePair(vesc: string, refloat?: string): EmulatedPair {
   const pkg = refloat
     ? (PACKAGES.find((entry) => entry.id === refloat || entry.id === `refloat-${refloat}`) ??
       packageEntry(refloat))
-    : PACKAGES.at(-1)!
+    : packageEntry(DEFAULT_PACKAGE_ID)
   return { vesc: firmwareEntry(vesc).id, refloat: pkg.id }
 }
 

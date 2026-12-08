@@ -143,6 +143,11 @@ internal class HubBoardLink(
         decoded(RefloatConfigProtocol.parseSetCustomConfigResponse(request(request, "SET_CUSTOM_CONFIG")))
     }
 
+    fun sendConfig(bytes: ByteArray, signature: Long) {
+        val request = RefloatConfigProtocol.buildSetCustomConfig(BoardTransport.Direct, 0, signature, bytes)
+        check(socket.send(VescPacketCodec.encode(request).toByteString())) { "Could not send VESC packet" }
+    }
+
     private fun receive(): Any {
         val remainingNs = deadlineNs - System.nanoTime()
         check(remainingNs > 0) { "Board link exceeded its deadline" }

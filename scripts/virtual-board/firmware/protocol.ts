@@ -111,7 +111,10 @@ async function run(): Promise<void> {
                 socketUrl: socketUrl.href,
                 stateUrl: new URL(`/api/boards/${board.id}/state`, server.url).href,
                 firmware: firmware.repo.id === VEDDERB_BLDC.id ? firmware.id : '',
-                refloat: pkg.repo.id === LUKASH_REFLOAT.id ? pkg.id.replace(/^refloat-/, '') : '',
+                refloat:
+                  pkg.repo.id === LUKASH_REFLOAT.id
+                    ? pkg.id.replace(/^refloat-/, '').replace(/-.*$/, '')
+                    : '',
                 pitchDeg: PITCH_DEG,
                 resultPath: join(scratch, `${name}-${index}`),
               })

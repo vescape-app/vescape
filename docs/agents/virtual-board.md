@@ -312,7 +312,11 @@ FW_VERSION and Refloat INFO v1/v2, the MCCONF signature and layout, ALLDATA mode
 chunked zlib config XML and schema parsing, and config write readback and bad-signature rejection.
 
 The summary shows each platform's result and timing for each pair. The current manifest covers
-VESC 6.02, 6.05, 6.06 and 7.00 × Refloat 1.2.3 and 1.3.1. The first run can fetch and compile
+VESC 6.02, 6.05, 6.06, 7.00 and 8.00 × Refloat 1.2.3, 1.2.4-beta1, 1.3.1 and 1.3.2-beta1. VESC 8.00
+has no release branch yet, so the manifest pins it to a `vedderb/bldc` master commit (FW 8.00 test
+1). Boards created without a Refloat version get the latest stable package, 1.3.1. VESC 8.00 only
+acks a `COMM_SET_CUSTOM_CONFIG` write that the package accepted (bldc `3c60a600`), so the suites
+expect no reply to the bad-signature write on 8.00 and later. The first run can fetch and compile
 upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gradle runs the
 Kotlin suite on the JVM. Each pair has a 15 s test deadline. Each native test command
 has a 15 min timeout, configurable in milliseconds with `FW_PROTOCOL_TEST_TIMEOUT_MS`.

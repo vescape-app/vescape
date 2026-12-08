@@ -58,7 +58,7 @@ class FirmwareProtocolTest {
       checkMotorConfig(board, firmware)
       checkTelemetry(board, pair.getDouble("pitchDeg"))
       val schema = board.readSchema()
-      checkConfigWrites(board, schema)
+      checkConfigWrites(board, schema, firmware)
       val stateRequest = Request.Builder().url(pair.getString("stateUrl")).build()
       val stateCall = client.newCall(stateRequest)
       stateCall.timeout().deadlineNanoTime(deadlineNs)
@@ -130,7 +130,7 @@ class FirmwareProtocolTest {
     check(value.batteryVoltage > 0 && value.totalOdometer != null) { "Missing ALLDATA voltage or total odometer" }
   }
 
-  private fun checkConfigWrites(board: HubBoardLink, schema: RefloatConfigSchema) {
+  private fun checkConfigWrites(board: HubBoardLink, schema: RefloatConfigSchema, firmware: String) {
     val original = board.readConfig()
     val schemaBytes = schema.fields.lastOrNull()?.let { it.offset + it.type.byteSize }
     check(original.config.size == schemaBytes) { "Custom config byte count disagrees with confxml schema" }
@@ -144,7 +144,12 @@ class FirmwareProtocolTest {
     check(afterGood.packageSignature == original.packageSignature) { "Custom config signature changed after write" }
     val verification = RefloatConfigWriteVerifier.verify(schema, updated, afterGood.config)
     if (verification is RefloatConfigWriteVerification.Failure) error(verification.message)
-    board.writeConfig(original.config, original.packageSignature xor 1L)
+    val acksRejectedWrites = firmware.substringBefore('.').toIntOrNull()?.let { it < 8 } ?: true
+    if (acksRejectedWrites) {
+      board.writeConfig(original.config, original.packageSignature xor 1L)
+    } else {
+      board.sendConfig(original.config, original.packageSignature xor 1L)
+    }
     val afterBad = board.readConfig()
     check(afterBad.packageSignature == original.packageSignature && afterBad.config.contentEquals(afterGood.config)) {
       "Bad-signature write changed custom config"
