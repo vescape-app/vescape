@@ -108,15 +108,15 @@ class CoreIntegrationTest {
             check(candidate.vescFirmwareVersion?.contains(board.vesc) == true) {
                 "Board Probe read firmware ${candidate.vescFirmwareVersion}, expected ${board.vesc}"
             }
-            check(candidate.refloatBaseVersion == board.refloat) {
-                "Board Probe read Refloat ${candidate.refloatBaseVersion}, expected ${board.refloat}"
+            check(candidate.refloatBaseVersion == board.refloatBase) {
+                "Board Probe read Refloat ${candidate.refloatBaseVersion}, expected ${board.refloatBase}"
             }
             val appBoardId = CoreIntegration.registerBoard(context, board.label, board.boardId, candidate)
             session.connect(CoreIntegration.connectConfig(context, appBoardId))
             val repo = AppDataRepository.get(context)
             session.events.until("the paired board config to persist") {
                 runBlocking {
-                    repo.getBoardConfigValues(appBoardId, board.refloat) != null &&
+                    repo.getBoardConfigValues(appBoardId, board.refloatBase) != null &&
                         repo.getLatestMotorConfigValues(appBoardId) != null
                 }
             }
@@ -150,11 +150,11 @@ class CoreIntegrationTest {
             }
             val steps = events.since(mark, "onBoardProbeProgress").mapNotNull { it["step"] as? String }
             check(steps.takeLast(3) == listOf("session", "config", "motor-config")) { "Board Link progress was $steps" }
-            check(linked["refloatBaseVersion"] == board.refloat) { "Board Link returned $linked" }
+            check(linked["refloatBaseVersion"] == board.refloatBase) { "Board Link returned $linked" }
             check((linked["vescFirmwareVersion"] as? String)?.contains(board.vesc) == true) { "Board Link returned $linked" }
             check(
                 runBlocking {
-                    repo.getBoardConfigValues(boardId, board.refloat) != null &&
+                    repo.getBoardConfigValues(boardId, board.refloatBase) != null &&
                         repo.getLatestMotorConfigValues(boardId) != null
                 },
             ) { "Board Link finished without persisted board and motor config" }
@@ -305,7 +305,7 @@ class CoreIntegrationTest {
         apply(session, appBoardId, mapOf("kp" to kp0 + 0.5))
         val kp1 = kp(refresh(session))
         check(abs(kp1 - (kp0 + 0.5)) < 0.05) { "Read back kp $kp1, wrote ${kp0 + 0.5}" }
-        val stored = runBlocking { repo.getBoardConfigValues(appBoardId, board.refloat) }
+        val stored = runBlocking { repo.getBoardConfigValues(appBoardId, board.refloatBase) }
         check(stored?.let { abs(kp(it.values) - kp1) < 0.001 } == true) { "Stored kp disagrees with the board" }
 
         val mismatch = expectFailure("a write against a stale schema") {
@@ -323,7 +323,7 @@ class CoreIntegrationTest {
 
         session.disconnect()
         val externalKp = kp0 + 1.0
-        writeExternally(hub, board.boardId, externalKp)
+        writeExternally(hub, board, externalKp)
         val mark = session.events.mark
         session.connect(connectConfig)
         waitForInitialConfigRead(session, mark)
@@ -464,7 +464,7 @@ class CoreIntegrationTest {
         val appBoardId = CoreIntegration.pair(context, board.label, board.boardId, session.events)
         session.connect(CoreIntegration.connectConfig(context, appBoardId))
         val (moveCommand, otherCommand) =
-            if (board.refloat.startsWith("1.2.")) "RC_MOVE" to "REMOTE" else "REMOTE" to "RC_MOVE"
+            if (board.refloatBase.startsWith("1.2.")) "RC_MOVE" to "REMOTE" else "REMOTE" to "RC_MOVE"
 
         val moveSinceMs = System.currentTimeMillis()
         session.events.until("Board Move to be accepted on a trusted link") { CoreForegroundService.startBoardMove(40) }
@@ -477,7 +477,7 @@ class CoreIntegrationTest {
             hub.receivedCommands(board.boardId, moveSinceMs).count { it == moveCommand } >= 4
         }
         check(otherCommand !in hub.receivedCommands(board.boardId, moveSinceMs)) {
-            "Refloat ${board.refloat} received $otherCommand"
+            "Refloat ${board.refloatBase} received $otherCommand"
         }
 
         val tiltSinceMs = System.currentTimeMillis()
@@ -544,12 +544,13 @@ class CoreIntegrationTest {
         error("Expected $label to fail")
     }
 
-    private fun writeExternally(hub: HubControl, boardId: String, kp: Double) {
+    private fun writeExternally(hub: HubControl, board: CoreIntegrationCase, kp: Double) {
+        val boardId = board.boardId
         HubBoardLink(client, hub.socketUrl(boardId), deadlineNs(30_000)).use { link ->
             link.connect()
             val schema = link.readSchema()
             val current = link.readConfig()
-            link.writeConfig(current.config, current.packageSignature xor 1L)
+            link.writeRejectedConfig(current.config, current.packageSignature xor 1L, board.vesc)
             check(lastConfigWrite(hub, boardId) == "rejected") { "Board accepted a bad package signature" }
             val updated = RefloatConfigEncoder.encode(schema, current.config, mapOf("kp" to kp), RefloatFieldOverlay.empty)
             link.writeConfig(updated, current.packageSignature)

@@ -80,8 +80,8 @@ class CoreSessionHubTest {
             check(candidate.vescFirmwareVersion?.contains(board.getString("vesc")) == true) {
                 "Board Probe read firmware ${candidate.vescFirmwareVersion}, expected ${board.getString("vesc")}"
             }
-            check(candidate.refloatBaseVersion == board.getString("refloat")) {
-                "Board Probe read Refloat ${candidate.refloatBaseVersion}, expected ${board.getString("refloat")}"
+            check(candidate.refloatBaseVersion == board.getString("refloatBase")) {
+                "Board Probe read Refloat ${candidate.refloatBaseVersion}, expected ${board.getString("refloatBase")}"
             }
             val spec = BoardSessionSpec(
                 transport = transport,

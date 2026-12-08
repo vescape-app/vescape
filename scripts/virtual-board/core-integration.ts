@@ -18,8 +18,11 @@ import {
   timeoutFromEnv,
 } from './native-tests.ts'
 
-const VESC = '6.05'
-const REFLOAT_VERSIONS = ['1.2.3', '1.3.1'] as const
+const BOARDS = [
+  { vesc: '6.05', refloat: '1.2.3' },
+  { vesc: '6.05', refloat: '1.3.1' },
+  { vesc: '8.00', refloat: '1.3.2-beta1' },
+] as const
 const SCENARIOS = [
   'session',
   'discovery',
@@ -84,9 +87,9 @@ async function run(): Promise<void> {
     const testHub = await startTestHub()
     const { server, hub, stop } = testHub
     const hubUrl = new URL(server.url).origin
-    const results = REFLOAT_VERSIONS.flatMap((refloat) =>
+    const results = BOARDS.flatMap(({ vesc, refloat }) =>
       SCENARIOS.map((scenario) => ({
-        Board: `${VESC} × ${refloat}`,
+        Board: `${vesc} × ${refloat}`,
         Scenario: scenario,
         iOS: '',
         Android: '',
@@ -99,8 +102,8 @@ async function run(): Promise<void> {
         const boardIds: string[] = []
         const platformStartedAtMs = performance.now()
         try {
-          for (const [index, refloat] of REFLOAT_VERSIONS.entries()) {
-            const label = `${VESC} × ${refloat}`
+          for (const [index, { vesc, refloat }] of BOARDS.entries()) {
+            const label = `${vesc} × ${refloat}`
             try {
               const [primary, spare] = await hubSetup(
                 `${name} ${label}`,
@@ -111,7 +114,7 @@ async function run(): Promise<void> {
                     [`${label} primary`, `${label} spare`].map(async (boardName) => {
                       const board = await hub.create({
                         name: `${name} ${boardName}`,
-                        vesc: VESC,
+                        vesc,
                         refloat: `refloat-${refloat}`,
                       })
                       boardIds.push(board.id)
@@ -125,8 +128,9 @@ async function run(): Promise<void> {
                 hubUrl,
                 boardId: primary!.id,
                 spareBoardId: spare!.id,
-                vesc: VESC,
+                vesc,
                 refloat,
+                refloatBase: refloat.replace(/-.*$/, ''),
                 results: Object.fromEntries(
                   SCENARIOS.map((scenario) => [
                     scenario,

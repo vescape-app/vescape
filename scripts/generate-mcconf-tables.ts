@@ -2,7 +2,16 @@ import { parseMcconfLayout } from './mcconf-layout'
 
 // @legacy-float vesc-6.02: independent firmware support; remove only when VESC 6.02 support ends.
 // Removal checklist: /docs/legacy-float.md#vesc-602. Edit this input, then regenerate both native tables.
-const BRANCHES = ['release_6_02', 'release_6_05', 'release_6_06', 'release_7_00'] as const
+const BRANCHES = [
+  'release_6_02',
+  'release_6_05',
+  'release_6_06',
+  'release_7_00',
+  'release_8_00',
+] as const
+const REFS: Partial<Record<(typeof BRANCHES)[number], string>> = {
+  release_8_00: 'fac9bbe9ae3473e1548ba99b3806b00cc237e585',
+}
 const RAW = 'https://raw.githubusercontent.com/vedderb/bldc'
 
 const KOTLIN_OUT =
@@ -12,7 +21,8 @@ const SWIFT_OUT = 'modules/vescape-core/ios/config/McconfLayouts.swift'
 type Field = { offset: number; size: number; name: string; kind: string; scale: number | null }
 
 async function fetchText(branch: string, path: string): Promise<string> {
-  const res = await fetch(`${RAW}/${branch}/${path}`)
+  const ref = REFS[branch as (typeof BRANCHES)[number]] ?? branch
+  const res = await fetch(`${RAW}/${ref}/${path}`)
   if (!res.ok) throw new Error(`${branch}/${path}: HTTP ${res.status}`)
   return res.text()
 }

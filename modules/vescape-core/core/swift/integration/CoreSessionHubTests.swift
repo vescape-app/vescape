@@ -73,8 +73,8 @@ final class CoreSessionHubTests: XCTestCase {
     guard candidate.vescFirmwareVersion?.contains(board.vesc) == true else {
       throw HubFailure("Board Probe read firmware \(candidate.vescFirmwareVersion ?? "nil"), expected \(board.vesc)")
     }
-    guard candidate.refloatBaseVersion == board.refloat else {
-      throw HubFailure("Board Probe read Refloat \(candidate.refloatBaseVersion ?? "nil"), expected \(board.refloat)")
+    guard candidate.refloatBaseVersion == board.refloatBase else {
+      throw HubFailure("Board Probe read Refloat \(candidate.refloatBaseVersion ?? "nil"), expected \(board.refloatBase)")
     }
 
     let spec = BoardSessionSpec(
@@ -133,6 +133,7 @@ private struct HubCase: Decodable {
   let boardId: String
   let vesc: String
   let refloat: String
+  let refloatBase: String
   let results: [String: String]
 }
 

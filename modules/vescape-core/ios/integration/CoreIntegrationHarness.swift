@@ -10,6 +10,7 @@ struct CoreIntegrationCase: Decodable {
   let spareBoardId: String
   let vesc: String
   let refloat: String
+  let refloatBase: String
   let results: [String: String]
 }
 

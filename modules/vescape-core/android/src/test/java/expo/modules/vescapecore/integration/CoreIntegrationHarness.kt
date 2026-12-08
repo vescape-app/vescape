@@ -44,6 +44,7 @@ internal data class CoreIntegrationCase(
     val spareBoardId: String,
     val vesc: String,
     val refloat: String,
+    val refloatBase: String,
     val results: Map<String, String>,
 ) {
     companion object {
@@ -56,6 +57,7 @@ internal data class CoreIntegrationCase(
                 spareBoardId = json.getString("spareBoardId"),
                 vesc = json.getString("vesc"),
                 refloat = json.getString("refloat"),
+                refloatBase = json.getString("refloatBase"),
                 results = results.keys().asSequence().associateWith(results::getString),
             )
         }

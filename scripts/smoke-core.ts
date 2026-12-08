@@ -156,6 +156,7 @@ async function linkBoard(
     const probeId = `smoke-probe-${Date.now()}-${attempt}`
     const trace = new BoardLinkTrace(ctx.inspector, probeId)
     let stage = 'probe'
+    const startedAt = Date.now()
     try {
       await trace.start()
       const candidate = await ctx.inspector.eval<unknown>(
@@ -165,15 +166,19 @@ async function linkBoard(
         if (!candidate) throw new Error("No probe candidate for " + ${JSON.stringify(bleId)} + " (" + probe?.outcome + ")");
         return candidate;
         `,
-        25_000,
+        40_000,
       )
+      const probedAt = Date.now()
       stage = 'finalize'
       const link = await ctx.inspector.eval<unknown>(
         `
         const finalized = await globalThis.expo.modules.VescapeCore.finalizeBoardLink(${JSON.stringify(probeId)}, ${JSON.stringify(boardId)}, ${JSON.stringify(bleId)}, ${JSON.stringify(candidate)});
         return finalized.link ?? finalized;
         `,
-        20_000,
+        60_000,
+      )
+      console.log(
+        `Board Link of ${bleId}: probe ${(probedAt - startedAt) / 1000} s, finalize ${(Date.now() - probedAt) / 1000} s`,
       )
       stage = 'save'
       await ctx.inspector.eval(

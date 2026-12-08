@@ -38,6 +38,7 @@ const MCCONF_BY_FIRMWARE: Record<string, { signature: number; bytes: number }> =
   '6.05': { signature: 1065524471, bytes: 477 },
   '6.06': { signature: 788332866, bytes: 483 },
   '7.00': { signature: 1470992211, bytes: 488 },
+  '8.00': { signature: 471314414, bytes: 492 },
 }
 const DEG = Math.PI / 180
 const XML_SLICE_BYTES = 400
@@ -204,11 +205,14 @@ describe.skipIf(!ENABLED).each(manifestPairs())('firmware $firmware.id × $pkg.i
 
   test('SET_CUSTOM_CONFIG reports accepted, rejected and truncated writes', async () => {
     const read = async () => (await only(worker, Uint8Array.of(COMM_GET_CUSTOM_CONFIG, 0))).slice(2)
+    const acksFailedWrites = built.firmware.major < 8
     const write = async (config: Uint8Array) => {
       const { replies, configWrite } = await worker.request(
         Uint8Array.from([COMM_SET_CUSTOM_CONFIG, 0, ...config]),
       )
-      expect(replies.map((reply) => [...reply])).toEqual([[COMM_SET_CUSTOM_CONFIG]])
+      expect(replies.map((reply) => [...reply])).toEqual(
+        configWrite === 'accepted' || acksFailedWrites ? [[COMM_SET_CUSTOM_CONFIG]] : [],
+      )
       return configWrite
     }
     const original = await read()

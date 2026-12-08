@@ -80,13 +80,13 @@ final class CoreIntegrationTests: XCTestCase {
       "Board Probe read firmware \(candidate.vescFirmwareVersion ?? "nil"), expected \(board.vesc)"
     )
     try TestFailure.check(
-      candidate.refloatBaseVersion == board.refloat,
-      "Board Probe read Refloat \(candidate.refloatBaseVersion ?? "nil"), expected \(board.refloat)"
+      candidate.refloatBaseVersion == board.refloatBase,
+      "Board Probe read Refloat \(candidate.refloatBaseVersion ?? "nil"), expected \(board.refloatBase)"
     )
     let appBoardId = try CoreIntegration.registerBoard(name: board.label, bleId: board.boardId, probed: candidate)
     try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
     try await session.events.until("the paired board config to persist") {
-      try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloat) != nil
+      try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloatBase) != nil
         && MotorConfigStore.shared.loadLatest(boardId: appBoardId) != nil
     }
     try await session.disconnect()
@@ -121,13 +121,13 @@ final class CoreIntegrationTests: XCTestCase {
       Array(steps.suffix(3)) == ["session", "config", "motor-config"], "Board Link progress was \(steps)"
     )
     try TestFailure.check(
-      (linked["refloatBaseVersion"] ?? nil) as? String == board.refloat, "Board Link returned \(linked)"
+      (linked["refloatBaseVersion"] ?? nil) as? String == board.refloatBase, "Board Link returned \(linked)"
     )
     try TestFailure.check(
       ((linked["vescFirmwareVersion"] ?? nil) as? String)?.contains(board.vesc) == true, "Board Link returned \(linked)"
     )
     try TestFailure.check(
-      try BoardConfigStore.shared.load(boardId: boardId, refloatBaseVersion: board.refloat) != nil
+      try BoardConfigStore.shared.load(boardId: boardId, refloatBaseVersion: board.refloatBase) != nil
         && MotorConfigStore.shared.loadLatest(boardId: boardId) != nil,
       "Board Link finished without persisted board and motor config"
     )
@@ -278,7 +278,7 @@ final class CoreIntegrationTests: XCTestCase {
     _ = try await apply(session, appBoardId, ["kp": kp0 + 0.5])
     let kp1 = try kp(try await refresh(session))
     try TestFailure.check(abs(kp1 - (kp0 + 0.5)) < 0.05, "Read back kp \(kp1), wrote \(kp0 + 0.5)")
-    let stored = try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloat)
+    let stored = try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloatBase)
     try TestFailure.check(
       stored.flatMap { try? kp($0.values) }.map { abs($0 - kp1) < 0.001 } == true,
       "Stored kp disagrees with the board"
@@ -299,7 +299,7 @@ final class CoreIntegrationTests: XCTestCase {
 
     try await session.disconnect()
     let externalKp = kp0 + 1.0
-    try await writeExternally(hub, board.boardId, kp: externalKp)
+    try await writeExternally(hub, board, kp: externalKp)
     let mark = session.events.mark
     try await session.connect(connectConfig)
     try await waitForInitialConfigRead(session, after: mark)
@@ -426,7 +426,7 @@ final class CoreIntegrationTests: XCTestCase {
     let controller = session.controller
     let appBoardId = try await CoreIntegration.pair(name: board.label, bleId: board.boardId, events: session.events)
     try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
-    let (moveCommand, otherCommand) = board.refloat.hasPrefix("1.2.") ? ("RC_MOVE", "REMOTE") : ("REMOTE", "RC_MOVE")
+    let (moveCommand, otherCommand) = board.refloatBase.hasPrefix("1.2.") ? ("RC_MOVE", "REMOTE") : ("REMOTE", "RC_MOVE")
     func received(since sinceMs: Int64) async throws -> [String] {
       try await hub.receivedCommands(board.boardId, sinceMs: sinceMs)
     }
@@ -442,7 +442,7 @@ final class CoreIntegrationTests: XCTestCase {
       try await received(since: moveSinceMs).filter { $0 == moveCommand }.count >= 4
     }
     let moveTraffic = try await received(since: moveSinceMs)
-    try TestFailure.check(!moveTraffic.contains(otherCommand), "Refloat \(board.refloat) received \(otherCommand)")
+    try TestFailure.check(!moveTraffic.contains(otherCommand), "Refloat \(board.refloatBase) received \(otherCommand)")
 
     let tiltSinceMs = nowMs()
     try TestFailure.check(controller.setRemoteTilt(value: 200), "Remote Tilt was refused once Board Move stopped")
@@ -514,13 +514,14 @@ final class CoreIntegrationTests: XCTestCase {
     throw TestFailure("Expected \(label) to fail")
   }
 
-  private static func writeExternally(_ hub: HubControl, _ boardId: String, kp: Double) async throws {
+  private static func writeExternally(_ hub: HubControl, _ board: CoreIntegrationCase, kp: Double) async throws {
+    let boardId = board.boardId
     let link = HubBoardLink(socketUrl: try hub.socketUrl(boardId))
     defer { link.close() }
     try await link.connect()
     let schema = try await link.readSchema()
     let current = try await link.readConfig()
-    try await link.writeConfig(current.config, signature: current.packageSignature ^ 1)
+    try await link.writeRejectedConfig(current.config, signature: current.packageSignature ^ 1, firmware: board.vesc)
     try TestFailure.check(try await lastConfigWrite(hub, boardId) == "rejected", "Board accepted a bad package signature")
     let updated = try RefloatConfigEncoder.encode(schema: schema, rawConfig: current.config, fields: ["kp": kp], overlay: .empty)
     try await link.writeConfig(updated, signature: current.packageSignature)
