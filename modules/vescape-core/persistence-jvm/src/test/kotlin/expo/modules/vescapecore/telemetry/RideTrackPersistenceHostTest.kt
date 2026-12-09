@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.nio.file.Files
@@ -15,7 +16,7 @@ class RideTrackPersistenceHostTest {
   @Test fun trackReadsAndDeletesScopeToBoardAndTime(): Unit = runBlocking {
     val path = Files.createTempFile("vescape-track-scope", ".db")
     Files.deleteIfExists(path)
-    val db = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    val db = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     val dao = db.vescapeDao()
     for (board in listOf("board-a", "board-b")) {
       val point = RideTrackPoint(boardId = board, fixAtMs = 2000,
@@ -34,7 +35,7 @@ class RideTrackPersistenceHostTest {
   @Test fun boardWritesKeepTheKeyTheTrackReferences(): Unit = runBlocking {
     val path = Files.createTempFile("vescape-board-key", ".db")
     Files.deleteIfExists(path)
-    val db = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    val db = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     val dao = db.vescapeDao()
     dao.upsertBoardWithSettings(BoardEntity("board-other", "Other", null, 50), emptyList(), emptyList(), emptyList())
     dao.upsertBoardWithSettings(BoardEntity("board-a", "A", "ble-1", 100), emptyList(), emptyList(), emptyList())
@@ -62,7 +63,7 @@ class RideTrackPersistenceHostTest {
   @Test fun gpsOnlyCommitReopensAndLateFailureRollsBackBuckets(): Unit = runBlocking {
     val path = Files.createTempFile("vescape-track-contract", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     var db = open()
     val point = RideTrackPoint(boardId = "board-a", fixAtMs = 2000,
       latitudeE7 = 510000000, longitudeE7 = 170000000, accuracyCm = 3500,

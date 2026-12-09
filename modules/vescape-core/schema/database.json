@@ -49,10 +49,23 @@
           "notNull": false,
           "primaryKey": 0,
           "type": "INTEGER"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": ["sync_seq_insert_accessories", "sync_seq_update_accessories"]
     },
     "accessory_brake_light": {
       "columns": {
@@ -79,10 +92,23 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "INTEGER"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": ["sync_seq_insert_accessory_brake_light", "sync_seq_update_accessory_brake_light"]
     },
     "accessory_capability_settings": {
       "columns": {
@@ -109,10 +135,26 @@
           "notNull": false,
           "primaryKey": 0,
           "type": "REAL"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": [
+        "sync_seq_insert_accessory_capability_settings",
+        "sync_seq_update_accessory_capability_settings"
+      ]
     },
     "accessory_ground_clearance": {
       "columns": {
@@ -152,6 +194,12 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "updated_at": {
           "default": null,
           "notNull": true,
@@ -160,7 +208,11 @@
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": [
+        "sync_seq_insert_accessory_ground_clearance",
+        "sync_seq_update_accessory_ground_clearance"
+      ]
     },
     "alerts": {
       "columns": {
@@ -212,6 +264,12 @@
           "primaryKey": 0,
           "type": "TEXT"
         },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "threshold": {
           "default": null,
           "notNull": true,
@@ -241,6 +299,12 @@
           "notNull": false,
           "primaryKey": 0,
           "type": "REAL"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
@@ -265,7 +329,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_alerts", "sync_seq_update_alerts"]
     },
     "app_settings": {
       "columns": {
@@ -274,6 +339,12 @@
           "notNull": true,
           "primaryKey": 1,
           "type": "TEXT"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         },
         "updated_at": {
           "default": null,
@@ -289,7 +360,8 @@
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": ["sync_seq_insert_app_settings", "sync_seq_update_app_settings"]
     },
     "board_config_change_notices": {
       "columns": {
@@ -313,7 +385,8 @@
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": []
     },
     "board_config_revisions": {
       "columns": {
@@ -376,6 +449,12 @@
           "notNull": false,
           "primaryKey": 0,
           "type": "TEXT"
+        },
+        "uuid": {
+          "default": "''",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
         }
       },
       "foreignKeys": [
@@ -391,8 +470,14 @@
           "columns": ["schema_hash"],
           "unique": false,
           "where": null
+        },
+        "index_board_config_revisions_uuid": {
+          "columns": ["uuid"],
+          "unique": true,
+          "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "board_config_schemas": {
       "columns": {
@@ -416,7 +501,8 @@
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": []
     },
     "board_config_values": {
       "columns": {
@@ -458,7 +544,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "board_settings": {
       "columns": {
@@ -473,6 +560,12 @@
           "notNull": true,
           "primaryKey": 2,
           "type": "TEXT"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         },
         "updated_at": {
           "default": null,
@@ -494,7 +587,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_board_settings", "sync_seq_update_board_settings"]
     },
     "board_warnings": {
       "columns": {
@@ -533,6 +627,18 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "TEXT"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
@@ -542,7 +648,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_board_warnings", "sync_seq_update_board_warnings"]
     },
     "boards": {
       "columns": {
@@ -581,6 +688,18 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "TEXT"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
@@ -595,7 +714,8 @@
           "unique": true,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_boards", "sync_seq_update_boards"]
     },
     "diagnostic_events": {
       "columns": {
@@ -671,7 +791,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "favorite_media": {
       "columns": {
@@ -731,7 +852,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "favorites": {
       "columns": {
@@ -813,6 +935,12 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "updated_at": {
           "default": null,
           "notNull": true,
@@ -832,7 +960,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_favorites", "sync_seq_update_favorites"]
     },
     "metric_exclusion_ranges": {
       "columns": {
@@ -885,7 +1014,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "motor_config_values": {
       "columns": {
@@ -927,7 +1057,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "privacy_zones": {
       "columns": {
@@ -979,6 +1110,12 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "updated_at": {
           "default": null,
           "notNull": true,
@@ -987,7 +1124,8 @@
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": ["sync_seq_insert_privacy_zones", "sync_seq_update_privacy_zones"]
     },
     "ride_track_points": {
       "columns": {
@@ -1058,7 +1196,132 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
+    },
+    "sync_actions": {
+      "columns": {
+        "board_id": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "deleted_at": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "end_ms": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "entity_id": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "INTEGER"
+        },
+        "scope": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "start_ms": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "target": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
+      "triggers": []
+    },
+    "sync_binding": {
+      "columns": {
+        "account_id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "bound_at": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "INTEGER"
+        },
+        "server_base_url": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
+      "triggers": []
+    },
+    "sync_cursors": {
+      "columns": {
+        "table_name": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "TEXT"
+        },
+        "uploaded_seq": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
+      "triggers": []
+    },
+    "sync_sequences": {
+      "columns": {
+        "name": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "TEXT"
+        },
+        "value": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
+      "triggers": []
     },
     "telemetry_chunks": {
       "columns": {
@@ -1109,6 +1372,18 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "INTEGER"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": ["board_key -> boards.key on delete NO ACTION on update NO ACTION"],
@@ -1123,7 +1398,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_telemetry_chunks", "sync_seq_update_telemetry_chunks"]
     },
     "telemetry_frames": {
       "columns": {
@@ -1290,7 +1566,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "telemetry_markers": {
       "columns": {
@@ -1349,7 +1626,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "telemetry_minute_buckets": {
       "columns": {
@@ -1520,6 +1798,18 @@
           "notNull": false,
           "primaryKey": 0,
           "type": "INTEGER"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
@@ -1529,7 +1819,11 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": [
+        "sync_seq_insert_telemetry_minute_buckets",
+        "sync_seq_update_telemetry_minute_buckets"
+      ]
     },
     "tune_profiles": {
       "columns": {
@@ -1581,6 +1875,12 @@
           "primaryKey": 0,
           "type": "TEXT"
         },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "updated_at": {
           "default": null,
           "notNull": true,
@@ -1600,7 +1900,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_tune_profiles", "sync_seq_update_tune_profiles"]
     },
     "vesc_fault_capture_samples": {
       "columns": {
@@ -1714,7 +2015,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": []
     },
     "vesc_fault_captures": {
       "columns": {
@@ -1747,6 +2049,18 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "INTEGER"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
@@ -1756,7 +2070,8 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": ["sync_seq_insert_vesc_fault_captures", "sync_seq_update_vesc_fault_captures"]
     },
     "vesc_fault_occurrences": {
       "columns": {
@@ -1801,6 +2116,18 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "INTEGER"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "updated_at": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
@@ -1810,7 +2137,11 @@
           "unique": false,
           "where": null
         }
-      }
+      },
+      "triggers": [
+        "sync_seq_insert_vesc_fault_occurrences",
+        "sync_seq_update_vesc_fault_occurrences"
+      ]
     },
     "weather_observations": {
       "columns": {
@@ -1846,7 +2177,8 @@
         }
       },
       "foreignKeys": [],
-      "indexes": {}
+      "indexes": {},
+      "triggers": []
     }
   }
 }

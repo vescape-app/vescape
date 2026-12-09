@@ -95,7 +95,7 @@ func runTelemetryChunkContract() throws {
   try require(bucketsBefore == bucketsAfter, "sealing never rewrites buckets")
   try rebuildRideSummaries(reference); try rebuildRideSummaries(sealed)
   let rebuilt = try [reference, sealed].map { pool in
-    try pool.read { try Row.fetchAll($0, sql: "SELECT * FROM telemetry_minute_buckets ORDER BY bucket_start_ms, board_id") }
+    try pool.read { try Row.fetchAll($0, sql: "SELECT \(RecordingPersistenceSQL.bucketColumns.joined(separator: ", ")) FROM telemetry_minute_buckets ORDER BY bucket_start_ms, board_id") }
   }
   try require(rebuilt[0] == rebuilt[1] && !rebuilt[0].isEmpty, "ride summaries rebuild the same from chunks")
 

@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import expo.modules.vescapecore.weather.parseOpenMeteoWeather
 import java.nio.file.Files
@@ -24,7 +25,7 @@ class WeatherObservationHostTest {
   private fun withDb(block: suspend (path: String, open: () -> VescapeRoomDatabase) -> Unit): Unit = runBlocking {
     val path = Files.createTempFile("vescape-weather", ".db")
     Files.deleteIfExists(path)
-    block(path.toString()) { Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build() }
+    block(path.toString()) { Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build() }
     Files.deleteIfExists(path)
   }
 

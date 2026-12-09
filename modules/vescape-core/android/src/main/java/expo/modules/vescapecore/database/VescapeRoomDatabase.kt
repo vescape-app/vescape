@@ -4,7 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 
 // @parity /modules/vescape-core/ios/database/DatabaseBackupManager.swift `VESCAPE_DATABASE_VERSION`
-internal const val VESCAPE_DATABASE_VERSION = 58
+internal const val VESCAPE_DATABASE_VERSION = 59
 
 @Database(
   entities = [
@@ -23,6 +23,7 @@ internal const val VESCAPE_DATABASE_VERSION = 58
     AccessoryBrakeLightEntity::class,
     AccessoryCapabilitySettingsEntity::class,
     WeatherObservationEntity::class,
+    SyncSequenceEntity::class, SyncCursorEntity::class, SyncBindingEntity::class, SyncActionEntity::class,
   ],
   version = VESCAPE_DATABASE_VERSION,
   exportSchema = true,

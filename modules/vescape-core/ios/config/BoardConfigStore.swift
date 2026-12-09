@@ -51,6 +51,7 @@ private struct BoardConfigRevisionSummaryRow: FetchableRecord, Decodable {
 struct BoardConfigRevisionRecord: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "board_config_revisions"
   var id: Int64?
+  var uuid = UUID().uuidString.lowercased()
   let boardId: String
   let refloatVersion: String
   let schemaHash: String
@@ -62,6 +63,7 @@ struct BoardConfigRevisionRecord: Codable, FetchableRecord, PersistableRecord {
   let createdAt: Int64
   enum CodingKeys: String, CodingKey {
     case id
+    case uuid
     case boardId = "board_id"
     case refloatVersion = "refloat_version"
     case schemaHash = "schema_hash"

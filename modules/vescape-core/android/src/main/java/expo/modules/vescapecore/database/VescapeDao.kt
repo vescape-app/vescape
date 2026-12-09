@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.database
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -203,7 +204,7 @@ interface VescapeDao {
   suspend fun getBucketRouteTrack(fromMs: Long, toMs: Long, boardId: String?): List<RideTrackPoint>
 
   @Query("""UPDATE telemetry_minute_buckets SET route_preview = :preview
-    WHERE bucket_start_ms = :bucketStartMs AND board_id = :boardId""")
+    WHERE bucket_start_ms = :bucketStartMs AND board_id = :boardId AND route_preview IS NOT :preview""")
   suspend fun updateBucketRoutePreview(bucketStartMs: Long, boardId: String, preview: String)
 
   @Insert
@@ -762,8 +763,11 @@ interface VescapeDao {
     nowMs: Long,
   ): RideSummariesChunkResult = rebuildRideSummariesChunkImpl(fromMs, context, config, gapMs, nowMs)
 
-  @Query("DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms >= :fromMs AND bucket_start_ms < :toMs")
-  suspend fun deleteBucketsRange(fromMs: Long, toMs: Long)
+  @Query("SELECT * FROM telemetry_minute_buckets WHERE bucket_start_ms >= :fromMs AND bucket_start_ms < :toMs")
+  suspend fun getBucketsRange(fromMs: Long, toMs: Long): List<TelemetryMinuteBucketEntity>
+
+  @Delete
+  suspend fun deleteBuckets(buckets: List<TelemetryMinuteBucketEntity>)
 
   @Query("DELETE FROM metric_exclusion_ranges WHERE id = :id")
   suspend fun deleteExclusionRange(id: Long)

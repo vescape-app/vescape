@@ -37,6 +37,27 @@ enum RecordingPersistenceSQL {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """
 
+  static let bucketColumns = [
+    "bucket_start_ms", "board_id", "sample_count", "first_sample_at_ms", "last_sample_at_ms",
+    "sum_abs_speed_centi_kmh", "moving_speed_sample_count", "sum_moving_abs_speed_centi_kmh",
+    "max_abs_speed_centi_kmh", "min_battery_voltage_mv", "max_motor_current_abs_ma",
+    "max_battery_current_abs_ma", "battery_used_wh_milli", "battery_regen_wh_milli", "max_duty_abs_permille",
+    "first_odometer_cm", "last_odometer_cm", "gps_point_count", "precise_gps_point_count",
+    "gps_distance_cm", "max_gps_speed_centi_mps", "max_temp_mosfet_deci_c", "max_temp_motor_deci_c",
+    "first_latitude_e7", "first_longitude_e7", "first_moving_at_ms", "last_moving_at_ms",
+  ]
+
+  static let replaceBucket: String = {
+    let values = bucketColumns.dropFirst(2)
+    return """
+      INSERT INTO telemetry_minute_buckets (\(bucketColumns.joined(separator: ", ")))
+      VALUES (\(bucketColumns.map { _ in "?" }.joined(separator: ", ")))
+      ON CONFLICT(bucket_start_ms, board_id) DO UPDATE SET
+        \(values.map { "\($0) = excluded.\($0)" }.joined(separator: ", "))
+      WHERE \(values.map { "telemetry_minute_buckets.\($0) IS NOT excluded.\($0)" }.joined(separator: " OR "))
+      """
+  }()
+
   static let upsertBucket = """
       INSERT INTO telemetry_minute_buckets (
         bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms,

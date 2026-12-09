@@ -118,6 +118,7 @@ internal object VescapeDatabase {
         .setDriver(BundledSQLiteDriver())
         .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
         .addMigrations(*roomMigrations.values.toTypedArray())
+        .addCallback(SyncSchema.onCreate)
         .addCallback(object : Callback() {
           override fun onOpen(db: SQLiteConnection) {
             db.execSQL("PRAGMA optimize")

@@ -10,6 +10,7 @@ import expo.modules.vescapecore.database.TELEMETRY_MASK_ODOMETER
 import expo.modules.vescapecore.database.TELEMETRY_MASK_SPEED
 import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOSFET
 import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOTOR
+import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
@@ -177,7 +178,6 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   })
   context.previousTrack = context.previousTrack?.takeIf { rideTrackPointExists(it.id) }
 
-  deleteBucketsRange(fromMs, toMs)
   trimExclusions(fromMs, toMs)
 
   val states = mutableListOf<RebuildState>()
@@ -201,9 +201,26 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   ) }
   for (exclusion in sanitization.exclusions) insertExclusionRange(exclusion)
   val buckets = buildTelemetryBuckets(sanitized, locations)
-  upsertBuckets(buckets)
+  replaceBucketsRange(fromMs, toMs, buckets)
   for (bucket in buckets) refreshBucketRoutePreview(bucket.bucketStartMs, bucket.boardId)
   return RideSummariesChunkResult.Rebuilt(toMs, end)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `replaceBucketsRange`
+ */
+private suspend fun VescapeDao.replaceBucketsRange(fromMs: Long, toMs: Long, buckets: Collection<TelemetryMinuteBucketEntity>) {
+  val existing = getBucketsRange(fromMs, toMs).associateBy { it.bucketStartMs to it.boardId }
+  val rebuilt = buckets.associateBy { it.bucketStartMs to it.boardId }
+  deleteBuckets(existing.filterKeys { it !in rebuilt }.values.toList())
+  for ((key, bucket) in rebuilt) {
+    val current = existing[key]
+    val replacement = bucket.copy(routePreview = current?.routePreview)
+    when {
+      current == null -> upsertBuckets(listOf(bucket))
+      current != replacement -> updateBucket(replacement)
+    }
+  }
 }
 
 private suspend fun VescapeDao.trimExclusions(fromMs: Long, toMs: Long) {

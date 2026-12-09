@@ -1633,6 +1633,13 @@ internal object DatabaseMigrations {
       BOARD_CONFIG_REVISIONS_V58_SQL.forEach(db::execSQL)
     }
 
+    /**
+     * @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `v59_sync`
+     */
+    internal val MIGRATION_58_59 = migration(58, 59) { db ->
+      SyncSchema.V59_SQL.forEach(db::execSQL)
+    }
+
     /** @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `boardConfigRevisionsV58Sql` */
     private val BOARD_CONFIG_REVISIONS_V58_SQL = listOf(
       "CREATE TABLE IF NOT EXISTS board_config_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, board_id TEXT NOT NULL, refloat_version TEXT NOT NULL, schema_hash TEXT NOT NULL, package_signature INTEGER NOT NULL, raw_config BLOB NOT NULL, source TEXT NOT NULL, changes_json TEXT NOT NULL, tune_profile_id TEXT, created_at INTEGER NOT NULL, FOREIGN KEY(schema_hash) REFERENCES board_config_schemas(schema_hash) ON UPDATE NO ACTION ON DELETE NO ACTION)",
@@ -1892,6 +1899,7 @@ internal object DatabaseMigrations {
       MIGRATION_55_56,
       MIGRATION_56_57,
       MIGRATION_57_58,
+      MIGRATION_58_59,
     )
 
 }

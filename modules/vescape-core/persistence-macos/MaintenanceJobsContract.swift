@@ -200,12 +200,12 @@ func runMaintenanceJobsContract() throws {
       for i in 1...4 {
         let hash = i <= 2 ? "schema-old" : "schema-kept"
         try db.execute(
-          sql: "INSERT INTO board_config_revisions (board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES ('board-a', '1.3.0', ?, 1, ?, 'app', '[]', ?)",
-          arguments: [hash, Data([UInt8(i)]), Int64(i * 100)]
+          sql: "INSERT INTO board_config_revisions (uuid, board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES (?, 'board-a', '1.3.0', ?, 1, ?, 'app', '[]', ?)",
+          arguments: ["revision-\(i)", hash, Data([UInt8(i)]), Int64(i * 100)]
         )
       }
       try db.execute(
-        sql: "INSERT INTO board_config_revisions (board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES ('board-b', '1.3.0', 'schema-kept', 1, ?, 'external', '[]', 500)",
+        sql: "INSERT INTO board_config_revisions (uuid, board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES ('revision-b', 'board-b', '1.3.0', 'schema-kept', 1, ?, 'external', '[]', 500)",
         arguments: [Data([9])]
       )
     }

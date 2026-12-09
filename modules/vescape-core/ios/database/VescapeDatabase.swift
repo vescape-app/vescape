@@ -242,6 +242,7 @@ enum VescapeDatabase {
         try db.execute(sql: "DROP TABLE `\(table)`")
       }
       try forgetTelemetryStorage(db)
+      for sql in SyncSchema.restoreResetSql { try db.execute(sql: sql) }
     }
     return pool
   }
@@ -871,6 +872,10 @@ enum VescapeDatabase {
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_57_58`
     migrator.registerMigration("v58_board_config_revisions") { db in
       for sql in boardConfigRevisionsV58Sql { try db.execute(sql: sql) }
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_58_59`
+    migrator.registerMigration("v59_sync") { db in
+      for sql in SyncSchema.v59Sql { try db.execute(sql: sql) }
     }
 
     return migrator

@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -30,7 +31,7 @@ class MaintenanceJobsHostTest {
   private val hour = 60 * minute
   private val board = "board-a"
 
-  private fun db() = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().setDriver(BundledSQLiteDriver()).build()
+  private fun db() = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
 
   private fun frame(at: Long, speed: Int = 1_000, motorCurrentMa: Int = 1_000) = TelemetryFrameEntity(
     capturedAtMs = at, elapsedRealtimeMs = at, boardId = board, canId = null,
@@ -119,8 +120,11 @@ class MaintenanceJobsHostTest {
     assertTrue("free spin carries across the edge",
       first.second.any { it.reason == EXCLUSION_REASON_FREE_SPIN && it.startMs >= edge && it.startMs < edge + 10_000 })
     assertFalse("rebuild replaces both owned portions of the live range", first.second.any { it.reason == "live" })
+    val seqs = dao.getAllHistoryBucketsAsc().map { it.syncSeq to it.updatedAt }
+    assertTrue(seqs.all { it.first > 0 })
     assertEquals(MaintenanceJobOutcome.Completed, rebuildRideSummaries(dao))
     assertEquals(first, dao.persisted())
+    assertEquals("an unchanged rebuild leaves sync_seq alone", seqs, dao.getAllHistoryBucketsAsc().map { it.syncSeq to it.updatedAt })
     db.close()
   }
 

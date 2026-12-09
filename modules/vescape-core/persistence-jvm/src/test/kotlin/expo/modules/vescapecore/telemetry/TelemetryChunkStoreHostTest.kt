@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.io.File
 import java.io.StringWriter
@@ -29,8 +30,8 @@ class TelemetryChunkStoreHostTest {
   private val board = "board-a"
   private val boards = listOf<String?>(board, null)
 
-  private fun memory() = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().setDriver(BundledSQLiteDriver()).build()
-  private fun file(path: String) = Room.databaseBuilder<VescapeRoomDatabase>(path).setDriver(BundledSQLiteDriver()).build()
+  private fun memory() = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
+  private fun file(path: String) = Room.databaseBuilder<VescapeRoomDatabase>(path).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
 
   private fun recording(boardId: String?, fromMs: Long = t0, minutes: Int = 4) = (0 until minutes * 120).map { i ->
     val at = fromMs + i * 500L

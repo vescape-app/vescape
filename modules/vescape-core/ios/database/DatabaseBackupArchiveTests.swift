@@ -42,7 +42,7 @@ final class DatabaseBackupArchiveTests: XCTestCase {
       let queue = try DatabaseQueue(path: source.path)
       try VescapeDatabase.migrator.migrate(queue)
       try queue.write { db in
-        try db.execute(sql: "INSERT INTO app_settings VALUES ('archive-sentinel', '\"\(platform)\"', 1)")
+        try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('archive-sentinel', '\"\(platform)\"', 1)")
         try db.execute(sql: "PRAGMA user_version = 42")
       }
       try queue.close()

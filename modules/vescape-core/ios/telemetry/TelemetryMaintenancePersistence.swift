@@ -262,7 +262,6 @@ internal func rebuildRideSummariesChunk(
     return try telemetrySampleExists(db, atMs: previous.capturedAtMs, boardId: previous.boardId)
   }
 
-  try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?", arguments: [fromMs, toMs])
   try trimExclusions(db, fromMs: fromMs, toMs: toMs)
 
   var points = try telemetryFrameRows(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true).compactMap(bucketPoint)
@@ -277,11 +276,28 @@ internal func rebuildRideSummariesChunk(
     points[i].excludedFromMaxDuty = sanitization.samples[i].excludedFromMaxDuty
   }
   for range in sanitization.exclusions { try insertExclusion(db, range) }
-  for bucket in buildTelemetryBuckets(points, locationPoints: locations) {
-    try upsertBucket(db, bucket)
+  let buckets = buildTelemetryBuckets(points, locationPoints: locations)
+  try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets)
+  for bucket in buckets {
     try refreshBucketRoutePreview(db, bucketStartMs: bucket.bucketStartMs, boardId: bucket.boardId)
   }
   return .rebuilt(toMs: toMs, endMs: end)
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `replaceBucketsRange`
+private func replaceBucketsRange(_ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket]) throws {
+  struct Key: Hashable { let startMs: Int64; let boardId: String }
+  let existing = Set(try Row.fetchAll(db, sql: "SELECT bucket_start_ms, board_id FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?", arguments: [fromMs, toMs])
+    .map { Key(startMs: $0["bucket_start_ms"], boardId: $0["board_id"]) })
+  let rebuilt = Set(buckets.map { Key(startMs: $0.bucketStartMs, boardId: $0.boardId) })
+  for stale in existing.subtracting(rebuilt) {
+    try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms = ? AND board_id = ?", arguments: [stale.startMs, stale.boardId])
+  }
+  for bucket in buckets {
+    let current = existing.contains(Key(startMs: bucket.bucketStartMs, boardId: bucket.boardId))
+    try db.execute(sql: current ? RecordingPersistenceSQL.replaceBucket : RecordingPersistenceSQL.upsertBucket,
+                   arguments: RecordingPersistenceSQL.bucketArguments(bucket))
+  }
 }
 
 private func trimExclusions(_ db: Database, fromMs: Int64, toMs: Int64) throws {

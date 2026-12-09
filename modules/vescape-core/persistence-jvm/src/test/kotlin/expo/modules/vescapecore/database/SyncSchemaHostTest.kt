@@ -1,0 +1,77 @@
+package expo.modules.vescapecore.database
+
+import androidx.room.Room
+import androidx.sqlite.SQLiteConnection
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import expo.modules.vescapecore.telemetry.TelemetryMaintenancePersistence
+import java.nio.file.Files
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * @parity /modules/vescape-core/persistence-macos/SyncSchemaContract.swift `runSyncSchemaContract`
+ */
+class SyncSchemaHostTest {
+  private fun SQLiteConnection.long(sql: String): Long = prepare(sql).use { it.step(); it.getLong(0) }
+
+  private fun <T> withDatabase(block: suspend (VescapeDao) -> T): T = runBlocking {
+    val path = Files.createTempDirectory("sync-schema").resolve("vescape.sqlite").toString()
+    val room = Room.databaseBuilder<VescapeRoomDatabase>(path).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
+    try {
+      block(room.vescapeDao())
+    } finally {
+      room.close()
+    }
+  }
+
+  private fun favorite(id: String, name: String) =
+    FavoriteEntity(id, "board-a", name, 900, 1100, 105, 106, 1, 0, 200, 100, 2400, 2468, 2)
+
+  @Test fun everyWriteAllocatesTheNextGlobalSequence() = withDatabase { dao ->
+    dao.upsertBoard(BoardEntity("board-a", "A", null, 100))
+    val inserted = dao.getBoard("board-a")!!
+    assertEquals(1, inserted.syncSeq)
+    assertTrue("trigger stamps updated_at", inserted.updatedAt > 0)
+
+    dao.upsertBoard(BoardEntity("board-a", "Renamed", null, 100))
+    assertEquals(2, dao.getBoard("board-a")!!.syncSeq)
+
+    dao.upsertAppSetting(AppSettingEntity("units", "\"metric\"", 7))
+    dao.upsertAppSetting(AppSettingEntity("units", "\"imperial\"", 8))
+    val setting = dao.getAppSetting("units")!!
+    assertEquals("REPLACE re-inserts with a fresh sequence", 4, setting.syncSeq)
+    assertEquals("writer-stamped updated_at is left to the DAO", 8, setting.updatedAt)
+
+    dao.insertFavorite(favorite("fav", "first"))
+    val stale = dao.getFavorite("fav")!!
+    dao.updateFavorite(favorite("fav", "second"))
+    dao.updateFavorite(favorite("fav", "third").also { it.syncSeq = stale.syncSeq })
+    assertEquals("a stale entity write still advances", 7, dao.getFavorite("fav")!!.syncSeq)
+  }
+
+  @Test fun restoreResetsTheBindingButClearHistoryKeepsIt(): Unit = runBlocking {
+    val path = Files.createTempDirectory("sync-restore").resolve("vescape.sqlite").toString()
+    suspend fun withRoom(block: suspend (VescapeDao) -> Unit) {
+      val room = Room.databaseBuilder<VescapeRoomDatabase>(path).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
+      try { block(room.vescapeDao()) } finally { room.close() }
+    }
+    val syncState = listOf("sync_binding", "sync_cursors", "sync_actions")
+    withRoom { it.upsertBoard(BoardEntity("board-a", "A", null, 100)) }
+    BundledSQLiteDriver().open(path).use {
+      it.execSQL("INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)")
+      it.execSQL("INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('boards', 3)")
+      it.execSQL("INSERT INTO sync_actions (target, scope, board_id, start_ms, end_ms, deleted_at) VALUES ('telemetryRange', 'all', 'board-a', 1, 2, 9)")
+    }
+    withRoom { TelemetryMaintenancePersistence(it).clear(emptyList()) }
+    BundledSQLiteDriver().open(path).use { connection ->
+      syncState.forEach { assertEquals("Clear History keeps $it", 1, connection.long("SELECT COUNT(*) FROM $it")) }
+      val sequence = connection.long("SELECT value FROM sync_sequences WHERE name = 'global'")
+      prepareRestoredDatabase(connection)
+      syncState.forEach { assertEquals("restore empties $it", 0, connection.long("SELECT COUNT(*) FROM $it")) }
+      assertEquals(sequence, connection.long("SELECT value FROM sync_sequences WHERE name = 'global'"))
+    }
+  }
+}
