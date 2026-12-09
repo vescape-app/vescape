@@ -172,11 +172,15 @@ marker, and Restore and Clear all clear its completion state.
 
 **Cleanup** (`cleanup`) runs last, once per launch and database generation, including after
 Restore or Clear all. Its ordered cleanup steps currently retain 30 days of Diagnostic Events
-(deleting in fenced batches of 5,000 and rechecking for a possibly recording ride before each batch)
-and retain the newest 200 Board Config Revisions per Board while removing Board Config Schemas no
-revision or Last Known Board Config Values row references. Recording defers the job until ride
-closure. A failed step reports its error and allows later steps to run; the job stays failed without
-a completion fingerprint.
+(deleting in fenced batches of 5,000 and rechecking for a possibly recording ride before each batch).
+While a sync binding exists, an aged Diagnostic Event is only deleted once the `diagnostic_events`
+row in `sync_cursors` has passed its id. A hard cap of 100,000 Diagnostic Events trims the oldest
+rows regardless of binding. Cleanup never records Sync Actions: it only touches tables without a
+Sync Action target, and Clear Diagnostic Events stays local. The steps also retain the newest
+200 Board Config Revisions per Board while removing Board Config Schemas no revision or Last Known
+Board Config Values row references. Recording defers the job until ride closure. A failed step
+reports its error and allows later steps to run; the job stays failed without a completion
+fingerprint.
 
 **Ride summaries** follows Telemetry storage. Its inputs are the Metric Sanitizer settings. It rebuilds
 minute buckets, exclusion ranges and route previews oldest first, one transaction per owned chunk:
@@ -336,7 +340,7 @@ GPX, CSV, and Floaty JSON exports are implemented on Android and iOS, plus multi
 **Select all (N)** sends `{filter, excludeIds}` so native resolves matching rides not yet paged in (`N` from `countRideHistory`); explicitly picked rides/Favorites pass `{rides}` windows.
 
 - **Export:** one format (GPX, CSV, or Floaty) per run; native streams a flat `.zip` (no ride cap, stops mid-file on Cancel) named `vescape-rides-<day>.zip` or `vescape-rides-<first>_<last>.zip` with entries `YYYY-MM-DD_HHMM_<board>.<ext>` in device time (`-2`, `-3` on clashes).
-- **Delete:** `deleteRides` runs in one transaction and preserves Favorite ranges inside deleted rides; deleting Favorites keeps their underlying rides.
+- **Delete:** `deleteRides` runs in one transaction and preserves Favorite ranges inside deleted rides; deleting Favorites keeps their underlying rides. Ride deletes, range deletes and Clear History record one `telemetryRange` Sync Action per Board for each post-subtraction range in the same transaction (`board`, `unowned` or `all` scope, `deletedAt` at least the newest affected minute bucket's `updated_at`). Rider-facing entity deletes record their typed Sync Action the same way; local-only app settings (`maintenanceJob.*`, `syncWifiOnly`, `syncChoicePrompted`) record none.
 
 ### CSV mapping and merge
 

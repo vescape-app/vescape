@@ -48,6 +48,7 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/database/DatabaseUpgradeContract.kt",
       "expo/modules/vescapecore/database/DatabaseMigrations.kt",
       "expo/modules/vescapecore/database/SyncSchema.kt",
+      "expo/modules/vescapecore/database/SyncActionLog.kt",
       "expo/modules/vescapecore/database/DatabaseFileSwap.kt",
       "expo/modules/vescapecore/database/DatabaseBackupArchive.kt",
       "expo/modules/vescapecore/telemetry/PersistenceDefaults.kt",

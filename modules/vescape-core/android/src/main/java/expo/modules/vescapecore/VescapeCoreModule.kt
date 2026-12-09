@@ -1298,10 +1298,6 @@ class VescapeCoreModule : Module() {
         throw CodedException("ERR_IMPORT_FAVORITE_MEDIA", "Could not save Favorite Media", error)
       }
     }
-    AsyncFunction("deleteTelemetryBefore") Coroutine { beforeMs: Double ->
-      RecordingStorageFailure.requireAvailable()
-      TelemetryRepository.get(context.applicationContext).deleteBefore(beforeMs.toLong())
-    }
     AsyncFunction("deleteTelemetryRange") Coroutine { options: Map<String, Any?> ->
       RecordingStorageFailure.requireAvailable()
       TelemetryRepository.get(context.applicationContext).deleteRange(options)

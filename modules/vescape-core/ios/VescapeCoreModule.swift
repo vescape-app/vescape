@@ -1522,12 +1522,6 @@ public class VescapeCoreModule: Module {
       }
     }
 
-    AsyncFunction("deleteTelemetryBefore") { (beforeMs: Double, promise: Promise) in
-      try RecordingStorageFailure.requireAvailable()
-      do { promise.resolve(try TelemetryRepository.shared.deleteBefore(Int64(beforeMs))) }
-      catch { RecordingStorageFailure.report(operation: "telemetry_prune", category: "write_failed", error: error); promise.reject("APP_STORAGE_WRITE_FAILED", "Could not prune telemetry", cause: error) }
-    }
-
     AsyncFunction("deleteTelemetryRange") { (options: [String: Any], promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
       do { promise.resolve(try TelemetryRepository.shared.deleteRange(options)) }

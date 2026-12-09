@@ -67,7 +67,7 @@ class SyncSchemaHostTest {
     }
     withRoom { TelemetryMaintenancePersistence(it).clear(emptyList()) }
     BundledSQLiteDriver().open(path).use { connection ->
-      syncState.forEach { assertEquals("Clear History keeps $it", 1, connection.long("SELECT COUNT(*) FROM $it")) }
+      syncState.forEach { assertEquals("Clear History keeps $it", if (it == "sync_actions") 2L else 1L, connection.long("SELECT COUNT(*) FROM $it")) }
       val sequence = connection.long("SELECT value FROM sync_sequences WHERE name = 'global'")
       prepareRestoredDatabase(connection)
       syncState.forEach { assertEquals("restore empties $it", 0, connection.long("SELECT COUNT(*) FROM $it")) }

@@ -64,6 +64,8 @@ internal const val RIDE_SUMMARIES_CHUNK_MS = 3_600_000L
 internal const val DIAGNOSTIC_EVENT_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
 /** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `DIAGNOSTIC_EVENT_PRUNE_BATCH` */
 internal const val DIAGNOSTIC_EVENT_PRUNE_BATCH = 5_000
+/** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `DIAGNOSTIC_EVENT_ROW_CAP` */
+internal const val DIAGNOSTIC_EVENT_ROW_CAP = 100_000
 
 /** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `BOARD_CONFIG_REVISION_RETENTION_PER_BOARD` */
 internal const val BOARD_CONFIG_REVISION_RETENTION_PER_BOARD = 200
@@ -104,13 +106,18 @@ internal suspend fun pruneDiagnosticEvents(
   scope: MaintenanceJobScope,
   gapMs: Long,
   batch: Int = DIAGNOSTIC_EVENT_PRUNE_BATCH,
+  rowCap: Int = DIAGNOSTIC_EVENT_ROW_CAP,
 ): DiagnosticEventPruneResult {
   val beforeMs = scope.nowMs() - DIAGNOSTIC_EVENT_RETENTION_MS
   var deleted = 0
   while (true) {
     val count = scope.chunk { dao ->
       if (dao.activeRideStartMs(scope.nowMs(), gapMs) != null) null
-      else dao.deleteDiagnosticEventsBatchBefore(beforeMs, batch)
+      else {
+        val aged = dao.deleteDiagnosticEventsBatchBefore(beforeMs, batch)
+        val overflow = (dao.countDiagnosticEvents() - rowCap).coerceIn(0, batch - aged)
+        aged + if (overflow > 0) dao.deleteOldestDiagnosticEvents(overflow) else 0
+      }
     } ?: return DiagnosticEventPruneResult(deleted, true)
     deleted += count
     scope.progress(deleted, deleted)

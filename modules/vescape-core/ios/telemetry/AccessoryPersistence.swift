@@ -165,7 +165,9 @@ struct AccessoryStore {
         arguments: [accessoryId])
       try db.execute(sql: "DELETE FROM accessory_brake_light WHERE accessory_id = ?", arguments: [accessoryId])
       try db.execute(sql: "DELETE FROM accessory_capability_settings WHERE accessory_id = ?", arguments: [accessoryId])
-      return try Record.deleteOne(db, key: ["accessory_id": accessoryId])
+      let deleted = try Record.deleteOne(db, key: ["accessory_id": accessoryId])
+      if deleted { try SyncActionLog.record(db, .accessory(accessoryId: accessoryId)) }
+      return deleted
     }
   }
 

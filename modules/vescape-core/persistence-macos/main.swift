@@ -288,14 +288,15 @@ var maintenance = TelemetryMaintenancePersistence(writer: maintenanceQueue!)
 let boardRange = remainingMaintenance["boardRange"] as! [String: Any]
 let allBoardRange = remainingMaintenance["allBoardRange"] as! [String: Any]
 let favoriteRange = remainingMaintenance["favorite"] as! [String: Any]
-let prunedCount = try maintenance.deleteBefore(Int64(int(remainingMaintenance["deleteBeforeMs"])))
+let earlyRange = remainingMaintenance["earlyRange"] as! [String: Any]
+let prunedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(earlyRange["fromMs"])), endMs: Int64(int(earlyRange["toMs"])))], boardId: nil, allBoards: true)
 let boardDeletedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(boardRange["fromMs"])), endMs: Int64(int(boardRange["toMs"])))], boardId: boardRange["boardId"] as? String, allBoards: false)
 let exclusionsAfterBoardDelete = try maintenanceQueue!.read { db in
   try String.fetchAll(db, sql: "SELECT reason FROM metric_exclusion_ranges WHERE start_ms = 61500 ORDER BY reason")
 }
 try require(exclusionsAfterBoardDelete == ["overlap-a"], "Board range preserves peer exclusions")
 let allBoardDeletedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(allBoardRange["fromMs"])), endMs: Int64(int(allBoardRange["toMs"])))], boardId: nil, allBoards: true)
-try require(prunedCount == 1, "maintenance delete-before count")
+try require(prunedCount == 1, "maintenance early range count")
 try require(boardDeletedCount == 1, "maintenance Board range count")
 try require(allBoardDeletedCount == 1, "maintenance all-Board range count")
 let maintenanceFavoriteStore = FavoriteStore(dbWriter: maintenanceQueue!)
@@ -1592,6 +1593,7 @@ try runTelemetryChunkCodecContract()
 try runTelemetryChunkContract()
 try runBoardConfigSchemaContract()
 try runSyncSchemaContract()
+try runSyncActionLogContract()
 
 print("recording-contract macOS runtimeMs=\(Int(Date().timeIntervalSince(started) * 1000)) scenario=\(fixture["scenario"]!)")
 

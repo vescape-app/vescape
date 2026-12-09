@@ -1,6 +1,8 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import androidx.room.execSQL
+import androidx.room.useWriterConnection
 import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.runBlocking
@@ -225,6 +227,7 @@ class MaintenanceJobsHostTest {
       dao.publishMaintenanceFingerprint(job.id, fingerprint, now)
       seed()
       runJob()
+      assertEquals("cleanup records no Sync Actions", 0, original.vescapeDao().getSyncActions().size + dao.getSyncActions().size)
     } finally { original.close(); replacement.close() }
   }
 
@@ -262,6 +265,37 @@ class MaintenanceJobsHostTest {
     assertEquals(1, pruneDiagnosticEvents(scope(), gapMs = 30 * 1000, batch = 2).deleted)
     assertEquals(listOf(boundary, now - 1), remaining())
     db.close()
+  }
+
+  @Test fun diagnosticEventPruneWaitsForTheSyncCursorWhileBoundAndEnforcesTheRowCap(): Unit = runBlocking {
+    val db = db()
+    try {
+      val dao = db.vescapeDao()
+      val now = 100 * 24 * hour
+      val old = now - DIAGNOSTIC_EVENT_RETENTION_MS - 1
+      val fence = DatabaseReplacementFence()
+      fun scope() = MaintenanceJobScope({ dao }, fence, fence.ticket(), { now })
+      suspend fun insert(vararg at: Long) = at.forEach {
+        dao.insertDiagnosticEvent(DiagnosticEventEntity(occurredAtMs = it, elapsedRealtimeMs = 0, eventName = "e",
+          operation = null, phase = null, boardId = null, message = null, propertiesJson = "{}"))
+      }
+      suspend fun remaining() = dao.getDiagnosticEvents(Long.MIN_VALUE, Long.MAX_VALUE, null, 100).map { it.id }.sorted()
+      suspend fun sql(statement: String) = db.useWriterConnection { it.execSQL(statement) }
+      insert(old, old, old, now - 1)
+      val ids = remaining()
+      sql("INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)")
+      assertEquals(0, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      sql("INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('diagnostic_events', ${ids[1]})")
+      assertEquals(2, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      assertEquals(ids.drop(2), remaining())
+      sql("DELETE FROM sync_binding")
+      assertEquals(1, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      insert(now - 3, now - 2)
+      val recent = remaining()
+      assertEquals(1, pruneDiagnosticEvents(scope(), gapMs = 0, rowCap = 2).deleted)
+      assertEquals(recent.drop(1), remaining())
+      assertEquals(0, dao.getSyncActions().size)
+    } finally { db.close() }
   }
 
   @Test fun cleanupPrunesOldBoardConfigRevisionsAndUnreferencedSchemas(): Unit = runBlocking {

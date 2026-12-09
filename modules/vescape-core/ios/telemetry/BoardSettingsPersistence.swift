@@ -95,9 +95,10 @@ final class BoardSettingsPersistence {
         createdAt: board.createdAt, deletedAt: tombstone ?? board.deletedAt
       ).saveBoardRow(db)
       for key in deletedKeys {
-        _ = try PersistedBoardSetting
+        let deleted = try PersistedBoardSetting
           .filter(Column("board_id") == board.id && Column("key") == key)
           .deleteAll(db)
+        if deleted > 0 { try SyncActionLog.record(db, .boardSetting(boardId: board.id, key: key)) }
       }
       for setting in settings { try setting.save(db) }
       guard !alerts.isEmpty else { return }
@@ -116,6 +117,7 @@ final class BoardSettingsPersistence {
       try db.execute(sql: "DELETE FROM board_config_change_notices WHERE board_id = ?", arguments: [id])
       board = PersistedBoard(id: board.id, name: board.name, bleId: board.bleId, createdAt: board.createdAt, deletedAt: deletedAt)
       try board.saveBoardRow(db)
+      try SyncActionLog.record(db, .board(id: id))
     }
   }
 
@@ -162,12 +164,17 @@ final class BoardSettingsPersistence {
     try writer.write { db in
       for (setting, key) in zip(settings, keys) {
         if let setting { try setting.save(db) }
-        else { _ = try PersistedAppSetting.deleteOne(db, key: key) }
+        else { try Self.deleteSetting(db, key) }
       }
     }
   }
 
   func deleteSetting(_ key: String) throws {
-    try writer.write { db in _ = try PersistedAppSetting.deleteOne(db, key: key) }
+    try writer.write { db in try Self.deleteSetting(db, key) }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteAppSetting`
+  static func deleteSetting(_ db: Database, _ key: String) throws {
+    if try PersistedAppSetting.deleteOne(db, key: key) { try SyncActionLog.record(db, .appSetting(key: key)) }
   }
 }

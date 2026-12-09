@@ -88,9 +88,6 @@ interface VescapeDao {
   @Query("DELETE FROM metric_exclusion_ranges")
   suspend fun clearExclusions()
 
-  @Query("DELETE FROM metric_exclusion_ranges WHERE end_ms < :beforeMs")
-  suspend fun deleteExclusionsBefore(beforeMs: Long): Int
-
   @Query(
     """
     SELECT * FROM metric_exclusion_ranges
@@ -124,7 +121,12 @@ interface VescapeDao {
   suspend fun setPrivacyZoneEnabled(id: String, enabled: Boolean, updatedAt: Long)
 
   @Query("DELETE FROM privacy_zones WHERE id = :id")
-  suspend fun deletePrivacyZone(id: String)
+  suspend fun deletePrivacyZoneRow(id: String): Int
+
+  @Transaction
+  suspend fun deletePrivacyZone(id: String) {
+    if (deletePrivacyZoneRow(id) > 0) recordSyncAction(SyncAction.PrivacyZone(id))
+  }
 
   @Insert
   suspend fun insertFrames(frames: List<TelemetryFrameEntity>): List<Long>
@@ -270,9 +272,6 @@ interface VescapeDao {
 
   @Query("SELECT MAX(fix_at_ms) FROM ride_track_points")
   suspend fun lastRideTrackAt(): Long?
-
-  @Query("DELETE FROM ride_track_points WHERE fix_at_ms < :beforeMs")
-  suspend fun deleteRideTrackPointsBefore(beforeMs: Long): Int
 
   @Query(
     """
@@ -533,34 +532,22 @@ interface VescapeDao {
   )
   suspend fun lastSampleAtOrBefore(nowMs: Long): Long?
 
-  @Query("DELETE FROM telemetry_frames WHERE captured_at_ms < :beforeMs")
-  suspend fun deleteFramesBefore(beforeMs: Long): Int
-
-  @Query("DELETE FROM telemetry_markers WHERE occurred_at_ms < :beforeMs")
-  suspend fun deleteMarkersBefore(beforeMs: Long): Int
-
-  @Query("DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms < :beforeMs")
-  suspend fun deleteBucketsBefore(beforeMs: Long): Int
-
-  @Query("DELETE FROM diagnostic_events WHERE occurred_at_ms < :beforeMs")
-  suspend fun deleteDiagnosticEventsBefore(beforeMs: Long): Int
-
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `pruneDiagnosticEvents`
+   */
   @Query(
     "DELETE FROM diagnostic_events WHERE id IN " +
-      "(SELECT id FROM diagnostic_events WHERE occurred_at_ms < :beforeMs LIMIT :limit)",
+      "(SELECT id FROM diagnostic_events WHERE occurred_at_ms < :beforeMs " +
+      "AND (NOT EXISTS (SELECT 1 FROM sync_binding) OR id <= COALESCE(" +
+      "(SELECT uploaded_seq FROM sync_cursors WHERE table_name = 'diagnostic_events'), 0)) LIMIT :limit)",
   )
   suspend fun deleteDiagnosticEventsBatchBefore(beforeMs: Long, limit: Int): Int
 
-  @Transaction
-  suspend fun deleteBefore(beforeMs: Long): Int {
-    val frames = deleteFramesBefore(beforeMs) + trimTelemetryChunks(Long.MIN_VALUE, beforeMs - 1, null, true)
-    deleteMarkersBefore(beforeMs)
-    deleteBucketsBefore(beforeMs)
-    deleteDiagnosticEventsBefore(beforeMs)
-    deleteExclusionsBefore(beforeMs)
-    deleteRideTrackPointsBefore(beforeMs)
-    return frames
-  }
+  @Query("SELECT COUNT(*) FROM diagnostic_events")
+  suspend fun countDiagnosticEvents(): Int
+
+  @Query("DELETE FROM diagnostic_events WHERE id IN (SELECT id FROM diagnostic_events ORDER BY id ASC LIMIT :limit)")
+  suspend fun deleteOldestDiagnosticEvents(limit: Int): Int
 
   @Query(
     """
@@ -633,12 +620,17 @@ interface VescapeDao {
     return frames
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `deleteRanges`
+   */
   @Transaction
-  suspend fun deleteRanges(ranges: List<TelemetryTimeRange>, boardId: String?, allBoards: Boolean): Int =
-    ranges.sumOf { range ->
+  suspend fun deleteRanges(ranges: List<TelemetryTimeRange>, boardId: String?, allBoards: Boolean): Int {
+    recordTelemetryRangeDeletes(TelemetryRangeScope.of(boardId, allBoards), ranges)
+    return ranges.sumOf { range ->
       if (allBoards) deleteRangeAllDevices(range.startMs, range.endMs)
       else deleteRange(range.startMs, range.endMs, boardId)
     }
+  }
 
   @Transaction
   suspend fun deleteBoardRanges(rangesByBoard: Map<String?, List<TelemetryTimeRange>>): Int =
@@ -669,11 +661,16 @@ interface VescapeDao {
     forgetTelemetryStorage()
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `clear`
+   */
   @Transaction
   suspend fun clearExcept(protectedRanges: List<TelemetryTimeRange>) {
-    if (protectedRanges.isEmpty()) return clearAll()
     val requested = TelemetryTimeRange(Long.MIN_VALUE, Long.MAX_VALUE)
-    subtractProtectedTelemetryRanges(requested, protectedRanges).forEach { range ->
+    val deleted = subtractProtectedTelemetryRanges(requested, protectedRanges)
+    recordTelemetryRangeDeletes(TelemetryRangeScope.All, deleted)
+    if (protectedRanges.isEmpty()) return clearAll()
+    deleted.forEach { range ->
       deleteRangeAllDevices(range.startMs, range.endMs)
     }
     val weatherProtected = protectedRanges.map {
@@ -835,7 +832,12 @@ interface VescapeDao {
   suspend fun upsertBoardSetting(setting: BoardSettingEntity)
 
   @Query("DELETE FROM board_settings WHERE board_id = :boardId AND key = :key")
-  suspend fun deleteBoardSetting(boardId: String, key: String)
+  suspend fun deleteBoardSettingRow(boardId: String, key: String): Int
+
+  @Transaction
+  suspend fun deleteBoardSetting(boardId: String, key: String) {
+    if (deleteBoardSettingRow(boardId, key) > 0) recordSyncAction(SyncAction.BoardSetting(boardId, key))
+  }
 
   /**
    * @parity /modules/vescape-core/ios/telemetry/BoardSettingsPersistence.swift `upsertBoard`
@@ -873,6 +875,7 @@ interface VescapeDao {
     deleteBoardConfigValues(id)
     deleteBoardConfigChangeNotice(id)
     saveBoardRow(board.copy(deletedAt = deletedAt))
+    recordSyncAction(SyncAction.Board(id))
   }
 
   @Query("SELECT * FROM alerts WHERE board_id = :boardId ORDER BY created_at ASC")
@@ -885,7 +888,12 @@ interface VescapeDao {
   suspend fun setAlertRuleEnabled(boardId: String, id: String, enabled: Boolean)
 
   @Query("DELETE FROM alerts WHERE board_id = :boardId AND id = :id")
-  suspend fun deleteAlertRule(boardId: String, id: String)
+  suspend fun deleteAlertRuleRow(boardId: String, id: String): Int
+
+  @Transaction
+  suspend fun deleteAlertRule(boardId: String, id: String) {
+    if (deleteAlertRuleRow(boardId, id) > 0) recordSyncAction(SyncAction.Alert(boardId, id))
+  }
 
   @Query("DELETE FROM alerts WHERE board_id = :boardId")
   suspend fun deleteAlertRules(boardId: String)
@@ -907,7 +915,12 @@ interface VescapeDao {
   }
 
   @Query("DELETE FROM app_settings WHERE key = :key")
-  suspend fun deleteAppSetting(key: String)
+  suspend fun deleteAppSettingRow(key: String): Int
+
+  @Transaction
+  suspend fun deleteAppSetting(key: String) {
+    if (deleteAppSettingRow(key) > 0) recordSyncAction(SyncAction.AppSetting(key))
+  }
 
   @Transaction
   suspend fun replaceAppSettings(settings: List<AppSettingEntity?>, keys: List<String>) {
@@ -973,6 +986,7 @@ interface VescapeDao {
       throw IllegalStateException("Cannot delete the last profile for a board")
     }
     deleteTuneProfile(profileId)
+    recordSyncAction(SyncAction.TuneProfile(profileId))
   }
 
   @Transaction
@@ -998,10 +1012,18 @@ interface VescapeDao {
   suspend fun upsertBoardWarning(warning: BoardWarningEntity)
 
   @Query("DELETE FROM board_warnings WHERE board_id = :boardId AND kind = :kind")
-  suspend fun deleteBoardWarning(boardId: String, kind: String): Int
+  suspend fun deleteBoardWarningRow(boardId: String, kind: String): Int
 
   @Query("DELETE FROM board_warnings WHERE board_id = :boardId")
   suspend fun deleteBoardWarnings(boardId: String): Int
+
+  @Transaction
+  suspend fun deleteBoardWarning(boardId: String, kind: String): Int =
+    deleteBoardWarningRow(boardId, kind).also { if (it > 0) recordSyncAction(SyncAction.BoardWarning(boardId, kind)) }
+
+  @Transaction
+  suspend fun clearBoardWarnings(boardId: String): Int =
+    getBoardWarnings(boardId).sumOf { deleteBoardWarning(boardId, it.kind) }
 
   // @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift
 
@@ -1022,7 +1044,7 @@ interface VescapeDao {
     deleteGroundClearances(accessoryId)
     deleteBrakeLights(accessoryId)
     deleteAccessoryCapabilitySettings(accessoryId)
-    return deleteAccessory(accessoryId)
+    return deleteAccessory(accessoryId).also { if (it > 0) recordSyncAction(SyncAction.Accessory(accessoryId)) }
   }
 
   @Query("UPDATE accessories SET capabilities_json = :capabilitiesJson WHERE accessory_id = :accessoryId")
@@ -1380,7 +1402,40 @@ interface VescapeDao {
   @Transaction
   suspend fun deleteFavorite(id: String): Int {
     deleteFavoriteMediaForFavorite(id)
-    return deleteFavoriteRow(id)
+    return deleteFavoriteRow(id).also { if (it > 0) recordSyncAction(SyncAction.Favorite(id)) }
+  }
+
+  // @parity /modules/vescape-core/ios/database/SyncActionLog.swift `SyncActionLog`
+
+  @Insert
+  suspend fun insertSyncAction(action: SyncActionEntity)
+
+  @Query("SELECT * FROM sync_actions ORDER BY id ASC")
+  suspend fun getSyncActions(): List<SyncActionEntity>
+
+  @Query(
+    """
+    SELECT MAX(updated_at) FROM telemetry_minute_buckets
+    WHERE last_sample_at_ms >= :fromMs
+      AND first_sample_at_ms <= :toMs
+      AND (:bucketBoardId IS NULL OR board_id = :bucketBoardId)
+    """,
+  )
+  suspend fun maxBucketUpdatedAt(fromMs: Long, toMs: Long, bucketBoardId: String?): Long?
+
+  suspend fun recordSyncAction(action: SyncAction, deletedAt: Long = System.currentTimeMillis()) {
+    SyncActionLog.entity(action, deletedAt)?.let { insertSyncAction(it) }
+  }
+
+  suspend fun recordTelemetryRangeDeletes(
+    scope: TelemetryRangeScope,
+    ranges: List<TelemetryTimeRange>,
+    nowMs: Long = System.currentTimeMillis(),
+  ) {
+    for (range in ranges) {
+      val touched = maxBucketUpdatedAt(range.startMs, range.endMs, scope.bucketBoardId) ?: nowMs
+      recordSyncAction(SyncAction.TelemetryRange(scope, range.startMs, range.endMs), maxOf(nowMs, touched))
+    }
   }
 }
 

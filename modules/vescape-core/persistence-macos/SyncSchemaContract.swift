@@ -38,7 +38,7 @@ func runSyncSchemaContract() throws {
     try TelemetryMaintenancePersistence(writer: pool).clear(protectedRanges: [])
     try pool.read { db in
       for table in syncState {
-        try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table)") == 1, "Clear History keeps \(table)")
+        try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table)") == (table == "sync_actions" ? 2 : 1), "Clear History keeps \(table)")
       }
     }
     try pool.close()

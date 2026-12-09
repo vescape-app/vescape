@@ -46,7 +46,6 @@ struct BoardWarningStore {
     }
   }
 
-  static func createTables(_ db: Database) throws { try PersistenceSchema.createBoardWarnings(db) }
   private func writer() throws -> DatabaseWriter {
     guard let writer = resolveWriter() else { throw WriterUnavailable() }
     return writer
@@ -64,9 +63,19 @@ struct BoardWarningStore {
     try writer().write { db in try Record(boardId: warning.boardId, kind: warning.kind, severity: warning.severity, firstDetectedAt: warning.firstDetectedAtMs, lastDetectedAt: warning.lastDetectedAtMs, payloadJson: warning.payloadJson).save(db) }
   }
   @discardableResult func delete(_ boardId: String, _ kind: String) throws -> Bool {
-    try writer().write { db in try Record.deleteOne(db, key: ["board_id": boardId, "kind": kind]) }
+    try writer().write { db in try Self.delete(db, boardId, kind) }
   }
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `clearBoardWarnings`
   @discardableResult func deleteForBoard(_ boardId: String) throws -> Bool {
-    try writer().write { db in try Record.filter(Column("board_id") == boardId).deleteAll(db) > 0 }
+    try writer().write { db in
+      let kinds = try String.fetchAll(db, sql: "SELECT kind FROM board_warnings WHERE board_id = ?", arguments: [boardId])
+      return try kinds.reduce(false) { try Self.delete(db, boardId, $1) || $0 }
+    }
+  }
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteBoardWarning`
+  private static func delete(_ db: Database, _ boardId: String, _ kind: String) throws -> Bool {
+    let deleted = try Record.deleteOne(db, key: ["board_id": boardId, "kind": kind])
+    if deleted { try SyncActionLog.record(db, .boardWarning(boardId: boardId, kind: kind)) }
+    return deleted
   }
 }

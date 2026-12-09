@@ -672,10 +672,7 @@ struct BoardConfigStore {
         current.removeAll { $0 == fieldId }
       }
       if current.isEmpty {
-        try db.execute(
-          sql: "DELETE FROM board_settings WHERE board_id = ? AND key = ?",
-          arguments: [boardId, BoardConfigChangeNotice.ignoredFieldsSettingKey]
-        )
+        try Self.deleteIgnoredFields(db, boardId: boardId)
       } else {
         let data = try JSONSerialization.data(withJSONObject: current, options: [])
         let json = String(decoding: data, as: UTF8.self)
@@ -692,11 +689,15 @@ struct BoardConfigStore {
     guard !boardId.isEmpty else { return }
     guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     try writer.write { db in
-      try db.execute(
-        sql: "DELETE FROM board_settings WHERE board_id = ? AND key = ?",
-        arguments: [boardId, BoardConfigChangeNotice.ignoredFieldsSettingKey]
-      )
+      try Self.deleteIgnoredFields(db, boardId: boardId)
     }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteBoardSetting`
+  private static func deleteIgnoredFields(_ db: Database, boardId: String) throws {
+    let key = BoardConfigChangeNotice.ignoredFieldsSettingKey
+    try db.execute(sql: "DELETE FROM board_settings WHERE board_id = ? AND key = ?", arguments: [boardId, key])
+    if db.changesCount > 0 { try SyncActionLog.record(db, .boardSetting(boardId: boardId, key: key)) }
   }
 
   func dismissNotice(boardId: String) throws {

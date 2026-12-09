@@ -138,7 +138,7 @@ class TelemetryChunkStoreHostTest {
       dao.clearExcept(listOf(TelemetryTimeRange(t0 + 100_000, t0 + 130_000)))
       assertSurvivors { at, owner -> !deleted(at, owner) && at in t0 + 100_000..t0 + 130_000 }
       assertEquals(2 * 61L, dao.countFrames())
-      dao.deleteBefore(t0 + 120_000)
+      dao.deleteRanges(listOf(TelemetryTimeRange(0, t0 + 119_999)), null, allBoards = true)
       assertSurvivors { at, _ -> at in t0 + 120_000..t0 + 130_000 }
       dao.clearAll()
       assertEquals(0L, dao.countFrames())

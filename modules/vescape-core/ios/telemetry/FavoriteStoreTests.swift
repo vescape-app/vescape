@@ -8,10 +8,7 @@ final class FavoriteStoreTests: XCTestCase {
 
   override func setUpWithError() throws {
     queue = try DatabaseQueue()
-    try queue.write { db in
-      try FavoriteStore.createTables(db)
-      try FavoriteMediaStore.createTables(db)
-    }
+    try VescapeDatabase.migrator.migrate(queue)
     store = FavoriteStore(dbWriter: queue)
   }
 

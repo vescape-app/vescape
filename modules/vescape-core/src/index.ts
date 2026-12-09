@@ -2686,7 +2686,6 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getDayStats(day: RideDay): Promise<ProfileStats>
   getRecentRideStats(sinceMs: number): Promise<ProfileStats>
   getMaintenanceState(): MaintenanceState
-  deleteTelemetryBefore(beforeMs: number): Promise<number>
   deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number>
   clearTelemetryHistory(): Promise<void>
   getBoards(): Promise<Board[]>
@@ -3841,10 +3840,6 @@ export async function getRecentRideStats(sinceMs: number): Promise<ProfileStats>
  */
 export function getMaintenanceState(): MaintenanceState {
   return native.getMaintenanceState()
-}
-
-export async function deleteTelemetryBefore(beforeMs: number): Promise<number> {
-  return native.deleteTelemetryBefore(beforeMs)
 }
 
 export async function deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number> {

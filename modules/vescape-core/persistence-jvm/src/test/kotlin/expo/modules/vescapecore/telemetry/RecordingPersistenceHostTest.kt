@@ -74,7 +74,8 @@ class RecordingPersistenceHostTest {
     dao.insertExclusionRange(MetricExclusionRangeEntity(boardId = "board-a", reason = "overlap-a", startMs = 61_500, endMs = 62_500, sampleCount = 1))
     dao.insertExclusionRange(MetricExclusionRangeEntity(boardId = "board-b", reason = "overlap-b", startMs = 61_500, endMs = 62_500, sampleCount = 1))
     val maintenance = TelemetryMaintenancePersistence(dao)
-    dao.deleteBefore(fixture.getLong("deleteBeforeMs"))
+    val earlyRange = fixture.getJSONObject("earlyRange")
+    maintenance.deleteRanges(listOf(TelemetryTimeRange(earlyRange.getLong("fromMs"), earlyRange.getLong("toMs"))), null, allBoards = true)
     val boardRange = fixture.getJSONObject("boardRange")
     maintenance.deleteRanges(listOf(TelemetryTimeRange(boardRange.getLong("fromMs"), boardRange.getLong("toMs"))), boardRange.getString("boardId"), allBoards = false)
     assertEquals(listOf("overlap-a"), dao.getExclusions(61_500, 62_500, null).map { it.reason })
@@ -172,7 +173,7 @@ class RecordingPersistenceHostTest {
     assertEquals(zone.getString("id"), db.vescapeDao().getPrivacyZones().single().id)
     assertEquals(diagnostic.getString("eventName"), db.vescapeDao().getDiagnosticEvents(0, Long.MAX_VALUE, null, 10).single().eventName)
     db.vescapeDao().insertDiagnosticEvent(DiagnosticEventEntity(occurredAtMs = 13_000, elapsedRealtimeMs = 2, eventName = "retained", operation = null, phase = null, boardId = null, message = null, propertiesJson = "{}"))
-    db.vescapeDao().deleteDiagnosticEventsBefore(5_000)
+    db.vescapeDao().deleteDiagnosticEventsBatchBefore(5_000, Int.MAX_VALUE)
     assertEquals(listOf("retained"), db.vescapeDao().getDiagnosticEvents(0, Long.MAX_VALUE, null, 10).map { it.eventName })
     assertEquals("critical", db.vescapeDao().getBoardWarnings(warningBoardId).single().severity)
     var invalidSeverityFailed = false

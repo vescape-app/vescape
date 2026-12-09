@@ -158,6 +158,37 @@ func runMaintenanceJobsContract() throws {
     try queue.write { try publishMaintenanceFingerprint($0, id: job.id, fingerprint: fingerprint, nowMs: now) }
     try seed()
     try runJob()
+    try require(try queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_actions") } == 0, "cleanup records no Sync Actions")
+  }
+
+  do {
+    let queue = try freshQueue()
+    let now = 100 * 24 * hour
+    let old = now - DIAGNOSTIC_EVENT_RETENTION_MS - 1
+    let fence = DatabaseReplacementFence()
+    let diagnostics = DiagnosticEventPersistence(writer: queue)
+    func scope() -> MaintenanceJobScope { MaintenanceJobScope(writer: { queue }, fence: fence, ticket: fence.ticket(), nowMs: { now }) }
+    func insert(_ times: [Int64]) throws {
+      for at in times {
+        try diagnostics.insert(.init(id: nil, occurredAtMs: at, elapsedRealtimeMs: 0, eventName: "e", operation: nil,
+                                     phase: nil, boardId: nil, message: nil, propertiesJson: "{}"))
+      }
+    }
+    func remaining() throws -> [Int64] { try queue.read { try Int64.fetchAll($0, sql: "SELECT id FROM diagnostic_events ORDER BY id") } }
+    try insert([old, old, old, now - 1])
+    let ids = try remaining()
+    try queue.write { try $0.execute(sql: "INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 0, "a bound database keeps events the cursor has not passed")
+    try queue.write { try $0.execute(sql: "INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('diagnostic_events', ?)", arguments: [ids[1]]) }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 2, "the prune follows the diagnostic_events cursor")
+    try require(try remaining() == Array(ids.dropFirst(2)), "events past the cursor stay")
+    try queue.write { try $0.execute(sql: "DELETE FROM sync_binding") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 1, "an unbound database prunes by age only")
+    try insert([now - 3, now - 2])
+    let recent = try remaining()
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0, rowCap: 2).deleted == 1, "the row cap trims the oldest events")
+    try require(try remaining() == Array(recent.dropFirst()), "the row cap keeps the newest events")
+    try require(try queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_actions") } == 0, "the prune records no Sync Actions")
   }
 
   do {
