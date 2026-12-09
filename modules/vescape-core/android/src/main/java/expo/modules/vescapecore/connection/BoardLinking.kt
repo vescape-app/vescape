@@ -103,6 +103,9 @@ internal fun createBoardLinkFlow(
   CoreForegroundService.freshConfigPersisted = { boardId, kind, attemptId ->
     handler.post { flow.onFreshConfigPersisted(boardId, kind, attemptId) }
   }
+  CoreForegroundService.linkConfigUnavailable = { boardId, kind, attemptId, code, message ->
+    handler.post { flow.onLinkConfigUnavailable(boardId, kind, attemptId, code, message) }
+  }
   CoreForegroundService.linkSessionEnded = { attemptId, code, message ->
     if (Looper.myLooper() == handler.looper) {
       flow.onLinkSessionEnded(attemptId, code, message)

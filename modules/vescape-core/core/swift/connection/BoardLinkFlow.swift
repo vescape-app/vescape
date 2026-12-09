@@ -78,7 +78,7 @@ public final class BoardLinkFlow {
     var sessionStarted = false
     var awaitingMotorConfig = false
     var boardConfigSaved = false
-    var motorConfigSaved = false
+    var motorConfigSettled = false
     var timeout: Cancellable?
 
     init(
@@ -236,9 +236,32 @@ public final class BoardLinkFlow {
       state.boardConfigSaved = true
       if state.sessionStarted, !state.awaitingMotorConfig { awaitMotorConfig(state) }
     case .motor:
-      state.motorConfigSaved = true
-      if state.awaitingMotorConfig { endFinalize(state, .linked) }
+      motorConfigSettled(state)
     }
+  }
+
+  public func onLinkConfigUnavailable(
+    boardId: String, kind: BoardLinkConfigKind, attemptId: Int64, code: String, message: String
+  ) {
+    guard let state = finalizing, state.boardId == boardId, state.attemptId == attemptId else { return }
+    switch kind {
+    case .board:
+      endFinalize(
+        state,
+        .failed(code: "PROBE_CONFIG_UNSUPPORTED", message: "Refloat config could not be decoded (\(code)): \(message)")
+      )
+    case .motor:
+      diagnostics("board_link_motor_config_unavailable", [
+        "message": "Board Link continues without VESC motor config", "probe_id": state.probeId,
+        "code": code, "detail": message,
+      ])
+      motorConfigSettled(state)
+    }
+  }
+
+  private func motorConfigSettled(_ state: Finalizing) {
+    state.motorConfigSettled = true
+    if state.awaitingMotorConfig { endFinalize(state, .linked) }
   }
 
   public func onLinkSessionEnded(attemptId: Int64, code: String, message: String) {
@@ -265,7 +288,7 @@ public final class BoardLinkFlow {
     state.timeout?.cancel()
     state.timeout = nil
     emitFinalizeProgress(state, step: "motor-config")
-    if state.motorConfigSaved {
+    if state.motorConfigSettled {
       endFinalize(state, .linked)
       return
     }
@@ -275,7 +298,7 @@ public final class BoardLinkFlow {
         state,
         .failed(
           code: "PROBE_MOTOR_CONFIG_TIMEOUT",
-          message: "VESC motor config was not acquired — this firmware may not be supported yet"
+          message: "VESC motor config was not acquired"
         )
       )
     }

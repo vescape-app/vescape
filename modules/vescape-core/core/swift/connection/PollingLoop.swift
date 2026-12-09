@@ -2,6 +2,7 @@ import Foundation
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/PollingLoop.kt
 public final class PollingLoop {
+  private let bmsPollIntervalMs: Int64 = 500
   private let scheduler: Scheduler
   private let isCurrentSession: (BoardSession) -> Bool
   private let sendPayload: ([UInt8], BoardSession) -> Bool
@@ -13,6 +14,7 @@ public final class PollingLoop {
   private var pollPayload: [UInt8] = []
   private var bmsPayload: [UInt8]?
   private var lastPollAt: Int64 = 0
+  private var lastBmsPollAt: Int64?
   private var tick: Int64 = 0
   private var smoothedPeriodMs = 0.0
   private var floorMs: Int64 = 0
@@ -43,6 +45,7 @@ public final class PollingLoop {
     bmsPayload = hasBms ? transport.frame([UInt8(COMM_BMS_GET_VALUES)]) : nil
     floorMs = max(0, pollIntervalMs)
     lastPollAt = 0
+    lastBmsPollAt = nil
     tick = 0
     smoothedPeriodMs = 0
     isActive = true
@@ -91,7 +94,8 @@ public final class PollingLoop {
     }
     lastPollAt = now
     _ = sendPayload(pollPayload, session)
-    if let bmsPayload, tick % 8 == 0 {
+    if let bmsPayload, lastBmsPollAt.map({ now < $0 || now - $0 >= bmsPollIntervalMs }) ?? true {
+      lastBmsPollAt = now
       _ = sendPayload(bmsPayload, session)
     }
     tick += 1

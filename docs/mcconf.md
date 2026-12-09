@@ -8,16 +8,16 @@ must come from a layout the app carries. This document records how that layout i
 looks like, and which parts of it are safe across firmware versions.
 
 Status: **implemented and verified against hardware.** The read runs once per Board Session
-(`COMM_GET_MCCONF`, sequenced after the Refloat read, and gating the link exactly as the Refloat
-read does), decodes through
+(`COMM_GET_MCCONF`, sequenced after the Refloat read, and settling the link's motor-config step),
+decodes through
 `McconfDecoder`, and caches per Board and signature in `motor_config_values`. Every decoded value
 matched VESC Tool on a Thor301 on 2026-08-24.
 
 Two limits stand: only `release_6_05` is confirmed against real hardware — the `release_6_06` and
 `release_7_00` tables pass structural tests but no board has answered with their signatures — and no
 board running Floatwheel firmware has been probed, which is the case most likely to report a
-signature no table carries — and since the read gates linking, such a board cannot be linked until
-its table is generated.
+signature no table carries. Such a board still links, but runs without motor config values until its
+table is generated.
 
 ## The blob is self-versioning
 
@@ -187,10 +187,16 @@ Do not hand-edit layouts. Regenerate them.
   Refloat base version, MCCONF keys by `MCCONF_SIGNATURE`.
 - **Unknown signature means no data, not a guess.** Report the signature alongside firmware version
   and hardware name so unseen signatures surface and a layout can be added.
-- **Mandatory link state.** Like Refloat config, Board Probe waits for decoded MCCONF values and
-  refuses linking when the board's signature has no carried layout, rather than silently dropping
-  voltage/temperature cutoffs at ride time. At runtime an unknown or malformed payload clears the
-  cached values (`motorConfigValues = null`) instead of keeping stale data from another signature.
+- **Best-effort link state.** Board Probe waits for the MCCONF read to settle, but only the Refloat
+  config is mandatory. A decoded blob is persisted before the link finalizes; an unknown signature
+  or a malformed blob finalizes the link without motor values and records
+  `board_link_motor_config_unavailable` (code `MCCONF_UNKNOWN_SIGNATURE` or `MCCONF_MALFORMED`). The
+  app reads Refloat telemetry and config either way; what is lost are the motor-derived features:
+  config-relative alerts on `l_temp_fet_start` and `l_temp_motor_start` stay inactive and the Motor
+  Config section stays empty. No reply within 20 s still fails the link with
+  `PROBE_MOTOR_CONFIG_TIMEOUT`, because a silent controller is a broken link, not a new layout. At
+  runtime an unknown or malformed payload clears the cached values (`motorConfigValues = null`)
+  instead of keeping stale data from another signature.
 - **Read-only.** Writing MCCONF is out of scope. A partial layout cannot back a write, and the
   consequences of a bad motor config write are severe.
 

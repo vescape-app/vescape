@@ -212,6 +212,34 @@ class BoardLinkFlowTest {
   }
 
   @Test
+  fun `undecodable motor config links without motor values`() {
+    probed()
+    finalize()
+    val attemptId = host.sessionRequest!!.attemptId
+    host.onStarted!!()
+    flow.onFreshConfigPersisted("board-1", BoardLinkConfigKind.Board, attemptId)
+    flow.onLinkConfigUnavailable("board-1", BoardLinkConfigKind.Motor, attemptId, "MCCONF_UNKNOWN_SIGNATURE", "signature 1")
+
+    assertNull(error)
+    assertEquals(4, linked!!["linkVersion"])
+    assertEquals("board-1", host.armedBoardId)
+  }
+
+  @Test
+  fun `undecodable board config fails the link without waiting for the timeout`() {
+    probed()
+    finalize()
+    val attemptId = host.sessionRequest!!.attemptId
+    host.onStarted!!()
+    flow.onLinkConfigUnavailable("board-1", BoardLinkConfigKind.Board, attemptId, "UNSUPPORTED_SCHEMA", "unknown type")
+
+    assertEquals("PROBE_CONFIG_UNSUPPORTED", error!!.first)
+    assertNull(linked)
+    assertEquals(listOf("stop", "start", "stop"), host.events)
+    assertFalse(flow.isLinking)
+  }
+
+  @Test
   fun `session start failure ends the finalize and frees the probe`() {
     probed()
     finalize()

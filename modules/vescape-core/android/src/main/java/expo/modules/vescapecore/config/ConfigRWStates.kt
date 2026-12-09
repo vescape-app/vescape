@@ -39,6 +39,17 @@ internal data class WriteContext(
     val refloatVersion: String? = null,
 )
 
+/** @parity /modules/vescape-core/ios/config/ConfigRWController.swift `CachedRefloatSchema` */
+internal data class CachedRefloatSchema(
+    val boardId: String,
+    val refloatVersion: String,
+    val packageSignature: Long,
+    val schema: RefloatConfigSchema,
+) {
+    fun matches(refloatVersion: String?, packageSignature: Long): Boolean =
+        refloatVersion == this.refloatVersion && packageSignature == this.packageSignature
+}
+
 internal sealed class ConfigRWState {
     object Idle : ConfigRWState()
 
@@ -53,6 +64,7 @@ internal sealed class ConfigRWState {
     data class ReadAwaitingConfig(
         val ctx: ReadContext,
         val xmlBytes: ByteArray,
+        val cachedSchema: CachedRefloatSchema? = null,
     ) : ConfigRWState()
 
     data class WriteCollectingXml(

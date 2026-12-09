@@ -34,6 +34,7 @@ import app.vescape.core.protocol.buildFaultsTerminalCommand
 import app.vescape.core.protocol.buildLightsControlCommand
 import app.vescape.core.protocol.lightsCommandChangesBoardConfig
 import expo.modules.vescapecore.config.RefloatConfigEncodeException
+import expo.modules.vescapecore.config.RefloatConfigErrorCode
 import expo.modules.vescapecore.service.CompanionRestartGate
 import expo.modules.vescapecore.config.ConfigConnectionSnapshot
 import expo.modules.vescapecore.config.ConfigRWController
@@ -201,6 +202,11 @@ private const val FAULT_CODE_UNKNOWN = -1
 
 private const val FAULT_OBSERVATION_INTERVAL_MS = 1_000L
 private const val MANUAL_FAULT_LOG_MAX_SPEED_KMH = 1.0
+private const val MANUAL_FAULT_LOG_MAX_TELEMETRY_AGE_MS = 3_000L
+private val UNDECODABLE_BOARD_CONFIG_CODES = setOf(
+    RefloatConfigErrorCode.UNSUPPORTED_SCHEMA.name,
+    RefloatConfigErrorCode.CONFIG_DECODE_FAILED.name,
+)
 // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `settleConnect`
 internal const val SESSION_ENDED_ERROR_CODE = "ERROR"
 internal const val SESSION_ENDED_ERROR_MESSAGE = "Board session ended"
@@ -1553,8 +1559,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
             onError("VESC_FAULT_LOG_BOARD_NOT_CONNECTED", "Matching Board must be connected")
             return
         }
+        if (engine.linkIntegrity != LinkIntegrity.Trusted) {
+            onError("VESC_FAULT_LOG_LINK_NOT_TRUSTED", "Trusted board link required before reading controller fault log")
+            return
+        }
         val speed = telemetry?.speed
-        if (speed == null || !speed.isFinite() || kotlin.math.abs(speed) > MANUAL_FAULT_LOG_MAX_SPEED_KMH) {
+        val telemetryAgeMs = engine.lastTelemetryAtMs?.let { System.currentTimeMillis() - it }
+        if (
+            telemetryAgeMs == null || telemetryAgeMs !in 0..MANUAL_FAULT_LOG_MAX_TELEMETRY_AGE_MS ||
+            speed == null || !speed.isFinite() || kotlin.math.abs(speed) > MANUAL_FAULT_LOG_MAX_SPEED_KMH
+        ) {
             onError("VESC_FAULT_LOG_BOARD_MOVING", "Stop the Board before reading controller fault log")
             return
         }
@@ -1815,9 +1829,23 @@ internal class BoardSessionController(private val service: CoreForegroundService
         configController.consumeRead(
             PendingConfigRead(
                 onSuccess = { requestMotorConfig(session) },
-                onError = { _, _ -> requestMotorConfig(session) },
+                onError = { code, message ->
+                    if (code in UNDECODABLE_BOARD_CONFIG_CODES) {
+                        reportLinkConfigUnavailable(BoardLinkConfigKind.Board, code, message)
+                    }
+                    requestMotorConfig(session)
+                },
             ),
         )
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `reportLinkConfigUnavailable`
+     */
+    private fun reportLinkConfigUnavailable(kind: BoardLinkConfigKind, code: String, message: String) {
+        val boardId = boardConfig?.appBoardId ?: return
+        val linkAttemptId = boardConfig?.linkAttemptId ?: return
+        CoreForegroundService.linkConfigUnavailable?.invoke(boardId, kind, linkAttemptId, code, message)
     }
 
     /**
@@ -1870,14 +1898,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
             is McconfDecodeResult.UnknownSignature -> {
                 motorConfigValues = null
-                Log.w(
-                    VESC_SESSION_TAG,
-                    "MCCONF signature ${result.signature} has no layout (${result.byteCount} bytes)",
-                )
+                val message = "MCCONF signature ${result.signature} has no layout (${result.byteCount} bytes)"
+                Log.w(VESC_SESSION_TAG, message)
+                reportLinkConfigUnavailable(BoardLinkConfigKind.Motor, "MCCONF_UNKNOWN_SIGNATURE", message)
             }
             is McconfDecodeResult.Malformed -> {
                 motorConfigValues = null
                 Log.w(VESC_SESSION_TAG, "MCCONF malformed: ${result.reason}")
+                reportLinkConfigUnavailable(BoardLinkConfigKind.Motor, "MCCONF_MALFORMED", result.reason)
             }
         }
     }

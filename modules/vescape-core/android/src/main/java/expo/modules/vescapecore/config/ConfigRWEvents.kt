@@ -11,6 +11,7 @@ internal sealed class ConfigRWEvent {
         val appBoardId: String?,
         val fwVersion: String?,
         val refloatBaseVersion: String?,
+        val cachedSchema: CachedRefloatSchema? = null,
     ) : ConfigRWEvent()
 
     data class StartWrite(

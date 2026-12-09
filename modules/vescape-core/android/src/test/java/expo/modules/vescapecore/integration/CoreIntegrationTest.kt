@@ -203,6 +203,7 @@ class CoreIntegrationTest {
             check(events.since(start, "recording").none { it["enabled"] == true }) { "Board Link session started recording" }
         } finally {
             CoreForegroundService.freshConfigPersisted = null
+            CoreForegroundService.linkConfigUnavailable = null
             CoreForegroundService.linkSessionEnded = null
         }
     }

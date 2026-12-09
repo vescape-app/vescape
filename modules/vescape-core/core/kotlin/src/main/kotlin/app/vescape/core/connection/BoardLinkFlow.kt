@@ -82,7 +82,7 @@ class BoardLinkFlow(
     var sessionStarted = false
     var awaitingMotorConfig = false
     var boardConfigSaved = false
-    var motorConfigSaved = false
+    var motorConfigSettled = false
     var timeout: Cancellable? = null
   }
 
@@ -187,11 +187,35 @@ class BoardLinkFlow(
         state.boardConfigSaved = true
         if (state.sessionStarted && !state.awaitingMotorConfig) awaitMotorConfig(state)
       }
+      BoardLinkConfigKind.Motor -> motorConfigSettled(state)
+    }
+  }
+
+  fun onLinkConfigUnavailable(boardId: String, kind: BoardLinkConfigKind, attemptId: Long, code: String, message: String) {
+    val state = finalizing?.takeIf { it.boardId == boardId && it.attemptId == attemptId } ?: return
+    when (kind) {
+      BoardLinkConfigKind.Board -> endFinalize(
+        state,
+        FinalizeEnd.Failed("PROBE_CONFIG_UNSUPPORTED", "Refloat config could not be decoded ($code): $message"),
+      )
       BoardLinkConfigKind.Motor -> {
-        state.motorConfigSaved = true
-        if (state.awaitingMotorConfig) endFinalize(state, FinalizeEnd.Linked)
+        diagnostics.record(
+          "board_link_motor_config_unavailable",
+          mapOf(
+            "message" to "Board Link continues without VESC motor config",
+            "probe_id" to state.probeId,
+            "code" to code,
+            "detail" to message,
+          ),
+        )
+        motorConfigSettled(state)
       }
     }
+  }
+
+  private fun motorConfigSettled(state: Finalizing) {
+    state.motorConfigSettled = true
+    if (state.awaitingMotorConfig) endFinalize(state, FinalizeEnd.Linked)
   }
 
   fun onLinkSessionEnded(attemptId: Long, code: String, message: String) {
@@ -218,7 +242,7 @@ class BoardLinkFlow(
     state.timeout?.cancel()
     state.timeout = null
     emitFinalizeProgress(state, "motor-config")
-    if (state.motorConfigSaved) {
+    if (state.motorConfigSettled) {
       endFinalize(state, FinalizeEnd.Linked)
       return
     }
@@ -228,7 +252,7 @@ class BoardLinkFlow(
           state,
           FinalizeEnd.Failed(
             "PROBE_MOTOR_CONFIG_TIMEOUT",
-            "VESC motor config was not acquired — this firmware may not be supported yet",
+            "VESC motor config was not acquired",
           ),
         )
       }
