@@ -147,6 +147,7 @@ jobs:
             exit 1
           fi
           sleep 3
+          adb -s emulator-5554 shell input keyevent KEYCODE_HOME
           args=(--platform android --device emulator-5554 --metro-port 8081)
           if [ -n "${SMOKE_CASE:-}" ]; then args+=(--case "$SMOKE_CASE"); fi
           bun run smoke:core "${args[@]}"
