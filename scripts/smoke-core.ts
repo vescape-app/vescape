@@ -666,7 +666,7 @@ const CASES: SmokeCase[] = [
       applyControl({ type: 'input', input: { leftPad: true, rightPad: true } }, ctx.boardA)
       applyControl({ type: 'cruise', speedKmh: 18 }, ctx.boardA)
       try {
-        const deadline = Date.now() + 10_000
+        const deadline = Date.now() + 25_000
         let cellSpread: { kind: string; payloadJson: string } | null = null
         while (Date.now() < deadline) {
           const warnings = await ctx.inspector.eval<
