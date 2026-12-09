@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -203,6 +203,14 @@ describe('check-comments: hash scripts & exclusions', () => {
 })
 
 describe('check-comments: --staged uses git index mode and bytes', () => {
+  const hookGitEnv = Object.entries(process.env).filter(([key]) => key.startsWith('GIT_'))
+  beforeAll(() => {
+    for (const [key] of hookGitEnv) delete process.env[key]
+  })
+  afterAll(() => {
+    for (const [key, value] of hookGitEnv) process.env[key] = value
+  })
+
   test('flags a staged regular file even if replaced by a symlink in the worktree, and skips staged symlinks', () => {
     const dir = mkdtempSync(join(tmpdir(), 'comment-lint-staged-'))
     try {
