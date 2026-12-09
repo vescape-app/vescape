@@ -657,6 +657,11 @@ enum SyncWire {
         w.string("target", "accessory")
         w.string("accessoryId", try requireKey(.deleteActions, "accessoryId", row.entityId))
         w.int64("deletedAt", deletedAt)
+      case "accessoryGroundClearance":
+        w.string("target", "accessoryGroundClearance")
+        w.string("accessoryId", try requireKey(.deleteActions, "accessoryId", row.boardId))
+        w.string("capabilityId", try requireKey(.deleteActions, "capabilityId", row.entityId))
+        w.int64("deletedAt", deletedAt)
       case "telemetryRange":
         guard let scope = row.scope else {
           throw SyncProtocolException(table: .deleteActions, field: "scope", detail: "missing")

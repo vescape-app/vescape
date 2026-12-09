@@ -175,7 +175,7 @@ class SyncCoordinatorTest {
   }
 
   @Test
-  fun `413 shrinks batch and retries, 429 honours Retry-After, 5xx backs off, and 409 pauses with diagnostic`() = runBlocking {
+  fun `413 shrinks batch and retries, 429 honours Retry-After, 5xx and 409 back off, and 400 pauses with diagnostic`() = runBlocking {
     db.useWriterConnection { w ->
       w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
       w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-2', 'XR', NULL, 600, NULL)")
@@ -193,13 +193,14 @@ class SyncCoordinatorTest {
     server.handler = { SyncResponse.Transient("http 503") }
     assertEquals(SyncPass.Waiting(nowMs + 30_000L), coord.drainOnce())
     nowMs += 30_000L
+    server.handler = { SyncPolicy.classifyHttp(409, """{"error":"dependency-conflict"}""") }
     assertEquals(SyncPass.Waiting(nowMs + 60_000L), coord.drainOnce())
     nowMs += 60_000L
 
-    server.handler = { SyncResponse.Invalid(409, "dependency-conflict") }
+    server.handler = { SyncResponse.Invalid(400, "invalid-request") }
     assertEquals(SyncPass.Paused(SyncPauseReason.PROTOCOL), coord.drainOnce())
     assertEquals(1, recordedFailures.size)
-    assertEquals(SyncPauseReason.PROTOCOL to "409:dependency-conflict", recordedFailures.single())
+    assertEquals(SyncPauseReason.PROTOCOL to "400:invalid-request", recordedFailures.single())
   }
 
   @Test
@@ -622,5 +623,38 @@ class SyncCoordinatorTest {
       SyncPolicy.MAX_RETRY_AFTER_MS,
       SyncPolicy.retryAfterMs(mapOf("Retry-After" to "999999999999999999")),
     )
+  }
+
+  @Test
+  fun `teardown clears sync_actions and committing DELETE_ACTIONS prunes uploaded rows`() = runBlocking {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('favorite', NULL, 'fav-1', NULL, NULL, NULL, 1000)")
+      w.execSQL("INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('accessoryGroundClearance', 'acc-1', 'clearance-1', NULL, NULL, NULL, 1100)")
+    }
+
+    val firstId = db.useWriterConnection { w ->
+      w.usePrepared("SELECT MIN(id) FROM sync_actions") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+    }
+    assertTrue(store.commitAdvances(fence.ticket(), mapOf(SyncTable.DELETE_ACTIONS to firstId)))
+    val remainingAfterPrune = db.useWriterConnection { w ->
+      w.usePrepared("SELECT COUNT(*) FROM sync_actions") { stmt ->
+        stmt.step()
+        stmt.getInt(0)
+      }
+    }
+    assertEquals(1, remainingAfterPrune)
+
+    val coord = coordinator()
+    coord.teardownForAccountDeletion()
+    val remainingAfterTeardown = db.useWriterConnection { w ->
+      w.usePrepared("SELECT COUNT(*) FROM sync_actions") { stmt ->
+        stmt.step()
+        stmt.getInt(0)
+      }
+    }
+    assertEquals(0, remainingAfterTeardown)
   }
 }

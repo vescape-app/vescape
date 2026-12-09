@@ -125,7 +125,7 @@ enum SyncPolicy {
     if status == 403 && accountDeleting { return .unauthorized(finalAfterDeletion: true) }
     if status == 413 { return .tooLarge }
     if status == 429 { return .rateLimited(retryAfterMs: retryAfterMs(headers)) }
-    if status >= 500 { return .transient("http \(status)") }
+    if status == 409 || status >= 500 { return .transient("http \(status)") }
     if status >= 400 { return .invalid(status: status, error: errorSlug(body)) }
     return .invalid(status: status, error: "unexpected-success")
   }
@@ -137,7 +137,7 @@ enum SyncPolicy {
           let seconds = Int64(trimmed)
     else { return backoffStartMs }
     let clampedSeconds = min(max(seconds, 0), maxRetryAfterMs / 1_000)
-    return clampedSeconds * 1_000
+    return max(clampedSeconds * 1_000, backoffStartMs)
   }
 
   private static func errorSlug(_ body: String) -> String {

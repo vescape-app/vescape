@@ -1098,6 +1098,12 @@ interface VescapeDao {
   )
   suspend fun deleteGroundClearance(accessoryId: String, capabilityId: String): Int
 
+  @Transaction
+  suspend fun clearGroundClearance(accessoryId: String, capabilityId: String): Int =
+    deleteGroundClearance(accessoryId, capabilityId).also {
+      if (it > 0) recordSyncAction(SyncAction.AccessoryGroundClearance(accessoryId, capabilityId))
+    }
+
   @Query("DELETE FROM accessory_ground_clearance WHERE accessory_id = :accessoryId")
   suspend fun deleteGroundClearances(accessoryId: String): Int
 

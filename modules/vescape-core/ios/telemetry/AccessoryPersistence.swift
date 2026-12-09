@@ -228,8 +228,13 @@ struct AccessoryStore {
   @discardableResult
   func clearGroundClearance(_ accessoryId: String, _ capabilityId: String) throws -> Bool {
     try writer().write { db in
-      try GroundClearanceRecord.deleteOne(
+      let deleted = try GroundClearanceRecord.deleteOne(
         db, key: ["accessory_id": accessoryId, "capability_id": capabilityId])
+      if deleted {
+        try SyncActionLog.record(
+          db, .accessoryGroundClearance(accessoryId: accessoryId, capabilityId: capabilityId))
+      }
+      return deleted
     }
   }
 

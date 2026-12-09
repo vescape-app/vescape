@@ -113,6 +113,7 @@ internal class SyncStore(
       writer.immediateTransaction {
         execSQL("DELETE FROM sync_binding")
         execSQL("DELETE FROM sync_cursors")
+        execSQL("DELETE FROM sync_actions")
       }
     }
   }
@@ -232,6 +233,12 @@ internal class SyncStore(
               stmt.bindText(1, table.cursorName)
               stmt.bindLong(2, cursor)
               stmt.step()
+            }
+            if (table == SyncTable.DELETE_ACTIONS) {
+              usePrepared("DELETE FROM sync_actions WHERE id <= ?") { stmt ->
+                stmt.bindLong(1, cursor)
+                stmt.step()
+              }
             }
           }
         }

@@ -83,6 +83,7 @@ final class SyncStore {
     try databaseProvider().write { db in
       try db.execute(sql: "DELETE FROM sync_binding")
       try db.execute(sql: "DELETE FROM sync_cursors")
+      try db.execute(sql: "DELETE FROM sync_actions")
     }
   }
 
@@ -184,6 +185,9 @@ final class SyncStore {
               """,
             arguments: [table.cursorName, cursor]
           )
+          if table == .deleteActions {
+            try db.execute(sql: "DELETE FROM sync_actions WHERE id <= ?", arguments: [cursor])
+          }
         }
       }
       return true

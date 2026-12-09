@@ -110,7 +110,7 @@ object SyncPolicy {
     status == 403 && accountDeleting -> SyncResponse.Unauthorized(finalAfterDeletion = true)
     status == 413 -> SyncResponse.TooLarge
     status == 429 -> SyncResponse.RateLimited(retryAfterMs(headers))
-    status >= 500 -> SyncResponse.Transient("http $status")
+    status == 409 || status >= 500 -> SyncResponse.Transient("http $status")
     status >= 400 -> SyncResponse.Invalid(status, errorSlug(body))
     else -> SyncResponse.Invalid(status, "unexpected-success")
   }
@@ -119,7 +119,7 @@ object SyncPolicy {
     val raw = headers["retry-after"]
       ?: headers.entries.firstOrNull { it.key.equals("retry-after", ignoreCase = true) }?.value
     val seconds = raw?.trim()?.toLongOrNull() ?: return BACKOFF_START_MS
-    return seconds.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L) * 1_000L
+    return maxOf(seconds.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L) * 1_000L, BACKOFF_START_MS)
   }
 
   private fun errorSlug(body: String): String = try {

@@ -384,6 +384,12 @@ internal object SyncWire {
         string("accessoryId", requireKey(SyncTable.DELETE_ACTIONS, "accessoryId", row.entityId))
         long("deletedAt", deletedAt)
       }
+      "accessoryGroundClearance" -> {
+        string("target", "accessoryGroundClearance")
+        string("accessoryId", requireKey(SyncTable.DELETE_ACTIONS, "accessoryId", row.boardId))
+        string("capabilityId", requireKey(SyncTable.DELETE_ACTIONS, "capabilityId", row.entityId))
+        long("deletedAt", deletedAt)
+      }
       "telemetryRange" -> {
         val scope = row.scope ?: throw SyncProtocolException(SyncTable.DELETE_ACTIONS, "scope", "missing")
         val startMs = row.startMs?.let { requireTimestamp(SyncTable.DELETE_ACTIONS, "startMs", it) }

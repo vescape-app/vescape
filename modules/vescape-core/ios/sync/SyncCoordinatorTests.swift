@@ -158,7 +158,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(try store.pendingCount(), 0)
   }
 
-  func test413Shrinks429RetryAfter5xxBackoffAnd409PausesWithDiagnostic() async throws {
+  func test413Shrinks429RetryAfter5xxAnd409BackoffAnd400PausesWithDiagnostic() async throws {
     try await queue.write { db in
       try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
       try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-2', 'XR', NULL, 600, NULL)")
@@ -179,16 +179,17 @@ final class SyncCoordinatorTests: XCTestCase {
     let r3 = await coord.drainOnce()
     XCTAssertEqual(r3, .waiting(atMs: nowMs + 30_000))
     nowMs += 30_000
+    server.handler = { _ in SyncPolicy.classifyHttp(status: 409, body: #"{"error":"dependency-conflict"}"#) }
     let r4 = await coord.drainOnce()
     XCTAssertEqual(r4, .waiting(atMs: nowMs + 60_000))
     nowMs += 60_000
 
-    server.handler = { _ in .invalid(status: 409, error: "dependency-conflict") }
+    server.handler = { _ in .invalid(status: 400, error: "invalid-request") }
     let r5 = await coord.drainOnce()
     XCTAssertEqual(r5, .paused(.protocol))
     XCTAssertEqual(recordedFailures.count, 1)
     XCTAssertEqual(recordedFailures[0].0, .protocol)
-    XCTAssertEqual(recordedFailures[0].1, "409:dependency-conflict")
+    XCTAssertEqual(recordedFailures[0].1, "400:invalid-request")
   }
 
   func testSyncWifiOnlyGatesCellularAndResumesOnWifi() async throws {
@@ -658,5 +659,28 @@ final class SyncCoordinatorTests: XCTestCase {
       SyncPolicy.retryAfterMs(["Retry-After": "999999999999999999"]),
       SyncPolicy.maxRetryAfterMs
     )
+  }
+
+  func testTeardownClearsSyncActionsAndCommitAdvancesPrunesUploadedRows() async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('favorite', NULL, 'fav-1', NULL, NULL, NULL, 1000)")
+      try db.execute(sql: "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('accessoryGroundClearance', 'acc-1', 'clearance-1', NULL, NULL, NULL, 1100)")
+    }
+
+    let firstId = try await queue.read { db in
+      try XCTUnwrap(try Int64.fetchOne(db, sql: "SELECT MIN(id) FROM sync_actions"))
+    }
+    XCTAssertTrue(try store.commitAdvances(fenceTicket: fence.ticket(), advances: [.deleteActions: firstId]))
+    let remainingAfterPrune = try await queue.read { db in
+      try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sync_actions") ?? -1
+    }
+    XCTAssertEqual(remainingAfterPrune, 1)
+
+    let coord = coordinator()
+    try await coord.teardownForAccountDeletion()
+    let remainingAfterTeardown = try await queue.read { db in
+      try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM sync_actions") ?? -1
+    }
+    XCTAssertEqual(remainingAfterTeardown, 0)
   }
 }

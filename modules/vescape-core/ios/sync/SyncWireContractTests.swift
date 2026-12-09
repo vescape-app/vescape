@@ -244,9 +244,10 @@ final class SyncWireContractTests: XCTestCase {
       SyncPendingTable(
         table: .deleteActions,
         rows: [
-          SyncPendingRow(cursor: 1, json: try SyncWire.deleteAction(.init(target: "appSetting", boardId: nil, entityId: "setting-removed", scope: nil, startMs: nil, endMs: nil, deletedAt: 1000))),
-          SyncPendingRow(cursor: 2, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: nil, entityId: nil, scope: "unowned", startMs: 500000, endMs: 560000, deletedAt: 1000))),
-          SyncPendingRow(cursor: 3, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: boardId, entityId: nil, scope: "board", startMs: 500000, endMs: 560000, deletedAt: 1000))),
+          SyncPendingRow(cursor: 1, json: try SyncWire.deleteAction(.init(target: "accessoryGroundClearance", boardId: "acc-1", entityId: "clearance-removed", scope: nil, startMs: nil, endMs: nil, deletedAt: 1000))),
+          SyncPendingRow(cursor: 2, json: try SyncWire.deleteAction(.init(target: "appSetting", boardId: nil, entityId: "setting-removed", scope: nil, startMs: nil, endMs: nil, deletedAt: 1000))),
+          SyncPendingRow(cursor: 3, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: nil, entityId: nil, scope: "unowned", startMs: 500000, endMs: 560000, deletedAt: 1000))),
+          SyncPendingRow(cursor: 4, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: boardId, entityId: nil, scope: "board", startMs: 500000, endMs: 560000, deletedAt: 1000))),
         ]
       ),
     ]
@@ -307,10 +308,12 @@ final class SyncWireContractTests: XCTestCase {
     XCTAssertEqual(SyncPolicy.classifyHttp(status: 403, body: "", accountDeleting: true), .unauthorized(finalAfterDeletion: true))
     XCTAssertEqual(SyncPolicy.classifyHttp(status: 403, body: #"{"error":"forbidden"}"#), .invalid(status: 403, error: "forbidden"))
     XCTAssertEqual(SyncPolicy.classifyHttp(status: 400, body: #"{"error":"invalid-request"}"#), .invalid(status: 400, error: "invalid-request"))
-    XCTAssertEqual(SyncPolicy.classifyHttp(status: 409, body: #"{"error":"dependency-conflict"}"#), .invalid(status: 409, error: "dependency-conflict"))
+    XCTAssertEqual(SyncPolicy.classifyHttp(status: 409, body: #"{"error":"dependency-conflict"}"#), .transient("http 409"))
     XCTAssertEqual(SyncPolicy.classifyHttp(status: 422, body: #"{"error":"unprocessable"}"#), .invalid(status: 422, error: "unprocessable"))
     XCTAssertEqual(SyncPolicy.classifyHttp(status: 413, body: #"{"error":"batch-too-large"}"#), .tooLarge)
     XCTAssertEqual(SyncPolicy.classifyHttp(status: 429, body: "", headers: ["Retry-After": "120"]), .rateLimited(retryAfterMs: 120_000))
+    XCTAssertEqual(SyncPolicy.classifyHttp(status: 429, body: "", headers: ["Retry-After": "0"]), .rateLimited(retryAfterMs: SyncPolicy.backoffStartMs))
+    XCTAssertEqual(SyncPolicy.classifyHttp(status: 429, body: "", headers: ["Retry-After": "5"]), .rateLimited(retryAfterMs: SyncPolicy.backoffStartMs))
     XCTAssertEqual(SyncPolicy.classifyHttp(status: 503, body: ""), .transient("http 503"))
 
     XCTAssertEqual(SyncPolicy.nextBackoffMs(0), 30_000)

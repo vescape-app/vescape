@@ -39,6 +39,7 @@ sealed class SyncAction {
   data class PrivacyZone(val id: String) : SyncAction()
   data class Favorite(val id: String) : SyncAction()
   data class Accessory(val accessoryId: String) : SyncAction()
+  data class AccessoryGroundClearance(val accessoryId: String, val capabilityId: String) : SyncAction()
   data class TelemetryRange(val scope: TelemetryRangeScope, val startMs: Long, val endMs: Long) : SyncAction()
 }
 
@@ -64,6 +65,7 @@ internal object SyncActionLog {
     is SyncAction.PrivacyZone -> row("privacyZone", null, action.id, deletedAt)
     is SyncAction.Favorite -> row("favorite", null, action.id, deletedAt)
     is SyncAction.Accessory -> row("accessory", null, action.accessoryId, deletedAt)
+    is SyncAction.AccessoryGroundClearance -> row("accessoryGroundClearance", action.accessoryId, action.capabilityId, deletedAt)
     is SyncAction.TelemetryRange -> {
       val startMs = action.startMs.coerceAtLeast(0)
       val endMs = action.endMs.coerceAtMost(MAX_WIRE_MS)

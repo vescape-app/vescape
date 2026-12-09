@@ -291,6 +291,12 @@
   ],
   "deleteActions": [
     {
+      "target": "accessoryGroundClearance",
+      "accessoryId": "acc-1",
+      "capabilityId": "clearance-removed",
+      "deletedAt": 1000
+    },
+    {
       "target": "appSetting",
       "key": "setting-removed",
       "deletedAt": 1000

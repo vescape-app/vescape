@@ -44,6 +44,7 @@ enum SyncAction: Equatable {
   case privacyZone(id: String)
   case favorite(id: String)
   case accessory(accessoryId: String)
+  case accessoryGroundClearance(accessoryId: String, capabilityId: String)
   case telemetryRange(scope: TelemetryRangeScope, startMs: Int64, endMs: Int64)
 }
 
@@ -79,6 +80,8 @@ enum SyncActionLog {
     case .privacyZone(let id): (target, entityId) = ("privacyZone", id)
     case .favorite(let id): (target, entityId) = ("favorite", id)
     case .accessory(let id): (target, entityId) = ("accessory", id)
+    case .accessoryGroundClearance(let accessoryId, let capabilityId):
+      (target, boardId, entityId) = ("accessoryGroundClearance", accessoryId, capabilityId)
     case .telemetryRange(let rangeScope, let start, let end):
       let clampedStart = max(start, 0)
       let clampedEnd = min(end, maxWireMs)

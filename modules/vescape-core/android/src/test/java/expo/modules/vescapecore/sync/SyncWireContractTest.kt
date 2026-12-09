@@ -414,9 +414,10 @@ class SyncWireContractTest {
       SyncPendingTable(
         SyncTable.DELETE_ACTIONS,
         listOf(
-          SyncPendingRow(1, SyncWire.deleteAction(SyncActionEntity(1, "appSetting", null, "setting-removed", null, null, null, 1000))),
-          SyncPendingRow(2, SyncWire.deleteAction(SyncActionEntity(2, "telemetryRange", null, null, "unowned", 500000, 560000, 1000))),
-          SyncPendingRow(3, SyncWire.deleteAction(SyncActionEntity(3, "telemetryRange", boardId, null, "board", 500000, 560000, 1000))),
+          SyncPendingRow(1, SyncWire.deleteAction(SyncActionEntity(1, "accessoryGroundClearance", "acc-1", "clearance-removed", null, null, null, 1000))),
+          SyncPendingRow(2, SyncWire.deleteAction(SyncActionEntity(2, "appSetting", null, "setting-removed", null, null, null, 1000))),
+          SyncPendingRow(3, SyncWire.deleteAction(SyncActionEntity(3, "telemetryRange", null, null, "unowned", 500000, 560000, 1000))),
+          SyncPendingRow(4, SyncWire.deleteAction(SyncActionEntity(4, "telemetryRange", boardId, null, "board", 500000, 560000, 1000))),
         ),
       ),
     )
@@ -470,12 +471,20 @@ class SyncWireContractTest {
     assertEquals(SyncResponse.Unauthorized(true), SyncPolicy.classifyHttp(403, "", accountDeleting = true))
     assertEquals(SyncResponse.Invalid(403, "forbidden"), SyncPolicy.classifyHttp(403, """{"error":"forbidden"}"""))
     assertEquals(SyncResponse.Invalid(400, "invalid-request"), SyncPolicy.classifyHttp(400, """{"error":"invalid-request"}"""))
-    assertEquals(SyncResponse.Invalid(409, "dependency-conflict"), SyncPolicy.classifyHttp(409, """{"error":"dependency-conflict"}"""))
+    assertEquals(SyncResponse.Transient("http 409"), SyncPolicy.classifyHttp(409, """{"error":"dependency-conflict"}"""))
     assertEquals(SyncResponse.Invalid(422, "unprocessable"), SyncPolicy.classifyHttp(422, """{"error":"unprocessable"}"""))
     assertEquals(SyncResponse.TooLarge, SyncPolicy.classifyHttp(413, """{"error":"batch-too-large"}"""))
     assertEquals(
       SyncResponse.RateLimited(120_000L),
       SyncPolicy.classifyHttp(429, "", mapOf("Retry-After" to "120")),
+    )
+    assertEquals(
+      SyncResponse.RateLimited(SyncPolicy.BACKOFF_START_MS),
+      SyncPolicy.classifyHttp(429, "", mapOf("Retry-After" to "0")),
+    )
+    assertEquals(
+      SyncResponse.RateLimited(SyncPolicy.BACKOFF_START_MS),
+      SyncPolicy.classifyHttp(429, "", mapOf("Retry-After" to "5")),
     )
     assertEquals(SyncResponse.Transient("http 503"), SyncPolicy.classifyHttp(503, ""))
 

@@ -38,15 +38,17 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `vesc_fault_capture_samples`, `sync_actions`) advance by their monotonic row `id`.
 - **Sync Cursors (`sync_cursors`)**: One `uploaded_seq` high-water mark per synced table. Cursors
   advance inside a `DatabaseReplacementFence` check so a mid-flight database restore discards any
-  in-flight batch's cursor commit instead of corrupting the restored database.
+  in-flight batch's cursor commit instead of corrupting the restored database. Unowned telemetry
+  chunks, track points, and minute buckets (`board_key IS NULL` / `board_id = ''`) are intentionally
+  excluded from cloud backup; their cursors advance past them.
 - **Sync Actions (`sync_actions`)**: Explicit Rider deletions (entities or Favorite-trimmed
   `telemetryRange` deletes) append typed actions in the same SQLite transaction as the local
   delete. Local retention sweeps (such as `diagnostic_events` pruning) never write `sync_actions`
   and wait for the `diagnostic_events` cursor while a **Sync Binding** is active.
 - **Sync Binding (`sync_binding`)**: Ties local cursors and actions to `(account_id, server_base_url)`.
   Switching Accounts clears `sync_binding`, `sync_cursors`, and `sync_actions`; deleting an Account
-  stops sync and clears binding/cursors; local database restore clears `sync_binding` and
-  `sync_cursors` so the restored data uploads cleanly.
+  stops sync and clears binding, cursors, and actions; local database restore clears `sync_binding`
+  and `sync_cursors` so the restored data uploads cleanly.
 
 ## Phone-Local Preferences
 
