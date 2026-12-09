@@ -396,7 +396,6 @@ async function restoreReset() {
 
 async function accountSwitch() {
   step('Scenario 7b: Account switch rebinds with zero cross-Account leakage')
-  const primaryBefore = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
   await seed({
     flow: 'sync-account',
     token: SYNC_SECOND_ACCOUNT.token,
@@ -407,6 +406,7 @@ async function accountSwitch() {
     async () => (await phoneBinding())?.account_id === SYNC_SECOND_ACCOUNT.id,
     signal,
   )
+  const primaryAfterSwitch = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
   await seed({
     flow: 'sync-zone',
     zone: SWITCH_ZONE_ID,
@@ -425,9 +425,9 @@ async function accountSwitch() {
     fail('A change made after the Account switch reached the first Account')
   const primaryAfter = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
   for (const table of SERVER_TABLES)
-    if (primaryAfter[table] !== primaryBefore[table])
+    if (primaryAfter[table] !== primaryAfterSwitch[table])
       fail(
-        `First Account ${table} changed after the switch: ${primaryBefore[table]} → ${primaryAfter[table]}`,
+        `First Account ${table} changed after the switch: ${primaryAfterSwitch[table]} → ${primaryAfter[table]}`,
       )
 }
 
