@@ -31,6 +31,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncStatusSnapshot`
+ * @parity /modules/vescape-core/src/index.ts `SyncStatusSnapshot`
  */
 data class SyncStatusSnapshot(
   val activity: SyncActivity,
@@ -41,6 +42,7 @@ data class SyncStatusSnapshot(
   val totalRows: Int,
   val lastUploadAtMs: Long?,
   val wifiOnly: Boolean,
+  val choicePrompted: Boolean,
   val syncing: Boolean,
 ) {
   fun toMap(): Map<String, Any?> = mapOf(
@@ -52,6 +54,7 @@ data class SyncStatusSnapshot(
     "totalRows" to totalRows,
     "lastUploadAtMs" to lastUploadAtMs,
     "wifiOnly" to wifiOnly,
+    "choicePrompted" to choicePrompted,
     "syncing" to syncing,
   )
 }
@@ -101,6 +104,7 @@ internal class SyncCoordinator internal constructor(
     totalRows = 0,
     lastUploadAtMs = null,
     wifiOnly = false,
+    choicePrompted = false,
     syncing = false,
   )
 
@@ -173,14 +177,29 @@ internal class SyncCoordinator internal constructor(
   }
 
   @WorkerThread
+  suspend fun setWifiOnly(enabled: Boolean): SyncStatusSnapshot {
+    store.writeSyncWifiOnly(enabled, clock())
+    val snapshot = refreshStatus()
+    kick()
+    return snapshot
+  }
+
+  @WorkerThread
+  suspend fun markChoicePrompted(): SyncStatusSnapshot {
+    store.writeSyncChoicePrompted(true, clock())
+    return refreshStatus()
+  }
+
+  @WorkerThread
   suspend fun drainOnce(): SyncPass = passLock.withLock {
     if (storageFailed() || accountDeleting.get()) return@withLock SyncPass.Idle
     val env = environmentProvider()
     cachedEnv = env
     cachedWifiOnly = env.wifiOnly
     val beforeSummary = store.pendingSummary()
+    val choicePrompted = readChoicePromptedSafe()
     if (!env.credentialReady) {
-      publish(beforeSummary, env, syncing = false)
+      publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
       return@withLock SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
     }
     if (beforeSummary.pendingRows > 0 && sessionTotalRows == 0) {
@@ -188,7 +207,7 @@ internal class SyncCoordinator internal constructor(
       sessionUploadedRows = 0
     }
     activeSyncing = true
-    publish(beforeSummary, env, syncing = true)
+    publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = true)
     val pass = try {
       engine.runOnce()
     } finally {
@@ -208,7 +227,7 @@ internal class SyncCoordinator internal constructor(
       }
     }
     val afterSummary = store.pendingSummary()
-    publish(afterSummary, env, syncing = false)
+    publish(afterSummary, env, choicePrompted = choicePrompted, syncing = false)
     pass
   }
 
@@ -277,7 +296,16 @@ internal class SyncCoordinator internal constructor(
     cachedEnv = env
     cachedWifiOnly = env.wifiOnly
     val summary = store.pendingSummary()
-    return publish(summary, env, syncing = activeSyncing)
+    val choicePrompted = readChoicePromptedSafe()
+    return publish(summary, env, choicePrompted = choicePrompted, syncing = activeSyncing)
+  }
+
+  @WorkerThread
+  private suspend fun readChoicePromptedSafe(): Boolean = try {
+    store.readSyncChoicePrompted()
+    // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
+  } catch (_: Exception) {
+    false
   }
 
   @WorkerThread
@@ -327,6 +355,7 @@ internal class SyncCoordinator internal constructor(
   private fun publish(
     summary: SyncPendingSummary,
     env: SyncEnvironment,
+    choicePrompted: Boolean,
     syncing: Boolean,
   ): SyncStatusSnapshot {
     val state = SyncState(
@@ -351,6 +380,7 @@ internal class SyncCoordinator internal constructor(
       totalRows = sessionTotalRows,
       lastUploadAtMs = lastUploadAtMs,
       wifiOnly = env.wifiOnly,
+      choicePrompted = choicePrompted,
       syncing = syncing,
     )
     latestSnapshot = snapshot

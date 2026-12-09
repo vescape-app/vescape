@@ -13,6 +13,7 @@ const SETTINGS_FOCUS_FILES = [
   'app/settings/history.tsx',
   'app/settings/live-telemetry.tsx',
   'app/settings/map.tsx',
+  'app/settings/sync.tsx',
   'app/settings/units.tsx',
   'app/settings/watch.tsx',
   'modules/settings/components/AutoStartCard.tsx',

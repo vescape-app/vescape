@@ -508,4 +508,41 @@ class SyncCoordinatorTest {
     assertTrue(sentBatches >= 2)
     assertEquals(0, store.pendingCount())
   }
+
+  @Test
+  fun `setWifiOnly and markChoicePrompted persist phone-locally, update snapshot, and notify listeners`() = runBlocking {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    env = env.copy(onWifi = false)
+
+    val coord = coordinator()
+    val seen = mutableListOf<SyncStatusSnapshot>()
+    val unsub = coord.addListener { seen.add(it) }
+    try {
+      val initial = coord.refreshStatus()
+      assertFalse(initial.wifiOnly)
+      assertFalse(initial.choicePrompted)
+      assertEquals(SyncActivity.SYNCING, initial.activity)
+
+      val wifiSnap = coord.setWifiOnly(true)
+      assertTrue(wifiSnap.wifiOnly)
+      assertTrue(store.readSyncWifiOnly())
+      assertEquals(SyncActivity.WAITING_FOR_WIFI, wifiSnap.activity)
+      assertEquals(wifiSnap, seen.last())
+
+      val promptedSnap = coord.markChoicePrompted()
+      assertTrue(promptedSnap.choicePrompted)
+      assertTrue(store.readSyncChoicePrompted())
+      assertEquals(promptedSnap, seen.last())
+
+      val cellularSnap = coord.setWifiOnly(false)
+      assertFalse(cellularSnap.wifiOnly)
+      assertFalse(store.readSyncWifiOnly())
+      assertEquals(SyncActivity.SYNCING, cellularSnap.activity)
+      assertEquals(1, store.pendingCount())
+    } finally {
+      unsub()
+    }
+  }
 }

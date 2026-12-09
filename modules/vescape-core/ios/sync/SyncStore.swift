@@ -96,6 +96,34 @@ final class SyncStore {
     }
   }
 
+  func writeSyncWifiOnly(_ enabled: Bool, nowMs: Int64) throws {
+    try databaseProvider().write { db in
+      try db.execute(
+        sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncWifiOnly', ?, ?)",
+        arguments: [enabled ? "true" : "false", nowMs]
+      )
+    }
+  }
+
+  func readSyncChoicePrompted() throws -> Bool {
+    try databaseProvider().read { db in
+      guard let raw = try String.fetchOne(
+        db,
+        sql: "SELECT value_json FROM app_settings WHERE key = 'syncChoicePrompted'"
+      ) else { return false }
+      return raw.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+    }
+  }
+
+  func writeSyncChoicePrompted(_ prompted: Bool, nowMs: Int64) throws {
+    try databaseProvider().write { db in
+      try db.execute(
+        sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncChoicePrompted', ?, ?)",
+        arguments: [prompted ? "true" : "false", nowMs]
+      )
+    }
+  }
+
   func readCursor(_ table: SyncTable) throws -> Int64 {
     try databaseProvider().read { db in
       try readCursors(db)[table] ?? 0

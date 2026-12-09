@@ -510,4 +510,45 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(sentBatches, 2)
     XCTAssertEqual(try store.pendingCount(), 0)
   }
+
+  func testSetWifiOnlyAndMarkChoicePromptedPersistLocallyAndNotifyListeners() async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: false,
+      onWifi: false,
+      credentialReady: true,
+      onlineBlocked: false
+    )
+
+    let coord = coordinator()
+    var seen: [SyncStatusSnapshot] = []
+    let unsub = coord.addListener { seen.append($0) }
+    defer { unsub() }
+
+    let initial = await coord.refreshStatus()
+    XCTAssertFalse(initial.wifiOnly)
+    XCTAssertFalse(initial.choicePrompted)
+    XCTAssertEqual(initial.activity, .syncing)
+
+    let wifiSnap = try await coord.setWifiOnly(true)
+    XCTAssertTrue(wifiSnap.wifiOnly)
+    XCTAssertTrue(try store.readSyncWifiOnly())
+    XCTAssertEqual(wifiSnap.activity, .waitingForWifi)
+    XCTAssertEqual(seen.last, wifiSnap)
+
+    let promptedSnap = try await coord.markChoicePrompted()
+    XCTAssertTrue(promptedSnap.choicePrompted)
+    XCTAssertTrue(try store.readSyncChoicePrompted())
+    XCTAssertEqual(seen.last, promptedSnap)
+
+    let cellularSnap = try await coord.setWifiOnly(false)
+    XCTAssertFalse(cellularSnap.wifiOnly)
+    XCTAssertFalse(try store.readSyncWifiOnly())
+    XCTAssertEqual(cellularSnap.activity, .syncing)
+    XCTAssertEqual(try store.pendingCount(), 1)
+  }
 }

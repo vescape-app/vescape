@@ -24,6 +24,7 @@ import { startAlertsBoardSync } from '@/bootstrap/alertsBoardSync'
 import { startLiveStateSync } from '@/bootstrap/liveStateSync'
 import { startAppDataSync } from '@/bootstrap/appDataSync'
 import { startMaintenanceSync } from '@/bootstrap/maintenanceSync'
+import { startSyncStatusSync } from '@/bootstrap/syncStatusSync'
 import { startVirtualHubSync } from '@/bootstrap/virtualHubSync'
 import { useSessionFixtures } from '@/bootstrap/sessionFixtures'
 import { startBoardConfigValuesSync } from '@/modules/board/store/boardConfigValuesStore'
@@ -48,6 +49,7 @@ import { DeviceAuthSync } from '@/modules/profile/components/DeviceAuthSync'
 import { E2eDeviceAuthSync, e2eDeviceAccount } from '@/modules/profile/components/E2eDeviceAuthSync'
 import { RiderProfileSync } from '@/modules/profile/components/RiderProfileSync'
 import { FriendsSync } from '@/modules/profile/components/FriendsSync'
+import { SyncChoiceModal } from '@/modules/profile/components/SyncChoiceModal'
 import { AppStorageFailureBanner } from '@/screens/AppStorageFailureBanner'
 import { DrawerBlurProvider } from '@/components/overlays/DrawerBlurProvider'
 
@@ -113,6 +115,7 @@ function RootContent() {
     const stopLiveStateSync = startLiveStateSync()
     const stopAppDataSync = startAppDataSync()
     const stopMaintenanceSync = startMaintenanceSync()
+    const stopSyncStatusSync = startSyncStatusSync()
     const stopBoardWarningsSync = startBoardWarningsSync()
     const stopRideNoticesSync = startRideNoticesSync()
     const stopVescFaultsSync = startVescFaultsSync()
@@ -131,6 +134,7 @@ function RootContent() {
       stopLiveStateSync()
       stopAppDataSync()
       stopMaintenanceSync()
+      stopSyncStatusSync()
       stopBoardWarningsSync()
       stopRideNoticesSync()
       stopVescFaultsSync()
@@ -161,6 +165,7 @@ function RootContent() {
         <RiderProfileSync />
         <FriendsSync />
         <BoardConfigChangeNoticeModal />
+        <SyncChoiceModal />
         <DiagnosticErrorBoundary>
           <GestureHandlerRootView style={{ flex: 1 }}>
             <ThemeController>
@@ -252,6 +257,7 @@ function RootContent() {
                   name={stackScreens.settingsDatabase}
                   options={{ title: 'Database' }}
                 />
+                <Stack.Screen name={stackScreens.settingsSync} options={{ title: 'Sync' }} />
                 <Stack.Screen name={stackScreens.settingsAbout} options={{ title: 'About us' }} />
                 <Stack.Screen
                   name={stackScreens.settingsReleaseNotes}

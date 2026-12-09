@@ -39,6 +39,7 @@ public class VescapeCoreModule: Module {
   private var appStatusUnsubscribe: (() -> Void)?
   private var rideNoticesUnsubscribe: (() -> Void)?
   private var serviceConfigUnsubscribe: (() -> Void)?
+  private var syncStatusUnsubscribe: (() -> Void)?
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
   private let coordinator = BoardSessionController.shared
@@ -57,7 +58,7 @@ public class VescapeCoreModule: Module {
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `Events`
     // @parity /modules/vescape-core/src/index.ts `VescapeCoreEvents`
-    Events("onDevice", "onDeviceLost", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onGroupRideConnection", "onGroupRideError", "onGroupRideSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onRideNotices")
+    Events("onDevice", "onDeviceLost", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onGroupRideConnection", "onGroupRideError", "onGroupRideSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onRideNotices", "onSyncStatusChange")
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
     OnStartObserving("onDevice") { self.observedEvents.insert("onDevice") }
@@ -182,6 +183,12 @@ public class VescapeCoreModule: Module {
       self.emitRideNotices(RideNotices.shared.current)
     }
     OnStopObserving("onRideNotices") { self.observedEvents.remove("onRideNotices") }
+    OnStartObserving("onSyncStatusChange") {
+      self.observedEvents.insert("onSyncStatusChange")
+      self.emitSyncStatus(SyncCoordinator.shared.statusSnapshot())
+      Task { _ = await SyncCoordinator.shared.refreshStatus() }
+    }
+    OnStopObserving("onSyncStatusChange") { self.observedEvents.remove("onSyncStatusChange") }
 
     OnCreate {
       DispatchQueue.main.async {
@@ -242,6 +249,10 @@ public class VescapeCoreModule: Module {
       MaintenanceRunner.shared.onChange = { [weak self] state in self?.emitMaintenanceState(state) }
       MaintenanceRunner.shared.start()
       SyncCoordinator.shared.start()
+      self.syncStatusUnsubscribe?()
+      self.syncStatusUnsubscribe = SyncCoordinator.shared.addListener { [weak self] snapshot in
+        self?.emitSyncStatus(snapshot)
+      }
     }
 
     OnAppEntersForeground {
@@ -250,6 +261,7 @@ public class VescapeCoreModule: Module {
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
       SyncCoordinator.shared.kick()
+      self.emitSyncStatus(SyncCoordinator.shared.statusSnapshot())
       Task { await RiderStatsSender.shared.foreground() }
       self.emitMaintenanceState(MaintenanceRunner.shared.snapshot())
       self.emitRideNotices(RideNotices.shared.current)
@@ -277,6 +289,8 @@ public class VescapeCoreModule: Module {
       self.serviceConfigUnsubscribe = nil
       self.rideNoticesUnsubscribe?()
       self.rideNoticesUnsubscribe = nil
+      self.syncStatusUnsubscribe?()
+      self.syncStatusUnsubscribe = nil
       NavigationController.shared.onChange = nil
       NavigationController.shared.onProgressChange = nil
       self.frontendActive = false
@@ -623,6 +637,26 @@ public class VescapeCoreModule: Module {
     // @parity /modules/vescape-core/src/index.ts `teardownSyncForAccountDeletion`
     AsyncFunction("teardownSyncForAccountDeletion") { () async throws in
       try await SyncCoordinator.shared.teardownForAccountDeletion()
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getSyncStatus`
+    // @parity /modules/vescape-core/src/index.ts `getSyncStatus`
+    AsyncFunction("getSyncStatus") { () async -> [String: Any?] in
+      await SyncCoordinator.shared.refreshStatus().toMap()
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `triggerSync`
+    // @parity /modules/vescape-core/src/index.ts `triggerSync`
+    AsyncFunction("triggerSync") {
+      SyncCoordinator.shared.triggerManualSync()
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncWifiOnly`
+    // @parity /modules/vescape-core/src/index.ts `setSyncWifiOnly`
+    AsyncFunction("setSyncWifiOnly") { (enabled: Bool) async throws -> [String: Any?] in
+      try await SyncCoordinator.shared.setWifiOnly(enabled).toMap()
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `markSyncChoicePrompted`
+    // @parity /modules/vescape-core/src/index.ts `markSyncChoicePrompted`
+    AsyncFunction("markSyncChoicePrompted") { () async throws -> [String: Any?] in
+      try await SyncCoordinator.shared.markChoicePrompted().toMap()
     }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `requestAppleAuthorizationCode`
     // @parity /modules/vescape-core/src/index.ts `requestAppleAuthorizationCode`
@@ -2216,6 +2250,17 @@ public class VescapeCoreModule: Module {
   private func emitRideNotices(_ notices: [RideNotice]) {
     guard shouldEmitToFrontend("onRideNotices") else { return }
     sendEvent("onRideNotices", ["notices": notices.map { $0.toMap() }])
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `emitSyncStatus`
+  /// @parity /modules/vescape-core/src/index.ts `SyncStatusSnapshot`
+  private func emitSyncStatus(_ snapshot: SyncStatusSnapshot) {
+    guard shouldEmitToFrontend("onSyncStatusChange") else { return }
+    let body = snapshot.toMap()
+    onMain { [weak self] in
+      guard let self, self.shouldEmitToFrontend("onSyncStatusChange") else { return }
+      self.sendEvent("onSyncStatusChange", body)
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `shouldEmitToFrontend`

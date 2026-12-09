@@ -2,6 +2,7 @@ import Foundation
 import Network
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncStatusSnapshot`
+/// @parity /modules/vescape-core/src/index.ts `SyncStatusSnapshot`
 struct SyncStatusSnapshot: Equatable, Sendable {
   let activity: SyncActivity
   let pauseReason: SyncPauseReason?
@@ -11,6 +12,7 @@ struct SyncStatusSnapshot: Equatable, Sendable {
   let totalRows: Int
   let lastUploadAtMs: Int64?
   let wifiOnly: Bool
+  let choicePrompted: Bool
   let syncing: Bool
 
   func toMap() -> [String: Any?] {
@@ -23,6 +25,7 @@ struct SyncStatusSnapshot: Equatable, Sendable {
       "totalRows": totalRows,
       "lastUploadAtMs": lastUploadAtMs,
       "wifiOnly": wifiOnly,
+      "choicePrompted": choicePrompted,
       "syncing": syncing,
     ]
   }
@@ -143,6 +146,7 @@ final class SyncCoordinator: @unchecked Sendable {
     totalRows: 0,
     lastUploadAtMs: nil,
     wifiOnly: false,
+    choicePrompted: false,
     syncing: false
   )
   private var listeners: [UUID: (SyncStatusSnapshot) -> Void] = [:]
@@ -274,6 +278,20 @@ final class SyncCoordinator: @unchecked Sendable {
   }
 
   @discardableResult
+  func setWifiOnly(_ enabled: Bool) async throws -> SyncStatusSnapshot {
+    try store.writeSyncWifiOnly(enabled, nowMs: clock())
+    let snapshot = await refreshStatus()
+    kick()
+    return snapshot
+  }
+
+  @discardableResult
+  func markChoicePrompted() async throws -> SyncStatusSnapshot {
+    try store.writeSyncChoicePrompted(true, nowMs: clock())
+    return await refreshStatus()
+  }
+
+  @discardableResult
   func drainOnce() async -> SyncPass {
     await passLock.withLock {
       if storageFailed() || isAccountDeleting() { return .idle }
@@ -281,8 +299,10 @@ final class SyncCoordinator: @unchecked Sendable {
       setEnv(env)
       // intentional-suppression: status summary fallback lets engine.runOnce() handle any real DB error
       let beforeSummary = (try? store.pendingSummary()) ?? SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
+      // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
+      let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
       if !env.credentialReady {
-        _ = publish(summary: beforeSummary, env: env, syncing: false)
+        _ = publish(summary: beforeSummary, env: env, choicePrompted: choicePrompted, syncing: false)
         return .paused(.authentication)
       }
       stateLock.lock()
@@ -292,7 +312,7 @@ final class SyncCoordinator: @unchecked Sendable {
       }
       activeSyncing = true
       stateLock.unlock()
-      _ = publish(summary: beforeSummary, env: env, syncing: true)
+      _ = publish(summary: beforeSummary, env: env, choicePrompted: choicePrompted, syncing: true)
 
       let pass = await engine.runOnce()
 
@@ -316,7 +336,7 @@ final class SyncCoordinator: @unchecked Sendable {
 
       // intentional-suppression: post-pass status summary fallback preserves prior counts if read fails
       let afterSummary = (try? store.pendingSummary()) ?? beforeSummary
-      _ = publish(summary: afterSummary, env: env, syncing: false)
+      _ = publish(summary: afterSummary, env: env, choicePrompted: choicePrompted, syncing: false)
       return pass
     }
   }
@@ -390,10 +410,12 @@ final class SyncCoordinator: @unchecked Sendable {
     setEnv(env)
     // intentional-suppression: status refresh fallback returns empty summary while DB is unavailable
     let summary = (try? store.pendingSummary()) ?? SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
+    // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
+    let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
     stateLock.lock()
     let syncing = activeSyncing
     stateLock.unlock()
-    return publish(summary: summary, env: env, syncing: syncing)
+    return publish(summary: summary, env: env, choicePrompted: choicePrompted, syncing: syncing)
   }
 
   private func runLoop() async {
@@ -496,6 +518,7 @@ final class SyncCoordinator: @unchecked Sendable {
   private func publish(
     summary: SyncPendingSummary,
     env: SyncEnvironment,
+    choicePrompted: Bool,
     syncing: Bool
   ) -> SyncStatusSnapshot {
     let state = SyncState(
@@ -521,6 +544,7 @@ final class SyncCoordinator: @unchecked Sendable {
       totalRows: sessionTotalRows,
       lastUploadAtMs: lastUploadAtMs,
       wifiOnly: env.wifiOnly,
+      choicePrompted: choicePrompted,
       syncing: syncing
     )
     latestSnapshot = snapshot

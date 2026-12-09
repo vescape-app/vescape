@@ -90,7 +90,11 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
       </View>
 
       <View style={[styles.strip, secondarySurface]}>
-        <BackupCell backup={backup} onSignIn={() => go(routes.signIn)} />
+        <BackupCell
+          backup={backup}
+          onSignIn={() => go(routes.signIn)}
+          onOpenSync={() => go(routes.settingsSync)}
+        />
         <View style={[styles.stripDivider, { backgroundColor: neutral.border }]} />
         <StripCell
           icon={availableUpdate ? ArrowFatLinesUpIcon : CheckCircleIcon}
@@ -143,7 +147,15 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
   )
 }
 
-function BackupCell({ backup, onSignIn }: { backup: BackupSlot; onSignIn: () => void }) {
+function BackupCell({
+  backup,
+  onSignIn,
+  onOpenSync,
+}: {
+  backup: BackupSlot
+  onSignIn: () => void
+  onOpenSync: () => void
+}) {
   const accent = theme.settingsIcon.sync
 
   if (backup.kind === 'signedOut') {
@@ -179,8 +191,51 @@ function BackupCell({ backup, onSignIn }: { backup: BackupSlot; onSignIn: () => 
         icon={ArrowsClockwiseIcon}
         accent={accent}
         value="Backed up"
-        label={backup.lastUploadAtMs != null ? fmtTimeAgo(backup.lastUploadAtMs) : DASH}
+        label={backup.lastUploadAtMs != null ? fmtTimeAgo(backup.lastUploadAtMs) : 'Up to date'}
+        onPress={onOpenSync}
         accessibilityLabel="Rides are backed up"
+      />
+    )
+  }
+
+  if (backup.kind === 'waitingForWifi') {
+    return (
+      <StripCell
+        icon={ArrowsClockwiseIcon}
+        accent={accent}
+        value="Wi-Fi only"
+        label={`${fmtCompactCount(backup.pendingRows)} pending`}
+        onPress={onOpenSync}
+        accessibilityLabel={`Waiting for Wi-Fi, ${backup.pendingRows} items pending`}
+      />
+    )
+  }
+
+  if (backup.kind === 'offline') {
+    return (
+      <StripCell
+        icon={ArrowsClockwiseIcon}
+        accent={theme.neutral.textMuted}
+        value="Offline"
+        label={`${fmtCompactCount(backup.pendingRows)} pending`}
+        onPress={onOpenSync}
+        accessibilityLabel={`Offline, ${backup.pendingRows} items pending`}
+      />
+    )
+  }
+
+  if (backup.kind === 'paused') {
+    return (
+      <StripCell
+        icon={ArrowsClockwiseIcon}
+        accent={theme.status.warning.color}
+        value="Paused"
+        label={
+          backup.pendingRows > 0 ? `${fmtCompactCount(backup.pendingRows)} pending` : 'Needs action'
+        }
+        dot={theme.status.warning.color}
+        onPress={onOpenSync}
+        accessibilityLabel="Cloud backup is paused"
       />
     )
   }
@@ -192,7 +247,8 @@ function BackupCell({ backup, onSignIn }: { backup: BackupSlot; onSignIn: () => 
       value={`${fmtCompactCount(backup.current)}/${fmtCompactCount(backup.total)}`}
       valueColor={accent}
       progress={backupProgressFraction(backup) ?? undefined}
-      accessibilityLabel={`Backing up, ${backup.current} of ${backup.total} rows`}
+      onPress={onOpenSync}
+      accessibilityLabel={`Backing up, ${backup.current} of ${backup.total} items`}
     />
   )
 }

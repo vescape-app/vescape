@@ -87,6 +87,7 @@ import expo.modules.vescapecore.riderprofiles.RiderProfileApi
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.DatabaseBackupManager
 import expo.modules.vescapecore.sync.SyncCoordinator
+import expo.modules.vescapecore.sync.SyncStatusSnapshot
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
 import expo.modules.vescapecore.telemetry.RideBatch
@@ -160,6 +161,7 @@ class VescapeCoreModule : Module() {
   private var appStatusUnsub: (() -> Unit)? = null
   private var rideNoticesUnsub: (() -> Unit)? = null
   private var serviceConfigUnsub: (() -> Unit)? = null
+  private var syncStatusUnsub: (() -> Unit)? = null
   private val companionPresence by lazy {
     CompanionPresence(context.applicationContext, activityProvider = { appContext.currentActivity })
   }
@@ -217,6 +219,7 @@ class VescapeCoreModule : Module() {
       "onAccessoryState",
       "onAccessoryReading",
       "onRideNotices",
+      "onSyncStatusChange",
     )
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `AccessoryDiscovery`
@@ -422,6 +425,12 @@ class VescapeCoreModule : Module() {
       emitRideNotices(RideNotices.current)
     }
     OnStopObserving("onRideNotices") { stopObserving("onRideNotices") }
+    OnStartObserving("onSyncStatusChange") {
+      startObserving("onSyncStatusChange")
+      emitSyncStatus(SyncCoordinator.get(context).statusSnapshot())
+      CoroutineScope(Dispatchers.IO).launch { SyncCoordinator.get(context).refreshStatus() }
+    }
+    OnStopObserving("onSyncStatusChange") { stopObserving("onSyncStatusChange") }
 
     OnCreate {
       val storageOutageEvents = StorageOutageEventBridge(
@@ -436,6 +445,7 @@ class VescapeCoreModule : Module() {
       MaintenanceRunner.onChange = ::emitMaintenanceState
       MaintenanceRunner.start(context.applicationContext)
       SyncCoordinator.get(context.applicationContext).start()
+      syncStatusUnsub = SyncCoordinator.get(context.applicationContext).addListener(::emitSyncStatus)
       rideNoticesUnsub = RideNotices.addListener(::emitRideNotices)
       WatchRideNoticePusher.start(context)
     }
@@ -447,6 +457,7 @@ class VescapeCoreModule : Module() {
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
       SyncCoordinator.get(context).kick()
+      emitSyncStatus(SyncCoordinator.get(context).statusSnapshot())
       RiderStatsSender.get(context).foreground()
       emitMaintenanceState(MaintenanceRunner.snapshot())
       emitRideNotices(RideNotices.current)
@@ -478,6 +489,8 @@ class VescapeCoreModule : Module() {
       serviceConfigUnsub = null
       rideNoticesUnsub?.invoke()
       rideNoticesUnsub = null
+      syncStatusUnsub?.invoke()
+      syncStatusUnsub = null
       previewAlertFeedback?.release()
       previewAlertFeedback = null
       stopAlertTest()
@@ -685,6 +698,26 @@ class VescapeCoreModule : Module() {
     // @parity /modules/vescape-core/src/index.ts `teardownSyncForAccountDeletion`
     AsyncFunction("teardownSyncForAccountDeletion") Coroutine { ->
       SyncCoordinator.get(context).teardownForAccountDeletion()
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getSyncStatus`
+    // @parity /modules/vescape-core/src/index.ts `getSyncStatus`
+    AsyncFunction("getSyncStatus") Coroutine { ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).refreshStatus().toMap() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `triggerSync`
+    // @parity /modules/vescape-core/src/index.ts `triggerSync`
+    AsyncFunction("triggerSync") {
+      SyncCoordinator.get(context).triggerManualSync()
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncWifiOnly`
+    // @parity /modules/vescape-core/src/index.ts `setSyncWifiOnly`
+    AsyncFunction("setSyncWifiOnly") Coroutine { enabled: Boolean ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).setWifiOnly(enabled).toMap() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `markSyncChoicePrompted`
+    // @parity /modules/vescape-core/src/index.ts `markSyncChoicePrompted`
+    AsyncFunction("markSyncChoicePrompted") Coroutine { ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).markChoicePrompted().toMap() }
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `requestAppleAuthorizationCode`
     // @platform-diff Sign in with Apple token revocation is iOS-only.
@@ -1925,6 +1958,18 @@ class VescapeCoreModule : Module() {
     if (!shouldEmitToFrontend("onRideNotices")) return
     val body = mapOf("notices" to notices.map { it.toMap() })
     mainHandler.post { if (shouldEmitToFrontend("onRideNotices")) sendEvent("onRideNotices", body) }
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `emitSyncStatus`
+   * @parity /modules/vescape-core/src/index.ts `SyncStatusSnapshot`
+   */
+  private fun emitSyncStatus(snapshot: SyncStatusSnapshot) {
+    if (!shouldEmitToFrontend("onSyncStatusChange")) return
+    val body = snapshot.toMap()
+    mainHandler.post {
+      if (shouldEmitToFrontend("onSyncStatusChange")) sendEvent("onSyncStatusChange", body)
+    }
   }
 
   private fun shouldEmitToFrontend(name: String): Boolean = frontendActive && observedEvents.contains(name)

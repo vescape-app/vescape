@@ -20,6 +20,7 @@ export type SettingsSectionId =
   | 'accessories'
   | 'privacyZones'
   | 'history'
+  | 'sync'
   | 'graphs'
   | 'dev'
   | 'about'
@@ -405,6 +406,21 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
             'Battery smoothing',
             'Median window steadies battery % for display and alerts',
             'soc, percentage, median, sag, filter',
+          ),
+        ],
+      },
+      {
+        id: 'sync',
+        label: 'Sync',
+        hint: 'Cloud backup status and Wi-Fi preference',
+        route: '/settings/sync',
+        keywords: kw('cloud, wifi, upload, rides, sync'),
+        items: [
+          item(
+            'sync-wifi-only',
+            'Back up over Wi-Fi only',
+            'Wait for Wi-Fi before uploading ride history on this phone',
+            'wifi, cellular, mobile data, cloud, sync, upload',
           ),
         ],
       },

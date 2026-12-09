@@ -126,6 +126,44 @@ internal class SyncStore(
     }
 
   @WorkerThread
+  suspend fun writeSyncWifiOnly(enabled: Boolean, nowMs: Long) {
+    databaseProvider().useWriterConnection { writer ->
+      writer.immediateTransaction {
+        usePrepared(
+          "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncWifiOnly', ?, ?)",
+        ) { stmt ->
+          stmt.bindText(1, if (enabled) "true" else "false")
+          stmt.bindLong(2, nowMs)
+          stmt.step()
+        }
+      }
+    }
+  }
+
+  @WorkerThread
+  suspend fun readSyncChoicePrompted(): Boolean =
+    databaseProvider().useReaderConnection { reader ->
+      reader.usePrepared("SELECT value_json FROM app_settings WHERE key = 'syncChoicePrompted'") { stmt ->
+        if (!stmt.step()) false else stmt.getText(0).trim() == "true"
+      }
+    }
+
+  @WorkerThread
+  suspend fun writeSyncChoicePrompted(prompted: Boolean, nowMs: Long) {
+    databaseProvider().useWriterConnection { writer ->
+      writer.immediateTransaction {
+        usePrepared(
+          "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncChoicePrompted', ?, ?)",
+        ) { stmt ->
+          stmt.bindText(1, if (prompted) "true" else "false")
+          stmt.bindLong(2, nowMs)
+          stmt.step()
+        }
+      }
+    }
+  }
+
+  @WorkerThread
   suspend fun readCursor(table: SyncTable): Long =
     databaseProvider().useReaderConnection { reader ->
       readCursors(reader)[table] ?: 0L

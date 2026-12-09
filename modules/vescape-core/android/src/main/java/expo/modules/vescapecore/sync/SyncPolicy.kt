@@ -4,6 +4,7 @@ import org.json.JSONObject
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncPauseReason`
+ * @parity /modules/vescape-core/src/index.ts `SyncPauseReason`
  */
 enum class SyncPauseReason(val slug: String) {
   AUTHENTICATION("authentication"),
@@ -13,6 +14,7 @@ enum class SyncPauseReason(val slug: String) {
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncActivity`
+ * @parity /modules/vescape-core/src/index.ts `SyncActivity`
  */
 enum class SyncActivity(val slug: String) {
   SIGNED_OUT("signedOut"),

@@ -2382,6 +2382,36 @@ export interface DeviceCredentialStatus {
   expiresAt: string | null
 }
 
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncActivity`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncActivity`
+ */
+export type SyncActivity =
+  'signedOut' | 'upToDate' | 'syncing' | 'waitingForWifi' | 'offline' | 'paused'
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncPauseReason`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncPauseReason`
+ */
+export type SyncPauseReason = 'authentication' | 'protocol' | 'rowTooLarge'
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncStatusSnapshot`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncStatusSnapshot`
+ */
+export interface SyncStatusSnapshot {
+  activity: SyncActivity
+  pauseReason: SyncPauseReason | null
+  pendingRows: number
+  pendingBytes: number
+  uploadedRows: number
+  totalRows: number
+  lastUploadAtMs: number | null
+  wifiOnly: boolean
+  choicePrompted: boolean
+  syncing: boolean
+}
+
 export type CriticalRideNotificationPermissionStatus =
   'not-determined' | 'denied' | 'authorized' | 'provisional' | 'ephemeral' | 'unknown'
 
@@ -2422,6 +2452,7 @@ type VescapeCoreEvents = {
   onRouteProgress: (event: RouteProgressEvent) => void
   onWeather: (event: WeatherEvent) => void
   onRideNotices: (event: RideNoticesEvent) => void
+  onSyncStatusChange: (event: SyncStatusSnapshot) => void
   onAccessoryDevice: (event: AccessoryDeviceEvent) => void
   onAccessoryScanError: (event: AccessoryScanErrorEvent) => void
   onAccessoryState: (event: AccessoryStateEvent) => void
@@ -2564,6 +2595,10 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   revokeDeviceCredential(): Promise<void>
   clearDeviceCredential(): void
   teardownSyncForAccountDeletion(): Promise<void>
+  getSyncStatus(): Promise<SyncStatusSnapshot>
+  triggerSync(): Promise<void>
+  setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
+  markSyncChoicePrompted(): Promise<SyncStatusSnapshot>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
   getRemoteTiltState(): Promise<RemoteTiltState | null>
@@ -3213,6 +3248,38 @@ export function clearDeviceCredential(): void {
  */
 export async function teardownSyncForAccountDeletion(): Promise<void> {
   return native.teardownSyncForAccountDeletion()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getSyncStatus`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getSyncStatus`
+ */
+export async function getSyncStatus(): Promise<SyncStatusSnapshot> {
+  return native.getSyncStatus()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `triggerSync`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `triggerSync`
+ */
+export async function triggerSync(): Promise<void> {
+  return native.triggerSync()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncWifiOnly`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncWifiOnly`
+ */
+export async function setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return native.setSyncWifiOnly(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `markSyncChoicePrompted`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `markSyncChoicePrompted`
+ */
+export async function markSyncChoicePrompted(): Promise<SyncStatusSnapshot> {
+  return native.markSyncChoicePrompted()
 }
 
 /**
@@ -4299,6 +4366,10 @@ export function addMaintenanceStateListener(
   cb: (event: MaintenanceState) => void,
 ): EventSubscription {
   return emitter.addListener('onMaintenanceState', cb)
+}
+
+export function addSyncStatusListener(cb: (event: SyncStatusSnapshot) => void): EventSubscription {
+  return emitter.addListener('onSyncStatusChange', cb)
 }
 
 export function addBoardProbeProgressListener(

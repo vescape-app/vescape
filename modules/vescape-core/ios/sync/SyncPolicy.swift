@@ -1,6 +1,7 @@
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncPauseReason`
+/// @parity /modules/vescape-core/src/index.ts `SyncPauseReason`
 enum SyncPauseReason: String, Equatable, Sendable {
   case authentication
   case `protocol`
@@ -8,6 +9,7 @@ enum SyncPauseReason: String, Equatable, Sendable {
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncActivity`
+/// @parity /modules/vescape-core/src/index.ts `SyncActivity`
 enum SyncActivity: String, Equatable, Sendable {
   case signedOut
   case upToDate

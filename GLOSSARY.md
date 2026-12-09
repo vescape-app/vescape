@@ -487,6 +487,26 @@ A Vescape Account with a unique nick and optional nationality. The newest phone 
 An optional online identity that never gates the app's local, offline-first capabilities or ownership of local data.
 _Avoid_: Rider profile, User, Profile
 
+**Device Token**:
+A server-issued, phone-local bearer credential provisioned from a signed-in **Vescape Account** and stored in native secure storage (Android Keystore / iOS Keychain). Native online work — including cloud backup, **Public Ride**, and **Rider Month Stats** — authenticates with the Device Token directly without going through JS or Clerk on every request.
+_Avoid_: Session token, Clerk JWT, API key
+
+**Sync Batch**:
+One byte-budgeted JSON payload posted by native backup to `POST /api/sync`, carrying ordered pending rows across synced tables and **Sync Actions** in dependency order.
+_Avoid_: Backup payload, sync chunk, upload packet
+
+**Sync Cursor**:
+One table's durable high-water mark in `sync_cursors` (`uploaded_seq`), tracking the highest local `sync_seq` (or monotonic row id) confirmed accepted by the server. Advances only after a `200` response and only if no database replacement intervened.
+_Avoid_: Sync timestamp, last sync time, watermark clock
+
+**Sync Action**:
+An append-only row in `sync_actions` recorded inside the same transaction as an explicit Rider deletion (for a single entity or a Favorite-trimmed telemetry time range) so cloud backup propagates intentional deletes without propagating local retention sweeps.
+_Avoid_: Tombstone (reserved for **Board Tombstone**), delete event, soft delete
+
+**Sync Binding**:
+The single-row record in `sync_binding` tying local **Sync Cursors** and **Sync Actions** to one `(account_id, server_base_url)` pair. Switching Accounts, deleting the Account, or restoring a database resets the binding and cursors so another Account's backup is never mixed with stale progress.
+_Avoid_: Sync account, backup link, cloud session
+
 **Rider Month Stats**:
 A Rider's locally computed Ride History aggregates for one phone-local calendar month, shared with the server while signed in and shown on the Rider's profile alongside totals. Contains distance, ride count, ride time, speed records and averages, longest ride, and battery energy totals; no tracks or local ride identifiers.
 
@@ -628,6 +648,8 @@ _Avoid_: Hazard signal, warning, POI, map point
 - A **Public Ride** is an **Online Capability**; a **Board Session**, **Ride Recording**, **Ride History**, and tuning are not.
 - A **Diagnostic Event** may describe failures around a **Board**, **Live State**, **Telemetry Sample**, **Ride Recording**, or **Tune Profile** workflow.
 - A **Vescape Account** is independent of a **Rider** and may enable optional online services such as backup, sync, or paid entitlements, but is not required to use local Boards, Ride Recording, Ride History, or tuning.
+- A **Device Token** belongs to one phone installation and one **Vescape Account**; revoking or clearing it stops native sync without deleting local data.
+- Each synced table has at most one **Sync Cursor**; cursors and **Sync Actions** belong to the active **Sync Binding** and reset together when the binding changes or the database is replaced.
 - Deleting a **Vescape Account** permanently removes server-owned account data — including Clerk identity, **Rider Profile** (freeing the nick), Friends, **Rider Month Stats**, cloud backups, stored **Public Rides**, **Crew Ride** participation (recomputing affected Crew Rides for surviving riders), and authored **Map Points** and **Map Point Reactions** — while leaving phone-owned local data untouched.
 - A **Rider Presence** belongs to one **Rider** during a **Public Ride**, derives location from a **GPS Fix** and optional speed, **Battery SoC Estimate** and temperatures from a live **Board Session**, and is not produced while the Rider is inside a **Privacy Zone**.
 

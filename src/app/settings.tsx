@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useNavigation, type Href } from 'expo-router'
 import Constants from 'expo-constants'
 import {
+  ArrowsClockwiseIcon,
   BluetoothConnectedIcon,
   BracketsCurlyIcon,
   CodeIcon,
@@ -69,6 +70,7 @@ const SECTION_VISUALS: Record<SettingsSectionId, { icon: Icon; color: ThemeColor
   accessories: { icon: AccessoryIcon, color: theme.palette.teal.color },
   privacyZones: { icon: HouseIcon, color: theme.settingsIcon.privacyZones },
   history: { icon: ClockCounterClockwiseIcon, color: theme.settingsIcon.filters },
+  sync: { icon: ArrowsClockwiseIcon, color: theme.settingsIcon.sync },
   graphs: { icon: ChartLineUpIcon, color: theme.settingsIcon.graphs },
   dev: { icon: CodeIcon, color: theme.settingsIcon.dev },
   about: { icon: InfoIcon, color: theme.settingsIcon.about },
