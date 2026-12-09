@@ -55,6 +55,7 @@ jobs:
         -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/maven-central-mirror
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
