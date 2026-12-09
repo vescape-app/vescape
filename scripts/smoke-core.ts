@@ -22,6 +22,7 @@ interface LiveBoardState {
   connectedBoardId: string | null
   linkIntegrity: string | null
   connectionSeq: number
+  lastTelemetryAt: number | null
 }
 
 interface LiveState {
@@ -143,6 +144,44 @@ async function waitForPhase(
     last = (await getLiveState(inspector)).board
   }
   return last
+}
+
+const TELEMETRY_FLOW_ADVANCES = 4
+const TELEMETRY_FLOW_SPAN_MS = 3_000
+const TELEMETRY_FLOW_MAX_GAP_MS = 2_000
+
+async function waitForTelemetryFlow(
+  inspector: MetroInspector,
+  boardId: string,
+  timeoutMs = 60_000,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  let previous: number | null = null
+  let advances: number[] = []
+  const samples: string[] = []
+  while (Date.now() < deadline) {
+    const { board } = await getLiveState(inspector)
+    const own = board.connectedBoardId === boardId
+    samples.push(`${board.phase}/${own ? 'own' : board.connectedBoardId}/${board.lastTelemetryAt}`)
+    const at = own ? board.lastTelemetryAt : null
+    const now = Date.now()
+    if (at != null && previous != null && at > previous) {
+      const last = advances.at(-1)
+      advances = last != null && now - last > TELEMETRY_FLOW_MAX_GAP_MS ? [now] : [...advances, now]
+    } else if (advances.length > 0 && now - advances.at(-1)! > TELEMETRY_FLOW_MAX_GAP_MS) {
+      advances = []
+    }
+    if (
+      advances.length >= TELEMETRY_FLOW_ADVANCES &&
+      advances.at(-1)! - advances[0]! >= TELEMETRY_FLOW_SPAN_MS
+    )
+      return
+    previous = at
+    await Bun.sleep(250)
+  }
+  throw new Error(
+    `No steady telemetry from ${boardId} within ${timeoutMs} ms; last samples ${samples.slice(-12).join(' ')}`,
+  )
 }
 
 async function linkBoard(
@@ -290,7 +329,7 @@ async function failureDiagnostics(ctx: SmokeContext, sinceMs: number): Promise<s
         phase: live?.board?.phase,
         board: live?.board?.connectedBoardId,
         error: live?.board?.error,
-        packetAgeMs: live?.telemetry?.lastPacketAt ? Date.now() - live.telemetry.lastPacketAt : null,
+        telemetryAgeMs: live?.board?.lastTelemetryAt ? Date.now() - live.board.lastTelemetryAt : null,
       });
     `,
       5_000,
@@ -318,6 +357,7 @@ async function ensureConnected(
     board.phase === 'connected' && board.connectedBoardId === boardId,
     `Expected connected to ${boardId}, got phase=${board.phase} board=${board.connectedBoardId} error=${board.error}`,
   )
+  await waitForTelemetryFlow(inspector, boardId)
   return board
 }
 
@@ -489,21 +529,6 @@ const CASES: SmokeCase[] = [
     description: 'Recover to connected after silent 100% packet drop (#744)',
     async run(ctx) {
       await ensureConnected(ctx.inspector, ctx.boardAId)
-      const settleDeadline = Date.now() + 8_000
-      let prevPacketAt = 0
-      let freshTicks = 0
-      while (Date.now() < settleDeadline) {
-        const packetAt = await ctx.inspector.eval<number>(`
-          const live = await globalThis.expo.modules.VescapeCore.getLiveState();
-          return live?.telemetry?.lastPacketAt ?? 0;
-        `)
-        if (packetAt > prevPacketAt && prevPacketAt > 0) {
-          freshTicks += 1
-          if (freshTicks >= 3) break
-        }
-        if (packetAt > 0) prevPacketAt = packetAt
-        await Bun.sleep(400)
-      }
       applyControl({ type: 'faults', faults: { dropPercent: 100 } }, ctx.boardA)
       try {
         const dropped = await waitForPhase(
