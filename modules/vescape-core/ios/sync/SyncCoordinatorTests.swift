@@ -81,7 +81,10 @@ final class SyncCoordinatorTests: XCTestCase {
           wifiOnly: wifiOnly,
           onWifi: self.env.onWifi,
           credentialReady: self.env.credentialReady,
-          onlineBlocked: self.env.onlineBlocked
+          onlineBlocked: self.env.onlineBlocked,
+          choicePrompted: self.env.choicePrompted,
+          accountId: self.env.accountId,
+          serverBaseUrl: self.env.serverBaseUrl
         )
       },
       clock: { [unowned self] in self.nowMs },
@@ -532,7 +535,10 @@ final class SyncCoordinatorTests: XCTestCase {
     let initial = await coord.refreshStatus()
     XCTAssertFalse(initial.wifiOnly)
     XCTAssertFalse(initial.choicePrompted)
-    XCTAssertEqual(initial.activity, .syncing)
+    XCTAssertEqual(initial.activity, .waitingForWifi)
+    let gatedPass = await coord.drainOnce()
+    guard case .waiting = gatedPass else { return XCTFail("Expected waiting before choice prompted") }
+    XCTAssertTrue(server.receivedBatches.isEmpty)
 
     let wifiSnap = try await coord.setWifiOnly(true)
     XCTAssertTrue(wifiSnap.wifiOnly)
@@ -550,5 +556,107 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertFalse(try store.readSyncWifiOnly())
     XCTAssertEqual(cellularSnap.activity, .syncing)
     XCTAssertEqual(try store.pendingCount(), 1)
+    let sent = await coord.drainOnce()
+    XCTAssertEqual(sent, .sent(rowCount: 1, morePending: false))
+    XCTAssertEqual(server.receivedBatches.count, 1)
+  }
+
+  func testPopulatesSyncBindingOnUpgradedOrRestoredSignedInInstallAndResetsOnAccountSwitch() async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+      try db.execute(sql: "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('favorite', NULL, 'fav-1', NULL, NULL, NULL, 1100)")
+    }
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: true,
+      onlineBlocked: false,
+      accountId: "acc-1",
+      serverBaseUrl: "https://api.vescape.app/"
+    )
+
+    let coord = coordinator()
+    XCTAssertNil(try store.readBinding())
+    let first = await coord.drainOnce()
+    XCTAssertEqual(first, .sent(rowCount: 2, morePending: false))
+    XCTAssertEqual(try store.readBinding(), SyncBinding(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app", boundAt: nowMs))
+    XCTAssertGreaterThan(try store.readCursor(.boards), 0)
+
+    try await queue.write { db in
+      try db.execute(sql: "DELETE FROM sync_binding")
+    }
+    await coord.onDatabaseReplaced()
+    XCTAssertEqual(try store.readBinding(), SyncBinding(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app", boundAt: nowMs))
+
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: true,
+      onlineBlocked: false,
+      accountId: "acc-2",
+      serverBaseUrl: "https://api.vescape.app"
+    )
+    let switched = await coord.drainOnce()
+    XCTAssertEqual(switched, .sent(rowCount: 1, morePending: false))
+    XCTAssertEqual(try store.readBinding()?.accountId, "acc-2")
+    let lastBatch = try XCTUnwrap(server.receivedBatches.last)
+    XCTAssertEqual((lastBatch["boards"] as? [Any])?.count, 1)
+    XCTAssertNil(lastBatch["deleteActions"])
+  }
+
+  func testBoardConfigSchemasSyncSeqAvoidsIdleFlashClearsPauseAndCapsRetryAfter() async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO board_config_schemas (schema_hash, raw_xml, created_at) VALUES ('hash-1', '<a/>', 100)")
+    }
+    let coord = coordinator()
+    let first = await coord.drainOnce()
+    XCTAssertEqual(first, .sent(rowCount: 1, morePending: false))
+    let firstCursor = try store.readCursor(.boardConfigSchemas)
+    XCTAssertGreaterThan(firstCursor, 0)
+
+    try await queue.write { db in
+      try db.execute(sql: "DELETE FROM board_config_schemas WHERE schema_hash = 'hash-1'")
+      try db.execute(sql: "INSERT INTO board_config_schemas (schema_hash, raw_xml, created_at) VALUES ('hash-2', '<b/>', 200)")
+    }
+    XCTAssertEqual(try store.pendingCount(), 1)
+    let second = await coord.drainOnce()
+    XCTAssertEqual(second, .sent(rowCount: 1, morePending: false))
+    XCTAssertGreaterThan(try store.readCursor(.boardConfigSchemas), firstCursor)
+
+    var idleSnapshots: [SyncStatusSnapshot] = []
+    let unsub = coord.addListener { idleSnapshots.append($0) }
+    let idlePass = await coord.drainOnce()
+    unsub()
+    guard case .waiting = idlePass else { return XCTFail("Expected waiting on idle") }
+    XCTAssertFalse(idleSnapshots.contains { $0.syncing })
+
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    server.handler = { _ in .unauthorized(finalAfterDeletion: false) }
+    let paused = await coord.drainOnce()
+    XCTAssertEqual(paused, .paused(.authentication))
+    XCTAssertEqual(coord.statusSnapshot().pauseReason, .authentication)
+
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: false,
+      onlineBlocked: false
+    )
+    await coord.onCredentialCleared()
+    XCTAssertEqual(coord.statusSnapshot().activity, .signedOut)
+    XCTAssertNil(coord.statusSnapshot().pauseReason)
+
+    XCTAssertEqual(
+      SyncPolicy.retryAfterMs(["Retry-After": "999999999999999999"]),
+      SyncPolicy.maxRetryAfterMs
+    )
   }
 }

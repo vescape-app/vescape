@@ -498,11 +498,17 @@
           "notNull": true,
           "primaryKey": 1,
           "type": "TEXT"
+        },
+        "sync_seq": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": [],
       "indexes": {},
-      "triggers": []
+      "triggers": ["sync_seq_insert_board_config_schemas"]
     },
     "board_config_values": {
       "columns": {

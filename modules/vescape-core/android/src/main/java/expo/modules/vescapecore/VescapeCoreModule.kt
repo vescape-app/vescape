@@ -440,7 +440,6 @@ class VescapeCoreModule : Module() {
       RecordingStorageFailure.observeOutage(storageOutageEvents::onOutage)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
-      SyncCoordinator.get(context).kick()
       RiderStatsSender.get(context).foreground()
       MaintenanceRunner.onChange = ::emitMaintenanceState
       MaintenanceRunner.start(context.applicationContext)
@@ -706,8 +705,8 @@ class VescapeCoreModule : Module() {
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `triggerSync`
     // @parity /modules/vescape-core/src/index.ts `triggerSync`
-    AsyncFunction("triggerSync") {
-      SyncCoordinator.get(context).triggerManualSync()
+    AsyncFunction("triggerSync") Coroutine { ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).triggerManualSync() }
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncWifiOnly`
     // @parity /modules/vescape-core/src/index.ts `setSyncWifiOnly`

@@ -523,7 +523,10 @@ class SyncCoordinatorTest {
       val initial = coord.refreshStatus()
       assertFalse(initial.wifiOnly)
       assertFalse(initial.choicePrompted)
-      assertEquals(SyncActivity.SYNCING, initial.activity)
+      assertEquals(SyncActivity.WAITING_FOR_WIFI, initial.activity)
+      val gatedPass = coord.drainOnce()
+      assertTrue(gatedPass is SyncPass.Waiting)
+      assertTrue(server.receivedBatches.isEmpty())
 
       val wifiSnap = coord.setWifiOnly(true)
       assertTrue(wifiSnap.wifiOnly)
@@ -541,8 +544,83 @@ class SyncCoordinatorTest {
       assertFalse(store.readSyncWifiOnly())
       assertEquals(SyncActivity.SYNCING, cellularSnap.activity)
       assertEquals(1, store.pendingCount())
+      assertTrue(coord.drainOnce() is SyncPass.Sent)
+      assertEquals(1, server.receivedBatches.size)
     } finally {
       unsub()
     }
+  }
+
+  @Test
+  fun `populates sync_binding on upgraded or restored signed-in install and resets on account switch`() = runBlocking {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+      w.execSQL("INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('favorite', NULL, 'fav-1', NULL, NULL, NULL, 1100)")
+    }
+    env = env.copy(accountId = "acc-1", serverBaseUrl = "https://api.vescape.app/")
+
+    val coord = coordinator()
+    assertNull(store.readBinding())
+    assertTrue(coord.drainOnce() is SyncPass.Sent)
+    assertEquals(SyncBinding("acc-1", "https://api.vescape.app", nowMs), store.readBinding())
+    assertTrue(store.readCursor(SyncTable.BOARDS) > 0L)
+
+    db.useWriterConnection { w ->
+      w.execSQL("DELETE FROM sync_binding")
+    }
+    coord.onDatabaseReplaced()
+    assertEquals(SyncBinding("acc-1", "https://api.vescape.app", nowMs), store.readBinding())
+
+    env = env.copy(accountId = "acc-2", serverBaseUrl = "https://api.vescape.app")
+    assertTrue(coord.drainOnce() is SyncPass.Sent)
+    assertEquals("acc-2", store.readBinding()?.accountId)
+    val lastBatch = server.receivedBatches.last()
+    assertEquals(1, lastBatch.getJSONArray("boards").length())
+    assertFalse(lastBatch.has("deleteActions"))
+  }
+
+  @Test
+  fun `board_config_schemas uses monotonic sync_seq across deletes, avoids idle syncing flash, clears pause on sign-out, and caps Retry-After`() = runBlocking {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO board_config_schemas (schema_hash, raw_xml, created_at) VALUES ('hash-1', '<a/>', 100)")
+    }
+    val coord = coordinator()
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    val firstCursor = store.readCursor(SyncTable.BOARD_CONFIG_SCHEMAS)
+    assertTrue(firstCursor > 0L)
+
+    db.useWriterConnection { w ->
+      w.execSQL("DELETE FROM board_config_schemas WHERE schema_hash = 'hash-1'")
+      w.execSQL("INSERT INTO board_config_schemas (schema_hash, raw_xml, created_at) VALUES ('hash-2', '<b/>', 200)")
+    }
+    assertEquals(1, store.pendingCount())
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    assertTrue(store.readCursor(SyncTable.BOARD_CONFIG_SCHEMAS) > firstCursor)
+
+    val idleSnapshots = mutableListOf<SyncStatusSnapshot>()
+    val unsub = coord.addListener { idleSnapshots.add(it) }
+    try {
+      assertTrue(coord.drainOnce() is SyncPass.Waiting)
+      assertTrue(idleSnapshots.none { it.syncing })
+    } finally {
+      unsub()
+    }
+
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    server.handler = { SyncResponse.Unauthorized(finalAfterDeletion = false) }
+    assertEquals(SyncPass.Paused(SyncPauseReason.AUTHENTICATION), coord.drainOnce())
+    assertEquals(SyncPauseReason.AUTHENTICATION, coord.statusSnapshot().pauseReason)
+
+    env = env.copy(credentialReady = false)
+    coord.onCredentialCleared()
+    assertEquals(SyncActivity.SIGNED_OUT, coord.statusSnapshot().activity)
+    assertNull(coord.statusSnapshot().pauseReason)
+
+    assertEquals(
+      SyncPolicy.MAX_RETRY_AFTER_MS,
+      SyncPolicy.retryAfterMs(mapOf("Retry-After" to "999999999999999999")),
+    )
   }
 }

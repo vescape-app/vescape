@@ -61,6 +61,7 @@ data class SyncState(
   val pause: SyncPauseReason?,
   val retryAtMs: Long,
   val syncing: Boolean = false,
+  val choicePrompted: Boolean = true,
 )
 
 /**
@@ -71,6 +72,7 @@ object SyncPolicy {
   const val IDLE_INTERVAL_MS = 5 * 60_000L
   const val BACKOFF_START_MS = 30_000L
   const val BACKOFF_MAX_MS = 15 * 60_000L
+  const val MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1_000L
 
   fun decide(state: SyncState): SyncDecision {
     state.pause?.let { return SyncDecision.Paused(it) }
@@ -79,7 +81,7 @@ object SyncPolicy {
     val interval = if (state.ridingSamples) RIDE_INTERVAL_MS else IDLE_INTERVAL_MS
     if (state.pendingRows <= 0) return SyncDecision.Wait(state.nowMs + interval)
     if (!state.online || state.onlineBlocked) return SyncDecision.Wait(state.nowMs + interval)
-    if (state.wifiOnly && !state.onWifi) return SyncDecision.Wait(state.nowMs + interval)
+    if ((state.wifiOnly || !state.choicePrompted) && !state.onWifi) return SyncDecision.Wait(state.nowMs + interval)
     if (state.retryAtMs > state.nowMs) return SyncDecision.Wait(state.retryAtMs)
     return SyncDecision.SendNow
   }
@@ -90,7 +92,7 @@ object SyncPolicy {
     if (state.syncing) return SyncActivity.SYNCING
     if (state.pendingRows <= 0) return SyncActivity.UP_TO_DATE
     if (!state.online || state.onlineBlocked) return SyncActivity.OFFLINE
-    if (state.wifiOnly && !state.onWifi) return SyncActivity.WAITING_FOR_WIFI
+    if ((state.wifiOnly || !state.choicePrompted) && !state.onWifi) return SyncActivity.WAITING_FOR_WIFI
     return SyncActivity.SYNCING
   }
 
@@ -117,7 +119,7 @@ object SyncPolicy {
     val raw = headers["retry-after"]
       ?: headers.entries.firstOrNull { it.key.equals("retry-after", ignoreCase = true) }?.value
     val seconds = raw?.trim()?.toLongOrNull() ?: return BACKOFF_START_MS
-    return maxOf(seconds, 0L) * 1_000L
+    return seconds.coerceIn(0L, MAX_RETRY_AFTER_MS / 1_000L) * 1_000L
   }
 
   private fun errorSlug(body: String): String = try {

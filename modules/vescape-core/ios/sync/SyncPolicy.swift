@@ -49,6 +49,7 @@ struct SyncState: Equatable {
   let pause: SyncPauseReason?
   let retryAtMs: Int64
   let syncing: Bool
+  let choicePrompted: Bool
 
   init(
     nowMs: Int64,
@@ -61,7 +62,8 @@ struct SyncState: Equatable {
     onlineBlocked: Bool,
     pause: SyncPauseReason?,
     retryAtMs: Int64,
-    syncing: Bool = false
+    syncing: Bool = false,
+    choicePrompted: Bool = true
   ) {
     self.nowMs = nowMs
     self.pendingRows = pendingRows
@@ -74,6 +76,7 @@ struct SyncState: Equatable {
     self.pause = pause
     self.retryAtMs = retryAtMs
     self.syncing = syncing
+    self.choicePrompted = choicePrompted
   }
 }
 
@@ -83,6 +86,7 @@ enum SyncPolicy {
   static let idleIntervalMs: Int64 = 5 * 60_000
   static let backoffStartMs: Int64 = 30_000
   static let backoffMaxMs: Int64 = 15 * 60_000
+  static let maxRetryAfterMs: Int64 = 24 * 60 * 60 * 1_000
 
   static func decide(_ state: SyncState) -> SyncDecision {
     if let pause = state.pause { return .paused(pause) }
@@ -91,7 +95,7 @@ enum SyncPolicy {
     let interval = state.ridingSamples ? rideIntervalMs : idleIntervalMs
     if state.pendingRows <= 0 { return .wait(atMs: state.nowMs + interval) }
     if !state.online || state.onlineBlocked { return .wait(atMs: state.nowMs + interval) }
-    if state.wifiOnly && !state.onWifi { return .wait(atMs: state.nowMs + interval) }
+    if (state.wifiOnly || !state.choicePrompted) && !state.onWifi { return .wait(atMs: state.nowMs + interval) }
     if state.retryAtMs > state.nowMs { return .wait(atMs: state.retryAtMs) }
     return .sendNow
   }
@@ -102,7 +106,7 @@ enum SyncPolicy {
     if state.syncing { return .syncing }
     if state.pendingRows <= 0 { return .upToDate }
     if !state.online || state.onlineBlocked { return .offline }
-    if state.wifiOnly && !state.onWifi { return .waitingForWifi }
+    if (state.wifiOnly || !state.choicePrompted) && !state.onWifi { return .waitingForWifi }
     return .syncing
   }
 
@@ -132,7 +136,8 @@ enum SyncPolicy {
     guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
           let seconds = Int64(trimmed)
     else { return backoffStartMs }
-    return max(seconds, 0) * 1_000
+    let clampedSeconds = min(max(seconds, 0), maxRetryAfterMs / 1_000)
+    return clampedSeconds * 1_000
   }
 
   private static func errorSlug(_ body: String) -> String {

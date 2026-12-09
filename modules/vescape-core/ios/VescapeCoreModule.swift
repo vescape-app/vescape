@@ -645,8 +645,8 @@ public class VescapeCoreModule: Module {
     }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `triggerSync`
     // @parity /modules/vescape-core/src/index.ts `triggerSync`
-    AsyncFunction("triggerSync") {
-      SyncCoordinator.shared.triggerManualSync()
+    AsyncFunction("triggerSync") { () async in
+      await SyncCoordinator.shared.triggerManualSync()
     }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncWifiOnly`
     // @parity /modules/vescape-core/src/index.ts `setSyncWifiOnly`
@@ -1182,16 +1182,16 @@ public class VescapeCoreModule: Module {
         self.coordinator.stopBoard()
         self.coordinator.stopLocationUpdates()
       }
-      DispatchQueue.global(qos: .userInitiated).async {
+      Task.detached(priority: .userInitiated) {
         do {
-          defer {
-            MaintenanceRunner.shared.onDatabaseReplaced()
-            Task { await SyncCoordinator.shared.onDatabaseReplaced() }
-          }
           try DatabaseBackupManager.restoreBackup(uriString: uri)
+          MaintenanceRunner.shared.onDatabaseReplaced()
+          await SyncCoordinator.shared.onDatabaseReplaced()
           onMain { self.coordinator.pushWatchLastBattery() }
           promise.resolve(nil)
         } catch {
+          MaintenanceRunner.shared.onDatabaseReplaced()
+          await SyncCoordinator.shared.onDatabaseReplaced()
           promise.reject("ERR_RESTORE_DATABASE", error.localizedDescription)
         }
       }

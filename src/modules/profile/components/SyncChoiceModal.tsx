@@ -80,11 +80,10 @@ export function SyncChoiceModal() {
   const status = useSyncStatusStore((s) => s.status)
   const setStatus = useSyncStatusStore((s) => s.setStatus)
   const [busyChoice, setBusyChoice] = useState<'any' | 'wifi' | null>(null)
-  const [dismissed, setDismissed] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const signedIn = Boolean(isSignedIn) || deviceReady
-  const visible = !e2eDeviceAccount && !dismissed && shouldPromptSyncChoice(signedIn, status)
+  const visible = !e2eDeviceAccount && shouldPromptSyncChoice(signedIn, status)
 
   const choose = async (wifiOnly: boolean) => {
     if (busyChoice !== null) return
@@ -94,7 +93,6 @@ export function SyncChoiceModal() {
       await setSyncWifiOnly(wifiOnly)
       const updated = await markSyncChoicePrompted()
       setStatus(updated)
-      setDismissed(true)
       await triggerSync()
     } catch {
       setError('Could not save your backup choice. Please try again.')

@@ -76,7 +76,7 @@ final class SyncNetworkState: @unchecked Sendable {
       self.online = nextOnline
       self.onWifi = nextWifi
       self.lock.unlock()
-      if changed && nextOnline { onChange() }
+      if changed { onChange() }
     }
     next.start(queue: DispatchQueue(label: "app.vescape.sync-network"))
   }
@@ -126,6 +126,8 @@ final class SyncCoordinator: @unchecked Sendable {
   private var kickContinuation: CheckedContinuation<Void, Never>?
   private var pendingKick = false
   private var lastUploadAtMs: Int64?
+  private var mirroredPause: SyncPauseReason?
+  private var mirroredRetryAtMs: Int64 = 0
   private var activeSyncing = false
   private var sessionUploadedRows = 0
   private var sessionTotalRows = 0
@@ -135,7 +137,8 @@ final class SyncCoordinator: @unchecked Sendable {
     wifiOnly: false,
     onWifi: false,
     credentialReady: false,
-    onlineBlocked: false
+    onlineBlocked: false,
+    choicePrompted: false
   )
   private var latestSnapshot = SyncStatusSnapshot(
     activity: .signedOut,
@@ -269,10 +272,13 @@ final class SyncCoordinator: @unchecked Sendable {
     kick()
   }
 
-  func triggerManualSync() {
-    engine.clearBackoff()
-    if engine.currentPause() != .authentication {
-      engine.resume()
+  func triggerManualSync() async {
+    await passLock.withLock {
+      engine.clearBackoff()
+      if engine.currentPause() != .authentication {
+        engine.resume()
+      }
+      syncMirroredEngineState()
     }
     kick()
   }
@@ -288,23 +294,79 @@ final class SyncCoordinator: @unchecked Sendable {
   @discardableResult
   func markChoicePrompted() async throws -> SyncStatusSnapshot {
     try store.writeSyncChoicePrompted(true, nowMs: clock())
-    return await refreshStatus()
+    let snapshot = await refreshStatus()
+    kick()
+    return snapshot
   }
 
   @discardableResult
   func drainOnce() async -> SyncPass {
     await passLock.withLock {
-      if storageFailed() || isAccountDeleting() { return .idle }
-      let env = await environmentProvider()
-      setEnv(env)
-      // intentional-suppression: status summary fallback lets engine.runOnce() handle any real DB error
-      let beforeSummary = (try? store.pendingSummary()) ?? SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
+      if storageFailed() || isAccountDeleting() || Task.isCancelled { return .idle }
       // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
       let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
+      let rawEnv = await environmentProvider()
+      if Task.isCancelled { return .idle }
+      let env = SyncEnvironment(
+        ridingSamples: rawEnv.ridingSamples,
+        online: rawEnv.online,
+        wifiOnly: rawEnv.wifiOnly,
+        onWifi: rawEnv.onWifi,
+        credentialReady: rawEnv.credentialReady,
+        onlineBlocked: rawEnv.onlineBlocked,
+        choicePrompted: choicePrompted,
+        accountId: rawEnv.accountId,
+        serverBaseUrl: rawEnv.serverBaseUrl
+      )
+      setEnv(env)
       if !env.credentialReady {
+        // intentional-suppression: status summary fallback preserves empty counts while signed out
+        let beforeSummary = (try? store.pendingSummary()) ?? SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
         _ = publish(summary: beforeSummary, env: env, choicePrompted: choicePrompted, syncing: false)
         return .paused(.authentication)
       }
+      do {
+        try ensureAccountBound(env)
+      } catch {
+        // intentional-suppression: status summary fallback preserves empty counts on binding DB error
+        let beforeSummary = (try? store.pendingSummary()) ?? SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
+        _ = publish(summary: beforeSummary, env: env, choicePrompted: choicePrompted, syncing: false)
+        return .waiting(atMs: clock() + SyncPolicy.backoffStartMs)
+      }
+      // intentional-suppression: status summary fallback lets engine.runOnce() handle any real DB error
+      let beforeSummary = (try? store.pendingSummary()) ?? SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
+      let preDecision = SyncPolicy.decide(
+        SyncState(
+          nowMs: clock(),
+          pendingRows: beforeSummary.pendingRows,
+          ridingSamples: env.ridingSamples,
+          online: env.online,
+          wifiOnly: env.wifiOnly,
+          onWifi: env.onWifi,
+          credentialReady: env.credentialReady,
+          onlineBlocked: env.onlineBlocked,
+          pause: engine.currentPause(),
+          retryAtMs: engine.currentRetryAtMs(),
+          choicePrompted: choicePrompted
+        )
+      )
+      switch preDecision {
+      case .paused(let reason):
+        _ = publish(summary: beforeSummary, env: env, choicePrompted: choicePrompted, syncing: false)
+        return .paused(reason)
+      case .wait(let atMs):
+        if beforeSummary.pendingRows <= 0 {
+          stateLock.lock()
+          sessionUploadedRows = 0
+          sessionTotalRows = 0
+          stateLock.unlock()
+        }
+        _ = publish(summary: beforeSummary, env: env, choicePrompted: choicePrompted, syncing: false)
+        return .waiting(atMs: atMs)
+      case .sendNow:
+        break
+      }
+
       stateLock.lock()
       if beforeSummary.pendingRows > 0 && sessionTotalRows == 0 {
         sessionTotalRows = beforeSummary.pendingRows
@@ -316,8 +378,12 @@ final class SyncCoordinator: @unchecked Sendable {
 
       let pass = await engine.runOnce()
 
+      // intentional-suppression: post-pass status summary fallback preserves prior counts if read fails
+      let afterSummary = (try? store.pendingSummary()) ?? beforeSummary
       stateLock.lock()
       activeSyncing = false
+      mirroredPause = engine.currentPause()
+      mirroredRetryAtMs = engine.currentRetryAtMs()
       switch pass {
       case .sent(let rowCount, let morePending):
         lastUploadAtMs = clock()
@@ -325,17 +391,19 @@ final class SyncCoordinator: @unchecked Sendable {
         if !morePending {
           sessionUploadedRows = 0
           sessionTotalRows = 0
+        } else {
+          sessionTotalRows = max(sessionTotalRows, sessionUploadedRows + afterSummary.pendingRows)
         }
       case .idle:
         sessionUploadedRows = 0
         sessionTotalRows = 0
       default:
-        break
+        if sessionTotalRows > 0 {
+          sessionTotalRows = max(sessionTotalRows, sessionUploadedRows + afterSummary.pendingRows)
+        }
       }
       stateLock.unlock()
 
-      // intentional-suppression: post-pass status summary fallback preserves prior counts if read fails
-      let afterSummary = (try? store.pendingSummary()) ?? beforeSummary
       _ = publish(summary: afterSummary, env: env, choicePrompted: choicePrompted, syncing: false)
       return pass
     }
@@ -355,16 +423,20 @@ final class SyncCoordinator: @unchecked Sendable {
         stateLock.unlock()
       }
       engine.resume()
+      syncMirroredEngineState()
     }
     _ = await refreshStatus()
     start()
   }
 
   func onCredentialCleared() async {
+    incrementGeneration()
     stop()
     await passLock.withLock {
+      engine.resume()
       stateLock.lock()
-      generationCounter += 1
+      mirroredPause = engine.currentPause()
+      mirroredRetryAtMs = engine.currentRetryAtMs()
       sessionUploadedRows = 0
       sessionTotalRows = 0
       stateLock.unlock()
@@ -372,32 +444,62 @@ final class SyncCoordinator: @unchecked Sendable {
     _ = await refreshStatus()
   }
 
+  func clearCredentialAsync() {
+    incrementGeneration()
+    stop()
+    Task { [weak self] in
+      await self?.onCredentialCleared()
+    }
+  }
+
   func teardownForAccountDeletion() async throws {
     setAccountDeleting(true)
+    incrementGeneration()
     stop()
     try await passLock.withLock {
+      try store.clearBindingAndCursors()
+      engine.resume()
       stateLock.lock()
-      generationCounter += 1
+      mirroredPause = engine.currentPause()
+      mirroredRetryAtMs = engine.currentRetryAtMs()
       recordedFailures.removeAll()
       lastUploadAtMs = nil
       sessionUploadedRows = 0
       sessionTotalRows = 0
       stateLock.unlock()
-      try store.clearBindingAndCursors()
     }
     _ = await refreshStatus()
   }
 
   func onDatabaseReplaced() async {
+    incrementGeneration()
     await passLock.withLock {
+      engine.resume()
       stateLock.lock()
-      generationCounter += 1
+      mirroredPause = engine.currentPause()
+      mirroredRetryAtMs = engine.currentRetryAtMs()
       recordedFailures.removeAll()
       lastUploadAtMs = nil
       sessionUploadedRows = 0
       sessionTotalRows = 0
       stateLock.unlock()
-      engine.resume()
+      // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
+      let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
+      let rawEnv = await environmentProvider()
+      let env = SyncEnvironment(
+        ridingSamples: rawEnv.ridingSamples,
+        online: rawEnv.online,
+        wifiOnly: rawEnv.wifiOnly,
+        onWifi: rawEnv.onWifi,
+        credentialReady: rawEnv.credentialReady,
+        onlineBlocked: rawEnv.onlineBlocked,
+        choicePrompted: choicePrompted,
+        accountId: rawEnv.accountId,
+        serverBaseUrl: rawEnv.serverBaseUrl
+      )
+      setEnv(env)
+      // intentional-suppression: binding will be retried on the next drain pass if DB is not ready yet
+      try? ensureAccountBound(env)
     }
     _ = await refreshStatus()
     kick()
@@ -406,21 +508,63 @@ final class SyncCoordinator: @unchecked Sendable {
   @discardableResult
   func refreshStatus() async -> SyncStatusSnapshot {
     if storageFailed() { return statusSnapshot() }
-    let env = await environmentProvider()
+    // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
+    let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
+    let rawEnv = await environmentProvider()
+    let env = SyncEnvironment(
+      ridingSamples: rawEnv.ridingSamples,
+      online: rawEnv.online,
+      wifiOnly: rawEnv.wifiOnly,
+      onWifi: rawEnv.onWifi,
+      credentialReady: rawEnv.credentialReady,
+      onlineBlocked: rawEnv.onlineBlocked,
+      choicePrompted: choicePrompted,
+      accountId: rawEnv.accountId,
+      serverBaseUrl: rawEnv.serverBaseUrl
+    )
     setEnv(env)
     // intentional-suppression: status refresh fallback returns empty summary while DB is unavailable
     let summary = (try? store.pendingSummary()) ?? SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
-    // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
-    let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
     stateLock.lock()
     let syncing = activeSyncing
     stateLock.unlock()
     return publish(summary: summary, env: env, choicePrompted: choicePrompted, syncing: syncing)
   }
 
+  private func ensureAccountBound(_ env: SyncEnvironment) throws {
+    guard env.credentialReady, let accountId = env.accountId, let serverBaseUrl = env.serverBaseUrl else { return }
+    let normalizedOrigin = serverBaseUrl.hasSuffix("/") ? String(serverBaseUrl.dropLast()) : serverBaseUrl
+    let existing = try store.readBinding()
+    if let existing, existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin { return }
+    let result = try store.bindAccount(accountId: accountId, serverBaseUrl: normalizedOrigin, nowMs: clock())
+    if result.resetOccurred {
+      stateLock.lock()
+      generationCounter += 1
+      recordedFailures.removeAll()
+      lastUploadAtMs = nil
+      sessionUploadedRows = 0
+      sessionTotalRows = 0
+      stateLock.unlock()
+    }
+  }
+
+  private func syncMirroredEngineState() {
+    stateLock.lock()
+    mirroredPause = engine.currentPause()
+    mirroredRetryAtMs = engine.currentRetryAtMs()
+    stateLock.unlock()
+  }
+
+  private func incrementGeneration() {
+    stateLock.lock()
+    generationCounter += 1
+    stateLock.unlock()
+  }
+
   private func runLoop() async {
     while !Task.isCancelled {
       var nextWakeAtMs = clock() + SyncPolicy.idleIntervalMs
+      var continueImmediately = false
       var steps = 0
       while steps < Self.maxDrainSteps && !Task.isCancelled {
         steps += 1
@@ -429,17 +573,26 @@ final class SyncCoordinator: @unchecked Sendable {
         case .sent(_, let morePending):
           if !morePending {
             nextWakeAtMs = clock() + SyncPolicy.idleIntervalMs
+            continueImmediately = false
             steps = Self.maxDrainSteps
+          } else {
+            continueImmediately = true
           }
         case .retry:
+          continueImmediately = true
           continue
         case .waiting(let atMs):
           nextWakeAtMs = atMs
+          continueImmediately = false
           steps = Self.maxDrainSteps
         case .idle, .paused:
           nextWakeAtMs = Int64.max
+          continueImmediately = false
           steps = Self.maxDrainSteps
         }
+      }
+      if continueImmediately {
+        nextWakeAtMs = clock()
       }
       if Task.isCancelled { break }
       await awaitNextWake(wakeAtMs: nextWakeAtMs)
@@ -521,6 +674,9 @@ final class SyncCoordinator: @unchecked Sendable {
     choicePrompted: Bool,
     syncing: Bool
   ) -> SyncStatusSnapshot {
+    stateLock.lock()
+    let pause = mirroredPause
+    let retryAtMs = mirroredRetryAtMs
     let state = SyncState(
       nowMs: clock(),
       pendingRows: summary.pendingRows,
@@ -530,14 +686,15 @@ final class SyncCoordinator: @unchecked Sendable {
       onWifi: env.onWifi,
       credentialReady: env.credentialReady,
       onlineBlocked: env.onlineBlocked,
-      pause: engine.currentPause(),
-      retryAtMs: engine.currentRetryAtMs(),
-      syncing: syncing
+      pause: pause,
+      retryAtMs: retryAtMs,
+      syncing: syncing,
+      choicePrompted: choicePrompted
     )
-    stateLock.lock()
+    let activity = SyncPolicy.describe(state)
     let snapshot = SyncStatusSnapshot(
-      activity: SyncPolicy.describe(state),
-      pauseReason: engine.currentPause(),
+      activity: activity,
+      pauseReason: activity == .paused ? pause : nil,
       pendingRows: summary.pendingRows,
       pendingBytes: summary.pendingBytes,
       uploadedRows: sessionUploadedRows,
@@ -598,6 +755,8 @@ final class SyncCoordinator: @unchecked Sendable {
         let (online, onWifi) = net.current()
         // intentional-suppression: unreadable wifi-only preference defaults to false until DB is ready
         let wifiOnly = (try? store.readSyncWifiOnly()) ?? false
+        // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
+        let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
         let blocked = await MainActor.run { AppStatusCoordinator.shared.onlineBlocked }
         return SyncEnvironment(
           ridingSamples: false,
@@ -605,7 +764,10 @@ final class SyncCoordinator: @unchecked Sendable {
           wifiOnly: wifiOnly,
           onWifi: onWifi,
           credentialReady: credentialReady,
-          onlineBlocked: blocked
+          onlineBlocked: blocked,
+          choicePrompted: choicePrompted,
+          accountId: credentialReady ? credential?.accountId : nil,
+          serverBaseUrl: credentialReady ? normalizedServer : nil
         )
       },
       recordFailure: { reason, detail in

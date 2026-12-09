@@ -734,7 +734,10 @@ data class BoardConfigSchemaEntity(
   val rawXml: String,
   @ColumnInfo(name = "created_at")
   val createdAt: Long,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigRevisionSummaryRow`

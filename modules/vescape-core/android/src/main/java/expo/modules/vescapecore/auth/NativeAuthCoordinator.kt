@@ -67,7 +67,7 @@ class NativeAuthCoordinator(private val context: Context) {
 
   fun clear() {
     store.clear()
-    SyncCoordinator.get(context).stop()
+    SyncCoordinator.get(context).clearCredentialAsync()
   }
 
   companion object {

@@ -10,6 +10,9 @@ data class SyncEnvironment(
   val onWifi: Boolean,
   val credentialReady: Boolean,
   val onlineBlocked: Boolean,
+  val choicePrompted: Boolean = true,
+  val accountId: String? = null,
+  val serverBaseUrl: String? = null,
 )
 
 /**
@@ -82,10 +85,17 @@ class SyncEngine(
 
   suspend fun runOnce(): SyncPass {
     val env = environment()
+    val pendingRows = try {
+      source.pendingCount()
+      // intentional-suppression: DB read failure backs off instead of aborting the drain loop
+    } catch (_: Exception) {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
+    }
     val decision = SyncPolicy.decide(
       SyncState(
         nowMs = clock(),
-        pendingRows = source.pendingCount(),
+        pendingRows = pendingRows,
         ridingSamples = env.ridingSamples,
         online = env.online,
         wifiOnly = env.wifiOnly,
@@ -94,6 +104,7 @@ class SyncEngine(
         onlineBlocked = env.onlineBlocked,
         pause = pause,
         retryAtMs = retryAtMs,
+        choicePrompted = env.choicePrompted,
       ),
     )
     return when (decision) {
@@ -109,6 +120,10 @@ class SyncEngine(
       source.pending(MAX_SYNC_BATCH_ROWS)
     } catch (e: SyncProtocolException) {
       return pauseWith(SyncPauseReason.PROTOCOL, "${e.table.wire}.${e.field}")
+      // intentional-suppression: DB read failure backs off instead of aborting the drain loop
+    } catch (_: Exception) {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
     }
 
     return when (val built = SyncBatchBuilder.build(snapshot.tables, MAX_SYNC_BATCH_ROWS, byteTarget)) {
@@ -180,7 +195,13 @@ class SyncEngine(
     backoffMs = 0L
     retryAtMs = 0L
     byteTarget = MAX_SYNC_BATCH_BYTES
-    return SyncPass.Sent(batch.rowCount, morePending = source.pendingCount() > 0)
+    val remaining = try {
+      source.pendingCount()
+      // intentional-suppression: post-commit pending count check is advisory and next loop pass recounts
+    } catch (_: Exception) {
+      0
+    }
+    return SyncPass.Sent(batch.rowCount, morePending = remaining > 0)
   }
 
   private suspend fun shrink(batch: SyncBatchBuild.Ready): SyncPass {

@@ -8,6 +8,31 @@ struct SyncEnvironment: Equatable, Sendable {
   let onWifi: Bool
   let credentialReady: Bool
   let onlineBlocked: Bool
+  let choicePrompted: Bool
+  let accountId: String?
+  let serverBaseUrl: String?
+
+  init(
+    ridingSamples: Bool,
+    online: Bool,
+    wifiOnly: Bool,
+    onWifi: Bool,
+    credentialReady: Bool,
+    onlineBlocked: Bool,
+    choicePrompted: Bool = true,
+    accountId: String? = nil,
+    serverBaseUrl: String? = nil
+  ) {
+    self.ridingSamples = ridingSamples
+    self.online = online
+    self.wifiOnly = wifiOnly
+    self.onWifi = onWifi
+    self.credentialReady = credentialReady
+    self.onlineBlocked = onlineBlocked
+    self.choicePrompted = choicePrompted
+    self.accountId = accountId
+    self.serverBaseUrl = serverBaseUrl
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncPendingSnapshot`
@@ -98,7 +123,8 @@ final class SyncEngine {
     do {
       pendingRows = try await source.pendingCount()
     } catch {
-      return backOff(SyncPolicy.nextBackoffMs(backoffMs))
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
     }
     let decision = SyncPolicy.decide(
       SyncState(
@@ -111,7 +137,8 @@ final class SyncEngine {
         credentialReady: env.credentialReady,
         onlineBlocked: env.onlineBlocked,
         pause: pause,
-        retryAtMs: retryAtMs
+        retryAtMs: retryAtMs,
+        choicePrompted: env.choicePrompted
       )
     )
     switch decision {

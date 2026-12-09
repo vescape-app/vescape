@@ -81,6 +81,6 @@ final class NativeAuthCoordinator {
 
   func clear() throws {
     try store.clear()
-    SyncCoordinator.shared.stop()
+    SyncCoordinator.shared.clearCredentialAsync()
   }
 }

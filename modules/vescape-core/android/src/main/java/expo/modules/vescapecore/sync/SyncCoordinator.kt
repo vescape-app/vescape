@@ -74,6 +74,7 @@ internal class SyncCoordinator internal constructor(
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val passLock = Mutex()
+  private val stateLock = Any()
   private val kicks = Channel<Unit>(Channel.CONFLATED)
   private val generationCounter = AtomicLong(0L)
   private val accountDeleting = AtomicBoolean(false)
@@ -82,8 +83,9 @@ internal class SyncCoordinator internal constructor(
 
   @Volatile private var loopJob: Job? = null
   @Volatile private var unwatchNetwork: (() -> Unit)? = null
-  @Volatile private var lastUploadAtMs: Long? = null
-  @Volatile private var cachedWifiOnly: Boolean = false
+  private var lastUploadAtMs: Long? = null
+  private var mirroredPause: SyncPauseReason? = null
+  private var mirroredRetryAtMs: Long = 0L
   @Volatile private var cachedEnv: SyncEnvironment = SyncEnvironment(
     ridingSamples = false,
     online = false,
@@ -91,10 +93,11 @@ internal class SyncCoordinator internal constructor(
     onWifi = false,
     credentialReady = false,
     onlineBlocked = false,
+    choicePrompted = false,
   )
-  @Volatile private var activeSyncing: Boolean = false
-  @Volatile private var sessionUploadedRows: Int = 0
-  @Volatile private var sessionTotalRows: Int = 0
+  private var activeSyncing: Boolean = false
+  private var sessionUploadedRows: Int = 0
+  private var sessionTotalRows: Int = 0
   @Volatile private var latestSnapshot: SyncStatusSnapshot = SyncStatusSnapshot(
     activity = SyncActivity.SIGNED_OUT,
     pauseReason = null,
@@ -168,10 +171,14 @@ internal class SyncCoordinator internal constructor(
     kick()
   }
 
-  fun triggerManualSync() {
-    engine.clearBackoff()
-    if (engine.currentPause() != SyncPauseReason.AUTHENTICATION) {
-      engine.resume()
+  @WorkerThread
+  suspend fun triggerManualSync() {
+    passLock.withLock {
+      engine.clearBackoff()
+      if (engine.currentPause() != SyncPauseReason.AUTHENTICATION) {
+        engine.resume()
+      }
+      syncMirroredEngineState()
     }
     kick()
   }
@@ -187,46 +194,104 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   suspend fun markChoicePrompted(): SyncStatusSnapshot {
     store.writeSyncChoicePrompted(true, clock())
-    return refreshStatus()
+    val snapshot = refreshStatus()
+    kick()
+    return snapshot
   }
 
   @WorkerThread
   suspend fun drainOnce(): SyncPass = passLock.withLock {
     if (storageFailed() || accountDeleting.get()) return@withLock SyncPass.Idle
-    val env = environmentProvider()
-    cachedEnv = env
-    cachedWifiOnly = env.wifiOnly
-    val beforeSummary = store.pendingSummary()
     val choicePrompted = readChoicePromptedSafe()
+    val env = environmentProvider().copy(choicePrompted = choicePrompted)
+    cachedEnv = env
     if (!env.credentialReady) {
+      val beforeSummary = readPendingSummarySafe()
       publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
       return@withLock SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
     }
-    if (beforeSummary.pendingRows > 0 && sessionTotalRows == 0) {
-      sessionTotalRows = beforeSummary.pendingRows
-      sessionUploadedRows = 0
+    try {
+      ensureAccountBound(env)
+      // intentional-suppression: binding DB failure backs off instead of uploading without sync_binding
+    } catch (_: Exception) {
+      val beforeSummary = readPendingSummarySafe()
+      publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
+      return@withLock SyncPass.Waiting(clock() + SyncPolicy.BACKOFF_START_MS)
     }
-    activeSyncing = true
+    val beforeSummary = readPendingSummarySafe()
+    val preDecision = SyncPolicy.decide(
+      SyncState(
+        nowMs = clock(),
+        pendingRows = beforeSummary.pendingRows,
+        ridingSamples = env.ridingSamples,
+        online = env.online,
+        wifiOnly = env.wifiOnly,
+        onWifi = env.onWifi,
+        credentialReady = env.credentialReady,
+        onlineBlocked = env.onlineBlocked,
+        pause = engine.currentPause(),
+        retryAtMs = engine.currentRetryAtMs(),
+        choicePrompted = choicePrompted,
+      ),
+    )
+    when (preDecision) {
+      is SyncDecision.Paused -> {
+        publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
+        return@withLock SyncPass.Paused(preDecision.reason)
+      }
+      is SyncDecision.Wait -> {
+        if (beforeSummary.pendingRows <= 0) {
+          synchronized(stateLock) {
+            sessionUploadedRows = 0
+            sessionTotalRows = 0
+          }
+        }
+        publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
+        return@withLock SyncPass.Waiting(preDecision.atMs)
+      }
+      SyncDecision.SendNow -> Unit
+    }
+    synchronized(stateLock) {
+      if (beforeSummary.pendingRows > 0 && sessionTotalRows == 0) {
+        sessionTotalRows = beforeSummary.pendingRows
+        sessionUploadedRows = 0
+      }
+      activeSyncing = true
+    }
     publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = true)
     val pass = try {
       engine.runOnce()
     } finally {
-      activeSyncing = false
-    }
-    if (pass is SyncPass.Sent) {
-      lastUploadAtMs = clock()
-      sessionUploadedRows += pass.rowCount
-      if (!pass.morePending) {
-        sessionUploadedRows = 0
-        sessionTotalRows = 0
-      }
-    } else if (pass !is SyncPass.Retry) {
-      if (pass is SyncPass.Idle) {
-        sessionUploadedRows = 0
-        sessionTotalRows = 0
+      synchronized(stateLock) {
+        activeSyncing = false
+        mirroredPause = engine.currentPause()
+        mirroredRetryAtMs = engine.currentRetryAtMs()
       }
     }
-    val afterSummary = store.pendingSummary()
+    val afterSummary = readPendingSummarySafe(fallback = beforeSummary)
+    synchronized(stateLock) {
+      when (pass) {
+        is SyncPass.Sent -> {
+          lastUploadAtMs = clock()
+          sessionUploadedRows += pass.rowCount
+          if (!pass.morePending) {
+            sessionUploadedRows = 0
+            sessionTotalRows = 0
+          } else {
+            sessionTotalRows = maxOf(sessionTotalRows, sessionUploadedRows + afterSummary.pendingRows)
+          }
+        }
+        SyncPass.Idle -> {
+          sessionUploadedRows = 0
+          sessionTotalRows = 0
+        }
+        else -> {
+          if (sessionTotalRows > 0) {
+            sessionTotalRows = maxOf(sessionTotalRows, sessionUploadedRows + afterSummary.pendingRows)
+          }
+        }
+      }
+    }
     publish(afterSummary, env, choicePrompted = choicePrompted, syncing = false)
     pass
   }
@@ -239,11 +304,14 @@ internal class SyncCoordinator internal constructor(
       if (result.resetOccurred) {
         generationCounter.incrementAndGet()
         synchronized(recordedFailures) { recordedFailures.clear() }
-        lastUploadAtMs = null
-        sessionUploadedRows = 0
-        sessionTotalRows = 0
+        synchronized(stateLock) {
+          lastUploadAtMs = null
+          sessionUploadedRows = 0
+          sessionTotalRows = 0
+        }
       }
       engine.resume()
+      syncMirroredEngineState()
     }
     refreshStatus()
     start()
@@ -251,39 +319,68 @@ internal class SyncCoordinator internal constructor(
 
   @WorkerThread
   suspend fun onCredentialCleared() {
+    generationCounter.incrementAndGet()
     stop()
     passLock.withLock {
-      generationCounter.incrementAndGet()
-      sessionUploadedRows = 0
-      sessionTotalRows = 0
+      engine.resume()
+      synchronized(stateLock) {
+        mirroredPause = engine.currentPause()
+        mirroredRetryAtMs = engine.currentRetryAtMs()
+        sessionUploadedRows = 0
+        sessionTotalRows = 0
+      }
     }
     refreshStatus()
+  }
+
+  fun clearCredentialAsync() {
+    generationCounter.incrementAndGet()
+    stop()
+    scope.launch { onCredentialCleared() }
   }
 
   @WorkerThread
   suspend fun teardownForAccountDeletion() {
     accountDeleting.set(true)
+    generationCounter.incrementAndGet()
     stop()
     passLock.withLock {
-      generationCounter.incrementAndGet()
       store.clearBindingAndCursors()
       synchronized(recordedFailures) { recordedFailures.clear() }
-      lastUploadAtMs = null
-      sessionUploadedRows = 0
-      sessionTotalRows = 0
+      engine.resume()
+      synchronized(stateLock) {
+        mirroredPause = engine.currentPause()
+        mirroredRetryAtMs = engine.currentRetryAtMs()
+        lastUploadAtMs = null
+        sessionUploadedRows = 0
+        sessionTotalRows = 0
+      }
     }
     refreshStatus()
   }
 
   @WorkerThread
   suspend fun onDatabaseReplaced() {
+    generationCounter.incrementAndGet()
     passLock.withLock {
-      generationCounter.incrementAndGet()
       synchronized(recordedFailures) { recordedFailures.clear() }
       engine.resume()
-      lastUploadAtMs = null
-      sessionUploadedRows = 0
-      sessionTotalRows = 0
+      synchronized(stateLock) {
+        mirroredPause = engine.currentPause()
+        mirroredRetryAtMs = engine.currentRetryAtMs()
+        lastUploadAtMs = null
+        sessionUploadedRows = 0
+        sessionTotalRows = 0
+      }
+      val choicePrompted = readChoicePromptedSafe()
+      val env = environmentProvider().copy(choicePrompted = choicePrompted)
+      cachedEnv = env
+      try {
+        ensureAccountBound(env)
+        // intentional-suppression: binding will be retried on the next drain pass if DB is not ready yet
+      } catch (_: Exception) {
+        Unit
+      }
     }
     refreshStatus()
     kick()
@@ -292,12 +389,49 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   suspend fun refreshStatus(): SyncStatusSnapshot {
     if (storageFailed()) return latestSnapshot
-    val env = environmentProvider()
-    cachedEnv = env
-    cachedWifiOnly = env.wifiOnly
-    val summary = store.pendingSummary()
     val choicePrompted = readChoicePromptedSafe()
-    return publish(summary, env, choicePrompted = choicePrompted, syncing = activeSyncing)
+    val env = environmentProvider().copy(choicePrompted = choicePrompted)
+    cachedEnv = env
+    val summary = readPendingSummarySafe()
+    val syncing = synchronized(stateLock) { activeSyncing }
+    return publish(summary, env, choicePrompted = choicePrompted, syncing = syncing)
+  }
+
+  @WorkerThread
+  private suspend fun ensureAccountBound(env: SyncEnvironment) {
+    if (!env.credentialReady) return
+    val accountId = env.accountId ?: return
+    val serverBaseUrl = env.serverBaseUrl ?: return
+    val normalizedOrigin = serverBaseUrl.trimEnd('/')
+    val existing = store.readBinding()
+    if (existing != null && existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin) return
+    val result = store.bindAccount(accountId, normalizedOrigin, clock())
+    if (result.resetOccurred) {
+      generationCounter.incrementAndGet()
+      synchronized(recordedFailures) { recordedFailures.clear() }
+      synchronized(stateLock) {
+        lastUploadAtMs = null
+        sessionUploadedRows = 0
+        sessionTotalRows = 0
+      }
+    }
+  }
+
+  private fun syncMirroredEngineState() {
+    synchronized(stateLock) {
+      mirroredPause = engine.currentPause()
+      mirroredRetryAtMs = engine.currentRetryAtMs()
+    }
+  }
+
+  @WorkerThread
+  private suspend fun readPendingSummarySafe(
+    fallback: SyncPendingSummary = SyncPendingSummary(0, 0L),
+  ): SyncPendingSummary = try {
+    store.pendingSummary()
+    // intentional-suppression: unreadable summary falls back to prior/empty counts while DB recovers
+  } catch (_: Exception) {
+    fallback
   }
 
   @WorkerThread
@@ -312,6 +446,7 @@ internal class SyncCoordinator internal constructor(
   private suspend fun runLoop() {
     while (scope.isActive) {
       var nextWakeAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
+      var continueImmediately = false
       try {
         var steps = 0
         while (steps < MAX_DRAIN_STEPS) {
@@ -320,19 +455,29 @@ internal class SyncCoordinator internal constructor(
             is SyncPass.Sent -> {
               if (!pass.morePending) {
                 nextWakeAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
+                continueImmediately = false
                 break
               }
+              continueImmediately = true
             }
-            SyncPass.Retry -> continue
+            SyncPass.Retry -> {
+              continueImmediately = true
+              continue
+            }
             is SyncPass.Waiting -> {
               nextWakeAtMs = pass.atMs
+              continueImmediately = false
               break
             }
             SyncPass.Idle, is SyncPass.Paused -> {
               nextWakeAtMs = Long.MAX_VALUE
+              continueImmediately = false
               break
             }
           }
+        }
+        if (continueImmediately) {
+          nextWakeAtMs = clock()
         }
       } catch (e: CancellationException) {
         throw e
@@ -358,31 +503,37 @@ internal class SyncCoordinator internal constructor(
     choicePrompted: Boolean,
     syncing: Boolean,
   ): SyncStatusSnapshot {
-    val state = SyncState(
-      nowMs = clock(),
-      pendingRows = summary.pendingRows,
-      ridingSamples = env.ridingSamples,
-      online = env.online,
-      wifiOnly = env.wifiOnly,
-      onWifi = env.onWifi,
-      credentialReady = env.credentialReady,
-      onlineBlocked = env.onlineBlocked,
-      pause = engine.currentPause(),
-      retryAtMs = engine.currentRetryAtMs(),
-      syncing = syncing,
-    )
-    val snapshot = SyncStatusSnapshot(
-      activity = SyncPolicy.describe(state),
-      pauseReason = engine.currentPause(),
-      pendingRows = summary.pendingRows,
-      pendingBytes = summary.pendingBytes,
-      uploadedRows = sessionUploadedRows,
-      totalRows = sessionTotalRows,
-      lastUploadAtMs = lastUploadAtMs,
-      wifiOnly = env.wifiOnly,
-      choicePrompted = choicePrompted,
-      syncing = syncing,
-    )
+    val snapshot = synchronized(stateLock) {
+      val pause = mirroredPause
+      val retryAtMs = mirroredRetryAtMs
+      val state = SyncState(
+        nowMs = clock(),
+        pendingRows = summary.pendingRows,
+        ridingSamples = env.ridingSamples,
+        online = env.online,
+        wifiOnly = env.wifiOnly,
+        onWifi = env.onWifi,
+        credentialReady = env.credentialReady,
+        onlineBlocked = env.onlineBlocked,
+        pause = pause,
+        retryAtMs = retryAtMs,
+        syncing = syncing,
+        choicePrompted = choicePrompted,
+      )
+      val activity = SyncPolicy.describe(state)
+      SyncStatusSnapshot(
+        activity = activity,
+        pauseReason = if (activity == SyncActivity.PAUSED) pause else null,
+        pendingRows = summary.pendingRows,
+        pendingBytes = summary.pendingBytes,
+        uploadedRows = sessionUploadedRows,
+        totalRows = sessionTotalRows,
+        lastUploadAtMs = lastUploadAtMs,
+        wifiOnly = env.wifiOnly,
+        choicePrompted = choicePrompted,
+        syncing = syncing,
+      )
+    }
     latestSnapshot = snapshot
     for (listener in listeners) {
       listener(snapshot)
@@ -424,12 +575,13 @@ internal class SyncCoordinator internal constructor(
         },
         environmentProvider = {
           val credentialStore = DeviceCredentialStore(appContext)
-          val serverBaseUrl = AppStatusCoordinator.serverBaseUrl(appContext)
+          val serverBaseUrl = AppStatusCoordinator.serverBaseUrl(appContext).trimEnd('/')
           val credential = try { credentialStore.read() } catch (_: Exception) { null }
           val credentialReady = credential != null &&
-            credential.serverUrl.trimEnd('/') == serverBaseUrl.trimEnd('/')
+            credential.serverUrl.trimEnd('/') == serverBaseUrl
           val (online, onWifi) = networkState(appContext)
           val wifiOnly = try { store.readSyncWifiOnly() } catch (_: Exception) { false }
+          val choicePrompted = try { store.readSyncChoicePrompted() } catch (_: Exception) { false }
           SyncEnvironment(
             ridingSamples = false,
             online = online,
@@ -437,6 +589,9 @@ internal class SyncCoordinator internal constructor(
             onWifi = onWifi,
             credentialReady = credentialReady,
             onlineBlocked = AppStatusCoordinator.get(appContext).onlineBlocked,
+            choicePrompted = choicePrompted,
+            accountId = if (credentialReady) credential.accountId else null,
+            serverBaseUrl = if (credentialReady) serverBaseUrl else null,
           )
         },
         recordFailure = { reason, detail ->
@@ -452,7 +607,9 @@ internal class SyncCoordinator internal constructor(
             ),
           )
         },
-        registerNetworkWatch = { onNew -> watchNetwork(appContext, onNew) },
+        registerNetworkWatch = { onChange ->
+          watchNetwork(appContext, onNewNetwork = onChange, onChange = onChange)
+        },
       )
       return coordinator
     }

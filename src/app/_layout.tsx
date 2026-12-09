@@ -165,7 +165,6 @@ function RootContent() {
         <RiderProfileSync />
         <FriendsSync />
         <BoardConfigChangeNoticeModal />
-        <SyncChoiceModal />
         <DiagnosticErrorBoundary>
           <GestureHandlerRootView style={{ flex: 1 }}>
             <ThemeController>
@@ -309,6 +308,7 @@ function RootContent() {
                   options={{ title: 'Ground clearance' }}
                 />
               </Stack>
+              <SyncChoiceModal />
             </ThemeController>
             <ReleaseSurfaces />
             <AppStorageFailureBanner top={insets.top + 8} />

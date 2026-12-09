@@ -33,9 +33,9 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
 ## Sequences, Cursors & Actions
 
 - **Monotonic `sync_seq`**: SQLite triggers allocate the next global sequence on insert/update for
-  mutable synced tables; append-only tables (`ride_track_points`, `telemetry_markers`,
-  `diagnostic_events`, `board_config_revisions`, `vesc_fault_capture_samples`, `sync_actions`)
-  advance by their monotonic row `id` (`rowid` for `board_config_schemas`).
+  mutable synced tables (and on insert for `board_config_schemas`); append-only tables
+  (`ride_track_points`, `telemetry_markers`, `diagnostic_events`, `board_config_revisions`,
+  `vesc_fault_capture_samples`, `sync_actions`) advance by their monotonic row `id`.
 - **Sync Cursors (`sync_cursors`)**: One `uploaded_seq` high-water mark per synced table. Cursors
   advance inside a `DatabaseReplacementFence` check so a mid-flight database restore discards any
   in-flight batch's cursor commit instead of corrupting the restored database.

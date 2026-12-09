@@ -34,6 +34,10 @@ internal object SyncSchema {
 
   val MUTABLE_TABLES = (TRIGGER_STAMPED_TABLES + WRITER_STAMPED_TABLES).sorted()
 
+  val INSERT_ONLY_SEQ_TABLES = listOf(
+    "board_config_schemas",
+  )
+
   private const val NOW_MS = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
   private const val CURRENT_SEQ = "(SELECT value FROM sync_sequences WHERE name = '$GLOBAL_SEQUENCE')"
   private const val UUID_V4 =
@@ -57,6 +61,10 @@ internal object SyncSchema {
       "CREATE TRIGGER IF NOT EXISTS sync_seq_update_$table AFTER UPDATE ON $table " +
         "WHEN NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < $CURRENT_SEQ $body",
     )
+  } + INSERT_ONLY_SEQ_TABLES.map { table ->
+    val body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '$GLOBAL_SEQUENCE'; " +
+      "UPDATE $table SET sync_seq = $CURRENT_SEQ WHERE rowid = NEW.rowid; END"
+    "CREATE TRIGGER IF NOT EXISTS sync_seq_insert_$table AFTER INSERT ON $table $body"
   }
 
   val V59_SQL: List<String> = buildList {
@@ -70,6 +78,11 @@ internal object SyncSchema {
       val stamped = table in TRIGGER_STAMPED_TABLES
       if (stamped) add("ALTER TABLE $table ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
       add("UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid" + if (stamped) ", updated_at = $NOW_MS" else "")
+      add("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'")
+    }
+    for (table in INSERT_ONLY_SEQ_TABLES) {
+      add("ALTER TABLE $table ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0")
+      add("UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid")
       add("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'")
     }
     add("ALTER TABLE board_config_revisions ADD COLUMN uuid TEXT NOT NULL DEFAULT ''")

@@ -26,6 +26,10 @@ enum SyncSchema {
 
   static let mutableTables = (triggerStampedTables + writerStampedTables).sorted()
 
+  static let insertOnlySeqTables = [
+    "board_config_schemas",
+  ]
+
   private static let nowMs = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
   private static let currentSeq = "(SELECT value FROM sync_sequences WHERE name = '\(globalSequence)')"
   private static let uuidV4 =
@@ -49,6 +53,10 @@ enum SyncSchema {
       "CREATE TRIGGER IF NOT EXISTS sync_seq_update_\(table) AFTER UPDATE ON \(table) " +
         "WHEN NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < \(currentSeq) \(body)",
     ]
+  } + insertOnlySeqTables.map { table -> String in
+    let body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
+      "UPDATE \(table) SET sync_seq = \(currentSeq) WHERE rowid = NEW.rowid; END"
+    return "CREATE TRIGGER IF NOT EXISTS sync_seq_insert_\(table) AFTER INSERT ON \(table) \(body)"
   }
 
   static let v59Sql: [String] = {
@@ -64,6 +72,11 @@ enum SyncSchema {
       let stamped = triggerStampedTables.contains(table)
       if stamped { sql.append("ALTER TABLE \(table) ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0") }
       sql.append("UPDATE \(table) SET sync_seq = \(currentSeq) + rowid" + (stamped ? ", updated_at = \(nowMs)" : ""))
+      sql.append("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM \(table)), 0) WHERE name = '\(globalSequence)'")
+    }
+    for table in insertOnlySeqTables {
+      sql.append("ALTER TABLE \(table) ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0")
+      sql.append("UPDATE \(table) SET sync_seq = \(currentSeq) + rowid")
       sql.append("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM \(table)), 0) WHERE name = '\(globalSequence)'")
     }
     sql.append("ALTER TABLE board_config_revisions ADD COLUMN uuid TEXT NOT NULL DEFAULT ''")

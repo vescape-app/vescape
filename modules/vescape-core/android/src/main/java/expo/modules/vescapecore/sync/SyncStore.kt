@@ -277,7 +277,7 @@ internal class SyncStore(
       SyncTable.FAVORITES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + COALESCE(LENGTH(name), 0) + 256), 0) FROM favorites WHERE sync_seq > ?"
       SyncTable.BOARD_CONFIG_SCHEMAS ->
-        "SELECT COUNT(*), COALESCE(SUM(LENGTH(schema_hash) + LENGTH(raw_xml) + 64), 0) FROM board_config_schemas WHERE rowid > ?"
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(schema_hash) + LENGTH(raw_xml) + 64), 0) FROM board_config_schemas WHERE sync_seq > ?"
       SyncTable.BOARD_CONFIG_REVISIONS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(uuid) + LENGTH(changes_json) + ((LENGTH(raw_config) * 4) / 3) + 192), 0) FROM board_config_revisions WHERE id > ?"
       SyncTable.ACCESSORIES ->
@@ -479,8 +479,8 @@ internal class SyncStore(
     }
     SyncTable.BOARD_CONFIG_SCHEMAS -> queryRows(
       conn,
-      "SELECT rowid, schema_hash, raw_xml, created_at FROM board_config_schemas " +
-        "WHERE rowid > ? ORDER BY rowid ASC LIMIT ?",
+      "SELECT sync_seq, schema_hash, raw_xml, created_at FROM board_config_schemas " +
+        "WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->

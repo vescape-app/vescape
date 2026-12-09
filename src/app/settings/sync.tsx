@@ -77,6 +77,7 @@ export default function SyncSettingsScreen() {
   const visual = statusVisual(signedIn, status)
   const isSignedOut = !signedIn || status?.activity === 'signedOut'
   const isPaused = status?.activity === 'paused'
+  const needsSignIn = isSignedOut || (isPaused && status?.pauseReason === 'authentication')
   const isActivelyUploading = status?.syncing === true
 
   const handleToggleWifiOnly = async (next: boolean) => {
@@ -154,7 +155,7 @@ export default function SyncSettingsScreen() {
           />
         </SettingsCard>
 
-        {isSignedOut ? (
+        {needsSignIn ? (
           <Button
             label="Sign in"
             onPress={() => router.push(routes.signIn)}
