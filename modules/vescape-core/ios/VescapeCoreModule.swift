@@ -241,6 +241,7 @@ public class VescapeCoreModule: Module {
       }
       MaintenanceRunner.shared.onChange = { [weak self] state in self?.emitMaintenanceState(state) }
       MaintenanceRunner.shared.start()
+      SyncCoordinator.shared.start()
     }
 
     OnAppEntersForeground {
@@ -248,6 +249,7 @@ public class VescapeCoreModule: Module {
       onMain { self.coordinator.appVisible = true }
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
+      SyncCoordinator.shared.kick()
       Task { await RiderStatsSender.shared.foreground() }
       self.emitMaintenanceState(MaintenanceRunner.shared.snapshot())
       self.emitRideNotices(RideNotices.shared.current)
@@ -616,6 +618,11 @@ public class VescapeCoreModule: Module {
     }
     Function("clearDeviceCredential") {
       try NativeAuthCoordinator.shared.clear()
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `teardownSyncForAccountDeletion`
+    // @parity /modules/vescape-core/src/index.ts `teardownSyncForAccountDeletion`
+    AsyncFunction("teardownSyncForAccountDeletion") { () async throws in
+      try await SyncCoordinator.shared.teardownForAccountDeletion()
     }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `requestAppleAuthorizationCode`
     // @parity /modules/vescape-core/src/index.ts `requestAppleAuthorizationCode`
@@ -1143,7 +1150,10 @@ public class VescapeCoreModule: Module {
       }
       DispatchQueue.global(qos: .userInitiated).async {
         do {
-          defer { MaintenanceRunner.shared.onDatabaseReplaced() }
+          defer {
+            MaintenanceRunner.shared.onDatabaseReplaced()
+            Task { await SyncCoordinator.shared.onDatabaseReplaced() }
+          }
           try DatabaseBackupManager.restoreBackup(uriString: uri)
           onMain { self.coordinator.pushWatchLastBattery() }
           promise.resolve(nil)
@@ -1534,7 +1544,10 @@ public class VescapeCoreModule: Module {
 
     AsyncFunction("clearTelemetryHistory") { (promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      defer { MaintenanceRunner.shared.onDatabaseReplaced() }
+      defer {
+        MaintenanceRunner.shared.onDatabaseReplaced()
+        SyncCoordinator.shared.notifyDataChanged()
+      }
       do { try TelemetryRepository.shared.clearAll(); promise.resolve(nil) }
       catch { RecordingStorageFailure.report(operation: "telemetry_clear", category: "write_failed", error: error); promise.reject("APP_STORAGE_WRITE_FAILED", "Could not clear telemetry", cause: error) }
     }

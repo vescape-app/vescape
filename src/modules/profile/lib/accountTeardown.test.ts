@@ -13,9 +13,13 @@ const issued: DeviceTokenExchange = { accountId: 'account-1', deviceToken: 'devi
 afterEach(() => resumeDeviceProvisioning())
 
 describe('Account deletion teardown', () => {
-  test('clears the Device Token before DELETE and keeps provisioning suspended once accepted', async () => {
+  test('tears down sync and clears the Device Token before DELETE and keeps provisioning suspended once accepted', async () => {
     const calls: string[] = []
     const result = await stopAccountAndDelete({
+      teardownSync: async () => {
+        expect(isDeviceProvisioningSuspended()).toBe(true)
+        calls.push('teardownSync')
+      },
       clearCredential: () => {
         expect(isDeviceProvisioningSuspended()).toBe(true)
         calls.push('clear')
@@ -26,8 +30,25 @@ describe('Account deletion teardown', () => {
     })
 
     expect(result).toBe('accepted')
-    expect(calls).toEqual(['clear', 'delete'])
+    expect(calls).toEqual(['teardownSync', 'clear', 'delete'])
     expect(isDeviceProvisioningSuspended()).toBe(true)
+  })
+
+  test('a failed sync teardown never clears credential or calls DELETE and resumes provisioning', async () => {
+    const clearCredential = mock(() => undefined)
+    const deleteAccount = mock(async () => undefined)
+    const result = await stopAccountAndDelete({
+      teardownSync: async () => {
+        throw new Error('db-locked')
+      },
+      clearCredential,
+      deleteAccount,
+    })
+
+    expect(result).toBe('credential-clear-failed')
+    expect(clearCredential).not.toHaveBeenCalled()
+    expect(deleteAccount).not.toHaveBeenCalled()
+    expect(isDeviceProvisioningSuspended()).toBe(false)
   })
 
   test('a failed credential clear never calls DELETE and resumes provisioning', async () => {

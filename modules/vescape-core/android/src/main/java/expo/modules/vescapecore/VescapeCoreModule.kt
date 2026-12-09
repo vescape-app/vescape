@@ -86,6 +86,7 @@ import expo.modules.vescapecore.mappoints.MapPointApi
 import expo.modules.vescapecore.riderprofiles.RiderProfileApi
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.DatabaseBackupManager
+import expo.modules.vescapecore.sync.SyncCoordinator
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
 import expo.modules.vescapecore.telemetry.RideBatch
@@ -430,9 +431,11 @@ class VescapeCoreModule : Module() {
       RecordingStorageFailure.observeOutage(storageOutageEvents::onOutage)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
+      SyncCoordinator.get(context).kick()
       RiderStatsSender.get(context).foreground()
       MaintenanceRunner.onChange = ::emitMaintenanceState
       MaintenanceRunner.start(context.applicationContext)
+      SyncCoordinator.get(context.applicationContext).start()
       rideNoticesUnsub = RideNotices.addListener(::emitRideNotices)
       WatchRideNoticePusher.start(context)
     }
@@ -443,6 +446,7 @@ class VescapeCoreModule : Module() {
       CoreForegroundService.setAppVisible(context.applicationContext, true)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
+      SyncCoordinator.get(context).kick()
       RiderStatsSender.get(context).foreground()
       emitMaintenanceState(MaintenanceRunner.snapshot())
       emitRideNotices(RideNotices.current)
@@ -676,6 +680,11 @@ class VescapeCoreModule : Module() {
     }
     Function("clearDeviceCredential") {
       NativeAuthCoordinator.get(context).clear()
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `teardownSyncForAccountDeletion`
+    // @parity /modules/vescape-core/src/index.ts `teardownSyncForAccountDeletion`
+    AsyncFunction("teardownSyncForAccountDeletion") Coroutine { ->
+      SyncCoordinator.get(context).teardownForAccountDeletion()
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `requestAppleAuthorizationCode`
     // @platform-diff Sign in with Apple token revocation is iOS-only.
@@ -990,6 +999,7 @@ class VescapeCoreModule : Module() {
         DatabaseBackupManager.restoreBackup(context.applicationContext, uri)
       } finally {
         MaintenanceRunner.onDatabaseReplaced()
+        SyncCoordinator.get(context).onDatabaseReplaced()
       }
       WatchLastBatteryPusher.push(context)
     }
@@ -1311,6 +1321,7 @@ class VescapeCoreModule : Module() {
         runBlocking { TelemetryRepository.get(context.applicationContext).clearAll() }
       } finally {
         MaintenanceRunner.onDatabaseReplaced()
+        SyncCoordinator.get(context).notifyDataChanged()
       }
     }
     AsyncFunction("getBoards") {

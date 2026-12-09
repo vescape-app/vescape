@@ -57,6 +57,45 @@ class VescapeApi(
     send(request, rejectsStoredCredential = auth == AuthMode.Required && token.isNotEmpty(), parse = parse)
   }
 
+  suspend fun exchange(
+    method: HttpMethod,
+    path: String,
+    body: String? = null,
+    auth: AuthMode = AuthMode.Required,
+  ): ApiResponse? = withContext(Dispatchers.IO) {
+    val token = try {
+      token(auth) ?: return@withContext ApiResponse(401, "")
+    } catch (error: Exception) {
+      currentCoroutineContext().ensureActive()
+      if (error is CancellationException) throw error
+      UnexpectedNativeError.report("device_credential_read", "secure_store_read", error)
+      return@withContext null
+    }
+    val request = ApiRequest(
+      method = method,
+      url = url(path, emptyMap()),
+      headers = headers(token.ifEmpty { null }, body != null),
+      body = body,
+    )
+    val response = try {
+      transport.execute(request)
+    } catch (e: Exception) {
+      currentCoroutineContext().ensureActive()
+      if (e is CancellationException) throw e
+      return@withContext null
+    }
+    currentCoroutineContext().ensureActive()
+    if (response.status == 401 && auth == AuthMode.Required && token.isNotEmpty()) {
+      try { onUnauthorized() }
+      catch (error: Exception) {
+        if (error is CancellationException) throw error
+        UnexpectedNativeError.report("device_credential_reject", "secure_store_delete", error)
+        return@withContext null
+      }
+    }
+    response
+  }
+
   private fun token(auth: AuthMode): String? = when (auth) {
     is AuthMode.Bearer -> auth.token
     AuthMode.Optional -> storedToken() ?: ""
@@ -107,7 +146,7 @@ class VescapeApi(
           delay(retryDelayMillis)
           continue
         }
-        return ApiResult.Unavailable("Server error (${response.status})")
+        return ApiResult.Unavailable("Server error (${response.status})", response.status)
       }
 
       return outcome(response, rejectsStoredCredential, parse)
@@ -135,7 +174,8 @@ class VescapeApi(
     }
     response.status == 403 -> ApiResult.Forbidden
     response.status == 404 -> ApiResult.NotFound
-    response.status !in 200..299 -> ApiResult.Invalid(errorSlug(response.body))
+    response.status !in 200..299 ->
+      ApiResult.Invalid(errorSlug(response.body), response.status, response.headers)
     else -> try {
       ApiResult.Ok(parse(response.body))
     } catch (e: Exception) {
@@ -191,7 +231,12 @@ object OkHttpApiTransport : ApiTransport {
     }
     builder.method(request.method.name, body)
     return client.newCall(builder.build()).execute().use { response ->
-      ApiResponse(response.code, response.body?.string().orEmpty())
+      val headers = buildMap {
+        for (i in 0 until response.headers.size) {
+          put(response.headers.name(i).lowercase(), response.headers.value(i))
+        }
+      }
+      ApiResponse(response.code, response.body?.string().orEmpty(), headers)
     }
   }
 }

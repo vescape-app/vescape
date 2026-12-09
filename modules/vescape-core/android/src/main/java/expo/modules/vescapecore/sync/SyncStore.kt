@@ -1,0 +1,614 @@
+package expo.modules.vescapecore.sync
+
+import androidx.annotation.WorkerThread
+import androidx.room.PooledConnection
+import androidx.room.deferredTransaction
+import androidx.room.immediateTransaction
+import androidx.room.useReaderConnection
+import androidx.room.useWriterConnection
+import expo.modules.vescapecore.database.AccessoryBrakeLightEntity
+import expo.modules.vescapecore.database.AccessoryCapabilitySettingsEntity
+import expo.modules.vescapecore.database.AccessoryGroundClearanceEntity
+import expo.modules.vescapecore.database.AlertRuleEntity
+import expo.modules.vescapecore.database.AppSettingEntity
+import expo.modules.vescapecore.database.BoardConfigRevisionEntity
+import expo.modules.vescapecore.database.BoardConfigSchemaEntity
+import expo.modules.vescapecore.database.BoardEntity
+import expo.modules.vescapecore.database.BoardSettingEntity
+import expo.modules.vescapecore.database.BoardWarningEntity
+import expo.modules.vescapecore.database.DatabaseReplacementFence
+import expo.modules.vescapecore.database.FavoriteEntity
+import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.SavedAccessoryEntity
+import expo.modules.vescapecore.database.SyncActionEntity
+import expo.modules.vescapecore.database.SyncActionLog
+import expo.modules.vescapecore.database.TuneProfileEntity
+import expo.modules.vescapecore.database.VescFaultCaptureEntity
+import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
+import expo.modules.vescapecore.database.VescFaultOccurrenceEntity
+import expo.modules.vescapecore.database.VescapeRoomDatabase
+import androidx.room.execSQL
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncStore.swift `SyncBinding`
+ */
+data class SyncBinding(
+  val accountId: String,
+  val serverBaseUrl: String,
+  val boundAt: Long,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncStore.swift `SyncPendingSummary`
+ */
+data class SyncPendingSummary(
+  val pendingRows: Int,
+  val pendingBytes: Long,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncStore.swift `SyncBindResult`
+ */
+data class SyncBindResult(
+  val binding: SyncBinding,
+  val resetOccurred: Boolean,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncStore.swift `SyncStore`
+ */
+internal class SyncStore(
+  private val databaseProvider: () -> VescapeRoomDatabase,
+  private val fence: DatabaseReplacementFence = DatabaseReplacementFence.process,
+  private val tables: List<SyncTable> = SyncTable.entityTables,
+) {
+  @WorkerThread
+  suspend fun readBinding(): SyncBinding? =
+    databaseProvider().useReaderConnection { reader ->
+      reader.usePrepared("SELECT account_id, server_base_url, bound_at FROM sync_binding WHERE id = 1") { stmt ->
+        if (!stmt.step()) null
+        else SyncBinding(stmt.getText(0), stmt.getText(1), stmt.getLong(2))
+      }
+    }
+
+  @WorkerThread
+  suspend fun bindAccount(accountId: String, serverBaseUrl: String, nowMs: Long): SyncBindResult {
+    val normalizedOrigin = serverBaseUrl.trimEnd('/')
+    return databaseProvider().useWriterConnection { writer ->
+      writer.immediateTransaction {
+        val existing = usePrepared("SELECT account_id, server_base_url, bound_at FROM sync_binding WHERE id = 1") { stmt ->
+          if (!stmt.step()) null
+          else SyncBinding(stmt.getText(0), stmt.getText(1), stmt.getLong(2))
+        }
+        if (existing != null && existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin) {
+          return@immediateTransaction SyncBindResult(existing, resetOccurred = false)
+        }
+        val resetOccurred = existing != null
+        if (resetOccurred) {
+          execSQL("DELETE FROM sync_binding")
+          execSQL("DELETE FROM sync_cursors")
+          execSQL("DELETE FROM sync_actions")
+        }
+        usePrepared(
+          "INSERT OR REPLACE INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, ?, ?, ?)",
+        ) { stmt ->
+          stmt.bindText(1, accountId)
+          stmt.bindText(2, normalizedOrigin)
+          stmt.bindLong(3, nowMs)
+          stmt.step()
+        }
+        SyncBindResult(SyncBinding(accountId, normalizedOrigin, nowMs), resetOccurred)
+      }
+    }
+  }
+
+  @WorkerThread
+  suspend fun clearBindingAndCursors() {
+    databaseProvider().useWriterConnection { writer ->
+      writer.immediateTransaction {
+        execSQL("DELETE FROM sync_binding")
+        execSQL("DELETE FROM sync_cursors")
+      }
+    }
+  }
+
+  @WorkerThread
+  suspend fun readSyncWifiOnly(): Boolean =
+    databaseProvider().useReaderConnection { reader ->
+      reader.usePrepared("SELECT value_json FROM app_settings WHERE key = 'syncWifiOnly'") { stmt ->
+        if (!stmt.step()) false else stmt.getText(0).trim() == "true"
+      }
+    }
+
+  @WorkerThread
+  suspend fun readCursor(table: SyncTable): Long =
+    databaseProvider().useReaderConnection { reader ->
+      readCursors(reader)[table] ?: 0L
+    }
+
+  @WorkerThread
+  suspend fun pendingSummary(): SyncPendingSummary =
+    databaseProvider().useReaderConnection { reader ->
+      reader.deferredTransaction {
+        val cursors = readCursors(this)
+        var totalRows = 0
+        var totalBytes = 0L
+        for (table in tables) {
+          val cursor = cursors[table] ?: 0L
+          val (rows, bytes) = countPending(this, table, cursor)
+          totalRows += rows
+          totalBytes += bytes
+        }
+        SyncPendingSummary(totalRows, totalBytes)
+      }
+    }
+
+  @WorkerThread
+  suspend fun pendingCount(): Int = pendingSummary().pendingRows
+
+  @WorkerThread
+  suspend fun readPending(rowCap: Int): SyncPendingSnapshot {
+    val ticket = fence.ticket()
+    val groups = databaseProvider().useReaderConnection { reader ->
+      reader.deferredTransaction {
+        val cursors = readCursors(this)
+        var remaining = rowCap
+        buildList {
+          for (table in tables) {
+            if (remaining <= 0) break
+            val cursor = cursors[table] ?: 0L
+            val rows = readPendingRows(this@deferredTransaction, table, cursor, remaining)
+            if (rows.isNotEmpty()) {
+              add(SyncPendingTable(table, rows))
+              remaining -= rows.size
+            }
+          }
+        }
+      }
+    }
+    return SyncPendingSnapshot(ticket, groups)
+  }
+
+  @WorkerThread
+  suspend fun commitAdvances(fenceTicket: Long, advances: Map<SyncTable, Long>): Boolean {
+    if (advances.isEmpty()) return true
+    return fence.write(fenceTicket) {
+      databaseProvider().useWriterConnection { writer ->
+        writer.immediateTransaction {
+          for ((table, cursor) in advances) {
+            usePrepared(
+              "INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES (?, ?) " +
+                "ON CONFLICT(table_name) DO UPDATE SET uploaded_seq = MAX(uploaded_seq, excluded.uploaded_seq)",
+            ) { stmt ->
+              stmt.bindText(1, table.cursorName)
+              stmt.bindLong(2, cursor)
+              stmt.step()
+            }
+          }
+        }
+      }
+      true
+    } ?: false
+  }
+
+  private suspend fun readCursors(conn: PooledConnection): Map<SyncTable, Long> {
+    val byCursorName = SyncTable.entries.associateBy { it.cursorName }
+    val cursors = HashMap<SyncTable, Long>()
+    conn.usePrepared("SELECT table_name, uploaded_seq FROM sync_cursors") { stmt ->
+      while (stmt.step()) {
+        byCursorName[stmt.getText(0)]?.let { table ->
+          cursors[table] = stmt.getLong(1)
+        }
+      }
+    }
+    return cursors
+  }
+
+  private suspend fun countPending(
+    conn: PooledConnection,
+    table: SyncTable,
+    cursor: Long,
+  ): Pair<Int, Long> {
+    val sql = when (table) {
+      SyncTable.APP_SETTINGS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(key) + LENGTH(value_json) + 48), 0) FROM app_settings " +
+          "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ('syncWifiOnly', 'syncChoicePrompted')"
+      SyncTable.BOARDS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + COALESCE(LENGTH(ble_id), 0) + 96), 0) FROM boards WHERE sync_seq > ?"
+      SyncTable.BOARD_SETTINGS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + LENGTH(key) + LENGTH(value_json) + 64), 0) FROM board_settings WHERE sync_seq > ?"
+      SyncTable.BOARD_WARNINGS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + LENGTH(kind) + LENGTH(payload_json) + 128), 0) FROM board_warnings WHERE sync_seq > ?"
+      SyncTable.ALERTS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + LENGTH(id) + LENGTH(spec) + 192), 0) FROM alerts WHERE sync_seq > ?"
+      SyncTable.TUNE_PROFILES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(board_id) + LENGTH(fields_json) + 160), 0) FROM tune_profiles WHERE sync_seq > ?"
+      SyncTable.PRIVACY_ZONES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + 160), 0) FROM privacy_zones WHERE sync_seq > ?"
+      SyncTable.FAVORITES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + COALESCE(LENGTH(name), 0) + 256), 0) FROM favorites WHERE sync_seq > ?"
+      SyncTable.BOARD_CONFIG_SCHEMAS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(schema_hash) + LENGTH(raw_xml) + 64), 0) FROM board_config_schemas WHERE rowid > ?"
+      SyncTable.BOARD_CONFIG_REVISIONS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(uuid) + LENGTH(changes_json) + ((LENGTH(raw_config) * 4) / 3) + 192), 0) FROM board_config_revisions WHERE id > ?"
+      SyncTable.ACCESSORIES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(name) + LENGTH(capabilities_json) + 160), 0) FROM accessories WHERE sync_seq > ?"
+      SyncTable.ACCESSORY_BRAKE_LIGHT ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 112), 0) FROM accessory_brake_light WHERE sync_seq > ?"
+      SyncTable.ACCESSORY_CAPABILITY_SETTINGS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 112), 0) FROM accessory_capability_settings WHERE sync_seq > ?"
+      SyncTable.ACCESSORY_GROUND_CLEARANCE ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 144), 0) FROM accessory_ground_clearance WHERE sync_seq > ?"
+      SyncTable.VESC_FAULT_OCCURRENCES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(board_id) + 160), 0) FROM vesc_fault_occurrences WHERE sync_seq > ?"
+      SyncTable.VESC_FAULT_CAPTURES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + LENGTH(board_id) + 144), 0) FROM vesc_fault_captures WHERE sync_seq > ?"
+      SyncTable.VESC_FAULT_CAPTURE_SAMPLES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ?"
+      SyncTable.DELETE_ACTIONS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) FROM sync_actions WHERE id > ?"
+      else -> return 0 to 0L
+    }
+    return conn.usePrepared(sql) { stmt ->
+      stmt.bindLong(1, cursor)
+      if (!stmt.step()) 0 to 0L else stmt.getInt(0) to stmt.getLong(1)
+    }
+  }
+
+  private suspend fun readPendingRows(
+    conn: PooledConnection,
+    table: SyncTable,
+    cursor: Long,
+    limit: Int,
+  ): List<SyncPendingRow> = when (table) {
+    SyncTable.APP_SETTINGS -> queryRows(
+      conn,
+      "SELECT sync_seq, key, value_json, updated_at FROM app_settings " +
+        "WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val key = stmt.getText(1)
+      if (SyncActionLog.isLocalOnlyAppSetting(key)) {
+        null
+      } else {
+        SyncPendingRow(
+          cursor = stmt.getLong(0),
+          json = SyncWire.appSetting(AppSettingEntity(key, stmt.getText(2), stmt.getLong(3))),
+        )
+      }
+    }
+    SyncTable.BOARDS -> queryRows(
+      conn,
+      "SELECT sync_seq, id, name, ble_id, created_at, updated_at, deleted_at FROM boards " +
+        "WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = BoardEntity(
+        id = stmt.getText(1),
+        name = stmt.getText(2),
+        bleId = if (stmt.isNull(3)) null else stmt.getText(3),
+        createdAt = stmt.getLong(4),
+        deletedAt = if (stmt.isNull(6)) null else stmt.getLong(6),
+      ).also { it.updatedAt = stmt.getLong(5) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.board(entity))
+    }
+    SyncTable.BOARD_SETTINGS -> queryRows(
+      conn,
+      "SELECT sync_seq, board_id, key, value_json, updated_at FROM board_settings " +
+        "WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = BoardSettingEntity(stmt.getText(1), stmt.getText(2), stmt.getText(3), stmt.getLong(4))
+      SyncPendingRow(stmt.getLong(0), SyncWire.boardSetting(entity))
+    }
+    SyncTable.BOARD_WARNINGS -> queryRows(
+      conn,
+      "SELECT sync_seq, board_id, kind, severity, first_detected_at, last_detected_at, payload_json, updated_at " +
+        "FROM board_warnings WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = BoardWarningEntity(
+        boardId = stmt.getText(1),
+        kind = stmt.getText(2),
+        severity = stmt.getText(3),
+        firstDetectedAt = stmt.getLong(4),
+        lastDetectedAt = stmt.getLong(5),
+        payloadJson = stmt.getText(6),
+      ).also { it.updatedAt = stmt.getLong(7) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.boardWarning(entity))
+    }
+    SyncTable.ALERTS -> queryRows(
+      conn,
+      "SELECT sync_seq, board_id, id, control_id, threshold, threshold_max, threshold_kind, config_field_id, " +
+        "threshold_offset, threshold_max_offset, enabled, spec, repeat_every_seconds, created_at, updated_at " +
+        "FROM alerts WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = AlertRuleEntity(
+        boardId = stmt.getText(1),
+        id = stmt.getText(2),
+        controlId = stmt.getText(3),
+        threshold = stmt.getDouble(4),
+        thresholdMax = if (stmt.isNull(5)) null else stmt.getDouble(5),
+        thresholdKind = stmt.getText(6),
+        configFieldId = if (stmt.isNull(7)) null else stmt.getText(7),
+        thresholdOffset = if (stmt.isNull(8)) null else stmt.getDouble(8),
+        thresholdMaxOffset = if (stmt.isNull(9)) null else stmt.getDouble(9),
+        enabled = stmt.getLong(10) != 0L,
+        spec = stmt.getText(11),
+        repeatEverySeconds = if (stmt.isNull(12)) null else stmt.getLong(12),
+        createdAt = stmt.getLong(13),
+      ).also { it.updatedAt = stmt.getLong(14) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.alert(entity))
+    }
+    SyncTable.TUNE_PROFILES -> queryRows(
+      conn,
+      "SELECT sync_seq, id, board_id, refloat_base_version, name, icon, color, fields_json, created_at, updated_at " +
+        "FROM tune_profiles WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = TuneProfileEntity(
+        id = stmt.getText(1),
+        boardId = stmt.getText(2),
+        refloatBaseVersion = stmt.getText(3),
+        name = stmt.getText(4),
+        icon = stmt.getText(5),
+        color = stmt.getText(6),
+        fieldsJson = stmt.getText(7),
+        createdAt = stmt.getLong(8),
+        updatedAt = stmt.getLong(9),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.tuneProfile(entity))
+    }
+    SyncTable.PRIVACY_ZONES -> queryRows(
+      conn,
+      "SELECT sync_seq, id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at " +
+        "FROM privacy_zones WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = PrivacyZoneEntity(
+        id = stmt.getText(1),
+        preset = stmt.getText(2),
+        name = stmt.getText(3),
+        enabled = stmt.getLong(4) != 0L,
+        centerLatitudeE7 = stmt.getInt(5),
+        centerLongitudeE7 = stmt.getInt(6),
+        radiusMeters = stmt.getInt(7),
+        createdAt = stmt.getLong(8),
+        updatedAt = stmt.getLong(9),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.privacyZone(entity))
+    }
+    SyncTable.FAVORITES -> queryRows(
+      conn,
+      "SELECT sync_seq, id, board_id, name, start_ms, end_ms, created_at, updated_at, sample_count, gps_point_count, " +
+        "distance_cm, moving_duration_ms, avg_speed_centi_kmh, max_speed_centi_kmh, battery_used_wh_milli " +
+        "FROM favorites WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = FavoriteEntity(
+        id = stmt.getText(1),
+        boardId = if (stmt.isNull(2)) null else stmt.getText(2),
+        name = if (stmt.isNull(3)) null else stmt.getText(3),
+        startMs = stmt.getLong(4),
+        endMs = stmt.getLong(5),
+        createdAt = stmt.getLong(6),
+        updatedAt = stmt.getLong(7),
+        sampleCount = stmt.getInt(8),
+        gpsPointCount = stmt.getInt(9),
+        distanceCm = if (stmt.isNull(10)) null else stmt.getLong(10),
+        movingDurationMs = stmt.getLong(11),
+        avgSpeedCentiKmh = stmt.getInt(12),
+        maxSpeedCentiKmh = stmt.getInt(13),
+        batteryUsedWhMilli = stmt.getLong(14),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.favorite(entity))
+    }
+    SyncTable.BOARD_CONFIG_SCHEMAS -> queryRows(
+      conn,
+      "SELECT rowid, schema_hash, raw_xml, created_at FROM board_config_schemas " +
+        "WHERE rowid > ? ORDER BY rowid ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = BoardConfigSchemaEntity(stmt.getText(1), stmt.getText(2), stmt.getLong(3))
+      SyncPendingRow(stmt.getLong(0), SyncWire.boardConfigSchema(entity))
+    }
+    SyncTable.BOARD_CONFIG_REVISIONS -> queryRows(
+      conn,
+      "SELECT id, uuid, board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, " +
+        "tune_profile_id, created_at FROM board_config_revisions WHERE id > ? ORDER BY id ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = BoardConfigRevisionEntity(
+        id = stmt.getLong(0),
+        uuid = stmt.getText(1),
+        boardId = stmt.getText(2),
+        refloatVersion = stmt.getText(3),
+        schemaHash = stmt.getText(4),
+        packageSignature = stmt.getLong(5),
+        rawConfig = stmt.getBlob(6),
+        source = stmt.getText(7),
+        changesJson = stmt.getText(8),
+        tuneProfileId = if (stmt.isNull(9)) null else stmt.getText(9),
+        createdAt = stmt.getLong(10),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.boardConfigRevision(entity))
+    }
+    SyncTable.ACCESSORIES -> queryRows(
+      conn,
+      "SELECT sync_seq, accessory_id, name, firmware_version, protocol_version, device_id, capabilities_json, " +
+        "enrolled_at, last_connected_at, updated_at FROM accessories WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = SavedAccessoryEntity(
+        accessoryId = stmt.getText(1),
+        name = stmt.getText(2),
+        firmwareVersion = stmt.getText(3),
+        protocolVersion = if (stmt.isNull(4)) null else stmt.getInt(4),
+        deviceId = if (stmt.isNull(5)) null else stmt.getText(5),
+        capabilitiesJson = stmt.getText(6),
+        enrolledAt = stmt.getLong(7),
+        lastConnectedAt = if (stmt.isNull(8)) null else stmt.getLong(8),
+      ).also { it.updatedAt = stmt.getLong(9) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.accessory(entity))
+    }
+    SyncTable.ACCESSORY_BRAKE_LIGHT -> queryRows(
+      conn,
+      "SELECT sync_seq, accessory_id, capability_id, sensitivity, parked, updated_at FROM accessory_brake_light " +
+        "WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = AccessoryBrakeLightEntity(
+        accessoryId = stmt.getText(1),
+        capabilityId = stmt.getText(2),
+        sensitivity = stmt.getInt(3),
+        parked = stmt.getText(4),
+      ).also { it.updatedAt = stmt.getLong(5) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.accessoryBrakeLight(entity))
+    }
+    SyncTable.ACCESSORY_CAPABILITY_SETTINGS -> queryRows(
+      conn,
+      "SELECT sync_seq, accessory_id, capability_id, enabled, sampling_rate_hz, updated_at FROM accessory_capability_settings " +
+        "WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = AccessoryCapabilitySettingsEntity(
+        accessoryId = stmt.getText(1),
+        capabilityId = stmt.getText(2),
+        enabled = stmt.getLong(3) != 0L,
+        samplingRateHz = if (stmt.isNull(4)) null else stmt.getDouble(4),
+      ).also { it.updatedAt = stmt.getLong(5) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.accessoryCapabilitySettings(entity))
+    }
+    SyncTable.ACCESSORY_GROUND_CLEARANCE -> queryRows(
+      conn,
+      "SELECT sync_seq, accessory_id, capability_id, near_cm, far_cm, direction, strength_percent, updated_at " +
+        "FROM accessory_ground_clearance WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = AccessoryGroundClearanceEntity(
+        accessoryId = stmt.getText(1),
+        capabilityId = stmt.getText(2),
+        nearCm = stmt.getDouble(3),
+        farCm = stmt.getDouble(4),
+        direction = stmt.getText(5),
+        strengthPercent = stmt.getInt(6),
+        updatedAt = stmt.getLong(7),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.accessoryGroundClearance(entity))
+    }
+    SyncTable.VESC_FAULT_OCCURRENCES -> queryRows(
+      conn,
+      "SELECT sync_seq, id, board_id, code, occurred_at, last_observed_at, cleared_at, dismissed, updated_at " +
+        "FROM vesc_fault_occurrences WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = VescFaultOccurrenceEntity(
+        id = stmt.getText(1),
+        boardId = stmt.getText(2),
+        code = stmt.getInt(3),
+        occurredAtMs = stmt.getLong(4),
+        lastObservedAtMs = stmt.getLong(5),
+        clearedAtMs = if (stmt.isNull(6)) null else stmt.getLong(6),
+        dismissed = stmt.getLong(7) != 0L,
+      ).also { it.updatedAt = stmt.getLong(8) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.vescFaultOccurrence(entity))
+    }
+    SyncTable.VESC_FAULT_CAPTURES -> queryRows(
+      conn,
+      "SELECT sync_seq, occurrence_id, board_id, started_at, opened_at, sample_count, updated_at " +
+        "FROM vesc_fault_captures WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = VescFaultCaptureEntity(
+        occurrenceId = stmt.getText(1),
+        boardId = stmt.getText(2),
+        startedAtMs = stmt.getLong(3),
+        openedAtMs = stmt.getLong(4),
+        sampleCount = stmt.getInt(5),
+      ).also { it.updatedAt = stmt.getLong(6) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.vescFaultCapture(entity))
+    }
+    SyncTable.VESC_FAULT_CAPTURE_SAMPLES -> queryRows(
+      conn,
+      "SELECT id, occurrence_id, captured_at, speed, duty_cycle, erpm, battery_voltage, battery_current, " +
+        "motor_current, temp_mosfet, temp_motor, pitch, roll, balance_pitch, adc1, adc2, state " +
+        "FROM vesc_fault_capture_samples WHERE id > ? ORDER BY id ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = VescFaultCaptureSampleEntity(
+        id = stmt.getLong(0),
+        occurrenceId = stmt.getText(1),
+        capturedAtMs = stmt.getLong(2),
+        speed = if (stmt.isNull(3)) null else stmt.getDouble(3),
+        dutyCycle = if (stmt.isNull(4)) null else stmt.getDouble(4),
+        erpm = if (stmt.isNull(5)) null else stmt.getDouble(5),
+        batteryVoltage = if (stmt.isNull(6)) null else stmt.getDouble(6),
+        batteryCurrent = if (stmt.isNull(7)) null else stmt.getDouble(7),
+        motorCurrent = if (stmt.isNull(8)) null else stmt.getDouble(8),
+        tempMosfet = if (stmt.isNull(9)) null else stmt.getDouble(9),
+        tempMotor = if (stmt.isNull(10)) null else stmt.getDouble(10),
+        pitch = if (stmt.isNull(11)) null else stmt.getDouble(11),
+        roll = if (stmt.isNull(12)) null else stmt.getDouble(12),
+        balancePitch = if (stmt.isNull(13)) null else stmt.getDouble(13),
+        adc1 = if (stmt.isNull(14)) null else stmt.getDouble(14),
+        adc2 = if (stmt.isNull(15)) null else stmt.getDouble(15),
+        state = if (stmt.isNull(16)) null else stmt.getInt(16),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.vescFaultCaptureSample(entity))
+    }
+    SyncTable.DELETE_ACTIONS -> queryRows(
+      conn,
+      "SELECT id, target, board_id, entity_id, scope, start_ms, end_ms, deleted_at " +
+        "FROM sync_actions WHERE id > ? ORDER BY id ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = SyncActionEntity(
+        id = stmt.getLong(0),
+        target = stmt.getText(1),
+        boardId = if (stmt.isNull(2)) null else stmt.getText(2),
+        entityId = if (stmt.isNull(3)) null else stmt.getText(3),
+        scope = if (stmt.isNull(4)) null else stmt.getText(4),
+        startMs = if (stmt.isNull(5)) null else stmt.getLong(5),
+        endMs = if (stmt.isNull(6)) null else stmt.getLong(6),
+        deletedAt = stmt.getLong(7),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.deleteAction(entity))
+    }
+    else -> emptyList()
+  }
+
+  private suspend fun queryRows(
+    conn: PooledConnection,
+    sql: String,
+    cursor: Long,
+    limit: Int,
+    mapper: (androidx.sqlite.SQLiteStatement) -> SyncPendingRow?,
+  ): List<SyncPendingRow> = conn.usePrepared(sql) { stmt ->
+    stmt.bindLong(1, cursor)
+    stmt.bindLong(2, limit.toLong())
+    buildList {
+      while (stmt.step()) {
+        mapper(stmt)?.let(::add)
+      }
+    }
+  }
+}

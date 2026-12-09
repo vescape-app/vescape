@@ -1,0 +1,314 @@
+{
+  "appSettings": [
+    {
+      "key": "units",
+      "valueJson": "\"metric\"",
+      "updatedAt": 1000
+    }
+  ],
+  "boards": [
+    {
+      "id": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "name": "Onewheel",
+      "bleId": "AA:BB:CC:DD:EE:FF",
+      "createdAt": 500,
+      "updatedAt": 1000,
+      "deletedAt": null
+    }
+  ],
+  "boardSettings": [
+    {
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "key": "topSpeedKmh",
+      "valueJson": "42",
+      "updatedAt": 1000
+    }
+  ],
+  "boardWarnings": [
+    {
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "kind": "battery-sag",
+      "severity": "warning",
+      "firstDetectedAt": 800,
+      "lastDetectedAt": 1000,
+      "payloadJson": "{\"sagMv\":300}",
+      "updatedAt": 1000
+    }
+  ],
+  "alerts": [
+    {
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "id": "alert-1",
+      "controlId": "speed",
+      "threshold": 32.5,
+      "thresholdMax": null,
+      "thresholdKind": "fixed",
+      "configFieldId": null,
+      "thresholdOffset": null,
+      "thresholdMaxOffset": null,
+      "enabled": true,
+      "spec": "{\"sound\":\"chime\",\"beepCount\":1}",
+      "repeatEverySeconds": null,
+      "createdAt": 900,
+      "updatedAt": 1000
+    }
+  ],
+  "tuneProfiles": [
+    {
+      "id": "tune-1",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "refloatBaseVersion": "6.2",
+      "name": "Mellow",
+      "icon": "sliders-horizontal",
+      "color": "purple",
+      "fieldsJson": "{\"a\":1}",
+      "createdAt": 900,
+      "updatedAt": 1000
+    }
+  ],
+  "privacyZones": [
+    {
+      "id": "zone-1",
+      "preset": "home",
+      "name": "Home",
+      "enabled": true,
+      "centerLatitudeE7": 521234567,
+      "centerLongitudeE7": 210987654,
+      "radiusMeters": 250,
+      "createdAt": 900,
+      "updatedAt": 1000
+    }
+  ],
+  "favorites": [
+    {
+      "id": "favorite-1",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "name": "Coast run",
+      "startMs": 60000,
+      "endMs": 120000,
+      "createdAt": 900,
+      "updatedAt": 1000,
+      "sampleCount": 118,
+      "gpsPointCount": 98,
+      "distanceCm": 124611,
+      "movingDurationMs": 59600,
+      "avgSpeedCentiKmh": 3704,
+      "maxSpeedCentiKmh": 4010,
+      "batteryUsedWhMilli": 48900
+    }
+  ],
+  "boardConfigSchemas": [
+    {
+      "schemaHash": "b5d0e1f2a3c4",
+      "rawXml": "<ConfigParams><SerOrder/></ConfigParams>",
+      "createdAt": 900
+    }
+  ],
+  "boardConfigRevisions": [
+    {
+      "id": "0e2a7c1b-3d4f-4a5b-8c6d-7e8f9a0b1c2d",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "refloatVersion": "1.1.2",
+      "schemaHash": "b5d0e1f2a3c4",
+      "packageSignature": -1234567890123,
+      "rawConfig": "AQIDBA==",
+      "source": "read",
+      "changesJson": "[]",
+      "tuneProfileId": "tune-1",
+      "createdAt": 950
+    }
+  ],
+  "accessories": [
+    {
+      "accessoryId": "acc-1",
+      "name": "Rear light",
+      "firmwareVersion": "1.0.3",
+      "protocolVersion": 2,
+      "deviceId": "11:22:33:44:55:66",
+      "capabilitiesJson": "[\"brakeLight\",\"groundClearance\"]",
+      "enrolledAt": 700,
+      "lastConnectedAt": 1000,
+      "updatedAt": 1000
+    }
+  ],
+  "accessoryBrakeLight": [
+    {
+      "accessoryId": "acc-1",
+      "capabilityId": "brake-1",
+      "sensitivity": 3,
+      "parked": "dim",
+      "updatedAt": 1000
+    }
+  ],
+  "accessoryCapabilitySettings": [
+    {
+      "accessoryId": "acc-1",
+      "capabilityId": "brake-1",
+      "enabled": true,
+      "samplingRateHz": 20.5,
+      "updatedAt": 1000
+    }
+  ],
+  "accessoryGroundClearance": [
+    {
+      "accessoryId": "acc-1",
+      "capabilityId": "clearance-1",
+      "nearCm": 4.5,
+      "farCm": 12,
+      "direction": "front",
+      "strengthPercent": 80,
+      "updatedAt": 1000
+    }
+  ],
+  "telemetryChunks": [
+    {
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "minuteStartMs": 60000,
+      "codecVersion": 1,
+      "sampleCount": 3,
+      "firstAtMs": 60100,
+      "lastAtMs": 89900,
+      "payload": "VkVTQ0FQRQ==",
+      "updatedAt": 90000
+    }
+  ],
+  "rideTrackPoints": [
+    {
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "fixAtMs": 60500,
+      "latitudeE7": 511236615,
+      "longitudeE7": 170112050,
+      "accuracyCm": 510,
+      "gpsSpeedCentiMps": 931,
+      "bearingCentiDeg": 14890,
+      "altitudeCm": 16000
+    }
+  ],
+  "telemetryMinuteBuckets": [
+    {
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "bucketStartMs": 60000,
+      "updatedAt": 90000,
+      "sampleCount": 30,
+      "firstSampleAtMs": 60100,
+      "lastSampleAtMs": 89900,
+      "sumAbsSpeedCentiKmh": 111240,
+      "movingSpeedSampleCount": 28,
+      "sumMovingAbsSpeedCentiKmh": 110000,
+      "maxAbsSpeedCentiKmh": 3708,
+      "minBatteryVoltageMv": 76500,
+      "maxMotorCurrentAbsMa": 6900,
+      "maxBatteryCurrentAbsMa": 2500,
+      "batteryUsedWhMilli": 12400,
+      "batteryRegenWhMilli": 900,
+      "maxDutyAbsPermille": 690,
+      "firstOdometerCm": 257393,
+      "lastOdometerCm": 289112,
+      "gpsPointCount": 25,
+      "preciseGpsPointCount": 20,
+      "gpsDistanceCm": 31719,
+      "maxGpsSpeedCentiMps": 931,
+      "maxTempMosfetDeciC": 320,
+      "maxTempMotorDeciC": 280,
+      "firstLatitudeE7": 511236615,
+      "firstLongitudeE7": 170112050,
+      "firstMovingAtMs": 60200,
+      "lastMovingAtMs": 89800,
+      "routePreview": "_p~iF~ps|U_ulLnnqC"
+    }
+  ],
+  "telemetryMarkers": [
+    {
+      "occurredAtMs": 61000,
+      "elapsedRealtimeMs": 60000,
+      "type": "gap",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "message": "signal lost",
+      "gapMs": 4000
+    },
+    {
+      "occurredAtMs": 61000,
+      "elapsedRealtimeMs": 60000,
+      "type": "recording-started",
+      "boardId": null,
+      "message": null,
+      "gapMs": null
+    }
+  ],
+  "diagnosticEvents": [
+    {
+      "occurredAtMs": 1000,
+      "elapsedRealtimeMs": 60000,
+      "eventName": "ble_connect",
+      "operation": "connect",
+      "phase": "start",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "message": null,
+      "propertiesJson": "{\"rssi\":-60}"
+    }
+  ],
+  "vescFaultOccurrences": [
+    {
+      "id": "fault-1",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "code": 25,
+      "occurredAtMs": 900,
+      "lastObservedAtMs": 1000,
+      "clearedAtMs": null,
+      "dismissed": false,
+      "updatedAt": 1000
+    }
+  ],
+  "vescFaultCaptures": [
+    {
+      "occurrenceId": "fault-1",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "startedAtMs": 400,
+      "openedAtMs": 900,
+      "sampleCount": 2,
+      "updatedAt": 1000
+    }
+  ],
+  "vescFaultCaptureSamples": [
+    {
+      "occurrenceId": "fault-1",
+      "capturedAtMs": 800,
+      "speed": 37.08,
+      "dutyCycle": 0.69,
+      "erpm": 10181,
+      "batteryVoltage": 78.9,
+      "batteryCurrent": 25.5,
+      "motorCurrent": 69.25,
+      "tempMosfet": 32.5,
+      "tempMotor": 28.25,
+      "pitch": 0.4,
+      "roll": 1.3,
+      "balancePitch": 0.6,
+      "adc1": 3.12,
+      "adc2": 3.18,
+      "state": 3
+    }
+  ],
+  "deleteActions": [
+    {
+      "target": "appSetting",
+      "key": "setting-removed",
+      "deletedAt": 1000
+    },
+    {
+      "target": "telemetryRange",
+      "scope": "unowned",
+      "startMs": 500000,
+      "endMs": 560000,
+      "deletedAt": 1000
+    },
+    {
+      "target": "telemetryRange",
+      "scope": "board",
+      "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
+      "startMs": 500000,
+      "endMs": 560000,
+      "deletedAt": 1000
+    }
+  ]
+}

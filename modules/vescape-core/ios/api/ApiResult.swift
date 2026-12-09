@@ -6,9 +6,9 @@ enum ApiResult<T> {
   case unauthorized
   case forbidden
   case notFound
-  case invalid(String)
+  case invalid(String, status: Int = 400, headers: [String: String] = [:])
   case malformed(String)
-  case unavailable(String)
+  case unavailable(String, status: Int? = nil)
   case cancelled
 }
 
@@ -49,6 +49,19 @@ struct ApiRequest {
 struct ApiResponse {
   let status: Int
   let body: String
+  let headers: [String: String]
+
+  init(status: Int, body: String, headers: [String: String] = [:]) {
+    self.status = status
+    self.body = body
+    self.headers = headers
+  }
+
+  func header(_ name: String) -> String? {
+    let target = name.lowercased()
+    if let direct = headers[target] { return direct }
+    return headers.first { $0.key.lowercased() == target }?.value
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/api/ApiResult.kt `ApiTransport`

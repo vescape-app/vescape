@@ -59,6 +59,45 @@ final class VescapeApi {
     )
   }
 
+  func exchange(
+    _ method: HttpMethod,
+    path: String,
+    body: String? = nil,
+    auth: AuthMode = .required
+  ) async -> ApiResponse? {
+    let token: String
+    do {
+      guard let resolved = try self.token(for: auth) else { return ApiResponse(status: 401, body: "") }
+      token = resolved
+    } catch {
+      if Self.isCancellation(error) { return nil }
+      UnexpectedNativeError.report(operation: "device_credential_read", category: "secure_store_read", error: error)
+      return nil
+    }
+    let request = ApiRequest(
+      method: method,
+      url: url(path: path, query: [:]),
+      headers: headers(token: token.isEmpty ? nil : token, hasBody: body != nil),
+      body: body
+    )
+    let response: ApiResponse
+    do {
+      response = try await transport.execute(request)
+    } catch {
+      return nil
+    }
+    if response.status == 401 && auth.rejectsStoredCredential && !token.isEmpty {
+      do { try onUnauthorized() }
+      catch {
+        if !Self.isCancellation(error) {
+          UnexpectedNativeError.report(operation: "device_credential_reject", category: "secure_store_delete", error: error)
+        }
+        return nil
+      }
+    }
+    return response
+  }
+
   private func token(for auth: AuthMode) throws -> String? {
     switch auth {
     case .bearer(let token): return token
@@ -107,7 +146,7 @@ final class VescapeApi {
             catch { return .unavailable(error.localizedDescription) }
             continue
           }
-          return .unavailable("Server error (\(response.status))")
+          return .unavailable("Server error (\(response.status))", status: response.status)
         }
         return outcome(response, rejectsStoredCredential: rejectsStoredCredential, parse: parse)
       } catch {
@@ -153,7 +192,7 @@ final class VescapeApi {
         if Self.isCancellation(error) { return .cancelled }
         return .malformed(error.localizedDescription)
       }
-    default: return .invalid(errorSlug(response.body))
+    default: return .invalid(errorSlug(response.body), status: response.status, headers: response.headers)
     }
   }
 
@@ -209,6 +248,16 @@ struct UrlSessionApiTransport: ApiTransport {
     guard let http = response as? HTTPURLResponse else {
       throw NSError(domain: "VescapeApi", code: -2)
     }
-    return ApiResponse(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
+    var headers: [String: String] = [:]
+    for (key, value) in http.allHeaderFields {
+      if let name = key as? String {
+        headers[name.lowercased()] = String(describing: value)
+      }
+    }
+    return ApiResponse(
+      status: http.statusCode,
+      body: String(data: data, encoding: .utf8) ?? "",
+      headers: headers
+    )
   }
 }

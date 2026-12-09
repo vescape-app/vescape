@@ -22,6 +22,7 @@ import {
   clearDeviceCredential,
   requestAppleAuthorizationCode,
   revokeDeviceCredential,
+  teardownSyncForAccountDeletion,
 } from 'vescape-core'
 
 const DELETE_ACCOUNT_MESSAGE = [
@@ -117,6 +118,7 @@ export function ClerkAccountScreen() {
       }
     }
     const result = await stopAccountAndDelete({
+      teardownSync: teardownSyncForAccountDeletion,
       clearCredential: clearDeviceCredential,
       deleteAccount: async () => {
         const clerkToken = await getToken()

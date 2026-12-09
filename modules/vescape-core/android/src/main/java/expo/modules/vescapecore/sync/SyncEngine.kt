@@ -1,0 +1,193 @@
+package expo.modules.vescapecore.sync
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncEnvironment`
+ */
+data class SyncEnvironment(
+  val ridingSamples: Boolean,
+  val online: Boolean,
+  val wifiOnly: Boolean,
+  val onWifi: Boolean,
+  val credentialReady: Boolean,
+  val onlineBlocked: Boolean,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncPendingSnapshot`
+ */
+data class SyncPendingSnapshot(
+  val fenceTicket: Long,
+  val tables: List<SyncPendingTable>,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncSource`
+ */
+interface SyncSource {
+  fun generation(): Long
+  suspend fun pendingCount(): Int
+  suspend fun pending(rowCap: Int): SyncPendingSnapshot
+  suspend fun commit(fenceTicket: Long, advances: Map<SyncTable, Long>): Boolean
+  suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncTransport`
+ */
+fun interface SyncTransport {
+  suspend fun send(body: String): SyncResponse
+}
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncPass`
+ */
+sealed interface SyncPass {
+  data object Idle : SyncPass
+  data object Retry : SyncPass
+  data class Sent(val rowCount: Int, val morePending: Boolean) : SyncPass
+  data class Waiting(val atMs: Long) : SyncPass
+  data class Paused(val reason: SyncPauseReason) : SyncPass
+}
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncEngine`
+ */
+class SyncEngine(
+  private val source: SyncSource,
+  private val transport: SyncTransport,
+  private val environment: () -> SyncEnvironment,
+  private val clock: () -> Long = { System.currentTimeMillis() },
+) {
+  private var pause: SyncPauseReason? = null
+  private var retryAtMs: Long = 0L
+  private var backoffMs: Long = 0L
+  private var byteTarget: Int = MAX_SYNC_BATCH_BYTES
+
+  fun currentPause(): SyncPauseReason? = pause
+
+  fun currentRetryAtMs(): Long = retryAtMs
+
+  fun resume() {
+    pause = null
+    retryAtMs = 0L
+    backoffMs = 0L
+    byteTarget = MAX_SYNC_BATCH_BYTES
+  }
+
+  fun clearBackoff() {
+    retryAtMs = 0L
+    backoffMs = 0L
+  }
+
+  suspend fun runOnce(): SyncPass {
+    val env = environment()
+    val decision = SyncPolicy.decide(
+      SyncState(
+        nowMs = clock(),
+        pendingRows = source.pendingCount(),
+        ridingSamples = env.ridingSamples,
+        online = env.online,
+        wifiOnly = env.wifiOnly,
+        onWifi = env.onWifi,
+        credentialReady = env.credentialReady,
+        onlineBlocked = env.onlineBlocked,
+        pause = pause,
+        retryAtMs = retryAtMs,
+      ),
+    )
+    return when (decision) {
+      is SyncDecision.Paused -> SyncPass.Paused(decision.reason)
+      is SyncDecision.Wait -> SyncPass.Waiting(decision.atMs)
+      SyncDecision.SendNow -> send()
+    }
+  }
+
+  private suspend fun send(): SyncPass {
+    val generation = source.generation()
+    val snapshot = try {
+      source.pending(MAX_SYNC_BATCH_ROWS)
+    } catch (e: SyncProtocolException) {
+      return pauseWith(SyncPauseReason.PROTOCOL, "${e.table.wire}.${e.field}")
+    }
+
+    return when (val built = SyncBatchBuilder.build(snapshot.tables, MAX_SYNC_BATCH_ROWS, byteTarget)) {
+      SyncBatchBuild.Empty -> SyncPass.Idle
+      is SyncBatchBuild.RowTooLarge ->
+        pauseWith(SyncPauseReason.ROW_TOO_LARGE, "${built.table.wire}@${built.cursor}")
+      is SyncBatchBuild.Ready -> deliver(built, generation, snapshot.fenceTicket)
+    }
+  }
+
+  private suspend fun deliver(
+    batch: SyncBatchBuild.Ready,
+    generation: Long,
+    fenceTicket: Long,
+  ): SyncPass {
+    val response = transport.send(batch.body)
+    if (source.generation() != generation) return SyncPass.Idle
+
+    return when (response) {
+      is SyncResponse.Accepted -> accept(batch, response.body, fenceTicket)
+      is SyncResponse.Unauthorized -> {
+        pause = SyncPauseReason.AUTHENTICATION
+        if (!response.finalAfterDeletion) {
+          source.recordPermanentFailure(SyncPauseReason.AUTHENTICATION, "401")
+        }
+        SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
+      }
+      is SyncResponse.Invalid ->
+        pauseWith(SyncPauseReason.PROTOCOL, "${response.status}:${response.error}")
+      SyncResponse.TooLarge -> shrink(batch)
+      is SyncResponse.RateLimited -> backOff(maxOf(response.retryAfterMs, 0L))
+      is SyncResponse.Transient -> backOff(SyncPolicy.nextBackoffMs(backoffMs).also { backoffMs = it })
+    }
+  }
+
+  private suspend fun accept(
+    batch: SyncBatchBuild.Ready,
+    body: String,
+    fenceTicket: Long,
+  ): SyncPass {
+    val accepted = SyncAccepted.parse(body)
+    if (accepted == null || !SyncAccepted.matches(batch.counts, accepted)) {
+      return pauseWith(SyncPauseReason.PROTOCOL, "acceptedMismatch")
+    }
+    val committed = try {
+      source.commit(fenceTicket, batch.advances)
+    } catch (_: Exception) {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
+    }
+    if (!committed) return SyncPass.Idle
+
+    backoffMs = 0L
+    retryAtMs = 0L
+    byteTarget = MAX_SYNC_BATCH_BYTES
+    return SyncPass.Sent(batch.rowCount, morePending = source.pendingCount() > 0)
+  }
+
+  private suspend fun shrink(batch: SyncBatchBuild.Ready): SyncPass {
+    val table = batch.counts.keys.first()
+    val detail = "${table.wire}@${batch.advances.getValue(table)}"
+    if (batch.rowCount <= 1 || byteTarget <= MIN_BYTE_TARGET) {
+      return pauseWith(SyncPauseReason.ROW_TOO_LARGE, detail)
+    }
+    byteTarget = maxOf(byteTarget / 2, MIN_BYTE_TARGET)
+    return SyncPass.Retry
+  }
+
+  private fun backOff(delayMs: Long): SyncPass {
+    retryAtMs = clock() + delayMs
+    return SyncPass.Waiting(retryAtMs)
+  }
+
+  private suspend fun pauseWith(reason: SyncPauseReason, detail: String): SyncPass {
+    pause = reason
+    source.recordPermanentFailure(reason, detail)
+    return SyncPass.Paused(reason)
+  }
+
+  private companion object {
+    const val MIN_BYTE_TARGET = 16 * 1024
+  }
+}

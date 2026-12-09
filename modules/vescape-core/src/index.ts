@@ -2563,6 +2563,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getDeviceCredentialState(): DeviceCredentialStatus
   revokeDeviceCredential(): Promise<void>
   clearDeviceCredential(): void
+  teardownSyncForAccountDeletion(): Promise<void>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
   getRemoteTiltState(): Promise<RemoteTiltState | null>
@@ -3204,6 +3205,14 @@ export async function revokeDeviceCredential(): Promise<void> {
 
 export function clearDeviceCredential(): void {
   native.clearDeviceCredential()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `teardownSyncForAccountDeletion`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `teardownSyncForAccountDeletion`
+ */
+export async function teardownSyncForAccountDeletion(): Promise<void> {
+  return native.teardownSyncForAccountDeletion()
 }
 
 /**
