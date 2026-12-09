@@ -268,6 +268,38 @@ class BoardLinkTrace {
   }
 }
 
+async function failureDiagnostics(ctx: SmokeContext, sinceMs: number): Promise<string> {
+  const lines: string[] = []
+  for (const board of [ctx.boardA, ctx.boardB]) {
+    const { link, counts, faults } = board.status()
+    const commands = new Map<string, number>()
+    for (const { direction, command } of board.trafficSince(sinceMs)) {
+      const key = `${direction}:${command}`
+      commands.set(key, (commands.get(key) ?? 0) + 1)
+    }
+    const histogram = [...commands].map(([key, count]) => `${key}×${count}`).join(' ')
+    lines.push(
+      `    ${board.id} link=${link} counts=${JSON.stringify(counts)} drop=${faults.dropPercent}% traffic: ${histogram || 'none'}`,
+    )
+  }
+  const live = await ctx.inspector
+    .eval<string>(
+      `
+      const live = await globalThis.expo.modules.VescapeCore.getLiveState();
+      return JSON.stringify({
+        phase: live?.board?.phase,
+        board: live?.board?.connectedBoardId,
+        error: live?.board?.error,
+        packetAgeMs: live?.telemetry?.lastPacketAt ? Date.now() - live.telemetry.lastPacketAt : null,
+      });
+    `,
+      5_000,
+    )
+    .catch((error: unknown) => `getLiveState failed: ${String(error)}`)
+  lines.push(`    app ${live}`)
+  return lines.join('\n')
+}
+
 async function ensureConnected(
   inspector: MetroInspector,
   boardId: string,
@@ -894,6 +926,7 @@ async function main(): Promise<void> {
         console.error(
           `✗ ${item.name.padEnd(22)} ${String(Date.now() - start).padStart(5)} ms  ${message}`,
         )
+        console.error(await failureDiagnostics(ctx, start))
       }
     }
 
