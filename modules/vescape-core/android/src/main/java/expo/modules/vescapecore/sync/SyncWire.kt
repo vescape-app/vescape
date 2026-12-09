@@ -10,10 +10,15 @@ import expo.modules.vescapecore.database.BoardConfigSchemaEntity
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.BoardWarningEntity
+import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
 import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
+import expo.modules.vescapecore.database.TelemetryChunkEntity
+import expo.modules.vescapecore.database.TelemetryMarkerEntity
+import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescFaultCaptureEntity
 import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
@@ -180,6 +185,110 @@ internal object SyncWire {
       int("strengthPercent", row.strengthPercent)
       long("updatedAt", requireTimestamp(SyncTable.ACCESSORY_GROUND_CLEARANCE, "updatedAt", row.updatedAt))
     }
+
+  fun telemetryChunk(boardId: String, row: TelemetryChunkEntity): String = encode(SyncTable.TELEMETRY_CHUNKS) {
+    string("boardId", requireKey(SyncTable.TELEMETRY_CHUNKS, "boardId", boardId))
+    long("minuteStartMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "minuteStartMs", row.minuteStartMs))
+    int("codecVersion", row.codecVersion)
+    int("sampleCount", requireCount(SyncTable.TELEMETRY_CHUNKS, "sampleCount", row.sampleCount))
+    long("firstAtMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "firstAtMs", row.firstAtMs))
+    long("lastAtMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "lastAtMs", row.lastAtMs))
+    base64("payload", row.payload)
+    long("updatedAt", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "updatedAt", row.updatedAt))
+  }
+
+  fun rideTrackPoint(row: RideTrackPoint): String = encode(SyncTable.RIDE_TRACK_POINTS) {
+    string("boardId", requireKey(SyncTable.RIDE_TRACK_POINTS, "boardId", row.boardId))
+    long("fixAtMs", requireTimestamp(SyncTable.RIDE_TRACK_POINTS, "fixAtMs", row.fixAtMs))
+    int("latitudeE7", row.latitudeE7)
+    int("longitudeE7", row.longitudeE7)
+    nullableInt("accuracyCm", row.accuracyCm)
+    nullableInt("gpsSpeedCentiMps", row.gpsSpeedCentiMps)
+    nullableInt("bearingCentiDeg", row.bearingCentiDeg)
+    nullableInt("altitudeCm", row.altitudeCm)
+  }
+
+  fun telemetryMinuteBucket(row: TelemetryMinuteBucketEntity): String = encode(SyncTable.TELEMETRY_MINUTE_BUCKETS) {
+    string("boardId", requireKey(SyncTable.TELEMETRY_MINUTE_BUCKETS, "boardId", row.boardId))
+    long("bucketStartMs", requireTimestamp(SyncTable.TELEMETRY_MINUTE_BUCKETS, "bucketStartMs", row.bucketStartMs))
+    long("updatedAt", requireTimestamp(SyncTable.TELEMETRY_MINUTE_BUCKETS, "updatedAt", row.updatedAt))
+    int("sampleCount", requireCount(SyncTable.TELEMETRY_MINUTE_BUCKETS, "sampleCount", row.sampleCount))
+    long("firstSampleAtMs", requireTimestamp(SyncTable.TELEMETRY_MINUTE_BUCKETS, "firstSampleAtMs", row.firstSampleAtMs))
+    long("lastSampleAtMs", requireTimestamp(SyncTable.TELEMETRY_MINUTE_BUCKETS, "lastSampleAtMs", row.lastSampleAtMs))
+    long("sumAbsSpeedCentiKmh", requireInt64(SyncTable.TELEMETRY_MINUTE_BUCKETS, "sumAbsSpeedCentiKmh", row.sumAbsSpeedCentiKmh))
+    nullableInt(
+      "movingSpeedSampleCount",
+      row.movingSpeedSampleCount?.let { requireCount(SyncTable.TELEMETRY_MINUTE_BUCKETS, "movingSpeedSampleCount", it) },
+    )
+    nullableLong(
+      "sumMovingAbsSpeedCentiKmh",
+      row.sumMovingAbsSpeedCentiKmh?.let { requireInt64(SyncTable.TELEMETRY_MINUTE_BUCKETS, "sumMovingAbsSpeedCentiKmh", it) },
+    )
+    int("maxAbsSpeedCentiKmh", row.maxAbsSpeedCentiKmh)
+    nullableInt("minBatteryVoltageMv", row.minBatteryVoltageMv)
+    int("maxMotorCurrentAbsMa", row.maxMotorCurrentAbsMa)
+    int("maxBatteryCurrentAbsMa", row.maxBatteryCurrentAbsMa)
+    long("batteryUsedWhMilli", requireInt64(SyncTable.TELEMETRY_MINUTE_BUCKETS, "batteryUsedWhMilli", row.batteryUsedWhMilli))
+    long("batteryRegenWhMilli", requireInt64(SyncTable.TELEMETRY_MINUTE_BUCKETS, "batteryRegenWhMilli", row.batteryRegenWhMilli))
+    int("maxDutyAbsPermille", row.maxDutyAbsPermille)
+    nullableLong(
+      "firstOdometerCm",
+      row.firstOdometerCm?.let { requireInt64(SyncTable.TELEMETRY_MINUTE_BUCKETS, "firstOdometerCm", it) },
+    )
+    nullableLong(
+      "lastOdometerCm",
+      row.lastOdometerCm?.let { requireInt64(SyncTable.TELEMETRY_MINUTE_BUCKETS, "lastOdometerCm", it) },
+    )
+    int("gpsPointCount", requireCount(SyncTable.TELEMETRY_MINUTE_BUCKETS, "gpsPointCount", row.gpsPointCount))
+    int("preciseGpsPointCount", requireCount(SyncTable.TELEMETRY_MINUTE_BUCKETS, "preciseGpsPointCount", row.preciseGpsPointCount))
+    long("gpsDistanceCm", requireInt64(SyncTable.TELEMETRY_MINUTE_BUCKETS, "gpsDistanceCm", row.gpsDistanceCm))
+    nullableInt("maxGpsSpeedCentiMps", row.maxGpsSpeedCentiMps)
+    nullableInt("maxTempMosfetDeciC", row.maxTempMosfetDeciC)
+    nullableInt("maxTempMotorDeciC", row.maxTempMotorDeciC)
+    nullableInt("firstLatitudeE7", row.firstLatitudeE7)
+    nullableInt("firstLongitudeE7", row.firstLongitudeE7)
+    nullableLong(
+      "firstMovingAtMs",
+      row.firstMovingAtMs?.let { requireTimestamp(SyncTable.TELEMETRY_MINUTE_BUCKETS, "firstMovingAtMs", it) },
+    )
+    nullableLong(
+      "lastMovingAtMs",
+      row.lastMovingAtMs?.let { requireTimestamp(SyncTable.TELEMETRY_MINUTE_BUCKETS, "lastMovingAtMs", it) },
+    )
+    nullableString("routePreview", row.routePreview)
+  }
+
+  fun telemetryMarker(row: TelemetryMarkerEntity): String = encode(SyncTable.TELEMETRY_MARKERS) {
+    long("occurredAtMs", requireTimestamp(SyncTable.TELEMETRY_MARKERS, "occurredAtMs", row.occurredAtMs))
+    long("elapsedRealtimeMs", requireTimestamp(SyncTable.TELEMETRY_MARKERS, "elapsedRealtimeMs", row.elapsedRealtimeMs))
+    string("type", requireKey(SyncTable.TELEMETRY_MARKERS, "type", row.type))
+    nullableString(
+      "boardId",
+      row.boardId?.takeIf { it.isNotEmpty() }?.let { requireDerivedKey(SyncTable.TELEMETRY_MARKERS, "boardId", it) },
+    )
+    nullableString("message", row.message)
+    nullableLong("gapMs", row.gapMs?.let { requireTimestamp(SyncTable.TELEMETRY_MARKERS, "gapMs", it) })
+  }
+
+  fun diagnosticEvent(row: DiagnosticEventEntity): String = encode(SyncTable.DIAGNOSTIC_EVENTS) {
+    long("occurredAtMs", requireTimestamp(SyncTable.DIAGNOSTIC_EVENTS, "occurredAtMs", row.occurredAtMs))
+    long("elapsedRealtimeMs", requireTimestamp(SyncTable.DIAGNOSTIC_EVENTS, "elapsedRealtimeMs", row.elapsedRealtimeMs))
+    string("eventName", requireKey(SyncTable.DIAGNOSTIC_EVENTS, "eventName", row.eventName))
+    nullableString(
+      "operation",
+      row.operation?.let { requireDerivedKey(SyncTable.DIAGNOSTIC_EVENTS, "operation", it) },
+    )
+    nullableString(
+      "phase",
+      row.phase?.let { requireDerivedKey(SyncTable.DIAGNOSTIC_EVENTS, "phase", it) },
+    )
+    nullableString(
+      "boardId",
+      row.boardId?.takeIf { it.isNotEmpty() }?.let { requireDerivedKey(SyncTable.DIAGNOSTIC_EVENTS, "boardId", it) },
+    )
+    nullableString("message", row.message)
+    string("propertiesJson", row.propertiesJson)
+  }
 
   fun vescFaultOccurrence(row: VescFaultOccurrenceEntity): String = encode(SyncTable.VESC_FAULT_OCCURRENCES) {
     string("id", requireKey(SyncTable.VESC_FAULT_OCCURRENCES, "id", row.id))

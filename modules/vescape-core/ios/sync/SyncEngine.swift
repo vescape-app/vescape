@@ -14,6 +14,17 @@ struct SyncEnvironment: Equatable, Sendable {
 struct SyncPendingSnapshot {
   let fenceTicket: Int64
   let tables: [SyncPendingTable]
+  let skippedAdvances: [SyncTable: Int64]
+
+  init(
+    fenceTicket: Int64,
+    tables: [SyncPendingTable],
+    skippedAdvances: [SyncTable: Int64] = [:]
+  ) {
+    self.fenceTicket = fenceTicket
+    self.tables = tables
+    self.skippedAdvances = skippedAdvances
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncSource`
@@ -124,6 +135,14 @@ final class SyncEngine {
 
     switch SyncBatchBuilder.build(pending: snapshot.tables, rowCap: MAX_SYNC_BATCH_ROWS, byteCap: byteTarget) {
     case .empty:
+      if !snapshot.skippedAdvances.isEmpty {
+        do {
+          _ = try await source.commit(fenceTicket: snapshot.fenceTicket, advances: snapshot.skippedAdvances)
+        } catch {
+          backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+          return backOff(backoffMs)
+        }
+      }
       return .idle
     case .rowTooLarge(let table, let cursor, _):
       return await pauseWith(.rowTooLarge, detail: "\(table.wire)@\(cursor)")
@@ -132,6 +151,7 @@ final class SyncEngine {
         body: body,
         counts: counts,
         advances: advances,
+        skippedAdvances: snapshot.skippedAdvances,
         rowCount: rowCount,
         generation: generation,
         fenceTicket: snapshot.fenceTicket
@@ -143,6 +163,7 @@ final class SyncEngine {
     body: String,
     counts: [SyncTable: Int],
     advances: [SyncTable: Int64],
+    skippedAdvances: [SyncTable: Int64],
     rowCount: Int,
     generation: Int64,
     fenceTicket: Int64
@@ -155,6 +176,7 @@ final class SyncEngine {
       return await accept(
         counts: counts,
         advances: advances,
+        skippedAdvances: skippedAdvances,
         rowCount: rowCount,
         body: responseBody,
         fenceTicket: fenceTicket
@@ -180,6 +202,7 @@ final class SyncEngine {
   private func accept(
     counts: [SyncTable: Int],
     advances: [SyncTable: Int64],
+    skippedAdvances: [SyncTable: Int64],
     rowCount: Int,
     body: String,
     fenceTicket: Int64
@@ -189,9 +212,13 @@ final class SyncEngine {
     else {
       return await pauseWith(.protocol, detail: "acceptedMismatch")
     }
+    var mergedAdvances = skippedAdvances
+    for (table, cursor) in advances {
+      mergedAdvances[table] = max(mergedAdvances[table] ?? 0, cursor)
+    }
     let committed: Bool
     do {
-      committed = try await source.commit(fenceTicket: fenceTicket, advances: advances)
+      committed = try await source.commit(fenceTicket: fenceTicket, advances: mergedAdvances)
     } catch {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
       return backOff(backoffMs)

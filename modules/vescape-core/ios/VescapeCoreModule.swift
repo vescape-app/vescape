@@ -1534,8 +1534,14 @@ public class VescapeCoreModule: Module {
 
     AsyncFunction("deleteTelemetryRange") { (options: [String: Any], promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { promise.resolve(try TelemetryRepository.shared.deleteRange(options)) }
-      catch { RecordingStorageFailure.report(operation: "telemetry_range_delete", category: "write_failed", error: error); promise.reject("APP_STORAGE_WRITE_FAILED", "Could not delete telemetry", cause: error) }
+      do {
+        let result = try TelemetryRepository.shared.deleteRange(options)
+        SyncCoordinator.shared.notifyDataChanged()
+        promise.resolve(result)
+      } catch {
+        RecordingStorageFailure.report(operation: "telemetry_range_delete", category: "write_failed", error: error)
+        promise.reject("APP_STORAGE_WRITE_FAILED", "Could not delete telemetry", cause: error)
+      }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getMaintenanceState`

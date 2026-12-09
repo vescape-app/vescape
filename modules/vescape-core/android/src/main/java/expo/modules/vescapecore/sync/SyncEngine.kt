@@ -18,6 +18,7 @@ data class SyncEnvironment(
 data class SyncPendingSnapshot(
   val fenceTicket: Long,
   val tables: List<SyncPendingTable>,
+  val skippedAdvances: Map<SyncTable, Long> = emptyMap(),
 )
 
 /**
@@ -111,10 +112,20 @@ class SyncEngine(
     }
 
     return when (val built = SyncBatchBuilder.build(snapshot.tables, MAX_SYNC_BATCH_ROWS, byteTarget)) {
-      SyncBatchBuild.Empty -> SyncPass.Idle
+      SyncBatchBuild.Empty -> {
+        if (snapshot.skippedAdvances.isNotEmpty()) {
+          try {
+            source.commit(snapshot.fenceTicket, snapshot.skippedAdvances)
+          } catch (_: Exception) {
+            backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+            return backOff(backoffMs)
+          }
+        }
+        SyncPass.Idle
+      }
       is SyncBatchBuild.RowTooLarge ->
         pauseWith(SyncPauseReason.ROW_TOO_LARGE, "${built.table.wire}@${built.cursor}")
-      is SyncBatchBuild.Ready -> deliver(built, generation, snapshot.fenceTicket)
+      is SyncBatchBuild.Ready -> deliver(built, generation, snapshot.fenceTicket, snapshot.skippedAdvances)
     }
   }
 
@@ -122,12 +133,13 @@ class SyncEngine(
     batch: SyncBatchBuild.Ready,
     generation: Long,
     fenceTicket: Long,
+    skippedAdvances: Map<SyncTable, Long>,
   ): SyncPass {
     val response = transport.send(batch.body)
     if (source.generation() != generation) return SyncPass.Idle
 
     return when (response) {
-      is SyncResponse.Accepted -> accept(batch, response.body, fenceTicket)
+      is SyncResponse.Accepted -> accept(batch, response.body, fenceTicket, skippedAdvances)
       is SyncResponse.Unauthorized -> {
         pause = SyncPauseReason.AUTHENTICATION
         if (!response.finalAfterDeletion) {
@@ -147,13 +159,18 @@ class SyncEngine(
     batch: SyncBatchBuild.Ready,
     body: String,
     fenceTicket: Long,
+    skippedAdvances: Map<SyncTable, Long>,
   ): SyncPass {
     val accepted = SyncAccepted.parse(body)
     if (accepted == null || !SyncAccepted.matches(batch.counts, accepted)) {
       return pauseWith(SyncPauseReason.PROTOCOL, "acceptedMismatch")
     }
+    val mergedAdvances = LinkedHashMap(skippedAdvances)
+    for ((table, cursor) in batch.advances) {
+      mergedAdvances[table] = maxOf(mergedAdvances[table] ?: 0L, cursor)
+    }
     val committed = try {
-      source.commit(fenceTicket, batch.advances)
+      source.commit(fenceTicket, mergedAdvances)
     } catch (_: Exception) {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
       return backOff(backoffMs)

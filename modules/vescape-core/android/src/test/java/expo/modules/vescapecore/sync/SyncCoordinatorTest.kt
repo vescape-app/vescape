@@ -229,12 +229,15 @@ class SyncCoordinatorTest {
     }
 
     val coord = coordinator()
+    env = env.copy(online = false)
     coord.onCredentialProvisioned("acc-1", "https://api.vescape.app")
     coord.stop()
     assertEquals(SyncBinding("acc-1", "https://api.vescape.app", nowMs), store.readBinding())
+    env = env.copy(online = true)
     assertTrue(coord.drainOnce() is SyncPass.Sent)
     assertTrue(store.readCursor(SyncTable.BOARDS) > 0L)
 
+    env = env.copy(online = false)
     coord.onCredentialProvisioned("acc-2", "https://api.vescape.app")
     coord.stop()
     assertEquals("acc-2", store.readBinding()?.accountId)
@@ -244,6 +247,7 @@ class SyncCoordinatorTest {
     coord.teardownForAccountDeletion()
     assertNull(store.readBinding())
     assertEquals(0L, store.readCursor(SyncTable.BOARDS))
+    env = env.copy(online = true)
     assertEquals(SyncPass.Idle, coord.drainOnce())
     assertTrue(recordedFailures.isEmpty())
   }
@@ -257,5 +261,251 @@ class SyncCoordinatorTest {
     val coord = coordinator()
     assertEquals(SyncPass.Idle, coord.drainOnce())
     assertTrue(server.receivedBatches.isEmpty())
+  }
+
+  @Test
+  fun `uploads all five telemetry tables with telemetryRange actions, advances diagnostic cursor, and tracks pending volume`() = runBlocking {
+    val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('$boardId', 'GT', NULL, 500, NULL)")
+      val boardKey = w.usePrepared("SELECT key FROM boards WHERE id = '$boardId'") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+      w.usePrepared(
+        "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
+          "VALUES (?, 60000, 1, 3, 60100, 89900, ?)",
+      ) { stmt ->
+        stmt.bindLong(1, boardKey)
+        stmt.bindBlob(2, "VESCAPE".toByteArray(Charsets.UTF_8))
+        stmt.step()
+      }
+      w.execSQL(
+        "INSERT INTO ride_track_points (board_key, fix_at_ms, latitude_e7, longitude_e7, accuracy_cm, gps_speed_centi_mps, bearing_centi_deg, altitude_cm) " +
+          "VALUES ($boardKey, 60500, 511236615, 170112050, 510, 931, 14890, 16000)",
+      )
+      w.execSQL(
+        "INSERT INTO telemetry_minute_buckets (" +
+          "bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms, sum_abs_speed_centi_kmh, " +
+          "moving_speed_sample_count, sum_moving_abs_speed_centi_kmh, max_abs_speed_centi_kmh, min_battery_voltage_mv, " +
+          "max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli, battery_regen_wh_milli, " +
+          "max_duty_abs_permille, first_odometer_cm, last_odometer_cm, gps_point_count, precise_gps_point_count, " +
+          "gps_distance_cm, max_gps_speed_centi_mps, max_temp_mosfet_deci_c, max_temp_motor_deci_c, " +
+          "first_latitude_e7, first_longitude_e7, first_moving_at_ms, last_moving_at_ms, route_preview" +
+          ") VALUES (60000, '$boardId', 30, 60100, 89900, 111240, 28, 110000, 3708, 76500, 6900, 2500, 12400, 900, " +
+          "690, 257393, 289112, 25, 20, 31719, 931, 320, 280, 511236615, 170112050, 60200, 89800, '_p~iF~ps|U_ulLnnqC')",
+      )
+      w.execSQL(
+        "INSERT INTO telemetry_markers (occurred_at_ms, elapsed_realtime_ms, type, board_id, message, gap_ms) " +
+          "VALUES (61000, 60000, 'recording-started', '', NULL, NULL)",
+      )
+      w.execSQL(
+        "INSERT INTO diagnostic_events (occurred_at_ms, elapsed_realtime_ms, event_name, operation, phase, board_id, message, properties_json) " +
+          "VALUES (1000, 60000, 'ble_connect', 'connect', 'start', '', NULL, '{\"rssi\":-60}')",
+      )
+      w.execSQL(
+        "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) " +
+          "VALUES ('telemetryRange', '$boardId', NULL, 'board', 500000, 560000, 1000)",
+      )
+    }
+
+    val beforeSummary = store.pendingSummary()
+    assertEquals(7, beforeSummary.pendingRows)
+    assertTrue(beforeSummary.pendingBytes > 0L)
+
+    val snapshots = mutableListOf<SyncStatusSnapshot>()
+    val coord = coordinator()
+    val unsub = coord.addListener { snapshots.add(it) }
+    val pass = coord.drainOnce()
+    unsub()
+
+    assertEquals(SyncPass.Sent(7, morePending = false), pass)
+    assertTrue(snapshots.any { it.syncing && it.totalRows == 7 && it.pendingBytes == beforeSummary.pendingBytes })
+
+    val batch = server.receivedBatches.single()
+    val chunk = batch.getJSONArray("telemetryChunks").getJSONObject(0)
+    assertEquals(boardId, chunk.getString("boardId"))
+    assertEquals("VkVTQ0FQRQ==", chunk.getString("payload"))
+    assertTrue(chunk.getLong("updatedAt") > 0L)
+
+    val track = batch.getJSONArray("rideTrackPoints").getJSONObject(0)
+    assertEquals(boardId, track.getString("boardId"))
+    assertEquals(60500L, track.getLong("fixAtMs"))
+
+    val bucket = batch.getJSONArray("telemetryMinuteBuckets").getJSONObject(0)
+    assertEquals(boardId, bucket.getString("boardId"))
+    assertEquals("_p~iF~ps|U_ulLnnqC", bucket.getString("routePreview"))
+    assertTrue(bucket.getLong("updatedAt") > 0L)
+
+    val marker = batch.getJSONArray("telemetryMarkers").getJSONObject(0)
+    assertTrue(marker.isNull("boardId"))
+
+    val diagnostic = batch.getJSONArray("diagnosticEvents").getJSONObject(0)
+    assertTrue(diagnostic.isNull("boardId"))
+
+    val action = batch.getJSONArray("deleteActions").getJSONObject(0)
+    assertEquals("telemetryRange", action.getString("target"))
+    assertEquals("board", action.getString("scope"))
+    assertEquals(boardId, action.getString("boardId"))
+
+    assertTrue(store.readCursor(SyncTable.DIAGNOSTIC_EVENTS) > 0L)
+    assertEquals(0, store.pendingCount())
+    assertEquals(0L, store.pendingSummary().pendingBytes)
+  }
+
+  @Test
+  fun `skips unowned chunks, tracks, and buckets without stalling cursors`() = runBlocking {
+    val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    db.useWriterConnection { w ->
+      w.usePrepared(
+        "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
+          "VALUES (NULL, 60000, 1, 2, 60100, 60200, ?)",
+      ) { stmt ->
+        stmt.bindBlob(1, byteArrayOf(1, 2, 3))
+        stmt.step()
+      }
+      w.execSQL(
+        "INSERT INTO ride_track_points (board_key, fix_at_ms, latitude_e7, longitude_e7) VALUES (NULL, 60500, 511236615, 170112050)",
+      )
+      w.execSQL(
+        "INSERT INTO telemetry_minute_buckets (" +
+          "bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms, sum_abs_speed_centi_kmh, " +
+          "max_abs_speed_centi_kmh, max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli, " +
+          "battery_regen_wh_milli, max_duty_abs_permille, gps_point_count, precise_gps_point_count, gps_distance_cm" +
+          ") VALUES (60000, '', 5, 60100, 60200, 1000, 200, 100, 50, 10, 0, 100, 0, 0, 0)",
+      )
+    }
+
+    val coord = coordinator()
+    assertEquals(0, store.pendingCount())
+    val waiting = coord.drainOnce()
+    assertTrue(waiting is SyncPass.Waiting)
+    assertTrue(server.receivedBatches.isEmpty())
+
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('$boardId', 'GT', NULL, 500, NULL)")
+    }
+    val boardOnly = coord.drainOnce()
+    assertEquals(SyncPass.Sent(1, morePending = false), boardOnly)
+    assertTrue(store.readCursor(SyncTable.TELEMETRY_CHUNKS) > 0L)
+    assertTrue(store.readCursor(SyncTable.RIDE_TRACK_POINTS) > 0L)
+    assertTrue(store.readCursor(SyncTable.TELEMETRY_MINUTE_BUCKETS) > 0L)
+
+    db.useWriterConnection { w ->
+      val boardKey = w.usePrepared("SELECT key FROM boards WHERE id = '$boardId'") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+      w.usePrepared(
+        "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
+          "VALUES (?, 120000, 1, 4, 120100, 120400, ?)",
+      ) { stmt ->
+        stmt.bindLong(1, boardKey)
+        stmt.bindBlob(2, byteArrayOf(4, 5, 6))
+        stmt.step()
+      }
+    }
+    val ownedPass = coord.drainOnce()
+    assertEquals(SyncPass.Sent(1, morePending = false), ownedPass)
+    val chunkBatch = server.receivedBatches.last()
+    assertEquals(1, chunkBatch.getJSONArray("telemetryChunks").length())
+    assertEquals(120000L, chunkBatch.getJSONArray("telemetryChunks").getJSONObject(0).getLong("minuteStartMs"))
+  }
+
+  @Test
+  fun `re-uploads re-sealed or trimmed chunks via sync_seq`() = runBlocking {
+    val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    var chunkId = 0L
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('$boardId', 'GT', NULL, 500, NULL)")
+      val boardKey = w.usePrepared("SELECT key FROM boards WHERE id = '$boardId'") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+      w.usePrepared(
+        "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
+          "VALUES (?, 60000, 1, 10, 60100, 89900, ?)",
+      ) { stmt ->
+        stmt.bindLong(1, boardKey)
+        stmt.bindBlob(2, byteArrayOf(1, 2, 3, 4))
+        stmt.step()
+      }
+      chunkId = w.usePrepared("SELECT id FROM telemetry_chunks LIMIT 1") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+    }
+
+    val coord = coordinator()
+    assertEquals(SyncPass.Sent(2, morePending = false), coord.drainOnce())
+    val initialCursor = store.readCursor(SyncTable.TELEMETRY_CHUNKS)
+
+    db.useWriterConnection { w ->
+      w.usePrepared("UPDATE telemetry_chunks SET sample_count = 4, last_at_ms = 72000, payload = ? WHERE id = ?") { stmt ->
+        stmt.bindBlob(1, byteArrayOf(9, 8))
+        stmt.bindLong(2, chunkId)
+        stmt.step()
+      }
+    }
+
+    assertEquals(1, store.pendingCount())
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    assertTrue(store.readCursor(SyncTable.TELEMETRY_CHUNKS) > initialCursor)
+    val reupload = server.receivedBatches.last().getJSONArray("telemetryChunks").getJSONObject(0)
+    assertEquals(4, reupload.getInt("sampleCount"))
+    assertEquals(72000L, reupload.getLong("lastAtMs"))
+  }
+
+  @Test
+  fun `413 shrinks telemetry chunk batch and completes upload in smaller batches`() = runBlocking {
+    val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    val payload = ByteArray(18 * 1024) { (it % 251).toByte() }
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('$boardId', 'GT', NULL, 500, NULL)")
+      val boardKey = w.usePrepared("SELECT key FROM boards WHERE id = '$boardId'") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+      for (i in 0 until 4) {
+        val minuteStart = 60_000L * (i + 1)
+        w.usePrepared(
+          "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
+            "VALUES (?, ?, 1, 100, ?, ?, ?)",
+        ) { stmt ->
+          stmt.bindLong(1, boardKey)
+          stmt.bindLong(2, minuteStart)
+          stmt.bindLong(3, minuteStart + 100)
+          stmt.bindLong(4, minuteStart + 59_000)
+          stmt.bindBlob(5, payload)
+          stmt.step()
+        }
+      }
+    }
+
+    val coord = coordinator()
+    server.handler = { json ->
+      if (json.toString().toByteArray(Charsets.UTF_8).size > 40 * 1024) {
+        SyncResponse.TooLarge
+      } else {
+        server.acceptAll(json)
+      }
+    }
+
+    var retries = 0
+    var sentBatches = 0
+    for (step in 0 until 30) {
+      when (val pass = coord.drainOnce()) {
+        SyncPass.Retry -> retries += 1
+        is SyncPass.Sent -> {
+          sentBatches += 1
+          if (!pass.morePending) break
+        }
+        else -> break
+      }
+    }
+
+    assertTrue(retries > 0)
+    assertTrue(sentBatches >= 2)
+    assertEquals(0, store.pendingCount())
   }
 }

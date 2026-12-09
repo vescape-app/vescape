@@ -1310,7 +1310,9 @@ class VescapeCoreModule : Module() {
     }
     AsyncFunction("deleteTelemetryRange") Coroutine { options: Map<String, Any?> ->
       RecordingStorageFailure.requireAvailable()
-      TelemetryRepository.get(context.applicationContext).deleteRange(options)
+      TelemetryRepository.get(context.applicationContext).deleteRange(options).also {
+        SyncCoordinator.get(context).notifyDataChanged()
+      }
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getMaintenanceState`
     // @parity /modules/vescape-core/src/index.ts `getMaintenanceState`

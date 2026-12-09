@@ -32,6 +32,7 @@ import kotlin.coroutines.resumeWithException
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.VescapeDatabase
+import expo.modules.vescapecore.sync.SyncCoordinator
 import androidx.annotation.WorkerThread
 
 private const val TAG = "MaintenanceRunner"
@@ -131,7 +132,7 @@ internal object MaintenanceRunner {
       fence = fence,
       ticket = ticket,
       progress = { done, total -> progress(job.id, done, total) },
-      committed = ::chunkCommitted,
+      committed = { chunkCommitted(job.id) },
       sealFailure = { key, error -> TelemetryRepository.get(appContext).recordSealFailure(key, error) },
       diagnostic = { name, properties -> TelemetryRepository.get(appContext).recordDiagnosticEvent(name, properties) },
       http = http,
@@ -229,8 +230,11 @@ internal object MaintenanceRunner {
     publish()
   }
 
-  private fun chunkCommitted() {
+  private fun chunkCommitted(jobId: String) {
     revisionPending = true
+    if (jobId == "telemetryStorage" || jobId == "rideSummaries") {
+      SyncCoordinator.get(appContext).notifyDataChanged()
+    }
     if (SystemClock.elapsedRealtime() - lastRevisionAtMs >= HISTORY_REVISION_INTERVAL_MS) bumpHistoryRevision()
   }
 

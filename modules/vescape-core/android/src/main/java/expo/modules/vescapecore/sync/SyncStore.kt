@@ -17,11 +17,16 @@ import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
+import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
 import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
 import expo.modules.vescapecore.database.SyncActionLog
+import expo.modules.vescapecore.database.TelemetryChunkEntity
+import expo.modules.vescapecore.database.TelemetryMarkerEntity
+import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescFaultCaptureEntity
 import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
@@ -60,7 +65,7 @@ data class SyncBindResult(
 internal class SyncStore(
   private val databaseProvider: () -> VescapeRoomDatabase,
   private val fence: DatabaseReplacementFence = DatabaseReplacementFence.process,
-  private val tables: List<SyncTable> = SyncTable.entityTables,
+  private val tables: List<SyncTable> = SyncTable.entries,
 ) {
   @WorkerThread
   suspend fun readBinding(): SyncBinding? =
@@ -149,6 +154,7 @@ internal class SyncStore(
   @WorkerThread
   suspend fun readPending(rowCap: Int): SyncPendingSnapshot {
     val ticket = fence.ticket()
+    val skippedAdvances = LinkedHashMap<SyncTable, Long>()
     val groups = databaseProvider().useReaderConnection { reader ->
       reader.deferredTransaction {
         val cursors = readCursors(this)
@@ -161,12 +167,17 @@ internal class SyncStore(
             if (rows.isNotEmpty()) {
               add(SyncPendingTable(table, rows))
               remaining -= rows.size
+            } else {
+              val skipped = maxSkippedCursor(this@deferredTransaction, table, cursor)
+              if (skipped != null && skipped > cursor) {
+                skippedAdvances[table] = skipped
+              }
             }
           }
         }
       }
     }
-    return SyncPendingSnapshot(ticket, groups)
+    return SyncPendingSnapshot(ticket, groups, skippedAdvances)
   }
 
   @WorkerThread
@@ -239,6 +250,22 @@ internal class SyncStore(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 112), 0) FROM accessory_capability_settings WHERE sync_seq > ?"
       SyncTable.ACCESSORY_GROUND_CLEARANCE ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 144), 0) FROM accessory_ground_clearance WHERE sync_seq > ?"
+      SyncTable.TELEMETRY_CHUNKS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + ((LENGTH(c.payload) * 4) / 3) + 192), 0) " +
+          "FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
+      SyncTable.RIDE_TRACK_POINTS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + 160), 0) " +
+          "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ?"
+      SyncTable.TELEMETRY_MINUTE_BUCKETS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + COALESCE(LENGTH(route_preview), 0) + 512), 0) " +
+          "FROM telemetry_minute_buckets WHERE sync_seq > ? AND board_id != ''"
+      SyncTable.TELEMETRY_MARKERS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(type) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(message), 0) + 128), 0) " +
+          "FROM telemetry_markers WHERE id > ?"
+      SyncTable.DIAGNOSTIC_EVENTS ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(event_name) + COALESCE(LENGTH(operation), 0) + COALESCE(LENGTH(phase), 0) + " +
+          "COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(message), 0) + LENGTH(properties_json) + 160), 0) " +
+          "FROM diagnostic_events WHERE id > ?"
       SyncTable.VESC_FAULT_OCCURRENCES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(board_id) + 160), 0) FROM vesc_fault_occurrences WHERE sync_seq > ?"
       SyncTable.VESC_FAULT_CAPTURES ->
@@ -247,7 +274,6 @@ internal class SyncStore(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ?"
       SyncTable.DELETE_ACTIONS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) FROM sync_actions WHERE id > ?"
-      else -> return 0 to 0L
     }
     return conn.usePrepared(sql) { stmt ->
       stmt.bindLong(1, cursor)
@@ -264,7 +290,8 @@ internal class SyncStore(
     SyncTable.APP_SETTINGS -> queryRows(
       conn,
       "SELECT sync_seq, key, value_json, updated_at FROM app_settings " +
-        "WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+        "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ('syncWifiOnly', 'syncChoicePrompted') " +
+        "ORDER BY sync_seq ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
@@ -511,6 +538,128 @@ internal class SyncStore(
       )
       SyncPendingRow(stmt.getLong(0), SyncWire.accessoryGroundClearance(entity))
     }
+    SyncTable.TELEMETRY_CHUNKS -> queryRows(
+      conn,
+      "SELECT c.sync_seq, b.id, c.minute_start_ms, c.codec_version, c.sample_count, c.first_at_ms, c.last_at_ms, " +
+        "c.payload, c.updated_at FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key " +
+        "WHERE c.sync_seq > ? ORDER BY c.sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = TelemetryChunkEntity(
+        boardKey = null,
+        minuteStartMs = stmt.getLong(2),
+        codecVersion = stmt.getInt(3),
+        sampleCount = stmt.getInt(4),
+        firstAtMs = stmt.getLong(5),
+        lastAtMs = stmt.getLong(6),
+        payload = stmt.getBlob(7),
+      ).also { it.updatedAt = stmt.getLong(8) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.telemetryChunk(stmt.getText(1), entity))
+    }
+    SyncTable.RIDE_TRACK_POINTS -> queryRows(
+      conn,
+      "SELECT p.id, b.id, p.fix_at_ms, p.latitude_e7, p.longitude_e7, p.accuracy_cm, p.gps_speed_centi_mps, " +
+        "p.bearing_centi_deg, p.altitude_cm FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key " +
+        "WHERE p.id > ? ORDER BY p.id ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val point = RideTrackPoint(
+        id = stmt.getLong(0),
+        boardId = stmt.getText(1),
+        fixAtMs = stmt.getLong(2),
+        latitudeE7 = stmt.getInt(3),
+        longitudeE7 = stmt.getInt(4),
+        accuracyCm = if (stmt.isNull(5)) null else stmt.getInt(5),
+        gpsSpeedCentiMps = if (stmt.isNull(6)) null else stmt.getInt(6),
+        bearingCentiDeg = if (stmt.isNull(7)) null else stmt.getInt(7),
+        altitudeCm = if (stmt.isNull(8)) null else stmt.getInt(8),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.rideTrackPoint(point))
+    }
+    SyncTable.TELEMETRY_MINUTE_BUCKETS -> queryRows(
+      conn,
+      "SELECT sync_seq, board_id, bucket_start_ms, updated_at, sample_count, first_sample_at_ms, last_sample_at_ms, " +
+        "sum_abs_speed_centi_kmh, moving_speed_sample_count, sum_moving_abs_speed_centi_kmh, max_abs_speed_centi_kmh, " +
+        "min_battery_voltage_mv, max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli, " +
+        "battery_regen_wh_milli, max_duty_abs_permille, first_odometer_cm, last_odometer_cm, gps_point_count, " +
+        "precise_gps_point_count, gps_distance_cm, max_gps_speed_centi_mps, max_temp_mosfet_deci_c, " +
+        "max_temp_motor_deci_c, first_latitude_e7, first_longitude_e7, first_moving_at_ms, last_moving_at_ms, " +
+        "route_preview FROM telemetry_minute_buckets WHERE sync_seq > ? AND board_id != '' ORDER BY sync_seq ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = TelemetryMinuteBucketEntity(
+        bucketStartMs = stmt.getLong(2),
+        boardId = stmt.getText(1),
+        sampleCount = stmt.getInt(4),
+        firstSampleAtMs = stmt.getLong(5),
+        lastSampleAtMs = stmt.getLong(6),
+        sumAbsSpeedCentiKmh = stmt.getLong(7),
+        movingSpeedSampleCount = if (stmt.isNull(8)) null else stmt.getInt(8),
+        sumMovingAbsSpeedCentiKmh = if (stmt.isNull(9)) null else stmt.getLong(9),
+        maxAbsSpeedCentiKmh = stmt.getInt(10),
+        minBatteryVoltageMv = if (stmt.isNull(11)) null else stmt.getInt(11),
+        maxMotorCurrentAbsMa = stmt.getInt(12),
+        maxBatteryCurrentAbsMa = stmt.getInt(13),
+        batteryUsedWhMilli = stmt.getLong(14),
+        batteryRegenWhMilli = stmt.getLong(15),
+        maxDutyAbsPermille = stmt.getInt(16),
+        firstOdometerCm = if (stmt.isNull(17)) null else stmt.getLong(17),
+        lastOdometerCm = if (stmt.isNull(18)) null else stmt.getLong(18),
+        gpsPointCount = stmt.getInt(19),
+        preciseGpsPointCount = stmt.getInt(20),
+        gpsDistanceCm = stmt.getLong(21),
+        maxGpsSpeedCentiMps = if (stmt.isNull(22)) null else stmt.getInt(22),
+        maxTempMosfetDeciC = if (stmt.isNull(23)) null else stmt.getInt(23),
+        maxTempMotorDeciC = if (stmt.isNull(24)) null else stmt.getInt(24),
+        firstLatitudeE7 = if (stmt.isNull(25)) null else stmt.getInt(25),
+        firstLongitudeE7 = if (stmt.isNull(26)) null else stmt.getInt(26),
+        firstMovingAtMs = if (stmt.isNull(27)) null else stmt.getLong(27),
+        lastMovingAtMs = if (stmt.isNull(28)) null else stmt.getLong(28),
+        routePreview = if (stmt.isNull(29)) null else stmt.getText(29),
+      ).also { it.updatedAt = stmt.getLong(3) }
+      SyncPendingRow(stmt.getLong(0), SyncWire.telemetryMinuteBucket(entity))
+    }
+    SyncTable.TELEMETRY_MARKERS -> queryRows(
+      conn,
+      "SELECT id, occurred_at_ms, elapsed_realtime_ms, type, board_id, message, gap_ms " +
+        "FROM telemetry_markers WHERE id > ? ORDER BY id ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = TelemetryMarkerEntity(
+        id = stmt.getLong(0),
+        occurredAtMs = stmt.getLong(1),
+        elapsedRealtimeMs = stmt.getLong(2),
+        type = stmt.getText(3),
+        boardId = if (stmt.isNull(4)) null else stmt.getText(4),
+        message = if (stmt.isNull(5)) null else stmt.getText(5),
+        gapMs = if (stmt.isNull(6)) null else stmt.getLong(6),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.telemetryMarker(entity))
+    }
+    SyncTable.DIAGNOSTIC_EVENTS -> queryRows(
+      conn,
+      "SELECT id, occurred_at_ms, elapsed_realtime_ms, event_name, operation, phase, board_id, message, properties_json " +
+        "FROM diagnostic_events WHERE id > ? ORDER BY id ASC LIMIT ?",
+      cursor,
+      limit,
+    ) { stmt ->
+      val entity = DiagnosticEventEntity(
+        id = stmt.getLong(0),
+        occurredAtMs = stmt.getLong(1),
+        elapsedRealtimeMs = stmt.getLong(2),
+        eventName = stmt.getText(3),
+        operation = if (stmt.isNull(4)) null else stmt.getText(4),
+        phase = if (stmt.isNull(5)) null else stmt.getText(5),
+        boardId = if (stmt.isNull(6)) null else stmt.getText(6),
+        message = if (stmt.isNull(7)) null else stmt.getText(7),
+        propertiesJson = stmt.getText(8),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.diagnosticEvent(entity))
+    }
     SyncTable.VESC_FAULT_OCCURRENCES -> queryRows(
       conn,
       "SELECT sync_seq, id, board_id, code, occurred_at, last_observed_at, cleared_at, dismissed, updated_at " +
@@ -593,7 +742,24 @@ internal class SyncStore(
       )
       SyncPendingRow(stmt.getLong(0), SyncWire.deleteAction(entity))
     }
-    else -> emptyList()
+  }
+
+  private suspend fun maxSkippedCursor(
+    conn: PooledConnection,
+    table: SyncTable,
+    cursor: Long,
+  ): Long? {
+    val sql = when (table) {
+      SyncTable.APP_SETTINGS -> "SELECT MAX(sync_seq) FROM app_settings WHERE sync_seq > ?"
+      SyncTable.TELEMETRY_CHUNKS -> "SELECT MAX(sync_seq) FROM telemetry_chunks WHERE sync_seq > ?"
+      SyncTable.RIDE_TRACK_POINTS -> "SELECT MAX(id) FROM ride_track_points WHERE id > ?"
+      SyncTable.TELEMETRY_MINUTE_BUCKETS -> "SELECT MAX(sync_seq) FROM telemetry_minute_buckets WHERE sync_seq > ?"
+      else -> return null
+    }
+    return conn.usePrepared(sql) { stmt ->
+      stmt.bindLong(1, cursor)
+      if (!stmt.step() || stmt.isNull(0)) null else stmt.getLong(0)
+    }
   }
 
   private suspend fun queryRows(

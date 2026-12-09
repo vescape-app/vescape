@@ -10,10 +10,15 @@ import expo.modules.vescapecore.database.BoardConfigSchemaEntity
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.BoardWarningEntity
+import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
 import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
+import expo.modules.vescapecore.database.TelemetryChunkEntity
+import expo.modules.vescapecore.database.TelemetryMarkerEntity
+import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescFaultCaptureEntity
 import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
@@ -66,7 +71,7 @@ class SyncWireContractTest {
   }
 
   @Test
-  fun `encodes all entity tables and deleteActions matching shared sync-batch-contract fixture`() {
+  fun `encodes all tables and deleteActions matching shared sync-batch-contract fixture`() {
     val fixture = loadFixture()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
 
@@ -247,6 +252,115 @@ class SyncWireContractTest {
         ),
       ),
       SyncPendingTable(
+        SyncTable.TELEMETRY_CHUNKS,
+        listOf(
+          SyncPendingRow(
+            13,
+            SyncWire.telemetryChunk(
+              boardId,
+              TelemetryChunkEntity(
+                boardKey = 1L,
+                minuteStartMs = 60000,
+                codecVersion = 1,
+                sampleCount = 3,
+                firstAtMs = 60100,
+                lastAtMs = 89900,
+                payload = "VESCAPE".toByteArray(Charsets.UTF_8),
+              ).also { it.updatedAt = 90000 },
+            ),
+          ),
+        ),
+      ),
+      SyncPendingTable(
+        SyncTable.RIDE_TRACK_POINTS,
+        listOf(
+          SyncPendingRow(
+            1,
+            SyncWire.rideTrackPoint(
+              RideTrackPoint(
+                id = 1,
+                boardId = boardId,
+                fixAtMs = 60500,
+                latitudeE7 = 511236615,
+                longitudeE7 = 170112050,
+                accuracyCm = 510,
+                gpsSpeedCentiMps = 931,
+                bearingCentiDeg = 14890,
+                altitudeCm = 16000,
+              ),
+            ),
+          ),
+        ),
+      ),
+      SyncPendingTable(
+        SyncTable.TELEMETRY_MINUTE_BUCKETS,
+        listOf(
+          SyncPendingRow(
+            14,
+            SyncWire.telemetryMinuteBucket(
+              TelemetryMinuteBucketEntity(
+                bucketStartMs = 60000,
+                boardId = boardId,
+                sampleCount = 30,
+                firstSampleAtMs = 60100,
+                lastSampleAtMs = 89900,
+                sumAbsSpeedCentiKmh = 111240,
+                movingSpeedSampleCount = 28,
+                sumMovingAbsSpeedCentiKmh = 110000,
+                maxAbsSpeedCentiKmh = 3708,
+                minBatteryVoltageMv = 76500,
+                maxMotorCurrentAbsMa = 6900,
+                maxBatteryCurrentAbsMa = 2500,
+                batteryUsedWhMilli = 12400,
+                batteryRegenWhMilli = 900,
+                maxDutyAbsPermille = 690,
+                firstOdometerCm = 257393,
+                lastOdometerCm = 289112,
+                gpsPointCount = 25,
+                preciseGpsPointCount = 20,
+                gpsDistanceCm = 31719,
+                maxGpsSpeedCentiMps = 931,
+                maxTempMosfetDeciC = 320,
+                maxTempMotorDeciC = 280,
+                firstLatitudeE7 = 511236615,
+                firstLongitudeE7 = 170112050,
+                firstMovingAtMs = 60200,
+                lastMovingAtMs = 89800,
+                routePreview = "_p~iF~ps|U_ulLnnqC",
+              ).also { it.updatedAt = 90000 },
+            ),
+          ),
+        ),
+      ),
+      SyncPendingTable(
+        SyncTable.TELEMETRY_MARKERS,
+        listOf(
+          SyncPendingRow(
+            1,
+            SyncWire.telemetryMarker(
+              TelemetryMarkerEntity(1, 61000, 60000, "gap", boardId, "signal lost", 4000),
+            ),
+          ),
+          SyncPendingRow(
+            2,
+            SyncWire.telemetryMarker(
+              TelemetryMarkerEntity(2, 61000, 60000, "recording-started", "", null, null),
+            ),
+          ),
+        ),
+      ),
+      SyncPendingTable(
+        SyncTable.DIAGNOSTIC_EVENTS,
+        listOf(
+          SyncPendingRow(
+            1,
+            SyncWire.diagnosticEvent(
+              DiagnosticEventEntity(1, 1000, 60000, "ble_connect", "connect", "start", boardId, null, """{"rssi":-60}"""),
+            ),
+          ),
+        ),
+      ),
+      SyncPendingTable(
         SyncTable.VESC_FAULT_OCCURRENCES,
         listOf(
           SyncPendingRow(
@@ -311,10 +425,11 @@ class SyncWireContractTest {
     assertTrue(built is SyncBatchBuild.Ready)
     val actual = JSONObject((built as SyncBatchBuild.Ready).body)
 
-    for (table in SyncTable.entityTables) {
+    for (table in SyncTable.entries) {
       assertTrue("actual missing ${table.wire}", actual.has(table.wire))
       assertJsonEquals(fixture.get(table.wire), actual.get(table.wire), "$.${table.wire}")
     }
+    assertEquals(SyncTable.entries.size, actual.length())
   }
 
   @Test

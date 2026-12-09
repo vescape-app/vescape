@@ -227,13 +227,37 @@ final class SyncCoordinatorTests: XCTestCase {
     }
 
     let coord = coordinator()
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: false,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: true,
+      onlineBlocked: false
+    )
     try await coord.onCredentialProvisioned(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app")
     coord.stop()
     XCTAssertEqual(try store.readBinding(), SyncBinding(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app", boundAt: nowMs))
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: true,
+      onlineBlocked: false
+    )
     let firstSent = await coord.drainOnce()
     XCTAssertEqual(firstSent, .sent(rowCount: 1, morePending: false))
     XCTAssertGreaterThan(try store.readCursor(.boards), 0)
 
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: false,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: true,
+      onlineBlocked: false
+    )
     try await coord.onCredentialProvisioned(accountId: "acc-2", serverBaseUrl: "https://api.vescape.app")
     coord.stop()
     XCTAssertEqual(try store.readBinding()?.accountId, "acc-2")
@@ -243,6 +267,14 @@ final class SyncCoordinatorTests: XCTestCase {
     try await coord.teardownForAccountDeletion()
     XCTAssertNil(try store.readBinding())
     XCTAssertEqual(try store.readCursor(.boards), 0)
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: true,
+      onlineBlocked: false
+    )
     let afterDelete = await coord.drainOnce()
     XCTAssertEqual(afterDelete, .idle)
     XCTAssertTrue(recordedFailures.isEmpty)
@@ -257,5 +289,225 @@ final class SyncCoordinatorTests: XCTestCase {
     let pass = await coord.drainOnce()
     XCTAssertEqual(pass, .idle)
     XCTAssertTrue(server.receivedBatches.isEmpty)
+  }
+
+  func testUploadsAllFiveTelemetryTablesWithTelemetryRangeActionsAndProgress() async throws {
+    let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES (?, 'GT', NULL, 500, NULL)", arguments: [boardId])
+      let boardKey = try XCTUnwrap(try Int64.fetchOne(db, sql: "SELECT key FROM boards WHERE id = ?", arguments: [boardId]))
+      try db.execute(
+        sql: """
+          INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload)
+          VALUES (?, 60000, 1, 3, 60100, 89900, ?)
+          """,
+        arguments: [boardKey, Data("VESCAPE".utf8)]
+      )
+      try db.execute(
+        sql: """
+          INSERT INTO ride_track_points (board_key, fix_at_ms, latitude_e7, longitude_e7, accuracy_cm, gps_speed_centi_mps, bearing_centi_deg, altitude_cm)
+          VALUES (?, 60500, 511236615, 170112050, 510, 931, 14890, 16000)
+          """,
+        arguments: [boardKey]
+      )
+      try db.execute(
+        sql: """
+          INSERT INTO telemetry_minute_buckets (
+            bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms, sum_abs_speed_centi_kmh,
+            moving_speed_sample_count, sum_moving_abs_speed_centi_kmh, max_abs_speed_centi_kmh, min_battery_voltage_mv,
+            max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli, battery_regen_wh_milli,
+            max_duty_abs_permille, first_odometer_cm, last_odometer_cm, gps_point_count, precise_gps_point_count,
+            gps_distance_cm, max_gps_speed_centi_mps, max_temp_mosfet_deci_c, max_temp_motor_deci_c,
+            first_latitude_e7, first_longitude_e7, first_moving_at_ms, last_moving_at_ms, route_preview
+          ) VALUES (60000, ?, 30, 60100, 89900, 111240, 28, 110000, 3708, 76500, 6900, 2500, 12400, 900,
+            690, 257393, 289112, 25, 20, 31719, 931, 320, 280, 511236615, 170112050, 60200, 89800, '_p~iF~ps|U_ulLnnqC')
+          """,
+        arguments: [boardId]
+      )
+      try db.execute(
+        sql: "INSERT INTO telemetry_markers (occurred_at_ms, elapsed_realtime_ms, type, board_id, message, gap_ms) VALUES (61000, 60000, 'recording-started', '', NULL, NULL)"
+      )
+      try db.execute(
+        sql: "INSERT INTO diagnostic_events (occurred_at_ms, elapsed_realtime_ms, event_name, operation, phase, board_id, message, properties_json) VALUES (1000, 60000, 'ble_connect', 'connect', 'start', '', NULL, '{\"rssi\":-60}')"
+      )
+      try db.execute(
+        sql: "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('telemetryRange', ?, NULL, 'board', 500000, 560000, 1000)",
+        arguments: [boardId]
+      )
+    }
+
+    let beforeSummary = try store.pendingSummary()
+    XCTAssertEqual(beforeSummary.pendingRows, 7)
+    XCTAssertGreaterThan(beforeSummary.pendingBytes, 0)
+
+    var snapshots: [SyncStatusSnapshot] = []
+    let coord = coordinator()
+    let unsub = coord.addListener { snapshots.append($0) }
+    let pass = await coord.drainOnce()
+    unsub()
+
+    XCTAssertEqual(pass, .sent(rowCount: 7, morePending: false))
+    XCTAssertTrue(snapshots.contains { $0.syncing && $0.totalRows == 7 && $0.pendingBytes == beforeSummary.pendingBytes })
+
+    let batch = try XCTUnwrap(server.receivedBatches.first)
+    let chunk = try XCTUnwrap((batch["telemetryChunks"] as? [[String: Any]])?.first)
+    XCTAssertEqual(chunk["boardId"] as? String, boardId)
+    XCTAssertEqual(chunk["payload"] as? String, "VkVTQ0FQRQ==")
+    XCTAssertGreaterThan((chunk["updatedAt"] as? NSNumber)?.int64Value ?? 0, 0)
+
+    let track = try XCTUnwrap((batch["rideTrackPoints"] as? [[String: Any]])?.first)
+    XCTAssertEqual(track["boardId"] as? String, boardId)
+    XCTAssertEqual((track["fixAtMs"] as? NSNumber)?.int64Value, 60500)
+
+    let bucket = try XCTUnwrap((batch["telemetryMinuteBuckets"] as? [[String: Any]])?.first)
+    XCTAssertEqual(bucket["boardId"] as? String, boardId)
+    XCTAssertEqual(bucket["routePreview"] as? String, "_p~iF~ps|U_ulLnnqC")
+    XCTAssertGreaterThan((bucket["updatedAt"] as? NSNumber)?.int64Value ?? 0, 0)
+
+    let marker = try XCTUnwrap((batch["telemetryMarkers"] as? [[String: Any]])?.first)
+    XCTAssertTrue(marker["boardId"] is NSNull)
+
+    let diagnostic = try XCTUnwrap((batch["diagnosticEvents"] as? [[String: Any]])?.first)
+    XCTAssertTrue(diagnostic["boardId"] is NSNull)
+
+    let action = try XCTUnwrap((batch["deleteActions"] as? [[String: Any]])?.first)
+    XCTAssertEqual(action["target"] as? String, "telemetryRange")
+    XCTAssertEqual(action["scope"] as? String, "board")
+    XCTAssertEqual(action["boardId"] as? String, boardId)
+
+    XCTAssertGreaterThan(try store.readCursor(.diagnosticEvents), 0)
+    XCTAssertEqual(try store.pendingCount(), 0)
+    XCTAssertEqual(try store.pendingSummary().pendingBytes, 0)
+  }
+
+  func testSkipsUnownedChunksTracksAndBucketsWithoutStallingCursors() async throws {
+    let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    try await queue.write { db in
+      try db.execute(
+        sql: "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) VALUES (NULL, 60000, 1, 2, 60100, 60200, ?)",
+        arguments: [Data([1, 2, 3])]
+      )
+      try db.execute(
+        sql: "INSERT INTO ride_track_points (board_key, fix_at_ms, latitude_e7, longitude_e7) VALUES (NULL, 60500, 511236615, 170112050)"
+      )
+      try db.execute(
+        sql: """
+          INSERT INTO telemetry_minute_buckets (
+            bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms, sum_abs_speed_centi_kmh,
+            max_abs_speed_centi_kmh, max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli,
+            battery_regen_wh_milli, max_duty_abs_permille, gps_point_count, precise_gps_point_count, gps_distance_cm
+          ) VALUES (60000, '', 5, 60100, 60200, 1000, 200, 100, 50, 10, 0, 100, 0, 0, 0)
+          """
+      )
+    }
+
+    let coord = coordinator()
+    XCTAssertEqual(try store.pendingCount(), 0)
+    let waiting = await coord.drainOnce()
+    guard case .waiting = waiting else { return XCTFail("Expected waiting") }
+    XCTAssertTrue(server.receivedBatches.isEmpty)
+
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES (?, 'GT', NULL, 500, NULL)", arguments: [boardId])
+    }
+    let boardOnly = await coord.drainOnce()
+    XCTAssertEqual(boardOnly, .sent(rowCount: 1, morePending: false))
+    XCTAssertGreaterThan(try store.readCursor(.telemetryChunks), 0)
+    XCTAssertGreaterThan(try store.readCursor(.rideTrackPoints), 0)
+    XCTAssertGreaterThan(try store.readCursor(.telemetryMinuteBuckets), 0)
+
+    try await queue.write { db in
+      let boardKey = try XCTUnwrap(try Int64.fetchOne(db, sql: "SELECT key FROM boards WHERE id = ?", arguments: [boardId]))
+      try db.execute(
+        sql: "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) VALUES (?, 120000, 1, 4, 120100, 120400, ?)",
+        arguments: [boardKey, Data([4, 5, 6])]
+      )
+    }
+    let ownedPass = await coord.drainOnce()
+    XCTAssertEqual(ownedPass, .sent(rowCount: 1, morePending: false))
+    let chunkBatch = try XCTUnwrap(server.receivedBatches.last)
+    let chunks = try XCTUnwrap(chunkBatch["telemetryChunks"] as? [[String: Any]])
+    XCTAssertEqual(chunks.count, 1)
+    XCTAssertEqual((chunks[0]["minuteStartMs"] as? NSNumber)?.int64Value, 120000)
+  }
+
+  func testReuploadsResealedOrTrimmedChunksViaSyncSeq() async throws {
+    let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    var chunkId: Int64 = 0
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES (?, 'GT', NULL, 500, NULL)", arguments: [boardId])
+      let boardKey = try XCTUnwrap(try Int64.fetchOne(db, sql: "SELECT key FROM boards WHERE id = ?", arguments: [boardId]))
+      try db.execute(
+        sql: "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) VALUES (?, 60000, 1, 10, 60100, 89900, ?)",
+        arguments: [boardKey, Data([1, 2, 3, 4])]
+      )
+      chunkId = try XCTUnwrap(try Int64.fetchOne(db, sql: "SELECT id FROM telemetry_chunks LIMIT 1"))
+    }
+
+    let coord = coordinator()
+    let initial = await coord.drainOnce()
+    XCTAssertEqual(initial, .sent(rowCount: 2, morePending: false))
+    let initialCursor = try store.readCursor(.telemetryChunks)
+
+    try await queue.write { db in
+      try db.execute(
+        sql: "UPDATE telemetry_chunks SET sample_count = 4, last_at_ms = 72000, payload = ? WHERE id = ?",
+        arguments: [Data([9, 8]), chunkId]
+      )
+    }
+
+    XCTAssertEqual(try store.pendingCount(), 1)
+    let second = await coord.drainOnce()
+    XCTAssertEqual(second, .sent(rowCount: 1, morePending: false))
+    XCTAssertGreaterThan(try store.readCursor(.telemetryChunks), initialCursor)
+    let reupload = try XCTUnwrap((server.receivedBatches.last?["telemetryChunks"] as? [[String: Any]])?.first)
+    XCTAssertEqual((reupload["sampleCount"] as? NSNumber)?.intValue, 4)
+    XCTAssertEqual((reupload["lastAtMs"] as? NSNumber)?.int64Value, 72000)
+  }
+
+  func test413ShrinksTelemetryChunkBatchAndCompletesUploadInSmallerBatches() async throws {
+    let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    let payload = Data((0..<(18 * 1024)).map { UInt8($0 % 251) })
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES (?, 'GT', NULL, 500, NULL)", arguments: [boardId])
+      let boardKey = try XCTUnwrap(try Int64.fetchOne(db, sql: "SELECT key FROM boards WHERE id = ?", arguments: [boardId]))
+      for i in 0..<4 {
+        let minuteStart = Int64(60_000 * (i + 1))
+        try db.execute(
+          sql: "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) VALUES (?, ?, 1, 100, ?, ?, ?)",
+          arguments: [boardKey, minuteStart, minuteStart + 100, minuteStart + 59_000, payload]
+        )
+      }
+    }
+
+    let coord = coordinator()
+    server.handler = { [unowned self] json in
+      let data = (try? JSONSerialization.data(withJSONObject: json)) ?? Data()
+      if data.count > 40 * 1024 {
+        return .tooLarge
+      }
+      return self.server.acceptAll(json)
+    }
+
+    var retries = 0
+    var sentBatches = 0
+    for _ in 0..<30 {
+      let pass = await coord.drainOnce()
+      switch pass {
+      case .retry:
+        retries += 1
+      case .sent(_, let morePending):
+        sentBatches += 1
+        if !morePending { break }
+        continue
+      default:
+        break
+      }
+      if case .sent(_, false) = pass { break }
+    }
+
+    XCTAssertGreaterThan(retries, 0)
+    XCTAssertGreaterThanOrEqual(sentBatches, 2)
+    XCTAssertEqual(try store.pendingCount(), 0)
   }
 }

@@ -43,27 +43,6 @@ enum class SyncTable(val wire: String, val cursorName: String) {
 
   companion object {
     val byWire: Map<String, SyncTable> = entries.associateBy { it.wire }
-
-    val entityTables: List<SyncTable> = listOf(
-      APP_SETTINGS,
-      BOARDS,
-      BOARD_SETTINGS,
-      BOARD_WARNINGS,
-      ALERTS,
-      TUNE_PROFILES,
-      PRIVACY_ZONES,
-      FAVORITES,
-      BOARD_CONFIG_SCHEMAS,
-      BOARD_CONFIG_REVISIONS,
-      ACCESSORIES,
-      ACCESSORY_BRAKE_LIGHT,
-      ACCESSORY_CAPABILITY_SETTINGS,
-      ACCESSORY_GROUND_CLEARANCE,
-      VESC_FAULT_OCCURRENCES,
-      VESC_FAULT_CAPTURES,
-      VESC_FAULT_CAPTURE_SAMPLES,
-      DELETE_ACTIONS,
-    )
   }
 }
 

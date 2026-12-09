@@ -54,7 +54,7 @@ final class SyncWireContractTests: XCTestCase {
     XCTAssertEqual(expected as? String, actual as? String, "\(path) value mismatch")
   }
 
-  func testEncodesAllEntityTablesAndDeleteActionsMatchingSharedFixture() throws {
+  func testEncodesAllTablesAndDeleteActionsMatchingSharedFixture() throws {
     let fixture = try loadFixture()
     let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
 
@@ -142,6 +142,77 @@ final class SyncWireContractTests: XCTestCase {
         rows: [SyncPendingRow(cursor: 12, json: try SyncWire.accessoryGroundClearance(.init(accessoryId: "acc-1", capabilityId: "clearance-1", nearCm: 4.5, farCm: 12.0, direction: "front", strengthPercent: 80, updatedAt: 1000)))]
       ),
       SyncPendingTable(
+        table: .telemetryChunks,
+        rows: [SyncPendingRow(cursor: 13, json: try SyncWire.telemetryChunk(.init(
+          boardId: boardId,
+          minuteStartMs: 60000,
+          codecVersion: 1,
+          sampleCount: 3,
+          firstAtMs: 60100,
+          lastAtMs: 89900,
+          payload: Data("VESCAPE".utf8),
+          updatedAt: 90000
+        )))]
+      ),
+      SyncPendingTable(
+        table: .rideTrackPoints,
+        rows: [SyncPendingRow(cursor: 1, json: try SyncWire.rideTrackPoint(.init(
+          boardId: boardId,
+          fixAtMs: 60500,
+          latitudeE7: 511236615,
+          longitudeE7: 170112050,
+          accuracyCm: 510,
+          gpsSpeedCentiMps: 931,
+          bearingCentiDeg: 14890,
+          altitudeCm: 16000
+        )))]
+      ),
+      SyncPendingTable(
+        table: .telemetryMinuteBuckets,
+        rows: [SyncPendingRow(cursor: 14, json: try SyncWire.telemetryMinuteBucket(.init(
+          boardId: boardId,
+          bucketStartMs: 60000,
+          updatedAt: 90000,
+          sampleCount: 30,
+          firstSampleAtMs: 60100,
+          lastSampleAtMs: 89900,
+          sumAbsSpeedCentiKmh: 111240,
+          movingSpeedSampleCount: 28,
+          sumMovingAbsSpeedCentiKmh: 110000,
+          maxAbsSpeedCentiKmh: 3708,
+          minBatteryVoltageMv: 76500,
+          maxMotorCurrentAbsMa: 6900,
+          maxBatteryCurrentAbsMa: 2500,
+          batteryUsedWhMilli: 12400,
+          batteryRegenWhMilli: 900,
+          maxDutyAbsPermille: 690,
+          firstOdometerCm: 257393,
+          lastOdometerCm: 289112,
+          gpsPointCount: 25,
+          preciseGpsPointCount: 20,
+          gpsDistanceCm: 31719,
+          maxGpsSpeedCentiMps: 931,
+          maxTempMosfetDeciC: 320,
+          maxTempMotorDeciC: 280,
+          firstLatitudeE7: 511236615,
+          firstLongitudeE7: 170112050,
+          firstMovingAtMs: 60200,
+          lastMovingAtMs: 89800,
+          routePreview: "_p~iF~ps|U_ulLnnqC"
+        )))]
+      ),
+      SyncPendingTable(
+        table: .telemetryMarkers,
+        rows: [
+          SyncPendingRow(cursor: 1, json: try SyncWire.telemetryMarker(.init(occurredAtMs: 61000, elapsedRealtimeMs: 60000, type: "gap", boardId: boardId, message: "signal lost", gapMs: 4000))),
+          SyncPendingRow(cursor: 2, json: try SyncWire.telemetryMarker(.init(occurredAtMs: 61000, elapsedRealtimeMs: 60000, type: "recording-started", boardId: "", message: nil, gapMs: nil))),
+        ]
+      ),
+      SyncPendingTable(
+        table: .diagnosticEvents,
+        rows: [SyncPendingRow(cursor: 1, json: try SyncWire.diagnosticEvent(.init(occurredAtMs: 1000, elapsedRealtimeMs: 60000, eventName: "ble_connect", operation: "connect", phase: "start", boardId: boardId, message: nil, propertiesJson: #"{"rssi":-60}"#)))]
+      ),
+      SyncPendingTable(
         table: .vescFaultOccurrences,
         rows: [SyncPendingRow(cursor: 13, json: try SyncWire.vescFaultOccurrence(.init(id: "fault-1", boardId: boardId, code: 25, occurredAtMs: 900, lastObservedAtMs: 1000, clearedAtMs: nil, dismissed: false, updatedAt: 1000)))]
       ),
@@ -187,10 +258,11 @@ final class SyncWireContractTests: XCTestCase {
     let actualData = try XCTUnwrap(body.data(using: .utf8))
     let actual = try XCTUnwrap(try JSONSerialization.jsonObject(with: actualData) as? [String: Any])
 
-    for table in SyncTable.entityTables {
+    for table in SyncTable.allCases {
       XCTAssertTrue(actual.keys.contains(table.wire), "actual missing \(table.wire)")
       assertJsonEquals(fixture[table.wire], actual[table.wire], path: "$.\(table.wire)")
     }
+    XCTAssertEqual(actual.count, SyncTable.allCases.count)
   }
 
   func testBatchBuilderStopsAtTruncatedParentAndDetectsOversizedRow() {

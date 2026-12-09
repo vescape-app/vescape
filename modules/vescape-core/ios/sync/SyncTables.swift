@@ -97,27 +97,6 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
   static let byWire: [String: SyncTable] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.wire, $0) })
 
   static let byCursorName: [String: SyncTable] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.cursorName, $0) })
-
-  static let entityTables: [SyncTable] = [
-    .appSettings,
-    .boards,
-    .boardSettings,
-    .boardWarnings,
-    .alerts,
-    .tuneProfiles,
-    .privacyZones,
-    .favorites,
-    .boardConfigSchemas,
-    .boardConfigRevisions,
-    .accessories,
-    .accessoryBrakeLight,
-    .accessoryCapabilitySettings,
-    .accessoryGroundClearance,
-    .vescFaultOccurrences,
-    .vescFaultCaptures,
-    .vescFaultCaptureSamples,
-    .deleteActions,
-  ]
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncProtocolException`

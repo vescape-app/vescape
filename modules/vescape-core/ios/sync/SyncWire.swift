@@ -149,6 +149,80 @@ enum SyncWire {
     let updatedAt: Int64
   }
 
+  struct TelemetryChunkRow {
+    let boardId: String
+    let minuteStartMs: Int64
+    let codecVersion: Int
+    let sampleCount: Int
+    let firstAtMs: Int64
+    let lastAtMs: Int64
+    let payload: Data
+    let updatedAt: Int64
+  }
+
+  struct RideTrackPointRow {
+    let boardId: String
+    let fixAtMs: Int64
+    let latitudeE7: Int
+    let longitudeE7: Int
+    let accuracyCm: Int?
+    let gpsSpeedCentiMps: Int?
+    let bearingCentiDeg: Int?
+    let altitudeCm: Int?
+  }
+
+  struct TelemetryMinuteBucketRow {
+    let boardId: String
+    let bucketStartMs: Int64
+    let updatedAt: Int64
+    let sampleCount: Int
+    let firstSampleAtMs: Int64
+    let lastSampleAtMs: Int64
+    let sumAbsSpeedCentiKmh: Int64
+    let movingSpeedSampleCount: Int?
+    let sumMovingAbsSpeedCentiKmh: Int64?
+    let maxAbsSpeedCentiKmh: Int
+    let minBatteryVoltageMv: Int?
+    let maxMotorCurrentAbsMa: Int
+    let maxBatteryCurrentAbsMa: Int
+    let batteryUsedWhMilli: Int64
+    let batteryRegenWhMilli: Int64
+    let maxDutyAbsPermille: Int
+    let firstOdometerCm: Int64?
+    let lastOdometerCm: Int64?
+    let gpsPointCount: Int
+    let preciseGpsPointCount: Int
+    let gpsDistanceCm: Int64
+    let maxGpsSpeedCentiMps: Int?
+    let maxTempMosfetDeciC: Int?
+    let maxTempMotorDeciC: Int?
+    let firstLatitudeE7: Int?
+    let firstLongitudeE7: Int?
+    let firstMovingAtMs: Int64?
+    let lastMovingAtMs: Int64?
+    let routePreview: String?
+  }
+
+  struct TelemetryMarkerRow {
+    let occurredAtMs: Int64
+    let elapsedRealtimeMs: Int64
+    let type: String
+    let boardId: String?
+    let message: String?
+    let gapMs: Int64?
+  }
+
+  struct DiagnosticEventRow {
+    let occurredAtMs: Int64
+    let elapsedRealtimeMs: Int64
+    let eventName: String
+    let operation: String?
+    let phase: String?
+    let boardId: String?
+    let message: String?
+    let propertiesJson: String
+  }
+
   struct VescFaultOccurrenceRow {
     let id: String
     let boardId: String
@@ -379,6 +453,116 @@ enum SyncWire {
       w.string("direction", row.direction)
       w.int("strengthPercent", row.strengthPercent)
       w.int64("updatedAt", try requireTimestamp(.accessoryGroundClearance, "updatedAt", row.updatedAt))
+    }
+  }
+
+  static func telemetryChunk(_ row: TelemetryChunkRow) throws -> String {
+    try encode(.telemetryChunks) { w in
+      w.string("boardId", try requireKey(.telemetryChunks, "boardId", row.boardId))
+      w.int64("minuteStartMs", try requireTimestamp(.telemetryChunks, "minuteStartMs", row.minuteStartMs))
+      w.int("codecVersion", row.codecVersion)
+      w.int("sampleCount", try requireCount(.telemetryChunks, "sampleCount", row.sampleCount))
+      w.int64("firstAtMs", try requireTimestamp(.telemetryChunks, "firstAtMs", row.firstAtMs))
+      w.int64("lastAtMs", try requireTimestamp(.telemetryChunks, "lastAtMs", row.lastAtMs))
+      w.base64("payload", row.payload)
+      w.int64("updatedAt", try requireTimestamp(.telemetryChunks, "updatedAt", row.updatedAt))
+    }
+  }
+
+  static func rideTrackPoint(_ row: RideTrackPointRow) throws -> String {
+    try encode(.rideTrackPoints) { w in
+      w.string("boardId", try requireKey(.rideTrackPoints, "boardId", row.boardId))
+      w.int64("fixAtMs", try requireTimestamp(.rideTrackPoints, "fixAtMs", row.fixAtMs))
+      w.int("latitudeE7", row.latitudeE7)
+      w.int("longitudeE7", row.longitudeE7)
+      w.nullableInt("accuracyCm", row.accuracyCm)
+      w.nullableInt("gpsSpeedCentiMps", row.gpsSpeedCentiMps)
+      w.nullableInt("bearingCentiDeg", row.bearingCentiDeg)
+      w.nullableInt("altitudeCm", row.altitudeCm)
+    }
+  }
+
+  static func telemetryMinuteBucket(_ row: TelemetryMinuteBucketRow) throws -> String {
+    try encode(.telemetryMinuteBuckets) { w in
+      w.string("boardId", try requireKey(.telemetryMinuteBuckets, "boardId", row.boardId))
+      w.int64("bucketStartMs", try requireTimestamp(.telemetryMinuteBuckets, "bucketStartMs", row.bucketStartMs))
+      w.int64("updatedAt", try requireTimestamp(.telemetryMinuteBuckets, "updatedAt", row.updatedAt))
+      w.int("sampleCount", try requireCount(.telemetryMinuteBuckets, "sampleCount", row.sampleCount))
+      w.int64("firstSampleAtMs", try requireTimestamp(.telemetryMinuteBuckets, "firstSampleAtMs", row.firstSampleAtMs))
+      w.int64("lastSampleAtMs", try requireTimestamp(.telemetryMinuteBuckets, "lastSampleAtMs", row.lastSampleAtMs))
+      w.int64("sumAbsSpeedCentiKmh", try requireInt64(.telemetryMinuteBuckets, "sumAbsSpeedCentiKmh", row.sumAbsSpeedCentiKmh))
+      w.nullableInt(
+        "movingSpeedSampleCount",
+        try row.movingSpeedSampleCount.map { try requireCount(.telemetryMinuteBuckets, "movingSpeedSampleCount", $0) }
+      )
+      w.nullableInt64(
+        "sumMovingAbsSpeedCentiKmh",
+        try row.sumMovingAbsSpeedCentiKmh.map { try requireInt64(.telemetryMinuteBuckets, "sumMovingAbsSpeedCentiKmh", $0) }
+      )
+      w.int("maxAbsSpeedCentiKmh", row.maxAbsSpeedCentiKmh)
+      w.nullableInt("minBatteryVoltageMv", row.minBatteryVoltageMv)
+      w.int("maxMotorCurrentAbsMa", row.maxMotorCurrentAbsMa)
+      w.int("maxBatteryCurrentAbsMa", row.maxBatteryCurrentAbsMa)
+      w.int64("batteryUsedWhMilli", try requireInt64(.telemetryMinuteBuckets, "batteryUsedWhMilli", row.batteryUsedWhMilli))
+      w.int64("batteryRegenWhMilli", try requireInt64(.telemetryMinuteBuckets, "batteryRegenWhMilli", row.batteryRegenWhMilli))
+      w.int("maxDutyAbsPermille", row.maxDutyAbsPermille)
+      w.nullableInt64(
+        "firstOdometerCm",
+        try row.firstOdometerCm.map { try requireInt64(.telemetryMinuteBuckets, "firstOdometerCm", $0) }
+      )
+      w.nullableInt64(
+        "lastOdometerCm",
+        try row.lastOdometerCm.map { try requireInt64(.telemetryMinuteBuckets, "lastOdometerCm", $0) }
+      )
+      w.int("gpsPointCount", try requireCount(.telemetryMinuteBuckets, "gpsPointCount", row.gpsPointCount))
+      w.int("preciseGpsPointCount", try requireCount(.telemetryMinuteBuckets, "preciseGpsPointCount", row.preciseGpsPointCount))
+      w.int64("gpsDistanceCm", try requireInt64(.telemetryMinuteBuckets, "gpsDistanceCm", row.gpsDistanceCm))
+      w.nullableInt("maxGpsSpeedCentiMps", row.maxGpsSpeedCentiMps)
+      w.nullableInt("maxTempMosfetDeciC", row.maxTempMosfetDeciC)
+      w.nullableInt("maxTempMotorDeciC", row.maxTempMotorDeciC)
+      w.nullableInt("firstLatitudeE7", row.firstLatitudeE7)
+      w.nullableInt("firstLongitudeE7", row.firstLongitudeE7)
+      w.nullableInt64(
+        "firstMovingAtMs",
+        try row.firstMovingAtMs.map { try requireTimestamp(.telemetryMinuteBuckets, "firstMovingAtMs", $0) }
+      )
+      w.nullableInt64(
+        "lastMovingAtMs",
+        try row.lastMovingAtMs.map { try requireTimestamp(.telemetryMinuteBuckets, "lastMovingAtMs", $0) }
+      )
+      w.nullableString("routePreview", row.routePreview)
+    }
+  }
+
+  static func telemetryMarker(_ row: TelemetryMarkerRow) throws -> String {
+    try encode(.telemetryMarkers) { w in
+      w.int64("occurredAtMs", try requireTimestamp(.telemetryMarkers, "occurredAtMs", row.occurredAtMs))
+      w.int64("elapsedRealtimeMs", try requireTimestamp(.telemetryMarkers, "elapsedRealtimeMs", row.elapsedRealtimeMs))
+      w.string("type", try requireKey(.telemetryMarkers, "type", row.type))
+      let boardId: String? = try row.boardId.flatMap { $0.isEmpty ? nil : try requireDerivedKey(.telemetryMarkers, "boardId", $0) }
+      w.nullableString("boardId", boardId)
+      w.nullableString("message", row.message)
+      w.nullableInt64("gapMs", try row.gapMs.map { try requireTimestamp(.telemetryMarkers, "gapMs", $0) })
+    }
+  }
+
+  static func diagnosticEvent(_ row: DiagnosticEventRow) throws -> String {
+    try encode(.diagnosticEvents) { w in
+      w.int64("occurredAtMs", try requireTimestamp(.diagnosticEvents, "occurredAtMs", row.occurredAtMs))
+      w.int64("elapsedRealtimeMs", try requireTimestamp(.diagnosticEvents, "elapsedRealtimeMs", row.elapsedRealtimeMs))
+      w.string("eventName", try requireKey(.diagnosticEvents, "eventName", row.eventName))
+      w.nullableString(
+        "operation",
+        try row.operation.map { try requireDerivedKey(.diagnosticEvents, "operation", $0) }
+      )
+      w.nullableString(
+        "phase",
+        try row.phase.map { try requireDerivedKey(.diagnosticEvents, "phase", $0) }
+      )
+      let boardId: String? = try row.boardId.flatMap { $0.isEmpty ? nil : try requireDerivedKey(.diagnosticEvents, "boardId", $0) }
+      w.nullableString("boardId", boardId)
+      w.nullableString("message", row.message)
+      w.string("propertiesJson", row.propertiesJson)
     }
   }
 
