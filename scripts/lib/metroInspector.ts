@@ -38,30 +38,63 @@ export class MetroInspector {
     })
   }
 
-  static async connect(port: number, appId: string): Promise<MetroInspector> {
+  static async connect(port: number, appId: string, timeoutMs = 120_000): Promise<MetroInspector> {
+    const deadlineAt = Date.now() + timeoutMs
+    let lastProblem = 'no attempt made'
+    while (Date.now() < deadlineAt) {
+      const targets = await MetroInspector.listTargets(port, appId).catch((error: unknown) => {
+        lastProblem = String(error)
+        return null
+      })
+      if (targets?.length === 0) lastProblem = `no ${appId} debugger target`
+      for (const target of targets ?? []) {
+        const inspector = await MetroInspector.open(port, target.webSocketDebuggerUrl!).catch(
+          (error: unknown) => {
+            lastProblem = String(error)
+            return null
+          },
+        )
+        if (!inspector) continue
+        try {
+          await inspector.evaluateRaw('1')
+          return inspector
+        } catch (error) {
+          lastProblem = `${target.title ?? 'target'}: ${String(error)}`
+          inspector.close()
+        }
+      }
+      await Bun.sleep(1_000)
+    }
+    throw new Error(
+      `No responsive ${appId} debugger target on Metro port ${port} within ${timeoutMs} ms (${lastProblem}). Start Metro and open the dev app first.`,
+    )
+  }
+
+  private static async listTargets(port: number, appId: string): Promise<DebuggerTarget[]> {
     const response = await fetch(`http://127.0.0.1:${port}/json/list`)
     if (!response.ok) {
       throw new Error(`Metro /json/list returned ${response.status} on port ${port}`)
     }
     const targets = (await response.json()) as DebuggerTarget[]
-    const target =
-      targets.find(
-        (item) =>
-          item.appId === appId &&
-          item.title !== 'React Native Experimental (Improved Chrome Reloads)',
-      ) ?? targets.find((item) => item.appId === appId)
+    const matching = targets
+      .filter((item) => item.appId === appId && item.webSocketDebuggerUrl)
+      .reverse()
+    return [
+      ...matching.filter(
+        (item) => item.title !== 'React Native Experimental (Improved Chrome Reloads)',
+      ),
+      ...matching.filter(
+        (item) => item.title === 'React Native Experimental (Improved Chrome Reloads)',
+      ),
+    ]
+  }
 
-    if (!target?.webSocketDebuggerUrl) {
-      throw new Error(
-        `No running ${appId} debugger target on Metro port ${port}. Start Metro and open the dev app first.`,
-      )
-    }
-
+  private static async open(port: number, url: string): Promise<MetroInspector> {
     const BunWebSocket = WebSocket as unknown as new (
       url: string,
       options: { headers: Record<string, string> },
     ) => WebSocket
-    const socket = new BunWebSocket(target.webSocketDebuggerUrl, {
+    const socket = new BunWebSocket(url, {
       headers: { Origin: `http://127.0.0.1:${port}` },
     })
 
