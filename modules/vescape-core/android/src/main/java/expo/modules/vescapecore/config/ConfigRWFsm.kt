@@ -60,21 +60,36 @@ internal object ConfigRWFsm {
             fwVersion = event.fwVersion,
             refloatBaseVersion = event.refloatBaseVersion,
         )
-        val newState = ConfigRWState.ReadCollectingXml(
+        val cached = event.cachedSchema?.takeIf { it.boardId == event.appBoardId }
+        if (cached != null) {
+            return ConfigRWState.ReadAwaitingConfig(ctx, ByteArray(0), cached) to listOf(
+                ConfigRWEffect.ScheduleTimeout(
+                    RefloatConfigErrorCode.CONFIG_READ_TIMEOUT,
+                    CONFIG_READ_TIMEOUT_MS,
+                ),
+                ConfigRWEffect.SendFrame(RefloatConfigProtocol.buildGetInfo(ctx.transport)),
+                ConfigRWEffect.SendFrame(buildConfigBytesRequest(ctx.transport)),
+            )
+        }
+        return startXmlRead(ctx, listOf(ConfigRWEffect.SendFrame(RefloatConfigProtocol.buildGetInfo(ctx.transport))))
+    }
+
+    private fun startXmlRead(
+        ctx: ReadContext,
+        leadingFrames: List<ConfigRWEffect>,
+    ): Pair<ConfigRWState, List<ConfigRWEffect>> =
+        ConfigRWState.ReadCollectingXml(
             ctx = ctx,
             xmlBytes = ByteArray(0),
             expectedXmlLength = null,
             nextOffset = 0,
-        )
-        return newState to listOf(
+        ) to listOf(
+            ConfigRWEffect.CancelTimeout,
             ConfigRWEffect.ScheduleTimeout(
                 RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT,
                 CONFIG_SCHEMA_TIMEOUT_MS,
             ),
-            ConfigRWEffect.SendFrame(RefloatConfigProtocol.buildGetInfo(ctx.transport)),
-            ConfigRWEffect.SendFrame(buildXmlRequest(ctx.transport, expected = null, nextOffset = 0)),
-        )
-    }
+        ) + leadingFrames + ConfigRWEffect.SendFrame(buildXmlRequest(ctx.transport, expected = null, nextOffset = 0))
 
     private fun onStartWrite(
         state: ConfigRWState,
@@ -260,12 +275,25 @@ internal object ConfigRWFsm {
                         parsed.message,
                         rawConfig = null,
                     )
-                    is RefloatConfigProtocolResult.Success -> decodeAndCompleteRead(
-                        state.ctx,
-                        state.xmlBytes,
-                        parsed.value,
-                        event.capturedAtMs,
-                    )
+                    is RefloatConfigProtocolResult.Success -> {
+                        val cached = state.cachedSchema
+                        when {
+                            cached == null -> decodeAndCompleteRead(
+                                state.ctx,
+                                state.xmlBytes,
+                                parsed.value,
+                                event.capturedAtMs,
+                            )
+                            cached.matches(state.ctx.refloatVersion, parsed.value.packageSignature) -> decodeAndCompleteRead(
+                                state.ctx,
+                                state.xmlBytes,
+                                parsed.value,
+                                event.capturedAtMs,
+                                cachedSchema = cached.schema,
+                            )
+                            else -> startXmlRead(state.ctx, emptyList())
+                        }
+                    }
                 }
             }
         }
@@ -515,10 +543,11 @@ internal object ConfigRWFsm {
         xmlBytes: ByteArray,
         configBytes: RefloatConfigBytes,
         capturedAtMs: Long,
+        cachedSchema: RefloatConfigSchema? = null,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> {
         val rawConfig = configBytes.config
         return try {
-            val schema = RefloatConfigSchemaParser.parse(xmlBytes)
+            val schema = cachedSchema ?: RefloatConfigSchemaParser.parse(xmlBytes)
             val boardConfigValues = RefloatConfigDecoder.decodeBoardConfigValues(
                 schema = schema,
                 configBytes = configBytes,

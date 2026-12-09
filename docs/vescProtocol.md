@@ -132,9 +132,11 @@ capabilities are trusted.
 
 ### Polling
 
-`PollingLoop` interleaves a BMS poll into the normal telemetry loop at **1/8** of the
-telemetry rate (`BMS_POLL_STRIDE`). Cell voltages change slowly and the reply is large, so a
-slower cadence avoids crowding the BLE link. The poll reuses the session transport, so it is
+`PollingLoop` interleaves a BMS poll into the normal telemetry loop on elapsed time: the next
+telemetry poll at least **500 ms** after the last BMS poll also sends one (`BMS_POLL_INTERVAL_MS`).
+Cell voltages change slowly and the reply is large, so a slower cadence avoids crowding the BLE
+link. Tying it to time rather than to every Nth poll keeps BMS frames inside the cell-spread
+detector's 3 s frame-gap limit at low telemetry rates (1 Hz Idle Pause, a 1–2 Hz rate limit). The poll reuses the session transport, so it is
 CAN-forwarded (`[0x22, canId, 0x60]`) or sent direct exactly like the Refloat poll. The reply
 arrives unwrapped at the top level as `[0x60, ...]` (the ESP32 strips the CAN-forward wrapper
 on responses), with a nested `[0x22, ?, 0x60, ...]` form also handled defensively.

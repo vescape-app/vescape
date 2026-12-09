@@ -72,6 +72,30 @@ final class PollingLoopTests: XCTestCase {
     }
     XCTAssertEqual(loop.measuredRateHz()!, 20, accuracy: 0.001)
   }
+
+  func testBmsCadenceFollowsElapsedTimeNotPollRate() {
+    for (hz, expectedBms) in [(20, 10), (1, 5)] {
+      let scheduler = TestScheduler()
+      let session = BoardSession(id: 1)
+      let sent = ValueBox([[UInt8]]())
+      let loop = PollingLoop(
+        scheduler: scheduler,
+        isCurrentSession: { $0 === session },
+        sendPayload: { payload, _ in sent.value.append(payload); return true },
+        nowMs: { scheduler.currentTimeMs }
+      )
+      let floorMs = pollIntervalMsForHz(hz)
+      loop.start(session: session, transport: .direct, hasBms: true, pollIntervalMs: floorMs)
+      for _ in 1..<Int(5_000 / floorMs) {
+        scheduler.advance(10)
+        loop.onResponse()
+        scheduler.advance(floorMs - 10)
+      }
+      loop.stop()
+      let bms = sent.value.filter { $0 == [UInt8(COMM_BMS_GET_VALUES)] }.count
+      XCTAssertEqual(bms, expectedBms, "\(hz) Hz")
+    }
+  }
 }
 
 private final class ValueBox<Value> {

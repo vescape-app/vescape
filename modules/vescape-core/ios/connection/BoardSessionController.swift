@@ -8,6 +8,7 @@ import UserNotifications
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `FAULT_CODE_UNKNOWN`
 private let faultCodeUnknown = -1
 private let manualFaultLogMaxSpeedKmh = 1.0
+private let manualFaultLogMaxTelemetryAgeMs: Int64 = 3_000
 internal struct BoardConnectConfig {
   let appBoardId: String
   let bleId: String
@@ -486,6 +487,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   var onFreshConfigPersisted: ((String, BoardLinkConfigKind, Int64) -> Void)?
   var onLinkSessionEnded: ((Int64, String, String) -> Void)?
+  var onLinkConfigUnavailable: ((String, BoardLinkConfigKind, Int64, String, String) -> Void)?
 
   @discardableResult
   func stopBoard() -> Bool {
@@ -1982,11 +1984,24 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         guard let self, let session else { return }
         self.requestMotorConfig(session)
       },
-      onError: { [weak self, weak session] _, _ in
+      onError: { [weak self, weak session] code, message in
         guard let self, let session else { return }
+        if Self.undecodableBoardConfigCodes.contains(code) {
+          self.reportLinkConfigUnavailable(.board, code: code, message: message)
+        }
         self.requestMotorConfig(session)
       }
     )
+  }
+
+  private static let undecodableBoardConfigCodes: Set<String> = [
+    RefloatConfigErrorCode.UNSUPPORTED_SCHEMA.rawValue, RefloatConfigErrorCode.CONFIG_DECODE_FAILED.rawValue,
+  ]
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `reportLinkConfigUnavailable`
+  private func reportLinkConfigUnavailable(_ kind: BoardLinkConfigKind, code: String, message: String) {
+    guard let boardId = config?.appBoardId, let attemptId = config?.linkAttemptId else { return }
+    onLinkConfigUnavailable?(boardId, kind, attemptId, code, message)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `requestMotorConfig`
@@ -2022,10 +2037,13 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       NSLog("MCCONF decoded: \(firmware) signature=\(signature) fields=\(values.count)")
     case .unknownSignature(let signature, let byteCount):
       motorConfigValues = nil
-      NSLog("MCCONF signature \(signature) has no layout (\(byteCount) bytes)")
+      let message = "MCCONF signature \(signature) has no layout (\(byteCount) bytes)"
+      NSLog(message)
+      reportLinkConfigUnavailable(.motor, code: "MCCONF_UNKNOWN_SIGNATURE", message: message)
     case .malformed(let reason):
       motorConfigValues = nil
       NSLog("MCCONF malformed: \(reason)")
+      reportLinkConfigUnavailable(.motor, code: "MCCONF_MALFORMED", message: reason)
     }
   }
 
@@ -2445,7 +2463,15 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       onError("VESC_FAULT_LOG_BOARD_NOT_CONNECTED", "Matching Board must be connected")
       return
     }
-    guard let speed = latestTelemetry?.speed, abs(speed) <= manualFaultLogMaxSpeedKmh else {
+    guard linkIntegrity == .trusted else {
+      onError("VESC_FAULT_LOG_LINK_NOT_TRUSTED", "Trusted board link required before reading controller fault log")
+      return
+    }
+    guard
+      let lastTelemetryAtMs = engine.lastTelemetryAtMs,
+      nowMs() - lastTelemetryAtMs <= manualFaultLogMaxTelemetryAgeMs,
+      let speed = latestTelemetry?.speed, speed.isFinite, abs(speed) <= manualFaultLogMaxSpeedKmh
+    else {
       onError("VESC_FAULT_LOG_BOARD_MOVING", "Stop the Board before reading controller fault log")
       return
     }

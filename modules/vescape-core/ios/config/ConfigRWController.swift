@@ -26,12 +26,24 @@ private enum ConfigWritePhase: String {
 private enum ConfigRWState {
   case idle
   case readCollectingXml(ConfigReadContext, [UInt8], Int?)
-  case readAwaitingConfig(ConfigReadContext, [UInt8])
+  case readAwaitingConfig(ConfigReadContext, [UInt8], CachedRefloatSchema?)
   case writeCollectingXml(ConfigWriteContext, [UInt8], Int?)
   case writeAwaitingConfig(ConfigWriteContext, [UInt8])
   case writeAwaitingIdle(ConfigWriteContext, RefloatConfigSchema, [UInt8], [UInt8], UInt32, Int64)
   case writeAwaitingSetAck(ConfigWriteContext, RefloatConfigSchema, [UInt8], [UInt8], UInt32)
   case writeVerifying(ConfigWriteContext, RefloatConfigSchema, [UInt8], [UInt8], UInt32)
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/ConfigRWStates.kt `CachedRefloatSchema`
+private struct CachedRefloatSchema {
+  let boardId: String
+  let refloatVersion: String
+  let packageSignature: UInt32
+  let schema: RefloatConfigSchema
+
+  func matches(refloatVersion: String?, packageSignature: UInt32) -> Bool {
+    refloatVersion == self.refloatVersion && packageSignature == self.packageSignature
+  }
 }
 
 private struct ConfigReadContext {
@@ -72,6 +84,7 @@ internal final class ConfigRWController {
   private var writeCallbacks: PendingConfigWrite?
   private var activeSetFrameTag: String?
   private var timeoutGeneration: Int64 = 0
+  private var cachedSchema: CachedRefloatSchema?
 
   init(
     scheduler: Scheduler = MainQueueScheduler(),
@@ -145,10 +158,23 @@ internal final class ConfigRWController {
       fwVersion: connection.fwVersion,
       refloatVersion: nil
     )
+    if let cached = cachedSchema, cached.boardId == connection.appBoardId {
+      state = .readAwaitingConfig(ctx, [], cached)
+      scheduleTimeout(.CONFIG_READ_TIMEOUT, CONFIG_READ_TIMEOUT_MS, connection)
+      guard send(connection, RefloatConfigProtocol.buildGetInfo(transport: ctx.transport)) else { return }
+      _ = send(connection, RefloatConfigProtocol.buildGetCustomConfig(transport: ctx.transport, confInd: 0))
+      return
+    }
+    startXmlRead(ctx, connection, sendInfo: true)
+  }
+
+  @discardableResult
+  private func startXmlRead(_ ctx: ConfigReadContext, _ connection: ConfigRWConnection, sendInfo: Bool) -> Bool {
     state = .readCollectingXml(ctx, [], nil)
+    cancelTimeout()
     scheduleTimeout(.CONFIG_SCHEMA_TIMEOUT, CONFIG_SCHEMA_TIMEOUT_MS, connection)
-    guard send(connection, RefloatConfigProtocol.buildGetInfo(transport: ctx.transport)) else { return }
-    _ = send(connection, buildXmlRequest(ctx.transport, expected: nil, nextOffset: 0))
+    if sendInfo, !send(connection, RefloatConfigProtocol.buildGetInfo(transport: ctx.transport)) { return false }
+    return send(connection, buildXmlRequest(ctx.transport, expected: nil, nextOffset: 0))
   }
 
   func consumeChangeset(
@@ -361,9 +387,9 @@ internal final class ConfigRWController {
     case .readCollectingXml(var ctx, let xmlBytes, let expected):
       ctx.refloatVersion = version
       state = .readCollectingXml(ctx, xmlBytes, expected)
-    case .readAwaitingConfig(var ctx, let xmlBytes):
+    case .readAwaitingConfig(var ctx, let xmlBytes, let cached):
       ctx.refloatVersion = version
-      state = .readAwaitingConfig(ctx, xmlBytes)
+      state = .readAwaitingConfig(ctx, xmlBytes, cached)
     case .writeCollectingXml(var ctx, let xmlBytes, let expected):
       ctx.refloatVersion = version
       state = .writeCollectingXml(ctx, xmlBytes, expected)
@@ -397,7 +423,7 @@ internal final class ConfigRWController {
         let merged = xmlBytes + chunk.chunk
         let nextOffset = chunk.offset + chunk.chunk.count
         if nextOffset >= chunk.totalLength {
-          state = .readAwaitingConfig(ctx, merged)
+          state = .readAwaitingConfig(ctx, merged, nil)
           cancelTimeout()
           scheduleTimeout(.CONFIG_READ_TIMEOUT, CONFIG_READ_TIMEOUT_MS, connection)
           _ = send(connection, RefloatConfigProtocol.buildGetCustomConfig(transport: ctx.transport, confInd: 0))
@@ -436,12 +462,17 @@ internal final class ConfigRWController {
 
   private func applyConfig(_ payload: [UInt8], transport: BoardTransport, connection: ConfigRWConnection) {
     switch state {
-    case .readAwaitingConfig(let ctx, let xmlBytes):
+    case .readAwaitingConfig(let ctx, let xmlBytes, let cached):
       switch RefloatConfigProtocol.parseCustomConfigResponse(payload, transport: transport) {
       case .failure(let message):
         fail(code: .UNEXPECTED_CONFIG_RESPONSE, message: message, rawConfig: nil, connection: connection)
       case .success(let configBytes):
-        decodeAndCompleteRead(ctx, xmlBytes, configBytes, connection)
+        guard let cached else { return decodeAndCompleteRead(ctx, xmlBytes, configBytes, connection) }
+        if cached.matches(refloatVersion: ctx.refloatVersion, packageSignature: configBytes.packageSignature) {
+          decodeAndCompleteRead(ctx, xmlBytes, configBytes, connection, cachedSchema: cached.schema)
+        } else {
+          startXmlRead(ctx, connection, sendInfo: false)
+        }
       }
     case .writeAwaitingConfig(let ctx, let xmlBytes):
       switch RefloatConfigProtocol.parseCustomConfigResponse(payload, transport: transport) {
@@ -479,10 +510,11 @@ internal final class ConfigRWController {
     _ ctx: ConfigReadContext,
     _ xmlBytes: [UInt8],
     _ configBytes: RefloatConfigBytes,
-    _ connection: ConfigRWConnection
+    _ connection: ConfigRWConnection,
+    cachedSchema schemaFromCache: RefloatConfigSchema? = nil
   ) {
     do {
-      let schema = try RefloatConfigSchemaParser.parse(xmlBytes)
+      let schema = try schemaFromCache ?? RefloatConfigSchemaParser.parse(xmlBytes)
       let values = try boardConfigValues(
         schema,
         configBytes,
@@ -491,6 +523,11 @@ internal final class ConfigRWController {
         refloatBaseVersion: connection.refloatBaseVersion ?? RefloatConfigProtocol.normalizeBaseVersion(ctx.refloatVersion),
         refloatVersion: ctx.refloatVersion ?? connection.refloatVersion
       )
+      if let boardId = ctx.appBoardId, let refloatVersion = ctx.refloatVersion {
+        cachedSchema = CachedRefloatSchema(
+          boardId: boardId, refloatVersion: refloatVersion, packageSignature: configBytes.packageSignature, schema: schema
+        )
+      }
       complete(values, connection)
     } catch let error as RefloatConfigSchemaException {
       fail(code: .UNSUPPORTED_SCHEMA, message: error.message, rawConfig: configBytes.config, connection: connection)
@@ -890,7 +927,7 @@ internal final class ConfigRWController {
 
   private var currentResumePolling: Bool {
     switch state {
-    case .readCollectingXml(let ctx, _, _), .readAwaitingConfig(let ctx, _):
+    case .readCollectingXml(let ctx, _, _), .readAwaitingConfig(let ctx, _, _):
       return ctx.wasPolling
     case .writeCollectingXml(let ctx, _, _), .writeAwaitingConfig(let ctx, _):
       return ctx.wasPolling
@@ -905,7 +942,7 @@ internal final class ConfigRWController {
 
   private var currentOpId: String? {
     switch state {
-    case .readCollectingXml(let ctx, _, _), .readAwaitingConfig(let ctx, _):
+    case .readCollectingXml(let ctx, _, _), .readAwaitingConfig(let ctx, _, _):
       return ctx.opId
     case .writeCollectingXml(let ctx, _, _), .writeAwaitingConfig(let ctx, _):
       return ctx.opId
@@ -920,7 +957,7 @@ internal final class ConfigRWController {
 
   private var currentTransport: BoardTransport? {
     switch state {
-    case .readCollectingXml(let ctx, _, _), .readAwaitingConfig(let ctx, _):
+    case .readCollectingXml(let ctx, _, _), .readAwaitingConfig(let ctx, _, _):
       return ctx.transport
     case .writeCollectingXml(let ctx, _, _), .writeAwaitingConfig(let ctx, _):
       return ctx.transport

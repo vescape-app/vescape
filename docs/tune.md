@@ -151,6 +151,15 @@ Observed read sequence:
    raw config hash, config byte length, CAN id, board id, capture time, and
    firmware string if available.
 
+The XML is 60–70 chunk round trips, and telemetry polling is paused for the whole read. To keep
+reconnects short, `ConfigRWController` keeps the schema of its last successful read in memory, keyed
+by Board, the Refloat version string from that read's INFO reply, and the package signature from its
+`COMM_GET_CUSTOM_CONFIG` reply. The next read for the same Board skips steps 2–4: it sends INFO and
+`COMM_GET_CUSTOM_CONFIG` only, and decodes with the cached schema when the fresh INFO version and
+package signature both match. On any mismatch, or when INFO did not answer, it falls back to the
+full XML read and decodes from that. The cache is per process and never persisted, so a cold start
+always reads the XML.
+
 The XML request carries:
 
 ```text
@@ -238,9 +247,9 @@ WHEELSLIP (`isRefloatEngaged`), and handtest (bit `0x08` of the ALLDATA switch-s
 UPSIDEDOWN and FLYWHEEL do not count as engaged. The gate runs when the push starts and again
 right before `COMM_SET_CUSTOM_CONFIG` is sent.
 
-Known limitation: polling is paused for the whole config operation (and iOS swallows
-`COMM_CUSTOM_APP_DATA` while one is in flight), so no new telemetry usually arrives between the two
-checks. The pre-SET check therefore judges the latest sample against the operation start time
+Known limitation: polling is paused for the whole config operation, so no new telemetry usually
+arrives between the two checks. While an operation is in flight both platforms route only Refloat
+INFO replies to the config controller; other `COMM_CUSTOM_APP_DATA` frames still reach telemetry. The pre-SET check therefore judges the latest sample against the operation start time
 minus the stale window rather than against "now". It catches samples that do arrive mid-operation,
 but it cannot see an engagement that starts during a schema/config read.
 
@@ -263,26 +272,38 @@ Refloat also exposes package-specific tune commands over
 separate from full custom config persistence. The runtime channel includes tune
 commands, live control commands, accessory controls, and read commands.
 
-Relevant package command IDs:
+Relevant package command IDs, from Refloat's `src/main.c` and `src/lcm.h` / `src/charging.h`:
 
-| Command            |    ID | Purpose                                                                          |
-| ------------------ | ----: | -------------------------------------------------------------------------------- |
-| `FLYWHEEL`         |  `22` | Apply flywheel-related runtime action.                                           |
-| `LIGHT_INFO`       |  `25` | Read light controller/runtime light info.                                        |
-| `LIGHT_CTRL`       |  `26` | Apply live light control values.                                                 |
-| `LCM_INFO`         |  `27` | Read LCM-related info.                                                           |
-| `GET_INFO`         |   `0` | Read package/device info (`REFLOAT_GET_INFO`).                                   |
-| `GET_RTDATA`       |  `34` | Read runtime data.                                                               |
-| `SET_TUNE`         |  `35` | Apply tune values at runtime.                                                    |
-| `SET_DEFAULT_TUNE` |  `36` | Apply/reset default tune values.                                                 |
-| `SAVE_TUNE`        |  `37` | Persist current tune state.                                                      |
-| `RESTORE_TUNE`     |  `38` | Restore saved tune state.                                                        |
-| `TUNE_OTHER`       |  `39` | Apply miscellaneous tune values.                                                 |
-| `RC_MOVE`          |   `7` | Refloat 1.0–1.2 app move command: spin motor while board is idle. Not tilt.      |
-| `REMOTE`           |  `15` | Refloat 1.3+ app remote input command; also drives app move while board is idle. |
-| `BOOSTER`          |  `41` | Apply booster-related runtime action.                                            |
-| `LOCK`             |  `45` | Toggle package-level lock state.                                                 |
-| `TONE`             | `210` | Tone/horn/playback runtime channel.                                              |
+| Command                             |        ID | Purpose                                                                                                       |
+| ----------------------------------- | --------: | ------------------------------------------------------------------------------------------------------------- |
+| `INFO`                              |       `0` | Package/version info (`REFLOAT_GET_INFO`); version 2 adds capabilities, tick rate and git hash.               |
+| `GET_RTDATA`                        |       `1` | Legacy runtime data.                                                                                          |
+| `RT_TUNE`                           |       `2` | Runtime tune values, not saved to EEPROM. Refloat 1.3.2+ accepts appended float16 values for full resolution. |
+| `TUNE_DEFAULTS`                     |       `3` | Reset the tune to defaults, not saved.                                                                        |
+| `CFG_SAVE`                          |       `4` | Persist the current config to EEPROM.                                                                         |
+| `CFG_RESTORE`                       |       `5` | Restore the config from EEPROM.                                                                               |
+| `TUNE_OTHER`                        |       `6` | Runtime startup and miscellaneous tune changes.                                                               |
+| `RC_MOVE`                           |       `7` | Refloat 1.0–1.2 app move command: spin motor while board is idle. Not tilt.                                   |
+| `BOOSTER`                           |       `8` | Booster settings.                                                                                             |
+| `PRINT_INFO`                        |       `9` | Verbose info print.                                                                                           |
+| `GET_ALLDATA`                       |      `10` | Compact telemetry. The app polls mode 3.                                                                      |
+| `EXPERIMENT`                        |      `11` | Generic test command.                                                                                         |
+| `LOCK`                              |      `12` | Package lock. Writes `disabled` to EEPROM, only while not running.                                            |
+| `HANDTEST`                          |      `13` | Handtest mode. Overwrites live `float_conf` values.                                                           |
+| `TUNE_TILT`                         |      `14` | Runtime tilt tune.                                                                                            |
+| `REMOTE`                            |      `15` | Refloat 1.3+ app remote input command; also drives app move while board is idle.                              |
+| `LIGHTS_CONTROL`                    |      `20` | Live light control. The app sends `202` to older packages (`REFLOAT_LIGHTS_CONTROL_LEGACY`).                  |
+| `FLYWHEEL`                          |      `22` | Flywheel mode. Overwrites live `float_conf` values.                                                           |
+| `LCM_POLL`                          |      `24` | Called by external light modules only.                                                                        |
+| `LCM_LIGHT_INFO` / `LCM_LIGHT_CTRL` | `25`/`26` | Light module info and light settings, for apps.                                                               |
+| `LCM_DEVICE_INFO`                   |      `27` | Light module firmware info.                                                                                   |
+| `CHARGING_STATE`                    |      `28` | Called by the ADV LCM while charging.                                                                         |
+| `LCM_GET_BATTERY`                   |      `29` | Light module battery read.                                                                                    |
+| `REALTIME_DATA_INTERNAL` / `_IDS`   | `31`/`32` | Public `REALTIME_DATA(_IDS)` in 1.2.x; internal in 1.3, compatibility not guaranteed.                         |
+| `REALTIME_DATA`                     |      `33` | Refloat 1.3+ negotiated realtime telemetry.                                                                   |
+| `ALERTS_LIST`                       |      `35` | Alert/fault list.                                                                                             |
+| `ALERTS_CONTROL`                    |      `36` | Alert control (sub-command 1 clears the fatal latch). Present in 1.2.3; unstable upstream.                    |
+| `DATA_RECORD`                       |      `41` | Data recorder.                                                                                                |
 
 This implies two possible edit strategies:
 

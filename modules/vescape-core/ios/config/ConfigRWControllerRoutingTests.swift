@@ -176,6 +176,65 @@ final class ConfigRWControllerRoutingTests: XCTestCase {
     XCTAssertFalse(controller.isInFlight)
   }
 
+  func testRepeatReadUsesTheCachedSchemaWhileVersionAndSignatureMatch() {
+    let sent = RoutingSentFrames()
+    let controller = ConfigRWController()
+    let conn = connection(transport: .direct, sent: sent)
+    fullRead(controller, conn)
+
+    sent.frames.removeAll()
+    var values: [String: Any?]?
+    controller.consumeRead(
+      connection: conn,
+      onSuccess: { values = $0 },
+      onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
+    )
+    XCTAssertEqual(sent.frames.map { Int($0[0]) }, [COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG])
+    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+
+    XCTAssertNotNil(values)
+    XCTAssertFalse(controller.isInFlight)
+  }
+
+  func testCachedSchemaFallsBackToFullXmlReadWhenThePackageSignatureChanged() {
+    let sent = RoutingSentFrames()
+    let controller = ConfigRWController()
+    let conn = connection(transport: .direct, sent: sent)
+    fullRead(controller, conn)
+
+    sent.frames.removeAll()
+    var done = false
+    controller.consumeRead(
+      connection: conn,
+      onSuccess: { _ in done = true },
+      onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
+    )
+    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
+    var changed = configPayload(canId: nil, bytes: configBytes)
+    changed[2] = 0x99
+    XCTAssertTrue(controller.onPayload(changed, connection: conn))
+    XCTAssertFalse(done)
+    XCTAssertEqual(sent.frames.last.map { Int($0[0]) }, COMM_GET_CUSTOM_CONFIG_XML)
+
+    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
+    XCTAssertTrue(controller.onPayload(changed, connection: conn))
+    XCTAssertTrue(done)
+  }
+
+  private func fullRead(_ controller: ConfigRWController, _ conn: ConfigRWConnection) {
+    var done = false
+    controller.consumeRead(
+      connection: conn,
+      onSuccess: { _ in done = true },
+      onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
+    )
+    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
+    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+    XCTAssertTrue(done)
+  }
+
   private func connection(transport: BoardTransport, sent: RoutingSentFrames) -> ConfigRWConnection {
     ConfigRWConnection(
       phase: .connected,

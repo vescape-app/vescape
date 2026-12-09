@@ -24,7 +24,7 @@ class PollingLoop(
     private var pollHandle: Cancellable? = null
     private var safetyHandle: Cancellable? = null
     private var lastPollAt = 0L
-    private var tick = 0L
+    private var lastBmsPollAt: Long? = null
     private var active = false
     private var current: Active? = null
 
@@ -51,8 +51,8 @@ class PollingLoop(
         val pollPayload = pollPayload(transport)
         val bmsPayload = if (hasBms) bmsPayload(transport) else null
         stop()
-        tick = 0L
         lastPollAt = 0L
+        lastBmsPollAt = null
         smoothedPeriodMs = 0.0
         floorMs = max(0L, pollIntervalMs)
         current = Active(session, pollPayload, bmsPayload)
@@ -104,10 +104,11 @@ class PollingLoop(
         }
         lastPollAt = now
         sendPayloadWithRetry(ctx.payload, ctx.session)
-        if (ctx.bmsPayload != null && tick % BMS_POLL_STRIDE == 0L) {
+        val lastBms = lastBmsPollAt
+        if (ctx.bmsPayload != null && (lastBms == null || now - lastBms >= BMS_POLL_INTERVAL_MS)) {
+            lastBmsPollAt = now
             sendPayloadWithRetry(ctx.bmsPayload, ctx.session)
         }
-        tick++
         armSafety(ctx)
     }
 
@@ -140,7 +141,7 @@ class PollingLoop(
 
     private companion object {
         const val SAFETY_MIN_MS = 1_000L
-        const val BMS_POLL_STRIDE = 8L
+        const val BMS_POLL_INTERVAL_MS = 500L
         const val RATE_SMOOTHING = 0.2
     }
 }

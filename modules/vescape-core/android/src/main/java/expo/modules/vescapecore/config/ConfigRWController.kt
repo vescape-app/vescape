@@ -102,6 +102,8 @@ internal class ConfigRWController(
             state is ConfigRWState.WriteAwaitingSetAck ||
             state is ConfigRWState.WriteVerifying
 
+    private var cachedSchema: CachedRefloatSchema? = null
+
     private val isReadInFlight: Boolean
         get() = state is ConfigRWState.ReadCollectingXml || state is ConfigRWState.ReadAwaitingConfig
 
@@ -129,6 +131,7 @@ internal class ConfigRWController(
                 connection.config?.appBoardId,
                 connection.fwVersion,
                 connection.config?.refloatBaseVersion,
+                cachedSchema,
             ),
         )
     }
@@ -356,9 +359,17 @@ internal class ConfigRWController(
     private fun completeRead(effect: ConfigRWEffect.EmitReadComplete) {
         val callbacks = readCallbacks.toList().also { readCallbacks.clear() }
         resumePolling(effect.resumePolling)
+        cacheSchema(effect.boardConfigValues)
         port.onBoardConfigValues(effect.boardConfigValues, BoardConfigOperationOrigin.FreshRead)
         val map = effect.boardConfigValues.toBridgeMap()
         for (pending in callbacks) pending.onSuccess(map)
+    }
+
+    private fun cacheSchema(values: BoardConfigValues) {
+        val boardId = values.boardId ?: return
+        val refloatVersion = values.refloatVersion ?: return
+        val writeBase = values.writeBase ?: return
+        cachedSchema = CachedRefloatSchema(boardId, refloatVersion, writeBase.packageSignature, writeBase.schema)
     }
 
     private fun failRead(effect: ConfigRWEffect.EmitReadFailure) {

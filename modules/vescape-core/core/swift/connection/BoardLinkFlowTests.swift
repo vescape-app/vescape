@@ -182,6 +182,36 @@ final class BoardLinkFlowTests: XCTestCase {
     XCTAssertNil(host.armedBoardId)
   }
 
+  func testUndecodableMotorConfigLinksWithoutMotorValues() {
+    probed()
+    finalizeLink()
+    let attemptId = host.sessionRequest!.attemptId
+    host.onStarted!()
+    flow.onFreshConfigPersisted(boardId: "board-1", kind: .board, attemptId: attemptId)
+    flow.onLinkConfigUnavailable(
+      boardId: "board-1", kind: .motor, attemptId: attemptId, code: "MCCONF_UNKNOWN_SIGNATURE", message: "signature 1"
+    )
+
+    XCTAssertNil(error)
+    XCTAssertEqual(linked?["linkVersion"] as? Int, 4)
+    XCTAssertEqual(host.armedBoardId, "board-1")
+  }
+
+  func testUndecodableBoardConfigFailsTheLinkWithoutWaitingForTheTimeout() {
+    probed()
+    finalizeLink()
+    let attemptId = host.sessionRequest!.attemptId
+    host.onStarted!()
+    flow.onLinkConfigUnavailable(
+      boardId: "board-1", kind: .board, attemptId: attemptId, code: "UNSUPPORTED_SCHEMA", message: "unknown type"
+    )
+
+    XCTAssertEqual(error?.code, "PROBE_CONFIG_UNSUPPORTED")
+    XCTAssertNil(linked)
+    XCTAssertEqual(host.events, ["stop", "start", "stop"])
+    XCTAssertFalse(flow.isLinking)
+  }
+
   func testMotorConfigTimeoutCountsFromBoardConfigSaveAndStopsSession() {
     probed()
     finalizeLink()

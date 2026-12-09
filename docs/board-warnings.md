@@ -36,8 +36,11 @@ to preserve monotonic severity.
 
 Two detection scopes decide _when_ a kind is evaluated:
 
-- **Telemetry-scoped (continuous)** — fed each ~4 Hz smart-BMS / telemetry frame during a live Board
+- **Telemetry-scoped (continuous)** — fed each smart-BMS / telemetry frame during a live Board
   Session. Stateful trackers with a sustain/stability window so a single odd frame never fires.
+  `PollingLoop` requests smart-BMS values on elapsed time (at most every 500 ms, piggybacked on the
+  next telemetry poll), not every Nth poll, so BMS frames stay inside `CellSpreadDetector`'s 3 s
+  frame-gap limit at any telemetry rate, including the 1 Hz Idle Pause rate and a 1 Hz rate limit.
 - **Config-scoped (post-link-trust)** — pure rules over the decoded Refloat config, run once per
   Board Session after a passing **Link Integrity Check** (and again after tune writes). A rule whose
   config field is absent from the schema is _skipped_ (any stored warning is left untouched), never
