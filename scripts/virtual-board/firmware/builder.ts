@@ -185,6 +185,8 @@ export async function buildPackage(
       const name = (await readFile(join(src, 'package_name'), 'utf8')).trim().slice(0, 20)
       const [major, minor, patchWithSuffix = ''] = version.split('.')
       const dash = patchWithSuffix.indexOf('-')
+      const patch = dash < 0 ? patchWithSuffix : patchWithSuffix.slice(0, dash)
+      const suffix = patchWithSuffix.slice(dash + 1, dash + 21)
       const template = await readFile(join(src, 'src/conf/conf_general.h.in'), 'utf8')
       await writeFile(
         join(confDir, 'conf_general.h'),
@@ -193,14 +195,8 @@ export async function buildPackage(
           .replaceAll('{{VERSION}}', version)
           .replaceAll('{{MAJOR_VERSION}}', major)
           .replaceAll('{{MINOR_VERSION}}', minor)
-          .replaceAll(
-            '{{PATCH_VERSION}}',
-            dash < 0 ? patchWithSuffix : patchWithSuffix.slice(0, dash),
-          )
-          .replaceAll(
-            '{{VERSION_SUFFIX}}',
-            dash < 0 ? '' : patchWithSuffix.slice(dash + 1, dash + 21),
-          )
+          .replaceAll('{{PATCH_VERSION}}', patch)
+          .replaceAll('{{VERSION_SUFFIX}}', suffix)
           .replaceAll('{{GIT_HASH}}', commit.slice(0, 8)),
       )
       const lib = join(src, 'vesc_pkg_lib')

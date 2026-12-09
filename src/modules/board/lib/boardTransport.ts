@@ -21,14 +21,20 @@ export function formatCandidateTransport(transport: BoardTransport): string {
   return `CAN ${transport}`
 }
 
+export function formatRefloatVersion(refloatVersion: string): string {
+  const stable = /^(.*\b\d+\.\d+\.(\d+))-(\d+)$/.exec(refloatVersion)
+  return stable && stable[2] === stable[3] ? stable[1] : refloatVersion
+}
+
 export function formatRefloatIdentity({
   refloatVersion,
   refloatBaseVersion,
 }: Pick<BoardCandidate | BoardLink, 'refloatVersion' | 'refloatBaseVersion'>): string | null {
-  if (refloatVersion && refloatBaseVersion && refloatVersion !== refloatBaseVersion) {
-    return `${refloatVersion} · base ${refloatBaseVersion}`
+  const version = refloatVersion ? formatRefloatVersion(refloatVersion) : null
+  if (version && refloatBaseVersion && !version.endsWith(` ${refloatBaseVersion}`)) {
+    return `${version} · base ${refloatBaseVersion}`
   }
-  return refloatVersion ?? (refloatBaseVersion ? `Refloat base ${refloatBaseVersion}` : null)
+  return version ?? (refloatBaseVersion ? `Refloat base ${refloatBaseVersion}` : null)
 }
 
 export function formatBoardLinkFacts(link: BoardLink): string {

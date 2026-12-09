@@ -42,6 +42,21 @@ describe('formatRefloatIdentity', () => {
     ).toBe('Refloat 1.3.0-preview2 · base 1.3.0')
   })
 
+  it('hides the patch number stable Refloat builds repeat as their suffix', () => {
+    expect(
+      formatRefloatIdentity({ refloatVersion: 'Refloat 1.3.1-1', refloatBaseVersion: '1.3.1' }),
+    ).toBe('Refloat 1.3.1')
+    expect(
+      formatRefloatIdentity({ refloatVersion: 'Refloat 1.2.3-3', refloatBaseVersion: '1.2.3' }),
+    ).toBe('Refloat 1.2.3')
+    expect(
+      formatRefloatIdentity({
+        refloatVersion: 'Refloat 1.3.2-beta1',
+        refloatBaseVersion: '1.3.2',
+      }),
+    ).toBe('Refloat 1.3.2-beta1 · base 1.3.2')
+  })
+
   it('returns null when firmware identity is missing', () => {
     expect(formatRefloatIdentity({})).toBeNull()
   })

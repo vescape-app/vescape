@@ -314,7 +314,11 @@ chunked zlib config XML and schema parsing, and config write readback and bad-si
 The summary shows each platform's result and timing for each pair. The current manifest covers
 VESC 6.02, 6.05, 6.06, 7.00 and 8.00 × Refloat 1.2.3, 1.2.4-beta1, 1.3.1 and 1.3.2-beta1. VESC 8.00
 has no release branch yet, so the manifest pins it to a `vedderb/bldc` master commit (FW 8.00 test
-1). Boards created without a Refloat version get the latest stable package, 1.3.1. VESC 8.00 only
+1). Boards created without a Refloat version get the latest stable package, 1.3.1. The builder
+fills the version template the way Refloat's `src/Makefile` does, so a stable release repeats its
+patch as the INFO v2 suffix (1.3.1 reports `Refloat 1.3.1-1`, 1.2.3 reports `Refloat 1.2.3-3`) as
+it does on real boards; the app compares the normalized base version and hides that suffix in the
+UI. VESC 8.00 only
 acks a `COMM_SET_CUSTOM_CONFIG` write that the package accepted (bldc `3c60a600`), so the suites
 expect no reply to the bad-signature write on 8.00 and later. The first run can fetch and compile
 upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gradle runs the
