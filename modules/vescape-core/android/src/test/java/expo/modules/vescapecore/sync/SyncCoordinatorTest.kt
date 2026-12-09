@@ -657,4 +657,19 @@ class SyncCoordinatorTest {
     }
     assertEquals(0, remainingAfterTeardown)
   }
+
+  @Test
+  fun `setRidingSamples switches wake cadence between RIDE_INTERVAL_MS and IDLE_INTERVAL_MS`() = runBlocking {
+    val coord = coordinator()
+    assertFalse(coord.isRidingSamples())
+    assertEquals(SyncPass.Waiting(nowMs + SyncPolicy.IDLE_INTERVAL_MS), coord.drainOnce())
+
+    coord.setRidingSamples(true)
+    assertTrue(coord.isRidingSamples())
+    assertEquals(SyncPass.Waiting(nowMs + SyncPolicy.RIDE_INTERVAL_MS), coord.drainOnce())
+
+    coord.setRidingSamples(false)
+    assertFalse(coord.isRidingSamples())
+    assertEquals(SyncPass.Waiting(nowMs + SyncPolicy.IDLE_INTERVAL_MS), coord.drainOnce())
+  }
 }

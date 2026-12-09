@@ -45,6 +45,7 @@ const SERVER_TABLES = [
   'diagnosticEvents',
 ]
 const RIDE_MS = 4 * 60_000
+const SEAL_WAIT_MS = 70_000
 
 const args = Bun.argv.slice(2)
 const deviceFlag = args.indexOf('--device')
@@ -263,41 +264,49 @@ async function wifiGate() {
 }
 
 async function rideTelemetry() {
-  step('Scenario 3: mid-ride chunk sealing and telemetry upload')
+  step('Scenario 3: mid-ride live telemetry upload and post-ride chunk sealing')
   const cursorsBefore = await phoneCursorTotal()
   await flow('05-connect')
   await board('mode live; mount; ride 20')
   const rideStartedAt = Date.now()
   await waitFor(
-    'a sealed telemetry chunk uploaded mid-ride',
-    async () => (await serverChunks()).length > 0,
+    'live ride track points and minute buckets uploaded mid-ride',
+    async () => {
+      const trackPoints = await rows('rideTrackPoints')
+      const buckets = await rows('telemetryMinuteBuckets')
+      if (!trackPoints.length || !buckets.length)
+        throw new Error(`trackPoints=${trackPoints.length}, buckets=${buckets.length}`)
+      return true
+    },
     signal,
-    150_000,
+    120_000,
     5000,
   )
-  step('first chunk reached Postgres while still riding')
+  step('live track points and minute buckets reached Postgres while still riding')
   await Bun.sleep(Math.max(0, RIDE_MS - (Date.now() - rideStartedAt)))
   await board('stop')
   await Bun.sleep(5000)
   await board('dismount')
   await flow('06-disconnect')
-  let previous = ''
+  step('waiting past rideSplitGapMinutes + seal grace before relaunching for telemetryStorage')
+  await Bun.sleep(SEAL_WAIT_MS)
+  await flow('_relaunch')
   await waitFor(
     'every local telemetry chunk sealed and mirrored in Postgres',
     async () => {
+      const unsealed = await phoneCount('telemetry_frames')
+      if (unsealed > 0) throw new Error(`${unsealed} telemetry_frames still unsealed`)
       const local = await phoneChunks()
+      if (local.length < 3)
+        throw new Error(`expected at least 3 sealed chunks, found ${local.length}`)
       const remote = (await serverChunks()).map((chunk) => chunk.minuteStartMs)
-      const key = local.map((chunk) => chunk.minuteStartMs).join(',')
-      const stable = key === previous && local.length >= 3
-      previous = key
-      if (!stable) return false
       const missing = local.filter((chunk) => !remote.includes(chunk.minuteStartMs))
       if (missing.length) throw new Error(`${missing.length} local chunks are not on the server`)
       return true
     },
     signal,
-    240_000,
-    20_000,
+    180_000,
+    5000,
   )
   const chunks = await rows('telemetryChunks')
   for (const chunk of chunks) {
@@ -467,7 +476,7 @@ try {
   hub = await startServer({
     port: hubPort,
     lan: false,
-    recording: 'replay-thor301.jsonl',
+    recording: 'replay-thor301',
     seed: 1,
     initial: { name: 'E2E VESC Board', topology: 'direct' },
   })

@@ -683,4 +683,21 @@ final class SyncCoordinatorTests: XCTestCase {
     }
     XCTAssertEqual(remainingAfterTeardown, 0)
   }
+
+  func testSetRidingSamplesSwitchesWakeCadenceBetweenRideAndIdleIntervals() async throws {
+    let coord = coordinator()
+    XCTAssertFalse(coord.isRidingSamples())
+    let idlePass = await coord.drainOnce()
+    XCTAssertEqual(idlePass, .waiting(atMs: nowMs + SyncPolicy.idleIntervalMs))
+
+    coord.setRidingSamples(true)
+    XCTAssertTrue(coord.isRidingSamples())
+    let ridePass = await coord.drainOnce()
+    XCTAssertEqual(ridePass, .waiting(atMs: nowMs + SyncPolicy.rideIntervalMs))
+
+    coord.setRidingSamples(false)
+    XCTAssertFalse(coord.isRidingSamples())
+    let backToIdlePass = await coord.drainOnce()
+    XCTAssertEqual(backToIdlePass, .waiting(atMs: nowMs + SyncPolicy.idleIntervalMs))
+  }
 }

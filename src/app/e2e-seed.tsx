@@ -84,6 +84,7 @@ async function seedSync(flow: string, params: SeedParams): Promise<void> {
     await updateSetting('selectedBoardId', boardId)
     await updateSetting('autoConnect', false)
     await updateSetting('autoRecording', true)
+    await updateSetting('rideSplitGapMinutes', 1)
     await updateSetting('distanceUnit', 'mi')
     await createProfile(boardId, required(params, 'tune'), 'mountains', 'green', {}, '1.1.0')
     await upsertDisabledZone(required(params, 'zone'), 'E2E Sync Zone')

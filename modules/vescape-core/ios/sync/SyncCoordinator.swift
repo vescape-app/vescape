@@ -122,6 +122,7 @@ final class SyncCoordinator: @unchecked Sendable {
 
   private var generationCounter: Int64 = 0
   private var accountDeleting = false
+  private var ridingSamplesActive = false
   private var loopTask: Task<Void, Never>?
   private var kickContinuation: CheckedContinuation<Void, Never>?
   private var pendingKick = false
@@ -272,6 +273,22 @@ final class SyncCoordinator: @unchecked Sendable {
     kick()
   }
 
+  func isRidingSamples() -> Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return ridingSamplesActive
+  }
+
+  func setRidingSamples(_ active: Bool) {
+    stateLock.lock()
+    let changed = ridingSamplesActive != active
+    ridingSamplesActive = active
+    stateLock.unlock()
+    if changed {
+      kick()
+    }
+  }
+
   func triggerManualSync() async {
     await passLock.withLock {
       engine.clearBackoff()
@@ -308,7 +325,7 @@ final class SyncCoordinator: @unchecked Sendable {
       let rawEnv = await environmentProvider()
       if Task.isCancelled { return .idle }
       let env = SyncEnvironment(
-        ridingSamples: rawEnv.ridingSamples,
+        ridingSamples: rawEnv.ridingSamples || isRidingSamples(),
         online: rawEnv.online,
         wifiOnly: rawEnv.wifiOnly,
         onWifi: rawEnv.onWifi,
@@ -487,7 +504,7 @@ final class SyncCoordinator: @unchecked Sendable {
       let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
       let rawEnv = await environmentProvider()
       let env = SyncEnvironment(
-        ridingSamples: rawEnv.ridingSamples,
+        ridingSamples: rawEnv.ridingSamples || isRidingSamples(),
         online: rawEnv.online,
         wifiOnly: rawEnv.wifiOnly,
         onWifi: rawEnv.onWifi,
@@ -512,7 +529,7 @@ final class SyncCoordinator: @unchecked Sendable {
     let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
     let rawEnv = await environmentProvider()
     let env = SyncEnvironment(
-      ridingSamples: rawEnv.ridingSamples,
+      ridingSamples: rawEnv.ridingSamples || isRidingSamples(),
       online: rawEnv.online,
       wifiOnly: rawEnv.wifiOnly,
       onWifi: rawEnv.onWifi,
@@ -561,9 +578,13 @@ final class SyncCoordinator: @unchecked Sendable {
     stateLock.unlock()
   }
 
+  private func idleWakeIntervalMs() -> Int64 {
+    (currentEnv().ridingSamples || isRidingSamples()) ? SyncPolicy.rideIntervalMs : SyncPolicy.idleIntervalMs
+  }
+
   private func runLoop() async {
     while !Task.isCancelled {
-      var nextWakeAtMs = clock() + SyncPolicy.idleIntervalMs
+      var nextWakeAtMs = clock() + idleWakeIntervalMs()
       var continueImmediately = false
       var steps = 0
       while steps < Self.maxDrainSteps && !Task.isCancelled {
@@ -572,7 +593,7 @@ final class SyncCoordinator: @unchecked Sendable {
         switch pass {
         case .sent(_, let morePending):
           if !morePending {
-            nextWakeAtMs = clock() + SyncPolicy.idleIntervalMs
+            nextWakeAtMs = clock() + idleWakeIntervalMs()
             continueImmediately = false
             steps = Self.maxDrainSteps
           } else {
@@ -585,7 +606,15 @@ final class SyncCoordinator: @unchecked Sendable {
           nextWakeAtMs = atMs
           continueImmediately = false
           steps = Self.maxDrainSteps
-        case .idle, .paused:
+        case .idle:
+          if (currentEnv().ridingSamples || isRidingSamples()) && !storageFailed() && !isAccountDeleting() {
+            nextWakeAtMs = clock() + SyncPolicy.rideIntervalMs
+          } else {
+            nextWakeAtMs = Int64.max
+          }
+          continueImmediately = false
+          steps = Self.maxDrainSteps
+        case .paused:
           nextWakeAtMs = Int64.max
           continueImmediately = false
           steps = Self.maxDrainSteps
@@ -759,7 +788,7 @@ final class SyncCoordinator: @unchecked Sendable {
         let choicePrompted = (try? store.readSyncChoicePrompted()) ?? false
         let blocked = await MainActor.run { AppStatusCoordinator.shared.onlineBlocked }
         return SyncEnvironment(
-          ridingSamples: false,
+          ridingSamples: box.value?.isRidingSamples() ?? false,
           online: online,
           wifiOnly: wifiOnly,
           onWifi: onWifi,

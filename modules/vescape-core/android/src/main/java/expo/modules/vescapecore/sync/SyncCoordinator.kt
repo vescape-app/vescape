@@ -78,6 +78,7 @@ internal class SyncCoordinator internal constructor(
   private val kicks = Channel<Unit>(Channel.CONFLATED)
   private val generationCounter = AtomicLong(0L)
   private val accountDeleting = AtomicBoolean(false)
+  private val ridingSamplesActive = AtomicBoolean(false)
   private val listeners = CopyOnWriteArrayList<(SyncStatusSnapshot) -> Unit>()
   private val recordedFailures = HashSet<String>()
 
@@ -171,6 +172,15 @@ internal class SyncCoordinator internal constructor(
     kick()
   }
 
+  fun isRidingSamples(): Boolean = ridingSamplesActive.get()
+
+  fun setRidingSamples(active: Boolean) {
+    val previous = ridingSamplesActive.getAndSet(active)
+    if (previous != active) {
+      kick()
+    }
+  }
+
   @WorkerThread
   suspend fun triggerManualSync() {
     passLock.withLock {
@@ -203,7 +213,11 @@ internal class SyncCoordinator internal constructor(
   suspend fun drainOnce(): SyncPass = passLock.withLock {
     if (storageFailed() || accountDeleting.get()) return@withLock SyncPass.Idle
     val choicePrompted = readChoicePromptedSafe()
-    val env = environmentProvider().copy(choicePrompted = choicePrompted)
+    val rawEnv = environmentProvider()
+    val env = rawEnv.copy(
+      ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get(),
+      choicePrompted = choicePrompted,
+    )
     cachedEnv = env
     if (!env.credentialReady) {
       val beforeSummary = readPendingSummarySafe()
@@ -373,7 +387,11 @@ internal class SyncCoordinator internal constructor(
         sessionTotalRows = 0
       }
       val choicePrompted = readChoicePromptedSafe()
-      val env = environmentProvider().copy(choicePrompted = choicePrompted)
+      val rawEnv = environmentProvider()
+      val env = rawEnv.copy(
+        ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get(),
+        choicePrompted = choicePrompted,
+      )
       cachedEnv = env
       try {
         ensureAccountBound(env)
@@ -390,7 +408,11 @@ internal class SyncCoordinator internal constructor(
   suspend fun refreshStatus(): SyncStatusSnapshot {
     if (storageFailed()) return latestSnapshot
     val choicePrompted = readChoicePromptedSafe()
-    val env = environmentProvider().copy(choicePrompted = choicePrompted)
+    val rawEnv = environmentProvider()
+    val env = rawEnv.copy(
+      ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get(),
+      choicePrompted = choicePrompted,
+    )
     cachedEnv = env
     val summary = readPendingSummarySafe()
     val syncing = synchronized(stateLock) { activeSyncing }
@@ -442,10 +464,17 @@ internal class SyncCoordinator internal constructor(
     false
   }
 
+  private fun idleWakeIntervalMs(): Long =
+    if (cachedEnv.ridingSamples || ridingSamplesActive.get()) {
+      SyncPolicy.RIDE_INTERVAL_MS
+    } else {
+      SyncPolicy.IDLE_INTERVAL_MS
+    }
+
   @WorkerThread
   private suspend fun runLoop() {
     while (scope.isActive) {
-      var nextWakeAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
+      var nextWakeAtMs = clock() + idleWakeIntervalMs()
       var continueImmediately = false
       try {
         var steps = 0
@@ -454,7 +483,7 @@ internal class SyncCoordinator internal constructor(
           when (val pass = drainOnce()) {
             is SyncPass.Sent -> {
               if (!pass.morePending) {
-                nextWakeAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
+                nextWakeAtMs = clock() + idleWakeIntervalMs()
                 continueImmediately = false
                 break
               }
@@ -469,7 +498,20 @@ internal class SyncCoordinator internal constructor(
               continueImmediately = false
               break
             }
-            SyncPass.Idle, is SyncPass.Paused -> {
+            SyncPass.Idle -> {
+              nextWakeAtMs = if (
+                (cachedEnv.ridingSamples || ridingSamplesActive.get()) &&
+                !storageFailed() &&
+                !accountDeleting.get()
+              ) {
+                clock() + SyncPolicy.RIDE_INTERVAL_MS
+              } else {
+                Long.MAX_VALUE
+              }
+              continueImmediately = false
+              break
+            }
+            is SyncPass.Paused -> {
               nextWakeAtMs = Long.MAX_VALUE
               continueImmediately = false
               break
@@ -583,7 +625,7 @@ internal class SyncCoordinator internal constructor(
           val wifiOnly = try { store.readSyncWifiOnly() } catch (_: Exception) { false }
           val choicePrompted = try { store.readSyncChoicePrompted() } catch (_: Exception) { false }
           SyncEnvironment(
-            ridingSamples = false,
+            ridingSamples = coordinator.isRidingSamples(),
             online = online,
             wifiOnly = wifiOnly,
             onWifi = onWifi,

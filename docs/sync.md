@@ -49,6 +49,13 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   Switching Accounts clears `sync_binding`, `sync_cursors`, and `sync_actions`; deleting an Account
   stops sync and clears binding, cursors, and actions; local database restore clears `sync_binding`
   and `sync_cursors` so the restored data uploads cleanly.
+- **Upload Cadence & Telemetry Sealing**: While telemetry recording is active, `SyncCoordinator`
+  wakes on `RIDE_INTERVAL_MS` (30 s) to upload live `ride_track_points`,
+  `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
+  [ADR-0045](adr/0045-telemetry-chunks-replace-sealed-frames.md), recording never seals chunks;
+  `MaintenanceRunner` (`telemetryStorage`) seals closed minutes into `telemetry_chunks` after the
+  ride closes and notifies `SyncCoordinator` to upload them automatically. When idle,
+  `SyncCoordinator` wakes on `IDLE_INTERVAL_MS` (5 min) or immediately on local writes.
 
 ## Phone-Local Preferences
 
