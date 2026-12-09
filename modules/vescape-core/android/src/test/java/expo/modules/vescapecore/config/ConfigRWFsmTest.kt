@@ -130,6 +130,21 @@ class ConfigRWFsmTest {
     }
 
     @Test
+    fun `cached schema falls back to a full xml read when info never answered`() {
+        val cached = cachedSchemaFromFullRead()
+
+        val (afterStart, _) = ConfigRWFsm.apply(ConfigRWState.Idle, startRead(canId, wasPolling = true, cached))
+        val (afterConfig, configEffects) = ConfigRWFsm.apply(
+            afterStart,
+            ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), capturedAtMs = 777L),
+        )
+
+        assertTrue(afterConfig is ConfigRWState.ReadCollectingXml)
+        assertEquals(listOf(COMM_GET_CUSTOM_CONFIG_XML), sentCommands(configEffects))
+        assertTrue(configEffects.none { it is ConfigRWEffect.EmitReadComplete })
+    }
+
+    @Test
     fun `cached schema for another board is ignored`() {
         val cached = cachedSchemaFromFullRead().copy(boardId = "board-2")
 

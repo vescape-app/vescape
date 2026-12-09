@@ -105,7 +105,7 @@ class PollingLoop(
         lastPollAt = now
         sendPayloadWithRetry(ctx.payload, ctx.session)
         val lastBms = lastBmsPollAt
-        if (ctx.bmsPayload != null && (lastBms == null || now - lastBms >= BMS_POLL_INTERVAL_MS)) {
+        if (ctx.bmsPayload != null && (lastBms == null || now < lastBms || now - lastBms >= BMS_POLL_INTERVAL_MS)) {
             lastBmsPollAt = now
             sendPayloadWithRetry(ctx.bmsPayload, ctx.session)
         }

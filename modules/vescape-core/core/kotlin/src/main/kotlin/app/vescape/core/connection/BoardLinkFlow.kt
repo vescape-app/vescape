@@ -252,7 +252,7 @@ class BoardLinkFlow(
           state,
           FinalizeEnd.Failed(
             "PROBE_MOTOR_CONFIG_TIMEOUT",
-            "VESC motor config was not acquired — this firmware may not be supported yet",
+            "VESC motor config was not acquired",
           ),
         )
       }

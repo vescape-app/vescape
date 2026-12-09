@@ -298,7 +298,7 @@ public final class BoardLinkFlow {
         state,
         .failed(
           code: "PROBE_MOTOR_CONFIG_TIMEOUT",
-          message: "VESC motor config was not acquired — this firmware may not be supported yet"
+          message: "VESC motor config was not acquired"
         )
       )
     }

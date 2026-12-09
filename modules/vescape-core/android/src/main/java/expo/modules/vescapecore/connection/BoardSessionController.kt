@@ -1566,7 +1566,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val speed = telemetry?.speed
         val telemetryAgeMs = engine.lastTelemetryAtMs?.let { System.currentTimeMillis() - it }
         if (
-            telemetryAgeMs == null || telemetryAgeMs > MANUAL_FAULT_LOG_MAX_TELEMETRY_AGE_MS ||
+            telemetryAgeMs == null || telemetryAgeMs !in 0..MANUAL_FAULT_LOG_MAX_TELEMETRY_AGE_MS ||
             speed == null || !speed.isFinite() || kotlin.math.abs(speed) > MANUAL_FAULT_LOG_MAX_SPEED_KMH
         ) {
             onError("VESC_FAULT_LOG_BOARD_MOVING", "Stop the Board before reading controller fault log")

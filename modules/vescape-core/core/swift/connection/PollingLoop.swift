@@ -94,7 +94,7 @@ public final class PollingLoop {
     }
     lastPollAt = now
     _ = sendPayload(pollPayload, session)
-    if let bmsPayload, lastBmsPollAt.map({ now - $0 >= bmsPollIntervalMs }) ?? true {
+    if let bmsPayload, lastBmsPollAt.map({ now < $0 || now - $0 >= bmsPollIntervalMs }) ?? true {
       lastBmsPollAt = now
       _ = sendPayload(bmsPayload, session)
     }

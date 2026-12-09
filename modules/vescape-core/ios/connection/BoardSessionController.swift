@@ -2469,7 +2469,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     }
     guard
       let lastTelemetryAtMs = engine.lastTelemetryAtMs,
-      nowMs() - lastTelemetryAtMs <= manualFaultLogMaxTelemetryAgeMs,
+      (0...manualFaultLogMaxTelemetryAgeMs).contains(nowMs() - lastTelemetryAtMs),
       let speed = latestTelemetry?.speed, speed.isFinite, abs(speed) <= manualFaultLogMaxSpeedKmh
     else {
       onError("VESC_FAULT_LOG_BOARD_MOVING", "Stop the Board before reading controller fault log")

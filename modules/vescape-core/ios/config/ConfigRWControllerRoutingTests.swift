@@ -222,6 +222,38 @@ final class ConfigRWControllerRoutingTests: XCTestCase {
     XCTAssertTrue(done)
   }
 
+  func testCachedSchemaFallsBackToFullXmlReadWhenInfoNeverAnswered() {
+    let sent = RoutingSentFrames()
+    let controller = ConfigRWController()
+    let conn = connection(transport: .direct, sent: sent)
+    fullRead(controller, conn)
+
+    sent.frames.removeAll()
+    var done = false
+    controller.consumeRead(
+      connection: conn,
+      onSuccess: { _ in done = true },
+      onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
+    )
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+    XCTAssertFalse(done)
+    XCTAssertEqual(sent.frames.last.map { Int($0[0]) }, COMM_GET_CUSTOM_CONFIG_XML)
+  }
+
+  func testCachedSchemaForAnotherBoardIsIgnored() {
+    let sent = RoutingSentFrames()
+    let controller = ConfigRWController()
+    fullRead(controller, connection(transport: .direct, sent: sent))
+
+    sent.frames.removeAll()
+    controller.consumeRead(
+      connection: connection(transport: .direct, sent: sent, appBoardId: "board-2"),
+      onSuccess: { _ in },
+      onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
+    )
+    XCTAssertEqual(sent.frames.map { Int($0[0]) }, [COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG_XML])
+  }
+
   private func fullRead(_ controller: ConfigRWController, _ conn: ConfigRWConnection) {
     var done = false
     controller.consumeRead(
@@ -235,10 +267,10 @@ final class ConfigRWControllerRoutingTests: XCTestCase {
     XCTAssertTrue(done)
   }
 
-  private func connection(transport: BoardTransport, sent: RoutingSentFrames) -> ConfigRWConnection {
+  private func connection(transport: BoardTransport, sent: RoutingSentFrames, appBoardId: String = "board-1") -> ConfigRWConnection {
     ConfigRWConnection(
       phase: .connected,
-      appBoardId: "board-1",
+      appBoardId: appBoardId,
       transport: transport,
       fwVersion: "FW 6.05",
       refloatVersion: "Refloat 3.0.7",

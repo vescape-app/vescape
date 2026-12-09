@@ -77,4 +77,26 @@ class PollingLoopTest {
             assertEquals("$hz Hz", expectedBms, bms)
         }
     }
+
+    @Test
+    fun bmsPollingSurvivesBackwardClockStep() {
+        val sent = mutableListOf<ByteArray>()
+        var clockOffsetMs = 0L
+        val loop = PollingLoop(
+            scheduler = scheduler,
+            isCurrentSession = { true },
+            sendPayloadWithRetry = { payload, _ -> sent += payload; true },
+            nowMs = { scheduler.currentTimeMs + clockOffsetMs },
+        )
+        val floorMs = pollIntervalMsForHz(1)
+        loop.start(session, BoardTransport.Direct, hasBms = true, pollIntervalMs = floorMs)
+        scheduler.advance(10)
+        loop.onResponse()
+        clockOffsetMs = -60_000L
+        scheduler.advance(floorMs - 10)
+        repeat(2) { cycle(loop, roundTripMs = 10, floorMs = floorMs) }
+        loop.stop()
+
+        assertEquals(4, sent.count { it.size == 1 && it[0] == COMM_BMS_GET_VALUES.toByte() })
+    }
 }
