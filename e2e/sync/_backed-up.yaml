@@ -1,0 +1,17 @@
+appId: ${APP_ID}
+---
+- openLink: vescape://settings/sync
+- extendedWaitUntil:
+    visible: Backed up
+    timeout: 180000
+- assertVisible: All rides, boards, and settings are backed up\.
+- assertVisible: Nothing pending
+- assertNotVisible: Not yet
+- assertVisible:
+    id: sync-wifi-only-switch
+    checked: true
+- back
+- extendedWaitUntil:
+    visible:
+      id: settings-drawer-trigger
+    timeout: 15000

@@ -1,0 +1,11 @@
+appId: ${APP_ID}
+---
+- clearState
+- launchApp
+- extendedWaitUntil:
+    visible: DEVELOPMENT SERVERS
+    timeout: 15000
+- openLink: "${'exp+vescape://expo-development-client/?url=' + encodeURIComponent('http://127.0.0.1:' + METRO_PORT)}"
+- extendedWaitUntil:
+    visible: No board|Back up your ride history\?
+    timeout: 180000

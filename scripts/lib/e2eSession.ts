@@ -43,7 +43,7 @@ export class E2eSession {
     private io: SessionIO = defaultIO,
   ) {
     this.env = { ...env }
-    for (const flag of ['E2E', 'SMOKE', 'PREVIEW', 'SCREENSHOTS'])
+    for (const flag of ['E2E', 'E2E_SYNC_CHOICE', 'SMOKE', 'PREVIEW', 'SCREENSHOTS'])
       this.env[`EXPO_PUBLIC_${flag}`] = '0'
     this.env.REACT_NATIVE_PACKAGER_HOSTNAME = '127.0.0.1'
     this.env.EXPO_NO_DOTENV = '1'

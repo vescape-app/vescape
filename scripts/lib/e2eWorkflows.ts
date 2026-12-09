@@ -24,6 +24,11 @@ export const WORKFLOWS = [
     label: 'Public Ride',
     hint: 'real local relay → phone sharing, rider signals and hazards, live watch roster',
   },
+  {
+    id: 'sync',
+    label: 'Cloud Backup',
+    hint: 'local vescape-server + Postgres → entities, telemetry, Wi-Fi gating, deletes, restore',
+  },
 ] as const
 export type Workflow = (typeof WORKFLOWS)[number]['id']
 export interface E2eArgs {
@@ -92,6 +97,7 @@ export function workflowCommand(
     ui: 'scripts/phone-e2e.ts',
     watch: 'e2e:watch',
     'public-ride': 'e2e:public-ride',
+    sync: 'e2e:sync',
   }[suite]
   return [
     'bun',

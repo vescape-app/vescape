@@ -13,6 +13,7 @@ import {
 } from './lib/e2eWorkflows.ts'
 import { maestroCommand, MAESTRO_VERSION } from './lib/maestro.ts'
 import { select } from './lib/select.ts'
+import { checkSyncServerCheckout, syncE2eServerRoot } from './lib/syncE2e.ts'
 
 async function ensureMaestro() {
   try {
@@ -33,13 +34,15 @@ async function ensureMaestro() {
 async function main() {
   const args = readE2eArgs(Bun.argv.slice(2))
   if (args.help || args.list) {
-    console.log(`bun run e2e [--suite all|smoke|phone|ui|watch|public-ride] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
+    console.log(`bun run e2e [--suite all|smoke|phone|ui|watch|public-ride|sync] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
 
 All suites run by default. In a terminal, press Enter for all or choose one suite.
 --flow selects one phone, ui, or smoke flow.
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
 Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER_DIR.
+Cloud Backup E2E needs ../vescape-server (realign-sync-schema) or SYNC_E2E_SERVER_DIR, local
+Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_e2e) and an emulator.
 `)
     for (const workflow of WORKFLOWS)
       console.log(`  ${workflow.id}: ${workflow.label}, ${workflow.hint}`)
@@ -52,7 +55,7 @@ Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER
           {
             label: 'All tests',
             value: 'all' as const,
-            hint: 'smoke → phone → ui → watch telemetry → Public Ride',
+            hint: 'smoke → phone → ui → watch telemetry → Public Ride → Cloud Backup',
           },
           ...WORKFLOWS.map((workflow) => ({
             label: workflow.label,
@@ -85,6 +88,7 @@ Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER
           `Public Ride E2E requires a vescape-server checkout with dependencies at ${server}. Set PUBLIC_RIDE_SERVER_DIR or choose another --suite.`,
         )
     }
+    if (plan.includes('sync')) checkSyncServerCheckout(syncE2eServerRoot())
     const devices = await e2eDevices(
       plan.includes('watch') || plan.includes('public-ride'),
       args.device,

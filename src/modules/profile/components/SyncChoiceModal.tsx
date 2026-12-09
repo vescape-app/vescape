@@ -13,6 +13,8 @@ import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountR
 import { shouldPromptSyncChoice, syncPendingSummaryText } from '@/modules/profile/lib/backupSlot'
 import { useSyncStatusStore } from '@/modules/profile/store/syncStatusStore'
 
+const e2eSyncChoice = process.env.EXPO_PUBLIC_E2E_SYNC_CHOICE === '1'
+
 interface SyncChoiceModalViewProps {
   visible: boolean
   pendingRows: number
@@ -83,7 +85,7 @@ export function SyncChoiceModal() {
   const [error, setError] = useState<string | null>(null)
 
   const signedIn = Boolean(isSignedIn) || deviceReady
-  const visible = !e2eDeviceAccount && shouldPromptSyncChoice(signedIn, status)
+  const visible = (!e2eDeviceAccount || e2eSyncChoice) && shouldPromptSyncChoice(signedIn, status)
 
   const choose = async (wifiOnly: boolean) => {
     if (busyChoice !== null) return
