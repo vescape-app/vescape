@@ -1,10 +1,8 @@
 package expo.modules.vescapecore.telemetry
 
-import expo.modules.vescapecore.protocol.RefloatTelemetry
+import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.service.SessionConfig
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.BoardSession
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinMetricSanitizer
 import expo.modules.vescapecore.telemetry.sanitizers.LowSpeedAverageSpeedSanitizer
@@ -12,7 +10,6 @@ import expo.modules.vescapecore.telemetry.sanitizers.LowSpeedAverageSpeedSanitiz
 internal const val DEFAULT_LIVE_HISTORY_LIMIT_MINUTES = 5
 internal const val MIN_LIVE_HISTORY_LIMIT_MINUTES = 1
 internal const val MAX_LIVE_HISTORY_LIMIT_MINUTES = 50
-internal const val DEFAULT_TELEMETRY_STALE_MS = 4_000L
 
 internal data class LiveSeriesMetric(val key: String, val select: (Map<String, Any?>) -> Double?)
 
@@ -73,11 +70,8 @@ internal data class ProcessedTelemetry(
 )
 
 internal class TelemetryPipeline(
-    private val scheduler: Scheduler,
-    private val onTelemetryStale: () -> Unit,
     private val captureBuilder: (RefloatTelemetry, SessionConfig, Int?) -> TelemetryCapture,
     private val nowMs: () -> Long = System::currentTimeMillis,
-    private val staleTimeoutMs: Long = DEFAULT_TELEMETRY_STALE_MS,
 ) {
     private data class LivePoint(
         val bucketPoint: BucketTelemetryPoint,
@@ -96,27 +90,19 @@ internal class TelemetryPipeline(
     private var sessionConfig: SessionConfig? = null
     private var canId: Int? = null
     private var liveHistoryLimitMinutes = DEFAULT_LIVE_HISTORY_LIMIT_MINUTES
-    private var staleHandle: Cancellable? = null
-
-    var lastTelemetryAt: Long = 0L
-        private set
     var metricSanitizerConfig: MetricSanitizerConfig = MetricSanitizerConfig()
 
     fun beginSession(session: BoardSession, config: SessionConfig) {
-        cancelStaleWatchdog()
         clearRecentTelemetry()
         clearLivePoints()
-        lastTelemetryAt = 0L
         this.session = session
         this.sessionConfig = config
         this.canId = null
     }
 
     fun endSession() {
-        cancelStaleWatchdog()
         clearRecentTelemetry()
         clearLivePoints()
-        lastTelemetryAt = 0L
         session = null
         sessionConfig = null
         canId = null
@@ -127,10 +113,8 @@ internal class TelemetryPipeline(
     }
 
     fun clearLiveTelemetry() {
-        cancelStaleWatchdog()
         clearRecentTelemetry()
         clearLivePoints()
-        lastTelemetryAt = 0L
     }
 
     private fun clearLivePoints() = synchronized(liveLock) {
@@ -227,37 +211,8 @@ internal class TelemetryPipeline(
         return out
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `armStaleWatchdog` */
-    fun armStaleWatchdog() {
-        val armedAt = lastTelemetryAt
-        staleHandle?.cancel()
-        staleHandle = scheduler.postDelayed(staleTimeoutMs) {
-            staleHandle = null
-            val stillStale = lastTelemetryAt == armedAt ||
-                nowMs() - lastTelemetryAt >= staleTimeoutMs
-            if (stillStale) onTelemetryStale()
-        }
-    }
-
-    fun cancelStaleWatchdog() {
-        staleHandle?.cancel()
-        staleHandle = null
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `handleTelemetry`
-     */
-    fun noteResponse(parsed: RefloatTelemetry, sessionToken: BoardSession) {
-        val currentSession = session ?: return
-        if (sessionToken !== currentSession || !sessionToken.isActive) return
-        lastTelemetryAt = parsed.lastPacketAt
-        armStaleWatchdog()
-    }
-
     fun process(parsed: RefloatTelemetry, sessionToken: BoardSession): ProcessedTelemetry? {
         val cfg = currentConfig(sessionToken) ?: return null
-        lastTelemetryAt = parsed.lastPacketAt
-        armStaleWatchdog()
         return retain(parsed, cfg)
     }
 

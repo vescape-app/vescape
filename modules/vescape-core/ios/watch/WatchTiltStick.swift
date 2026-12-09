@@ -2,7 +2,7 @@ import Foundation
 
 /// @parity /watch/wearos/src/main/java/app/vescape/wear/TiltStick.kt
 enum WatchTiltStick {
-  /// @parity /modules/vescape-core/ios/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
+  /// @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
   static let center = 128
   private static let halfRange = 255 - center
 

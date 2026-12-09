@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /src/modules/group-ride/lib/riderColor.test.ts `RIDER_COLOR_VECTOR`
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/watch/GroupRideFrameBuilderTest.kt `RIDER_COLOR_VECTOR`

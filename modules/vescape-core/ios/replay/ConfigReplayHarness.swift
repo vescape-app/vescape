@@ -1,5 +1,6 @@
+import VescapeCore
 import Foundation
-@testable import VescapeCore
+@testable import VescapeNative
 
 struct ConfigReplayRoutingResult {
   let values: BoardConfigValues?

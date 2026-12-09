@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class AutoConnectGateTests: XCTestCase {
   private func decide(

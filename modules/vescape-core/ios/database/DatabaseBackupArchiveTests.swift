@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class DatabaseBackupArchiveTests: XCTestCase {
   func testMalformedCustomSoundManifestRejectedBeforeSwap() {

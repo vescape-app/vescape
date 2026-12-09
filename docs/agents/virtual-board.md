@@ -312,7 +312,11 @@ FW_VERSION and Refloat INFO v1/v2, the MCCONF signature and layout, ALLDATA mode
 chunked zlib config XML and schema parsing, and config write readback and bad-signature rejection.
 
 The summary shows each platform's result and timing for each pair. The current manifest covers
-VESC 6.02, 6.05, 6.06 and 7.00 × Refloat 1.2.3 and 1.3.1. The first run can fetch and compile
+VESC 6.02, 6.05, 6.06, 7.00 and 8.00 × Refloat 1.2.3, 1.2.4-beta1, 1.3.1 and 1.3.2-beta1. VESC 8.00
+has no release branch yet, so the manifest pins it to a `vedderb/bldc` master commit (FW 8.00 test
+1). Boards created without a Refloat version get the latest stable package, 1.3.1. VESC 8.00 only
+acks a `COMM_SET_CUSTOM_CONFIG` write that the package accepted (bldc `3c60a600`), so the suites
+expect no reply to the bad-signature write on 8.00 and later. The first run can fetch and compile
 upstream firmware. SwiftPM builds the portable codecs for the macOS host, and Gradle runs the
 Kotlin suite on the JVM. Each pair has a 15 s test deadline. Each native test command
 has a 15 min timeout, configurable in milliseconds with `FW_PROTOCOL_TEST_TIMEOUT_MS`.
@@ -340,24 +344,33 @@ is no JS, no UI and no simulator. It has the same host needs as the firmware pro
 `bun run test:core-integration ios` or `… android` runs one platform.
 
 The runner starts one local Virtual Hub on an ephemeral port. For each emulated board, VESC 6.05 ×
-Refloat 1.2.3 and 1.3.1, it adds a spare board. It then runs the
+Refloat 1.2.3 and 1.3.1 plus the prerelease VESC 8.00 × Refloat 1.3.2-beta1, it adds a spare
+board. It then runs the
 [Swift suite](../../modules/vescape-core/ios/integration/CoreIntegrationTests.swift) and the
 [Kotlin suite](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationTest.kt)
-once each. Both suites drive the production session controller, Board Probe, config store,
-recording, persistence, fault, alert and Board Warning code. They steer the board through the
+once each, together with the device-free core peers,
+[`CoreSessionHubTests.swift`](../../modules/vescape-core/core/swift/integration/CoreSessionHubTests.swift)
+and
+[`CoreSessionHubTest.kt`](../../modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/integration/CoreSessionHubTest.kt).
+The core peers link only `VescapeCore` and run the `session` scenario on the plain Swift and JVM
+targets, without Robolectric, Expo or a phone host. The phone suites drive the production session
+controller, Board Probe, config store, recording, persistence, fault, alert and Board Warning code. They steer the board through the
 [Hub API](#hub-api) and wait on native events against monotonic deadlines instead of fixed sleeps.
 Every scenario pairs its board through the Board Probe, as the app does. The saved Board Link then
 matches what the board reports, and the session reaches a trusted link before it reads or writes
 config.
 
-| Scenario    | Checks                                                                                                             |
-| ----------- | ------------------------------------------------------------------------------------------------------------------ |
-| `discovery` | Virtual Hub scan finds the board; Board Probe reads firmware, Refloat info and MCCONF; power-off loses it          |
-| `lifecycle` | reconnect after a dropped link and a power cycle; switching boards, 4409 takeover and 4404 removal end cleanly     |
-| `telemetry` | speed, duty, pitch, voltage, peaks, trip distance, and a Refloat fault opening and clearing                        |
-| `config`    | config read, write and read-back, stale schema, unapplied write, bad signature, external change notice, revert     |
-| `recording` | a Board Probe session never records; auto-recording persists one ride with stats and telemetry chunks              |
-| `alerts`    | a speed alert fires, re-arms and fires again; a cell spread Board Warning fires and clears after a healthy session |
+| Scenario    | Checks                                                                                                                                                                                                                                                          |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session`   | VescapeCore alone: Board Probe resolves the board, `BoardSessionEngine` connects, polls, decodes the first telemetry frame and trusts the link                                                                                                                  |
+| `discovery` | Virtual Hub scan finds the board; Board Probe reads firmware, Refloat info and MCCONF; power-off loses it                                                                                                                                                       |
+| `link`      | Board Probe then finalize with auto-recording on: the link session never records, reads board and motor config, saves the Board Link and arms one connect, and the Board saved with alerts afterwards is listed; cancel mid-config fails with `PROBE_CANCELLED` |
+| `lifecycle` | reconnect after a dropped link and a power cycle; switching boards, 4409 takeover and 4404 removal end cleanly                                                                                                                                                  |
+| `telemetry` | speed, duty, pitch, voltage, peaks, trip distance, and a Refloat fault opening and clearing                                                                                                                                                                     |
+| `config`    | config read, write and read-back, stale schema, unapplied write, bad signature, external change notice, revert                                                                                                                                                  |
+| `recording` | auto-recording persists one ride with stats and telemetry chunks                                                                                                                                                                                                |
+| `alerts`    | a speed alert fires, re-arms and fires again; a cell spread Board Warning fires and clears after a healthy session                                                                                                                                              |
+| `move`      | Board Move sends `RC_MOVE` to Refloat 1.2.x and `REMOTE` to 1.3.x, never the other; Board Move takes the remote input from Remote Tilt, which eases back to centre                                                                                              |
 
 Like the firmware protocol tests, the Swift suite runs headless on the macOS host with `swift test`.
 The whole core compiles for macOS. Code that only exists on iOS sits behind `#if os(iOS)`: UIKit,

@@ -1,7 +1,6 @@
 package expo.modules.vescapecore.notification
-import expo.modules.vescapecore.connection.BoardPhase
-import expo.modules.vescapecore.protocol.RefloatTelemetry
-import expo.modules.vescapecore.connection.displayText
+import app.vescape.core.connection.BoardPhase
+import app.vescape.core.protocol.RefloatTelemetry
 import expo.modules.vescapecore.notices.RideNoticeContent
 import expo.modules.vescapecore.notices.RideNoticeSeverity
 import java.util.Locale

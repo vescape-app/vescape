@@ -1,5 +1,6 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /watch/wearos/src/test/java/app/vescape/wear/TiltStickTest.kt
 final class WatchTiltStickTests: XCTestCase {

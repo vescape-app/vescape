@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 #if os(iOS)

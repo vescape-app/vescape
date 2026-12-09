@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 internal let LIGHTS_CONFIG_ECHO_TIMEOUT_MS: Int64 = 2_000

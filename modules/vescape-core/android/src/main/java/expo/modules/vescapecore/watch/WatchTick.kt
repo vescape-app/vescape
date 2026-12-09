@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.watch
 
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 
 internal class WatchTick(
     private val scheduler: Scheduler,

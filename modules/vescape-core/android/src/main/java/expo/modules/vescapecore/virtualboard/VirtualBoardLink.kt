@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.virtualboard
 
-import expo.modules.vescapecore.protocol.SessionTransport
+import app.vescape.core.connection.SessionTransport
 import expo.modules.vescapecore.reconnect.ReconnectBlePort
 
 /**
@@ -49,9 +49,7 @@ internal data class VirtualHubDevice(
 /**
  * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift
  */
-internal interface VirtualBoardLink : SessionTransport, ReconnectBlePort {
-    fun close()
-}
+internal interface VirtualBoardLink : SessionTransport, ReconnectBlePort
 
 /**
  * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualHubScan`

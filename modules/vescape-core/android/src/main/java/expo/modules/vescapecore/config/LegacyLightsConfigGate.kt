@@ -1,8 +1,8 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.protocol.lightsCommandChangesBoardConfig
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.protocol.lightsCommandChangesBoardConfig
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 
 internal const val LIGHTS_CONFIG_ECHO_TIMEOUT_MS = 2_000L
 

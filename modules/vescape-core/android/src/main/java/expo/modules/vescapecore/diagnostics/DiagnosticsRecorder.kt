@@ -22,16 +22,6 @@ internal class DiagnosticsRecorder(
     private val local: LocalDiagnosticSink,
     private val context: () -> DiagnosticContext,
 ) {
-    private var telemetryParseFailedReported = false
-    private var telemetryParseFailedCount = 0
-
-    fun telemetryParseFailedCount(): Int = telemetryParseFailedCount
-
-    fun resetTelemetryParseFailedCounters() {
-        telemetryParseFailedReported = false
-        telemetryParseFailedCount = 0
-    }
-
     fun captureDiagnostic(eventName: String, properties: Map<String, Any?>) {
         local.record(eventName, properties)
     }
@@ -43,35 +33,6 @@ internal class DiagnosticsRecorder(
         properties: Map<String, Any?> = emptyMap(),
     ) {
         local.record(eventName, diagnosticProperties(session, operation) + properties)
-    }
-
-    fun captureTelemetryParseFailed(payload: ByteArray, session: SessionConfig?) {
-        telemetryParseFailedCount += 1
-        if (telemetryParseFailedReported) return
-        telemetryParseFailedReported = true
-        captureDiagnostic(
-            "telemetry_parse_failed",
-            diagnosticProperties(session, "telemetry") +
-                DiagnosticPayloadProperties.telemetry(payload) +
-                mapOf(
-                    "message" to "Invalid Refloat telemetry payload",
-                    "telemetry_parse_failed_count" to telemetryParseFailedCount,
-                ),
-        )
-    }
-
-    fun flushTelemetryDiagnostics(reason: String, session: SessionConfig?) {
-        if (telemetryParseFailedCount <= 0) return
-        captureDiagnostic(
-            "telemetry_parse_failed",
-            diagnosticProperties(session, "telemetry") + mapOf(
-                "message" to "Telemetry parse failures aggregated",
-                "reason" to reason,
-                "telemetry_parse_failed_count" to telemetryParseFailedCount,
-            ),
-        )
-        telemetryParseFailedReported = false
-        telemetryParseFailedCount = 0
     }
 
     fun diagnosticProperties(session: SessionConfig?, operation: String): Map<String, Any?> {

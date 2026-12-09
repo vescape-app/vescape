@@ -1,6 +1,6 @@
 import AVFoundation
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class AlertAudioPlayerTests: XCTestCase {
   private var assetsDirectory: URL {

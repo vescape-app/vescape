@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 
 internal data class ReadContext(
     val opId: String,

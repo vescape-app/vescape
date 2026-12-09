@@ -1,5 +1,6 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/telemetry/TelemetryPipelineTest.kt `recentSnapshot`
 final class LiveSeriesEmitterTests: XCTestCase {

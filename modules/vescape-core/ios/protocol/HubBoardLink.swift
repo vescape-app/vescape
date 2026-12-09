@@ -1,5 +1,6 @@
+import VescapeCore
 import Foundation
-@testable import VescapeCore
+@testable import VescapeNative
 
 struct TestFailure: LocalizedError {
   let errorDescription: String?
@@ -120,6 +121,18 @@ final class HubBoardLink: @unchecked Sendable {
     )
     let reply = try await self.request(request, label: "SET_CUSTOM_CONFIG")
     _ = try TestFailure.decoded(RefloatConfigProtocol.parseSetCustomConfigResponse(reply))
+  }
+
+  func writeRejectedConfig(_ bytes: [UInt8], signature: UInt32, firmware: String) async throws {
+    guard let major = firmware.split(separator: ".").first.flatMap({ Int($0) }), major >= 8 else {
+      try await writeConfig(bytes, signature: signature)
+      return
+    }
+    let request = RefloatConfigProtocol.buildSetCustomConfig(
+      transport: .direct, confInd: 0, packageSignature: signature, configBytes: bytes
+    )
+    try await socket.send(.data(Data(VescPacketCodec.encode(request))))
+    _ = try await readConfig()
   }
 
   private func messageType(_ text: String) throws -> String? {

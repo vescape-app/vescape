@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.RefloatConfigBytes
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals

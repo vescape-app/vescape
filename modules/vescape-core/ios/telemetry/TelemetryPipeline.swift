@@ -1,6 +1,7 @@
+import VescapeCore
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescTelemetryModels.kt `LocationSnapshot`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/location/LocationSnapshot.kt `LocationSnapshot`
 /// @parity /modules/vescape-core/src/index.ts `LocationEvent`
 internal struct TelemetryLocationCapture {
   let latitude: Double

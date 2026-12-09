@@ -16,11 +16,17 @@ jobs:
     name: Room and GRDB storage contracts
     runs-on: macos-26
     env:
-      GRADLE_OPTS: -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
+      # Maven Central answers bursts with 429; Gradle retries those, so give it more room.
+      GRADLE_OPTS: >-
+        -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
+        -Dorg.gradle.internal.repository.max.retries=8
+        -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_sha }}
+      - if: hashFiles('.github/actions/maven-central-mirror/action.yml') != ''
+        uses: ./.github/actions/maven-central-mirror
       - name: Verify immutable source
         run: |
           [[ "$SOURCE_SHA" =~ ^[0-9a-f]{40}$ ]]

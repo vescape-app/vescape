@@ -7,7 +7,12 @@ export const WORKFLOWS = [
   {
     id: 'phone',
     label: 'Phone flows',
-    hint: 'fake board setup, connection, privacy zones, tune, components',
+    hint: 'virtual board setup, connect, edit, history, privacy zones',
+  },
+  {
+    id: 'ui',
+    label: 'UI components',
+    hint: 'component showcase, edge drawer, tune editor',
   },
   {
     id: 'watch',
@@ -15,9 +20,9 @@ export const WORKFLOWS = [
     hint: 'phone replay → Data Layer → changing wrist readouts',
   },
   {
-    id: 'group',
-    label: 'Group ride',
-    hint: 'real local relay → phone + watch join, update and leave',
+    id: 'public-ride',
+    label: 'Public Ride',
+    hint: 'real local relay → phone sharing, rider signals and hazards, live watch roster',
   },
 ] as const
 export type Workflow = (typeof WORKFLOWS)[number]['id']
@@ -66,8 +71,8 @@ export function readE2eArgs(argv: string[]): E2eArgs {
   }
   if (args.flow) {
     args.suite ??= 'phone'
-    if (args.suite !== 'phone' && args.suite !== 'smoke')
-      throw new Error('--flow requires --suite phone or --suite smoke')
+    if (args.suite !== 'phone' && args.suite !== 'ui' && args.suite !== 'smoke')
+      throw new Error('--flow requires --suite phone, --suite ui, or --suite smoke')
   }
   return args
 }
@@ -82,17 +87,19 @@ export function workflowCommand(
   flow: string | null,
 ): string[] {
   const script = {
-    smoke: 'smoke',
+    smoke: 'e2e:smoke',
     phone: 'scripts/phone-e2e.ts',
+    ui: 'scripts/phone-e2e.ts',
     watch: 'e2e:watch',
-    group: 'e2e:group',
+    'public-ride': 'e2e:public-ride',
   }[suite]
   return [
     'bun',
     'run',
     script,
+    ...(suite === 'ui' ? ['--suite', 'ui'] : []),
     '--device',
-    suite === 'watch' || suite === 'group' ? phone.name : phone.serial,
+    suite === 'watch' || suite === 'public-ride' ? phone.name : phone.serial,
     ...(flow ? ['--flow', flow] : []),
   ]
 }

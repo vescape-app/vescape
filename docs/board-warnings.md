@@ -15,15 +15,16 @@ kind-specific JSON `payloadJson` blob the UI decodes.
 ## Where each part lives
 
 - **Kind slugs** — `BoardWarningKind` catalog, mirrored on all three surfaces:
-  `modules/vescape-core/android/.../BoardWarningKind.kt`,
-  `modules/vescape-core/ios/telemetry/BoardWarningKind.swift`, and the JS union in
+  `modules/vescape-core/core/kotlin/.../warnings/BoardWarningKind.kt`,
+  `modules/vescape-core/core/swift/warnings/BoardWarningKind.swift`, and the JS union in
   `modules/vescape-core/src/index.ts`.
 - **Rider-facing titles** — `WARNING_TITLES` in `src/modules/board/lib/boardWarnings.ts` (keyed by the exhaustive
   union, so a missing title is a compile error).
-- **Detection logic** — the three detectors under
-  `modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/` (iOS peers under
-  `modules/vescape-core/ios/telemetry/`): `CellSpreadDetector`, `BatteryConfigMismatchDetector`,
-  `ConfigSafetyDetector`.
+- **Detection logic** — the three detectors live in the device-free core (ADR 0064), under
+  `modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/` (Swift peers under
+  `modules/vescape-core/core/swift/warnings/`): `CellSpreadDetector`, `BatteryConfigMismatchDetector`,
+  `ConfigSafetyDetector`. The phone hosts feed them frames and config values, then store the
+  findings through `BoardWarningRegistry`.
 - **Thresholds** — firmware pushback/fault defaults and the per-cell vs pack voltage-unit logic live
   in [safety.md](./safety.md). This doc references those values rather than restating them.
 

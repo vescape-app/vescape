@@ -1,11 +1,14 @@
 package expo.modules.vescapecore.protocol
 
-import expo.modules.vescapecore.config.RefloatConfigBytes
-import expo.modules.vescapecore.config.RefloatConfigProtocol
-import expo.modules.vescapecore.config.RefloatConfigProtocolResult
+import app.vescape.core.protocol.VescNumeric
+import app.vescape.core.protocol.VescPacketCodec
+import app.vescape.core.protocol.VescPacketReassembler
+import app.vescape.core.config.RefloatConfigBytes
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
 import expo.modules.vescapecore.config.RefloatConfigSchema
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -141,6 +144,16 @@ internal class HubBoardLink(
     fun writeConfig(bytes: ByteArray, signature: Long) {
         val request = RefloatConfigProtocol.buildSetCustomConfig(BoardTransport.Direct, 0, signature, bytes)
         decoded(RefloatConfigProtocol.parseSetCustomConfigResponse(request(request, "SET_CUSTOM_CONFIG")))
+    }
+
+    fun writeRejectedConfig(bytes: ByteArray, signature: Long, firmware: String) {
+        if (firmware.substringBefore('.').toIntOrNull()?.let { it < 8 } != false) {
+            writeConfig(bytes, signature)
+            return
+        }
+        val request = RefloatConfigProtocol.buildSetCustomConfig(BoardTransport.Direct, 0, signature, bytes)
+        check(socket.send(VescPacketCodec.encode(request).toByteString())) { "Could not send VESC packet" }
+        readConfig()
     }
 
     private fun receive(): Any {

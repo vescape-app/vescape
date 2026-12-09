@@ -1,6 +1,7 @@
+import VescapeCore
 import XCTest
 
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/watch/WatchLightsRelayTest.kt
 final class WatchBoardTests: XCTestCase {

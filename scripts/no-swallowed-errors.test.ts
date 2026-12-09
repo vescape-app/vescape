@@ -7,6 +7,8 @@ const MARKER = /intentional-suppression:\s*\S.*/
 const JS_ROOTS = ['src', 'modules', 'scripts', 'plugins']
 const NATIVE_ROOTS = [
   'modules/vescape-core/ios',
+  'modules/vescape-core/core/swift',
+  'modules/vescape-core/core/kotlin/src/main',
   'modules/vescape-core/android/src/main',
   'watch/wearos/src/main',
 ]

@@ -3,9 +3,7 @@
 import Foundation
 import PackageDescription
 
-let iosRoot = URL(fileURLWithPath: #filePath)
-  .deletingLastPathComponent()
-  .appendingPathComponent("ios")
+let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 
 let expoOwnedSources: Set<String> = [
   "VescapeCoreModule.swift",
@@ -66,12 +64,13 @@ func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
 }
 
 var tree = SourceTree()
-scan(iosRoot, prefix: "", into: &tree)
+scan(packageRoot.appendingPathComponent("ios"), prefix: "", into: &tree)
+var core = SourceTree()
+scan(packageRoot.appendingPathComponent("core/swift"), prefix: "", into: &core)
 
 let firmwareProtocolOnly = ProcessInfo.processInfo.environment["VESCAPE_FW_PROTOCOL_CASES"] != nil
 let firmwareProtocolSources = tree.library.filter {
-  ($0.hasPrefix("config/Refloat") && $0 != "config/RefloatConfigDecoder.swift") ||
-    $0.hasPrefix("config/Mcconf") || $0 == "protocol/VescNumeric.swift" || $0 == "protocol/VescProtocol.swift"
+  ($0.hasPrefix("config/Refloat") && $0 != "config/RefloatConfigDecoder.swift") || $0.hasPrefix("config/Mcconf")
 }
 let librarySources = firmwareProtocolOnly ? firmwareProtocolSources : tree.library
 let testSources = firmwareProtocolOnly
@@ -85,18 +84,19 @@ let libraryDependencies: [Target.Dependency] = firmwareProtocolOnly
   : [grdb]
 let persistenceHost = Target.executableTarget(
   name: "RecordingPersistenceHost",
-  dependencies: [grdb],
+  dependencies: ["VescapeCore", grdb],
   path: "persistence-macos",
   exclude: bundledResources.sorted(),
   plugins: ["SharedResourcesPlugin"]
 )
 
+let libraryProducts: [Product] = [
+  .library(name: "VescapeCore", targets: ["VescapeCore"]),
+  .library(name: "VescapeNative", targets: ["VescapeNative"]),
+]
 let products: [Product] = firmwareProtocolOnly
-  ? [.library(name: "VescapeCore", targets: ["VescapeCore"])]
-  : [
-    .library(name: "VescapeCore", targets: ["VescapeCore"]),
-    .executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"]),
-  ]
+  ? libraryProducts
+  : libraryProducts + [.executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"])]
 let firmwareProtocolExcludedLibrary: [String] = tree.library.filter { !firmwareProtocolSources.contains($0) }
 let libraryExclude: [String] = firmwareProtocolOnly
   ? nonBundledFiles + tree.tests + firmwareProtocolExcludedLibrary
@@ -105,18 +105,33 @@ let firmwareProtocolExcludedTests: [String] = tree.tests.filter { !testSources.c
 let testExclude: [String] = firmwareProtocolOnly
   ? nonBundledFiles + tree.library + firmwareProtocolExcludedTests
   : []
-let testDependencies: [Target.Dependency] = firmwareProtocolOnly ? ["VescapeCore"] : ["VescapeCore", grdb]
-let coreTargets: [Target] = [
+let testDependencies: [Target.Dependency] = firmwareProtocolOnly
+  ? ["VescapeNative", "VescapeCore"]
+  : ["VescapeNative", "VescapeCore", grdb]
+let packageTargets: [Target] = [
   .target(
     name: "VescapeCore",
-    dependencies: libraryDependencies,
+    path: "core/swift",
+    exclude: core.ignored + core.tests,
+    sources: core.library
+  ),
+  .testTarget(
+    name: "VescapeCoreTests",
+    dependencies: ["VescapeCore"],
+    path: "core/swift",
+    exclude: core.ignored + core.library,
+    sources: core.tests
+  ),
+  .target(
+    name: "VescapeNative",
+    dependencies: ["VescapeCore"] + libraryDependencies,
     path: "ios",
     exclude: libraryExclude,
     sources: librarySources,
     plugins: ["SharedResourcesPlugin"]
   ),
   .testTarget(
-    name: "VescapeCoreTests",
+    name: "VescapeNativeTests",
     dependencies: testDependencies,
     path: "ios",
     exclude: testExclude,
@@ -124,11 +139,11 @@ let coreTargets: [Target] = [
   ),
   .plugin(name: "SharedResourcesPlugin", capability: .buildTool()),
 ]
-let targets: [Target] = firmwareProtocolOnly ? coreTargets : coreTargets + [persistenceHost]
+let targets: [Target] = firmwareProtocolOnly ? packageTargets : packageTargets + [persistenceHost]
 
 let package = Package(
   name: "VescapeCore",
-  platforms: [.iOS(.v17), .macOS(.v13)],
+  platforms: [.iOS(.v17), .macOS(.v13), .watchOS(.v10)],
   products: products,
   dependencies: [
     .package(url: "https://github.com/groue/GRDB.swift.git", .upToNextMajor(from: "6.29.3"))

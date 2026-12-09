@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.BoardConfigNumberField
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull

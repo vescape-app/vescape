@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class MySoundsTests: XCTestCase {
   func testFailedSoundInstallAfterDatabaseCopyRestoresBothStores() throws {

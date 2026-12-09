@@ -1,5 +1,0 @@
-appId: ${APP_ID}
----
-- runFlow: connect-board.yaml
-- runFlow: history.yaml
-- runFlow: privacy-zones.yaml

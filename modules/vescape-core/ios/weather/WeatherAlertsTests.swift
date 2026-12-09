@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 private let minuteMs: Int64 = 60_000
 private let t0: Int64 = 1_781_128_800_000

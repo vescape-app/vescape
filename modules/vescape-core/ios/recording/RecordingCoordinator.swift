@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/recording/RecordingCoordinator.kt
@@ -6,11 +7,8 @@ internal final class RecordingCoordinator {
   private let appData: AppDataRepository
   private var recorder: SessionRecorder?
   private var activeConfig: BoardConnectConfig?
-  private var enabled = false
-  private var startedAtMs: Int64?
+  private var gate = RideRecordingGate()
   private var requestedTelemetryRecordingEnabled = false
-  private var explicitlyStopped = false
-  private var boardReadySeen = false
   private var privacyZonesReady = false
   #if os(iOS)
   private var backgroundFlush: BackgroundFlushGuard?
@@ -24,28 +22,24 @@ internal final class RecordingCoordinator {
     #endif
     store.observeRecordingFailure { [weak self] in
       DispatchQueue.main.async {
-        self?.enabled = false
+        self?.gate.storageFailed()
         self?.requestedTelemetryRecordingEnabled = false
-        self?.startedAtMs = nil
         self?.onFailure?()
       }
     }
   }
 
   private func flushPendingTelemetry() {
-    guard enabled else { return }
+    guard gate.isRecording else { return }
     store.flushBlocking()
   }
 
-  var telemetryRecordingEnabled: Bool { enabled }
-  var activeBoardId: String? { enabled ? activeConfig?.appBoardId : nil }
+  var telemetryRecordingEnabled: Bool { gate.isRecording }
+  var activeBoardId: String? { gate.isRecording ? gate.boardId : nil }
 
   func currentRecorder() -> SessionRecorder? { recorder }
 
-  func beginBoardSession(config: BoardConnectConfig) {
-    let keepRecording = enabled && activeConfig?.appBoardId == config.appBoardId
-    explicitlyStopped = false
-    enabled = false
+  func beginBoardSession(config: BoardConnectConfig, transport: BoardTransport) {
     activeConfig = config
     recorder?.finish(status: "stopped")
     recorder = nil
@@ -55,7 +49,7 @@ internal final class RecordingCoordinator {
           deviceName: config.name,
           deviceId: config.bleId,
           pollIntervalMs: config.pollIntervalMs,
-          transport: config.transport
+          transport: transport
         )
         recorder.start()
         self.recorder = recorder
@@ -63,7 +57,10 @@ internal final class RecordingCoordinator {
         UnexpectedNativeError.report(operation: "debug_recording_open", category: "file_open_failed", error: error)
       }
     }
-    boardReadySeen = false
+    let startRecording = gate.beginBoardSession(
+      boardId: config.appBoardId,
+      startRequested: config.linkAttemptId == nil && requestedTelemetryRecordingEnabled
+    )
     store.resetSessionState()
     privacyZonesReady = false
     do {
@@ -72,26 +69,17 @@ internal final class RecordingCoordinator {
     }
     catch { RecordingStorageFailure.reportRead(operation: "recording_privacy_zones_read", error: error) }
     if let settings = readSettings(operation: "recording_settings_read") { store.applySettings(settings) }
-    if requestedTelemetryRecordingEnabled || keepRecording {
-      enableTelemetryRecording(config: config, emitConnectedMarker: false)
-    } else {
-      enabled = false
-      startedAtMs = nil
-    }
+    if startRecording { _ = enableTelemetryRecording(config: config) }
   }
 
   func markBoardReady(config: BoardConnectConfig) {
     activeConfig = config
-    let firstReady = !boardReadySeen
+    guard config.linkAttemptId == nil else { return }
     guard let settings = readSettings(operation: "auto_recording_settings_read") else { return }
-    boardReadySeen = true
-    let autoRecording = settings["autoRecording"] as? Bool ?? false
-    if autoRecording && !enabled && firstReady && !explicitlyStopped {
-      enableTelemetryRecording(config: config, emitConnectedMarker: false)
+    if gate.boardReady(autoRecording: settings["autoRecording"] as? Bool ?? false) {
+      _ = enableTelemetryRecording(config: config)
     }
-    if enabled {
-      recordMarker("connected", config: config)
-    }
+    recordMarker("connected", config: config)
   }
 
   func updateBoardSessionConfig(_ config: BoardConnectConfig) {
@@ -99,66 +87,54 @@ internal final class RecordingCoordinator {
     activeConfig = config
   }
 
-  private func flushRecordingForStats() {
+  private func flushRecordingForStats(_ span: RecordingSpan?) {
+    guard let span else { return }
     store.flushBlocking()
-    guard enabled, let boardId = activeConfig?.appBoardId, let sinceMs = startedAtMs else { return }
+    guard let boardId = span.boardId else { return }
     let throughMs = nowMs()
-    Task { await RiderStatsSender.shared.recordingEnded(boardId: boardId, sinceMs: sinceMs, throughMs: throughMs) }
+    Task { await RiderStatsSender.shared.recordingEnded(boardId: boardId, sinceMs: span.startedAtMs, throughMs: throughMs) }
   }
 
   func finishBoardSession(status: String, markerType: String) {
     finishDebugRecording(status: status)
-    if let config = activeConfig, enabled {
-      recordMarker(markerType, config: config)
-    }
-    flushRecordingForStats()
+    if let config = activeConfig { recordMarker(markerType, config: config) }
+    flushRecordingForStats(gate.endBoardSession())
     activeConfig = nil
-    enabled = false
     privacyZonesReady = false
-    startedAtMs = nil
-    boardReadySeen = false
   }
 
-  func failSession() {
-    finishDebugRecording(status: "error")
-    flushRecordingForStats()
-    activeConfig = nil
-    enabled = false
-    privacyZonesReady = false
-    startedAtMs = nil
-    boardReadySeen = false
+  func dropTelemetryRecordingRequest() {
+    requestedTelemetryRecordingEnabled = false
   }
 
   func setTelemetryRecordingEnabled(_ requested: Bool) -> Bool {
     requestedTelemetryRecordingEnabled = requested
-    if requested { explicitlyStopped = false }
-    guard let config = activeConfig else {
-      enabled = false
-      startedAtMs = nil
-      return false
-    }
+    guard let config = activeConfig else { return false }
     if requested {
-      enableTelemetryRecording(config: config)
-      return enabled
+      if gate.manualStart(), enableTelemetryRecording(config: config) {
+        recordMarker("connected", config: config)
+      }
+      return gate.isRecording
     }
-    explicitlyStopped = true
-    if enabled {
-      recordMarker(recordingStopMarker, config: config, message: "Recording stopped")
-    }
-    flushRecordingForStats()
-    enabled = false
-    startedAtMs = nil
+    recordMarker(recordingStopMarker, config: config, message: "Recording stopped")
+    flushRecordingForStats(gate.manualStop())
     return true
   }
 
   func recordTelemetry(_ capture: TelemetryCapture) {
-    guard enabled else { return }
+    guard gate.isRecording else { return }
     store.recordTelemetry(capture)
   }
 
   func recordGpsFix(_ location: TelemetryLocationCapture) {
-    guard enabled else { return }
-    store.recordGpsFix(location, boardId: activeConfig?.appBoardId)
+    guard gate.isRecording else { return }
+    store.recordGpsFix(location, boardId: gate.boardId)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/recording/RecordingCoordinator.kt `recordConnectionLost`
+  func recordConnectionLost(config: BoardConnectConfig, lastTelemetryAtMs: Int64?, reason: String) {
+    guard let markerAtMs = gate.connectionLostMarkerAt(lastTelemetryAtMs: lastTelemetryAtMs) else { return }
+    store.recordMarker(type: "connection_lost", boardId: config.appBoardId, message: reason, occurredAtMs: markerAtMs)
   }
 
   func recordState(_ status: String, extra: [(String, Any?)] = []) {
@@ -194,18 +170,13 @@ internal final class RecordingCoordinator {
     store.applySettings(settings)
   }
 
-  private func enableTelemetryRecording(config: BoardConnectConfig, emitConnectedMarker: Bool = true) {
-    guard !config.boardProbe, RecordingStorageFailure.value() == nil, privacyZonesReady,
-      let settings = readSettings(operation: "recording_settings_read") else { return }
+  private func enableTelemetryRecording(config: BoardConnectConfig) -> Bool {
+    guard config.linkAttemptId == nil, RecordingStorageFailure.value() == nil, privacyZonesReady,
+      let settings = readSettings(operation: "recording_settings_read") else { return false }
     store.applySettings(settings)
-    if !enabled {
-      startedAtMs = nowMs()
-      if emitConnectedMarker {
-        recordMarker("connected", config: config)
-      }
-    }
-    enabled = true
+    gate.started(boardId: config.appBoardId, nowMs: nowMs())
     activeConfig = config
+    return true
   }
 
   private func readSettings(operation: String) -> [String: Any?]? {
@@ -217,6 +188,7 @@ internal final class RecordingCoordinator {
   }
 
   private func recordMarker(_ type: String, config: BoardConnectConfig, message: String? = nil) {
+    guard gate.isRecording else { return }
     store.recordMarker(type: type, boardId: config.appBoardId, message: message)
   }
 

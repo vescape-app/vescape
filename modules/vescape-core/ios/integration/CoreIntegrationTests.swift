@@ -1,6 +1,7 @@
 import Foundation
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 // @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationTest.kt
 @MainActor
@@ -58,11 +59,13 @@ final class CoreIntegrationTests: XCTestCase {
 
   private static let scenarios: [(String, Scenario)] = [
     ("discovery", discovery),
+    ("link", link),
     ("lifecycle", lifecycle),
     ("telemetry", telemetry),
     ("config", config),
     ("recording", recording),
     ("alerts", alerts),
+    ("move", move),
   ]
 
   private static func discovery(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
@@ -77,13 +80,13 @@ final class CoreIntegrationTests: XCTestCase {
       "Board Probe read firmware \(candidate.vescFirmwareVersion ?? "nil"), expected \(board.vesc)"
     )
     try TestFailure.check(
-      candidate.refloatBaseVersion == board.refloat,
-      "Board Probe read Refloat \(candidate.refloatBaseVersion ?? "nil"), expected \(board.refloat)"
+      candidate.refloatBaseVersion == board.refloatBase,
+      "Board Probe read Refloat \(candidate.refloatBaseVersion ?? "nil"), expected \(board.refloatBase)"
     )
     let appBoardId = try CoreIntegration.registerBoard(name: board.label, bleId: board.boardId, probed: candidate)
     try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
     try await session.events.until("the paired board config to persist") {
-      try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloat) != nil
+      try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloatBase) != nil
         && MotorConfigStore.shared.loadLatest(boardId: appBoardId) != nil
     }
     try await session.disconnect()
@@ -93,6 +96,92 @@ final class CoreIntegrationTests: XCTestCase {
     mark = session.events.mark
     try await hub.power(board.boardId, on: true)
     try await waitForDevice(session, "onDevice", board.boardId, after: mark)
+  }
+
+  private static func link(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
+    try AppDataRepository.shared.updateSetting("autoRecording", rawValue: true)
+    let session = CoreSession()
+    defer { session.stop() }
+    let events = session.events
+    let flow = createBoardLinkFlow(controller: session.controller, scheduler: MainQueueScheduler()) {
+      events.record("onBoardProbeProgress", $0)
+    }
+    let boardId = "core-it-\(UUID().uuidString.lowercased())"
+    let start = events.mark
+    var mark = start
+    let probeId = try await linkProbe(flow, board, events)
+    let linked: [String: Any?] = try await events.call("the Board Link of \(board.boardId)") { done, fail in
+      flow.finalize(
+        probeId: probeId, boardId: boardId, bleId: board.boardId, rawTransport: "direct",
+        onLinked: done, onError: fail
+      )
+    }
+    let steps = events.since(mark, "onBoardProbeProgress").compactMap { ($0["step"] ?? nil) as? String }
+    try TestFailure.check(
+      Array(steps.suffix(3)) == ["session", "config", "motor-config"], "Board Link progress was \(steps)"
+    )
+    try TestFailure.check(
+      (linked["refloatBaseVersion"] ?? nil) as? String == board.refloatBase, "Board Link returned \(linked)"
+    )
+    try TestFailure.check(
+      ((linked["vescFirmwareVersion"] ?? nil) as? String)?.contains(board.vesc) == true, "Board Link returned \(linked)"
+    )
+    try TestFailure.check(
+      try BoardConfigStore.shared.load(boardId: boardId, refloatBaseVersion: board.refloatBase) != nil
+        && MotorConfigStore.shared.loadLatest(boardId: boardId) != nil,
+      "Board Link finished without persisted board and motor config"
+    )
+    try TestFailure.check(session.phase == .idle, "Board Link left the session \(session.phase)")
+    try TestFailure.check(!BoardProbeAutoStartGate.active, "Board Link left the auto-start gate closed")
+    try TestFailure.check(PendingLinkConnect.consume(boardId: boardId), "Board Link armed no saved-link connect")
+    try TestFailure.check(
+      !events.since(start, "recording").contains { ($0["enabled"] ?? nil) as? Bool == true },
+      "Board Link session started recording"
+    )
+    TelemetryRepository.shared.flushBlocking()
+    try AppDataRepository.shared.upsertBoard(
+      ["id": boardId, "name": board.label, "createdAt": CoreIntegration.nowMs(), "link": linked] as [String: Any?],
+      initialAlerts: ["presets": ["speed": "preset(safe)"], "rules": [] as [Any]]
+    )
+    try TestFailure.check(
+      try AppDataRepository.shared.getBoards().contains { ($0["id"] ?? nil) as? String == boardId },
+      "The Board saved after its Board Link is not listed"
+    )
+
+    mark = events.mark
+    let cancelledProbeId = try await linkProbe(flow, board, events)
+    var outcome: Result<[String: Any?], CallFailure>?
+    flow.finalize(
+      probeId: cancelledProbeId, boardId: boardId, bleId: board.boardId, rawTransport: "direct",
+      onLinked: { outcome = .success($0); events.wake() },
+      onError: { outcome = .failure(CallFailure(code: $0, message: $1)); events.wake() }
+    )
+    try await events.until("the Board Link config step") {
+      events.since(mark, "onBoardProbeProgress").contains { ($0["step"] ?? nil) as? String == "config" }
+    }
+    flow.cancel(probeId: cancelledProbeId, reason: "core_integration")
+    let cancelled = try await expectFailure("a cancelled Board Link") {
+      try await events.await("the cancelled Board Link") { try outcome?.get() }
+    }
+    try TestFailure.check(cancelled.code == "PROBE_CANCELLED", "Cancelled Board Link failed with \(cancelled.code)")
+    try TestFailure.check(session.phase == .idle, "Cancelled Board Link left the session \(session.phase)")
+    try TestFailure.check(!PendingLinkConnect.consume(boardId: boardId), "Cancelled Board Link armed a connect")
+    try TestFailure.check(
+      !events.since(start, "recording").contains { ($0["enabled"] ?? nil) as? Bool == true },
+      "Board Link session started recording"
+    )
+  }
+
+  private static func linkProbe(_ flow: BoardLinkFlow, _ board: CoreIntegrationCase, _ events: SessionEvents) async throws -> String {
+    let probeId = "core-it-probe-\(UUID().uuidString.lowercased())"
+    let probed: [String: Any?] = try await events.call("the Board Probe of \(board.boardId)") { done, fail in
+      flow.probe(probeId: probeId, bleId: board.boardId, onResult: done, onError: fail)
+    }
+    let candidates = (probed["candidates"] ?? nil) as? [[String: Any?]] ?? []
+    try TestFailure.check(
+      candidates.contains { ($0["transport"] ?? nil) as? String == "direct" }, "Board Probe found no direct link: \(probed)"
+    )
+    return probeId
   }
 
   private static func lifecycle(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
@@ -152,8 +241,9 @@ final class CoreIntegrationTests: XCTestCase {
     let riding = try await session.liveTick(after: mark, "riding at 20 km/h") { value($0, "speed") > 15 }
     try TestFailure.check(value(riding, "dutyCycle") > 0, "No duty cycle while riding")
     try TestFailure.check(value(riding, "batteryVoltage") > 0, "No battery voltage")
-    try TestFailure.check(value(riding, "speedPeak") >= value(riding, "speed"), "Speed peak below the current speed")
-    try TestFailure.check(value(riding, "dutyPeak") >= value(riding, "dutyCycle"), "Duty peak below the current duty")
+    _ = try await session.liveTick(after: mark, "the speed and duty peaks to track the ride") {
+      value($0, "speedPeak") > 15 && value($0, "dutyPeak") > 0
+    }
     _ = try await session.liveTick(after: mark, "the trip distance to grow") {
       value($0, "odometer") > value(riding, "odometer") + 5
     }
@@ -188,7 +278,7 @@ final class CoreIntegrationTests: XCTestCase {
     _ = try await apply(session, appBoardId, ["kp": kp0 + 0.5])
     let kp1 = try kp(try await refresh(session))
     try TestFailure.check(abs(kp1 - (kp0 + 0.5)) < 0.05, "Read back kp \(kp1), wrote \(kp0 + 0.5)")
-    let stored = try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloat)
+    let stored = try BoardConfigStore.shared.load(boardId: appBoardId, refloatBaseVersion: board.refloatBase)
     try TestFailure.check(
       stored.flatMap { try? kp($0.values) }.map { abs($0 - kp1) < 0.001 } == true,
       "Stored kp disagrees with the board"
@@ -209,7 +299,7 @@ final class CoreIntegrationTests: XCTestCase {
 
     try await session.disconnect()
     let externalKp = kp0 + 1.0
-    try await writeExternally(hub, board.boardId, kp: externalKp)
+    try await writeExternally(hub, board, kp: externalKp)
     let mark = session.events.mark
     try await session.connect(connectConfig)
     try await waitForInitialConfigRead(session, after: mark)
@@ -250,11 +340,6 @@ final class CoreIntegrationTests: XCTestCase {
     let session = CoreSession()
     defer { session.stop() }
     let appBoardId = try await CoreIntegration.pair(name: board.label, bleId: board.boardId, events: session.events)
-    var probeConfig = try CoreIntegration.connectConfig(appBoardId: appBoardId)
-    probeConfig.boardProbe = true
-    try await session.connect(probeConfig)
-    try TestFailure.check(!session.controller.telemetryRecordingEnabled(), "Board Probe session started recording")
-    try await session.disconnect()
     try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
     try TestFailure.check(session.controller.telemetryRecordingEnabled(), "Auto-recording did not start")
     let mark = session.events.mark
@@ -335,6 +420,46 @@ final class CoreIntegrationTests: XCTestCase {
     }
   }
 
+  private static func move(_ board: CoreIntegrationCase, _ hub: HubControl) async throws {
+    let session = CoreSession()
+    defer { session.stop() }
+    let controller = session.controller
+    let appBoardId = try await CoreIntegration.pair(name: board.label, bleId: board.boardId, events: session.events)
+    try await session.connect(try CoreIntegration.connectConfig(appBoardId: appBoardId))
+    let (moveCommand, otherCommand) = board.refloatBase.hasPrefix("1.2.") ? ("RC_MOVE", "REMOTE") : ("REMOTE", "RC_MOVE")
+    func received(since sinceMs: Int64) async throws -> [String] {
+      try await hub.receivedCommands(board.boardId, sinceMs: sinceMs)
+    }
+
+    let moveSinceMs = nowMs()
+    try await session.events.until("Board Move to be accepted on a trusted link") { controller.startBoardMove(input: 40) }
+    try TestFailure.check(!controller.setRemoteTilt(value: 200), "Remote Tilt took the slot from Board Move")
+    try await session.events.until("repeated \(moveCommand) packets") {
+      try await received(since: moveSinceMs).filter { $0 == moveCommand }.count >= 3
+    }
+    try TestFailure.check(controller.stopBoardMove(), "Board Move was not running")
+    try await session.events.until("the \(moveCommand) stop packet to arrive") {
+      try await received(since: moveSinceMs).filter { $0 == moveCommand }.count >= 4
+    }
+    let moveTraffic = try await received(since: moveSinceMs)
+    try TestFailure.check(!moveTraffic.contains(otherCommand), "Refloat \(board.refloatBase) received \(otherCommand)")
+
+    let tiltSinceMs = nowMs()
+    try TestFailure.check(controller.setRemoteTilt(value: 200), "Remote Tilt was refused once Board Move stopped")
+    try await session.events.until("repeated Remote Tilt packets") {
+      try await received(since: tiltSinceMs).filter { $0 == "SET_CHUCK_DATA" }.count >= 3
+    }
+    try TestFailure.check(controller.startBoardMove(input: -40), "Board Move did not take over from manual Remote Tilt")
+    try TestFailure.check(controller.remoteTiltState() == nil, "Remote Tilt kept streaming under Board Move")
+    try TestFailure.check(controller.stopBoardMove(), "Board Move was not running")
+    try TestFailure.check(controller.setRemoteTilt(value: 200), "Remote Tilt was refused after Board Move")
+    try TestFailure.check(controller.stopRemoteTilt(), "Remote Tilt was not running")
+    try await session.events.until("Remote Tilt to ease back to centre") { controller.remoteTiltState() == nil }
+    try TestFailure.check(session.phase == .connected, "Session left connected state during Board Move")
+  }
+
+  private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
   private static func waitForDevice(_ session: CoreSession, _ event: String, _ id: String, after mark: Int) async throws {
     try await session.events.until("\(event) for \(id)") {
       session.events.since(mark, event).contains { ($0["id"] ?? nil) as? String == id }
@@ -343,7 +468,12 @@ final class CoreIntegrationTests: XCTestCase {
 
   private static func waitForInitialConfigRead(_ session: CoreSession, after mark: Int) async throws {
     try await session.events.until("the initial board config read to finish") {
-      session.events.since(mark, "onMotorConfigValues").contains { ($0["values"] ?? nil) != nil }
+      let hasMotor = session.events.since(mark, "onMotorConfigValues").contains { ($0["values"] ?? nil) != nil }
+      let hasBoard = session.events.since(mark, "onBoardConfigValues").contains {
+        guard let values = ($0["values"] ?? nil) as? [String: Any?] else { return false }
+        return (values["freshness"] as? String) == "fresh"
+      }
+      return hasMotor && hasBoard
     }
   }
 
@@ -384,13 +514,14 @@ final class CoreIntegrationTests: XCTestCase {
     throw TestFailure("Expected \(label) to fail")
   }
 
-  private static func writeExternally(_ hub: HubControl, _ boardId: String, kp: Double) async throws {
+  private static func writeExternally(_ hub: HubControl, _ board: CoreIntegrationCase, kp: Double) async throws {
+    let boardId = board.boardId
     let link = HubBoardLink(socketUrl: try hub.socketUrl(boardId))
     defer { link.close() }
     try await link.connect()
     let schema = try await link.readSchema()
     let current = try await link.readConfig()
-    try await link.writeConfig(current.config, signature: current.packageSignature ^ 1)
+    try await link.writeRejectedConfig(current.config, signature: current.packageSignature ^ 1, firmware: board.vesc)
     try TestFailure.check(try await lastConfigWrite(hub, boardId) == "rejected", "Board accepted a bad package signature")
     let updated = try RefloatConfigEncoder.encode(schema: schema, rawConfig: current.config, fields: ["kp": kp], overlay: .empty)
     try await link.writeConfig(updated, signature: current.packageSignature)

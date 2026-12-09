@@ -1,9 +1,17 @@
 {
   "platforms": ["android", "ios"],
   "android": {
-    "modules": ["expo.modules.vescapecore.VescapeCoreModule"]
+    "modules": ["expo.modules.vescapecore.VescapeCoreModule"],
+    "projects": [
+      {
+        "name": "vescape-core-jvm",
+        "path": "core/kotlin"
+      }
+    ]
   },
   "ios": {
+    "podspecPath": ["ios/VescapeNative.podspec", "core/swift/VescapeCore.podspec"],
+    "swiftModuleName": "VescapeNative",
     "modules": ["VescapeCoreModule"],
     "appDelegateSubscribers": ["VescapeLaunchSubscriber"]
   }

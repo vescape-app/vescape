@@ -1,6 +1,6 @@
 import XCTest
 import GRDB
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class TuneProfileStoreTests: XCTestCase {
   private var queue: DatabaseQueue!

@@ -9,17 +9,6 @@ internal enum class BoardConfigFlagField(val id: String) {
 }
 
 /**
- * @parity /modules/vescape-core/ios/config/BoardConfigFields.swift
- */
-internal enum class BoardConfigNumberField(val id: String) {
-  FAULT_ADC1("fault_adc1"),
-  FAULT_ADC2("fault_adc2"),
-  TILTBACK_LV("tiltback_lv"),
-  TILTBACK_HV("tiltback_hv"),
-  TILTBACK_DUTY("tiltback_duty"),
-}
-
-/**
  * @parity /modules/vescape-core/ios/config/BoardConfigFields.swift `encodeFlag`
  */
 internal fun encodeFlag(type: RefloatConfigValueType, enabled: Boolean): Any =

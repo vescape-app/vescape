@@ -1,3 +1,4 @@
+import VescapeCore
 import Foundation
 
 internal struct TimedPayload {

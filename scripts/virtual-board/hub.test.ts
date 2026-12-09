@@ -511,11 +511,12 @@ describe.skipIf(
     process.env.VIRTUAL_FW === '1'
   ),
 )('real firmware boards', () => {
-  test('one hub hosts 6.02 × 1.2.3 and 6.05 × 1.3.1 side by side', async () => {
+  test('one hub hosts 6.02 × 1.2.3, 6.05 × 1.3.1 and 8.00 × 1.3.2-beta1 side by side', async () => {
     const hub = new VirtualHub({ recording: RECORDING })
     try {
       const old = await hub.create({ vesc: '6.02', refloat: '1.2.3' })
       const current = await hub.create({ vesc: '6.05', refloat: '1.3.1' })
+      const next = await hub.create({ vesc: '8.00', refloat: '1.3.2-beta1' })
       expect(hub.describe(old)).toMatchObject({
         firmware: 'FW 6.02 · 60',
         refloatVersion: 'Refloat 1.2.3',
@@ -524,9 +525,14 @@ describe.skipIf(
         firmware: 'FW 6.05 · 60',
         refloatVersion: 'Refloat 1.3.1',
       })
+      expect(hub.describe(next)).toMatchObject({
+        firmware: 'FW 8.00 · 60',
+        refloatVersion: 'Refloat 1.3.2-beta1',
+      })
       for (const [board, firmware] of [
         [old, 'FW 6.02 · 60'],
         [current, 'FW 6.05 · 60'],
+        [next, 'FW 8.00 · 60'],
       ] as const) {
         const app = new FakeApp()
         board.attach(app)

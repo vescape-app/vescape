@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import XCTest
 import Darwin
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class DatabaseFileSwapTests: XCTestCase {
   func testFailedInstallRestoresDatabaseAndSidecarsByteForByte() throws {

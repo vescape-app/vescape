@@ -177,7 +177,7 @@ The config bytes response carries:
 
 For Refloat package config, `confIndex` is `0`.
 
-**Android XML parser trap**: Android's DOM provider rejects desktop JVM SAX external-entity feature flags (desktop tests pass, but real Android linking fails with `UNSUPPORTED_SCHEMA` and stalls 30 s). `RefloatConfigSchema.kt` keeps `DOCTYPE` rejection with a rejecting entity resolver instead (iOS uses `XMLParser.shouldResolveExternalEntities = false`). Because neither desktop JVM tests nor E2E (`e2eFake.finalizeBoardLink`) catch this provider difference, verify Android XML parser edits on a device/emulator with `RefloatConfigSchemaDeviceTest`:
+**Android XML parser trap**: Android's DOM provider rejects desktop JVM SAX external-entity feature flags (desktop tests pass, but real Android linking fails with `UNSUPPORTED_SCHEMA` and stalls 30 s). `RefloatConfigSchema.kt` keeps `DOCTYPE` rejection with a rejecting entity resolver instead (iOS uses `XMLParser.shouldResolveExternalEntities = false`). Because neither desktop JVM tests nor Virtual Hub phone E2E catch this provider difference, verify Android XML parser edits on a device/emulator with `RefloatConfigSchemaDeviceTest`:
 
 ```sh
 cd android && ./gradlew :vescape-core:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=expo.modules.vescapecore.config.RefloatConfigSchemaDeviceTest

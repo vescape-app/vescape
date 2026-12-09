@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.location
 
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 
 import android.content.Context
 import android.location.Location

@@ -2,16 +2,17 @@ package expo.modules.vescapecore.integration
 
 import android.content.Context
 import android.os.Handler
+import expo.modules.vescapecore.runtime.HandlerScheduler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.connection.BoardSessionController
-import expo.modules.vescapecore.connection.BoardTransport
-import expo.modules.vescapecore.connection.BoardTransportDetector
-import expo.modules.vescapecore.connection.TransportDetection
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.connection.BoardTransportDetector
+import app.vescape.core.connection.TransportDetection
 import expo.modules.vescapecore.connection.buildSessionConfig
-import expo.modules.vescapecore.runtime.LinkIdentity
+import app.vescape.core.runtime.LinkIdentity
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository
@@ -22,6 +23,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
@@ -42,6 +44,7 @@ internal data class CoreIntegrationCase(
     val spareBoardId: String,
     val vesc: String,
     val refloat: String,
+    val refloatBase: String,
     val results: Map<String, String>,
 ) {
     companion object {
@@ -54,6 +57,7 @@ internal data class CoreIntegrationCase(
                 spareBoardId = json.getString("spareBoardId"),
                 vesc = json.getString("vesc"),
                 refloat = json.getString("refloat"),
+                refloatBase = json.getString("refloatBase"),
                 results = results.keys().asSequence().associateWith(results::getString),
             )
         }
@@ -93,7 +97,17 @@ internal class HubControl(private val hubUrl: String, private val client: OkHttp
         hubUrl.toHttpUrl().newBuilder().addPathSegment("board").addQueryParameter("id", boardId).build()
             .toString().replaceFirst("http", "ws")
 
-    private fun call(method: String, path: String, body: JSONObject?): JSONObject {
+    fun receivedCommands(boardId: String, sinceMs: Long): List<String> {
+        val traffic = JSONArray(request("GET", "/api/boards/$boardId/traffic?sinceMs=$sinceMs", null))
+        return (0 until traffic.length()).map { traffic.getJSONObject(it) }
+            .filter { it.getString("direction") == "rx" }
+            .map { it.getString("command") }
+    }
+
+    private fun call(method: String, path: String, body: JSONObject?): JSONObject =
+        request(method, path, body).let { if (it.isEmpty()) JSONObject() else JSONObject(it) }
+
+    private fun request(method: String, path: String, body: JSONObject?): String {
         val request = Request.Builder()
             .url(hubUrl.trimEnd('/') + path)
             .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
@@ -101,7 +115,7 @@ internal class HubControl(private val hubUrl: String, private val client: OkHttp
         client.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             check(response.isSuccessful) { "$method $path returned ${response.code}: $text" }
-            return if (text.isEmpty()) JSONObject() else JSONObject(text)
+            return text
         }
     }
 }
@@ -203,8 +217,17 @@ internal class CoreSession private constructor(
     val phase: String? get() = board["phase"] as? String
     val recordingEnabled: Boolean get() = (liveState["recording"] as Map<*, *>)["enabled"] == true
     private var recordedPhase: String? = null
+    private var recordedRecording = false
 
-    private fun recordPhase() {
+    fun recordRecording() {
+        val enabled = recordingEnabled
+        if (enabled == recordedRecording) return
+        recordedRecording = enabled
+        events.record("recording", mapOf("enabled" to enabled))
+    }
+
+    private fun recordLiveState() {
+        recordRecording()
         val current = phase
         if (current == recordedPhase) return events.wake()
         recordedPhase = current
@@ -275,10 +298,15 @@ internal class CoreSession private constructor(
         @MainThread
         fun start(): CoreSession {
             val events = SessionEvents()
-            CoreForegroundService.emitEvent = events::record
+            var started: CoreSession? = null
+            CoreForegroundService.emitEvent = { name, body ->
+                events.record(name, body)
+                started?.recordRecording()
+            }
             val serviceController = Robolectric.buildService(CoreForegroundService::class.java).create()
             return CoreSession(serviceController, events).also { session ->
-                CoreForegroundService.liveStateChanged = session::recordPhase
+                started = session
+                CoreForegroundService.liveStateChanged = session::recordLiveState
             }
         }
     }
@@ -326,7 +354,7 @@ internal object CoreIntegration {
         val handler = Handler(Looper.getMainLooper())
         var outcome: Result<TransportDetection.Result>? = null
         val detector = BoardTransportDetector(
-            handler = handler,
+            scheduler = HandlerScheduler(handler),
             probeId = "core-it-probe-${UUID.randomUUID()}",
             deviceId = bleId,
             openTransport = { listener ->
@@ -334,7 +362,7 @@ internal object CoreIntegration {
                     "Virtual Boards are unavailable"
                 }
             },
-            recordDiagnostic = { _, _ -> },
+            diagnostics = { _, _ -> },
             onProgress = {},
             onComplete = {
                 outcome = Result.success(it)

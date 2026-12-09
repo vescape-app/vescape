@@ -1,0 +1,595 @@
+package app.vescape.core.alerts
+
+import app.vescape.core.protocol.RefloatTelemetry
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * @parity /modules/vescape-core/core/swift/alerts/AlertEngineTests.swift
+ */
+class AlertEngineTest {
+    private val engine = AlertEngine()
+
+    private fun rule(
+        id: String = "r1",
+        controlId: String = "duty",
+        threshold: Double = 70.0,
+        thresholdMax: Double? = null,
+        spec: String = "default",
+        repeatEverySeconds: Long? = null,
+        thresholdKind: String = "fixed",
+        configFieldId: String? = null,
+        thresholdOffset: Double? = null,
+        thresholdMaxOffset: Double? = null,
+    ) = AlertRule(
+        boardId = "board-1",
+        id = id,
+        controlId = controlId,
+        threshold = threshold,
+        thresholdMax = thresholdMax,
+        thresholdKind = thresholdKind, configFieldId = configFieldId,
+        thresholdOffset = thresholdOffset, thresholdMaxOffset = thresholdMaxOffset,
+        enabled = true,
+        spec = spec,
+        createdAt = 0L,
+        repeatEverySeconds = repeatEverySeconds,
+    )
+
+    @Test fun `config relative duty resolves fraction and follows updates`() {
+        val relative = rule(thresholdKind = "config-relative", configFieldId = "tiltback_duty", thresholdOffset = -10.0, thresholdMaxOffset = 0.0)
+        engine.updateBoardConfigValues(mapOf("tiltback_duty" to 0.8))
+        assertEquals(70.0, engine.evaluate(listOf(relative), telemetry(dutyCycle = 0.75)).single().threshold, 0.001)
+        engine.updateBoardConfigValues(mapOf("tiltback_duty" to 0.9))
+        assertTrue(engine.evaluate(listOf(relative), telemetry(dutyCycle = 0.75)).isEmpty())
+        engine.updateBoardConfigValues(mapOf("tiltback_duty" to 1.0))
+        assertTrue(engine.evaluate(listOf(relative), telemetry(dutyCycle = 0.99)).isEmpty())
+    }
+
+    @Test fun `config relative motor temperature anchors to the mcconf cutoff in absolute units`() {
+        val relative = rule(controlId = "controller-temp", thresholdKind = "config-relative", configFieldId = "l_temp_fet_start", thresholdOffset = -10.0)
+        engine.updateMotorConfigValues(mapOf("l_temp_fet_start" to 90.0))
+        assertEquals(80.0, engine.evaluate(listOf(relative), telemetry(tempMosfet = 82.0)).single().threshold, 0.001)
+        engine.updateMotorConfigValues(emptyMap())
+        engine.resetAlertState()
+        assertTrue(engine.evaluate(listOf(relative), telemetry(tempMosfet = 82.0)).isEmpty())
+    }
+
+    @Test fun `config relative duty rearms against updated effective threshold`() {
+        val relative = rule(threshold = 70.0, thresholdKind = "config-relative", configFieldId = "tiltback_duty", thresholdOffset = -10.0)
+        engine.updateBoardConfigValues(mapOf("tiltback_duty" to 0.9))
+        assertEquals(1, engine.evaluate(listOf(relative), telemetry(dutyCycle = 0.81)).size)
+
+        engine.updateBoardConfigValues(mapOf("tiltback_duty" to 0.95))
+        assertTrue(engine.evaluate(listOf(relative), telemetry(dutyCycle = 0.79)).isEmpty())
+        engine.updateBoardConfigValues(mapOf("tiltback_duty" to 0.9))
+
+        assertEquals(1, engine.evaluate(listOf(relative), telemetry(dutyCycle = 0.81)).size)
+    }
+
+    private fun telemetry(
+        dutyCycle: Double = 0.0,
+        speed: Double = 0.0,
+        batteryVoltage: Double = 60.0,
+        motorCurrent: Double = 0.0,
+        tempMotor: Double? = null,
+        tempMosfet: Double? = null,
+        pitch: Double = 0.0,
+        adc1: Double = 0.0,
+        batteryCurrent: Double = 0.0,
+    ) = RefloatTelemetry(
+        pitch = pitch,
+        roll = 0.0,
+        balancePitch = 0.0,
+        balanceCurrent = 0.0,
+        speed = speed,
+        batteryVoltage = batteryVoltage,
+        motorCurrent = motorCurrent,
+        batteryCurrent = batteryCurrent,
+        erpm = 0,
+        dutyCycle = dutyCycle,
+        state = 0,
+        switchState = 0,
+        adc1 = adc1,
+        adc2 = 0.0,
+        odometer = null,
+        tempMosfet = tempMosfet,
+        tempMotor = tempMotor,
+        hasFault = false,
+        faultCode = 0,
+        avgLatency = null,
+        pullRateHz = null,
+        lastPacketAt = 0L,
+        location = null,
+    )
+
+    @Test
+    fun legalModeOverlayStaysAbsentWhenDisabled() {
+        val rules = withLegalModeOverlay(
+            listOf(rule()),
+            "board-2",
+            false,
+            15.0,
+            20.0,
+        )
+
+        assertEquals(1, rules.size)
+    }
+
+    @Test
+    fun legalModeOverlaySynthesizesBoardAgnosticGeigerRule() {
+        val rules = withLegalModeOverlay(
+            emptyList(),
+            "board-2",
+            true,
+            15.0,
+            20.0,
+        )
+
+        assertEquals(1, rules.size)
+        assertEquals("board-2", rules[0].boardId)
+        assertEquals("speed", rules[0].controlId)
+        assertEquals(15.0, rules[0].threshold, 0.0)
+        assertEquals(20.0, rules[0].thresholdMax!!, 0.0)
+        assertEquals("geiger:soft", rules[0].spec)
+    }
+
+    @Test
+    fun legalModeOverlayUsesLatestSpeedSettings() {
+        val rules = withLegalModeOverlay(
+            emptyList(),
+            "board-1",
+            true,
+            24.0,
+            30.0,
+        )
+
+        assertEquals(24.0, rules[0].threshold, 0.0)
+        assertEquals(30.0, rules[0].thresholdMax!!, 0.0)
+    }
+
+    @Test
+    fun singleAlertFiresWhenAboveThreshold() {
+        val fired = engine.evaluate(
+            listOf(rule(threshold = 70.0)),
+            telemetry(dutyCycle = 0.75),
+        )
+        assertEquals(1, fired.size)
+        assertEquals("r1", fired[0].ruleId)
+    }
+
+    @Test
+    fun singleAlertDoesNotFireBelowThreshold() {
+        val fired = engine.evaluate(
+            listOf(rule(threshold = 70.0)),
+            telemetry(dutyCycle = 0.60),
+        )
+        assertTrue(fired.isEmpty())
+    }
+
+    @Test
+    fun batteryAlertFiresBelowThresholdVoltage() {
+        val fired = engine.evaluate(
+            listOf(rule(id = "bat", controlId = "battery", threshold = 50.0)),
+            telemetry(batteryVoltage = 45.0),
+        )
+        assertEquals(1, fired.size)
+        assertEquals("bat", fired[0].ruleId)
+    }
+
+    @Test
+    fun batteryAlertDoesNotFireAboveThresholdVoltage() {
+        val fired = engine.evaluate(
+            listOf(rule(id = "bat", controlId = "battery", threshold = 50.0)),
+            telemetry(batteryVoltage = 55.0),
+        )
+        assertTrue(fired.isEmpty())
+    }
+
+    @Test
+    fun batteryAlertFiresBelowThresholdPercent() {
+        val fired = engine.evaluate(
+            listOf(rule(id = "bat", controlId = "battery", threshold = 50.0)),
+            telemetry(batteryVoltage = 65.0),
+            batteryPercent = 45.0,
+        )
+        assertEquals(1, fired.size)
+        assertEquals("bat", fired[0].ruleId)
+    }
+
+    @Test
+    fun batteryAlertDoesNotFireAboveThresholdPercent() {
+        val fired = engine.evaluate(
+            listOf(rule(id = "bat", controlId = "battery", threshold = 50.0)),
+            telemetry(batteryVoltage = 65.0),
+            batteryPercent = 55.0,
+        )
+        assertTrue(fired.isEmpty())
+    }
+
+    @Test
+    fun batteryAlertFiredValueIsRawVoltage() {
+        val fired = engine.evaluate(
+            listOf(rule(id = "bat", controlId = "battery", threshold = 50.0)),
+            telemetry(batteryVoltage = 65.0),
+            batteryPercent = 45.0,
+        )
+        assertEquals(65.0, fired[0].value, 0.01)
+    }
+
+    @Test
+    fun geigerRangeDepthCalculatedCorrectly() {
+        val fired = engine.evaluate(
+            listOf(rule(threshold = 70.0, thresholdMax = 80.0)),
+            telemetry(dutyCycle = 0.75),
+        )
+        assertEquals(1, fired.size)
+        assertEquals(0.5, fired[0].rangeDepth!!, 0.01)
+    }
+
+    @Test
+    fun geigerRangeDepthClampedAtMax() {
+        val fired = engine.evaluate(
+            listOf(rule(threshold = 70.0, thresholdMax = 80.0)),
+            telemetry(dutyCycle = 0.90),
+        )
+        assertEquals(1, fired.size)
+        assertEquals(1.0, fired[0].rangeDepth!!, 0.01)
+    }
+
+    @Test
+    fun simpleThresholdAlertHasNullRangeDepth() {
+        val fired = engine.evaluate(
+            listOf(rule(threshold = 60.0)),
+            telemetry(dutyCycle = 0.66),
+        )
+        assertEquals(1, fired.size)
+        assertNull(fired[0].rangeDepth)
+    }
+
+    @Test
+    fun at66PercentOnlyCFires() {
+        val rules = listOf(
+            rule(id = "A", threshold = 70.0, thresholdMax = 80.0),
+            rule(id = "B", threshold = 85.0, thresholdMax = 90.0),
+            rule(id = "C", threshold = 60.0),
+        )
+        val fired = engine.evaluate(rules, telemetry(dutyCycle = 0.66))
+        assertEquals(1, fired.size)
+        assertEquals("C", fired[0].ruleId)
+    }
+
+    @Test
+    fun at76PercentGeigerAWinsOverSimpleC() {
+        val rules = listOf(
+            rule(id = "C", threshold = 60.0),
+            rule(id = "A", threshold = 70.0, thresholdMax = 80.0),
+        )
+        val fired = engine.evaluate(rules, telemetry(dutyCycle = 0.76))
+        assertEquals(2, fired.size)
+        assertEquals("A", fired[0].ruleId)
+    }
+
+    @Test
+    fun at89PercentHigherThresholdGeigerBWinsOverA() {
+        val rules = listOf(
+            rule(id = "A", threshold = 70.0, thresholdMax = 80.0),
+            rule(id = "B", threshold = 85.0, thresholdMax = 90.0),
+            rule(id = "C", threshold = 60.0),
+        )
+        val fired = engine.evaluate(rules, telemetry(dutyCycle = 0.89))
+        assertEquals(3, fired.size)
+        assertEquals("B", fired[0].ruleId)
+    }
+
+    @Test
+    fun priorityIndependentOfCreationOrder() {
+        val rulesAFirst = listOf(
+            rule(id = "A", threshold = 70.0, thresholdMax = 80.0),
+            rule(id = "B", threshold = 85.0, thresholdMax = 90.0),
+        )
+        val rulesBFirst = listOf(
+            rule(id = "B", threshold = 85.0, thresholdMax = 90.0),
+            rule(id = "A", threshold = 70.0, thresholdMax = 80.0),
+        )
+        val t = telemetry(dutyCycle = 0.89)
+
+        val firedA = engine.evaluate(rulesAFirst, t)
+        engine.resetAlertState()
+        val firedB = engine.evaluate(rulesBFirst, t)
+
+        assertEquals("B", firedA[0].ruleId)
+        assertEquals("B", firedB[0].ruleId)
+    }
+
+    @Test
+    fun batteryLowerThresholdWinsWhenBothFire() {
+        val rules = listOf(
+            rule(id = "high", controlId = "battery", threshold = 50.0, thresholdMax = 45.0),
+            rule(id = "low", controlId = "battery", threshold = 42.0, thresholdMax = 38.0),
+        )
+        val fired = engine.evaluate(rules, telemetry(batteryVoltage = 60.0), batteryPercent = 40.0)
+        assertEquals(2, fired.size)
+        assertEquals("low", fired[0].ruleId)
+    }
+
+    @Test
+    fun latchPreventsDuplicateFiring() {
+        val rules = listOf(rule(threshold = 60.0))
+        val t = telemetry(dutyCycle = 0.66)
+
+        val first = engine.evaluate(rules, t)
+        val second = engine.evaluate(rules, t)
+
+        assertEquals(1, first.size)
+        assertTrue(second.isEmpty())
+    }
+
+    @Test
+    fun geigerAlertReportsWhileStillActive() {
+        val rules = listOf(rule(threshold = 70.0, thresholdMax = 80.0))
+        val t = telemetry(dutyCycle = 0.75)
+
+        val first = engine.evaluate(rules, t)
+        val second = engine.evaluate(rules, t)
+
+        assertEquals(1, first.size)
+        assertEquals(1, second.size)
+    }
+
+    @Test
+    fun resetAlertStateAllowsRefiring() {
+        val rules = listOf(rule(threshold = 60.0))
+        val t = telemetry(dutyCycle = 0.66)
+
+        engine.evaluate(rules, t)
+        engine.resetAlertState()
+        val fired = engine.evaluate(rules, t)
+
+        assertEquals(1, fired.size)
+    }
+
+    @Test
+    fun parkedAboveThresholdNeverAnnouncesTwice() {
+        val rules = listOf(rule(controlId = "motor-temp", threshold = 70.0))
+
+        val fired = (1..50).map { engine.evaluate(rules, telemetry(tempMotor = 71.0)) }
+
+        assertEquals(1, fired.count { it.isNotEmpty() })
+    }
+
+    @Test
+    fun dippingBelowThresholdWithinTheMarginDoesNotRearm() {
+        val rules = listOf(rule(controlId = "motor-temp", threshold = 70.0))
+
+        engine.evaluate(rules, telemetry(tempMotor = 71.0))
+        engine.evaluate(rules, telemetry(tempMotor = 68.0))
+        val refired = engine.evaluate(rules, telemetry(tempMotor = 71.0))
+
+        assertTrue(refired.isEmpty())
+    }
+
+    @Test
+    fun coolingPastTheMarginRearmsTheRule() {
+        val rules = listOf(rule(controlId = "motor-temp", threshold = 70.0))
+
+        engine.evaluate(rules, telemetry(tempMotor = 71.0))
+        engine.evaluate(rules, telemetry(tempMotor = 66.0))
+        val refired = engine.evaluate(rules, telemetry(tempMotor = 71.0))
+
+        assertEquals(1, refired.size)
+    }
+
+    @Test
+    fun repeatingRuleAnnouncesOnItsCadenceWhileStillPast() {
+        var clock = 0L
+        val engine = AlertEngine { clock }
+        val rules = listOf(rule(controlId = "motor-temp", threshold = 95.0, repeatEverySeconds = 10L))
+        val hot = telemetry(tempMotor = 96.0)
+
+        val first = engine.evaluate(rules, hot)
+        clock += 9_000
+        val tooSoon = engine.evaluate(rules, hot)
+        clock += 1_000
+        val onCadence = engine.evaluate(rules, hot)
+
+        assertEquals(1, first.size)
+        assertTrue(tooSoon.isEmpty())
+        assertEquals(1, onCadence.size)
+    }
+
+    @Test
+    fun repeatClockRestartsAfterRearming() {
+        var clock = 0L
+        val engine = AlertEngine { clock }
+        val rules = listOf(rule(controlId = "motor-temp", threshold = 95.0, repeatEverySeconds = 10L))
+
+        engine.evaluate(rules, telemetry(tempMotor = 96.0))
+        clock += 1_000
+        engine.evaluate(rules, telemetry(tempMotor = 90.0))
+        clock += 1_000
+        val refired = engine.evaluate(rules, telemetry(tempMotor = 96.0))
+
+        assertEquals(1, refired.size)
+    }
+
+    @Test
+    fun oneMetricAnnouncesOnceWhenSeveralRungsCrossTogether() {
+        val rules = listOf(
+            rule(id = "warn", controlId = "motor-temp", threshold = 70.0),
+            rule(id = "high", controlId = "motor-temp", threshold = 85.0),
+            rule(id = "nag", controlId = "motor-temp", threshold = 95.0),
+        )
+
+        val fired = engine.evaluate(rules, telemetry(tempMotor = 96.0))
+
+        assertEquals(1, fired.size)
+        assertEquals("nag", fired[0].ruleId)
+    }
+
+    @Test
+    fun rungsSuppressedByCoalescingAreSpentNotPending() {
+        val rules = listOf(
+            rule(id = "warn", controlId = "motor-temp", threshold = 70.0),
+            rule(id = "nag", controlId = "motor-temp", threshold = 95.0),
+        )
+
+        engine.evaluate(rules, telemetry(tempMotor = 96.0))
+        val onTheWayDown = engine.evaluate(rules, telemetry(tempMotor = 80.0))
+
+        assertTrue(onTheWayDown.isEmpty())
+    }
+
+    @Test
+    fun separateMetricsBothAnnounceInTheSameEvaluation() {
+        val rules = listOf(
+            rule(id = "motor", controlId = "motor-temp", threshold = 70.0),
+            rule(id = "controller", controlId = "controller-temp", threshold = 60.0),
+        )
+
+        val fired = engine.evaluate(rules, telemetry(tempMotor = 75.0, tempMosfet = 65.0))
+
+        assertEquals(2, fired.size)
+    }
+
+    @Test
+    fun repeatCadenceIsFlooredWhateverJsAsksFor() {
+        assertEquals(ALERT_REPEAT_MIN_SECONDS, normalizedAlertRepeatSeconds(0.5))
+        assertNull(normalizedAlertRepeatSeconds(0.0))
+        assertNull(normalizedAlertRepeatSeconds(null))
+        assertEquals(30L, normalizedAlertRepeatSeconds(30.0))
+    }
+
+    @Test
+    fun normalizedTestValueUsesTheProductionEvaluationPath() {
+        val fired = engine.evaluateValues(
+            rules = listOf(rule(threshold = 70.0, thresholdMax = 90.0)),
+            values = mapOf("duty" to 80.0),
+        )
+
+        assertEquals(1, fired.size)
+        assertEquals(0.5, fired[0].rangeDepth!!, 0.01)
+    }
+
+    @Test
+    fun isolatedTestEngineDoesNotResetProductionDebounce() {
+        val rules = listOf(rule(threshold = 60.0))
+        val production = AlertEngine()
+        val test = AlertEngine()
+
+        assertEquals(1, production.evaluateValues(rules, mapOf("duty" to 70.0)).size)
+        assertEquals(1, test.evaluateValues(rules, mapOf("duty" to 70.0)).size)
+        assertTrue(production.evaluateValues(rules, mapOf("duty" to 70.0)).isEmpty())
+    }
+
+    @Test
+    fun speedAlertUsesAbsoluteValue() {
+        val fired = engine.evaluate(
+            listOf(rule(id = "spd", controlId = "speed", threshold = 20.0)),
+            telemetry(speed = -25.0),
+        )
+        assertEquals(1, fired.size)
+    }
+
+    @Test
+    fun dutyAlertUsesAbsPercentage() {
+        val fired = engine.evaluate(
+            listOf(rule(threshold = 70.0)),
+            telemetry(dutyCycle = -0.75),
+        )
+        assertEquals(1, fired.size)
+    }
+
+    @Test
+    fun crossControlGeigerWinsOverSimple() {
+        val rules = listOf(
+            rule(id = "spd", controlId = "speed", threshold = 10.0),
+            rule(id = "duty", controlId = "duty", threshold = 70.0, thresholdMax = 90.0),
+        )
+        val fired = engine.evaluate(rules, telemetry(speed = 15.0, dutyCycle = 0.75))
+        assertEquals(2, fired.size)
+        assertEquals("duty", fired[0].ruleId)
+    }
+
+    @Test
+    fun batteryHysteresisFiresOnce() {
+        val rules = listOf(rule(id = "bat", controlId = "battery", threshold = 50.0))
+        val fired = engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+        assertEquals(1, fired.size)
+        assertEquals("bat", fired[0].ruleId)
+    }
+
+    @Test
+    fun batteryHysteresisDoesNotRefireWhileDisarmed() {
+        val rules = listOf(rule(id = "bat", controlId = "battery", threshold = 50.0))
+        engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+        val second = engine.evaluate(rules, telemetry(), batteryPercent = 48.0)
+        assertTrue(second.isEmpty())
+    }
+
+    @Test
+    fun batteryHysteresisRearmsAfterPercentRecovery() {
+        val rules = listOf(rule(id = "bat", controlId = "battery", threshold = 50.0))
+        engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+
+        engine.evaluate(rules, telemetry(), batteryPercent = 61.0)
+
+        val refired = engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+        assertEquals(1, refired.size)
+    }
+
+    @Test
+    fun batteryHysteresisNoRearmsBeforeMargin() {
+        val rules = listOf(rule(id = "bat", controlId = "battery", threshold = 50.0))
+        engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+
+        engine.evaluate(rules, telemetry(), batteryPercent = 58.0)
+
+        val second = engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+        assertTrue(second.isEmpty())
+    }
+
+    @Test
+    fun batteryHysteresisResetClearsArmedState() {
+        val rules = listOf(rule(id = "bat", controlId = "battery", threshold = 50.0))
+        engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+        engine.resetAlertState()
+        val refired = engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+        assertEquals(1, refired.size)
+    }
+
+    @Test
+    fun batteryHysteresisMultipleThresholdsIndependent() {
+        val rules = listOf(
+            rule(id = "high", controlId = "battery", threshold = 50.0),
+            rule(id = "low", controlId = "battery", threshold = 30.0),
+        )
+        engine.evaluate(rules, telemetry(), batteryPercent = 45.0)
+
+        val second = engine.evaluate(rules, telemetry(), batteryPercent = 25.0)
+        assertEquals(1, second.size)
+        assertEquals("low", second[0].ruleId)
+    }
+
+    @Test
+    fun batteryHysteresisMissingPercentFallsBackToDebounce() {
+        val rules = listOf(rule(id = "bat", controlId = "battery", threshold = 70.0))
+        val first = engine.evaluate(rules, telemetry(batteryVoltage = 68.0))
+        val second = engine.evaluate(rules, telemetry(batteryVoltage = 68.0))
+        assertEquals(1, first.size)
+        assertTrue(second.isEmpty())
+    }
+
+    @Test
+    fun batteryGeigerUnaffectedByHysteresis() {
+        val rules = listOf(rule(id = "bat", controlId = "battery", threshold = 50.0, thresholdMax = 30.0))
+        val first = engine.evaluate(rules, telemetry(), batteryPercent = 40.0)
+        val second = engine.evaluate(rules, telemetry(), batteryPercent = 40.0)
+        assertEquals(1, first.size)
+        assertEquals(1, second.size)
+        assertNotNull(first[0].rangeDepth)
+    }
+}

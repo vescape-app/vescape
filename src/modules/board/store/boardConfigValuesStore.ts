@@ -10,8 +10,8 @@ import {
 import { useBoardStore } from '@/modules/board/store/boardStore'
 
 /**
- * @parity /modules/vescape-core/ios/warnings/ConfigSafetyDetector.swift `faultAdc1Id`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/ConfigSafetyDetector.kt `FAULT_ADC1_ID`
+ * @parity /modules/vescape-core/core/swift/warnings/ConfigSafetyDetector.swift `faultAdc1Id`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/warnings/ConfigSafetyDetector.kt `FAULT_ADC1_ID`
  */
 const FAULT_ADC_IDS = ['fault_adc1', 'fault_adc2'] as const
 

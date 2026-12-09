@@ -1911,7 +1911,7 @@ index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b76
 +  }
 +
 +  private final class Host: NSObject, CustomLayerHost {
-+    private unowned let owner: RNMBXPuck
++    private weak var owner: RNMBXPuck?
 +    private var device: MTLDevice?
 +    private var library: MTLLibrary?
 +    private var pipeline: MTLRenderPipelineState?
@@ -1953,11 +1953,11 @@ index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b76
 +      pipeline = nil
 +      vertexBuffer = nil
 +      uploadedVersion = 0
-+      owner.markers.renderingWillStart(metalDevice, library: library)
++      owner?.markers.renderingWillStart(metalDevice, library: library)
 +    }
 +
 +    func render(_ parameters: CustomLayerRenderParameters, mtlCommandBuffer: MTLCommandBuffer, mtlRenderPassDescriptor: MTLRenderPassDescriptor) {
-+      guard let device, let library, let depthState else { return }
++      guard let owner, let device, let library, let depthState else { return }
 +      owner.lock.lock()
 +      sLng = owner.lng
 +      sLat = owner.lat
@@ -2019,7 +2019,7 @@ index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b76
 +    }
 +
 +    func renderingWillEnd() {
-+      owner.markers.renderingWillEnd()
++      owner?.markers.renderingWillEnd()
 +      pipeline = nil
 +      depthState = nil
 +      vertexBuffer = nil

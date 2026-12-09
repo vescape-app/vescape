@@ -1,14 +1,17 @@
 package expo.modules.vescapecore
 
-import expo.modules.vescapecore.connection.BoardPhase
+import app.vescape.core.connection.BoardPhase
 import expo.modules.vescapecore.service.SessionConfig
 
 import expo.modules.vescapecore.location.GpsPhase
 import expo.modules.vescapecore.location.GpsPowerMode
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 
 import expo.modules.vescapecore.database.AppSettings
-import expo.modules.vescapecore.runtime.LinkIntegrity
+import app.vescape.core.runtime.LinkIntegrity
+import app.vescape.core.remote.RemoteInputOwner
+import app.vescape.core.remote.RemoteTiltDecayProgress
+import app.vescape.core.remote.RemoteTiltPhase
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.recording.RecordingStorageFailureKind
 import expo.modules.vescapecore.recording.recordingFailureState

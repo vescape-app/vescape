@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.protocol.VescNumeric
+import app.vescape.core.protocol.VescNumeric
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 

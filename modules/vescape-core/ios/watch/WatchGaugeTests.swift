@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameGauges.kt
 /// @parity /watch/wearos/src/test/java/app/vescape/wear/ReplayFixtureParserTest.kt

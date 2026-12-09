@@ -69,9 +69,14 @@ jobs:
       EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
       ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
-      GRADLE_OPTS: -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
+      # Maven Central answers bursts with 429; Gradle retries those, so give it more room.
+      GRADLE_OPTS: >-
+        -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
+        -Dorg.gradle.internal.repository.max.retries=8
+        -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/maven-central-mirror
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -97,7 +102,7 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
       - run: bun install --frozen-lockfile
       - name: Build without an emulator
-        run: bun run smoke --build-only --output .expo/smoke/app.apk
+        run: bun run e2e:smoke --build-only --output .expo/smoke/app.apk
       - uses: actions/upload-artifact@v4
         with:
           name: smoke-android-app
@@ -177,7 +182,7 @@ jobs:
         run: |
           # Never merge a full build into a partially repacked bundle.
           rm -rf .expo/smoke/vescape.app
-          bun run smoke --platform ios --build-only --output .expo/smoke/vescape.app
+          bun run e2e:smoke --platform ios --build-only --output .expo/smoke/vescape.app
       - name: Record native app provenance
         if: steps.native-app.outputs.cache-hit != 'true' && steps.native-fingerprint.outputs.hash != ''
         env:
@@ -266,7 +271,7 @@ jobs:
           script: |
             adb -s emulator-5554 shell wm size
             adb -s emulator-5554 shell wm density
-            bun run smoke --app .expo/smoke/app.apk --device emulator-5554 --flow "$SMOKE_FLOW"
+            bun run e2e:smoke --app .expo/smoke/app.apk --device emulator-5554 --flow "$SMOKE_FLOW"
       - name: Upload Maestro debug output
         if: failure() || cancelled()
         uses: actions/upload-artifact@v4
@@ -315,7 +320,7 @@ jobs:
           # A fresh hosted simulator can take over two minutes to start XCTest.
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
         run: >-
-          bun run smoke --platform ios --app .expo/smoke/vescape.app
+          bun run e2e:smoke --platform ios --app .expo/smoke/vescape.app
           --device 'iPhone 17' --flow "$SMOKE_FLOW"
       - name: Upload Maestro debug output
         if: failure() || cancelled()

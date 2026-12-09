@@ -2,8 +2,8 @@ package expo.modules.vescapecore
 
 import android.os.Handler
 import expo.modules.vescapecore.appstatus.OnlineCapability
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.TestScheduler
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.Protocol
@@ -18,7 +18,7 @@ import org.mockito.Mockito.mock
 import org.junit.Assert.assertFalse
 import expo.modules.vescapecore.connection.PrivacyZoneReadState
 import expo.modules.vescapecore.database.PrivacyZoneEntity
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

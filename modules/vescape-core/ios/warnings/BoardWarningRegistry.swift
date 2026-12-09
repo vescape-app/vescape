@@ -1,9 +1,8 @@
 import Foundation
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/warnings/BoardWarningRegistry.kt
 final class BoardWarningRegistry {
-  typealias Severity = BoardWarningSeverity
-
   static let shared = BoardWarningRegistry(
     store: .shared,
     recordDiagnostic: { name, props in
@@ -39,11 +38,11 @@ final class BoardWarningRegistry {
     lock.unlock()
   }
 
-  func reportFinding(boardId: String, kind: BoardWarningKind, severity: Severity, payloadJson: String) {
+  func reportFinding(boardId: String, kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String) {
     reportFinding(boardId: boardId, kind: kind.rawValue, severity: severity, payloadJson: payloadJson)
   }
 
-  func reportFinding(boardId: String, kind: String, severity: Severity, payloadJson: String) {
+  func reportFinding(boardId: String, kind: String, severity: BoardWarningSeverity, payloadJson: String) {
     let timestamp = now()
     let existing: BoardWarning?
     do { existing = try store.get(boardId, kind) }

@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.protocol.VescNumeric
+import app.vescape.core.protocol.VescNumeric
 
 /**
  * @parity /modules/vescape-core/ios/config/McconfDecoder.swift

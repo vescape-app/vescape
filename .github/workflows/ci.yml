@@ -46,6 +46,8 @@ jobs:
             android:
               - *shared
               - 'modules/*/android/**'
+              - 'modules/*/core/kotlin/**'
+              - 'modules/*/expo-module.config.json'
               - 'modules/*/*.podspec'
               - 'plugins/**'
               - 'watch/**'
@@ -55,6 +57,8 @@ jobs:
             ios:
               - *shared
               - 'modules/*/ios/**'
+              - 'modules/*/core/swift/**'
+              - 'modules/*/expo-module.config.json'
               - 'modules/*/Package.swift'
               - 'scripts/test-ios.ts'
               - 'scripts/native-sync.ts'
@@ -92,6 +96,7 @@ jobs:
         -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/maven-central-mirror
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -106,7 +111,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-ci-android-lint-v1-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'watch/wearos/build.gradle') }}
+          key: gradle-ci-android-lint-v1-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle') }}
           restore-keys: |
             gradle-ci-android-lint-v1-${{ runner.os }}-
             gradle-${{ runner.os }}-
@@ -118,6 +123,7 @@ jobs:
       - run: bun install
       - run: bun run copy:shared
       - run: bun x expo prebuild --platform android --no-install
+      - run: bun run test:core:jvm
       - run: bun run test:android
       - run: bun run lint:android
       - name: Release Gradle file handles
@@ -138,7 +144,7 @@ jobs:
       github.event_name == 'workflow_dispatch' ||
       needs.native-gate.outputs.ios == 'true' ||
       needs.native-gate.outputs.firmware == 'true'
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -155,7 +161,7 @@ jobs:
             .expo/fw-protocol-swift
             .expo/core-integration-swift
             ~/Library/Caches/org.swift.swiftpm
-          key: core-integration-swift-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/vescape-core/Package.swift', 'modules/vescape-core/Package.resolved', 'modules/vescape-core/ios/**', 'shared/**') }}
+          key: core-integration-swift-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('modules/vescape-core/Package.swift', 'modules/vescape-core/Package.resolved', 'modules/vescape-core/ios/**', 'modules/vescape-core/core/swift/**', 'shared/**') }}
           restore-keys: |
             core-integration-swift-${{ runner.os }}-${{ runner.arch }}-
       - run: bun install --frozen-lockfile
@@ -178,6 +184,7 @@ jobs:
         -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/maven-central-mirror
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -202,7 +209,7 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'watch/wearos/build.gradle', 'plugins/**') }}
+          key: core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
           restore-keys: |
             core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-
             gradle-ci-android-lint-v1-${{ runner.os }}-
@@ -269,6 +276,7 @@ jobs:
           appendFileSync(process.env.GITHUB_ENV,
             `IOS_TEST_DESTINATION=platform=iOS Simulator,id=${selected.udid}\n`)
           JS
+      - run: bun run build:core:watchos
       - name: Run iOS tests with one retry for simulator audio cleanup timeout
         shell: bash
         run: |
