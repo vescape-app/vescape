@@ -519,11 +519,11 @@ describe.skipIf(
       const next = await hub.create({ vesc: '8.00', refloat: '1.3.2-beta1' })
       expect(hub.describe(old)).toMatchObject({
         firmware: 'FW 6.02 · 60',
-        refloatVersion: 'Refloat 1.2.3',
+        refloatVersion: 'Refloat 1.2.3-3',
       })
       expect(hub.describe(current)).toMatchObject({
         firmware: 'FW 6.05 · 60',
-        refloatVersion: 'Refloat 1.3.1',
+        refloatVersion: 'Refloat 1.3.1-1',
       })
       expect(hub.describe(next)).toMatchObject({
         firmware: 'FW 8.00 · 60',

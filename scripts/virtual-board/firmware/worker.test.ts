@@ -152,7 +152,8 @@ describe.skipIf(!ENABLED).each(manifestPairs())('firmware $firmware.id × $pkg.i
     expect(parseRefloatVersion(v1)).toBe(
       `Float/Refloat ${version.split('.').slice(0, 2).join('.')}`,
     )
-    expect(parseRefloatVersion(v2)).toBe(`Refloat ${version}`)
+    const reported = version.includes('-') ? version : `${version}-${version.split('.')[2]}`
+    expect(parseRefloatVersion(v2)).toBe(`Refloat ${reported}`)
   })
 
   test('REFLOAT_GET_ALLDATA mode 3 reflects the firmware inputs', async () => {

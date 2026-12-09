@@ -30,7 +30,7 @@ import { BoardNameField } from '@/modules/board/components/BoardNameField'
 import { boardStatusDotColor } from '@/modules/board/components/BoardPill'
 import { OdometerCounter, SavedOdometerCounter } from '@/modules/board/components/OdometerCounter'
 import type { BatterySummary } from '@/modules/board/lib/boardSetup'
-import { formatBoardLinkFacts } from '@/modules/board/lib/boardTransport'
+import { formatBoardLinkFacts, formatRefloatVersion } from '@/modules/board/lib/boardTransport'
 import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
 import { railColorOption } from '@/modules/board/lib/railColor'
 import { railPreset } from '@/modules/board/lib/railPresets'
@@ -209,7 +209,7 @@ export function EditBoardSettings({
             <WrenchIcon size={18} color={theme.neutral.textMuted} weight="duotone" />
             <Text style={styles.healthLabel}>Board config</Text>
             <Text style={styles.healthValue} numberOfLines={1}>
-              {link?.refloatVersion ??
+              {(link?.refloatVersion && formatRefloatVersion(link.refloatVersion)) ??
                 (link?.refloatBaseVersion
                   ? `Refloat ${link.refloatBaseVersion}`
                   : link
