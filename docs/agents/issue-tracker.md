@@ -96,6 +96,7 @@ Use one or more app-area labels for filtering:
 | `area:board-config` | `[Board Config]` | Board Config Values: full board config decode, per-session cache, and its consumers                                         |
 | `area:pin-lock`     | `[PIN Lock]`     | VESC PIN write-lock: capability probe, PIN on Board Link, unlock-wrapped firmware commands                                  |
 | `area:gps`          | `[GPS]`          | GPS Fixes, Ride Track, location lifetime, precision and phase reporting                                                     |
+| `area:sync`         | `[Sync]`         | ride history backup, sync cursors, Sync Actions, and native uploader                                                        |
 
 When a spec or ticket-planning skill creates or starts using a new app-area label, update this table in the same turn. Add the label, title prefix, and a short "Use for" description so future specs and implementation tickets can reuse the prefix consistently.
 

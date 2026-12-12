@@ -8,7 +8,7 @@ final class AppDataRepositorySettingsTests: XCTestCase {
     let queue = try DatabaseQueue()
     try queue.write { db in
       try db.execute(sql: "CREATE TABLE app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at INTEGER NOT NULL)")
-      try db.execute(sql: "INSERT INTO app_settings VALUES ('custom', '\"old\"', 1)")
+      try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('custom', '\"old\"', 1)")
     }
     let repository = AppDataRepository.forTesting(dbWriter: queue)
 

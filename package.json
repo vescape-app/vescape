@@ -35,6 +35,7 @@
     "wear:pair": "bun run scripts/wear.ts pair",
     "wear:replay": "bun run scripts/wear.ts replay",
     "e2e:public-ride": "bun run scripts/public-ride-e2e.ts",
+    "e2e:sync": "bun run scripts/sync-e2e.ts",
     "e2e:watch": "bun run scripts/watch-e2e.ts",
     "wear:ride": "bun run scripts/wear.ts ride",
     "relay:reverse": "bun run scripts/relay-reverse.ts",

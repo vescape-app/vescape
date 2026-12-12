@@ -1,0 +1,73 @@
+{
+  "scenario": "sync-action-log",
+  "seed": [
+    "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-a', 'A', NULL, 1, NULL)",
+    "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-b', 'B', NULL, 1, NULL)",
+    "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 1)",
+    "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('maintenanceJob.cleanup', '\"1\"', 1)",
+    "INSERT INTO board_settings (board_id, key, value_json, updated_at) VALUES ('board-a', 'ignoredConfigChangeFields', '[]', 1)",
+    "INSERT INTO board_settings (board_id, key, value_json, updated_at) VALUES ('board-b', 'ignoredConfigChangeFields', '[]', 1)",
+    "INSERT INTO board_warnings (board_id, kind, severity, first_detected_at, last_detected_at, payload_json) VALUES ('board-a', 'fault', 'warning', 1, 1, '{}')",
+    "INSERT INTO board_warnings (board_id, kind, severity, first_detected_at, last_detected_at, payload_json) VALUES ('board-b', 'fault', 'warning', 1, 1, '{}')",
+    "INSERT INTO alerts (board_id, id, control_id, threshold, enabled, spec, created_at) VALUES ('board-a', 'rule-1', 'speed', 30, 1, '{}', 1)",
+    "INSERT INTO alerts (board_id, id, control_id, threshold, enabled, spec, created_at) VALUES ('board-b', 'rule-1', 'speed', 30, 1, '{}', 1)",
+    "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('tune-1', 'board-a', '1.2', 'One', '{}', 1, 1)",
+    "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('tune-2', 'board-a', '1.2', 'Two', '{}', 1, 1)",
+    "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 1, 0, 0, 100, 1, 1)",
+    "INSERT INTO favorites (id, board_id, name, start_ms, end_ms, created_at, updated_at, sample_count, gps_point_count, distance_cm, moving_duration_ms, avg_speed_centi_kmh, max_speed_centi_kmh, battery_used_wh_milli) VALUES ('fav-1', 'board-a', NULL, 1, 2, 1, 1, 0, 0, NULL, 0, 0, 0, 0)",
+    "INSERT INTO accessories (accessory_id, name, firmware_version, capabilities_json, enrolled_at) VALUES ('acc-1', 'Light', '1.0', '[]', 1)",
+    "INSERT INTO accessories (accessory_id, name, firmware_version, capabilities_json, enrolled_at) VALUES ('acc-2', 'Light', '1.0', '[]', 1)",
+    "INSERT INTO telemetry_minute_buckets (bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms, sum_abs_speed_centi_kmh, max_abs_speed_centi_kmh, max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli, battery_regen_wh_milli, max_duty_abs_permille, gps_point_count, precise_gps_point_count, gps_distance_cm) VALUES (60000, 'board-a', 1, 60000, 60000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+    "INSERT INTO telemetry_minute_buckets (bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms, sum_abs_speed_centi_kmh, max_abs_speed_centi_kmh, max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli, battery_regen_wh_milli, max_duty_abs_permille, gps_point_count, precise_gps_point_count, gps_distance_cm) VALUES (60000, 'board-b', 1, 60000, 60000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+    "INSERT INTO telemetry_minute_buckets (bucket_start_ms, board_id, sample_count, first_sample_at_ms, last_sample_at_ms, sum_abs_speed_centi_kmh, max_abs_speed_centi_kmh, max_motor_current_abs_ma, max_battery_current_abs_ma, battery_used_wh_milli, battery_regen_wh_milli, max_duty_abs_permille, gps_point_count, precise_gps_point_count, gps_distance_cm) VALUES (120000, '', 1, 120000, 120000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)",
+    "UPDATE telemetry_minute_buckets SET updated_at = 4102444800000, sync_seq = 1000000000 WHERE bucket_start_ms = 60000 AND board_id = 'board-a'",
+    "UPDATE telemetry_minute_buckets SET updated_at = 4102444900000, sync_seq = 1000000000 WHERE bucket_start_ms = 60000 AND board_id = 'board-b'",
+    "UPDATE telemetry_minute_buckets SET updated_at = 4102445000000, sync_seq = 1000000000 WHERE bucket_start_ms = 120000 AND board_id = ''"
+  ],
+  "rollbackTrigger": "CREATE TRIGGER fail_accessory_delete BEFORE DELETE ON accessories WHEN OLD.accessory_id = 'acc-2' BEGIN SELECT RAISE(FAIL, 'accessory delete failure'); END",
+  "boardRange": { "boardId": "board-a", "fromMs": 60000, "toMs": 119999 },
+  "unownedRange": { "fromMs": 120000, "toMs": 179999 },
+  "favoriteRange": { "fromMs": 300000, "toMs": 359999 },
+  "expected": [
+    { "target": "appSetting", "boardId": null, "entityId": "units" },
+    { "target": "boardSetting", "boardId": "board-a", "entityId": "ignoredConfigChangeFields" },
+    { "target": "boardWarning", "boardId": "board-a", "entityId": "fault" },
+    { "target": "alert", "boardId": "board-a", "entityId": "rule-1" },
+    { "target": "tuneProfile", "boardId": null, "entityId": "tune-2" },
+    { "target": "privacyZone", "boardId": null, "entityId": "zone-1" },
+    { "target": "favorite", "boardId": null, "entityId": "fav-1" },
+    { "target": "accessory", "boardId": null, "entityId": "acc-1" },
+    { "target": "board", "boardId": "board-b", "entityId": null },
+    {
+      "target": "telemetryRange",
+      "scope": "board",
+      "boardId": "board-a",
+      "startMs": 60000,
+      "endMs": 119999,
+      "deletedAt": 4102444800000
+    },
+    {
+      "target": "telemetryRange",
+      "scope": "unowned",
+      "boardId": null,
+      "startMs": 120000,
+      "endMs": 179999,
+      "deletedAt": 4102445000000
+    },
+    {
+      "target": "telemetryRange",
+      "scope": "all",
+      "boardId": null,
+      "startMs": 0,
+      "endMs": 299999,
+      "deletedAt": 4102444900000
+    },
+    {
+      "target": "telemetryRange",
+      "scope": "all",
+      "boardId": null,
+      "startMs": 360000,
+      "endMs": 9007199254740991
+    }
+  ]
+}

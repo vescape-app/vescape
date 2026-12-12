@@ -211,7 +211,7 @@ class VescapeApiTest {
     val transport = FakeTransport(status(503))
     val result = api(transport).text()
 
-    assertEquals(ApiResult.Unavailable("Server error (503)"), result)
+    assertEquals(ApiResult.Unavailable("Server error (503)", 503), result)
     assertEquals(2, transport.requests.size)
   }
 
@@ -224,5 +224,28 @@ class VescapeApiTest {
     assertEquals(HttpMethod.POST, request.method)
     assertEquals("application/json", request.headers["Content-Type"])
     assertEquals("""{"category":"drop"}""", request.body)
+  }
+
+  @Test
+  fun `exposes status codes and Retry-After headers across request and exchange`() = runBlocking {
+    val transport = FakeTransport(
+      { ApiResponse(429, """{"error":"rate-limited"}""", mapOf("Retry-After" to "45")) },
+      { ApiResponse(409, """{"error":"dependency-conflict"}""") },
+      { ApiResponse(413, """{"error":"batch-too-large"}""") },
+    )
+    val client = api(transport)
+
+    val rateLimited = client.request(HttpMethod.POST, "/api/sync", body = JSONObject()) { it }
+    assertEquals(
+      ApiResult.Invalid("rate-limited", 429, mapOf("Retry-After" to "45")),
+      rateLimited,
+    )
+
+    val conflict = client.exchange(HttpMethod.POST, "/api/sync", "{}")
+    assertEquals(409, conflict?.status)
+    assertEquals("""{"error":"dependency-conflict"}""", conflict?.body)
+
+    val tooLarge = client.exchange(HttpMethod.POST, "/api/sync", "{}")
+    assertEquals(413, tooLarge?.status)
   }
 }

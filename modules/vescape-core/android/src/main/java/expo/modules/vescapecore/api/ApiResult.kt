@@ -12,11 +12,15 @@ sealed interface ApiResult<out T> {
 
   data object NotFound : ApiResult<Nothing>
 
-  data class Invalid(val error: String) : ApiResult<Nothing>
+  data class Invalid(
+    val error: String,
+    val status: Int = 400,
+    val headers: Map<String, String> = emptyMap(),
+  ) : ApiResult<Nothing>
 
   data class Malformed(val cause: String) : ApiResult<Nothing>
 
-  data class Unavailable(val cause: String) : ApiResult<Nothing>
+  data class Unavailable(val cause: String, val status: Int? = null) : ApiResult<Nothing>
 }
 
 /**
@@ -54,7 +58,14 @@ data class ApiRequest(
 /**
  * @parity /modules/vescape-core/ios/api/ApiResult.swift `ApiResponse`
  */
-data class ApiResponse(val status: Int, val body: String)
+data class ApiResponse(
+  val status: Int,
+  val body: String,
+  val headers: Map<String, String> = emptyMap(),
+) {
+  fun header(name: String): String? =
+    headers[name.lowercase()] ?: headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+}
 
 /**
  * @parity /modules/vescape-core/ios/api/ApiResult.swift `ApiTransport`

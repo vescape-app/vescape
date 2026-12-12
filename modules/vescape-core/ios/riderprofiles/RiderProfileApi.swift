@@ -258,12 +258,12 @@ final class RiderProfileApi {
       throw RiderProfileApiError(code: RiderProfileApiError.signInRequired, message: "Sign-in required")
     case .forbidden, .notFound:
       throw RiderProfileApiError(code: RiderProfileApiError.refused, message: "Rider Profile refused")
-    case .invalid(let error):
+    case .invalid(let error, _, _):
       let code = error == Self.nickTakenSlug ? RiderProfileApiError.nickTaken : RiderProfileApiError.refused
       throw RiderProfileApiError(code: code, message: error)
     case .malformed(let cause):
       throw RiderProfileApiError(code: RiderProfileApiError.refused, message: cause)
-    case .unavailable(let cause):
+    case .unavailable(let cause, _):
       throw RiderProfileApiError(code: RiderProfileApiError.unreachable, message: cause)
     case .cancelled:
       throw CancellationError()

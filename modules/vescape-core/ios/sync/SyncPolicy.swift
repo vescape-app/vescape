@@ -1,0 +1,153 @@
+import Foundation
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncPauseReason`
+/// @parity /modules/vescape-core/src/index.ts `SyncPauseReason`
+enum SyncPauseReason: String, Equatable, Sendable {
+  case authentication
+  case `protocol`
+  case rowTooLarge
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncActivity`
+/// @parity /modules/vescape-core/src/index.ts `SyncActivity`
+enum SyncActivity: String, Equatable, Sendable {
+  case signedOut
+  case upToDate
+  case syncing
+  case waitingForWifi
+  case offline
+  case paused
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncDecision`
+enum SyncDecision: Equatable {
+  case sendNow
+  case wait(atMs: Int64)
+  case paused(SyncPauseReason)
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncResponse`
+enum SyncResponse: Equatable {
+  case accepted(String)
+  case unauthorized(finalAfterDeletion: Bool = false)
+  case invalid(status: Int, error: String)
+  case tooLarge
+  case rateLimited(retryAfterMs: Int64)
+  case transient(String)
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncState`
+struct SyncState: Equatable {
+  let nowMs: Int64
+  let pendingRows: Int
+  let ridingSamples: Bool
+  let online: Bool
+  let credentialReady: Bool
+  let onlineBlocked: Bool
+  let pause: SyncPauseReason?
+  let retryAtMs: Int64
+  let wifiDeferredRows: Int
+  let syncing: Bool
+
+  init(
+    nowMs: Int64,
+    pendingRows: Int,
+    ridingSamples: Bool,
+    online: Bool,
+    credentialReady: Bool,
+    onlineBlocked: Bool,
+    pause: SyncPauseReason?,
+    retryAtMs: Int64,
+    wifiDeferredRows: Int = 0,
+    syncing: Bool = false
+  ) {
+    self.nowMs = nowMs
+    self.pendingRows = pendingRows
+    self.ridingSamples = ridingSamples
+    self.online = online
+    self.credentialReady = credentialReady
+    self.onlineBlocked = onlineBlocked
+    self.pause = pause
+    self.retryAtMs = retryAtMs
+    self.wifiDeferredRows = wifiDeferredRows
+    self.syncing = syncing
+  }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncPolicy`
+enum SyncPolicy {
+  static let rideIntervalMs: Int64 = 30_000
+  static let idleIntervalMs: Int64 = 5 * 60_000
+  static let backoffStartMs: Int64 = 30_000
+  static let backoffMaxMs: Int64 = 15 * 60_000
+  static let maxRetryAfterMs: Int64 = 24 * 60 * 60 * 1_000
+
+  static func decide(_ state: SyncState) -> SyncDecision {
+    if let pause = state.pause { return .paused(pause) }
+    if !state.credentialReady { return .paused(.authentication) }
+
+    let interval = state.ridingSamples ? rideIntervalMs : idleIntervalMs
+    if state.pendingRows <= 0 { return .wait(atMs: state.nowMs + interval) }
+    if !state.online || state.onlineBlocked { return .wait(atMs: state.nowMs + interval) }
+    if state.retryAtMs > state.nowMs { return .wait(atMs: state.retryAtMs) }
+    return .sendNow
+  }
+
+  static func describe(_ state: SyncState) -> SyncActivity {
+    if !state.credentialReady { return .signedOut }
+    if state.pause != nil { return .paused }
+    if state.syncing { return .syncing }
+    if state.pendingRows <= 0 && state.wifiDeferredRows <= 0 { return .upToDate }
+    if !state.online || state.onlineBlocked { return .offline }
+    if state.pendingRows <= 0 { return .waitingForWifi }
+    return .syncing
+  }
+
+  static func uploadTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
+    env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi) ? SyncTier.all : [.core]
+  }
+
+  static func countedTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
+    env.ridesSyncEnabled ? SyncTier.all : [.core]
+  }
+
+  static func nextBackoffMs(_ currentMs: Int64) -> Int64 {
+    currentMs <= 0 ? backoffStartMs : min(currentMs * 2, backoffMaxMs)
+  }
+
+  static func classifyHttp(
+    status: Int,
+    body: String,
+    headers: [String: String] = [:],
+    accountDeleting: Bool = false
+  ) -> SyncResponse {
+    if status == 200 { return .accepted(body) }
+    if status == 401 { return .unauthorized(finalAfterDeletion: accountDeleting) }
+    if status == 403 && accountDeleting { return .unauthorized(finalAfterDeletion: true) }
+    if status == 413 { return .tooLarge }
+    if status == 429 { return .rateLimited(retryAfterMs: retryAfterMs(headers)) }
+    if status == 409 || status >= 500 { return .transient("http \(status)") }
+    if status >= 400 { return .invalid(status: status, error: errorSlug(body)) }
+    return .invalid(status: status, error: "unexpected-success")
+  }
+
+  static func retryAfterMs(_ headers: [String: String]) -> Int64 {
+    let raw = headers["retry-after"]
+      ?? headers.first { $0.key.lowercased() == "retry-after" }?.value
+    guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+          let seconds = Int64(trimmed)
+    else { return backoffStartMs }
+    let clampedSeconds = min(max(seconds, 0), maxRetryAfterMs / 1_000)
+    return max(clampedSeconds * 1_000, backoffStartMs)
+  }
+
+  private static func errorSlug(_ body: String) -> String {
+    guard let data = body.data(using: .utf8),
+          // intentional-suppression: unreadable error body falls back to invalid-request slug
+          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let error = json["error"] as? String,
+          !error.isEmpty
+    else { return "invalid-request" }
+    return error
+  }
+}

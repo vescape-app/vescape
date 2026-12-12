@@ -58,6 +58,7 @@ final class NativeAuthCoordinator {
     await MainActor.run {
       AppStatusCoordinator.shared.refresh()
     }
+    try await SyncCoordinator.shared.onCredentialProvisioned(accountId: accountId, serverBaseUrl: origin)
     return try stateMap()
   }
 
@@ -75,7 +76,11 @@ final class NativeAuthCoordinator {
     default: throw NSError(domain: "NativeAuth", code: -6)
     }
     try store.clear()
+    await SyncCoordinator.shared.onCredentialCleared()
   }
 
-  func clear() throws { try store.clear() }
+  func clear() throws {
+    try store.clear()
+    SyncCoordinator.shared.clearCredentialAsync()
+  }
 }

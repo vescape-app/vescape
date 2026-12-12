@@ -1,0 +1,16 @@
+appId: ${APP_ID}
+---
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: DEVELOPMENT SERVERS|E2E Sync Board.*
+    timeout: 60000
+- runFlow:
+    when:
+      visible: DEVELOPMENT SERVERS
+    commands:
+      - openLink: "${'exp+vescape://expo-development-client/?url=' + encodeURIComponent('http://127.0.0.1:' + METRO_PORT)}"
+- extendedWaitUntil:
+    visible:
+      id: settings-drawer-trigger
+    timeout: 120000

@@ -161,8 +161,9 @@ final class VescapeApiTests: XCTestCase {
     let refused = await text(
       api(FakeTransport(status(400, #"{"error":"invalid-request"}"#)), stored: credential)
     )
-    guard case .invalid(let slug) = refused else { return XCTFail("Expected invalid") }
+    guard case .invalid(let slug, let status, _) = refused else { return XCTFail("Expected invalid") }
     XCTAssertEqual(slug, "invalid-request")
+    XCTAssertEqual(status, 400)
   }
 
   func testReportsUnparsableResponseAsMalformed() async {
@@ -202,8 +203,9 @@ final class VescapeApiTests: XCTestCase {
     let transport = FakeTransport(status(503))
     let result = await text(api(transport, stored: credential))
 
-    guard case .unavailable(let cause) = result else { return XCTFail("Expected unavailable") }
+    guard case .unavailable(let cause, let status) = result else { return XCTFail("Expected unavailable") }
     XCTAssertEqual(cause, "Server error (503)")
+    XCTAssertEqual(status, 503)
     XCTAssertEqual(transport.requests.count, 2)
   }
 
@@ -215,5 +217,29 @@ final class VescapeApiTests: XCTestCase {
     XCTAssertEqual(request.method, .post)
     XCTAssertEqual(request.headers["Content-Type"], "application/json")
     XCTAssertEqual(request.body, #"{"category":"drop"}"#)
+  }
+
+  func testExposesStatusCodesAndRetryAfterHeaders() async {
+    let transport = FakeTransport(
+      { ApiResponse(status: 429, body: #"{"error":"rate-limited"}"#, headers: ["Retry-After": "45"]) },
+      { ApiResponse(status: 409, body: #"{"error":"dependency-conflict"}"#) },
+      { ApiResponse(status: 413, body: #"{"error":"batch-too-large"}"#) }
+    )
+    let client = api(transport, stored: credential)
+
+    let rateLimited = await text(client, .post, path: "/api/sync", body: [:])
+    guard case .invalid(let error, let status, let headers) = rateLimited else {
+      return XCTFail("Expected invalid")
+    }
+    XCTAssertEqual(error, "rate-limited")
+    XCTAssertEqual(status, 429)
+    XCTAssertEqual(headers["Retry-After"], "45")
+
+    let conflict = await client.exchange(.post, path: "/api/sync", body: "{}")
+    XCTAssertEqual(conflict?.status, 409)
+    XCTAssertEqual(conflict?.body, #"{"error":"dependency-conflict"}"#)
+
+    let tooLarge = await client.exchange(.post, path: "/api/sync", body: "{}")
+    XCTAssertEqual(tooLarge?.status, 413)
   }
 }

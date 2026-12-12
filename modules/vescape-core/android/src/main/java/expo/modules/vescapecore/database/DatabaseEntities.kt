@@ -11,6 +11,7 @@ import expo.modules.vescapecore.telemetry.DEFAULT_HISTORY_METRIC_HOT_RANGES
 import expo.modules.vescapecore.telemetry.DEFAULT_RIDE_SPLIT_GAP_MINUTES
 import expo.modules.vescapecore.telemetry.RideWeather
 import expo.modules.vescapecore.telemetry.WeatherObservation
+import java.util.UUID
 
 // @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `TELEMETRY_FLAG_KEYFRAME`
 const val TELEMETRY_FLAG_KEYFRAME = 1
@@ -117,7 +118,12 @@ data class TelemetryChunkEntity(
   @ColumnInfo(name = "last_at_ms")
   val lastAtMs: Long,
   val payload: ByteArray,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 data class TelemetryChunkHeader(
   val id: Long,
@@ -163,7 +169,10 @@ data class RideTrackPointEntity(
   val bearingCentiDeg: Int?,
   @ColumnInfo(name = "altitude_cm")
   val altitudeCm: Int?,
-)
+) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+}
 
 data class RideTrackPoint(
   val id: Long = 0,
@@ -251,7 +260,12 @@ data class TelemetryMinuteBucketEntity(
   /** @parity /modules/vescape-core/ios/telemetry/BucketRoutePreview.swift */
   @ColumnInfo(name = "route_preview")
   val routePreview: String? = null,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/RideHistoryRepository.swift `recordingStopMarker`
@@ -279,7 +293,10 @@ data class TelemetryMarkerEntity(
   val message: String?,
   @ColumnInfo(name = "gap_ms")
   val gapMs: Long?,
-)
+) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+}
 
 @Entity(
   tableName = "diagnostic_events",
@@ -325,7 +342,12 @@ data class BoardEntity(
   val deletedAt: Long? = null,
   @PrimaryKey(autoGenerate = true)
   val key: Long = 0,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 data class BoardNameRow(
   val id: String,
@@ -347,7 +369,10 @@ data class BoardSettingEntity(
   val valueJson: String,
   @ColumnInfo(name = "updated_at")
   val updatedAt: Long,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+}
 
 @Entity(
   tableName = "alerts",
@@ -379,7 +404,12 @@ data class AlertRuleEntity(
   val createdAt: Long,
   @ColumnInfo(name = "repeat_every_seconds")
   val repeatEverySeconds: Long? = null,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 @Entity(
   tableName = "metric_exclusion_ranges",
@@ -421,7 +451,10 @@ data class PrivacyZoneEntity(
   val createdAt: Long,
   @ColumnInfo(name = "updated_at")
   val updatedAt: Long,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+}
 
 @Entity(tableName = "app_settings")
 data class AppSettingEntity(
@@ -431,7 +464,10 @@ data class AppSettingEntity(
   val valueJson: String,
   @ColumnInfo(name = "updated_at")
   val updatedAt: Long,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/src/index.ts `AppSettings`
@@ -494,6 +530,7 @@ data class AppSettings(
   val companionPresenceCooldownMinutes: Int = 60,
   val autoCloseEnabled: Boolean = false,
   val autoCloseDelayMinutes: Int = 15,
+  val syncRidesBannerDismissed: Boolean = false,
   val legalPolicy: Map<String, String>? = null,
   val dismissedCommunityMessageIds: List<String> = emptyList(),
 )
@@ -523,7 +560,10 @@ data class TuneProfileEntity(
   val createdAt: Long,
   @ColumnInfo(name = "updated_at")
   val updatedAt: Long,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift
@@ -546,7 +586,12 @@ data class BoardWarningEntity(
   val lastDetectedAt: Long,
   @ColumnInfo(name = "payload_json")
   val payloadJson: String,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/FavoriteStore.swift `Favorite`
@@ -588,6 +633,9 @@ data class FavoriteEntity(
   @ColumnInfo(name = "battery_used_wh_milli")
   val batteryUsedWhMilli: Long,
 ) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+
   /**
    * @parity /modules/vescape-core/ios/telemetry/FavoriteStore.swift `Favorite.toMap`
    */
@@ -693,7 +741,10 @@ data class BoardConfigSchemaEntity(
   val rawXml: String,
   @ColumnInfo(name = "created_at")
   val createdAt: Long,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigRevisionSummaryRow`
@@ -718,6 +769,7 @@ data class BoardConfigRevisionSummaryRow(
   indices = [
     Index(value = ["board_id", "created_at"]),
     Index(value = ["schema_hash"]),
+    Index(value = ["uuid"], unique = true),
   ],
   foreignKeys = [
     ForeignKey(
@@ -749,11 +801,17 @@ data class BoardConfigRevisionEntity(
   val tuneProfileId: String? = null,
   @ColumnInfo(name = "created_at")
   val createdAt: Long,
+  @ColumnInfo(defaultValue = "''")
+  val uuid: String = UUID.randomUUID().toString(),
 ) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is BoardConfigRevisionEntity) return false
     return id == other.id &&
+      uuid == other.uuid &&
       boardId == other.boardId &&
       refloatVersion == other.refloatVersion &&
       schemaHash == other.schemaHash &&
@@ -767,6 +825,7 @@ data class BoardConfigRevisionEntity(
 
   override fun hashCode(): Int {
     var result = id.hashCode()
+    result = 31 * result + uuid.hashCode()
     result = 31 * result + boardId.hashCode()
     result = 31 * result + refloatVersion.hashCode()
     result = 31 * result + schemaHash.hashCode()
@@ -832,7 +891,12 @@ data class VescFaultOccurrenceEntity(
   @ColumnInfo(name = "cleared_at")
   val clearedAtMs: Long?,
   val dismissed: Boolean,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 /**
  * @parity /modules/vescape-core/ios/faults/VescFaultCaptureStore.swift `createTables`
  */
@@ -854,7 +918,12 @@ data class VescFaultCaptureEntity(
   val openedAtMs: Long,
   @ColumnInfo(name = "sample_count")
   val sampleCount: Int,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/faults/VescFaultCaptureStore.swift `createTables`
@@ -893,7 +962,10 @@ data class VescFaultCaptureSampleEntity(
   val adc1: Double?,
   val adc2: Double?,
   val state: Int?,
-)
+) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+}
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift `SavedAccessory`
@@ -908,7 +980,12 @@ data class SavedAccessoryEntity(
   @ColumnInfo(name = "capabilities_json") val capabilitiesJson: String,
   @ColumnInfo(name = "enrolled_at") val enrolledAt: Long,
   @ColumnInfo(name = "last_connected_at") val lastConnectedAt: Long?,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift `SavedGroundClearance`
@@ -923,7 +1000,10 @@ data class AccessoryGroundClearanceEntity(
   val direction: String,
   @ColumnInfo(name = "strength_percent") val strengthPercent: Int,
   @ColumnInfo(name = "updated_at") val updatedAt: Long,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+}
 
 /** @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift `SavedBrakeLight` */
 @Entity(tableName = "accessory_brake_light", primaryKeys = ["accessory_id", "capability_id"])
@@ -932,7 +1012,12 @@ data class AccessoryBrakeLightEntity(
  @ColumnInfo(name = "capability_id") val capabilityId: String,
  val sensitivity: Int,
  val parked: String,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 /** @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift `SavedAccessoryCapabilitySettings` */
 @Entity(tableName = "accessory_capability_settings", primaryKeys = ["accessory_id", "capability_id"])
@@ -941,7 +1026,12 @@ data class AccessoryCapabilitySettingsEntity(
   @ColumnInfo(name = "capability_id") val capabilityId: String,
   val enabled: Boolean,
   @ColumnInfo(name = "sampling_rate_hz") val samplingRateHz: Double? = null,
-)
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
 
 /**
  * @parity /modules/vescape-core/ios/database/PersistenceSchema.swift `createWeatherObservations`
@@ -972,3 +1062,57 @@ data class WeatherObservationEntity(
     )
   }
 }
+
+/**
+ * @parity /modules/vescape-core/ios/database/SyncSchema.swift `SyncSchema`
+ */
+@Entity(tableName = "sync_sequences")
+data class SyncSequenceEntity(
+  @PrimaryKey val name: String,
+  val value: Long,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/database/SyncSchema.swift `SyncSchema`
+ */
+@Entity(tableName = "sync_cursors")
+data class SyncCursorEntity(
+  @PrimaryKey @ColumnInfo(name = "table_name") val tableName: String,
+  @ColumnInfo(name = "uploaded_seq") val uploadedSeq: Long,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/database/SyncSchema.swift `SyncSchema`
+ */
+@Entity(tableName = "sync_binding")
+data class SyncBindingEntity(
+  @PrimaryKey val id: Long,
+  @ColumnInfo(name = "account_id") val accountId: String,
+  @ColumnInfo(name = "server_base_url") val serverBaseUrl: String,
+  @ColumnInfo(name = "bound_at") val boundAt: Long,
+  @ColumnInfo(name = "replica_id", defaultValue = "''") val replicaId: String,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/database/SyncSchema.swift `SyncSchema`
+ */
+@Entity(tableName = "sync_pull_cursors")
+data class SyncPullCursorEntity(
+  @PrimaryKey val tier: String,
+  @ColumnInfo(name = "after_seq") val afterSeq: Long,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/database/SyncSchema.swift `SyncSchema`
+ */
+@Entity(tableName = "sync_actions")
+data class SyncActionEntity(
+  @PrimaryKey(autoGenerate = true) val id: Long = 0,
+  val target: String,
+  @ColumnInfo(name = "board_id") val boardId: String?,
+  @ColumnInfo(name = "entity_id") val entityId: String?,
+  val scope: String?,
+  @ColumnInfo(name = "start_ms") val startMs: Long?,
+  @ColumnInfo(name = "end_ms") val endMs: Long?,
+  @ColumnInfo(name = "deleted_at") val deletedAt: Long,
+)

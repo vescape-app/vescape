@@ -18,7 +18,7 @@ If Maestro is missing or has a different version, the terminal offers to install
 Non-interactive shells must prepare it first with `bun run maestro:setup`.
 
 The terminal menu defaults to **All tests**. Press Enter to run native smoke, phone flows,
-UI components, watch telemetry, and Public Ride in that order, or choose one suite. The shared
+UI components, watch telemetry, Public Ride, and Cloud Sync in that order, or choose one suite. The shared
 device picker asks for the phone and, when needed, a Wear emulator before any build. It can boot
 an existing AVD.
 Suites run sequentially because they install different app modes on the same phone. A workspace
@@ -37,6 +37,7 @@ Use flags to skip the menus, including in non-interactive shells:
 bun run e2e --all --device Medium_Phone --watch WearLarge
 bun run e2e --suite phone --device Medium_Phone
 bun run e2e --suite public-ride --device Medium_Phone --watch WearLarge
+bun run e2e --suite sync --device Medium_Phone
 bun run e2e --suite smoke --flow 02-alerts-speed --device Medium_Phone
 bun run e2e --flow connect-board --device Medium_Phone
 bun run e2e --help
@@ -45,7 +46,7 @@ bun run e2e --help
 Without a terminal, the workflow defaults to all. An ambiguous device choice requires `--device`
 or `--watch`; the runner never chooses a different device midway through the run.
 `--flow` alone selects the phone suite. It cannot be combined with all, watch, or Public Ride.
-All means the five Android validation suites, excluding screenshot capture, preview tours,
+All means the six Android validation suites, excluding screenshot capture, preview tours,
 performance measurements, and iOS tests.
 
 The watch and Public Ride suites require paired Google Play phone/Wear AVDs. Initial companion
@@ -129,6 +130,55 @@ transcript, phone Maestro artifacts, and watch XML/screenshots are saved under
 `.expo/public-ride-e2e/<timestamp>/`. Failures exit nonzero. Owned server/Metro processes stop and their ADB reverse tunnels are removed on success or failure; installed apps remain. Already running emulators are left running. This suite is separate from smoke, Virtual Hub
 phone E2E, and `e2e:watch`. Apple Watch, BLE reception, reconnect, friends, timed Public Rides, a peer Ride Hazard on the
 phone map and Privacy Zone suppression are outside this flow.
+
+## Cloud Sync E2E
+
+```sh
+bun run e2e --suite sync --device Medium_Phone
+bun run e2e:sync --device Medium_Phone
+```
+
+Requires an Android emulator (the suite toggles Wi-Fi with `adb shell svc wifi`), Maestro, local
+Postgres, and the sibling `../vescape-server` checkout with the `realign-sync-schema` work
+(`0030_realign_sync_schema.sql`) and its Bun dependencies installed. Set `SYNC_E2E_SERVER_DIR` for
+another checkout. `SYNC_E2E_DATABASE_URL` defaults to `postgres://localhost:5432/vescape_sync_e2e`;
+the suite creates that database when missing, drops and re-migrates its public schema on every run,
+and refuses any database whose name does not end in `_e2e`.
+
+The command owns an isolated Metro, a Virtual Hub with `E2E VESC Board`, and a local server process
+that mounts the server's real Sync routes and Postgres Sync store. Two fixed Accounts with Device
+Tokens (`scripts/lib/syncE2eAccounts.ts`) are inserted into Postgres; the build provisions the first
+through `EXPO_PUBLIC_E2E_DEVICE_TOKEN` and `EXPO_PUBLIC_E2E_ACCOUNT_ID`.
+Durable changes are written through `vescape://e2e-seed?flow=sync-*`
+so they take the same native write and sync-log path as the app's own screens. The runner reads
+Postgres through `GET /api/sync/:table` and the phone through a pulled copy of `vescape.db`.
+
+In order, one run checks:
+
+1. With Wi-Fi off and rides sync at its default (off), the core tier (the Board, Board settings, an
+   app setting and a tune profile) reaches Postgres right after sign-in while the Privacy Zone stays
+   on the phone; the Sync screen shows Synced with both switches off.
+2. Enabling rides from the Settings Drawer's "Sync your rides & favorites?" banner persists
+   `syncRidesEnabled` and uploads the Privacy Zone; turning on Sync over Wi-Fi only persists
+   `syncWifiOnly`; phone-local keys (`syncRidesEnabled`, `syncWifiOnly`,
+   `syncRidesBannerDismissed`, `maintenanceJob.*`) never reach Postgres; both surfaces show Synced
+   with nothing pending, and `sync_binding`/`sync_cursors` advance.
+3. After a restart with a Wi-Fi-gated rides change pending, the banner stays hidden, both switches
+   stay on, and the change lands only after Wi-Fi returns.
+4. A four-minute Virtual Board ride uploads a sealed chunk while still riding; afterwards every local
+   chunk is on the server with a payload, plus track points, minute buckets, markers and diagnostic
+   events.
+5. A Favorite pinned on a middle minute survives deleting the whole ride range on phone and server;
+   other chunks and track points in the range are gone from both.
+6. Deleting the Board sets `boards.deletedAt` while its telemetry and tune profile stay.
+7. A Local DB Restore clears `sync_actions` and rebinds without duplicating server rows; switching to
+   the second Account rebinds, re-uploads phone data there, and leaves the first Account unchanged.
+
+Maestro artifacts, the server log and the server revision are saved under
+`.expo/sync-e2e/<timestamp>/`. Failures exit nonzero. Owned server, Metro and Virtual Hub processes
+and their ADB reverse tunnels are removed and emulator Wi-Fi is re-enabled on success or failure.
+The live progress ring and Settings trigger animation are not asserted; MaintenanceRunner contention
+is covered only by the mid-ride upload and the all-chunks-mirrored check.
 
 ## Component-library smoke
 

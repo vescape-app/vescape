@@ -38,7 +38,8 @@ func dumpDatabaseSchema(_ db: Database) throws -> [String: Any] {
     let foreignKeys = try Row.fetchAll(db, sql: "PRAGMA foreign_key_list(`\(table)`)")
       .map { "\($0["from"] as String) -> \($0["table"] as String).\($0["to"] as String) on delete \($0["on_delete"] as String) on update \($0["on_update"] as String)" }
       .sorted()
-    tables[table] = ["columns": columns, "indexes": indexes, "foreignKeys": foreignKeys]
+    let triggers = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name=? ORDER BY name", arguments: [table])
+    tables[table] = ["columns": columns, "indexes": indexes, "foreignKeys": foreignKeys, "triggers": triggers]
   }
   return ["tables": tables]
 }
@@ -73,8 +74,8 @@ func requireSharedSchema(_ label: String, _ db: Database, root: URL) throws {
         lines.append("  \(table).\(part).\(name): expected \(compact(expectedValue)), got \(compact(actualValue))")
       }
     }
-    if !(w["foreignKeys"] as! NSArray).isEqual(h["foreignKeys"] as! NSArray) {
-      lines.append("  \(table).foreignKeys: expected \(w["foreignKeys"]!), got \(h["foreignKeys"]!)")
+    for part in ["foreignKeys", "triggers"] where !(w[part] as! NSArray).isEqual(h[part] as! NSArray) {
+      lines.append("  \(table).\(part): expected \(w[part]!), got \(h[part]!)")
     }
   }
   throw Failure(description: "iOS \(label) schema differs from schema/database.json:\n\(lines.joined(separator: "\n"))\nFull dump: \(written.path)")

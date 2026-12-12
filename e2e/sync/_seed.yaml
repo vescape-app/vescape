@@ -1,0 +1,9 @@
+appId: ${APP_ID}
+---
+- openLink: 'vescape://e2e-seed?${SEED}'
+- extendedWaitUntil:
+    visible:
+      id: settings-drawer-trigger
+    timeout: 60000
+- assertNotVisible:
+    id: e2e-seed-error

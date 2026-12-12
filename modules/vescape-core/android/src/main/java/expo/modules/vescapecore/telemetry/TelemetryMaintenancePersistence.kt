@@ -10,6 +10,7 @@ import expo.modules.vescapecore.database.TELEMETRY_MASK_ODOMETER
 import expo.modules.vescapecore.database.TELEMETRY_MASK_SPEED
 import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOSFET
 import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOTOR
+import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
@@ -63,6 +64,8 @@ internal const val RIDE_SUMMARIES_CHUNK_MS = 3_600_000L
 internal const val DIAGNOSTIC_EVENT_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
 /** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `DIAGNOSTIC_EVENT_PRUNE_BATCH` */
 internal const val DIAGNOSTIC_EVENT_PRUNE_BATCH = 5_000
+/** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `DIAGNOSTIC_EVENT_ROW_CAP` */
+internal const val DIAGNOSTIC_EVENT_ROW_CAP = 100_000
 
 /** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `BOARD_CONFIG_REVISION_RETENTION_PER_BOARD` */
 internal const val BOARD_CONFIG_REVISION_RETENTION_PER_BOARD = 200
@@ -103,13 +106,18 @@ internal suspend fun pruneDiagnosticEvents(
   scope: MaintenanceJobScope,
   gapMs: Long,
   batch: Int = DIAGNOSTIC_EVENT_PRUNE_BATCH,
+  rowCap: Int = DIAGNOSTIC_EVENT_ROW_CAP,
 ): DiagnosticEventPruneResult {
   val beforeMs = scope.nowMs() - DIAGNOSTIC_EVENT_RETENTION_MS
   var deleted = 0
   while (true) {
     val count = scope.chunk { dao ->
       if (dao.activeRideStartMs(scope.nowMs(), gapMs) != null) null
-      else dao.deleteDiagnosticEventsBatchBefore(beforeMs, batch)
+      else {
+        val aged = dao.deleteDiagnosticEventsBatchBefore(beforeMs, batch)
+        val overflow = (dao.countDiagnosticEvents() - rowCap).coerceIn(0, batch - aged)
+        aged + if (overflow > 0) dao.deleteOldestDiagnosticEvents(overflow) else 0
+      }
     } ?: return DiagnosticEventPruneResult(deleted, true)
     deleted += count
     scope.progress(deleted, deleted)
@@ -177,11 +185,12 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   })
   context.previousTrack = context.previousTrack?.takeIf { rideTrackPointExists(it.id) }
 
-  deleteBucketsRange(fromMs, toMs)
   trimExclusions(fromMs, toMs)
 
   val states = mutableListOf<RebuildState>()
+  val sampled = mutableSetOf<Pair<Long, String>>()
   for (row in getFrames(fromMs, toMs - 1, null, Int.MAX_VALUE)) {
+    sampled += floorMinute(row.capturedAtMs) to (row.boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
     val current = RebuildState.apply(context.latestStates[row.boardId], row) ?: continue
     context.latestStates[row.boardId] = current
     states += current
@@ -201,9 +210,36 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   ) }
   for (exclusion in sanitization.exclusions) insertExclusionRange(exclusion)
   val buckets = buildTelemetryBuckets(sanitized, locations)
-  upsertBuckets(buckets)
-  for (bucket in buckets) refreshBucketRoutePreview(bucket.bucketStartMs, bucket.boardId)
+  for (bucket in replaceBucketsRange(fromMs, toMs, buckets, sampled)) {
+    refreshBucketRoutePreview(bucket.bucketStartMs, bucket.boardId)
+  }
   return RideSummariesChunkResult.Rebuilt(toMs, end)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `replaceBucketsRange`
+ */
+private suspend fun VescapeDao.replaceBucketsRange(
+  fromMs: Long,
+  toMs: Long,
+  buckets: Collection<TelemetryMinuteBucketEntity>,
+  sampled: Set<Pair<Long, String>>,
+): List<TelemetryMinuteBucketEntity> {
+  val existing = getBucketsRange(fromMs, toMs).associateBy { it.bucketStartMs to it.boardId }
+  val rebuilt = buckets.associateBy { it.bucketStartMs to it.boardId }
+  deleteBuckets(existing.filterKeys { it !in rebuilt && it in sampled }.values.toList())
+  val owned = mutableListOf<TelemetryMinuteBucketEntity>()
+  for ((key, bucket) in rebuilt) {
+    val current = existing[key]
+    if (current != null && current.sampleCount > 0 && key !in sampled) continue
+    val replacement = bucket.copy(routePreview = current?.routePreview)
+    when {
+      current == null -> upsertBuckets(listOf(bucket))
+      current != replacement -> updateBucket(replacement)
+    }
+    owned += bucket
+  }
+  return owned
 }
 
 private suspend fun VescapeDao.trimExclusions(fromMs: Long, toMs: Long) {

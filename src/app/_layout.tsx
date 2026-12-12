@@ -24,6 +24,7 @@ import { startAlertsBoardSync } from '@/bootstrap/alertsBoardSync'
 import { startLiveStateSync } from '@/bootstrap/liveStateSync'
 import { startAppDataSync } from '@/bootstrap/appDataSync'
 import { startMaintenanceSync } from '@/bootstrap/maintenanceSync'
+import { startSyncStatusSync } from '@/bootstrap/syncStatusSync'
 import { startVirtualHubSync } from '@/bootstrap/virtualHubSync'
 import { useSessionFixtures } from '@/bootstrap/sessionFixtures'
 import { startBoardConfigValuesSync } from '@/modules/board/store/boardConfigValuesStore'
@@ -113,6 +114,7 @@ function RootContent() {
     const stopLiveStateSync = startLiveStateSync()
     const stopAppDataSync = startAppDataSync()
     const stopMaintenanceSync = startMaintenanceSync()
+    const stopSyncStatusSync = startSyncStatusSync()
     const stopBoardWarningsSync = startBoardWarningsSync()
     const stopRideNoticesSync = startRideNoticesSync()
     const stopVescFaultsSync = startVescFaultsSync()
@@ -131,6 +133,7 @@ function RootContent() {
       stopLiveStateSync()
       stopAppDataSync()
       stopMaintenanceSync()
+      stopSyncStatusSync()
       stopBoardWarningsSync()
       stopRideNoticesSync()
       stopVescFaultsSync()
@@ -252,6 +255,7 @@ function RootContent() {
                   name={stackScreens.settingsDatabase}
                   options={{ title: 'Database' }}
                 />
+                <Stack.Screen name={stackScreens.settingsSync} options={{ title: 'Sync' }} />
                 <Stack.Screen name={stackScreens.settingsAbout} options={{ title: 'About us' }} />
                 <Stack.Screen
                   name={stackScreens.settingsReleaseNotes}

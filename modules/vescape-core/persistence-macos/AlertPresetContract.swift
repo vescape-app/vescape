@@ -109,7 +109,7 @@ func runAlertPresetContract() throws {
     configFieldId: nil, thresholdOffset: nil, thresholdMaxOffset: nil
   )
   try AlertRulePersistence(writer: queue).save(manual)
-  try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings VALUES ('distanceUnit', '\"mi\"', 1)") }
+  try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('distanceUnit', '\"mi\"', 1)") }
 
   try apply("speed", level: "safe")
   try require(try spec("speed") == "preset(safe)", "level rewrite")

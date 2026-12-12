@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import expo.modules.vescapecore.config.BoardConfigChangeDiff
@@ -45,7 +46,7 @@ class RecordingPersistenceHostTest {
     val frames = fixture.getJSONArray("frames")
     val path = Files.createTempFile("vescape-maintenance", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     var db = open()
     val dao = db.vescapeDao()
     fun frame(at: Long, boardId: String) = TelemetryFrameEntity(
@@ -73,7 +74,8 @@ class RecordingPersistenceHostTest {
     dao.insertExclusionRange(MetricExclusionRangeEntity(boardId = "board-a", reason = "overlap-a", startMs = 61_500, endMs = 62_500, sampleCount = 1))
     dao.insertExclusionRange(MetricExclusionRangeEntity(boardId = "board-b", reason = "overlap-b", startMs = 61_500, endMs = 62_500, sampleCount = 1))
     val maintenance = TelemetryMaintenancePersistence(dao)
-    dao.deleteBefore(fixture.getLong("deleteBeforeMs"))
+    val earlyRange = fixture.getJSONObject("earlyRange")
+    maintenance.deleteRanges(listOf(TelemetryTimeRange(earlyRange.getLong("fromMs"), earlyRange.getLong("toMs"))), null, allBoards = true)
     val boardRange = fixture.getJSONObject("boardRange")
     maintenance.deleteRanges(listOf(TelemetryTimeRange(boardRange.getLong("fromMs"), boardRange.getLong("toMs"))), boardRange.getString("boardId"), allBoards = false)
     assertEquals(listOf("overlap-a"), dao.getExclusions(61_500, 62_500, null).map { it.reason })
@@ -134,7 +136,7 @@ class RecordingPersistenceHostTest {
     val navigation = fixture.getJSONObject("navigation")
     val path = Files.createTempFile("vescape-remaining-stores", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     var db = open()
     val navigationAt = 900L
     db.vescapeDao().replaceAppSettings(
@@ -171,7 +173,7 @@ class RecordingPersistenceHostTest {
     assertEquals(zone.getString("id"), db.vescapeDao().getPrivacyZones().single().id)
     assertEquals(diagnostic.getString("eventName"), db.vescapeDao().getDiagnosticEvents(0, Long.MAX_VALUE, null, 10).single().eventName)
     db.vescapeDao().insertDiagnosticEvent(DiagnosticEventEntity(occurredAtMs = 13_000, elapsedRealtimeMs = 2, eventName = "retained", operation = null, phase = null, boardId = null, message = null, propertiesJson = "{}"))
-    db.vescapeDao().deleteDiagnosticEventsBefore(5_000)
+    db.vescapeDao().deleteDiagnosticEventsBatchBefore(5_000, Int.MAX_VALUE)
     assertEquals(listOf("retained"), db.vescapeDao().getDiagnosticEvents(0, Long.MAX_VALUE, null, 10).map { it.eventName })
     assertEquals("critical", db.vescapeDao().getBoardWarnings(warningBoardId).single().severity)
     var invalidSeverityFailed = false
@@ -366,7 +368,7 @@ class RecordingPersistenceHostTest {
     val expected = fixture.getJSONObject("expected")
     val path = Files.createTempFile("vescape-tune-alert-contract", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     val profile = TuneProfileEntity(profileValues.getString("id"), boardId, profileValues.getString("refloatBaseVersion"), profileValues.getString("name"), fieldsJson = profileValues.getString("initialFieldsJson"), createdAt = 1, updatedAt = 1)
     var db = open()
     var dao = db.vescapeDao()
@@ -449,7 +451,7 @@ class RecordingPersistenceHostTest {
     assertEquals(expected.getInt("avgSpeedCentiKmh"), summary.avgSpeedCentiKmh)
     val path = Files.createTempFile("vescape-favorite-contract", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     var db = open()
     val createdRange = TelemetryTimeRange(input.getLong("startMs"), input.getLong("endMs"))
     val created = persistFavorite(db.vescapeDao(), null, createdRange, input.getString("boardId"), input.getString("name"), input.getLong("startMs"), { input.getString("id") }) { requested, boardId ->
@@ -515,7 +517,7 @@ class RecordingPersistenceHostTest {
     val setting = fixture.getJSONObject("setting")
     val path = Files.createTempFile("vescape-board-settings", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
 
     var db = open()
     var persistence = BoardSettingsPersistence(db.vescapeDao())
@@ -654,7 +656,7 @@ class RecordingPersistenceHostTest {
     val gapMs = contract.getLong("gapMs")
     val path = Files.createTempFile("vescape-history-read", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
 
     var db = open()
     val emptyPage = readRideHistoryPage(db.vescapeDao(), mapOf("limit" to contract.getInt("pageSize")), gapMs)
@@ -795,7 +797,7 @@ class RecordingPersistenceHostTest {
   fun failedTransactionRollsBackAndStopsIngestion(): Unit = runBlocking {
     val path = Files.createTempFile("vescape-recording-failure", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     var db = open()
     var persistence = RecordingPersistence(db.vescapeDao())
     fun marker(at: Long, type: String) = TelemetryMarkerEntity(
@@ -843,7 +845,7 @@ class RecordingPersistenceHostTest {
     val path = Files.createTempFile("vescape-recording-contract", ".db")
     Files.deleteIfExists(path)
 
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString())
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate)
       .setDriver(BundledSQLiteDriver())
       .build()
 

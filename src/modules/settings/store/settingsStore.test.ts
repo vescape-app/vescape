@@ -45,6 +45,7 @@ const BASE: AppSettings = {
   companionPresenceCooldownMinutes: 60,
   autoCloseEnabled: false,
   autoCloseDelayMinutes: 15,
+  syncRidesBannerDismissed: false,
   telemetryPollRateHz: 20,
   wearPushRateHz: 4,
   wearAutoLaunchOnConnect: true,

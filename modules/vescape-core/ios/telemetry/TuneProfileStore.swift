@@ -56,11 +56,6 @@ struct TuneProfileStore {
     self.resolveWriter = { dbWriter }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt
-  static func createTables(_ db: Database) throws {
-    try PersistenceSchema.createTuneProfiles(db)
-  }
-
   private static func compatibleProfileRows(
     _ db: Database,
     boardId: String,
@@ -246,6 +241,7 @@ struct TuneProfileStore {
       } ?? 0
       if count <= 1 { throw TuneProfileError.cannotDeleteLast }
       try db.execute(sql: "DELETE FROM tune_profiles WHERE id = ?", arguments: [profileId])
+      try SyncActionLog.record(db, .tuneProfile(id: profileId))
       return true
     }
   }

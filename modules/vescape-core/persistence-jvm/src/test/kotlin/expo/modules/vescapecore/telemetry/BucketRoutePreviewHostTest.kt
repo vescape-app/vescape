@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.nio.file.Files
@@ -20,7 +21,7 @@ class BucketRoutePreviewHostTest {
   @Test fun multipleFlushesReopenLateFixesAndRollback(): Unit = runBlocking {
     val path = Files.createTempFile("bucket-preview", ".db")
     Files.delete(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     var db = open()
     suspend fun flush(points: List<RideTrackPoint>) {
       RecordingPersistence(db.vescapeDao()).commit(emptyList(), buildTelemetryBuckets(emptyList(), points.toBucketLocationPoints()), emptyList(), trackPoints = points)
@@ -70,7 +71,7 @@ class BucketRoutePreviewHostTest {
   }
 
   @Test fun favoritePreviewKeepsCornersAndClipsTheSelectedRange(): Unit = runBlocking {
-    val db = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().setDriver(BundledSQLiteDriver()).build()
+    val db = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     val dao = db.vescapeDao()
     RecordingPersistence(dao).commit(emptyList(), buildTelemetryBuckets(emptyList(), fixes.toBucketLocationPoints()), emptyList(), trackPoints = fixes)
     val route = dao.favoriteRoutePreview(0, 119999, board)
@@ -100,7 +101,7 @@ class BucketRoutePreviewHostTest {
   }
 
   @Test fun boardScopeAndCrossMinuteGaps(): Unit = runBlocking {
-    val db = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().setDriver(BundledSQLiteDriver()).build()
+    val db = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
     val points = listOf(fixes[0], fixes[0].copy(fixAtMs = 65000), fixes[2].copy(boardId = "other-board"), fixes[3].copy(boardId = null))
     val dao = db.vescapeDao()
     RecordingPersistence(dao).commit(emptyList(), buildTelemetryBuckets(emptyList(), points.toBucketLocationPoints()), emptyList(), trackPoints = points)

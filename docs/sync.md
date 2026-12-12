@@ -1,0 +1,168 @@
+# Cloud Sync
+
+Native-owned, offline-first upload of durable app data from local SQLite to the Vescape server.
+Local riding, recording, history, and tuning never require sign-in or network access; when a
+**Vescape Account** has a provisioned **Device Token**, native sync incrementally uploads local
+changes in the background while the app or ride service is alive. Sync doubles as an automatic
+off-phone backup; the local `.zip` export in **Settings → Database** is the separate, manual
+Backup.
+
+## Sync Tiers
+
+Synced tables split into two tiers (`SyncTier` in `SyncTables`):
+
+- **Core** — `app_settings`, `boards`, `board_settings`, `board_warnings`, `alerts`,
+  `tune_profiles`, `board_config_schemas`, `board_config_revisions`, `accessories`,
+  `accessory_brake_light`, `accessory_capability_settings`, `accessory_ground_clearance`, and
+  core-target `sync_actions`. Core always syncs once signed in, on any network; `syncWifiOnly` does
+  not gate it.
+- **Rides** (opt-in, off by default) — `privacy_zones`, `favorites`, `telemetry_chunks`,
+  `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
+  `vesc_fault_occurrences`, `vesc_fault_captures`, `vesc_fault_capture_samples`, and the
+  `privacyZone`, `favorite` and `telemetryRange` `sync_actions`. Rides sync only while
+  `syncRidesEnabled` is on, and wait for Wi-Fi on other networks when `syncWifiOnly` is on.
+
+Each pass uploads the tiers allowed right now: core alone while rides are off or held for Wi-Fi,
+both tiers otherwise. Turning rides off stops future uploads only; it never deletes server data, and
+rides changes made while off upload once rides are turned back on.
+
+Pending volume and activity follow the tiers:
+
+- Rides off: rides rows are excluded from `pendingRows`/`pendingBytes`, and activity is `upToDate`
+  once core has synced.
+- Rides on, `syncWifiOnly` on, not on Wi-Fi: core still syncs; afterwards activity is
+  `waitingForWifi` with the held rides rows and bytes as pending.
+- Rides on and allowed on this network: both tiers sync and count as pending.
+
+Server storage and ingest rules live in
+[`vescape-server/docs/adr/0020-backup-stores-sealed-telemetry-chunks.md`](../../vescape-server/docs/adr/0020-backup-stores-sealed-telemetry-chunks.md).
+The shared wire fixture tested by both repositories is
+[`modules/vescape-core/shared/sync-batch-contract.json`](../modules/vescape-core/shared/sync-batch-contract.json).
+
+## Ownership & Architecture
+
+Native owns the full sync pipeline on both platforms (`@parity` paired under
+`modules/vescape-core/android/.../sync/` and `modules/vescape-core/ios/sync/`):
+
+- **`SyncCoordinator`** — singleton lifecycle owner. Runs the serialized drain loop, watches
+  network transitions, responds to credential/database lifecycle hooks (`onCredentialProvisioned`,
+  `onCredentialCleared`, `teardownForAccountDeletion`, `onDatabaseReplaced`), persists phone-local
+  sync preferences, and publishes `SyncStatusSnapshot` to listeners.
+- **`SyncEngine`** — pure pass state machine. Reads pending rows via `SyncSource`, packs a
+  byte-budgeted **Sync Batch** (`SyncBatchBuilder`), posts to `POST /api/sync`, classifies HTTP
+  outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance.
+- **`SyncStore`** — SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
+  `sync_cursors`, `sync_actions`, pending counts/byte estimates, and dependency-ordered row reads.
+- **`SyncPullApplier`** — writes one decoded **Sync Pull** page (`SyncPullPage`, contract in
+  [`modules/vescape-core/shared/sync-pull-contract.json`](../modules/vescape-core/shared/sync-pull-contract.json))
+  into the local database; see [Pull Applier](#pull-applier).
+
+JS never reads sync tables directly and never constructs upload batches. JS subscribes to
+`onSyncStatusChange` (bootstrapped in `src/bootstrap/syncStatusSync.ts` into
+`useSyncStatusStore`), renders status/progress in the Settings Drawer, Settings Trigger, and
+**Settings → Sync**, and sends rider intents over the bridge.
+
+## Sequences, Cursors & Actions
+
+- **Monotonic `sync_seq`**: SQLite triggers allocate the next global sequence on insert/update for
+  mutable synced tables (and on insert for `board_config_schemas`); append-only tables
+  (`ride_track_points`, `telemetry_markers`, `diagnostic_events`, `board_config_revisions`,
+  `vesc_fault_capture_samples`, `sync_actions`) advance by their monotonic row `id`.
+- **Sync Cursors (`sync_cursors`)**: One `uploaded_seq` high-water mark per synced table, except
+  `sync_actions`, which keeps one cursor per tier lane: `sync_actions` for core targets and
+  `sync_actions_rides` for rides targets. Each lane advances and prunes only its own rows, so a held
+  rides action never blocks core actions and is never dropped by them; unknown future targets fall
+  into the core lane. Cursors
+  advance inside a `DatabaseReplacementFence` check so a mid-flight database restore discards any
+  in-flight batch's cursor commit instead of corrupting the restored database. Unowned telemetry
+  chunks, track points, and minute buckets (`board_key IS NULL` / `board_id = ''`) are intentionally
+  excluded from sync; their cursors advance past them.
+- **Sync Actions (`sync_actions`)**: Explicit Rider deletions (entities or Favorite-trimmed
+  `telemetryRange` deletes) append typed actions in the same SQLite transaction as the local
+  delete. Local retention sweeps (such as `diagnostic_events` pruning) never write `sync_actions`
+  and wait for the `diagnostic_events` cursor while a **Sync Binding** is active.
+- **Sync Binding (`sync_binding`)**: Ties local cursors and actions to `(account_id, server_base_url)`.
+  Each new binding gets a fresh random `replica_id` (UUID v4), exposed as `SyncBinding.replicaId`.
+  Switching Accounts clears `sync_binding`, `sync_cursors`, `sync_pull_cursors`, and
+  `sync_actions`; deleting an Account stops sync and clears the same tables; local database restore
+  clears `sync_binding`, `sync_cursors`, and `sync_pull_cursors` so the restored data uploads
+  cleanly and pulls from the start.
+- **Upload Cadence & Telemetry Sealing**: While telemetry recording is active, `SyncCoordinator`
+  wakes on `RIDE_INTERVAL_MS` (30 s) to upload live `ride_track_points`,
+  `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
+  [ADR-0045](adr/0045-telemetry-chunks-replace-sealed-frames.md), recording never seals chunks;
+  `MaintenanceRunner` (`telemetryStorage`) seals closed minutes into `telemetry_chunks` after the
+  ride closes and notifies `SyncCoordinator` to upload them automatically. When idle,
+  `SyncCoordinator` wakes on `IDLE_INTERVAL_MS` (5 min) or immediately on local writes.
+- **Pulled Ride summaries**: Because chunks arrive after a ride's live buckets, a phone can hold
+  another phone's `telemetry_minute_buckets` without the telemetry behind them. Ride summaries
+  never deletes or overwrites a bucket for a `(minute, Board)` without local frames or chunks, and
+  writes buckets only on change, so it cannot re-stamp a pulled bucket and win last-writer-wins
+  with a degraded copy. A pull that writes `telemetry_chunks` calls
+  `MaintenanceRunner.invalidateRideSummaries` so those minutes are rebuilt from the chunks; see
+  [History § Maintenance Jobs](history.md#maintenance-jobs).
+
+## Pull Applier
+
+`SyncPullApplier.apply(page, fenceTicket, binding, nowMs)` applies one page in a single write
+transaction inside the `DatabaseReplacementFence`. A replaced database, or a `sync_binding` whose
+`(account_id, server_base_url)` no longer matches, writes nothing and returns `applied = false`.
+Otherwise it returns `appliedRows` and the `mutatedTables` that changed, which the caller uses to
+invalidate derived data such as Ride summaries.
+
+- **Trigger suppression**: the applier sets `sync_sequences.pull_active = 1` for the transaction
+  and resets it to `0` before commit. Every sync trigger is guarded by `pull_active`, so pulled
+  writes never allocate a `sync_seq`, re-stamp `updated_at`, or append `sync_actions`; pulled
+  mutable rows are stored with `sync_seq = 0` and never echo back on upload.
+- **Write order and conflicts**: tables are written in dependency order (Boards first). Mutable
+  rows upsert with last-writer-wins on `updated_at`, and ties go to the server (`>=`).
+  `board_config_schemas` and `board_config_revisions` insert only if absent.
+- **Boards**: rows that reference an unknown Board create a placeholder Board (`updated_at = 0`,
+  soft-deleted) that a later pulled Board row replaces, keeping its key. Phone hardware ids
+  (`boards.ble_id`, `accessories.device_id`) are never pulled.
+- **Append-only rows** (`ride_track_points`, `telemetry_markers`, `vesc_fault_capture_samples`)
+  dedupe on their natural keys and are stored with `pulled = 1`; upload and pending counts read only
+  `pulled = 0`, so they never echo. `diagnosticEvents` are never applied.
+- **Deletes**: entity deletes apply only when the local row's `updated_at <= deletedAt`.
+  `telemetryRange` deletes reuse the local Favorite-trimmed range delete without writing
+  `sync_actions`.
+- **Pull Cursors (`sync_pull_cursors`)**: one `after_seq` per tier, advanced to the page's
+  `nextSeq` in the same transaction as the rows.
+
+## Phone-Local Preferences
+
+Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isLocalOnlyAppSetting`,
+`SyncStore`, and `SyncPullApplier`): every key starting with `maintenanceJob.` or `wear`, plus
+`audioSource`, `autoCloseDelayMinutes`, `autoCloseEnabled`, `autoConnect`,
+`companionPresenceCooldownMinutes`, `companionPresenceEnabled`, `directionPointLatitude`,
+`directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
+`selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:
+
+- `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Because it
+  is a phone-local `app_settings` preference (not cleared on Account switch or local restore), it
+  follows the phone.
+- `syncWifiOnly` (boolean, default `false`) — when `true`, native waits for Wi-Fi before uploading
+  the rides tier. Core is never gated.
+- `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider dismisses the
+  Settings Drawer's "Sync your rides & favorites?" banner, which shows while signed in with rides
+  off.
+
+## Native ↔ JS Bridge Contract
+
+Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModule.kt`,
+`VescapeCoreModule.swift`):
+
+- `getSyncStatus(): Promise<SyncStatusSnapshot>` — refreshes and returns current snapshot.
+- `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, and wakes the loop.
+- `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncWifiOnly`,
+  refreshes status, notifies listeners, and wakes the loop.
+- `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
+  `syncRidesEnabled`, refreshes status, notifies listeners, and wakes the loop.
+- `onSyncStatusChange` — emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
+  `pendingBytes`, `uploadedRows`, `totalRows`, `lastUploadAtMs`, `wifiOnly`, `ridesSyncEnabled`,
+  `syncing`). `syncing` stays `true` for a whole drain, across its intermediate batches and
+  shrink retries, and turns `false` only when the drain stops (all uploaded, waiting, paused,
+  failed, or stopped).
+
+`SyncActivity` values: `signedOut`, `upToDate`, `syncing`, `waitingForWifi`, `offline`, `paused`.
+`SyncPauseReason` values: `authentication`, `protocol`, `rowTooLarge`.

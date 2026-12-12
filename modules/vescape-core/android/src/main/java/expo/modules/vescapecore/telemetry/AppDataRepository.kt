@@ -540,6 +540,7 @@ class AppDataRepository private constructor(private val context: Context) {
       companionPresenceCooldownMinutes = req("companionPresenceCooldownMinutes", 60, ::validCompanionCooldownMinutes),
       autoCloseEnabled = req("autoCloseEnabled", false) { it as? Boolean },
       autoCloseDelayMinutes = req("autoCloseDelayMinutes", 15, ::validAutoCloseDelayMinutes),
+      syncRidesBannerDismissed = req("syncRidesBannerDismissed", false) { it as? Boolean },
       rideSplitGapMinutes = req(
         "rideSplitGapMinutes",
         DEFAULT_RIDE_SPLIT_GAP_MINUTES,
@@ -639,6 +640,7 @@ class AppDataRepository private constructor(private val context: Context) {
       "companionPresenceCooldownMinutes" ->
         validCompanionCooldownMinutes(value) ?: return@withContext
       "autoCloseEnabled" -> value as? Boolean ?: return@withContext
+      "syncRidesBannerDismissed" -> value as? Boolean ?: return@withContext
       "autoCloseDelayMinutes" ->
         validAutoCloseDelayMinutes(value) ?: return@withContext
       "rideSplitGapMinutes" ->
@@ -706,6 +708,7 @@ class AppDataRepository private constructor(private val context: Context) {
         "companionPresenceCooldownMinutes" -> d.companionPresenceCooldownMinutes
         "autoCloseEnabled" -> d.autoCloseEnabled
         "autoCloseDelayMinutes" -> d.autoCloseDelayMinutes
+        "syncRidesBannerDismissed" -> d.syncRidesBannerDismissed
         "rideSplitGapMinutes" -> d.rideSplitGapMinutes
         "legalPolicy" -> d.legalPolicy
         "dismissedCommunityMessageIds" -> d.dismissedCommunityMessageIds
@@ -1073,6 +1076,7 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "companionPresenceCooldownMinutes" to companionPresenceCooldownMinutes,
   "autoCloseEnabled" to autoCloseEnabled,
   "autoCloseDelayMinutes" to autoCloseDelayMinutes,
+  "syncRidesBannerDismissed" to syncRidesBannerDismissed,
   "rideSplitGapMinutes" to rideSplitGapMinutes,
   "legalPolicy" to legalPolicy,
   "dismissedCommunityMessageIds" to dismissedCommunityMessageIds,

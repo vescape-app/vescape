@@ -22,10 +22,11 @@ import {
   clearDeviceCredential,
   requestAppleAuthorizationCode,
   revokeDeviceCredential,
+  teardownSyncForAccountDeletion,
 } from 'vescape-core'
 
 const DELETE_ACCOUNT_MESSAGE = [
-  'Permanently deleted: your Vescape account and sign-in email, your rider profile (your nick becomes available again), friends, stored public rides and your part of crew rides, monthly ride stats, cloud backups, and all map points and reactions you added to the map.',
+  'Permanently deleted: your Vescape account and sign-in email, your rider profile (your nick becomes available again), friends, stored public rides and your part of crew rides, monthly ride stats, synced ride data, and all map points and reactions you added to the map.',
   'Not affected: data on this phone. Boards, ride history, favorites with their photos and videos, tune profiles, alert rules, privacy zones, and app settings stay here.',
 ].join('\n\n')
 
@@ -117,6 +118,7 @@ export function ClerkAccountScreen() {
       }
     }
     const result = await stopAccountAndDelete({
+      teardownSync: teardownSyncForAccountDeletion,
       clearCredential: clearDeviceCredential,
       deleteAccount: async () => {
         const clerkToken = await getToken()

@@ -1,0 +1,232 @@
+import Foundation
+import GRDB
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullApplier.kt `SyncPullResult`
+struct SyncPullResult: Equatable {
+  let applied: Bool
+  let appliedRows: Int
+  let mutatedTables: Set<SyncTable>
+
+  static let fenced = SyncPullResult(applied: false, appliedRows: 0, mutatedTables: [])
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullApplier.kt `SyncPullApplier`
+final class SyncPullApplier {
+  private static let placeholderBoardName = "VESC Board"
+
+  private static let accessoryChildTables: [SyncTable] = [
+    .accessoryGroundClearance, .accessoryBrakeLight, .accessoryCapabilitySettings,
+  ]
+
+  private static let telemetryRangeTables: [SyncTable] = [
+    .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
+  ]
+
+  private struct DeleteTarget {
+    let table: SyncTable
+    let boardColumn: String?
+    let entityColumn: String
+  }
+
+  private static let deleteTargets: [String: DeleteTarget] = [
+    "appSetting": DeleteTarget(table: .appSettings, boardColumn: nil, entityColumn: "key"),
+    "boardSetting": DeleteTarget(table: .boardSettings, boardColumn: "board_id", entityColumn: "key"),
+    "boardWarning": DeleteTarget(table: .boardWarnings, boardColumn: "board_id", entityColumn: "kind"),
+    "alert": DeleteTarget(table: .alerts, boardColumn: "board_id", entityColumn: "id"),
+    "tuneProfile": DeleteTarget(table: .tuneProfiles, boardColumn: nil, entityColumn: "id"),
+    "privacyZone": DeleteTarget(table: .privacyZones, boardColumn: nil, entityColumn: "id"),
+    "favorite": DeleteTarget(table: .favorites, boardColumn: nil, entityColumn: "id"),
+    "accessoryGroundClearance": DeleteTarget(table: .accessoryGroundClearance, boardColumn: "accessory_id", entityColumn: "capability_id"),
+  ]
+
+  private static let pullSql: [SyncTable: String] =
+    Dictionary(uniqueKeysWithValues: SYNC_PULL_SPECS.map { ($0.table, sql(for: $0)) })
+
+  private let databaseProvider: () throws -> any DatabaseWriter
+  private let fence: DatabaseReplacementFence
+
+  init(
+    databaseProvider: @escaping () throws -> any DatabaseWriter = { try VescapeDatabase.requirePool() },
+    fence: DatabaseReplacementFence = .process
+  ) {
+    self.databaseProvider = databaseProvider
+    self.fence = fence
+  }
+
+  func apply(_ page: SyncPullPage, fenceTicket: Int64, binding: SyncBinding, nowMs: Int64) throws -> SyncPullResult {
+    let result = try fence.write(ticket: fenceTicket) { () throws -> SyncPullResult in
+      try databaseProvider().write { db in
+        guard try Self.bindingMatches(db, binding) else { return .fenced }
+        try Self.setPullActive(db, 1)
+        let run = PullRun(db: db, nowMs: nowMs)
+        for spec in SYNC_PULL_SPECS {
+          for row in page.rows[spec.table] ?? [] {
+            try run.writeRow(spec, row)
+          }
+        }
+        for delete in page.deletes {
+          try run.applyDelete(delete)
+        }
+        try db.execute(
+          sql: """
+            INSERT INTO sync_pull_cursors (tier, after_seq) VALUES (?, ?)
+            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq
+            """,
+          arguments: [page.tier.wire, page.nextSeq]
+        )
+        try Self.setPullActive(db, 0)
+        return SyncPullResult(applied: true, appliedRows: run.appliedRows, mutatedTables: run.mutatedTables)
+      }
+    }
+    return result ?? .fenced
+  }
+
+  private static func bindingMatches(_ db: Database, _ binding: SyncBinding) throws -> Bool {
+    guard let row = try Row.fetchOne(db, sql: "SELECT account_id, server_base_url FROM sync_binding WHERE id = 1") else {
+      return false
+    }
+    return row[0] as String == binding.accountId && row[1] as String == binding.serverBaseUrl
+  }
+
+  private static func setPullActive(_ db: Database, _ value: Int64) throws {
+    try db.execute(
+      sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES (?, ?)",
+      arguments: [SyncSchema.pullActive, value]
+    )
+  }
+
+  private final class PullRun {
+    private let db: Database
+    private let nowMs: Int64
+    private var boardKeys: [String: Int64] = [:]
+    private(set) var appliedRows = 0
+    private(set) var mutatedTables: Set<SyncTable> = []
+
+    init(db: Database, nowMs: Int64) {
+      self.db = db
+      self.nowMs = nowMs
+    }
+
+    func writeRow(_ spec: SyncPullTableSpec, _ row: [DatabaseValue]) throws {
+      if spec.table == .appSettings, let key = String.fromDatabaseValue(row[0]), SyncActionLog.isLocalOnlyAppSetting(key) {
+        return
+      }
+      var values: [DatabaseValue] = []
+      for (index, column) in spec.columns.enumerated() {
+        if column.kind == .boardKey, let boardId = String.fromDatabaseValue(row[index]) {
+          values.append(try boardKey(boardId).databaseValue)
+        } else {
+          values.append(row[index])
+        }
+      }
+      var arguments = spec.columns.indices.filter { spec.columns[$0].pulled }.map { values[$0] }
+      if spec.write == .dedupe {
+        arguments += spec.keys.compactMap { key in spec.columns.firstIndex { $0.column == key }.map { values[$0] } }
+      }
+      try execute([spec.table], SyncPullApplier.pullSql[spec.table]!, arguments)
+    }
+
+    func applyDelete(_ delete: SyncPullDelete) throws {
+      switch delete.target {
+      case "telemetryRange":
+        try deleteTelemetryRange(delete)
+      case "board":
+        try execute(
+          [.boards],
+          "UPDATE boards SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ? AND updated_at <= ?",
+          [delete.deletedAt.databaseValue, delete.boardId.databaseValue, delete.deletedAt.databaseValue]
+        )
+      case "accessory":
+        let removed = try execute(
+          [.accessories],
+          "DELETE FROM accessories WHERE accessory_id = ? AND updated_at <= ?",
+          [delete.entityId.databaseValue, delete.deletedAt.databaseValue]
+        )
+        guard removed > 0 else { return }
+        for table in SyncPullApplier.accessoryChildTables {
+          try execute([table], "DELETE FROM \(table.cursorName) WHERE accessory_id = ?", [delete.entityId.databaseValue])
+        }
+      default:
+        if delete.target == "appSetting", let key = delete.entityId, SyncActionLog.isLocalOnlyAppSetting(key) { return }
+        guard let target = SyncPullApplier.deleteTargets[delete.target] else { return }
+        let boardClause = target.boardColumn.map { "\($0) = ? AND " } ?? ""
+        let boardArguments = target.boardColumn == nil ? [] : [delete.boardId.databaseValue]
+        try execute(
+          [target.table],
+          "DELETE FROM \(target.table.cursorName) WHERE \(boardClause)\(target.entityColumn) = ? AND updated_at <= ?",
+          boardArguments + [delete.entityId.databaseValue, delete.deletedAt.databaseValue]
+        )
+      }
+    }
+
+    private func deleteTelemetryRange(_ delete: SyncPullDelete) throws {
+      guard let startMs = delete.startMs, let endMs = delete.endMs else { return }
+      let favorites = try Row.fetchAll(db, sql: "SELECT start_ms, end_ms FROM favorites").map {
+        expandTelemetryRangeToBuckets(TelemetryTimeRange(startMs: $0[0], endMs: $0[1]))
+      }
+      let ranges = subtractProtectedTelemetryRanges(
+        deleteRange: TelemetryTimeRange(startMs: startMs, endMs: endMs), protectedRanges: favorites
+      )
+      guard !ranges.isEmpty else { return }
+      try counted(SyncPullApplier.telemetryRangeTables) {
+        _ = try TelemetryMaintenancePersistence.deleteRangesUnlogged(
+          db, ranges, boardId: delete.boardId, allBoards: delete.scope == "all"
+        )
+      }
+    }
+
+    private func boardKey(_ boardId: String) throws -> Int64 {
+      if let key = boardKeys[boardId] { return key }
+      try execute(
+        [.boards],
+        """
+        INSERT OR IGNORE INTO boards (id, name, ble_id, created_at, updated_at, deleted_at, sync_seq)
+        VALUES (?, '\(SyncPullApplier.placeholderBoardName)', NULL, ?, 0, ?, 0)
+        """,
+        [boardId.databaseValue, nowMs.databaseValue, nowMs.databaseValue]
+      )
+      let key = try Int64.fetchOne(db, sql: "SELECT key FROM boards WHERE id = ?", arguments: [boardId]) ?? 0
+      boardKeys[boardId] = key
+      return key
+    }
+
+    @discardableResult
+    private func execute(_ tables: [SyncTable], _ sql: String, _ arguments: [DatabaseValue]) throws -> Int {
+      try counted(tables) {
+        try db.execute(sql: sql, arguments: StatementArguments(arguments))
+      }
+    }
+
+    @discardableResult
+    private func counted(_ tables: [SyncTable], _ block: () throws -> Void) throws -> Int {
+      let before = db.totalChangesCount
+      try block()
+      let changed = db.totalChangesCount - before
+      if changed > 0 {
+        appliedRows += changed
+        mutatedTables.formUnion(tables)
+      }
+      return changed
+    }
+  }
+
+  private static func sql(for spec: SyncPullTableSpec) -> String {
+    let table = spec.sqlTable
+    let stamp = SyncSchema.pulledFlagTables.contains(table) ? ("pulled", "1") : ("sync_seq", "0")
+    let columns = spec.columns.map(\.column).joined(separator: ", ") + ", \(stamp.0)"
+    let values = spec.columns.map { $0.pulled ? "?" : "NULL" }.joined(separator: ", ") + ", \(stamp.1)"
+    switch spec.write {
+    case .upsert:
+      let updates = spec.columns.filter { $0.pulled && !spec.keys.contains($0.column) }
+        .map { "\($0.column) = \($0.update ?? "excluded.\($0.column)")" }
+        .joined(separator: ", ")
+      return "INSERT INTO \(table) (\(columns)) VALUES (\(values)) ON CONFLICT(\(spec.keys.joined(separator: ", "))) "
+        + "DO UPDATE SET \(updates), sync_seq = 0 WHERE excluded.updated_at >= \(table).updated_at"
+    case .ignore:
+      return "INSERT OR IGNORE INTO \(table) (\(columns)) VALUES (\(values))"
+    case .dedupe:
+      return "INSERT INTO \(table) (\(columns)) SELECT \(values) WHERE NOT EXISTS "
+        + "(SELECT 1 FROM \(table) WHERE \(spec.keys.map { "\($0) IS ?" }.joined(separator: " AND ")))"
+    }
+  }
+}

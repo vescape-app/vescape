@@ -65,10 +65,14 @@ struct AlertRulePersistence {
 
   func delete(boardId: String, id: String) throws {
     try Self.requireRider(id)
-    try writer.write { db in
-      _ = try PersistedAlertRule
-        .filter(Column("board_id") == boardId && Column("id") == id)
-        .deleteAll(db)
-    }
+    try writer.write { db in try Self.delete(db, boardId: boardId, id: id) }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteAlertRule`
+  static func delete(_ db: Database, boardId: String, id: String) throws {
+    let deleted = try PersistedAlertRule
+      .filter(Column("board_id") == boardId && Column("id") == id)
+      .deleteAll(db)
+    if deleted > 0 { try SyncActionLog.record(db, .alert(boardId: boardId, id: id)) }
   }
 }

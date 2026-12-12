@@ -25,7 +25,7 @@ extension MaintenanceJob {
   }
 
   func begin(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws {
-    try scope.chunk { try $0.execute(sql: "DELETE FROM app_settings WHERE key = ?", arguments: [maintenanceJobKey(id)]) }
+    try scope.chunk { try deleteMaintenanceFingerprint($0, id: id) }
   }
 
   func complete(_ scope: MaintenanceJobScope, settings: [String: Any?]) throws {
@@ -127,6 +127,10 @@ func storedMaintenanceFingerprint(_ db: Database, id: String) throws -> String? 
   return (try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)) as? String
 }
 
+func deleteMaintenanceFingerprint(_ db: Database, id: String) throws {
+  try db.execute(sql: "DELETE FROM app_settings WHERE key = ?", arguments: [maintenanceJobKey(id)])
+}
+
 func publishMaintenanceFingerprint(_ db: Database, id: String, fingerprint: String, nowMs: Int64) throws {
   let data = try JSONSerialization.data(withJSONObject: fingerprint, options: .fragmentsAllowed)
   try db.execute(
@@ -141,7 +145,8 @@ let maintenanceJobs: [MaintenanceJob] = [TelemetryStorageJob(), RideSummariesJob
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceJobs.kt `RideSummariesJob`
 struct RideSummariesJob: MaintenanceJob {
-  let id = "rideSummaries"
+  static let jobId = "rideSummaries"
+  let id = RideSummariesJob.jobId
   let version = 2
   let requiresNetwork = false
   let inputKeys: Set<String> = [

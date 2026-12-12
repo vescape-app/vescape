@@ -493,11 +493,6 @@ internal final class TelemetryRepository {
     )
   }
 
-  func deleteBefore(_ beforeMs: Int64) throws -> Int {
-    let pool = try VescapeDatabase.requirePool()
-    return try TelemetryMaintenancePersistence(writer: pool).deleteBefore(beforeMs)
-  }
-
   func deleteRange(_ options: [String: Any]) throws -> Int {
     let fromMs = telemetryLong(options["fromMs"]) ?? 0
     let toMs = telemetryLong(options["toMs"]) ?? 0

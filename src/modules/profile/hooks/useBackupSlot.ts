@@ -1,8 +1,12 @@
 import { useUser } from '@clerk/expo'
 
-import type { BackupSlot } from '@/modules/profile/lib/backupSlot'
+import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
+import { backupSlotFromSyncStatus, type BackupSlot } from '@/modules/profile/lib/backupSlot'
+import { useSyncStatusStore } from '@/modules/profile/store/syncStatusStore'
 
 export function useBackupSlot(): BackupSlot {
   const { isSignedIn } = useUser()
-  return isSignedIn ? { kind: 'unavailable' } : { kind: 'signedOut' }
+  const deviceReady = useDeviceAccountReady()
+  const status = useSyncStatusStore((s) => s.status)
+  return backupSlotFromSyncStatus(Boolean(isSignedIn) || deviceReady, status)
 }

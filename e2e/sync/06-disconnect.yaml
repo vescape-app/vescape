@@ -1,0 +1,8 @@
+appId: ${APP_ID}
+---
+- tapOn:
+    id: board-disconnect-button
+- extendedWaitUntil:
+    visible:
+      id: floating-bar-connect
+    timeout: 30000

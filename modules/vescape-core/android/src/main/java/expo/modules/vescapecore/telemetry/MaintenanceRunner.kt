@@ -32,6 +32,7 @@ import kotlin.coroutines.resumeWithException
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.VescapeDatabase
+import expo.modules.vescapecore.sync.SyncCoordinator
 import androidx.annotation.WorkerThread
 
 private const val TAG = "MaintenanceRunner"
@@ -69,6 +70,7 @@ internal object MaintenanceRunner {
   private var lastRevisionAtMs = 0L
   private var revisionPending = false
   private var lastProgressEmitAtMs = 0L
+  private val invalidated = mutableSetOf<String>()
 
   @Volatile private var published: Map<String, Any?> = buildSnapshot()
 
@@ -112,6 +114,26 @@ internal object MaintenanceRunner {
     }
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `invalidateRideSummaries`
+   */
+  suspend fun invalidateRideSummaries(context: Context) {
+    val fence = DatabaseReplacementFence.process
+    fence.write(fence.ticket()) {
+      VescapeDatabase.get(context).vescapeDao().deleteAppSettingRow(maintenanceJobKey(RideSummariesJob.id))
+    }
+    scope.launch {
+      invalidated += RideSummariesJob.id
+      if (runningId == RideSummariesJob.id) loop?.cancelAndJoin()
+      trigger("invalidate:${RideSummariesJob.id}")
+    }
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `notifyHistoryChanged`
+   */
+  fun notifyHistoryChanged() = scope.launch { bumpHistoryRevision() }
+
   private suspend fun runPasses() {
     do {
       rerun = false
@@ -131,12 +153,16 @@ internal object MaintenanceRunner {
       fence = fence,
       ticket = ticket,
       progress = { done, total -> progress(job.id, done, total) },
-      committed = ::chunkCommitted,
+      committed = { chunkCommitted(job.id) },
       sealFailure = { key, error -> TelemetryRepository.get(appContext).recordSealFailure(key, error) },
       diagnostic = { name, properties -> TelemetryRepository.get(appContext).recordDiagnosticEvent(name, properties) },
       http = http,
     )
     val stale = try {
+      if (job.id in invalidated) {
+        runScope.chunk { it.deleteAppSettingRow(maintenanceJobKey(job.id)) }
+        invalidated -= job.id
+      }
       job.hasWork(runScope, settings)
     } catch (fenced: MaintenanceRunFenced) {
       rerun = true
@@ -229,8 +255,11 @@ internal object MaintenanceRunner {
     publish()
   }
 
-  private fun chunkCommitted() {
+  private fun chunkCommitted(jobId: String) {
     revisionPending = true
+    if (jobId == "telemetryStorage" || jobId == "rideSummaries") {
+      SyncCoordinator.get(appContext).notifyDataChanged()
+    }
     if (SystemClock.elapsedRealtime() - lastRevisionAtMs >= HISTORY_REVISION_INTERVAL_MS) bumpHistoryRevision()
   }
 

@@ -94,7 +94,7 @@ final class AlertPresetPersistence {
       if let row = try Self.presetRow(boardId: boardId, metric: metric, spec: next.encode(), createdAt: Int64(Date().timeIntervalSince1970 * 1000)) {
         try row.save(db)
       } else {
-        _ = try PersistedAlertRule.deleteOne(db, key: ["board_id": boardId, "id": Self.rowId(metric)])
+        try AlertRulePersistence.delete(db, boardId: boardId, id: Self.rowId(metric))
       }
     }
   }

@@ -4,20 +4,7 @@ import GRDB
 struct TelemetryMaintenancePersistence {
   let writer: any DatabaseWriter
 
-  func deleteBefore(_ beforeMs: Int64) throws -> Int {
-    try writer.write { db in
-      var count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM telemetry_frames WHERE captured_at_ms < ?", arguments: [beforeMs]) ?? 0
-      count += try trimTelemetryChunks(db, fromMs: Int64.min, toMs: beforeMs - 1, boardId: nil, allBoards: true)
-      try db.execute(sql: "DELETE FROM ride_track_points WHERE fix_at_ms < ?", arguments: [beforeMs])
-      try db.execute(sql: "DELETE FROM telemetry_frames WHERE captured_at_ms < ?", arguments: [beforeMs])
-      try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms < ?", arguments: [beforeMs])
-      try db.execute(sql: "DELETE FROM telemetry_markers WHERE occurred_at_ms < ?", arguments: [beforeMs])
-      try db.execute(sql: "DELETE FROM diagnostic_events WHERE occurred_at_ms < ?", arguments: [beforeMs])
-      try db.execute(sql: "DELETE FROM metric_exclusion_ranges WHERE end_ms < ?", arguments: [beforeMs])
-      return count
-    }
-  }
-
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteRanges`
   func deleteRanges(_ ranges: [TelemetryTimeRange], boardId: String?, allBoards: Bool) throws -> Int {
     try writer.write { db in try Self.deleteRanges(db, ranges, boardId: boardId, allBoards: allBoards) }
   }
@@ -29,6 +16,12 @@ struct TelemetryMaintenancePersistence {
   }
 
   private static func deleteRanges(_ db: Database, _ ranges: [TelemetryTimeRange], boardId: String?, allBoards: Bool) throws -> Int {
+    try SyncActionLog.recordTelemetryRangeDeletes(db, scope: TelemetryRangeScope(boardId: boardId, allBoards: allBoards), ranges: ranges)
+    return try deleteRangesUnlogged(db, ranges, boardId: boardId, allBoards: allBoards)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteRangesUnlogged`
+  static func deleteRangesUnlogged(_ db: Database, _ ranges: [TelemetryTimeRange], boardId: String?, allBoards: Bool) throws -> Int {
     var count = 0
     for range in ranges {
       if allBoards {
@@ -55,9 +48,14 @@ struct TelemetryMaintenancePersistence {
     return count
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `clearExcept`
   func clear(protectedRanges: [TelemetryTimeRange]) throws {
+    let ranges = subtractProtectedTelemetryRanges(
+      deleteRange: .init(startMs: Int64.min, endMs: Int64.max), protectedRanges: protectedRanges
+    )
     if protectedRanges.isEmpty {
       try writer.write { db in
+        try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: ranges)
         try db.execute(sql: "DELETE FROM ride_track_points")
         try db.execute(sql: "DELETE FROM telemetry_frames")
         try db.execute(sql: "DELETE FROM telemetry_chunks")
@@ -69,10 +67,8 @@ struct TelemetryMaintenancePersistence {
         try forgetTelemetryStorage(db)
       }
     } else {
-      let ranges = subtractProtectedTelemetryRanges(
-        deleteRange: .init(startMs: Int64.min, endMs: Int64.max), protectedRanges: protectedRanges
-      )
       try writer.write { db in
+        try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: ranges)
         try db.execute(sql: "DELETE FROM diagnostic_events")
         try forgetTelemetryStorage(db)
         for range in ranges {
@@ -100,6 +96,8 @@ internal let RIDE_SUMMARIES_CHUNK_MS: Int64 = 3_600_000
 internal let DIAGNOSTIC_EVENT_RETENTION_MS: Int64 = 30 * 24 * 60 * 60 * 1000
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `DIAGNOSTIC_EVENT_PRUNE_BATCH`
 internal let DIAGNOSTIC_EVENT_PRUNE_BATCH = 5_000
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `DIAGNOSTIC_EVENT_ROW_CAP`
+internal let DIAGNOSTIC_EVENT_ROW_CAP = 100_000
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `BOARD_CONFIG_REVISION_RETENTION_PER_BOARD`
 internal let BOARD_CONFIG_REVISION_RETENTION_PER_BOARD = 200
@@ -162,17 +160,32 @@ struct DiagnosticEventPruneResult {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `pruneDiagnosticEvents`
 @discardableResult
-internal func pruneDiagnosticEvents(_ scope: MaintenanceJobScope, gapMs: Int64, batch: Int = DIAGNOSTIC_EVENT_PRUNE_BATCH) throws -> DiagnosticEventPruneResult {
+internal func pruneDiagnosticEvents(
+  _ scope: MaintenanceJobScope, gapMs: Int64, batch: Int = DIAGNOSTIC_EVENT_PRUNE_BATCH, rowCap: Int = DIAGNOSTIC_EVENT_ROW_CAP
+) throws -> DiagnosticEventPruneResult {
   let beforeMs = scope.nowMs() - DIAGNOSTIC_EVENT_RETENTION_MS
   var deleted = 0
   while true {
     let count: Int? = try scope.chunk { db in
       if try activeRideStartMs(db, nowMs: scope.nowMs(), gapMs: gapMs) != nil { return nil }
       try db.execute(
-        sql: "DELETE FROM diagnostic_events WHERE id IN (SELECT id FROM diagnostic_events WHERE occurred_at_ms < ? LIMIT ?)",
+        sql: """
+          DELETE FROM diagnostic_events WHERE id IN (SELECT id FROM diagnostic_events WHERE occurred_at_ms < ?
+            AND (NOT EXISTS (SELECT 1 FROM sync_binding)
+              OR NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'syncRidesEnabled' AND value_json = 'true')
+              OR id <= COALESCE(
+                (SELECT uploaded_seq FROM sync_cursors WHERE table_name = 'diagnostic_events'), 0)) LIMIT ?)
+          """,
         arguments: [beforeMs, batch]
       )
-      return db.changesCount
+      let aged = db.changesCount
+      let overflow = min(max((try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM diagnostic_events") ?? 0) - rowCap, 0), batch - aged)
+      guard overflow > 0 else { return aged }
+      try db.execute(
+        sql: "DELETE FROM diagnostic_events WHERE id IN (SELECT id FROM diagnostic_events ORDER BY id ASC LIMIT ?)",
+        arguments: [overflow]
+      )
+      return aged + db.changesCount
     }
     guard let count else { return DiagnosticEventPruneResult(deleted: deleted, yielded: true) }
     deleted += count
@@ -262,10 +275,13 @@ internal func rebuildRideSummariesChunk(
     return try telemetrySampleExists(db, atMs: previous.capturedAtMs, boardId: previous.boardId)
   }
 
-  try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?", arguments: [fromMs, toMs])
   try trimExclusions(db, fromMs: fromMs, toMs: toMs)
 
-  var points = try telemetryFrameRows(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true).compactMap(bucketPoint)
+  let rows = try telemetryFrameRows(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true)
+  let sampled = Set(rows.map {
+    BucketKey(startMs: floorMinute($0["captured_at_ms"]), boardId: $0["board_id"] as String? ?? UNKNOWN_TELEMETRY_BOARD_ID)
+  })
+  var points = rows.compactMap(bucketPoint)
   let track = try fetchRideTrackForAggregation(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil).map(rideTrackPoint)
   let locations = rideTrackBucketPoints(track, previous: context.previousTrack, movingThresholdCentiKmh: config.movingSpeedThresholdCentiKmh)
   context.previousTrack = track.last(where: rideTrackFixIsPrecise) ?? context.previousTrack
@@ -277,11 +293,40 @@ internal func rebuildRideSummariesChunk(
     points[i].excludedFromMaxDuty = sanitization.samples[i].excludedFromMaxDuty
   }
   for range in sanitization.exclusions { try insertExclusion(db, range) }
-  for bucket in buildTelemetryBuckets(points, locationPoints: locations) {
-    try upsertBucket(db, bucket)
+  let buckets = buildTelemetryBuckets(points, locationPoints: locations)
+  for bucket in try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets, sampled: sampled) {
     try refreshBucketRoutePreview(db, bucketStartMs: bucket.bucketStartMs, boardId: bucket.boardId)
   }
   return .rebuilt(toMs: toMs, endMs: end)
+}
+
+private struct BucketKey: Hashable {
+  let startMs: Int64
+  let boardId: String
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `replaceBucketsRange`
+private func replaceBucketsRange(
+  _ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket], sampled: Set<BucketKey>
+) throws -> [TelemetryBucket] {
+  let existing = Dictionary(uniqueKeysWithValues: try Row.fetchAll(
+    db, sql: "SELECT bucket_start_ms, board_id, sample_count FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?",
+    arguments: [fromMs, toMs]
+  ).map { (BucketKey(startMs: $0["bucket_start_ms"], boardId: $0["board_id"]), $0["sample_count"] as Int) })
+  let rebuilt = Set(buckets.map { BucketKey(startMs: $0.bucketStartMs, boardId: $0.boardId) })
+  for stale in existing.keys where !rebuilt.contains(stale) && sampled.contains(stale) {
+    try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms = ? AND board_id = ?", arguments: [stale.startMs, stale.boardId])
+  }
+  var owned: [TelemetryBucket] = []
+  for bucket in buckets {
+    let key = BucketKey(startMs: bucket.bucketStartMs, boardId: bucket.boardId)
+    let currentSampleCount = existing[key]
+    if let currentSampleCount, currentSampleCount > 0, !sampled.contains(key) { continue }
+    try db.execute(sql: currentSampleCount != nil ? RecordingPersistenceSQL.replaceBucket : RecordingPersistenceSQL.upsertBucket,
+                   arguments: RecordingPersistenceSQL.bucketArguments(bucket))
+    owned.append(bucket)
+  }
+  return owned
 }
 
 private func trimExclusions(_ db: Database, fromMs: Int64, toMs: Int64) throws {

@@ -1,0 +1,9 @@
+appId: ${APP_ID}
+---
+- runFlow: _launch.yaml
+- openLink: 'vescape://e2e-seed?${SEED}'
+- extendedWaitUntil:
+    visible: E2E Sync Board.*
+    timeout: 60000
+- assertNotVisible:
+    id: e2e-seed-error

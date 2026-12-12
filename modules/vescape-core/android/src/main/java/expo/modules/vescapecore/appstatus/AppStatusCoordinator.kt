@@ -60,9 +60,11 @@ class AppStatusCoordinator internal constructor(
 
   private val listeners = CopyOnWriteArrayList<(AppStatus?) -> Unit>()
 
+  @get:AnyThread
   override val onlineBlocked: Boolean
     get() = current?.version?.status?.blocksOnline ?: false
 
+  @get:AnyThread
   override val appVersion: String get() = installedVersion
 
   fun addChangeListener(listener: (AppStatus?) -> Unit): () -> Unit {
