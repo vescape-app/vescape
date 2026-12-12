@@ -19,6 +19,10 @@ final class SyncPullApplier {
     .accessoryGroundClearance, .accessoryBrakeLight, .accessoryCapabilitySettings,
   ]
 
+  private static let boardChildTables: [SyncTable] = [.boardSettings, .boardWarnings, .alerts]
+
+  private static let boardLocalTables = ["board_config_values", "board_config_change_notices"]
+
   private static let telemetryRangeTables: [SyncTable] = [
     .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
   ]
@@ -141,11 +145,26 @@ final class SyncPullApplier {
       case "telemetryRange":
         try deleteTelemetryRange(delete)
       case "board":
-        try execute(
+        for table in SyncPullApplier.boardChildTables {
+          try execute(
+            [table],
+            "DELETE FROM \(table.cursorName) WHERE board_id = ? AND updated_at <= ?",
+            [delete.boardId.databaseValue, delete.deletedAt.databaseValue]
+          )
+        }
+        let tombstoned = try execute(
           [.boards],
-          "UPDATE boards SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ? AND updated_at <= ?",
-          [delete.deletedAt.databaseValue, delete.boardId.databaseValue, delete.deletedAt.databaseValue]
+          "UPDATE boards SET deleted_at = CASE WHEN updated_at = 0 THEN ? ELSE COALESCE(deleted_at, ?) END, "
+            + "updated_at = ?, sync_seq = 0 WHERE id = ? AND updated_at <= ?",
+          [
+            delete.deletedAt.databaseValue, delete.deletedAt.databaseValue, delete.deletedAt.databaseValue,
+            delete.boardId.databaseValue, delete.deletedAt.databaseValue,
+          ]
         )
+        guard tombstoned > 0 else { return }
+        for table in SyncPullApplier.boardLocalTables {
+          try execute([], "DELETE FROM \(table) WHERE board_id = ?", [delete.boardId.databaseValue])
+        }
       case "accessory":
         let removed = try execute(
           [.accessories],

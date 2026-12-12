@@ -180,7 +180,8 @@ final class SyncCoordinator: @unchecked Sendable {
   private var loopTask: Task<Void, Never>?
   private var kickContinuation: CheckedContinuation<Void, Never>?
   private var pendingKick = false
-  private var pullRequested = false
+  private var pullRequestSeq: Int64 = 0
+  private var completedPullSeq: Int64 = 0
   private var nextPullAtMs: Int64 = 0
   private var lastSyncedAtMs: Int64?
   private var lastSyncedLoaded = false
@@ -337,7 +338,7 @@ final class SyncCoordinator: @unchecked Sendable {
   }
 
   func requestPull() {
-    setPullRequested(true)
+    incrementPullRequest()
     kick()
   }
 
@@ -396,11 +397,14 @@ final class SyncCoordinator: @unchecked Sendable {
   }
 
   private func requestRidesPull() async {
-    if SyncPolicy.pullTiers(await resolveEnvironment()).contains(.rides) { setPullRequested(true) }
+    if SyncPolicy.pullTiers(await resolveEnvironment()).contains(.rides) { incrementPullRequest() }
   }
 
   func drainBurst() async -> Int64 {
     let wakeAtMs = await drainPushThenPull()
+    stateLock.lock()
+    sessionDownloadedRows = 0
+    stateLock.unlock()
     endSyncing()
     return wakeAtMs
   }
@@ -429,7 +433,7 @@ final class SyncCoordinator: @unchecked Sendable {
   private func pullDue() -> Bool {
     stateLock.lock()
     defer { stateLock.unlock() }
-    return pullRequested || clock() >= nextPullAtMs
+    return pullRequestSeq > completedPullSeq || clock() >= nextPullAtMs
   }
 
   private func pushDrained() -> Bool {
@@ -461,6 +465,7 @@ final class SyncCoordinator: @unchecked Sendable {
 
   private func drainPull() async -> Int64 {
     let generation = currentGeneration()
+    let targetSeq = currentPullRequestSeq()
     let bound: Bool
     do {
       bound = try store.readBinding() != nil
@@ -468,7 +473,7 @@ final class SyncCoordinator: @unchecked Sendable {
       return clock() + SyncPolicy.backoffStartMs
     }
     if !bound {
-      setPullRequested(false)
+      completePull(generation: generation, targetSeq: targetSeq)
       return scheduleNextPull()
     }
     var pages = 0
@@ -491,7 +496,7 @@ final class SyncCoordinator: @unchecked Sendable {
         }
       }
     }
-    return await finishPull(generation: generation)
+    return await finishPull(generation: generation, targetSeq: targetSeq)
   }
 
   private func pullStep(_ tier: SyncTier) async -> SyncPass? {
@@ -539,12 +544,12 @@ final class SyncCoordinator: @unchecked Sendable {
     }
   }
 
-  private func finishPull(generation: Int64) async -> Int64 {
+  private func finishPull(generation: Int64, targetSeq: Int64) async -> Int64 {
     await passLock.withLock {
       let nowMs = clock()
       let nextAtMs = scheduleNextPull()
       if currentGeneration() != generation { return nextAtMs }
-      setPullRequested(false)
+      completePull(generation: generation, targetSeq: targetSeq)
       let env = currentEnv()
       stateLock.lock()
       let fallback = latestPending
@@ -564,9 +569,21 @@ final class SyncCoordinator: @unchecked Sendable {
     }
   }
 
-  private func setPullRequested(_ value: Bool) {
+  private func incrementPullRequest() {
     stateLock.lock()
-    pullRequested = value
+    pullRequestSeq += 1
+    stateLock.unlock()
+  }
+
+  private func currentPullRequestSeq() -> Int64 {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return pullRequestSeq
+  }
+
+  private func completePull(generation: Int64, targetSeq: Int64) {
+    stateLock.lock()
+    if generationCounter == generation { completedPullSeq = max(completedPullSeq, targetSeq) }
     stateLock.unlock()
   }
 
@@ -694,8 +711,10 @@ final class SyncCoordinator: @unchecked Sendable {
       engine.resume()
       syncMirroredEngineState()
     }
+    incrementPullRequest()
     _ = await refreshStatus()
     start()
+    kick()
   }
 
   func onCredentialCleared() async {
@@ -811,7 +830,8 @@ final class SyncCoordinator: @unchecked Sendable {
     sessionUploadedRows = 0
     sessionTotalRows = 0
     sessionDownloadedRows = 0
-    pullRequested = true
+    completedPullSeq = 0
+    pullRequestSeq = 1
     nextPullAtMs = 0
     stateLock.unlock()
   }
@@ -963,7 +983,7 @@ final class SyncCoordinator: @unchecked Sendable {
       retryAtMs: retryAtMs,
       wifiDeferredRows: counted.pendingRows - uploadable.pendingRows,
       syncing: activeSyncing,
-      pullBehind: pullRequested
+      pullBehind: pullRequestSeq > completedPullSeq
     )
     let activity = SyncPolicy.describe(state)
     let snapshot = SyncStatusSnapshot(

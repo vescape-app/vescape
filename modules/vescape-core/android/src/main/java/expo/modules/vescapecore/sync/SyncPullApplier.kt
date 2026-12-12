@@ -103,11 +103,21 @@ internal class SyncPullApplier(
     suspend fun applyDelete(delete: SyncPullDelete) {
       when (delete.target) {
         "telemetryRange" -> deleteTelemetryRange(delete)
-        "board" -> execute(
-          listOf(SyncTable.BOARDS),
-          "UPDATE boards SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ? AND updated_at <= ?",
-          listOf(delete.deletedAt, delete.boardId, delete.deletedAt),
-        )
+        "board" -> {
+          for (table in BOARD_CHILD_TABLES) {
+            execute(listOf(table), "DELETE FROM ${table.cursorName} WHERE board_id = ? AND updated_at <= ?", listOf(delete.boardId, delete.deletedAt))
+          }
+          val tombstoned = execute(
+            listOf(SyncTable.BOARDS),
+            "UPDATE boards SET deleted_at = CASE WHEN updated_at = 0 THEN ? ELSE COALESCE(deleted_at, ?) END, " +
+              "updated_at = ?, sync_seq = 0 WHERE id = ? AND updated_at <= ?",
+            listOf(delete.deletedAt, delete.deletedAt, delete.deletedAt, delete.boardId, delete.deletedAt),
+          )
+          if (tombstoned == 0) return
+          for (table in BOARD_LOCAL_TABLES) {
+            execute(emptyList(), "DELETE FROM $table WHERE board_id = ?", listOf(delete.boardId))
+          }
+        }
         "accessory" -> {
           val removed = execute(
             listOf(SyncTable.ACCESSORIES),
@@ -208,6 +218,10 @@ internal class SyncPullApplier(
       SyncTable.ACCESSORY_BRAKE_LIGHT,
       SyncTable.ACCESSORY_CAPABILITY_SETTINGS,
     )
+
+    val BOARD_CHILD_TABLES = listOf(SyncTable.BOARD_SETTINGS, SyncTable.BOARD_WARNINGS, SyncTable.ALERTS)
+
+    val BOARD_LOCAL_TABLES = listOf("board_config_values", "board_config_change_notices")
 
     val TELEMETRY_RANGE_TABLES = listOf(
       SyncTable.TELEMETRY_CHUNKS,

@@ -66,7 +66,7 @@ func runSyncSchemaContract() throws {
     for table in syncState {
       try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table)") == 0, "restore empties \(table)")
     }
-    try require(try Int64.fetchOne(db, sql: "SELECT value FROM sync_sequences WHERE name='global'") == 8, "restore keeps the sequence")
+    try require(try Int64.fetchOne(db, sql: "SELECT value FROM sync_sequences WHERE name='global'") ?? -1 >= 8, "restore never rewinds the sequence")
   }
   try restored.close()
 }

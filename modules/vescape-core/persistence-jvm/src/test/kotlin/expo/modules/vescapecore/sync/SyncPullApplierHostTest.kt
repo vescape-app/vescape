@@ -120,6 +120,31 @@ class SyncPullApplierHostTest {
     assertEquals(90000L, long("SELECT updated_at FROM telemetry_chunks"))
   }
 
+  @Test fun rebindingToAnotherAccountReArmsPulledRowsKeepingUpdatedAt() = harness {
+    apply(page(section("core")), nowMs)
+    apply(page(section("rides")), nowMs)
+    assertEquals(0, store.pendingCount())
+    val tuneUpdatedAt = long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'")
+    val chunkUpdatedAt = long("SELECT updated_at FROM telemetry_chunks")
+    val boardUpdatedAt = long("SELECT updated_at FROM boards WHERE id = '$boardId'")
+
+    assertTrue(store.bindAccount("acct-2", "https://sync.example", 2L).resetOccurred)
+
+    for (table in SyncSchema.MUTABLE_TABLES + SyncSchema.INSERT_ONLY_SEQ_TABLES) {
+      assertEquals("$table is re-armed", 0L, long("SELECT COUNT(*) FROM $table WHERE sync_seq = 0"))
+    }
+    for (table in SyncSchema.PULLED_FLAG_TABLES) {
+      assertEquals("$table is re-armed", 0L, long("SELECT COUNT(*) FROM $table WHERE pulled = 1"))
+    }
+    val maxSeq = (SyncSchema.MUTABLE_TABLES + SyncSchema.INSERT_ONLY_SEQ_TABLES).maxOf { long("SELECT COALESCE(MAX(sync_seq), 0) FROM $it")!! }
+    assertTrue(long("SELECT value FROM sync_sequences WHERE name = 'global'")!! >= maxSeq)
+    assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'"))
+    assertTrue(store.pendingCount() >= count("tune_profiles") + count("telemetry_chunks") + count("ride_track_points"))
+    assertEquals(tuneUpdatedAt, long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'"))
+    assertEquals(chunkUpdatedAt, long("SELECT updated_at FROM telemetry_chunks"))
+    assertEquals(boardUpdatedAt, long("SELECT updated_at FROM boards WHERE id = '$boardId'"))
+  }
+
   @Test fun lastWriterWinsAndTiesGoToTheServer() = harness {
     sql("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"imperial\"', 2000)")
     assertEquals(1, store.pendingCount())
@@ -273,6 +298,36 @@ class SyncPullApplierHostTest {
     assertEquals(0L, count("sync_actions"))
   }
 
+  @Test fun boardDeleteCascadesChildRowsAndBlocksStaleResurrection() = harness {
+    apply(page(section("core")), nowMs)
+    sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('$boardId', '1.0', '{}', 1, NULL)")
+    sql("INSERT INTO board_config_change_notices (board_id, detected_at, diffs_json) VALUES ('$boardId', 1, '[]')")
+    val deleted = apply(page("core", 30, "deleteActions" to listOf(json("target" to "board", "id" to boardId, "deletedAt" to 1300))), nowMs)
+    assertTrue(
+      deleted.mutatedTables.containsAll(listOf(SyncTable.BOARDS, SyncTable.BOARD_SETTINGS, SyncTable.BOARD_WARNINGS, SyncTable.ALERTS)),
+    )
+    for (table in listOf("board_settings", "board_warnings", "alerts", "board_config_values", "board_config_change_notices")) {
+      assertEquals("$table is cascaded", 0L, long("SELECT COUNT(*) FROM $table WHERE board_id = '$boardId'"))
+    }
+    assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = '$boardId'"))
+    assertEquals(1300L, long("SELECT updated_at FROM boards WHERE id = '$boardId'"))
+    assertEquals(0L, long("SELECT sync_seq FROM boards WHERE id = '$boardId'"))
+    apply(page("core", 31, "boards" to listOf(row("core", "boards", 0, "updatedAt" to 1250))), nowMs)
+    assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = '$boardId'"))
+    assertEquals(0, store.pendingCount())
+  }
+
+  @Test fun boardDeleteAdvancesPlaceholderSoAStaleBoardCannotRestoreIt() = harness {
+    apply(page(section("rides")), nowMs)
+    assertEquals(0L, long("SELECT updated_at FROM boards WHERE id = '$boardId'"))
+    apply(page("core", 30, "deleteActions" to listOf(json("target" to "board", "id" to boardId, "deletedAt" to 1300))), nowMs)
+    assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = '$boardId'"))
+    assertEquals(1300L, long("SELECT updated_at FROM boards WHERE id = '$boardId'"))
+    apply(page("core", 31, "boards" to listOf(row("core", "boards", 0))), nowMs)
+    assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = '$boardId'"))
+    assertEquals("VESC Board", text("SELECT name FROM boards WHERE id = '$boardId'"))
+  }
+
   @Test fun fenceOrBindingMismatchWritesNothing() = harness {
     val before = totalRows()
     val stale = fence.ticket()
@@ -283,6 +338,6 @@ class SyncPullApplierHostTest {
     store.clearBindingAndCursors()
     assertEquals(SyncPullResult.FENCED, apply(page(section("core")), nowMs))
     assertEquals(before, totalRows())
-    assertNull(long("SELECT value FROM sync_sequences WHERE name = 'pull_active'"))
+    assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'"))
   }
 }

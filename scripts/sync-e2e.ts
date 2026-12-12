@@ -413,8 +413,12 @@ async function serverSeqs(): Promise<Record<SyncTier, number>> {
   return { core: await seq('core'), rides: await seq('rides') }
 }
 
+const replicaMinuteMs = (source: SyncRow) => Number(source.minuteStartMs) + REPLICA_SHIFT_MS
+const chunklessBucketMs = (source: SyncRow) => replicaMinuteMs(source) + 60_000
+
 function replicaBatch(source: SyncRow, nowMs: number) {
-  const minuteStartMs = Number(source.minuteStartMs) + REPLICA_SHIFT_MS
+  const minuteStartMs = replicaMinuteMs(source)
+  const bucketStartMs = chunklessBucketMs(source)
   const firstAtMs = Number(source.firstAtMs) + REPLICA_SHIFT_MS
   const lastAtMs = Number(source.lastAtMs) + REPLICA_SHIFT_MS
   const sampleCount = Number(source.sampleCount)
@@ -491,11 +495,11 @@ function replicaBatch(source: SyncRow, nowMs: number) {
     telemetryMinuteBuckets: [
       {
         boardId: REPLICA_BOARD_ID,
-        bucketStartMs: minuteStartMs,
+        bucketStartMs,
         updatedAt: nowMs,
         sampleCount,
-        firstSampleAtMs: firstAtMs,
-        lastSampleAtMs: lastAtMs,
+        firstSampleAtMs: bucketStartMs + 100,
+        lastSampleAtMs: bucketStartMs + 59_900,
         sumAbsSpeedCentiKmh: 0,
         movingSpeedSampleCount: 0,
         sumMovingAbsSpeedCentiKmh: 0,
@@ -525,7 +529,10 @@ function replicaBatch(source: SyncRow, nowMs: number) {
   }
 }
 
-function echoedReplicaRows(rowsByTable: Record<string, SyncRow[]>): string[] {
+function echoedReplicaRows(
+  rowsByTable: Record<string, SyncRow[]>,
+  bucketStartMs: number,
+): string[] {
   const echoes: string[] = []
   const check = (table: string, matches: (row: SyncRow) => boolean) => {
     if ((rowsByTable[table] ?? []).some(matches)) echoes.push(table)
@@ -534,8 +541,12 @@ function echoedReplicaRows(rowsByTable: Record<string, SyncRow[]>): string[] {
   check('boards', (row) => row.id === REPLICA_BOARD_ID)
   check('privacyZones', (row) => row.id === REPLICA_ZONE_ID)
   check('favorites', (row) => row.id === REPLICA_FAVORITE_ID)
-  for (const table of ['telemetryChunks', 'rideTrackPoints', 'telemetryMinuteBuckets'])
+  for (const table of ['telemetryChunks', 'rideTrackPoints'])
     check(table, (row) => row.boardId === REPLICA_BOARD_ID)
+  check(
+    'telemetryMinuteBuckets',
+    (row) => row.boardId === REPLICA_BOARD_ID && Number(row.bucketStartMs) === bucketStartMs,
+  )
   check('deleteActions', (row) => row.id === DOOMED_ZONE_ID)
   return echoes
 }
@@ -553,8 +564,31 @@ async function twoDeviceReplica() {
   await flow('_synced')
   const wifiOnlyBefore = await phoneSetting('syncWifiOnly')
   const source = asserted((await rows('telemetryChunks'))[0], 'No telemetry chunk to replicate')
-  await syncServer.push(SYNC_PRIMARY_ACCOUNT, REPLICA_ID, replicaBatch(source, Date.now()))
+  const bucketStartMs = chunklessBucketMs(source)
+  const storedUpdatedAtMs = Math.max(
+    0,
+    ...(await rows('privacyZones'))
+      .filter((row) => row.id === DOOMED_ZONE_ID)
+      .map((row) => Number(row.updatedAt)),
+    ...(await rows('appSettings'))
+      .filter((row) => row.key === 'distanceUnit')
+      .map((row) => Number(row.updatedAt)),
+  )
+  await syncServer.push(
+    SYNC_PRIMARY_ACCOUNT,
+    REPLICA_ID,
+    replicaBatch(source, Math.max(Date.now(), storedUpdatedAtMs + 1_000)),
+  )
   const afterSeed = await serverSeqs()
+  const phoneChunklessBuckets = () =>
+    phone(
+      (db) =>
+        db
+          .query<{ count: number }, [string, number]>(
+            'SELECT COUNT(*) AS count FROM telemetry_minute_buckets WHERE board_id = ? AND bucket_start_ms = ?',
+          )
+          .get(REPLICA_BOARD_ID, bucketStartMs)?.count ?? 0,
+    )
   await seed({ flow: 'sync-now' })
   await waitFor(
     'second-replica rows pulled onto the phone',
@@ -566,14 +600,7 @@ async function twoDeviceReplica() {
         (await phoneHasId('favorites', REPLICA_FAVORITE_ID)) || 'favorite',
         (await phoneBoardRows('telemetry_chunks', REPLICA_BOARD_ID)) > 0 || 'telemetry chunk',
         (await phoneBoardRows('ride_track_points', REPLICA_BOARD_ID)) > 0 || 'track point',
-        (await phone(
-          (db) =>
-            db
-              .query<{ count: number }, [string]>(
-                'SELECT COUNT(*) AS count FROM telemetry_minute_buckets WHERE board_id = ?',
-              )
-              .get(REPLICA_BOARD_ID)?.count ?? 0,
-        )) > 0 || 'minute bucket',
+        (await phoneChunklessBuckets()) > 0 || 'chunkless minute bucket',
         !(await phoneHasId('privacy_zones', DOOMED_ZONE_ID)) || 'remote delete',
       ].filter((item) => item !== true)
       if (missing.length) throw new Error(`missing ${missing.join(', ')}`)
@@ -585,12 +612,15 @@ async function twoDeviceReplica() {
     fail('A pulled syncWifiOnly overwrote the phone-local preference')
   await flow('_synced')
   await Bun.sleep(10_000)
+  if ((await phoneChunklessBuckets()) === 0)
+    fail('A rideSummaries rebuild removed the pulled chunkless minute bucket')
   const echoes: string[] = []
   for (const tier of ['core', 'rides'] as const)
     echoes.push(
       ...echoedReplicaRows(
         (await syncServer.pullAll(SYNC_PRIMARY_ACCOUNT, OBSERVER_REPLICA_ID, tier, afterSeed[tier]))
           .rows,
+        bucketStartMs,
       ),
     )
   if (echoes.length) fail(`The phone echoed pulled rows back to Postgres: ${echoes.join(', ')}`)

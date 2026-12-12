@@ -82,7 +82,8 @@ internal class SyncCoordinator internal constructor(
   private val generationCounter = AtomicLong(0L)
   private val accountDeleting = AtomicBoolean(false)
   private val ridingSamplesActive = AtomicBoolean(false)
-  private val pullRequested = AtomicBoolean(false)
+  private val pullRequestSeq = AtomicLong(0L)
+  private val completedPullSeq = AtomicLong(0L)
   private val listeners = CopyOnWriteArrayList<(SyncStatusSnapshot) -> Unit>()
   private val recordedFailures = HashSet<String>()
 
@@ -194,7 +195,7 @@ internal class SyncCoordinator internal constructor(
   }
 
   fun requestPull() {
-    pullRequested.set(true)
+    pullRequestSeq.incrementAndGet()
     kick()
   }
 
@@ -243,7 +244,7 @@ internal class SyncCoordinator internal constructor(
 
   @WorkerThread
   private suspend fun requestRidesPull() {
-    if (SyncTier.RIDES in SyncPolicy.pullTiers(currentEnvironment())) pullRequested.set(true)
+    if (SyncTier.RIDES in SyncPolicy.pullTiers(currentEnvironment())) pullRequestSeq.incrementAndGet()
   }
 
   @WorkerThread
@@ -252,6 +253,7 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   internal suspend fun drainBurst(): Long {
     val wakeAtMs = drainPushThenPull()
+    synchronized(stateLock) { sessionDownloadedRows = 0 }
     endSyncing()
     return wakeAtMs
   }
@@ -273,7 +275,14 @@ internal class SyncCoordinator internal constructor(
     return clock()
   }
 
-  private fun pullDue(): Boolean = pullRequested.get() || clock() >= nextPullAtMs
+  private fun pullDue(): Boolean = pullBehind() || clock() >= nextPullAtMs
+
+  private fun pullBehind(): Boolean = pullRequestSeq.get() > completedPullSeq.get()
+
+  private fun completePull(generation: Long, targetSeq: Long) {
+    if (generationCounter.get() != generation) return
+    completedPullSeq.updateAndGet { maxOf(it, targetSeq) }
+  }
 
   private fun pushDrained(): Boolean =
     synchronized(stateLock) { latestPending }.summary(SyncPolicy.uploadTiers(cachedEnv)).pendingRows <= 0
@@ -298,13 +307,14 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   private suspend fun drainPull(): Long {
     val generation = generationCounter.get()
+    val targetSeq = pullRequestSeq.get()
     val bound = try {
       store.readBinding() != null
     } catch (_: Exception) {
       return clock() + SyncPolicy.BACKOFF_START_MS
     }
     if (!bound) {
-      pullRequested.set(false)
+      completePull(generation, targetSeq)
       nextPullAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
       return nextPullAtMs
     }
@@ -328,7 +338,7 @@ internal class SyncCoordinator internal constructor(
         }
       }
     }
-    return finishPull(generation)
+    return finishPull(generation, targetSeq)
   }
 
   @WorkerThread
@@ -389,11 +399,11 @@ internal class SyncCoordinator internal constructor(
   }
 
   @WorkerThread
-  private suspend fun finishPull(generation: Long): Long = passLock.withLock {
+  private suspend fun finishPull(generation: Long, targetSeq: Long): Long = passLock.withLock {
     val nowMs = clock()
     nextPullAtMs = nowMs + SyncPolicy.IDLE_INTERVAL_MS
     if (generationCounter.get() != generation) return@withLock nextPullAtMs
-    pullRequested.set(false)
+    completePull(generation, targetSeq)
     val env = cachedEnv
     val pending = readPendingSafe(fallback = synchronized(stateLock) { latestPending })
     if (pending.summary(SyncPolicy.uploadTiers(env)).pendingRows <= 0) {
@@ -516,8 +526,10 @@ internal class SyncCoordinator internal constructor(
       engine.resume()
       syncMirroredEngineState()
     }
+    pullRequestSeq.incrementAndGet()
     refreshStatus()
     start()
+    kick()
   }
 
   @WorkerThread
@@ -627,7 +639,8 @@ internal class SyncCoordinator internal constructor(
       sessionTotalRows = 0
       sessionDownloadedRows = 0
     }
-    pullRequested.set(true)
+    completedPullSeq.set(0L)
+    pullRequestSeq.set(1L)
     nextPullAtMs = 0L
   }
 
@@ -729,7 +742,7 @@ internal class SyncCoordinator internal constructor(
         retryAtMs = retryAtMs,
         wifiDeferredRows = counted.pendingRows - uploadable.pendingRows,
         syncing = activeSyncing,
-        pullBehind = pullRequested.get(),
+        pullBehind = pullBehind(),
       )
       val activity = SyncPolicy.describe(state)
       SyncStatusSnapshot(

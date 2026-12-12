@@ -928,7 +928,7 @@ final class SyncCoordinatorTests: XCTestCase {
     try await insertOversizedTelemetryChunks(4)
     let coord = coordinator()
     limitBatchBytes()
-    let recorder = SyncingRecorder()
+    let recorder = Recorder<Bool>()
     let unsub = coord.addListener { recorder.append($0.syncing) }
     defer { unsub() }
 
@@ -953,7 +953,7 @@ final class SyncCoordinatorTests: XCTestCase {
       accepted += 1
       return accepted == 2 ? .transient("http 503") : srv.acceptAll(json)
     }
-    let recorder = SyncingRecorder()
+    let recorder = Recorder<Bool>()
     let unsub = coord.addListener { recorder.append($0.syncing) }
     defer { unsub() }
 
@@ -984,8 +984,12 @@ final class SyncCoordinatorTests: XCTestCase {
       pullPage(.core, nextSeq: 7, hasMore: false, settings: [("theme", "\"dark\""), ("syncWifiOnly", "true")])
     )
     coord.requestPull()
-    let recorder = SyncingRecorder()
-    let unsub = coord.addListener { recorder.append($0.syncing) }
+    let recorder = Recorder<Bool>()
+    let downloaded = Recorder<Int>()
+    let unsub = coord.addListener {
+      recorder.append($0.syncing)
+      downloaded.append($0.downloadedRows)
+    }
     defer { unsub() }
 
     let wakeAtMs = await coord.drainBurst()
@@ -1002,7 +1006,8 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertTrue(pulled.allSatisfy { $0.mutatedTables.contains(.appSettings) })
 
     let snapshot = coord.statusSnapshot()
-    XCTAssertEqual(snapshot.downloadedRows, 2)
+    XCTAssertEqual(downloaded.values.max(), 2)
+    XCTAssertEqual(snapshot.downloadedRows, 0)
     XCTAssertEqual(snapshot.lastSyncedAtMs, nowMs)
     XCTAssertEqual(try store.readLastSyncedAtMs(), nowMs)
     XCTAssertEqual(snapshot.activity, .upToDate)
@@ -1011,6 +1016,62 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertGreaterThan(burst.count, 2)
     XCTAssertTrue(burst.dropLast().allSatisfy { $0 })
     XCTAssertEqual(burst.last, false)
+  }
+
+  func testCredentialProvisionedWakesALoopParkedOnTheAuthPauseAndPullsWithoutAnotherTrigger() async throws {
+    env = SyncEnvironment(ridingSamples: false, online: true, wifiOnly: false, onWifi: true, credentialReady: false, onlineBlocked: false)
+    let srv = server!
+    let environmentReads = Recorder<Bool>()
+    let coord = SyncCoordinator(
+      store: store,
+      transportProvider: { srv },
+      environmentProvider: { [unowned self] in
+        environmentReads.append(true)
+        return self.env
+      },
+      clock: { [unowned self] in self.nowMs },
+      storageFailed: { false }
+    )
+    defer { coord.stop() }
+    coord.start()
+    try await waitUntil { !environmentReads.values.isEmpty }
+    try await Task.sleep(nanoseconds: 200_000_000)
+    XCTAssertTrue(srv.calls.isEmpty)
+
+    env = SyncEnvironment(
+      ridingSamples: false, online: true, wifiOnly: false, onWifi: true, credentialReady: true, onlineBlocked: false,
+      accountId: "acc-1", serverBaseUrl: "https://api.vescape.app"
+    )
+    try await coord.onCredentialProvisioned(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app")
+    try await waitUntil { srv.calls.contains("pull:core") }
+    XCTAssertEqual(srv.calls, ["pull:core"])
+  }
+
+  func testAPullRequestedWhileAPullIsInFlightIsNotLostWhenThatPullFinishes() async throws {
+    let (coord, _) = try boundCoordinator()
+    coord.requestPull()
+    server.onPull = { [unowned self] in
+      self.server.onPull = nil
+      coord.requestPull()
+    }
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.calls, ["pull:core"])
+    let behind = await coord.refreshStatus()
+    XCTAssertEqual(behind.activity, .syncing)
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.calls, ["pull:core", "pull:core"])
+    XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
+  }
+
+  private func waitUntil(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+    let deadline = Date().addingTimeInterval(5)
+    while !condition() {
+      if Date() > deadline {
+        XCTFail("condition not met in time", file: file, line: line)
+        return
+      }
+      try await Task.sleep(nanoseconds: 10_000_000)
+    }
   }
 
   func testRequestedPullShowsSyncingUntilCaughtUpAndIdleTimerPullsAgainWithNothingPending() async throws {
@@ -1096,12 +1157,20 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertNil(coord.statusSnapshot().lastSyncedAtMs)
   }
 
-  func testAccountResetClearsLastSyncedAtAndDownloadedRows() async throws {
+  func testDownloadedRowsResetsAfterEachBurstAndAccountResetClearsLastSyncedAt() async throws {
     let (coord, _) = try boundCoordinator()
     server.queuePull(.core, pullPage(.core, nextSeq: 2, hasMore: false, settings: [("units", "\"imperial\"")]))
+    let downloaded = Recorder<Int>()
+    let unsub = coord.addListener { downloaded.append($0.downloadedRows) }
     coord.requestPull()
     _ = await coord.drainBurst()
-    XCTAssertEqual(coord.statusSnapshot().downloadedRows, 1)
+    XCTAssertEqual(downloaded.values.max(), 1)
+    XCTAssertEqual(coord.statusSnapshot().downloadedRows, 0)
+    downloaded.clear()
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    unsub()
+    XCTAssertEqual(downloaded.values.max(), 0)
     XCTAssertEqual(try store.readLastSyncedAtMs(), nowMs)
 
     setAccount("acc-2")
@@ -1143,17 +1212,17 @@ final class SyncCoordinatorTests: XCTestCase {
   }
 }
 
-private final class SyncingRecorder: @unchecked Sendable {
+private final class Recorder<Value>: @unchecked Sendable {
   private let lock = NSLock()
-  private var recorded: [Bool] = []
+  private var recorded: [Value] = []
 
-  var values: [Bool] {
+  var values: [Value] {
     lock.lock()
     defer { lock.unlock() }
     return recorded
   }
 
-  func append(_ value: Bool) {
+  func append(_ value: Value) {
     lock.lock()
     recorded.append(value)
     lock.unlock()

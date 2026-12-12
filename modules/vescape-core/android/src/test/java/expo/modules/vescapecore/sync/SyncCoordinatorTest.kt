@@ -8,7 +8,9 @@ import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import expo.modules.vescapecore.telemetry.AppDataScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -982,7 +984,11 @@ class SyncCoordinatorTest {
     )
     coord.requestPull()
     val syncing = mutableListOf<Boolean>()
-    val unsub = coord.addListener { syncing.add(it.syncing) }
+    val downloaded = mutableListOf<Int>()
+    val unsub = coord.addListener {
+      syncing.add(it.syncing)
+      downloaded.add(it.downloadedRows)
+    }
     try {
       assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, coord.drainBurst())
     } finally {
@@ -1000,7 +1006,8 @@ class SyncCoordinatorTest {
     assertTrue(pulled.all { SyncTable.APP_SETTINGS in it.mutatedTables })
 
     val snapshot = coord.statusSnapshot()
-    assertEquals(2, snapshot.downloadedRows)
+    assertEquals(2, downloaded.max())
+    assertEquals(0, snapshot.downloadedRows)
     assertEquals(nowMs, snapshot.lastSyncedAtMs)
     assertEquals(nowMs, store.readLastSyncedAtMs())
     assertEquals(SyncActivity.UP_TO_DATE, snapshot.activity)
@@ -1009,6 +1016,51 @@ class SyncCoordinatorTest {
     assertTrue(burst.size > 2)
     assertTrue(burst.dropLast(1).all { it })
     assertFalse(burst.last())
+  }
+
+  @Test
+  fun `credential provisioned wakes a loop parked on the auth pause and pulls without another trigger`() = runBlocking {
+    env = env.copy(credentialReady = false)
+    var environmentReads = 0
+    val coord = SyncCoordinator(
+      store = store,
+      transportProvider = { server.transport() },
+      environmentProvider = {
+        environmentReads += 1
+        env.copy(wifiOnly = store.readSyncWifiOnly(), ridesSyncEnabled = store.readSyncRidesEnabled())
+      },
+      clock = { nowMs },
+      storageFailed = { storageFailed },
+    )
+    try {
+      coord.start()
+      withTimeout(5_000L) { while (environmentReads == 0) delay(10L) }
+      delay(200L)
+      assertTrue(server.calls.isEmpty())
+
+      env = env.copy(credentialReady = true, accountId = "acc-1", serverBaseUrl = "https://api.vescape.app")
+      coord.onCredentialProvisioned("acc-1", "https://api.vescape.app")
+      withTimeout(5_000L) { while ("pull:core" !in server.calls) delay(10L) }
+      assertEquals(listOf("pull:core"), server.calls)
+    } finally {
+      coord.stop()
+    }
+  }
+
+  @Test
+  fun `a pull requested while a pull is in flight is not lost when that pull finishes`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    coord.requestPull()
+    server.onPull = {
+      server.onPull = null
+      coord.requestPull()
+    }
+    coord.drainBurst()
+    assertEquals(listOf("pull:core"), server.calls)
+    assertEquals(SyncActivity.SYNCING, coord.refreshStatus().activity)
+    coord.drainBurst()
+    assertEquals(listOf("pull:core", "pull:core"), server.calls)
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
   }
 
   @Test
@@ -1094,12 +1146,20 @@ class SyncCoordinatorTest {
   }
 
   @Test
-  fun `account reset clears lastSyncedAtMs and downloadedRows`() = runBlocking {
+  fun `downloadedRows resets after each burst and account reset clears lastSyncedAtMs`() = runBlocking {
     val (coord, _) = boundCoordinator()
     server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 2, hasMore = false, "units" to "\"imperial\""))
+    val downloaded = mutableListOf<Int>()
+    val unsub = coord.addListener { downloaded.add(it.downloadedRows) }
     coord.requestPull()
     coord.drainBurst()
-    assertEquals(1, coord.statusSnapshot().downloadedRows)
+    assertEquals(1, downloaded.max())
+    assertEquals(0, coord.statusSnapshot().downloadedRows)
+    downloaded.clear()
+    coord.requestPull()
+    coord.drainBurst()
+    unsub()
+    assertEquals(0, downloaded.max())
     assertEquals(nowMs, store.readLastSyncedAtMs())
 
     env = env.copy(accountId = "acc-2")

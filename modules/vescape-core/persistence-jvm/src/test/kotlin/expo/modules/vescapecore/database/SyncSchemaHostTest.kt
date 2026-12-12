@@ -105,7 +105,7 @@ class SyncSchemaHostTest {
       val sequence = connection.long("SELECT value FROM sync_sequences WHERE name = 'global'")
       prepareRestoredDatabase(connection)
       syncState.forEach { assertEquals("restore empties $it", 0, connection.long("SELECT COUNT(*) FROM $it")) }
-      assertEquals(sequence, connection.long("SELECT value FROM sync_sequences WHERE name = 'global'"))
+      assertTrue("restore never rewinds the sequence", connection.long("SELECT value FROM sync_sequences WHERE name = 'global'") >= sequence)
     }
   }
 }

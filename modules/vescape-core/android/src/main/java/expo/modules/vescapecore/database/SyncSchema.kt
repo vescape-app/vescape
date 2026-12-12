@@ -62,7 +62,16 @@ internal object SyncSchema {
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
     "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'",
-  )
+    SEED_SQL,
+    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 1)",
+  ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).flatMap { table ->
+    listOf(
+      "UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid WHERE sync_seq = 0",
+      "UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'",
+    )
+  } + PULLED_FLAG_TABLES.map { table ->
+    "UPDATE $table SET pulled = 0 WHERE pulled = 1"
+  } + "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 0)"
 
   val TRIGGERS_SQL: List<String> = MUTABLE_TABLES.flatMap { table ->
     val stamp = "sync_seq = $CURRENT_SEQ" + if (table in TRIGGER_STAMPED_TABLES) ", updated_at = $NOW_MS" else ""

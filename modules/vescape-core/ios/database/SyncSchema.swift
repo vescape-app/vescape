@@ -54,7 +54,16 @@ enum SyncSchema {
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
     "DELETE FROM app_settings WHERE key = '\(lastSyncedAtKey)'",
-  ]
+    seedSql,
+    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 1)",
+  ] + (mutableTables + insertOnlySeqTables).flatMap { table in
+    [
+      "UPDATE \(table) SET sync_seq = \(currentSeq) + rowid WHERE sync_seq = 0",
+      "UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM \(table)), 0) WHERE name = '\(globalSequence)'",
+    ]
+  } + pulledFlagTables.map { table in
+    "UPDATE \(table) SET pulled = 0 WHERE pulled = 1"
+  } + ["INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 0)"]
 
   static let triggersSql: [String] = mutableTables.flatMap { table -> [String] in
     let stamp = "sync_seq = \(currentSeq)" + (triggerStampedTables.contains(table) ? ", updated_at = \(nowMs)" : "")
