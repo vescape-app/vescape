@@ -20,9 +20,10 @@ internal data class SyncPullResult(
   val applied: Boolean,
   val appliedRows: Int,
   val mutatedTables: Set<SyncTable>,
+  val mutatedSettingKeys: Set<String>,
 ) {
   companion object {
-    val FENCED = SyncPullResult(applied = false, appliedRows = 0, mutatedTables = emptySet())
+    val FENCED = SyncPullResult(applied = false, appliedRows = 0, mutatedTables = emptySet(), mutatedSettingKeys = emptySet())
   }
 }
 
@@ -55,7 +56,12 @@ internal class SyncPullApplier(
             stmt.step()
           }
           setPullActive(this, 0L)
-          SyncPullResult(applied = true, appliedRows = run.appliedRows, mutatedTables = run.mutatedTables.toSet())
+          SyncPullResult(
+            applied = true,
+            appliedRows = run.appliedRows,
+            mutatedTables = run.mutatedTables.toSet(),
+            mutatedSettingKeys = run.mutatedSettingKeys.toSet(),
+          )
         }
       }
     } ?: SyncPullResult.FENCED
@@ -80,6 +86,7 @@ internal class SyncPullApplier(
   ) {
     var appliedRows = 0
     val mutatedTables = LinkedHashSet<SyncTable>()
+    val mutatedSettingKeys = LinkedHashSet<String>()
     private val boardKeys = HashMap<String, Long>()
 
     suspend fun writeRow(spec: SyncPullTableSpec, row: List<Any?>) {
@@ -89,7 +96,8 @@ internal class SyncPullApplier(
       }
       val bound = spec.columns.indices.filter { spec.columns[it].pulled }.map { values[it] }
       val keyValues = spec.keys.map { key -> values[spec.columns.indexOfFirst { it.column == key }] }
-      execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
+      val changed = execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
+      if (spec.table == SyncTable.APP_SETTINGS && changed > 0) mutatedSettingKeys += row[0] as String
     }
 
     suspend fun applyDelete(delete: SyncPullDelete) {
@@ -115,11 +123,12 @@ internal class SyncPullApplier(
           if (delete.target == "appSetting" && SyncActionLog.isLocalOnlyAppSetting(delete.entityId!!)) return
           val target = SYNC_PULL_DELETE_TARGETS[delete.target] ?: return
           val boardClause = target.boardColumn?.let { "$it = ? AND " }.orEmpty()
-          execute(
+          val changed = execute(
             listOf(target.table),
             "DELETE FROM ${target.table.cursorName} WHERE $boardClause${target.entityColumn} = ? AND updated_at <= ?",
             listOfNotNull(delete.boardId.takeIf { target.boardColumn != null }) + listOf(delete.entityId, delete.deletedAt),
           )
+          if (target.table == SyncTable.APP_SETTINGS && changed > 0) mutatedSettingKeys += delete.entityId!!
         }
       }
     }

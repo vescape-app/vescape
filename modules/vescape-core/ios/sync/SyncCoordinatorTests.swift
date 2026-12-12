@@ -7,15 +7,45 @@ import XCTest
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/sync/SyncCoordinatorTest.kt
 final class SyncCoordinatorTests: XCTestCase {
   private final class FakeSyncServer: SyncTransport, @unchecked Sendable {
+    struct PullRequest: Equatable {
+      let tier: SyncTier
+      let afterSeq: Int64
+      let limit: Int
+      let replicaId: String?
+    }
+
     var receivedBatches: [[String: Any]] = []
     var handler: (([String: Any]) -> SyncResponse)?
+    var sendReplicaIds: [String?] = []
+    var pullRequests: [PullRequest] = []
+    var pullPages: [SyncTier: [SyncResponse]] = [:]
+    var calls: [String] = []
+    var onPull: (() -> Void)?
 
-    func send(_ body: String) async -> SyncResponse {
+    func send(_ body: String, replicaId: String?) async -> SyncResponse {
       let data = body.data(using: .utf8) ?? Data()
       let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
       receivedBatches.append(json)
+      sendReplicaIds.append(replicaId)
+      calls.append("push")
       if let handler { return handler(json) }
       return acceptAll(json)
+    }
+
+    func pull(tier: SyncTier, afterSeq: Int64, limit: Int, replicaId: String?) async -> SyncResponse {
+      pullRequests.append(PullRequest(tier: tier, afterSeq: afterSeq, limit: limit, replicaId: replicaId))
+      calls.append("pull:\(tier.wire)")
+      onPull?()
+      if var queued = pullPages[tier], !queued.isEmpty {
+        let next = queued.removeFirst()
+        pullPages[tier] = queued
+        return next
+      }
+      return .accepted(pullPage(tier, nextSeq: afterSeq, hasMore: false))
+    }
+
+    func queuePull(_ tier: SyncTier, _ pages: String...) {
+      pullPages[tier, default: []].append(contentsOf: pages.map { .accepted($0) })
     }
 
     func acceptAll(_ json: [String: Any]) -> SyncResponse {
@@ -43,6 +73,7 @@ final class SyncCoordinatorTests: XCTestCase {
     onlineBlocked: false
   )
   private var storageFailed = false
+  private var pulled: [SyncPullResult] = []
   private var recordedFailures: [(SyncPauseReason, String)] = []
 
   override func setUpWithError() throws {
@@ -53,6 +84,7 @@ final class SyncCoordinatorTests: XCTestCase {
     server = FakeSyncServer()
     nowMs = 10_000
     storageFailed = false
+    pulled = []
     recordedFailures = []
     env = SyncEnvironment(
       ridingSamples: false,
@@ -89,8 +121,34 @@ final class SyncCoordinatorTests: XCTestCase {
       },
       clock: { [unowned self] in self.nowMs },
       storageFailed: { [unowned self] in self.storageFailed },
-      recordFailure: { [unowned self] reason, detail in self.recordedFailures.append((reason, detail)) }
+      recordFailure: { [unowned self] reason, detail in self.recordedFailures.append((reason, detail)) },
+      onPulled: { [unowned self] result in self.pulled.append(result) }
     )
+  }
+
+  private func boundCoordinator(accountId: String = "acc-1") throws -> (SyncCoordinator, String) {
+    setAccount(accountId)
+    let binding = try store.bindAccount(accountId: accountId, serverBaseUrl: "https://api.vescape.app", nowMs: 1_000).binding
+    return (coordinator(), binding.replicaId)
+  }
+
+  private func setAccount(_ accountId: String) {
+    env = SyncEnvironment(
+      ridingSamples: env.ridingSamples,
+      online: env.online,
+      wifiOnly: env.wifiOnly,
+      onWifi: env.onWifi,
+      credentialReady: env.credentialReady,
+      onlineBlocked: env.onlineBlocked,
+      accountId: accountId,
+      serverBaseUrl: "https://api.vescape.app"
+    )
+  }
+
+  private func appSettingJson(_ key: String) throws -> String? {
+    try queue.read { db in
+      try String.fetchOne(db, sql: "SELECT value_json FROM app_settings WHERE key = ?", arguments: [key])
+    }
   }
 
   private func setOnWifi(_ onWifi: Bool) {
@@ -322,8 +380,8 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertTrue(try store.readSyncRidesEnabled())
     XCTAssertEqual(enabled.pendingRows, 4)
     XCTAssertEqual(enabled.activity, .syncing)
-    let ridesPass = await coord.drainOnce()
-    XCTAssertEqual(ridesPass, .sent(rowCount: 4, morePending: false))
+    let ridesWakeAtMs = await coord.drainBurst()
+    XCTAssertEqual(ridesWakeAtMs, nowMs + SyncPolicy.idleIntervalMs)
     XCTAssertEqual(batchKeys(server.receivedBatches.last), ["privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"])
 
     try await queue.write { db in
@@ -915,6 +973,158 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coord.statusSnapshot().activity, .paused)
   }
 
+  func testBurstPushesFirstThenDrainsMultipageCorePullWithReplicaHeaderAndStampsLastSyncedAt() async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    let (coord, replicaId) = try boundCoordinator()
+    server.queuePull(
+      .core,
+      pullPage(.core, nextSeq: 5, hasMore: true, settings: [("units", "\"imperial\"")]),
+      pullPage(.core, nextSeq: 7, hasMore: false, settings: [("theme", "\"dark\""), ("syncWifiOnly", "true")])
+    )
+    coord.requestPull()
+    let recorder = SyncingRecorder()
+    let unsub = coord.addListener { recorder.append($0.syncing) }
+    defer { unsub() }
+
+    let wakeAtMs = await coord.drainBurst()
+
+    XCTAssertEqual(wakeAtMs, nowMs + SyncPolicy.idleIntervalMs)
+    XCTAssertEqual(server.calls, ["push", "pull:core", "pull:core"])
+    XCTAssertEqual(server.sendReplicaIds, [replicaId])
+    XCTAssertEqual(server.pullRequests.map(\.afterSeq), [0, 5])
+    XCTAssertTrue(server.pullRequests.allSatisfy { $0.replicaId == replicaId && $0.limit == MAX_SYNC_BATCH_ROWS })
+    XCTAssertEqual(try store.readPullCursor(.core), 7)
+    XCTAssertEqual(try store.pendingCount(), 0)
+    XCTAssertNil(try appSettingJson("syncWifiOnly"))
+    XCTAssertEqual(Set(pulled.flatMap(\.mutatedSettingKeys)), ["units", "theme"])
+    XCTAssertTrue(pulled.allSatisfy { $0.mutatedTables.contains(.appSettings) })
+
+    let snapshot = coord.statusSnapshot()
+    XCTAssertEqual(snapshot.downloadedRows, 2)
+    XCTAssertEqual(snapshot.lastSyncedAtMs, nowMs)
+    XCTAssertEqual(try store.readLastSyncedAtMs(), nowMs)
+    XCTAssertEqual(snapshot.activity, .upToDate)
+    XCTAssertFalse(snapshot.syncing)
+    let burst = Array(recorder.values.drop(while: { !$0 }))
+    XCTAssertGreaterThan(burst.count, 2)
+    XCTAssertTrue(burst.dropLast().allSatisfy { $0 })
+    XCTAssertEqual(burst.last, false)
+  }
+
+  func testRequestedPullShowsSyncingUntilCaughtUpAndIdleTimerPullsAgainWithNothingPending() async throws {
+    let (coord, _) = try boundCoordinator()
+    coord.requestPull()
+    let requested = await coord.refreshStatus()
+    XCTAssertEqual(requested.activity, .syncing)
+    let firstWake = await coord.drainBurst()
+    XCTAssertEqual(firstWake, nowMs + SyncPolicy.idleIntervalMs)
+    XCTAssertEqual(server.calls, ["pull:core"])
+    XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
+
+    let secondWake = await coord.drainBurst()
+    XCTAssertEqual(secondWake, nowMs + SyncPolicy.idleIntervalMs)
+    XCTAssertEqual(server.calls, ["pull:core"])
+
+    nowMs += SyncPolicy.idleIntervalMs
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.calls, ["pull:core", "pull:core"])
+
+    await coord.triggerManualSync()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.calls.filter { $0 == "pull:core" }.count, 3)
+    XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
+  }
+
+  func testRidesPullIsSkippedWhileRidingAndGatedByWifiOnlyWhileCoreStillPullsOnCellular() async throws {
+    try enableRidesSync()
+    try store.writeSyncWifiOnly(true, nowMs: 1_000)
+    setOnWifi(false)
+    let (coord, _) = try boundCoordinator()
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.calls, ["pull:core"])
+
+    setOnWifi(true)
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.calls, ["pull:core", "pull:core", "pull:rides"])
+
+    coord.setRidingSamples(true)
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.calls, ["pull:core", "pull:core", "pull:rides", "pull:core"])
+  }
+
+  func testPullFailuresReusePushClassificationAndNeverAdvanceTheCursor() async throws {
+    let (coord, _) = try boundCoordinator()
+    server.pullPages[.core] = [.transient("http 503")]
+    coord.requestPull()
+    let backoffWake = await coord.drainBurst()
+    XCTAssertEqual(backoffWake, nowMs + SyncPolicy.backoffStartMs)
+    XCTAssertEqual(try store.readPullCursor(.core), 0)
+    XCTAssertEqual(coord.statusSnapshot().activity, .syncing)
+
+    nowMs += SyncPolicy.backoffStartMs
+    server.queuePull(.core, pullPage(.core, nextSeq: 4, hasMore: true), pullPage(.core, nextSeq: 4, hasMore: true))
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.pullRequests.map(\.afterSeq), [0, 0, 4])
+    XCTAssertEqual(try store.readPullCursor(.core), 4)
+    XCTAssertEqual(coord.statusSnapshot().activity, .paused)
+    XCTAssertEqual(recordedFailures.last?.0, .protocol)
+    XCTAssertEqual(recordedFailures.last?.1, "pull:cursorMismatch")
+
+    await coord.triggerManualSync()
+    server.pullPages[.core] = [.unauthorized(finalAfterDeletion: false)]
+    _ = await coord.drainBurst()
+    XCTAssertEqual(coord.statusSnapshot().pauseReason, .authentication)
+    XCTAssertEqual(recordedFailures.last?.1, "pull:401")
+    XCTAssertEqual(try store.readPullCursor(.core), 4)
+  }
+
+  func testDatabaseReplacementDuringPullDropsThePageWithoutAdvancingTheCursor() async throws {
+    let (coord, _) = try boundCoordinator()
+    server.queuePull(.core, pullPage(.core, nextSeq: 9, hasMore: false, settings: [("units", "\"imperial\"")]))
+    let fence = self.fence!
+    server.onPull = { fence.fence {} }
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(try store.readPullCursor(.core), 0)
+    XCTAssertNil(try appSettingJson("units"))
+    XCTAssertTrue(pulled.isEmpty)
+    XCTAssertNil(coord.statusSnapshot().lastSyncedAtMs)
+  }
+
+  func testAccountResetClearsLastSyncedAtAndDownloadedRows() async throws {
+    let (coord, _) = try boundCoordinator()
+    server.queuePull(.core, pullPage(.core, nextSeq: 2, hasMore: false, settings: [("units", "\"imperial\"")]))
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(coord.statusSnapshot().downloadedRows, 1)
+    XCTAssertEqual(try store.readLastSyncedAtMs(), nowMs)
+
+    setAccount("acc-2")
+    _ = await coord.drainOnce()
+    let snapshot = coord.statusSnapshot()
+    XCTAssertEqual(snapshot.downloadedRows, 0)
+    XCTAssertNil(snapshot.lastSyncedAtMs)
+    XCTAssertNil(try store.readLastSyncedAtMs())
+    XCTAssertEqual(try store.readPullCursor(.core), 0)
+  }
+
+  func testPullFanOutMapsMutatedTablesToAppDataChangedScopesAndHistoryRefreshes() {
+    let tables: Set<SyncTable> = [
+      .appSettings, .boardSettings, .accessoryBrakeLight, .vescFaultCaptures, .boardConfigSchemas, .privacyZones, .telemetryMarkers,
+    ]
+    XCTAssertEqual(
+      SyncPullFanOut.scopes(tables),
+      [.settings, .boards, .accessories, .vescFaults, .boardConfigRevisions, .privacyZones]
+    )
+    XCTAssertTrue(SyncPullFanOut.historyChanged(tables))
+    XCTAssertFalse(SyncPullFanOut.historyChanged([.boards, .diagnosticEvents]))
+  }
+
   @discardableResult
   private func assertBinding(_ accountId: String, file: StaticString = #filePath, line: UInt = #line) throws -> String {
     let binding = try XCTUnwrap(try store.readBinding(), file: file, line: line)
@@ -954,4 +1164,14 @@ private final class SyncingRecorder: @unchecked Sendable {
     recorded.removeAll()
     lock.unlock()
   }
+}
+
+private func pullPage(_ tier: SyncTier, nextSeq: Int64, hasMore: Bool, settings: [(String, String)] = []) -> String {
+  var rows: [String: Any] = [:]
+  if !settings.isEmpty {
+    rows["appSettings"] = settings.map { ["key": $0.0, "valueJson": $0.1, "updatedAt": 5_000] as [String: Any] }
+  }
+  let page: [String: Any] = ["tier": tier.wire, "nextSeq": nextSeq, "hasMore": hasMore, "rows": rows]
+  let data = try! JSONSerialization.data(withJSONObject: page)
+  return String(data: data, encoding: .utf8)!
 }

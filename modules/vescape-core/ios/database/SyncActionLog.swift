@@ -67,6 +67,7 @@ enum SyncActionLog {
     "legalPolicy",
     "navigationPath",
     "selectedBoardId",
+    SyncSchema.lastSyncedAtKey,
     "syncRidesBannerDismissed",
     "syncRidesEnabled",
     "syncWifiOnly",

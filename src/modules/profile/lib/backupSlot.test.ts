@@ -17,7 +17,8 @@ const BASE: SyncStatusSnapshot = {
   pendingBytes: 0,
   uploadedRows: 0,
   totalRows: 0,
-  lastUploadAtMs: 1_700_000_000_000,
+  downloadedRows: 0,
+  lastSyncedAtMs: 1_700_000_000_000,
   wifiOnly: false,
   ridesSyncEnabled: true,
   syncing: false,
@@ -30,13 +31,13 @@ describe('backupSlotFromSyncStatus', () => {
   })
 
   test('returns idle with null timestamp while waiting for first snapshot', () => {
-    expect(backupSlotFromSyncStatus(true, null)).toEqual({ kind: 'idle', lastUploadAtMs: null })
+    expect(backupSlotFromSyncStatus(true, null)).toEqual({ kind: 'idle', lastSyncedAtMs: null })
   })
 
-  test('maps upToDate to idle with lastUploadAtMs', () => {
+  test('maps upToDate to idle with lastSyncedAtMs', () => {
     expect(backupSlotFromSyncStatus(true, BASE)).toEqual({
       kind: 'idle',
-      lastUploadAtMs: 1_700_000_000_000,
+      lastSyncedAtMs: 1_700_000_000_000,
     })
   })
 
@@ -104,7 +105,7 @@ describe('backupProgressFraction', () => {
     expect(backupProgressFraction({ kind: 'syncing', current: 20, total: 10 })).toBe(1)
     expect(backupProgressFraction({ kind: 'syncing', current: -1, total: 10 })).toBe(0)
     expect(backupProgressFraction({ kind: 'syncing', current: 0, total: 0 })).toBeNull()
-    expect(backupProgressFraction({ kind: 'idle', lastUploadAtMs: null })).toBeNull()
+    expect(backupProgressFraction({ kind: 'idle', lastSyncedAtMs: null })).toBeNull()
     expect(
       backupProgressFraction({ kind: 'waitingForWifi', pendingRows: 4, pendingBytes: 512 }),
     ).toBeNull()
@@ -137,6 +138,12 @@ describe('sync status copy', () => {
         totalRows: 5,
       }),
     ).toBe('Uploading 2 of 5 items.')
+    expect(syncStatusDetail(true, { ...BASE, activity: 'syncing' })).toBe(
+      'Checking your other devices for changes.',
+    )
+    expect(syncStatusDetail(true, { ...BASE, activity: 'syncing', downloadedRows: 1200 })).toBe(
+      'Downloaded 1.2k items from your other devices.',
+    )
     expect(syncStatusDetail(true, BASE)).toBe('Boards, settings, rides, and favorites are synced.')
     expect(syncStatusDetail(true, { ...BASE, ridesSyncEnabled: false })).toBe(
       'Boards and settings are synced.',

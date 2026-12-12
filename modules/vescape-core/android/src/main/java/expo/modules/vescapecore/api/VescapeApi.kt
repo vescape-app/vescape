@@ -62,6 +62,8 @@ class VescapeApi(
     path: String,
     body: String? = null,
     auth: AuthMode = AuthMode.Required,
+    query: Map<String, String> = emptyMap(),
+    headers: Map<String, String> = emptyMap(),
   ): ApiResponse? = withContext(Dispatchers.IO) {
     val token = try {
       token(auth) ?: return@withContext ApiResponse(401, "")
@@ -73,8 +75,8 @@ class VescapeApi(
     }
     val request = ApiRequest(
       method = method,
-      url = url(path, emptyMap()),
-      headers = headers(token.ifEmpty { null }, body != null),
+      url = url(path, query),
+      headers = headers(token.ifEmpty { null }, body != null) + headers,
       body = body,
     )
     val response = try {

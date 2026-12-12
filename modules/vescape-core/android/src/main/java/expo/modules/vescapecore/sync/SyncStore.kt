@@ -24,6 +24,7 @@ import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
 import expo.modules.vescapecore.database.SyncActionLog
+import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
@@ -90,6 +91,14 @@ internal class SyncStore(
   private val fence: DatabaseReplacementFence = DatabaseReplacementFence.process,
   private val tables: List<SyncTable> = SyncTable.entries,
 ) {
+  private val pullApplier = SyncPullApplier(databaseProvider, fence)
+
+  fun fenceTicket(): Long = fence.ticket()
+
+  @WorkerThread
+  suspend fun applyPull(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding, nowMs: Long): SyncPullResult =
+    pullApplier.apply(page, fenceTicket, binding, nowMs)
+
   @WorkerThread
   suspend fun readBinding(): SyncBinding? =
     databaseProvider().useReaderConnection { reader ->
@@ -113,7 +122,7 @@ internal class SyncStore(
         }
         val resetOccurred = existing != null
         if (resetOccurred) {
-          CLEAR_BINDING_SQL.forEach { execSQL(it) }
+          SyncSchema.RESTORE_RESET_SQL.forEach { execSQL(it) }
         }
         val replicaId = UUID.randomUUID().toString()
         usePrepared(
@@ -134,7 +143,7 @@ internal class SyncStore(
   suspend fun clearBindingAndCursors() {
     databaseProvider().useWriterConnection { writer ->
       writer.immediateTransaction {
-        CLEAR_BINDING_SQL.forEach { execSQL(it) }
+        SyncSchema.RESTORE_RESET_SQL.forEach { execSQL(it) }
       }
     }
   }
@@ -173,6 +182,38 @@ internal class SyncStore(
       }
     }
   }
+
+  @WorkerThread
+  suspend fun readLastSyncedAtMs(): Long? =
+    databaseProvider().useReaderConnection { reader ->
+      reader.usePrepared("SELECT value_json FROM app_settings WHERE key = ?") { stmt ->
+        stmt.bindText(1, SyncSchema.LAST_SYNCED_AT_KEY)
+        if (!stmt.step()) null else stmt.getText(0).trim().toLongOrNull()
+      }
+    }
+
+  @WorkerThread
+  suspend fun writeLastSyncedAtMs(atMs: Long) {
+    databaseProvider().useWriterConnection { writer ->
+      writer.immediateTransaction {
+        usePrepared("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)") { stmt ->
+          stmt.bindText(1, SyncSchema.LAST_SYNCED_AT_KEY)
+          stmt.bindText(2, atMs.toString())
+          stmt.bindLong(3, atMs)
+          stmt.step()
+        }
+      }
+    }
+  }
+
+  @WorkerThread
+  suspend fun readPullCursor(tier: SyncTier): Long =
+    databaseProvider().useReaderConnection { reader ->
+      reader.usePrepared("SELECT after_seq FROM sync_pull_cursors WHERE tier = ?") { stmt ->
+        stmt.bindText(1, tier.wire)
+        if (!stmt.step()) 0L else stmt.getLong(0)
+      }
+    }
 
   @WorkerThread
   suspend fun readCursor(table: SyncTable): Long =
@@ -916,11 +957,5 @@ internal class SyncStore(
     val LOCAL_APP_SETTINGS_FILTER_SQL =
       SyncActionLog.LOCAL_ONLY_APP_SETTING_PREFIXES.joinToString(" AND ") { "key NOT GLOB '$it*'" } +
         " AND key NOT IN (${SyncActionLog.LOCAL_ONLY_APP_SETTINGS.sorted().joinToString(", ") { "'$it'" }})"
-    val CLEAR_BINDING_SQL = listOf(
-      "DELETE FROM sync_binding",
-      "DELETE FROM sync_cursors",
-      "DELETE FROM sync_pull_cursors",
-      "DELETE FROM sync_actions",
-    )
   }
 }

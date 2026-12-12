@@ -43,6 +43,7 @@ const PHONE_LOCAL_SETTINGS = new Set([
   'syncWifiOnly',
   'syncRidesEnabled',
   'syncRidesBannerDismissed',
+  'syncLastSyncedAtMs',
 ])
 
 export function phoneLocalSettingLeaks(keys: readonly string[]): string[] {
@@ -98,6 +99,50 @@ export const syncTablePath = (table: string) =>
   table.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 
 export type SyncRow = Record<string, unknown>
+export type SyncBatch = Record<string, SyncRow[]>
+export type SyncTier = 'core' | 'rides'
+
+export interface SyncPullPage {
+  nextSeq: number
+  hasMore: boolean
+  rows: Record<string, SyncRow[] | undefined>
+}
+
+function readVarint(bytes: Uint8Array, offset: number): { value: bigint; next: number } {
+  let value = 0n
+  let shift = 0n
+  for (let index = offset; index < bytes.length; index++) {
+    value |= BigInt(bytes[index] & 0x7f) << shift
+    if ((bytes[index] & 0x80) === 0) return { value, next: index + 1 }
+    shift += 7n
+  }
+  throw new Error('Telemetry chunk header ends inside a varint')
+}
+
+function writeVarint(value: bigint): number[] {
+  const out: number[] = []
+  let rest = value
+  do {
+    const byte = Number(rest & 0x7fn)
+    rest >>= 7n
+    out.push(rest === 0n ? byte : byte | 0x80)
+  } while (rest !== 0n)
+  return out
+}
+
+export function shiftChunkPayload(payloadBase64: string, shiftMs: number): string {
+  const bytes = Buffer.from(payloadBase64, 'base64')
+  const count = readVarint(bytes, 1)
+  const base = readVarint(bytes, count.next)
+  const decoded = (base.value >> 1n) ^ -(base.value & 1n)
+  const shifted = decoded + BigInt(shiftMs)
+  const zigzag = shifted >= 0n ? shifted << 1n : (-shifted << 1n) - 1n
+  return Buffer.concat([
+    bytes.subarray(0, count.next),
+    Buffer.from(writeVarint(zigzag)),
+    bytes.subarray(base.next),
+  ]).toString('base64')
+}
 
 export class SyncServer {
   constructor(
@@ -116,6 +161,59 @@ export class SyncServer {
     })
     if (!response.ok) throw new Error(`GET ${path} as ${account.nick} answered ${response.status}`)
     return ((await response.json()) as Record<string, SyncRow[] | undefined>)[table] ?? []
+  }
+
+  private headers(account: E2eAccount, replicaId: string): Record<string, string> {
+    return {
+      Authorization: `Bearer ${account.token}`,
+      'Vescape-App-Version': this.appVersion,
+      'Vescape-Sync-Replica': replicaId,
+    }
+  }
+
+  async push(account: E2eAccount, replicaId: string, batch: SyncBatch): Promise<void> {
+    const response = await fetch(`${this.baseUrl}/api/sync`, {
+      method: 'POST',
+      headers: { ...this.headers(account, replicaId), 'Content-Type': 'application/json' },
+      body: JSON.stringify(batch),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!response.ok)
+      throw new Error(
+        `POST /api/sync as replica ${replicaId} answered ${response.status}: ${await response.text()}`,
+      )
+  }
+
+  async pull(
+    account: E2eAccount,
+    replicaId: string,
+    tier: SyncTier,
+    afterSeq: number,
+  ): Promise<SyncPullPage> {
+    const query = new URLSearchParams({ tier, afterSeq: String(afterSeq), limit: '500' })
+    const response = await fetch(`${this.baseUrl}/api/sync/pull?${query}`, {
+      headers: this.headers(account, replicaId),
+      signal: AbortSignal.timeout(10_000),
+    })
+    if (!response.ok) throw new Error(`GET /api/sync/pull ${tier} answered ${response.status}`)
+    return (await response.json()) as SyncPullPage
+  }
+
+  async pullAll(
+    account: E2eAccount,
+    replicaId: string,
+    tier: SyncTier,
+    afterSeq: number,
+  ): Promise<{ nextSeq: number; rows: Record<string, SyncRow[]> }> {
+    const rows: Record<string, SyncRow[]> = {}
+    let cursor = afterSeq
+    for (;;) {
+      const page = await this.pull(account, replicaId, tier, cursor)
+      for (const [table, list] of Object.entries(page.rows))
+        (rows[table] ??= []).push(...(list ?? []))
+      cursor = page.nextSeq
+      if (!page.hasMore) return { nextSeq: cursor, rows }
+    }
   }
 
   async counts(account: E2eAccount, tables: readonly string[]): Promise<Record<string, number>> {

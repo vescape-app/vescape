@@ -5,7 +5,7 @@ import { fmtCompactCount, formatBytes } from '@/helpers/format'
 export type BackupSlot =
   | { kind: 'unavailable' }
   | { kind: 'signedOut' }
-  | { kind: 'idle'; lastUploadAtMs: number | null }
+  | { kind: 'idle'; lastSyncedAtMs: number | null }
   | { kind: 'syncing'; current: number; total: number }
   | { kind: 'waitingForWifi'; pendingRows: number; pendingBytes: number }
   | { kind: 'offline'; pendingRows: number; pendingBytes: number }
@@ -16,12 +16,12 @@ export function backupSlotFromSyncStatus(
   status: SyncStatusSnapshot | null,
 ): BackupSlot {
   if (!signedIn) return { kind: 'signedOut' }
-  if (!status) return { kind: 'idle', lastUploadAtMs: null }
+  if (!status) return { kind: 'idle', lastSyncedAtMs: null }
   switch (status.activity) {
     case 'signedOut':
       return { kind: 'signedOut' }
     case 'upToDate':
-      return { kind: 'idle', lastUploadAtMs: status.lastUploadAtMs }
+      return { kind: 'idle', lastSyncedAtMs: status.lastSyncedAtMs }
     case 'syncing': {
       const total = status.totalRows > 0 ? status.totalRows : status.pendingRows
       return { kind: 'syncing', current: status.uploadedRows, total }
@@ -103,7 +103,9 @@ export function syncStatusDetail(signedIn: boolean, status: SyncStatusSnapshot |
       if (total > 0) {
         return `Uploading ${fmtCompactCount(status.uploadedRows)} of ${fmtCompactCount(total)} items.`
       }
-      return 'Uploading pending changes.'
+      return status.downloadedRows > 0
+        ? `Downloaded ${fmtCompactCount(status.downloadedRows)} items from your other devices.`
+        : 'Checking your other devices for changes.'
     }
     case 'waitingForWifi':
       return `${syncPendingSummaryText(status.pendingRows, status.pendingBytes)} waiting for Wi-Fi.`

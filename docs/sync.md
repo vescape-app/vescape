@@ -1,9 +1,10 @@
 # Cloud Sync
 
-Native-owned, offline-first upload of durable app data from local SQLite to the Vescape server.
-Local riding, recording, history, and tuning never require sign-in or network access; when a
-**Vescape Account** has a provisioned **Device Token**, native sync incrementally uploads local
-changes in the background while the app or ride service is alive. Sync doubles as an automatic
+Native-owned, offline-first, bidirectional sync of durable app data between local SQLite and the
+Vescape server. Local riding, recording, history, and tuning never require sign-in or network
+access; when a **Vescape Account** has a provisioned **Device Token**, native sync incrementally
+uploads local changes and pulls changes other phones made, in the background while the app or ride
+service is alive. Sync doubles as an automatic
 off-phone backup; the local `.zip` export in **Settings → Database** is the separate, manual
 Backup.
 
@@ -50,7 +51,10 @@ Native owns the full sync pipeline on both platforms (`@parity` paired under
   sync preferences, and publishes `SyncStatusSnapshot` to listeners.
 - **`SyncEngine`** — pure pass state machine. Reads pending rows via `SyncSource`, packs a
   byte-budgeted **Sync Batch** (`SyncBatchBuilder`), posts to `POST /api/sync`, classifies HTTP
-  outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance.
+  outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance. Its pull pass
+  fetches one `GET /api/sync/pull` page, validates it, and hands it to `SyncPullApplier`.
+- **`SyncPullFanOut`** — turns a pull's `mutatedTables` into native reloads and `AppDataChanged`
+  events; see [Pull Loop](#pull-loop).
 - **`SyncStore`** — SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
   `sync_cursors`, `sync_actions`, pending counts/byte estimates, and dependency-ordered row reads.
 - **`SyncPullApplier`** — writes one decoded **Sync Pull** page (`SyncPullPage`, contract in
@@ -102,6 +106,35 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `MaintenanceRunner.invalidateRideSummaries` so those minutes are rebuilt from the chunks; see
   [History § Maintenance Jobs](history.md#maintenance-jobs).
 
+## Pull Loop
+
+Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` header, on both
+`POST /api/sync` and `GET /api/sync/pull`, so the server never hands a phone its own writes back.
+
+- **Drain order**: one drain pushes until nothing is pending, then pulls the core tier page by page
+  until `hasMore` is `false`, then the rides tier. Rides are pulled only while `syncRidesEnabled` is
+  on, Wi-Fi is available when `syncWifiOnly` is on, and no ride is being recorded.
+- **When a pull is due**: credential provisioned, app foreground, network reconnect,
+  `setSyncRidesEnabled(true)` and `setSyncWifiOnly(false)` (when rides become pullable),
+  `triggerSync()`, and the 5-minute idle timer. Requested pulls count as behind for status; the
+  idle-timer pull does not.
+- **Failures** reuse the push classification in `SyncPolicy`: transient failures back off, `401`
+  pauses for `authentication`, and a malformed page or a `nextSeq` behind the cursor pauses for
+  `protocol`. A page that hits a replaced database or a changed binding writes nothing, leaves the
+  cursors where they were, and ends the drain.
+- **Fan-out** (`SyncPullFanOut`) runs after each applied page:
+  - `app_settings` reloads telemetry, watch, and alert settings and the reroute distance, and calls
+    `MaintenanceRunner.onSettingChanged` for each pulled key.
+  - Boards, Board settings and alerts reload alert rules and the active Board's data.
+  - `privacy_zones` reloads the recorder's Privacy Zones.
+  - `telemetry_chunks` calls `MaintenanceRunner.invalidateRideSummaries`.
+  - History tables (chunks, track points, minute buckets, markers, Favorites) call
+    `notifyHistoryChanged`.
+  - Each touched scope emits `AppDataChanged` (`settings`, `boards`, `alerts`, `tuneProfiles`,
+    `privacyZones`, `accessories`, `boardWarnings`, `vescFaults`, `boardConfigRevisions`), which
+    `src/bootstrap/appDataSync.ts` maps to store reloads. Native accessory managers keep their
+    in-memory state; only the JS list reloads.
+
 ## Pull Applier
 
 `SyncPullApplier.apply(page, fenceTicket, binding, nowMs)` applies one page in a single write
@@ -146,6 +179,8 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 - `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider dismisses the
   Settings Drawer's "Sync your rides & favorites?" banner, which shows while signed in with rides
   off.
+- `syncLastSyncedAtMs` (epoch ms) — when this phone last finished a full drain (push drained and
+  every allowed tier pulled). Cleared on Account switch and local restore.
 
 ## Native ↔ JS Bridge Contract
 
@@ -153,16 +188,20 @@ Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModul
 `VescapeCoreModule.swift`):
 
 - `getSyncStatus(): Promise<SyncStatusSnapshot>` — refreshes and returns current snapshot.
-- `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, and wakes the loop.
+- `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, requests a pull, and
+  wakes the loop.
 - `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncWifiOnly`,
   refreshes status, notifies listeners, and wakes the loop.
 - `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
   `syncRidesEnabled`, refreshes status, notifies listeners, and wakes the loop.
 - `onSyncStatusChange` — emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
-  `pendingBytes`, `uploadedRows`, `totalRows`, `lastUploadAtMs`, `wifiOnly`, `ridesSyncEnabled`,
-  `syncing`). `syncing` stays `true` for a whole drain, across its intermediate batches and
-  shrink retries, and turns `false` only when the drain stops (all uploaded, waiting, paused,
-  failed, or stopped).
+  `pendingBytes`, `uploadedRows`, `totalRows`, `downloadedRows`, `lastSyncedAtMs`, `wifiOnly`,
+  `ridesSyncEnabled`, `syncing`). `downloadedRows` counts rows pulled this session;
+  `lastSyncedAtMs` reads `syncLastSyncedAtMs`. `syncing` stays `true` for a whole drain, push and
+  pull alike, across its intermediate batches, pages and shrink retries, and turns `false` only
+  when the drain stops (all synced, waiting, paused, failed, or stopped).
 
 `SyncActivity` values: `signedOut`, `upToDate`, `syncing`, `waitingForWifi`, `offline`, `paused`.
+`upToDate` and `waitingForWifi` require both the push drained and no requested pull outstanding;
+until then activity stays `syncing`.
 `SyncPauseReason` values: `authentication`, `protocol`, `rowTooLarge`.

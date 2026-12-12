@@ -28,28 +28,34 @@ data class SyncPendingSnapshot(
 /**
  * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncSource`
  */
-interface SyncSource {
+internal interface SyncSource {
   fun generation(): Long
+  fun fenceTicket(): Long
+  suspend fun binding(): SyncBinding?
   suspend fun pendingCount(tiers: Set<SyncTier>): Int
   suspend fun pending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot
   suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean
+  suspend fun pullCursor(tier: SyncTier): Long
+  suspend fun applyPull(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding): SyncPullResult
   suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String)
 }
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncTransport`
  */
-fun interface SyncTransport {
-  suspend fun send(body: String): SyncResponse
+interface SyncTransport {
+  suspend fun send(body: String, replicaId: String?): SyncResponse
+  suspend fun pull(tier: SyncTier, afterSeq: Long, limit: Int, replicaId: String?): SyncResponse
 }
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncPass`
  */
-sealed interface SyncPass {
+internal sealed interface SyncPass {
   data object Idle : SyncPass
   data object Retry : SyncPass
   data class Sent(val rowCount: Int, val morePending: Boolean) : SyncPass
+  data class Pulled(val result: SyncPullResult, val hasMore: Boolean) : SyncPass
   data class Waiting(val atMs: Long) : SyncPass
   data class Paused(val reason: SyncPauseReason) : SyncPass
 }
@@ -57,7 +63,7 @@ sealed interface SyncPass {
 /**
  * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncEngine`
  */
-class SyncEngine(
+internal class SyncEngine(
   private val source: SyncSource,
   private val transport: SyncTransport,
   private val environment: () -> SyncEnvironment,
@@ -113,9 +119,45 @@ class SyncEngine(
     }
   }
 
+  suspend fun pull(tier: SyncTier): SyncPass {
+    val generation = source.generation()
+    val binding: SyncBinding
+    val afterSeq: Long
+    try {
+      binding = source.binding() ?: return SyncPass.Idle
+      afterSeq = source.pullCursor(tier)
+      // intentional-suppression: DB read failure backs off instead of aborting the drain loop
+    } catch (_: Exception) {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
+    }
+    val fenceTicket = source.fenceTicket()
+    val response = transport.pull(tier, afterSeq, MAX_SYNC_BATCH_ROWS, binding.replicaId.ifEmpty { null })
+    if (source.generation() != generation) return SyncPass.Idle
+    if (response !is SyncResponse.Accepted) return fail(response, "pull:")
+
+    val page = SyncPullPage.parse(response.body) ?: return pauseWith(SyncPauseReason.PROTOCOL, "pull:invalidPage")
+    if (page.tier != tier || page.nextSeq < afterSeq || (page.hasMore && page.nextSeq == afterSeq)) {
+      return pauseWith(SyncPauseReason.PROTOCOL, "pull:cursorMismatch")
+    }
+    val result = try {
+      source.applyPull(page, fenceTicket, binding)
+      // intentional-suppression: DB write failure backs off and retries the same page from the unchanged cursor
+    } catch (_: Exception) {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
+    }
+    if (!result.applied) return SyncPass.Idle
+    backoffMs = 0L
+    retryAtMs = 0L
+    return SyncPass.Pulled(result, page.hasMore)
+  }
+
   private suspend fun send(tiers: Set<SyncTier>): SyncPass {
     val generation = source.generation()
+    val replicaId: String?
     val snapshot = try {
+      replicaId = source.binding()?.replicaId?.ifEmpty { null }
       source.pending(MAX_SYNC_BATCH_ROWS, tiers)
     } catch (e: SyncProtocolException) {
       return pauseWith(SyncPauseReason.PROTOCOL, "${e.table.wire}.${e.field}")
@@ -139,7 +181,7 @@ class SyncEngine(
       }
       is SyncBatchBuild.RowTooLarge ->
         pauseWith(SyncPauseReason.ROW_TOO_LARGE, "${built.table.wire}@${built.cursor}")
-      is SyncBatchBuild.Ready -> deliver(built, generation, snapshot)
+      is SyncBatchBuild.Ready -> deliver(built, generation, snapshot, replicaId)
     }
   }
 
@@ -147,25 +189,31 @@ class SyncEngine(
     batch: SyncBatchBuild.Ready,
     generation: Long,
     snapshot: SyncPendingSnapshot,
+    replicaId: String?,
   ): SyncPass {
-    val response = transport.send(batch.body)
+    val response = transport.send(batch.body, replicaId)
     if (source.generation() != generation) return SyncPass.Idle
 
     return when (response) {
       is SyncResponse.Accepted -> accept(batch, response.body, snapshot)
-      is SyncResponse.Unauthorized -> {
-        pause = SyncPauseReason.AUTHENTICATION
-        if (!response.finalAfterDeletion) {
-          source.recordPermanentFailure(SyncPauseReason.AUTHENTICATION, "401")
-        }
-        SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
-      }
-      is SyncResponse.Invalid ->
-        pauseWith(SyncPauseReason.PROTOCOL, "${response.status}:${response.error}")
       SyncResponse.TooLarge -> shrink(batch)
-      is SyncResponse.RateLimited -> backOff(maxOf(response.retryAfterMs, 0L))
-      is SyncResponse.Transient -> backOff(SyncPolicy.nextBackoffMs(backoffMs).also { backoffMs = it })
+      else -> fail(response, "")
     }
+  }
+
+  private suspend fun fail(response: SyncResponse, detailPrefix: String): SyncPass = when (response) {
+    is SyncResponse.Unauthorized -> {
+      pause = SyncPauseReason.AUTHENTICATION
+      if (!response.finalAfterDeletion) {
+        source.recordPermanentFailure(SyncPauseReason.AUTHENTICATION, "${detailPrefix}401")
+      }
+      SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
+    }
+    is SyncResponse.Invalid -> pauseWith(SyncPauseReason.PROTOCOL, "$detailPrefix${response.status}:${response.error}")
+    is SyncResponse.RateLimited -> backOff(maxOf(response.retryAfterMs, 0L))
+    is SyncResponse.Transient -> backOff(SyncPolicy.nextBackoffMs(backoffMs).also { backoffMs = it })
+    SyncResponse.TooLarge -> pauseWith(SyncPauseReason.PROTOCOL, "${detailPrefix}413")
+    is SyncResponse.Accepted -> pauseWith(SyncPauseReason.PROTOCOL, "${detailPrefix}unexpectedAccepted")
   }
 
   private suspend fun accept(

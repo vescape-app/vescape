@@ -46,16 +46,11 @@ final class SyncStore {
   private static let localAppSettingsFilterSql =
     SyncActionLog.localOnlyAppSettingPrefixes.map { "key NOT GLOB '\($0)*'" }.joined(separator: " AND ") +
     " AND key NOT IN (\(SyncActionLog.localOnlyAppSettings.sorted().map { "'\($0)'" }.joined(separator: ", ")))"
-  private static let clearBindingSql = [
-    "DELETE FROM sync_binding",
-    "DELETE FROM sync_cursors",
-    "DELETE FROM sync_pull_cursors",
-    "DELETE FROM sync_actions",
-  ]
 
   private let databaseProvider: () throws -> any DatabaseWriter
   private let fence: DatabaseReplacementFence
   private let tables: [SyncTable]
+  private let pullApplier: SyncPullApplier
 
   init(
     databaseProvider: @escaping () throws -> any DatabaseWriter = { try VescapeDatabase.requirePool() },
@@ -65,6 +60,13 @@ final class SyncStore {
     self.databaseProvider = databaseProvider
     self.fence = fence
     self.tables = tables
+    self.pullApplier = SyncPullApplier(databaseProvider: databaseProvider, fence: fence)
+  }
+
+  func fenceTicket() -> Int64 { fence.ticket() }
+
+  func applyPull(_ page: SyncPullPage, fenceTicket: Int64, binding: SyncBinding, nowMs: Int64) throws -> SyncPullResult {
+    try pullApplier.apply(page, fenceTicket: fenceTicket, binding: binding, nowMs: nowMs)
   }
 
   func readBinding() throws -> SyncBinding? {
@@ -89,7 +91,7 @@ final class SyncStore {
       }
       let resetOccurred = existing != nil
       if resetOccurred {
-        for sql in Self.clearBindingSql { try db.execute(sql: sql) }
+        for sql in SyncSchema.restoreResetSql { try db.execute(sql: sql) }
       }
       let replicaId = UUID().uuidString.lowercased()
       try db.execute(
@@ -105,7 +107,7 @@ final class SyncStore {
 
   func clearBindingAndCursors() throws {
     try databaseProvider().write { db in
-      for sql in Self.clearBindingSql { try db.execute(sql: sql) }
+      for sql in SyncSchema.restoreResetSql { try db.execute(sql: sql) }
     }
   }
 
@@ -142,6 +144,31 @@ final class SyncStore {
         sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
         arguments: [key, enabled ? "true" : "false", nowMs]
       )
+    }
+  }
+
+  func readLastSyncedAtMs() throws -> Int64? {
+    try databaseProvider().read { db in
+      try String.fetchOne(
+        db,
+        sql: "SELECT value_json FROM app_settings WHERE key = ?",
+        arguments: [SyncSchema.lastSyncedAtKey]
+      ).flatMap { Int64($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+  }
+
+  func writeLastSyncedAtMs(_ atMs: Int64) throws {
+    try databaseProvider().write { db in
+      try db.execute(
+        sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+        arguments: [SyncSchema.lastSyncedAtKey, String(atMs), atMs]
+      )
+    }
+  }
+
+  func readPullCursor(_ tier: SyncTier) throws -> Int64 {
+    try databaseProvider().read { db in
+      try Int64.fetchOne(db, sql: "SELECT after_seq FROM sync_pull_cursors WHERE tier = ?", arguments: [tier.wire]) ?? 0
     }
   }
 

@@ -63,7 +63,9 @@ final class VescapeApi {
     _ method: HttpMethod,
     path: String,
     body: String? = nil,
-    auth: AuthMode = .required
+    auth: AuthMode = .required,
+    query: [String: String] = [:],
+    headers extraHeaders: [String: String] = [:]
   ) async -> ApiResponse? {
     let token: String
     do {
@@ -76,8 +78,9 @@ final class VescapeApi {
     }
     let request = ApiRequest(
       method: method,
-      url: url(path: path, query: [:]),
-      headers: headers(token: token.isEmpty ? nil : token, hasBody: body != nil),
+      url: url(path: path, query: query),
+      headers: headers(token: token.isEmpty ? nil : token, hasBody: body != nil)
+        .merging(extraHeaders) { _, extra in extra },
       body: body
     )
     let response: ApiResponse

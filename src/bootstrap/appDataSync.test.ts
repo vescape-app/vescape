@@ -174,3 +174,32 @@ test('tuneProfiles scope reloads the active Board profiles and keeps unsaved edi
     useTuneProfileStore.setState(previous, true)
   }
 })
+
+test('pulled privacy zones, accessories and config revisions reload their stores', async () => {
+  const { usePrivacyZoneStore } = await import('@/modules/history/store/privacyZoneStore')
+  const { useAccessoryStore } = await import('@/modules/accessories/store/accessoryStore')
+  const { useBoardConfigRevisionsStore } =
+    await import('@/modules/board/store/boardConfigRevisionsStore')
+  const { startAppDataSync } = await import('@/bootstrap/appDataSync')
+  const previousZones = usePrivacyZoneStore.getState()
+  const previousAccessories = useAccessoryStore.getState()
+  const zonesLoad = mock(async () => {})
+  const accessoriesSync = mock(() => {})
+  usePrivacyZoneStore.setState({ load: zonesLoad })
+  useAccessoryStore.setState({ sync: accessoriesSync })
+  const generation = useBoardConfigRevisionsStore.getState().generation
+  const stop = startAppDataSync()
+  try {
+    capturedCb?.({ scope: 'privacyZones' })
+    capturedCb?.({ scope: 'accessories' })
+    capturedCb?.({ scope: 'boardConfigRevisions' })
+    expect(zonesLoad).toHaveBeenCalledTimes(1)
+    expect(accessoriesSync).toHaveBeenCalledTimes(1)
+    expect(useBoardConfigRevisionsStore.getState().generation).toBe(generation + 1)
+    expect(boardLoad).not.toHaveBeenCalled()
+  } finally {
+    stop()
+    usePrivacyZoneStore.setState(previousZones, true)
+    useAccessoryStore.setState(previousAccessories, true)
+  }
+})

@@ -10,7 +10,8 @@ struct SyncStatusSnapshot: Equatable, Sendable {
   let pendingBytes: Int64
   let uploadedRows: Int
   let totalRows: Int
-  let lastUploadAtMs: Int64?
+  let downloadedRows: Int
+  let lastSyncedAtMs: Int64?
   let wifiOnly: Bool
   let ridesSyncEnabled: Bool
   let syncing: Bool
@@ -23,7 +24,8 @@ struct SyncStatusSnapshot: Equatable, Sendable {
       "pendingBytes": pendingBytes,
       "uploadedRows": uploadedRows,
       "totalRows": totalRows,
-      "lastUploadAtMs": lastUploadAtMs,
+      "downloadedRows": downloadedRows,
+      "lastSyncedAtMs": lastSyncedAtMs,
       "wifiOnly": wifiOnly,
       "ridesSyncEnabled": ridesSyncEnabled,
       "syncing": syncing,
@@ -97,15 +99,66 @@ final class SyncNetworkState: @unchecked Sendable {
   }
 }
 
-private struct ClosureSyncTransport: SyncTransport {
-  let handler: @Sendable (String) async -> SyncResponse
-  func send(_ body: String) async -> SyncResponse { await handler(body) }
+private struct ForwardingSyncTransport: SyncTransport {
+  let provider: @Sendable () -> SyncTransport?
+
+  func send(_ body: String, replicaId: String?) async -> SyncResponse {
+    guard let transport = provider() else { return .transient("released") }
+    return await transport.send(body, replicaId: replicaId)
+  }
+
+  func pull(tier: SyncTier, afterSeq: Int64, limit: Int, replicaId: String?) async -> SyncResponse {
+    guard let transport = provider() else { return .transient("released") }
+    return await transport.pull(tier: tier, afterSeq: afterSeq, limit: limit, replicaId: replicaId)
+  }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncHttpTransport`
+private struct SyncHttpTransport: SyncTransport {
+  let accountDeleting: @Sendable () -> Bool
+
+  func send(_ body: String, replicaId: String?) async -> SyncResponse {
+    await exchange(.post, path: SyncCoordinator.syncPath, query: [:], body: body, replicaId: replicaId)
+  }
+
+  func pull(tier: SyncTier, afterSeq: Int64, limit: Int, replicaId: String?) async -> SyncResponse {
+    await exchange(
+      .get,
+      path: SyncCoordinator.syncPullPath,
+      query: ["tier": tier.wire, "afterSeq": String(afterSeq), "limit": String(limit)],
+      body: nil,
+      replicaId: replicaId
+    )
+  }
+
+  private func exchange(
+    _ method: HttpMethod,
+    path: String,
+    query: [String: String],
+    body: String?,
+    replicaId: String?
+  ) async -> SyncResponse {
+    let api = VescapeApi.forOrigin(AppStatusCoordinator.serverBaseUrl)
+    let headers = replicaId.map { [SyncCoordinator.syncReplicaHeader: $0] } ?? [:]
+    guard let response = await api.exchange(method, path: path, body: body, query: query, headers: headers) else {
+      return .transient("network")
+    }
+    return SyncPolicy.classifyHttp(
+      status: response.status,
+      body: response.body,
+      headers: response.headers,
+      accountDeleting: accountDeleting()
+    )
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncCoordinator`
 final class SyncCoordinator: @unchecked Sendable {
   static let syncPath = "/api/sync"
+  static let syncPullPath = "/api/sync/pull"
+  static let syncReplicaHeader = "Vescape-Sync-Replica"
   private static let maxDrainSteps = 50
+  private static let pullOrder: [SyncTier] = [.core, .rides]
 
   static let shared: SyncCoordinator = makeShared()
 
@@ -116,6 +169,7 @@ final class SyncCoordinator: @unchecked Sendable {
   private let storageFailed: () -> Bool
   private let recordFailure: (SyncPauseReason, String) -> Void
   private let networkState: SyncNetworkState?
+  private let onPulled: (SyncPullResult) async -> Void
 
   private let passLock = SyncPassLock()
   private let stateLock = NSLock()
@@ -126,12 +180,16 @@ final class SyncCoordinator: @unchecked Sendable {
   private var loopTask: Task<Void, Never>?
   private var kickContinuation: CheckedContinuation<Void, Never>?
   private var pendingKick = false
-  private var lastUploadAtMs: Int64?
+  private var pullRequested = false
+  private var nextPullAtMs: Int64 = 0
+  private var lastSyncedAtMs: Int64?
+  private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason?
   private var mirroredRetryAtMs: Int64 = 0
   private var activeSyncing = false
   private var sessionUploadedRows = 0
   private var sessionTotalRows = 0
+  private var sessionDownloadedRows = 0
   private var latestPending = SyncTierPending.empty
   private var cachedEnv = SyncEnvironment(
     ridingSamples: false,
@@ -148,7 +206,8 @@ final class SyncCoordinator: @unchecked Sendable {
     pendingBytes: 0,
     uploadedRows: 0,
     totalRows: 0,
-    lastUploadAtMs: nil,
+    downloadedRows: 0,
+    lastSyncedAtMs: nil,
     wifiOnly: false,
     ridesSyncEnabled: false,
     syncing: false
@@ -169,6 +228,12 @@ final class SyncCoordinator: @unchecked Sendable {
     func commit(fenceTicket: Int64, tiers: Set<SyncTier>, advances: [SyncTable: Int64]) async throws -> Bool {
       try owner.store.commitAdvances(fenceTicket: fenceTicket, tiers: tiers, advances: advances)
     }
+    func fenceTicket() -> Int64 { owner.store.fenceTicket() }
+    func binding() async throws -> SyncBinding? { try owner.store.readBinding() }
+    func pullCursor(tier: SyncTier) async throws -> Int64 { try owner.store.readPullCursor(tier) }
+    func applyPull(_ page: SyncPullPage, fenceTicket: Int64, binding: SyncBinding) async throws -> SyncPullResult {
+      try owner.store.applyPull(page, fenceTicket: fenceTicket, binding: binding, nowMs: owner.clock())
+    }
     func recordPermanentFailure(reason: SyncPauseReason, detail: String) async {
       owner.recordUniqueFailure(reason: reason, detail: detail)
     }
@@ -181,7 +246,8 @@ final class SyncCoordinator: @unchecked Sendable {
     clock: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
     storageFailed: @escaping () -> Bool = { RecordingStorageFailure.value() != nil },
     recordFailure: @escaping (SyncPauseReason, String) -> Void = { _, _ in },
-    networkState: SyncNetworkState? = nil
+    networkState: SyncNetworkState? = nil,
+    onPulled: @escaping (SyncPullResult) async -> Void = { _ in }
   ) {
     self.store = store
     self.transportProvider = transportProvider
@@ -190,12 +256,10 @@ final class SyncCoordinator: @unchecked Sendable {
     self.storageFailed = storageFailed
     self.recordFailure = recordFailure
     self.networkState = networkState
+    self.onPulled = onPulled
     self.engine = SyncEngine(
       source: SourceAdapter(self),
-      transport: ClosureSyncTransport { [weak self] body in
-        guard let self else { return .transient("released") }
-        return await self.transportProvider().send(body)
-      },
+      transport: ForwardingSyncTransport { [weak self] in self?.transportProvider() },
       environment: { [weak self] in
         guard let self else {
           return SyncEnvironment(
@@ -237,12 +301,12 @@ final class SyncCoordinator: @unchecked Sendable {
   func start() {
     stateLock.lock()
     if loopTask != nil { stateLock.unlock(); return }
-    networkState?.start { [weak self] in self?.kick() }
+    networkState?.start { [weak self] in self?.requestPull() }
     loopTask = Task.detached(priority: .utility) { [weak self] in
       await self?.runLoop()
     }
     stateLock.unlock()
-    kick()
+    requestPull()
   }
 
   func stop() {
@@ -270,6 +334,11 @@ final class SyncCoordinator: @unchecked Sendable {
       pendingKick = true
       stateLock.unlock()
     }
+  }
+
+  func requestPull() {
+    setPullRequested(true)
+    kick()
   }
 
   func notifyDataChanged() {
@@ -300,12 +369,13 @@ final class SyncCoordinator: @unchecked Sendable {
       }
       syncMirroredEngineState()
     }
-    kick()
+    requestPull()
   }
 
   @discardableResult
   func setWifiOnly(_ enabled: Bool) async throws -> SyncStatusSnapshot {
     try store.writeSyncWifiOnly(enabled, nowMs: clock())
+    if !enabled { await requestRidesPull() }
     let snapshot = await refreshStatus()
     kick()
     return snapshot
@@ -314,6 +384,7 @@ final class SyncCoordinator: @unchecked Sendable {
   @discardableResult
   func setRidesSyncEnabled(_ enabled: Bool) async throws -> SyncStatusSnapshot {
     try store.writeSyncRidesEnabled(enabled, nowMs: clock())
+    if enabled { await requestRidesPull() }
     let snapshot = await refreshStatus()
     kick()
     return snapshot
@@ -324,22 +395,30 @@ final class SyncCoordinator: @unchecked Sendable {
     await drainStep(continuing: false)
   }
 
+  private func requestRidesPull() async {
+    if SyncPolicy.pullTiers(await resolveEnvironment()).contains(.rides) { setPullRequested(true) }
+  }
+
   func drainBurst() async -> Int64 {
+    let wakeAtMs = await drainPushThenPull()
+    endSyncing()
+    return wakeAtMs
+  }
+
+  private func drainPushThenPull() async -> Int64 {
     var steps = 0
     while steps < Self.maxDrainSteps && !Task.isCancelled {
       steps += 1
-      switch await drainStep(continuing: true) {
+      let pullFollows = pullDue()
+      switch await drainStep(continuing: true, pullFollows: pullFollows) {
       case .sent(_, let morePending):
-        if !morePending { return clock() + idleWakeIntervalMs() }
-      case .retry:
+        if !morePending { return await afterPush(clock() + idleWakeIntervalMs(), pullFollows: pullFollows) }
+      case .retry, .pulled:
         continue
       case .waiting(let atMs):
-        return atMs
+        return pushDrained() ? await afterPush(atMs, pullFollows: pullFollows) : atMs
       case .idle:
-        if (currentEnv().ridingSamples || isRidingSamples()) && !storageFailed() && !isAccountDeleting() {
-          return clock() + SyncPolicy.rideIntervalMs
-        }
-        return Int64.max
+        return await afterPush(idleWakeAtMs(), pullFollows: pullFollows)
       case .paused:
         return Int64.max
       }
@@ -347,7 +426,165 @@ final class SyncCoordinator: @unchecked Sendable {
     return clock()
   }
 
-  private func drainStep(continuing: Bool) async -> SyncPass {
+  private func pullDue() -> Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return pullRequested || clock() >= nextPullAtMs
+  }
+
+  private func pushDrained() -> Bool {
+    stateLock.lock()
+    let pending = latestPending
+    let env = cachedEnv
+    stateLock.unlock()
+    return pending.summary(SyncPolicy.uploadTiers(env)).pendingRows <= 0
+  }
+
+  private func idleWakeAtMs() -> Int64 {
+    if (currentEnv().ridingSamples || isRidingSamples()) && !storageFailed() && !isAccountDeleting() {
+      return clock() + SyncPolicy.rideIntervalMs
+    }
+    return Int64.max
+  }
+
+  private func afterPush(_ pushWakeAtMs: Int64, pullFollows: Bool) async -> Int64 {
+    let pullWakeAtMs: Int64
+    if storageFailed() || isAccountDeleting() || !currentEnv().credentialReady {
+      pullWakeAtMs = Int64.max
+    } else if pullFollows {
+      pullWakeAtMs = await drainPull()
+    } else {
+      pullWakeAtMs = scheduledPullAtMs()
+    }
+    return min(pushWakeAtMs, pullWakeAtMs)
+  }
+
+  private func drainPull() async -> Int64 {
+    let generation = currentGeneration()
+    let bound: Bool
+    do {
+      bound = try store.readBinding() != nil
+    } catch {
+      return clock() + SyncPolicy.backoffStartMs
+    }
+    if !bound {
+      setPullRequested(false)
+      return scheduleNextPull()
+    }
+    var pages = 0
+    for tier in Self.pullOrder {
+      tierLoop: while true {
+        pages += 1
+        if pages > Self.maxDrainSteps || Task.isCancelled { return clock() }
+        switch await pullStep(tier) {
+        case nil:
+          break tierLoop
+        case .pulled(let result, let hasMore):
+          if !result.mutatedTables.isEmpty { await onPulled(result) }
+          if !hasMore { break tierLoop }
+        case .waiting(let atMs):
+          return atMs
+        case .paused:
+          return Int64.max
+        default:
+          return scheduleNextPull()
+        }
+      }
+    }
+    return await finishPull(generation: generation)
+  }
+
+  private func pullStep(_ tier: SyncTier) async -> SyncPass? {
+    await passLock.withLock {
+      if storageFailed() || isAccountDeleting() { return .waiting(atMs: Int64.max) }
+      let env = await resolveEnvironment()
+      if !SyncPolicy.pullTiers(env).contains(tier) { return nil }
+      let decision = SyncPolicy.decidePull(
+        SyncState(
+          nowMs: clock(),
+          pendingRows: 0,
+          ridingSamples: env.ridingSamples,
+          online: env.online,
+          credentialReady: env.credentialReady,
+          onlineBlocked: env.onlineBlocked,
+          pause: engine.currentPause(),
+          retryAtMs: engine.currentRetryAtMs()
+        )
+      )
+      stateLock.lock()
+      let pending = latestPending
+      stateLock.unlock()
+      switch decision {
+      case .paused(let reason):
+        _ = publish(pending: pending, env: env, syncing: false)
+        return .paused(reason)
+      case .wait(let atMs):
+        _ = publish(pending: pending, env: env, syncing: false)
+        return .waiting(atMs: atMs)
+      case .sendNow:
+        break
+      }
+      _ = publish(pending: pending, env: env, syncing: true)
+      let pass = await engine.pull(tier: tier)
+      syncMirroredEngineState()
+      var pulled = false
+      if case .pulled(let result, _) = pass {
+        pulled = true
+        stateLock.lock()
+        sessionDownloadedRows += result.appliedRows
+        stateLock.unlock()
+      }
+      _ = publish(pending: pending, env: env, syncing: pulled)
+      return pass
+    }
+  }
+
+  private func finishPull(generation: Int64) async -> Int64 {
+    await passLock.withLock {
+      let nowMs = clock()
+      let nextAtMs = scheduleNextPull()
+      if currentGeneration() != generation { return nextAtMs }
+      setPullRequested(false)
+      let env = currentEnv()
+      stateLock.lock()
+      let fallback = latestPending
+      stateLock.unlock()
+      let pending = readPendingSafe(fallback: fallback)
+      if pending.summary(SyncPolicy.uploadTiers(env)).pendingRows <= 0 {
+        do {
+          try store.writeLastSyncedAtMs(nowMs)
+          stateLock.lock()
+          lastSyncedAtMs = nowMs
+          stateLock.unlock()
+          // intentional-suppression: an unwritable last-synced stamp keeps the previous value; the next round retries
+        } catch {}
+      }
+      _ = publish(pending: pending, env: env, syncing: nil)
+      return nextAtMs
+    }
+  }
+
+  private func setPullRequested(_ value: Bool) {
+    stateLock.lock()
+    pullRequested = value
+    stateLock.unlock()
+  }
+
+  private func scheduledPullAtMs() -> Int64 {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    return nextPullAtMs
+  }
+
+  private func scheduleNextPull() -> Int64 {
+    let atMs = clock() + SyncPolicy.idleIntervalMs
+    stateLock.lock()
+    nextPullAtMs = atMs
+    stateLock.unlock()
+    return atMs
+  }
+
+  private func drainStep(continuing: Bool, pullFollows: Bool = false) async -> SyncPass {
     await passLock.withLock {
       if storageFailed() || isAccountDeleting() || Task.isCancelled {
         endSyncing()
@@ -394,7 +631,7 @@ final class SyncCoordinator: @unchecked Sendable {
           sessionTotalRows = 0
           stateLock.unlock()
         }
-        _ = publish(pending: beforePending, env: env, syncing: false)
+        _ = publish(pending: beforePending, env: env, syncing: continuing && pullFollows ? nil : false)
         return .waiting(atMs: atMs)
       case .sendNow:
         break
@@ -417,7 +654,6 @@ final class SyncCoordinator: @unchecked Sendable {
       mirroredRetryAtMs = engine.currentRetryAtMs()
       switch pass {
       case .sent(let rowCount, let morePending):
-        lastUploadAtMs = clock()
         sessionUploadedRows += rowCount
         if !morePending {
           sessionUploadedRows = 0
@@ -435,13 +671,14 @@ final class SyncCoordinator: @unchecked Sendable {
       }
       stateLock.unlock()
 
-      let drainContinues: Bool
+      let holdsSyncing: Bool
       switch pass {
-      case .sent(_, let morePending): drainContinues = morePending
-      case .retry: drainContinues = true
-      default: drainContinues = false
+      case .sent(_, let morePending): holdsSyncing = morePending || pullFollows
+      case .retry: holdsSyncing = true
+      case .idle: holdsSyncing = pullFollows
+      default: holdsSyncing = false
       }
-      _ = publish(pending: afterPending, env: env, syncing: continuing && drainContinues)
+      _ = publish(pending: afterPending, env: env, syncing: continuing && holdsSyncing)
       return pass
     }
   }
@@ -451,13 +688,8 @@ final class SyncCoordinator: @unchecked Sendable {
     try await passLock.withLock {
       let result = try store.bindAccount(accountId: accountId, serverBaseUrl: serverBaseUrl, nowMs: clock())
       if result.resetOccurred {
-        stateLock.lock()
-        generationCounter += 1
-        recordedFailures.removeAll()
-        lastUploadAtMs = nil
-        sessionUploadedRows = 0
-        sessionTotalRows = 0
-        stateLock.unlock()
+        incrementGeneration()
+        resetAccountState()
       }
       engine.resume()
       syncMirroredEngineState()
@@ -477,6 +709,7 @@ final class SyncCoordinator: @unchecked Sendable {
       activeSyncing = false
       sessionUploadedRows = 0
       sessionTotalRows = 0
+      sessionDownloadedRows = 0
       stateLock.unlock()
     }
     _ = await refreshStatus()
@@ -496,15 +729,12 @@ final class SyncCoordinator: @unchecked Sendable {
     stop()
     try await passLock.withLock {
       try store.clearBindingAndCursors()
+      resetAccountState()
       engine.resume()
       stateLock.lock()
       mirroredPause = engine.currentPause()
       mirroredRetryAtMs = engine.currentRetryAtMs()
       activeSyncing = false
-      recordedFailures.removeAll()
-      lastUploadAtMs = nil
-      sessionUploadedRows = 0
-      sessionTotalRows = 0
       stateLock.unlock()
     }
     _ = await refreshStatus()
@@ -513,22 +743,19 @@ final class SyncCoordinator: @unchecked Sendable {
   func onDatabaseReplaced() async {
     incrementGeneration()
     await passLock.withLock {
+      resetAccountState()
       engine.resume()
       stateLock.lock()
       mirroredPause = engine.currentPause()
       mirroredRetryAtMs = engine.currentRetryAtMs()
       activeSyncing = false
-      recordedFailures.removeAll()
-      lastUploadAtMs = nil
-      sessionUploadedRows = 0
-      sessionTotalRows = 0
       stateLock.unlock()
       let env = await resolveEnvironment()
       // intentional-suppression: binding will be retried on the next drain pass if DB is not ready yet
       try? ensureAccountBound(env)
     }
     _ = await refreshStatus()
-    kick()
+    requestPull()
   }
 
   @discardableResult
@@ -552,7 +779,41 @@ final class SyncCoordinator: @unchecked Sendable {
       serverBaseUrl: rawEnv.serverBaseUrl
     )
     setEnv(env)
+    loadLastSyncedAt()
     return env
+  }
+
+  private func loadLastSyncedAt() {
+    stateLock.lock()
+    let loaded = lastSyncedLoaded
+    stateLock.unlock()
+    if loaded { return }
+    let stored: Int64?
+    do {
+      stored = try store.readLastSyncedAtMs()
+    } catch {
+      // intentional-suppression: unreadable last-synced stamp stays unknown and is retried on the next status read
+      return
+    }
+    stateLock.lock()
+    if !lastSyncedLoaded {
+      lastSyncedAtMs = stored
+      lastSyncedLoaded = true
+    }
+    stateLock.unlock()
+  }
+
+  private func resetAccountState() {
+    stateLock.lock()
+    recordedFailures.removeAll()
+    lastSyncedAtMs = nil
+    lastSyncedLoaded = true
+    sessionUploadedRows = 0
+    sessionTotalRows = 0
+    sessionDownloadedRows = 0
+    pullRequested = true
+    nextPullAtMs = 0
+    stateLock.unlock()
   }
 
   private func readPendingSafe(fallback: SyncTierPending = .empty) -> SyncTierPending {
@@ -567,13 +828,8 @@ final class SyncCoordinator: @unchecked Sendable {
     if let existing, existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin { return }
     let result = try store.bindAccount(accountId: accountId, serverBaseUrl: normalizedOrigin, nowMs: clock())
     if result.resetOccurred {
-      stateLock.lock()
-      generationCounter += 1
-      recordedFailures.removeAll()
-      lastUploadAtMs = nil
-      sessionUploadedRows = 0
-      sessionTotalRows = 0
-      stateLock.unlock()
+      incrementGeneration()
+      resetAccountState()
     }
   }
 
@@ -706,7 +962,8 @@ final class SyncCoordinator: @unchecked Sendable {
       pause: pause,
       retryAtMs: retryAtMs,
       wifiDeferredRows: counted.pendingRows - uploadable.pendingRows,
-      syncing: activeSyncing
+      syncing: activeSyncing,
+      pullBehind: pullRequested
     )
     let activity = SyncPolicy.describe(state)
     let snapshot = SyncStatusSnapshot(
@@ -716,7 +973,8 @@ final class SyncCoordinator: @unchecked Sendable {
       pendingBytes: counted.pendingBytes,
       uploadedRows: sessionUploadedRows,
       totalRows: sessionTotalRows,
-      lastUploadAtMs: lastUploadAtMs,
+      downloadedRows: sessionDownloadedRows,
+      lastSyncedAtMs: lastSyncedAtMs,
       wifiOnly: env.wifiOnly,
       ridesSyncEnabled: env.ridesSyncEnabled,
       syncing: activeSyncing
@@ -741,19 +999,7 @@ final class SyncCoordinator: @unchecked Sendable {
     let coordinator = SyncCoordinator(
       store: store,
       transportProvider: {
-        ClosureSyncTransport { body in
-          let api = VescapeApi.forOrigin(AppStatusCoordinator.serverBaseUrl)
-          guard let response = await api.exchange(.post, path: SyncCoordinator.syncPath, body: body) else {
-            return .transient("network")
-          }
-          let deleting = box.value?.isAccountDeleting() ?? false
-          return SyncPolicy.classifyHttp(
-            status: response.status,
-            body: response.body,
-            headers: response.headers,
-            accountDeleting: deleting
-          )
-        }
+        SyncHttpTransport { box.value?.isAccountDeleting() ?? false }
       },
       environmentProvider: {
         let serverBaseUrl = AppStatusCoordinator.serverBaseUrl
@@ -800,7 +1046,8 @@ final class SyncCoordinator: @unchecked Sendable {
           ]
         )
       },
-      networkState: net
+      networkState: net,
+      onPulled: { result in await SyncPullFanOut.apply(result) }
     )
     box.value = coordinator
     return coordinator

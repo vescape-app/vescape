@@ -10,6 +10,7 @@ import androidx.sqlite.execSQL
 internal object SyncSchema {
   const val GLOBAL_SEQUENCE = "global"
   const val PULL_ACTIVE = "pull_active"
+  const val LAST_SYNCED_AT_KEY = "syncLastSyncedAtMs"
 
   val TRIGGER_STAMPED_TABLES = listOf(
     "accessories",
@@ -60,6 +61,7 @@ internal object SyncSchema {
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
+    "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'",
   )
 
   val TRIGGERS_SQL: List<String> = MUTABLE_TABLES.flatMap { table ->

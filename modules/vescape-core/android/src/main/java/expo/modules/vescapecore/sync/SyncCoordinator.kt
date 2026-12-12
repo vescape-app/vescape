@@ -40,7 +40,8 @@ data class SyncStatusSnapshot(
   val pendingBytes: Long,
   val uploadedRows: Int,
   val totalRows: Int,
-  val lastUploadAtMs: Long?,
+  val downloadedRows: Int,
+  val lastSyncedAtMs: Long?,
   val wifiOnly: Boolean,
   val ridesSyncEnabled: Boolean,
   val syncing: Boolean,
@@ -52,7 +53,8 @@ data class SyncStatusSnapshot(
     "pendingBytes" to pendingBytes,
     "uploadedRows" to uploadedRows,
     "totalRows" to totalRows,
-    "lastUploadAtMs" to lastUploadAtMs,
+    "downloadedRows" to downloadedRows,
+    "lastSyncedAtMs" to lastSyncedAtMs,
     "wifiOnly" to wifiOnly,
     "ridesSyncEnabled" to ridesSyncEnabled,
     "syncing" to syncing,
@@ -71,6 +73,7 @@ internal class SyncCoordinator internal constructor(
   private val storageFailed: () -> Boolean = { RecordingStorageFailure.value() != null },
   private val recordFailure: (SyncPauseReason, String) -> Unit = { _, _ -> },
   private val registerNetworkWatch: ((() -> Unit) -> () -> Unit)? = null,
+  private val onPulled: suspend (SyncPullResult) -> Unit = {},
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val passLock = Mutex()
@@ -79,12 +82,15 @@ internal class SyncCoordinator internal constructor(
   private val generationCounter = AtomicLong(0L)
   private val accountDeleting = AtomicBoolean(false)
   private val ridingSamplesActive = AtomicBoolean(false)
+  private val pullRequested = AtomicBoolean(false)
   private val listeners = CopyOnWriteArrayList<(SyncStatusSnapshot) -> Unit>()
   private val recordedFailures = HashSet<String>()
 
   @Volatile private var loopJob: Job? = null
   @Volatile private var unwatchNetwork: (() -> Unit)? = null
-  private var lastUploadAtMs: Long? = null
+  @Volatile private var nextPullAtMs: Long = 0L
+  private var lastSyncedAtMs: Long? = null
+  private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason? = null
   private var mirroredRetryAtMs: Long = 0L
   @Volatile private var cachedEnv: SyncEnvironment = SyncEnvironment(
@@ -98,6 +104,7 @@ internal class SyncCoordinator internal constructor(
   private var activeSyncing: Boolean = false
   private var sessionUploadedRows: Int = 0
   private var sessionTotalRows: Int = 0
+  private var sessionDownloadedRows: Int = 0
   private var latestPending: SyncTierPending = SyncTierPending.EMPTY
   @Volatile private var latestSnapshot: SyncStatusSnapshot = SyncStatusSnapshot(
     activity = SyncActivity.SIGNED_OUT,
@@ -106,7 +113,8 @@ internal class SyncCoordinator internal constructor(
     pendingBytes = 0L,
     uploadedRows = 0,
     totalRows = 0,
-    lastUploadAtMs = null,
+    downloadedRows = 0,
+    lastSyncedAtMs = null,
     wifiOnly = false,
     ridesSyncEnabled = false,
     syncing = false,
@@ -115,6 +123,10 @@ internal class SyncCoordinator internal constructor(
   private val source = object : SyncSource {
     override fun generation(): Long = generationCounter.get()
 
+    override fun fenceTicket(): Long = store.fenceTicket()
+
+    override suspend fun binding(): SyncBinding? = store.readBinding()
+
     override suspend fun pendingCount(tiers: Set<SyncTier>): Int = store.pendingCount(tiers)
 
     override suspend fun pending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot =
@@ -122,6 +134,11 @@ internal class SyncCoordinator internal constructor(
 
     override suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean =
       store.commitAdvances(fenceTicket, tiers, advances)
+
+    override suspend fun pullCursor(tier: SyncTier): Long = store.readPullCursor(tier)
+
+    override suspend fun applyPull(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding): SyncPullResult =
+      store.applyPull(page, fenceTicket, binding, clock())
 
     override suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String) {
       val key = "${reason.slug}:$detail"
@@ -132,7 +149,13 @@ internal class SyncCoordinator internal constructor(
 
   private val engine = SyncEngine(
     source = source,
-    transport = SyncTransport { body -> transportProvider().send(body) },
+    transport = object : SyncTransport {
+      override suspend fun send(body: String, replicaId: String?): SyncResponse =
+        transportProvider().send(body, replicaId)
+
+      override suspend fun pull(tier: SyncTier, afterSeq: Long, limit: Int, replicaId: String?): SyncResponse =
+        transportProvider().pull(tier, afterSeq, limit, replicaId)
+    },
     environment = { cachedEnv },
     clock = clock,
   )
@@ -149,11 +172,11 @@ internal class SyncCoordinator internal constructor(
     synchronized(this) {
       if (loopJob?.isActive == true) return
       if (unwatchNetwork == null) {
-        unwatchNetwork = registerNetworkWatch?.invoke { kick() }
+        unwatchNetwork = registerNetworkWatch?.invoke { requestPull() }
       }
       loopJob = scope.launch { runLoop() }
     }
-    kick()
+    requestPull()
   }
 
   fun stop() {
@@ -168,6 +191,11 @@ internal class SyncCoordinator internal constructor(
 
   fun kick() {
     kicks.trySend(Unit)
+  }
+
+  fun requestPull() {
+    pullRequested.set(true)
+    kick()
   }
 
   fun notifyDataChanged() {
@@ -192,12 +220,13 @@ internal class SyncCoordinator internal constructor(
       }
       syncMirroredEngineState()
     }
-    kick()
+    requestPull()
   }
 
   @WorkerThread
   suspend fun setWifiOnly(enabled: Boolean): SyncStatusSnapshot {
     store.writeSyncWifiOnly(enabled, clock())
+    if (!enabled) requestRidesPull()
     val snapshot = refreshStatus()
     kick()
     return snapshot
@@ -206,9 +235,15 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   suspend fun setRidesSyncEnabled(enabled: Boolean): SyncStatusSnapshot {
     store.writeSyncRidesEnabled(enabled, clock())
+    if (enabled) requestRidesPull()
     val snapshot = refreshStatus()
     kick()
     return snapshot
+  }
+
+  @WorkerThread
+  private suspend fun requestRidesPull() {
+    if (SyncTier.RIDES in SyncPolicy.pullTiers(currentEnvironment())) pullRequested.set(true)
   }
 
   @WorkerThread
@@ -216,30 +251,166 @@ internal class SyncCoordinator internal constructor(
 
   @WorkerThread
   internal suspend fun drainBurst(): Long {
+    val wakeAtMs = drainPushThenPull()
+    endSyncing()
+    return wakeAtMs
+  }
+
+  @WorkerThread
+  private suspend fun drainPushThenPull(): Long {
     var steps = 0
     while (steps < MAX_DRAIN_STEPS) {
       steps += 1
-      when (val pass = drainStep(continuing = true)) {
-        is SyncPass.Sent -> if (!pass.morePending) return clock() + idleWakeIntervalMs()
-        SyncPass.Retry -> Unit
-        is SyncPass.Waiting -> return pass.atMs
-        SyncPass.Idle -> return if (
-          (cachedEnv.ridingSamples || ridingSamplesActive.get()) &&
-          !storageFailed() &&
-          !accountDeleting.get()
-        ) {
-          clock() + SyncPolicy.RIDE_INTERVAL_MS
-        } else {
-          Long.MAX_VALUE
-        }
+      val pullFollows = pullDue()
+      when (val pass = drainStep(continuing = true, pullFollows = pullFollows)) {
+        is SyncPass.Sent -> if (!pass.morePending) return afterPush(clock() + idleWakeIntervalMs(), pullFollows)
+        SyncPass.Retry, is SyncPass.Pulled -> Unit
+        is SyncPass.Waiting -> return if (pushDrained()) afterPush(pass.atMs, pullFollows) else pass.atMs
+        SyncPass.Idle -> return afterPush(idleWakeAtMs(), pullFollows)
         is SyncPass.Paused -> return Long.MAX_VALUE
       }
     }
     return clock()
   }
 
+  private fun pullDue(): Boolean = pullRequested.get() || clock() >= nextPullAtMs
+
+  private fun pushDrained(): Boolean =
+    synchronized(stateLock) { latestPending }.summary(SyncPolicy.uploadTiers(cachedEnv)).pendingRows <= 0
+
+  private fun idleWakeAtMs(): Long =
+    if ((cachedEnv.ridingSamples || ridingSamplesActive.get()) && !storageFailed() && !accountDeleting.get()) {
+      clock() + SyncPolicy.RIDE_INTERVAL_MS
+    } else {
+      Long.MAX_VALUE
+    }
+
   @WorkerThread
-  private suspend fun drainStep(continuing: Boolean): SyncPass = passLock.withLock {
+  private suspend fun afterPush(pushWakeAtMs: Long, pullFollows: Boolean): Long {
+    val pullWakeAtMs = when {
+      storageFailed() || accountDeleting.get() || !cachedEnv.credentialReady -> Long.MAX_VALUE
+      pullFollows -> drainPull()
+      else -> nextPullAtMs
+    }
+    return minOf(pushWakeAtMs, pullWakeAtMs)
+  }
+
+  @WorkerThread
+  private suspend fun drainPull(): Long {
+    val generation = generationCounter.get()
+    val bound = try {
+      store.readBinding() != null
+    } catch (_: Exception) {
+      return clock() + SyncPolicy.BACKOFF_START_MS
+    }
+    if (!bound) {
+      pullRequested.set(false)
+      nextPullAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
+      return nextPullAtMs
+    }
+    var pages = 0
+    for (tier in PULL_ORDER) {
+      while (true) {
+        pages += 1
+        if (pages > MAX_DRAIN_STEPS) return clock()
+        when (val pass = pullStep(tier)) {
+          null -> break
+          is SyncPass.Pulled -> {
+            if (pass.result.mutatedTables.isNotEmpty()) fanOut(pass.result)
+            if (!pass.hasMore) break
+          }
+          is SyncPass.Waiting -> return pass.atMs
+          is SyncPass.Paused -> return Long.MAX_VALUE
+          else -> {
+            nextPullAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
+            return nextPullAtMs
+          }
+        }
+      }
+    }
+    return finishPull(generation)
+  }
+
+  @WorkerThread
+  private suspend fun fanOut(result: SyncPullResult) {
+    try {
+      onPulled(result)
+    } catch (e: CancellationException) {
+      throw e
+      // intentional-suppression: pulled rows are already committed; a failed refresh catches up on the next reload
+    } catch (_: Exception) {
+      Unit
+    }
+  }
+
+  @WorkerThread
+  private suspend fun pullStep(tier: SyncTier): SyncPass? = passLock.withLock {
+    if (storageFailed() || accountDeleting.get()) return@withLock SyncPass.Waiting(Long.MAX_VALUE)
+    val env = currentEnvironment()
+    if (tier !in SyncPolicy.pullTiers(env)) return@withLock null
+    val decision = SyncPolicy.decidePull(
+      SyncState(
+        nowMs = clock(),
+        pendingRows = 0,
+        ridingSamples = env.ridingSamples,
+        online = env.online,
+        credentialReady = env.credentialReady,
+        onlineBlocked = env.onlineBlocked,
+        pause = engine.currentPause(),
+        retryAtMs = engine.currentRetryAtMs(),
+      ),
+    )
+    val pending = synchronized(stateLock) { latestPending }
+    when (decision) {
+      is SyncDecision.Paused -> {
+        publish(pending, env, syncing = false)
+        return@withLock SyncPass.Paused(decision.reason)
+      }
+      is SyncDecision.Wait -> {
+        publish(pending, env, syncing = false)
+        return@withLock SyncPass.Waiting(decision.atMs)
+      }
+      SyncDecision.SendNow -> Unit
+    }
+    publish(pending, env, syncing = true)
+    val pass = try {
+      engine.pull(tier)
+    } catch (e: Throwable) {
+      syncMirroredEngineState()
+      publish(pending, env, syncing = false)
+      throw e
+    }
+    syncMirroredEngineState()
+    if (pass is SyncPass.Pulled) {
+      synchronized(stateLock) { sessionDownloadedRows += pass.result.appliedRows }
+    }
+    publish(pending, env, syncing = pass is SyncPass.Pulled)
+    pass
+  }
+
+  @WorkerThread
+  private suspend fun finishPull(generation: Long): Long = passLock.withLock {
+    val nowMs = clock()
+    nextPullAtMs = nowMs + SyncPolicy.IDLE_INTERVAL_MS
+    if (generationCounter.get() != generation) return@withLock nextPullAtMs
+    pullRequested.set(false)
+    val env = cachedEnv
+    val pending = readPendingSafe(fallback = synchronized(stateLock) { latestPending })
+    if (pending.summary(SyncPolicy.uploadTiers(env)).pendingRows <= 0) {
+      try {
+        store.writeLastSyncedAtMs(nowMs)
+        synchronized(stateLock) { lastSyncedAtMs = nowMs }
+        // intentional-suppression: an unwritable last-synced stamp keeps the previous value; the next round retries
+      } catch (_: Exception) {
+        Unit
+      }
+    }
+    publish(pending, env, syncing = null)
+    nextPullAtMs
+  }
+
+  @WorkerThread
+  private suspend fun drainStep(continuing: Boolean, pullFollows: Boolean = false): SyncPass = passLock.withLock {
     if (storageFailed() || accountDeleting.get()) {
       endSyncing()
       return@withLock SyncPass.Idle
@@ -283,7 +454,7 @@ internal class SyncCoordinator internal constructor(
             sessionTotalRows = 0
           }
         }
-        publish(beforePending, env, syncing = false)
+        publish(beforePending, env, syncing = if (continuing && pullFollows) null else false)
         return@withLock SyncPass.Waiting(preDecision.atMs)
       }
       SyncDecision.SendNow -> Unit
@@ -308,7 +479,6 @@ internal class SyncCoordinator internal constructor(
     synchronized(stateLock) {
       when (pass) {
         is SyncPass.Sent -> {
-          lastUploadAtMs = clock()
           sessionUploadedRows += pass.rowCount
           if (!pass.morePending) {
             sessionUploadedRows = 0
@@ -329,7 +499,8 @@ internal class SyncCoordinator internal constructor(
       }
     }
     val drainContinues = (pass is SyncPass.Sent && pass.morePending) || pass is SyncPass.Retry
-    publish(afterPending, env, syncing = continuing && drainContinues)
+    val holdsSyncing = drainContinues || (pullFollows && (pass is SyncPass.Sent || pass is SyncPass.Idle))
+    publish(afterPending, env, syncing = continuing && holdsSyncing)
     pass
   }
 
@@ -340,12 +511,7 @@ internal class SyncCoordinator internal constructor(
       val result = store.bindAccount(accountId, serverBaseUrl, clock())
       if (result.resetOccurred) {
         generationCounter.incrementAndGet()
-        synchronized(recordedFailures) { recordedFailures.clear() }
-        synchronized(stateLock) {
-          lastUploadAtMs = null
-          sessionUploadedRows = 0
-          sessionTotalRows = 0
-        }
+        resetAccountState()
       }
       engine.resume()
       syncMirroredEngineState()
@@ -366,6 +532,7 @@ internal class SyncCoordinator internal constructor(
         activeSyncing = false
         sessionUploadedRows = 0
         sessionTotalRows = 0
+        sessionDownloadedRows = 0
       }
     }
     refreshStatus()
@@ -384,15 +551,12 @@ internal class SyncCoordinator internal constructor(
     stop()
     passLock.withLock {
       store.clearBindingAndCursors()
-      synchronized(recordedFailures) { recordedFailures.clear() }
+      resetAccountState()
       engine.resume()
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
         activeSyncing = false
-        lastUploadAtMs = null
-        sessionUploadedRows = 0
-        sessionTotalRows = 0
       }
     }
     refreshStatus()
@@ -402,15 +566,12 @@ internal class SyncCoordinator internal constructor(
   suspend fun onDatabaseReplaced() {
     generationCounter.incrementAndGet()
     passLock.withLock {
-      synchronized(recordedFailures) { recordedFailures.clear() }
+      resetAccountState()
       engine.resume()
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
         activeSyncing = false
-        lastUploadAtMs = null
-        sessionUploadedRows = 0
-        sessionTotalRows = 0
       }
       val env = currentEnvironment()
       try {
@@ -421,7 +582,7 @@ internal class SyncCoordinator internal constructor(
       }
     }
     refreshStatus()
-    kick()
+    requestPull()
   }
 
   @WorkerThread
@@ -436,7 +597,38 @@ internal class SyncCoordinator internal constructor(
     val rawEnv = environmentProvider()
     val env = rawEnv.copy(ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get())
     cachedEnv = env
+    loadLastSyncedAt()
     return env
+  }
+
+  @WorkerThread
+  private suspend fun loadLastSyncedAt() {
+    if (synchronized(stateLock) { lastSyncedLoaded }) return
+    val stored = try {
+      store.readLastSyncedAtMs()
+      // intentional-suppression: unreadable last-synced stamp stays unknown and is retried on the next status read
+    } catch (_: Exception) {
+      return
+    }
+    synchronized(stateLock) {
+      if (!lastSyncedLoaded) {
+        lastSyncedAtMs = stored
+        lastSyncedLoaded = true
+      }
+    }
+  }
+
+  private fun resetAccountState() {
+    synchronized(recordedFailures) { recordedFailures.clear() }
+    synchronized(stateLock) {
+      lastSyncedAtMs = null
+      lastSyncedLoaded = true
+      sessionUploadedRows = 0
+      sessionTotalRows = 0
+      sessionDownloadedRows = 0
+    }
+    pullRequested.set(true)
+    nextPullAtMs = 0L
   }
 
   @WorkerThread
@@ -450,12 +642,7 @@ internal class SyncCoordinator internal constructor(
     val result = store.bindAccount(accountId, normalizedOrigin, clock())
     if (result.resetOccurred) {
       generationCounter.incrementAndGet()
-      synchronized(recordedFailures) { recordedFailures.clear() }
-      synchronized(stateLock) {
-        lastUploadAtMs = null
-        sessionUploadedRows = 0
-        sessionTotalRows = 0
-      }
+      resetAccountState()
     }
   }
 
@@ -542,6 +729,7 @@ internal class SyncCoordinator internal constructor(
         retryAtMs = retryAtMs,
         wifiDeferredRows = counted.pendingRows - uploadable.pendingRows,
         syncing = activeSyncing,
+        pullBehind = pullRequested.get(),
       )
       val activity = SyncPolicy.describe(state)
       SyncStatusSnapshot(
@@ -551,7 +739,8 @@ internal class SyncCoordinator internal constructor(
         pendingBytes = counted.pendingBytes,
         uploadedRows = sessionUploadedRows,
         totalRows = sessionTotalRows,
-        lastUploadAtMs = lastUploadAtMs,
+        downloadedRows = sessionDownloadedRows,
+        lastSyncedAtMs = lastSyncedAtMs,
         wifiOnly = env.wifiOnly,
         ridesSyncEnabled = env.ridesSyncEnabled,
         syncing = activeSyncing,
@@ -566,7 +755,10 @@ internal class SyncCoordinator internal constructor(
 
   companion object {
     internal const val SYNC_PATH = "/api/sync"
+    internal const val SYNC_PULL_PATH = "/api/sync/pull"
+    internal const val SYNC_REPLICA_HEADER = "Vescape-Sync-Replica"
     private const val MAX_DRAIN_STEPS = 50
+    private val PULL_ORDER = listOf(SyncTier.CORE, SyncTier.RIDES)
 
     @Volatile private var instance: SyncCoordinator? = null
 
@@ -583,19 +775,7 @@ internal class SyncCoordinator internal constructor(
       lateinit var coordinator: SyncCoordinator
       coordinator = SyncCoordinator(
         store = store,
-        transportProvider = {
-          SyncTransport { body ->
-            val api = VescapeApi.forOrigin(appContext, AppStatusCoordinator.serverBaseUrl(appContext))
-            val response = api.exchange(HttpMethod.POST, SYNC_PATH, body)
-              ?: return@SyncTransport SyncResponse.Transient("network")
-            SyncPolicy.classifyHttp(
-              status = response.status,
-              body = response.body,
-              headers = response.headers,
-              accountDeleting = coordinator.accountDeleting.get(),
-            )
-          }
-        },
+        transportProvider = { SyncHttpTransport(appContext) { coordinator.accountDeleting.get() } },
         environmentProvider = {
           val credentialStore = DeviceCredentialStore(appContext)
           val serverBaseUrl = AppStatusCoordinator.serverBaseUrl(appContext).trimEnd('/')
@@ -633,6 +813,7 @@ internal class SyncCoordinator internal constructor(
         registerNetworkWatch = { onChange ->
           watchNetwork(appContext, onNewNetwork = onChange, onChange = onChange)
         },
+        onPulled = { result -> SyncPullFanOut.apply(appContext, result) },
       )
       return coordinator
     }
@@ -645,5 +826,44 @@ internal class SyncCoordinator internal constructor(
       val onWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
       return online to onWifi
     }
+  }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncHttpTransport`
+ */
+private class SyncHttpTransport(
+  private val appContext: Context,
+  private val accountDeleting: () -> Boolean,
+) : SyncTransport {
+  override suspend fun send(body: String, replicaId: String?): SyncResponse =
+    exchange(HttpMethod.POST, SyncCoordinator.SYNC_PATH, emptyMap(), body, replicaId)
+
+  override suspend fun pull(tier: SyncTier, afterSeq: Long, limit: Int, replicaId: String?): SyncResponse =
+    exchange(
+      HttpMethod.GET,
+      SyncCoordinator.SYNC_PULL_PATH,
+      mapOf("tier" to tier.wire, "afterSeq" to afterSeq.toString(), "limit" to limit.toString()),
+      null,
+      replicaId,
+    )
+
+  private suspend fun exchange(
+    method: HttpMethod,
+    path: String,
+    query: Map<String, String>,
+    body: String?,
+    replicaId: String?,
+  ): SyncResponse {
+    val api = VescapeApi.forOrigin(appContext, AppStatusCoordinator.serverBaseUrl(appContext))
+    val headers = replicaId?.let { mapOf(SyncCoordinator.SYNC_REPLICA_HEADER to it) }.orEmpty()
+    val response = api.exchange(method, path, body, query = query, headers = headers)
+      ?: return SyncResponse.Transient("network")
+    return SyncPolicy.classifyHttp(
+      status = response.status,
+      body = response.body,
+      headers = response.headers,
+      accountDeleting = accountDeleting(),
+    )
   }
 }

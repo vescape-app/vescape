@@ -9,6 +9,11 @@ enum AppDataScope: String {
   case alerts
   case settings
   case tuneProfiles
+  case privacyZones
+  case accessories
+  case boardWarnings
+  case vescFaults
+  case boardConfigRevisions
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt
@@ -38,8 +43,8 @@ final class AppDataRepository {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `notifyDataChanged`
-  private func notifyDataChanged(_ scope: AppDataScope) {
-    Self.onDataChanged?(scope.rawValue)
+  static func notifyDataChanged(_ scope: AppDataScope) {
+    onDataChanged?(scope.rawValue)
   }
 
   private func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -64,7 +69,7 @@ final class AppDataRepository {
   func applyAlertPreset(_ boardId: String, _ metric: String, _ level: String?, _ geiger: String?, _ match: Bool?) throws {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
     try AlertPresetPersistence(writer: writer).apply(boardId: boardId, metric: metric, level: level, geiger: geiger, match: match)
-    Self.onDataChanged?(AppDataScope.alerts.rawValue)
+    Self.notifyDataChanged(.alerts)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `upsertBoard`
@@ -101,15 +106,15 @@ final class AppDataRepository {
       deletedKeys: deletedKeys,
       alerts: try initialAlerts.map { try Self.initialAlertRows(boardId: id, $0, now: updatedAt) } ?? []
     )
-    notifyDataChanged(.boards)
-    notifyDataChanged(.alerts)
+    Self.notifyDataChanged(.boards)
+    Self.notifyDataChanged(.alerts)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteBoardWithSettings`
   func deleteBoard(_ id: String) throws {
     let deletedAt = nowMs()
     try boardSettingsPersistence().tombstoneBoard(id: id, deletedAt: deletedAt)
-    notifyDataChanged(.boards)
+    Self.notifyDataChanged(.boards)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLastBattery`
@@ -117,21 +122,21 @@ final class AppDataRepository {
     let value: [String: Any] = ["percent": percent, "voltage": voltage ?? NSNull(), "at": atMs]
     let json = try Self.encodeJson(value)
     try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "lastBattery", valueJson: json, updatedAt: atMs))
-    notifyDataChanged(.boards)
+    Self.notifyDataChanged(.boards)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLastOdometer`
   func updateLastOdometer(boardId: String, meters: Double, atMs: Int64) throws {
     let json = try Self.encodeJson(["meters": meters, "at": atMs])
     try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "lastOdometer", valueJson: json, updatedAt: atMs))
-    notifyDataChanged(.boards)
+    Self.notifyDataChanged(.boards)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLegalMode`
   func updateLegalMode(boardId: String, enabled: Bool) throws {
     let json = try Self.encodeJson(["enabled": enabled])
     try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "legalMode", valueJson: json, updatedAt: nowMs()))
-    notifyDataChanged(.boards)
+    Self.notifyDataChanged(.boards)
   }
 
   private static func composeBoard(_ row: Row, settings: [(String, String)]) -> [String: Any?] {
@@ -407,7 +412,7 @@ final class AppDataRepository {
       setting.map { PersistedAppSetting(key: key, valueJson: $0.valueJson, updatedAt: $0.updatedAt) }
     }
     try boardSettingsPersistence().replaceSettings(keyed, keys: keys)
-    notifyDataChanged(.settings)
+    Self.notifyDataChanged(.settings)
   }
 
   func getDirectionPoint() throws -> (latitude: Double, longitude: Double)? {
@@ -480,7 +485,7 @@ final class AppDataRepository {
       PersistedAppSetting(key: "lastGpsLatitude", valueJson: lat, updatedAt: updatedAt),
       PersistedAppSetting(key: "lastGpsLongitude", valueJson: lon, updatedAt: updatedAt),
     ])
-    notifyDataChanged(.settings)
+    Self.notifyDataChanged(.settings)
   }
 
   func updateSetting(_ key: String, rawValue: Any?) throws {
@@ -493,14 +498,14 @@ final class AppDataRepository {
       let units = rawValue == nil || rawValue is NSNull ? "km" : validDistanceUnit(rawValue)
       guard let units else { throw CocoaError(.coderInvalidValue) }
       try boardSettingsPersistence().updateDistanceUnit(units)
-      notifyDataChanged(.alerts)
-      notifyDataChanged(.settings)
+      Self.notifyDataChanged(.alerts)
+      Self.notifyDataChanged(.settings)
       return
     }
     let updatedAt = nowMs()
     guard let rawValue, !(rawValue is NSNull) else {
       try boardSettingsPersistence().deleteSetting(key)
-      notifyDataChanged(.settings)
+      Self.notifyDataChanged(.settings)
       return
     }
     let value: Any
@@ -584,7 +589,7 @@ final class AppDataRepository {
     }
     let json = try Self.encodeJson(value)
     try boardSettingsPersistence().saveSetting(PersistedAppSetting(key: key, valueJson: json, updatedAt: updatedAt))
-    notifyDataChanged(.settings)
+    Self.notifyDataChanged(.settings)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLegalPolicy`
@@ -593,12 +598,12 @@ final class AppDataRepository {
     let value = code.flatMap { $0.count == 2 ? ["jurisdictionCode": $0] : nil }
     guard let value else {
       try boardSettingsPersistence().deleteSetting("legalPolicy")
-      notifyDataChanged(.settings)
+      Self.notifyDataChanged(.settings)
       return
     }
     let json = try Self.encodeJson(value)
     try boardSettingsPersistence().saveSetting(PersistedAppSetting(key: "legalPolicy", valueJson: json, updatedAt: nowMs()))
-    notifyDataChanged(.settings)
+    Self.notifyDataChanged(.settings)
   }
 
   /// @parity /modules/vescape-core/src/index.ts `AppSettings`

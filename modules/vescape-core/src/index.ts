@@ -1817,7 +1817,16 @@ export interface PublicPinsEvent {
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `AppDataScope`
  */
 export interface AppDataChangedEvent {
-  scope: 'boards' | 'settings' | 'alerts' | 'tuneProfiles'
+  scope:
+    | 'boards'
+    | 'settings'
+    | 'alerts'
+    | 'tuneProfiles'
+    | 'privacyZones'
+    | 'accessories'
+    | 'boardWarnings'
+    | 'vescFaults'
+    | 'boardConfigRevisions'
 }
 
 /**
@@ -2407,7 +2416,8 @@ export interface SyncStatusSnapshot {
   pendingBytes: number
   uploadedRows: number
   totalRows: number
-  lastUploadAtMs: number | null
+  downloadedRows: number
+  lastSyncedAtMs: number | null
   wifiOnly: boolean
   ridesSyncEnabled: boolean
   syncing: boolean

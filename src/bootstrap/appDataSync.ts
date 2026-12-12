@@ -1,8 +1,13 @@
 import { AppState } from 'react-native'
 import { addAppDataChangedListener, type AppDataChangedEvent } from 'vescape-core'
 
+import { useAccessoryStore } from '@/modules/accessories/store/accessoryStore'
 import { useAlertsStore } from '@/modules/alerts/store/alertsStore'
+import { useBoardConfigRevisionsStore } from '@/modules/board/store/boardConfigRevisionsStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
+import { refreshBoardWarnings } from '@/modules/board/store/boardWarningsStore'
+import { refreshVescFaults } from '@/modules/board/store/vescFaultsStore'
+import { usePrivacyZoneStore } from '@/modules/history/store/privacyZoneStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 
@@ -24,10 +29,29 @@ const RELOADERS: Record<AppDataChangedEvent['scope'], () => void> = {
       () => undefined,
     )
   },
+  privacyZones: () => {
+    // intentional-suppression: Privacy zone list keeps its last loaded zones until the next reload
+    void usePrivacyZoneStore
+      .getState()
+      .load()
+      .catch(() => undefined)
+  },
+  accessories: () => useAccessoryStore.getState().sync(),
+  boardWarnings: refreshBoardWarnings,
+  vescFaults: refreshVescFaults,
+  boardConfigRevisions: () => useBoardConfigRevisionsStore.getState().invalidate(),
 }
 
+const FOREGROUND_SELF_REFRESHING = new Set<AppDataChangedEvent['scope']>([
+  'accessories',
+  'boardWarnings',
+  'vescFaults',
+])
+
 function reloadAll(): void {
-  for (const reload of Object.values(RELOADERS)) reload()
+  for (const [scope, reload] of Object.entries(RELOADERS)) {
+    if (!FOREGROUND_SELF_REFRESHING.has(scope as AppDataChangedEvent['scope'])) reload()
+  }
 }
 
 export function startAppDataSync(): () => void {

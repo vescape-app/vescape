@@ -112,7 +112,7 @@ async function seedSync(flow: string, params: SeedParams): Promise<void> {
       required(params, 'token'),
       required(params, 'account'),
     )
-  } else {
+  } else if (flow !== 'sync-now') {
     throw new Error(`Unknown e2e-seed flow ${flow}`)
   }
   await triggerSync()

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { settingsTriggerState } from './settingsTrigger'
 import { theme } from '@/constants/theme'
 
-const IDLE = { kind: 'idle', lastUploadAtMs: null } as const
+const IDLE = { kind: 'idle', lastSyncedAtMs: null } as const
 const SYNCING = { kind: 'syncing', current: 3, total: 12 } as const
 
 describe('settingsTriggerState', () => {

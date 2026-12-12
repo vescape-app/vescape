@@ -260,7 +260,7 @@ public class VescapeCoreModule: Module {
       onMain { self.coordinator.appVisible = true }
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
-      SyncCoordinator.shared.kick()
+      SyncCoordinator.shared.requestPull()
       self.emitSyncStatus(SyncCoordinator.shared.statusSnapshot())
       Task { await RiderStatsSender.shared.foreground() }
       self.emitMaintenanceState(MaintenanceRunner.shared.snapshot())
@@ -1704,7 +1704,7 @@ public class VescapeCoreModule: Module {
       try RecordingStorageFailure.requireAvailable()
       do { try self.appData.upsertPrivacyZone(zone) }
       catch { RecordingStorageFailure.report(operation: "privacy_zone_save", category: "write_failed", error: error); promise.reject("ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be stored", cause: error); return }
-      do { try self.reloadPrivacyZonesIntoRecorder() }
+      do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
       promise.resolve(nil)
     }
@@ -1713,7 +1713,7 @@ public class VescapeCoreModule: Module {
       try RecordingStorageFailure.requireAvailable()
       do { try self.appData.setPrivacyZoneEnabled(id, enabled) }
       catch { RecordingStorageFailure.report(operation: "privacy_zone_enable", category: "write_failed", error: error); promise.reject("ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be updated", cause: error); return }
-      do { try self.reloadPrivacyZonesIntoRecorder() }
+      do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
       promise.resolve(nil)
     }
@@ -1722,7 +1722,7 @@ public class VescapeCoreModule: Module {
       try RecordingStorageFailure.requireAvailable()
       do { try self.appData.deletePrivacyZone(id) }
       catch { RecordingStorageFailure.report(operation: "privacy_zone_delete", category: "write_failed", error: error); promise.reject("ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be deleted", cause: error); return }
-      do { try self.reloadPrivacyZonesIntoRecorder() }
+      do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
       promise.resolve(nil)
     }
@@ -2274,11 +2274,6 @@ public class VescapeCoreModule: Module {
       guard self.shouldEmitToFrontend("onMaintenanceState") else { return }
       self.sendEvent("onMaintenanceState", state)
     }
-  }
-
-  private func reloadPrivacyZonesIntoRecorder() throws {
-    TelemetryRepository.shared.reloadPrivacyZones(try appData.getEnabledPrivacyZoneEntities())
-    onMain { self.coordinator.loadPrivacyZones() }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `notifyDataChanged`

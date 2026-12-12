@@ -63,6 +63,7 @@ internal object SyncActionLog {
     "legalPolicy",
     "navigationPath",
     "selectedBoardId",
+    SyncSchema.LAST_SYNCED_AT_KEY,
     "syncRidesBannerDismissed",
     "syncRidesEnabled",
     "syncWifiOnly",

@@ -60,6 +60,7 @@ data class SyncState(
   val retryAtMs: Long,
   val wifiDeferredRows: Int = 0,
   val syncing: Boolean = false,
+  val pullBehind: Boolean = false,
 )
 
 /**
@@ -73,28 +74,39 @@ object SyncPolicy {
   const val MAX_RETRY_AFTER_MS = 24 * 60 * 60 * 1_000L
 
   fun decide(state: SyncState): SyncDecision {
+    val transfer = decidePull(state)
+    if (transfer is SyncDecision.Paused) return transfer
+    if (state.pendingRows <= 0) return SyncDecision.Wait(state.nowMs + interval(state))
+    return transfer
+  }
+
+  fun decidePull(state: SyncState): SyncDecision {
     state.pause?.let { return SyncDecision.Paused(it) }
     if (!state.credentialReady) return SyncDecision.Paused(SyncPauseReason.AUTHENTICATION)
-
-    val interval = if (state.ridingSamples) RIDE_INTERVAL_MS else IDLE_INTERVAL_MS
-    if (state.pendingRows <= 0) return SyncDecision.Wait(state.nowMs + interval)
-    if (!state.online || state.onlineBlocked) return SyncDecision.Wait(state.nowMs + interval)
+    if (!state.online || state.onlineBlocked) return SyncDecision.Wait(state.nowMs + interval(state))
     if (state.retryAtMs > state.nowMs) return SyncDecision.Wait(state.retryAtMs)
     return SyncDecision.SendNow
   }
+
+  private fun interval(state: SyncState): Long = if (state.ridingSamples) RIDE_INTERVAL_MS else IDLE_INTERVAL_MS
 
   fun describe(state: SyncState): SyncActivity {
     if (!state.credentialReady) return SyncActivity.SIGNED_OUT
     if (state.pause != null) return SyncActivity.PAUSED
     if (state.syncing) return SyncActivity.SYNCING
-    if (state.pendingRows <= 0 && state.wifiDeferredRows <= 0) return SyncActivity.UP_TO_DATE
+    if (state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind) return SyncActivity.UP_TO_DATE
     if (!state.online || state.onlineBlocked) return SyncActivity.OFFLINE
-    if (state.pendingRows <= 0) return SyncActivity.WAITING_FOR_WIFI
+    if (state.pendingRows <= 0 && !state.pullBehind) return SyncActivity.WAITING_FOR_WIFI
     return SyncActivity.SYNCING
   }
 
   fun uploadTiers(env: SyncEnvironment): Set<SyncTier> =
-    if (env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi)) SyncTier.ALL else setOf(SyncTier.CORE)
+    if (ridesAllowed(env)) SyncTier.ALL else setOf(SyncTier.CORE)
+
+  fun pullTiers(env: SyncEnvironment): List<SyncTier> =
+    if (ridesAllowed(env) && !env.ridingSamples) listOf(SyncTier.CORE, SyncTier.RIDES) else listOf(SyncTier.CORE)
+
+  private fun ridesAllowed(env: SyncEnvironment): Boolean = env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi)
 
   fun countedTiers(env: SyncEnvironment): Set<SyncTier> =
     if (env.ridesSyncEnabled) SyncTier.ALL else setOf(SyncTier.CORE)

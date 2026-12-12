@@ -16,10 +16,12 @@ import {
   readPhoneDatabase,
   syncE2eDatabaseUrl,
   syncE2eServerRoot,
+  shiftChunkPayload,
   SyncServer,
   waitFor,
   type ChunkSpan,
   type SyncRow,
+  type SyncTier,
 } from './lib/syncE2e.ts'
 import { waitForApp } from './phone-e2e.ts'
 import { startServer, type VirtualHubServer } from './virtual-board/server.ts'
@@ -31,6 +33,13 @@ const TUNE_NAME = 'E2E Sync Tune'
 const ZONE_ID = 'e2e-sync-zone'
 const WIFI_ZONE_ID = 'e2e-sync-wifi-zone'
 const SWITCH_ZONE_ID = 'e2e-sync-after-switch'
+const REPLICA_ID = 'e2e-second-replica'
+const OBSERVER_REPLICA_ID = 'e2e-observer-replica'
+const REPLICA_BOARD_ID = 'e2e-replica-board'
+const REPLICA_ZONE_ID = 'e2e-replica-zone'
+const REPLICA_FAVORITE_ID = 'e2e-replica-favorite'
+const DOOMED_ZONE_ID = 'e2e-sync-doomed-zone'
+const REPLICA_SHIFT_MS = -2 * 24 * 60 * 60_000
 const SERVER_TABLES = [
   'appSettings',
   'boards',
@@ -135,6 +144,21 @@ const phoneCount = (table: string) =>
   phone(
     (db) =>
       db.query<{ count: number }, []>(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count ?? 0,
+  )
+
+const phoneBoardRows = (table: string, boardId: string) =>
+  phone(
+    (db) =>
+      db
+        .query<{ count: number }, [string]>(
+          `SELECT COUNT(*) AS count FROM ${table} WHERE board_key = (SELECT key FROM boards WHERE id = ?)`,
+        )
+        .get(boardId)?.count ?? 0,
+  )
+const phoneHasId = (table: string, id: string) =>
+  phone(
+    (db) =>
+      db.query<{ id: string }, [string]>(`SELECT id FROM ${table} WHERE id = ?`).get(id) !== null,
   )
 
 const rows = (table: string, account: E2eAccount = SYNC_PRIMARY_ACCOUNT) =>
@@ -383,6 +407,196 @@ async function boardTombstone() {
   await flow('_synced')
 }
 
+async function serverSeqs(): Promise<Record<SyncTier, number>> {
+  const seq = async (tier: SyncTier) =>
+    (await syncServer.pullAll(SYNC_PRIMARY_ACCOUNT, OBSERVER_REPLICA_ID, tier, 0)).nextSeq
+  return { core: await seq('core'), rides: await seq('rides') }
+}
+
+function replicaBatch(source: SyncRow, nowMs: number) {
+  const minuteStartMs = Number(source.minuteStartMs) + REPLICA_SHIFT_MS
+  const firstAtMs = Number(source.firstAtMs) + REPLICA_SHIFT_MS
+  const lastAtMs = Number(source.lastAtMs) + REPLICA_SHIFT_MS
+  const sampleCount = Number(source.sampleCount)
+  return {
+    appSettings: [
+      { key: 'distanceUnit', valueJson: '"km"', updatedAt: nowMs },
+      { key: 'syncWifiOnly', valueJson: 'false', updatedAt: nowMs },
+    ],
+    boards: [
+      {
+        id: REPLICA_BOARD_ID,
+        name: 'E2E Replica Board',
+        bleId: null,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+        deletedAt: null,
+      },
+    ],
+    privacyZones: [
+      {
+        id: REPLICA_ZONE_ID,
+        preset: 'custom',
+        name: 'E2E Replica Zone',
+        enabled: false,
+        centerLatitudeE7: 540_000_000,
+        centerLongitudeE7: 150_000_000,
+        radiusMeters: 500,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+      },
+    ],
+    favorites: [
+      {
+        id: REPLICA_FAVORITE_ID,
+        boardId: REPLICA_BOARD_ID,
+        name: 'E2E Replica Favorite',
+        startMs: minuteStartMs,
+        endMs: minuteStartMs + 59_999,
+        createdAt: nowMs,
+        updatedAt: nowMs,
+        sampleCount,
+        gpsPointCount: 1,
+        distanceCm: null,
+        movingDurationMs: 0,
+        avgSpeedCentiKmh: 0,
+        maxSpeedCentiKmh: 0,
+        batteryUsedWhMilli: 0,
+      },
+    ],
+    telemetryChunks: [
+      {
+        boardId: REPLICA_BOARD_ID,
+        minuteStartMs,
+        codecVersion: Number(source.codecVersion),
+        sampleCount,
+        firstAtMs,
+        lastAtMs,
+        payload: shiftChunkPayload(String(source.payload), REPLICA_SHIFT_MS),
+        updatedAt: nowMs,
+      },
+    ],
+    rideTrackPoints: [
+      {
+        boardId: REPLICA_BOARD_ID,
+        fixAtMs: firstAtMs,
+        latitudeE7: 540_000_000,
+        longitudeE7: 150_000_000,
+        accuracyCm: 500,
+        gpsSpeedCentiMps: 0,
+        bearingCentiDeg: 0,
+        altitudeCm: 0,
+      },
+    ],
+    telemetryMinuteBuckets: [
+      {
+        boardId: REPLICA_BOARD_ID,
+        bucketStartMs: minuteStartMs,
+        updatedAt: nowMs,
+        sampleCount,
+        firstSampleAtMs: firstAtMs,
+        lastSampleAtMs: lastAtMs,
+        sumAbsSpeedCentiKmh: 0,
+        movingSpeedSampleCount: 0,
+        sumMovingAbsSpeedCentiKmh: 0,
+        maxAbsSpeedCentiKmh: 0,
+        minBatteryVoltageMv: null,
+        maxMotorCurrentAbsMa: 0,
+        maxBatteryCurrentAbsMa: 0,
+        batteryUsedWhMilli: 0,
+        batteryRegenWhMilli: 0,
+        maxDutyAbsPermille: 0,
+        firstOdometerCm: null,
+        lastOdometerCm: null,
+        gpsPointCount: 1,
+        preciseGpsPointCount: 1,
+        gpsDistanceCm: 0,
+        maxGpsSpeedCentiMps: null,
+        maxTempMosfetDeciC: null,
+        maxTempMotorDeciC: null,
+        firstLatitudeE7: 540_000_000,
+        firstLongitudeE7: 150_000_000,
+        firstMovingAtMs: null,
+        lastMovingAtMs: null,
+        routePreview: null,
+      },
+    ],
+    deleteActions: [{ target: 'privacyZone', id: DOOMED_ZONE_ID, deletedAt: nowMs }],
+  }
+}
+
+function echoedReplicaRows(rowsByTable: Record<string, SyncRow[]>): string[] {
+  const echoes: string[] = []
+  const check = (table: string, matches: (row: SyncRow) => boolean) => {
+    if ((rowsByTable[table] ?? []).some(matches)) echoes.push(table)
+  }
+  check('appSettings', (row) => row.key === 'distanceUnit' || row.key === 'syncWifiOnly')
+  check('boards', (row) => row.id === REPLICA_BOARD_ID)
+  check('privacyZones', (row) => row.id === REPLICA_ZONE_ID)
+  check('favorites', (row) => row.id === REPLICA_FAVORITE_ID)
+  for (const table of ['telemetryChunks', 'rideTrackPoints', 'telemetryMinuteBuckets'])
+    check(table, (row) => row.boardId === REPLICA_BOARD_ID)
+  check('deleteActions', (row) => row.id === DOOMED_ZONE_ID)
+  return echoes
+}
+
+async function twoDeviceReplica() {
+  step(
+    'Scenario 8: a second replica writes; the phone pulls, applies the delete, and echoes nothing',
+  )
+  await seed({ flow: 'sync-zone', zone: DOOMED_ZONE_ID, name: 'E2E Doomed Zone' })
+  await waitFor(
+    'the phone-created Privacy Zone in Postgres',
+    async () => hasRow(await rows('privacyZones'), 'id', DOOMED_ZONE_ID),
+    signal,
+  )
+  await flow('_synced')
+  const wifiOnlyBefore = await phoneSetting('syncWifiOnly')
+  const source = asserted((await rows('telemetryChunks'))[0], 'No telemetry chunk to replicate')
+  await syncServer.push(SYNC_PRIMARY_ACCOUNT, REPLICA_ID, replicaBatch(source, Date.now()))
+  const afterSeed = await serverSeqs()
+  await seed({ flow: 'sync-now' })
+  await waitFor(
+    'second-replica rows pulled onto the phone',
+    async () => {
+      const missing = [
+        (await phoneHasId('boards', REPLICA_BOARD_ID)) || 'board',
+        (await phoneSetting('distanceUnit')) === '"km"' || 'distanceUnit',
+        (await phoneHasId('privacy_zones', REPLICA_ZONE_ID)) || 'privacy zone',
+        (await phoneHasId('favorites', REPLICA_FAVORITE_ID)) || 'favorite',
+        (await phoneBoardRows('telemetry_chunks', REPLICA_BOARD_ID)) > 0 || 'telemetry chunk',
+        (await phoneBoardRows('ride_track_points', REPLICA_BOARD_ID)) > 0 || 'track point',
+        (await phone(
+          (db) =>
+            db
+              .query<{ count: number }, [string]>(
+                'SELECT COUNT(*) AS count FROM telemetry_minute_buckets WHERE board_id = ?',
+              )
+              .get(REPLICA_BOARD_ID)?.count ?? 0,
+        )) > 0 || 'minute bucket',
+        !(await phoneHasId('privacy_zones', DOOMED_ZONE_ID)) || 'remote delete',
+      ].filter((item) => item !== true)
+      if (missing.length) throw new Error(`missing ${missing.join(', ')}`)
+      return true
+    },
+    signal,
+  )
+  if ((await phoneSetting('syncWifiOnly')) !== wifiOnlyBefore)
+    fail('A pulled syncWifiOnly overwrote the phone-local preference')
+  await flow('_synced')
+  await Bun.sleep(10_000)
+  const echoes: string[] = []
+  for (const tier of ['core', 'rides'] as const)
+    echoes.push(
+      ...echoedReplicaRows(
+        (await syncServer.pullAll(SYNC_PRIMARY_ACCOUNT, OBSERVER_REPLICA_ID, tier, afterSeed[tier]))
+          .rows,
+      ),
+    )
+  if (echoes.length) fail(`The phone echoed pulled rows back to Postgres: ${echoes.join(', ')}`)
+  step('second-replica rows landed on the phone, the delete applied, nothing echoed back')
+}
+
 async function restoreReset() {
   step('Scenario 7a: Local DB Restore resets sync state and rebinds without duplicates')
   const before = asserted(await phoneBinding(), 'sync_binding is empty before restore')
@@ -511,10 +725,11 @@ try {
   await rideTelemetry()
   await rangeDeletion()
   await boardTombstone()
+  await twoDeviceReplica()
   await restoreReset()
   await accountSwitch()
   step(
-    'passed: Two-Tier opt-in, Wi-Fi gating, telemetry, range deletion, tombstone, restore, Account switch',
+    'passed: Two-Tier opt-in, Wi-Fi gating, telemetry, range deletion, tombstone, two-device pull, restore, Account switch',
   )
 } catch (error) {
   process.exitCode = 1

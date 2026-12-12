@@ -2,6 +2,7 @@
 enum SyncSchema {
   static let globalSequence = "global"
   static let pullActive = "pull_active"
+  static let lastSyncedAtKey = "syncLastSyncedAtMs"
 
   static let triggerStampedTables = [
     "accessories",
@@ -52,6 +53,7 @@ enum SyncSchema {
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
+    "DELETE FROM app_settings WHERE key = '\(lastSyncedAtKey)'",
   ]
 
   static let triggersSql: [String] = mutableTables.flatMap { table -> [String] in

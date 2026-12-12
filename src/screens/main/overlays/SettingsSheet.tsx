@@ -228,7 +228,7 @@ function BackupCell({
         icon={ArrowsClockwiseIcon}
         accent={accent}
         value="Synced"
-        label={backup.lastUploadAtMs != null ? fmtTimeAgo(backup.lastUploadAtMs) : 'Up to date'}
+        label={backup.lastSyncedAtMs != null ? fmtTimeAgo(backup.lastSyncedAtMs) : 'Up to date'}
         onPress={onOpenSync}
         accessibilityLabel="Sync is up to date"
       />

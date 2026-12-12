@@ -240,6 +240,7 @@ class SyncPullApplierHostTest {
       nowMs,
     )
     assertTrue(deletes.mutatedTables.containsAll(listOf(SyncTable.APP_SETTINGS, SyncTable.BOARDS)))
+    assertEquals(setOf("old"), deletes.mutatedSettingKeys)
     assertNull(text("SELECT key FROM app_settings WHERE key = 'old'"))
     assertNotNull(text("SELECT key FROM app_settings WHERE key = 'new'"))
     assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = '$boardId'"))

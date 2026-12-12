@@ -213,6 +213,7 @@ func runSyncPullApplierContract() throws {
       nowMs
     )
     try require(deletes.mutatedTables.isSuperset(of: [.appSettings, .boards]), "deletes mutate their tables")
+    try require(deletes.mutatedSettingKeys == ["old"], "deletes report only the removed setting key")
     try require(try h.text("SELECT key FROM app_settings WHERE key = 'old'") == nil, "older row is deleted")
     try require(try h.text("SELECT key FROM app_settings WHERE key = 'new'") != nil, "newer row survives")
     try require(try h.long("SELECT deleted_at FROM boards WHERE id = '\(boardId)'") == 1300, "board is tombstoned")

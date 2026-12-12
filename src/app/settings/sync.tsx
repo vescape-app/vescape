@@ -159,8 +159,8 @@ export default function SyncSettingsScreen() {
             hint={
               isSignedOut
                 ? DASH
-                : status?.lastUploadAtMs != null
-                  ? fmtTimeAgo(status.lastUploadAtMs)
+                : status?.lastSyncedAtMs != null
+                  ? fmtTimeAgo(status.lastSyncedAtMs)
                   : 'Not yet'
             }
           />

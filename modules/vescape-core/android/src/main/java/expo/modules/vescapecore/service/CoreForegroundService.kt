@@ -568,9 +568,15 @@ class CoreForegroundService : Service() {
             return onMainSync { controller.legalModeEnableError(boardId) }
         }
 
-        fun reloadPrivacyZones(context: Context) {
+        /**
+         * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `reloadPrivacyZonesIntoRecorder`
+         */
+        suspend fun reloadPrivacyZonesIntoRecorder(context: Context) {
+            val appContext = context.applicationContext
+            val zones = AppDataRepository.get(appContext).getEnabledPrivacyZoneEntities()
+            TelemetryRepository.get(appContext).reloadPrivacyZones(zones)
             appDataScope.launch {
-                instance?.controller?.loadPrivacyZones(context.applicationContext)
+                instance?.controller?.loadPrivacyZones(appContext)
             }
         }
 

@@ -6,8 +6,9 @@ struct SyncPullResult: Equatable {
   let applied: Bool
   let appliedRows: Int
   let mutatedTables: Set<SyncTable>
+  let mutatedSettingKeys: Set<String>
 
-  static let fenced = SyncPullResult(applied: false, appliedRows: 0, mutatedTables: [])
+  static let fenced = SyncPullResult(applied: false, appliedRows: 0, mutatedTables: [], mutatedSettingKeys: [])
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullApplier.kt `SyncPullApplier`
@@ -75,7 +76,12 @@ final class SyncPullApplier {
           arguments: [page.tier.wire, page.nextSeq]
         )
         try Self.setPullActive(db, 0)
-        return SyncPullResult(applied: true, appliedRows: run.appliedRows, mutatedTables: run.mutatedTables)
+        return SyncPullResult(
+          applied: true,
+          appliedRows: run.appliedRows,
+          mutatedTables: run.mutatedTables,
+          mutatedSettingKeys: run.mutatedSettingKeys
+        )
       }
     }
     return result ?? .fenced
@@ -101,6 +107,7 @@ final class SyncPullApplier {
     private var boardKeys: [String: Int64] = [:]
     private(set) var appliedRows = 0
     private(set) var mutatedTables: Set<SyncTable> = []
+    private(set) var mutatedSettingKeys: Set<String> = []
 
     init(db: Database, nowMs: Int64) {
       self.db = db
@@ -123,7 +130,10 @@ final class SyncPullApplier {
       if spec.write == .dedupe {
         arguments += spec.keys.compactMap { key in spec.columns.firstIndex { $0.column == key }.map { values[$0] } }
       }
-      try execute([spec.table], SyncPullApplier.pullSql[spec.table]!, arguments)
+      let changed = try execute([spec.table], SyncPullApplier.pullSql[spec.table]!, arguments)
+      if spec.table == .appSettings, changed > 0, let key = String.fromDatabaseValue(row[0]) {
+        mutatedSettingKeys.insert(key)
+      }
     }
 
     func applyDelete(_ delete: SyncPullDelete) throws {
@@ -151,11 +161,14 @@ final class SyncPullApplier {
         guard let target = SyncPullApplier.deleteTargets[delete.target] else { return }
         let boardClause = target.boardColumn.map { "\($0) = ? AND " } ?? ""
         let boardArguments = target.boardColumn == nil ? [] : [delete.boardId.databaseValue]
-        try execute(
+        let changed = try execute(
           [target.table],
           "DELETE FROM \(target.table.cursorName) WHERE \(boardClause)\(target.entityColumn) = ? AND updated_at <= ?",
           boardArguments + [delete.entityId.databaseValue, delete.deletedAt.databaseValue]
         )
+        if target.table == .appSettings, changed > 0, let key = delete.entityId {
+          mutatedSettingKeys.insert(key)
+        }
       }
     }
 

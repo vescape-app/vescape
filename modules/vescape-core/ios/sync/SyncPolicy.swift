@@ -48,6 +48,7 @@ struct SyncState: Equatable {
   let retryAtMs: Int64
   let wifiDeferredRows: Int
   let syncing: Bool
+  let pullBehind: Bool
 
   init(
     nowMs: Int64,
@@ -59,7 +60,8 @@ struct SyncState: Equatable {
     pause: SyncPauseReason?,
     retryAtMs: Int64,
     wifiDeferredRows: Int = 0,
-    syncing: Bool = false
+    syncing: Bool = false,
+    pullBehind: Bool = false
   ) {
     self.nowMs = nowMs
     self.pendingRows = pendingRows
@@ -71,6 +73,7 @@ struct SyncState: Equatable {
     self.retryAtMs = retryAtMs
     self.wifiDeferredRows = wifiDeferredRows
     self.syncing = syncing
+    self.pullBehind = pullBehind
   }
 }
 
@@ -83,28 +86,44 @@ enum SyncPolicy {
   static let maxRetryAfterMs: Int64 = 24 * 60 * 60 * 1_000
 
   static func decide(_ state: SyncState) -> SyncDecision {
+    let transfer = decidePull(state)
+    if case .paused = transfer { return transfer }
+    if state.pendingRows <= 0 { return .wait(atMs: state.nowMs + interval(state)) }
+    return transfer
+  }
+
+  static func decidePull(_ state: SyncState) -> SyncDecision {
     if let pause = state.pause { return .paused(pause) }
     if !state.credentialReady { return .paused(.authentication) }
-
-    let interval = state.ridingSamples ? rideIntervalMs : idleIntervalMs
-    if state.pendingRows <= 0 { return .wait(atMs: state.nowMs + interval) }
-    if !state.online || state.onlineBlocked { return .wait(atMs: state.nowMs + interval) }
+    if !state.online || state.onlineBlocked { return .wait(atMs: state.nowMs + interval(state)) }
     if state.retryAtMs > state.nowMs { return .wait(atMs: state.retryAtMs) }
     return .sendNow
+  }
+
+  private static func interval(_ state: SyncState) -> Int64 {
+    state.ridingSamples ? rideIntervalMs : idleIntervalMs
   }
 
   static func describe(_ state: SyncState) -> SyncActivity {
     if !state.credentialReady { return .signedOut }
     if state.pause != nil { return .paused }
     if state.syncing { return .syncing }
-    if state.pendingRows <= 0 && state.wifiDeferredRows <= 0 { return .upToDate }
+    if state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind { return .upToDate }
     if !state.online || state.onlineBlocked { return .offline }
-    if state.pendingRows <= 0 { return .waitingForWifi }
+    if state.pendingRows <= 0 && !state.pullBehind { return .waitingForWifi }
     return .syncing
   }
 
   static func uploadTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
-    env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi) ? SyncTier.all : [.core]
+    ridesAllowed(env) ? SyncTier.all : [.core]
+  }
+
+  static func pullTiers(_ env: SyncEnvironment) -> [SyncTier] {
+    ridesAllowed(env) && !env.ridingSamples ? [.core, .rides] : [.core]
+  }
+
+  private static func ridesAllowed(_ env: SyncEnvironment) -> Bool {
+    env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi)
   }
 
   static func countedTiers(_ env: SyncEnvironment) -> Set<SyncTier> {

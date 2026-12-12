@@ -52,6 +52,11 @@ internal enum class AppDataScope(val wire: String) {
   ALERTS("alerts"),
   SETTINGS("settings"),
   TUNE_PROFILES("tuneProfiles"),
+  PRIVACY_ZONES("privacyZones"),
+  ACCESSORIES("accessories"),
+  BOARD_WARNINGS("boardWarnings"),
+  VESC_FAULTS("vescFaults"),
+  BOARD_CONFIG_REVISIONS("boardConfigRevisions"),
 }
 
 /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `voice` */
@@ -199,10 +204,6 @@ class AppDataRepository private constructor(private val context: Context) {
   private val dao = VescapeDatabase.get(context).vescapeDao()
   private val tuneAlerts = TuneAlertPersistence(dao)
   private val boardSettings = BoardSettingsPersistence(dao)
-
-  private fun notifyDataChanged(scope: AppDataScope) {
-    CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
-  }
 
   suspend fun getBoards(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
     val boards = boardSettings.getBoards()
@@ -967,6 +968,10 @@ class AppDataRepository private constructor(private val context: Context) {
   companion object {
     @Volatile
     private var instance: AppDataRepository? = null
+
+    internal fun notifyDataChanged(scope: AppDataScope) {
+      CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
+    }
 
     fun get(context: Context): AppDataRepository {
       return instance ?: synchronized(this) {

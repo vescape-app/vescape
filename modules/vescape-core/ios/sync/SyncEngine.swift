@@ -61,12 +61,17 @@ protocol SyncSource: AnyObject {
   func pendingCount(tiers: Set<SyncTier>) async throws -> Int
   func pending(rowCap: Int, tiers: Set<SyncTier>) async throws -> SyncPendingSnapshot
   func commit(fenceTicket: Int64, tiers: Set<SyncTier>, advances: [SyncTable: Int64]) async throws -> Bool
+  func fenceTicket() -> Int64
+  func binding() async throws -> SyncBinding?
+  func pullCursor(tier: SyncTier) async throws -> Int64
+  func applyPull(_ page: SyncPullPage, fenceTicket: Int64, binding: SyncBinding) async throws -> SyncPullResult
   func recordPermanentFailure(reason: SyncPauseReason, detail: String) async
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncTransport`
 protocol SyncTransport: Sendable {
-  func send(_ body: String) async -> SyncResponse
+  func send(_ body: String, replicaId: String?) async -> SyncResponse
+  func pull(tier: SyncTier, afterSeq: Int64, limit: Int, replicaId: String?) async -> SyncResponse
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncPass`
@@ -74,6 +79,7 @@ enum SyncPass: Equatable {
   case idle
   case retry
   case sent(rowCount: Int, morePending: Bool)
+  case pulled(SyncPullResult, hasMore: Bool)
   case waiting(atMs: Int64)
   case paused(SyncPauseReason)
 }
@@ -149,10 +155,52 @@ final class SyncEngine {
     }
   }
 
+  func pull(tier: SyncTier) async -> SyncPass {
+    let generation = source.generation()
+    let binding: SyncBinding
+    let afterSeq: Int64
+    do {
+      guard let bound = try await source.binding() else { return .idle }
+      binding = bound
+      afterSeq = try await source.pullCursor(tier: tier)
+    } catch {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
+    }
+    let fenceTicket = source.fenceTicket()
+    let response = await transport.pull(
+      tier: tier,
+      afterSeq: afterSeq,
+      limit: MAX_SYNC_BATCH_ROWS,
+      replicaId: binding.replicaId.isEmpty ? nil : binding.replicaId
+    )
+    if source.generation() != generation { return .idle }
+    guard case .accepted(let body) = response else { return await fail(response, detailPrefix: "pull:") }
+
+    guard let page = SyncPullPage.parse(body) else { return await pauseWith(.protocol, detail: "pull:invalidPage") }
+    if page.tier != tier || page.nextSeq < afterSeq || (page.hasMore && page.nextSeq == afterSeq) {
+      return await pauseWith(.protocol, detail: "pull:cursorMismatch")
+    }
+    let result: SyncPullResult
+    do {
+      result = try await source.applyPull(page, fenceTicket: fenceTicket, binding: binding)
+    } catch {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
+    }
+    if !result.applied { return .idle }
+    backoffMs = 0
+    retryAtMs = 0
+    return .pulled(result, hasMore: page.hasMore)
+  }
+
   private func send(tiers: Set<SyncTier>) async -> SyncPass {
     let generation = source.generation()
+    let replicaId: String?
     let snapshot: SyncPendingSnapshot
     do {
+      let bindingReplicaId = try await source.binding()?.replicaId
+      replicaId = bindingReplicaId?.isEmpty == false ? bindingReplicaId : nil
       snapshot = try await source.pending(rowCap: MAX_SYNC_BATCH_ROWS, tiers: tiers)
     } catch let error as SyncProtocolException {
       return await pauseWith(.protocol, detail: "\(error.table.wire).\(error.field)")
@@ -185,7 +233,8 @@ final class SyncEngine {
         advances: advances,
         rowCount: rowCount,
         generation: generation,
-        snapshot: snapshot
+        snapshot: snapshot,
+        replicaId: replicaId
       )
     }
   }
@@ -196,9 +245,10 @@ final class SyncEngine {
     advances: [SyncTable: Int64],
     rowCount: Int,
     generation: Int64,
-    snapshot: SyncPendingSnapshot
+    snapshot: SyncPendingSnapshot,
+    replicaId: String?
   ) async -> SyncPass {
-    let response = await transport.send(body)
+    let response = await transport.send(body, replicaId: replicaId)
     if source.generation() != generation { return .idle }
 
     switch response {
@@ -210,21 +260,32 @@ final class SyncEngine {
         body: responseBody,
         snapshot: snapshot
       )
+    case .tooLarge:
+      return await shrink(counts: counts, advances: advances, rowCount: rowCount)
+    default:
+      return await fail(response, detailPrefix: "")
+    }
+  }
+
+  private func fail(_ response: SyncResponse, detailPrefix: String) async -> SyncPass {
+    switch response {
     case .unauthorized(let finalAfterDeletion):
       pause = .authentication
       if !finalAfterDeletion {
-        await source.recordPermanentFailure(reason: .authentication, detail: "401")
+        await source.recordPermanentFailure(reason: .authentication, detail: "\(detailPrefix)401")
       }
       return .paused(.authentication)
     case .invalid(let status, let error):
-      return await pauseWith(.protocol, detail: "\(status):\(error)")
-    case .tooLarge:
-      return await shrink(counts: counts, advances: advances, rowCount: rowCount)
+      return await pauseWith(.protocol, detail: "\(detailPrefix)\(status):\(error)")
     case .rateLimited(let retryAfterMs):
       return backOff(max(retryAfterMs, 0))
     case .transient:
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
       return backOff(backoffMs)
+    case .tooLarge:
+      return await pauseWith(.protocol, detail: "\(detailPrefix)413")
+    case .accepted:
+      return await pauseWith(.protocol, detail: "\(detailPrefix)unexpectedAccepted")
     }
   }
 

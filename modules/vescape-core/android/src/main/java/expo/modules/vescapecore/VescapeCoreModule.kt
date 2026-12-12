@@ -455,7 +455,7 @@ class VescapeCoreModule : Module() {
       CoreForegroundService.setAppVisible(context.applicationContext, true)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
-      SyncCoordinator.get(context).kick()
+      SyncCoordinator.get(context).requestPull()
       emitSyncStatus(SyncCoordinator.get(context).statusSnapshot())
       RiderStatsSender.get(context).foreground()
       emitMaintenanceState(MaintenanceRunner.snapshot())
@@ -1452,19 +1452,19 @@ class VescapeCoreModule : Module() {
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
       AppDataRepository.get(appCtx).upsertPrivacyZone(zone)
-      reloadPrivacyZonesIntoRecorder(appCtx)
+      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
     AsyncFunction("setPrivacyZoneEnabled") Coroutine { id: String, enabled: Boolean ->
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
       AppDataRepository.get(appCtx).setPrivacyZoneEnabled(id, enabled)
-      reloadPrivacyZonesIntoRecorder(appCtx)
+      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
     AsyncFunction("deletePrivacyZone") Coroutine { id: String ->
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
       AppDataRepository.get(appCtx).deletePrivacyZone(id)
-      reloadPrivacyZonesIntoRecorder(appCtx)
+      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
     registerMapServices()
     AsyncFunction("setDirectionPoint") Coroutine { latitude: Double?, longitude: Double? ->
@@ -2208,12 +2208,6 @@ class VescapeCoreModule : Module() {
     val latitude = settings.lastGpsLatitude ?: return null
     val longitude = settings.lastGpsLongitude ?: return null
     return latitude to longitude
-  }
-
-  private suspend fun reloadPrivacyZonesIntoRecorder(appContext: Context) {
-    val zones = AppDataRepository.get(appContext).getEnabledPrivacyZoneEntities()
-    TelemetryRepository.get(appContext).reloadPrivacyZones(zones)
-    CoreForegroundService.reloadPrivacyZones(appContext)
   }
 
   private fun setTelemetryRecordingEnabled(enabled: Boolean) {

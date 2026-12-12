@@ -7,6 +7,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
+import expo.modules.vescapecore.telemetry.AppDataScope
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -22,6 +23,28 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
+private fun page(tier: SyncTier, nextSeq: Long, hasMore: Boolean, vararg settings: Pair<String, String>): String =
+  JSONObject()
+    .put("tier", tier.wire)
+    .put("nextSeq", nextSeq)
+    .put("hasMore", hasMore)
+    .put(
+      "rows",
+      JSONObject().apply {
+        if (settings.isNotEmpty()) {
+          put(
+            "appSettings",
+            org.json.JSONArray(
+              settings.map { (key, value) ->
+                JSONObject().put("key", key).put("valueJson", value).put("updatedAt", 5_000L)
+              },
+            ),
+          )
+        }
+      },
+    )
+    .toString()
+
 /**
  * @parity /modules/vescape-core/ios/sync/SyncCoordinatorTests.swift
  */
@@ -31,12 +54,35 @@ class SyncCoordinatorTest {
   private class FakeSyncServer {
     val receivedBatches = mutableListOf<JSONObject>()
     var handler: ((JSONObject) -> SyncResponse)? = null
+    val sendReplicaIds = mutableListOf<String?>()
+    val pullRequests = mutableListOf<PullRequest>()
+    val pullPages = mutableMapOf<SyncTier, ArrayDeque<SyncResponse>>()
+    val calls = mutableListOf<String>()
+    var onPull: (() -> Unit)? = null
 
-    fun transport(): SyncTransport = SyncTransport { body ->
-      val json = JSONObject(body)
-      receivedBatches.add(json)
-      handler?.invoke(json) ?: acceptAll(json)
+    fun transport(): SyncTransport = object : SyncTransport {
+      override suspend fun send(body: String, replicaId: String?): SyncResponse {
+        val json = JSONObject(body)
+        receivedBatches.add(json)
+        sendReplicaIds.add(replicaId)
+        calls.add("push")
+        return handler?.invoke(json) ?: acceptAll(json)
+      }
+
+      override suspend fun pull(tier: SyncTier, afterSeq: Long, limit: Int, replicaId: String?): SyncResponse {
+        pullRequests.add(PullRequest(tier, afterSeq, limit, replicaId))
+        calls.add("pull:${tier.wire}")
+        onPull?.invoke()
+        return pullPages[tier]?.removeFirstOrNull() ?: emptyPage(tier, afterSeq)
+      }
     }
+
+    fun queuePull(tier: SyncTier, vararg pages: String) {
+      pullPages.getOrPut(tier) { ArrayDeque() }.addAll(pages.map { SyncResponse.Accepted(it) })
+    }
+
+    fun emptyPage(tier: SyncTier, afterSeq: Long): SyncResponse =
+      SyncResponse.Accepted(page(tier, nextSeq = afterSeq, hasMore = false))
 
     fun acceptAll(json: JSONObject): SyncResponse {
       val accepted = JSONObject()
@@ -47,6 +93,8 @@ class SyncCoordinatorTest {
       return SyncResponse.Accepted(JSONObject().put("accepted", accepted).toString())
     }
   }
+
+  private data class PullRequest(val tier: SyncTier, val afterSeq: Long, val limit: Int, val replicaId: String?)
 
   private lateinit var db: VescapeRoomDatabase
   private lateinit var fence: DatabaseReplacementFence
@@ -62,6 +110,7 @@ class SyncCoordinatorTest {
     onlineBlocked = false,
   )
   private var storageFailed = false
+  private val pulled = mutableListOf<SyncPullResult>()
   private val recordedFailures = mutableListOf<Pair<SyncPauseReason, String>>()
 
   @Before
@@ -76,6 +125,7 @@ class SyncCoordinatorTest {
     server = FakeSyncServer()
     nowMs = 10_000L
     storageFailed = false
+    pulled.clear()
     recordedFailures.clear()
     env = SyncEnvironment(
       ridingSamples = false,
@@ -101,7 +151,21 @@ class SyncCoordinatorTest {
     clock = { nowMs },
     storageFailed = { storageFailed },
     recordFailure = { reason, detail -> recordedFailures.add(reason to detail) },
+    onPulled = { pulled.add(it) },
   )
+
+  private suspend fun appSettingJson(key: String): String? = db.useWriterConnection { w ->
+    w.usePrepared("SELECT value_json FROM app_settings WHERE key = ?") { stmt ->
+      stmt.bindText(1, key)
+      if (stmt.step()) stmt.getText(0) else null
+    }
+  }
+
+  private suspend fun boundCoordinator(): Pair<SyncCoordinator, String> {
+    env = env.copy(accountId = "acc-1", serverBaseUrl = "https://api.vescape.app")
+    val binding = store.bindAccount("acc-1", "https://api.vescape.app", 1_000L).binding
+    return coordinator() to binding.replicaId
+  }
 
   private suspend fun enableRidesSync() {
     store.writeSyncRidesEnabled(true, 1000L)
@@ -327,7 +391,8 @@ class SyncCoordinatorTest {
     assertTrue(store.readSyncRidesEnabled())
     assertEquals(4, enabled.pendingRows)
     assertEquals(SyncActivity.SYNCING, enabled.activity)
-    assertEquals(SyncPass.Sent(4, morePending = false), coord.drainOnce())
+    assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, coord.drainBurst())
+    assertEquals(4, server.receivedBatches.last().keys().asSequence().sumOf { server.receivedBatches.last().getJSONArray(it).length() })
     assertEquals(setOf("privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"), server.receivedBatches.last().keys().asSequence().toSet())
 
     db.useWriterConnection { w ->
@@ -902,5 +967,173 @@ class SyncCoordinatorTest {
 
   private companion object {
     val UUID_V4 = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+  }
+
+  @Test
+  fun `burst pushes first then drains multipage core pull with the replica header and stamps lastSyncedAtMs`() = runBlocking {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    val (coord, replicaId) = boundCoordinator()
+    server.queuePull(
+      SyncTier.CORE,
+      page(SyncTier.CORE, nextSeq = 5, hasMore = true, "units" to "\"imperial\""),
+      page(SyncTier.CORE, nextSeq = 7, hasMore = false, "theme" to "\"dark\"", "syncWifiOnly" to "true"),
+    )
+    coord.requestPull()
+    val syncing = mutableListOf<Boolean>()
+    val unsub = coord.addListener { syncing.add(it.syncing) }
+    try {
+      assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, coord.drainBurst())
+    } finally {
+      unsub()
+    }
+
+    assertEquals(listOf("push", "pull:core", "pull:core"), server.calls)
+    assertEquals(listOf<String?>(replicaId), server.sendReplicaIds)
+    assertEquals(listOf(0L, 5L), server.pullRequests.map { it.afterSeq })
+    assertTrue(server.pullRequests.all { it.replicaId == replicaId && it.limit == MAX_SYNC_BATCH_ROWS })
+    assertEquals(7L, store.readPullCursor(SyncTier.CORE))
+    assertEquals(0, store.pendingCount())
+    assertNull(appSettingJson("syncWifiOnly"))
+    assertEquals(setOf("units", "theme"), pulled.flatMap { it.mutatedSettingKeys }.toSet())
+    assertTrue(pulled.all { SyncTable.APP_SETTINGS in it.mutatedTables })
+
+    val snapshot = coord.statusSnapshot()
+    assertEquals(2, snapshot.downloadedRows)
+    assertEquals(nowMs, snapshot.lastSyncedAtMs)
+    assertEquals(nowMs, store.readLastSyncedAtMs())
+    assertEquals(SyncActivity.UP_TO_DATE, snapshot.activity)
+    assertFalse(snapshot.syncing)
+    val burst = syncing.dropWhile { !it }
+    assertTrue(burst.size > 2)
+    assertTrue(burst.dropLast(1).all { it })
+    assertFalse(burst.last())
+  }
+
+  @Test
+  fun `requested pull shows syncing until caught up and the idle timer pulls again with nothing pending`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    coord.requestPull()
+    assertEquals(SyncActivity.SYNCING, coord.refreshStatus().activity)
+    assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, coord.drainBurst())
+    assertEquals(listOf("pull:core"), server.calls)
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+
+    assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, coord.drainBurst())
+    assertEquals(listOf("pull:core"), server.calls)
+
+    nowMs += SyncPolicy.IDLE_INTERVAL_MS
+    coord.drainBurst()
+    assertEquals(listOf("pull:core", "pull:core"), server.calls)
+
+    coord.triggerManualSync()
+    coord.drainBurst()
+    assertEquals(3, server.calls.count { it == "pull:core" })
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+  }
+
+  @Test
+  fun `rides pull is skipped while riding and gated by wifiOnly while core still pulls on cellular`() = runBlocking {
+    enableRidesSync()
+    store.writeSyncWifiOnly(true, 1_000L)
+    env = env.copy(onWifi = false)
+    val (coord, _) = boundCoordinator()
+    coord.requestPull()
+    coord.drainBurst()
+    assertEquals(listOf("pull:core"), server.calls)
+
+    env = env.copy(onWifi = true)
+    coord.requestPull()
+    coord.drainBurst()
+    assertEquals(listOf("pull:core", "pull:core", "pull:rides"), server.calls)
+
+    coord.setRidingSamples(true)
+    coord.requestPull()
+    coord.drainBurst()
+    assertEquals(listOf("pull:core", "pull:core", "pull:rides", "pull:core"), server.calls)
+  }
+
+  @Test
+  fun `pull failures reuse push classification and never advance the cursor`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    server.pullPages[SyncTier.CORE] = ArrayDeque(listOf(SyncResponse.Transient("http 503")))
+    coord.requestPull()
+    assertEquals(nowMs + SyncPolicy.BACKOFF_START_MS, coord.drainBurst())
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+    assertEquals(SyncActivity.SYNCING, coord.statusSnapshot().activity)
+
+    nowMs += SyncPolicy.BACKOFF_START_MS
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 4, hasMore = true))
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 4, hasMore = true))
+    coord.drainBurst()
+    assertEquals(listOf(0L, 0L, 4L), server.pullRequests.map { it.afterSeq })
+    assertEquals(4L, store.readPullCursor(SyncTier.CORE))
+    assertEquals(SyncActivity.PAUSED, coord.statusSnapshot().activity)
+    assertEquals(SyncPauseReason.PROTOCOL to "pull:cursorMismatch", recordedFailures.last())
+
+    coord.triggerManualSync()
+    server.pullPages[SyncTier.CORE] = ArrayDeque(listOf(SyncResponse.Unauthorized()))
+    coord.drainBurst()
+    assertEquals(SyncPauseReason.AUTHENTICATION, coord.statusSnapshot().pauseReason)
+    assertEquals(SyncPauseReason.AUTHENTICATION to "pull:401", recordedFailures.last())
+    assertEquals(4L, store.readPullCursor(SyncTier.CORE))
+  }
+
+  @Test
+  fun `database replacement during a pull drops the page without advancing the cursor`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 9, hasMore = false, "units" to "\"imperial\""))
+    server.onPull = { runBlocking { fence.fence { } } }
+    coord.requestPull()
+    coord.drainBurst()
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+    assertNull(appSettingJson("units"))
+    assertTrue(pulled.isEmpty())
+    assertNull(coord.statusSnapshot().lastSyncedAtMs)
+  }
+
+  @Test
+  fun `account reset clears lastSyncedAtMs and downloadedRows`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 2, hasMore = false, "units" to "\"imperial\""))
+    coord.requestPull()
+    coord.drainBurst()
+    assertEquals(1, coord.statusSnapshot().downloadedRows)
+    assertEquals(nowMs, store.readLastSyncedAtMs())
+
+    env = env.copy(accountId = "acc-2")
+    coord.drainOnce()
+    val snapshot = coord.statusSnapshot()
+    assertEquals(0, snapshot.downloadedRows)
+    assertNull(snapshot.lastSyncedAtMs)
+    assertNull(store.readLastSyncedAtMs())
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+  }
+
+  @Test
+  fun `pull fan-out maps mutated tables to AppDataChanged scopes and history refreshes`() {
+    val tables = setOf(
+      SyncTable.APP_SETTINGS,
+      SyncTable.BOARD_SETTINGS,
+      SyncTable.ACCESSORY_BRAKE_LIGHT,
+      SyncTable.VESC_FAULT_CAPTURES,
+      SyncTable.BOARD_CONFIG_SCHEMAS,
+      SyncTable.PRIVACY_ZONES,
+      SyncTable.TELEMETRY_MARKERS,
+    )
+    assertEquals(
+      setOf(
+        AppDataScope.SETTINGS,
+        AppDataScope.BOARDS,
+        AppDataScope.ACCESSORIES,
+        AppDataScope.VESC_FAULTS,
+        AppDataScope.BOARD_CONFIG_REVISIONS,
+        AppDataScope.PRIVACY_ZONES,
+      ),
+      SyncPullFanOut.scopes(tables),
+    )
+    assertTrue(SyncPullFanOut.historyChanged(tables))
+    assertFalse(SyncPullFanOut.historyChanged(setOf(SyncTable.BOARDS, SyncTable.DIAGNOSTIC_EVENTS)))
   }
 }
