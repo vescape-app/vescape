@@ -24,6 +24,7 @@ internal const val VESCAPE_DATABASE_VERSION = 59
     AccessoryCapabilitySettingsEntity::class,
     WeatherObservationEntity::class,
     SyncSequenceEntity::class, SyncCursorEntity::class, SyncBindingEntity::class, SyncActionEntity::class,
+    SyncPullCursorEntity::class,
   ],
   version = VESCAPE_DATABASE_VERSION,
   exportSchema = true,

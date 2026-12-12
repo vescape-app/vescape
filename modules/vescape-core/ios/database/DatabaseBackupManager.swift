@@ -36,6 +36,7 @@ internal let sharedDatabaseTables: Set<String> = [
   "sync_actions",
   "sync_binding",
   "sync_cursors",
+  "sync_pull_cursors",
   "sync_sequences",
   "telemetry_chunks",
   "telemetry_frames",

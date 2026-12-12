@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 59,
-    "identityHash": "4e835d96ced802341dd7bd380a0be1b6",
+    "identityHash": "24ebd9daf72a3a831d6f6a2314903226",
     "entities": [
       {
         "tableName": "ride_track_points",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `board_key` INTEGER, `fix_at_ms` INTEGER NOT NULL, `latitude_e7` INTEGER NOT NULL, `longitude_e7` INTEGER NOT NULL, `accuracy_cm` INTEGER, `gps_speed_centi_mps` INTEGER, `bearing_centi_deg` INTEGER, `altitude_cm` INTEGER, FOREIGN KEY(`board_key`) REFERENCES `boards`(`key`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `board_key` INTEGER, `fix_at_ms` INTEGER NOT NULL, `latitude_e7` INTEGER NOT NULL, `longitude_e7` INTEGER NOT NULL, `accuracy_cm` INTEGER, `gps_speed_centi_mps` INTEGER, `bearing_centi_deg` INTEGER, `altitude_cm` INTEGER, `pulled` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`board_key`) REFERENCES `boards`(`key`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "id",
@@ -56,6 +56,13 @@
             "fieldPath": "altitudeCm",
             "columnName": "altitude_cm",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pulled",
+            "columnName": "pulled",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -458,7 +465,7 @@
       },
       {
         "tableName": "telemetry_markers",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `occurred_at_ms` INTEGER NOT NULL, `elapsed_realtime_ms` INTEGER NOT NULL, `type` TEXT NOT NULL, `board_id` TEXT, `message` TEXT, `gap_ms` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `occurred_at_ms` INTEGER NOT NULL, `elapsed_realtime_ms` INTEGER NOT NULL, `type` TEXT NOT NULL, `board_id` TEXT, `message` TEXT, `gap_ms` INTEGER, `pulled` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -498,6 +505,13 @@
             "fieldPath": "gapMs",
             "columnName": "gap_ms",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pulled",
+            "columnName": "pulled",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1501,7 +1515,7 @@
       },
       {
         "tableName": "vesc_fault_capture_samples",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `occurrence_id` TEXT NOT NULL, `captured_at` INTEGER NOT NULL, `speed` REAL, `duty_cycle` REAL, `erpm` REAL, `battery_voltage` REAL, `battery_current` REAL, `motor_current` REAL, `temp_mosfet` REAL, `temp_motor` REAL, `pitch` REAL, `roll` REAL, `balance_pitch` REAL, `adc1` REAL, `adc2` REAL, `state` INTEGER)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `occurrence_id` TEXT NOT NULL, `captured_at` INTEGER NOT NULL, `speed` REAL, `duty_cycle` REAL, `erpm` REAL, `battery_voltage` REAL, `battery_current` REAL, `motor_current` REAL, `temp_mosfet` REAL, `temp_motor` REAL, `pitch` REAL, `roll` REAL, `balance_pitch` REAL, `adc1` REAL, `adc2` REAL, `state` INTEGER, `pulled` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -1590,6 +1604,13 @@
             "fieldPath": "state",
             "columnName": "state",
             "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pulled",
+            "columnName": "pulled",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -1895,7 +1916,7 @@
       },
       {
         "tableName": "board_config_revisions",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `board_id` TEXT NOT NULL, `refloat_version` TEXT NOT NULL, `schema_hash` TEXT NOT NULL, `package_signature` INTEGER NOT NULL, `raw_config` BLOB NOT NULL, `source` TEXT NOT NULL, `changes_json` TEXT NOT NULL, `tune_profile_id` TEXT, `created_at` INTEGER NOT NULL, `uuid` TEXT NOT NULL DEFAULT '', FOREIGN KEY(`schema_hash`) REFERENCES `board_config_schemas`(`schema_hash`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `board_id` TEXT NOT NULL, `refloat_version` TEXT NOT NULL, `schema_hash` TEXT NOT NULL, `package_signature` INTEGER NOT NULL, `raw_config` BLOB NOT NULL, `source` TEXT NOT NULL, `changes_json` TEXT NOT NULL, `tune_profile_id` TEXT, `created_at` INTEGER NOT NULL, `uuid` TEXT NOT NULL DEFAULT '', `pulled` INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(`schema_hash`) REFERENCES `board_config_schemas`(`schema_hash`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1962,6 +1983,13 @@
             "affinity": "TEXT",
             "notNull": true,
             "defaultValue": "''"
+          },
+          {
+            "fieldPath": "pulled",
+            "columnName": "pulled",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
           }
         ],
         "primaryKey": {
@@ -2423,7 +2451,7 @@
       },
       {
         "tableName": "sync_binding",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `account_id` TEXT NOT NULL, `server_base_url` TEXT NOT NULL, `bound_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER NOT NULL, `account_id` TEXT NOT NULL, `server_base_url` TEXT NOT NULL, `bound_at` INTEGER NOT NULL, `replica_id` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -2448,6 +2476,13 @@
             "columnName": "bound_at",
             "affinity": "INTEGER",
             "notNull": true
+          },
+          {
+            "fieldPath": "replicaId",
+            "columnName": "replica_id",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
           }
         ],
         "primaryKey": {
@@ -2511,11 +2546,35 @@
             "id"
           ]
         }
+      },
+      {
+        "tableName": "sync_pull_cursors",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`tier` TEXT NOT NULL, `after_seq` INTEGER NOT NULL, PRIMARY KEY(`tier`))",
+        "fields": [
+          {
+            "fieldPath": "tier",
+            "columnName": "tier",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "afterSeq",
+            "columnName": "after_seq",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "tier"
+          ]
+        }
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4e835d96ced802341dd7bd380a0be1b6')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '24ebd9daf72a3a831d6f6a2314903226')"
     ]
   }
 }

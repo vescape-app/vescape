@@ -52,11 +52,29 @@ enum SyncAction: Equatable {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `recordSyncAction`
 enum SyncActionLog {
   static let maxWireMs: Int64 = 9_007_199_254_740_991
-  private static let localOnlyAppSettingPrefix = "maintenanceJob."
-  static let localOnlyAppSettings: Set<String> = ["syncWifiOnly", "syncRidesEnabled", "syncRidesBannerDismissed"]
+  static let localOnlyAppSettingPrefixes = ["maintenanceJob.", "wear"]
+  static let localOnlyAppSettings: Set<String> = [
+    "audioSource",
+    "autoCloseDelayMinutes",
+    "autoCloseEnabled",
+    "autoConnect",
+    "companionPresenceCooldownMinutes",
+    "companionPresenceEnabled",
+    "directionPointLatitude",
+    "directionPointLongitude",
+    "lastGpsLatitude",
+    "lastGpsLongitude",
+    "legalPolicy",
+    "navigationPath",
+    "selectedBoardId",
+    "syncRidesBannerDismissed",
+    "syncRidesEnabled",
+    "syncWifiOnly",
+    "telemetryPollRateHz",
+  ]
 
   static func isLocalOnlyAppSetting(_ key: String) -> Bool {
-    key.hasPrefix(localOnlyAppSettingPrefix) || localOnlyAppSettings.contains(key)
+    localOnlyAppSettingPrefixes.contains(where: key.hasPrefix) || localOnlyAppSettings.contains(key)
   }
 
   static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }

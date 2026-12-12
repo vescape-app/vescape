@@ -420,6 +420,12 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
+        "pulled": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
         "raw_config": {
           "default": null,
           "notNull": true,
@@ -1188,6 +1194,12 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "INTEGER"
+        },
+        "pulled": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         }
       },
       "foreignKeys": ["board_key -> boards.key on delete NO ACTION on update NO ACTION"],
@@ -1280,6 +1292,12 @@
           "primaryKey": 1,
           "type": "INTEGER"
         },
+        "replica_id": {
+          "default": "''",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
         "server_base_url": {
           "default": null,
           "notNull": true,
@@ -1304,6 +1322,25 @@
           "notNull": true,
           "primaryKey": 0,
           "type": "INTEGER"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
+      "triggers": []
+    },
+    "sync_pull_cursors": {
+      "columns": {
+        "after_seq": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "tier": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "TEXT"
         }
       },
       "foreignKeys": [],
@@ -1609,6 +1646,12 @@
         },
         "occurred_at_ms": {
           "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "pulled": {
+          "default": "0",
           "notNull": true,
           "primaryKey": 0,
           "type": "INTEGER"
@@ -1982,6 +2025,12 @@
           "notNull": false,
           "primaryKey": 0,
           "type": "REAL"
+        },
+        "pulled": {
+          "default": "0",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
         },
         "roll": {
           "default": null,

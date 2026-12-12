@@ -1594,6 +1594,7 @@ try runTelemetryChunkContract()
 try runBoardConfigSchemaContract()
 try runSyncSchemaContract()
 try runSyncActionLogContract()
+try runSyncPullApplierContract()
 
 print("recording-contract macOS runtimeMs=\(Int(Date().timeIntervalSince(started) * 1000)) scenario=\(fixture["scenario"]!)")
 

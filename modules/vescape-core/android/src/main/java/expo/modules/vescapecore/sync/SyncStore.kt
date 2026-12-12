@@ -33,6 +33,7 @@ import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
 import expo.modules.vescapecore.database.VescFaultOccurrenceEntity
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import androidx.room.execSQL
+import java.util.UUID
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncStore.swift `SyncBinding`
@@ -41,6 +42,7 @@ data class SyncBinding(
   val accountId: String,
   val serverBaseUrl: String,
   val boundAt: Long,
+  val replicaId: String,
 )
 
 /**
@@ -91,10 +93,13 @@ internal class SyncStore(
   @WorkerThread
   suspend fun readBinding(): SyncBinding? =
     databaseProvider().useReaderConnection { reader ->
-      reader.usePrepared("SELECT account_id, server_base_url, bound_at FROM sync_binding WHERE id = 1") { stmt ->
-        if (!stmt.step()) null
-        else SyncBinding(stmt.getText(0), stmt.getText(1), stmt.getLong(2))
-      }
+      readBinding(reader)
+    }
+
+  private suspend fun readBinding(conn: PooledConnection): SyncBinding? =
+    conn.usePrepared("SELECT account_id, server_base_url, bound_at, replica_id FROM sync_binding WHERE id = 1") { stmt ->
+      if (!stmt.step()) null
+      else SyncBinding(stmt.getText(0), stmt.getText(1), stmt.getLong(2), stmt.getText(3))
     }
 
   @WorkerThread
@@ -102,28 +107,25 @@ internal class SyncStore(
     val normalizedOrigin = serverBaseUrl.trimEnd('/')
     return databaseProvider().useWriterConnection { writer ->
       writer.immediateTransaction {
-        val existing = usePrepared("SELECT account_id, server_base_url, bound_at FROM sync_binding WHERE id = 1") { stmt ->
-          if (!stmt.step()) null
-          else SyncBinding(stmt.getText(0), stmt.getText(1), stmt.getLong(2))
-        }
+        val existing = readBinding(this)
         if (existing != null && existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin) {
           return@immediateTransaction SyncBindResult(existing, resetOccurred = false)
         }
         val resetOccurred = existing != null
         if (resetOccurred) {
-          execSQL("DELETE FROM sync_binding")
-          execSQL("DELETE FROM sync_cursors")
-          execSQL("DELETE FROM sync_actions")
+          CLEAR_BINDING_SQL.forEach { execSQL(it) }
         }
+        val replicaId = UUID.randomUUID().toString()
         usePrepared(
-          "INSERT OR REPLACE INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, ?, ?, ?)",
+          "INSERT OR REPLACE INTO sync_binding (id, account_id, server_base_url, bound_at, replica_id) VALUES (1, ?, ?, ?, ?)",
         ) { stmt ->
           stmt.bindText(1, accountId)
           stmt.bindText(2, normalizedOrigin)
           stmt.bindLong(3, nowMs)
+          stmt.bindText(4, replicaId)
           stmt.step()
         }
-        SyncBindResult(SyncBinding(accountId, normalizedOrigin, nowMs), resetOccurred)
+        SyncBindResult(SyncBinding(accountId, normalizedOrigin, nowMs, replicaId), resetOccurred)
       }
     }
   }
@@ -132,9 +134,7 @@ internal class SyncStore(
   suspend fun clearBindingAndCursors() {
     databaseProvider().useWriterConnection { writer ->
       writer.immediateTransaction {
-        execSQL("DELETE FROM sync_binding")
-        execSQL("DELETE FROM sync_cursors")
-        execSQL("DELETE FROM sync_actions")
+        CLEAR_BINDING_SQL.forEach { execSQL(it) }
       }
     }
   }
@@ -370,7 +370,7 @@ internal class SyncStore(
     val sql = when (table) {
       SyncTable.APP_SETTINGS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(key) + LENGTH(value_json) + 48), 0) FROM app_settings " +
-          "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ($LOCAL_ONLY_APP_SETTINGS_SQL)"
+          "WHERE sync_seq > ? AND $LOCAL_APP_SETTINGS_FILTER_SQL"
       SyncTable.BOARDS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + COALESCE(LENGTH(ble_id), 0) + 96), 0) FROM boards WHERE sync_seq > ?"
       SyncTable.BOARD_SETTINGS ->
@@ -388,7 +388,7 @@ internal class SyncStore(
       SyncTable.BOARD_CONFIG_SCHEMAS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(schema_hash) + LENGTH(raw_xml) + 64), 0) FROM board_config_schemas WHERE sync_seq > ?"
       SyncTable.BOARD_CONFIG_REVISIONS ->
-        "SELECT COUNT(*), COALESCE(SUM(LENGTH(uuid) + LENGTH(changes_json) + ((LENGTH(raw_config) * 4) / 3) + 192), 0) FROM board_config_revisions WHERE id > ?"
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(uuid) + LENGTH(changes_json) + ((LENGTH(raw_config) * 4) / 3) + 192), 0) FROM board_config_revisions WHERE id > ? AND pulled = 0"
       SyncTable.ACCESSORIES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(name) + LENGTH(capabilities_json) + 160), 0) FROM accessories WHERE sync_seq > ?"
       SyncTable.ACCESSORY_BRAKE_LIGHT ->
@@ -402,13 +402,13 @@ internal class SyncStore(
           "FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
       SyncTable.RIDE_TRACK_POINTS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + 160), 0) " +
-          "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ?"
+          "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ? AND p.pulled = 0"
       SyncTable.TELEMETRY_MINUTE_BUCKETS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + COALESCE(LENGTH(route_preview), 0) + 512), 0) " +
           "FROM telemetry_minute_buckets WHERE sync_seq > ? AND board_id != ''"
       SyncTable.TELEMETRY_MARKERS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(type) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(message), 0) + 128), 0) " +
-          "FROM telemetry_markers WHERE id > ?"
+          "FROM telemetry_markers WHERE id > ? AND pulled = 0"
       SyncTable.DIAGNOSTIC_EVENTS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(event_name) + COALESCE(LENGTH(operation), 0) + COALESCE(LENGTH(phase), 0) + " +
           "COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(message), 0) + LENGTH(properties_json) + 160), 0) " +
@@ -418,7 +418,7 @@ internal class SyncStore(
       SyncTable.VESC_FAULT_CAPTURES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + LENGTH(board_id) + 144), 0) FROM vesc_fault_captures WHERE sync_seq > ?"
       SyncTable.VESC_FAULT_CAPTURE_SAMPLES ->
-        "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ?"
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ? AND pulled = 0"
       SyncTable.DELETE_ACTIONS -> return SyncPendingSummary.EMPTY
     }
     return conn.usePrepared(sql) { stmt ->
@@ -436,7 +436,7 @@ internal class SyncStore(
     SyncTable.APP_SETTINGS -> queryRows(
       conn,
       "SELECT sync_seq, key, value_json, updated_at FROM app_settings " +
-        "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ($LOCAL_ONLY_APP_SETTINGS_SQL) " +
+        "WHERE sync_seq > ? AND $LOCAL_APP_SETTINGS_FILTER_SQL " +
         "ORDER BY sync_seq ASC LIMIT ?",
       cursor,
       limit,
@@ -598,7 +598,7 @@ internal class SyncStore(
     SyncTable.BOARD_CONFIG_REVISIONS -> queryRows(
       conn,
       "SELECT id, uuid, board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, " +
-        "tune_profile_id, created_at FROM board_config_revisions WHERE id > ? ORDER BY id ASC LIMIT ?",
+        "tune_profile_id, created_at FROM board_config_revisions WHERE id > ? AND pulled = 0 ORDER BY id ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
@@ -707,7 +707,7 @@ internal class SyncStore(
       conn,
       "SELECT p.id, b.id, p.fix_at_ms, p.latitude_e7, p.longitude_e7, p.accuracy_cm, p.gps_speed_centi_mps, " +
         "p.bearing_centi_deg, p.altitude_cm FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key " +
-        "WHERE p.id > ? ORDER BY p.id ASC LIMIT ?",
+        "WHERE p.id > ? AND p.pulled = 0 ORDER BY p.id ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
@@ -771,7 +771,7 @@ internal class SyncStore(
     SyncTable.TELEMETRY_MARKERS -> queryRows(
       conn,
       "SELECT id, occurred_at_ms, elapsed_realtime_ms, type, board_id, message, gap_ms " +
-        "FROM telemetry_markers WHERE id > ? ORDER BY id ASC LIMIT ?",
+        "FROM telemetry_markers WHERE id > ? AND pulled = 0 ORDER BY id ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
@@ -844,7 +844,7 @@ internal class SyncStore(
       conn,
       "SELECT id, occurrence_id, captured_at, speed, duty_cycle, erpm, battery_voltage, battery_current, " +
         "motor_current, temp_mosfet, temp_motor, pitch, roll, balance_pitch, adc1, adc2, state " +
-        "FROM vesc_fault_capture_samples WHERE id > ? ORDER BY id ASC LIMIT ?",
+        "FROM vesc_fault_capture_samples WHERE id > ? AND pulled = 0 ORDER BY id ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
@@ -881,6 +881,9 @@ internal class SyncStore(
       SyncTable.APP_SETTINGS -> "SELECT MAX(sync_seq) FROM app_settings WHERE sync_seq > ?"
       SyncTable.TELEMETRY_CHUNKS -> "SELECT MAX(sync_seq) FROM telemetry_chunks WHERE sync_seq > ?"
       SyncTable.RIDE_TRACK_POINTS -> "SELECT MAX(id) FROM ride_track_points WHERE id > ?"
+      SyncTable.BOARD_CONFIG_REVISIONS -> "SELECT MAX(id) FROM board_config_revisions WHERE id > ?"
+      SyncTable.TELEMETRY_MARKERS -> "SELECT MAX(id) FROM telemetry_markers WHERE id > ?"
+      SyncTable.VESC_FAULT_CAPTURE_SAMPLES -> "SELECT MAX(id) FROM vesc_fault_capture_samples WHERE id > ?"
       SyncTable.TELEMETRY_MINUTE_BUCKETS -> "SELECT MAX(sync_seq) FROM telemetry_minute_buckets WHERE sync_seq > ?"
       else -> return null
     }
@@ -910,6 +913,14 @@ internal class SyncStore(
     const val SYNC_WIFI_ONLY_KEY = "syncWifiOnly"
     const val SYNC_RIDES_ENABLED_KEY = "syncRidesEnabled"
     val RIDES_ACTION_TARGETS_SQL = RIDES_SYNC_ACTION_TARGETS.joinToString(", ") { "'$it'" }
-    val LOCAL_ONLY_APP_SETTINGS_SQL = SyncActionLog.LOCAL_ONLY_APP_SETTINGS.joinToString(", ") { "'$it'" }
+    val LOCAL_APP_SETTINGS_FILTER_SQL =
+      SyncActionLog.LOCAL_ONLY_APP_SETTING_PREFIXES.joinToString(" AND ") { "key NOT GLOB '$it*'" } +
+        " AND key NOT IN (${SyncActionLog.LOCAL_ONLY_APP_SETTINGS.sorted().joinToString(", ") { "'$it'" }})"
+    val CLEAR_BINDING_SQL = listOf(
+      "DELETE FROM sync_binding",
+      "DELETE FROM sync_cursors",
+      "DELETE FROM sync_pull_cursors",
+      "DELETE FROM sync_actions",
+    )
   }
 }

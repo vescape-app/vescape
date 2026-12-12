@@ -15,13 +15,14 @@ internal const val MAX_SYNC_WIRE_MS = 9_007_199_254_740_991L
 /**
  * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncTier`
  */
-enum class SyncTier(val actionCursorName: String) {
-  CORE("sync_actions"),
-  RIDES("sync_actions_rides"),
+enum class SyncTier(val wire: String, val actionCursorName: String) {
+  CORE("core", "sync_actions"),
+  RIDES("rides", "sync_actions_rides"),
   ;
 
   companion object {
     val ALL: Set<SyncTier> = entries.toSet()
+    val byWire: Map<String, SyncTier> = entries.associateBy { it.wire }
   }
 }
 

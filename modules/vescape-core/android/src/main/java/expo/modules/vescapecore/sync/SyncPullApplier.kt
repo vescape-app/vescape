@@ -1,0 +1,242 @@
+package expo.modules.vescapecore.sync
+
+import androidx.annotation.WorkerThread
+import androidx.room.PooledConnection
+import androidx.room.immediateTransaction
+import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteStatement
+import expo.modules.vescapecore.database.DatabaseReplacementFence
+import expo.modules.vescapecore.database.SyncActionLog
+import expo.modules.vescapecore.database.SyncSchema
+import expo.modules.vescapecore.database.VescapeRoomDatabase
+import expo.modules.vescapecore.telemetry.TelemetryTimeRange
+import expo.modules.vescapecore.telemetry.expandTelemetryRangeToBuckets
+import expo.modules.vescapecore.telemetry.subtractProtectedTelemetryRanges
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPullApplier.swift `SyncPullResult`
+ */
+internal data class SyncPullResult(
+  val applied: Boolean,
+  val appliedRows: Int,
+  val mutatedTables: Set<SyncTable>,
+) {
+  companion object {
+    val FENCED = SyncPullResult(applied = false, appliedRows = 0, mutatedTables = emptySet())
+  }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPullApplier.swift `SyncPullApplier`
+ */
+internal class SyncPullApplier(
+  private val databaseProvider: () -> VescapeRoomDatabase,
+  private val fence: DatabaseReplacementFence = DatabaseReplacementFence.process,
+) {
+  @WorkerThread
+  suspend fun apply(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding, nowMs: Long): SyncPullResult =
+    fence.write(fenceTicket) {
+      val db = databaseProvider()
+      db.useWriterConnection { writer ->
+        writer.immediateTransaction {
+          if (!bindingMatches(this, binding)) return@immediateTransaction SyncPullResult.FENCED
+          setPullActive(this, 1L)
+          val run = PullRun(this, db, nowMs)
+          for (spec in SYNC_PULL_SPECS) {
+            page.rows[spec.table]?.forEach { run.writeRow(spec, it) }
+          }
+          page.deletes.forEach { run.applyDelete(it) }
+          usePrepared(
+            "INSERT INTO sync_pull_cursors (tier, after_seq) VALUES (?, ?) " +
+              "ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq",
+          ) { stmt ->
+            stmt.bindText(1, page.tier.wire)
+            stmt.bindLong(2, page.nextSeq)
+            stmt.step()
+          }
+          setPullActive(this, 0L)
+          SyncPullResult(applied = true, appliedRows = run.appliedRows, mutatedTables = run.mutatedTables.toSet())
+        }
+      }
+    } ?: SyncPullResult.FENCED
+
+  private suspend fun bindingMatches(conn: PooledConnection, binding: SyncBinding): Boolean =
+    conn.usePrepared("SELECT account_id, server_base_url FROM sync_binding WHERE id = 1") { stmt ->
+      stmt.step() && stmt.getText(0) == binding.accountId && stmt.getText(1) == binding.serverBaseUrl
+    }
+
+  private suspend fun setPullActive(conn: PooledConnection, value: Long) {
+    conn.usePrepared("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES (?, ?)") { stmt ->
+      stmt.bindText(1, SyncSchema.PULL_ACTIVE)
+      stmt.bindLong(2, value)
+      stmt.step()
+    }
+  }
+
+  private class PullRun(
+    private val conn: PooledConnection,
+    private val db: VescapeRoomDatabase,
+    private val nowMs: Long,
+  ) {
+    var appliedRows = 0
+    val mutatedTables = LinkedHashSet<SyncTable>()
+    private val boardKeys = HashMap<String, Long>()
+
+    suspend fun writeRow(spec: SyncPullTableSpec, row: List<Any?>) {
+      if (spec.table == SyncTable.APP_SETTINGS && SyncActionLog.isLocalOnlyAppSetting(row[0] as String)) return
+      val values = spec.columns.mapIndexed { index, column ->
+        if (column.kind == SyncPullKind.BOARD_KEY) boardKey(row[index] as String) else row[index]
+      }
+      val bound = spec.columns.indices.filter { spec.columns[it].pulled }.map { values[it] }
+      val keyValues = spec.keys.map { key -> values[spec.columns.indexOfFirst { it.column == key }] }
+      execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
+    }
+
+    suspend fun applyDelete(delete: SyncPullDelete) {
+      when (delete.target) {
+        "telemetryRange" -> deleteTelemetryRange(delete)
+        "board" -> execute(
+          listOf(SyncTable.BOARDS),
+          "UPDATE boards SET deleted_at = COALESCE(deleted_at, ?) WHERE id = ? AND updated_at <= ?",
+          listOf(delete.deletedAt, delete.boardId, delete.deletedAt),
+        )
+        "accessory" -> {
+          val removed = execute(
+            listOf(SyncTable.ACCESSORIES),
+            "DELETE FROM accessories WHERE accessory_id = ? AND updated_at <= ?",
+            listOf(delete.entityId, delete.deletedAt),
+          )
+          if (removed == 0) return
+          for (table in ACCESSORY_CHILD_TABLES) {
+            execute(listOf(table), "DELETE FROM ${table.cursorName} WHERE accessory_id = ?", listOf(delete.entityId))
+          }
+        }
+        else -> {
+          if (delete.target == "appSetting" && SyncActionLog.isLocalOnlyAppSetting(delete.entityId!!)) return
+          val target = SYNC_PULL_DELETE_TARGETS[delete.target] ?: return
+          val boardClause = target.boardColumn?.let { "$it = ? AND " }.orEmpty()
+          execute(
+            listOf(target.table),
+            "DELETE FROM ${target.table.cursorName} WHERE $boardClause${target.entityColumn} = ? AND updated_at <= ?",
+            listOfNotNull(delete.boardId.takeIf { target.boardColumn != null }) + listOf(delete.entityId, delete.deletedAt),
+          )
+        }
+      }
+    }
+
+    private suspend fun deleteTelemetryRange(delete: SyncPullDelete) {
+      val favorites = ArrayList<TelemetryTimeRange>()
+      conn.usePrepared("SELECT start_ms, end_ms FROM favorites") { stmt ->
+        while (stmt.step()) {
+          favorites += expandTelemetryRangeToBuckets(TelemetryTimeRange(stmt.getLong(0), stmt.getLong(1)))
+        }
+      }
+      val ranges = subtractProtectedTelemetryRanges(TelemetryTimeRange(delete.startMs!!, delete.endMs!!), favorites)
+      if (ranges.isEmpty()) return
+      counted(TELEMETRY_RANGE_TABLES) {
+        db.vescapeDao().deleteRangesUnlogged(ranges, delete.boardId, allBoards = delete.scope == "all")
+      }
+    }
+
+    private suspend fun boardKey(boardId: String): Long = boardKeys.getOrPut(boardId) {
+      execute(
+        listOf(SyncTable.BOARDS),
+        "INSERT OR IGNORE INTO boards (id, name, ble_id, created_at, updated_at, deleted_at, sync_seq) " +
+          "VALUES (?, '$PLACEHOLDER_BOARD_NAME', NULL, ?, 0, ?, 0)",
+        listOf(boardId, nowMs, nowMs),
+      )
+      conn.usePrepared("SELECT key FROM boards WHERE id = ?") { stmt ->
+        stmt.bindText(1, boardId)
+        stmt.step()
+        stmt.getLong(0)
+      }
+    }
+
+    private suspend fun execute(tables: List<SyncTable>, sql: String, args: List<Any?>): Int =
+      counted(tables) {
+        conn.usePrepared(sql) { stmt ->
+          args.forEachIndexed { index, value -> bind(stmt, index + 1, value) }
+          stmt.step()
+        }
+      }
+
+    private suspend fun counted(tables: List<SyncTable>, block: suspend () -> Unit): Int {
+      val before = totalChanges()
+      block()
+      val changed = (totalChanges() - before).toInt()
+      if (changed > 0) {
+        appliedRows += changed
+        mutatedTables += tables
+      }
+      return changed
+    }
+
+    private suspend fun totalChanges(): Long =
+      conn.usePrepared("SELECT total_changes()") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+
+    private fun bind(stmt: SQLiteStatement, index: Int, value: Any?) {
+      when (value) {
+        null -> stmt.bindNull(index)
+        is String -> stmt.bindText(index, value)
+        is Long -> stmt.bindLong(index, value)
+        is Double -> stmt.bindDouble(index, value)
+        is ByteArray -> stmt.bindBlob(index, value)
+        else -> error("unsupported pull value ${value::class}")
+      }
+    }
+  }
+
+  private class DeleteTarget(val table: SyncTable, val boardColumn: String?, val entityColumn: String)
+
+  private companion object {
+    const val PLACEHOLDER_BOARD_NAME = "VESC Board"
+
+    val ACCESSORY_CHILD_TABLES = listOf(
+      SyncTable.ACCESSORY_GROUND_CLEARANCE,
+      SyncTable.ACCESSORY_BRAKE_LIGHT,
+      SyncTable.ACCESSORY_CAPABILITY_SETTINGS,
+    )
+
+    val TELEMETRY_RANGE_TABLES = listOf(
+      SyncTable.TELEMETRY_CHUNKS,
+      SyncTable.RIDE_TRACK_POINTS,
+      SyncTable.TELEMETRY_MINUTE_BUCKETS,
+      SyncTable.TELEMETRY_MARKERS,
+    )
+
+    val SYNC_PULL_DELETE_TARGETS = mapOf(
+      "appSetting" to DeleteTarget(SyncTable.APP_SETTINGS, null, "key"),
+      "boardSetting" to DeleteTarget(SyncTable.BOARD_SETTINGS, "board_id", "key"),
+      "boardWarning" to DeleteTarget(SyncTable.BOARD_WARNINGS, "board_id", "kind"),
+      "alert" to DeleteTarget(SyncTable.ALERTS, "board_id", "id"),
+      "tuneProfile" to DeleteTarget(SyncTable.TUNE_PROFILES, null, "id"),
+      "privacyZone" to DeleteTarget(SyncTable.PRIVACY_ZONES, null, "id"),
+      "favorite" to DeleteTarget(SyncTable.FAVORITES, null, "id"),
+      "accessoryGroundClearance" to DeleteTarget(SyncTable.ACCESSORY_GROUND_CLEARANCE, "accessory_id", "capability_id"),
+    )
+
+    val SYNC_PULL_SQL: Map<SyncTable, String> = SYNC_PULL_SPECS.associate { spec -> spec.table to pullSql(spec) }
+
+    fun pullSql(spec: SyncPullTableSpec): String {
+      val table = spec.sqlTable
+      val stamp = if (table in SyncSchema.PULLED_FLAG_TABLES) "pulled" to "1" else "sync_seq" to "0"
+      val columns = spec.columns.joinToString(", ") { it.column } + ", ${stamp.first}"
+      val values = spec.columns.joinToString(", ") { if (it.pulled) "?" else "NULL" } + ", ${stamp.second}"
+      return when (spec.write) {
+        SyncPullWrite.UPSERT -> {
+          val updates = spec.columns.filter { it.pulled && it.column !in spec.keys }
+            .joinToString(", ") { "${it.column} = ${it.update ?: "excluded.${it.column}"}" }
+          "INSERT INTO $table ($columns) VALUES ($values) ON CONFLICT(${spec.keys.joinToString(", ")}) " +
+            "DO UPDATE SET $updates, sync_seq = 0 WHERE excluded.updated_at >= $table.updated_at"
+        }
+        SyncPullWrite.IGNORE -> "INSERT OR IGNORE INTO $table ($columns) VALUES ($values)"
+        SyncPullWrite.DEDUPE ->
+          "INSERT INTO $table ($columns) SELECT $values WHERE NOT EXISTS " +
+            "(SELECT 1 FROM $table WHERE ${spec.keys.joinToString(" AND ") { "$it IS ?" }})"
+      }
+    }
+  }
+}

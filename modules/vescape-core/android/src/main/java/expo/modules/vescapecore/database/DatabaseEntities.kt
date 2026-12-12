@@ -169,7 +169,10 @@ data class RideTrackPointEntity(
   val bearingCentiDeg: Int?,
   @ColumnInfo(name = "altitude_cm")
   val altitudeCm: Int?,
-)
+) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+}
 
 data class RideTrackPoint(
   val id: Long = 0,
@@ -290,7 +293,10 @@ data class TelemetryMarkerEntity(
   val message: String?,
   @ColumnInfo(name = "gap_ms")
   val gapMs: Long?,
-)
+) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+}
 
 @Entity(
   tableName = "diagnostic_events",
@@ -798,6 +804,9 @@ data class BoardConfigRevisionEntity(
   @ColumnInfo(defaultValue = "''")
   val uuid: String = UUID.randomUUID().toString(),
 ) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+
   override fun equals(other: Any?): Boolean {
     if (this === other) return true
     if (other !is BoardConfigRevisionEntity) return false
@@ -953,7 +962,10 @@ data class VescFaultCaptureSampleEntity(
   val adc1: Double?,
   val adc2: Double?,
   val state: Int?,
-)
+) {
+  @ColumnInfo(name = "pulled", defaultValue = "0")
+  var pulled: Boolean = false
+}
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift `SavedAccessory`
@@ -1078,6 +1090,16 @@ data class SyncBindingEntity(
   @ColumnInfo(name = "account_id") val accountId: String,
   @ColumnInfo(name = "server_base_url") val serverBaseUrl: String,
   @ColumnInfo(name = "bound_at") val boundAt: Long,
+  @ColumnInfo(name = "replica_id", defaultValue = "''") val replicaId: String,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/database/SyncSchema.swift `SyncSchema`
+ */
+@Entity(tableName = "sync_pull_cursors")
+data class SyncPullCursorEntity(
+  @PrimaryKey val tier: String,
+  @ColumnInfo(name = "after_seq") val afterSeq: Long,
 )
 
 /**

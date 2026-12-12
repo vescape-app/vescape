@@ -17,6 +17,11 @@ struct TelemetryMaintenancePersistence {
 
   private static func deleteRanges(_ db: Database, _ ranges: [TelemetryTimeRange], boardId: String?, allBoards: Bool) throws -> Int {
     try SyncActionLog.recordTelemetryRangeDeletes(db, scope: TelemetryRangeScope(boardId: boardId, allBoards: allBoards), ranges: ranges)
+    return try deleteRangesUnlogged(db, ranges, boardId: boardId, allBoards: allBoards)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteRangesUnlogged`
+  static func deleteRangesUnlogged(_ db: Database, _ ranges: [TelemetryTimeRange], boardId: String?, allBoards: Bool) throws -> Int {
     var count = 0
     for range in ranges {
       if allBoards {

@@ -53,6 +53,9 @@ Native owns the full sync pipeline on both platforms (`@parity` paired under
   outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance.
 - **`SyncStore`** — SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
   `sync_cursors`, `sync_actions`, pending counts/byte estimates, and dependency-ordered row reads.
+- **`SyncPullApplier`** — writes one decoded **Sync Pull** page (`SyncPullPage`, contract in
+  [`modules/vescape-core/shared/sync-pull-contract.json`](../modules/vescape-core/shared/sync-pull-contract.json))
+  into the local database; see [Pull Applier](#pull-applier).
 
 JS never reads sync tables directly and never constructs upload batches. JS subscribes to
 `onSyncStatusChange` (bootstrapped in `src/bootstrap/syncStatusSync.ts` into
@@ -79,9 +82,11 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   delete. Local retention sweeps (such as `diagnostic_events` pruning) never write `sync_actions`
   and wait for the `diagnostic_events` cursor while a **Sync Binding** is active.
 - **Sync Binding (`sync_binding`)**: Ties local cursors and actions to `(account_id, server_base_url)`.
-  Switching Accounts clears `sync_binding`, `sync_cursors`, and `sync_actions`; deleting an Account
-  stops sync and clears binding, cursors, and actions; local database restore clears `sync_binding`
-  and `sync_cursors` so the restored data uploads cleanly.
+  Each new binding gets a fresh random `replica_id` (UUID v4), exposed as `SyncBinding.replicaId`.
+  Switching Accounts clears `sync_binding`, `sync_cursors`, `sync_pull_cursors`, and
+  `sync_actions`; deleting an Account stops sync and clears the same tables; local database restore
+  clears `sync_binding`, `sync_cursors`, and `sync_pull_cursors` so the restored data uploads
+  cleanly and pulls from the start.
 - **Upload Cadence & Telemetry Sealing**: While telemetry recording is active, `SyncCoordinator`
   wakes on `RIDE_INTERVAL_MS` (30 s) to upload live `ride_track_points`,
   `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
@@ -97,10 +102,41 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `MaintenanceRunner.invalidateRideSummaries` so those minutes are rebuilt from the chunks; see
   [History § Maintenance Jobs](history.md#maintenance-jobs).
 
+## Pull Applier
+
+`SyncPullApplier.apply(page, fenceTicket, binding, nowMs)` applies one page in a single write
+transaction inside the `DatabaseReplacementFence`. A replaced database, or a `sync_binding` whose
+`(account_id, server_base_url)` no longer matches, writes nothing and returns `applied = false`.
+Otherwise it returns `appliedRows` and the `mutatedTables` that changed, which the caller uses to
+invalidate derived data such as Ride summaries.
+
+- **Trigger suppression**: the applier sets `sync_sequences.pull_active = 1` for the transaction
+  and resets it to `0` before commit. Every sync trigger is guarded by `pull_active`, so pulled
+  writes never allocate a `sync_seq`, re-stamp `updated_at`, or append `sync_actions`; pulled
+  mutable rows are stored with `sync_seq = 0` and never echo back on upload.
+- **Write order and conflicts**: tables are written in dependency order (Boards first). Mutable
+  rows upsert with last-writer-wins on `updated_at`, and ties go to the server (`>=`).
+  `board_config_schemas` and `board_config_revisions` insert only if absent.
+- **Boards**: rows that reference an unknown Board create a placeholder Board (`updated_at = 0`,
+  soft-deleted) that a later pulled Board row replaces, keeping its key. Phone hardware ids
+  (`boards.ble_id`, `accessories.device_id`) are never pulled.
+- **Append-only rows** (`ride_track_points`, `telemetry_markers`, `vesc_fault_capture_samples`)
+  dedupe on their natural keys and are stored with `pulled = 1`; upload and pending counts read only
+  `pulled = 0`, so they never echo. `diagnosticEvents` are never applied.
+- **Deletes**: entity deletes apply only when the local row's `updated_at <= deletedAt`.
+  `telemetryRange` deletes reuse the local Favorite-trimmed range delete without writing
+  `sync_actions`.
+- **Pull Cursors (`sync_pull_cursors`)**: one `after_seq` per tier, advanced to the page's
+  `nextSeq` in the same transaction as the rows.
+
 ## Phone-Local Preferences
 
-Three `app_settings` keys are strictly phone-local and denylisted from upload in
-`SyncActionLog.isLocalOnlyAppSetting` and `SyncStore`:
+Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isLocalOnlyAppSetting`,
+`SyncStore`, and `SyncPullApplier`): every key starting with `maintenanceJob.` or `wear`, plus
+`audioSource`, `autoCloseDelayMinutes`, `autoCloseEnabled`, `autoConnect`,
+`companionPresenceCooldownMinutes`, `companionPresenceEnabled`, `directionPointLatitude`,
+`directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
+`selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:
 
 - `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Because it
   is a phone-local `app_settings` preference (not cleared on Account switch or local restore), it

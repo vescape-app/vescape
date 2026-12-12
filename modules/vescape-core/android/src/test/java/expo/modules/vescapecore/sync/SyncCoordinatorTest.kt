@@ -12,6 +12,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -387,7 +388,7 @@ class SyncCoordinatorTest {
     env = env.copy(online = false)
     coord.onCredentialProvisioned("acc-1", "https://api.vescape.app")
     coord.stop()
-    assertEquals(SyncBinding("acc-1", "https://api.vescape.app", nowMs), store.readBinding())
+    assertBinding("acc-1")
     env = env.copy(online = true)
     assertTrue(coord.drainOnce() is SyncPass.Sent)
     assertTrue(store.readCursor(SyncTable.BOARDS) > 0L)
@@ -731,14 +732,14 @@ class SyncCoordinatorTest {
     val coord = coordinator()
     assertNull(store.readBinding())
     assertTrue(coord.drainOnce() is SyncPass.Sent)
-    assertEquals(SyncBinding("acc-1", "https://api.vescape.app", nowMs), store.readBinding())
+    val firstReplicaId = assertBinding("acc-1")
     assertTrue(store.readCursor(SyncTable.BOARDS) > 0L)
 
     db.useWriterConnection { w ->
       w.execSQL("DELETE FROM sync_binding")
     }
     coord.onDatabaseReplaced()
-    assertEquals(SyncBinding("acc-1", "https://api.vescape.app", nowMs), store.readBinding())
+    assertNotEquals(firstReplicaId, assertBinding("acc-1"))
 
     env = env.copy(accountId = "acc-2", serverBaseUrl = "https://api.vescape.app")
     assertTrue(coord.drainOnce() is SyncPass.Sent)
@@ -890,5 +891,16 @@ class SyncCoordinatorTest {
     } finally {
       unsub()
     }
+  }
+
+  private suspend fun assertBinding(accountId: String): String {
+    val binding = requireNotNull(store.readBinding())
+    assertEquals(SyncBinding(accountId, "https://api.vescape.app", nowMs, binding.replicaId), binding)
+    assertTrue(UUID_V4.matches(binding.replicaId))
+    return binding.replicaId
+  }
+
+  private companion object {
+    val UUID_V4 = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
   }
 }

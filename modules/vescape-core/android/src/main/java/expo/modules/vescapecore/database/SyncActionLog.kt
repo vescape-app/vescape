@@ -48,11 +48,29 @@ sealed class SyncAction {
  */
 internal object SyncActionLog {
   const val MAX_WIRE_MS = 9_007_199_254_740_991L
-  private const val LOCAL_ONLY_APP_SETTING_PREFIX = "maintenanceJob."
-  val LOCAL_ONLY_APP_SETTINGS = setOf("syncWifiOnly", "syncRidesEnabled", "syncRidesBannerDismissed")
+  val LOCAL_ONLY_APP_SETTING_PREFIXES = listOf("maintenanceJob.", "wear")
+  val LOCAL_ONLY_APP_SETTINGS = setOf(
+    "audioSource",
+    "autoCloseDelayMinutes",
+    "autoCloseEnabled",
+    "autoConnect",
+    "companionPresenceCooldownMinutes",
+    "companionPresenceEnabled",
+    "directionPointLatitude",
+    "directionPointLongitude",
+    "lastGpsLatitude",
+    "lastGpsLongitude",
+    "legalPolicy",
+    "navigationPath",
+    "selectedBoardId",
+    "syncRidesBannerDismissed",
+    "syncRidesEnabled",
+    "syncWifiOnly",
+    "telemetryPollRateHz",
+  )
 
   fun isLocalOnlyAppSetting(key: String): Boolean =
-    key.startsWith(LOCAL_ONLY_APP_SETTING_PREFIX) || key in LOCAL_ONLY_APP_SETTINGS
+    LOCAL_ONLY_APP_SETTING_PREFIXES.any(key::startsWith) || key in LOCAL_ONLY_APP_SETTINGS
 
   fun entity(action: SyncAction, deletedAt: Long): SyncActionEntity? = when (action) {
     is SyncAction.AppSetting ->

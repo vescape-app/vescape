@@ -627,11 +627,18 @@ interface VescapeDao {
   @Transaction
   suspend fun deleteRanges(ranges: List<TelemetryTimeRange>, boardId: String?, allBoards: Boolean): Int {
     recordTelemetryRangeDeletes(TelemetryRangeScope.of(boardId, allBoards), ranges)
-    return ranges.sumOf { range ->
+    return deleteRangesUnlogged(ranges, boardId, allBoards)
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `deleteRangesUnlogged`
+   */
+  @Transaction
+  suspend fun deleteRangesUnlogged(ranges: List<TelemetryTimeRange>, boardId: String?, allBoards: Boolean): Int =
+    ranges.sumOf { range ->
       if (allBoards) deleteRangeAllDevices(range.startMs, range.endMs)
       else deleteRange(range.startMs, range.endMs, boardId)
     }
-  }
 
   @Transaction
   suspend fun deleteBoardRanges(rangesByBoard: Map<String?, List<TelemetryTimeRange>>): Int =

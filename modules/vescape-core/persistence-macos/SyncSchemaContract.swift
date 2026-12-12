@@ -3,7 +3,7 @@ import GRDB
 
 /// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/database/SyncSchemaHostTest.kt
 func runSyncSchemaContract() throws {
-  let syncState = ["sync_binding", "sync_cursors", "sync_actions"]
+  let syncState = ["sync_binding", "sync_cursors", "sync_pull_cursors", "sync_actions"]
   let directory = FileManager.default.temporaryDirectory.appendingPathComponent("sync-schema-\(UUID().uuidString)", isDirectory: true)
   try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
   defer { try? FileManager.default.removeItem(at: directory) }
@@ -31,8 +31,25 @@ func runSyncSchemaContract() throws {
       try db.execute(sql: "UPDATE favorites SET name = 'third', sync_seq = ? WHERE id = 'fav'", arguments: [stale])
       try require(try seq("SELECT sync_seq FROM favorites WHERE id='fav'") == 7, "a stale entity write still advances")
 
+      let triggers = try Row.fetchAll(db, sql: "SELECT name, sql FROM sqlite_master WHERE type = 'trigger'")
+      try require(!triggers.isEmpty, "sync triggers exist")
+      for trigger in triggers {
+        let body: String = trigger["sql"]
+        try require(body.contains("name = 'pull_active' AND value = 1"), "\(trigger["name"] as String) is guarded")
+      }
+      try db.execute(sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 1)")
+      try db.execute(sql: "UPDATE boards SET name = 'Pulled', sync_seq = 0, updated_at = 5 WHERE id = 'board-a'")
+      try db.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('pulled', '1', 6)")
+      try require(try seq("SELECT sync_seq FROM boards WHERE id='board-a'") == 0, "pull writes keep the server sequence")
+      try require(try seq("SELECT updated_at FROM boards WHERE id='board-a'") == 5, "pull writes keep the server updated_at")
+      try require(try seq("SELECT sync_seq FROM app_settings WHERE key='pulled'") == 0, "pull inserts keep the server sequence")
+      try db.execute(sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 0)")
+      try db.execute(sql: "UPDATE favorites SET name = 'fourth' WHERE id = 'fav'")
+      try require(try seq("SELECT sync_seq FROM favorites WHERE id='fav'") == 8, "triggers resume after the pull")
+
       try db.execute(sql: "INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)")
       try db.execute(sql: "INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('boards', 3)")
+      try db.execute(sql: "INSERT INTO sync_pull_cursors (tier, after_seq) VALUES ('core', 4)")
       try db.execute(sql: "INSERT INTO sync_actions (target, scope, board_id, start_ms, end_ms, deleted_at) VALUES ('telemetryRange', 'all', 'board-a', 1, 2, 9)")
     }
     try TelemetryMaintenancePersistence(writer: pool).clear(protectedRanges: [])
@@ -49,7 +66,7 @@ func runSyncSchemaContract() throws {
     for table in syncState {
       try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM \(table)") == 0, "restore empties \(table)")
     }
-    try require(try Int64.fetchOne(db, sql: "SELECT value FROM sync_sequences WHERE name='global'") == 7, "restore keeps the sequence")
+    try require(try Int64.fetchOne(db, sql: "SELECT value FROM sync_sequences WHERE name='global'") == 8, "restore keeps the sequence")
   }
   try restored.close()
 }

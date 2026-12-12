@@ -17,6 +17,13 @@ enum SyncTier: Int, CaseIterable, Hashable, Sendable {
   case core = 0
   case rides
 
+  var wire: String {
+    switch self {
+    case .core: return "core"
+    case .rides: return "rides"
+    }
+  }
+
   var actionCursorName: String {
     switch self {
     case .core: return "sync_actions"
@@ -25,6 +32,7 @@ enum SyncTier: Int, CaseIterable, Hashable, Sendable {
   }
 
   static let all: Set<SyncTier> = Set(allCases)
+  static let byWire: [String: SyncTier] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.wire, $0) })
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `RIDES_SYNC_ACTION_TARGETS`

@@ -38,6 +38,7 @@ internal val SHARED_DATABASE_TABLES: Set<String> = setOf(
   "sync_actions",
   "sync_binding",
   "sync_cursors",
+  "sync_pull_cursors",
   "sync_sequences",
   "telemetry_chunks",
   "telemetry_frames",

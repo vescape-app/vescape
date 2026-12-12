@@ -6,6 +6,7 @@ struct SyncBinding: Equatable {
   let accountId: String
   let serverBaseUrl: String
   let boundAt: Int64
+  let replicaId: String
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncStore.kt `SyncPendingSummary`
@@ -42,7 +43,15 @@ final class SyncStore {
   private static let syncWifiOnlyKey = "syncWifiOnly"
   private static let syncRidesEnabledKey = "syncRidesEnabled"
   private static let ridesActionTargetsSql = RIDES_SYNC_ACTION_TARGETS.map { "'\($0)'" }.joined(separator: ", ")
-  private static let localOnlyAppSettingsSql = SyncActionLog.localOnlyAppSettings.sorted().map { "'\($0)'" }.joined(separator: ", ")
+  private static let localAppSettingsFilterSql =
+    SyncActionLog.localOnlyAppSettingPrefixes.map { "key NOT GLOB '\($0)*'" }.joined(separator: " AND ") +
+    " AND key NOT IN (\(SyncActionLog.localOnlyAppSettings.sorted().map { "'\($0)'" }.joined(separator: ", ")))"
+  private static let clearBindingSql = [
+    "DELETE FROM sync_binding",
+    "DELETE FROM sync_cursors",
+    "DELETE FROM sync_pull_cursors",
+    "DELETE FROM sync_actions",
+  ]
 
   private let databaseProvider: () throws -> any DatabaseWriter
   private let fence: DatabaseReplacementFence
@@ -59,43 +68,36 @@ final class SyncStore {
   }
 
   func readBinding() throws -> SyncBinding? {
-    try databaseProvider().read { db in
-      guard let row = try Row.fetchOne(
-        db,
-        sql: "SELECT account_id, server_base_url, bound_at FROM sync_binding WHERE id = 1"
-      ) else { return nil }
-      return SyncBinding(
-        accountId: row[0],
-        serverBaseUrl: row[1],
-        boundAt: row[2]
-      )
+    try databaseProvider().read { db in try Self.readBinding(db) }
+  }
+
+  private static func readBinding(_ db: Database) throws -> SyncBinding? {
+    try Row.fetchOne(
+      db,
+      sql: "SELECT account_id, server_base_url, bound_at, replica_id FROM sync_binding WHERE id = 1"
+    ).map { row in
+      SyncBinding(accountId: row[0], serverBaseUrl: row[1], boundAt: row[2], replicaId: row[3])
     }
   }
 
   func bindAccount(accountId: String, serverBaseUrl: String, nowMs: Int64) throws -> SyncBindResult {
     let normalizedOrigin = serverBaseUrl.hasSuffix("/") ? String(serverBaseUrl.dropLast()) : serverBaseUrl
     return try databaseProvider().write { db in
-      let existing: SyncBinding? = try Row.fetchOne(
-        db,
-        sql: "SELECT account_id, server_base_url, bound_at FROM sync_binding WHERE id = 1"
-      ).map { row in
-        SyncBinding(accountId: row[0], serverBaseUrl: row[1], boundAt: row[2])
-      }
+      let existing = try Self.readBinding(db)
       if let existing, existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin {
         return SyncBindResult(binding: existing, resetOccurred: false)
       }
       let resetOccurred = existing != nil
       if resetOccurred {
-        try db.execute(sql: "DELETE FROM sync_binding")
-        try db.execute(sql: "DELETE FROM sync_cursors")
-        try db.execute(sql: "DELETE FROM sync_actions")
+        for sql in Self.clearBindingSql { try db.execute(sql: sql) }
       }
+      let replicaId = UUID().uuidString.lowercased()
       try db.execute(
-        sql: "INSERT OR REPLACE INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, ?, ?, ?)",
-        arguments: [accountId, normalizedOrigin, nowMs]
+        sql: "INSERT OR REPLACE INTO sync_binding (id, account_id, server_base_url, bound_at, replica_id) VALUES (1, ?, ?, ?, ?)",
+        arguments: [accountId, normalizedOrigin, nowMs, replicaId]
       )
       return SyncBindResult(
-        binding: SyncBinding(accountId: accountId, serverBaseUrl: normalizedOrigin, boundAt: nowMs),
+        binding: SyncBinding(accountId: accountId, serverBaseUrl: normalizedOrigin, boundAt: nowMs, replicaId: replicaId),
         resetOccurred: resetOccurred
       )
     }
@@ -103,9 +105,7 @@ final class SyncStore {
 
   func clearBindingAndCursors() throws {
     try databaseProvider().write { db in
-      try db.execute(sql: "DELETE FROM sync_binding")
-      try db.execute(sql: "DELETE FROM sync_cursors")
-      try db.execute(sql: "DELETE FROM sync_actions")
+      for sql in Self.clearBindingSql { try db.execute(sql: sql) }
     }
   }
 
@@ -311,7 +311,7 @@ final class SyncStore {
     switch table {
     case .appSettings:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(key) + LENGTH(value_json) + 48), 0) FROM app_settings " +
-        "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN (\(Self.localOnlyAppSettingsSql))"
+        "WHERE sync_seq > ? AND \(Self.localAppSettingsFilterSql)"
     case .boards:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + COALESCE(LENGTH(ble_id), 0) + 96), 0) FROM boards WHERE sync_seq > ?"
     case .boardSettings:
@@ -329,7 +329,7 @@ final class SyncStore {
     case .boardConfigSchemas:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(schema_hash) + LENGTH(raw_xml) + 64), 0) FROM board_config_schemas WHERE sync_seq > ?"
     case .boardConfigRevisions:
-      sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(uuid) + LENGTH(changes_json) + ((LENGTH(raw_config) * 4) / 3) + 192), 0) FROM board_config_revisions WHERE id > ?"
+      sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(uuid) + LENGTH(changes_json) + ((LENGTH(raw_config) * 4) / 3) + 192), 0) FROM board_config_revisions WHERE id > ? AND pulled = 0"
     case .accessories:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(name) + LENGTH(capabilities_json) + 160), 0) FROM accessories WHERE sync_seq > ?"
     case .accessoryBrakeLight:
@@ -343,13 +343,13 @@ final class SyncStore {
         "FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
     case .rideTrackPoints:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + 160), 0) " +
-        "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ?"
+        "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ? AND p.pulled = 0"
     case .telemetryMinuteBuckets:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + COALESCE(LENGTH(route_preview), 0) + 512), 0) " +
         "FROM telemetry_minute_buckets WHERE sync_seq > ? AND board_id != ''"
     case .telemetryMarkers:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(type) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(message), 0) + 128), 0) " +
-        "FROM telemetry_markers WHERE id > ?"
+        "FROM telemetry_markers WHERE id > ? AND pulled = 0"
     case .diagnosticEvents:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(event_name) + COALESCE(LENGTH(operation), 0) + COALESCE(LENGTH(phase), 0) + " +
         "COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(message), 0) + LENGTH(properties_json) + 160), 0) " +
@@ -359,7 +359,7 @@ final class SyncStore {
     case .vescFaultCaptures:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + LENGTH(board_id) + 144), 0) FROM vesc_fault_captures WHERE sync_seq > ?"
     case .vescFaultCaptureSamples:
-      sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ?"
+      sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ? AND pulled = 0"
     case .deleteActions:
       return .empty
     }
@@ -373,7 +373,7 @@ final class SyncStore {
       return try fetchRows(
         db,
         sql: "SELECT sync_seq, key, value_json, updated_at FROM app_settings " +
-          "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN (\(Self.localOnlyAppSettingsSql)) " +
+          "WHERE sync_seq > ? AND \(Self.localAppSettingsFilterSql) " +
           "ORDER BY sync_seq ASC LIMIT ?",
         cursor: cursor,
         limit: limit
@@ -553,7 +553,7 @@ final class SyncStore {
         sql: """
           SELECT id, uuid, board_id, refloat_version, schema_hash, package_signature, raw_config, source,
             changes_json, tune_profile_id, created_at
-          FROM board_config_revisions WHERE id > ? ORDER BY id ASC LIMIT ?
+          FROM board_config_revisions WHERE id > ? AND pulled = 0 ORDER BY id ASC LIMIT ?
           """,
         cursor: cursor,
         limit: limit
@@ -678,7 +678,7 @@ final class SyncStore {
           SELECT p.id, b.id, p.fix_at_ms, p.latitude_e7, p.longitude_e7, p.accuracy_cm, p.gps_speed_centi_mps,
             p.bearing_centi_deg, p.altitude_cm
           FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key
-          WHERE p.id > ? ORDER BY p.id ASC LIMIT ?
+          WHERE p.id > ? AND p.pulled = 0 ORDER BY p.id ASC LIMIT ?
           """,
         cursor: cursor,
         limit: limit
@@ -747,7 +747,7 @@ final class SyncStore {
     case .telemetryMarkers:
       return try fetchRows(
         db,
-        sql: "SELECT id, occurred_at_ms, elapsed_realtime_ms, type, board_id, message, gap_ms FROM telemetry_markers WHERE id > ? ORDER BY id ASC LIMIT ?",
+        sql: "SELECT id, occurred_at_ms, elapsed_realtime_ms, type, board_id, message, gap_ms FROM telemetry_markers WHERE id > ? AND pulled = 0 ORDER BY id ASC LIMIT ?",
         cursor: cursor,
         limit: limit
       ) { row in
@@ -823,7 +823,7 @@ final class SyncStore {
         sql: """
           SELECT id, occurrence_id, captured_at, speed, duty_cycle, erpm, battery_voltage, battery_current,
             motor_current, temp_mosfet, temp_motor, pitch, roll, balance_pitch, adc1, adc2, state
-          FROM vesc_fault_capture_samples WHERE id > ? ORDER BY id ASC LIMIT ?
+          FROM vesc_fault_capture_samples WHERE id > ? AND pulled = 0 ORDER BY id ASC LIMIT ?
           """,
         cursor: cursor,
         limit: limit
@@ -862,6 +862,12 @@ final class SyncStore {
       sql = "SELECT MAX(sync_seq) FROM telemetry_chunks WHERE sync_seq > ?"
     case .rideTrackPoints:
       sql = "SELECT MAX(id) FROM ride_track_points WHERE id > ?"
+    case .boardConfigRevisions:
+      sql = "SELECT MAX(id) FROM board_config_revisions WHERE id > ?"
+    case .telemetryMarkers:
+      sql = "SELECT MAX(id) FROM telemetry_markers WHERE id > ?"
+    case .vescFaultCaptureSamples:
+      sql = "SELECT MAX(id) FROM vesc_fault_capture_samples WHERE id > ?"
     case .telemetryMinuteBuckets:
       sql = "SELECT MAX(sync_seq) FROM telemetry_minute_buckets WHERE sync_seq > ?"
     default:

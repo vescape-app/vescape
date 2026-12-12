@@ -1,0 +1,258 @@
+import Foundation
+import GRDB
+
+/// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/sync/SyncPullApplierHostTest.kt `SyncPullApplierHostTest`
+func runSyncPullApplierContract() throws {
+  let fixture = try JSONSerialization.jsonObject(
+    with: Data(contentsOf: root.appendingPathComponent("shared/sync-pull-contract.json"))
+  ) as! [String: Any]
+  let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+  let nowMs: Int64 = 50_000
+
+  final class Harness {
+    let queue: DatabaseQueue
+    let fence = DatabaseReplacementFence()
+    let store: SyncStore
+    let applier: SyncPullApplier
+    let binding: SyncBinding
+
+    init() throws {
+      let queue = try DatabaseQueue()
+      try VescapeDatabase.migrator.migrate(queue)
+      self.queue = queue
+      store = SyncStore(databaseProvider: { queue }, fence: fence)
+      applier = SyncPullApplier(databaseProvider: { queue }, fence: fence)
+      binding = try store.bindAccount(accountId: "acct-1", serverBaseUrl: "https://sync.example", nowMs: 1).binding
+    }
+
+    @discardableResult
+    func apply(_ page: SyncPullPage, _ nowMs: Int64, binding: SyncBinding? = nil) throws -> SyncPullResult {
+      try applier.apply(page, fenceTicket: fence.ticket(), binding: binding ?? self.binding, nowMs: nowMs)
+    }
+
+    func sql(_ statement: String) throws { try queue.write { try $0.execute(sql: statement) } }
+    func long(_ sql: String) throws -> Int64? { try queue.read { try Int64.fetchOne($0, sql: sql) } }
+    func text(_ sql: String) throws -> String? { try queue.read { try String.fetchOne($0, sql: sql) } }
+    func blob(_ sql: String) throws -> Data? { try queue.read { try Data.fetchOne($0, sql: sql) } }
+    func count(_ table: String) throws -> Int64 { try long("SELECT COUNT(*) FROM \(table)") ?? -1 }
+    func totalRows() throws -> Int64 {
+      try SYNC_PULL_SPECS.reduce(0) { $0 + (try count($1.sqlTable)) } + count("sync_pull_cursors") + count("sync_actions")
+    }
+  }
+
+  func section(_ name: String) -> [String: Any] { fixture[name] as! [String: Any] }
+
+  func page(_ json: [String: Any]) throws -> SyncPullPage {
+    let body = String(data: try JSONSerialization.data(withJSONObject: json), encoding: .utf8)!
+    guard let page = SyncPullPage.parse(body) else { throw Failure(description: "page decodes") }
+    return page
+  }
+
+  func page(_ tier: String, _ nextSeq: Int64, _ rows: [String: [[String: Any]]]) throws -> SyncPullPage {
+    try page(["tier": tier, "nextSeq": nextSeq, "hasMore": false, "rows": rows])
+  }
+
+  func row(_ sectionName: String, _ table: String, _ index: Int = 0, _ overrides: [String: Any] = [:]) -> [String: Any] {
+    let rows = section(sectionName)["rows"] as! [String: Any]
+    let base = (rows[table] as! [[String: Any]])[index]
+    return base.merging(overrides) { _, new in new }
+  }
+
+  do {
+    let h = try Harness()
+    let core = try h.apply(try page(section("core")), nowMs)
+    let rides = try h.apply(try page(section("rides")), nowMs)
+    try require(core.applied && rides.applied, "full pages apply")
+    try require(core.appliedRows > 0 && rides.appliedRows > 0, "full pages write rows")
+    try require(core.mutatedTables.contains(.boards), "core mutates boards")
+    try require(rides.mutatedTables.isSuperset(of: [.telemetryChunks, .telemetryMinuteBuckets]), "rides mutates telemetry")
+    try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'core'") == 22, "core cursor advances")
+    try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'") == 37, "rides cursor advances")
+    try require(try h.store.pendingCount() == 0, "pulled rows are not pending")
+    try require(try h.count("sync_actions") == 0, "pull writes no sync actions")
+    try require(try h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") == 0, "pull_active resets")
+    try require(try h.text("SELECT name FROM boards WHERE id = '\(boardId)'") == "Onewheel", "board name")
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d'") == 1200, "tombstoned board")
+    try require(try h.long("SELECT enabled FROM alerts WHERE id = 'alert-1'") == 1, "bool column")
+    try require(try h.blob("SELECT raw_config FROM board_config_revisions") == Data([1, 2, 3, 4]), "base64 blob")
+    try require(try h.long("SELECT package_signature FROM board_config_revisions") == -1_234_567_890_123, "negative int64")
+    try require(try h.long("SELECT occurred_at FROM vesc_fault_occurrences WHERE id = 'fault-1'") == 900, "renamed column")
+    try require(try h.count("telemetry_markers") == 2, "markers")
+    try require(try h.count("vesc_fault_capture_samples") == 1, "capture samples")
+    for spec in SYNC_PULL_SPECS where spec.write == .upsert {
+      try require(try h.long("SELECT COALESCE(MAX(sync_seq), 0) FROM \(spec.sqlTable)") == 0, "\(spec.sqlTable) keeps sync_seq 0")
+    }
+    try require(try h.long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'") == 1000, "exact updated_at")
+    try require(try h.long("SELECT updated_at FROM telemetry_chunks") == 90000, "exact chunk updated_at")
+  }
+
+  do {
+    let h = try Harness()
+    try h.sql("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"imperial\"', 2000)")
+    try require(try h.store.pendingCount() == 1, "local setting is pending")
+    try h.apply(try page("core", 1, ["appSettings": [row("core", "appSettings", 0, ["valueJson": "\"older\"", "updatedAt": 1999])]]), nowMs)
+    try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'units'") == "\"imperial\"", "newer local row wins")
+    try require(try h.store.pendingCount() == 1, "local row stays pending")
+    try h.apply(try page("core", 2, ["appSettings": [row("core", "appSettings", 0, ["valueJson": "\"tie\"", "updatedAt": 2000])]]), nowMs)
+    try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'units'") == "\"tie\"", "ties go to the server")
+    try require(try h.long("SELECT sync_seq FROM app_settings WHERE key = 'units'") == 0, "server row is not pending")
+    try require(try h.store.pendingCount() == 0, "nothing pending after the tie")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page(section("rides")), nowMs)
+    try require(try h.text("SELECT name FROM boards WHERE id = '\(boardId)'") == "VESC Board", "placeholder name")
+    try require(try h.long("SELECT updated_at FROM boards WHERE id = '\(boardId)'") == 0, "placeholder updated_at")
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = '\(boardId)'") == nowMs, "placeholder is tombstoned")
+    try require(try h.text("SELECT ble_id FROM boards WHERE id = '\(boardId)'") == nil, "placeholder has no ble_id")
+    let key = try h.long("SELECT key FROM boards WHERE id = '\(boardId)'")
+    try require(try h.long("SELECT board_key FROM telemetry_chunks") == key, "chunk uses placeholder key")
+    try require(try h.long("SELECT board_key FROM ride_track_points") == key, "track point uses placeholder key")
+    try h.apply(try page(section("core")), nowMs)
+    try require(try h.text("SELECT name FROM boards WHERE id = '\(boardId)'") == "Onewheel", "real board replaces placeholder")
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = '\(boardId)'") == nil, "real board restores placeholder")
+    try require(try h.long("SELECT key FROM boards WHERE id = '\(boardId)'") == key, "board keeps its key")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page(section("core")), nowMs)
+    try require(try h.text("SELECT ble_id FROM boards WHERE id = '\(boardId)'") == nil, "pulled board has no ble_id")
+    try require(try h.text("SELECT device_id FROM accessories WHERE accessory_id = 'acc-1'") == nil, "pulled accessory has no device_id")
+    try h.sql("UPDATE boards SET ble_id = 'LOCAL-BLE' WHERE id = '\(boardId)'")
+    try h.sql("UPDATE accessories SET device_id = 'LOCAL-DEVICE' WHERE accessory_id = 'acc-1'")
+    let key = try h.long("SELECT key FROM boards WHERE id = '\(boardId)'")
+    let later: Int64 = 9_000_000_000_000
+    try h.apply(
+      try page("core", 30, [
+        "boards": [row("core", "boards", 0, ["name": "Renamed", "updatedAt": later])],
+        "accessories": [row("core", "accessories", 0, ["name": "Front light", "updatedAt": later])],
+      ]),
+      nowMs
+    )
+    try require(try h.text("SELECT name FROM boards WHERE id = '\(boardId)'") == "Renamed", "board updates")
+    try require(try h.text("SELECT ble_id FROM boards WHERE id = '\(boardId)'") == "LOCAL-BLE", "board keeps ble_id")
+    try require(try h.long("SELECT key FROM boards WHERE id = '\(boardId)'") == key, "board keeps key")
+    try require(try h.text("SELECT name FROM accessories WHERE accessory_id = 'acc-1'") == "Front light", "accessory updates")
+    try require(try h.text("SELECT device_id FROM accessories WHERE accessory_id = 'acc-1'") == "LOCAL-DEVICE", "accessory keeps device_id")
+  }
+
+  do {
+    let h = try Harness()
+    let local = ["selectedBoardId", "wearComplication", "maintenanceJob.cleanup", "syncRidesEnabled"]
+    for key in local {
+      try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('\(key)', '\"local\"', 10)")
+    }
+    try require(try h.store.pendingCount() == 0, "phone-local settings are never pushed")
+    try h.apply(
+      try page("core", 5, [
+        "appSettings": local.map { ["key": $0, "valueJson": "\"remote\"", "updatedAt": 99] },
+        "deleteActions": local.map { ["target": "appSetting", "key": $0, "deletedAt": 99] },
+      ]),
+      nowMs
+    )
+    for key in local {
+      try require(try h.text("SELECT value_json FROM app_settings WHERE key = '\(key)'") == "\"local\"", "\(key) is never pulled")
+    }
+    try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 10)")
+    try require(try h.store.pendingCount() == 1, "portable settings push")
+  }
+
+  do {
+    let h = try Harness()
+    try h.sql(
+      "INSERT INTO telemetry_markers (occurred_at_ms, elapsed_realtime_ms, type, board_id, message, gap_ms) "
+        + "VALUES (61000, 1, 'recording-started', NULL, NULL, NULL)"
+    )
+    try h.apply(try page(section("core")), nowMs)
+    try h.apply(try page(section("rides")), nowMs)
+    let tables = ["board_config_schemas", "board_config_revisions", "ride_track_points", "telemetry_markers", "vesc_fault_capture_samples"]
+    let counts = try Dictionary(uniqueKeysWithValues: tables.map { ($0, try h.count($0)) })
+    try require(counts["telemetry_markers"] == 2, "matching local marker dedupes the pulled one")
+    try require(try h.long("SELECT COUNT(*) FROM telemetry_markers WHERE pulled = 0") == 1, "local marker stays local")
+    let again = try h.apply(try page(section("rides")), nowMs)
+    try h.apply(try page(section("core")), nowMs)
+    for (table, expected) in counts {
+      try require(try h.count(table) == expected, "\(table) dedupes on re-pull")
+    }
+    try require(!again.mutatedTables.contains(.rideTrackPoints), "re-pull leaves track points untouched")
+    for table in SyncSchema.pulledFlagTables {
+      let local: Int64 = table == "telemetry_markers" ? 1 : 0
+      try require(try h.long("SELECT COUNT(*) FROM \(table) WHERE pulled = 0") == local, "\(table) pulled rows are flagged")
+    }
+    try require(try h.store.pendingCount() == 1, "only the local marker is pending")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(
+      try page("core", 3, [
+        "appSettings": [
+          ["key": "old", "valueJson": "1", "updatedAt": 1200],
+          ["key": "new", "valueJson": "1", "updatedAt": 1400],
+        ],
+        "boards": [
+          row("core", "boards", 0, ["updatedAt": 1200]),
+          row("core", "boards", 1, ["id": "board-newer", "deletedAt": NSNull(), "updatedAt": 1400]),
+          row("core", "boards", 1, ["id": "board-gone", "deletedAt": 1250, "updatedAt": 1250]),
+        ],
+      ]),
+      nowMs
+    )
+    let deletes = try h.apply(
+      try page("core", 4, [
+        "deleteActions": [
+          ["target": "appSetting", "key": "old", "deletedAt": 1300],
+          ["target": "appSetting", "key": "new", "deletedAt": 1300],
+          ["target": "board", "id": boardId, "deletedAt": 1300],
+          ["target": "board", "id": "board-newer", "deletedAt": 1300],
+          ["target": "board", "id": "board-gone", "deletedAt": 1300],
+        ],
+      ]),
+      nowMs
+    )
+    try require(deletes.mutatedTables.isSuperset(of: [.appSettings, .boards]), "deletes mutate their tables")
+    try require(try h.text("SELECT key FROM app_settings WHERE key = 'old'") == nil, "older row is deleted")
+    try require(try h.text("SELECT key FROM app_settings WHERE key = 'new'") != nil, "newer row survives")
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = '\(boardId)'") == 1300, "board is tombstoned")
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = 'board-newer'") == nil, "newer board survives")
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = 'board-gone'") == 1250, "earlier tombstone is kept")
+
+    let chunk = row("rides", "telemetryChunks")
+    try h.apply(
+      try page("rides", 5, [
+        "favorites": [row("rides", "favorites")],
+        "telemetryChunks": [chunk, chunk.merging(["minuteStartMs": 600000, "firstAtMs": 600100, "lastAtMs": 629900]) { _, new in new }],
+      ]),
+      nowMs
+    )
+    let range = try h.apply(
+      try page("rides", 6, [
+        "deleteActions": [["target": "telemetryRange", "scope": "all", "startMs": 0, "endMs": 700000, "deletedAt": 1300]],
+      ]),
+      nowMs
+    )
+    try require(range.mutatedTables.contains(.telemetryChunks), "range delete mutates chunks")
+    try require(try h.long("SELECT minute_start_ms FROM telemetry_chunks") == 60000, "favorite chunk survives")
+    try require(try h.count("telemetry_chunks") == 1, "unprotected chunk is deleted")
+    try require(try h.count("favorites") == 1, "favorite survives")
+    try require(try h.count("sync_actions") == 0, "range delete writes no sync actions")
+  }
+
+  do {
+    let h = try Harness()
+    let before = try h.totalRows()
+    let stale = h.fence.ticket()
+    h.fence.fence {}
+    try require(try h.applier.apply(try page(section("core")), fenceTicket: stale, binding: h.binding, nowMs: nowMs) == .fenced, "stale ticket is fenced")
+    let otherAccount = SyncBinding(accountId: "acct-2", serverBaseUrl: h.binding.serverBaseUrl, boundAt: h.binding.boundAt, replicaId: h.binding.replicaId)
+    try require(try h.apply(try page(section("core")), nowMs, binding: otherAccount) == .fenced, "other account is fenced")
+    let otherServer = SyncBinding(accountId: h.binding.accountId, serverBaseUrl: "https://other.example", boundAt: h.binding.boundAt, replicaId: h.binding.replicaId)
+    try require(try h.apply(try page(section("rides")), nowMs, binding: otherServer) == .fenced, "other server is fenced")
+    try h.store.clearBindingAndCursors()
+    try require(try h.apply(try page(section("core")), nowMs) == .fenced, "missing binding is fenced")
+    try require(try h.totalRows() == before, "fenced pulls write nothing")
+    try require(try h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") == nil, "fenced pulls never set pull_active")
+  }
+}

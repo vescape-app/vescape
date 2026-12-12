@@ -398,7 +398,7 @@ final class SyncCoordinatorTests: XCTestCase {
     )
     try await coord.onCredentialProvisioned(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app")
     coord.stop()
-    XCTAssertEqual(try store.readBinding(), SyncBinding(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app", boundAt: nowMs))
+    try assertBinding("acc-1")
     env = SyncEnvironment(
       ridingSamples: false,
       online: true,
@@ -747,14 +747,14 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertNil(try store.readBinding())
     let first = await coord.drainOnce()
     XCTAssertEqual(first, .sent(rowCount: 2, morePending: false))
-    XCTAssertEqual(try store.readBinding(), SyncBinding(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app", boundAt: nowMs))
+    let firstReplicaId = try assertBinding("acc-1")
     XCTAssertGreaterThan(try store.readCursor(.boards), 0)
 
     try await queue.write { db in
       try db.execute(sql: "DELETE FROM sync_binding")
     }
     await coord.onDatabaseReplaced()
-    XCTAssertEqual(try store.readBinding(), SyncBinding(accountId: "acc-1", serverBaseUrl: "https://api.vescape.app", boundAt: nowMs))
+    XCTAssertNotEqual(firstReplicaId, try assertBinding("acc-1"))
 
     env = SyncEnvironment(
       ridingSamples: false,
@@ -913,6 +913,23 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertTrue(recorder.values.contains(true))
     XCTAssertEqual(recorder.values.last, false)
     XCTAssertEqual(coord.statusSnapshot().activity, .paused)
+  }
+
+  @discardableResult
+  private func assertBinding(_ accountId: String, file: StaticString = #filePath, line: UInt = #line) throws -> String {
+    let binding = try XCTUnwrap(try store.readBinding(), file: file, line: line)
+    XCTAssertEqual(
+      binding,
+      SyncBinding(accountId: accountId, serverBaseUrl: "https://api.vescape.app", boundAt: nowMs, replicaId: binding.replicaId),
+      file: file,
+      line: line
+    )
+    XCTAssertNotNil(
+      binding.replicaId.range(of: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", options: .regularExpression),
+      file: file,
+      line: line
+    )
+    return binding.replicaId
   }
 }
 
