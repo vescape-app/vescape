@@ -272,7 +272,11 @@ internal func rebuildRideSummariesChunk(
 
   try trimExclusions(db, fromMs: fromMs, toMs: toMs)
 
-  var points = try telemetryFrameRows(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true).compactMap(bucketPoint)
+  let rows = try telemetryFrameRows(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true)
+  let sampled = Set(rows.map {
+    BucketKey(startMs: floorMinute($0["captured_at_ms"]), boardId: $0["board_id"] as String? ?? UNKNOWN_TELEMETRY_BOARD_ID)
+  })
+  var points = rows.compactMap(bucketPoint)
   let track = try fetchRideTrackForAggregation(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil).map(rideTrackPoint)
   let locations = rideTrackBucketPoints(track, previous: context.previousTrack, movingThresholdCentiKmh: config.movingSpeedThresholdCentiKmh)
   context.previousTrack = track.last(where: rideTrackFixIsPrecise) ?? context.previousTrack
@@ -285,27 +289,39 @@ internal func rebuildRideSummariesChunk(
   }
   for range in sanitization.exclusions { try insertExclusion(db, range) }
   let buckets = buildTelemetryBuckets(points, locationPoints: locations)
-  try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets)
-  for bucket in buckets {
+  for bucket in try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets, sampled: sampled) {
     try refreshBucketRoutePreview(db, bucketStartMs: bucket.bucketStartMs, boardId: bucket.boardId)
   }
   return .rebuilt(toMs: toMs, endMs: end)
 }
 
+private struct BucketKey: Hashable {
+  let startMs: Int64
+  let boardId: String
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `replaceBucketsRange`
-private func replaceBucketsRange(_ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket]) throws {
-  struct Key: Hashable { let startMs: Int64; let boardId: String }
-  let existing = Set(try Row.fetchAll(db, sql: "SELECT bucket_start_ms, board_id FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?", arguments: [fromMs, toMs])
-    .map { Key(startMs: $0["bucket_start_ms"], boardId: $0["board_id"]) })
-  let rebuilt = Set(buckets.map { Key(startMs: $0.bucketStartMs, boardId: $0.boardId) })
-  for stale in existing.subtracting(rebuilt) {
+private func replaceBucketsRange(
+  _ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket], sampled: Set<BucketKey>
+) throws -> [TelemetryBucket] {
+  let existing = Dictionary(uniqueKeysWithValues: try Row.fetchAll(
+    db, sql: "SELECT bucket_start_ms, board_id, sample_count FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?",
+    arguments: [fromMs, toMs]
+  ).map { (BucketKey(startMs: $0["bucket_start_ms"], boardId: $0["board_id"]), $0["sample_count"] as Int) })
+  let rebuilt = Set(buckets.map { BucketKey(startMs: $0.bucketStartMs, boardId: $0.boardId) })
+  for stale in existing.keys where !rebuilt.contains(stale) && sampled.contains(stale) {
     try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms = ? AND board_id = ?", arguments: [stale.startMs, stale.boardId])
   }
+  var owned: [TelemetryBucket] = []
   for bucket in buckets {
-    let current = existing.contains(Key(startMs: bucket.bucketStartMs, boardId: bucket.boardId))
-    try db.execute(sql: current ? RecordingPersistenceSQL.replaceBucket : RecordingPersistenceSQL.upsertBucket,
+    let key = BucketKey(startMs: bucket.bucketStartMs, boardId: bucket.boardId)
+    let currentSampleCount = existing[key]
+    if let currentSampleCount, currentSampleCount > 0, !sampled.contains(key) { continue }
+    try db.execute(sql: currentSampleCount != nil ? RecordingPersistenceSQL.replaceBucket : RecordingPersistenceSQL.upsertBucket,
                    arguments: RecordingPersistenceSQL.bucketArguments(bucket))
+    owned.append(bucket)
   }
+  return owned
 }
 
 private func trimExclusions(_ db: Database, fromMs: Int64, toMs: Int64) throws {

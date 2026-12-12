@@ -62,6 +62,7 @@ final class MaintenanceRunner {
   private var lastRevisionAt = Date.distantPast
   private var revisionPending = false
   private var lastProgressEmitAt = Date.distantPast
+  private var invalidated = Set<String>()
 
   private let publishedLock = NSLock()
   private var published: [String: Any?] = [:]
@@ -121,6 +122,28 @@ final class MaintenanceRunner {
     }
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceRunner.kt `invalidateRideSummaries`
+  func invalidateRideSummaries() throws {
+    let id = RideSummariesJob.jobId
+    let fence = DatabaseReplacementFence.process
+    _ = try fence.write(ticket: fence.ticket()) {
+      try VescapeDatabase.requirePool().write { try deleteMaintenanceFingerprint($0, id: id) }
+    }
+    queue.async {
+      self.invalidated.insert(id)
+      if self.runningId == id { self.runGeneration += 1 }
+      self.triggerLocked("invalidate:\(id)")
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceRunner.kt `notifyHistoryChanged`
+  func notifyHistoryChanged() {
+    queue.async {
+      self.bumpHistoryRevisionLocked()
+      self.publishLocked()
+    }
+  }
+
   private func triggerLocked(_ reason: String) {
     guard started else { return }
     if running { rerun = true; return }
@@ -168,6 +191,10 @@ final class MaintenanceRunner {
     )
     let stale: Bool
     do {
+      if onQueue({ invalidated.contains(job.id) }) {
+        try scope.chunk { try deleteMaintenanceFingerprint($0, id: job.id) }
+        onQueue { _ = invalidated.remove(job.id) }
+      }
       stale = try job.hasWork(scope, settings: settings)
     } catch is MaintenanceRunFenced {
       onQueue { rerun = true }

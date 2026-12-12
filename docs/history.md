@@ -192,6 +192,16 @@ portion of every exclusion range, keeping portions outside it. Rebuilt ranges ar
 never merge across a chunk edge, so rebuilding twice gives identical rows. History stays complete
 throughout: a mix of old and new hours, never a missing ride.
 
+A bucket is only rebuilt from telemetry this phone holds. The rebuild deletes or replaces a
+`(minute, Board)` bucket only when that minute has local frames or Telemetry Chunks; a bucket with
+samples and no local telemetry, such as one pulled from another phone before its chunks arrive,
+stays exactly as stored even when local Ride Track covers the minute. A bucket is written only when
+its values change, so an unchanged rebuild leaves `sync_seq` and `updated_at` alone. Ride summaries
+does not watch the chunk table: whoever writes Telemetry Chunks outside recording, such as a rides
+pull, calls `MaintenanceRunner.invalidateRideSummaries`. It clears the fingerprint, restarts a
+running Ride summaries run, and triggers a pass that rebuilds the pulled minutes from their chunks.
+`MaintenanceRunner.notifyHistoryChanged` bumps `historyRevision` for other pulled history rows.
+
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before
 weather was stored and rides recorded offline. Its `app_settings` row holds a watermark,

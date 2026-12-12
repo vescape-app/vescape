@@ -89,6 +89,13 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `MaintenanceRunner` (`telemetryStorage`) seals closed minutes into `telemetry_chunks` after the
   ride closes and notifies `SyncCoordinator` to upload them automatically. When idle,
   `SyncCoordinator` wakes on `IDLE_INTERVAL_MS` (5 min) or immediately on local writes.
+- **Pulled Ride summaries**: Because chunks arrive after a ride's live buckets, a phone can hold
+  another phone's `telemetry_minute_buckets` without the telemetry behind them. Ride summaries
+  never deletes or overwrites a bucket for a `(minute, Board)` without local frames or chunks, and
+  writes buckets only on change, so it cannot re-stamp a pulled bucket and win last-writer-wins
+  with a degraded copy. A pull that writes `telemetry_chunks` calls
+  `MaintenanceRunner.invalidateRideSummaries` so those minutes are rebuilt from the chunks; see
+  [History § Maintenance Jobs](history.md#maintenance-jobs).
 
 ## Phone-Local Preferences
 

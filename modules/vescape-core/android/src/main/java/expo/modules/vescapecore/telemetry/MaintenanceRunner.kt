@@ -70,6 +70,7 @@ internal object MaintenanceRunner {
   private var lastRevisionAtMs = 0L
   private var revisionPending = false
   private var lastProgressEmitAtMs = 0L
+  private val invalidated = mutableSetOf<String>()
 
   @Volatile private var published: Map<String, Any?> = buildSnapshot()
 
@@ -113,6 +114,26 @@ internal object MaintenanceRunner {
     }
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `invalidateRideSummaries`
+   */
+  suspend fun invalidateRideSummaries(context: Context) {
+    val fence = DatabaseReplacementFence.process
+    fence.write(fence.ticket()) {
+      VescapeDatabase.get(context).vescapeDao().deleteAppSettingRow(maintenanceJobKey(RideSummariesJob.id))
+    }
+    scope.launch {
+      invalidated += RideSummariesJob.id
+      if (runningId == RideSummariesJob.id) loop?.cancelAndJoin()
+      trigger("invalidate:${RideSummariesJob.id}")
+    }
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `notifyHistoryChanged`
+   */
+  fun notifyHistoryChanged() = scope.launch { bumpHistoryRevision() }
+
   private suspend fun runPasses() {
     do {
       rerun = false
@@ -138,6 +159,10 @@ internal object MaintenanceRunner {
       http = http,
     )
     val stale = try {
+      if (job.id in invalidated) {
+        runScope.chunk { it.deleteAppSettingRow(maintenanceJobKey(job.id)) }
+        invalidated -= job.id
+      }
       job.hasWork(runScope, settings)
     } catch (fenced: MaintenanceRunFenced) {
       rerun = true

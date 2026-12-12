@@ -12,6 +12,7 @@ import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
@@ -128,6 +129,58 @@ class MaintenanceJobsHostTest {
     assertEquals(first, dao.persisted())
     assertEquals("an unchanged rebuild leaves sync_seq alone", seqs, dao.getAllHistoryBucketsAsc().map { it.syncSeq to it.updatedAt })
     db.close()
+  }
+
+  @Test fun pulledBucketsSurviveRebuildUntilPulledChunksMarkTheJobStale(): Unit = runBlocking {
+    val db = db()
+    try {
+      val dao = db.vescapeDao()
+      val pulled = 20 * minute
+      val local = 10 * minute
+      dao.insertFrames((local until local + minute step 5_000).map { frame(it) })
+      dao.upsertBuckets(buildTelemetryBuckets((pulled until pulled + minute step 1_000).map {
+        BucketTelemetryPoint(it, board, 4_200, 81_000, 7_000, 3_000, 250, it, 410, 390)
+      }, emptyList()))
+      dao.insertBatch(emptyList(), emptyList(), emptyList(), trackPoints = (0 until 30).map {
+        RideTrackPoint(boardId = board, fixAtMs = pulled + it * 2_000L, latitudeE7 = 520_000_000 + it * 200,
+          longitudeE7 = 180_000_000, accuracyCm = 500, gpsSpeedCentiMps = 400, bearingCentiDeg = null, altitudeCm = null)
+      })
+      fun bucketAt(start: Long) = runBlocking { dao.getAllHistoryBucketsAsc().single { it.bucketStartMs == start } }
+      fun stamp(start: Long) = bucketAt(start).let { it to (it.syncSeq to it.updatedAt) }
+      val before = stamp(pulled)
+      assertEquals(60, before.first.sampleCount)
+
+      val fence = DatabaseReplacementFence()
+      val scope = MaintenanceJobScope({ dao }, fence, fence.ticket(), { 100 * hour })
+      val settings = AppSettings()
+      suspend fun runJob() {
+        RideSummariesJob.begin(scope, settings)
+        assertEquals(MaintenanceJobOutcome.Completed, RideSummariesJob.run(scope, settings))
+        RideSummariesJob.complete(scope, settings)
+      }
+      runJob()
+      assertEquals("track points alone never replace or delete a pulled bucket", before, stamp(pulled))
+      val localBefore = stamp(local)
+      runJob()
+      assertEquals("an identical rebuild writes no bucket", localBefore, stamp(local))
+      assertEquals(before, stamp(pulled))
+      assertTrue(dao.getExclusions(Long.MIN_VALUE, Long.MAX_VALUE, null).isEmpty())
+
+      val spinning = pulled + 20_000 until pulled + 26_000
+      dao.insertFrames((pulled until pulled + minute step 500).map {
+        if (it in spinning) frame(it, speed = 5_000, motorCurrentMa = 1_000) else frame(it, speed = 3_000, motorCurrentMa = 20_000)
+      })
+      dao.sealTelemetryMinute(board, pulled)
+      assertFalse("pulled chunks alone do not mark the job stale", RideSummariesJob.hasWork(scope, settings))
+      dao.deleteAppSettingRow(maintenanceJobKey(RideSummariesJob.id))
+      assertTrue(RideSummariesJob.hasWork(scope, settings))
+      runJob()
+      val rebuilt = bucketAt(pulled)
+      assertEquals(120, rebuilt.sampleCount)
+      assertEquals(3_000, rebuilt.maxAbsSpeedCentiKmh)
+      assertTrue(rebuilt.syncSeq > before.second.first)
+      assertTrue(dao.getExclusions(Long.MIN_VALUE, Long.MAX_VALUE, null).any { it.reason == EXCLUSION_REASON_FREE_SPIN })
+    } finally { db.close() }
   }
 
   @Test fun activeRideIsNeverTouchedAndKeepsTheJobStale(): Unit = runBlocking {

@@ -188,7 +188,9 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   trimExclusions(fromMs, toMs)
 
   val states = mutableListOf<RebuildState>()
+  val sampled = mutableSetOf<Pair<Long, String>>()
   for (row in getFrames(fromMs, toMs - 1, null, Int.MAX_VALUE)) {
+    sampled += floorMinute(row.capturedAtMs) to (row.boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
     val current = RebuildState.apply(context.latestStates[row.boardId], row) ?: continue
     context.latestStates[row.boardId] = current
     states += current
@@ -208,26 +210,36 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   ) }
   for (exclusion in sanitization.exclusions) insertExclusionRange(exclusion)
   val buckets = buildTelemetryBuckets(sanitized, locations)
-  replaceBucketsRange(fromMs, toMs, buckets)
-  for (bucket in buckets) refreshBucketRoutePreview(bucket.bucketStartMs, bucket.boardId)
+  for (bucket in replaceBucketsRange(fromMs, toMs, buckets, sampled)) {
+    refreshBucketRoutePreview(bucket.bucketStartMs, bucket.boardId)
+  }
   return RideSummariesChunkResult.Rebuilt(toMs, end)
 }
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `replaceBucketsRange`
  */
-private suspend fun VescapeDao.replaceBucketsRange(fromMs: Long, toMs: Long, buckets: Collection<TelemetryMinuteBucketEntity>) {
+private suspend fun VescapeDao.replaceBucketsRange(
+  fromMs: Long,
+  toMs: Long,
+  buckets: Collection<TelemetryMinuteBucketEntity>,
+  sampled: Set<Pair<Long, String>>,
+): List<TelemetryMinuteBucketEntity> {
   val existing = getBucketsRange(fromMs, toMs).associateBy { it.bucketStartMs to it.boardId }
   val rebuilt = buckets.associateBy { it.bucketStartMs to it.boardId }
-  deleteBuckets(existing.filterKeys { it !in rebuilt }.values.toList())
+  deleteBuckets(existing.filterKeys { it !in rebuilt && it in sampled }.values.toList())
+  val owned = mutableListOf<TelemetryMinuteBucketEntity>()
   for ((key, bucket) in rebuilt) {
     val current = existing[key]
+    if (current != null && current.sampleCount > 0 && key !in sampled) continue
     val replacement = bucket.copy(routePreview = current?.routePreview)
     when {
       current == null -> upsertBuckets(listOf(bucket))
       current != replacement -> updateBucket(replacement)
     }
+    owned += bucket
   }
+  return owned
 }
 
 private suspend fun VescapeDao.trimExclusions(fromMs: Long, toMs: Long) {
