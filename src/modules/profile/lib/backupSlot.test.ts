@@ -4,7 +4,6 @@ import type { SyncStatusSnapshot } from 'vescape-core'
 import {
   backupProgressFraction,
   backupSlotFromSyncStatus,
-  shouldPromptSyncChoice,
   syncPauseReasonLabel,
   syncPendingSummaryText,
   syncStatusDetail,
@@ -20,7 +19,7 @@ const BASE: SyncStatusSnapshot = {
   totalRows: 0,
   lastUploadAtMs: 1_700_000_000_000,
   wifiOnly: false,
-  choicePrompted: true,
+  ridesSyncEnabled: true,
   syncing: false,
 }
 
@@ -112,32 +111,14 @@ describe('backupProgressFraction', () => {
   })
 })
 
-describe('shouldPromptSyncChoice', () => {
-  test('prompts only when signed in with pending rows and not yet prompted', () => {
-    const pending: SyncStatusSnapshot = {
-      ...BASE,
-      activity: 'syncing',
-      pendingRows: 5,
-      pendingBytes: 2048,
-      choicePrompted: false,
-    }
-    expect(shouldPromptSyncChoice(true, pending)).toBe(true)
-    expect(shouldPromptSyncChoice(false, pending)).toBe(false)
-    expect(shouldPromptSyncChoice(true, { ...pending, choicePrompted: true })).toBe(false)
-    expect(shouldPromptSyncChoice(true, { ...pending, pendingRows: 0 })).toBe(false)
-    expect(shouldPromptSyncChoice(true, { ...pending, activity: 'signedOut' })).toBe(false)
-    expect(shouldPromptSyncChoice(true, null)).toBe(false)
-  })
-})
-
 describe('sync status copy', () => {
   test('formats titles, details, pending summary, and pause reasons', () => {
     expect(syncStatusTitle(false, BASE)).toBe('Signed out')
-    expect(syncStatusTitle(true, null)).toBe('Checking backup status')
-    expect(syncStatusTitle(true, BASE)).toBe('Backed up')
+    expect(syncStatusTitle(true, null)).toBe('Checking sync status')
+    expect(syncStatusTitle(true, BASE)).toBe('Synced')
     expect(syncStatusTitle(true, { ...BASE, activity: 'waitingForWifi' })).toBe('Waiting for Wi-Fi')
     expect(syncStatusTitle(true, { ...BASE, activity: 'offline' })).toBe('Offline')
-    expect(syncStatusTitle(true, { ...BASE, activity: 'paused' })).toBe('Backup paused')
+    expect(syncStatusTitle(true, { ...BASE, activity: 'paused' })).toBe('Sync paused')
 
     expect(syncPendingSummaryText(0, 0)).toBe('Nothing pending')
     expect(syncPendingSummaryText(1, 512)).toBe('1 item · 512 B')
@@ -146,7 +127,7 @@ describe('sync status copy', () => {
     expect(syncPauseReasonLabel('authentication')).toContain('Sign in')
     expect(syncPauseReasonLabel('protocol')).toContain('Update Vescape')
     expect(syncPauseReasonLabel('rowTooLarge')).toContain('size limit')
-    expect(syncPauseReasonLabel(null)).toBe('Cloud backup is paused.')
+    expect(syncPauseReasonLabel(null)).toBe('Sync is paused.')
 
     expect(
       syncStatusDetail(true, {
@@ -156,12 +137,16 @@ describe('sync status copy', () => {
         totalRows: 5,
       }),
     ).toBe('Uploading 2 of 5 items.')
+    expect(syncStatusDetail(true, BASE)).toBe('Boards, settings, rides, and favorites are synced.')
+    expect(syncStatusDetail(true, { ...BASE, ridesSyncEnabled: false })).toBe(
+      'Boards and settings are synced.',
+    )
     expect(
       syncStatusDetail(true, {
         ...BASE,
         activity: 'paused',
         pauseReason: 'protocol',
       }),
-    ).toBe('Update Vescape to resume cloud backup.')
+    ).toBe('Update Vescape to resume sync.')
   })
 })

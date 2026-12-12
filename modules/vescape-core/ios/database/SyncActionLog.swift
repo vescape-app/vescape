@@ -53,7 +53,7 @@ enum SyncAction: Equatable {
 enum SyncActionLog {
   static let maxWireMs: Int64 = 9_007_199_254_740_991
   private static let localOnlyAppSettingPrefix = "maintenanceJob."
-  private static let localOnlyAppSettings: Set<String> = ["syncWifiOnly", "syncChoicePrompted"]
+  static let localOnlyAppSettings: Set<String> = ["syncWifiOnly", "syncRidesEnabled", "syncRidesBannerDismissed"]
 
   static func isLocalOnlyAppSetting(_ key: String) -> Bool {
     key.hasPrefix(localOnlyAppSettingPrefix) || localOnlyAppSettings.contains(key)

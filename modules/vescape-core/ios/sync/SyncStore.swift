@@ -12,6 +12,23 @@ struct SyncBinding: Equatable {
 struct SyncPendingSummary: Equatable {
   let pendingRows: Int
   let pendingBytes: Int64
+
+  static let empty = SyncPendingSummary(pendingRows: 0, pendingBytes: 0)
+
+  static func + (lhs: SyncPendingSummary, rhs: SyncPendingSummary) -> SyncPendingSummary {
+    SyncPendingSummary(pendingRows: lhs.pendingRows + rhs.pendingRows, pendingBytes: lhs.pendingBytes + rhs.pendingBytes)
+  }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncStore.kt `SyncTierPending`
+struct SyncTierPending: Equatable {
+  let byTier: [SyncTier: SyncPendingSummary]
+
+  static let empty = SyncTierPending(byTier: [:])
+
+  func summary(_ tiers: Set<SyncTier>) -> SyncPendingSummary {
+    tiers.reduce(SyncPendingSummary.empty) { total, tier in total + (byTier[tier] ?? .empty) }
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncStore.kt `SyncBindResult`
@@ -22,6 +39,11 @@ struct SyncBindResult: Equatable {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncStore.kt `SyncStore`
 final class SyncStore {
+  private static let syncWifiOnlyKey = "syncWifiOnly"
+  private static let syncRidesEnabledKey = "syncRidesEnabled"
+  private static let ridesActionTargetsSql = RIDES_SYNC_ACTION_TARGETS.map { "'\($0)'" }.joined(separator: ", ")
+  private static let localOnlyAppSettingsSql = SyncActionLog.localOnlyAppSettings.sorted().map { "'\($0)'" }.joined(separator: ", ")
+
   private let databaseProvider: () throws -> any DatabaseWriter
   private let fence: DatabaseReplacementFence
   private let tables: [SyncTable]
@@ -88,69 +110,80 @@ final class SyncStore {
   }
 
   func readSyncWifiOnly() throws -> Bool {
-    try databaseProvider().read { db in
-      guard let raw = try String.fetchOne(
-        db,
-        sql: "SELECT value_json FROM app_settings WHERE key = 'syncWifiOnly'"
-      ) else { return false }
-      return raw.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
-    }
+    try readFlag(Self.syncWifiOnlyKey)
   }
 
   func writeSyncWifiOnly(_ enabled: Bool, nowMs: Int64) throws {
-    try databaseProvider().write { db in
-      try db.execute(
-        sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncWifiOnly', ?, ?)",
-        arguments: [enabled ? "true" : "false", nowMs]
-      )
-    }
+    try writeFlag(Self.syncWifiOnlyKey, enabled: enabled, nowMs: nowMs)
   }
 
-  func readSyncChoicePrompted() throws -> Bool {
+  func readSyncRidesEnabled() throws -> Bool {
+    try readFlag(Self.syncRidesEnabledKey)
+  }
+
+  func writeSyncRidesEnabled(_ enabled: Bool, nowMs: Int64) throws {
+    try writeFlag(Self.syncRidesEnabledKey, enabled: enabled, nowMs: nowMs)
+  }
+
+  private func readFlag(_ key: String) throws -> Bool {
     try databaseProvider().read { db in
       guard let raw = try String.fetchOne(
         db,
-        sql: "SELECT value_json FROM app_settings WHERE key = 'syncChoicePrompted'"
+        sql: "SELECT value_json FROM app_settings WHERE key = ?",
+        arguments: [key]
       ) else { return false }
       return raw.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
     }
   }
 
-  func writeSyncChoicePrompted(_ prompted: Bool, nowMs: Int64) throws {
+  private func writeFlag(_ key: String, enabled: Bool, nowMs: Int64) throws {
     try databaseProvider().write { db in
       try db.execute(
-        sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncChoicePrompted', ?, ?)",
-        arguments: [prompted ? "true" : "false", nowMs]
+        sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+        arguments: [key, enabled ? "true" : "false", nowMs]
       )
     }
   }
 
   func readCursor(_ table: SyncTable) throws -> Int64 {
     try databaseProvider().read { db in
-      try readCursors(db)[table] ?? 0
+      try readCursors(db)[table.cursorName] ?? 0
     }
   }
 
-  func pendingSummary() throws -> SyncPendingSummary {
+  func readActionCursor(_ tier: SyncTier) throws -> Int64 {
+    try databaseProvider().read { db in
+      try readCursors(db)[tier.actionCursorName] ?? 0
+    }
+  }
+
+  func pendingByTier() throws -> SyncTierPending {
     try databaseProvider().read { db in
       let cursors = try readCursors(db)
-      var totalRows = 0
-      var totalBytes: Int64 = 0
+      var byTier: [SyncTier: SyncPendingSummary] = [:]
       for table in tables {
-        let cursor = cursors[table] ?? 0
-        let (rows, bytes) = try countPending(db, table: table, cursor: cursor)
-        totalRows += rows
-        totalBytes += bytes
+        if table == .deleteActions {
+          for tier in SyncTier.allCases {
+            byTier[tier] = (byTier[tier] ?? .empty) + (try countPendingActions(db, cursors: cursors, tiers: [tier]))
+          }
+        } else {
+          let summary = try countPending(db, table: table, cursor: cursors[table.cursorName] ?? 0)
+          byTier[table.tier] = (byTier[table.tier] ?? .empty) + summary
+        }
       }
-      return SyncPendingSummary(pendingRows: totalRows, pendingBytes: totalBytes)
+      return SyncTierPending(byTier: byTier)
     }
   }
 
-  func pendingCount() throws -> Int {
-    try pendingSummary().pendingRows
+  func pendingSummary(_ tiers: Set<SyncTier> = SyncTier.all) throws -> SyncPendingSummary {
+    try pendingByTier().summary(tiers)
   }
 
-  func readPending(rowCap: Int) throws -> SyncPendingSnapshot {
+  func pendingCount(_ tiers: Set<SyncTier> = SyncTier.all) throws -> Int {
+    try pendingSummary(tiers).pendingRows
+  }
+
+  func readPending(rowCap: Int, tiers: Set<SyncTier>) throws -> SyncPendingSnapshot {
     let ticket = fence.ticket()
     var skippedAdvances: [SyncTable: Int64] = [:]
     let groups: [SyncPendingTable] = try databaseProvider().read { db in
@@ -159,7 +192,16 @@ final class SyncStore {
       var result: [SyncPendingTable] = []
       for table in tables {
         if remaining <= 0 { break }
-        let cursor = cursors[table] ?? 0
+        if table == .deleteActions {
+          let rows = try readPendingActions(db, cursors: cursors, tiers: tiers, limit: remaining)
+          if !rows.isEmpty {
+            result.append(SyncPendingTable(table: table, rows: rows))
+            remaining -= rows.count
+          }
+          continue
+        }
+        if !tiers.contains(table.tier) { continue }
+        let cursor = cursors[table.cursorName] ?? 0
         let rows = try readPendingRows(db, table: table, cursor: cursor, limit: remaining)
         if !rows.isEmpty {
           result.append(SyncPendingTable(table: table, rows: rows))
@@ -170,23 +212,24 @@ final class SyncStore {
       }
       return result
     }
-    return SyncPendingSnapshot(fenceTicket: ticket, tables: groups, skippedAdvances: skippedAdvances)
+    return SyncPendingSnapshot(fenceTicket: ticket, tiers: tiers, tables: groups, skippedAdvances: skippedAdvances)
   }
 
-  func commitAdvances(fenceTicket: Int64, advances: [SyncTable: Int64]) throws -> Bool {
+  func commitAdvances(fenceTicket: Int64, tiers: Set<SyncTier>, advances: [SyncTable: Int64]) throws -> Bool {
     if advances.isEmpty { return true }
     let committed = try fence.write(ticket: fenceTicket) { () throws -> Bool in
       try databaseProvider().write { db in
         for (table, cursor) in advances {
-          try db.execute(
-            sql: """
-              INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES (?, ?)
-              ON CONFLICT(table_name) DO UPDATE SET uploaded_seq = MAX(uploaded_seq, excluded.uploaded_seq)
-              """,
-            arguments: [table.cursorName, cursor]
-          )
-          if table == .deleteActions {
-            try db.execute(sql: "DELETE FROM sync_actions WHERE id <= ?", arguments: [cursor])
+          if table != .deleteActions {
+            try advanceCursor(db, cursorName: table.cursorName, cursor: cursor)
+            continue
+          }
+          for tier in tiers {
+            try advanceCursor(db, cursorName: tier.actionCursorName, cursor: cursor)
+            try db.execute(
+              sql: "DELETE FROM sync_actions WHERE id <= ? AND \(actionTierFilter(tier))",
+              arguments: [cursor]
+            )
           }
         }
       }
@@ -195,24 +238,80 @@ final class SyncStore {
     return committed ?? false
   }
 
-  private func readCursors(_ db: Database) throws -> [SyncTable: Int64] {
-    var cursors: [SyncTable: Int64] = [:]
+  private func advanceCursor(_ db: Database, cursorName: String, cursor: Int64) throws {
+    try db.execute(
+      sql: """
+        INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES (?, ?)
+        ON CONFLICT(table_name) DO UPDATE SET uploaded_seq = MAX(uploaded_seq, excluded.uploaded_seq)
+        """,
+      arguments: [cursorName, cursor]
+    )
+  }
+
+  private func readCursors(_ db: Database) throws -> [String: Int64] {
+    var cursors: [String: Int64] = [:]
     let rows = try Row.fetchAll(db, sql: "SELECT table_name, uploaded_seq FROM sync_cursors")
     for row in rows {
       let name: String = row[0]
-      if let table = SyncTable.byCursorName[name] {
-        cursors[table] = row[1]
-      }
+      cursors[name] = row[1]
     }
     return cursors
   }
 
-  private func countPending(_ db: Database, table: SyncTable, cursor: Int64) throws -> (Int, Int64) {
+  private func actionTierFilter(_ tier: SyncTier) -> String {
+    switch tier {
+    case .core: return "target NOT IN (\(Self.ridesActionTargetsSql))"
+    case .rides: return "target IN (\(Self.ridesActionTargetsSql))"
+    }
+  }
+
+  private func countPendingActions(_ db: Database, cursors: [String: Int64], tiers: Set<SyncTier>) throws -> SyncPendingSummary {
+    let lanes = SyncTier.allCases.filter { tiers.contains($0) }
+    if lanes.isEmpty { return .empty }
+    let sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) " +
+      "FROM sync_actions WHERE \(actionLaneSql(lanes))"
+    let arguments = StatementArguments(lanes.map { cursors[$0.actionCursorName] ?? 0 })
+    guard let row = try Row.fetchOne(db, sql: sql, arguments: arguments) else { return .empty }
+    return SyncPendingSummary(pendingRows: row[0], pendingBytes: row[1])
+  }
+
+  private func readPendingActions(
+    _ db: Database,
+    cursors: [String: Int64],
+    tiers: Set<SyncTier>,
+    limit: Int
+  ) throws -> [SyncPendingRow] {
+    let lanes = SyncTier.allCases.filter { tiers.contains($0) }
+    if lanes.isEmpty { return [] }
+    let sql = "SELECT id, target, board_id, entity_id, scope, start_ms, end_ms, deleted_at " +
+      "FROM sync_actions WHERE \(actionLaneSql(lanes)) ORDER BY id ASC LIMIT ?"
+    var values: [(any DatabaseValueConvertible)?] = lanes.map { cursors[$0.actionCursorName] ?? 0 }
+    values.append(limit)
+    let rows = try Row.fetchAll(db, sql: sql, arguments: StatementArguments(values))
+    return try rows.map { row in
+      let json = try SyncWire.deleteAction(.init(
+        target: row[1],
+        boardId: row[2],
+        entityId: row[3],
+        scope: row[4],
+        startMs: row[5],
+        endMs: row[6],
+        deletedAt: row[7]
+      ))
+      return SyncPendingRow(cursor: row[0], json: json)
+    }
+  }
+
+  private func actionLaneSql(_ lanes: [SyncTier]) -> String {
+    lanes.map { "(id > ? AND \(actionTierFilter($0)))" }.joined(separator: " OR ")
+  }
+
+  private func countPending(_ db: Database, table: SyncTable, cursor: Int64) throws -> SyncPendingSummary {
     let sql: String
     switch table {
     case .appSettings:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(key) + LENGTH(value_json) + 48), 0) FROM app_settings " +
-        "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ('syncWifiOnly', 'syncChoicePrompted')"
+        "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN (\(Self.localOnlyAppSettingsSql))"
     case .boards:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + COALESCE(LENGTH(ble_id), 0) + 96), 0) FROM boards WHERE sync_seq > ?"
     case .boardSettings:
@@ -262,10 +361,10 @@ final class SyncStore {
     case .vescFaultCaptureSamples:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ?"
     case .deleteActions:
-      sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) FROM sync_actions WHERE id > ?"
+      return .empty
     }
-    guard let row = try Row.fetchOne(db, sql: sql, arguments: [cursor]) else { return (0, 0) }
-    return (row[0], row[1])
+    guard let row = try Row.fetchOne(db, sql: sql, arguments: [cursor]) else { return .empty }
+    return SyncPendingSummary(pendingRows: row[0], pendingBytes: row[1])
   }
 
   private func readPendingRows(_ db: Database, table: SyncTable, cursor: Int64, limit: Int) throws -> [SyncPendingRow] {
@@ -274,7 +373,7 @@ final class SyncStore {
       return try fetchRows(
         db,
         sql: "SELECT sync_seq, key, value_json, updated_at FROM app_settings " +
-          "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ('syncWifiOnly', 'syncChoicePrompted') " +
+          "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN (\(Self.localOnlyAppSettingsSql)) " +
           "ORDER BY sync_seq ASC LIMIT ?",
         cursor: cursor,
         limit: limit
@@ -750,23 +849,7 @@ final class SyncStore {
         return SyncPendingRow(cursor: row[0], json: json)
       }
     case .deleteActions:
-      return try fetchRows(
-        db,
-        sql: "SELECT id, target, board_id, entity_id, scope, start_ms, end_ms, deleted_at FROM sync_actions WHERE id > ? ORDER BY id ASC LIMIT ?",
-        cursor: cursor,
-        limit: limit
-      ) { row in
-        let json = try SyncWire.deleteAction(.init(
-          target: row[1],
-          boardId: row[2],
-          entityId: row[3],
-          scope: row[4],
-          startMs: row[5],
-          endMs: row[6],
-          deletedAt: row[7]
-        ))
-        return SyncPendingRow(cursor: row[0], json: json)
-      }
+      return []
     }
   }
 

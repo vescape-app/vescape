@@ -8,7 +8,7 @@ struct SyncEnvironment: Equatable, Sendable {
   let onWifi: Bool
   let credentialReady: Bool
   let onlineBlocked: Bool
-  let choicePrompted: Bool
+  let ridesSyncEnabled: Bool
   let accountId: String?
   let serverBaseUrl: String?
 
@@ -19,7 +19,7 @@ struct SyncEnvironment: Equatable, Sendable {
     onWifi: Bool,
     credentialReady: Bool,
     onlineBlocked: Bool,
-    choicePrompted: Bool = true,
+    ridesSyncEnabled: Bool = false,
     accountId: String? = nil,
     serverBaseUrl: String? = nil
   ) {
@@ -29,7 +29,7 @@ struct SyncEnvironment: Equatable, Sendable {
     self.onWifi = onWifi
     self.credentialReady = credentialReady
     self.onlineBlocked = onlineBlocked
-    self.choicePrompted = choicePrompted
+    self.ridesSyncEnabled = ridesSyncEnabled
     self.accountId = accountId
     self.serverBaseUrl = serverBaseUrl
   }
@@ -38,15 +38,18 @@ struct SyncEnvironment: Equatable, Sendable {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncPendingSnapshot`
 struct SyncPendingSnapshot {
   let fenceTicket: Int64
+  let tiers: Set<SyncTier>
   let tables: [SyncPendingTable]
   let skippedAdvances: [SyncTable: Int64]
 
   init(
     fenceTicket: Int64,
+    tiers: Set<SyncTier>,
     tables: [SyncPendingTable],
     skippedAdvances: [SyncTable: Int64] = [:]
   ) {
     self.fenceTicket = fenceTicket
+    self.tiers = tiers
     self.tables = tables
     self.skippedAdvances = skippedAdvances
   }
@@ -55,9 +58,9 @@ struct SyncPendingSnapshot {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncSource`
 protocol SyncSource: AnyObject {
   func generation() -> Int64
-  func pendingCount() async throws -> Int
-  func pending(rowCap: Int) async throws -> SyncPendingSnapshot
-  func commit(fenceTicket: Int64, advances: [SyncTable: Int64]) async throws -> Bool
+  func pendingCount(tiers: Set<SyncTier>) async throws -> Int
+  func pending(rowCap: Int, tiers: Set<SyncTier>) async throws -> SyncPendingSnapshot
+  func commit(fenceTicket: Int64, tiers: Set<SyncTier>, advances: [SyncTable: Int64]) async throws -> Bool
   func recordPermanentFailure(reason: SyncPauseReason, detail: String) async
 }
 
@@ -119,9 +122,10 @@ final class SyncEngine {
 
   func runOnce() async -> SyncPass {
     let env = environment()
+    let tiers = SyncPolicy.uploadTiers(env)
     let pendingRows: Int
     do {
-      pendingRows = try await source.pendingCount()
+      pendingRows = try await source.pendingCount(tiers: tiers)
     } catch {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
       return backOff(backoffMs)
@@ -132,27 +136,24 @@ final class SyncEngine {
         pendingRows: pendingRows,
         ridingSamples: env.ridingSamples,
         online: env.online,
-        wifiOnly: env.wifiOnly,
-        onWifi: env.onWifi,
         credentialReady: env.credentialReady,
         onlineBlocked: env.onlineBlocked,
         pause: pause,
-        retryAtMs: retryAtMs,
-        choicePrompted: env.choicePrompted
+        retryAtMs: retryAtMs
       )
     )
     switch decision {
     case .paused(let reason): return .paused(reason)
     case .wait(let atMs): return .waiting(atMs: atMs)
-    case .sendNow: return await send()
+    case .sendNow: return await send(tiers: tiers)
     }
   }
 
-  private func send() async -> SyncPass {
+  private func send(tiers: Set<SyncTier>) async -> SyncPass {
     let generation = source.generation()
     let snapshot: SyncPendingSnapshot
     do {
-      snapshot = try await source.pending(rowCap: MAX_SYNC_BATCH_ROWS)
+      snapshot = try await source.pending(rowCap: MAX_SYNC_BATCH_ROWS, tiers: tiers)
     } catch let error as SyncProtocolException {
       return await pauseWith(.protocol, detail: "\(error.table.wire).\(error.field)")
     } catch {
@@ -164,7 +165,11 @@ final class SyncEngine {
     case .empty:
       if !snapshot.skippedAdvances.isEmpty {
         do {
-          _ = try await source.commit(fenceTicket: snapshot.fenceTicket, advances: snapshot.skippedAdvances)
+          _ = try await source.commit(
+            fenceTicket: snapshot.fenceTicket,
+            tiers: snapshot.tiers,
+            advances: snapshot.skippedAdvances
+          )
         } catch {
           backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
           return backOff(backoffMs)
@@ -178,10 +183,9 @@ final class SyncEngine {
         body: body,
         counts: counts,
         advances: advances,
-        skippedAdvances: snapshot.skippedAdvances,
         rowCount: rowCount,
         generation: generation,
-        fenceTicket: snapshot.fenceTicket
+        snapshot: snapshot
       )
     }
   }
@@ -190,10 +194,9 @@ final class SyncEngine {
     body: String,
     counts: [SyncTable: Int],
     advances: [SyncTable: Int64],
-    skippedAdvances: [SyncTable: Int64],
     rowCount: Int,
     generation: Int64,
-    fenceTicket: Int64
+    snapshot: SyncPendingSnapshot
   ) async -> SyncPass {
     let response = await transport.send(body)
     if source.generation() != generation { return .idle }
@@ -203,10 +206,9 @@ final class SyncEngine {
       return await accept(
         counts: counts,
         advances: advances,
-        skippedAdvances: skippedAdvances,
         rowCount: rowCount,
         body: responseBody,
-        fenceTicket: fenceTicket
+        snapshot: snapshot
       )
     case .unauthorized(let finalAfterDeletion):
       pause = .authentication
@@ -229,23 +231,26 @@ final class SyncEngine {
   private func accept(
     counts: [SyncTable: Int],
     advances: [SyncTable: Int64],
-    skippedAdvances: [SyncTable: Int64],
     rowCount: Int,
     body: String,
-    fenceTicket: Int64
+    snapshot: SyncPendingSnapshot
   ) async -> SyncPass {
     guard let accepted = SyncAccepted.parse(body),
           SyncAccepted.matches(sent: counts, accepted: accepted)
     else {
       return await pauseWith(.protocol, detail: "acceptedMismatch")
     }
-    var mergedAdvances = skippedAdvances
+    var mergedAdvances = snapshot.skippedAdvances
     for (table, cursor) in advances {
       mergedAdvances[table] = max(mergedAdvances[table] ?? 0, cursor)
     }
     let committed: Bool
     do {
-      committed = try await source.commit(fenceTicket: fenceTicket, advances: mergedAdvances)
+      committed = try await source.commit(
+        fenceTicket: snapshot.fenceTicket,
+        tiers: snapshot.tiers,
+        advances: mergedAdvances
+      )
     } catch {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
       return backOff(backoffMs)
@@ -256,7 +261,7 @@ final class SyncEngine {
     retryAtMs = 0
     byteTarget = MAX_SYNC_BATCH_BYTES
     // intentional-suppression: post-commit pending count check is advisory and next loop pass recounts
-    let remaining = (try? await source.pendingCount()) ?? 0
+    let remaining = (try? await source.pendingCount(tiers: snapshot.tiers)) ?? 0
     return .sent(rowCount: rowCount, morePending: remaining > 0)
   }
 

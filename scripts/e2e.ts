@@ -41,7 +41,7 @@ All suites run by default. In a terminal, press Enter for all or choose one suit
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
 Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER_DIR.
-Cloud Backup E2E needs ../vescape-server (realign-sync-schema) or SYNC_E2E_SERVER_DIR, local
+Cloud Sync E2E needs ../vescape-server (realign-sync-schema) or SYNC_E2E_SERVER_DIR, local
 Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_e2e) and an emulator.
 `)
     for (const workflow of WORKFLOWS)
@@ -55,7 +55,7 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
           {
             label: 'All tests',
             value: 'all' as const,
-            hint: 'smoke → phone → ui → watch telemetry → Public Ride → Cloud Backup',
+            hint: 'smoke → phone → ui → watch telemetry → Public Ride → Cloud Sync',
           },
           ...WORKFLOWS.map((workflow) => ({
             label: workflow.label,

@@ -713,10 +713,10 @@ class VescapeCoreModule : Module() {
     AsyncFunction("setSyncWifiOnly") Coroutine { enabled: Boolean ->
       withContext(Dispatchers.IO) { SyncCoordinator.get(context).setWifiOnly(enabled).toMap() }
     }
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `markSyncChoicePrompted`
-    // @parity /modules/vescape-core/src/index.ts `markSyncChoicePrompted`
-    AsyncFunction("markSyncChoicePrompted") Coroutine { ->
-      withContext(Dispatchers.IO) { SyncCoordinator.get(context).markChoicePrompted().toMap() }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncRidesEnabled`
+    // @parity /modules/vescape-core/src/index.ts `setSyncRidesEnabled`
+    AsyncFunction("setSyncRidesEnabled") Coroutine { enabled: Boolean ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).setRidesSyncEnabled(enabled).toMap() }
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `requestAppleAuthorizationCode`
     // @platform-diff Sign in with Apple token revocation is iOS-only.

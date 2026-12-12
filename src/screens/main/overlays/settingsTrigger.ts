@@ -42,7 +42,7 @@ export function settingsTriggerState({
       accent: theme.settingsIcon.sync,
       progress: backupProgressFraction(backup) ?? undefined,
       dot,
-      accessibilityLabel: 'Settings, backing up rides',
+      accessibilityLabel: 'Settings, syncing',
     }
   }
 

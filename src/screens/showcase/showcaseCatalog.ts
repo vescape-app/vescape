@@ -224,6 +224,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('Settings components', ['SettingsCard', 'SettingsRow', 'SettingsSectionTitle']),
           item('BoardTopSpeedCard', ['top speed', 'record']),
           item('AutoStartCard', ['automation', 'recording']),
+          item('RidesSyncBanner', ['sync', 'rides', 'favorites', 'banner']),
         ],
       },
     ],

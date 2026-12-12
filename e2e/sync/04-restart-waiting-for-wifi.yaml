@@ -2,5 +2,4 @@ appId: ${APP_ID}
 ---
 - runFlow: _seed.yaml
 - runFlow: _relaunch.yaml
-- runFlow: 02-waiting-for-wifi.yaml
-- assertNotVisible: Back up your ride history\?
+- runFlow: _waiting-for-wifi.yaml

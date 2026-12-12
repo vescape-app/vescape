@@ -538,8 +538,9 @@ interface VescapeDao {
   @Query(
     "DELETE FROM diagnostic_events WHERE id IN " +
       "(SELECT id FROM diagnostic_events WHERE occurred_at_ms < :beforeMs " +
-      "AND (NOT EXISTS (SELECT 1 FROM sync_binding) OR id <= COALESCE(" +
-      "(SELECT uploaded_seq FROM sync_cursors WHERE table_name = 'diagnostic_events'), 0)) LIMIT :limit)",
+      "AND (NOT EXISTS (SELECT 1 FROM sync_binding) " +
+      "OR NOT EXISTS (SELECT 1 FROM app_settings WHERE key = 'syncRidesEnabled' AND value_json = 'true') " +
+      "OR id <= COALESCE((SELECT uploaded_seq FROM sync_cursors WHERE table_name = 'diagnostic_events'), 0)) LIMIT :limit)",
   )
   suspend fun deleteDiagnosticEventsBatchBefore(beforeMs: Long, limit: Int): Int
 

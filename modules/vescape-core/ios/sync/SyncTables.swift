@@ -12,6 +12,24 @@ let MAX_SYNC_KEY_LENGTH = 128
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `MAX_SYNC_WIRE_MS`
 let MAX_SYNC_WIRE_MS: Int64 = 9_007_199_254_740_991
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncTier`
+enum SyncTier: Int, CaseIterable, Hashable, Sendable {
+  case core = 0
+  case rides
+
+  var actionCursorName: String {
+    switch self {
+    case .core: return "sync_actions"
+    case .rides: return "sync_actions_rides"
+    }
+  }
+
+  static let all: Set<SyncTier> = Set(allCases)
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `RIDES_SYNC_ACTION_TARGETS`
+let RIDES_SYNC_ACTION_TARGETS = ["privacyZone", "favorite", "telemetryRange"]
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncTable`
 enum SyncTable: Int, CaseIterable, Hashable, Sendable {
   case appSettings = 0
@@ -94,9 +112,19 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
     }
   }
 
-  static let byWire: [String: SyncTable] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.wire, $0) })
+  var tier: SyncTier {
+    switch self {
+    case .privacyZones, .favorites, .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets,
+      .telemetryMarkers, .diagnosticEvents, .vescFaultOccurrences, .vescFaultCaptures, .vescFaultCaptureSamples:
+      return .rides
+    case .appSettings, .boards, .boardSettings, .boardWarnings, .alerts, .tuneProfiles, .boardConfigSchemas,
+      .boardConfigRevisions, .accessories, .accessoryBrakeLight, .accessoryCapabilitySettings,
+      .accessoryGroundClearance, .deleteActions:
+      return .core
+    }
+  }
 
-  static let byCursorName: [String: SyncTable] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.cursorName, $0) })
+  static let byWire: [String: SyncTable] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.wire, $0) })
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncProtocolException`

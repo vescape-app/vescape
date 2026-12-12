@@ -10,7 +10,7 @@ data class SyncEnvironment(
   val onWifi: Boolean,
   val credentialReady: Boolean,
   val onlineBlocked: Boolean,
-  val choicePrompted: Boolean = true,
+  val ridesSyncEnabled: Boolean = false,
   val accountId: String? = null,
   val serverBaseUrl: String? = null,
 )
@@ -20,6 +20,7 @@ data class SyncEnvironment(
  */
 data class SyncPendingSnapshot(
   val fenceTicket: Long,
+  val tiers: Set<SyncTier>,
   val tables: List<SyncPendingTable>,
   val skippedAdvances: Map<SyncTable, Long> = emptyMap(),
 )
@@ -29,9 +30,9 @@ data class SyncPendingSnapshot(
  */
 interface SyncSource {
   fun generation(): Long
-  suspend fun pendingCount(): Int
-  suspend fun pending(rowCap: Int): SyncPendingSnapshot
-  suspend fun commit(fenceTicket: Long, advances: Map<SyncTable, Long>): Boolean
+  suspend fun pendingCount(tiers: Set<SyncTier>): Int
+  suspend fun pending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot
+  suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean
   suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String)
 }
 
@@ -85,8 +86,9 @@ class SyncEngine(
 
   suspend fun runOnce(): SyncPass {
     val env = environment()
+    val tiers = SyncPolicy.uploadTiers(env)
     val pendingRows = try {
-      source.pendingCount()
+      source.pendingCount(tiers)
       // intentional-suppression: DB read failure backs off instead of aborting the drain loop
     } catch (_: Exception) {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
@@ -98,26 +100,23 @@ class SyncEngine(
         pendingRows = pendingRows,
         ridingSamples = env.ridingSamples,
         online = env.online,
-        wifiOnly = env.wifiOnly,
-        onWifi = env.onWifi,
         credentialReady = env.credentialReady,
         onlineBlocked = env.onlineBlocked,
         pause = pause,
         retryAtMs = retryAtMs,
-        choicePrompted = env.choicePrompted,
       ),
     )
     return when (decision) {
       is SyncDecision.Paused -> SyncPass.Paused(decision.reason)
       is SyncDecision.Wait -> SyncPass.Waiting(decision.atMs)
-      SyncDecision.SendNow -> send()
+      SyncDecision.SendNow -> send(tiers)
     }
   }
 
-  private suspend fun send(): SyncPass {
+  private suspend fun send(tiers: Set<SyncTier>): SyncPass {
     val generation = source.generation()
     val snapshot = try {
-      source.pending(MAX_SYNC_BATCH_ROWS)
+      source.pending(MAX_SYNC_BATCH_ROWS, tiers)
     } catch (e: SyncProtocolException) {
       return pauseWith(SyncPauseReason.PROTOCOL, "${e.table.wire}.${e.field}")
       // intentional-suppression: DB read failure backs off instead of aborting the drain loop
@@ -130,7 +129,7 @@ class SyncEngine(
       SyncBatchBuild.Empty -> {
         if (snapshot.skippedAdvances.isNotEmpty()) {
           try {
-            source.commit(snapshot.fenceTicket, snapshot.skippedAdvances)
+            source.commit(snapshot.fenceTicket, snapshot.tiers, snapshot.skippedAdvances)
           } catch (_: Exception) {
             backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
             return backOff(backoffMs)
@@ -140,21 +139,20 @@ class SyncEngine(
       }
       is SyncBatchBuild.RowTooLarge ->
         pauseWith(SyncPauseReason.ROW_TOO_LARGE, "${built.table.wire}@${built.cursor}")
-      is SyncBatchBuild.Ready -> deliver(built, generation, snapshot.fenceTicket, snapshot.skippedAdvances)
+      is SyncBatchBuild.Ready -> deliver(built, generation, snapshot)
     }
   }
 
   private suspend fun deliver(
     batch: SyncBatchBuild.Ready,
     generation: Long,
-    fenceTicket: Long,
-    skippedAdvances: Map<SyncTable, Long>,
+    snapshot: SyncPendingSnapshot,
   ): SyncPass {
     val response = transport.send(batch.body)
     if (source.generation() != generation) return SyncPass.Idle
 
     return when (response) {
-      is SyncResponse.Accepted -> accept(batch, response.body, fenceTicket, skippedAdvances)
+      is SyncResponse.Accepted -> accept(batch, response.body, snapshot)
       is SyncResponse.Unauthorized -> {
         pause = SyncPauseReason.AUTHENTICATION
         if (!response.finalAfterDeletion) {
@@ -173,19 +171,18 @@ class SyncEngine(
   private suspend fun accept(
     batch: SyncBatchBuild.Ready,
     body: String,
-    fenceTicket: Long,
-    skippedAdvances: Map<SyncTable, Long>,
+    snapshot: SyncPendingSnapshot,
   ): SyncPass {
     val accepted = SyncAccepted.parse(body)
     if (accepted == null || !SyncAccepted.matches(batch.counts, accepted)) {
       return pauseWith(SyncPauseReason.PROTOCOL, "acceptedMismatch")
     }
-    val mergedAdvances = LinkedHashMap(skippedAdvances)
+    val mergedAdvances = LinkedHashMap(snapshot.skippedAdvances)
     for ((table, cursor) in batch.advances) {
       mergedAdvances[table] = maxOf(mergedAdvances[table] ?: 0L, cursor)
     }
     val committed = try {
-      source.commit(fenceTicket, mergedAdvances)
+      source.commit(snapshot.fenceTicket, snapshot.tiers, mergedAdvances)
     } catch (_: Exception) {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
       return backOff(backoffMs)
@@ -196,7 +193,7 @@ class SyncEngine(
     retryAtMs = 0L
     byteTarget = MAX_SYNC_BATCH_BYTES
     val remaining = try {
-      source.pendingCount()
+      source.pendingCount(snapshot.tiers)
       // intentional-suppression: post-commit pending count check is advisory and next loop pass recounts
     } catch (_: Exception) {
       0

@@ -49,7 +49,28 @@ data class SyncBinding(
 data class SyncPendingSummary(
   val pendingRows: Int,
   val pendingBytes: Long,
-)
+) {
+  operator fun plus(other: SyncPendingSummary): SyncPendingSummary =
+    SyncPendingSummary(pendingRows + other.pendingRows, pendingBytes + other.pendingBytes)
+
+  companion object {
+    val EMPTY = SyncPendingSummary(0, 0L)
+  }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncStore.swift `SyncTierPending`
+ */
+data class SyncTierPending(
+  val byTier: Map<SyncTier, SyncPendingSummary>,
+) {
+  fun summary(tiers: Set<SyncTier>): SyncPendingSummary =
+    tiers.fold(SyncPendingSummary.EMPTY) { total, tier -> total + (byTier[tier] ?: SyncPendingSummary.EMPTY) }
+
+  companion object {
+    val EMPTY = SyncTierPending(emptyMap())
+  }
+}
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncStore.swift `SyncBindResult`
@@ -119,45 +140,34 @@ internal class SyncStore(
   }
 
   @WorkerThread
-  suspend fun readSyncWifiOnly(): Boolean =
+  suspend fun readSyncWifiOnly(): Boolean = readFlag(SYNC_WIFI_ONLY_KEY)
+
+  @WorkerThread
+  suspend fun writeSyncWifiOnly(enabled: Boolean, nowMs: Long) = writeFlag(SYNC_WIFI_ONLY_KEY, enabled, nowMs)
+
+  @WorkerThread
+  suspend fun readSyncRidesEnabled(): Boolean = readFlag(SYNC_RIDES_ENABLED_KEY)
+
+  @WorkerThread
+  suspend fun writeSyncRidesEnabled(enabled: Boolean, nowMs: Long) = writeFlag(SYNC_RIDES_ENABLED_KEY, enabled, nowMs)
+
+  private suspend fun readFlag(key: String): Boolean =
     databaseProvider().useReaderConnection { reader ->
-      reader.usePrepared("SELECT value_json FROM app_settings WHERE key = 'syncWifiOnly'") { stmt ->
+      reader.usePrepared("SELECT value_json FROM app_settings WHERE key = ?") { stmt ->
+        stmt.bindText(1, key)
         if (!stmt.step()) false else stmt.getText(0).trim() == "true"
       }
     }
 
-  @WorkerThread
-  suspend fun writeSyncWifiOnly(enabled: Boolean, nowMs: Long) {
+  private suspend fun writeFlag(key: String, enabled: Boolean, nowMs: Long) {
     databaseProvider().useWriterConnection { writer ->
       writer.immediateTransaction {
         usePrepared(
-          "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncWifiOnly', ?, ?)",
+          "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
         ) { stmt ->
-          stmt.bindText(1, if (enabled) "true" else "false")
-          stmt.bindLong(2, nowMs)
-          stmt.step()
-        }
-      }
-    }
-  }
-
-  @WorkerThread
-  suspend fun readSyncChoicePrompted(): Boolean =
-    databaseProvider().useReaderConnection { reader ->
-      reader.usePrepared("SELECT value_json FROM app_settings WHERE key = 'syncChoicePrompted'") { stmt ->
-        if (!stmt.step()) false else stmt.getText(0).trim() == "true"
-      }
-    }
-
-  @WorkerThread
-  suspend fun writeSyncChoicePrompted(prompted: Boolean, nowMs: Long) {
-    databaseProvider().useWriterConnection { writer ->
-      writer.immediateTransaction {
-        usePrepared(
-          "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncChoicePrompted', ?, ?)",
-        ) { stmt ->
-          stmt.bindText(1, if (prompted) "true" else "false")
-          stmt.bindLong(2, nowMs)
+          stmt.bindText(1, key)
+          stmt.bindText(2, if (enabled) "true" else "false")
+          stmt.bindLong(3, nowMs)
           stmt.step()
         }
       }
@@ -167,31 +177,46 @@ internal class SyncStore(
   @WorkerThread
   suspend fun readCursor(table: SyncTable): Long =
     databaseProvider().useReaderConnection { reader ->
-      readCursors(reader)[table] ?: 0L
+      readCursors(reader)[table.cursorName] ?: 0L
     }
 
   @WorkerThread
-  suspend fun pendingSummary(): SyncPendingSummary =
+  suspend fun readActionCursor(tier: SyncTier): Long =
+    databaseProvider().useReaderConnection { reader ->
+      readCursors(reader)[tier.actionCursorName] ?: 0L
+    }
+
+  @WorkerThread
+  suspend fun pendingByTier(): SyncTierPending =
     databaseProvider().useReaderConnection { reader ->
       reader.deferredTransaction {
         val cursors = readCursors(this)
-        var totalRows = 0
-        var totalBytes = 0L
-        for (table in tables) {
-          val cursor = cursors[table] ?: 0L
-          val (rows, bytes) = countPending(this, table, cursor)
-          totalRows += rows
-          totalBytes += bytes
+        val byTier = HashMap<SyncTier, SyncPendingSummary>()
+        fun add(tier: SyncTier, summary: SyncPendingSummary) {
+          byTier[tier] = (byTier[tier] ?: SyncPendingSummary.EMPTY) + summary
         }
-        SyncPendingSummary(totalRows, totalBytes)
+        for (table in tables) {
+          if (table == SyncTable.DELETE_ACTIONS) {
+            for (tier in SyncTier.entries) {
+              add(tier, countPendingActions(this, cursors, setOf(tier)))
+            }
+          } else {
+            add(table.tier, countPending(this, table, cursors[table.cursorName] ?: 0L))
+          }
+        }
+        SyncTierPending(byTier)
       }
     }
 
   @WorkerThread
-  suspend fun pendingCount(): Int = pendingSummary().pendingRows
+  suspend fun pendingSummary(tiers: Set<SyncTier> = SyncTier.ALL): SyncPendingSummary =
+    pendingByTier().summary(tiers)
 
   @WorkerThread
-  suspend fun readPending(rowCap: Int): SyncPendingSnapshot {
+  suspend fun pendingCount(tiers: Set<SyncTier> = SyncTier.ALL): Int = pendingSummary(tiers).pendingRows
+
+  @WorkerThread
+  suspend fun readPending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot {
     val ticket = fence.ticket()
     val skippedAdvances = LinkedHashMap<SyncTable, Long>()
     val groups = databaseProvider().useReaderConnection { reader ->
@@ -201,7 +226,16 @@ internal class SyncStore(
         buildList {
           for (table in tables) {
             if (remaining <= 0) break
-            val cursor = cursors[table] ?: 0L
+            if (table == SyncTable.DELETE_ACTIONS) {
+              val rows = readPendingActions(this@deferredTransaction, cursors, tiers, remaining)
+              if (rows.isNotEmpty()) {
+                add(SyncPendingTable(table, rows))
+                remaining -= rows.size
+              }
+              continue
+            }
+            if (table.tier !in tiers) continue
+            val cursor = cursors[table.cursorName] ?: 0L
             val rows = readPendingRows(this@deferredTransaction, table, cursor, remaining)
             if (rows.isNotEmpty()) {
               add(SyncPendingTable(table, rows))
@@ -216,26 +250,23 @@ internal class SyncStore(
         }
       }
     }
-    return SyncPendingSnapshot(ticket, groups, skippedAdvances)
+    return SyncPendingSnapshot(ticket, tiers, groups, skippedAdvances)
   }
 
   @WorkerThread
-  suspend fun commitAdvances(fenceTicket: Long, advances: Map<SyncTable, Long>): Boolean {
+  suspend fun commitAdvances(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean {
     if (advances.isEmpty()) return true
     return fence.write(fenceTicket) {
       databaseProvider().useWriterConnection { writer ->
         writer.immediateTransaction {
           for ((table, cursor) in advances) {
-            usePrepared(
-              "INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES (?, ?) " +
-                "ON CONFLICT(table_name) DO UPDATE SET uploaded_seq = MAX(uploaded_seq, excluded.uploaded_seq)",
-            ) { stmt ->
-              stmt.bindText(1, table.cursorName)
-              stmt.bindLong(2, cursor)
-              stmt.step()
+            if (table != SyncTable.DELETE_ACTIONS) {
+              advanceCursor(this, table.cursorName, cursor)
+              continue
             }
-            if (table == SyncTable.DELETE_ACTIONS) {
-              usePrepared("DELETE FROM sync_actions WHERE id <= ?") { stmt ->
+            for (tier in tiers) {
+              advanceCursor(this, tier.actionCursorName, cursor)
+              usePrepared("DELETE FROM sync_actions WHERE id <= ? AND ${actionTierFilter(tier)}") { stmt ->
                 stmt.bindLong(1, cursor)
                 stmt.step()
               }
@@ -247,28 +278,99 @@ internal class SyncStore(
     } ?: false
   }
 
-  private suspend fun readCursors(conn: PooledConnection): Map<SyncTable, Long> {
-    val byCursorName = SyncTable.entries.associateBy { it.cursorName }
-    val cursors = HashMap<SyncTable, Long>()
+  private suspend fun advanceCursor(conn: PooledConnection, cursorName: String, cursor: Long) {
+    conn.usePrepared(
+      "INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES (?, ?) " +
+        "ON CONFLICT(table_name) DO UPDATE SET uploaded_seq = MAX(uploaded_seq, excluded.uploaded_seq)",
+    ) { stmt ->
+      stmt.bindText(1, cursorName)
+      stmt.bindLong(2, cursor)
+      stmt.step()
+    }
+  }
+
+  private suspend fun readCursors(conn: PooledConnection): Map<String, Long> {
+    val cursors = HashMap<String, Long>()
     conn.usePrepared("SELECT table_name, uploaded_seq FROM sync_cursors") { stmt ->
       while (stmt.step()) {
-        byCursorName[stmt.getText(0)]?.let { table ->
-          cursors[table] = stmt.getLong(1)
-        }
+        cursors[stmt.getText(0)] = stmt.getLong(1)
       }
     }
     return cursors
+  }
+
+  private fun actionTierFilter(tier: SyncTier): String = when (tier) {
+    SyncTier.CORE -> "target NOT IN ($RIDES_ACTION_TARGETS_SQL)"
+    SyncTier.RIDES -> "target IN ($RIDES_ACTION_TARGETS_SQL)"
+  }
+
+  private fun actionLanes(tiers: Set<SyncTier>): String =
+    SyncTier.entries.filter { it in tiers }.joinToString(" OR ") { "(id > ? AND ${actionTierFilter(it)})" }
+
+  private fun bindActionCursors(stmt: androidx.sqlite.SQLiteStatement, cursors: Map<String, Long>, tiers: Set<SyncTier>): Int {
+    var index = 1
+    for (tier in SyncTier.entries.filter { it in tiers }) {
+      stmt.bindLong(index, cursors[tier.actionCursorName] ?: 0L)
+      index += 1
+    }
+    return index
+  }
+
+  private suspend fun countPendingActions(
+    conn: PooledConnection,
+    cursors: Map<String, Long>,
+    tiers: Set<SyncTier>,
+  ): SyncPendingSummary {
+    if (tiers.isEmpty()) return SyncPendingSummary.EMPTY
+    return conn.usePrepared(
+      "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) " +
+        "FROM sync_actions WHERE ${actionLanes(tiers)}",
+    ) { stmt ->
+      bindActionCursors(stmt, cursors, tiers)
+      if (!stmt.step()) SyncPendingSummary.EMPTY else SyncPendingSummary(stmt.getInt(0), stmt.getLong(1))
+    }
+  }
+
+  private suspend fun readPendingActions(
+    conn: PooledConnection,
+    cursors: Map<String, Long>,
+    tiers: Set<SyncTier>,
+    limit: Int,
+  ): List<SyncPendingRow> {
+    if (tiers.isEmpty()) return emptyList()
+    return conn.usePrepared(
+      "SELECT id, target, board_id, entity_id, scope, start_ms, end_ms, deleted_at " +
+        "FROM sync_actions WHERE ${actionLanes(tiers)} ORDER BY id ASC LIMIT ?",
+    ) { stmt ->
+      val limitIndex = bindActionCursors(stmt, cursors, tiers)
+      stmt.bindLong(limitIndex, limit.toLong())
+      buildList {
+        while (stmt.step()) {
+          val entity = SyncActionEntity(
+            id = stmt.getLong(0),
+            target = stmt.getText(1),
+            boardId = if (stmt.isNull(2)) null else stmt.getText(2),
+            entityId = if (stmt.isNull(3)) null else stmt.getText(3),
+            scope = if (stmt.isNull(4)) null else stmt.getText(4),
+            startMs = if (stmt.isNull(5)) null else stmt.getLong(5),
+            endMs = if (stmt.isNull(6)) null else stmt.getLong(6),
+            deletedAt = stmt.getLong(7),
+          )
+          add(SyncPendingRow(stmt.getLong(0), SyncWire.deleteAction(entity)))
+        }
+      }
+    }
   }
 
   private suspend fun countPending(
     conn: PooledConnection,
     table: SyncTable,
     cursor: Long,
-  ): Pair<Int, Long> {
+  ): SyncPendingSummary {
     val sql = when (table) {
       SyncTable.APP_SETTINGS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(key) + LENGTH(value_json) + 48), 0) FROM app_settings " +
-          "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ('syncWifiOnly', 'syncChoicePrompted')"
+          "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ($LOCAL_ONLY_APP_SETTINGS_SQL)"
       SyncTable.BOARDS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + COALESCE(LENGTH(ble_id), 0) + 96), 0) FROM boards WHERE sync_seq > ?"
       SyncTable.BOARD_SETTINGS ->
@@ -317,12 +419,11 @@ internal class SyncStore(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + LENGTH(board_id) + 144), 0) FROM vesc_fault_captures WHERE sync_seq > ?"
       SyncTable.VESC_FAULT_CAPTURE_SAMPLES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(occurrence_id) + 256), 0) FROM vesc_fault_capture_samples WHERE id > ?"
-      SyncTable.DELETE_ACTIONS ->
-        "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) FROM sync_actions WHERE id > ?"
+      SyncTable.DELETE_ACTIONS -> return SyncPendingSummary.EMPTY
     }
     return conn.usePrepared(sql) { stmt ->
       stmt.bindLong(1, cursor)
-      if (!stmt.step()) 0 to 0L else stmt.getInt(0) to stmt.getLong(1)
+      if (!stmt.step()) SyncPendingSummary.EMPTY else SyncPendingSummary(stmt.getInt(0), stmt.getLong(1))
     }
   }
 
@@ -335,7 +436,7 @@ internal class SyncStore(
     SyncTable.APP_SETTINGS -> queryRows(
       conn,
       "SELECT sync_seq, key, value_json, updated_at FROM app_settings " +
-        "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ('syncWifiOnly', 'syncChoicePrompted') " +
+        "WHERE sync_seq > ? AND key NOT LIKE 'maintenanceJob.%' AND key NOT IN ($LOCAL_ONLY_APP_SETTINGS_SQL) " +
         "ORDER BY sync_seq ASC LIMIT ?",
       cursor,
       limit,
@@ -768,25 +869,7 @@ internal class SyncStore(
       )
       SyncPendingRow(stmt.getLong(0), SyncWire.vescFaultCaptureSample(entity))
     }
-    SyncTable.DELETE_ACTIONS -> queryRows(
-      conn,
-      "SELECT id, target, board_id, entity_id, scope, start_ms, end_ms, deleted_at " +
-        "FROM sync_actions WHERE id > ? ORDER BY id ASC LIMIT ?",
-      cursor,
-      limit,
-    ) { stmt ->
-      val entity = SyncActionEntity(
-        id = stmt.getLong(0),
-        target = stmt.getText(1),
-        boardId = if (stmt.isNull(2)) null else stmt.getText(2),
-        entityId = if (stmt.isNull(3)) null else stmt.getText(3),
-        scope = if (stmt.isNull(4)) null else stmt.getText(4),
-        startMs = if (stmt.isNull(5)) null else stmt.getLong(5),
-        endMs = if (stmt.isNull(6)) null else stmt.getLong(6),
-        deletedAt = stmt.getLong(7),
-      )
-      SyncPendingRow(stmt.getLong(0), SyncWire.deleteAction(entity))
-    }
+    SyncTable.DELETE_ACTIONS -> emptyList()
   }
 
   private suspend fun maxSkippedCursor(
@@ -821,5 +904,12 @@ internal class SyncStore(
         mapper(stmt)?.let(::add)
       }
     }
+  }
+
+  private companion object {
+    const val SYNC_WIFI_ONLY_KEY = "syncWifiOnly"
+    const val SYNC_RIDES_ENABLED_KEY = "syncRidesEnabled"
+    val RIDES_ACTION_TARGETS_SQL = RIDES_SYNC_ACTION_TARGETS.joinToString(", ") { "'$it'" }
+    val LOCAL_ONLY_APP_SETTINGS_SQL = SyncActionLog.LOCAL_ONLY_APP_SETTINGS.joinToString(", ") { "'$it'" }
   }
 }

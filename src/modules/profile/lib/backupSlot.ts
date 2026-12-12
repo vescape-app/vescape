@@ -52,42 +52,33 @@ export function backupProgressFraction(slot: BackupSlot): number | null {
   return Math.min(1, Math.max(0, slot.current / slot.total))
 }
 
-export function shouldPromptSyncChoice(
-  signedIn: boolean,
-  status: SyncStatusSnapshot | null,
-): boolean {
-  if (!signedIn || !status) return false
-  if (status.activity === 'signedOut') return false
-  return status.pendingRows > 0 && !status.choicePrompted
-}
-
 export function syncPauseReasonLabel(reason: SyncPauseReason | null): string {
   switch (reason) {
     case 'authentication':
-      return 'Sign in again to resume cloud backup.'
+      return 'Sign in again to resume sync.'
     case 'protocol':
-      return 'Update Vescape to resume cloud backup.'
+      return 'Update Vescape to resume sync.'
     case 'rowTooLarge':
       return 'A record exceeded the server size limit.'
     case null:
-      return 'Cloud backup is paused.'
+      return 'Sync is paused.'
   }
 }
 
 export function syncStatusTitle(signedIn: boolean, status: SyncStatusSnapshot | null): string {
   if (!signedIn || status?.activity === 'signedOut') return 'Signed out'
-  if (!status) return 'Checking backup status'
+  if (!status) return 'Checking sync status'
   switch (status.activity) {
     case 'upToDate':
-      return 'Backed up'
+      return 'Synced'
     case 'syncing':
-      return 'Backing up'
+      return 'Syncing'
     case 'waitingForWifi':
       return 'Waiting for Wi-Fi'
     case 'offline':
       return 'Offline'
     case 'paused':
-      return 'Backup paused'
+      return 'Sync paused'
   }
 }
 
@@ -99,12 +90,14 @@ export function syncPendingSummaryText(pendingRows: number, pendingBytes: number
 
 export function syncStatusDetail(signedIn: boolean, status: SyncStatusSnapshot | null): string {
   if (!signedIn || status?.activity === 'signedOut') {
-    return 'Sign in to back up your ride history, boards, and settings.'
+    return 'Sign in to sync your boards, settings, and ride history.'
   }
-  if (!status) return 'Reading local backup state.'
+  if (!status) return 'Reading local sync state.'
   switch (status.activity) {
     case 'upToDate':
-      return 'All rides, boards, and settings are backed up.'
+      return status.ridesSyncEnabled
+        ? 'Boards, settings, rides, and favorites are synced.'
+        : 'Boards and settings are synced.'
     case 'syncing': {
       const total = status.totalRows > 0 ? status.totalRows : status.pendingRows
       if (total > 0) {

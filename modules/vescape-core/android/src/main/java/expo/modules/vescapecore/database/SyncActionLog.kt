@@ -49,7 +49,7 @@ sealed class SyncAction {
 internal object SyncActionLog {
   const val MAX_WIRE_MS = 9_007_199_254_740_991L
   private const val LOCAL_ONLY_APP_SETTING_PREFIX = "maintenanceJob."
-  private val LOCAL_ONLY_APP_SETTINGS = setOf("syncWifiOnly", "syncChoicePrompted")
+  val LOCAL_ONLY_APP_SETTINGS = setOf("syncWifiOnly", "syncRidesEnabled", "syncRidesBannerDismissed")
 
   fun isLocalOnlyAppSetting(key: String): Boolean =
     key.startsWith(LOCAL_ONLY_APP_SETTING_PREFIX) || key in LOCAL_ONLY_APP_SETTINGS

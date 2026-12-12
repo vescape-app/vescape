@@ -5,11 +5,16 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: Waiting for Wi-Fi, \d+ items pending
     timeout: 60000
+- assertNotVisible:
+    id: rides-sync-banner
 - tapOn: Waiting for Wi-Fi, \d+ items pending
 - extendedWaitUntil:
     visible: Waiting for Wi-Fi
     timeout: 15000
 - assertVisible: \d+ items · .+ waiting for Wi-Fi\.
+- assertVisible:
+    id: sync-rides-enabled-switch
+    checked: true
 - assertVisible:
     id: sync-wifi-only-switch
     checked: true

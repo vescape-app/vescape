@@ -201,25 +201,14 @@ async function assertAbsent(label: string, check: () => Promise<boolean>) {
   }
 }
 
-async function entityBackup() {
-  step('Scenarios 1+2: one-time choice modal, Wi-Fi-only hold, then entity backup')
+async function twoTierOptIn() {
+  step('Scenarios 1+2: Two-Tier opt-in, core syncs on cellular while rides stay on the phone')
   await wifi(false)
-  await flow('01-choice-modal', {
+  await flow('01-core-sync', {
     SEED: seedQuery({ flow: 'sync-entities', board: BOARD_ID, tune: TUNE_NAME, zone: ZONE_ID }),
   })
   await waitFor(
-    'syncChoicePrompted and syncWifiOnly in local app_settings',
-    async () =>
-      (await phoneSetting('syncChoicePrompted')) === 'true' &&
-      (await phoneSetting('syncWifiOnly')) === 'true',
-    signal,
-    30_000,
-  )
-  await flow('02-waiting-for-wifi')
-  await assertAbsent('The E2E board', async () => hasRow(await rows('boards'), 'id', BOARD_ID))
-  await wifi(true)
-  await waitFor(
-    'boards, settings, tune profile and Privacy Zone in Postgres',
+    'boards, settings and tune profile in Postgres without opting in or Wi-Fi',
     async () => {
       const missing = [
         hasRow(await rows('boards'), 'id', BOARD_ID) || 'board',
@@ -228,25 +217,46 @@ async function entityBackup() {
           (row) => row.key === 'distanceUnit' && row.valueJson === '"mi"',
         ) || 'distanceUnit app setting',
         hasRow(await rows('tuneProfiles'), 'name', TUNE_NAME) || 'tune profile',
-        hasRow(await rows('privacyZones'), 'id', ZONE_ID) || 'Privacy Zone',
       ].filter((item) => item !== true)
       if (missing.length) throw new Error(`missing ${missing.join(', ')}`)
       return true
     },
     signal,
   )
+  await assertAbsent('The Privacy Zone with rides sync off', async () =>
+    hasRow(await rows('privacyZones'), 'id', ZONE_ID),
+  )
+  await flow('02-enable-rides')
+  await waitFor(
+    'syncRidesEnabled in local app_settings',
+    async () => (await phoneSetting('syncRidesEnabled')) === 'true',
+    signal,
+    30_000,
+  )
+  await waitFor(
+    'the Privacy Zone after enabling rides sync',
+    async () => hasRow(await rows('privacyZones'), 'id', ZONE_ID),
+    signal,
+  )
+  await wifi(true)
+  await flow('03-wifi-only')
+  await waitFor(
+    'syncWifiOnly in local app_settings',
+    async () => (await phoneSetting('syncWifiOnly')) === 'true',
+    signal,
+    30_000,
+  )
   const leaks = phoneLocalSettingLeaks((await rows('appSettings')).map((row) => String(row.key)))
   if (leaks.length) fail(`Phone-local app settings reached Postgres: ${leaks.join(', ')}`)
-  await flow('03-backed-up')
-  const binding = asserted(await phoneBinding(), 'sync_binding is empty after backup')
+  const binding = asserted(await phoneBinding(), 'sync_binding is empty after sync')
   if (binding.account_id !== SYNC_PRIMARY_ACCOUNT.id)
     fail(`sync_binding is bound to ${binding.account_id}`)
   if ((await phoneCursorTotal()) <= 0) fail('sync_cursors did not advance')
-  step('entities backed up; phone-local keys stayed on the phone')
+  step('core synced first, rides followed the opt-in; phone-local keys stayed on the phone')
 }
 
 async function wifiGate() {
-  step('Scenario 4 + restart: Wi-Fi-only hold survives restart without re-prompting')
+  step('Scenario 4 + restart: Wi-Fi-only rides hold survives restart without the opt-in banner')
   await wifi(false)
   await flow('04-restart-waiting-for-wifi', {
     SEED: seedQuery({ flow: 'sync-zone', zone: WIFI_ZONE_ID, name: 'E2E Wi-Fi Zone' }),
@@ -260,7 +270,7 @@ async function wifiGate() {
     async () => hasRow(await rows('privacyZones'), 'id', WIFI_ZONE_ID),
     signal,
   )
-  await flow('_backed-up')
+  await flow('_synced')
 }
 
 async function rideTelemetry() {
@@ -322,7 +332,7 @@ async function rideTelemetry() {
   ])
     await waitFor(`${table} rows in Postgres`, async () => (await rows(table)).length > 0, signal)
   if ((await phoneCursorTotal()) <= cursorsBefore) fail('sync_cursors did not advance during ride')
-  await flow('_backed-up')
+  await flow('_synced')
   step(`${chunks.length} telemetry chunks and ride tables reached Postgres`)
 }
 
@@ -353,7 +363,7 @@ async function rangeDeletion() {
   if (insideRide.some((at) => at < plan.favoriteStartMs || at > plan.favoriteEndMs))
     fail('ride_track_points outside the Favorite survived the range deletion')
   if (!insideRide.length) fail('ride_track_points inside the Favorite were deleted')
-  await flow('_backed-up')
+  await flow('_synced')
 }
 
 async function boardTombstone() {
@@ -370,7 +380,7 @@ async function boardTombstone() {
     fail('Board deletion removed telemetry chunks from Postgres')
   if (!hasRow(await rows('tuneProfiles'), 'name', TUNE_NAME))
     fail('Board deletion removed its tune profile from Postgres')
-  await flow('_backed-up')
+  await flow('_synced')
 }
 
 async function restoreReset() {
@@ -387,7 +397,7 @@ async function restoreReset() {
     signal,
   )
   if ((await phoneCount('sync_actions')) !== 0) fail('sync_actions survived the restore')
-  await flow('_backed-up')
+  await flow('_synced')
   const countsAfter = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
   for (const table of ['boards', 'tuneProfiles', 'privacyZones', 'favorites', 'telemetryChunks'])
     if (countsAfter[table] !== countsBefore[table])
@@ -420,7 +430,7 @@ async function accountSwitch() {
     },
     signal,
   )
-  await flow('_backed-up')
+  await flow('_synced')
   if (hasRow(await rows('privacyZones'), 'id', SWITCH_ZONE_ID))
     fail('A change made after the Account switch reached the first Account')
   const primaryAfter = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
@@ -464,7 +474,6 @@ try {
     EXPO_PUBLIC_SERVER_URL: serverUrl,
     EXPO_PUBLIC_E2E_DEVICE_TOKEN: SYNC_PRIMARY_ACCOUNT.token,
     EXPO_PUBLIC_E2E_ACCOUNT_ID: SYNC_PRIMARY_ACCOUNT.id,
-    EXPO_PUBLIC_E2E_SYNC_CHOICE: '1',
     EXPO_PUBLIC_VIRTUAL_HUB_URL: `http://127.0.0.1:${hubPort}`,
     E2E_METRO_PORT: String(metroPort),
   })
@@ -497,7 +506,7 @@ try {
   ])
   await waitForApp(metroPort, setup, signal)
 
-  await entityBackup()
+  await twoTierOptIn()
   await wifiGate()
   await rideTelemetry()
   await rangeDeletion()
@@ -505,7 +514,7 @@ try {
   await restoreReset()
   await accountSwitch()
   step(
-    'passed: entities, choice modal, Wi-Fi gating, telemetry, range deletion, tombstone, restore, Account switch',
+    'passed: Two-Tier opt-in, Wi-Fi gating, telemetry, range deletion, tombstone, restore, Account switch',
   )
 } catch (error) {
   process.exitCode = 1

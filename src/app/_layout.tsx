@@ -49,7 +49,6 @@ import { DeviceAuthSync } from '@/modules/profile/components/DeviceAuthSync'
 import { E2eDeviceAuthSync, e2eDeviceAccount } from '@/modules/profile/components/E2eDeviceAuthSync'
 import { RiderProfileSync } from '@/modules/profile/components/RiderProfileSync'
 import { FriendsSync } from '@/modules/profile/components/FriendsSync'
-import { SyncChoiceModal } from '@/modules/profile/components/SyncChoiceModal'
 import { AppStorageFailureBanner } from '@/screens/AppStorageFailureBanner'
 import { DrawerBlurProvider } from '@/components/overlays/DrawerBlurProvider'
 
@@ -308,7 +307,6 @@ function RootContent() {
                   options={{ title: 'Ground clearance' }}
                 />
               </Stack>
-              <SyncChoiceModal />
             </ThemeController>
             <ReleaseSurfaces />
             <AppStorageFailureBanner top={insets.top + 8} />

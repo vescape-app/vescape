@@ -178,10 +178,16 @@ func runMaintenanceJobsContract() throws {
     try insert([old, old, old, now - 1])
     let ids = try remaining()
     try queue.write { try $0.execute(sql: "INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)") }
-    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 0, "a bound database keeps events the cursor has not passed")
+    try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 5)") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 0, "a bound database with rides sync enabled keeps events the cursor has not passed")
     try queue.write { try $0.execute(sql: "INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('diagnostic_events', ?)", arguments: [ids[1]]) }
     try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 2, "the prune follows the diagnostic_events cursor")
     try require(try remaining() == Array(ids.dropFirst(2)), "events past the cursor stay")
+    try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'false', 6)") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 1, "a bound database with rides sync off prunes by age")
+    try insert([old])
+    try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 7)") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 0, "re-enabling rides sync restores the cursor guard")
     try queue.write { try $0.execute(sql: "DELETE FROM sync_binding") }
     try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 1, "an unbound database prunes by age only")
     try insert([now - 3, now - 2])

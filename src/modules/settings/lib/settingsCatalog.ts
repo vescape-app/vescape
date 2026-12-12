@@ -412,14 +412,20 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
       {
         id: 'sync',
         label: 'Sync',
-        hint: 'Cloud backup status and Wi-Fi preference',
+        hint: 'Cloud sync status and preferences',
         route: '/settings/sync',
         keywords: kw('cloud, wifi, upload, rides, sync'),
         items: [
           item(
+            'sync-rides-enabled',
+            'Sync rides & favorites',
+            'Upload ride routes, locations, and favorites from this phone',
+            'rides, favorites, routes, locations, gps, cloud, sync, upload',
+          ),
+          item(
             'sync-wifi-only',
-            'Back up over Wi-Fi only',
-            'Wait for Wi-Fi before uploading ride history on this phone',
+            'Sync over Wi-Fi only',
+            'Wait for Wi-Fi before uploading rides and favorites on this phone',
             'wifi, cellular, mobile data, cloud, sync, upload',
           ),
         ],

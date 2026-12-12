@@ -42,7 +42,7 @@ data class SyncStatusSnapshot(
   val totalRows: Int,
   val lastUploadAtMs: Long?,
   val wifiOnly: Boolean,
-  val choicePrompted: Boolean,
+  val ridesSyncEnabled: Boolean,
   val syncing: Boolean,
 ) {
   fun toMap(): Map<String, Any?> = mapOf(
@@ -54,7 +54,7 @@ data class SyncStatusSnapshot(
     "totalRows" to totalRows,
     "lastUploadAtMs" to lastUploadAtMs,
     "wifiOnly" to wifiOnly,
-    "choicePrompted" to choicePrompted,
+    "ridesSyncEnabled" to ridesSyncEnabled,
     "syncing" to syncing,
   )
 }
@@ -94,11 +94,11 @@ internal class SyncCoordinator internal constructor(
     onWifi = false,
     credentialReady = false,
     onlineBlocked = false,
-    choicePrompted = false,
   )
   private var activeSyncing: Boolean = false
   private var sessionUploadedRows: Int = 0
   private var sessionTotalRows: Int = 0
+  private var latestPending: SyncTierPending = SyncTierPending.EMPTY
   @Volatile private var latestSnapshot: SyncStatusSnapshot = SyncStatusSnapshot(
     activity = SyncActivity.SIGNED_OUT,
     pauseReason = null,
@@ -108,19 +108,20 @@ internal class SyncCoordinator internal constructor(
     totalRows = 0,
     lastUploadAtMs = null,
     wifiOnly = false,
-    choicePrompted = false,
+    ridesSyncEnabled = false,
     syncing = false,
   )
 
   private val source = object : SyncSource {
     override fun generation(): Long = generationCounter.get()
 
-    override suspend fun pendingCount(): Int = store.pendingCount()
+    override suspend fun pendingCount(tiers: Set<SyncTier>): Int = store.pendingCount(tiers)
 
-    override suspend fun pending(rowCap: Int): SyncPendingSnapshot = store.readPending(rowCap)
+    override suspend fun pending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot =
+      store.readPending(rowCap, tiers)
 
-    override suspend fun commit(fenceTicket: Long, advances: Map<SyncTable, Long>): Boolean =
-      store.commitAdvances(fenceTicket, advances)
+    override suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean =
+      store.commitAdvances(fenceTicket, tiers, advances)
 
     override suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String) {
       val key = "${reason.slug}:$detail"
@@ -162,6 +163,7 @@ internal class SyncCoordinator internal constructor(
       unwatchNetwork?.invoke()
       unwatchNetwork = null
     }
+    endSyncing()
   }
 
   fun kick() {
@@ -202,87 +204,107 @@ internal class SyncCoordinator internal constructor(
   }
 
   @WorkerThread
-  suspend fun markChoicePrompted(): SyncStatusSnapshot {
-    store.writeSyncChoicePrompted(true, clock())
+  suspend fun setRidesSyncEnabled(enabled: Boolean): SyncStatusSnapshot {
+    store.writeSyncRidesEnabled(enabled, clock())
     val snapshot = refreshStatus()
     kick()
     return snapshot
   }
 
   @WorkerThread
-  suspend fun drainOnce(): SyncPass = passLock.withLock {
-    if (storageFailed() || accountDeleting.get()) return@withLock SyncPass.Idle
-    val choicePrompted = readChoicePromptedSafe()
-    val rawEnv = environmentProvider()
-    val env = rawEnv.copy(
-      ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get(),
-      choicePrompted = choicePrompted,
-    )
-    cachedEnv = env
+  suspend fun drainOnce(): SyncPass = drainStep(continuing = false)
+
+  @WorkerThread
+  internal suspend fun drainBurst(): Long {
+    var steps = 0
+    while (steps < MAX_DRAIN_STEPS) {
+      steps += 1
+      when (val pass = drainStep(continuing = true)) {
+        is SyncPass.Sent -> if (!pass.morePending) return clock() + idleWakeIntervalMs()
+        SyncPass.Retry -> Unit
+        is SyncPass.Waiting -> return pass.atMs
+        SyncPass.Idle -> return if (
+          (cachedEnv.ridingSamples || ridingSamplesActive.get()) &&
+          !storageFailed() &&
+          !accountDeleting.get()
+        ) {
+          clock() + SyncPolicy.RIDE_INTERVAL_MS
+        } else {
+          Long.MAX_VALUE
+        }
+        is SyncPass.Paused -> return Long.MAX_VALUE
+      }
+    }
+    return clock()
+  }
+
+  @WorkerThread
+  private suspend fun drainStep(continuing: Boolean): SyncPass = passLock.withLock {
+    if (storageFailed() || accountDeleting.get()) {
+      endSyncing()
+      return@withLock SyncPass.Idle
+    }
+    val env = currentEnvironment()
     if (!env.credentialReady) {
-      val beforeSummary = readPendingSummarySafe()
-      publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
+      publish(readPendingSafe(), env, syncing = false)
       return@withLock SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
     }
     try {
       ensureAccountBound(env)
       // intentional-suppression: binding DB failure backs off instead of uploading without sync_binding
     } catch (_: Exception) {
-      val beforeSummary = readPendingSummarySafe()
-      publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
+      publish(readPendingSafe(), env, syncing = false)
       return@withLock SyncPass.Waiting(clock() + SyncPolicy.BACKOFF_START_MS)
     }
-    val beforeSummary = readPendingSummarySafe()
+    val beforePending = readPendingSafe()
+    val uploadTiers = SyncPolicy.uploadTiers(env)
+    val beforeRows = beforePending.summary(uploadTiers).pendingRows
     val preDecision = SyncPolicy.decide(
       SyncState(
         nowMs = clock(),
-        pendingRows = beforeSummary.pendingRows,
+        pendingRows = beforeRows,
         ridingSamples = env.ridingSamples,
         online = env.online,
-        wifiOnly = env.wifiOnly,
-        onWifi = env.onWifi,
         credentialReady = env.credentialReady,
         onlineBlocked = env.onlineBlocked,
         pause = engine.currentPause(),
         retryAtMs = engine.currentRetryAtMs(),
-        choicePrompted = choicePrompted,
       ),
     )
     when (preDecision) {
       is SyncDecision.Paused -> {
-        publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
+        publish(beforePending, env, syncing = false)
         return@withLock SyncPass.Paused(preDecision.reason)
       }
       is SyncDecision.Wait -> {
-        if (beforeSummary.pendingRows <= 0) {
+        if (beforeRows <= 0) {
           synchronized(stateLock) {
             sessionUploadedRows = 0
             sessionTotalRows = 0
           }
         }
-        publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = false)
+        publish(beforePending, env, syncing = false)
         return@withLock SyncPass.Waiting(preDecision.atMs)
       }
       SyncDecision.SendNow -> Unit
     }
     synchronized(stateLock) {
-      if (beforeSummary.pendingRows > 0 && sessionTotalRows == 0) {
-        sessionTotalRows = beforeSummary.pendingRows
+      if (beforeRows > 0 && sessionTotalRows == 0) {
+        sessionTotalRows = beforeRows
         sessionUploadedRows = 0
       }
-      activeSyncing = true
     }
-    publish(beforeSummary, env, choicePrompted = choicePrompted, syncing = true)
+    publish(beforePending, env, syncing = true)
     val pass = try {
       engine.runOnce()
-    } finally {
-      synchronized(stateLock) {
-        activeSyncing = false
-        mirroredPause = engine.currentPause()
-        mirroredRetryAtMs = engine.currentRetryAtMs()
-      }
+    } catch (e: Throwable) {
+      syncMirroredEngineState()
+      publish(beforePending, env, syncing = false)
+      throw e
     }
-    val afterSummary = readPendingSummarySafe(fallback = beforeSummary)
+    syncMirroredEngineState()
+    val afterPending = readPendingSafe(fallback = beforePending)
+    val afterRows = afterPending.summary(uploadTiers).pendingRows
     synchronized(stateLock) {
       when (pass) {
         is SyncPass.Sent -> {
@@ -292,7 +314,7 @@ internal class SyncCoordinator internal constructor(
             sessionUploadedRows = 0
             sessionTotalRows = 0
           } else {
-            sessionTotalRows = maxOf(sessionTotalRows, sessionUploadedRows + afterSummary.pendingRows)
+            sessionTotalRows = maxOf(sessionTotalRows, sessionUploadedRows + afterRows)
           }
         }
         SyncPass.Idle -> {
@@ -301,12 +323,13 @@ internal class SyncCoordinator internal constructor(
         }
         else -> {
           if (sessionTotalRows > 0) {
-            sessionTotalRows = maxOf(sessionTotalRows, sessionUploadedRows + afterSummary.pendingRows)
+            sessionTotalRows = maxOf(sessionTotalRows, sessionUploadedRows + afterRows)
           }
         }
       }
     }
-    publish(afterSummary, env, choicePrompted = choicePrompted, syncing = false)
+    val drainContinues = (pass is SyncPass.Sent && pass.morePending) || pass is SyncPass.Retry
+    publish(afterPending, env, syncing = continuing && drainContinues)
     pass
   }
 
@@ -340,6 +363,7 @@ internal class SyncCoordinator internal constructor(
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
+        activeSyncing = false
         sessionUploadedRows = 0
         sessionTotalRows = 0
       }
@@ -365,6 +389,7 @@ internal class SyncCoordinator internal constructor(
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
+        activeSyncing = false
         lastUploadAtMs = null
         sessionUploadedRows = 0
         sessionTotalRows = 0
@@ -382,17 +407,12 @@ internal class SyncCoordinator internal constructor(
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
+        activeSyncing = false
         lastUploadAtMs = null
         sessionUploadedRows = 0
         sessionTotalRows = 0
       }
-      val choicePrompted = readChoicePromptedSafe()
-      val rawEnv = environmentProvider()
-      val env = rawEnv.copy(
-        ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get(),
-        choicePrompted = choicePrompted,
-      )
-      cachedEnv = env
+      val env = currentEnvironment()
       try {
         ensureAccountBound(env)
         // intentional-suppression: binding will be retried on the next drain pass if DB is not ready yet
@@ -407,16 +427,16 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   suspend fun refreshStatus(): SyncStatusSnapshot {
     if (storageFailed()) return latestSnapshot
-    val choicePrompted = readChoicePromptedSafe()
+    val env = currentEnvironment()
+    return publish(readPendingSafe(), env, syncing = null)
+  }
+
+  @WorkerThread
+  private suspend fun currentEnvironment(): SyncEnvironment {
     val rawEnv = environmentProvider()
-    val env = rawEnv.copy(
-      ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get(),
-      choicePrompted = choicePrompted,
-    )
+    val env = rawEnv.copy(ridingSamples = rawEnv.ridingSamples || ridingSamplesActive.get())
     cachedEnv = env
-    val summary = readPendingSummarySafe()
-    val syncing = synchronized(stateLock) { activeSyncing }
-    return publish(summary, env, choicePrompted = choicePrompted, syncing = syncing)
+    return env
   }
 
   @WorkerThread
@@ -447,21 +467,13 @@ internal class SyncCoordinator internal constructor(
   }
 
   @WorkerThread
-  private suspend fun readPendingSummarySafe(
-    fallback: SyncPendingSummary = SyncPendingSummary(0, 0L),
-  ): SyncPendingSummary = try {
-    store.pendingSummary()
+  private suspend fun readPendingSafe(
+    fallback: SyncTierPending = SyncTierPending.EMPTY,
+  ): SyncTierPending = try {
+    store.pendingByTier()
     // intentional-suppression: unreadable summary falls back to prior/empty counts while DB recovers
   } catch (_: Exception) {
     fallback
-  }
-
-  @WorkerThread
-  private suspend fun readChoicePromptedSafe(): Boolean = try {
-    store.readSyncChoicePrompted()
-    // intentional-suppression: unreadable choice-prompted preference defaults to false until DB is ready
-  } catch (_: Exception) {
-    false
   }
 
   private fun idleWakeIntervalMs(): Long =
@@ -473,61 +485,29 @@ internal class SyncCoordinator internal constructor(
 
   @WorkerThread
   private suspend fun runLoop() {
-    while (scope.isActive) {
-      var nextWakeAtMs = clock() + idleWakeIntervalMs()
-      var continueImmediately = false
-      try {
-        var steps = 0
-        while (steps < MAX_DRAIN_STEPS) {
-          steps += 1
-          when (val pass = drainOnce()) {
-            is SyncPass.Sent -> {
-              if (!pass.morePending) {
-                nextWakeAtMs = clock() + idleWakeIntervalMs()
-                continueImmediately = false
-                break
-              }
-              continueImmediately = true
-            }
-            SyncPass.Retry -> {
-              continueImmediately = true
-              continue
-            }
-            is SyncPass.Waiting -> {
-              nextWakeAtMs = pass.atMs
-              continueImmediately = false
-              break
-            }
-            SyncPass.Idle -> {
-              nextWakeAtMs = if (
-                (cachedEnv.ridingSamples || ridingSamplesActive.get()) &&
-                !storageFailed() &&
-                !accountDeleting.get()
-              ) {
-                clock() + SyncPolicy.RIDE_INTERVAL_MS
-              } else {
-                Long.MAX_VALUE
-              }
-              continueImmediately = false
-              break
-            }
-            is SyncPass.Paused -> {
-              nextWakeAtMs = Long.MAX_VALUE
-              continueImmediately = false
-              break
-            }
-          }
+    try {
+      while (scope.isActive) {
+        val nextWakeAtMs = try {
+          drainBurst()
+        } catch (e: CancellationException) {
+          throw e
+        } catch (_: Exception) {
+          endSyncing()
+          clock() + SyncPolicy.BACKOFF_START_MS
         }
-        if (continueImmediately) {
-          nextWakeAtMs = clock()
-        }
-      } catch (e: CancellationException) {
-        throw e
-      } catch (_: Exception) {
-        nextWakeAtMs = clock() + SyncPolicy.BACKOFF_START_MS
+        awaitNextWake(nextWakeAtMs)
       }
-      awaitNextWake(nextWakeAtMs)
+    } finally {
+      endSyncing()
     }
+  }
+
+  private fun endSyncing() {
+    val pending = synchronized(stateLock) {
+      if (!activeSyncing) return
+      latestPending
+    }
+    publish(pending, cachedEnv, syncing = false)
   }
 
   private suspend fun awaitNextWake(wakeAtMs: Long) {
@@ -540,40 +520,41 @@ internal class SyncCoordinator internal constructor(
   }
 
   private fun publish(
-    summary: SyncPendingSummary,
+    pending: SyncTierPending,
     env: SyncEnvironment,
-    choicePrompted: Boolean,
-    syncing: Boolean,
+    syncing: Boolean?,
   ): SyncStatusSnapshot {
+    val counted = pending.summary(SyncPolicy.countedTiers(env))
+    val uploadable = pending.summary(SyncPolicy.uploadTiers(env))
     val snapshot = synchronized(stateLock) {
+      if (syncing != null) activeSyncing = syncing
+      latestPending = pending
       val pause = mirroredPause
       val retryAtMs = mirroredRetryAtMs
       val state = SyncState(
         nowMs = clock(),
-        pendingRows = summary.pendingRows,
+        pendingRows = uploadable.pendingRows,
         ridingSamples = env.ridingSamples,
         online = env.online,
-        wifiOnly = env.wifiOnly,
-        onWifi = env.onWifi,
         credentialReady = env.credentialReady,
         onlineBlocked = env.onlineBlocked,
         pause = pause,
         retryAtMs = retryAtMs,
-        syncing = syncing,
-        choicePrompted = choicePrompted,
+        wifiDeferredRows = counted.pendingRows - uploadable.pendingRows,
+        syncing = activeSyncing,
       )
       val activity = SyncPolicy.describe(state)
       SyncStatusSnapshot(
         activity = activity,
         pauseReason = if (activity == SyncActivity.PAUSED) pause else null,
-        pendingRows = summary.pendingRows,
-        pendingBytes = summary.pendingBytes,
+        pendingRows = counted.pendingRows,
+        pendingBytes = counted.pendingBytes,
         uploadedRows = sessionUploadedRows,
         totalRows = sessionTotalRows,
         lastUploadAtMs = lastUploadAtMs,
         wifiOnly = env.wifiOnly,
-        choicePrompted = choicePrompted,
-        syncing = syncing,
+        ridesSyncEnabled = env.ridesSyncEnabled,
+        syncing = activeSyncing,
       )
     }
     latestSnapshot = snapshot
@@ -623,7 +604,7 @@ internal class SyncCoordinator internal constructor(
             credential.serverUrl.trimEnd('/') == serverBaseUrl
           val (online, onWifi) = networkState(appContext)
           val wifiOnly = try { store.readSyncWifiOnly() } catch (_: Exception) { false }
-          val choicePrompted = try { store.readSyncChoicePrompted() } catch (_: Exception) { false }
+          val ridesSyncEnabled = try { store.readSyncRidesEnabled() } catch (_: Exception) { false }
           SyncEnvironment(
             ridingSamples = coordinator.isRidingSamples(),
             online = online,
@@ -631,7 +612,7 @@ internal class SyncCoordinator internal constructor(
             onWifi = onWifi,
             credentialReady = credentialReady,
             onlineBlocked = AppStatusCoordinator.get(appContext).onlineBlocked,
-            choicePrompted = choicePrompted,
+            ridesSyncEnabled = ridesSyncEnabled,
             accountId = if (credentialReady) credential.accountId else null,
             serverBaseUrl = if (credentialReady) serverBaseUrl else null,
           )

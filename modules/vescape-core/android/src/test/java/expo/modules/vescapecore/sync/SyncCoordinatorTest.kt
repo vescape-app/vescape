@@ -94,11 +94,73 @@ class SyncCoordinatorTest {
   private fun coordinator(): SyncCoordinator = SyncCoordinator(
     store = store,
     transportProvider = { server.transport() },
-    environmentProvider = { env.copy(wifiOnly = store.readSyncWifiOnly()) },
+    environmentProvider = {
+      env.copy(wifiOnly = store.readSyncWifiOnly(), ridesSyncEnabled = store.readSyncRidesEnabled())
+    },
     clock = { nowMs },
     storageFailed = { storageFailed },
     recordFailure = { reason, detail -> recordedFailures.add(reason to detail) },
   )
+
+  private suspend fun enableRidesSync() {
+    store.writeSyncRidesEnabled(true, 1000L)
+  }
+
+  private suspend fun insertAction(target: String) {
+    db.useWriterConnection { w ->
+      w.usePrepared(
+        "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) " +
+          "VALUES (?, 'board-1', ?, 'board', 0, 1000, 1000)",
+      ) { stmt ->
+        stmt.bindText(1, target)
+        stmt.bindText(2, "$target-1")
+        stmt.step()
+      }
+    }
+  }
+
+  private suspend fun remainingActionTargets(): List<String> = db.useWriterConnection { w ->
+    w.usePrepared("SELECT target FROM sync_actions ORDER BY id") { stmt ->
+      buildList { while (stmt.step()) add(stmt.getText(0)) }
+    }
+  }
+
+  private fun sentActionTargets(): List<String> = server.receivedBatches.flatMap { batch ->
+    val actions = batch.optJSONArray("deleteActions") ?: return@flatMap emptyList()
+    (0 until actions.length()).map { actions.getJSONObject(it).getString("target") }
+  }
+
+  private suspend fun insertRideRows(boardId: String) {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('$boardId', 'GT', NULL, 500, NULL)")
+      w.execSQL("INSERT INTO board_settings (board_id, key, value_json, updated_at) VALUES ('$boardId', 'topSpeedKmh', '42', 1000)")
+      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 1000)")
+      val boardKey = w.usePrepared("SELECT key FROM boards WHERE id = '$boardId'") { stmt ->
+        stmt.step()
+        stmt.getLong(0)
+      }
+      w.usePrepared(
+        "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
+          "VALUES (?, 60000, 1, 3, 60100, 89900, ?)",
+      ) { stmt ->
+        stmt.bindLong(1, boardKey)
+        stmt.bindBlob(2, byteArrayOf(1, 2, 3))
+        stmt.step()
+      }
+      w.execSQL(
+        "INSERT INTO ride_track_points (board_key, fix_at_ms, latitude_e7, longitude_e7) VALUES ($boardKey, 60500, 511236615, 170112050)",
+      )
+      w.execSQL(
+        "INSERT INTO favorites (id, board_id, name, start_ms, end_ms, created_at, updated_at, sample_count, gps_point_count, " +
+          "distance_cm, moving_duration_ms, avg_speed_centi_kmh, max_speed_centi_kmh, battery_used_wh_milli) " +
+          "VALUES ('fav-1', '$boardId', 'Loop', 60000, 90000, 1000, 1000, 3, 1, 1200, 30000, 1500, 2500, 100)",
+      )
+      w.execSQL(
+        "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
+          "VALUES ('zone-1', 'home', 'Home', 1, 511236615, 170112050, 200, 1000, 1000)",
+      )
+    }
+  }
 
   @Test
   fun `drains entities including tombstoned boards, excludes local-only app settings, and advances cursors accurately`() = runBlocking {
@@ -106,7 +168,8 @@ class SyncCoordinatorTest {
       w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 1000)")
       w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('maintenanceJob.cleanup', '1', 1000)")
       w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncWifiOnly', 'false', 1000)")
-      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncChoicePrompted', 'true', 1000)")
+      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 1000)")
+      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesBannerDismissed', 'true', 1000)")
       w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'Tombstoned', NULL, 500, 900)")
       w.execSQL("INSERT INTO board_settings (board_id, key, value_json, updated_at) VALUES ('board-1', 'topSpeedKmh', '42', 1000)")
       w.execSQL("INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('favorite', NULL, 'fav-1', NULL, NULL, NULL, 1100)")
@@ -204,23 +267,114 @@ class SyncCoordinatorTest {
   }
 
   @Test
-  fun `syncWifiOnly gates upload on cellular and resumes on wifi`() = runBlocking {
-    db.useWriterConnection { w ->
-      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncWifiOnly', 'true', 1000)")
-      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
-    }
+  fun `core tables sync on cellular with wifiOnly while rides and favorites wait for wifi`() = runBlocking {
+    val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    insertRideRows(boardId)
+    enableRidesSync()
+    store.writeSyncWifiOnly(true, 1000L)
     env = env.copy(onWifi = false)
 
     val coord = coordinator()
-    val waiting = coord.drainOnce()
-    assertTrue(waiting is SyncPass.Waiting)
-    assertEquals(SyncActivity.WAITING_FOR_WIFI, coord.statusSnapshot().activity)
-    assertTrue(server.receivedBatches.isEmpty())
+    assertEquals(SyncPass.Sent(3, morePending = false), coord.drainOnce())
+    val coreBatch = server.receivedBatches.single()
+    assertEquals(setOf("appSettings", "boards", "boardSettings"), coreBatch.keys().asSequence().toSet())
+
+    assertTrue(coord.drainOnce() is SyncPass.Waiting)
+    assertEquals(1, server.receivedBatches.size)
+    val waiting = coord.statusSnapshot()
+    assertEquals(SyncActivity.WAITING_FOR_WIFI, waiting.activity)
+    assertEquals(4, waiting.pendingRows)
+    assertEquals(store.pendingSummary(setOf(SyncTier.RIDES)).pendingBytes, waiting.pendingBytes)
 
     env = env.copy(onWifi = true)
-    val sent = coord.drainOnce()
-    assertTrue(sent is SyncPass.Sent)
+    assertEquals(SyncPass.Sent(4, morePending = false), coord.drainOnce())
+    val ridesBatch = server.receivedBatches.last()
+    assertEquals(
+      setOf("privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"),
+      ridesBatch.keys().asSequence().toSet(),
+    )
+    assertEquals(0, store.pendingCount())
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+  }
+
+  @Test
+  fun `rides sync off uploads only core tables, excludes rides from pending, and enabling it uploads rides`() = runBlocking {
+    val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+    insertRideRows(boardId)
+    env = env.copy(onWifi = false)
+
+    val coord = coordinator()
+    val initial = coord.refreshStatus()
+    assertFalse(initial.ridesSyncEnabled)
+    assertEquals(3, initial.pendingRows)
+    assertEquals(store.pendingSummary(setOf(SyncTier.CORE)).pendingBytes, initial.pendingBytes)
+
+    assertEquals(SyncPass.Sent(3, morePending = false), coord.drainOnce())
+    assertTrue(coord.drainOnce() is SyncPass.Waiting)
     assertEquals(1, server.receivedBatches.size)
+    val upToDate = coord.statusSnapshot()
+    assertEquals(SyncActivity.UP_TO_DATE, upToDate.activity)
+    assertEquals(0, upToDate.pendingRows)
+    assertEquals(0L, store.readCursor(SyncTable.FAVORITES))
+    assertEquals(0L, store.readCursor(SyncTable.PRIVACY_ZONES))
+    assertEquals(0L, store.readCursor(SyncTable.TELEMETRY_CHUNKS))
+    assertEquals(0L, store.readCursor(SyncTable.RIDE_TRACK_POINTS))
+    assertEquals(4, store.pendingCount(setOf(SyncTier.RIDES)))
+
+    val enabled = coord.setRidesSyncEnabled(true)
+    assertTrue(enabled.ridesSyncEnabled)
+    assertTrue(store.readSyncRidesEnabled())
+    assertEquals(4, enabled.pendingRows)
+    assertEquals(SyncActivity.SYNCING, enabled.activity)
+    assertEquals(SyncPass.Sent(4, morePending = false), coord.drainOnce())
+    assertEquals(setOf("privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"), server.receivedBatches.last().keys().asSequence().toSet())
+
+    db.useWriterConnection { w ->
+      w.execSQL("UPDATE favorites SET name = 'Renamed', updated_at = 2000 WHERE id = 'fav-1'")
+    }
+    val disabled = coord.setRidesSyncEnabled(false)
+    assertFalse(disabled.ridesSyncEnabled)
+    assertEquals(0, disabled.pendingRows)
+    assertEquals(SyncActivity.UP_TO_DATE, disabled.activity)
+    assertTrue(coord.drainOnce() is SyncPass.Waiting)
+    assertEquals(2, server.receivedBatches.size)
+    assertEquals(1, store.pendingCount(setOf(SyncTier.RIDES)))
+  }
+
+  @Test
+  fun `mixed core and rides sync_actions neither block nor drop each other across rides toggles`() = runBlocking {
+    insertAction("favorite")
+    insertAction("board")
+    insertAction("telemetryRange")
+    insertAction("alert")
+
+    val coord = coordinator()
+    assertEquals(SyncPass.Sent(2, morePending = false), coord.drainOnce())
+    assertEquals(listOf("board", "alert"), sentActionTargets())
+    assertEquals(listOf("favorite", "telemetryRange"), remainingActionTargets())
+    assertEquals(0, store.pendingCount(setOf(SyncTier.CORE)))
+    assertEquals(2, store.pendingCount(setOf(SyncTier.RIDES)))
+    assertEquals(0L, store.readActionCursor(SyncTier.RIDES))
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+
+    coord.setRidesSyncEnabled(true)
+    assertEquals(SyncPass.Sent(2, morePending = false), coord.drainOnce())
+    assertEquals(listOf("board", "alert", "favorite", "telemetryRange"), sentActionTargets())
+    assertTrue(remainingActionTargets().isEmpty())
+
+    coord.setRidesSyncEnabled(false)
+    insertAction("privacyZone")
+    insertAction("tuneProfile")
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    assertEquals("tuneProfile", sentActionTargets().last())
+    assertEquals(listOf("privacyZone"), remainingActionTargets())
+
+    coord.setRidesSyncEnabled(true)
+    insertAction("accessory")
+    assertEquals(SyncPass.Sent(2, morePending = false), coord.drainOnce())
+    assertEquals(listOf("privacyZone", "accessory"), sentActionTargets().takeLast(2))
+    assertTrue(remainingActionTargets().isEmpty())
+    assertEquals(0, store.pendingCount())
   }
 
   @Test
@@ -266,6 +420,7 @@ class SyncCoordinatorTest {
 
   @Test
   fun `uploads all five telemetry tables with telemetryRange actions, advances diagnostic cursor, and tracks pending volume`() = runBlocking {
+    enableRidesSync()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     db.useWriterConnection { w ->
       w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('$boardId', 'GT', NULL, 500, NULL)")
@@ -356,6 +511,7 @@ class SyncCoordinatorTest {
 
   @Test
   fun `skips unowned chunks, tracks, and buckets without stalling cursors`() = runBlocking {
+    enableRidesSync()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     db.useWriterConnection { w ->
       w.usePrepared(
@@ -415,6 +571,7 @@ class SyncCoordinatorTest {
 
   @Test
   fun `re-uploads re-sealed or trimmed chunks via sync_seq`() = runBlocking {
+    enableRidesSync()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     var chunkId = 0L
     db.useWriterConnection { w ->
@@ -457,8 +614,8 @@ class SyncCoordinatorTest {
     assertEquals(72000L, reupload.getLong("lastAtMs"))
   }
 
-  @Test
-  fun `413 shrinks telemetry chunk batch and completes upload in smaller batches`() = runBlocking {
+  private suspend fun insertOversizedTelemetryChunks(count: Int) {
+    enableRidesSync()
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     val payload = ByteArray(18 * 1024) { (it % 251).toByte() }
     db.useWriterConnection { w ->
@@ -467,7 +624,7 @@ class SyncCoordinatorTest {
         stmt.step()
         stmt.getLong(0)
       }
-      for (i in 0 until 4) {
+      for (i in 0 until count) {
         val minuteStart = 60_000L * (i + 1)
         w.usePrepared(
           "INSERT INTO telemetry_chunks (board_key, minute_start_ms, codec_version, sample_count, first_at_ms, last_at_ms, payload) " +
@@ -482,15 +639,23 @@ class SyncCoordinatorTest {
         }
       }
     }
+  }
 
-    val coord = coordinator()
+  private fun limitBatchBytes(then: (JSONObject) -> SyncResponse = server::acceptAll) {
     server.handler = { json ->
       if (json.toString().toByteArray(Charsets.UTF_8).size > 40 * 1024) {
         SyncResponse.TooLarge
       } else {
-        server.acceptAll(json)
+        then(json)
       }
     }
+  }
+
+  @Test
+  fun `413 shrinks telemetry chunk batch and completes upload in smaller batches`() = runBlocking {
+    insertOversizedTelemetryChunks(4)
+    val coord = coordinator()
+    limitBatchBytes()
 
     var retries = 0
     var sentBatches = 0
@@ -503,6 +668,7 @@ class SyncCoordinatorTest {
         }
         else -> break
       }
+      assertFalse(coord.statusSnapshot().syncing)
     }
 
     assertTrue(retries > 0)
@@ -511,9 +677,12 @@ class SyncCoordinatorTest {
   }
 
   @Test
-  fun `setWifiOnly and markChoicePrompted persist phone-locally, update snapshot, and notify listeners`() = runBlocking {
+  fun `setWifiOnly and setRidesSyncEnabled persist phone-locally, update snapshot, and notify listeners`() = runBlocking {
     db.useWriterConnection { w ->
-      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+      w.execSQL(
+        "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
+          "VALUES ('zone-1', 'home', 'Home', 1, 511236615, 170112050, 200, 1000, 1000)",
+      )
     }
     env = env.copy(onWifi = false)
 
@@ -523,28 +692,26 @@ class SyncCoordinatorTest {
     try {
       val initial = coord.refreshStatus()
       assertFalse(initial.wifiOnly)
-      assertFalse(initial.choicePrompted)
-      assertEquals(SyncActivity.WAITING_FOR_WIFI, initial.activity)
-      val gatedPass = coord.drainOnce()
-      assertTrue(gatedPass is SyncPass.Waiting)
-      assertTrue(server.receivedBatches.isEmpty())
+      assertFalse(initial.ridesSyncEnabled)
+      assertEquals(SyncActivity.UP_TO_DATE, initial.activity)
 
       val wifiSnap = coord.setWifiOnly(true)
       assertTrue(wifiSnap.wifiOnly)
       assertTrue(store.readSyncWifiOnly())
-      assertEquals(SyncActivity.WAITING_FOR_WIFI, wifiSnap.activity)
       assertEquals(wifiSnap, seen.last())
 
-      val promptedSnap = coord.markChoicePrompted()
-      assertTrue(promptedSnap.choicePrompted)
-      assertTrue(store.readSyncChoicePrompted())
-      assertEquals(promptedSnap, seen.last())
+      val ridesSnap = coord.setRidesSyncEnabled(true)
+      assertTrue(ridesSnap.ridesSyncEnabled)
+      assertEquals(SyncActivity.WAITING_FOR_WIFI, ridesSnap.activity)
+      assertEquals(1, ridesSnap.pendingRows)
+      assertEquals(ridesSnap, seen.last())
+      assertTrue(coord.drainOnce() is SyncPass.Waiting)
+      assertTrue(server.receivedBatches.isEmpty())
 
       val cellularSnap = coord.setWifiOnly(false)
       assertFalse(cellularSnap.wifiOnly)
       assertFalse(store.readSyncWifiOnly())
       assertEquals(SyncActivity.SYNCING, cellularSnap.activity)
-      assertEquals(1, store.pendingCount())
       assertTrue(coord.drainOnce() is SyncPass.Sent)
       assertEquals(1, server.receivedBatches.size)
     } finally {
@@ -554,6 +721,7 @@ class SyncCoordinatorTest {
 
   @Test
   fun `populates sync_binding on upgraded or restored signed-in install and resets on account switch`() = runBlocking {
+    enableRidesSync()
     db.useWriterConnection { w ->
       w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
       w.execSQL("INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('favorite', NULL, 'fav-1', NULL, NULL, NULL, 1100)")
@@ -638,7 +806,7 @@ class SyncCoordinatorTest {
         stmt.getLong(0)
       }
     }
-    assertTrue(store.commitAdvances(fence.ticket(), mapOf(SyncTable.DELETE_ACTIONS to firstId)))
+    assertTrue(store.commitAdvances(fence.ticket(), SyncTier.ALL, mapOf(SyncTable.DELETE_ACTIONS to firstId)))
     val remainingAfterPrune = db.useWriterConnection { w ->
       w.usePrepared("SELECT COUNT(*) FROM sync_actions") { stmt ->
         stmt.step()
@@ -671,5 +839,56 @@ class SyncCoordinatorTest {
     coord.setRidingSamples(false)
     assertFalse(coord.isRidingSamples())
     assertEquals(SyncPass.Waiting(nowMs + SyncPolicy.IDLE_INTERVAL_MS), coord.drainOnce())
+  }
+
+  @Test
+  fun `multi-batch drain keeps syncing true across intermediate batches and clears it when the drain completes`() = runBlocking {
+    insertOversizedTelemetryChunks(4)
+    val coord = coordinator()
+    limitBatchBytes()
+    val syncing = mutableListOf<Boolean>()
+    val unsub = coord.addListener { syncing.add(it.syncing) }
+    try {
+      assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, coord.drainBurst())
+    } finally {
+      unsub()
+    }
+
+    assertEquals(4, server.receivedBatches.count { it.optJSONArray("telemetryChunks")?.length() == 1 })
+    assertEquals(0, store.pendingCount())
+    val burst = syncing.dropWhile { !it }
+    assertTrue(burst.size > 4)
+    assertTrue(burst.dropLast(1).all { it })
+    assertFalse(burst.last())
+    assertFalse(coord.statusSnapshot().syncing)
+  }
+
+  @Test
+  fun `multi-batch drain clears syncing when it stops waiting on backoff or paused`() = runBlocking {
+    insertOversizedTelemetryChunks(4)
+    val coord = coordinator()
+    var accepted = 0
+    limitBatchBytes { json ->
+      accepted += 1
+      if (accepted == 2) SyncResponse.Transient("http 503") else server.acceptAll(json)
+    }
+    val syncing = mutableListOf<Boolean>()
+    val unsub = coord.addListener { syncing.add(it.syncing) }
+    try {
+      assertEquals(nowMs + SyncPolicy.BACKOFF_START_MS, coord.drainBurst())
+      assertTrue(syncing.dropWhile { !it }.dropLast(1).all { it })
+      assertFalse(syncing.last())
+      assertTrue(store.pendingCount() > 0)
+
+      syncing.clear()
+      coord.triggerManualSync()
+      limitBatchBytes { SyncResponse.Unauthorized(finalAfterDeletion = false) }
+      assertEquals(Long.MAX_VALUE, coord.drainBurst())
+      assertTrue(syncing.contains(true))
+      assertFalse(syncing.last())
+      assertEquals(SyncActivity.PAUSED, coord.statusSnapshot().activity)
+    } finally {
+      unsub()
+    }
   }
 }

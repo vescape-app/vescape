@@ -1,9 +1,38 @@
-# Cloud Backup (Sync)
+# Cloud Sync
 
 Native-owned, offline-first upload of durable app data from local SQLite to the Vescape server.
 Local riding, recording, history, and tuning never require sign-in or network access; when a
-**Vescape Account** has a provisioned **Device Token**, native sync incrementally backs up local
-changes in the background while the app or ride service is alive.
+**Vescape Account** has a provisioned **Device Token**, native sync incrementally uploads local
+changes in the background while the app or ride service is alive. Sync doubles as an automatic
+off-phone backup; the local `.zip` export in **Settings → Database** is the separate, manual
+Backup.
+
+## Sync Tiers
+
+Synced tables split into two tiers (`SyncTier` in `SyncTables`):
+
+- **Core** — `app_settings`, `boards`, `board_settings`, `board_warnings`, `alerts`,
+  `tune_profiles`, `board_config_schemas`, `board_config_revisions`, `accessories`,
+  `accessory_brake_light`, `accessory_capability_settings`, `accessory_ground_clearance`, and
+  core-target `sync_actions`. Core always syncs once signed in, on any network; `syncWifiOnly` does
+  not gate it.
+- **Rides** (opt-in, off by default) — `privacy_zones`, `favorites`, `telemetry_chunks`,
+  `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
+  `vesc_fault_occurrences`, `vesc_fault_captures`, `vesc_fault_capture_samples`, and the
+  `privacyZone`, `favorite` and `telemetryRange` `sync_actions`. Rides sync only while
+  `syncRidesEnabled` is on, and wait for Wi-Fi on other networks when `syncWifiOnly` is on.
+
+Each pass uploads the tiers allowed right now: core alone while rides are off or held for Wi-Fi,
+both tiers otherwise. Turning rides off stops future uploads only; it never deletes server data, and
+rides changes made while off upload once rides are turned back on.
+
+Pending volume and activity follow the tiers:
+
+- Rides off: rides rows are excluded from `pendingRows`/`pendingBytes`, and activity is `upToDate`
+  once core has synced.
+- Rides on, `syncWifiOnly` on, not on Wi-Fi: core still syncs; afterwards activity is
+  `waitingForWifi` with the held rides rows and bytes as pending.
+- Rides on and allowed on this network: both tiers sync and count as pending.
 
 Server storage and ingest rules live in
 [`vescape-server/docs/adr/0020-backup-stores-sealed-telemetry-chunks.md`](../../vescape-server/docs/adr/0020-backup-stores-sealed-telemetry-chunks.md).
@@ -36,11 +65,15 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   mutable synced tables (and on insert for `board_config_schemas`); append-only tables
   (`ride_track_points`, `telemetry_markers`, `diagnostic_events`, `board_config_revisions`,
   `vesc_fault_capture_samples`, `sync_actions`) advance by their monotonic row `id`.
-- **Sync Cursors (`sync_cursors`)**: One `uploaded_seq` high-water mark per synced table. Cursors
+- **Sync Cursors (`sync_cursors`)**: One `uploaded_seq` high-water mark per synced table, except
+  `sync_actions`, which keeps one cursor per tier lane: `sync_actions` for core targets and
+  `sync_actions_rides` for rides targets. Each lane advances and prunes only its own rows, so a held
+  rides action never blocks core actions and is never dropped by them; unknown future targets fall
+  into the core lane. Cursors
   advance inside a `DatabaseReplacementFence` check so a mid-flight database restore discards any
   in-flight batch's cursor commit instead of corrupting the restored database. Unowned telemetry
   chunks, track points, and minute buckets (`board_key IS NULL` / `board_id = ''`) are intentionally
-  excluded from cloud backup; their cursors advance past them.
+  excluded from sync; their cursors advance past them.
 - **Sync Actions (`sync_actions`)**: Explicit Rider deletions (entities or Favorite-trimmed
   `telemetryRange` deletes) append typed actions in the same SQLite transaction as the local
   delete. Local retention sweeps (such as `diagnostic_events` pruning) never write `sync_actions`
@@ -59,12 +92,17 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
 
 ## Phone-Local Preferences
 
-Two `app_settings` keys are strictly phone-local and denylisted from upload in
+Three `app_settings` keys are strictly phone-local and denylisted from upload in
 `SyncActionLog.isLocalOnlyAppSetting` and `SyncStore`:
 
-- `syncWifiOnly` (boolean, default `false`) — when `true`, native waits for Wi-Fi before uploading.
-- `syncChoicePrompted` (boolean, default `false`) — tracks whether the one-time Wi-Fi choice modal
-  has been answered on this phone.
+- `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Because it
+  is a phone-local `app_settings` preference (not cleared on Account switch or local restore), it
+  follows the phone.
+- `syncWifiOnly` (boolean, default `false`) — when `true`, native waits for Wi-Fi before uploading
+  the rides tier. Core is never gated.
+- `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider dismisses the
+  Settings Drawer's "Sync your rides & favorites?" banner, which shows while signed in with rides
+  off.
 
 ## Native ↔ JS Bridge Contract
 
@@ -75,11 +113,13 @@ Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModul
 - `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, and wakes the loop.
 - `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncWifiOnly`,
   refreshes status, notifies listeners, and wakes the loop.
-- `markSyncChoicePrompted(): Promise<SyncStatusSnapshot>` — persists `syncChoicePrompted = true`
-  and refreshes status.
+- `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
+  `syncRidesEnabled`, refreshes status, notifies listeners, and wakes the loop.
 - `onSyncStatusChange` — emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
-  `pendingBytes`, `uploadedRows`, `totalRows`, `lastUploadAtMs`, `wifiOnly`, `choicePrompted`,
-  `syncing`).
+  `pendingBytes`, `uploadedRows`, `totalRows`, `lastUploadAtMs`, `wifiOnly`, `ridesSyncEnabled`,
+  `syncing`). `syncing` stays `true` for a whole drain, across its intermediate batches and
+  shrink retries, and turns `false` only when the drain stops (all uploaded, waiting, paused,
+  failed, or stopped).
 
 `SyncActivity` values: `signedOut`, `upToDate`, `syncing`, `waitingForWifi`, `offline`, `paused`.
 `SyncPauseReason` values: `authentication`, `protocol`, `rowTooLarge`.

@@ -66,6 +66,7 @@ describe('settingsCatalog', () => {
     expect(searchSettings('fahrenheit')[0]?.focus).toBe('temperature')
     expect(searchSettings('satelite')[0]?.focus).toBe('satellite-overlay')
     expect(searchSettings('backup')[0]?.route).toBe('/settings/database')
+    expect(searchSettings('sync favorites')[0]?.focus).toBe('sync-rides-enabled')
     expect(searchSettings('privacy policy')[0]?.focus).toBe('privacy-policy')
     expect(searchSettings('tilt speed')[0]?.focus).toBe('watch-tilt-speed')
     expect(searchSettings('components library')[0]?.item?.route).toBe('/settings/components')

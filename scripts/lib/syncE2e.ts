@@ -20,7 +20,7 @@ export function checkSyncServerCheckout(serverRoot: string): string {
   ].filter((path) => !existsSync(join(serverRoot, path)))
   if (missing.length)
     throw new Error(
-      `Cloud Backup E2E needs a vescape-server checkout with the realign-sync-schema work and installed dependencies at ${serverRoot} (missing: ${missing.join(', ')}). Set SYNC_E2E_SERVER_DIR or run bun install there.`,
+      `Cloud Sync E2E needs a vescape-server checkout with the realign-sync-schema work and installed dependencies at ${serverRoot} (missing: ${missing.join(', ')}). Set SYNC_E2E_SERVER_DIR or run bun install there.`,
     )
   const git = (...command: string[]) =>
     Bun.spawnSync(['git', '-C', serverRoot, ...command])
@@ -39,11 +39,14 @@ export function syncE2eDatabaseUrl(url: string | undefined): string {
   return resolved
 }
 
+const PHONE_LOCAL_SETTINGS = new Set([
+  'syncWifiOnly',
+  'syncRidesEnabled',
+  'syncRidesBannerDismissed',
+])
+
 export function phoneLocalSettingLeaks(keys: readonly string[]): string[] {
-  return keys.filter(
-    (key) =>
-      key === 'syncWifiOnly' || key === 'syncChoicePrompted' || key.startsWith('maintenanceJob.'),
-  )
+  return keys.filter((key) => PHONE_LOCAL_SETTINGS.has(key) || key.startsWith('maintenanceJob.'))
 }
 
 export interface ChunkSpan {

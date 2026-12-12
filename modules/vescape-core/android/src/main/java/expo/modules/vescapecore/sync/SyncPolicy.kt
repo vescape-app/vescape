@@ -54,14 +54,12 @@ data class SyncState(
   val pendingRows: Int,
   val ridingSamples: Boolean,
   val online: Boolean,
-  val wifiOnly: Boolean,
-  val onWifi: Boolean,
   val credentialReady: Boolean,
   val onlineBlocked: Boolean,
   val pause: SyncPauseReason?,
   val retryAtMs: Long,
+  val wifiDeferredRows: Int = 0,
   val syncing: Boolean = false,
-  val choicePrompted: Boolean = true,
 )
 
 /**
@@ -81,7 +79,6 @@ object SyncPolicy {
     val interval = if (state.ridingSamples) RIDE_INTERVAL_MS else IDLE_INTERVAL_MS
     if (state.pendingRows <= 0) return SyncDecision.Wait(state.nowMs + interval)
     if (!state.online || state.onlineBlocked) return SyncDecision.Wait(state.nowMs + interval)
-    if ((state.wifiOnly || !state.choicePrompted) && !state.onWifi) return SyncDecision.Wait(state.nowMs + interval)
     if (state.retryAtMs > state.nowMs) return SyncDecision.Wait(state.retryAtMs)
     return SyncDecision.SendNow
   }
@@ -90,11 +87,17 @@ object SyncPolicy {
     if (!state.credentialReady) return SyncActivity.SIGNED_OUT
     if (state.pause != null) return SyncActivity.PAUSED
     if (state.syncing) return SyncActivity.SYNCING
-    if (state.pendingRows <= 0) return SyncActivity.UP_TO_DATE
+    if (state.pendingRows <= 0 && state.wifiDeferredRows <= 0) return SyncActivity.UP_TO_DATE
     if (!state.online || state.onlineBlocked) return SyncActivity.OFFLINE
-    if ((state.wifiOnly || !state.choicePrompted) && !state.onWifi) return SyncActivity.WAITING_FOR_WIFI
+    if (state.pendingRows <= 0) return SyncActivity.WAITING_FOR_WIFI
     return SyncActivity.SYNCING
   }
+
+  fun uploadTiers(env: SyncEnvironment): Set<SyncTier> =
+    if (env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi)) SyncTier.ALL else setOf(SyncTier.CORE)
+
+  fun countedTiers(env: SyncEnvironment): Set<SyncTier> =
+    if (env.ridesSyncEnabled) SyncTier.ALL else setOf(SyncTier.CORE)
 
   fun nextBackoffMs(currentMs: Long): Long =
     if (currentMs <= 0L) BACKOFF_START_MS else minOf(currentMs * 2L, BACKOFF_MAX_MS)

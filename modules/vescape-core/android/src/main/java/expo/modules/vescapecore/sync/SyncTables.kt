@@ -13,32 +13,48 @@ internal const val MAX_SYNC_KEY_LENGTH = 128
 internal const val MAX_SYNC_WIRE_MS = 9_007_199_254_740_991L
 
 /**
+ * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncTier`
+ */
+enum class SyncTier(val actionCursorName: String) {
+  CORE("sync_actions"),
+  RIDES("sync_actions_rides"),
+  ;
+
+  companion object {
+    val ALL: Set<SyncTier> = entries.toSet()
+  }
+}
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `RIDES_SYNC_ACTION_TARGETS`
+internal val RIDES_SYNC_ACTION_TARGETS = listOf("privacyZone", "favorite", "telemetryRange")
+
+/**
  * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncTable`
  */
-enum class SyncTable(val wire: String, val cursorName: String) {
-  APP_SETTINGS("appSettings", "app_settings"),
-  BOARDS("boards", "boards"),
-  BOARD_SETTINGS("boardSettings", "board_settings"),
-  BOARD_WARNINGS("boardWarnings", "board_warnings"),
-  ALERTS("alerts", "alerts"),
-  TUNE_PROFILES("tuneProfiles", "tune_profiles"),
-  PRIVACY_ZONES("privacyZones", "privacy_zones"),
-  FAVORITES("favorites", "favorites"),
-  BOARD_CONFIG_SCHEMAS("boardConfigSchemas", "board_config_schemas"),
-  BOARD_CONFIG_REVISIONS("boardConfigRevisions", "board_config_revisions"),
-  ACCESSORIES("accessories", "accessories"),
-  ACCESSORY_BRAKE_LIGHT("accessoryBrakeLight", "accessory_brake_light"),
-  ACCESSORY_CAPABILITY_SETTINGS("accessoryCapabilitySettings", "accessory_capability_settings"),
-  ACCESSORY_GROUND_CLEARANCE("accessoryGroundClearance", "accessory_ground_clearance"),
-  TELEMETRY_CHUNKS("telemetryChunks", "telemetry_chunks"),
-  RIDE_TRACK_POINTS("rideTrackPoints", "ride_track_points"),
-  TELEMETRY_MINUTE_BUCKETS("telemetryMinuteBuckets", "telemetry_minute_buckets"),
-  TELEMETRY_MARKERS("telemetryMarkers", "telemetry_markers"),
-  DIAGNOSTIC_EVENTS("diagnosticEvents", "diagnostic_events"),
-  VESC_FAULT_OCCURRENCES("vescFaultOccurrences", "vesc_fault_occurrences"),
-  VESC_FAULT_CAPTURES("vescFaultCaptures", "vesc_fault_captures"),
-  VESC_FAULT_CAPTURE_SAMPLES("vescFaultCaptureSamples", "vesc_fault_capture_samples"),
-  DELETE_ACTIONS("deleteActions", "sync_actions"),
+enum class SyncTable(val wire: String, val cursorName: String, val tier: SyncTier) {
+  APP_SETTINGS("appSettings", "app_settings", SyncTier.CORE),
+  BOARDS("boards", "boards", SyncTier.CORE),
+  BOARD_SETTINGS("boardSettings", "board_settings", SyncTier.CORE),
+  BOARD_WARNINGS("boardWarnings", "board_warnings", SyncTier.CORE),
+  ALERTS("alerts", "alerts", SyncTier.CORE),
+  TUNE_PROFILES("tuneProfiles", "tune_profiles", SyncTier.CORE),
+  PRIVACY_ZONES("privacyZones", "privacy_zones", SyncTier.RIDES),
+  FAVORITES("favorites", "favorites", SyncTier.RIDES),
+  BOARD_CONFIG_SCHEMAS("boardConfigSchemas", "board_config_schemas", SyncTier.CORE),
+  BOARD_CONFIG_REVISIONS("boardConfigRevisions", "board_config_revisions", SyncTier.CORE),
+  ACCESSORIES("accessories", "accessories", SyncTier.CORE),
+  ACCESSORY_BRAKE_LIGHT("accessoryBrakeLight", "accessory_brake_light", SyncTier.CORE),
+  ACCESSORY_CAPABILITY_SETTINGS("accessoryCapabilitySettings", "accessory_capability_settings", SyncTier.CORE),
+  ACCESSORY_GROUND_CLEARANCE("accessoryGroundClearance", "accessory_ground_clearance", SyncTier.CORE),
+  TELEMETRY_CHUNKS("telemetryChunks", "telemetry_chunks", SyncTier.RIDES),
+  RIDE_TRACK_POINTS("rideTrackPoints", "ride_track_points", SyncTier.RIDES),
+  TELEMETRY_MINUTE_BUCKETS("telemetryMinuteBuckets", "telemetry_minute_buckets", SyncTier.RIDES),
+  TELEMETRY_MARKERS("telemetryMarkers", "telemetry_markers", SyncTier.RIDES),
+  DIAGNOSTIC_EVENTS("diagnosticEvents", "diagnostic_events", SyncTier.RIDES),
+  VESC_FAULT_OCCURRENCES("vescFaultOccurrences", "vesc_fault_occurrences", SyncTier.RIDES),
+  VESC_FAULT_CAPTURES("vescFaultCaptures", "vesc_fault_captures", SyncTier.RIDES),
+  VESC_FAULT_CAPTURE_SAMPLES("vescFaultCaptureSamples", "vesc_fault_capture_samples", SyncTier.RIDES),
+  DELETE_ACTIONS("deleteActions", "sync_actions", SyncTier.CORE),
   ;
 
   companion object {

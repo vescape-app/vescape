@@ -570,7 +570,7 @@ final class AppDataRepository {
     } else if key == "wearMapGaugesPercent" {
       guard let percent = WatchMapGauges.percent(rawValue) else { return }
       value = percent
-    } else if key == "wearAutoLaunchOnConnect" || key == "wearNavArrowEnabled" || key == "wearTelemetryTrailEnabled" || key == "wearTelemetryGroupEnabled" || key == "wearTelemetryRouteEnabled" || key == "wearStreetMapEnabled" {
+    } else if key == "wearAutoLaunchOnConnect" || key == "wearNavArrowEnabled" || key == "wearTelemetryTrailEnabled" || key == "wearTelemetryGroupEnabled" || key == "wearTelemetryRouteEnabled" || key == "wearStreetMapEnabled" || key == "syncRidesBannerDismissed" {
       guard let flag = rawValue as? Bool else { return }
       value = flag
     } else if key == "rideSplitGapMinutes" {
@@ -611,6 +611,7 @@ final class AppDataRepository {
     "boardWarningsEnabled": true,
     "vescFaultCollectionEnabled": true,
     "companionPresenceCooldownMinutes": 60,
+    "syncRidesBannerDismissed": false,
     // @platform-diff Auto close is Android-only behavior (iOS forbids programmatic app exit);
     // the keys exist here only so getSettings() returns the full settings shape.
     "autoCloseEnabled": false,

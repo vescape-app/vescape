@@ -18,7 +18,7 @@ If Maestro is missing or has a different version, the terminal offers to install
 Non-interactive shells must prepare it first with `bun run maestro:setup`.
 
 The terminal menu defaults to **All tests**. Press Enter to run native smoke, phone flows,
-UI components, watch telemetry, Public Ride, and Cloud Backup in that order, or choose one suite. The shared
+UI components, watch telemetry, Public Ride, and Cloud Sync in that order, or choose one suite. The shared
 device picker asks for the phone and, when needed, a Wear emulator before any build. It can boot
 an existing AVD.
 Suites run sequentially because they install different app modes on the same phone. A workspace
@@ -131,7 +131,7 @@ transcript, phone Maestro artifacts, and watch XML/screenshots are saved under
 phone E2E, and `e2e:watch`. Apple Watch, BLE reception, reconnect, friends, timed Public Rides, a peer Ride Hazard on the
 phone map and Privacy Zone suppression are outside this flow.
 
-## Cloud Backup E2E
+## Cloud Sync E2E
 
 ```sh
 bun run e2e --suite sync --device Medium_Phone
@@ -149,21 +149,22 @@ The command owns an isolated Metro, a Virtual Hub with `E2E VESC Board`, and a l
 that mounts the server's real Sync routes and Postgres Sync store. Two fixed Accounts with Device
 Tokens (`scripts/lib/syncE2eAccounts.ts`) are inserted into Postgres; the build provisions the first
 through `EXPO_PUBLIC_E2E_DEVICE_TOKEN` and `EXPO_PUBLIC_E2E_ACCOUNT_ID`.
-`EXPO_PUBLIC_E2E_SYNC_CHOICE=1` lets the one-time backup choice modal appear for that E2E Account;
-every other suite builds with it off. Durable changes are written through `vescape://e2e-seed?flow=sync-*`
+Durable changes are written through `vescape://e2e-seed?flow=sync-*`
 so they take the same native write and sync-log path as the app's own screens. The runner reads
 Postgres through `GET /api/sync/:table` and the phone through a pulled copy of `vescape.db`.
 
 In order, one run checks:
 
-1. With Wi-Fi off, the choice modal shows pending volume once; Over Wi-Fi only persists
-   `syncChoicePrompted` and `syncWifiOnly` locally, the drawer and Sync screen show Waiting for
-   Wi-Fi, and nothing reaches Postgres.
-2. With Wi-Fi back, the Board, Board settings, an app setting, a tune profile and a Privacy Zone
-   reach Postgres, phone-local keys (`syncWifiOnly`, `syncChoicePrompted`, `maintenanceJob.*`) do
-   not, both surfaces show Backed up with nothing pending, and `sync_binding`/`sync_cursors` advance.
-3. After a restart with a Wi-Fi-gated change pending, the modal stays dismissed, the Wi-Fi-only switch
-   stays on, and the change lands only after Wi-Fi returns.
+1. With Wi-Fi off and rides sync at its default (off), the core tier (the Board, Board settings, an
+   app setting and a tune profile) reaches Postgres right after sign-in while the Privacy Zone stays
+   on the phone; the Sync screen shows Synced with both switches off.
+2. Enabling rides from the Settings Drawer's "Sync your rides & favorites?" banner persists
+   `syncRidesEnabled` and uploads the Privacy Zone; turning on Sync over Wi-Fi only persists
+   `syncWifiOnly`; phone-local keys (`syncRidesEnabled`, `syncWifiOnly`,
+   `syncRidesBannerDismissed`, `maintenanceJob.*`) never reach Postgres; both surfaces show Synced
+   with nothing pending, and `sync_binding`/`sync_cursors` advance.
+3. After a restart with a Wi-Fi-gated rides change pending, the banner stays hidden, both switches
+   stay on, and the change lands only after Wi-Fi returns.
 4. A four-minute Virtual Board ride uploads a sealed chunk while still riding; afterwards every local
    chunk is on the server with a payload, plus track points, minute buckets, markers and diagnostic
    events.

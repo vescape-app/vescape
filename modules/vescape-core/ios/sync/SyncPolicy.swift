@@ -42,41 +42,35 @@ struct SyncState: Equatable {
   let pendingRows: Int
   let ridingSamples: Bool
   let online: Bool
-  let wifiOnly: Bool
-  let onWifi: Bool
   let credentialReady: Bool
   let onlineBlocked: Bool
   let pause: SyncPauseReason?
   let retryAtMs: Int64
+  let wifiDeferredRows: Int
   let syncing: Bool
-  let choicePrompted: Bool
 
   init(
     nowMs: Int64,
     pendingRows: Int,
     ridingSamples: Bool,
     online: Bool,
-    wifiOnly: Bool,
-    onWifi: Bool,
     credentialReady: Bool,
     onlineBlocked: Bool,
     pause: SyncPauseReason?,
     retryAtMs: Int64,
-    syncing: Bool = false,
-    choicePrompted: Bool = true
+    wifiDeferredRows: Int = 0,
+    syncing: Bool = false
   ) {
     self.nowMs = nowMs
     self.pendingRows = pendingRows
     self.ridingSamples = ridingSamples
     self.online = online
-    self.wifiOnly = wifiOnly
-    self.onWifi = onWifi
     self.credentialReady = credentialReady
     self.onlineBlocked = onlineBlocked
     self.pause = pause
     self.retryAtMs = retryAtMs
+    self.wifiDeferredRows = wifiDeferredRows
     self.syncing = syncing
-    self.choicePrompted = choicePrompted
   }
 }
 
@@ -95,7 +89,6 @@ enum SyncPolicy {
     let interval = state.ridingSamples ? rideIntervalMs : idleIntervalMs
     if state.pendingRows <= 0 { return .wait(atMs: state.nowMs + interval) }
     if !state.online || state.onlineBlocked { return .wait(atMs: state.nowMs + interval) }
-    if (state.wifiOnly || !state.choicePrompted) && !state.onWifi { return .wait(atMs: state.nowMs + interval) }
     if state.retryAtMs > state.nowMs { return .wait(atMs: state.retryAtMs) }
     return .sendNow
   }
@@ -104,10 +97,18 @@ enum SyncPolicy {
     if !state.credentialReady { return .signedOut }
     if state.pause != nil { return .paused }
     if state.syncing { return .syncing }
-    if state.pendingRows <= 0 { return .upToDate }
+    if state.pendingRows <= 0 && state.wifiDeferredRows <= 0 { return .upToDate }
     if !state.online || state.onlineBlocked { return .offline }
-    if (state.wifiOnly || !state.choicePrompted) && !state.onWifi { return .waitingForWifi }
+    if state.pendingRows <= 0 { return .waitingForWifi }
     return .syncing
+  }
+
+  static func uploadTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
+    env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi) ? SyncTier.all : [.core]
+  }
+
+  static func countedTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
+    env.ridesSyncEnabled ? SyncTier.all : [.core]
   }
 
   static func nextBackoffMs(_ currentMs: Int64) -> Int64 {

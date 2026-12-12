@@ -9,11 +9,17 @@ import {
   ClockCounterClockwiseIcon,
   CloudArrowUpIcon,
   CloudSlashIcon,
+  PathIcon,
   WarningCircleIcon,
   WifiHighIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { setSyncWifiOnly, triggerSync, type SyncStatusSnapshot } from 'vescape-core'
+import {
+  setSyncRidesEnabled,
+  setSyncWifiOnly,
+  triggerSync,
+  type SyncStatusSnapshot,
+} from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { PageScrollView } from '@/components/base/PageScrollView'
@@ -69,6 +75,7 @@ export default function SyncSettingsScreen() {
   const status = useSyncStatusStore((s) => s.status)
   const setStatus = useSyncStatusStore((s) => s.setStatus)
   const [wifiPending, setWifiPending] = useState(false)
+  const [ridesPending, setRidesPending] = useState(false)
   const [triggerPending, setTriggerPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -88,9 +95,23 @@ export default function SyncSettingsScreen() {
       const updated = await setSyncWifiOnly(next)
       setStatus(updated)
     } catch {
-      setError('Could not update Wi-Fi backup preference.')
+      setError('Could not update Wi-Fi sync preference.')
     } finally {
       setWifiPending(false)
+    }
+  }
+
+  const handleToggleRides = async (next: boolean) => {
+    if (ridesPending) return
+    setRidesPending(true)
+    setError(null)
+    try {
+      const updated = await setSyncRidesEnabled(next)
+      setStatus(updated)
+    } catch {
+      setError('Could not update ride sync preference.')
+    } finally {
+      setRidesPending(false)
     }
   }
 
@@ -101,7 +122,7 @@ export default function SyncSettingsScreen() {
     try {
       await triggerSync()
     } catch {
-      setError('Could not start cloud backup.')
+      setError('Could not start sync.')
     } finally {
       setTriggerPending(false)
     }
@@ -112,7 +133,7 @@ export default function SyncSettingsScreen() {
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icon={ArrowsClockwiseIcon}
-          description="Back up your ride history, boards, and settings to your Vescape account."
+          description="Sync your boards, settings, and ride history with your Vescape account."
         />
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -134,7 +155,7 @@ export default function SyncSettingsScreen() {
           <SettingsRow
             icon={ClockCounterClockwiseIcon}
             iconColor={theme.palette.purple.color}
-            label="Last backup"
+            label="Last sync"
             hint={
               isSignedOut
                 ? DASH
@@ -163,9 +184,7 @@ export default function SyncSettingsScreen() {
           />
         ) : (
           <Button
-            label={
-              isActivelyUploading ? 'Backing up...' : isPaused ? 'Retry backup' : 'Back up now'
-            }
+            label={isActivelyUploading ? 'Syncing...' : isPaused ? 'Retry sync' : 'Sync now'}
             icon={ArrowsClockwiseIcon}
             loading={triggerPending || isActivelyUploading}
             disabled={triggerPending || isActivelyUploading}
@@ -177,11 +196,30 @@ export default function SyncSettingsScreen() {
         <SettingsSectionTitle>Preferences</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
+            focusId="sync-rides-enabled"
+            icon={PathIcon}
+            iconColor={theme.palette.orange.color}
+            label="Sync rides & favorites"
+            hint="Upload ride routes, locations, and favorites from this phone"
+            onPress={() => void handleToggleRides(!(status?.ridesSyncEnabled ?? false))}
+            right={
+              <View pointerEvents="none">
+                <Switch
+                  value={status?.ridesSyncEnabled ?? false}
+                  pending={ridesPending}
+                  onValueChange={(next) => void handleToggleRides(next)}
+                  accessibilityLabel="Sync rides & favorites"
+                  testID="sync-rides-enabled-switch"
+                />
+              </View>
+            }
+          />
+          <SettingsRow
             focusId="sync-wifi-only"
             icon={WifiHighIcon}
             iconColor={theme.palette.sky.color}
-            label="Back up over Wi-Fi only"
-            hint="Wait for Wi-Fi before uploading ride history on this phone"
+            label="Sync over Wi-Fi only"
+            hint="Wait for Wi-Fi before uploading rides and favorites on this phone"
             onPress={() => void handleToggleWifiOnly(!(status?.wifiOnly ?? false))}
             right={
               <View pointerEvents="none">
@@ -189,13 +227,17 @@ export default function SyncSettingsScreen() {
                   value={status?.wifiOnly ?? false}
                   pending={wifiPending}
                   onValueChange={(next) => void handleToggleWifiOnly(next)}
-                  accessibilityLabel="Back up over Wi-Fi only"
+                  accessibilityLabel="Sync over Wi-Fi only"
                   testID="sync-wifi-only-switch"
                 />
               </View>
             }
           />
         </SettingsCard>
+        <Text style={styles.footnote}>
+          Boards and app settings sync automatically while you are signed in. Ride routes,
+          locations, and favorites sync only when enabled, and follow Wi-Fi only.
+        </Text>
       </PageScrollView>
     </SafeAreaView>
   )
@@ -216,6 +258,12 @@ const styles = StyleSheet.create({
   },
   actionButton: {
     marginTop: 4,
+  },
+  footnote: {
+    color: theme.neutral.textMuted,
+    fontSize: 12,
+    lineHeight: 17,
+    paddingHorizontal: 16,
   },
   progressTrack: {
     marginLeft: 58,

@@ -1,0 +1,38 @@
+appId: ${APP_ID}
+---
+- openLink: vescape://settings/sync
+- extendedWaitUntil:
+    visible: Synced
+    timeout: 180000
+- assertVisible:
+    id: sync-rides-enabled-switch
+    checked: true
+- tapOn:
+    id: sync-wifi-only-switch
+- extendedWaitUntil:
+    visible:
+      id: sync-wifi-only-switch
+      checked: true
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: settings-drawer-trigger
+    timeout: 15000
+- runFlow: _synced.yaml
+- tapOn:
+    id: settings-drawer-trigger
+- extendedWaitUntil:
+    visible: Sync is up to date
+    timeout: 30000
+- assertNotVisible:
+    id: rides-sync-banner
+- tapOn: Sync is up to date
+- extendedWaitUntil:
+    visible: Synced
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    visible:
+      id: settings-drawer-trigger
+    timeout: 15000

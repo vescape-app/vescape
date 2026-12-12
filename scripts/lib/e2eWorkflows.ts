@@ -26,7 +26,7 @@ export const WORKFLOWS = [
   },
   {
     id: 'sync',
-    label: 'Cloud Backup',
+    label: 'Cloud Sync',
     hint: 'local vescape-server + Postgres → entities, telemetry, Wi-Fi gating, deletes, restore',
   },
 ] as const

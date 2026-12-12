@@ -1,0 +1,37 @@
+appId: ${APP_ID}
+---
+- openLink: vescape://settings/sync
+- extendedWaitUntil:
+    visible: Synced
+    timeout: 180000
+- assertVisible: Boards and settings are synced\.
+- assertVisible: Nothing pending
+- assertVisible:
+    id: sync-rides-enabled-switch
+    checked: false
+- assertVisible:
+    id: sync-wifi-only-switch
+    checked: false
+- back
+- extendedWaitUntil:
+    visible:
+      id: settings-drawer-trigger
+    timeout: 15000
+- tapOn:
+    id: settings-drawer-trigger
+- extendedWaitUntil:
+    visible:
+      id: rides-sync-banner
+    timeout: 15000
+- assertVisible: Sync your rides & favorites\?
+- tapOn:
+    id: rides-sync-banner-enable
+- extendedWaitUntil:
+    notVisible:
+      id: rides-sync-banner
+    timeout: 15000
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: settings-sheet
+    timeout: 15000

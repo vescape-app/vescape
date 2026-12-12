@@ -1496,6 +1496,7 @@ export interface AppSettings {
   companionPresenceCooldownMinutes: number
   autoCloseEnabled: boolean
   autoCloseDelayMinutes: number
+  syncRidesBannerDismissed: boolean
   telemetryPollRateHz: number
   /**
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `wearPushRateHz`
@@ -2408,7 +2409,7 @@ export interface SyncStatusSnapshot {
   totalRows: number
   lastUploadAtMs: number | null
   wifiOnly: boolean
-  choicePrompted: boolean
+  ridesSyncEnabled: boolean
   syncing: boolean
 }
 
@@ -2598,7 +2599,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getSyncStatus(): Promise<SyncStatusSnapshot>
   triggerSync(): Promise<void>
   setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
-  markSyncChoicePrompted(): Promise<SyncStatusSnapshot>
+  setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
   getRemoteTiltState(): Promise<RemoteTiltState | null>
@@ -3275,11 +3276,11 @@ export async function setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnaps
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `markSyncChoicePrompted`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `markSyncChoicePrompted`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncRidesEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncRidesEnabled`
  */
-export async function markSyncChoicePrompted(): Promise<SyncStatusSnapshot> {
-  return native.markSyncChoicePrompted()
+export async function setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return native.setSyncRidesEnabled(enabled)
 }
 
 /**
