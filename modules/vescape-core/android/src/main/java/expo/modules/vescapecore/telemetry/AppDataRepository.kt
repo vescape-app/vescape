@@ -739,7 +739,7 @@ class AppDataRepository private constructor(private val context: Context) {
     val now = System.currentTimeMillis()
     dao.upsertAppSetting(AppSettingEntity("lastGpsLatitude", encodeSettingJson(latitude), now))
     dao.upsertAppSetting(AppSettingEntity("lastGpsLongitude", encodeSettingJson(longitude), now))
-    notifyDataChanged(AppDataScope.SETTINGS)
+    notifyDataChanged(AppDataScope.SETTINGS, triggerSync = false)
   }
 
   /**
@@ -771,7 +771,7 @@ class AppDataRepository private constructor(private val context: Context) {
   ): Unit = withContext(Dispatchers.IO) {
     val value = mapOf("percent" to percent, "voltage" to voltage, "at" to atMs)
     dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastBattery", encodeSettingJson(value), atMs))
-    notifyDataChanged(AppDataScope.BOARDS)
+    notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
   }
 
   /**
@@ -780,7 +780,7 @@ class AppDataRepository private constructor(private val context: Context) {
   suspend fun updateLastOdometer(boardId: String, meters: Double, atMs: Long): Unit = withContext(Dispatchers.IO) {
     val value = mapOf("meters" to meters, "at" to atMs)
     dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastOdometer", encodeSettingJson(value), atMs))
-    notifyDataChanged(AppDataScope.BOARDS)
+    notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
   }
 
   /**

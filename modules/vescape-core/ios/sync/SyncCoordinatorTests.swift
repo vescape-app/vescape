@@ -1281,6 +1281,31 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(countAfterSettling, countAfterKick)
   }
 
+  func testSameAccountMovingToNewOriginReArmsAndReUploadsLocalData() async throws {
+    let (coord, _) = try boundCoordinator()
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 2000)")
+    }
+    let first = await coord.drainOnce()
+    XCTAssertEqual(first, .sent(rowCount: 1, morePending: false))
+    XCTAssertEqual(try store.pendingCount(), 0)
+
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: false,
+      onWifi: true,
+      credentialReady: true,
+      onlineBlocked: false,
+      ridesSyncEnabled: false,
+      accountId: "acc-1",
+      serverBaseUrl: "https://next.vescape.app"
+    )
+    let second = await coord.drainOnce()
+    XCTAssertEqual(second, .sent(rowCount: 1, morePending: false))
+    XCTAssertEqual(server.receivedBatches.count, 2)
+  }
+
   @discardableResult
   private func assertBinding(_ accountId: String, file: StaticString = #filePath, line: UInt = #line) throws -> String {
     let binding = try XCTUnwrap(try store.readBinding(), file: file, line: line)

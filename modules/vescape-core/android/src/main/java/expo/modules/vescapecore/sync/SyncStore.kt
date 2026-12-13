@@ -121,8 +121,13 @@ internal class SyncStore(
           return@immediateTransaction SyncBindResult(existing, resetOccurred = false)
         }
         val resetOccurred = existing != null
-        if (resetOccurred) {
-          SyncSchema.ACCOUNT_SWITCH_RESET_SQL.forEach { execSQL(it) }
+        if (existing != null) {
+          val resetSql = if (existing.accountId == accountId) {
+            SyncSchema.RESTORE_RESET_SQL
+          } else {
+            SyncSchema.ACCOUNT_SWITCH_RESET_SQL
+          }
+          resetSql.forEach { execSQL(it) }
         }
         val replicaId = UUID.randomUUID().toString()
         usePrepared(

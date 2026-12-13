@@ -90,8 +90,11 @@ final class SyncStore {
         return SyncBindResult(binding: existing, resetOccurred: false)
       }
       let resetOccurred = existing != nil
-      if resetOccurred {
-        for sql in SyncSchema.accountSwitchResetSql { try db.execute(sql: sql) }
+      if let existing {
+        let resetSql = existing.accountId == accountId
+          ? SyncSchema.restoreResetSql
+          : SyncSchema.accountSwitchResetSql
+        for sql in resetSql { try db.execute(sql: sql) }
       }
       let replicaId = UUID().uuidString.lowercased()
       try db.execute(

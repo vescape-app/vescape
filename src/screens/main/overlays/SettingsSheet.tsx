@@ -242,7 +242,9 @@ function BackupCell({
         accent={accent}
         value="Wi-Fi only"
         label={
-          backup.pendingRows > 0 ? `${fmtCompactCount(backup.pendingRows)} pending` : 'Rides paused'
+          backup.pendingRows > 0
+            ? `${fmtCompactCount(backup.pendingRows)} pending`
+            : 'Rides on Wi-Fi'
         }
         onPress={onOpenSync}
         accessibilityLabel={

@@ -125,14 +125,14 @@ final class AppDataRepository {
     let value: [String: Any] = ["percent": percent, "voltage": voltage ?? NSNull(), "at": atMs]
     let json = try Self.encodeJson(value)
     try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "lastBattery", valueJson: json, updatedAt: atMs))
-    Self.notifyDataChanged(.boards)
+    Self.notifyDataChanged(.boards, triggerSync: false)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLastOdometer`
   func updateLastOdometer(boardId: String, meters: Double, atMs: Int64) throws {
     let json = try Self.encodeJson(["meters": meters, "at": atMs])
     try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "lastOdometer", valueJson: json, updatedAt: atMs))
-    Self.notifyDataChanged(.boards)
+    Self.notifyDataChanged(.boards, triggerSync: false)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLegalMode`
@@ -491,7 +491,7 @@ final class AppDataRepository {
       PersistedAppSetting(key: "lastGpsLatitude", valueJson: lat, updatedAt: updatedAt),
       PersistedAppSetting(key: "lastGpsLongitude", valueJson: lon, updatedAt: updatedAt),
     ])
-    Self.notifyDataChanged(.settings)
+    Self.notifyDataChanged(.settings, triggerSync: false)
   }
 
   func updateSetting(_ key: String, rawValue: Any?) throws {

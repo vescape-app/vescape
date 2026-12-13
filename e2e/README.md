@@ -172,7 +172,8 @@ In order, one run checks:
    other chunks and track points in the range are gone from both.
 6. Deleting the Board sets `boards.deletedAt` while its telemetry and tune profile stay.
 7. A Local DB Restore clears `sync_actions` and rebinds without duplicating server rows; switching to
-   the second Account rebinds, re-uploads phone data there, and leaves the first Account unchanged.
+   the second Account rebinds, resets rides opt-in, keeps the first Account's local data offline, and
+   uploads only post-switch changes while leaving the first Account unchanged.
 
 Maestro artifacts, the server log and the server revision are saved under
 `.expo/sync-e2e/<timestamp>/`. Failures exit nonzero. Owned server, Metro and Virtual Hub processes

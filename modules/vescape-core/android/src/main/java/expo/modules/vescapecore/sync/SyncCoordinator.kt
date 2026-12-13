@@ -700,6 +700,7 @@ internal class SyncCoordinator internal constructor(
         } catch (e: CancellationException) {
           throw e
         } catch (_: Exception) {
+          synchronized(stateLock) { sessionDownloadedRows = 0 }
           endSyncing()
           clock() + SyncPolicy.BACKOFF_START_MS
         }

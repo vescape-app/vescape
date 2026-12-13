@@ -1255,4 +1255,18 @@ class SyncCoordinatorTest {
 
     assertEquals(listOf(MAX_SYNC_BATCH_ROWS, MAX_SYNC_BATCH_ROWS / 2, MAX_SYNC_BATCH_ROWS), server.pullRequests.map { it.limit })
   }
+
+  @Test
+  fun `same account moving to a new server origin re-arms and re-uploads local data`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 2000)")
+    }
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    assertEquals(0, store.pendingCount())
+
+    env = env.copy(serverBaseUrl = "https://next.vescape.app")
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    assertEquals(2, server.receivedBatches.size)
+  }
 }
