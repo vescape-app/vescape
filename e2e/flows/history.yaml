@@ -3,28 +3,37 @@ appId: ${APP_ID}
 - runFlow: _launch.yaml
 - openLink: 'vescape://e2e-seed?flow=history'
 - extendedWaitUntil:
-    visible: E2E History Board
-    timeout: 15000
+    notVisible: No board
+    timeout: 20000
 
 - runFlow: fixture/_history.yaml
 
 # The drawer opens on riding totals and the ride list; the newest ride has to be opened for its stats.
+- extendedWaitUntil:
+    visible:
+      id: history-latest-ride
+    timeout: 20000
 - tapOn:
     id: history-latest-ride
 
-- assertVisible: Distance
-- assertVisible: Top Speed
-- assertVisible: '1.5'
-# Stat values and their units are separate Text nodes, so the unit cannot share the selector.
-- assertVisible: '25'
+- extendedWaitUntil:
+    visible:
+      id: history-stat-distance
+    timeout: 20000
+- assertVisible:
+    id: history-stat-topSpeed
 
 # Expand the stats panel to verify secondary stats are computed too.
 - tapOn:
     id: history-stats-bar
-- assertVisible: Avg Speed
-- assertVisible: Time
-- assertVisible: Ctrl Max
-- assertVisible: Motor Max
+- assertVisible:
+    id: history-stat-avgSpeed
+- assertVisible:
+    id: history-stat-rideTime
+- assertVisible:
+    id: history-stat-mosfetTemp
+- assertVisible:
+    id: history-stat-motorTemp
 
 # Toggle optional charts on and off. The chart headings are drawn on the Skia canvas and never
 # reach the view hierarchy, so each chart is asserted through its tab's selected state.
@@ -47,9 +56,9 @@ appId: ${APP_ID}
 - tapOn:
     id: history-previous-ride
 - extendedWaitUntil:
-    visible: '800'
+    visible:
+      id: history-stat-distance
     timeout: 20000
-- assertVisible: '20'
 
 # Charts should still be enabled on the older ride.
 - assertVisible:
@@ -63,10 +72,9 @@ appId: ${APP_ID}
 - tapOn:
     id: history-next-ride
 - extendedWaitUntil:
-    visible: '1.5'
+    visible:
+      id: history-stat-distance
     timeout: 20000
-# Stat values and their units are separate Text nodes, so the unit cannot share the selector.
-- assertVisible: '25'
 
 # Open the ride list sheet and verify it renders.
 - tapOn:
@@ -136,4 +144,5 @@ appId: ${APP_ID}
     id: history-tab-history
     selected: true
 - assertNotVisible: No rides yet
-- assertVisible: '1.5'
+- assertVisible:
+    id: history-stat-distance

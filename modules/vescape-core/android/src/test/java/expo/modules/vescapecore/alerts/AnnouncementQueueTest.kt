@@ -1,7 +1,9 @@
 package expo.modules.vescapecore.alerts
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** @parity /modules/vescape-core/ios/alerts/AnnouncementQueueTests.swift */
@@ -58,7 +60,6 @@ class AnnouncementQueueTest {
         queue.criticalEnded(1_000)
         assertEquals(3_000L, next(1_000))
         assertEquals("ride end", next(3_000))
-        // Pre-empted a second time: no more retries, the cancel is final.
         queue.criticalStarted()
         assertEquals(first, queue.finished(PlaybackOutcome.CANCELLED, 3_100))
         queue.criticalEnded(3_200)
@@ -91,7 +92,6 @@ class AnnouncementQueueTest {
         enqueue("left", AnnouncementPriority.SOCIAL, ttlMs = 9_000)
         queue.criticalStarted()
         queue.criticalEnded(0)
-        // Waits for the gap, or wakes early to drop the first expiry.
         assertEquals(1_000L, next(0))
         assertEquals(2_000L, next(1_000))
         assertEquals(listOf("joined"), dropped)
@@ -108,5 +108,17 @@ class AnnouncementQueueTest {
         assertNull(queue.playing)
         enqueue("joined", AnnouncementPriority.SOCIAL, now = 10)
         assertEquals("joined", next(10))
+    }
+
+    @Test
+    fun riderSignalCuesSpeakAtEveryVoiceLevelButOff() {
+        for (level in listOf("minimal", "standard", "full")) {
+            assertTrue(appCueSpeaks("groupRide.signal.down", level))
+            assertTrue(appCueSpeaks("groupRide.signal.sent", level))
+        }
+        assertFalse(appCueSpeaks("groupRide.signal.down", "off"))
+        assertFalse(appCueSpeaks("groupRide.riderJoined", "standard"))
+        assertTrue(appCueSpeaks("groupRide.riderJoined", "full"))
+        assertFalse(appCueSpeaks("on", "standard"))
     }
 }

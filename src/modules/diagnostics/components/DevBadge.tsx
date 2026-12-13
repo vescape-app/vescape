@@ -6,16 +6,26 @@ import {
   ArrowsClockwiseIcon,
   CameraRotateIcon,
   EyeSlashIcon,
+  LinkBreakIcon,
   ListBulletsIcon,
   PathIcon,
+  PauseIcon,
   PlayIcon,
   RecordIcon,
+  RepeatIcon,
   SpeakerHighIcon,
   SwatchesIcon,
   ToolboxIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { startDebugReplay } from 'vescape-core'
+import {
+  dropDebugReplayLink,
+  getDebugReplayState,
+  setDebugReplayLoop,
+  setDebugReplayPaused,
+  startDebugReplay,
+  type DebugReplayState,
+} from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
 import { isDevelopmentApp } from '@/config/appVariant'
@@ -25,7 +35,6 @@ import { useBleStore } from '@/modules/board/store/bleStore'
 import { routes } from '@/navigation/routes'
 
 const DEV_BADGE_HIDE_MS = 60_000
-/** Bundled ride the menu replays in one tap, the same one the smoke and screenshot runs use. */
 const QUICK_REPLAY = 'replay-thor301.jsonl'
 
 // @parity /src/app/settings/dev.tsx `DEV_PAGE_SHORTCUTS`
@@ -76,10 +85,10 @@ async function reloadRuntime() {
   }
 }
 
-/** Global dev-tools launcher. Renders the anchored menu; overlay placement remains the mount point's job. */
 export function DevBadge() {
   const [hidden, setHidden] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [replay, setReplay] = useState<DebugReplayState | null>(null)
   const recordDebugSession = useBleStore((state) => state.recordDebugSession)
   const setRecordDebugSession = useBleStore((state) => state.setRecordDebugSession)
   if (!isDevelopmentApp || !showDevControls) return null
@@ -109,7 +118,10 @@ export function DevBadge() {
       ) : null}
       <Pressable
         style={styles.hitArea}
-        onPress={() => setExpanded((current) => !current)}
+        onPress={() => {
+          if (!expanded) setReplay(getDebugReplayState())
+          setExpanded(!expanded)
+        }}
         onLongPress={hide}
         accessibilityRole="button"
         accessibilityLabel="Development tools"
@@ -145,17 +157,41 @@ export function DevBadge() {
               router.push(routes.settingsDiagnosticEvents)
             }}
           />
-          <MenuAction
-            icon={PlayIcon}
-            label="Replay Thor301"
-            onPress={() => {
-              setExpanded(false)
-              if (router.canDismiss()) router.dismissAll()
-              startDebugReplay(QUICK_REPLAY).catch((error: unknown) =>
-                console.warn('[dev] replay failed', error),
-              )
-            }}
-          />
+          {replay ? (
+            <>
+              <MenuAction
+                icon={replay.paused ? PlayIcon : PauseIcon}
+                label={replay.paused ? 'Resume replay' : 'Pause replay'}
+                onPress={() => setReplay(setDebugReplayPaused(!replay.paused))}
+              />
+              <MenuAction
+                icon={RepeatIcon}
+                label="Loop replay"
+                active={replay.loop}
+                onPress={() => setReplay(setDebugReplayLoop(!replay.loop))}
+              />
+              <MenuAction
+                icon={LinkBreakIcon}
+                label="Drop replay link"
+                onPress={() => {
+                  setExpanded(false)
+                  dropDebugReplayLink()
+                }}
+              />
+            </>
+          ) : (
+            <MenuAction
+              icon={PlayIcon}
+              label="Replay Thor301"
+              onPress={() => {
+                setExpanded(false)
+                if (router.canDismiss()) router.dismissAll()
+                startDebugReplay(QUICK_REPLAY).catch((error: unknown) =>
+                  console.warn('[dev] replay failed', error),
+                )
+              }}
+            />
+          )}
           <MenuAction
             icon={RecordIcon}
             label="Debug recording"
@@ -210,9 +246,6 @@ const styles = StyleSheet.create({
     height: '100%',
     alignItems: 'center',
   },
-  // Dev-only chrome that floats over the map, so it takes one fixed appearance rather than the
-  // adaptive warning tokens: those resolve fill and text against different configurations on
-  // Android and left pale text on a pale fill.
   badge: {
     paddingHorizontal: 5,
     paddingVertical: 1,
@@ -248,7 +281,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 4,
   },
-  // Shortcuts share the row so any count fits the fixed-width menu.
   shortcut: {
     flex: 1,
     height: 38,

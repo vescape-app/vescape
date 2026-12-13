@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class BoardConfigChangeNoticeTests: XCTestCase {
   func testDiffPreservesTypesAndAddedRemovedFields() {
@@ -29,8 +29,6 @@ final class BoardConfigChangeNoticeTests: XCTestCase {
 
     let merged = BoardConfigChangeNotice.mergeDiffs(previous: previous, incoming: incoming)
 
-    // The Refloat diff survives, the twice-diffed field keeps its slot with the newer values, and the
-    // new field lands last.
     XCTAssertEqual(merged.map(\.fieldId), ["fault_adc1", "l_temp_fet_start", "l_current_max"])
     XCTAssertEqual(merged[1].oldValue, .number(75))
     XCTAssertEqual(merged[1].newValue, .number(80))
@@ -43,5 +41,76 @@ final class BoardConfigChangeNoticeTests: XCTestCase {
       schema: nil
     )
     XCTAssertEqual(diffs.map(\.fieldId), ["edit"])
+  }
+
+  func testDiffSkipsIgnoredAndVolatileMotorFields() {
+    let old: [String: Any] = [
+      "foc_offsets_current[0]": 2010.43,
+      "foc_offsets_current[1]": 2031.32,
+      "foc_offsets_current[2]": 2040.56,
+      "foc_offsets_voltage[0]": -0.0062,
+      "foc_offsets_voltage[1]": 0.001,
+      "foc_offsets_voltage[2]": 0.0025,
+      "foc_offsets_voltage_undriven[0]": 0.001,
+      "foc_offsets_voltage_undriven[1]": 0.002,
+      "foc_offsets_voltage_undriven[2]": 0.003,
+      "foc_offsets_cal_on_boot": 1.0,
+      "l_current_max": 160.0,
+      "l_temp_fet_start": 70.0,
+    ]
+    let new: [String: Any] = [
+      "foc_offsets_current[0]": 2010.67,
+      "foc_offsets_current[1]": 2031.66,
+      "foc_offsets_current[2]": 2040.22,
+      "foc_offsets_voltage[0]": -0.0061,
+      "foc_offsets_voltage[1]": 0.002,
+      "foc_offsets_voltage[2]": 0.0024,
+      "foc_offsets_voltage_undriven[0]": 0.004,
+      "foc_offsets_voltage_undriven[1]": 0.005,
+      "foc_offsets_voltage_undriven[2]": 0.006,
+      "foc_offsets_cal_on_boot": 0.0,
+      "l_current_max": 150.0,
+      "l_temp_fet_start": 75.0,
+    ]
+    let diffs = BoardConfigChangeNotice.diff(
+      old: old,
+      new: new,
+      schema: nil,
+      ignoredFields: BoardConfigChangeNotice.volatileMotorFields.union(["l_current_max"])
+    )
+    XCTAssertEqual(diffs.map(\.fieldId), ["foc_offsets_cal_on_boot", "l_temp_fet_start"])
+  }
+
+  func testDecodeIgnoredFieldsHandlesInvalidShapeMalformedJsonAndDuplicates() {
+    var invalidCount = 0
+    XCTAssertEqual(
+      BoardConfigChangeNotice.decodeIgnoredFields("[\"l_current_max\", \"\", 42, \"kp\", \"l_current_max\"]") { _ in invalidCount += 1 },
+      ["l_current_max", "kp"]
+    )
+    XCTAssertEqual(invalidCount, 0)
+    XCTAssertEqual(BoardConfigChangeNotice.decodeIgnoredFields(nil) { _ in invalidCount += 1 }, [])
+    XCTAssertEqual(invalidCount, 0)
+    XCTAssertEqual(BoardConfigChangeNotice.decodeIgnoredFields("{}") { _ in invalidCount += 1 }, [])
+    XCTAssertEqual(BoardConfigChangeNotice.decodeIgnoredFields("not json") { _ in invalidCount += 1 }, [])
+    XCTAssertEqual(invalidCount, 2)
+  }
+
+  func testDiffNormalizesLegacyNumericBoolsAgainstBoolSchemaFields() {
+    let schema = RefloatConfigSchema(
+      hash: "bool-schema",
+      fields: [
+        RefloatConfigSchemaField(id: "leds.on", type: .bool, label: "LEDs On", unit: nil, min: nil, max: nil, offset: 0),
+        RefloatConfigSchemaField(id: "leds.headlights_on", type: .bool, label: "Headlights", unit: nil, min: nil, max: nil, offset: 1),
+        RefloatConfigSchemaField(id: "startup_pushstart_enabled", type: .bool, label: "Pushstart", unit: nil, min: nil, max: nil, offset: 2),
+      ]
+    )
+    let diffs = BoardConfigChangeNotice.diff(
+      old: ["leds.on": 1.0, "leds.headlights_on": 0.0, "startup_pushstart_enabled": 0.0],
+      new: ["leds.on": true, "leds.headlights_on": false, "startup_pushstart_enabled": true],
+      schema: schema
+    )
+    XCTAssertEqual(diffs.map(\.fieldId), ["startup_pushstart_enabled"])
+    XCTAssertEqual(diffs[0].oldValue, .bool(false))
+    XCTAssertEqual(diffs[0].newValue, .bool(true))
   }
 }

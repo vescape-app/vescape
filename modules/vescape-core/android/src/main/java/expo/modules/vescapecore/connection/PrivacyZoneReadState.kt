@@ -1,10 +1,13 @@
 package expo.modules.vescapecore.connection
 
+import expo.modules.vescapecore.RiderSignalContext
+import expo.modules.vescapecore.RiderSignals
 import expo.modules.vescapecore.database.PrivacyZoneEntity
+import app.vescape.core.location.LocationSnapshot
+import expo.modules.vescapecore.telemetry.isInsideAnyPrivacyZone
+import kotlin.math.roundToInt
 
 /**
- * Fail-closed privacy configuration: an empty loaded list is usable, while a failed read blocks
- * location egress and preserves the last trusted rules for inspection/retry.
  * @parity /modules/vescape-core/ios/connection/PrivacyZoneReadState.swift
  */
 internal class PrivacyZoneReadState {
@@ -24,5 +27,26 @@ internal class PrivacyZoneReadState {
       storedZones = loaded
       ready = true
     }
+  }
+
+  fun presenceFix(location: LocationSnapshot?): LocationSnapshot? =
+    location?.takeIf { allowsLocationEgress && !contains(it) }
+
+  fun signalContext(location: LocationSnapshot?, nowMs: Long): RiderSignalContext {
+    val recent = location?.takeIf { nowMs - it.timestamp <= RiderSignals.FIX_MAX_AGE_MS }
+    return RiderSignalContext(
+      fix = recent?.let { it.latitude to it.longitude },
+      insidePrivacyZone = !allowsLocationEgress || (recent != null && contains(recent)),
+    )
+  }
+
+  private fun contains(location: LocationSnapshot): Boolean {
+    val zones = zones
+    if (zones.isEmpty()) return false
+    return isInsideAnyPrivacyZone(
+      (location.latitude * 10_000_000.0).roundToInt(),
+      (location.longitude * 10_000_000.0).roundToInt(),
+      zones,
+    )
   }
 }

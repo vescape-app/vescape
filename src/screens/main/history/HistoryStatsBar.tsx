@@ -1,5 +1,5 @@
 import { useFormat } from '@/hooks/useFormat'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import {
@@ -28,11 +28,12 @@ import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
 import {
   speedUnit as speedUnitFor,
+  temperatureFromC,
   temperatureSymbol,
   type TemperatureUnit,
   type DistanceUnit,
 } from '@/helpers/units'
-import { useDistanceUnit } from '@/hooks/useDistanceUnit'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { rideGustValue, rideTemperatureValue } from '@/modules/history/lib/rideWeather'
 import { weatherIconComponent } from '@/modules/weather/components/WeatherIcon'
@@ -41,6 +42,7 @@ import type { RideWeather } from 'vescape-core'
 
 interface HistoryStatsBarProps {
   session: HistorySession
+  children?: ReactNode
 }
 
 interface StatItem {
@@ -52,7 +54,7 @@ interface StatItem {
   accent: ThemeColor
 }
 
-export function HistoryStatsBar({ session }: HistoryStatsBarProps) {
+export function HistoryStatsBar({ session, children }: HistoryStatsBarProps) {
   const insets = useSafeAreaInsets()
   const [expanded, setExpanded] = useState(false)
   const stats = useSessionStats(session)
@@ -107,6 +109,7 @@ export function HistoryStatsBar({ session }: HistoryStatsBarProps) {
           </View>
         )}
       </Pressable>
+      {children}
     </View>
   )
 }
@@ -118,8 +121,6 @@ interface CompactStatProps {
 function CompactStat({ item }: CompactStatProps) {
   const IconComponent = item.icon
   return (
-    // Flows assert on the id, not the label: `compactLabel` is uppercased by `textTransform`, and
-    // iOS reports the rendered text where Android reports the source string.
     <View testID={`history-stat-${item.key}`} style={styles.compactCell} pointerEvents="none">
       <Text style={styles.compactLabel} numberOfLines={1} adjustsFontSizeToFit>
         {item.label}
@@ -146,7 +147,6 @@ function chunk<T>(items: T[], size: number): T[][] {
   return rows
 }
 
-/** Ride weather, when stored observations cover the ride: condition + temperature, gusts, rain. */
 function weatherStats(
   weather: RideWeather | null,
   distanceUnit: DistanceUnit,
@@ -187,7 +187,6 @@ function weatherStats(
   return stats
 }
 
-/** Weather and gusts take the last column's slots so they stack together; the stats they displace move after. */
 const WEATHER_SLOTS: Record<string, string> = { weather: 'maxDuty', gust: 'samples' }
 
 function withWeather(stats: StatItem[], weather: StatItem[]): StatItem[] {
@@ -209,7 +208,7 @@ function withWeather(stats: StatItem[], weather: StatItem[]): StatItem[] {
 function useSessionStats(session: HistorySession): StatItem[] {
   const { formatSpeed, speedUnit } = useFormat()
   const { formatHistoryDistance } = useRideFormat()
-  const distanceUnit = useDistanceUnit()
+  const { distanceUnit } = useUserPreferences()
   const temperatureUnit = useSettingsStore((state) => state.temperatureUnit)
   return useMemo(
     () =>
@@ -256,14 +255,14 @@ function useSessionStats(session: HistorySession): StatItem[] {
           {
             key: 'mosfetTemp',
             label: 'Ctrl Max',
-            ...formatTemp(session.maxTempMosfet),
+            ...formatTemp(session.maxTempMosfet, temperatureUnit),
             icon: ThermometerHotIcon,
             accent: theme.telemetry.controllerTemp,
           },
           {
             key: 'motorTemp',
             label: 'Motor Max',
-            ...formatTemp(session.maxTempMotor),
+            ...formatTemp(session.maxTempMotor, temperatureUnit),
             icon: ThermometerSimpleIcon,
             accent: theme.telemetry.motorTemp,
           },
@@ -302,8 +301,6 @@ function formatCount(value: number): string {
 }
 
 function formatDuration(valueMs: number): Pick<StatItem, 'value' | 'unit'> {
-  // A zoomed window is often shorter than a minute, and "1 min" for eight seconds of riding is
-  // a wrong number rather than a rounded one.
   if (valueMs < 60_000) return { value: String(Math.max(1, Math.round(valueMs / 1000))), unit: 's' }
   const totalMinutes = Math.max(1, Math.round(valueMs / 60_000))
   if (totalMinutes < 60) return { value: String(totalMinutes), unit: 'min' }
@@ -314,9 +311,15 @@ function formatDuration(valueMs: number): Pick<StatItem, 'value' | 'unit'> {
     : { value: String(hours), unit: `h ${minutes}m` }
 }
 
-function formatTemp(value: number | null): Pick<StatItem, 'value' | 'unit'> {
+function formatTemp(
+  value: number | null,
+  temperatureUnit: TemperatureUnit,
+): Pick<StatItem, 'value' | 'unit'> {
   if (value == null) return { value: DASH }
-  return { value: String(Math.round(value)), unit: '°C' }
+  return {
+    value: String(Math.round(temperatureFromC(value, temperatureUnit))),
+    unit: temperatureSymbol(temperatureUnit),
+  }
 }
 
 function formatDuty(value: number): string {
@@ -325,8 +328,6 @@ function formatDuty(value: number): string {
 
 function formatWh(value: number): Pick<StatItem, 'value' | 'unit'> {
   if (value < 1) return { value: (value * 1000).toFixed(0), unit: 'mWh' }
-  // Whole watt-hours: the cell is one line of a five-across bar, and the decimal was the digit
-  // that pushed the number into shrinking to fit.
   return { value: String(Math.round(value)), unit: 'Wh' }
 }
 

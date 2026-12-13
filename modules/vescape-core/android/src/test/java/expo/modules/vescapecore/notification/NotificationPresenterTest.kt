@@ -1,7 +1,8 @@
 package expo.modules.vescapecore.notification
-import expo.modules.vescapecore.connection.BoardPhase
-import expo.modules.vescapecore.protocol.RefloatTelemetry
-import expo.modules.vescapecore.connection.displayText
+import app.vescape.core.connection.BoardPhase
+import app.vescape.core.protocol.RefloatTelemetry
+import expo.modules.vescapecore.notices.RideNoticeContent
+import expo.modules.vescapecore.notices.RideNoticeSeverity
 import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -146,11 +147,6 @@ class NotificationPresenterTest {
         assertEquals(true, presentation.canDisconnect)
     }
 
-    /**
-     * Whole-phase contract in one table: a new [BoardPhase] fails here until its notification
-     * rendering is decided, and flipping an existing phase's text or Disconnect availability shows
-     * up as an explicit diff instead of riding along with an unrelated change.
-     */
     @Test
     fun `every phase renders its own text and a session-ownership disconnect`() {
         val expected = mapOf(
@@ -176,7 +172,6 @@ class NotificationPresenterTest {
         }
     }
 
-    /** Only Idle may say "not connected" — every other phase must not impersonate an idle service. */
     @Test
     fun `no phase borrows the idle text`() {
         for (phase in BoardPhase.entries - BoardPhase.Idle) {
@@ -185,7 +180,6 @@ class NotificationPresenterTest {
         }
     }
 
-    /** Telemetry numbers belong to a live link only, so a dead link can never show stale values. */
     @Test
     fun `only connected renders telemetry values`() {
         for (phase in BoardPhase.entries - BoardPhase.Connected) {
@@ -211,6 +205,16 @@ class NotificationPresenterTest {
         assertEquals("45%", presentation.shortCriticalText)
         assertEquals(45, presentation.batteryProgressPercent)
         assertEquals(true, presentation.canDisconnect)
+    }
+
+    @Test
+    fun `top ride notice leads the status line with its severity`() {
+        val presentation = NotificationPresentation.resolve(
+            phase = BoardPhase.Reconnecting,
+            rideNotice = RideNoticeContent(RideNoticeSeverity.WARNING, "Rider stopped", "Details", postedAt = 0),
+        )
+
+        assertEquals("⚠ Rider stopped · Reconnecting…", presentation.text)
     }
 
     private fun telemetry(

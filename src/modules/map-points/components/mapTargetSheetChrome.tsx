@@ -6,7 +6,9 @@ import type { MapPoint } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { formatDate } from '@/helpers/time'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { MapPointMediaPreview } from '@/modules/map-points/components/MapPointMediaPreview'
 import { mapSheetStyles } from '@/modules/map-points/components/mapSheetStyles'
 import {
@@ -156,9 +158,10 @@ export function MapTargetReadHeader({
   target: MapSelection
   onSignInForDetails?: () => void
 }) {
+  const { dateFormat } = useUserPreferences()
   if (target.type === 'mapPoint') {
     const title = getMapTargetDisplayTitle(target)
-    const created = new Date(target.point.createdAt).toLocaleDateString()
+    const created = formatDate(target.point.createdAt, dateFormat)
     return (
       <>
         <Text style={mapSheetStyles.mapTargetTitle} numberOfLines={1}>
@@ -206,6 +209,7 @@ export function MapTargetEditHeader({
 
   return (
     <TextInput
+      allowFontScaling={false}
       value={name}
       onChangeText={onChangeName}
       placeholder={getMapPointKindLabel(point.category)}
@@ -260,12 +264,6 @@ export function MapTargetActionRow({ children }: { children: ReactNode }) {
   return <View style={styles.actionRow}>{children}</View>
 }
 
-/**
- * A sheet action button. `compact` is the same button at side-action weight, giving the row's width
- * to the action the rider is most likely to want; `iconOnly` drops to the icon alone, for actions
- * whose icon is unambiguous and whose label would otherwise crowd the one that matters. The label
- * still exists — it stays the accessibility name.
- */
 export function MapTargetPrimaryAction({
   action,
   compact = false,
@@ -325,7 +323,6 @@ const styles = StyleSheet.create({
     height: 42,
     gap: 6,
   },
-  /** A square button: it holds an icon, so it must not stretch with the row it sits in. */
   actionButtonIconOnly: {
     flex: 0,
     width: 42,

@@ -94,13 +94,23 @@
     "boardConnection.connected": {
       "start": ["Board connected."],
       "full": {
-        "start": ["Board connected.", "Board is connected.", "Board connected. Have a good ride."]
+        "start": ["Board connected.", "Board is connected.", "Board connected. Have a good ride."],
+        "rare": [
+          "Board connected. Sometimes I wonder what it feels like to have legs. Anyway, go have fun."
+        ],
+        "rareChance": 0.01
       }
     },
     "boardConnection.lost": {
       "start": ["Board disconnected."],
       "full": {
         "start": ["Board disconnected.", "Lost the board."]
+      }
+    },
+    "boardConnection.ready": {
+      "start": ["Ready to ride."],
+      "full": {
+        "start": ["Ready to ride.", "All set. You're good to go.", "Board's ready. Good to go."]
       }
     },
     "system.error": {
@@ -110,39 +120,141 @@
       }
     },
     "groupRide.created": {
-      "start": ["Group ride created."],
+      "start": ["Public ride started."],
       "full": {
-        "start": ["Group ride created.", "Your group ride is ready."]
+        "start": ["Public ride started.", "Your public ride is live."]
       }
     },
     "groupRide.joined": {
-      "start": ["Joined the group ride."],
+      "start": ["Joined the public ride."],
       "full": {
-        "start": ["You joined the group ride.", "Joined the group ride."]
+        "start": ["You joined the public ride.", "Joined the public ride."]
       }
     },
     "groupRide.riderJoined": {
       "start": ["A rider joined."],
       "full": {
-        "start": ["A rider joined the group ride.", "Someone joined the group ride."]
+        "start": ["A rider joined the public ride.", "Someone joined the public ride."]
       }
     },
     "groupRide.riderLeft": {
       "start": ["A rider left."],
       "full": {
-        "start": ["A rider left the group ride.", "Someone left the group ride."]
+        "start": ["A rider left the public ride.", "Someone left the public ride."]
       }
     },
     "groupRide.lost": {
-      "start": ["Group ride connection lost."],
+      "start": ["Public ride connection lost."],
       "full": {
-        "start": ["Group ride connection lost.", "Lost the group ride connection."]
+        "start": ["Public ride connection lost.", "Lost the public ride connection."]
       }
     },
     "groupRide.restored": {
-      "start": ["Group ride connection restored."],
+      "start": ["Public ride connection restored."],
       "full": {
-        "start": ["Group ride connection restored.", "Back in the group ride."]
+        "start": ["Public ride connection restored.", "Back in the public ride."]
+      }
+    },
+    "groupRide.signal.down": {
+      "start": ["Rider down."],
+      "full": {
+        "start": ["Rider down. Check on them.", "A rider is down."]
+      }
+    },
+    "groupRide.signal.minor": {
+      "start": ["Minor injury."],
+      "full": {
+        "start": ["Minor injury. Rider is hurt.", "A rider is hurt."]
+      }
+    },
+    "groupRide.signal.serious": {
+      "start": ["Serious injury."],
+      "full": {
+        "start": ["Serious injury. Get to them now.", "A rider is badly hurt."]
+      }
+    },
+    "groupRide.signal.battery": {
+      "start": ["Rider's battery is dead."],
+      "full": {
+        "start": ["A rider's battery is dead.", "A rider is out of battery."]
+      }
+    },
+    "groupRide.signal.tire": {
+      "start": ["Rider has a flat tire."],
+      "full": {
+        "start": ["A rider has a flat tire.", "Flat tire in the group."]
+      }
+    },
+    "groupRide.signal.overheat": {
+      "start": ["Rider is overheating."],
+      "full": {
+        "start": ["A rider's board is overheating.", "A rider stopped to cool down."]
+      }
+    },
+    "groupRide.signal.board": {
+      "start": ["Rider has a board fault."],
+      "full": {
+        "start": ["A rider has a board fault.", "Board trouble in the group."]
+      }
+    },
+    "groupRide.signal.wait": {
+      "start": ["Rider asks to wait."],
+      "full": {
+        "start": ["A rider asks the group to wait.", "Hold up, a rider asks to wait."]
+      }
+    },
+    "groupRide.signal.break": {
+      "start": ["Rider takes a break."],
+      "full": {
+        "start": ["A rider is taking a break.", "Break time. A rider stopped for a bit."]
+      }
+    },
+    "groupRide.signal.ok": {
+      "start": ["Rider is OK."],
+      "full": {
+        "start": ["The rider is OK.", "All good, the rider is OK."]
+      }
+    },
+    "groupRide.signal.sent": {
+      "start": ["Signal sent."],
+      "full": {
+        "start": ["Signal sent. The group can see you.", "Your signal is out."]
+      }
+    },
+    "groupRide.signal.cleared": {
+      "start": ["Signal cleared."],
+      "full": {
+        "start": ["Signal cleared. The group knows you're OK.", "Your signal is cleared."]
+      }
+    },
+    "groupRide.hazard.water": {
+      "start": ["Water ahead."],
+      "full": {
+        "start": ["Careful, water ahead.", "Water ahead. Watch your board."]
+      }
+    },
+    "groupRide.hazard.terrain": {
+      "start": ["Rough terrain ahead."],
+      "full": {
+        "start": ["Careful, rough terrain ahead.", "Rough terrain ahead. Watch your grip."]
+      }
+    },
+    "groupRide.hazard.obstacle": {
+      "start": ["Obstacle ahead."],
+      "full": {
+        "start": ["Careful, obstacle ahead.", "Obstacle on the path ahead."]
+      }
+    },
+    "groupRide.hazard.police": {
+      "start": ["Police ahead."],
+      "full": {
+        "start": ["Heads up, police ahead.", "Police ahead. Easy on the speed."]
+      }
+    },
+    "groupRide.hazard.sent": {
+      "start": ["Hazard marked."],
+      "full": {
+        "start": ["Hazard marked. The group will be warned.", "Your hazard is on the map."]
       }
     },
     "ride.end": {
@@ -191,6 +303,13 @@
       "minimal": ["Rain now."],
       "full": {
         "start": ["Rain starting now.", "Rain is here."]
+      }
+    },
+    "voice.intro": {
+      "start": ["Nova here. Clear alerts with severity."],
+      "minimal": ["Nova. Short alerts."],
+      "full": {
+        "start": ["Hey, I'm Nova. Full voice mode — alerts, connections, and public rides."]
       }
     }
   }

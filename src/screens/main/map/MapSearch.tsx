@@ -67,6 +67,7 @@ function MapSearchSheet({
         >
           <MagnifyingGlassIcon size={22} color={neutral.textSecondary} weight="bold" />
           <TextInput
+            allowFontScaling={false}
             autoFocus
             selectTextOnFocus
             value={searchQuery}
@@ -147,7 +148,6 @@ function MapSearchSheet({
   )
 }
 
-/** Place search: a button until it is opened, then a sheet over the top of the map. */
 export function MapSearch({
   open,
   top,

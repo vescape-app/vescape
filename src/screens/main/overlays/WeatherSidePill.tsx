@@ -1,17 +1,29 @@
+import { useEffect, useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { Canvas, Circle, Path, Skia, useClock } from '@shopify/react-native-skia'
-import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
+import { Canvas, Circle, Group, Path, Skia, useClock } from '@shopify/react-native-skia'
+import {
+  cancelAnimation,
+  Easing,
+  useDerivedValue,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated'
 import type { WeatherIconSlug } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { temperatureFromC } from '@/helpers/units'
 import { useResolvedColor } from '@/hooks/useTheme'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 
 const PILL_WIDTH = 38
 const PILL_HEIGHT = 64
 const WAVE_LENGTH = 32
 const WAVE_AMPLITUDE = 2
+const WAVE_PERIOD_MS = Math.round((2 / 1.4) * 1000)
 const FULL_WATER_SURFACE_Y = 4
 const EMPTY_WATER_SURFACE_Y = PILL_HEIGHT - 4
 
@@ -63,52 +75,65 @@ function RainWaterFill({ probability }: { probability: number }) {
 
   const waterFillColor = useResolvedColor(theme.alpha(theme.palette.sky.color, 0.12))
   const waterStrokeColor = useResolvedColor(theme.alpha(theme.palette.sky.light, 0.6))
-  const clock = useClock()
+  const shift = useSharedValue(0)
   const fill = Math.min(1, Math.max(0, probability / 100))
   const surfaceY =
     FULL_WATER_SURFACE_Y + (EMPTY_WATER_SURFACE_Y - FULL_WATER_SURFACE_Y) * (1 - fill)
-  const wavePath = useDerivedValue(() => {
-    const path = Skia.PathBuilder.Make()
-    const phase = (clock.value / 1000) * Math.PI * 1.4
 
-    path.moveTo(0, surfaceY + Math.sin(phase) * WAVE_AMPLITUDE)
-    for (let x = 1; x <= PILL_WIDTH; x += 1) {
-      const y = surfaceY + Math.sin((x / WAVE_LENGTH) * Math.PI * 2 + phase) * WAVE_AMPLITUDE
-      path.lineTo(x, y)
+  const { wavePath, waterPath } = useMemo(() => {
+    const span = PILL_WIDTH + WAVE_LENGTH
+    const strokeBuilder = Skia.PathBuilder.Make()
+    strokeBuilder.moveTo(0, surfaceY)
+    for (let x = 1; x <= span; x += 1) {
+      const y = surfaceY + Math.sin((x / WAVE_LENGTH) * Math.PI * 2) * WAVE_AMPLITUDE
+      strokeBuilder.lineTo(x, y)
     }
-    return path.build()
-  })
-  const waterPath = useDerivedValue(() => {
-    const path = Skia.PathBuilder.Make().addPath(wavePath.value)
-    path.lineTo(PILL_WIDTH, PILL_HEIGHT)
-    path.lineTo(0, PILL_HEIGHT)
-    path.close()
-    return path.build()
-  })
+    const builtWave = strokeBuilder.build()
+    const fillBuilder = Skia.PathBuilder.Make().addPath(builtWave)
+    fillBuilder.lineTo(span, PILL_HEIGHT)
+    fillBuilder.lineTo(0, PILL_HEIGHT)
+    fillBuilder.close()
+    return { wavePath: builtWave, waterPath: fillBuilder.build() }
+  }, [surfaceY])
+
+  useEffect(() => {
+    shift.value = 0
+    shift.value = withRepeat(
+      withTiming(-WAVE_LENGTH, { duration: WAVE_PERIOD_MS, easing: Easing.linear }),
+      -1,
+      false,
+    )
+    return () => cancelAnimation(shift)
+  }, [shift])
+
+  const waveTransform = useDerivedValue(() => [{ translateX: shift.value }])
 
   return (
     <Canvas pointerEvents="none" style={styles.weatherCanvas}>
-      <Path path={waterPath} color={waterFillColor} />
-      <Path path={wavePath} color={waterStrokeColor} style="stroke" strokeWidth={1.2} />
+      <Group transform={waveTransform}>
+        <Path path={waterPath} color={waterFillColor} />
+        <Path path={wavePath} color={waterStrokeColor} style="stroke" strokeWidth={1.2} />
+      </Group>
     </Canvas>
   )
 }
 
-/** Compact weather control aligned opposite the map selectors on the home overlay. */
 export function WeatherSidePill({
   icon,
-  temperature,
+  temperatureC,
   precipProbability,
   onPress,
 }: {
   icon: WeatherIconSlug
-  temperature: number
+  temperatureC: number
   precipProbability: number | null
   onPress?: () => void
 }) {
+  const { temperatureUnit } = useUserPreferences()
+  const displayTemp = Math.round(temperatureFromC(temperatureC, temperatureUnit))
   return (
     <Pressable
-      accessibilityLabel={`Weather, ${temperature} degrees`}
+      accessibilityLabel={`Weather, ${displayTemp} degrees`}
       onPress={onPress}
       style={styles.pill}
     >
@@ -118,7 +143,7 @@ export function WeatherSidePill({
       {icon === 'cloud-snow' ? <Snowfall /> : null}
       <View pointerEvents="none" style={styles.content}>
         <WeatherIcon icon={icon} size={18} color={theme.control.textMuted} weight="duotone" />
-        <Text style={styles.temperature}>{temperature}°</Text>
+        <Text style={styles.temperature}>{displayTemp}°</Text>
         {precipProbability != null && precipProbability > 0 ? (
           <View style={styles.precipitation}>
             <Text style={styles.precipitationText}>{precipProbability}%</Text>

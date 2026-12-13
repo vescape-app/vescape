@@ -1,17 +1,18 @@
 package app.vescape.wear
 
 import expo.modules.vescapecore.watch.GroupRideFrameCodec
+import expo.modules.vescapecore.watch.RideNoticeFrameCodec
+import expo.modules.vescapecore.watch.RideNoticeFrameItem
 import expo.modules.vescapecore.watch.WatchRouteStatus
 import expo.modules.vescapecore.watch.WatchRouteStatusCodec
+import androidx.annotation.MainThread
 
 /**
- * Wrist projection of the phone's channels. Transport and replay submit the same wire payloads;
- * arrival time belongs to the adapter, while expiry is evaluated against the application clock.
- * No radio, UI scheduling, commands or diagnostics live here.
- *
  * @parity /modules/vescape-core/ios/watch/WatchMirrorIntake.swift
  */
-internal class WatchMirrorIntake {
+internal class WatchMirrorIntake(
+    private val wallClockMs: () -> Long = System::currentTimeMillis,
+) {
     var mirror = MirrorStateReducer.reduce(null, null, 0)
         private set
     var route: WatchRoute? = null
@@ -28,16 +29,15 @@ internal class WatchMirrorIntake {
         private set
     var lastFrameAtMs: Long? = null
         private set
+    private val rideNotices = WatchRideNotices()
+    val rideNoticeCard: RideNoticeFrameItem? get() = rideNotices.card
     private var latestFrame: WatchFrame? = null
-    /** Newest last, at most [MIRROR_CADENCE_WINDOW_GAPS] long. */
     private val recentGapsMs = ArrayDeque<Long>()
     private var lastGroupRideAtMs: Long? = null
 
     fun acceptTelemetry(bytes: ByteArray, receivedAtMs: Long, appliedAtMs: Long): Boolean {
         val frame = WatchFrameDecoder.decode(bytes) ?: return false
         val gapMs = lastFrameAtMs?.let { (receivedAtMs - it).coerceAtLeast(0) }
-        // A gap past the longest window was an outage, not a cadence: kept, it would hold the window
-        // at its cap for the frames after the reconnect.
         if (gapMs != null && gapMs <= MIRROR_DISCONNECTED_MAX_TIMEOUT_MS) {
             recentGapsMs.addLast(gapMs)
             if (recentGapsMs.size > MIRROR_CADENCE_WINDOW_GAPS) recentGapsMs.removeFirst()
@@ -58,25 +58,40 @@ internal class WatchMirrorIntake {
         if (bytes == null) routeStatus = null else WatchRouteStatusCodec.decode(bytes)?.let { routeStatus = it }
     }
 
-    /** Null is deletion. Invalid cold payloads replace old values, unlike dropped hot messages. */
     fun acceptRoute(bytes: ByteArray?) { route = bytes?.let(WatchRouteDecoder::decode) }
     fun acceptSettings(payload: Map<String, Any?>?) { settings = WatchSettings.decode(payload.orEmpty()) }
     fun acceptWeather(payload: Map<String, Any?>?) { weather = decodeWatchWeather(payload) }
     fun acceptBoard(payload: Map<String, Any?>?) { board = decodeBoardLightsPayload(payload) }
 
-    /** A complete cold snapshot on startup/reconnect also clears channels absent from the phone. */
+    fun acceptRideNotices(bytes: ByteArray?): Boolean {
+        if (bytes == null) {
+            rideNotices.clear()
+            return false
+        }
+        val frame = RideNoticeFrameCodec.decode(bytes) ?: return false
+        return rideNotices.accept(frame, wallClockMs())
+    }
+
+    fun hideRideNotice(id: Int, rev: Int) = rideNotices.hide(id, rev)
+
     fun restoreColdState(
-        route: ByteArray?, settings: Map<String, Any?>?, weather: Map<String, Any?>?, board: Map<String, Any?>?,
-    ) {
+        route: ByteArray?,
+        settings: Map<String, Any?>?,
+        weather: Map<String, Any?>?,
+        board: Map<String, Any?>?,
+        rideNotices: ByteArray?,
+    ): Boolean {
         acceptRoute(route)
         acceptSettings(settings)
         acceptWeather(weather)
         acceptBoard(board)
+        return rideNotices?.let(::acceptRideNotices) ?: false
     }
 
     fun refresh(nowMs: Long) {
         mirror = MirrorStateReducer.reduce(latestFrame, lastFrameAtMs, nowMs, mirrorDisconnectedTimeoutMs(recentGapsMs.maxOrNull()))
         if (mirror.status == MirrorStatus.DISCONNECTED) routeStatus = null
+        rideNotices.prune(wallClockMs())
         lastGroupRideAtMs?.let {
             if (nowMs - it > GROUP_RIDE_TIMEOUT_MS) {
                 groupRide = null
@@ -86,7 +101,7 @@ internal class WatchMirrorIntake {
     }
 }
 
-/** Main-thread publication adapter. Existing views subscribe to individual channels, not a giant snapshot. */
+@MainThread
 internal object MirrorIntakeState {
     private val intake = WatchMirrorIntake()
 
@@ -99,6 +114,13 @@ internal object MirrorIntakeState {
         WeatherState.accept(intake.weather)
         BoardState.accept(intake.board)
         GroupRideState.group.value = intake.groupRide
+        RideNoticeState.card.value = intake.rideNoticeCard
+    }
+
+    fun acceptRideNotices(change: WatchMirrorIntake.() -> Boolean) {
+        var fresh = false
+        apply { fresh = change() }
+        if (fresh) RideNoticeState.buzz()
     }
 
     fun acceptTelemetry(bytes: ByteArray, receivedAtMs: Long, appliedAtMs: Long) = apply {

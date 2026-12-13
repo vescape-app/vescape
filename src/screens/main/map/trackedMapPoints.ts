@@ -2,12 +2,13 @@ import { CrosshairSimpleIcon, type Icon } from 'phosphor-react-native'
 import { createElement } from 'react'
 import { View } from 'react-native'
 import type { MapPoint } from 'vescape-core'
+import { DEFAULT_RAIL_COLOR_ID } from '@/modules/board/lib/railColor'
 
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
 import type { RosterRider } from '@/modules/group-ride/lib/roster'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { accentColors, type ResolvedAccentColors } from '@/constants/theme'
-import { rosterRiderColor } from '@/modules/group-ride/lib/riderColor'
+import { riderMapColor } from '@/modules/group-ride/lib/riderColor'
 import {
   getMapPointKindIcon,
   getPlaceCategoryIcon,
@@ -24,8 +25,6 @@ import {
   type TrackedMapPoint,
 } from '@/screens/main/map/offscreenMapIndicators'
 
-// Filled dot matching the rider's map marker, so the edge indicator reads as that rider.
-// Module scope keeps the reference stable for the indicator identity check.
 const RiderDotIcon: Icon = ({ color }) =>
   createElement(View, { style: { width: 16, height: 16, borderRadius: 8, backgroundColor: color } })
 
@@ -35,7 +34,7 @@ export function buildGpsTrackedPoint(
   accents?: ResolvedAccentColors,
 ): TrackedMapPoint[] {
   if (!coordinate) return []
-  const color = riderColor ?? accents?.purple.color ?? GPS_POINT_COLOR
+  const color = riderColor ?? accents?.[DEFAULT_RAIL_COLOR_ID].color ?? GPS_POINT_COLOR
   return [
     {
       id: 'gps',
@@ -116,15 +115,14 @@ export function buildActiveNavigationPoint({
   )
 }
 
-/** Peers themselves, index-aligned with the roster so pin and edge indicator share one tint. */
 export function buildRiderPoints(
   riders: RosterRider[],
   accents?: ResolvedAccentColors,
 ): TrackedMapPoint[] {
-  return riders.flatMap((rider, index) => {
+  return riders.flatMap((rider) => {
     const presence = rider.presence
     if (!presence) return []
-    const color = rosterRiderColor(rider, index, accents)
+    const color = riderMapColor(rider, accents)
     return [
       {
         id: `rider-${rider.id}`,
@@ -138,15 +136,14 @@ export function buildRiderPoints(
   })
 }
 
-/** Peers' shared targets, same index-aligned tint as their rider pin. */
 export function buildRiderTargetPoints(
   riders: RosterRider[],
   accents?: ResolvedAccentColors,
 ): TrackedMapPoint[] {
-  return riders.flatMap((rider, index) => {
+  return riders.flatMap((rider) => {
     const target = rider.presence?.target
     if (!target) return []
-    const color = rosterRiderColor(rider, index, accents)
+    const color = riderMapColor(rider, accents)
     return [
       {
         id: `rider-target-${rider.id}`,

@@ -3,51 +3,28 @@
 import Foundation
 import PackageDescription
 
-// `ios/` is the durable Swift source tree and CocoaPods compiles all of it into the app. This
-// package exists so `bun run test:ios` can run the unit tests without an app build, so it compiles
-// the same tree minus the files that need the Expo runtime.
-//
-// Sources are globbed, never listed. A hand-maintained allowlist silently drops whatever nobody
-// remembers to add, which is how the GRDB migration tests ended up in no target at all. Globbing
-// inverts the default: a new file under `ios/` is compiled, and one that cannot build here fails
-// the run instead of disappearing from it.
-//
-// One catch: SwiftPM memoizes the evaluated manifest keyed on this file's *contents*, so a new
-// source file alone would keep serving the old list. `scripts/test-ios.ts` drops that memo when the
-// `ios/` file list moves — do not add files to the package by hand-editing lists here instead.
+let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 
-let iosRoot = URL(fileURLWithPath: #filePath)
-  .deletingLastPathComponent()
-  .appendingPathComponent("ios")
-
-/// Imports `ExpoModulesCore`, which only exists inside the CocoaPods app build, plus whatever
-/// depends on those files. Everything else in the tree is compiled and testable here.
 let expoOwnedSources: Set<String> = [
   "VescapeCoreModule.swift",
-  // `ExpoAppDelegateSubscriber`, the launch hook for CoreBluetooth state restoration.
   "connection/VescapeLaunchSubscriber.swift",
-  // `NativeArrayBuffer` for the columnar Ride History payload.
   "telemetry/TelemetryRangePayload.swift",
 ]
 
-/// Test-only helpers that are not themselves `XCTestCase` files, so the `*Tests.swift` rule misses
-/// them. They use `@testable import VescapeCore` and belong in the test target.
 let testSupportSources: Set<String> = [
   "replay/ConfigReplayHarness.swift",
   "accessory/AccessoryFixtures.swift",
+  "integration/CoreIntegrationHarness.swift",
+  "protocol/HubBoardLink.swift",
 ]
 
-/// CocoaPods consumes these symlinks. SwiftPM's SharedResourcesPlugin bundles their contents:
-/// the legacy SwiftPM build system otherwise copies dangling relative symlinks into the bundle.
 let bundledResources: Set<String> = [
-  "cell-presets.json", "alert-preset-definitions.json"
+  "cell-presets.json", "alert-preset-definitions.json", "refloat-field-overlay.json"
 ]
 
 struct SourceTree {
   var library: [String] = []
   var tests: [String] = []
-  /// Everything the target must be told to ignore: other targets' Swift files, the podspec, and the
-  /// `shared/` symlinks that are not SPM resources.
   var ignored: [String] = []
 }
 
@@ -63,8 +40,6 @@ func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
     let relativePath = prefix + entry.lastPathComponent
     let values = try? entry.resourceValues(forKeys: Set(keys))
 
-    // Never follow a symlink: `fixtures` points at a whole shared directory, and resolving it would
-    // pull the repo's fixture tree into the package.
     if values?.isSymbolicLink == true {
       if !bundledResources.contains(relativePath) { tree.ignored.append(relativePath) }
       continue
@@ -89,47 +64,89 @@ func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
 }
 
 var tree = SourceTree()
-scan(iosRoot, prefix: "", into: &tree)
+scan(packageRoot.appendingPathComponent("ios"), prefix: "", into: &tree)
+var core = SourceTree()
+scan(packageRoot.appendingPathComponent("core/swift"), prefix: "", into: &core)
+
+let firmwareProtocolOnly = ProcessInfo.processInfo.environment["VESCAPE_FW_PROTOCOL_CASES"] != nil
+let firmwareProtocolSources = tree.library.filter {
+  ($0.hasPrefix("config/Refloat") && $0 != "config/RefloatConfigDecoder.swift") || $0.hasPrefix("config/Mcconf")
+}
+let librarySources = firmwareProtocolOnly ? firmwareProtocolSources : tree.library
+let testSources = firmwareProtocolOnly
+  ? tree.tests.filter { $0 == "protocol/FirmwareProtocolTests.swift" || $0 == "protocol/HubBoardLink.swift" }
+  : tree.tests
+let nonBundledFiles = tree.ignored + bundledResources.sorted()
 
 let grdb = Target.Dependency.product(name: "GRDB", package: "GRDB.swift")
+let libraryDependencies: [Target.Dependency] = firmwareProtocolOnly
+  ? [.product(name: "GRDB", package: "GRDB.swift", condition: .when(platforms: [.iOS]))]
+  : [grdb]
+let persistenceHost = Target.executableTarget(
+  name: "RecordingPersistenceHost",
+  dependencies: ["VescapeCore", grdb],
+  path: "persistence-macos",
+  exclude: bundledResources.sorted(),
+  plugins: ["SharedResourcesPlugin"]
+)
+
+let libraryProducts: [Product] = [
+  .library(name: "VescapeCore", targets: ["VescapeCore"]),
+  .library(name: "VescapeNative", targets: ["VescapeNative"]),
+]
+let products: [Product] = firmwareProtocolOnly
+  ? libraryProducts
+  : libraryProducts + [.executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"])]
+let firmwareProtocolExcludedLibrary: [String] = tree.library.filter { !firmwareProtocolSources.contains($0) }
+let libraryExclude: [String] = firmwareProtocolOnly
+  ? nonBundledFiles + tree.tests + firmwareProtocolExcludedLibrary
+  : nonBundledFiles + tree.tests
+let firmwareProtocolExcludedTests: [String] = tree.tests.filter { !testSources.contains($0) }
+let testExclude: [String] = firmwareProtocolOnly
+  ? nonBundledFiles + tree.library + firmwareProtocolExcludedTests
+  : []
+let testDependencies: [Target.Dependency] = firmwareProtocolOnly
+  ? ["VescapeNative", "VescapeCore"]
+  : ["VescapeNative", "VescapeCore", grdb]
+let packageTargets: [Target] = [
+  .target(
+    name: "VescapeCore",
+    path: "core/swift",
+    exclude: core.ignored + core.tests,
+    sources: core.library
+  ),
+  .testTarget(
+    name: "VescapeCoreTests",
+    dependencies: ["VescapeCore"],
+    path: "core/swift",
+    exclude: core.ignored + core.library,
+    sources: core.tests
+  ),
+  .target(
+    name: "VescapeNative",
+    dependencies: ["VescapeCore"] + libraryDependencies,
+    path: "ios",
+    exclude: libraryExclude,
+    sources: librarySources,
+    plugins: ["SharedResourcesPlugin"]
+  ),
+  .testTarget(
+    name: "VescapeNativeTests",
+    dependencies: testDependencies,
+    path: "ios",
+    exclude: testExclude,
+    sources: testSources
+  ),
+  .plugin(name: "SharedResourcesPlugin", capability: .buildTool()),
+]
+let targets: [Target] = firmwareProtocolOnly ? packageTargets : packageTargets + [persistenceHost]
 
 let package = Package(
   name: "VescapeCore",
-  // iOS only, matching `VescapeCore.podspec`: the tree uses UIKit, ActivityKit and CoreBluetooth.
-  platforms: [.iOS(.v17), .macOS(.v13)],
-  products: [
-    .library(name: "VescapeCore", targets: ["VescapeCore"]),
-    .executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"])
-  ],
+  platforms: [.iOS(.v17), .macOS(.v13), .watchOS(.v10)],
+  products: products,
   dependencies: [
-    // The app ships 6.24.1 (`VescapeCore.podspec`) because that is the last GRDB published to
-    // CocoaPods trunk. Tests cannot use it: no 6.x before 6.29.3 imports Darwin for `strcmp`, so
-    // GRDB itself fails to compile under SPM on current Xcode. Same major line, so the migrator
-    // semantics under test are the ones that ship.
     .package(url: "https://github.com/groue/GRDB.swift.git", .upToNextMajor(from: "6.29.3"))
   ],
-  targets: [
-    .target(
-      name: "VescapeCore",
-      dependencies: [grdb],
-      path: "ios",
-      exclude: tree.ignored + tree.tests + bundledResources.sorted(),
-      sources: tree.library,
-      plugins: ["SharedResourcesPlugin"]
-    ),
-    .testTarget(
-      name: "VescapeCoreTests",
-      dependencies: ["VescapeCore", grdb],
-      path: "ios",
-      sources: tree.tests
-    ),
-    .executableTarget(
-      name: "RecordingPersistenceHost",
-      dependencies: [grdb],
-      path: "persistence-macos",
-      exclude: bundledResources.sorted(),
-      plugins: ["SharedResourcesPlugin"]
-    ),
-    .plugin(name: "SharedResourcesPlugin", capability: .buildTool()),
-  ]
+  targets: targets
 )

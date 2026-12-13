@@ -1,5 +1,6 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class ConfigRWControllerLinkIntegrityTests: XCTestCase {
   private var stoppedPolling = false
@@ -98,7 +99,9 @@ final class ConfigRWControllerLinkIntegrityTests: XCTestCase {
         self.loadedProfile = true
         return profileVersion.map { ["boardId": "board-1", "refloatBaseVersion": $0, "fields": ["kp": 20]] }
       },
-      onBoardConfigValues: { _, _ in }
+      onBoardConfigValues: { _, _ in },
+      demoteWriteBase: {},
+      rideState: { BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)) }
     )
   }
 }

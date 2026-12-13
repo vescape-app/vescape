@@ -16,10 +16,19 @@ def safeExtGet(prop, fallback) {
   rootProject.ext.has(prop) ? rootProject.ext.get(prop) : fallback
 }
 
+def coreIntegrationCases = providers.environmentVariable("VESCAPE_CORE_INTEGRATION_CASES").orElse("")
+def coreIntegrationEnabled = !coreIntegrationCases.get().isBlank()
+
 android {
   compileSdkVersion safeExtGet("compileSdkVersion", 35)
 
   namespace "expo.modules.vescapecore"
+
+  lint {
+    checkOnly "WrongThread"
+    abortOnError true
+    checkDependencies false
+  }
 
   defaultConfig {
     minSdkVersion safeExtGet("minSdkVersion", 26)
@@ -30,7 +39,7 @@ android {
   sourceSets.test.resources.srcDir "../shared"
   sourceSets.main.resources {
     srcDirs "../shared", "../../../shared/data"
-    include "alert-preset-definitions.json", "cell-presets.json"
+    include "alert-preset-definitions.json", "cell-presets.json", "refloat-field-overlay.json"
   }
 
   buildTypes {
@@ -47,6 +56,10 @@ android {
   kotlinOptions {
     jvmTarget = "17"
   }
+
+  testOptions {
+    unitTests.includeAndroidResources = coreIntegrationEnabled
+  }
 }
 
 repositories {
@@ -54,12 +67,15 @@ repositories {
   google()
 }
 
-// Room writes one schema JSON per version; migration tests start from these committed files.
+configurations {
+  sqliteHostNatives { transitive = false }
+  robolectricSdk { transitive = false }
+}
+
 ksp {
   arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-// expo-splash-screen ships prebuilt in its own local Maven repo.
 def expoSplashScreenDir = new File(
   providers.exec {
     workingDir(rootDir)
@@ -74,9 +90,8 @@ repositories {
 
 dependencies {
   implementation project(':expo-modules-core')
-  // The app ships expo-splash-screen; LaunchSplash only calls into it, so compile against the
-  // prebuilt artifact at the app's installed version.
   compileOnly "host.exp.exponent:expo.modules.splashscreen:${expoSplashScreenVersion}"
+  api project(':vescape-core-jvm')
   implementation "com.squareup.okhttp3:okhttp:4.12.0"
   implementation "com.google.android.gms:play-services-wearable:18.2.0"
   implementation "androidx.wear:wear-remote-interactions:1.1.0"
@@ -89,7 +104,44 @@ dependencies {
   testImplementation "org.mockito:mockito-core:5.19.0"
   testImplementation "org.json:json:20231013"
   testImplementation "androidx.room:room-testing:2.8.4"
+  testImplementation "org.robolectric:robolectric:4.16.1"
+  sqliteHostNatives "androidx.sqlite:sqlite-bundled-jvm:2.6.2"
+  robolectricSdk "org.robolectric:android-all-instrumented:15-robolectric-13954326-i7"
   androidTestImplementation "androidx.test:core:1.6.1"
   androidTestImplementation "androidx.test.ext:junit:1.2.1"
   androidTestImplementation "androidx.test:runner:1.6.2"
+}
+
+def hostOs = System.getProperty("os.name").toLowerCase().contains("mac") ? "osx" : "linux"
+def hostArch = System.getProperty("os.arch") in ["aarch64", "arm64"] ? "arm64" : "x64"
+def sqliteHostLibrary = hostOs == "osx" ? "libsqliteJni.dylib" : "libsqliteJni.so"
+def sqliteHostNativesDir = layout.buildDirectory.dir("sqlite-host-natives")
+def syncSqliteHostNatives = tasks.register("syncSqliteHostNatives", Sync) {
+  from({ configurations.sqliteHostNatives.collect { zipTree(it) } }) {
+    include "natives/${hostOs}_${hostArch}/${sqliteHostLibrary}"
+    eachFile { path = name }
+    includeEmptyDirs = false
+  }
+  into sqliteHostNativesDir
+}
+
+def robolectricSdkDir = layout.buildDirectory.dir("robolectric-sdk")
+def syncRobolectricSdk = tasks.register("syncRobolectricSdk", Sync) {
+  from({ configurations.robolectricSdk })
+  into robolectricSdkDir
+}
+
+tasks.withType(Test).configureEach {
+  inputs.property("firmwareProtocolCases", providers.environmentVariable("VESCAPE_FW_PROTOCOL_CASES").orElse(""))
+  inputs.property("coreIntegrationCases", coreIntegrationCases)
+  if (coreIntegrationEnabled) {
+    dependsOn syncSqliteHostNatives, syncRobolectricSdk
+    mustRunAfter ":vescape-core-jvm:test"
+    systemProperty "androidx.sqlite.driver.bundled.path", sqliteHostNativesDir.get().asFile.absolutePath
+    systemProperty "androidx.sqlite.driver.bundled.name", sqliteHostLibrary
+    systemProperty "robolectric.offline", "true"
+    systemProperty "robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath
+  } else {
+    exclude "**/integration/**"
+  }
 }

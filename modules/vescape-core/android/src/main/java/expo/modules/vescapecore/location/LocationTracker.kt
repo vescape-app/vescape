@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.location
 
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import app.vescape.core.location.LocationSnapshot
 
 import android.content.Context
 import android.location.Location
@@ -28,29 +28,37 @@ internal class LocationTracker(
     private var lastGpsPersistedAt = 0L
 
     /**
-     * Where the rider is, for callers that need a position rather than a *good* position —
-     * Navigation being the one that matters. Freshness beats accuracy here: a weak indoor fix from
-     * a second ago is the right place to start a path from, while the last precise fix can be
-     * yesterday's and kilometres away. Precise only stands in when nothing newer exists at all.
-     *
      * @parity /modules/vescape-core/ios/location/LocationTracker.swift `riderPosition`
      */
     val riderPosition: LocationSnapshot?
         get() = latestLocation ?: latestPreciseLocation
 
     /**
-     * Ingest one platform fix and return the [LocationSnapshot] it produced, so a caller acts on the
-     * fix it handed in rather than re-reading mutable tracker state.
-     *
      * @parity /modules/vescape-core/ios/location/LocationTracker.swift `onLocationUpdated`
      */
     fun onLocationUpdated(location: Location): LocationSnapshot {
+        val snapshot = track(location)
+        // @parity /modules/vescape-core/ios/location/LocationTracker.swift `onLocationUpdated`
+        NavigationController.get(applicationContext)
+            .onFix(snapshot.latitude, snapshot.longitude, snapshot.speedMps)
+        if (snapshot.precise) persistLastGpsLocation(snapshot)
+        emitEvent("onLocation", snapshot.toMap())
+        if (snapshot.precise) recordingCoordinator.recordLocation(snapshot)
+        return snapshot
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `prefill`
+     */
+    fun prefill(location: Location) {
+        track(location)
+    }
+
+    private fun track(location: Location): LocationSnapshot {
         val accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble() else null
         val speedMps = if (location.hasSpeed()) location.speed.toDouble() else null
         val bearingDeg = if (location.hasBearing()) location.bearing.toDouble() else null
         val precise = isPreciseGpsFix(location.provider, accuracyM)
-        // Approximate fixes never feed the course: they are metres of noise apart and would spin a
-        // derived bearing, and they are not what the map's GPS heading mode follows either.
         val course = if (precise) {
             courseDeriver.derive(
                 latitude = location.latitude,
@@ -75,22 +83,11 @@ internal class LocationTracker(
             courseSourceTimestamp = course?.sourceTimestamp,
         )
         latestLocation = snapshot
-        // Every fix moves Route Progress, approximate ones included: the same rule as
-        // [riderPosition], where freshness beats accuracy. The bearing comes off the path rather
-        // than off the fix, so a noisy position cannot spin it.
-        // @parity /modules/vescape-core/ios/location/LocationTracker.swift `onLocationUpdated`
-        NavigationController.get(applicationContext)
-            .onFix(snapshot.latitude, snapshot.longitude, snapshot.speedMps)
-        if (!snapshot.precise) {
-            emitEvent("onLocation", snapshot.toMap())
-            return snapshot
+        if (snapshot.precise) {
+            latestPreciseLocation = snapshot
+            recentLocations.addLast(snapshot.toMap())
+            pruneRecentLocations(snapshot.timestamp)
         }
-        latestPreciseLocation = snapshot
-        persistLastGpsLocation(snapshot)
-        recentLocations.addLast(snapshot.toMap())
-        pruneRecentLocations(snapshot.timestamp)
-        emitEvent("onLocation", snapshot.toMap())
-        recordingCoordinator.recordLocation(snapshot)
         return snapshot
     }
 
@@ -106,10 +103,9 @@ internal class LocationTracker(
     }
 
     /**
-     * Clear fixes and course when entering or leaving replay, retaining the persistence throttle.
-     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `clearReplayLocations`
+     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `resetTrail`
      */
-    fun clearReplayLocations() {
+    fun resetTrail() {
         latestLocation = null
         latestPreciseLocation = null
         courseDeriver.reset()

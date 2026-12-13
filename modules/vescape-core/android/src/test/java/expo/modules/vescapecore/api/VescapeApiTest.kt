@@ -15,13 +15,9 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 
 /**
- * Credential attachment, the 401 policy and the retry rule — the parts every feature client
- * inherits without restating.
- *
  * @parity /modules/vescape-core/ios/api/VescapeApiTests.swift
  */
 class VescapeApiTest {
-  /** Answers each call with the next scripted step, repeating the last one once they run out. */
   private class FakeTransport(vararg steps: () -> ApiResponse) : ApiTransport {
     private val steps = steps.toMutableList()
     val requests = mutableListOf<ApiRequest>()
@@ -67,6 +63,14 @@ class VescapeApiTest {
   ) = runBlocking { request(method, path, query, body, auth) { it } }
 
   @Test
+  fun `empty 204 is successful but redirects never count as an upload`() = runBlocking {
+    val success = api(FakeTransport(status(204))).request(HttpMethod.PUT, "/api/rider-stats/2026-01") { }
+    assertTrue(success is ApiResult.Ok)
+    val redirect = api(FakeTransport(status(302))).request(HttpMethod.PUT, "/api/rider-stats/2026-01") { }
+    assertTrue(redirect is ApiResult.Invalid)
+  }
+
+  @Test
   fun `attaches the credential and the app version to an authenticated call`() {
     val transport = FakeTransport(ok())
     api(transport).text(query = mapOf("radiusMeters" to "5000"))
@@ -103,7 +107,6 @@ class VescapeApiTest {
     assertEquals("https://api.vescape.app/map-points", transport.requests.single().url)
   }
 
-  /** A credential minted against another origin belongs to another environment. */
   @Test
   fun `ignores a credential stored for a different origin`() {
     val transport = FakeTransport(ok())
@@ -123,7 +126,6 @@ class VescapeApiTest {
     assertEquals(1, transport.requests.size)
   }
 
-  /** An anonymous read cannot say anything about a credential it never sent. */
   @Test
   fun `keeps the stored credential when an anonymous call answers 401`() {
     val transport = FakeTransport(status(401))

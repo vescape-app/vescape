@@ -94,3 +94,58 @@ describe('orthographic board outline', () => {
     }
   })
 })
+
+test('tread generators touch both ellipses and bound the outward far arc', () => {
+  for (const yaw of [-89.99, -63, -10, 0, 10, 63, 89.99]) {
+    for (const roll of [-87, -30, 0, 30, 87]) {
+      const pose = boardAttitudePose(roll, 24, 24, 24, yaw)
+      const dx = pose.farTire[2] - pose.nearTire[2]
+      const dy = pose.farTire[5] - pose.nearTire[5]
+      for (const x of [-78, 78]) {
+        samePoint(project(pose.farTireArc, x, 0), project(pose.tread, x, 43))
+        for (const [matrix, width] of [
+          [pose.nearTire, -43],
+          [pose.farTire, 43],
+        ] as const) {
+          const [px, py] = project(pose.tread, x, width)
+          const u = (px - matrix[2]) / matrix[0]
+          const v = (py - matrix[5]) / matrix[4]
+          expect(Math.hypot(u, v)).toBeCloseTo(78, 8)
+          expect(u * dx * matrix[4] + v * dy * matrix[0]).toBeCloseTo(0, 7)
+        }
+      }
+      expect(-pose.farTireArc[1] * dx - pose.farTireArc[4] * dy).toBeGreaterThanOrEqual(0)
+    }
+  }
+})
+
+test('end-on tread converges to the rolled tire corners for either yaw sign', () => {
+  for (const sign of [-1, 1]) {
+    for (const roll of [-90, -40, 0, 40, 90]) {
+      const end = endOnTirePose(roll, sign * 90).matrix
+      for (const yaw of [sign * 89.9999999, sign * 90]) {
+        const pose = boardAttitudePose(roll, 24, 24, 24, yaw)
+        for (const x of [-78, 78]) {
+          for (const w of [-43, 43]) {
+            samePoint(project(pose.tread, x, w), project(end, w, sign * x))
+          }
+        }
+      }
+    }
+  }
+})
+
+test('reversing yaw or roll mirrors the same tread silhouette', () => {
+  const tread = (roll: number, yaw: number) => boardAttitudePose(roll, 24, 24, 24, yaw).tread
+  for (const yaw of [1, 45, 89.999, 90]) {
+    for (const roll of [1, 45, 89.999]) {
+      for (const x of [-78, 78]) {
+        for (const width of [-43, 43]) {
+          const [px, py] = project(tread(roll, yaw), x, width)
+          samePoint(project(tread(roll, -yaw), -x, width), [-px, py])
+          samePoint(project(tread(-roll, yaw), -x, width), [px, -py])
+        }
+      }
+    }
+  }
+})

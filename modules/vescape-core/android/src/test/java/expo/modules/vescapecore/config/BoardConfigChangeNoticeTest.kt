@@ -34,8 +34,6 @@ class BoardConfigChangeNoticeTest {
 
     val merged = BoardConfigChangeNotice.mergeDiffs(previous, incoming)
 
-    // The Refloat diff survives, the twice-diffed field keeps its slot with the newer values, and the
-    // new field lands last.
     assertEquals(listOf("fault_adc1", "l_temp_fet_start", "l_current_max"), merged.map { it.fieldId })
     assertEquals(75.0, merged[1].oldValue)
     assertEquals(80.0, merged[1].newValue)
@@ -49,5 +47,79 @@ class BoardConfigChangeNoticeTest {
       schema = null,
     )
     assertEquals(listOf("edit"), diffs.map { it.fieldId })
+  }
+
+  @Test
+  fun diffSkipsIgnoredAndVolatileMotorFields() {
+    val old = mapOf<String, Any>(
+      "foc_offsets_current[0]" to 2010.43,
+      "foc_offsets_current[1]" to 2031.32,
+      "foc_offsets_current[2]" to 2040.56,
+      "foc_offsets_voltage[0]" to -0.0062,
+      "foc_offsets_voltage[1]" to 0.001,
+      "foc_offsets_voltage[2]" to 0.0025,
+      "foc_offsets_voltage_undriven[0]" to 0.001,
+      "foc_offsets_voltage_undriven[1]" to 0.002,
+      "foc_offsets_voltage_undriven[2]" to 0.003,
+      "foc_offsets_cal_on_boot" to 1.0,
+      "l_current_max" to 160.0,
+      "l_temp_fet_start" to 70.0,
+    )
+    val new = mapOf<String, Any>(
+      "foc_offsets_current[0]" to 2010.67,
+      "foc_offsets_current[1]" to 2031.66,
+      "foc_offsets_current[2]" to 2040.22,
+      "foc_offsets_voltage[0]" to -0.0061,
+      "foc_offsets_voltage[1]" to 0.002,
+      "foc_offsets_voltage[2]" to 0.0024,
+      "foc_offsets_voltage_undriven[0]" to 0.004,
+      "foc_offsets_voltage_undriven[1]" to 0.005,
+      "foc_offsets_voltage_undriven[2]" to 0.006,
+      "foc_offsets_cal_on_boot" to 0.0,
+      "l_current_max" to 150.0,
+      "l_temp_fet_start" to 75.0,
+    )
+    val diffs = BoardConfigChangeNotice.diff(
+      old = old,
+      new = new,
+      schema = null,
+      ignoredFields = BoardConfigChangeNotice.VOLATILE_MOTOR_FIELDS + "l_current_max",
+    )
+    assertEquals(listOf("foc_offsets_cal_on_boot", "l_temp_fet_start"), diffs.map { it.fieldId })
+  }
+
+  @Test
+  fun decodeIgnoredFieldsFiltersEmptyAndNonStringEntries() {
+    var invalidCount = 0
+    assertEquals(
+      listOf("l_current_max", "kp"),
+      BoardConfigChangeNotice.decodeIgnoredFields("""["l_current_max", "", 42, "kp", "l_current_max"]""") { invalidCount++ },
+    )
+    assertEquals(0, invalidCount)
+    assertEquals(emptyList<String>(), BoardConfigChangeNotice.decodeIgnoredFields(null) { invalidCount++ })
+    assertEquals(0, invalidCount)
+    assertEquals(emptyList<String>(), BoardConfigChangeNotice.decodeIgnoredFields("{}") { invalidCount++ })
+    assertEquals(emptyList<String>(), BoardConfigChangeNotice.decodeIgnoredFields("not json") { invalidCount++ })
+    assertEquals(2, invalidCount)
+  }
+
+  @Test
+  fun diffNormalizesLegacyNumericBoolsAgainstBoolSchemaFields() {
+    val schema = RefloatConfigSchema(
+      hash = "bool-schema",
+      fields = listOf(
+        RefloatConfigSchemaField("leds.on", RefloatConfigValueType.BOOL, "LEDs On", null, null, null, 0),
+        RefloatConfigSchemaField("leds.headlights_on", RefloatConfigValueType.BOOL, "Headlights", null, null, null, 1),
+        RefloatConfigSchemaField("startup_pushstart_enabled", RefloatConfigValueType.BOOL, "Pushstart", null, null, null, 2),
+      ),
+    )
+    val diffs = BoardConfigChangeNotice.diff(
+      old = mapOf("leds.on" to 1.0, "leds.headlights_on" to 0.0, "startup_pushstart_enabled" to 0.0),
+      new = mapOf("leds.on" to true, "leds.headlights_on" to false, "startup_pushstart_enabled" to true),
+      schema = schema,
+    )
+    assertEquals(listOf("startup_pushstart_enabled"), diffs.map { it.fieldId })
+    assertEquals(false, diffs[0].oldValue)
+    assertEquals(true, diffs[0].newValue)
   }
 }

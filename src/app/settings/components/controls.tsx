@@ -14,6 +14,7 @@ import {
 import { ExpandableCircleMenuShowcase } from '@/screens/showcase/controls/ExpandableCircleMenuShowcase'
 import { MetricAlertsShowcase } from '@/screens/showcase/controls/MetricAlertsShowcase'
 import { RadioIndicatorShowcase } from '@/screens/showcase/controls/RadioIndicatorShowcase'
+import { SwipeTabPagerShowcase } from '@/screens/showcase/controls/SwipeTabPagerShowcase'
 import { SwitchShowcase } from '@/screens/showcase/controls/SwitchShowcase'
 import { ZonePillsShowcase } from '@/screens/showcase/controls/ZonePillsShowcase'
 import { IconHero } from '@/components/settings/IconHero'
@@ -37,6 +38,7 @@ export default function ControlsPage() {
         <PrevNextSelectorShowcase />
         <SegmentedToggleShowcase />
         <ZonePillsShowcase />
+        <SwipeTabPagerShowcase />
         <ExpandableCircleMenuShowcase />
       </PageScrollView>
     </SafeAreaView>

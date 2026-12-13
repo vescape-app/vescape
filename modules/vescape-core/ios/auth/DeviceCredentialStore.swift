@@ -21,12 +21,13 @@ protocol DeviceCredentialStorage: AnyObject {
   var state: String? { get set }
 }
 
-/// Keychain-backed Device Token storage, readable after first unlock even while screen is locked.
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/auth/DeviceCredentialStore.kt
 final class DeviceCredentialStore {
   static let shared = DeviceCredentialStore()
   private let storage: DeviceCredentialStorage
   private let lock = NSRecursiveLock()
+  private var cachedLoaded = false
+  private var cachedCredential: DeviceCredential?
 
   convenience init() { self.init(storage: KeychainDeviceCredentialStorage()) }
 
@@ -37,11 +38,19 @@ final class DeviceCredentialStore {
   func read() throws -> DeviceCredential? {
     lock.lock()
     defer { lock.unlock() }
+    if cachedLoaded { return cachedCredential }
     let (status, data) = storage.read()
-    if status == errSecItemNotFound { return nil }
+    if status == errSecItemNotFound {
+      cachedLoaded = true
+      cachedCredential = nil
+      return nil
+    }
     guard status == errSecSuccess else { throw keychainError(status) }
     guard let data else { throw keychainError(errSecDecode) }
-    return try JSONDecoder().decode(DeviceCredential.self, from: data)
+    let parsed = try JSONDecoder().decode(DeviceCredential.self, from: data)
+    cachedLoaded = true
+    cachedCredential = parsed
+    return parsed
   }
 
   func write(_ credential: DeviceCredential) throws {
@@ -51,6 +60,9 @@ final class DeviceCredentialStore {
     let status = storage.write(data)
     guard status == errSecSuccess else { throw keychainError(status) }
     storage.state = DeviceCredentialState.ready.rawValue
+    cachedLoaded = true
+    cachedCredential = credential
+    notifyChanged()
   }
 
   func updateExpiry(_ expiresAt: String) throws {
@@ -66,6 +78,9 @@ final class DeviceCredentialStore {
     defer { lock.unlock() }
     try deleteCredential()
     storage.state = DeviceCredentialState.rejected.rawValue
+    cachedLoaded = true
+    cachedCredential = nil
+    notifyChanged()
   }
 
   func clear() throws {
@@ -73,12 +88,35 @@ final class DeviceCredentialStore {
     defer { lock.unlock() }
     try deleteCredential()
     storage.state = DeviceCredentialState.unavailable.rawValue
+    cachedLoaded = true
+    cachedCredential = nil
+    notifyChanged()
   }
 
-  func state(credential: DeviceCredential?) -> DeviceCredentialState {
+  private var listeners: [UUID: () -> Void] = [:]
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/auth/DeviceCredentialStore.kt `addChangeListener`
+  func addChangeListener(_ listener: @escaping () -> Void) -> () -> Void {
     lock.lock()
     defer { lock.unlock() }
-    if credential != nil { return .ready }
+    let id = UUID()
+    listeners[id] = listener
+    return { [weak self] in
+      guard let self else { return }
+      self.lock.lock()
+      defer { self.lock.unlock() }
+      self.listeners[id] = nil
+    }
+  }
+
+  private func notifyChanged() {
+    listeners.values.forEach { $0() }
+  }
+
+  func state(credential: DeviceCredential?, serverUrl: String) -> DeviceCredentialState {
+    lock.lock()
+    defer { lock.unlock() }
+    if let credential, trimmedOrigin(credential.serverUrl) == trimmedOrigin(serverUrl) { return .ready }
     let stored = DeviceCredentialState(
       rawValue: storage.state ?? ""
     ) ?? .unavailable
@@ -137,4 +175,10 @@ private final class KeychainDeviceCredentialStorage: DeviceCredentialStorage {
       kSecAttrAccount as String: account,
     ]
   }
+}
+
+private func trimmedOrigin(_ url: String) -> String {
+  var origin = url
+  while origin.hasSuffix("/") { origin.removeLast() }
+  return origin
 }

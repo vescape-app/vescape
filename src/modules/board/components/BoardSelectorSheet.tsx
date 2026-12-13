@@ -1,10 +1,14 @@
-import { Pressable, StyleSheet, View } from 'react-native'
+import { Pressable, StyleSheet, View, type TextStyle } from 'react-native'
 import {
+  ClockIcon,
   EngineIcon,
+  GaugeIcon,
   LightningIcon,
+  LinkBreakIcon,
   PencilSimpleIcon,
   PlusIcon,
   WarningDiamondIcon,
+  WrenchIcon,
   type Icon,
 } from 'phosphor-react-native'
 import type { BoardWarningSeverity } from 'vescape-core'
@@ -18,11 +22,15 @@ import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { fmtTimeAgo } from '@/helpers/format'
+import { formatDistanceMeters } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
+import { batteryVisual } from '@/modules/board/lib/batteryVisual'
+import { railColorOption } from '@/modules/board/lib/railColor'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
+import { OdometerCounter, SavedOdometerCounter } from '@/modules/board/components/OdometerCounter'
 
-/** A way into the active board's trouble, offered only while that surface is enabled. */
 export interface BoardSelectorLink {
   count: number
   onPress: () => void
@@ -30,22 +38,15 @@ export interface BoardSelectorLink {
 
 interface BoardSelectorContentProps {
   boards: Board[]
-  /**
-   * The Accessories half of the selector, supplied by the screen composing it.
-   *
-   * A plain node, not accessory data: the selector is the entry point for both domains but knows
-   * only one of them. Accessories target the connected Board rather than any Board in this list, so
-   * they sit beside the Boards section, never inside a Board's row.
-   */
   accessories?: React.ReactNode
   activeBoardId: string | null
-  /** True while the active board has a live telemetry link, so its row shows the pull rate. */
   activeBoardLive?: boolean
   warnings?: (BoardSelectorLink & { severity: BoardWarningSeverity | null }) | undefined
   faults?: BoardSelectorLink | undefined
   onSelectBoard: (id: string) => void
   onAddBoard: () => void
   onEditBoard: (id: string) => void
+  onBoardConfig: (id: string) => void
 }
 
 interface BoardSelectorSheetProps extends BoardSelectorContentProps {
@@ -55,45 +56,76 @@ interface BoardSelectorSheetProps extends BoardSelectorContentProps {
 }
 
 const PULL_RATE_FONT_SIZE = 11
-/** The readout draws on a Skia canvas, which needs a width of its own inside a row. */
 const PULL_RATE_WIDTH = 46
 
-/**
- * What is known about a board while it is not talking: last battery, how long ago that was, and
- * whether it is even linked. Gray throughout — none of it is live.
- */
-function StaleMeta({ board }: { board: Board }) {
-  if (!board.link) return <Text style={styles.metaText}>Not linked</Text>
-  const last = board.lastBattery
+function MetaItem({
+  icon: ItemIcon,
+  color,
+  text,
+  textStyle = styles.metaText,
+}: {
+  icon: Icon
+  color: ThemeColor
+  text: string
+  textStyle?: TextStyle
+}) {
   return (
-    <>
-      {last && (
-        <>
-          <Text style={styles.metaBattery}>{`${Math.round(last.percent)}%`}</Text>
-          <Text style={styles.metaText}>{fmtTimeAgo(last.at)}</Text>
-          <Text style={styles.metaText}>·</Text>
-        </>
-      )}
-      <Text style={styles.metaText}>Offline</Text>
-    </>
+    <View style={styles.metaItem}>
+      <ItemIcon size={12} color={color} weight="duotone" />
+      <Text style={textStyle}>{text}</Text>
+    </View>
   )
 }
 
-/** The active board's link state. A pull rate exists only while the board is actually connected. */
+function boardAccent(board: Board): ThemeColor {
+  return railColorOption(board.personalization?.railColorId).value
+}
+
+function StaleMeta({ board, counter = false }: { board: Board; counter?: boolean }) {
+  const { distanceUnit } = useUserPreferences()
+  if (!board.link) {
+    return <MetaItem icon={LinkBreakIcon} color={theme.neutral.textDim} text="Not linked" />
+  }
+  const battery = board.lastBattery
+  const odometer = board.lastOdometer
+  const lastSeenAt = Math.max(battery?.at ?? 0, odometer?.at ?? 0)
+  const battVisual = battery ? batteryVisual(battery.percent / 100) : null
+  return (
+    <View style={styles.metaItems}>
+      {odometer && counter && <SavedOdometerCounter meters={odometer.meters} />}
+      {odometer && !counter && (
+        <MetaItem
+          icon={GaugeIcon}
+          color={boardAccent(board)}
+          text={formatDistanceMeters(odometer.meters, distanceUnit)}
+          textStyle={styles.metaValue}
+        />
+      )}
+      {battery && battVisual && (
+        <MetaItem
+          icon={battVisual.icon}
+          color={battVisual.iconColor}
+          text={`${Math.round(battery.percent)}%`}
+          textStyle={styles.metaValue}
+        />
+      )}
+      <MetaItem
+        icon={ClockIcon}
+        color={theme.neutral.textMuted}
+        text={lastSeenAt > 0 ? fmtTimeAgo(lastSeenAt) : 'Never connected'}
+      />
+    </View>
+  )
+}
+
 function ActiveMeta({ board, live }: { board: Board; live: boolean }) {
   const liveColor = useResolvedColor(theme.status.success.color)
+  if (!live) return <StaleMeta board={board} counter />
   return (
-    <View style={styles.metaLine}>
-      <View
-        style={[
-          styles.dot,
-          {
-            borderColor: live ? liveColor : theme.neutral.textDim,
-            backgroundColor: live ? liveColor : 'transparent',
-          },
-        ]}
-      />
-      {live ? (
+    <View style={styles.metaItems}>
+      <OdometerCounter meters={liveTelemetryRuntime.values.odometerM} />
+      <View style={styles.metaLine}>
+        <View style={[styles.dot, { borderColor: liveColor, backgroundColor: liveColor }]} />
         <TickText
           value={liveTelemetryRuntime.values.pullRateHz}
           decimals={0}
@@ -102,9 +134,7 @@ function ActiveMeta({ board, live }: { board: Board; live: boolean }) {
           width={PULL_RATE_WIDTH}
           color={liveColor}
         />
-      ) : (
-        <StaleMeta board={board} />
-      )}
+      </View>
     </View>
   )
 }
@@ -114,17 +144,11 @@ interface StripLink {
   icon: Icon
   label: string
   color: ThemeColor
-  /** Absent for a plain action like Edit, which is never "empty". */
   count?: number
   testID?: string
   onPress: () => void
 }
 
-/**
- * Warnings, VESC faults and Edit — the ways into the active board that used to hide behind the
- * pencil on the pill. A counted link with nothing behind it grays out, so color always means
- * "there is something here".
- */
 function LinksStrip({ links }: { links: StripLink[] }) {
   return (
     <View style={styles.strip}>
@@ -166,16 +190,12 @@ function BoardIcon({ board }: { board: Board }) {
         railId={board.personalization?.railId}
         railColorId={board.personalization?.railColorId}
         size={64}
-        rollDegrees={0}
+        simple
       />
     </View>
   )
 }
 
-/**
- * The selector's list, without the drawer around it — one picker where the active board leads,
- * one line taller and framed, with its links attached underneath.
- */
 export function BoardSelectorContent({
   boards,
   accessories,
@@ -186,6 +206,7 @@ export function BoardSelectorContent({
   onSelectBoard,
   onAddBoard,
   onEditBoard,
+  onBoardConfig,
 }: BoardSelectorContentProps) {
   const neutral = useResolvedNeutralColors()
   const cardSurface = useResolvedSecondaryWidgetSurface()
@@ -196,7 +217,14 @@ export function BoardSelectorContent({
     <>
       {active && (
         <View style={[styles.activeBlock, cardSurface]}>
-          <View style={[styles.row, styles.activeRow]}>
+          <Pressable
+            style={({ pressed }) => [styles.row, styles.activeRow, pressed && styles.rowPressed]}
+            onPress={() => onEditBoard(active.id)}
+            android_ripple={interaction.ripple}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${active.name}`}
+            testID="board-edit-button"
+          >
             <BoardIcon board={active} />
             <View style={styles.rowInfo}>
               <Text style={styles.boardNameActive} numberOfLines={1}>
@@ -204,7 +232,8 @@ export function BoardSelectorContent({
               </Text>
               <ActiveMeta board={active} live={activeBoardLive} />
             </View>
-          </View>
+            <PencilSimpleIcon size={18} color={theme.neutral.textMuted} weight="duotone" />
+          </Pressable>
           <LinksStrip
             links={[
               ...(warnings
@@ -232,12 +261,12 @@ export function BoardSelectorContent({
                   ]
                 : []),
               {
-                key: 'edit',
-                icon: PencilSimpleIcon,
-                label: 'Edit',
+                key: 'config',
+                icon: WrenchIcon,
+                label: 'Board config',
                 color: theme.neutral.textMuted,
-                testID: 'board-edit-button',
-                onPress: () => onEditBoard(active.id),
+                testID: 'board-config-button',
+                onPress: () => onBoardConfig(active.id),
               },
             ]}
           />
@@ -269,7 +298,6 @@ export function BoardSelectorContent({
                 <StaleMeta board={board} />
               </View>
             </View>
-            {/* Renaming a board should not cost a connection attempt first. */}
             <Pressable
               onPress={() => onEditBoard(board.id)}
               hitSlop={8}
@@ -281,7 +309,6 @@ export function BoardSelectorContent({
           </Pressable>
         ))}
 
-        {/* The last row in the list, only lighter — it is where a board would go, not a board. */}
         <Pressable
           style={({ pressed }) => [styles.row, styles.addRow, pressed && styles.rowPressed]}
           onPress={onAddBoard}
@@ -341,7 +368,6 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 10,
   },
-  // The active board uses the same appearance-aware surface as the settings drawer's cards.
   activeBlock: {
     marginBottom: 4,
     overflow: 'hidden',
@@ -353,8 +379,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     gap: 10,
   },
-  // The card breathes wider than a list row — it is the one thing in the drawer being read, not
-  // scanned.
   activeRow: {
     paddingVertical: 14,
     paddingHorizontal: 14,
@@ -396,8 +420,19 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
     borderWidth: 1.5,
   },
-  // Mono and Raleway sit on different baselines; a shared line height keeps the row on one line.
-  metaBattery: {
+  metaItems: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    columnGap: 10,
+    rowGap: 2,
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  metaValue: {
     fontFamily: theme.mono('600'),
     color: theme.neutral.textMuted,
     fontSize: 11,
@@ -459,7 +494,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 10,
   },
-  // A board row's tile, thinned down to an outline: same size and place, less weight.
   addIcon: {
     width: 32,
     height: 32,

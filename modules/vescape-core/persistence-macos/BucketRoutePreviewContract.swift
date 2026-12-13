@@ -73,7 +73,7 @@ func runBucketRoutePreviewContract() throws {
     let route = try favoriteRoutePreview(db, startMs: 60000, endMs: 179999, boardId: "sequence")
     try require(route.compactMap { $0["longitude"] as? Double } == sequence.map { Double($0.longitudeE7) / 1e7 }, "favorite orders fixes by capture time")
     try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE board_id = 'sequence'")
-    try db.execute(sql: "DELETE FROM ride_track_points WHERE board_id = 'sequence'")
+    try db.execute(sql: "DELETE FROM ride_track_points WHERE board_key = (SELECT key FROM boards WHERE id = 'sequence')")
   }
   let previews = rows.map { $0["route_preview"] as String }
   let telemetry = BucketTelemetryPoint(capturedAtMs: 3000, boardId: board, speedCentiKmh: 1500,
@@ -81,7 +81,6 @@ func runBucketRoutePreviewContract() throws {
   try queue.write { db in try RecordingPersistenceSQL.insertTrackAndBuckets(db, track: [], buckets: buildTelemetryBuckets([telemetry])) }
   func readPreviews() throws -> [String] { try queue.read { try String.fetchAll($0, sql: "SELECT route_preview FROM telemetry_minute_buckets ORDER BY bucket_start_ms") } }
   try require(try readPreviews() == previews, "telemetry-only flush preserves preview")
-  // The GPS-only second minute is the ride's tail: one ride, one route.
   let sessions = try queue.read { db in
     try groupRideSessions(buckets: try Row.fetchAll(db, sql: "SELECT * FROM telemetry_minute_buckets ORDER BY bucket_start_ms"), markers: [], gapMs: 1_800_000)
   }

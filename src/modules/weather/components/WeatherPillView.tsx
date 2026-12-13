@@ -6,25 +6,25 @@ import { Text } from '@/components/base/Text'
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 import { WeatherStat } from '@/modules/weather/components/WeatherStat'
 import { interaction, theme } from '@/constants/theme'
-import { formatHour } from '@/helpers/format'
+import { formatTimeOfDay } from '@/helpers/time'
+import { temperatureFromC } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { weatherIconColor } from '@/modules/weather/lib/weather'
 
 interface WeatherPillProps {
   icon: WeatherIconSlug
-  temperature: number
+  temperatureC: number
   label: string
   precipProbability?: number | null
-  /** Minutes since local midnight; both present or the sun times are hidden. */
   sunriseMinuteOfDay?: number | null
   sunsetMinuteOfDay?: number | null
   expanded?: boolean
   onPress?: () => void
 }
 
-/** Map weather summary. Collapsed pill or expanded panel with sun times. */
 export function WeatherPill({
   icon,
-  temperature,
+  temperatureC,
   label,
   precipProbability,
   sunriseMinuteOfDay,
@@ -32,7 +32,9 @@ export function WeatherPill({
   expanded,
   onPress,
 }: WeatherPillProps) {
+  const { timeFormat, temperatureUnit } = useUserPreferences()
   const iconColor = weatherIconColor(icon)
+  const displayTemp = Math.round(temperatureFromC(temperatureC, temperatureUnit))
 
   if (expanded) {
     return (
@@ -40,7 +42,7 @@ export function WeatherPill({
         <WeatherIcon icon={icon} size={28} color={iconColor} weight="duotone" />
         <View style={styles.expandedDetails}>
           <View style={styles.expandedText}>
-            <Text style={styles.expandedTemp}>{temperature}°</Text>
+            <Text style={styles.expandedTemp}>{displayTemp}°</Text>
             <Text style={styles.expandedLabel}>{label}</Text>
           </View>
           {sunriseMinuteOfDay != null && sunsetMinuteOfDay != null && (
@@ -48,12 +50,16 @@ export function WeatherPill({
               <View style={styles.sunTime}>
                 <SunHorizonIcon size={14} color={theme.weather.sun} weight="duotone" />
                 <ArrowUpIcon size={10} color={theme.weather.sun} weight="bold" />
-                <Text style={styles.sunTimeText}>{formatHour(sunriseMinuteOfDay)}</Text>
+                <Text style={styles.sunTimeText}>
+                  {formatTimeOfDay(sunriseMinuteOfDay, timeFormat)}
+                </Text>
               </View>
               <View style={styles.sunTime}>
                 <SunHorizonIcon size={14} color={theme.weather.moonPartly} weight="duotone" />
                 <ArrowDownIcon size={10} color={theme.weather.moonPartly} weight="bold" />
-                <Text style={styles.sunTimeText}>{formatHour(sunsetMinuteOfDay)}</Text>
+                <Text style={styles.sunTimeText}>
+                  {formatTimeOfDay(sunsetMinuteOfDay, timeFormat)}
+                </Text>
               </View>
             </View>
           )}
@@ -72,7 +78,7 @@ export function WeatherPill({
     <Pressable style={styles.pill} onPress={onPress} android_ripple={interaction.rippleBorderless}>
       <WeatherStat
         icon={icon}
-        temperature={temperature}
+        temperatureC={temperatureC}
         precipProbability={precipProbability}
         size="md"
         iconColor={iconColor}

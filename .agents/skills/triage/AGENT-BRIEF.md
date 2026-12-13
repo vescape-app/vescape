@@ -10,8 +10,7 @@ The issue may sit in `ready-for-agent` for days or weeks. The codebase will chan
 
 - **Do** describe interfaces, types, and behavioral contracts
 - **Do** name specific types, function signatures, or config shapes that the agent should look for or modify
-- **Don't** reference file paths — they go stale
-- **Don't** reference line numbers
+- **Don't** put file paths or line numbers inside behavioral or interface descriptions (they go stale); keep navigation hints strictly in `## Likely files`
 - **Don't** assume the current implementation structure will remain the same
 
 ### Behavioral, not procedural
@@ -36,7 +35,7 @@ State what is out of scope. This prevents the agent from gold-plating or making 
 
 ### Likely starting points
 
-Include a small **Likely files** section, usually 3-8 repo-relative paths, with one short reason each. Prefer existing files that own nearby behavior, tests, domain docs, native bridge/module entrypoints, routes, and shared utilities. Paths are navigation hints, not ownership boundaries or a complete change list. Do not include guessed paths; if evidence cannot narrow the area, say which area or module to inspect first.
+Include a small **Likely files** section, usually 3-8 repo-relative paths, with one short reason each. Prefer existing files that own nearby behavior, tests, domain docs, feature modules, routes/views, persistence/migrations (if applicable), and shared utilities. Paths are navigation hints, not ownership boundaries or a complete change list. Do not include guessed paths; if evidence cannot narrow the area, say which area or module to inspect first.
 
 ## Template
 
@@ -56,7 +55,7 @@ Be specific about edge cases and error conditions.
 
 ## Likely files
 
-- `src/or/modules/path.ts` — why this is a useful implementation starting point
+- `src/<feature>/path.ts` — why this file is a useful implementation starting point
 
 **Key interfaces:**
 

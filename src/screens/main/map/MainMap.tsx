@@ -1,6 +1,7 @@
 import { forwardRef, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSharedValue } from 'react-native-reanimated'
 import { View } from 'react-native'
+import { useIsFocused } from 'expo-router'
 import {
   setWatchRouteSpanM,
   type LocationEvent,
@@ -76,7 +77,6 @@ export interface MainMapHandle {
   getViewfinderCoordinate: () => Promise<{ latitude: number; longitude: number }>
 }
 
-/** Everything only the history layers care about; MainMap passes it straight through. */
 export interface MainMapHistoryProps {
   active: boolean
   selectionKey: string | null
@@ -105,7 +105,6 @@ export interface MainMapPointsProps {
   selectedId: string | null
   hiddenCategories: MapPointCategory[]
   onToggleSelection: (id: string) => void
-  /** Camera came to rest: where the map should read its Map Points around. */
   onCameraSettled: (latitude: number, longitude: number, zoom: number) => void
 }
 
@@ -192,9 +191,6 @@ export const MainMap = memo(
         if (spanM != null && previous != null && Math.abs(spanM - previous) / previous < 0.02) {
           return
         }
-        // Sent on every camera frame on purpose: this only writes a native field, and the value
-        // travels on the next Watch Frame. Throttling here would just hand the wrist a coarser
-        // step to ease over, which reads as jerk rather than as a saving.
         lastWatchRouteSpanRef.current = spanM
         setWatchRouteSpanM(spanM)
       },
@@ -228,8 +224,6 @@ export const MainMap = memo(
     })
 
     const chartZoomRoute = useChartZoomRoute(history.gpsSamples)
-    // The panel covers the bottom of the map and grows as the rider opens metrics; the route is
-    // framed into what is left, so opening one reframes rather than hiding half the ride.
     const historyPanelHeight = useMainScreenStore((s) => s.historyPanelHeight)
     const cameraViewport = useMemo(
       () => ({ ...mapLayout, bottomInset: historyActive ? historyPanelHeight : undefined }),
@@ -260,8 +254,6 @@ export const MainMap = memo(
     )
     const headingFollowMode = gpsHeadingMode || phoneHeadingMode
     useRenderRateWarning('MainMap')
-    // The rendered heading comes from `mapPose`, not React state: holding it in state re-rendered
-    // the whole map on every camera idle — about once per fix while following.
     const getFollowHeadingDeg = useCallback(
       () =>
         gpsHeadingMode
@@ -271,6 +263,12 @@ export const MainMap = memo(
             : 0,
       [directionBearingDeg, gpsHeadingMode, mapPose, phoneHeadingMode],
     )
+    const isPhoneHeadingReady = useCallback(
+      () => phoneHeadingStatus === 'ready' || phoneHeadingDegRef.current != null,
+      [phoneHeadingStatus],
+    )
+
+    const isFocused = useIsFocused()
 
     const {
       cameraRef,
@@ -295,7 +293,7 @@ export const MainMap = memo(
       mapViewport: cameraViewport,
       mapOrientationMode,
       heading: {
-        phoneReady: phoneHeadingStatus === 'ready',
+        isPhoneReady: isPhoneHeadingReady,
         getFollowDeg: getFollowHeadingDeg,
         resetOnRecenter: mapOrientationMode !== 'freeRotate',
       },
@@ -308,7 +306,7 @@ export const MainMap = memo(
         focusRoute: chartZoomRoute,
       },
       follow: {
-        updatesEnabled: !(phoneHeadingMode && mode === 'map'),
+        updatesEnabled: isFocused && !(phoneHeadingMode && mode === 'map'),
       },
       getViewfinderCoordinateFromMap,
       onHeadingChange,
@@ -331,15 +329,9 @@ export const MainMap = memo(
       currentCameraRef,
       mapLayout,
       trackedPoints: trackedMapPoints,
-      enabled: !historyActive,
+      enabled: isFocused && !historyActive,
     })
 
-    /**
-     * The compass never moves the edge indicators itself. It only retargets the camera spring, so
-     * its heading runs ahead of the heading the map is actually drawn with; repositioning from both
-     * left the indicators alternating between the predicted and the real angle every frame. The
-     * camera-changed echo is the single writer, and the indicators lag exactly as much as the map.
-     */
     const { puckBearing, syncPuckBearing } = usePuckBearing({
       orientationMode: mapOrientationMode,
       approximateFix: approximateGpsPuckActive,
@@ -352,11 +344,20 @@ export const MainMap = memo(
         syncPuckBearing(headingDeg)
         onPhoneHeadingChange(headingDeg)
 
-        if (headingDeg == null || !phoneHeadingMode || !followGps) return
+        if (
+          headingDeg == null ||
+          !phoneHeadingMode ||
+          historyActive ||
+          controllerStateRef.current.mode.kind !== 'liveFollow'
+        )
+          return
         scheduleOffscreenMapIndicatorRefresh()
+        engine.setTarget({ heading: headingDeg })
       },
       [
-        followGps,
+        controllerStateRef,
+        engine,
+        historyActive,
         onPhoneHeadingChange,
         phoneHeadingMode,
         scheduleOffscreenMapIndicatorRefresh,
@@ -364,9 +365,7 @@ export const MainMap = memo(
       ],
     )
     usePhoneHeading({
-      active: !historyActive && phoneHeadingMode,
-      followCamera: phoneHeadingMode && followGps,
-      onFollowHeading: (headingDeg) => engine.setTarget({ heading: headingDeg }),
+      active: isFocused && !historyActive && phoneHeadingMode,
       onHeadingChange: handlePhoneHeadingChange,
       onStatusChange: setPhoneHeadingStatus,
     })
@@ -468,8 +467,6 @@ export const MainMap = memo(
       }
     }, [mode, offscreenMapIndicators, onOffscreenMapIndicatorsChange])
 
-    // Mapbox gives Maestro no idle signal, so a screenshot flow would otherwise have to guess with a
-    // sleep and can catch a half-drawn map. Publish the map's own idle event as a waitable marker.
     const { mapSettled, handleIdle } = useMapSettledSignal({
       enabled: captureMode,
       mode,
@@ -512,7 +509,6 @@ export const MainMap = memo(
           getLiveFollowCamera={getLiveFollowCamera}
           historyActive={historyActive}
           accuracyFix={accuracyFix}
-          mode={mode}
           weatherActive={weatherActive}
           legalLimitsActive={legalLimitsActive}
           liveTrailShape={liveTrailShape}

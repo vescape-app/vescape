@@ -22,7 +22,6 @@ struct PersistedDiagnosticEvent: Codable, FetchableRecord, PersistableRecord {
   }
 }
 
-/// Local Diagnostic Event SQL. Its failure reporter must never call this store recursively.
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `insertDiagnosticEvent`
 struct DiagnosticEventPersistence {
   let writer: any DatabaseWriter
@@ -44,11 +43,5 @@ struct DiagnosticEventPersistence {
 
   func clear() throws {
     _ = try writer.write { db in try PersistedDiagnosticEvent.deleteAll(db) }
-  }
-
-  func delete(beforeMs: Int64) throws {
-    _ = try writer.write { db in
-      try PersistedDiagnosticEvent.filter(Column("occurred_at_ms") < beforeMs).deleteAll(db)
-    }
   }
 }

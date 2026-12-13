@@ -1,204 +1,162 @@
 import { create } from 'zustand'
 import {
   addGroupRideConnectionListener,
-  addGroupRideCreatedListener,
-  addGroupRideEndedListener,
   addGroupRideErrorListener,
-  addGroupRideJoinedListener,
-  addGroupRideRosterListener,
-  addGroupRideSnapshotListener,
-  addGroupRideUpdatedListener,
+  addGroupRideSignalAvailabilityListener,
   addLocationListener,
-  createGroupRide,
-  getSettings,
-  joinGroupRide,
-  leaveGroupRide,
+  addPublicPinsListener,
+  addPublicRidersListener,
+  addPublicRideStatusListener,
+  clearGroupRideHazard,
+  clearGroupRideSignal,
+  sendGroupRideHazard,
+  sendGroupRideSignal,
+  setPublicRide,
+  setManualPublicRideSharing,
   startGroupRideObserve,
   stopGroupRideObserve,
-  updateGroupRideIdentity,
-  updateSetting,
+  stopWatchingPublicRiders,
+  watchPublicRiders,
   type GroupRideConnectionState,
-  type GroupRideRider,
-  type GroupRideSummary,
+  type GroupRideSignalAvailability,
+  type GroupRidePin,
+  type PublicRider,
+  type PublicRiderPins,
+  type PublicRideStatus,
+  type RideHazardKind,
+  type RiderSignalKind,
 } from 'vescape-core'
 
-import { useBleStore } from '@/modules/board/store/bleStore'
-import { nearbyRides, type NearbyRide } from '@/modules/group-ride/lib/nearby'
-import { riderRoster, rosterRowsEqual, type RosterRider } from '@/modules/group-ride/lib/roster'
-import { useRiderStore } from '@/modules/group-ride/store/riderStore'
-import { useBoardStore } from '@/modules/board/store/boardStore'
-import { useThemeStore } from '@/hooks/useTheme'
-import { selectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
+import { publicRideUntil, type PublicRideChoice } from '@/modules/group-ride/lib/publicRide'
+import { monotonicNowMs, type RelayClock } from '@/modules/group-ride/lib/riderSignal'
+import {
+  publicRiderRoster,
+  rosterRowsEqual,
+  type RosterRider,
+} from '@/modules/group-ride/lib/roster'
 import { SERVER_WS_URL } from '@/config/server'
 
 type TimerHandle = ReturnType<typeof setInterval>
 
 interface GroupRideState {
   connection: GroupRideConnectionState
-  /** Raw active-ride list from the relay (unfiltered). */
-  rides: GroupRideSummary[]
-  /** Device's own location, mirrored from native GPS for local distance filtering. */
   ownLocation: { lat: number; lng: number } | null
-  /** Active rides within range of {@link ownLocation}, nearest first. */
-  nearby: NearbyRide[]
-  /** Social-button badge state: true when at least one nearby ride exists. */
-  badge: boolean
-  activeRideId: string | null
-  roster: GroupRideRider[]
+
   rosterRows: RosterRider[]
+  relayClock: RelayClock | null
+  signalAvailability: GroupRideSignalAvailability
   error: string | null
   focusRequest: { riderId: string; nonce: number } | null
   observing: boolean
-  /** Persisted header switch: ride publicly, re-auto-joining whenever not in a ride. */
-  publicRiding: boolean
-  /** Open the native observe WebSocket and mirror its lifecycle events into the store. */
+  publicRide: PublicRideStatus
+  publicRideAt: number
+  publicRiders: PublicRider[]
+  publicPins: PublicRiderPins[]
+  publicOwnPins: OwnPins
   startObserving: () => void
-  /** Close the observe WebSocket and clear observed state. */
   stopObserving: () => void
-  /** Create a Group Ride from the device's own location; result arrives via `ride-created`. */
-  createRide: (name: string) => void
-  /** Turn public riding on (auto join nearest / create) or off (leave), and persist the choice. */
-  setPublicRiding: (on: boolean) => void
-  joinRide: (rideId: string) => void
-  leaveRide: () => void
+  setPublicRide: (choice: PublicRideChoice) => void
+  setManualPublicRideSharing: (enabled: boolean) => void
+  sendSignal: (kind: RiderSignalKind) => void
+  clearSignal: () => void
+  sendHazard: (kind: RideHazardKind) => void
+  clearHazard: () => void
   focusRider: (riderId: string) => void
   clearError: () => void
 }
 
+interface OwnPins {
+  signal: GroupRidePin | null
+  hazard: GroupRidePin | null
+}
+
+const NO_OWN_PINS: OwnPins = { signal: null, hazard: null }
+
+const NO_SIGNAL_AVAILABILITY: GroupRideSignalAvailability = {
+  supported: false,
+  hazardsSupported: false,
+  insidePrivacyZone: true,
+  hasRecentFix: false,
+}
+
+const PUBLIC_RIDE_OFF: PublicRideStatus = {
+  activation: 'off',
+  until: null,
+  live: false,
+  supported: false,
+  reason: null,
+}
+
 let subscriptions: { remove: () => void }[] = []
 let rosterFreshnessTimer: TimerHandle | null = null
-/** An auto `create` is in flight; cleared by `joined`, an error, or a connection change. */
-let autoPending = false
 
 export const useGroupRideStore = create<GroupRideState>((set, get) => ({
   connection: 'idle',
-  rides: [],
+
   ownLocation: null,
-  nearby: [],
-  badge: false,
-  activeRideId: null,
-  roster: [],
+
   rosterRows: [],
+  relayClock: null,
+  signalAvailability: NO_SIGNAL_AVAILABILITY,
   error: null,
   focusRequest: null,
   observing: false,
-  publicRiding: false,
+  publicRide: PUBLIC_RIDE_OFF,
+  publicRideAt: 0,
+  publicRiders: [],
+  publicPins: [],
+  publicOwnPins: NO_OWN_PINS,
 
   startObserving() {
     if (get().observing) return
     subscriptions = [
       addGroupRideConnectionListener(({ state }) => {
-        autoPending = false
-        // Native gates the relay socket: on `blocked` (Online/App Block) it tore the connection
-        // down, so clear the now-stale online ride/roster the Social surface would otherwise show.
         set(
           state === 'blocked'
             ? {
                 connection: state,
-                rides: [],
-                nearby: [],
-                badge: false,
-                activeRideId: null,
-                roster: [],
+
                 rosterRows: [],
                 error: null,
               }
             : { connection: state },
         )
       }),
-      addGroupRideSnapshotListener(({ rides }) =>
+      addGroupRideSignalAvailabilityListener((signalAvailability) => set({ signalAvailability })),
+      addGroupRideErrorListener(({ message }) => set({ error: message })),
+      addPublicRideStatusListener((publicRide) => set({ publicRide, publicRideAt: Date.now() })),
+      addPublicRidersListener(({ riders }) =>
+        set((state) => deriveRoster({}, { ...state, publicRiders: riders })),
+      ),
+      addPublicPinsListener(({ pins, own, now }) =>
         set((state) => ({
-          ...deriveNearby({ rides }, state),
-          ...(!state.activeRideId || rides.some((ride) => ride.id === state.activeRideId)
-            ? {}
-            : { activeRideId: null, roster: [], rosterRows: [] }),
+          ...deriveRoster({}, { ...state, publicPins: pins }),
+          publicPins: pins,
+          publicOwnPins: own,
+          relayClock: { relayNow: now, receivedAt: monotonicNowMs() },
         })),
       ),
-      addGroupRideCreatedListener(({ ride }) =>
-        set((state) => ({
-          ...deriveNearby({ rides: upsertRide(state.rides, ride) }, state),
-          error: null,
-        })),
-      ),
-      addGroupRideUpdatedListener(({ ride }) =>
-        set((state) => ({
-          ...deriveNearby({ rides: upsertRide(state.rides, ride) }, state),
-          error: null,
-        })),
-      ),
-      addGroupRideEndedListener(({ rideId }) =>
-        set((state) => ({
-          ...deriveNearby({ rides: state.rides.filter((ride) => ride.id !== rideId) }, state),
-          ...(state.activeRideId === rideId
-            ? { activeRideId: null, roster: [], rosterRows: [], error: null }
-            : {}),
-        })),
-      ),
-      addGroupRideJoinedListener(({ rideId }) => {
-        autoPending = false
-        set((state) => ({
-          ...deriveRoster({ activeRideId: rideId, roster: [] }, state),
-          error: null,
-        }))
-      }),
-      addGroupRideRosterListener(({ rideId, riders }) =>
+      addLocationListener(({ latitude, longitude }) => {
         set((state) => {
-          if (!rideId) {
-            return { ...deriveRoster({ activeRideId: null, roster: [] }, state), error: null }
+          const next = {
+            ...state,
+            ownLocation: { lat: latitude, lng: longitude },
           }
-          // Membership comes from join intents/native join events. A queued presence roster
-          // must not restore the ride after Leave has already cleared it.
-          if (state.activeRideId !== rideId) return state
-          return { ...deriveRoster({ activeRideId: rideId, roster: riders }, state), error: null }
-        }),
-      ),
-      addGroupRideErrorListener(({ message }) => {
-        autoPending = false
-        set({ error: message })
+          return { ...next, ...deriveRoster({}, next) }
+        })
       }),
-      addLocationListener(({ latitude, longitude }) =>
-        set((state) => ({
-          ...deriveNearby({ ownLocation: { lat: latitude, lng: longitude } }, state),
-          ...deriveRoster({ ownLocation: { lat: latitude, lng: longitude } }, state),
-        })),
-      ),
-      // Push name and Board rail changes to peers without rejoining.
-      {
-        remove: useRiderStore.subscribe((rider, previous) => {
-          if (rider.riderName === previous.riderName) return
-          pushIdentity()
-        }),
-      },
-      {
-        remove: useBoardStore.subscribe((board, previous) => {
-          if (board.activeBoardId !== previous.activeBoardId || board.boards !== previous.boards)
-            pushIdentity()
-        }),
-      },
-      {
-        remove: useThemeStore.subscribe((theme, previous) => {
-          if (theme.resolvedTheme !== previous.resolvedTheme) pushIdentity()
-        }),
-      },
     ]
     rosterFreshnessTimer = setInterval(() => {
       set((state) => deriveRoster({}, state))
     }, 1_000)
-    // Re-join publicly whenever the switch is on, a board is connected and nothing holds a ride:
-    // board connect, reconnect, or the ride ending. Every trigger lands here as a store change.
-    subscriptions.push({ remove: useGroupRideStore.subscribe(ensurePublicRide) })
-    subscriptions.push({ remove: useRiderStore.subscribe(ensurePublicRide) })
-    subscriptions.push({ remove: useBleStore.subscribe(ensurePublicRide) })
     set({ observing: true })
     startGroupRideObserve(SERVER_WS_URL)
-    // intentional-suppression: the switch stays off when settings can't load
-    getSettings()
-      .then((settings) => set({ publicRiding: settings.groupRidePublicEnabled }))
-      .catch(() => undefined)
+    watchPublicRiders()
   },
 
   stopObserving() {
     if (!get().observing) return
+    stopWatchingPublicRiders()
     stopGroupRideObserve()
     subscriptions.forEach((sub) => sub.remove())
     subscriptions = []
@@ -209,47 +167,42 @@ export const useGroupRideStore = create<GroupRideState>((set, get) => ({
     set({
       observing: false,
       connection: 'idle',
-      rides: [],
+
       ownLocation: null,
-      nearby: [],
-      badge: false,
-      activeRideId: null,
-      roster: [],
+
       rosterRows: [],
+      relayClock: null,
+      signalAvailability: NO_SIGNAL_AVAILABILITY,
       error: null,
       focusRequest: null,
+      publicRide: PUBLIC_RIDE_OFF,
+      publicRideAt: 0,
+      publicRiders: [],
+      publicPins: [],
+      publicOwnPins: NO_OWN_PINS,
     })
-    autoPending = false
   },
 
-  createRide(name) {
-    startRide(get, set, name.trim() || null, false)
+  setPublicRide(choice) {
+    setPublicRide(choice.mode !== 'off', publicRideUntil(choice, Date.now()))
   },
 
-  setPublicRiding(on) {
-    if (!on) return get().leaveRide()
-    set({ publicRiding: true })
-    void updateSetting('groupRidePublicEnabled', true)
+  setManualPublicRideSharing,
+
+  sendSignal(kind) {
+    sendGroupRideSignal(kind)
   },
 
-  joinRide(rideId) {
-    const { riderId, riderName, riderColor } = currentIdentity()
-    if (!riderId) return
-    set((state) => ({
-      ...deriveRoster({ activeRideId: rideId, roster: [] }, state),
-      error: null,
-    }))
-    joinGroupRide({ riderId, riderName, riderColor, rideId })
+  clearSignal() {
+    clearGroupRideSignal()
   },
 
-  leaveRide() {
-    // Leaving is an explicit opt-out, or public riding would re-join right away.
-    if (get().publicRiding) {
-      set({ publicRiding: false })
-      void updateSetting('groupRidePublicEnabled', false)
-    }
-    leaveGroupRide()
-    set({ activeRideId: null, roster: [], rosterRows: [], error: null })
+  sendHazard(kind) {
+    sendGroupRideHazard(kind)
+  },
+
+  clearHazard() {
+    clearGroupRideHazard()
   },
 
   focusRider(riderId) {
@@ -261,100 +214,17 @@ export const useGroupRideStore = create<GroupRideState>((set, get) => ({
   },
 }))
 
-/**
- * The device's Group Ride identity, with the same blank-name fallback the relay would
- * otherwise auto-apply. `riderId` is null until the rider identity has loaded.
- */
-function currentIdentity(): {
-  riderId: string | null
-  riderName: string
-  riderColor: string | null
-} {
-  const { riderId, riderName } = useRiderStore.getState()
-  const riderColor = selectedBoardRailColor(useThemeStore.getState().resolvedTheme)
-  return { riderId, riderName: riderName?.trim() || 'Rider', riderColor }
-}
-
-/** Merge a `rides`/`ownLocation` change with the current state and recompute the nearby view. */
-function deriveNearby(
-  patch: Partial<Pick<GroupRideState, 'rides' | 'ownLocation'>>,
-  current: GroupRideState,
-): Pick<GroupRideState, 'rides' | 'ownLocation' | 'nearby' | 'badge'> {
-  const rides = patch.rides ?? current.rides
-  const ownLocation = patch.ownLocation ?? current.ownLocation
-  const { rides: nearby, badge } = nearbyRides(rides, ownLocation)
-  return { rides, ownLocation, nearby, badge }
-}
-
-function upsertRide(rides: GroupRideSummary[], ride: GroupRideSummary): GroupRideSummary[] {
-  const index = rides.findIndex((existing) => existing.id === ride.id)
-  if (index === -1) return [...rides, ride]
-  const next = rides.slice()
-  next[index] = ride
-  return next
+export function ownPin(state: GroupRideState, slot: keyof OwnPins): GroupRidePin | null {
+  return state.publicOwnPins[slot]
 }
 
 function deriveRoster(
-  patch: Partial<Pick<GroupRideState, 'activeRideId' | 'roster' | 'ownLocation'>>,
+  _patch: Record<string, never>,
   current: GroupRideState,
-): Pick<GroupRideState, 'activeRideId' | 'roster' | 'rosterRows'> {
-  const activeRideId = patch.activeRideId === undefined ? current.activeRideId : patch.activeRideId
-  const roster = patch.roster ?? current.roster
-  const ownLocation = patch.ownLocation ?? current.ownLocation
-  const rows = riderRoster(roster, useRiderStore.getState().riderId, ownLocation)
+): Pick<GroupRideState, 'rosterRows' | 'publicRiders'> {
+  const rows = publicRiderRoster(current.publicRiders, current.ownLocation, current.publicPins)
   return {
-    activeRideId,
-    roster,
-    // Keep the previous reference when nothing visible changed, so the 1s
-    // freshness tick and GPS ticks don't fan out to selectors as new arrays.
+    publicRiders: current.publicRiders,
     rosterRows: rosterRowsEqual(rows, current.rosterRows) ? current.rosterRows : rows,
   }
-}
-
-function ensurePublicRide() {
-  const state = useGroupRideStore.getState()
-  if (
-    autoPending ||
-    !state.publicRiding ||
-    state.activeRideId ||
-    state.connection !== 'connected' ||
-    !state.ownLocation ||
-    // Only while riding: opening the app or browsing old trails must not go public.
-    useBleStore.getState().status !== 'connected' ||
-    !useRiderStore.getState().riderId
-  )
-    return
-  autoPending = true
-  startRide(useGroupRideStore.getState, useGroupRideStore.setState, null, true)
-}
-
-/** Shared create path; `auto` lets the relay join the nearest ride instead of creating. */
-function startRide(
-  get: () => GroupRideState,
-  set: (partial: (state: GroupRideState) => Partial<GroupRideState>) => void,
-  name: string | null,
-  auto: boolean,
-) {
-  const { ownLocation } = get()
-  if (!ownLocation) return
-  const { riderId, riderName, riderColor } = currentIdentity()
-  if (!riderId) return
-  set((state) => ({
-    ...deriveRoster({ activeRideId: null, roster: [] }, state),
-    error: null,
-  }))
-  createGroupRide({
-    riderId,
-    riderName,
-    riderColor,
-    name,
-    lat: ownLocation.lat,
-    lng: ownLocation.lng,
-    auto,
-  })
-}
-
-function pushIdentity() {
-  const { riderId, riderName, riderColor } = currentIdentity()
-  if (riderId) updateGroupRideIdentity({ riderId, riderName, riderColor })
 }

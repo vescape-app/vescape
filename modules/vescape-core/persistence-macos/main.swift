@@ -5,7 +5,6 @@ struct Failure: Error, CustomStringConvertible {
   let description: String
 }
 
-// The production repositories' default app adapter is not used by this host runner.
 final class AppDataRepository {
   static let shared = AppDataRepository()
   func getSettings() -> [String: Any?] { [:] }
@@ -18,6 +17,7 @@ final class TelemetryRepository {
   func endDatabaseSwap() {}
 }
 
+let TELEMETRY_FLAG_KEYFRAME = 1
 func telemetryInt(_ raw: Any?) -> Int? { (raw as? NSNumber)?.intValue }
 func telemetryLong(_ raw: Any?) -> Int64? { (raw as? NSNumber)?.int64Value }
 
@@ -66,10 +66,6 @@ try require(reopenedZones.first?.id == remainingZone["id"] as? String, "Privacy 
 diagnosticStore = DiagnosticEventPersistence(writer: remainingQueue!)
 let diagnosticName = try diagnosticStore.events(fromMs: 0, toMs: Int64.max, boardId: nil, limit: 10).first?.eventName
 try require(diagnosticName == remainingDiagnostic["eventName"] as? String, "Diagnostic Event reopen")
-try diagnosticStore.insert(.init(id: nil, occurredAtMs: 13_000, elapsedRealtimeMs: 2, eventName: "retained", operation: nil, phase: nil, boardId: nil, message: nil, propertiesJson: "{}"))
-try diagnosticStore.delete(beforeMs: 5_000)
-let diagnosticsAfterPrune = try diagnosticStore.events(fromMs: 0, toMs: Int64.max, boardId: nil, limit: 10)
-try require(diagnosticsAfterPrune.map(\.eventName) == ["retained"], "Diagnostic Event prune")
 var warningStore = BoardWarningStore(dbWriter: remainingQueue!)
 let warningBoardId = remainingWarning["boardId"] as! String
 let warningKind = remainingWarning["kind"] as! String
@@ -199,6 +195,64 @@ let clearedBoardConfig = try boardConfigStore.load(boardId: configBoardId, reflo
 let clearedMotorConfig = try motorConfigStore.loadLatest(boardId: configBoardId)
 try require(clearedBoardConfig == nil, "Board config clear")
 try require(clearedMotorConfig == nil, "Motor config clear")
+var invalidIgnoredCount = 0
+BoardConfigStore.onInvalidIgnoredFields = { _ in invalidIgnoredCount += 1 }
+try motorConfigStore.saveFresh(
+  MotorConfigValues(
+    boardId: configBoardId,
+    signature: UInt32(int(remainingConfig["signature"])),
+    firmware: remainingConfig["firmware"] as! String,
+    capturedAtMs: 8000,
+    freshness: .fresh,
+    values: ["foc_offsets_current[0]": 2010.43, "foc_offsets_voltage[0]": -0.0062, "l_current_max": 160.0]
+  )
+)
+try motorConfigStore.saveFresh(
+  MotorConfigValues(
+    boardId: configBoardId,
+    signature: UInt32(int(remainingConfig["signature"])),
+    firmware: remainingConfig["firmware"] as! String,
+    capturedAtMs: 8100,
+    freshness: .fresh,
+    values: ["foc_offsets_current[0]": 2010.67, "foc_offsets_voltage[0]": -0.0061, "l_current_max": 160.0]
+  )
+)
+try require(try boardConfigStore.loadNotice(boardId: configBoardId) == nil, "volatile FOC offsets created notice")
+try require(try motorConfigStore.loadLatest(boardId: configBoardId)?.number("foc_offsets_current[0]") == 2010.67, "volatile FOC offset baseline not updated")
+try remainingQueue!.write { db in
+  let legacy = BoardConfigChangeNotice(
+    boardId: configBoardId,
+    detectedAtMs: 8150,
+    diffs: [
+      BoardConfigChangeDiff(fieldId: "foc_offsets_current[0]", label: "foc_offsets_current[0]", unit: nil, oldValue: .number(2010.43), newValue: .number(2010.67)),
+      BoardConfigChangeDiff(fieldId: "ki", label: "ki", unit: nil, oldValue: .number(2.0), newValue: .number(3.0)),
+    ]
+  )
+  try ConfigNoticeRecord(boardId: configBoardId, detectedAt: 8150, diffsJson: legacy.diffsJson()).save(db)
+}
+try require(try boardConfigStore.loadNotice(boardId: configBoardId)?.diffs.map(\.fieldId) == ["ki"], "legacy notice did not filter volatile FOC offsets")
+try boardConfigStore.dismissNotice(boardId: configBoardId)
+try boardConfigStore.saveFresh(BoardConfigValues(boardId: configBoardId, refloatBaseVersion: configBase, capturedAtMs: 8200, freshness: .fresh, values: ["kp": 1.0, "ki": 2.0], writeBase: nil))
+try remainingQueue!.write { db in
+  try PersistedBoardSetting(boardId: configBoardId, key: BoardConfigChangeNotice.ignoredFieldsSettingKey, valueJson: "not-json", updatedAt: 8220).save(db)
+}
+try boardConfigStore.saveFresh(BoardConfigValues(boardId: configBoardId, refloatBaseVersion: configBase, capturedAtMs: 8230, freshness: .fresh, values: ["kp": 1.0, "ki": 2.0], writeBase: nil))
+try require(invalidIgnoredCount > 0, "invalid ignored fields setting was not reported")
+try boardConfigStore.clearIgnoredFields(boardId: configBoardId)
+try boardConfigStore.setFieldIgnored(boardId: configBoardId, fieldId: "kp", ignored: true)
+try boardConfigStore.saveFresh(BoardConfigValues(boardId: configBoardId, refloatBaseVersion: configBase, capturedAtMs: 8300, freshness: .fresh, values: ["kp": 5.0, "ki": 3.0], writeBase: nil))
+try require(try boardConfigStore.loadNotice(boardId: configBoardId)?.diffs.map(\.fieldId) == ["ki"], "ignored board config field created notice")
+try require(try boardConfigStore.load(boardId: configBoardId, refloatBaseVersion: configBase)?.number("kp") == 5.0, "ignored board config baseline not updated")
+try boardConfigStore.setFieldIgnored(boardId: configBoardId, fieldId: "ki", ignored: true)
+try require(try boardConfigStore.loadNotice(boardId: configBoardId) == nil, "ignored notice field still loaded")
+let ignoredSaved = try remainingQueue!.read { db in
+  try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: configBoardId)
+}
+try require(ignoredSaved == ["kp", "ki"], "ignored fields setting not updated")
+try boardConfigStore.setFieldIgnored(boardId: configBoardId, fieldId: "ki", ignored: false)
+try require(try boardConfigStore.loadNotice(boardId: configBoardId)?.diffs.map(\.fieldId) == ["ki"], "unignored notice field did not restore")
+try boardConfigStore.clearIgnoredFields(boardId: configBoardId)
+BoardConfigStore.onInvalidIgnoredFields = nil
 try remainingQueue!.close()
 try FileManager.default.removeItem(at: remainingURL)
 
@@ -280,7 +334,6 @@ try maintenanceQueue!.read { db in
 }
 try maintenanceQueue!.close()
 try FileManager.default.removeItem(at: maintenanceURL)
-// GPS-only writes retain poor fixes and roll back their bucket if a later track insert fails.
 let trackURL = FileManager.default.temporaryDirectory.appendingPathComponent("vescape-track-\(UUID().uuidString).db")
 var trackQueue = try DatabaseQueue(path: trackURL.path)
 try VescapeDatabase.migrator.migrate(trackQueue)
@@ -322,7 +375,6 @@ try trackQueue.read { db in
 }
 try trackQueue.close()
 
-// Ride reads and deletes scope to Board and time only (ADR 0041).
 let scopeQueue = try DatabaseQueue(path: trackURL.path)
 try scopeQueue.write { db in
   try db.execute(sql: "DROP TRIGGER reject_track")
@@ -357,6 +409,29 @@ let points = samples.map { sample in
     motorCurrentMa: 5_000, batteryCurrentMa: 2_000, dutyPermille: 200,
     odometerCm: Int64(int(sample["odometerCm"])), tempMosfetDeciC: 300, tempMotorDeciC: 350
   )
+}
+
+/// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/database/DatabaseRestoreHostTest.kt `crossChunkFrames`
+func crossChunkFrames() -> [RecordingPersistenceSQL.Frame] {
+  [(Int64(60_000), 1), (60_500, 0), (120_500, 0)].enumerated().map { i, frame in
+    .init(capturedAtMs: frame.0, elapsedRealtimeMs: frame.0, boardId: "cross-board", canId: nil, flags: frame.1,
+          changedMask1: frame.1 == 1 ? (1 << 17) - 1 : 1, changedMask2: 0, speedCentiKmh: 100 * (i + 1),
+          batteryVoltageMv: 80_000, motorCurrentMa: 0, batteryCurrentMa: 0, dutyPermille: 0, pitchCentiDeg: 0,
+          rollCentiDeg: 0, balancePitchCentiDeg: 0, balanceCurrentMa: 0, erpm: 0, state: 0, switchState: 0,
+          adc1Milli: 0, adc2Milli: 0, odometerCm: nil, tempMosfetDeciC: nil, tempMotorDeciC: nil)
+  }
+}
+
+func requireCrossChunkSpeeds(_ db: Database, _ label: String) throws {
+  let chunks = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 60000")
+  try require(chunks == 1, "\(label) lost its Telemetry Chunk")
+  var values = [Int64?](repeating: nil, count: TELEMETRY_CHUNK_VALUE_COLUMNS)
+  let speeds = try telemetryFrameRows(db, fromMs: 60_000, toMs: 121_000, boardId: "cross-board", allBoards: false).map { row -> String in
+    reconstructTelemetryValues(&values, flags: row["flags"], changedMask1: row["changed_mask_1"],
+                               row: TELEMETRY_VALUE_COLUMN_NAMES.map { row[$0] as Int64? })
+    return "\(row["captured_at_ms"] as Int64):\(values[0].map(String.init) ?? "-")"
+  }
+  try require(speeds == ["60000:100", "60500:200", "120500:300"], "\(label) chunk + buffer stream: \(speeds)")
 }
 
 func require(_ condition: @autoclosure () throws -> Bool, _ message: String) throws {
@@ -469,7 +544,6 @@ let secondPage = try history.getPage(["limit": int(historyFixture["pageSize"]), 
 try require((secondPage["sessions"] as! [[String: Any?]]).count == int(historyExpected["secondPageSessionCount"]), "second page count")
 try require(secondPage["hasMore"] as? Bool == historyExpected["secondPageHasMore"] as? Bool, "second page hasMore")
 try require((secondPage["sessions"] as! [[String: Any?]]).first?["startAtMs"] as? Int64 == older.firstSampleAtMs, "older ride")
-// The Ride History Filter pages and counts natively, by ride start and Board.
 let currentStart = currentSession["startAtMs"] as! Int64
 let fromCurrent = try history.getPage(["limit": 50, "fromMs": currentStart])
 try require((fromCurrent["sessions"] as! [[String: Any?]]).map { $0["startAtMs"] as? Int64 } == [currentStart], "filter from")
@@ -480,7 +554,6 @@ try require((try history.getPage(["boardIds": ["other-board"]])["sessions"] as! 
 try require(try history.countRides([:]) == 2, "count all rides")
 try require(try history.countRides(["fromMs": currentStart]) == 1, "count filtered rides")
 try require(try history.countRides(["boardIds": [boardId]]) == 2, "count board rides")
-// Weather matches on the ride's summary; a ride without one never meets a condition.
 try historyPool.write { db in
   try db.execute(
     sql: "INSERT INTO weather_observations (observed_at_ms, temperature_c, weather_code, gust_kmh, is_day) VALUES (?, 2, 0, NULL, 1)",
@@ -489,7 +562,6 @@ try historyPool.write { db in
 }
 try require((try history.getPage(["weather": ["cold"]])["sessions"] as! [[String: Any?]]).map { $0["startAtMs"] as? Int64 } == [currentStart], "filter cold")
 try require((try history.getPage(["weather": ["hot"]])["sessions"] as! [Any]).isEmpty, "filter hot")
-// Alternatives inside a group, every picked group must hold: a clear cold ride is not a rainy one.
 try require(try history.countRides(["weather": ["clear", "rain", "cold"]]) == 1, "count weather rides")
 try require(try history.countRides(["weather": ["rain", "cold"]]) == 0, "weather groups must all hold")
 try historyPool.write { db in try db.execute(sql: "DELETE FROM weather_observations") }
@@ -501,7 +573,17 @@ try require(total["distanceM"] as? Double == historyExpected["profileDistanceM"]
 try require(total["topSpeedKmh"] as? Double == historyExpected["profileTopSpeedKmh"] as? Double, "profile top speed")
 try require(total["avgSpeedKmh"] as? Double == historyExpected["profileAvgSpeedKmh"] as? Double, "profile average speed")
 try require((populatedStats["months"] as! [[String: Int]]).count == int(historyExpected["profileMonthCount"]), "profile months")
-// A record's ride id opens that ride, including one that is not the newest.
+let withMonthStats = try profile.getProfileStatsSnapshot(["includeMonthStats": true])
+let monthStats = withMonthStats["monthStats"] as! [[String: Any]]
+let chartMonth = monthStats.first!
+let chartStats = chartMonth["stats"] as! [String: Any?]
+let originalMonth = populatedStats["selectedMonth"] as! [String: Int]
+let originalMonthlyStats = populatedStats["monthly"] as! [String: Any?]
+try require(monthStats.count == 1 && chartMonth["year"] as? Int == originalMonth["year"] &&
+  chartMonth["month"] as? Int == originalMonth["month"], "chart month follows the snapshot calendar")
+try require(chartStats["distanceM"] as? Double == originalMonthlyStats["distanceM"] as? Double, "chart uses monthly distance")
+try require(chartStats["longestRideId"] as? String == originalMonthlyStats["longestRideId"] as? String, "chart keeps record ride IDs")
+try require(populatedStats["monthStats"] == nil, "monthly series is opt-in")
 let currentRideId = currentSession["id"] as! String
 let olderRideId = (secondPage["sessions"] as! [[String: Any?]]).first!["id"] as! String
 try require(total["longestRideId"] as? String == currentRideId, "longest ride id")
@@ -511,15 +593,13 @@ try require(try history.getSession("\(boardId):1:2") == nil, "missing ride by id
 let selectedMonth = populatedStats["selectedMonth"] as! [String: Int]
 try require(selectedMonth["year"] == int(historyExpected["selectedYear"]), "selected year")
 try require(selectedMonth["month"] == int(historyExpected["selectedMonth"]), "selected month")
-// A bulk selection resolves natively: every ride matching the filter, minus the rides unticked.
 let olderSession = (secondPage["sessions"] as! [[String: Any?]]).first!
 let picked = try history.selectedRides(["filter": ["boardIds": [boardId]], "excludeIds": [currentRideId]])
 try require(picked.map(\.fromMs) == [older.firstSampleAtMs], "selection minus unticked rides")
 try require(picked.first?.name == olderSession["boardName"] as? String, "selection carries the Board name")
 try require(try history.selectedRides(["rides": [["fromMs": 1, "toMs": 2, "name": "Fav"]]]) == [RideBatch.Item(fromMs: 1, toMs: 2, boardId: nil, name: "Fav")], "explicit selection")
-// One zip, one file per ride, clashing names suffixed, streamed through DEFLATE.
 let utc = TimeZone(secondsFromGMT: 0)!
-let day = Int64(1_785_772_800_000) // 2026-08-03 16:00 UTC
+let day = Int64(1_785_772_800_000)
 let batch = [RideBatch.Item(fromMs: day, toMs: day + 1, boardId: nil, name: "Pint X"),
   RideBatch.Item(fromMs: day + 30_000, toMs: day + 40_000, boardId: nil, name: "Pint X"),
   RideBatch.Item(fromMs: day + 86_400_000, toMs: day + 86_400_001, boardId: nil, name: "Ł")]
@@ -544,7 +624,6 @@ do {
 } catch RideBatch.RideBatchError.cancelled {}
 try require(try FileManager.default.contentsOfDirectory(atPath: exportDir.path).count == 1, "cancel leaves no archive")
 try FileManager.default.removeItem(at: exportDir)
-// Bulk delete removes every Board's ranges in one write.
 _ = try TelemetryMaintenancePersistence(writer: historyPool).deleteBoardRanges(
   [boardId: [TelemetryTimeRange(startMs: older.firstSampleAtMs, endMs: olderSession["endAtMs"] as! Int64)]])
 try require(try history.countRides([:]) == 1, "bulk delete removes the ride")
@@ -557,6 +636,63 @@ try historyPool.write { db in try db.drop(table: "telemetry_minute_buckets") }
 do { _ = try profile.getProfileStatsSnapshot([:]); throw Failure(description: "profile query failure became empty") } catch is DatabaseError {}
 try historyPool.close()
 try FileManager.default.removeItem(at: historyURL)
+
+// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/telemetry/RideTrackPersistenceHostTest.kt `boardWritesKeepTheKeyTheTrackReferences`
+// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/database/DatabaseMigrationMatrixHostTest.kt `v54RideTrackMovesToBoardKeyAndMintsOrphans`
+do {
+  let queue = try DatabaseQueue()
+  try VescapeDatabase.migrator.migrate(queue)
+  let boards = BoardSettingsPersistence(writer: queue)
+  func boardA(_ name: String, _ bleId: String) -> PersistedBoard {
+    PersistedBoard(id: "board-a", name: name, bleId: bleId, createdAt: 100, deletedAt: nil)
+  }
+  func fix(_ boardId: String?, _ at: Int64) -> RideTrackPoint {
+    RideTrackPoint(boardId: boardId, fixAtMs: at, latitudeE7: 1, longitudeE7: 2, accuracyCm: 500,
+      gpsSpeedCentiMps: nil, bearingCentiDeg: nil, altitudeCm: nil)
+  }
+  try boards.upsertBoard(PersistedBoard(id: "board-other", name: "Other", bleId: nil, createdAt: 50, deletedAt: nil), settings: [], deletedKeys: [])
+  try boards.upsertBoard(boardA("A", "ble-1"), settings: [], deletedKeys: [])
+  let key = try boards.board(id: "board-a")?.key
+  try require(key != nil, "Board has no key")
+  try queue.write { db in for point in [fix("board-a", 2000), fix(nil, 2500), fix("orphan", 2600)] { try insertRideTrackPoint(db, point) } }
+  try boards.upsertBoard(boardA("Renamed", "ble-1"), settings: [], deletedKeys: [])
+  try boards.upsertBoard(boardA("Renamed", "ble-2"), settings: [], deletedKeys: [])
+  try require(try boards.board(id: "board-a").map { [$0.name, $0.bleId] } == ["Renamed", "ble-2"], "rename/re-link lost")
+  try require(try boards.board(id: "board-a")?.key == key, "rename/re-link changed the Board key")
+  try boards.tombstoneBoard(id: "board-a", deletedAt: 3000)
+  try boards.upsertBoard(boardA("Renamed", "ble-2"), settings: [], deletedKeys: [])
+  let tombstoned = try boards.board(id: "board-a")
+  try require(tombstoned?.key == key && tombstoned?.deletedAt == 3000, "tombstone changed the Board key or was resurrected")
+  try require(try boards.board(id: "orphan")?.deletedAt != nil, "orphan fix did not mint a tombstoned Board")
+  try queue.read { db in
+    func owners(_ rows: [Row]) -> [String?] { rows.map { $0["board_id"] as String? } }
+    try require(owners(try fetchRideTrack(db, fromMs: 0, toMs: 10000, boardId: "board-a")) == ["board-a"], "track by Board")
+    try require(owners(try fetchRideTrack(db, fromMs: 0, toMs: 10000, boardId: nil)) == ["board-a", nil, "orphan"], "track for all Boards")
+    try require(try rideExportTrackPage(db, fromMs: 0, toMs: 10000, boardId: "board-missing", afterMs: -1, afterId: 0).isEmpty,
+      "an unknown Board matched the unowned track")
+    try require(try rideExportTrackPage(db, fromMs: 0, toMs: 10000, boardId: nil, afterMs: -1, afterId: 0).map { $0["fix_at_ms"] as Int64 } == [2500],
+      "unowned export page")
+  }
+
+  let v54 = try DatabaseQueue()
+  try VescapeDatabase.migrator.migrate(v54, upTo: "v54_shared_schema")
+  try v54.write { db in
+    try db.execute(sql: "INSERT INTO boards (id,name,created_at) VALUES ('board-b','B',200),('board-a','A',100)")
+    try db.execute(sql: "INSERT INTO boards (id,name,created_at,deleted_at) VALUES ('board-gone','Gone',300,400)")
+    try db.execute(sql: "INSERT INTO ride_track_points (id,board_id,fix_at_ms,latitude_e7,longitude_e7,accuracy_cm) VALUES (7,'board-a',1000,1,2,300),(9,'board-gone',2000,3,4,NULL),(11,NULL,3000,5,6,500),(13,'replay:orphan',4000,7,8,NULL),(15,'replay:orphan',5000,9,9,NULL)")
+    try db.execute(sql: "INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2) VALUES (6000,1,'frame-orphan',0,0,0),(500,1,'board-b',0,0,0)")
+  }
+  try VescapeDatabase.migrator.migrate(v54)
+  try v54.read { db in
+    try requireSharedSchema("v55-board-key", db, root: root)
+    try require(try String.fetchOne(db, sql: "SELECT group_concat(id||':'||key, ',') FROM (SELECT * FROM boards WHERE key <= 3 ORDER BY key)") == "board-a:1,board-b:2,board-gone:3", "v55 keys follow creation order")
+    try require(try String.fetchOne(db, sql: "SELECT id||'|'||name||'|'||created_at||'|'||deleted_at||'|'||IFNULL(ble_id,'') FROM boards WHERE id='replay:orphan'") == "replay:orphan|VESC Board|4000|5000|", "v55 track orphan mint")
+    try require(try String.fetchOne(db, sql: "SELECT id||'|'||created_at||'|'||deleted_at FROM boards WHERE id='frame-orphan'") == "frame-orphan|6000|6000", "v55 frame orphan mint")
+    try require(try String.fetchOne(db, sql: "SELECT group_concat(t.id||':'||IFNULL(b.id,'-')||':'||t.fix_at_ms||':'||IFNULL(t.accuracy_cm,'-'), ',') FROM (SELECT * FROM ride_track_points ORDER BY id) t LEFT JOIN boards b ON b.key=t.board_key")
+      == "7:board-a:1000:300,9:board-gone:2000:-,11:-:3000:500,13:replay:orphan:4000:-,15:replay:orphan:5000:-", "v55 track owners")
+    try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM pragma_foreign_key_check('ride_track_points')") == 0, "v55 foreign key")
+  }
+}
 
 let boardFixtureURL = root.appendingPathComponent("shared/board-settings-persistence-contract.json")
 let boardFixture = try JSONSerialization.jsonObject(with: Data(contentsOf: boardFixtureURL)) as! [String: Any]
@@ -591,6 +727,20 @@ for invalid in unitFixture["invalid"] as! [Any] {
   try require(validDistanceUnit(invalid) == nil, "invalid units accepted")
 }
 try boardPersistence.saveSetting(.init(key: "distanceUnit", valueJson: "\"\(validDistanceUnit(unitFixture["selected"])!)\"", updatedAt: contractCreatedAt))
+let clockFixture = boardFixture["timeFormat"] as! [String: Any]
+let clockDefault = clockFixture["default"] as! String
+try require(validTimeFormat(nil) ?? "24h" == clockDefault, "clock default")
+for invalid in clockFixture["invalid"] as! [Any] {
+  try require(validTimeFormat(invalid) == nil, "invalid time format accepted")
+}
+try boardPersistence.saveSetting(.init(key: "timeFormat", valueJson: "\"\(validTimeFormat(clockFixture["selected"])!)\"", updatedAt: contractCreatedAt))
+let dateFixture = boardFixture["dateFormat"] as! [String: Any]
+let dateDefault = dateFixture["default"] as! String
+try require(validDateFormat(nil) ?? "dmy" == dateDefault, "date default")
+for invalid in dateFixture["invalid"] as! [Any] {
+  try require(validDateFormat(invalid) == nil, "invalid date format accepted")
+}
+try boardPersistence.saveSetting(.init(key: "dateFormat", valueJson: "\"\(validDateFormat(dateFixture["selected"])!)\"", updatedAt: contractCreatedAt))
 let rerouteFixture = boardFixture["navigationReroute"] as! [String: Any]
 let rerouteKey = rerouteFixture["key"] as! String
 let rerouteDefault = rerouteFixture["default"] as! Double
@@ -602,6 +752,16 @@ try boardPersistence.saveSetting(.init(key: trailKey, valueJson: String(trailFix
 try boardQueue!.close()
 boardQueue = try DatabaseQueue(path: boardURL.path)
 boardPersistence = BoardSettingsPersistence(writer: boardQueue!)
+let reopenedClock = try boardPersistence.settings(defaults: ["timeFormat": clockDefault])
+try require(reopenedClock["timeFormat"] as? String == clockFixture["selected"] as? String, "time format survives reopen")
+try boardPersistence.deleteSetting("timeFormat")
+let defaultClock = try boardPersistence.settings(defaults: ["timeFormat": clockDefault])
+try require(defaultClock["timeFormat"] as? String == clockDefault, "time format returns to 24h default")
+let reopenedDate = try boardPersistence.settings(defaults: ["dateFormat": dateDefault])
+try require(reopenedDate["dateFormat"] as? String == dateFixture["selected"] as? String, "date format survives reopen")
+try boardPersistence.deleteSetting("dateFormat")
+let defaultDate = try boardPersistence.settings(defaults: ["dateFormat": dateDefault])
+try require(defaultDate["dateFormat"] as? String == dateDefault, "date format returns to dmy default")
 let reopenedReroute = try boardPersistence.settings(defaults: [rerouteKey: rerouteDefault])
 try require(reopenedReroute[rerouteKey] as? Double == rerouteFixture["selected"] as? Double, "reroute threshold survives reopen")
 try boardPersistence.deleteSetting(rerouteKey)
@@ -786,7 +946,6 @@ let storedTuneVersions = tuneCompatibilityFixture["storedVersions"] as! [String]
 try tuneQueue!.write { db in
   for (index, version) in storedTuneVersions.enumerated() {
     try db.execute(sql: "INSERT INTO tune_profiles (id,board_id,refloat_base_version,name,fields_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", arguments: ["compat-\(index)", "compat-board", version, "Retained tune", "{\"kp\":27}", index, index])
-    try db.execute(sql: "INSERT INTO tune_history_entries (profile_id,fields_json,created_at) VALUES (?,?,?)", arguments: ["compat-\(index)", "{\"kp\":26}", index])
   }
 }
 _ = try tuneStore.saveProfile(profileId: tuneId, fields: ["kp": 2])
@@ -810,14 +969,9 @@ for index in 0...2 { try tuneStore.deleteProfile(profileId: "compat-\(index)") }
 var lastCompatibleDeleteFailed = false
 do { try tuneStore.deleteProfile(profileId: "compat-3") } catch { lastCompatibleDeleteFailed = true }
 try require(lastCompatibleDeleteFailed, "last major/minor profile protected")
-let retainedTuneHistory = try tuneStore.getProfileHistory("compat-3")
-try require(retainedTuneHistory.count == 1, "retained profile history preserved")
 let reopenedTune = try tuneStore.getTuneProfile(tuneId)
-let reopenedTuneHistory = try tuneStore.getProfileHistory(tuneId)
 try require(reopenedTune?["boardId"] as? String == tuneAlertBoardId, "Tune Profile ownership/reopen")
 try require((reopenedTune?["fields"] as? [String: Any])?["kp"] as? Int == 2, "Tune Profile values/reopen")
-try require(reopenedTuneHistory.count == int(tuneAlertExpected["historyCount"]), "Tune History/reopen")
-// The Board has no preset rows, so the app-default presets expand beside the rider's rule.
 let reopenedAlerts = try alertPersistence.rules(boardId: tuneAlertBoardId, reportPresetFailure: unexpectedPresetFailure).filter { !AlertPresetPersistence.isPresetId($0.id) }
 try require(reopenedAlerts.count == int(tuneAlertExpected["alertCount"]), "Alert count/reopen")
 try require(reopenedAlerts.first?.id == alertValues["id"] as? String, "Alert identity/reopen")
@@ -828,8 +982,6 @@ try tuneQueue!.write { db in
   try db.execute(sql: "CREATE TRIGGER fail_tune_update BEFORE UPDATE ON tune_profiles BEGIN SELECT RAISE(FAIL, 'late Tune failure'); END")
 }
 do { _ = try tuneStore.saveProfile(profileId: tuneId, fields: ["kp": 3]); throw Failure(description: "failed Tune save reported success") } catch is DatabaseError {}
-let historyAfterFailedSave = try tuneStore.getProfileHistory(tuneId)
-try require(historyAfterFailedSave.count == int(tuneAlertExpected["historyCount"]), "failed Tune save retained history row")
 try tuneQueue!.write { db in
   try db.execute(sql: "DROP TRIGGER fail_tune_update")
   try db.execute(sql: "UPDATE tune_profiles SET fields_json = 'not-json' WHERE id = ?", arguments: [tuneId])
@@ -844,9 +996,6 @@ try require(alertQueryFailed, "Alert query failure became empty")
 try tuneQueue!.close()
 try FileManager.default.removeItem(at: tuneURL)
 
-// Every registered GRDB prefix is a supported restore start. Seed values available at that prefix,
-// run the remaining production migrator, and prove both preservation and the final ledger here in
-// the fast macOS host command.
 let migrationManifest = try JSONSerialization.jsonObject(
   with: Data(contentsOf: root.appendingPathComponent("shared/migration-fixture-manifest.json"))
 ) as! [String: Any]
@@ -893,7 +1042,7 @@ for start in migrationIdentifiers {
     }
     let hasConfig = try db.tableExists("board_config_values")
     if hasConfig {
-      try db.execute(sql: "INSERT INTO board_config_values VALUES ('matrix-board','2.0','{\"motor_current_max\":55.5}',107)")
+      try db.execute(sql: "INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at) VALUES ('matrix-board','2.0','{\"motor_current_max\":55.5}',107)")
     }
     return (hasTune, hasFavorite, hasConfig)
   }
@@ -919,8 +1068,6 @@ for start in migrationIdentifiers {
   try migrationQueue.close()
 }
 
-// Reconstruct the original db6e9b9 v1 release shape, including global Alert Rules and the legacy
-// telemetry fault columns, then run the real destructive/preserving migrations.
 let authenticV1 = try DatabaseQueue()
 try VescapeDatabase.migrator.migrate(authenticV1, upTo: "v1")
 try authenticV1.write { db in
@@ -945,7 +1092,6 @@ try authenticV1.read { db in
 }
 try authenticV1.close()
 
-// v51 folds the v50 Alert Preset Board Settings and copied preset rows into one row per metric.
 // @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/database/DatabaseMigrationMatrixHostTest.kt
 let presetRowsQueue = try DatabaseQueue()
 try VescapeDatabase.migrator.migrate(presetRowsQueue, upTo: "v50_alert_sound_count")
@@ -1036,13 +1182,25 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     let tune = try String.fetchOne(db, sql: "SELECT name FROM tune_profiles WHERE id='cross-tune'")
     let favorite = try String.fetchOne(db, sql: "SELECT name FROM favorites WHERE id='cross-favorite'")
     let config = try String.fetchOne(db, sql: "SELECT values_json FROM board_config_values WHERE board_id='cross-board'")
+    let configSchemaHash = try String.fetchOne(db, sql: "SELECT schema_hash FROM board_config_values WHERE board_id='cross-board'")
+    let configSchemaXml = try String.fetchOne(db, sql: "SELECT raw_xml FROM board_config_schemas WHERE schema_hash='cross-schema-hash'")
+    let configRevision = try Row.fetchOne(db, sql: "SELECT refloat_version, schema_hash, package_signature, raw_config, source, tune_profile_id FROM board_config_revisions WHERE board_id='cross-board'")
     let speed = try Int.fetchOne(db, sql: "SELECT speed_centi_kmh FROM telemetry_frames WHERE captured_at_ms=1000")
     try require(board == "Cross Board", "Android archive lost Board on iOS")
     try require(setting == "\"durable\"", "Android archive lost Board setting on iOS")
     try require(tune == "Cross Tune", "Android archive lost Tune Profile on iOS")
     try require(favorite == "Cross Favorite", "Android archive lost Favorite on iOS")
     try require(config == "{\"motor_current_max\":55.5}", "Android archive lost config on iOS")
+    try require(configSchemaHash == "cross-schema-hash", "Android archive lost board_config_values.schema_hash on iOS")
+    try require(configSchemaXml == "<ConfigParams><Params><kp><type>1</type><vTx>8</vTx><vTxDoubleScale>1000</vTxDoubleScale></kp></Params><SerOrder><ser>kp</ser></SerOrder></ConfigParams>", "Android archive lost board_config_schemas on iOS")
+    try require(configRevision?["refloat_version"] as String? == "2.0.0", "Android archive lost board_config_revisions on iOS")
+    try require(configRevision?["schema_hash"] as String? == "cross-schema-hash", "Android archive lost revision schema_hash on iOS")
+    try require(configRevision?["package_signature"] as Int64? == 42, "Android archive lost revision signature on iOS")
+    try require(configRevision?["raw_config"] as Data? == Data([1, 2, 3]), "Android archive lost revision raw_config on iOS")
+    try require(configRevision?["source"] as String? == "app", "Android archive lost revision source on iOS")
+    try require(configRevision?["tune_profile_id"] as String? == "cross-tune", "Android archive lost revision tune_profile_id on iOS")
     try require(speed == 2468, "Android archive lost Ride Recording on iOS")
+    try requireCrossChunkSpeeds(db, "Android archive")
     let track = try fetchRideTrack(db, fromMs: 0, toMs: 2000, boardId: "cross-board")
     try require(track.count == 1, "Android archive lost independent GPS fix")
     try require(track.first?["accuracy_cm"] as Int? == 3500, "Android archive discarded poor GPS accuracy")
@@ -1124,7 +1282,9 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try db.execute(sql: "INSERT INTO app_settings VALUES ('cross-setting','\"ios\"',102)")
     try db.execute(sql: "INSERT INTO tune_profiles (id,board_id,name,icon,color,fields_json,created_at,updated_at,refloat_base_version) VALUES ('cross-tune','cross-board','Cross Tune','gauge','orange','{\"kp\":2}',103,104,'2.0')")
     try db.execute(sql: "INSERT INTO favorites (id,board_id,name,start_ms,end_ms,created_at,updated_at,sample_count,gps_point_count,distance_cm,moving_duration_ms,avg_speed_centi_kmh,max_speed_centi_kmh,battery_used_wh_milli) VALUES ('cross-favorite','cross-board','Cross Favorite',900,1100,105,106,1,0,200,100,2400,2468,2)")
-    try db.execute(sql: "INSERT INTO board_config_values VALUES ('cross-board','2.0','{\"motor_current_max\":55.5}',107)")
+    try db.execute(sql: "INSERT INTO board_config_schemas (schema_hash,raw_xml,created_at) VALUES ('cross-schema-hash','<ConfigParams><Params><kp><type>1</type><vTx>8</vTx><vTxDoubleScale>1000</vTxDoubleScale></kp></Params><SerOrder><ser>kp</ser></SerOrder></ConfigParams>',106)")
+    try db.execute(sql: "INSERT INTO board_config_values (board_id,refloat_base_version,values_json,captured_at,schema_hash) VALUES ('cross-board','2.0','{\"motor_current_max\":55.5}',107,'cross-schema-hash')")
+    try db.execute(sql: "INSERT INTO board_config_revisions (board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('cross-board','2.0.0','cross-schema-hash',42,?,'app','[]','cross-tune',108)", arguments: [Data([1, 2, 3])])
     try db.execute(sql: "INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2,speed_centi_kmh) VALUES (1000,10,'cross-board',1,1,0,2468)")
     try db.execute(sql: "INSERT INTO vesc_fault_occurrences VALUES ('cross-fault','cross-board',7,1000,1001,NULL,0)")
     try db.execute(sql: "INSERT INTO vesc_fault_captures VALUES ('cross-fault','cross-board',900,1000,1)")
@@ -1132,6 +1292,10 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try insertRideTrackPoint(db, RideTrackPoint(boardId: "cross-board", fixAtMs: 1200, latitudeE7: 510000000, longitudeE7: 170000000, accuracyCm: 3500, gpsSpeedCentiMps: 400, bearingCentiDeg: 9000, altitudeCm: 12300))
     let previewFixes = try bucketPreviewFixes()
     try RecordingPersistenceSQL.insertTrackAndBuckets(db, track: previewFixes, buckets: buildTelemetryBuckets([], locationPoints: rideTrackBucketPoints(previewFixes)))
+    for frame in crossChunkFrames() {
+      try db.execute(sql: RecordingPersistenceSQL.insertFrame, arguments: RecordingPersistenceSQL.frameArguments(frame))
+    }
+    try require(try sealTelemetryMinute(db, TelemetryMinuteKey(boardId: "cross-board", minuteStartMs: 60_000)) == 2, "iOS seals the cross-platform minute")
     try db.execute(sql: "PRAGMA user_version = \(VESCAPE_DATABASE_VERSION)")
   }
   try iosDatabase.close()
@@ -1143,9 +1307,6 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
   try DatabaseBackupArchive.archive(database: iosData, manifest: iosManifest)
     .write(to: exchange.appendingPathComponent("ios.zip"), options: .atomic)
 
-  // The last shape before the shared schema, as an installed iOS app still writes it: transport is a
-  // `boards` column (also on a tombstone), and an install from before #470 declared the capture
-  // sample id nullable. iOS upgrades it here; Android restores the archive in its import phase.
   let iosV53URL = exchange.appendingPathComponent("ios-v53.sqlite")
   let iosV53 = try DatabaseQueue(path: iosV53URL.path)
   try VescapeDatabase.migrator.migrate(iosV53, upTo: "v53_weather_observations")
@@ -1180,12 +1341,6 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
   }
   try upgradedV53.close()
 }
-// MARK: - Enrolled Accessories
-//
-// The scenario that actually matters for this table: an Accessory the rider renamed and re-flashed,
-// met again on a different peripheral id, must stay one Accessory. If identity ever slipped to the
-// name or the handle, this is where a second row would appear.
-//
 // @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/telemetry/AccessoryPersistenceHostTest.kt
 let accessoryFixture = try JSONSerialization.jsonObject(
   with: Data(contentsOf: root.appendingPathComponent("shared/accessory-persistence-contract.json"))
@@ -1245,7 +1400,6 @@ try require(revalidated, "Accessory revalidate")
 let afterRevalidation = try accessoryStore.accessories()
 try require(afterRevalidation.count == 2, "rename duplicated an Accessory")
 
-// Update-only: a handshake landing after the rider forgot an Accessory must not recreate it.
 let revalidatedUnknown = try accessoryStore.revalidate(
   savedAccessory(accessorySpec, overrides: ["accessoryId": "not-enrolled"]))
 try require(!revalidatedUnknown, "revalidate invented an Accessory")
@@ -1261,13 +1415,9 @@ try require(
 try require(
   persistedAccessory?.firmwareVersion == accessorySpec["updatedFirmwareVersion"] as? String,
   "Accessory firmware reopen")
-// Reading a manifest again is not adding the Accessory again.
 try require(
   persistedAccessory?.enrolledAt == Int64(int(accessorySpec["enrolledAt"])),
   "Accessory enrolledAt moved")
-// The baseline the rider's saved settings were validated against survives revalidation. It is what
-// the "declared limits changed" warning is derived from, so overwriting it here would make the
-// warning vanish on the next launch.
 try require(
   persistedAccessory?.capabilitiesJson == accessorySpec["capabilitiesJson"] as? String,
   "Accessory capability baseline overwritten")
@@ -1275,7 +1425,6 @@ try require(
   persistedAccessory?.lastConnectedAt == Int64(int(accessorySpec["connectedAt"])),
   "Accessory last connected reopen")
 
-// Forgetting takes the Accessory and nothing else.
 let forgotten = try accessoryStore.forget(accessorySpec["accessoryId"] as! String)
 try require(forgotten, "Accessory forget")
 let forgottenAgain = try accessoryStore.forget(accessorySpec["accessoryId"] as! String)
@@ -1291,14 +1440,6 @@ try require(
 try accessoryQueue!.close()
 try? FileManager.default.removeItem(at: accessoryURL)
 
-// Ground-clearance calibration, keyed on the Accessory *and* the capability.
-//
-// The composite key is the point: one unit declaring a nose sensor and a tail sensor keeps two
-// independent calibrations, and re-saving one must leave the other exactly as it was. Revalidating a
-// manifest must not disturb either; forgetting the Accessory must take both, because a re-enrollment
-// that inherited old numbers would drive the board to a mounting position the rider has since
-// changed.
-//
 // @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/telemetry/AccessoryPersistenceHostTest.kt `calibrationSurvivesRestartAndIsForgottenWithItsAccessory`
 let clearanceSpec = accessoryFixture["groundClearance"] as! [String: Any]
 let clearanceOwner = accessorySpec["accessoryId"] as! String
@@ -1338,7 +1479,6 @@ try clearanceStore.saveGroundClearance(
     otherAccessorySpec["calibration"] as! [String: Any]))
 try clearanceQueue!.close()
 
-// Settings survive restart: the whole reason this is a table and not process state.
 clearanceQueue = try DatabaseQueue(path: clearanceURL.path)
 clearanceStore = AccessoryStore(dbWriter: clearanceQueue!)
 let reopenedCalibration = try clearanceStore.groundClearance(clearanceOwner, noseCapability)
@@ -1348,8 +1488,6 @@ try require(
 let reopenedCalibrationCount = try clearanceStore.groundClearances().count
 try require(reopenedCalibrationCount == 3, "calibration reopen count")
 
-// Recalibrating the nose sensor leaves the tail sensor alone. Keyed on the Accessory alone, the
-// second row would have overwritten the first.
 try clearanceStore.saveGroundClearance(
   savedCalibration(clearanceOwner, noseCapability, noseRecalibratedSpec))
 let afterRecalibration = try clearanceStore.groundClearances()
@@ -1363,7 +1501,6 @@ try require(
   untouchedTail?.direction == tailCalibrationSpec["direction"] as? String,
   "recalibrating one capability disturbed another")
 
-// Reading a manifest again must not disturb what the rider set, or move the frozen baseline.
 let clearanceRevalidated = try clearanceStore.revalidate(
   savedAccessory(accessorySpec, overrides: ["name": accessorySpec["renamedTo"]!]))
 try require(clearanceRevalidated, "calibration-scenario revalidate")
@@ -1374,7 +1511,6 @@ try require(
   baselineAfterRevalidation?.capabilitiesJson == accessorySpec["capabilitiesJson"] as? String,
   "revalidate moved the capability baseline")
 
-// Accepting limits that moved, which is what saving a fitting calibration means.
 let adopted = try clearanceStore.adoptCapabilities(
   clearanceOwner, capabilitiesJson: accessorySpec["changedCapabilitiesJson"] as! String)
 try require(adopted, "adoptCapabilities on an enrolled Accessory")
@@ -1421,7 +1557,6 @@ let calibrationAfterToggle = try clearanceStore.groundClearance(clearanceOwner, 
 try require(calibrationBeforeToggle == calibrationAfterToggle, "toggling must preserve calibration")
 try clearanceStore.saveCapabilitySettings(switchSettings)
 
-// Forgetting takes the Accessory and every calibration made against it, and nothing else.
 let clearanceForgotten = try clearanceStore.forget(clearanceOwner)
 try require(clearanceForgotten, "calibration-scenario forget")
 try clearanceQueue!.close()
@@ -1453,8 +1588,283 @@ try runRecordingFlushTimerContract()
 try runWeatherObservationContract()
 try runMaintenanceJobsContract()
 try runRideWeatherBackfillContract()
+try runTelemetryChunkCodecContract()
+try runTelemetryChunkContract()
+try runBoardConfigSchemaContract()
 
 print("recording-contract macOS runtimeMs=\(Int(Date().timeIntervalSince(started) * 1000)) scenario=\(fixture["scenario"]!)")
+
+/// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/telemetry/BoardConfigSchemaPersistenceHostTest.kt
+func runBoardConfigSchemaContract() throws {
+  let xml = """
+    <ConfigParams>
+      <Params>
+        <kp>
+          <type>1</type>
+          <vTx>7</vTx>
+          <vTxDoubleScale>10</vTxDoubleScale>
+          <longName>Angle P</longName>
+          <valDouble>20</valDouble>
+        </kp>
+        <leds.on>
+          <type>5</type>
+          <longName>LEDs On</longName>
+          <valInt>1</valInt>
+        </leds.on>
+      </Params>
+      <SerOrder>
+        <ser>kp</ser>
+        <ser>leds.on</ser>
+      </SerOrder>
+      <Grouping>
+        <group>
+          <groupName>General</groupName>
+          <subgroup>
+            <subgroupName>Tune</subgroupName>
+            <subgroupParams>
+              <param>::sep::PID</param>
+              <param>kp</param>
+              <param>leds.on</param>
+            </subgroupParams>
+          </subgroup>
+        </group>
+      </Grouping>
+    </ConfigParams>
+    """
+  let schema = try RefloatConfigSchemaParser.parse(Array(xml.utf8))
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent("vescape-schema-contract-\(UUID()).db")
+  defer { try? FileManager.default.removeItem(at: url) }
+
+  var queue = try DatabaseQueue(path: url.path)
+  try VescapeDatabase.migrator.migrate(queue)
+  let store = BoardConfigStore(dbWriter: queue)
+
+  try queue.write { db in
+    try db.execute(
+      sql: "INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at) VALUES ('board-a', '1.3', '{\"kp\":20.0,\"leds.on\":1.0}', 1000)"
+    )
+  }
+  let legacyLoaded = try store.loadLatest(boardId: "board-a")
+  try require(legacyLoaded?.schemaHash == nil && legacyLoaded?.schema == nil, "legacy row without schema_hash loads nil schema")
+
+  let freshA = BoardConfigValues(
+    boardId: "board-a",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 2000,
+    freshness: .fresh,
+    values: ["kp": 20.0, "leds.on": true],
+    writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 0, 1], packageSignature: 1)
+  )
+  try store.saveFresh(freshA)
+  try require(try store.loadNotice(boardId: "board-a") == nil, "upgrade from 1.0 to true on BOOL field must not raise Change Notice")
+
+  let freshB = BoardConfigValues(
+    boardId: "board-b",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 3000,
+    freshness: .fresh,
+    values: ["kp": 22.0, "leds.on": false],
+    writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 0, 0], packageSignature: 1)
+  )
+  try store.saveFresh(freshB)
+
+  let schemaCount = try queue.read { db in try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM board_config_schemas") }
+  let createdAt = try queue.read { db in try Int64.fetchOne(db, sql: "SELECT created_at FROM board_config_schemas WHERE schema_hash = ?", arguments: [schema.hash]) }
+  try require(schemaCount == 1, "second board with same XML reuses schema row")
+  try require(createdAt == 2000, "existing schema row keeps original created_at")
+  try queue.close()
+
+  queue = try DatabaseQueue(path: url.path)
+  let reopenedStore = BoardConfigStore(dbWriter: queue)
+  let loadedB = try reopenedStore.loadLatest(boardId: "board-b")
+  try require(loadedB?.schemaHash == schema.hash, "last-known values carry schema_hash after reopen")
+  try require(loadedB?.schema == schema, "last-known values carry parsed schema after reopen")
+  try require(try reopenedStore.loadSchema(schemaHash: schema.hash) == schema, "loadSchema returns parsed schema")
+
+  var corruptSchemaErrors = 0
+  let previousSchemaErrorHandler = BoardConfigStore.onInvalidSchemaXml
+  BoardConfigStore.onInvalidSchemaXml = { _ in corruptSchemaErrors += 1 }
+  defer { BoardConfigStore.onInvalidSchemaXml = previousSchemaErrorHandler }
+  try queue.write { db in
+    try db.execute(
+      sql: "INSERT INTO board_config_schemas (schema_hash, raw_xml, created_at) VALUES ('corrupt-hash', '<not-xml', 4000)"
+    )
+  }
+  try require(try reopenedStore.loadSchema(schemaHash: "corrupt-hash") == nil, "corrupt stored XML returns nil")
+  try require(corruptSchemaErrors == 1, "corrupt stored XML reports via onInvalidSchemaXml")
+
+  func rawBytes(_ kp: Double, _ ledsOn: Bool) -> [UInt8] {
+    let scaled = Int(kp * 10.0)
+    return [UInt8((scaled >> 8) & 0xff), UInt8(scaled & 0xff), ledsOn ? 1 : 0]
+  }
+  let revSeed = BoardConfigValues(
+    boardId: "board-rev",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 5000,
+    freshness: .fresh,
+    values: ["kp": 20.0, "leds.on": true],
+    writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(20.0, true), packageSignature: 99),
+    refloatVersion: "1.3.0"
+  )
+  try reopenedStore.saveFresh(revSeed)
+  let afterSeed = try reopenedStore.loadRevisions(boardId: "board-rev")
+  try require(afterSeed.count == 1 && afterSeed[0].source == .external && afterSeed[0].changes.isEmpty && afterSeed[0].refloatVersion == "1.3.0", "first read seeds baseline revision")
+
+  try reopenedStore.saveFresh(revSeed)
+  try require(try reopenedStore.loadRevisions(boardId: "board-rev").count == 1, "identical read appends no revision")
+
+  let revWrite = BoardConfigValues(
+    boardId: "board-rev",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 6000,
+    freshness: .fresh,
+    values: ["kp": 25.0, "leds.on": true],
+    writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(25.0, true), packageSignature: 99),
+    refloatVersion: "1.3.0"
+  )
+  try reopenedStore.saveWrite(revWrite, source: .app, tuneProfileId: "profile-trail")
+  try reopenedStore.saveWrite(revWrite, source: .app, tuneProfileId: "profile-trail")
+  let afterWrite = try reopenedStore.loadRevisions(boardId: "board-rev")
+  try require(afterWrite.count == 2 && afterWrite[0].source == .app && afterWrite[0].tuneProfileId == "profile-trail", "verified write appends one app revision")
+  try require(afterWrite[0].changes.map(\.fieldId) == ["kp"], "app revision records only changed fields")
+
+  try reopenedStore.setFieldIgnored(boardId: "board-rev", fieldId: "leds.on", ignored: true)
+  let revIgnoredExternal = BoardConfigValues(
+    boardId: "board-rev",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 7000,
+    freshness: .fresh,
+    values: ["kp": 25.0, "leds.on": false],
+    writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(25.0, false), packageSignature: 99),
+    refloatVersion: "1.3.0"
+  )
+  try reopenedStore.saveFresh(revIgnoredExternal)
+  try require(try reopenedStore.loadNotice(boardId: "board-rev") == nil, "ignored field suppresses change notice")
+  let afterIgnored = try reopenedStore.loadRevisions(boardId: "board-rev")
+  try require(afterIgnored.count == 3 && afterIgnored[0].source == .external && afterIgnored[0].changes.map(\.fieldId) == ["leds.on"], "ignored field still records external revision")
+
+  try reopenedStore.clear(boardId: "board-rev")
+  try require(try reopenedStore.loadLatest(boardId: "board-rev") == nil, "clear removes last-known board config")
+  try require(try reopenedStore.loadRevisions(boardId: "board-rev").count == 3, "link integrity clear preserves board config revisions")
+
+  let metaXml = """
+    <ConfigParams>
+      <Params>
+        <kp>
+          <type>1</type>
+          <vTx>8</vTx>
+          <longName>Angle P</longName>
+          <valDouble>20</valDouble>
+        </kp>
+        <meta.is_default>
+          <type>5</type>
+          <longName>Is Default</longName>
+          <valInt>0</valInt>
+        </meta.is_default>
+      </Params>
+      <SerOrder>
+        <ser>kp</ser>
+        <ser>meta.is_default</ser>
+      </SerOrder>
+      <Grouping />
+    </ConfigParams>
+    """
+  let metaSchema = try RefloatConfigSchemaParser.parse(Array(metaXml.utf8))
+  func metaBytes(_ kp: Float, _ isDefault: Bool) -> [UInt8] {
+    let bits = kp.bitPattern
+    return [
+      UInt8((bits >> 24) & 0xff),
+      UInt8((bits >> 16) & 0xff),
+      UInt8((bits >> 8) & 0xff),
+      UInt8(bits & 0xff),
+      isDefault ? 1 : 0,
+    ]
+  }
+  try reopenedStore.saveFresh(BoardConfigValues(
+    boardId: "board-dedup",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 8000,
+    freshness: .fresh,
+    values: ["kp": 20.0, "meta.is_default": true],
+    writeBase: BoardConfigWriteBase(schema: metaSchema, rawConfig: metaBytes(20.0, true), packageSignature: 10),
+    refloatVersion: "1.3.0"
+  ))
+  try reopenedStore.saveFresh(BoardConfigValues(
+    boardId: "board-dedup",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 9000,
+    freshness: .fresh,
+    values: ["kp": 20.0, "meta.is_default": false],
+    writeBase: BoardConfigWriteBase(schema: metaSchema, rawConfig: metaBytes(20.0, false), packageSignature: 10),
+    refloatVersion: "1.3.0"
+  ))
+  try require(try reopenedStore.loadRevisions(boardId: "board-dedup").count == 1, "only meta.is_default changed must deduplicate")
+
+  try reopenedStore.saveFresh(BoardConfigValues(
+    boardId: "board-dedup",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 10_000,
+    freshness: .fresh,
+    values: ["kp": 20.0, "meta.is_default": false],
+    writeBase: BoardConfigWriteBase(schema: metaSchema, rawConfig: metaBytes(20.0, false), packageSignature: 11),
+    refloatVersion: "1.3.0"
+  ))
+  try require(try reopenedStore.loadRevisions(boardId: "board-dedup").count == 2, "package signature change must record revision")
+
+  let tinyFloat = Float(bitPattern: Float(20.0).bitPattern + 1)
+  try reopenedStore.saveFresh(BoardConfigValues(
+    boardId: "board-dedup",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 11_000,
+    freshness: .fresh,
+    values: ["kp": Double(tinyFloat), "meta.is_default": false],
+    writeBase: BoardConfigWriteBase(schema: metaSchema, rawConfig: metaBytes(tinyFloat, false), packageSignature: 11),
+    refloatVersion: "1.3.0"
+  ))
+  try require(try reopenedStore.loadRevisions(boardId: "board-dedup").count == 3, "sub-1e-6 wire change must record revision")
+
+  let metaSchemaV2 = try RefloatConfigSchemaParser.parse(Array(metaXml.replacingOccurrences(of: "Angle P", with: "Angle P v2").utf8))
+  try reopenedStore.saveFresh(BoardConfigValues(
+    boardId: "board-dedup",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 12_000,
+    freshness: .fresh,
+    values: ["kp": Double(tinyFloat), "meta.is_default": false],
+    writeBase: BoardConfigWriteBase(schema: metaSchemaV2, rawConfig: metaBytes(tinyFloat, false), packageSignature: 11),
+    refloatVersion: "1.3.1"
+  ))
+  try require(try reopenedStore.loadRevisions(boardId: "board-dedup").count == 4, "schema hash change must record revision")
+
+  try queue.write { db in
+    try db.execute(
+      sql: "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('legacy-tune', 'board-tune', '1.3', 'Main', '{\"kp\":18.0}', 500, 500)"
+    )
+  }
+  var tuneProfilesCompletedEvents = 0
+  let previousTuneProfilesCompleted = BoardConfigStore.onTuneProfilesCompleted
+  BoardConfigStore.onTuneProfilesCompleted = { tuneProfilesCompletedEvents += 1 }
+  defer { BoardConfigStore.onTuneProfilesCompleted = previousTuneProfilesCompleted }
+  let tuneRead = BoardConfigValues(
+    boardId: "board-tune",
+    refloatBaseVersion: "1.3",
+    capturedAtMs: 13_000,
+    freshness: .fresh,
+    values: ["kp": 20.0, "leds.on": true],
+    writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 200, 1], packageSignature: 1)
+  )
+  try reopenedStore.saveFresh(tuneRead)
+  let filled = try queue.read { db in
+    try Row.fetchOne(db, sql: "SELECT fields_json, updated_at FROM tune_profiles WHERE id = 'legacy-tune'")
+  }
+  let filledFields = try JSONSerialization.jsonObject(with: Data((filled?["fields_json"] as String? ?? "{}").utf8)) as? [String: Any]
+  try require((filledFields?["kp"] as? NSNumber)?.doubleValue == 18.0, "fill-in keeps the profile's own Tune values")
+  try require((filledFields?["leds.on"] as? Bool) == true, "fill-in adds Tune fields missing from a saved profile")
+  try require((filled?["updated_at"] as Int64?) == 500, "fill-in keeps the profile's updated_at")
+  try require(tuneProfilesCompletedEvents == 1, "fill-in reports tuneProfiles once after commit")
+  try reopenedStore.saveFresh(tuneRead)
+  try require(tuneProfilesCompletedEvents == 1, "complete profiles do not report tuneProfiles again")
+  try queue.close()
+}
 
 private extension String {
   mutating func replace(_ target: String, with replacement: String, maxReplacements: Int) {

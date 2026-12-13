@@ -1,26 +1,18 @@
 import UIKit
 
-/// Animated launch splash. A copy of the launch storyboard goes over the app window as soon as the
-/// window becomes key, long before JS loads, and animates the logo until JS calls `hide()`.
-///
-/// The static launch storyboard hands off to an identical overlay, so motion starts during the
-/// native launch phase instead of after JS boots. `expo-splash-screen`'s own loading view sits
-/// underneath and is hidden by JS.
-///
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/splash/LaunchSplash.kt
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/splash/LaunchSplash.kt
+// TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro & stroke-erase exit.
 @MainActor
 enum LaunchSplash {
   private static let pulseScale: CGFloat = 1.04
   private static let pulseDuration: TimeInterval = 1.2
   private static let exitFadeDuration: TimeInterval = 0.25
-  /// Helper windows from the dev client that must not host the splash.
   private static let ignoredRootPrefixes = ["EXDevLauncher", "RCTLogBox", "RCTDevMenu", "EXDevMenu"]
 
   private static var observer: NSObjectProtocol?
   private static var overlay: UIView?
   private static var dismissed = false
 
-  /// Called from `didFinishLaunchingWithOptions`, before the app window exists.
   static func install() {
     guard observer == nil, !dismissed else { return }
     observer = NotificationCenter.default.addObserver(
@@ -60,7 +52,7 @@ enum LaunchSplash {
 
     splash.frame = window.bounds
     splash.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    splash.isUserInteractionEnabled = true // swallow touches while visible
+    splash.isUserInteractionEnabled = true
     window.addSubview(splash)
     overlay = splash
 

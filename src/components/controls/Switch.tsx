@@ -1,5 +1,13 @@
 /* eslint-disable react-hooks/immutability */
-import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from 'react'
 import { StyleSheet, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -33,10 +41,6 @@ const SPIN_DURATION_MS = 850
 
 const SwitchAccentContext = createContext<ThemeColor | undefined>(undefined)
 
-/**
- * Lends every switch below it an accent, so a tinted row does not have to repeat its colour on the
- * control it already states in its icon. An explicit `accent` on the switch still wins.
- */
 export function SwitchAccentProvider({
   accent,
   children,
@@ -48,27 +52,15 @@ export function SwitchAccentProvider({
 }
 
 export interface SwitchProps {
-  /** `null` while the owner has not said yet — the thumb rests centred and the caption clears. */
   value: boolean | null
   onValueChange: (value: boolean) => void
-  /** A write is in flight: the thumb centres and spins there until the owner answers. */
   pending?: boolean
   disabled?: boolean
-  /** Tint of the on state. Defaults to the surrounding `SwitchAccentProvider`, then to sky. */
   accent?: ThemeColor
   accessibilityLabel?: string
   testID?: string
 }
 
-/**
- * The app's switch. An outlined capsule whose thumb rides between three rest positions — off, on,
- * and centre — so a control backed by the board can say "I do not know yet" without lying about
- * which way it is set, and can spin in place while a write is in flight.
- *
- * Tap or drag; a drag that does not cross the middle springs back. A disabled switch drops its
- * accent and dashes its outline rather than dimming its on colour: a switch that still reads on
- * while refusing taps looks broken, not locked.
- */
 export function Switch({
   value,
   onValueChange,
@@ -95,7 +87,13 @@ export function Switch({
   const dragStart = useSharedValue(0)
   const interactive = !disabled && !pending
 
+  const didMountRef = useRef(false)
+
   useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true
+      return
+    }
     if (dragging.value) return
     progress.value = withSpring(target, SPRING)
   }, [target, dragging, progress])
@@ -214,10 +212,16 @@ export function Switch({
         {...(testID ? { testID } : {})}
       >
         <Animated.View style={[styles.track, disabled ? styles.trackDisabled : null, trackStyle]}>
-          <Animated.Text style={[styles.caption, styles.captionOn, onCaptionStyle]}>
+          <Animated.Text
+            allowFontScaling={false}
+            style={[styles.caption, styles.captionOn, onCaptionStyle]}
+          >
             ON
           </Animated.Text>
-          <Animated.Text style={[styles.caption, styles.captionOff, offCaptionStyle]}>
+          <Animated.Text
+            allowFontScaling={false}
+            style={[styles.caption, styles.captionOff, offCaptionStyle]}
+          >
             OFF
           </Animated.Text>
           <Animated.View style={[styles.thumb, thumbStyle]}>
@@ -241,7 +245,6 @@ const styles = StyleSheet.create({
   disabled: {
     opacity: 0.45,
   },
-  // A navy pill on a white card stays heavy at the dark-theme fade, so light fades it further.
   disabledOnNavy: {
     opacity: 0.25,
   },
@@ -250,6 +253,7 @@ const styles = StyleSheet.create({
     height: HEIGHT,
     borderRadius: HEIGHT / 2,
     borderWidth: BORDER,
+    borderStyle: 'solid',
     padding: PAD,
     justifyContent: 'center',
   },

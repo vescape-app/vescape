@@ -1,5 +1,18 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
+
+/// @parity /src/modules/group-ride/lib/riderColor.test.ts `RIDER_COLOR_VECTOR`
+/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/watch/GroupRideFrameBuilderTest.kt `RIDER_COLOR_VECTOR`
+private let riderColorVector: [(String, Int)] = [
+  ("", 1),
+  ("a", 0),
+  ("rider-1", 2),
+  ("rider-7", 3),
+  ("rider-3", 4),
+  ("550e8400-e29b-41d4-a716-446655440000", 2),
+  ("Jonáš", 4),
+  ("Zoë", 0),
+]
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/watch/GroupRideFrameBuilderTest.kt
 final class GroupRideFrameBuilderTests: XCTestCase {
@@ -9,12 +22,12 @@ final class GroupRideFrameBuilderTests: XCTestCase {
   private func rider(
     _ id: String,
     at position: WatchGeoPoint? = WatchGeoPoint(latitude: 52.001, longitude: 21.0),
-    color: String? = "#FF0000",
     stale: Bool = false,
+    away: Bool = false,
     lastSeenMs: Int64? = nil
   ) -> GroupRideRosterRider {
     GroupRideRosterRider(
-      id: id, name: id.uppercased(), color: color, position: position, stale: stale,
+      id: id, name: id.uppercased(), position: position, stale: stale, away: away,
       lastSeenMs: lastSeenMs ?? nowMs
     )
   }
@@ -60,14 +73,17 @@ final class GroupRideFrameBuilderTests: XCTestCase {
     XCTAssertTrue(build([rider("ola")], own: .some(nil)).riders.isEmpty)
   }
 
-  func testRidersWithoutPositionOrSilentPastTheDropWindowAreLeftOut() {
-    let frame = build([
-      rider("nowhere", at: nil),
-      rider("gone", lastSeenMs: nowMs - GROUP_RIDE_DROP_AFTER_MS),
-      rider("ola"),
-    ])
+  func testRidersWithoutAPositionAreLeftOut() {
+    let frame = build([rider("nowhere", at: nil), rider("ola")])
 
     XCTAssertEqual(frame.riders.map(\.id), ["ola"])
+  }
+
+  func testAnAwayRiderStaysAtTheirLastPositionStaleHoweverLongSilent() {
+    let frame = build([rider("away", away: true, lastSeenMs: nowMs - 3_600_000)])
+
+    XCTAssertEqual(frame.riders.map(\.id), ["away"])
+    XCTAssertEqual(frame.riders.first?.stale, true)
   }
 
   func testARiderUnheardPastTheStaleWindowIsStale() {
@@ -79,28 +95,25 @@ final class GroupRideFrameBuilderTests: XCTestCase {
     XCTAssertTrue(frame.riders.allSatisfy(\.stale))
   }
 
-  func testAChosenColourIsKeptAndAMissingOneFallsBackByRosterPosition() {
-    let frame = build([
-      rider("picked", at: WatchGeoPoint(latitude: 52.001, longitude: 21.0), color: "#10C69A"),
-      rider("unpicked", at: WatchGeoPoint(latitude: 52.002, longitude: 21.0), color: nil),
-    ])
-
-    XCTAssertEqual(frame.riders[0].colorArgb, 0xFF10_C69A)
-    XCTAssertEqual(frame.riders[1].colorArgb, 0xFF22_C55E)
+  func testRidersLandInTheSharedPaletteSlotsById() {
+    for (id, index) in riderColorVector {
+      XCTAssertEqual(groupRideRiderPaletteIndex(id), index, id)
+    }
   }
 
-  func testFallbackColoursFollowThePhoneRosterOrderOwnRiderFirstThenNearest() {
-    let frame = GroupRideFrameBuilder.build(
-      roster: GroupRideRoster(ownRiderId: "me", riders: [
-        rider("me", color: nil),
-        rider("far", at: WatchGeoPoint(latitude: 52.002, longitude: 21.0), color: nil),
-        rider("near", at: WatchGeoPoint(latitude: 52.001, longitude: 21.0), color: nil),
-      ]),
-      own: me, courseDeg: nil, spanM: nil, nowMs: nowMs
-    )
+  func testARidersColourFollowsTheirIdNotDistanceStaleOrRosterOrder() {
+    let near = rider("rider-7", at: WatchGeoPoint(latitude: 52.001, longitude: 21.0))
+    let far = rider("rider-1", at: WatchGeoPoint(latitude: 52.002, longitude: 21.0))
+    let before = build([rider("me"), far, near])
+    var movedNear = near
+    movedNear.position = WatchGeoPoint(latitude: 52.003, longitude: 21.0)
+    movedNear.stale = true
+    let after = build([movedNear, far])
 
-    // Index 0 is the Rider's own entry; near is 1 (green), far is 2 (amber).
-    XCTAssertEqual(frame.riders.map(\.colorArgb), [0xFF22_C55E, 0xFFF5_9E0B])
+    let expected = ["rider-7": GROUP_RIDE_RIDER_COLORS[3], "rider-1": GROUP_RIDE_RIDER_COLORS[2]]
+    XCTAssertEqual(Dictionary(uniqueKeysWithValues: before.riders.map { ($0.id, $0.colorArgb) }), expected)
+    XCTAssertEqual(Dictionary(uniqueKeysWithValues: after.riders.map { ($0.id, $0.colorArgb) }), expected)
+    XCTAssertEqual(after.riders.map(\.id), ["rider-1", "rider-7"])
   }
 
   func testBatteryPercentAndLevelsComeFromTheRidersPresence() {
@@ -116,15 +129,31 @@ final class GroupRideFrameBuilderTests: XCTestCase {
 
     let riders = build([low, hot, walking]).riders
 
-    XCTAssertEqual(riders.map(\.id), ["low", "hot", "walking"])
-    XCTAssertEqual(riders[0].batteryPercent, 8)
-    XCTAssertEqual(riders[0].batteryLevel, .critical)
-    XCTAssertEqual(riders[0].heatLevel, .warning)
-    XCTAssertEqual(riders[1].batteryPercent, 50)
-    XCTAssertEqual(riders[1].batteryLevel, .normal)
-    XCTAssertEqual(riders[1].heatLevel, .critical)
-    XCTAssertNil(riders[2].batteryPercent)
-    XCTAssertEqual(riders[2].batteryLevel, .normal)
-    XCTAssertEqual(riders[2].heatLevel, .normal)
+    XCTAssertEqual(Set(riders.map(\.id)), Set(["low", "hot", "walking"]))
+    XCTAssertEqual(riders.first { $0.id == "low" }!.batteryPercent, 8)
+    XCTAssertEqual(riders.first { $0.id == "low" }!.batteryLevel, .critical)
+    XCTAssertEqual(riders.first { $0.id == "low" }!.heatLevel, .warning)
+    XCTAssertEqual(riders.first { $0.id == "hot" }!.batteryPercent, 50)
+    XCTAssertEqual(riders.first { $0.id == "hot" }!.batteryLevel, .normal)
+    XCTAssertEqual(riders.first { $0.id == "hot" }!.heatLevel, .critical)
+    XCTAssertNil(riders.first { $0.id == "walking" }!.batteryPercent)
+    XCTAssertEqual(riders.first { $0.id == "walking" }!.batteryLevel, .normal)
+    XCTAssertEqual(riders.first { $0.id == "walking" }!.heatLevel, .normal)
+  }
+
+  func testNearbyPublicRidersAreCappedThenOrderedByDistanceBandAndAccountId() {
+    let far = (0 ..< 10).map { rider("f\($0)", at: WatchGeoPoint(latitude: 52.02 + Double($0) * 0.001, longitude: 21.0)) }
+    let nearby = [
+      rider("z", at: WatchGeoPoint(latitude: 52.0009, longitude: 21.0)),
+      rider("a", at: WatchGeoPoint(latitude: 52.0018, longitude: 21.0)),
+      rider("b", at: WatchGeoPoint(latitude: 52.0027, longitude: 21.0)),
+    ] + far.reversed()
+    let frame = GroupRideFrameBuilder.build(
+      roster: GroupRideRoster(ownRiderId: "me", riders: nearby),
+      own: me, courseDeg: nil, spanM: nil, nowMs: nowMs
+    )
+
+    XCTAssertEqual(frame.riders.map(\.id), ["a", "z", "b"] + (0 ... 6).map { "f\($0)" })
+    XCTAssertEqual(frame.riders.count, GROUP_RIDE_NEARBY_RIDER_LIMIT)
   }
 }

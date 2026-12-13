@@ -1,7 +1,8 @@
 package expo.modules.vescapecore.reconnect
 
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.TestScheduler
+import app.vescape.core.connection.ReconnectPolicy
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -1,15 +1,15 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { ClockCounterClockwiseIcon, WarningCircleIcon } from 'phosphor-react-native'
-import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import type { RideDay } from 'vescape-core'
 
+import { PageScrollView } from '@/components/base/PageScrollView'
 import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { theme } from '@/constants/theme'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { HistoryRideRow } from '@/modules/history/components/HistoryRideRow'
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
-import { formatRideTime } from '@/modules/history/lib/rideFormat'
 import { isLiveRide, rideMovingWindow } from '@/modules/history/lib/sessions'
 import { useRideDaySessions } from '@/modules/history/hooks/useRideDaySessions'
 import { formatRideDay } from '@/modules/history/lib/rideDay'
@@ -19,7 +19,6 @@ import { useProfileStatItems } from '@/modules/profile/hooks/useProfileStatItems
 import { parseRideDay, rideHref } from '@/navigation/links'
 import { openRecordRide } from '@/screens/profileStats/openRecordRide'
 
-/** One day of riding: its totals, then the rides, each opening on the main screen. */
 export function RideDayScreen() {
   const day = parseRideDay(useLocalSearchParams())
   if (!day) {
@@ -39,18 +38,17 @@ export function RideDayScreen() {
 function RideDayContent({ day }: { day: RideDay }) {
   const stats = useDayStats(day)
   const rides = useRideDaySessions(day)
-  const { formatRideDetails } = useRideFormat()
-  const insets = useSafeAreaInsets()
+  const { dateFormat } = useUserPreferences()
+  const { formatRideDetails, formatRideTime } = useRideFormat()
   const items = useProfileStatItems(stats.value, undefined, openRecordRide)
 
   return (
-    <ScrollView
+    <PageScrollView
       style={styles.container}
-      contentContainerStyle={[styles.content, { paddingBottom: 16 + insets.bottom }]}
-      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}
       testID="ride-day-screen"
     >
-      <Stack.Screen options={{ title: formatRideDay(day) }} />
+      <Stack.Screen options={{ title: formatRideDay(day, dateFormat) }} />
       {stats.loading ? (
         <ActivityIndicator size="small" color={theme.palette.sky.color} style={styles.loading} />
       ) : stats.error ? (
@@ -90,6 +88,8 @@ function RideDayContent({ day }: { day: RideDay }) {
               startMs: session.startAtMs,
               endMs: session.endAtMs,
             }
+            const boardName = session.boardName?.trim() || null
+            const details = formatRideDetails(window.endMs - window.startMs, session.distanceM)
             return (
               <HistoryRideRow
                 key={session.id}
@@ -99,11 +99,8 @@ function RideDayContent({ day }: { day: RideDay }) {
                   window.endMs,
                   isLiveRide(session, Date.now()),
                 )}
-                subtitle={formatRideDetails(
-                  window.endMs - window.startMs,
-                  session.distanceM,
-                  session.boardName,
-                )}
+                subtitle={details}
+                details={boardName ?? undefined}
                 routePoints={session.routePoints}
                 weather={session.weather}
                 onPress={() => router.dismissTo(rideHref({ rideId: session.id, focus: null }))}
@@ -112,7 +109,7 @@ function RideDayContent({ day }: { day: RideDay }) {
           })}
         </View>
       )}
-    </ScrollView>
+    </PageScrollView>
   )
 }
 

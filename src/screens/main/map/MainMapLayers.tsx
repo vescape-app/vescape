@@ -2,7 +2,8 @@ import { FillExtrusionLayer, RasterLayer, RasterSource } from '@rnmapbox/maps'
 
 import { useMapServicesStore } from '@/modules/map/store/mapServicesStore'
 import { theme } from '@/constants/theme'
-import { rosterRiderColor } from '@/modules/group-ride/lib/riderColor'
+import { useResolvedAccentColors } from '@/hooks/useTheme'
+import { riderMapColor } from '@/modules/group-ride/lib/riderColor'
 import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
 import { PrivacyZonesMapLayer } from '@/modules/history/components/PrivacyZonesMapLayer'
 import { LegalLimitsMapLayer } from '@/modules/legal/components/LegalLimitsMapLayer'
@@ -22,7 +23,6 @@ import {
 } from '@/screens/main/map/offscreenMapIndicators'
 import type { MainMapLayersProps } from '@/screens/main/map/mainMapLayerTypes'
 
-// Ride History Markers are diagnostic detail; the history route stays clean unless they are opted in.
 const NO_MARKERS: MainMapLayersProps['rideMarkers'] = []
 
 export { HistoryMapLayers }
@@ -60,8 +60,6 @@ function BaseTerrainLayers({
           <RasterLayer
             id="center-mapy-tiles-layer"
             sourceID="center-mapy-tiles"
-            // Native rejects an empty style dictionary and logs `Invalid style: [:]`, so the
-            // opaque default is spelled out rather than left blank.
             style={{ rasterOpacity: 1 }}
           />
         </RasterSource>
@@ -70,23 +68,23 @@ function BaseTerrainLayers({
   )
 }
 
-/** Rider Direction Points, so the group can see where everyone is heading. */
 function RiderTargetPins({ riders }: { riders: MainMapLayersProps['riders'] }) {
+  const accents = useResolvedAccentColors()
   return (
     <>
-      {riders.map((rider, index) =>
-        rider.presence?.target ? (
+      {riders.map((rider) => {
+        if (!rider.presence?.target) return null
+        const color = riderMapColor(rider, accents)
+        return (
           <MapPin
-            // Color in the key: PointAnnotation snapshots its children natively, so a
-            // color change must remount the pin to re-render.
-            key={`center-rider-target-${rider.id}-${rosterRiderColor(rider, index)}`}
+            key={`center-rider-target-${rider.id}-${color}`}
             id={`center-rider-target-${rider.id}`}
             coordinate={[rider.presence.target.lng, rider.presence.target.lat]}
-            color={rosterRiderColor(rider, index)}
+            color={color}
             icon={getMapPointKindIcon('direction')}
           />
-        ) : null,
-      )}
+        )
+      })}
     </>
   )
 }
@@ -103,6 +101,13 @@ export function MainMapLayers(props: MainMapLayersProps) {
     riders,
     onSelectLegalCountry,
   } = props
+  const onPressMapPoint =
+    weatherActive || legalLimitsActive
+      ? undefined
+      : (id: string) => {
+          props.onSuppressNextMapPress()
+          props.onToggleMapPointSelection(id)
+        }
   const riderColor = useSelectedBoardRailColor()
   const showHistoryMapMarkers = useSettingsStore((state) => state.showHistoryMapMarkers)
 
@@ -133,8 +138,6 @@ export function MainMapLayers(props: MainMapLayersProps) {
         />
       ) : (
         <>
-          {/* Mapbox paints later style layers above earlier ones. Keep the navigation path before
-              every live point so its dots never cross over the GPS puck or heading arrow. */}
           <NavigationMapLayers
             directionPoint={props.directionPoint}
             activeNavigationTarget={props.activeNavigationTarget}
@@ -143,6 +146,7 @@ export function MainMapLayers(props: MainMapLayersProps) {
             directionTextColor={riderColor ?? DESTINATION_POINT_TEXT_COLOR}
             routeColor={riderColor ?? NAVIGATION_ROUTE_COLOR}
             onFocusDirectionPoint={props.onFocusDirectionPoint}
+            onPressMapPoint={onPressMapPoint}
           />
           <LiveMapLayers
             liveTrailShape={props.liveTrailShape}
@@ -157,12 +161,9 @@ export function MainMapLayers(props: MainMapLayersProps) {
           <MapPointLayers
             mapPoints={props.mapPoints}
             hiddenMapPointCategories={props.hiddenMapPointCategories}
-            selectedMapPointId={props.selectedMapPointId}
-            activeNavigationTarget={props.activeNavigationTarget}
-            expandSelectedMapPoints={props.expandSelectedMapPoints}
-            interactive={!weatherActive && !legalLimitsActive}
-            onToggleMapPointSelection={props.onToggleMapPointSelection}
-            onSuppressNextMapPress={props.onSuppressNextMapPress}
+            selectedNavigationTarget={props.selectedNavigationTarget}
+            activeNavigationTarget={props.directionPoint ? props.activeNavigationTarget : null}
+            onPressMapPoint={onPressMapPoint}
           />
         </>
       )}

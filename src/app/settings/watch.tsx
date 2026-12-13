@@ -24,19 +24,12 @@ import { IconHero } from '@/components/settings/IconHero'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 
 /**
- * watchOS has no public API for an iPhone app to launch its watch companion — the one that exists
- * (`HKHealthStore.startWatchApp`) starts a HealthKit workout session, which is fitness tracking
- * Vescape does not do. So the switch is shown and disabled rather than hidden: a rider who set it
- * on Android and switched phones should be told why it stopped working, not left guessing.
- *
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchMirrorLauncher.kt
  */
 const AUTO_LAUNCH_SUPPORTED = Platform.OS === 'android'
 
 /**
- * Map behind gauges steps, integer percent: Off (0), then 30 to 90 in 15s. Native snaps anything
- * else to the 60 % default.
  * @parity /modules/vescape-core/ios/watch/WatchMapTile.swift `WatchMapGauges`
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchMapTile.kt `WatchMapGauges`
  */
@@ -50,7 +43,6 @@ function mapGaugesStep(value: number, direction: 1 | -1): number {
   return value === edge ? MAP_GAUGES_MIN : MAP_GAUGES_STEP
 }
 
-/** Stick speed doubles per step: fine enough at the low end, fast enough at the top. */
 const TILT_RATE_MIN = 5
 const TILT_RATE_MAX = 40
 
@@ -89,6 +81,7 @@ export default function WatchSettingsScreen() {
         <SettingsSectionTitle>Connection</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
+            focusId="watch-open-on-connect"
             icon={WatchIcon}
             iconColor={theme.settingsIcon.watch}
             label="Open on connect"
@@ -106,6 +99,7 @@ export default function WatchSettingsScreen() {
             }
           />
           <SettingsRow
+            focusId="watch-update-rate"
             icon={ClockCountdownIcon}
             iconColor={theme.settingsIcon.watch}
             label="Update rate"
@@ -131,6 +125,7 @@ export default function WatchSettingsScreen() {
         <SettingsSectionTitle>Telemetry screen</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
+            focusId="watch-trail"
             icon={PathIcon}
             iconColor={theme.palette.violet.color}
             label="Trail on telemetry screen"
@@ -143,10 +138,11 @@ export default function WatchSettingsScreen() {
             }
           />
           <SettingsRow
+            focusId="watch-group-ride"
             icon={UsersIcon}
             iconColor={theme.palette.groupRide.color}
-            label="Group Ride on telemetry screen"
-            hint="Show your Group Ride behind the watch gauges. Always visible on the map screen"
+            label="Public Ride on telemetry screen"
+            hint="Show your Public Ride behind the watch gauges. Always visible on the map screen"
             right={
               <Switch
                 value={wearTelemetryGroupEnabled}
@@ -155,6 +151,7 @@ export default function WatchSettingsScreen() {
             }
           />
           <SettingsRow
+            focusId="watch-route-line"
             icon={SignpostIcon}
             iconColor={theme.palette.blue.color}
             label="Route line on telemetry screen"
@@ -171,6 +168,7 @@ export default function WatchSettingsScreen() {
         <SettingsSectionTitle>Map</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
+            focusId="watch-street-map"
             icon={MapTrifoldIcon}
             iconColor={theme.settingsIcon.map}
             label="Street map"
@@ -184,6 +182,7 @@ export default function WatchSettingsScreen() {
           />
           {wearStreetMapEnabled ? (
             <SettingsRow
+              focusId="watch-map-behind-gauges"
               icon={StackIcon}
               iconColor={theme.settingsIcon.map}
               label="Map behind gauges"
@@ -202,6 +201,7 @@ export default function WatchSettingsScreen() {
             />
           ) : null}
           <SettingsRow
+            focusId="watch-nav-arrow"
             icon={NavigationArrowIcon}
             iconColor={theme.palette.blue.color}
             label="Navigation arrow"
@@ -218,6 +218,7 @@ export default function WatchSettingsScreen() {
         <SettingsSectionTitle>Controls</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
+            focusId="watch-tilt-speed"
             icon={AngleIcon}
             iconColor={theme.palette.sky.color}
             label="Tilt speed"

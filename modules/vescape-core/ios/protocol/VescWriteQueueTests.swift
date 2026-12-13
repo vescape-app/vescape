@@ -1,6 +1,6 @@
 import XCTest
 
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/protocol/VescWriteQueueTest.kt
 final class VescWriteQueueTests: XCTestCase {
@@ -89,38 +89,20 @@ final class VescWriteQueueTests: XCTestCase {
     queue.enqueueNormal(poll)
     XCTAssertEqual(queue.startNext()?.bytes, poll)
     queue.replaceRemoteInput(neutral, urgent: true)
-    // Remote Tilt and Board Move share this slot: a routine tick must not drop a pending stop.
     queue.replaceRemoteInput(otherFeatureTick)
 
     queue.completeInFlight()
     XCTAssertEqual(queue.startNext()?.bytes, neutral)
 
-    // A newer stop still wins over an older one.
     queue.completeInFlight()
     queue.replaceRemoteInput(neutral, urgent: true)
     queue.replaceRemoteInput(newerNeutral, urgent: true)
     XCTAssertEqual(queue.startNext()?.bytes, newerNeutral)
   }
 
-  func testRefusedRemoteInputWriteNeverOverwritesNewerTilt() {
-    let queue = VescWriteQueue()
-    let refused: [UInt8] = [1]
-    let latest: [UInt8] = [2]
-
-    queue.replaceRemoteInput(refused)
-    XCTAssertEqual(queue.startNext()?.bytes, refused)
-    queue.replaceRemoteInput(latest)
-    queue.retryInFlight()
-
-    XCTAssertEqual(queue.startNext()?.bytes, latest)
-  }
-
-  /// The regression this queue exists for: a held stream at its repeat cadence must not grow the
-  /// backlog, or the neutral that ends the gesture lands seconds late and the board holds tilt.
   func testHeldStreamNeverAccumulatesBacklog() {
     let queue = VescWriteQueue()
 
-    // 100 ticks arrive while a single write is in flight.
     queue.enqueueNormal([0])
     XCTAssertEqual(queue.startNext()?.bytes, [0])
     for tick in 1...100 {
@@ -128,9 +110,103 @@ final class VescWriteQueueTests: XCTestCase {
     }
     queue.completeInFlight()
 
-    // Only the newest survives; the other 99 never reach the board.
     XCTAssertEqual(queue.startNext()?.bytes, [100])
     queue.completeInFlight()
     XCTAssertNil(queue.startNext())
+  }
+
+  private func frame(_ size: Int) -> [UInt8] { (0..<size).map { UInt8($0 & 0xFF) } }
+
+  private func drain(_ queue: VescWriteQueue) -> [[UInt8]] {
+    var writes: [[UInt8]] = []
+    while let write = queue.startNext() {
+      writes.append(write.bytes)
+      queue.completeInFlight()
+    }
+    return writes
+  }
+
+  func testLargeFrameGoesOutAsOrderedChunksWithinTheLimit() {
+    let queue = VescWriteQueue()
+    let tuneFrame = frame(272)
+
+    queue.enqueueNormal(tuneFrame)
+    let writes = drain(queue)
+
+    XCTAssertEqual(writes.map(\.count), Array(repeating: 20, count: 13) + [12])
+    XCTAssertEqual(writes.flatMap { $0 }, tuneFrame)
+  }
+
+  func testFrameWithinTheLimitGoesOutAsOneWrite() {
+    let queue = VescWriteQueue()
+    let tuneFrame = frame(272)
+    queue.setChunkLimit(514)
+
+    queue.enqueueNormal(tuneFrame)
+
+    XCTAssertEqual(drain(queue), [tuneFrame])
+  }
+
+  func testNoWriteRunsBetweenChunksOfOneFrame() {
+    let queue = VescWriteQueue()
+    let tuneFrame = frame(45)
+    let poll: [UInt8] = [255]
+    let neutral: [UInt8] = [254]
+
+    queue.enqueueNormal(tuneFrame)
+    _ = queue.startNext()
+    queue.enqueueNormal(poll)
+    queue.replaceRemoteInput(neutral, urgent: true)
+    queue.completeInFlight()
+
+    let rest = drain(queue)
+
+    XCTAssertEqual(rest.prefix(2).map(\.count), [20, 5])
+    XCTAssertEqual(rest[2], neutral)
+    XCTAssertEqual(rest[3], poll)
+  }
+
+  func testFailedChunkDropsTheRestOfItsFrame() {
+    let queue = VescWriteQueue()
+    let poll: [UInt8] = [255]
+
+    queue.enqueueNormal(frame(50))
+    queue.enqueueNormal(poll)
+    _ = queue.startNext()
+    queue.completeInFlight(failed: true)
+
+    XCTAssertEqual(drain(queue), [poll])
+  }
+
+  func testClearDropsAPartlySentFrame() {
+    let queue = VescWriteQueue()
+
+    queue.enqueueNormal(frame(50))
+    _ = queue.startNext()
+    queue.clear()
+
+    XCTAssertNil(queue.startNext())
+  }
+
+  func testDropNormalRemovesQueuedAndRemainingChunksForMatchingTagOnly() {
+    let queue = VescWriteQueue()
+    let poll: [UInt8] = [1, 2, 3]
+    let setFrame = frame(50)
+    let after: [UInt8] = [9, 9]
+
+    queue.enqueueNormal(poll)
+    queue.enqueueNormal(setFrame, tag: "config-set:op-1")
+    queue.enqueueNormal(after, tag: "config-set:op-2")
+
+    XCTAssertEqual(queue.dropNormal(tag: "config-set:op-1"), 1)
+    XCTAssertEqual(drain(queue), [poll, after])
+
+    queue.enqueueNormal(setFrame, tag: "config-set:op-3")
+    queue.enqueueNormal(poll)
+    let firstChunk = queue.startNext()
+    XCTAssertEqual(firstChunk?.bytes.count, 20)
+    XCTAssertEqual(queue.dropNormal(tag: "config-set:op-3"), 1)
+    queue.completeInFlight()
+    XCTAssertEqual(drain(queue), [poll])
   }
 }

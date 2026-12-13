@@ -74,7 +74,6 @@ export function useDebugRecordings() {
     }
   }, [])
 
-  /** Start a native replay session; the normal live UI takes over (REPLAY badge, disconnect to stop). */
   const replayRecording = useCallback(async (name: string): Promise<boolean> => {
     setReplayingName(name)
     setError(null)

@@ -1,12 +1,16 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
-/// The settings contract both ends of the mirror compile against: what a missing key means, what a
-/// cleared colour means, and that the wrist never invents a value the rider did not choose.
-///
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/watch/WatchSettingsTest.kt
 /// @parity /watch/wearos/src/test/java/app/vescape/wear/WatchSettingsTest.kt
 final class WatchSettingsTests: XCTestCase {
+  func testTimeFormatRoundTripAndOlderPhoneDefault() {
+    XCTAssertTrue(watchSourceSettingKeys.contains("timeFormat"))
+    XCTAssertEqual(WatchSettings.decode([:]).timeFormat, "24h")
+    XCTAssertEqual(WatchSettings.decode([WatchSettingsKey.timeFormat: "system"]).timeFormat, "24h")
+    XCTAssertEqual(WatchSettings.decode(WatchSettings(timeFormat: "12h").payload).timeFormat, "12h")
+  }
+
   func testTelemetryTrailIsEnabledForOlderPhonesAndFalseSurvivesSettingsReload() {
     XCTAssertEqual(AppDataRepository.defaultSettings["wearTelemetryTrailEnabled"] as? Bool, true)
     XCTAssertTrue(watchSourceSettingKeys.contains("wearTelemetryTrailEnabled"))
@@ -44,8 +48,6 @@ final class WatchSettingsTests: XCTestCase {
     XCTAssertEqual(WatchSettings.decode(context: [watchSettingsChannel: disabled.payload]), disabled)
   }
 
-  /// Issue #557: an older phone, or a value off the steps, reads as the 60 % default on the wrist
-  /// and in phone persistence; a chosen step survives a settings reload.
   func testMapBehindGaugesKeepsItsStepAndFallsBackToTheDefault() {
     XCTAssertEqual(AppDataRepository.defaultSettings["wearMapGaugesPercent"] as? Int, 60)
     XCTAssertTrue(watchSourceSettingKeys.contains("wearMapGaugesPercent"))
@@ -71,9 +73,19 @@ final class WatchSettingsTests: XCTestCase {
     XCTAssertEqual(WatchSettings.decode(WatchSettings(distanceUnit: "km").payload).distanceUnit, "km")
   }
 
+  func testTemperatureUnitDefaultsAndRoundTripsAfterRestart() {
+    XCTAssertTrue(watchSourceSettingKeys.contains("temperatureUnit"))
+    for invalid: Any in ["kelvin", 1, true, NSNull()] {
+      XCTAssertEqual(WatchSettings.decode([WatchSettingsKey.temperatureUnit: invalid]).temperatureUnit, "celsius")
+    }
+    XCTAssertEqual(WatchSettings.decode([:]).temperatureUnit, "celsius")
+    let fahrenheit = WatchSettings(temperatureUnit: "fahrenheit")
+    XCTAssertEqual(WatchSettings.decode(fahrenheit.payload), fahrenheit)
+    XCTAssertEqual(WatchSettings.decode(context: [watchSettingsChannel: fahrenheit.payload]), fahrenheit)
+  }
+
   func testMissingKeysFallBackToTheWristDefaults() {
     let decoded = WatchSettings.decode([:])
-    XCTAssertNil(decoded.riderColor)
     XCTAssertNil(decoded.boardMoveStrengthPercent)
     XCTAssertFalse(decoded.navArrowEnabled)
   }
@@ -90,72 +102,12 @@ final class WatchSettingsTests: XCTestCase {
     XCTAssertEqual(WatchSettings.decode(context: ["route": ["points": 3]]), .wristDefaults)
   }
 
-  func testBlankColourReadsAsNoColourNotAsAnEmptyString() {
-    XCTAssertNil(WatchSettings.decode([WatchSettingsKey.riderColor: "  "]).riderColor)
-  }
-
   func testAbsentStrengthIsNilRatherThanZeroPercent() {
-    // The trap the Wear OS reader documents: coercing an absent key reads as a rider choosing 0 %.
     XCTAssertNil(WatchSettings.decode([WatchSettingsKey.navArrowEnabled: true]).boardMoveStrengthPercent)
   }
 
   func testRoundTripsThroughThePayload() {
-    let settings = WatchSettings(riderColor: "#FF8800", boardMoveStrengthPercent: 45, navArrowEnabled: true)
+    let settings = WatchSettings(boardMoveStrengthPercent: 45, navArrowEnabled: true)
     XCTAssertEqual(WatchSettings.decode(settings.payload), settings)
-  }
-
-  func testClearedColourRidesAsBlankSoTheWristCanTellItApartFromAnOldPhone() {
-    let payload = WatchSettings(riderColor: nil, boardMoveStrengthPercent: nil, navArrowEnabled: false).payload
-    XCTAssertEqual(payload[WatchSettingsKey.riderColor] as? String, "")
-    XCTAssertNil(payload[WatchSettingsKey.boardMoveStrengthPercent])
-  }
-
-  func testParsesBothColourFormsAndRejectsEverythingElse() {
-    XCTAssertEqual(parseWatchRiderColor("#FF0000"), WatchRiderColor(red: 1, green: 0, blue: 0))
-    // AARRGGBB: alpha is parsed and dropped, so the same colour arrives at the same components.
-    XCTAssertEqual(parseWatchRiderColor("#80FF0000"), WatchRiderColor(red: 1, green: 0, blue: 0))
-    XCTAssertEqual(parseWatchRiderColor("00FF00"), WatchRiderColor(red: 0, green: 1, blue: 0))
-    XCTAssertNil(parseWatchRiderColor(nil))
-    XCTAssertNil(parseWatchRiderColor(""))
-    XCTAssertNil(parseWatchRiderColor("red"))
-    XCTAssertNil(parseWatchRiderColor("#FFF"))
-    XCTAssertNil(parseWatchRiderColor("#GGGGGG"))
-  }
-}
-
-/// The wrist -> phone wire. Two bytes, read leniently.
-///
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchCommand.kt `WatchCommandDecoder`
-final class WatchCommandTests: XCTestCase {
-  /// The exact bytes Android writes and reads: an absolute unsigned value, clamped to the wire range.
-  func testTiltLockIsTheAbsoluteUnsignedValueAndCancelCarriesNone() {
-    XCTAssertEqual(Array(WatchCommandCodec.encode(.tiltLock(128))), [4, 128])
-    XCTAssertEqual(Array(WatchCommandCodec.encode(.tiltLock(255))), [4, 0xFF])
-    XCTAssertEqual(Array(WatchCommandCodec.encode(.tiltLock(400))), [4, 0xFF])
-    XCTAssertEqual(Array(WatchCommandCodec.encode(.tiltLock(-3))), [4, 0])
-    XCTAssertEqual(Array(WatchCommandCodec.encode(.tiltCancel)), [5, 0])
-    XCTAssertEqual(WatchCommandCodec.decode(Data([4, 0])), .tiltLock(0))
-    XCTAssertEqual(WatchCommandCodec.decode(Data([4, 0xFF])), .tiltLock(255))
-    XCTAssertEqual(WatchCommandCodec.decode(Data([5, 0])), .tiltCancel)
-    XCTAssertNil(WatchCommandCodec.decode(Data([4])))
-  }
-
-  func testRoundTripsEveryWakeLevel() {
-    for level in [WatchMirrorWakeLevel.asleep, .active, .ambient] {
-      XCTAssertEqual(WatchCommandCodec.decode(WatchCommandCodec.encode(.mirrorAwake(level))), .mirrorAwake(level))
-    }
-  }
-
-  func testIgnoresShortBuffersUnknownKindsAndUnknownLevels() {
-    XCTAssertNil(WatchCommandCodec.decode(Data([WatchCommandKind.mirrorAwake])))
-    XCTAssertNil(WatchCommandCodec.decode(Data([99, 1])))
-    XCTAssertNil(WatchCommandCodec.decode(Data([WatchCommandKind.mirrorAwake, 9])))
-  }
-
-  func testWakeLevelWireValuesMatchAndroid() {
-    XCTAssertEqual(WatchMirrorWakeLevel.asleep.rawValue, 0)
-    XCTAssertEqual(WatchMirrorWakeLevel.active.rawValue, 1)
-    XCTAssertEqual(WatchMirrorWakeLevel.ambient.rawValue, 2)
-    XCTAssertEqual(WatchCommandKind.mirrorAwake, 2)
   }
 }

@@ -4,9 +4,9 @@ import {
   type BoardConfigBases,
 } from '@/modules/alerts/lib/configRelativeFields'
 
-/** Resolve saved relationships for presentation, without generating or writing any rules.
- * @parity /modules/vescape-core/ios/alerts/AlertEngine.swift `effectiveThresholds`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertEngine.kt `effectiveThresholds`
+/**
+ * @parity /modules/vescape-core/core/swift/alerts/AlertEngine.swift `effectiveThresholds`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/alerts/AlertEngine.kt `effectiveThresholds`
  */
 export function resolvedAlertRules<T extends DraftAlertRule>(
   rules: readonly T[],

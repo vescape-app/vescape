@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useRef, useState, type RefObject } from 'react'
+import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ExportIcon, TrashIcon } from 'phosphor-react-native'
@@ -9,11 +10,8 @@ import { InfoModal } from '@/components/modals/InfoModal'
 import { rideExportOptions } from '@/modules/history/lib/rideExport'
 import { rideExportLabels, shareRideExport } from '@/modules/history/lib/shareRideExport'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
-import {
-  formatFavoriteName,
-  formatRideTime,
-  suggestFavoriteName,
-} from '@/modules/history/lib/rideFormat'
+import { formatFavoriteName, suggestFavoriteName } from '@/modules/history/lib/rideFormat'
+import { useRodeWithStore } from '@/modules/group-ride/store/rodeWithStore'
 import type { HistorySession } from '@/modules/history/store/historyStore'
 import { HistoryControls } from '@/screens/main/history/HistoryControls'
 import { HistoryTelemetryPanel } from '@/screens/main/history/HistoryTelemetryPanel'
@@ -22,12 +20,7 @@ import type { MainHistoryOverlayProps } from '@/screens/main/history/HistoryOver
 
 interface HistoryRideDetailProps {
   history: MainHistoryOverlayProps
-  /** The ride being replayed: a grouped history session, or a favorite-backed one. */
   session: HistorySession
-  /**
-   * Favorite detail rather than a history ride: the header carries the Favorite's name, rename and
-   * delete, and the ride-only affordances (prev/next, star, trim, ride delete) are gone.
-   */
   favoriteMode: boolean
   busy: boolean
   onRemoveSession: () => void
@@ -35,10 +28,8 @@ interface HistoryRideDetailProps {
   listButtonRef: RefObject<View | null>
 }
 
-/** Stable identity: a Favorite has no Favorite ranges drawn over it, and a fresh [] re-renders. */
 const NO_FAVORITE_RANGES: { startMs: number; endMs: number }[] = []
 
-/** The replayed ride: chart panel, stats and header. Shared by history mode and favorite mode. */
 export function HistoryRideDetail({
   history,
   session,
@@ -48,6 +39,7 @@ export function HistoryRideDetail({
   onPanelHeightChange,
   listButtonRef,
 }: HistoryRideDetailProps) {
+  const { formatRideTime } = useRideFormat()
   const [deleteVisible, setDeleteVisible] = useState(false)
   const [trimName, setTrimName] = useState('')
   const [actionsVisible, setActionsVisible] = useState(false)
@@ -64,10 +56,15 @@ export function HistoryRideDetail({
     setActionsVisible(false)
   }
   const openFavorite = favoriteMode ? history.openFavorite : null
+
+  const loadRodeWith = useRodeWithStore((s) => s.load)
+  const clearRodeWith = useRodeWithStore((s) => s.clear)
+  useEffect(() => {
+    void loadRodeWith(session.startAtMs, session.endAtMs)
+  }, [loadRodeWith, session.startAtMs, session.endAtMs])
+  useEffect(() => clearRodeWith, [clearRodeWith])
   const trimming = history.trimming
 
-  // Stable handlers, so the panel — which rebuilds every chart series it is handed — re-renders
-  // when the ride changes rather than every time this screen does.
   const {
     selectPreviousFavorite,
     selectPreviousRide,

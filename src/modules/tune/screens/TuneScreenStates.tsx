@@ -14,29 +14,22 @@ import type { useTuneScreenData } from '@/modules/tune/hooks/useTuneScreenData'
 
 type TuneScreenData = ReturnType<typeof useTuneScreenData>
 
-/** What the screen shows before there is a profile to edit: no board, loading, empty, or failed. */
 export function TuneScreenStates({
   hasTuneView,
   boardsLoaded,
   selectedBoardId,
   profileState,
-  boardSnapshot,
-  firmwareCommandsTrusted,
   firmwareCommandBlockReason,
   loadOnline,
   loadOffline,
-  onCreateFirstProfile,
 }: {
   hasTuneView: boolean
   boardsLoaded: TuneScreenData['boardsLoaded']
   selectedBoardId: TuneScreenData['selectedBoardId']
   profileState: TuneScreenData['profileState']
-  boardSnapshot: TuneScreenData['boardSnapshot']
-  firmwareCommandsTrusted: TuneScreenData['firmwareCommandsTrusted']
   firmwareCommandBlockReason: TuneScreenData['firmwareCommandBlockReason']
   loadOnline: TuneScreenData['loadOnline']
   loadOffline: TuneScreenData['loadOffline']
-  onCreateFirstProfile: () => void
 }) {
   return (
     <>
@@ -59,22 +52,10 @@ export function TuneScreenStates({
         <View style={styles.mainState}>
           <Placeholder
             icon={FadersIcon}
-            title="Create tune based on board config"
+            title="No board config yet"
             description={
               firmwareCommandBlockReason ??
-              'Connect to your board to read its current configuration and create your first Tune Profile'
-            }
-            action={
-              boardSnapshot?.refloatBaseVersion && firmwareCommandsTrusted ? (
-                <Button
-                  label="Create first profile"
-                  icon={FadersIcon}
-                  variant="tune"
-                  size="lg"
-                  style={styles.firstProfileAction}
-                  onPress={onCreateFirstProfile}
-                />
-              ) : null
+              'Connect to your board to read its Refloat configuration.'
             }
           />
         </View>
@@ -119,8 +100,5 @@ const styles = StyleSheet.create({
     color: theme.status.error.text,
     fontSize: 15,
     textAlign: 'center',
-  },
-  firstProfileAction: {
-    minWidth: 240,
   },
 })

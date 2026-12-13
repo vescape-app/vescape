@@ -140,8 +140,6 @@ export function MainScreen({
     [controller.directionPoint, detailedActiveNavigationTarget],
   )
 
-  // Grouped MainMap props are memoized so the memo'd map does not re-render on every
-  // MainScreen render just because a fresh object literal was handed to it.
   const mapHistoryProps = useMemo(
     () => ({
       active: controller.historyActive,
@@ -215,7 +213,6 @@ export function MainScreen({
     return (
       <View style={styles.container}>
         <View style={styles.empty}>
-          {/* Only the wordmark is centered, matching the splash logo; the spinner hangs below it. */}
           <View>
             <VescapeWordmark width={SPLASH_LOGO_WIDTH} />
             <ActivityIndicator
@@ -287,6 +284,8 @@ export function MainScreen({
           enterLegalLimits: controller.enterLegalLimitsMode,
           exitLegalLimits: controller.exitLegalLimitsMode,
           weatherLocation: controller.liveLocations.at(-1) ?? controller.latestApproximateLocation,
+          ownLocation: controller.liveLocations.at(-1) ?? null,
+          onFocusCoordinate: targets.handleFocusCoordinate,
           directionPoint: controller.directionPoint,
           activeNavigationTarget,
           selectedNavigationTarget,

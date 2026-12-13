@@ -3,8 +3,6 @@ import { Text as RNText, StyleSheet, type TextProps, type TextStyle } from 'reac
 import { font, neutral, resolveAdaptiveColor, type FontWeight } from '@/constants/theme'
 import { useThemeStore } from '@/hooks/useTheme'
 
-/** Map any RN `fontWeight` value to a shipped static Raleway weight.
- *  Defaults to 500 — Raleway's 400 regular reads too thin against the dark surface. */
 const toFontWeight = (weight: TextStyle['fontWeight']): FontWeight => {
   if (weight === undefined) return '500'
   if (weight === 'bold') return '700'
@@ -13,19 +11,11 @@ const toFontWeight = (weight: TextStyle['fontWeight']): FontWeight => {
   return String(Math.round(n / 100) * 100) as FontWeight
 }
 
-/**
- * App-wide `Text` wrapper. Resolves `fontWeight` from `style` to the matching
- * static Raleway family (`theme.font(weight)`) — each weight is a separately
- * named font on both platforms. Pass an
- * explicit `fontFamily` in `style` (`'monospace'` for readouts) to opt out;
- * opted-out styles keep their `fontWeight` untouched.
- * Defaults `color` to the primary text token so unstyled text never falls back
- * to RN's black on the dark surface.
- */
-export function Text({ style, ...rest }: TextProps) {
+export function Text({ style, textBreakStrategy, lineBreakStrategyIOS, ...rest }: TextProps) {
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const flat = StyleSheet.flatten(style)
   const weight = toFontWeight(flat?.fontWeight)
+  const isCentered = flat?.textAlign === 'center'
   const raleway = flat?.fontFamily
     ? null
     : {
@@ -35,5 +25,13 @@ export function Text({ style, ...rest }: TextProps) {
       }
   const color = resolveAdaptiveColor(flat?.color ?? neutral.textPrimary, resolvedTheme) as
     TextStyle['color'] | undefined
-  return <RNText style={[style, { color }, raleway]} {...rest} />
+  return (
+    <RNText
+      allowFontScaling={false}
+      style={[style, { color }, raleway]}
+      textBreakStrategy={textBreakStrategy ?? (isCentered ? 'balanced' : undefined)}
+      lineBreakStrategyIOS={lineBreakStrategyIOS ?? (isCentered ? 'standard' : undefined)}
+      {...rest}
+    />
+  )
 }

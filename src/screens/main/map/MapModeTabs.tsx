@@ -6,6 +6,8 @@ import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { temperatureFromC } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 import { weatherIconColor } from '@/modules/weather/lib/weather'
 import { useWeatherStore } from '@/modules/weather/store/weatherStore'
@@ -19,12 +21,9 @@ interface MapModeTabsProps {
   onEnterLegalLimits: () => void
 }
 
-/** The three map modes the rider switches between: Explore, Weather and Legal limits. */
 function makeWeatherModeIcon(weather: Weather | null, weatherColor: ThemeColor): Icon {
   return function WeatherModeIcon({ color, size, weight }) {
     const iconSize = typeof size === 'number' ? size : 18
-    // PillSelectorItem passes the inactive accent as `color` when this segment is not selected;
-    // honor it so weather uses the same active/inactive accent treatment as the other tabs.
     const iconColor = color ?? weatherColor
     return weather ? (
       <WeatherIcon icon={weather.icon} size={iconSize} color={iconColor} weight={weight} />
@@ -42,6 +41,7 @@ export function MapModeTabs({
   onEnterLegalLimits,
 }: MapModeTabsProps) {
   const weather = useWeatherStore((s) => s.weather)
+  const { temperatureUnit } = useUserPreferences()
   const weatherColor = weather ? weatherIconColor(weather.icon) : theme.palette.sky.color
   const weatherSelection = {
     bg: theme.alpha(weatherColor, 0.12),
@@ -50,7 +50,6 @@ export function MapModeTabs({
   }
   const activeId = mode === 'legalLimits' ? 'legalLimits' : mode === 'weather' ? 'weather' : 'map'
 
-  // Memoised: a fresh component identity every render would remount the pill's icon.
   const WeatherModeIcon = useMemo<Icon>(
     () => makeWeatherModeIcon(weather, weatherColor),
     [weather, weatherColor],
@@ -88,7 +87,7 @@ export function MapModeTabs({
           hint={
             weather ? (
               <Text style={[styles.mapModeBadgeText, { color: weatherColor }]}>
-                {weather.temperatureC}°
+                {Math.round(temperatureFromC(weather.temperatureC, temperatureUnit))}°
               </Text>
             ) : null
           }

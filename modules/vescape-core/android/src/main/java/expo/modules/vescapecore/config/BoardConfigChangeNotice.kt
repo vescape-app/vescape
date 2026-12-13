@@ -6,6 +6,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigRevisionSource`
+ * @parity /modules/vescape-core/src/index.ts `BoardConfigRevisionSource`
+ */
+internal enum class BoardConfigRevisionSource(val wire: String) {
+  APP("app"),
+  EXTERNAL("external"),
+  REVERT("revert"),
+  IMPORT("import");
+
+  companion object {
+    fun fromWire(value: String): BoardConfigRevisionSource =
+      entries.firstOrNull { it.wire == value } ?: APP
+  }
+}
+
+/**
  * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigChangeDiff`
  * @parity /modules/vescape-core/src/index.ts `BoardConfigChangeDiff`
  */
@@ -19,12 +35,39 @@ internal data class BoardConfigChangeNotice(val boardId: String, val detectedAtM
   fun diffsJson() = JSONArray().also { a -> diffs.forEach { a.put(it.toJson()) } }.toString()
   companion object {
     /**
-     * Relative tolerance for number fields. Two decodes of the same board bytes can differ by a few
-     * ULP once a value has been through the cache JSON or the `float32_auto` reconstruction, and a
-     * rider must never be told `0.026 -> 0.026`. Well below the smallest step any Refloat field
-     * exposes, so a real edit still diffs.
+     * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `ignoredFieldsSettingKey`
      */
+    const val IGNORED_FIELDS_SETTING_KEY = "ignoredConfigChangeFields"
+
+    /**
+     * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `volatileMotorFields`
+     */
+    val VOLATILE_MOTOR_FIELDS: Set<String> = setOf(
+      "foc_offsets_current[0]",
+      "foc_offsets_current[1]",
+      "foc_offsets_current[2]",
+      "foc_offsets_voltage[0]",
+      "foc_offsets_voltage[1]",
+      "foc_offsets_voltage[2]",
+      "foc_offsets_voltage_undriven[0]",
+      "foc_offsets_voltage_undriven[1]",
+      "foc_offsets_voltage_undriven[2]",
+    )
+
     private const val NUMBER_TOLERANCE = 1e-6
+
+    private fun normalizeForField(value: Any?, field: RefloatConfigSchemaField?): Any? {
+      if (field?.type != RefloatConfigValueType.BOOL) return value
+      return when (value) {
+        is Boolean -> value
+        is Double -> when (value) {
+          0.0 -> false
+          1.0 -> true
+          else -> value
+        }
+        else -> value
+      }
+    }
 
     private fun changed(a: Any?, b: Any?): Boolean {
       if (a is Double && b is Double) return abs(a - b) > NUMBER_TOLERANCE * max(1.0, max(abs(a), abs(b)))
@@ -32,9 +75,6 @@ internal data class BoardConfigChangeNotice(val boardId: String, val detectedAtM
     }
 
     /**
-     * Fold new diffs into an undismissed notice rather than replacing it: a Refloat change and a motor
-     * config change found in the same session are one piece of news to the rider. A field that diffs
-     * twice keeps the newer comparison, in its original position.
      * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `mergeDiffs`
      */
     fun mergeDiffs(previous: List<BoardConfigChangeDiff>, incoming: List<BoardConfigChangeDiff>): List<BoardConfigChangeDiff> {
@@ -43,11 +83,44 @@ internal data class BoardConfigChangeNotice(val boardId: String, val detectedAtM
       return byId.values.toList()
     }
 
-    fun diff(old: Map<String, Any>, new: Map<String, Any>, schema: RefloatConfigSchema?): List<BoardConfigChangeDiff> {
+    fun diff(
+      old: Map<String, Any>,
+      new: Map<String, Any>,
+      schema: RefloatConfigSchema?,
+      ignoredFields: Set<String> = emptySet(),
+    ): List<BoardConfigChangeDiff> {
       val metadata = schema?.fields?.associateBy { it.id }.orEmpty()
       return (old.keys + new.keys).sorted().mapNotNull { id ->
-        val a = old[id]; val b = new[id]
-        if (!changed(a, b)) null else BoardConfigChangeDiff(id, metadata[id]?.label ?: id, metadata[id]?.unit, a, b)
+        if (id in ignoredFields) return@mapNotNull null
+        val field = metadata[id]
+        val a = normalizeForField(old[id], field)
+        val b = normalizeForField(new[id], field)
+        if (!changed(a, b)) null else BoardConfigChangeDiff(id, field?.label ?: id, field?.unit, a, b)
+      }
+    }
+
+    fun filterDiffs(
+      diffs: List<BoardConfigChangeDiff>,
+      excludedFields: Set<String>,
+    ): List<BoardConfigChangeDiff> = diffs.filterNot { it.fieldId in excludedFields }
+
+    /**
+     * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `decodeIgnoredFields`
+     */
+    fun decodeIgnoredFields(json: String?, onInvalid: (Throwable) -> Unit = {}): List<String> {
+      if (json.isNullOrBlank()) return emptyList()
+      val array = try {
+        JSONArray(json)
+      } catch (error: Throwable) {
+        onInvalid(error)
+        return emptyList()
+      }
+      val seen = HashSet<String>()
+      return buildList {
+        for (i in 0 until array.length()) {
+          val item = array.opt(i) as? String
+          if (!item.isNullOrEmpty() && seen.add(item)) add(item)
+        }
       }
     }
     fun from(boardId: String, at: Long, json: String): BoardConfigChangeNotice {

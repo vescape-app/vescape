@@ -10,19 +10,19 @@ export interface ScrubTarget {
   unit?: string
   decimals?: number
   displayScale?: number
+  displayOffset?: number
   range: ChartYRange
 }
 
-/** What the scrub readout needs of a chart: a line to sample, and the axis it is read against. */
 export function toScrubTargets(chart: PreparedChart, appearance: ResolvedTheme): ScrubTarget[] {
   return chart.series.map((series) => ({
     paths: series.paths,
-    // Chart specs may carry a native adaptive ColorValue. Skia only accepts renderer-safe colors.
     color: resolveAdaptiveColor(series.color, appearance),
     label: series.label,
     unit: series.unit,
     decimals: series.decimals,
     displayScale: series.displayScale,
+    displayOffset: series.displayOffset,
     range: (series.axis === 'right' ? chart.right : chart.left)?.range ?? chart.left.range,
   }))
 }

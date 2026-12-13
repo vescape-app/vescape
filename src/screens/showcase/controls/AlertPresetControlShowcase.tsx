@@ -2,7 +2,7 @@ import { resolvedAlertRules } from '@/modules/alerts/lib/resolvedAlertRules'
 import { parseGeigerAlertSound } from '@/modules/alerts/lib/alertSoundString'
 import { toTestRule } from '@/modules/alerts/lib/alertTest'
 import type { DraftAlertRule } from '@/modules/alerts/lib/customAlertRules'
-import { useDistanceUnit } from '@/hooks/useDistanceUnit'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useEffect, useMemo, useState } from 'react'
 import {
   cancelAnimation,
@@ -28,7 +28,6 @@ const PRESET_METRICS: AlertPresetMetric[] = [
   'controller-temp',
 ]
 
-// Full-scale per metric, matching AlertPresetControl's gauge — drives the demo needle sweep.
 const PRESET_DEMO_MAX: Record<AlertPresetMetric, number> = {
   speed: 50,
   duty: 100,
@@ -37,7 +36,6 @@ const PRESET_DEMO_MAX: Record<AlertPresetMetric, number> = {
   'controller-temp': 80,
 }
 
-// A couple of rider (non-preset) markers so the showcase demonstrates preset + rider rules together.
 const PRESET_DEMO_RIDER_ALERTS: Record<AlertPresetMetric, { id: string; threshold: number }[]> = {
   speed: [{ id: 'demo-speed', threshold: 45 }],
   duty: [{ id: 'demo-duty', threshold: 92 }],
@@ -46,8 +44,6 @@ const PRESET_DEMO_RIDER_ALERTS: Record<AlertPresetMetric, { id: string; threshol
   'controller-temp': [{ id: 'demo-controller', threshold: 78 }],
 }
 
-// Fixed saved-rule fixtures: this mode demonstrates normal presets following board config.
-// Choosing another level returns to the native draft preview.
 const MATCHED_NORMAL_FIXTURES: Partial<Record<AlertPresetMetric, DraftAlertRule[]>> = {
   duty: [
     {
@@ -146,7 +142,7 @@ const SHOWCASE_CONFIG_BASES_OFF = {
 }
 
 export function AlertPresetControlShowcase() {
-  const distanceUnit = useDistanceUnit()
+  const { distanceUnit } = useUserPreferences()
   const [metric, setMetric] = useState<AlertPresetMetric>('speed')
   const [level, setLevel] = useState<AlertPresetLevel>('normal')
   const [live, setLive] = useState(false)

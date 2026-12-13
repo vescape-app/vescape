@@ -1,17 +1,16 @@
+import '@/bootstrap/accountCacheSync'
 import * as Sentry from '@sentry/react-native'
-import { DistanceUnitContext } from '@/hooks/useDistanceUnit'
+import { UserPreferencesContext } from '@/hooks/useUserPreferences'
 import { ClerkProvider } from '@clerk/expo'
 import { tokenCache } from '@clerk/expo/token-cache'
 import { resourceCache } from '@clerk/expo/resource-cache'
 import { useFonts } from 'expo-font'
-// App navigation chrome is intentionally JS-rendered. Native iOS headers apply system visual
-// treatments (including Liquid Glass) that conflict with Vescape's cross-platform header design.
 import { Stack } from 'expo-router/js-stack'
 import * as SplashScreen from 'expo-splash-screen'
 import { hideLaunchSplash } from 'vescape-core'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect } from 'react'
-import { View } from 'react-native'
+import { useEffect, useMemo } from 'react'
+import { Platform, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { configureReanimatedLogger } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -20,12 +19,13 @@ import { DevBadge } from '@/modules/diagnostics/components/DevBadge'
 import { DiagnosticErrorBoundary } from '@/modules/diagnostics/DiagnosticErrorBoundary'
 import { HeaderBackButton } from '@/components/base/HeaderBackButton'
 import { initSentry } from '@/config/sentry'
-import { stackScreens } from '@/navigation/routes'
+import { routes, stackScreens } from '@/navigation/routes'
 import { startAccessoryStateMirror } from '@/modules/accessories/store/accessoryStore'
 import { startAlertsBoardSync } from '@/bootstrap/alertsBoardSync'
 import { startLiveStateSync } from '@/bootstrap/liveStateSync'
 import { startAppDataSync } from '@/bootstrap/appDataSync'
 import { startMaintenanceSync } from '@/bootstrap/maintenanceSync'
+import { startVirtualHubSync } from '@/bootstrap/virtualHubSync'
 import { useSessionFixtures } from '@/bootstrap/sessionFixtures'
 import { startBoardConfigValuesSync } from '@/modules/board/store/boardConfigValuesStore'
 import { startMotorConfigValuesSync } from '@/modules/board/store/motorConfigValuesStore'
@@ -33,9 +33,9 @@ import { startBoardConfigChangeNoticeSync } from '@/modules/board/store/boardCon
 import { BoardConfigChangeNoticeModal } from '@/modules/board/components/BoardConfigChangeNoticeModal'
 import { startTuneSnapshotSessionSync } from '@/modules/tune/store/tuneSnapshotStore'
 import { startBoardWarningsSync } from '@/modules/board/store/boardWarningsStore'
+import { startRideNoticesSync } from '@/modules/ride-notices/store/rideNoticesStore'
 import { startVescFaultsSync } from '@/modules/board/store/vescFaultsStore'
 import { useGroupRideStore } from '@/modules/group-ride/store/groupRideStore'
-import { useRiderStore } from '@/modules/group-ride/store/riderStore'
 import { ReleaseSurfaces } from '@/modules/release/components/ReleaseSurfaces'
 import { startNavigationSync } from '@/modules/map/store/mapStore'
 import { startAppStatusSync } from '@/modules/release/store/appStatusStore'
@@ -46,7 +46,11 @@ import { ThemeController } from '@/modules/settings/components/ThemeController'
 import { useThemeStore } from '@/hooks/useTheme'
 import { neutralColors, theme } from '@/constants/theme'
 import { DeviceAuthSync } from '@/modules/profile/components/DeviceAuthSync'
+import { E2eDeviceAuthSync, e2eDeviceAccount } from '@/modules/profile/components/E2eDeviceAuthSync'
+import { RiderProfileSync } from '@/modules/profile/components/RiderProfileSync'
+import { FriendsSync } from '@/modules/profile/components/FriendsSync'
 import { AppStorageFailureBanner } from '@/screens/AppStorageFailureBanner'
+import { DrawerBlurProvider } from '@/components/overlays/DrawerBlurProvider'
 
 const clerkPublishableKey = requireClerkPublishableKey()
 
@@ -56,19 +60,29 @@ function requireClerkPublishableKey(): string {
   return key
 }
 
-// Keep the native splash visible until Raleway loads so there is no font-flash
-// on cold start. `expo-router` already prevents auto-hide; this makes the gate
-// explicit and ties `hideAsync()` to font readiness.
 void SplashScreen.preventAutoHideAsync()
 
-// Reanimated 4.5.0 strict mode false-positives on useAnimatedStyle's initial
-// render evaluation; drop this once the Expo SDK pin reaches reanimated >=4.5.1.
 configureReanimatedLogger({ strict: false })
 
 initSentry()
 
 function RootLayout() {
+  return (
+    <DrawerBlurProvider>
+      <RootContent />
+    </DrawerBlurProvider>
+  )
+}
+
+function RootContent() {
+  const timeFormat = useSettingsStore((s) => s.timeFormat)
+  const dateFormat = useSettingsStore((s) => s.dateFormat)
   const distanceUnit = useSettingsStore((state) => state.distanceUnit)
+  const temperatureUnit = useSettingsStore((state) => state.temperatureUnit)
+  const userPreferences = useMemo(
+    () => ({ distanceUnit, temperatureUnit, timeFormat, dateFormat }),
+    [distanceUnit, temperatureUnit, timeFormat, dateFormat],
+  )
   const insets = useSafeAreaInsets()
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const resolvedNeutral = neutralColors[resolvedTheme]
@@ -88,24 +102,22 @@ function RootLayout() {
 
   useEffect(() => {
     if (!fontsLoaded && !fontError) return
-    // expo-splash-screen's static view sits under the animated native launch splash; drop both.
     void SplashScreen.hideAsync()
     void hideLaunchSplash()
   }, [fontsLoaded, fontError])
 
-  // A fixture build (screenshots, smoke) restores a database before anything reads it; every other
-  // build is ready on the first render.
   const fixturesReady = useSessionFixtures()
 
   useEffect(() => {
     if (!fixturesReady) return
+    startVirtualHubSync()
     void useSettingsStore.getState().load()
-    void useRiderStore.getState().load()
     useGroupRideStore.getState().startObserving()
     const stopLiveStateSync = startLiveStateSync()
     const stopAppDataSync = startAppDataSync()
     const stopMaintenanceSync = startMaintenanceSync()
     const stopBoardWarningsSync = startBoardWarningsSync()
+    const stopRideNoticesSync = startRideNoticesSync()
     const stopVescFaultsSync = startVescFaultsSync()
     const stopBoardConfigValuesSync = startBoardConfigValuesSync()
     const stopMotorConfigValuesSync = startMotorConfigValuesSync()
@@ -123,6 +135,7 @@ function RootLayout() {
       stopAppDataSync()
       stopMaintenanceSync()
       stopBoardWarningsSync()
+      stopRideNoticesSync()
       stopVescFaultsSync()
       stopBoardConfigValuesSync()
       stopMotorConfigValuesSync()
@@ -137,8 +150,6 @@ function RootLayout() {
     }
   }, [fixturesReady])
 
-  // Hold the splash until Raleway is ready (or fails to load). Returning null
-  // keeps the native splash up without an unmount/mount churn.
   if (!fontsLoaded && !fontError) return null
   if (!fixturesReady) return null
 
@@ -146,12 +157,12 @@ function RootLayout() {
     <ClerkProvider
       publishableKey={clerkPublishableKey}
       tokenCache={tokenCache}
-      // Keeps the signed-in identity readable offline — losing connectivity must not
-      // blank the account UI or look like a sign-out.
       __experimental_resourceCache={resourceCache}
     >
-      <DistanceUnitContext value={distanceUnit}>
-        <DeviceAuthSync />
+      <UserPreferencesContext value={userPreferences}>
+        {e2eDeviceAccount ? <E2eDeviceAuthSync account={e2eDeviceAccount} /> : <DeviceAuthSync />}
+        <RiderProfileSync />
+        <FriendsSync />
         <BoardConfigChangeNoticeModal />
         <DiagnosticErrorBoundary>
           <GestureHandlerRootView style={{ flex: 1 }}>
@@ -174,10 +185,18 @@ function RootLayout() {
                   name={stackScreens.profileStats}
                   options={{ title: 'Profile stats' }}
                 />
+                <Stack.Screen
+                  name={stackScreens.riderProfile}
+                  options={{
+                    title: 'Rider profile',
+                    headerLeft: () => <HeaderBackButton fallback={routes.home} />,
+                  }}
+                />
                 <Stack.Screen name={stackScreens.rideDay} options={{ title: 'Day' }} />
-                {/* Clerk's own dismiss control is off (its native header carries system
-                Liquid Glass); the JS header owns back/dismiss instead. */}
-                <Stack.Screen name={stackScreens.signIn} options={{ title: 'Sign in' }} />
+                <Stack.Screen
+                  name={stackScreens.signIn}
+                  options={{ title: 'Sign in', headerShown: Platform.OS !== 'ios' }}
+                />
                 <Stack.Screen name={stackScreens.account} options={{ headerShown: false }} />
                 <Stack.Screen name={stackScreens.settings} options={{ title: 'Settings' }} />
                 <Stack.Screen name={stackScreens.settingsDev} options={{ title: 'Dev' }} />
@@ -255,14 +274,22 @@ function RootLayout() {
                   options={{ title: 'Raw BMS' }}
                 />
                 <Stack.Screen name={stackScreens.tune} options={{ title: 'Tune' }} />
-                <Stack.Screen name={stackScreens.tuneHistory} options={{ title: 'Tune History' }} />
                 <Stack.Screen name={stackScreens.addBoardScan} options={{ title: 'Pair Board' }} />
                 <Stack.Screen name={stackScreens.addBoard} options={{ title: 'Add Board' }} />
                 <Stack.Screen name={stackScreens.editBoard} options={{ title: 'Edit Board' }} />
                 <Stack.Screen name={stackScreens.editBoardLink} options={{ title: 'Board Link' }} />
                 <Stack.Screen
                   name={stackScreens.editBoardConfig}
-                  options={{ title: 'Board Config' }}
+                  options={{ title: 'Config Read' }}
+                />
+                <Stack.Screen name={stackScreens.boardConfig} options={{ title: 'Board Config' }} />
+                <Stack.Screen
+                  name={stackScreens.boardConfigHistory}
+                  options={{ title: 'Config History' }}
+                />
+                <Stack.Screen
+                  name={stackScreens.boardConfigRaw}
+                  options={{ title: 'Raw Board Config' }}
                 />
                 <Stack.Screen name={stackScreens.accessories} options={{ title: 'Accessories' }} />
                 <Stack.Screen
@@ -280,14 +307,12 @@ function RootLayout() {
                 />
               </Stack>
             </ThemeController>
-            {/* Above navigation so a Release surface covers every screen. Only ever one at a time. */}
             <ReleaseSurfaces />
             <AppStorageFailureBanner top={insets.top + 8} />
             <View
               pointerEvents="box-none"
               style={{
                 position: 'absolute',
-                // DevBadge owns 8px of real top hit padding; offset it so the visible pill stays put.
                 top: Math.max(2, insets.top - 6) - 8,
                 bottom: 0,
                 left: 0,
@@ -301,7 +326,7 @@ function RootLayout() {
             <StatusBar style={resolvedTheme === 'dark' ? 'light' : 'dark'} />
           </GestureHandlerRootView>
         </DiagnosticErrorBoundary>
-      </DistanceUnitContext>
+      </UserPreferencesContext>
     </ClerkProvider>
   )
 }

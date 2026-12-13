@@ -4,22 +4,23 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
+import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
+import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 
 /**
- * Process-start trigger for auto-connect: a `ContentProvider` is created before `Application` hands
- * off to anything else, so this runs with no JS runtime in sight.
- *
  * @parity /modules/vescape-core/ios/connection/VescapeLaunchSubscriber.swift
  */
 class AutoConnectProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         context?.applicationContext?.let { app ->
-            // Publish cold wrist settings even when auto-connect leaves the service stopped.
-            CoreForegroundService.reloadTelemetrySettings(app)
-            CoreForegroundService.autoConnectSelectedBoard(app)
-            // Enrolled Accessories come up on the same trigger but through their own path: they are
-            // not gated on a selected Board, the Board auto-connect setting, or a manual Board stop.
-            CoreForegroundService.autoConnectAccessories(app)
+            try {
+                RiderStatsSender.get(app).foreground()
+                CoreForegroundService.reloadTelemetrySettings(app)
+                CoreForegroundService.autoConnectSelectedBoard(app)
+                CoreForegroundService.autoConnectAccessories(app)
+            } catch (error: Exception) {
+                UnexpectedNativeError.report("auto_connect_provider_create", "startup", error)
+            }
         }
         return true
     }

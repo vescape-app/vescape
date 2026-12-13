@@ -40,6 +40,11 @@ Do **not** add generated prefixes to branch names, including agent/tool names li
 - Use clean feature branch names, e.g. `battery-bms-diagnostics`.
 - Only add a prefix when the user explicitly asks for that exact prefix.
 
+## Worktrees
+
+Create a git worktree only when asked, or ask first; this includes subagent worktree isolation.
+Each checkout takes gigabytes of disk.
+
 ## Environment Fixes
 
 Do not fix local machine, shell, PATH, Java, Android SDK, Maestro, or other CLI/tooling environment problems in project code, package scripts, Expo config, or source files.
@@ -66,11 +71,28 @@ installed; they do not prove that the app contains the current working tree.
 Keep the architecture sharp:
 
 - Native owns durable truth and long-lived work; JS renders state and sends intents.
+- Threading contracts are code, not comments: `@MainThread`/`@WorkerThread`/`@BinderThread`/`@AnyThread` on Android (checked by `bun run lint:android`), `@MainActor`/`Sendable` in Swift. Put units in identifiers (`atMs`, `bearingDeg`, `speedKmh`) except bridge, wire and persistence keys.
 - Prefer clear architecture over compatibility, shortcuts, or hidden assumptions.
 - Remove unused code! Not keep dead code for later.
 - No duplicate code! We do not want to repeat ourselves.
 - Do not add tests for trivial predicates. Add tests for meaningful behavior, edge cases, contracts, or regressions.
 - New Board Warning detectors must add their kind to `docs/board-warnings.md` (the kinds catalog) alongside the `BoardWarningKind` slug.
+- Schema migrations stay SQL (set-based copies are fine). Converting existing data row by row (decode, recompute, verify, fetch) is a Maintenance Job in `MAINTENANCE_JOBS` (`docs/history.md` § Maintenance Jobs), never migration code or a new `MaintenanceRunner` path; readers must accept both storage shapes until the job finishes so an incomplete job never hides data.
+- All other background database work (rebuilds, backfills, retention clean-up) is a Maintenance Job too, so it shows on the Maintenance list; clean-up is a step in the `cleanup` job.
+
+## Code Comments
+
+Source carries no ordinary comments. Rationale that outlives the change goes in `docs/` or an ADR;
+everything else belongs in the commit message. Only machine-meaningful lines stay: `@parity`,
+`@platform-diff` and `@legacy-float` paragraphs, `TODO(<platform> parity):`,
+`intentional-suppression: <reason>`, compiler/linter directives, and JSDoc `@type` in `.js` config.
+`bun run comments:check` enforces this (pre-commit on staged content, and CI); generated files are
+excluded by explicit path in `scripts/check-comments.ts`. Shell scripts have no reliable comment
+lexer there and are not scanned; keep them free of comments by hand.
+
+The rule covers code: TS/JS, Swift, Kotlin, Gradle, Python and Ruby scripts. Config files (YAML
+workflows and Maestro flows, XML manifests and resources, plists, `.gitignore`, env files, fastlane,
+podspec) are not scanned and may keep comments that explain what the format cannot express.
 
 ## Parity
 
@@ -117,9 +139,9 @@ Rules:
 
 ## Dir layout
 
-- `modules/vescape-core/` — the core of the app: ~50% of all code (Swift + Kotlin, roughly equal to all of `src/`). Durable native source, owns BLE transport, board session, telemetry, recording, alerts, and Refloat config. `ios/` and `android/` subtrees are peer implementations linked by `@parity`. Treat it as a first-class part of the codebase, not a native detail hanging off the JS app.
+- `modules/vescape-core/` — the core of the app: ~50% of all code (Swift + Kotlin, roughly equal to all of `src/`). Durable native source, owns BLE transport, board session, telemetry, recording, alerts, and Refloat config. `ios/` and `android/` subtrees are peer implementations linked by `@parity`. Device-free board logic lives in `core/swift/` (`VescapeCore`) and `core/kotlin/` (`:vescape-core-jvm`, package `app.vescape.core`); `ios/` (`VescapeNative`) and `android/` are the phone host. The core must not import phone frameworks, persistence engines, Expo, or `android.*` (ADR 0064). Treat it as a first-class part of the codebase, not a native detail hanging off the JS app.
 - `android/`, `ios/` — Expo-generated native folders. They are gitignored and not durable source; do not make lasting changes there. Update Expo config, modules, plugins, or source inputs instead.
-- `src/modules/<feature>/` — domain code, one folder per bounded context (`board`, `battery`, `tune`, `map`, `history`, `alerts`, `weather`, `group-ride`, `settings`, `diagnostics`, `profile`, `legal`). Each module colocates its own `lib/` (pure logic), `store/` (Zustand), `hooks/`, `components/`, `constants/`, and optionally `screens/`. If code names a domain concept, it lives here. Cross-module imports are restricted to the allowlist ratchet in `src/modules/moduleBoundaries.test.ts` — do not add edges without strong reason; multi-module cooperation belongs in `src/screens/` or `src/app/` composition.
+- `src/modules/<feature>/` — domain code, one folder per bounded context (`board`, `battery`, `tune`, `map`, `history`, `alerts`, `weather`, `group-ride`, `ride-notices`, `settings`, `diagnostics`, `profile`, `legal`). Each module colocates its own `lib/` (pure logic), `store/` (Zustand), `hooks/`, `components/`, `constants/`, and optionally `screens/`. If code names a domain concept, it lives here. Cross-module imports are restricted to the allowlist ratchet in `src/modules/moduleBoundaries.test.ts` — do not add edges without strong reason; multi-module cooperation belongs in `src/screens/` or `src/app/` composition.
 - `src/components/` — domain-less UI kit only (`base`, `forms`, `modals`, `charts`, `controls`, `gestures`, `overlays`, `settings` primitives, `dev`, `widgets`). If a component imports domain code, it belongs in a module.
 - `src/helpers/` — Single-source pure utilities (finite, id, error, format).
 - `src/hooks/` — Generic React hooks only (no domain imports).
@@ -134,11 +156,11 @@ Rules:
 agent guides. Read it before assuming something is undocumented; the rules that always apply are in
 this file, the depth is there.
 
-Root `CONTEXT.md` holds the domain language and `docs/adr/` the decisions behind it.
+Root `GLOSSARY.md` holds the domain language and `docs/adr/` the decisions behind it.
 
 Docs contain lasting reference material: agreed product behavior, current architecture, contracts,
 operating procedures, and accepted decisions with their rationale. Clearly distinguish agreed but
-unimplemented behavior from what the app does today. `CONTEXT.md` is a glossary, not a feature spec.
+unimplemented behavior from what the app does today. `GLOSSARY.md` is a glossary, not a feature spec.
 
 Keep investigation notes, code-review findings, proposed implementation plans, open questions,
 task checklists, and progress reports in the conversation or the relevant issue/PR. Do not add them
@@ -156,19 +178,25 @@ Clerk production authentication setup and Android email-link debugging live in `
 Mapbox dependency patches and their native camera semantics live in `docs/agents/mapbox-patches.md`.
 Generated native state (`ios/`, `android/`, Pods) is kept in sync by `bun run ios` / `bun run android`; see `docs/agents/native-sync.md`.
 Phone + Wear emulators, paired and mirroring, come from `bun run android:up`; failures and wrist checks are in `docs/agents/watch-emulators.md`.
+App testing without a board: `bun run virtual` serves a Virtual Board, and `bun run virtual:cli` drives it from a shell (conditions, riding, waits, wire traffic); see `docs/agents/virtual-board.md`.
 
 When adding or changing a reusable UI component (or a new visual variant/state of one), add or update its preview in the component showcase under `src/app/settings/components/` so every component stays browsable with live controls.
 
 ## Agent skills
 
+Shared workflow skills are sourced from `../vescape-home/skills/`. Before editing, adding, or removing any skill under `.agents/skills/`, load the `update-skills` skill (`.agents/skills/update-skills/SKILL.md`).
+
 ### Issue tracker
 
-Issues and PRDs are tracked in GitHub Issues for `vescape-app/vescape`. See `docs/agents/issue-tracker.md`.
+Specs and tickets are tracked in GitHub Issues for `vescape-app/vescape`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Use the default five-label triage vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+Use the default five-label triage vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. Mapping, kind labels (`🐛🐞🐜🐝🪲 BUG!!!`), and hazard area labels (`area:native`, `area:db`) live in `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 
-This is a single-context repo with root `CONTEXT.md` and root `docs/adr/`. See `docs/agents/domain.md`.
+This is a single-context repo with root `GLOSSARY.md` and root `docs/adr/`.
+
+- Use `GLOSSARY.md` terms when naming domain concepts in issues, code, refactors, or tests; don't drift to synonyms it avoids.
+- If a change or proposal contradicts an existing ADR in `docs/adr/`, surface the conflict explicitly instead of silently overriding it.

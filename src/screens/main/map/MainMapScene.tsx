@@ -4,7 +4,7 @@ import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from '
 
 import { theme } from '@/constants/theme'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
-import type { MainViewState } from '@/screens/main/mainViewState'
+import { InMapLayerHostContext } from '@/components/map/inMapLayer'
 import { MainMapLayers } from '@/screens/main/map/MainMapLayers'
 import { MainMapOverlays } from '@/screens/main/map/MainMapOverlays'
 import { MapBaseStyleLayers } from '@/screens/main/map/MapBaseStyleLayers'
@@ -41,7 +41,6 @@ interface MainMapSceneProps {
   getLiveFollowCamera: () => CameraSnapshot
   historyActive: boolean
   accuracyFix: LayerProps['accuracyFix']
-  mode: MainViewState
   weatherActive: boolean
   legalLimitsActive: boolean
   liveTrailShape: LayerProps['liveTrailShape']
@@ -89,7 +88,6 @@ export function MainMapScene({
   getLiveFollowCamera,
   historyActive,
   accuracyFix,
-  mode,
   weatherActive,
   legalLimitsActive,
   liveTrailShape,
@@ -120,10 +118,9 @@ export function MainMapScene({
       onTouchStart={onTouchStart}
     >
       <Mapbox.MapView
-        // Style swaps stay inside the existing native map so its camera, renderer, and tile cache
-        // survive. An explicit retry still recreates a map whose loader entered a failed state.
         key={styleRetryNonce}
         ref={mapViewRef}
+        surfaceView={false}
         style={styles.map}
         styleURL={appliedStyle.styleURL}
         styleJSON={appliedStyle.styleJSON}
@@ -149,8 +146,6 @@ export function MainMapScene({
           animationMode="easeTo"
         />
         {styleReady && (
-          // Native styles own their sources and layers. Mount a fresh React layer tree only after
-          // the replacement document is ready; never update nodes the previous style removed.
           <Fragment key={mapStyle.styleSignature}>
             {mapStyle.isSatelliteOverlay && (
               <SatelliteImageryLayer paint={mapStyle.satelliteImageryPaint} />
@@ -165,45 +160,45 @@ export function MainMapScene({
               mapDetailsVisible={mapStyle.mapDetailsVisible}
               satelliteRoadLineOpacity={mapStyle.satelliteRoadLineOpacity}
             />
-            <MainMapLayers
-              historyActive={historyActive}
-              expandSelectedMapPoints={mode === 'map'}
-              isMapy={mapStyle.isMapy}
-              isOneDark={mapStyle.isOneDark}
-              isSatellite={mapStyle.isSatelliteOverlay}
-              showBuildings3d={mapStyle.showBuildings3d && !mapStyle.isMapy}
-              weatherActive={weatherActive}
-              legalLimitsActive={legalLimitsActive}
-              liveTrailShape={liveTrailShape}
-              rideRouteShape={rideRouteShape}
-              accuracyFix={accuracyFix}
-              accuracyShape={accuracyShape}
-              puckBearing={puckBearing}
-              mapPose={mapPose}
-              riders={riders}
-              rideRoute={rideRoute}
-              rideTelemetrySamples={history.telemetrySamples}
-              activeHistoryMapMetric={history.activeMapMetric}
-              rideMarkers={history.markers}
-              rideGpsSamples={history.gpsSamples}
-              mediaAssets={history.mediaAssets}
-              favoriteRanges={history.favoriteRanges}
-              mapZoom={cameraZoom}
-              historyMetricGradientsEnabled={historyMetricGradientsEnabled}
-              historyMetricHotRanges={historyMetricHotRanges}
-              directionPoint={directionPoint}
-              activeNavigationTarget={activeNavigationTarget}
-              selectedNavigationTarget={selectedNavigationTarget}
-              mapPoints={mapPointProps.points}
-              selectedMapPointId={mapPointProps.selectedId}
-              hiddenMapPointCategories={mapPointProps.hiddenCategories}
-              onToggleMapPointSelection={mapPointProps.onToggleSelection}
-              onSuppressNextMapPress={onSuppressNextMapPress}
-              onSelectMarker={onSelectMarker}
-              onOpenMedia={history.onOpenMedia}
-              onSelectLegalCountry={onSelectLegalCountry}
-              onFocusDirectionPoint={onFocusDirectionPoint}
-            />
+            <InMapLayerHostContext value>
+              <MainMapLayers
+                historyActive={historyActive}
+                isMapy={mapStyle.isMapy}
+                isOneDark={mapStyle.isOneDark}
+                isSatellite={mapStyle.isSatelliteOverlay}
+                showBuildings3d={mapStyle.showBuildings3d && !mapStyle.isMapy}
+                weatherActive={weatherActive}
+                legalLimitsActive={legalLimitsActive}
+                liveTrailShape={liveTrailShape}
+                rideRouteShape={rideRouteShape}
+                accuracyFix={accuracyFix}
+                accuracyShape={accuracyShape}
+                puckBearing={puckBearing}
+                mapPose={mapPose}
+                riders={riders}
+                rideRoute={rideRoute}
+                rideTelemetrySamples={history.telemetrySamples}
+                activeHistoryMapMetric={history.activeMapMetric}
+                rideMarkers={history.markers}
+                rideGpsSamples={history.gpsSamples}
+                mediaAssets={history.mediaAssets}
+                favoriteRanges={history.favoriteRanges}
+                mapZoom={cameraZoom}
+                historyMetricGradientsEnabled={historyMetricGradientsEnabled}
+                historyMetricHotRanges={historyMetricHotRanges}
+                directionPoint={directionPoint}
+                activeNavigationTarget={activeNavigationTarget}
+                selectedNavigationTarget={selectedNavigationTarget}
+                mapPoints={mapPointProps.points}
+                hiddenMapPointCategories={mapPointProps.hiddenCategories}
+                onToggleMapPointSelection={mapPointProps.onToggleSelection}
+                onSuppressNextMapPress={onSuppressNextMapPress}
+                onSelectMarker={onSelectMarker}
+                onOpenMedia={history.onOpenMedia}
+                onSelectLegalCountry={onSelectLegalCountry}
+                onFocusDirectionPoint={onFocusDirectionPoint}
+              />
+            </InMapLayerHostContext>
           </Fragment>
         )}
       </Mapbox.MapView>
@@ -215,7 +210,9 @@ export function MainMapScene({
       )}
       {mapLoadFailed && (
         <View style={styles.styleLoadFailed}>
-          <Text style={styles.styleLoadFailedTitle}>Map style failed to load</Text>
+          <Text allowFontScaling={false} style={styles.styleLoadFailedTitle}>
+            Map style failed to load
+          </Text>
           <Pressable
             onPress={onRetryStyleLoad}
             style={({ pressed }) => [
@@ -223,7 +220,9 @@ export function MainMapScene({
               pressed && styles.styleLoadFailedButtonPressed,
             ]}
           >
-            <Text style={styles.styleLoadFailedButtonText}>Retry</Text>
+            <Text allowFontScaling={false} style={styles.styleLoadFailedButtonText}>
+              Retry
+            </Text>
           </Pressable>
         </View>
       )}

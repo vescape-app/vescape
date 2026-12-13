@@ -43,7 +43,7 @@ are starting values, not validated ones, and no physical LED hardware has been c
 
 The capability list contains navigation rows only. Each capability's setup screen holds its **Use**
 switch, live status, and settings; hardware metadata sits under Sensor details. The switch defaults
-on; native persists it by accessory ID and capability ID before applying a
+on for missing rows (a failed settings read **never** enables hardware); native persists it by accessory ID and capability ID before applying a
 change. Turning it off preserves calibration and light settings. Disabled clearance capabilities
 stop measuring (including setup preview), release sensor tilt through its existing smooth return,
 and no longer claim the manual tilt pad. Re-enabling requires fresh measurements.
@@ -105,26 +105,20 @@ no percentage. This preview never sends a command or bypasses the riding and con
 - Saving a calibration that fits the accessory's current manifest is also how the rider accepts declared limits that moved since enrollment. It is the only thing that rewrites the saved capability baseline, and therefore the only thing that clears the "limits changed" warning.
 - The rider supplies Board-specific calibration during initial setup; firmware does not supply an assumed mounting calibration. Once configured, the binding operates automatically during riding with no separate arming step.
 - Calibration edits save automatically when complete and valid, with near distance strictly below far distance. There is no Save or Apply step; a complete valid calibration activates the binding automatically for riding.
-- The eventual hardware includes front and rear sensors. This PoC focuses on capability types and defers arbitration between competing tilt inputs; stable capability IDs leave room for both later.
+- When more than one active ground-clearance binding claims Remote Tilt, native releases tilt and
+  keeps the manual pad read-only. Picking a winner could choose the wrong correction direction.
 - While a configured ground-clearance accessory is connected, the Remote Tilt pad remains visible as a read-only indicator of commanded tilt, with manual input disabled. It displays commanded input, not measured Board pitch.
 - Board Move remains available while not riding, when sensor-driven tilt is inactive. Both use the existing native remote-input controller; transitions must prevent a pending sensor return from overriding Board Move.
 
 ## Wire protocol
 
-- Use a small versioned JSON protocol for the PoC, covering the manifest, sensor readings, and app commands. [Protocol v1](./accessory-protocol.md) defines the implementation draft, including schemas and proposed defaults.
-- Frame messages as newline-delimited JSON: one compact JSON object followed by `\n`. Both receivers buffer BLE chunks until a complete line arrives; BLE packet boundaries are not message boundaries.
-- Enforce the protocol's fixed maximum message size and disconnect on malformed or oversized messages.
-- Receivers ignore unknown optional fields within a supported protocol version. Changes to existing field meanings require a new protocol version.
-- Unsupported protocol versions block operational commands and bindings. Vescape may show the discovered accessory with an incompatibility explanation, but does not activate its controls.
-- Configuration requests carry a request ID. Firmware responds with a matching acknowledgement containing the settings actually applied, including the accepted measurement rate, or an explicit error. Vescape does not treat a successful BLE write as configuration acceptance.
-- Sensor readings are unacknowledged streams; individual samples do not require a round trip.
-- Commands set explicit desired values or states, such as measurement enabled/disabled or braking state. Do not use toggle/cycle commands: repeating a request must preserve the same result without restarting an unchanged light animation.
-- Runtime commands expire unless renewed by Vescape. On expiry, sensors return to measurement standby and lights use their firmware-defined unavailable behavior. Protocol v1 proposes timeout values for PoC validation.
-- Detect loss in both directions without requiring a final disconnect message: accessories detect expired app commands, and Vescape detects missing expected sensor readings. If accessory power dies, stale sensor input releases tilt through the existing smooth cancellation while the Board connection remains available.
-- Keep unavailable Board telemetry distinct from an expired app command: Vescape can remain responsive while reporting that Board telemetry is unavailable.
-- Every reconnect starts a fresh protocol session: read and validate the manifest again, then resend the current applicable configuration and state. Discard old queued commands and ignore acknowledgements or callbacks belonging to the previous session.
-- Sensor reading messages identify their capability and carry an explicit status: `ok` with a numeric value, `out_of_range`, or `error`. Ground-clearance values are in centimetres.
-- Out-of-range readings, sensor errors, and stale or missing readings release sensor-driven tilt through the existing smooth return behavior. A missing value never represents a valid maximum-distance sample.
+See [Vescape Accessory Protocol v1](./accessory-protocol.md) for the GATT UUIDs, newline-delimited
+JSON framing, handshake/manifest rules, request-id/lease discipline, reading statuses, and PoC
+timing defaults.
+
+Both platforms serialize the stored `capabilities_json` baseline in the same key order. Reconnect
+compares the serialized baseline to detect changed limits, so different key orders would report a
+false change after a cross-platform restore.
 
 ## Brake light
 

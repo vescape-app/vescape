@@ -1,26 +1,32 @@
-import { readdirSync } from 'fs'
-import { basename, join } from 'path'
+import { join } from 'path'
 import { applicationId } from '../src/config/appVariant.ts'
-import { maestroCommand } from './lib/maestro.ts'
 import { listAdbDevices, pickDevice } from './lib/devices.ts'
+import {
+  flowSuiteDir,
+  listSuiteFlows,
+  parsePhoneSuite,
+  resolvePhoneFlow,
+  type PhoneSuite,
+} from './lib/e2eFlows.ts'
+import { maestroCommand } from './lib/maestro.ts'
 
 const ROOT = join(import.meta.dir, '..')
-const FLOWS_DIR = join(ROOT, 'e2e', 'flows')
-const LEGACY_ALL_FLOW = 'e2e'
 
 type Args = {
-  all: boolean
+  suite: PhoneSuite
+  suiteExplicit: boolean
   flow: string | null
   device: string | null
 }
 
 function readArgs(argv: string[]): Args {
-  const args: Args = { all: false, flow: null, device: null }
+  const args: Args = { suite: 'phone', suiteExplicit: false, flow: null, device: null }
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
-    if (arg === '--all') {
-      args.all = true
+    if (arg === '--suite') {
+      args.suite = parsePhoneSuite(argv[++index])
+      args.suiteExplicit = true
       continue
     }
     if (arg === '--device') {
@@ -30,10 +36,9 @@ function readArgs(argv: string[]): Args {
       continue
     }
     if (arg === '--flow') {
-      const value = argv[index + 1]
+      const value = argv[++index]
       if (!value) throw new Error('Missing value for --flow')
       args.flow = value
-      index += 1
       continue
     }
     if (arg.startsWith('--flow=')) {
@@ -43,24 +48,10 @@ function readArgs(argv: string[]): Args {
     throw new Error(`Unknown argument: ${arg}`)
   }
 
-  if (args.all && args.flow) throw new Error('Use --all or --flow, not both')
   return args
 }
 
-function listFlows(): string[] {
-  return readdirSync(FLOWS_DIR)
-    .filter((file) => file.endsWith('.yaml'))
-    .filter((file) => !file.startsWith('_'))
-    .map((file) => basename(file, '.yaml'))
-    .filter((flow) => flow !== LEGACY_ALL_FLOW)
-    .sort()
-}
-
-function flowPath(flow: string): string {
-  return join(FLOWS_DIR, `${flow}.yaml`)
-}
-
-async function runFlow(flow: string): Promise<void> {
+async function runFlow(filePath: string, flowName: string): Promise<void> {
   const proc = Bun.spawn(
     await maestroCommand(
       '--device',
@@ -69,10 +60,10 @@ async function runFlow(flow: string): Promise<void> {
       '-e',
       `APP_ID=${applicationId}`,
       '-e',
-      `E2E_FLOW=${flow}`,
+      `E2E_FLOW=${flowName}`,
       '-e',
       `METRO_PORT=${process.env.E2E_METRO_PORT ?? '8081'}`,
-      flowPath(flow),
+      filePath,
     ),
     {
       cwd: ROOT,
@@ -85,12 +76,6 @@ async function runFlow(flow: string): Promise<void> {
   if (code !== 0) process.exit(code)
 }
 
-async function runAll(flows: string[]): Promise<void> {
-  for (const flow of flows) {
-    await runFlow(flow)
-  }
-}
-
 let args: Args
 try {
   args = readArgs(Bun.argv.slice(2))
@@ -101,23 +86,27 @@ try {
 
 const device = await pickDevice({
   title: 'E2E phone',
-  items: listAdbDevices().filter((device) => !device.isWatch),
-  id: (device) => device.hardware,
-  label: (device) => device.name,
-  aliases: (device) => [device.serial, device.expoName],
+  items: listAdbDevices().filter((item) => !item.isWatch),
+  id: (item) => item.hardware,
+  label: (item) => item.name,
+  aliases: (item) => [item.serial, item.expoName],
   requested: args.device,
   cacheKey: 'e2e-phone',
   emptyMessage: 'No Android phone connected',
 })
 
-const flows = listFlows()
-const flow = args.flow ?? 'all'
-
-if (flow === 'all') {
-  await runAll(flows)
-} else if (!flows.includes(flow)) {
-  console.error(`Unknown flow "${flow}". Available: ${flows.join(', ')}`)
-  process.exit(1)
+if (args.flow) {
+  let resolved: { suite: PhoneSuite; path: string }
+  try {
+    resolved = resolvePhoneFlow(args.flow, args.suite, args.suiteExplicit)
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exit(1)
+  }
+  await runFlow(resolved.path, args.flow.replace(/\.yaml$/, ''))
 } else {
-  await runFlow(flow)
+  const dir = flowSuiteDir(args.suite)
+  for (const name of listSuiteFlows(args.suite)) {
+    await runFlow(join(dir, `${name}.yaml`), name)
+  }
 }

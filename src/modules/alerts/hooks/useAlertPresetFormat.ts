@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useDistanceUnit } from '@/hooks/useDistanceUnit'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   describeAlertRules,
   type AlertRulePresentation,
@@ -7,18 +7,17 @@ import {
   type AlertPresetMetric,
 } from '@/modules/alerts/lib/alertPresets'
 
-/** Bind preset summaries and descriptions to the rider's current display units. */
 export function useAlertPresetFormat() {
-  const distanceUnit = useDistanceUnit()
+  const { distanceUnit, temperatureUnit } = useUserPreferences()
   const formatSummary = useCallback(
     (metric: AlertPresetMetric, rules: AlertRulePresentation[]) =>
-      formatAlertPresetSummary(metric, rules, distanceUnit),
-    [distanceUnit],
+      formatAlertPresetSummary(metric, rules, distanceUnit, temperatureUnit),
+    [distanceUnit, temperatureUnit],
   )
   const describeRules = useCallback(
     (metric: AlertPresetMetric, rules: readonly AlertRulePresentation[]) =>
-      describeAlertRules(metric, rules, distanceUnit),
-    [distanceUnit],
+      describeAlertRules(metric, rules, distanceUnit, temperatureUnit),
+    [distanceUnit, temperatureUnit],
   )
   return { formatSummary, describeRules }
 }

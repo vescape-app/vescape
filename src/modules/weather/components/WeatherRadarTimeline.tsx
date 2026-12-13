@@ -1,3 +1,5 @@
+import { formatClock } from '@/helpers/time'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { TargetIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { LayoutChangeEvent } from 'react-native'
@@ -19,7 +21,6 @@ import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   findClosestRainViewerFrameIndex,
-  formatRainViewerFrameTime,
   useRainViewerRadarStore,
 } from '@/modules/weather/store/rainViewerRadarStore'
 
@@ -27,7 +28,6 @@ const FRAME_INTERVAL_MS = 450
 const INITIAL_FRAME_OFFSET_SECONDS = 30 * 60
 const TIME_FONT_SIZE = 12
 
-/** Same stroke the wrist draws its timeline with: a line, never a pill. */
 const LINE_WIDTH = 2
 
 function pickFrameIndexByX(x: number, width: number, frameCount: number): number {
@@ -79,13 +79,12 @@ function createRadarScrubGesture({
     .onFinalize(() => {
       'worklet'
       gestureFrameIndex.value = -1
-      // Playback picks up from wherever the finger left it: with no transport controls, a scrub
-      // that stopped the animation for good would leave the rider on a frozen frame.
       scheduleOnRN(setScrubbing, false)
     })
 }
 
 export function WeatherRadarTimeline() {
+  const { timeFormat } = useUserPreferences()
   const neutral = useResolvedNeutralColors()
   const frames = useRainViewerRadarStore((state) => state.frames)
   const fetchRadar = useRainViewerRadarStore((state) => state.fetch)
@@ -108,7 +107,7 @@ export function WeatherRadarTimeline() {
   useEffect(() => {
     frameCountRef.current = frames.length
     frameCount.value = frames.length
-    labelsRef.current = frames.map((frame) => formatRainViewerFrameTime(frame.time))
+    labelsRef.current = frames.map((frame) => formatClock(frame.time * 1_000, false, timeFormat))
 
     let selectedFrameIndex = useRainViewerRadarStore.getState().selectedFrameIndex
     if (!initialFrameSelectedRef.current && frames.length > 0) {
@@ -124,7 +123,7 @@ export function WeatherRadarTimeline() {
     frameIndexRef.current = Math.max(0, Math.min(frames.length - 1, selectedFrameIndex))
     progress.value = frames.length <= 1 ? 1 : frameIndexRef.current / (frames.length - 1)
     frameLabel.value = labelsRef.current[frameIndexRef.current] ?? 'Radar'
-  }, [frameCount, frames, frameLabel, progress])
+  }, [frameCount, frames, frameLabel, progress, timeFormat])
 
   useEffect(() => {
     const unsubscribe = useRainViewerRadarStore.subscribe((state, previous) => {
@@ -234,10 +233,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.6,
   },
-  // Thin line, thick target: the stroke matches the wrist's timeline, but the row stays a
-  // finger tall so a scrub does not have to be aimed at two pixels. The line rides at the top of
-  // that row rather than its middle, so the time reads as the line's label instead of the
-  // header's — the slack all falls below, where nothing else sits.
   track: {
     height: 20,
     justifyContent: 'flex-start',
@@ -247,8 +242,6 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     height: LINE_WIDTH,
   },
-  // Inside the guide, not beside it: as a sibling it was positioned against the track box and
-  // drew as a second line above the guide instead of over it.
   fill: {
     backgroundColor: theme.palette.sky.color,
     borderRadius: 999,

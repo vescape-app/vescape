@@ -1,11 +1,11 @@
 import type { HistoryGpsSample, HistoryMarker, MapPoint, TelemetrySample } from 'vescape-core'
 
-import { accentColors } from '@/constants/theme'
 import { makeCircleFeature, makeTrailLineString } from '@/helpers/mapGeometry'
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
 import type { MediaHistoryAsset } from '@/modules/history/lib/mediaHistory'
 import { DEFAULT_HISTORY_METRIC_HOT_RANGES } from '@/modules/history/lib/metricColorScale'
 import type { RosterRider } from '@/modules/group-ride/lib/roster'
+import { monotonicNowMs, type RelayClock } from '@/modules/group-ride/lib/riderSignal'
 
 const NOW = Date.now()
 const BASE_LON = 14.4378
@@ -184,7 +184,6 @@ export const FIXTURE_ACCURACY_SHAPE = makeCircleFeature(
 )
 export const FIXTURE_GPS_PUCK_BEARING_DEG = 48
 
-/** A short path of `count` points trailing behind `(lat, lng)`, for showcasing rider trails. */
 function fixtureTrail(
   lat: number,
   lng: number,
@@ -198,48 +197,53 @@ function fixtureTrail(
   })
 }
 
+export const FIXTURE_OWN_LOCATION = { lat: BASE_LAT, lng: BASE_LON }
+
 export const FIXTURE_RIDERS: RosterRider[] = [
   {
     id: 'fixture-rider-ana',
     name: 'Ana',
-    color: null,
     presence: {
       lat: BASE_LAT + 0.005,
       lng: BASE_LON + 0.0005,
       heading: 120,
       speed: 6.2,
       soc: 0.71,
+      motorTemp: 48,
+      ctrlTemp: 39,
+      phoneBattery: 0.82,
       boardName: 'Ana Board',
       target: { lat: BASE_LAT + 0.0075, lng: BASE_LON + 0.003 },
     },
     trail: fixtureTrail(BASE_LAT + 0.005, BASE_LON + 0.0005, 0.0003, 0.0002),
     stale: false,
+    away: false,
     lastSeen: NOW,
-    distanceM: 42,
     isSelf: false,
   },
   {
     id: 'fixture-rider-jonas',
     name: 'Jonáš',
-    color: null,
     presence: {
       lat: BASE_LAT + 0.0042,
       lng: BASE_LON - 0.0012,
       heading: 260,
       speed: 4.8,
-      soc: 0.44,
-      boardName: 'Jonáš Board',
+      soc: 0.12,
+      motorTemp: 83,
+      ctrlTemp: 64,
+      phoneBattery: 0.35,
+      boardName: 'Jonáš Board with a very long name',
     },
     trail: fixtureTrail(BASE_LAT + 0.0042, BASE_LON - 0.0012, -0.00005, 0.00035),
     stale: false,
+    away: false,
     lastSeen: NOW,
-    distanceM: 96,
     isSelf: false,
   },
   {
     id: 'fixture-rider-miguel',
     name: 'Miguel',
-    color: accentColors.dark.red.color,
     presence: {
       lat: BASE_LAT + 0.0058,
       lng: BASE_LON + 0.0022,
@@ -250,10 +254,110 @@ export const FIXTURE_RIDERS: RosterRider[] = [
     },
     trail: fixtureTrail(BASE_LAT + 0.0058, BASE_LON + 0.0022, 0.0002, -0.0003),
     stale: true,
+    away: false,
     lastSeen: NOW - 20_000,
-    distanceM: 180,
     isSelf: false,
   },
+  {
+    id: 'fixture-rider-zoe',
+    name: 'Zoë',
+    presence: {
+      lat: BASE_LAT - 0.003,
+      lng: BASE_LON + 0.004,
+      heading: 40,
+      speed: 0,
+      soc: 0.54,
+      motorTemp: 36,
+      ctrlTemp: 33,
+      phoneBattery: 0.6,
+      boardName: 'Zoë Board',
+    },
+    trail: null,
+    stale: true,
+    away: true,
+    lastSeen: NOW - 7 * 60_000,
+    isSelf: false,
+  },
+  {
+    id: 'fixture-rider-leo',
+    name: 'Leo',
+    presence: {
+      lat: BASE_LAT - 0.0018,
+      lng: BASE_LON - 0.0024,
+      heading: null,
+      speed: null,
+      soc: null,
+      phoneBattery: 0.64,
+      boardName: null,
+    },
+    trail: null,
+    stale: false,
+    away: false,
+    lastSeen: NOW,
+    isSelf: false,
+  },
+]
+
+export const FIXTURE_ROSTER_ROWS: RosterRider[] = [
+  {
+    id: 'fixture-rider-me',
+    name: 'Kacper',
+    presence: {
+      lat: BASE_LAT,
+      lng: BASE_LON,
+      heading: 90,
+      speed: 5.4,
+      soc: 0.66,
+      motorTemp: 52,
+      ctrlTemp: 41,
+      phoneBattery: 0.74,
+      boardName: 'GT-S',
+    },
+    trail: null,
+    stale: false,
+    away: false,
+    lastSeen: NOW,
+    isSelf: true,
+  },
+  ...FIXTURE_RIDERS,
+]
+
+export const FIXTURE_RELAY_CLOCK: RelayClock = { relayNow: NOW, receivedAt: monotonicNowMs() }
+
+const fixturePin = (kind: string, lat: number, lng: number) => ({
+  kind,
+  lat,
+  lng,
+  startedAt: NOW,
+  expiresAt: NOW + 24 * 60 * 60_000,
+})
+
+export const FIXTURE_PIN_ROWS: RosterRider[] = [
+  {
+    ...FIXTURE_RIDERS[0],
+    signal: fixturePin('serious', BASE_LAT + 0.005, BASE_LON + 0.0005),
+    hazard: fixturePin('water', BASE_LAT + 0.0025, BASE_LON - 0.0035),
+  },
+  {
+    ...FIXTURE_RIDERS[1],
+    signal: fixturePin('minor', BASE_LAT + 0.0015, BASE_LON - 0.0045),
+    hazard: fixturePin('terrain', BASE_LAT - 0.001, BASE_LON - 0.006),
+  },
+  {
+    ...FIXTURE_RIDERS[2],
+    signal: fixturePin('down', BASE_LAT + 0.0075, BASE_LON - 0.003),
+    hazard: fixturePin('obstacle', BASE_LAT + 0.009, BASE_LON + 0.0015),
+  },
+  {
+    ...FIXTURE_RIDERS[3],
+    signal: fixturePin('battery', BASE_LAT - 0.0005, BASE_LON + 0.0055),
+    hazard: fixturePin('police', BASE_LAT - 0.006, BASE_LON + 0.0005),
+  },
+  ...(['tire', 'overheat', 'board', 'wait', 'break'] as const).map((kind, i) => ({
+    ...FIXTURE_ROSTER_ROWS[0],
+    id: `fixture-rider-pin-${kind}`,
+    signal: fixturePin(kind, BASE_LAT - 0.0075, BASE_LON - 0.0045 + i * 0.0025),
+  })),
 ]
 
 export const FIXTURE_HISTORY_METRIC_HOT_RANGES = DEFAULT_HISTORY_METRIC_HOT_RANGES

@@ -1,0 +1,11 @@
+name: Maven Central mirror
+description: >-
+  Route Gradle's Maven Central traffic through Google's official Maven Central mirror. Hosted
+  runners share IPs, and repo.maven.apache.org answers their bursts with 429 Too Many Requests.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        mkdir -p ~/.gradle/init.d
+        cp "$GITHUB_ACTION_PATH/maven-central-mirror.init.gradle" ~/.gradle/init.d/

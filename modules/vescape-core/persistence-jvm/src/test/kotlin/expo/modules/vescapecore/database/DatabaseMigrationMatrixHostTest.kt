@@ -15,12 +15,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Room migration tests that start from the committed schema exports in `android/schemas/`: each one
- * is the database exactly as Room created it fresh at that version. Versions that only ever existed
- * as an intermediate step (10, 23, 28, 30, 33–35, 37–39, 41, 44–47, 50) have no export; every
- * migration edge still runs on the way up from v3.
- */
 class DatabaseMigrationMatrixHostTest {
   private val schemas = Path.of("../android/schemas")
 
@@ -47,7 +41,6 @@ class DatabaseMigrationMatrixHostTest {
     if (it.step() && !it.isNull(0)) it.getLong(0) else null
   }
 
-  /** Runs production edges one by one on an open connection, for tests that seed between steps. */
   private fun migrate(db: SQLiteConnection, from: Int, to: Int) {
     var version = from
     while (version < to) {
@@ -86,10 +79,6 @@ class DatabaseMigrationMatrixHostTest {
       files.map { it.fileName.toString().removeSuffix(".json").toInt() }.toList()
     }.sorted()
 
-  /**
-   * Creates [start] from its export, lets [seed] write rows in that version's shape, migrates to the
-   * current version with Room validating every table, and hands the result to [check].
-   */
   private fun migrateFromExport(
     start: Int,
     reached: MutableSet<Pair<Int, Int>> = mutableSetOf(),
@@ -103,7 +92,6 @@ class DatabaseMigrationMatrixHostTest {
     return path
   }
 
-  /** The v3 rows every era test starts from: one Board, one Alert, one frame, one bucket. */
   private fun SQLiteConnection.seedV3Board() {
     exec("INSERT INTO boards VALUES ('board-era3','Era Three','kept','ble-era3',1,100,42.0,63.0)")
     exec("INSERT INTO alerts VALUES ('alert-era3','speed',21.5,NULL,1,'beep',101)")
@@ -111,7 +99,6 @@ class DatabaseMigrationMatrixHostTest {
     exec("INSERT INTO telemetry_minute_buckets VALUES (960,'ble-era3','Era Three',2,1000,1010,2400,1300,50000,1200,800,700,0,100,120,1,1,20,300)")
   }
 
-  /** An open connection on [version] exactly as Room created it, for tests that step edge by edge. */
   private fun createFromExport(version: Int, path: Path): SQLiteConnection =
     MigrationTestHelper(schemas, path, BundledSQLiteDriver(), VescapeRoomDatabase::class).createDatabase(version)
 
@@ -129,11 +116,6 @@ class DatabaseMigrationMatrixHostTest {
     assertEquals(DatabaseMigrations.all.map { it.startVersion to it.endVersion }.toSet(), reached)
   }
 
-  /**
-   * Room rewrites the current export on every build, so a file that is untracked or differs from
-   * git means the version was bumped without committing its export, or entities changed without a
-   * version bump.
-   */
   @Test fun currentSchemaExportIsCommittedAsBuilt() {
     val export = schemas.resolve("${VescapeRoomDatabase::class.qualifiedName}/$VESCAPE_DATABASE_VERSION.json").toString()
     fun git(vararg args: String) = ProcessBuilder("git", *args).inheritIO().start().waitFor()
@@ -141,7 +123,6 @@ class DatabaseMigrationMatrixHostTest {
     assertEquals("$export changed: bump VESCAPE_DATABASE_VERSION or commit the export", 0, git("diff", "--quiet", "--", export))
   }
 
-  /** A v3 phone that never updated reaches today with its Board, telemetry, and buckets intact. */
   @Test fun v3BoardTelemetryAndBucketsSurviveTheWholeUpgrade() {
     val path = migrateFromExport(3, seed = { seedV3Board() }) {
       assertEquals("Era Three", text("SELECT name FROM boards WHERE id='board-era3'"))
@@ -158,7 +139,6 @@ class DatabaseMigrationMatrixHostTest {
       assertEquals(120L, bucket("last_odometer_cm"))
       assertEquals(20L, bucket("gps_distance_cm"))
       assertEquals(null, bucket("moving_speed_sample_count"))
-      // Before v50's Alert Presets existed nothing was selected, so every metric is Off (#591).
       for (metric in listOf("speed", "duty", "motor-temp", "controller-temp", "battery")) {
         assertEquals(metric, "preset(off)", text("SELECT spec FROM alerts WHERE id='preset:$metric'"))
       }
@@ -167,7 +147,6 @@ class DatabaseMigrationMatrixHostTest {
     Files.deleteIfExists(path)
   }
 
-  /** v12 replaced the single settings row with key-value settings; the old row is not carried. */
   @Test fun v4SingletonSettingsGiveWayToKeyValueSettings() {
     val path = migrateFromExport(4, seed = {
       exec("INSERT INTO app_settings (id,live_history_limit,auto_connect,auto_recording) VALUES (1,17,0,1)")
@@ -195,7 +174,6 @@ class DatabaseMigrationMatrixHostTest {
     Files.deleteIfExists(path)
   }
 
-  /** Single alerts carry their beep count in the sound string (#578); the column is gone. */
   @Test fun v32AlertSoundsBecomeSpecs() {
     val path = migrateFromExport(32, seed = {
       exec("INSERT INTO alerts (board_id,id,control_id,threshold,enabled,sound_type,created_at,beep_count) VALUES ('board-era3','speech-era32','speed',20,1,'tts:Slow down',3200,3)")
@@ -223,11 +201,37 @@ class DatabaseMigrationMatrixHostTest {
       exec("INSERT INTO board_config_values VALUES ('board-era3','2.0','{\"motor_current_max\":55.5}',3300)")
     }) {
       assertEquals("{\"motor_current_max\":55.5}", text("SELECT values_json FROM board_config_values WHERE board_id='board-era3'"))
+      assertEquals("", text("SELECT IFNULL(schema_hash,'') FROM board_config_values WHERE board_id='board-era3'"))
     }
     Files.deleteIfExists(path)
   }
 
-  /** The v49 Alert Preset Board Settings and copied preset rows fold into one row per metric (#591). */
+  @Test fun v56BoardConfigValuesUpgradeWithNullableSchemaHashAndSchemaTable() {
+    val path = migrateFromExport(56, seed = {
+      exec("INSERT INTO board_config_values (board_id,refloat_base_version,values_json,captured_at) VALUES ('board-v56','1.2','{\"leds.on\":1.0}',5600)")
+    }) {
+      assertEquals("{\"leds.on\":1.0}", text("SELECT values_json FROM board_config_values WHERE board_id='board-v56'"))
+      assertEquals("", text("SELECT IFNULL(schema_hash,'') FROM board_config_values WHERE board_id='board-v56'"))
+      exec("INSERT INTO board_config_schemas (schema_hash,raw_xml,created_at) VALUES ('hash-v56','<ConfigParams/>',5601)")
+      assertEquals("<ConfigParams/>", text("SELECT raw_xml FROM board_config_schemas WHERE schema_hash='hash-v56'"))
+    }
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun v57DropsTuneHistoryAndCreatesBoardConfigRevisions() {
+    val path = migrateFromExport(57, seed = {
+      exec("INSERT INTO tune_profiles (id,board_id,refloat_base_version,name,icon,color,fields_json,created_at,updated_at) VALUES ('prof-57','board-57','1.3','Trail','sliders-horizontal','purple','{\"kp\":20}',5700,5700)")
+      exec("INSERT INTO tune_history_entries (profile_id,fields_json,created_at) VALUES ('prof-57','{\"kp\":19}',5701)")
+      exec("INSERT INTO board_config_schemas (schema_hash,raw_xml,created_at) VALUES ('hash-57','<ConfigParams/>',5702)")
+    }) {
+      assertEquals(0L, long("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='tune_history_entries'"))
+      assertEquals("Trail", text("SELECT name FROM tune_profiles WHERE id='prof-57'"))
+      exec("INSERT INTO board_config_revisions (board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('board-57','1.3.0','hash-57',1234,X'0102','app','[]','prof-57',5703)")
+      assertEquals("app", text("SELECT source FROM board_config_revisions WHERE board_id='board-57'"))
+    }
+    Files.deleteIfExists(path)
+  }
+
   @Test fun v49AlertPresetSettingsFoldIntoPresetRows() {
     val path = migrateFromExport(49, seed = {
       exec("INSERT INTO boards (id,name,created_at) VALUES ('board-era3','Era Three',100)")
@@ -253,7 +257,6 @@ class DatabaseMigrationMatrixHostTest {
     Files.deleteIfExists(path)
   }
 
-  /** v54 rebuilds `alerts` and `tune_profiles`; every column keeps its non-default value. */
   @Test fun v53AlertAndTuneRowsKeepEveryColumnThroughTheRebuild() {
     val alert = "board_id,id,control_id,threshold,threshold_max,threshold_kind,config_field_id,threshold_offset,threshold_max_offset,enabled,spec,created_at,repeat_every_seconds"
     val tune = "id,board_id,refloat_base_version,name,icon,color,fields_json,created_at,updated_at"
@@ -268,7 +271,44 @@ class DatabaseMigrationMatrixHostTest {
     Files.deleteIfExists(path)
   }
 
-  /** The first Android backups (v14) and the Privacy Zone era (v18–v20) the iOS host restores. */
+  @Test fun v54RideTrackMovesToBoardKeyAndMintsOrphans() {
+    val path = migrateFromExport(54, seed = {
+      exec("INSERT INTO boards (id,name,created_at) VALUES ('board-b','B',200),('board-a','A',100)")
+      exec("INSERT INTO boards (id,name,created_at,deleted_at) VALUES ('board-gone','Gone',300,400)")
+      exec("INSERT INTO ride_track_points (id,board_id,fix_at_ms,latitude_e7,longitude_e7,accuracy_cm) VALUES (7,'board-a',1000,1,2,300),(9,'board-gone',2000,3,4,NULL),(11,NULL,3000,5,6,500),(13,'replay:orphan',4000,7,8,NULL),(15,'replay:orphan',5000,9,9,NULL)")
+      exec("INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2) VALUES (6000,1,'frame-orphan',0,0,0),(500,1,'board-b',0,0,0)")
+    }) {
+      assertEquals("keys follow creation order", "board-a:1,board-b:2,board-gone:3", text("SELECT group_concat(id||':'||key, ',') FROM (SELECT * FROM boards WHERE key <= 3 ORDER BY key)"))
+      assertEquals("400", text("SELECT deleted_at FROM boards WHERE id='board-gone'"))
+      assertEquals("replay:orphan|VESC Board|4000|5000|", text("SELECT id||'|'||name||'|'||created_at||'|'||deleted_at||'|'||IFNULL(ble_id,'') FROM boards WHERE id='replay:orphan'"))
+      assertEquals("frame-orphan|6000|6000", text("SELECT id||'|'||created_at||'|'||deleted_at FROM boards WHERE id='frame-orphan'"))
+      assertEquals(
+        "7:board-a:1000:300,9:board-gone:2000:-,11:-:3000:500,13:replay:orphan:4000:-,15:replay:orphan:5000:-",
+        text("SELECT group_concat(t.id||':'||IFNULL(b.id,'-')||':'||t.fix_at_ms||':'||IFNULL(t.accuracy_cm,'-'), ',') FROM (SELECT * FROM ride_track_points ORDER BY id) t LEFT JOIN boards b ON b.key=t.board_key"),
+      )
+      assertEquals(0L, long("SELECT COUNT(*) FROM pragma_foreign_key_check('ride_track_points')"))
+      val before = text("SELECT group_concat(id||':'||key||':'||IFNULL(deleted_at,''), ',') FROM boards")
+      val track = text("SELECT group_concat(id||':'||IFNULL(board_key,''), ',') FROM ride_track_points")
+      DatabaseMigrations.all.single { it.startVersion == 54 }.migrate(this)
+      assertEquals("re-run keeps every key", before, text("SELECT group_concat(id||':'||key||':'||IFNULL(deleted_at,''), ',') FROM boards"))
+      assertEquals(track, text("SELECT group_concat(id||':'||IFNULL(board_key,''), ',') FROM ride_track_points"))
+    }
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun v55FramesStayInTheBufferBesideAnEmptyChunkTable() {
+    val path = migrateFromExport(55, seed = {
+      exec("INSERT INTO boards (id,name,created_at) VALUES ('board-a','A',100)")
+      exec("INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2,speed_centi_kmh) VALUES (1000,1,'board-a',1,1,0,1234),(1500,2,NULL,0,1,0,99)")
+    }) {
+      assertEquals("1000:board-a:1234,1500:-:99", text("SELECT group_concat(captured_at_ms||':'||IFNULL(board_id,'-')||':'||speed_centi_kmh, ',') FROM (SELECT * FROM telemetry_frames ORDER BY captured_at_ms)"))
+      assertEquals(0L, long("SELECT COUNT(*) FROM telemetry_chunks"))
+      exec("INSERT INTO telemetry_chunks (board_key,minute_start_ms,codec_version,sample_count,first_at_ms,last_at_ms,payload) VALUES ((SELECT key FROM boards WHERE id='board-a'),0,1,1,1000,1000,x'01')")
+      assertEquals(0L, long("SELECT COUNT(*) FROM pragma_foreign_key_check('telemetry_chunks')"))
+    }
+    Files.deleteIfExists(path)
+  }
+
   @Test fun exportAuthenticFirstAndroidBackupGenerationForIOSHost() {
     if (System.getenv("VESCAPE_BACKUP_PHASE") != "export-android") return
     val exchange = System.getenv("VESCAPE_BACKUP_EXCHANGE")?.let(::File) ?: return
@@ -295,10 +335,6 @@ class DatabaseMigrationMatrixHostTest {
   }
 
   /**
-   * v51 folds each live Board's own settings and old preset rows (#591): nothing leaks between
-   * Boards, a tombstone gets no preset rows, geiger falls back to the old rows, and a metric whose
-   * old preset points were all disabled becomes Off while a partly disabled ladder keeps its level.
-   * A plain Normal level is the app default and writes no row; an unset level stays an explicit Off.
    * @parity /modules/vescape-core/ios/database/DatabaseMigrationTests.swift `testPresetRowsMigrationKeepsBoardsApartAndHonoursDisabledPoints`
    */
   @Test fun presetRowsMigrationKeepsBoardsApartAndHonoursDisabledPoints() {
@@ -335,7 +371,6 @@ class DatabaseMigrationMatrixHostTest {
       )
       assertEquals(
         mapOf(
-          // Normal with no options is the app default: no row.
           "preset:duty" to "preset(off):geiger=mid,match=on",
           "preset:motor-temp" to "preset(off)",
           "preset:controller-temp" to "preset(off)",
@@ -349,9 +384,6 @@ class DatabaseMigrationMatrixHostTest {
   }
 
   /**
-   * v52 drops durable recording identity (ADR 0041): two recordings of one Board in one minute fold
-   * into one bucket, legacy fixes without accuracy keep reading as precise, and Room opens the
-   * result against the production entities.
    * @parity /modules/vescape-core/ios/database/DatabaseMigrationTests.swift `testDropRideRecordingsFoldsSharedMinutes`
    */
   @Test fun dropRideRecordingsFoldsSharedMinutes() {
@@ -411,7 +443,6 @@ class DatabaseMigrationMatrixHostTest {
     }
   }
 
-  /** The released v22 Tune Profile had no presentation columns; the upgrade adds them with defaults. */
   @Test fun authenticReleasedV22TuneShapeKeepsRowsWhenAddingPresentationColumns() {
     val path = Files.createTempFile("vescape-authentic-v22-", ".db").also(Files::delete)
     createFromExport(22, path).use { db ->

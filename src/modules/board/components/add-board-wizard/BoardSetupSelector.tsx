@@ -64,6 +64,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
           {wizard.name || ' '}
         </Text>
         <TextInput
+          allowFontScaling={false}
           ref={nameInputRef}
           value={wizard.name}
           onChangeText={wizard.setName}
@@ -98,18 +99,16 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
           <Pressable
             onPress={openRails}
             accessibilityRole="button"
-            accessibilityLabel={
-              selectedRail ? `Custom build, ${selectedRail.name}` : 'Custom build'
-            }
+            accessibilityLabel={selectedRail ? `Rail shape, ${selectedRail.name}` : 'Rail shape'}
             style={[styles.choice, selectedRail && styles.choiceSelected]}
           >
-            {selectedRail ? <Text style={styles.choiceEyebrow}>Custom build</Text> : null}
+            {selectedRail ? <Text style={styles.choiceEyebrow}>Rail shape</Text> : null}
             <View style={styles.choiceValueRow}>
               <Text
                 style={[styles.choiceValue, selectedRail && styles.choiceValueSelected]}
                 numberOfLines={2}
               >
-                {selectedRail?.name ?? 'Custom build'}
+                {selectedRail?.name ?? 'Rail shape'}
               </Text>
               <CaretRightIcon size={15} color={theme.neutral.textMuted} />
             </View>
@@ -145,7 +144,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
           sheet === 'rails' ? `rails:${railBrand ?? ''}` : `presets:${presetBrand ?? ''}`
         }
         onClose={() => setSheet(null)}
-        title={sheet === 'rails' ? (railBrand ?? 'Custom build') : (presetBrand ?? 'Board presets')}
+        title={sheet === 'rails' ? (railBrand ?? 'Rail shape') : (presetBrand ?? 'Board presets')}
         icon={SquaresFourIcon}
         iconColor={theme.palette.cyan.color}
       >
@@ -182,7 +181,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
                     railId={preset.railId}
                     railColorId={wizard.railColorId}
                     size={60}
-                    rollDegrees={0}
+                    simple
                   />
                   <Text style={styles.sheetName} numberOfLines={2}>
                     {preset.name}
@@ -264,7 +263,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.neutral.border,
     borderRadius: 12,
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: theme.neutral.surfaceDeep,
   },
   choiceSelected: { borderColor: theme.palette.cyan.color },
   choiceEyebrow: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
@@ -281,7 +280,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: theme.neutral.border,
     borderRadius: 12,
-    backgroundColor: theme.neutral.surface,
+    backgroundColor: theme.neutral.surfaceDeep,
   },
   sheetName: { flex: 1, fontSize: 15, fontWeight: '700', color: theme.neutral.textPrimary },
   sheetBack: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },

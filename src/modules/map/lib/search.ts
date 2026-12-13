@@ -34,7 +34,9 @@ interface MapboxGeocodingFeature {
     place_formatted?: string
     poi_category?: unknown
     maki?: unknown
+    short_code?: string
   }
+  context?: { id?: string; short_code?: string }[]
 }
 
 interface MapboxGeocodingResponse {
@@ -43,6 +45,10 @@ interface MapboxGeocodingResponse {
 
 function normalizeSearchQuery(query: string) {
   return query.trim()
+}
+
+function throwIfAborted(signal: AbortSignal | undefined) {
+  if (signal?.aborted) throw new Error('Map search aborted')
 }
 
 function getFeatureCoordinates(feature: MapboxGeocodingFeature) {
@@ -113,11 +119,6 @@ export function prioritizeNearbySearchResults(
   return [...nearby, ...distant].slice(0, SEARCH_RESULT_LIMIT)
 }
 
-/**
- * Place search through the server's Mapbox proxy (native call, Device Token attached). The body is
- * Mapbox's verbatim, so parsing stays here. An aborted search still finishes natively; its result is
- * dropped.
- */
 export async function searchMapResults(query: string, options: SearchMapResultsOptions = {}) {
   const normalized = normalizeSearchQuery(query)
   if (normalized.length < 2) return []
@@ -126,11 +127,24 @@ export async function searchMapResults(query: string, options: SearchMapResultsO
     ? `${options.proximity.longitude},${options.proximity.latitude}`
     : null
   const body = await searchMap(normalized, SEARCH_FETCH_LIMIT, proximity)
-  options.signal?.throwIfAborted()
+  throwIfAborted(options.signal)
 
   const data = JSON.parse(body) as MapboxGeocodingResponse
   const results = (data.features ?? []).map(toMapSearchResult).filter((result) => result != null)
   return prioritizeNearbySearchResults(results, options.proximity)
+}
+
+export function countryFromReverseGeocode(body: string): string | null {
+  const feature = (JSON.parse(body) as MapboxGeocodingResponse).features?.[0]
+  if (!feature) return null
+  const country = feature.id?.startsWith('country.')
+    ? feature.properties?.short_code
+    : feature.context?.find((entry) => entry.id?.startsWith('country.'))?.short_code
+  return country && /^[a-z]{2}$/i.test(country) ? country.toUpperCase() : null
+}
+
+export async function reverseGeocodeCountry(latitude: number, longitude: number) {
+  return countryFromReverseGeocode(await reverseGeocodeMap(latitude, longitude))
 }
 
 export async function reverseGeocodeMapCoordinate(
@@ -139,7 +153,7 @@ export async function reverseGeocodeMapCoordinate(
   options: { signal?: AbortSignal } = {},
 ): Promise<MapReverseGeocodeResult | null> {
   const body = await reverseGeocodeMap(latitude, longitude)
-  options.signal?.throwIfAborted()
+  throwIfAborted(options.signal)
 
   const data = JSON.parse(body) as MapboxGeocodingResponse
   const feature = data.features?.[0]

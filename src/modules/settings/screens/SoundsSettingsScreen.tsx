@@ -1,4 +1,5 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
+import { useFocusTarget } from '@/components/base/focusScroll'
 import { useState } from 'react'
 import * as DocumentPicker from 'expo-document-picker'
 import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native'
@@ -48,7 +49,6 @@ import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { formatSlotAlertSound, mySoundRef } from '@/modules/alerts/lib/alertSoundString'
 import { useMySounds } from '@/modules/alerts/hooks/useMySounds'
 
-/** Picked file name without its extension, as a starting name for the sound. */
 function soundName(fileName: string | undefined): string {
   return (
     (fileName ?? '')
@@ -58,7 +58,6 @@ function soundName(fileName: string | undefined): string {
   )
 }
 
-/** One-shot preview of My sound `id`. */
 const previewMySound = (id: string) => previewAlertSound(formatSlotAlertSound(1, mySoundRef(id)))
 
 const PACK_OPTION = ''
@@ -75,6 +74,8 @@ export default function SoundsSettingsScreen() {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [deleteId, setDeleteId] = useState<string | null>(null)
+  const soundEffectsFocus = useFocusTarget('sound-effects')
+  const mySoundsFocus = useFocusTarget('my-sounds')
   const run = async (action: () => Promise<MySoundsState | null>) => {
     setBusy(true)
     try {
@@ -128,6 +129,7 @@ export default function SoundsSettingsScreen() {
         <SettingsSectionTitle>Playback</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
+            focusId="app-sounds"
             icon={VibrateIcon}
             iconColor={theme.settingsIcon.sounds}
             label="App sounds"
@@ -140,6 +142,7 @@ export default function SoundsSettingsScreen() {
           />
           {Platform.OS === 'android' && (
             <SettingsRow
+              focusId="audio-output"
               icon={SpeakerSimpleHighIcon}
               iconColor={theme.settingsIcon.sounds}
               label="Audio output"
@@ -164,7 +167,13 @@ export default function SoundsSettingsScreen() {
           )}
         </SettingsCard>
 
-        <SettingsSectionTitle>Sound effects</SettingsSectionTitle>
+        <View
+          ref={soundEffectsFocus.targetRef}
+          onLayout={soundEffectsFocus.onLayout}
+          collapsable={false}
+        >
+          <SettingsSectionTitle>Sound effects</SettingsSectionTitle>
+        </View>
         <View
           style={[styles.packList, !enabled && styles.disabledPacks]}
           pointerEvents={enabled ? 'auto' : 'none'}
@@ -178,7 +187,6 @@ export default function SoundsSettingsScreen() {
                   accessibilityState={{ checked: active, disabled: !enabled }}
                   accessibilityLabel={pack.name}
                   onPress={() => {
-                    // A picked effects pack brings its own voice; Voice can still override it after.
                     void set('soundPack', pack.id)
                     void set('voice', 'matching')
                   }}
@@ -235,6 +243,7 @@ export default function SoundsSettingsScreen() {
         <SettingsSectionTitle>Voice</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
+            focusId="voice"
             icon={ChatTextIcon}
             iconColor={theme.settingsIcon.sounds}
             label="Voice"
@@ -243,7 +252,6 @@ export default function SoundsSettingsScreen() {
                 options={VOICE_PACKS.map((pack) => ({ label: pack.name, value: pack.id }))}
                 value={resolvedVoiceId(voice, soundPack)}
                 onChange={(next) =>
-                  // Preview once native has the new voice; a failed write shows in the storage banner.
                   void set('voice', next).then(
                     () => previewAlertSound(VOICE_LEVEL_INFO.standard.preview),
                     () => undefined,
@@ -254,16 +262,16 @@ export default function SoundsSettingsScreen() {
             }
           />
           <SettingsRow
+            focusId="voice-level"
             icon={WaveformIcon}
             iconColor={theme.settingsIcon.sounds}
-            label="Voice level"
+            label="Voice detail"
           >
             <View style={styles.voiceLevel}>
               <SegmentedToggle
                 options={[...VOICE_LEVELS]}
                 value={voiceLevel}
                 onChange={(next) =>
-                  // The preview speaks with the new level's wording once native has it.
                   void set('voiceLevel', next).then(
                     () => previewAlertSound(VOICE_LEVEL_INFO[next].preview),
                     () => undefined,
@@ -280,13 +288,19 @@ export default function SoundsSettingsScreen() {
 
         <SettingsSectionTitle>My sounds</SettingsSectionTitle>
         {loadError && <Text>My sounds could not be loaded. Try opening this screen again.</Text>}
-        <View style={styles.pack}>
+        <View
+          ref={mySoundsFocus.targetRef}
+          onLayout={mySoundsFocus.onLayout}
+          collapsable={false}
+          style={[styles.pack, mySoundsFocus.highlighted && styles.activePack]}
+        >
           {library.sounds.map((sound) => {
             const editingName = editingId === sound.id
             return (
               <View key={sound.id} style={styles.soundRow}>
                 {editingName ? (
                   <TextInput
+                    allowFontScaling={false}
                     value={name}
                     onChangeText={setName}
                     maxLength={60}

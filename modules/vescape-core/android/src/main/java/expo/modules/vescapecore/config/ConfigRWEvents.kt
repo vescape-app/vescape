@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 
 internal sealed class ConfigRWEvent {
     data class StartRead(
@@ -11,6 +11,7 @@ internal sealed class ConfigRWEvent {
         val appBoardId: String?,
         val fwVersion: String?,
         val refloatBaseVersion: String?,
+        val cachedSchema: CachedRefloatSchema? = null,
     ) : ConfigRWEvent()
 
     data class StartWrite(
@@ -18,17 +19,13 @@ internal sealed class ConfigRWEvent {
         val canId: Int?,
         val transport: BoardTransport,
         val wasPolling: Boolean,
-        val profileFields: Map<String, Any>,
+        val intent: ConfigWriteIntent,
         val appBoardId: String?,
         val fwVersion: String?,
         val refloatBaseVersion: String?,
-        /** Refloat version the trusted Board Link observed; seeds the snapshot this write returns. */
         val refloatVersion: String?,
-        /**
-         * The session's fresh write base, when it holds one. Present means the write patches these
-         * retained bytes directly instead of reading the board first (ADR 0035).
-         */
         val writeBase: BoardConfigWriteBase?,
+        val startedAtMs: Long = System.currentTimeMillis(),
     ) : ConfigRWEvent()
 
     data class XmlPayloadReceived(val payload: ByteArray) : ConfigRWEvent()
@@ -40,11 +37,21 @@ internal sealed class ConfigRWEvent {
         val capturedAtMs: Long,
     ) : ConfigRWEvent()
 
+    data class RideStateReceived(
+        val rideState: BoardRideState,
+        val nowMs: Long,
+    ) : ConfigRWEvent()
+
     data class SetConfigResponseReceived(val payload: ByteArray) : ConfigRWEvent()
 
     data class Timeout(val code: RefloatConfigErrorCode) : ConfigRWEvent()
 
     data class GattWriteFailed(val message: String) : ConfigRWEvent()
+
+    data class SetConfigBlocked(
+        val message: String,
+        val code: RefloatConfigErrorCode = RefloatConfigErrorCode.BOARD_NOT_IDLE,
+    ) : ConfigRWEvent()
 
     data class SessionTerminated(val reason: String) : ConfigRWEvent()
 }

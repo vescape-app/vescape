@@ -1,18 +1,23 @@
+import VescapeCore
 import Foundation
-@testable import VescapeCore
+@testable import VescapeNative
 
-/// Config-scoped Board Warning replay harness (ADR 0024): reconstructs the Refloat config read from a
-/// `.jsonl` Debug Recording by driving the **real** `ConfigRWController` with the recorded `rx`
-/// packets, then returns the decoded `BoardConfigValues` the config-safety detector evaluates.
-/// Nothing is re-implemented: the same reassembler, protocol parser, schema parser, and config
-/// decoder the live session uses run here; only the transport (request sending) and side effects are
-/// stubbed, exactly as the transport-seam replay does for the telemetry-scoped detectors.
-///
+struct ConfigReplayRoutingResult {
+  let values: BoardConfigValues?
+  let telemetryCountDuringInFlight: Int
+  let lightsDuringInFlight: [BoardLightsState]
+}
+
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/replay/ConfigReplayHarness.kt
 enum ConfigReplayHarness {
-  /// Board Config Values decoded from the recording's config read, or nil when the recording holds
-  /// no completable config exchange (the config-scoped detector then evaluates nothing).
   static func decodeBoardConfigValues(_ jsonl: String) -> BoardConfigValues? {
+    replayRouting(jsonl).values
+  }
+
+  static func replayRouting(
+    _ jsonl: String,
+    injectedDuringInFlight: [[UInt8]] = []
+  ) -> ConfigReplayRoutingResult {
     final class Capture { var value: BoardConfigValues? }
     let capture = Capture()
     let controller = ConfigRWController()
@@ -28,22 +33,47 @@ enum ConfigReplayHarness {
       isPollingActive: { false },
       stopPolling: {},
       startPolling: {},
-      // The controller drives a live request/response loop; replay supplies the responses from the
-      // recording, so its outgoing frames and diagnostics are swallowed. Only the decode result matters.
       sendPayload: { _ in true },
       captureDiagnostic: { _, _ in },
       loadProfile: { _ in nil },
-      onBoardConfigValues: { values, _ in capture.value = values }
+      onBoardConfigValues: { values, _ in capture.value = values },
+      demoteWriteBase: {},
+      rideState: { BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)) }
     )
     controller.consumeRead(connection: connection, onSuccess: { _ in }, onError: { _, _ in })
 
+    var telemetryCount = 0
+    var lights: [BoardLightsState] = []
+
+    func route(_ packet: [UInt8], atMs: Int64) {
+      let wasInFlight = controller.isInFlight
+      if controller.onPayload(packet, connection: connection) { return }
+      guard wasInFlight else { return }
+      if let state = parseLightsControlResponse(packet) {
+        lights.append(state)
+        return
+      }
+      if parseRefloatGetAllData(payload: packet, avgLatency: nil, packetAt: atMs, pullRateHz: nil) != nil {
+        telemetryCount += 1
+      }
+    }
+
+    var injected = false
     let reassembler = VescPacketReassembler()
     outer: for chunk in ReplayChunkDecoder.rxChunks(jsonl) {
       for packet in reassembler.feed(chunk.bytes) {
         if capture.value != nil { break outer }
-        _ = controller.onPayload(packet, connection: connection)
+        route(packet, atMs: chunk.t)
+        if !injected && controller.isInFlight {
+          injected = true
+          for extra in injectedDuringInFlight { route(extra, atMs: chunk.t) }
+        }
       }
     }
-    return capture.value
+    return ConfigReplayRoutingResult(
+      values: capture.value,
+      telemetryCountDuringInFlight: telemetryCount,
+      lightsDuringInFlight: lights
+    )
   }
 }

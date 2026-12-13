@@ -24,16 +24,18 @@ function board(id: string, name: string, extra: Partial<Board> = {}): Board {
     batteryConfig: null,
     link: { linkVersion: 4, bleId: `ble-${id}`, transport: 'direct' },
     lastBattery: { percent: 74, voltage: 58.2, at: Date.now() - 3 * 24 * HOUR },
+    lastOdometer: { meters: 1_234_560, at: Date.now() - 3 * 24 * HOUR },
     ...extra,
   }
 }
 
 const ACTIVE = board('active', 'Thor301', {
   lastBattery: { percent: 74, voltage: 58.2, at: Date.now() - 2 * HOUR },
+  lastOdometer: { meters: 3_482_910, at: Date.now() - 2 * HOUR },
 })
 const LONG_NAME = board('active', 'Smoke Board With A Very Long Name That Keeps Going')
 const UNLINKED_ACTIVE = board('active', 'GTR Beast', { link: null, lastBattery: null })
-const NEVER_SEEN = board('active', 'Fresh Build', { lastBattery: null })
+const NEVER_SEEN = board('active', 'Fresh Build', { lastBattery: null, lastOdometer: null })
 
 const OTHERS = [
   board('other-1', 'Smoke Board', {
@@ -42,10 +44,10 @@ const OTHERS = [
   board('other-2', 'GTR Beast', { link: null, lastBattery: null }),
   board('other-3', 'Loaner', {
     lastBattery: { percent: 12, voltage: 47.1, at: Date.now() - HOUR },
+    lastOdometer: { meters: 412_300, at: Date.now() - HOUR },
   }),
 ]
 
-/** Accessories are listed flat beside the Boards: they target whichever Board is connected. */
 const ACCESSORIES: AccessorySelectorItem[] = [
   {
     accessoryId: 'clearance-1',
@@ -144,6 +146,7 @@ export function BoardSelectorSheetShowcase() {
           }
           onSelectBoard={(id) => setLastAction(`Select board ${id}`)}
           onAddBoard={() => setLastAction('Add new board')}
+          onBoardConfig={(id) => setLastAction(`Board config ${id}`)}
           onEditBoard={(id) => setLastAction(`Edit board ${id}`)}
         />
       </View>
@@ -153,9 +156,6 @@ export function BoardSelectorSheetShowcase() {
 }
 
 const styles = StyleSheet.create({
-  // The drawer the real selector lives in: full width, so the active card's extra width over the
-  // list column reads the same here as on the map. The gap is the drawer's own, without which the
-  // showcase spaces the sections tighter than the app ever does.
   sheet: {
     alignSelf: 'stretch',
     padding: 12,

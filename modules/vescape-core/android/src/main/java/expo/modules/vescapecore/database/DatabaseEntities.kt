@@ -7,14 +7,12 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import expo.modules.vescapecore.telemetry.DEFAULT_FREE_SPIN_MAX_SPEED_DELTA_KMH
-import expo.modules.vescapecore.telemetry.DEFAULT_FREE_SPIN_STATIONARY_BOARD_CAP_KMH
 import expo.modules.vescapecore.telemetry.DEFAULT_HISTORY_METRIC_HOT_RANGES
 import expo.modules.vescapecore.telemetry.DEFAULT_RIDE_SPLIT_GAP_MINUTES
 import expo.modules.vescapecore.telemetry.RideWeather
 import expo.modules.vescapecore.telemetry.WeatherObservation
 
-// @parity /modules/vescape-core/ios/alerts/AlertEngine.swift
+// @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `TELEMETRY_FLAG_KEYFRAME`
 const val TELEMETRY_FLAG_KEYFRAME = 1
 
 const val TELEMETRY_MASK_SPEED = 1
@@ -49,11 +47,6 @@ data class TelemetryFrameEntity(
   val capturedAtMs: Long,
   @ColumnInfo(name = "elapsed_realtime_ms")
   val elapsedRealtimeMs: Long,
-  /**
-   * Owning Board (`boards.id`), or null when the samples match no saved Board. Never the BLE
-   * identifier: it is nullable, it moves when a Board is re-linked, and it is not an identity
-   * (ADR 0028). The Board name is resolved from `boards` on read, never denormalized here.
-   */
   @ColumnInfo(name = "board_id")
   val boardId: String?,
   @ColumnInfo(name = "can_id")
@@ -98,51 +91,102 @@ data class TelemetryFrameEntity(
 )
 
 /**
- * One point of a **Ride Track**: a single GPS Fix recorded while recording, on the GPS
- * clock (ADR 0038).
- *
- * Every admitted fix is stored with the accuracy the platform reported, poor ones included — the
- * precision rule is a read-side decision, and a write-time discard is unrecoverable. The two gates
- * that do drop a fix are the Ride Recording state (Idle Pause halts both streams) and Privacy Zones
- * (ADR 0009), which must filter this stream on its own now that position no longer rides along on a
- * suppressed Telemetry Sample.
- *
- * [fixAtMs] is the GPS clock, deliberately not aligned to any telemetry frame's capture time: a fix
- * survives a board dropout, and the two streams are joined on read, not on write.
- *
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryChunkStore.swift
+ */
+@Entity(
+  tableName = "telemetry_chunks",
+  indices = [
+    Index(value = ["board_key", "minute_start_ms"], unique = true),
+    Index(value = ["minute_start_ms"]),
+  ],
+  foreignKeys = [ForeignKey(entity = BoardEntity::class, parentColumns = ["key"], childColumns = ["board_key"])],
+)
+data class TelemetryChunkEntity(
+  @PrimaryKey(autoGenerate = true)
+  val id: Long = 0,
+  @ColumnInfo(name = "board_key")
+  val boardKey: Long?,
+  @ColumnInfo(name = "minute_start_ms")
+  val minuteStartMs: Long,
+  @ColumnInfo(name = "codec_version")
+  val codecVersion: Int,
+  @ColumnInfo(name = "sample_count")
+  val sampleCount: Int,
+  @ColumnInfo(name = "first_at_ms")
+  val firstAtMs: Long,
+  @ColumnInfo(name = "last_at_ms")
+  val lastAtMs: Long,
+  val payload: ByteArray,
+)
+
+data class TelemetryChunkHeader(
+  val id: Long,
+  @ColumnInfo(name = "board_id")
+  val boardId: String?,
+  @ColumnInfo(name = "minute_start_ms")
+  val minuteStartMs: Long,
+  @ColumnInfo(name = "sample_count")
+  val sampleCount: Int,
+  @ColumnInfo(name = "first_at_ms")
+  val firstAtMs: Long,
+  @ColumnInfo(name = "last_at_ms")
+  val lastAtMs: Long,
+)
+
+/**
  * @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `RideTrackPoint`
  */
 @Entity(
   tableName = "ride_track_points",
   indices = [
     Index(value = ["fix_at_ms"]),
-    Index(value = ["board_id", "fix_at_ms"]),
+    Index(value = ["board_key", "fix_at_ms"]),
   ],
+  foreignKeys = [ForeignKey(entity = BoardEntity::class, parentColumns = ["key"], childColumns = ["board_key"])],
 )
 data class RideTrackPointEntity(
   @PrimaryKey(autoGenerate = true)
   val id: Long = 0,
-  /** Owning Board (`boards.id`), or null when the fix matched no saved Board (ADR 0028). */
-  @ColumnInfo(name = "board_id")
-  val boardId: String?,
-  /** GPS clock: when the platform says the fix was taken. */
+  @ColumnInfo(name = "board_key")
+  val boardKey: Long?,
   @ColumnInfo(name = "fix_at_ms")
   val fixAtMs: Long,
   @ColumnInfo(name = "latitude_e7")
   val latitudeE7: Int,
   @ColumnInfo(name = "longitude_e7")
   val longitudeE7: Int,
-  /** Reported horizontal accuracy. Stored as reported; never a filter at write time. */
   @ColumnInfo(name = "accuracy_cm")
   val accuracyCm: Int?,
   @ColumnInfo(name = "gps_speed_centi_mps")
   val gpsSpeedCentiMps: Int?,
-  /** Raw platform bearing, not the derived course. */
   @ColumnInfo(name = "bearing_centi_deg")
   val bearingCentiDeg: Int?,
   @ColumnInfo(name = "altitude_cm")
   val altitudeCm: Int?,
 )
+
+data class RideTrackPoint(
+  val id: Long = 0,
+  @ColumnInfo(name = "board_id")
+  val boardId: String?,
+  @ColumnInfo(name = "fix_at_ms")
+  val fixAtMs: Long,
+  @ColumnInfo(name = "latitude_e7")
+  val latitudeE7: Int,
+  @ColumnInfo(name = "longitude_e7")
+  val longitudeE7: Int,
+  @ColumnInfo(name = "accuracy_cm")
+  val accuracyCm: Int?,
+  @ColumnInfo(name = "gps_speed_centi_mps")
+  val gpsSpeedCentiMps: Int?,
+  @ColumnInfo(name = "bearing_centi_deg")
+  val bearingCentiDeg: Int?,
+  @ColumnInfo(name = "altitude_cm")
+  val altitudeCm: Int?,
+) {
+  fun toEntity(boardKey: Long?) = RideTrackPointEntity(id, boardKey, fixAtMs, latitudeE7, longitudeE7,
+    accuracyCm, gpsSpeedCentiMps, bearingCentiDeg, altitudeCm)
+}
 
 @Entity(
   tableName = "telemetry_minute_buckets",
@@ -152,11 +196,6 @@ data class RideTrackPointEntity(
 data class TelemetryMinuteBucketEntity(
   @ColumnInfo(name = "bucket_start_ms")
   val bucketStartMs: Long,
-  /**
-   * Owning Board (`boards.id`), or [UNKNOWN_TELEMETRY_BOARD_ID] when the samples match no saved
-   * Board — the column is part of the primary key, so it cannot be null. Keyed on the Board rather
-   * than the BLE identifier (ADR 0028), which is also what the server keys this table on.
-   */
   @ColumnInfo(name = "board_id")
   val boardId: String,
   @ColumnInfo(name = "sample_count")
@@ -215,9 +254,6 @@ data class TelemetryMinuteBucketEntity(
 )
 
 /**
- * Ride History Marker for an explicit rider Stop Recording — the only marker that splits a ride
- * (ADR 0041). Distinct from `app_stop`, which an ordinary Board Session stop writes.
- *
  * @parity /modules/vescape-core/ios/telemetry/RideHistoryRepository.swift `recordingStopMarker`
  * @parity /modules/vescape-core/src/index.ts `HistoryMarker`
  */
@@ -238,7 +274,6 @@ data class TelemetryMarkerEntity(
   @ColumnInfo(name = "elapsed_realtime_ms")
   val elapsedRealtimeMs: Long,
   val type: String,
-  /** Owning Board (`boards.id`); null when the Marker was written with no Board connected. */
   @ColumnInfo(name = "board_id")
   val boardId: String?,
   val message: String?,
@@ -265,7 +300,6 @@ data class DiagnosticEventEntity(
   val eventName: String,
   val operation: String?,
   val phase: String?,
-  /** Owning Board (`boards.id`); null when the event was recorded with no Board connected. */
   @ColumnInfo(name = "board_id")
   val boardId: String?,
   val message: String?,
@@ -276,29 +310,23 @@ data class DiagnosticEventEntity(
 @Entity(
   tableName = "boards",
   indices = [
+    Index(value = ["id"], unique = true),
     Index(value = ["created_at"]),
   ],
 )
 data class BoardEntity(
-  @PrimaryKey
   val id: String,
   val name: String,
   @ColumnInfo(name = "ble_id")
   val bleId: String?,
   @ColumnInfo(name = "created_at")
   val createdAt: Long,
-  /**
-   * Tombstone stamp: epoch ms of the rider's delete, null while the Board is alive. A deleted Board
-   * keeps its row so Ride History can still name it; only the Board's configuration is
-   * hard-deleted (ADR-0027).
-   *
-   * Written by the delete path only — an upsert from the bridge never authors it.
-   */
   @ColumnInfo(name = "deleted_at")
   val deletedAt: Long? = null,
+  @PrimaryKey(autoGenerate = true)
+  val key: Long = 0,
 )
 
-/** Projection for Ride History name resolution — see `VescapeDao.getBoardNames`. */
 data class BoardNameRow(
   val id: String,
   val name: String,
@@ -345,15 +373,10 @@ data class AlertRuleEntity(
   @ColumnInfo(name = "threshold_offset") val thresholdOffset: Double? = null,
   @ColumnInfo(name = "threshold_max_offset") val thresholdMaxOffset: Double? = null,
   val enabled: Boolean,
-  /** Sound string, or the `preset(<level>)…` spec of an Alert Preset row (see `AlertPresetSpec`). */
   @ColumnInfo(name = "spec")
   val spec: String,
   @ColumnInfo(name = "created_at")
   val createdAt: Long,
-  /**
-   * Repeat cadence in seconds for a single-threshold rule; null is one-shot. Ignored for range
-   * rules. Mirrors TS `AlertRule.repeatEverySeconds`.
-   */
   @ColumnInfo(name = "repeat_every_seconds")
   val repeatEverySeconds: Long? = null,
 )
@@ -368,7 +391,6 @@ data class AlertRuleEntity(
 data class MetricExclusionRangeEntity(
   @PrimaryKey(autoGenerate = true)
   val id: Long = 0,
-  /** Owning Board (`boards.id`). A range excludes one Board's samples, so it is never absent. */
   @ColumnInfo(name = "board_id")
   val boardId: String,
   val reason: String,
@@ -412,8 +434,6 @@ data class AppSettingEntity(
 )
 
 /**
- * Durable app-scoped settings. A TS/Android/iOS parity triangle — the container tag covers every
- * key; individual literals are not tagged separately (see AGENTS.md).
  * @parity /modules/vescape-core/src/index.ts `AppSettings`
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
  */
@@ -427,11 +447,11 @@ data class AppSettings(
   val directionPointLatitude: Double? = null,
   val directionPointLongitude: Double? = null,
   val movingSpeedThresholdKmh: Double = 3.0,
-  val freeSpinMaxSpeedDeltaKmh: Double = DEFAULT_FREE_SPIN_MAX_SPEED_DELTA_KMH,
-  val freeSpinStationaryBoardCapKmh: Double = DEFAULT_FREE_SPIN_STATIONARY_BOARD_CAP_KMH,
   val rideSplitGapMinutes: Int = DEFAULT_RIDE_SPLIT_GAP_MINUTES,
   val distanceUnit: String = "km",
   val temperatureUnit: String = "celsius",
+  val timeFormat: String = "24h",
+  val dateFormat: String = "dmy",
   val themeMode: String = "system",
   val mapStyleKey: String = "onedark",
   val satelliteOverlayEnabled: Boolean = true,
@@ -451,11 +471,11 @@ data class AppSettings(
   // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
   // @parity /modules/vescape-core/src/index.ts `AppSettings`
   val audioSource: String = "alarm",
-  /** `matching` or a voice pack id. @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
+  /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
   val voice: String = "matching",
-  /** `off` / `standard` / `full`. @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
+  /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
   val voiceLevel: String = "standard",
-  /** `off` or a Weather Alert level. @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
+  /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
   val weatherRainAlertLevel: String = WEATHER_ALERT_LEVEL_DEFAULT,
   val weatherWindAlertLevel: String = WEATHER_ALERT_LEVEL_DEFAULT,
   val telemetryPollRateHz: Int = 20,
@@ -470,15 +490,10 @@ data class AppSettings(
   val wearTiltRatePercent: Int = 20,
   val companionPresenceEnabled: Boolean = false,
   val boardWarningsEnabled: Boolean = true,
-  /** `VESC Fault Collection` master switch — independent of [boardWarningsEnabled] (#430). */
   val vescFaultCollectionEnabled: Boolean = true,
   val companionPresenceCooldownMinutes: Int = 60,
   val autoCloseEnabled: Boolean = false,
   val autoCloseDelayMinutes: Int = 15,
-  val riderId: String? = null,
-  val riderName: String? = null,
-  val riderColor: String? = null,
-  val groupRidePublicEnabled: Boolean = false,
   val legalPolicy: Map<String, String>? = null,
   val dismissedCommunityMessageIds: List<String> = emptyList(),
 )
@@ -510,29 +525,7 @@ data class TuneProfileEntity(
   val updatedAt: Long,
 )
 
-@Entity(
-  tableName = "tune_history_entries",
-  indices = [
-    Index(value = ["profile_id"]),
-    Index(value = ["created_at"]),
-  ],
-)
-data class TuneHistoryEntryEntity(
-  @PrimaryKey(autoGenerate = true)
-  val id: Long = 0,
-  @ColumnInfo(name = "profile_id")
-  val profileId: String,
-  @ColumnInfo(name = "fields_json")
-  val fieldsJson: String,
-  @ColumnInfo(name = "created_at")
-  val createdAt: Long,
-)
-
 /**
- * One durable Board Warning row, keyed one-per-problem-kind per Board (automotive fault-code model).
- * Re-detection upserts the same row, preserving [firstDetectedAtMs] while refreshing severity,
- * [lastDetectedAtMs], and [payloadJson]. Not a time series — a "current known warnings per Board".
- *
  * @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift
  */
 @Entity(
@@ -556,12 +549,6 @@ data class BoardWarningEntity(
 )
 
 /**
- * One Favorite: a durable, optionally named time range over Ride History (ADR 0029). Identity and
- * timestamps are native-minted — JS may only supply the range and the name.
- *
- * Summary stats are denormalized at creation/update from raw Telemetry Samples (ADR 0005 style)
- * because minute buckets are too coarse for a range that cuts mid-bucket.
- *
  * @parity /modules/vescape-core/ios/telemetry/FavoriteStore.swift `Favorite`
  * @parity /modules/vescape-core/src/index.ts `Favorite`
  */
@@ -575,10 +562,6 @@ data class BoardWarningEntity(
 data class FavoriteEntity(
   @PrimaryKey
   val id: String,
-  /**
-   * Owning Board (`boards.id`), or null when the recorded samples match no saved Board. Never the
-   * BLE peripheral id: that changes on re-link and differs per install, so it is not an identity.
-   */
   @ColumnInfo(name = "board_id")
   val boardId: String?,
   val name: String?,
@@ -594,7 +577,6 @@ data class FavoriteEntity(
   val sampleCount: Int,
   @ColumnInfo(name = "gps_point_count")
   val gpsPointCount: Int,
-  /** Odometer delta across the range, or null when the range carries no odometer readings. */
   @ColumnInfo(name = "distance_cm")
   val distanceCm: Long?,
   @ColumnInfo(name = "moving_duration_ms")
@@ -607,8 +589,6 @@ data class FavoriteEntity(
   val batteryUsedWhMilli: Long,
 ) {
   /**
-   * Board name is resolved on read from `boards`, not snapshotted, so renames propagate.
-   *
    * @parity /modules/vescape-core/ios/telemetry/FavoriteStore.swift `Favorite.toMap`
    */
   fun toMap(
@@ -637,9 +617,6 @@ data class FavoriteEntity(
 }
 
 /**
- * One immutable Favorite Media manifest row. SQLite owns metadata; the canonical file path is
- * derived only from the Favorite and media ids plus the stored MIME type (ADR 0030).
- *
  * @parity /modules/vescape-core/ios/telemetry/FavoriteMediaStore.swift `FavoriteMedia`
  * @parity /modules/vescape-core/src/index.ts `FavoriteMedia`
  */
@@ -682,12 +659,6 @@ data class FavoriteMediaEntity(
 }
 
 /**
- * Cached Board Config Values: the last decoded Refloat config for one Board and Refloat base version,
- * restored as `lastKnown` on connect so consumers have something before this session's fresh read
- * lands (ADR 0035). Scoped like Tune Compatibility (ADR 0022) — field offsets only mean anything
- * against the firmware they were read from — and deleted for the whole Board on `mismatched` link
- * integrity.
- *
  * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift
  */
 @Entity(
@@ -706,14 +677,110 @@ data class BoardConfigValuesEntity(
   val valuesJson: String,
   @ColumnInfo(name = "captured_at")
   val capturedAt: Long,
+  @ColumnInfo(name = "schema_hash")
+  val schemaHash: String? = null,
 )
 
 /**
- * Cached Motor Config Values: the last decoded VESC motor config for one Board and MCCONF signature,
- * restored as `lastKnown` on connect so consumers have something before this session's read lands.
- * Scoped by signature because that is the layout identity (ADR 0036), and deleted for the whole
- * Board on `mismatched` link integrity.
- *
+ * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigSchemaRecord`
+ */
+@Entity(tableName = "board_config_schemas")
+data class BoardConfigSchemaEntity(
+  @PrimaryKey
+  @ColumnInfo(name = "schema_hash")
+  val schemaHash: String,
+  @ColumnInfo(name = "raw_xml")
+  val rawXml: String,
+  @ColumnInfo(name = "created_at")
+  val createdAt: Long,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigRevisionSummaryRow`
+ */
+data class BoardConfigRevisionSummaryRow(
+  val id: Long,
+  @ColumnInfo(name = "board_id") val boardId: String,
+  @ColumnInfo(name = "refloat_version") val refloatVersion: String,
+  @ColumnInfo(name = "schema_hash") val schemaHash: String,
+  @ColumnInfo(name = "package_signature") val packageSignature: Long,
+  val source: String,
+  @ColumnInfo(name = "changes_json") val changesJson: String,
+  @ColumnInfo(name = "tune_profile_id") val tuneProfileId: String?,
+  @ColumnInfo(name = "created_at") val createdAt: Long,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigRevisionRecord`
+ */
+@Entity(
+  tableName = "board_config_revisions",
+  indices = [
+    Index(value = ["board_id", "created_at"]),
+    Index(value = ["schema_hash"]),
+  ],
+  foreignKeys = [
+    ForeignKey(
+      entity = BoardConfigSchemaEntity::class,
+      parentColumns = ["schema_hash"],
+      childColumns = ["schema_hash"],
+      onUpdate = ForeignKey.NO_ACTION,
+      onDelete = ForeignKey.NO_ACTION,
+    ),
+  ],
+)
+data class BoardConfigRevisionEntity(
+  @PrimaryKey(autoGenerate = true)
+  val id: Long = 0,
+  @ColumnInfo(name = "board_id")
+  val boardId: String,
+  @ColumnInfo(name = "refloat_version")
+  val refloatVersion: String,
+  @ColumnInfo(name = "schema_hash")
+  val schemaHash: String,
+  @ColumnInfo(name = "package_signature")
+  val packageSignature: Long,
+  @ColumnInfo(name = "raw_config")
+  val rawConfig: ByteArray,
+  val source: String,
+  @ColumnInfo(name = "changes_json")
+  val changesJson: String,
+  @ColumnInfo(name = "tune_profile_id")
+  val tuneProfileId: String? = null,
+  @ColumnInfo(name = "created_at")
+  val createdAt: Long,
+) {
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other !is BoardConfigRevisionEntity) return false
+    return id == other.id &&
+      boardId == other.boardId &&
+      refloatVersion == other.refloatVersion &&
+      schemaHash == other.schemaHash &&
+      packageSignature == other.packageSignature &&
+      rawConfig.contentEquals(other.rawConfig) &&
+      source == other.source &&
+      changesJson == other.changesJson &&
+      tuneProfileId == other.tuneProfileId &&
+      createdAt == other.createdAt
+  }
+
+  override fun hashCode(): Int {
+    var result = id.hashCode()
+    result = 31 * result + boardId.hashCode()
+    result = 31 * result + refloatVersion.hashCode()
+    result = 31 * result + schemaHash.hashCode()
+    result = 31 * result + packageSignature.hashCode()
+    result = 31 * result + rawConfig.contentHashCode()
+    result = 31 * result + source.hashCode()
+    result = 31 * result + changesJson.hashCode()
+    result = 31 * result + (tuneProfileId?.hashCode() ?: 0)
+    result = 31 * result + createdAt.hashCode()
+    return result
+  }
+}
+
+/**
  * @parity /modules/vescape-core/ios/config/MotorConfigStore.swift
  */
 @Entity(
@@ -744,14 +811,6 @@ data class BoardConfigChangeNoticeEntity(
 )
 
 /**
- * One durable VESC Fault Occurrence: a single activation of a controller fault code on one Board.
- *
- * Board-owned truth, independent of Ride Recording, Ride History, and Board Warnings. Unlike
- * [BoardWarningEntity] this **is** a time series — the same code activating twice is two rows, so
- * the identity is a native-minted [id], never (board, code).
- *
- * Fault rows are **not** cascaded on Board removal — the evidence outlives the Board record.
- *
  * @parity /modules/vescape-core/ios/faults/VescFaultStore.swift
  */
 @Entity(
@@ -765,28 +824,16 @@ data class VescFaultOccurrenceEntity(
   val id: String,
   @ColumnInfo(name = "board_id")
   val boardId: String,
-  /** Raw Refloat fault code. Canonical value — display mapping must tolerate unknown codes. */
   val code: Int,
-  /** When the live activation was observed. */
   @ColumnInfo(name = "occurred_at")
   val occurredAtMs: Long,
-  /** Last frame that still reported this code active. */
   @ColumnInfo(name = "last_observed_at")
   val lastObservedAtMs: Long,
-  /** Set when the controller reported a clear or a different code. Null = still open/unresolved. */
   @ColumnInfo(name = "cleared_at")
   val clearedAtMs: Long?,
-  /** Rider acknowledged this occurrence: stays durable, stops driving the fault icon. */
   val dismissed: Boolean,
 )
 /**
- * Metadata for one VESC Fault Capture: the self-contained window of decoded Board samples a single
- * VESC Fault Occurrence owns.
- *
- * Keyed by the occurrence id — one occurrence, at most one capture. Deliberately **not** part of
- * Ride History: no GPS, no telemetry frames, no minute buckets, no retention pruning. Fault evidence
- * outlives both the Board record and any recorded ride.
- *
  * @parity /modules/vescape-core/ios/faults/VescFaultCaptureStore.swift `createTables`
  */
 @Entity(
@@ -801,21 +848,15 @@ data class VescFaultCaptureEntity(
   val occurrenceId: String,
   @ColumnInfo(name = "board_id")
   val boardId: String,
-  /** Intended window start: detection minus the five-second pre-roll. */
   @ColumnInfo(name = "started_at")
   val startedAtMs: Long,
-  /** Detection time — the boundary between pre-roll and incident. */
   @ColumnInfo(name = "opened_at")
   val openedAtMs: Long,
-  /** Samples actually retained — the achieved Board Session rate, never a fabricated cadence. */
   @ColumnInfo(name = "sample_count")
   val sampleCount: Int,
 )
 
 /**
- * One decoded Board sample inside a VESC Fault Capture. Rows are append-only and intentionally
- * duplicated across overlapping captures so each occurrence stays independently inspectable.
- *
  * @parity /modules/vescape-core/ios/faults/VescFaultCaptureStore.swift `createTables`
  */
 @Entity(
@@ -855,33 +896,14 @@ data class VescFaultCaptureSampleEntity(
 )
 
 /**
- * One enrolled Accessory: the durable half of an Accessory, and the only reason one auto-connects.
- *
- * Identity is [accessoryId] — the persistent UUID the manifest carries — never the BLE handle and
- * never the name. Both of those move: Android reports a rotating MAC, iOS a per-install peripheral
- * id, and the rider can rename the unit from its own firmware. Keying the row on the manifest id is
- * what makes a renamed Accessory the same Accessory instead of a second one.
- *
- * [deviceId] is a reconnect hint and nothing more. It is where the Accessory answered last time, so
- * the session has somewhere to look before falling back to a scan; a stale one costs a scan, never
- * a duplicate row.
- *
- * [capabilitiesJson] is the capability set validated at the last successful handshake. Every
- * reconnect reads the manifest again and compares: a capability whose declared limits moved is a
- * capability whose saved per-capability settings may no longer fit, and the binding says setup is
- * required rather than driving hardware to numbers it no longer accepts.
- *
  * @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift `SavedAccessory`
  */
 @Entity(tableName = "accessories")
 data class SavedAccessoryEntity(
   @PrimaryKey @ColumnInfo(name = "accessory_id") val accessoryId: String,
-  /** Manifest name at the last handshake. A label to show, refreshed on every reconnect. */
   val name: String,
   @ColumnInfo(name = "firmware_version") val firmwareVersion: String,
-  /** Last agreed protocol version, or null when the two sides found none. */
   @ColumnInfo(name = "protocol_version") val protocolVersion: Int?,
-  /** Where it answered last. A hint for the next connect, not identity. */
   @ColumnInfo(name = "device_id") val deviceId: String?,
   @ColumnInfo(name = "capabilities_json") val capabilitiesJson: String,
   @ColumnInfo(name = "enrolled_at") val enrolledAt: Long,
@@ -889,34 +911,16 @@ data class SavedAccessoryEntity(
 )
 
 /**
- * What the rider calibrated for one ground-clearance capability.
- *
- * Keyed on the Accessory *and* the capability, never on the Accessory alone: the protocol lets one
- * unit declare several measurement capabilities, and the eventual hardware has a nose sensor and a
- * tail sensor on the same board. Collapsing this onto the Accessory row would make those two share
- * a calibration, which is the one thing they can never do.
- *
- * There is no partial row and no draft. A calibration is written when it is complete and valid, so
- * anything stored here was a usable calibration at the moment it was saved. Whether it is still one
- * is decided against the live manifest every session — a firmware that narrowed its measurement
- * range invalidates a row it no longer fits, and the rider is asked to set it again rather than
- * having their numbers quietly squeezed into the new limits.
- *
  * @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift `SavedGroundClearance`
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/accessory/GroundClearance.kt `GroundClearanceCalibration`
  */
 @Entity(tableName = "accessory_ground_clearance", primaryKeys = ["accessory_id", "capability_id"])
 data class AccessoryGroundClearanceEntity(
   @ColumnInfo(name = "accessory_id") val accessoryId: String,
-  /** Stable within the Accessory and across firmware updates, exactly as the manifest declares it. */
   @ColumnInfo(name = "capability_id") val capabilityId: String,
-  /** Clearance at which correction is at full strength. Always below [farCm]. */
   @ColumnInfo(name = "near_cm") val nearCm: Double,
-  /** Clearance at which correction starts. Above it nothing is commanded. */
   @ColumnInfo(name = "far_cm") val farCm: Double,
-  /** Raw wire value for where the sensor is mounted. A value this app cannot read is incomplete. */
   val direction: String,
-  /** Maximum Remote Tilt input this binding may command, as a percentage. */
   @ColumnInfo(name = "strength_percent") val strengthPercent: Int,
   @ColumnInfo(name = "updated_at") val updatedAt: Long,
 )
@@ -940,9 +944,6 @@ data class AccessoryCapabilitySettingsEntity(
 )
 
 /**
- * One stored Weather Observation (`weather_observations`). Keyed on the Open-Meteo observation
- * time: the same observation can never be stored twice.
- *
  * @parity /modules/vescape-core/ios/database/PersistenceSchema.swift `createWeatherObservations`
  */
 @Entity(tableName = "weather_observations")

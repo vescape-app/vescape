@@ -1,6 +1,9 @@
 package expo.modules.vescapecore.config
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.config.RefloatConfigBytes
+import app.vescape.core.config.RefloatConfigProtocol
+import app.vescape.core.config.RefloatConfigProtocolResult
+import app.vescape.core.protocol.BoardTransport
 
 internal const val CONFIG_CHUNK_LENGTH = 384
 internal const val CONFIG_SCHEMA_TIMEOUT_MS = 10_000L
@@ -11,15 +14,35 @@ internal object ConfigRWFsm {
     fun apply(
         state: ConfigRWState,
         event: ConfigRWEvent,
+    ): Pair<ConfigRWState, List<ConfigRWEffect>> {
+        val (next, effects) = reduce(state, event)
+        val uncertain = state.setConfigSent() &&
+            event !is ConfigRWEvent.SetConfigBlocked &&
+            effects.any { it is ConfigRWEffect.EmitWriteFailure }
+        if (!uncertain) return next to effects
+        val annotated = effects.map { effect ->
+            if (effect is ConfigRWEffect.EmitWriteFailure) effect.copy(demotedWriteBase = true) else effect
+        }
+        return next to (listOf(ConfigRWEffect.DemoteWriteBase) + annotated)
+    }
+
+    private fun ConfigRWState.setConfigSent() =
+        this is ConfigRWState.WriteAwaitingSetAck || this is ConfigRWState.WriteVerifying
+
+    private fun reduce(
+        state: ConfigRWState,
+        event: ConfigRWEvent,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> = when (event) {
         is ConfigRWEvent.StartRead -> onStartRead(state, event)
         is ConfigRWEvent.StartWrite -> onStartWrite(state, event)
         is ConfigRWEvent.InfoPayloadReceived -> onInfo(state, event)
         is ConfigRWEvent.XmlPayloadReceived -> onXml(state, event)
         is ConfigRWEvent.ConfigBytesPayloadReceived -> onConfigBytes(state, event)
+        is ConfigRWEvent.RideStateReceived -> onRideState(state, event)
         is ConfigRWEvent.SetConfigResponseReceived -> onSetAck(state, event)
         is ConfigRWEvent.Timeout -> onTimeout(state, event)
         is ConfigRWEvent.GattWriteFailed -> onGattFailed(state, event)
+        is ConfigRWEvent.SetConfigBlocked -> onSetConfigBlocked(state, event)
         is ConfigRWEvent.SessionTerminated -> onSessionTerminated(state, event)
     }
 
@@ -37,21 +60,36 @@ internal object ConfigRWFsm {
             fwVersion = event.fwVersion,
             refloatBaseVersion = event.refloatBaseVersion,
         )
-        val newState = ConfigRWState.ReadCollectingXml(
+        val cached = event.cachedSchema?.takeIf { it.boardId == event.appBoardId }
+        if (cached != null) {
+            return ConfigRWState.ReadAwaitingConfig(ctx, ByteArray(0), cached) to listOf(
+                ConfigRWEffect.ScheduleTimeout(
+                    RefloatConfigErrorCode.CONFIG_READ_TIMEOUT,
+                    CONFIG_READ_TIMEOUT_MS,
+                ),
+                ConfigRWEffect.SendFrame(RefloatConfigProtocol.buildGetInfo(ctx.transport)),
+                ConfigRWEffect.SendFrame(buildConfigBytesRequest(ctx.transport)),
+            )
+        }
+        return startXmlRead(ctx, listOf(ConfigRWEffect.SendFrame(RefloatConfigProtocol.buildGetInfo(ctx.transport))))
+    }
+
+    private fun startXmlRead(
+        ctx: ReadContext,
+        leadingFrames: List<ConfigRWEffect>,
+    ): Pair<ConfigRWState, List<ConfigRWEffect>> =
+        ConfigRWState.ReadCollectingXml(
             ctx = ctx,
             xmlBytes = ByteArray(0),
             expectedXmlLength = null,
             nextOffset = 0,
-        )
-        return newState to listOf(
+        ) to listOf(
+            ConfigRWEffect.CancelTimeout,
             ConfigRWEffect.ScheduleTimeout(
                 RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT,
                 CONFIG_SCHEMA_TIMEOUT_MS,
             ),
-            ConfigRWEffect.SendFrame(RefloatConfigProtocol.buildGetInfo(ctx.transport)),
-            ConfigRWEffect.SendFrame(buildXmlRequest(ctx.transport, expected = null, nextOffset = 0)),
-        )
-    }
+        ) + leadingFrames + ConfigRWEffect.SendFrame(buildXmlRequest(ctx.transport, expected = null, nextOffset = 0))
 
     private fun onStartWrite(
         state: ConfigRWState,
@@ -63,25 +101,20 @@ internal object ConfigRWFsm {
             canId = event.canId,
             transport = event.transport,
             wasPolling = event.wasPolling,
-            profileFields = event.profileFields,
+            intent = event.intent,
             appBoardId = event.appBoardId,
             fwVersion = event.fwVersion,
             refloatBaseVersion = event.refloatBaseVersion,
-            // The trusted Board Link already observed this; the skip path never asks the board, and
-            // the read path's get-info response overwrites it with the same value.
             refloatVersion = event.refloatVersion,
         )
-        // A board takes one connection at a time, so while this session holds the link the config can
-        // only have changed through our own writes — the session's fresh bytes are still the board's
-        // bytes and back the write directly. Provisional values carry no write base by construction,
-        // so a cache-restored session falls through to the read (ADR 0035).
         val writeBase = event.writeBase
         if (writeBase != null) {
             return sendWrite(
                 ctx = ctx,
                 schema = writeBase.schema,
-                rawConfig = writeBase.rawConfig,
-                packageSignature = writeBase.packageSignature,
+                configBytes = RefloatConfigBytes(0, writeBase.packageSignature, writeBase.rawConfig),
+                capturedAtMs = event.startedAtMs,
+                fromFreshRead = false,
                 failPhase = ConfigWritePhaseTag.SENDING_WRITE,
             )
         }
@@ -105,7 +138,9 @@ internal object ConfigRWFsm {
         state: ConfigRWState,
         event: ConfigRWEvent.InfoPayloadReceived,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> {
-        val info = when (val parsed = RefloatConfigProtocol.parseGetInfoResponse(event.payload)) {
+        val transport = transportOf(state) ?: return state to emptyList()
+        if (!RefloatConfigProtocol.matchesTransport(event.payload, transport)) return state to emptyList()
+        val info = when (val parsed = RefloatConfigProtocol.parseGetInfoResponse(event.payload, transport)) {
             is RefloatConfigProtocolResult.Success -> parsed.value.version
             is RefloatConfigProtocolResult.Failure -> null
         }
@@ -115,6 +150,7 @@ internal object ConfigRWFsm {
             is ConfigRWState.ReadAwaitingConfig -> state.copy(ctx = state.ctx.copy(refloatVersion = info)) to emptyList()
             is ConfigRWState.WriteCollectingXml -> state.copy(ctx = state.ctx.copy(refloatVersion = info)) to emptyList()
             is ConfigRWState.WriteAwaitingConfig -> state.copy(ctx = state.ctx.copy(refloatVersion = info)) to emptyList()
+            is ConfigRWState.WriteAwaitingIdle -> state.copy(ctx = state.ctx.copy(refloatVersion = info)) to emptyList()
             is ConfigRWState.WriteAwaitingSetAck -> state.copy(ctx = state.ctx.copy(refloatVersion = info)) to emptyList()
             is ConfigRWState.WriteVerifying -> state.copy(ctx = state.ctx.copy(refloatVersion = info)) to emptyList()
             ConfigRWState.Idle -> state to emptyList()
@@ -127,7 +163,8 @@ internal object ConfigRWFsm {
     ): Pair<ConfigRWState, List<ConfigRWEffect>> {
       return when (state) {
         is ConfigRWState.ReadCollectingXml -> {
-            when (val parsed = RefloatConfigProtocol.parseCustomConfigXmlResponse(event.payload)) {
+            if (!RefloatConfigProtocol.matchesTransport(event.payload, state.ctx.transport)) return state to emptyList()
+            when (val parsed = RefloatConfigProtocol.parseCustomConfigXmlResponse(event.payload, transport = state.ctx.transport)) {
                 is RefloatConfigProtocolResult.Failure -> readFailure(
                     state.ctx,
                     RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
@@ -136,7 +173,6 @@ internal object ConfigRWFsm {
                 )
                 is RefloatConfigProtocolResult.Success -> {
                     val chunk = parsed.value
-                    // A delayed reply to a retried request must not append the same bytes twice.
                     if (chunk.offset != state.nextOffset) return state to emptyList()
                     val merged = ByteArray(state.xmlBytes.size + chunk.chunk.size)
                     state.xmlBytes.copyInto(merged)
@@ -173,7 +209,8 @@ internal object ConfigRWFsm {
         }
 
         is ConfigRWState.WriteCollectingXml -> {
-            when (val parsed = RefloatConfigProtocol.parseCustomConfigXmlResponse(event.payload)) {
+            if (!RefloatConfigProtocol.matchesTransport(event.payload, state.ctx.transport)) return state to emptyList()
+            when (val parsed = RefloatConfigProtocol.parseCustomConfigXmlResponse(event.payload, transport = state.ctx.transport)) {
                 is RefloatConfigProtocolResult.Failure -> writeFailure(
                     state.ctx,
                     RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
@@ -183,6 +220,7 @@ internal object ConfigRWFsm {
                 )
                 is RefloatConfigProtocolResult.Success -> {
                     val chunk = parsed.value
+                    if (chunk.offset != state.nextOffset) return state to emptyList()
                     val merged = ByteArray(state.xmlBytes.size + chunk.chunk.size)
                     state.xmlBytes.copyInto(merged)
                     chunk.chunk.copyInto(merged, state.xmlBytes.size)
@@ -227,57 +265,125 @@ internal object ConfigRWFsm {
         event: ConfigRWEvent.ConfigBytesPayloadReceived,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> = when (state) {
         is ConfigRWState.ReadAwaitingConfig -> {
-            when (val parsed = RefloatConfigProtocol.parseCustomConfigResponse(event.payload)) {
-                is RefloatConfigProtocolResult.Failure -> readFailure(
-                    state.ctx,
-                    RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
-                    parsed.message,
-                    rawConfig = null,
-                )
-                is RefloatConfigProtocolResult.Success -> decodeAndCompleteRead(
-                    state.ctx,
-                    state.xmlBytes,
-                    parsed.value,
-                    event.capturedAtMs,
-                )
+            if (!RefloatConfigProtocol.matchesTransport(event.payload, state.ctx.transport)) {
+                state to emptyList()
+            } else {
+                when (val parsed = RefloatConfigProtocol.parseCustomConfigResponse(event.payload, transport = state.ctx.transport)) {
+                    is RefloatConfigProtocolResult.Failure -> readFailure(
+                        state.ctx,
+                        RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
+                        parsed.message,
+                        rawConfig = null,
+                    )
+                    is RefloatConfigProtocolResult.Success -> {
+                        val cached = state.cachedSchema
+                        when {
+                            cached == null -> decodeAndCompleteRead(
+                                state.ctx,
+                                state.xmlBytes,
+                                parsed.value,
+                                event.capturedAtMs,
+                            )
+                            cached.matches(state.ctx.refloatVersion, parsed.value.packageSignature) -> decodeAndCompleteRead(
+                                state.ctx,
+                                state.xmlBytes,
+                                parsed.value,
+                                event.capturedAtMs,
+                                cachedSchema = cached.schema,
+                            )
+                            else -> startXmlRead(state.ctx, emptyList())
+                        }
+                    }
+                }
             }
         }
 
         is ConfigRWState.WriteAwaitingConfig -> {
-            when (val parsed = RefloatConfigProtocol.parseCustomConfigResponse(event.payload)) {
-                is RefloatConfigProtocolResult.Failure -> writeFailure(
-                    state.ctx,
-                    RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
-                    parsed.message,
-                    phase = ConfigWritePhaseTag.READING_CONFIG,
-                    rawConfig = null,
-                )
-                is RefloatConfigProtocolResult.Success -> encodeAndSendWrite(
-                    state.ctx,
-                    state.xmlBytes,
-                    parsed.value,
-                )
+            if (!RefloatConfigProtocol.matchesTransport(event.payload, state.ctx.transport)) {
+                state to emptyList()
+            } else {
+                when (val parsed = RefloatConfigProtocol.parseCustomConfigResponse(event.payload, transport = state.ctx.transport)) {
+                    is RefloatConfigProtocolResult.Failure -> writeFailure(
+                        state.ctx,
+                        RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
+                        parsed.message,
+                        phase = ConfigWritePhaseTag.READING_CONFIG,
+                        rawConfig = null,
+                    )
+                    is RefloatConfigProtocolResult.Success -> encodeAndSendWrite(
+                        state.ctx,
+                        state.xmlBytes,
+                        parsed.value,
+                        event.capturedAtMs,
+                    )
+                }
             }
         }
 
         is ConfigRWState.WriteVerifying -> {
-            when (val parsed = RefloatConfigProtocol.parseCustomConfigResponse(event.payload)) {
-                is RefloatConfigProtocolResult.Failure -> writeFailure(
-                    state.ctx,
-                    RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
-                    parsed.message,
-                    phase = ConfigWritePhaseTag.VERIFYING,
-                    rawConfig = state.originalConfig,
-                )
-                is RefloatConfigProtocolResult.Success -> verifyAndCompleteWrite(
-                    state,
-                    parsed.value,
-                    event.capturedAtMs,
-                )
+            if (!RefloatConfigProtocol.matchesTransport(event.payload, state.ctx.transport)) {
+                state to emptyList()
+            } else {
+                when (val parsed = RefloatConfigProtocol.parseCustomConfigResponse(event.payload, transport = state.ctx.transport)) {
+                    is RefloatConfigProtocolResult.Failure -> writeFailure(
+                        state.ctx,
+                        RefloatConfigErrorCode.UNEXPECTED_CONFIG_RESPONSE,
+                        parsed.message,
+                        phase = ConfigWritePhaseTag.VERIFYING,
+                        rawConfig = state.originalConfig,
+                    )
+                    is RefloatConfigProtocolResult.Success -> verifyAndCompleteWrite(
+                        state,
+                        parsed.value,
+                        event.capturedAtMs,
+                    )
+                }
             }
         }
 
         else -> state to emptyList()
+    }
+
+    private fun onRideState(
+        state: ConfigRWState,
+        event: ConfigRWEvent.RideStateReceived,
+    ): Pair<ConfigRWState, List<ConfigRWEffect>> {
+        if (state !is ConfigRWState.WriteAwaitingIdle) return state to emptyList()
+        if (event.rideState.receivedAtMs < state.minRideStateAtMs) return state to emptyList()
+        val freshSinceMs = maxOf(state.minRideStateAtMs, BoardIdleGate.freshSinceMs(event.nowMs))
+        BoardIdleGate.blockReason(event.rideState, freshSinceMs)?.let { reason ->
+            return writeFailure(
+                state.ctx,
+                RefloatConfigErrorCode.BOARD_NOT_IDLE,
+                reason,
+                phase = ConfigWritePhaseTag.SENDING_WRITE,
+                rawConfig = state.originalConfig,
+            )
+        }
+        return ConfigRWState.WriteAwaitingSetAck(
+            ctx = state.ctx,
+            schema = state.schema,
+            originalConfig = state.originalConfig,
+            patchedConfig = state.patchedConfig,
+            expectedPackageSignature = state.expectedPackageSignature,
+        ) to listOf(
+            ConfigRWEffect.CancelTimeout,
+            ConfigRWEffect.ScheduleTimeout(
+                RefloatConfigErrorCode.CONFIG_WRITE_TIMEOUT,
+                CONFIG_WRITE_TIMEOUT_MS,
+            ),
+            ConfigRWEffect.SendFrame(
+                RefloatConfigProtocol.buildSetCustomConfig(
+                    state.ctx.transport,
+                    0,
+                    state.expectedPackageSignature,
+                    state.patchedConfig,
+                ),
+                requiresIdleBoard = true,
+                minRideStateAtMs = state.minRideStateAtMs,
+                frameTag = setFrameTag(state.ctx.opId),
+            ),
+        )
     }
 
     private fun onSetAck(
@@ -285,7 +391,8 @@ internal object ConfigRWFsm {
         event: ConfigRWEvent.SetConfigResponseReceived,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> {
         if (state !is ConfigRWState.WriteAwaitingSetAck) return state to emptyList()
-        return when (val parsed = RefloatConfigProtocol.parseSetCustomConfigResponse(event.payload)) {
+        if (!RefloatConfigProtocol.matchesTransport(event.payload, state.ctx.transport)) return state to emptyList()
+        return when (val parsed = RefloatConfigProtocol.parseSetCustomConfigResponse(event.payload, transport = state.ctx.transport)) {
             is RefloatConfigProtocolResult.Failure -> writeFailure(
                 state.ctx,
                 RefloatConfigErrorCode.CONFIG_WRITE_FAILED,
@@ -298,6 +405,7 @@ internal object ConfigRWFsm {
                 schema = state.schema,
                 originalConfig = state.originalConfig,
                 patchedConfig = state.patchedConfig,
+                expectedPackageSignature = state.expectedPackageSignature,
             ) to listOf(
                 ConfigRWEffect.CancelTimeout,
                 ConfigRWEffect.ScheduleTimeout(
@@ -322,13 +430,22 @@ internal object ConfigRWFsm {
                 )
             } else readFailure(state.ctx, event.code, "$message at XML offset ${state.nextOffset}", rawConfig = null)
             is ConfigRWState.ReadAwaitingConfig -> readFailure(state.ctx, event.code, message, rawConfig = null)
-            is ConfigRWState.WriteCollectingXml -> writeFailure(
-                state.ctx, event.code, message,
+            is ConfigRWState.WriteCollectingXml -> if (!state.retried) {
+                state.copy(retried = true) to listOf(
+                    ConfigRWEffect.ScheduleTimeout(RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT, CONFIG_SCHEMA_TIMEOUT_MS),
+                    ConfigRWEffect.SendFrame(buildXmlRequest(state.ctx.transport, state.expectedXmlLength, state.nextOffset)),
+                )
+            } else writeFailure(
+                state.ctx, event.code, "$message at XML offset ${state.nextOffset}",
                 phase = ConfigWritePhaseTag.READING_SCHEMA, rawConfig = null,
             )
             is ConfigRWState.WriteAwaitingConfig -> writeFailure(
                 state.ctx, event.code, message,
                 phase = ConfigWritePhaseTag.READING_CONFIG, rawConfig = null,
+            )
+            is ConfigRWState.WriteAwaitingIdle -> writeFailure(
+                state.ctx, RefloatConfigErrorCode.BOARD_NOT_IDLE, "No fresh telemetry shows the board idle",
+                phase = ConfigWritePhaseTag.SENDING_WRITE, rawConfig = state.originalConfig,
             )
             is ConfigRWState.WriteAwaitingSetAck -> writeFailure(
                 state.ctx, event.code, message,
@@ -362,6 +479,10 @@ internal object ConfigRWFsm {
             state.ctx, RefloatConfigErrorCode.GATT_NOT_WRITABLE, event.message,
             phase = ConfigWritePhaseTag.READING_CONFIG, rawConfig = null,
         )
+        is ConfigRWState.WriteAwaitingIdle -> writeFailure(
+            state.ctx, RefloatConfigErrorCode.GATT_NOT_WRITABLE, event.message,
+            phase = ConfigWritePhaseTag.SENDING_WRITE, rawConfig = state.originalConfig,
+        )
         is ConfigRWState.WriteAwaitingSetAck -> writeFailure(
             state.ctx, RefloatConfigErrorCode.GATT_NOT_WRITABLE, event.message,
             phase = ConfigWritePhaseTag.SENDING_WRITE, rawConfig = state.originalConfig,
@@ -371,6 +492,17 @@ internal object ConfigRWFsm {
             phase = ConfigWritePhaseTag.VERIFYING, rawConfig = state.originalConfig,
         )
         ConfigRWState.Idle -> state to emptyList()
+    }
+
+    private fun onSetConfigBlocked(
+        state: ConfigRWState,
+        event: ConfigRWEvent.SetConfigBlocked,
+    ): Pair<ConfigRWState, List<ConfigRWEffect>> {
+        if (state !is ConfigRWState.WriteAwaitingSetAck) return state to emptyList()
+        return writeFailure(
+            state.ctx, event.code, event.message,
+            phase = ConfigWritePhaseTag.SENDING_WRITE, rawConfig = state.originalConfig,
+        )
     }
 
     private fun onSessionTerminated(
@@ -390,6 +522,10 @@ internal object ConfigRWFsm {
                 state.ctx, code, event.reason,
                 phase = ConfigWritePhaseTag.READING_CONFIG, rawConfig = null,
             )
+            is ConfigRWState.WriteAwaitingIdle -> writeTerminated(
+                state.ctx, code, event.reason,
+                phase = ConfigWritePhaseTag.SENDING_WRITE, rawConfig = state.originalConfig,
+            )
             is ConfigRWState.WriteAwaitingSetAck -> writeTerminated(
                 state.ctx, code, event.reason,
                 phase = ConfigWritePhaseTag.SENDING_WRITE, rawConfig = state.originalConfig,
@@ -402,54 +538,29 @@ internal object ConfigRWFsm {
         }
     }
 
-    /**
-     * Decode the whole schema into the session's Board Config Values, retaining the bytes, package
-     * signature, and schema as the write base. Best-effort: any failure yields null so a decode hiccup
-     * never breaks the read/write completion the rider actually asked for.
-     */
-    private fun decodeBoardConfig(
-        schema: RefloatConfigSchema,
-        configBytes: RefloatConfigBytes,
-        boardId: String?,
-        refloatBaseVersion: String?,
-        capturedAtMs: Long,
-    ): BoardConfigValues? =
-        try {
-            RefloatConfigDecoder.decodeBoardConfigValues(
-                schema = schema,
-                configBytes = configBytes,
-                boardId = boardId,
-                refloatBaseVersion = refloatBaseVersion,
-                capturedAt = capturedAtMs,
-            )
-        } catch (e: Exception) {
-            null
-        }
-
     private fun decodeAndCompleteRead(
         ctx: ReadContext,
         xmlBytes: ByteArray,
         configBytes: RefloatConfigBytes,
         capturedAtMs: Long,
+        cachedSchema: RefloatConfigSchema? = null,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> {
         val rawConfig = configBytes.config
         return try {
-            val schema = RefloatConfigSchemaParser.parse(xmlBytes)
-            val snapshot = RefloatConfigDecoder.decode(
+            val schema = cachedSchema ?: RefloatConfigSchemaParser.parse(xmlBytes)
+            val boardConfigValues = RefloatConfigDecoder.decodeBoardConfigValues(
                 schema = schema,
-                rawConfig = rawConfig,
+                configBytes = configBytes,
                 boardId = ctx.appBoardId,
-                canId = ctx.canId,
+                refloatBaseVersion = ctx.refloatBaseVersion ?: RefloatConfigProtocol.normalizeBaseVersion(ctx.refloatVersion),
                 capturedAt = capturedAtMs,
-                fwVersion = ctx.fwVersion,
                 refloatVersion = ctx.refloatVersion,
             )
             ConfigRWState.Idle to listOf(
                 ConfigRWEffect.CancelTimeout,
                 ConfigRWEffect.EmitReadComplete(
-                    snapshot,
-                    ctx.wasPolling,
-                    decodeBoardConfig(schema, configBytes, ctx.appBoardId, ctx.refloatBaseVersion, capturedAtMs),
+                    boardConfigValues = boardConfigValues,
+                    resumePolling = ctx.wasPolling,
                 ),
             )
         } catch (e: RefloatConfigSchemaException) {
@@ -495,6 +606,7 @@ internal object ConfigRWFsm {
         ctx: WriteContext,
         xmlBytes: ByteArray,
         configBytes: RefloatConfigBytes,
+        capturedAtMs: Long,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> {
         val rawConfig = configBytes.config
         return try {
@@ -502,8 +614,9 @@ internal object ConfigRWFsm {
             sendWrite(
                 ctx = ctx,
                 schema = schema,
-                rawConfig = rawConfig,
-                packageSignature = configBytes.packageSignature,
+                configBytes = configBytes,
+                capturedAtMs = capturedAtMs,
+                fromFreshRead = true,
                 failPhase = ConfigWritePhaseTag.READING_CONFIG,
             )
         } catch (e: RefloatConfigSchemaException) {
@@ -515,61 +628,153 @@ internal object ConfigRWFsm {
         }
     }
 
-    /**
-     * Patch the write base bytes with the profile fields and send `COMM_SET_CUSTOM_CONFIG`. The base
-     * is either the bytes just read or the session's retained fresh bytes; either way the whole blob
-     * is patched in place, so fields outside the curated tune groups survive untouched.
-     */
     private fun sendWrite(
         ctx: WriteContext,
         schema: RefloatConfigSchema,
-        rawConfig: ByteArray,
-        packageSignature: Long,
+        configBytes: RefloatConfigBytes,
+        capturedAtMs: Long,
+        fromFreshRead: Boolean,
         failPhase: ConfigWritePhaseTag,
-    ): Pair<ConfigRWState, List<ConfigRWEffect>> = try {
-        val patched = RefloatConfigEncoder.encode(schema, rawConfig, ctx.profileFields)
-        ConfigRWState.WriteAwaitingSetAck(
-            ctx = ctx,
-            schema = schema,
-            originalConfig = rawConfig,
-            patchedConfig = patched,
-        ) to listOf(
-            ConfigRWEffect.CancelTimeout,
-            ConfigRWEffect.ScheduleTimeout(
-                RefloatConfigErrorCode.CONFIG_WRITE_TIMEOUT,
-                CONFIG_WRITE_TIMEOUT_MS,
-            ),
-            ConfigRWEffect.SendFrame(
-                RefloatConfigProtocol.buildSetCustomConfig(
-                    ctx.transport,
-                    0,
-                    packageSignature,
-                    patched,
+    ): Pair<ConfigRWState, List<ConfigRWEffect>> {
+        val rawConfig = configBytes.config
+        val expectedSchemaHash = (ctx.intent as? ConfigWriteIntent.Changeset)
+            ?.expectedSchemaHash
+            ?.takeIf { it.isNotBlank() }
+        if (expectedSchemaHash != null && schema.hash != expectedSchemaHash) {
+            return writeFailure(
+                ctx,
+                RefloatConfigErrorCode.CONFIG_SCHEMA_MISMATCH,
+                "Board config schema changed (expected $expectedSchemaHash, got ${schema.hash})",
+                phase = failPhase,
+                rawConfig = rawConfig,
+            )
+        }
+        return try {
+            val freshValues = if (fromFreshRead) {
+                RefloatConfigDecoder.decodeBoardConfigValues(
+                    schema = schema,
+                    configBytes = configBytes,
+                    boardId = ctx.appBoardId,
+                    refloatBaseVersion = ctx.refloatBaseVersion,
+                    capturedAt = capturedAtMs,
+                    refloatVersion = ctx.refloatVersion,
+                )
+            } else null
+            val changes = resolveChanges(ctx.intent, schema)
+            val encoded = RefloatConfigEncoder.encodeChangeset(schema, rawConfig, changes)
+            if (encoded.changedFieldIds.isEmpty()) {
+                val values = freshValues ?: RefloatConfigDecoder.decodeBoardConfigValues(
+                    schema = schema,
+                    configBytes = configBytes,
+                    boardId = ctx.appBoardId,
+                    refloatBaseVersion = ctx.refloatBaseVersion,
+                    capturedAt = capturedAtMs,
+                    refloatVersion = ctx.refloatVersion,
+                )
+                return ConfigRWState.Idle to listOf(
+                    ConfigRWEffect.CancelTimeout,
+                    ConfigRWEffect.EmitWriteComplete(
+                        boardConfigValues = values,
+                        resumePolling = ctx.wasPolling,
+                        origin = BoardConfigOperationOrigin.FreshRead,
+                        emitBoardConfigValues = fromFreshRead,
+                    ),
+                )
+            }
+            if (fromFreshRead) {
+                return ConfigRWState.WriteAwaitingIdle(
+                    ctx = ctx,
+                    schema = schema,
+                    originalConfig = rawConfig,
+                    patchedConfig = encoded.rawConfig,
+                    expectedPackageSignature = configBytes.packageSignature,
+                    minRideStateAtMs = capturedAtMs,
+                ) to listOf(
+                    ConfigRWEffect.EmitBoardConfigValues(
+                        boardConfigValues = freshValues!!,
+                        origin = BoardConfigOperationOrigin.FreshRead,
+                    ),
+                    ConfigRWEffect.CancelTimeout,
+                    ConfigRWEffect.ScheduleTimeout(
+                        RefloatConfigErrorCode.BOARD_NOT_IDLE,
+                        CONFIG_READ_TIMEOUT_MS,
+                    ),
+                    ConfigRWEffect.SendFrame(RefloatConfigProtocol.buildGetAllData(ctx.transport)),
+                )
+            }
+            ConfigRWState.WriteAwaitingSetAck(
+                ctx = ctx,
+                schema = schema,
+                originalConfig = rawConfig,
+                patchedConfig = encoded.rawConfig,
+                expectedPackageSignature = configBytes.packageSignature,
+            ) to listOf(
+                ConfigRWEffect.CancelTimeout,
+                ConfigRWEffect.ScheduleTimeout(
+                    RefloatConfigErrorCode.CONFIG_WRITE_TIMEOUT,
+                    CONFIG_WRITE_TIMEOUT_MS,
                 ),
-            ),
-        )
-    } catch (e: RefloatConfigEncodeException) {
-        writeFailure(
-            ctx, RefloatConfigErrorCode.CONFIG_ENCODE_FAILED,
-            e.message ?: "Encode failed",
-            phase = failPhase, rawConfig = rawConfig,
-        )
-    } catch (e: Exception) {
-        writeFailure(
-            ctx, RefloatConfigErrorCode.CONFIG_WRITE_FAILED,
-            e.message ?: "Write failed",
-            phase = failPhase, rawConfig = rawConfig,
-        )
+                ConfigRWEffect.SendFrame(
+                    RefloatConfigProtocol.buildSetCustomConfig(
+                        ctx.transport,
+                        0,
+                        configBytes.packageSignature,
+                        encoded.rawConfig,
+                    ),
+                    requiresIdleBoard = true,
+                    frameTag = setFrameTag(ctx.opId),
+                ),
+            )
+        } catch (e: RefloatConfigEncodeException) {
+            writeFailure(
+                ctx, e.code,
+                e.message ?: "Encode failed",
+                phase = failPhase, rawConfig = rawConfig,
+            )
+        } catch (e: RefloatConfigDecodeException) {
+            writeFailure(
+                ctx, RefloatConfigErrorCode.CONFIG_DECODE_FAILED,
+                e.message ?: "Decode failed",
+                phase = failPhase, rawConfig = rawConfig,
+            )
+        } catch (e: Exception) {
+            writeFailure(
+                ctx, RefloatConfigErrorCode.CONFIG_WRITE_FAILED,
+                e.message ?: "Write failed",
+                phase = failPhase, rawConfig = rawConfig,
+            )
+        }
     }
+
+    private fun resolveChanges(intent: ConfigWriteIntent, schema: RefloatConfigSchema): Map<String, Any?> =
+        when (intent) {
+            is ConfigWriteIntent.Changeset -> intent.changes
+            is ConfigWriteIntent.Profile -> {
+                val schemaIds = schema.fields.mapTo(HashSet()) { it.id }
+                val internalSchemaIds = RefloatConfigEncoder.collectInternalSchemaFieldIds(schema)
+                intent.fields.filterKeys { fieldId ->
+                    fieldId in schemaIds && !RefloatConfigEncoder.isInternalField(fieldId, internalSchemaIds)
+                }
+            }
+        }
 
     private fun verifyAndCompleteWrite(
         state: ConfigRWState.WriteVerifying,
         configFromBoard: RefloatConfigBytes,
         capturedAtMs: Long,
     ): Pair<ConfigRWState, List<ConfigRWEffect>> {
+        if (configFromBoard.packageSignature != state.expectedPackageSignature) {
+            return writeFailure(
+                state.ctx,
+                RefloatConfigErrorCode.CONFIG_VERIFY_FAILED,
+                "Verification failed: package signature mismatch (expected ${state.expectedPackageSignature}, got ${configFromBoard.packageSignature})",
+                phase = ConfigWritePhaseTag.VERIFYING,
+                rawConfig = state.originalConfig,
+            )
+        }
         val rawConfigFromBoard = configFromBoard.config
-        when (val verification = RefloatConfigWriteVerifier.verifyExactBytes(
-            state.patchedConfig, rawConfigFromBoard,
+        when (val verification = RefloatConfigWriteVerifier.verify(
+            state.schema, state.patchedConfig, rawConfigFromBoard,
         )) {
             is RefloatConfigWriteVerification.Failure -> return writeFailure(
                 state.ctx,
@@ -581,27 +786,27 @@ internal object ConfigRWFsm {
             is RefloatConfigWriteVerification.Success -> Unit
         }
         return try {
-            val snapshot = RefloatConfigDecoder.decode(
+            val values = RefloatConfigDecoder.decodeBoardConfigValues(
                 schema = state.schema,
-                rawConfig = rawConfigFromBoard,
+                configBytes = configFromBoard,
                 boardId = state.ctx.appBoardId,
-                canId = state.ctx.canId,
+                refloatBaseVersion = state.ctx.refloatBaseVersion,
                 capturedAt = capturedAtMs,
-                fwVersion = state.ctx.fwVersion,
                 refloatVersion = state.ctx.refloatVersion,
             )
+            val origin = when (val intent = state.ctx.intent) {
+                is ConfigWriteIntent.Changeset -> BoardConfigOperationOrigin.VescapeWrite(source = intent.source)
+                is ConfigWriteIntent.Profile -> BoardConfigOperationOrigin.VescapeWrite(
+                    source = BoardConfigRevisionSource.APP,
+                    tuneProfileId = intent.profileId,
+                )
+            }
             ConfigRWState.Idle to listOf(
                 ConfigRWEffect.CancelTimeout,
                 ConfigRWEffect.EmitWriteComplete(
-                    snapshot,
-                    state.ctx.wasPolling,
-                    decodeBoardConfig(
-                        state.schema,
-                        configFromBoard,
-                        state.ctx.appBoardId,
-                        state.ctx.refloatBaseVersion,
-                        capturedAtMs,
-                    ),
+                    boardConfigValues = values,
+                    resumePolling = state.ctx.wasPolling,
+                    origin = origin,
                 ),
             )
         } catch (e: RefloatConfigDecodeException) {
@@ -695,6 +900,19 @@ internal object ConfigRWFsm {
         is ConfigRWState.ReadAwaitingConfig -> state.ctx
         else -> null
     }
+
+    internal fun transportOf(state: ConfigRWState): BoardTransport? = when (state) {
+        is ConfigRWState.ReadCollectingXml -> state.ctx.transport
+        is ConfigRWState.ReadAwaitingConfig -> state.ctx.transport
+        is ConfigRWState.WriteCollectingXml -> state.ctx.transport
+        is ConfigRWState.WriteAwaitingConfig -> state.ctx.transport
+        is ConfigRWState.WriteAwaitingIdle -> state.ctx.transport
+        is ConfigRWState.WriteAwaitingSetAck -> state.ctx.transport
+        is ConfigRWState.WriteVerifying -> state.ctx.transport
+        ConfigRWState.Idle -> null
+    }
+
+    internal fun setFrameTag(opId: String): String = "config-set:$opId"
 
     private fun buildXmlRequest(transport: BoardTransport, expected: Int?, nextOffset: Int): ByteArray {
         val length = (

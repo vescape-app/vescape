@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet, View } from 'react-native'
 
+import { SkeletonLine, SkeletonPulse } from '@/components/base/Skeleton'
 import { Text } from '@/components/base/Text'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -11,6 +12,8 @@ import type { RideWeather } from 'vescape-core'
 const CARD_WIDTH = 172
 const CARD_PADDING = 8
 const PREVIEW_HEIGHT = 88
+const TITLE_LINE = 18
+const META_LINE = 15
 
 interface RidePreviewCardProps {
   title: string
@@ -21,11 +24,9 @@ interface RidePreviewCardProps {
   onPress: () => void
   testID?: string
   map?: boolean
-  /** Shown after the date; null renders nothing. */
   weather?: RideWeather | null
 }
 
-/** Compact ride tile shared by recent rides and Favorites in the History drawer. */
 export function RidePreviewCard({
   title,
   date,
@@ -81,6 +82,28 @@ export function RidePreviewCard({
   )
 }
 
+interface RidePreviewCardSkeletonProps {
+  index?: number
+}
+
+export function RidePreviewCardSkeleton({ index = 0 }: RidePreviewCardSkeletonProps) {
+  const neutral = useResolvedNeutralColors()
+  return (
+    <View
+      style={[styles.card, { backgroundColor: neutral.surfaceDeep, borderColor: neutral.border }]}
+    >
+      <SkeletonPulse index={index}>
+        <View style={[styles.preview, { height: PREVIEW_HEIGHT }]} />
+        <View style={styles.details}>
+          <SkeletonLine lineHeight={TITLE_LINE} width="70%" />
+          <SkeletonLine lineHeight={META_LINE} width="55%" />
+          <SkeletonLine lineHeight={META_LINE} width="40%" />
+        </View>
+      </SkeletonPulse>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   card: {
     width: CARD_WIDTH,
@@ -102,7 +125,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 14,
     fontWeight: '700',
-    lineHeight: 18,
+    lineHeight: TITLE_LINE,
     fontVariant: ['tabular-nums'],
   },
   dateRow: {
@@ -113,10 +136,10 @@ const styles = StyleSheet.create({
   date: {
     flexShrink: 1,
     fontSize: 11,
-    lineHeight: 15,
+    lineHeight: META_LINE,
   },
   subtitle: {
     fontSize: 11,
-    lineHeight: 15,
+    lineHeight: META_LINE,
   },
 })

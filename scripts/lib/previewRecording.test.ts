@@ -7,20 +7,14 @@ import { fixtureBuildEnv, type CaptureDriver } from './captureDriver.ts'
 import { PreviewRecording } from './previewRecording.ts'
 
 test('preview environment selects only native replay, even with ambient fixture flags', () => {
-  const keys = [
-    'EXPO_PUBLIC_E2E',
-    'EXPO_PUBLIC_SCREENSHOTS',
-    'EXPO_PUBLIC_SMOKE',
-    'EXPO_PUBLIC_PREVIEW',
-  ]
+  const keys = ['EXPO_PUBLIC_SCREENSHOTS', 'EXPO_PUBLIC_SMOKE', 'EXPO_PUBLIC_PREVIEW']
   const original = keys.map((key) => process.env[key])
   try {
     for (const key of keys) process.env[key] = '1'
     for (const mode of ['preview', 'smoke', 'screenshots'] as const) {
       const env = fixtureBuildEnv(mode, 'city.jsonl')
-      expect(env.EXPO_PUBLIC_E2E).toBeUndefined()
       expect(env.EXPO_PUBLIC_FIXTURE_REPLAY).toBe('city.jsonl')
-      expect(keys.slice(1).filter((key) => env[key] === '1')).toEqual([
+      expect(keys.filter((key) => env[key] === '1')).toEqual([
         mode === 'preview'
           ? 'EXPO_PUBLIC_PREVIEW'
           : mode === 'smoke'

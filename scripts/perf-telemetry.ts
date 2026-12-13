@@ -1,28 +1,9 @@
 #!/usr/bin/env bun
-/**
- * Telemetry rendering perf harness.
- *
- * Drives the e2e fake feed (20 Hz) on the connected home view, then measures
- * how the app renders it: HWUI frame stats via `dumpsys gfxinfo` (jank %,
- * frame-time percentiles, fps) plus best-effort per-thread CPU from /proc.
- *
- * Run the same harness on the SVG build and the Skia build, then diff:
- *
- *   bun run scripts/perf-telemetry.ts --label svg   --seconds 20
- *   bun run scripts/perf-telemetry.ts --label skia  --seconds 20
- *   bun run scripts/perf-telemetry.ts --compare perf-results/svg-*.json perf-results/skia-*.json
- *
- * Notes:
- * - Run on a PHYSICAL device. Emulator frame/jank/CPU numbers are not
- *   representative; only same-device A/B deltas mean anything.
- * - Needs an E2E build installed (`bun run android:e2e`) so the fake feed
- *   exists. For a debug build, keep Metro running.
- * - Headline metric is gfxinfo. CPU is best-effort (some devices block /proc).
- */
 import { join } from 'path'
 import { mkdirSync, writeFileSync, readFileSync } from 'fs'
 import { applicationId } from '../src/config/appVariant.ts'
 import { maestroCommand } from './lib/maestro.ts'
+import { startServer } from './virtual-board/server.ts'
 
 const ROOT = join(import.meta.dir, '..')
 const PKG = applicationId
@@ -54,15 +35,11 @@ interface Result {
   gfx: Gfx
   cpu: {
     clkTck: number
-    /** Whole-process CPU usage as % of one core over the window. */
     processPct: number | null
-    /** Top CPU-consuming threads over the window (name -> % of one core). */
     threads: { comm: string; pct: number }[]
   }
   capturedAt: string
 }
-
-// ── args ─────────────────────────────────────────────────────────────────────
 
 interface Args {
   seconds: number
@@ -92,8 +69,6 @@ function parseArgs(argv: string[]): Args {
   if (!Number.isFinite(args.seconds) || args.seconds <= 0) throw new Error('--seconds must be > 0')
   return args
 }
-
-// ── adb helpers ────────────────────────────────────────────────────────────────
 
 async function sh(cmd: string[]): Promise<string> {
   const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' })
@@ -125,8 +100,6 @@ async function getPid(device: string): Promise<number | null> {
   return Number.isFinite(pid) && pid > 0 ? pid : null
 }
 
-// ── gfxinfo ──────────────────────────────────────────────────────────────────
-
 function num(re: RegExp, text: string): number {
   const m = text.match(re)
   return m ? Number(m[1]) : 0
@@ -146,9 +119,6 @@ function parseGfx(text: string): Gfx {
   }
 }
 
-// ── per-thread CPU via /proc ───────────────────────────────────────────────────
-
-/** stat fields: comm is wrapped in parens (field 2); utime=14, stime=15. */
 function parseStatJiffies(stat: string): { comm: string; jiffies: number } | null {
   const open = stat.indexOf('(')
   const close = stat.lastIndexOf(')')
@@ -158,7 +128,6 @@ function parseStatJiffies(stat: string): { comm: string; jiffies: number } | nul
     .slice(close + 2)
     .trim()
     .split(/\s+/)
-  // rest[0] is field 3 (state); utime=field14 -> rest[11], stime=field15 -> rest[12]
   const utime = Number(rest[11])
   const stime = Number(rest[12])
   if (!Number.isFinite(utime) || !Number.isFinite(stime)) return null
@@ -167,7 +136,6 @@ function parseStatJiffies(stat: string): { comm: string; jiffies: number } | nul
 
 async function snapshotThreads(device: string, pid: number): Promise<Map<number, ThreadCpu>> {
   const map = new Map<number, ThreadCpu>()
-  // Single shell call: cat every task stat, tids are the dir names.
   const out = await adb(
     device,
     'shell',
@@ -191,8 +159,6 @@ async function getClkTck(device: string): Promise<number> {
   return Number.isFinite(v) && v > 0 ? v : 100
 }
 
-// ── measure ──────────────────────────────────────────────────────────────────
-
 async function runSetup(): Promise<void> {
   console.log('› Setup: connecting board via Maestro (_perf-home.yaml)…')
   const proc = Bun.spawn(await maestroCommand('test', '-e', `APP_ID=${applicationId}`, PERF_FLOW), {
@@ -202,7 +168,7 @@ async function runSetup(): Promise<void> {
   })
   const code = await proc.exited
   if (code !== 0) {
-    console.error('Maestro setup failed. Is the E2E build installed and Metro running?')
+    console.error('Maestro setup failed. Is the dev build installed and Metro running?')
     process.exit(code ?? 1)
   }
 }
@@ -211,65 +177,81 @@ async function measure(args: Args): Promise<void> {
   const device = await resolveDevice()
   console.log(`Device: ${device}`)
 
-  if (!args.noSetup) await runSetup()
+  const hub = args.noSetup
+    ? null
+    : await startServer({
+        port: 8765,
+        lan: false,
+        recording: 'replay-thor301.jsonl',
+        seed: 1,
+        initial: { name: 'E2E VESC Board', topology: 'direct' },
+      })
 
-  const pid = await getPid(device)
-  if (!pid) {
-    console.error(`${PKG} is not running. Launch the app (or drop --no-setup).`)
-    process.exit(1)
+  try {
+    if (hub) {
+      await adb(device, 'reverse', 'tcp:8765', 'tcp:8765')
+      await runSetup()
+    }
+
+    const pid = await getPid(device)
+    if (!pid) {
+      console.error(`${PKG} is not running. Launch the app (or drop --no-setup).`)
+      process.exit(1)
+    }
+    console.log(`pid: ${pid}`)
+
+    const clkTck = await getClkTck(device)
+
+    const startThreads = await snapshotThreads(device, pid)
+
+    await adb(device, 'shell', 'dumpsys', 'gfxinfo', PKG, 'reset')
+    console.log(`› Measuring ${args.seconds}s on the live telemetry view…`)
+    await Bun.sleep(args.seconds * 1000)
+
+    const gfxText = await adb(device, 'shell', 'dumpsys', 'gfxinfo', PKG)
+    const gfx = parseGfx(gfxText)
+    const endThreads = await snapshotThreads(device, pid)
+
+    const threadDeltas: { comm: string; pct: number }[] = []
+    let totalDeltaJiffies = 0
+    for (const [tid, end] of endThreads) {
+      const start = startThreads.get(tid)
+      if (!start) continue
+      const dj = end.jiffies - start.jiffies
+      if (dj <= 0) continue
+      totalDeltaJiffies += dj
+      const pct = (dj / clkTck / args.seconds) * 100
+      threadDeltas.push({ comm: end.comm, pct })
+    }
+    threadDeltas.sort((a, b) => b.pct - a.pct)
+    const haveCpu = startThreads.size > 0 && endThreads.size > 0 && totalDeltaJiffies > 0
+
+    const result: Result = {
+      label: args.label,
+      seconds: args.seconds,
+      fps: gfx.totalFrames / args.seconds,
+      gfx,
+      cpu: {
+        clkTck,
+        processPct: haveCpu ? (totalDeltaJiffies / clkTck / args.seconds) * 100 : null,
+        threads: threadDeltas.slice(0, 8),
+      },
+      capturedAt: new Date().toISOString(),
+    }
+
+    printResult(result, haveCpu)
+
+    const outPath = args.out ?? join(RESULTS_DIR, `${args.label}-${Date.now()}.json`)
+    mkdirSync(RESULTS_DIR, { recursive: true })
+    writeFileSync(outPath, JSON.stringify(result, null, 2))
+    console.log(`\nSaved → ${outPath}`)
+  } finally {
+    if (hub) {
+      await hub.stop()
+      await adb(device, 'reverse', '--remove', 'tcp:8765')
+    }
   }
-  console.log(`pid: ${pid}`)
-
-  const clkTck = await getClkTck(device)
-
-  // Best-effort CPU start snapshot (may be empty if /proc is locked down).
-  const startThreads = await snapshotThreads(device, pid)
-
-  await adb(device, 'shell', 'dumpsys', 'gfxinfo', PKG, 'reset')
-  console.log(`› Measuring ${args.seconds}s on the live telemetry view…`)
-  await Bun.sleep(args.seconds * 1000)
-
-  const gfxText = await adb(device, 'shell', 'dumpsys', 'gfxinfo', PKG)
-  const gfx = parseGfx(gfxText)
-  const endThreads = await snapshotThreads(device, pid)
-
-  // CPU deltas
-  const threadDeltas: { comm: string; pct: number }[] = []
-  let totalDeltaJiffies = 0
-  for (const [tid, end] of endThreads) {
-    const start = startThreads.get(tid)
-    if (!start) continue
-    const dj = end.jiffies - start.jiffies
-    if (dj <= 0) continue
-    totalDeltaJiffies += dj
-    const pct = (dj / clkTck / args.seconds) * 100
-    threadDeltas.push({ comm: end.comm, pct })
-  }
-  threadDeltas.sort((a, b) => b.pct - a.pct)
-  const haveCpu = startThreads.size > 0 && endThreads.size > 0 && totalDeltaJiffies > 0
-
-  const result: Result = {
-    label: args.label,
-    seconds: args.seconds,
-    fps: gfx.totalFrames / args.seconds,
-    gfx,
-    cpu: {
-      clkTck,
-      processPct: haveCpu ? (totalDeltaJiffies / clkTck / args.seconds) * 100 : null,
-      threads: threadDeltas.slice(0, 8),
-    },
-    capturedAt: new Date().toISOString(),
-  }
-
-  printResult(result, haveCpu)
-
-  const outPath = args.out ?? join(RESULTS_DIR, `${args.label}-${Date.now()}.json`)
-  mkdirSync(RESULTS_DIR, { recursive: true })
-  writeFileSync(outPath, JSON.stringify(result, null, 2))
-  console.log(`\nSaved → ${outPath}`)
 }
-
-// ── output ──────────────────────────────────────────────────────────────────
 
 function printResult(r: Result, haveCpu: boolean): void {
   const g = r.gfx
@@ -322,8 +304,6 @@ function compare(aPath: string, bPath: string): void {
   }
   console.log('\n(higher fps better; everything else lower is better)')
 }
-
-// ── main ──────────────────────────────────────────────────────────────────────
 
 let args: Args
 try {

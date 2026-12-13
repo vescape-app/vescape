@@ -54,6 +54,9 @@ export function useEditBoardForm({
       setSaving(kind)
       try {
         await updateBoard(next)
+      } catch (error) {
+        if (boardRef.current === next) boardRef.current = current
+        throw error
       } finally {
         setSaving(null)
       }
@@ -105,15 +108,14 @@ export function useEditBoardForm({
       )
       if (!batteryConfig) return false
 
+      await saveBoard({ batteryConfig }, 'battery')
       setBattery(value)
       setBatteryTouched(true)
-      await saveBoard({ batteryConfig }, 'battery')
       return true
     },
     [saveBoard],
   )
 
-  // Unlinking clears the whole Board Link (BLE id + transport) at once.
   const unlink = useCallback(async () => {
     await saveBoard({ link: null }, 'link')
   }, [saveBoard])

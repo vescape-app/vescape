@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/recording/RecordingStorageFailureTest.kt
 final class RecordingStorageFailureTests: XCTestCase {
@@ -48,7 +48,6 @@ final class RecordingStorageFailureTests: XCTestCase {
     XCTAssertFalse(gate.isAccepting())
     XCTAssertEqual(reports, 1)
   }
-
 
   func testGenericFailureCannotHideABroadOutage() {
     XCTAssertEqual(resolveRecordingFailureKind(current: .fullDisk, incoming: .writeFailed), .fullDisk)

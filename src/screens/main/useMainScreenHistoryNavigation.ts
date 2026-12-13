@@ -20,7 +20,6 @@ interface HistoryNavigationDeps {
   setOpenMediaAssetId: (id: string | null) => void
 }
 
-/** Entering and leaving History, and stepping between rides — paging older ones in as needed. */
 export function useMainScreenHistoryNavigation({
   mapRef,
   enterHistory,
@@ -36,9 +35,7 @@ export function useMainScreenHistoryNavigation({
     historyFavorites.resetHistoryFavorites()
     void selectSession(null)
     enterTelemetry()
-    requestAnimationFrame(() =>
-      mapRef.current?.recenterLive({ resetPadding: true, animationDuration: 0 }),
-    )
+    requestAnimationFrame(() => mapRef.current?.recenterLive({ resetPadding: true }))
   }, [enterTelemetry, historyFavorites, mapRef, selectSession, setOpenMediaAssetId])
 
   const openTarget = useCallback(

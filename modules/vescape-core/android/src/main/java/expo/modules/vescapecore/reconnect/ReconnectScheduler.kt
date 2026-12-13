@@ -1,8 +1,9 @@
 package expo.modules.vescapecore.reconnect
 
-import expo.modules.vescapecore.runtime.BoardSession
-import expo.modules.vescapecore.runtime.Cancellable
-import expo.modules.vescapecore.runtime.Scheduler
+import app.vescape.core.connection.ReconnectPolicy
+import app.vescape.core.runtime.BoardSession
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
 
 internal interface ReconnectListener {
     fun isReconnectActive(session: BoardSession): Boolean
@@ -21,10 +22,6 @@ internal class ReconnectScheduler(
     private val scheduler: Scheduler,
     private val port: ReconnectBlePort,
     private val listener: ReconnectListener,
-    /**
-     * Whether the rider is currently looking at the app. Exempts the retry loop from the slow tier:
-     * a rider watching "Reconnecting" must not wait 30s between attempts.
-     */
     private val appForeground: () -> Boolean = { false },
 ) {
     private var attempt = 0
@@ -135,7 +132,6 @@ internal class ReconnectScheduler(
                 port.stopScan()
             // intentional-suppression: transport port owns stop-scan logging
             } catch (_: Exception) {
-                // Port impl handles logging.
             }
         }
     }

@@ -8,6 +8,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import org.json.JSONObject
+import expo.modules.vescapecore.config.BoardConfigChangeNotice
 import expo.modules.vescapecore.telemetry.AlertPresetPersistence
 import expo.modules.vescapecore.telemetry.BucketRoutePreview
 import expo.modules.vescapecore.telemetry.METRIC_EXCLUSION_RANGE_MERGE_GAP_MS
@@ -15,8 +16,18 @@ import expo.modules.vescapecore.telemetry.MetricSanitizerConfig
 import expo.modules.vescapecore.telemetry.RideSummariesChunkResult
 import expo.modules.vescapecore.telemetry.RideSummariesContext
 import expo.modules.vescapecore.telemetry.TELEMETRY_BUCKET_SIZE_MS
+import expo.modules.vescapecore.telemetry.TelemetryMinuteKey
 import expo.modules.vescapecore.telemetry.TelemetryTimeRange
+import expo.modules.vescapecore.telemetry.firstTelemetrySampleAtOrAfter
+import expo.modules.vescapecore.telemetry.readTelemetryFramesImpl
+import expo.modules.vescapecore.telemetry.TelemetrySealBatch
+import expo.modules.vescapecore.telemetry.sealTelemetryMinuteImpl
+import expo.modules.vescapecore.telemetry.drainTelemetryMinutesImpl
+import expo.modules.vescapecore.telemetry.telemetryAnchorMs
+import expo.modules.vescapecore.telemetry.telemetrySampleExists
+import expo.modules.vescapecore.telemetry.trimTelemetryChunks
 import expo.modules.vescapecore.telemetry.UNKNOWN_TELEMETRY_BOARD_ID
+import expo.modules.vescapecore.telemetry.UNKNOWN_TELEMETRY_BOARD_NAME
 import expo.modules.vescapecore.telemetry.WeatherBackfillCursor
 import expo.modules.vescapecore.telemetry.WeatherBackfillPage
 import expo.modules.vescapecore.telemetry.WeatherBackfillSegment
@@ -29,11 +40,25 @@ import expo.modules.vescapecore.telemetry.tuneCompatibilityVersion
 import expo.modules.vescapecore.telemetry.weatherBackfillPageImpl
 import expo.modules.vescapecore.telemetry.weatherProtectionStart
 
-private const val RIDE_TRACK_RANGE_QUERY = """
-  SELECT * FROM ride_track_points
-  WHERE fix_at_ms >= :fromMs AND fix_at_ms <= :toMs
-    AND (:boardId IS NULL OR board_id = :boardId)
-  ORDER BY fix_at_ms ASC
+/**
+ * @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `RIDE_TRACK_SELECT`
+ */
+private const val RIDE_TRACK_SELECT = """
+  SELECT t.id, b.id AS board_id, t.fix_at_ms, t.latitude_e7, t.longitude_e7, t.accuracy_cm,
+    t.gps_speed_centi_mps, t.bearing_centi_deg, t.altitude_cm
+  FROM ride_track_points t LEFT JOIN boards b ON b.key = t.board_key
+"""
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `BOARD_KEY_OF_BOARD_ID`
+ */
+private const val BOARD_KEY_OF_BOARD_ID =
+  "(CASE WHEN :boardId IS NULL THEN NULL ELSE IFNULL((SELECT key FROM boards WHERE id = :boardId), -1) END)"
+
+private const val RIDE_TRACK_RANGE_QUERY = RIDE_TRACK_SELECT + """
+  WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms <= :toMs
+    AND (:boardId IS NULL OR t.board_key = $BOARD_KEY_OF_BOARD_ID)
+  ORDER BY t.fix_at_ms ASC
 """
 
 // @parity /modules/vescape-core/ios/telemetry/TelemetryRows.swift
@@ -100,7 +125,6 @@ interface VescapeDao {
   @Query("DELETE FROM privacy_zones WHERE id = :id")
   suspend fun deletePrivacyZone(id: String)
 
-
   @Insert
   suspend fun insertFrames(frames: List<TelemetryFrameEntity>): List<Long>
 
@@ -150,7 +174,7 @@ interface VescapeDao {
     buckets: Collection<TelemetryMinuteBucketEntity>,
     markers: List<TelemetryMarkerEntity>,
     exclusions: List<MetricExclusionRangeEntity> = emptyList(),
-    trackPoints: List<RideTrackPointEntity> = emptyList(),
+    trackPoints: List<RideTrackPoint> = emptyList(),
   ) {
     if (frames.isNotEmpty()) insertFrames(frames)
     if (buckets.isNotEmpty()) upsertBuckets(buckets)
@@ -165,8 +189,7 @@ interface VescapeDao {
     }
   }
 
-  /** Only called inside recording/rebuild transactions, after the raw fixes are durable there.
-   * Re-read one indexed minute instead of retaining a second mutable cache across process restarts.
+  /**
    * @parity /modules/vescape-core/ios/telemetry/BucketRoutePreview.swift `refreshBucketRoutePreview`
    */
   suspend fun refreshBucketRoutePreview(bucketStartMs: Long, boardId: String) {
@@ -175,22 +198,41 @@ interface VescapeDao {
     updateBucketRoutePreview(bucketStartMs, boardId, BucketRoutePreview.build(track))
   }
 
-  @Query("""SELECT * FROM ride_track_points WHERE fix_at_ms >= :fromMs AND fix_at_ms < :toMs
-    AND board_id IS :boardId ORDER BY fix_at_ms, id""")
-  suspend fun getBucketRouteTrack(fromMs: Long, toMs: Long, boardId: String?): List<RideTrackPointEntity>
+  @Query(RIDE_TRACK_SELECT + """WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms < :toMs
+    AND t.board_key IS $BOARD_KEY_OF_BOARD_ID ORDER BY t.fix_at_ms, t.id""")
+  suspend fun getBucketRouteTrack(fromMs: Long, toMs: Long, boardId: String?): List<RideTrackPoint>
 
   @Query("""UPDATE telemetry_minute_buckets SET route_preview = :preview
     WHERE bucket_start_ms = :bucketStartMs AND board_id = :boardId""")
   suspend fun updateBucketRoutePreview(bucketStartMs: Long, boardId: String, preview: String)
 
   @Insert
-  suspend fun insertRideTrackPoints(points: List<RideTrackPointEntity>)
+  suspend fun insertRideTrackPointRows(points: List<RideTrackPointEntity>)
 
   /**
-   * The Ride Track over a time range, on the GPS clock. Every stored fix is returned with the
-   * accuracy it was reported with — filtering poor fixes is a read-side decision the caller makes,
-   * not one this query bakes in.
+   * @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `insertRideTrackPoint`
    */
+  @Transaction
+  suspend fun insertRideTrackPoints(points: List<RideTrackPoint>) {
+    val keys = points.mapNotNullTo(HashSet()) { it.boardId }.associateWith { resolveBoardKey(it) }
+    insertRideTrackPointRows(points.map { it.toEntity(it.boardId?.let(keys::getValue)) })
+  }
+
+  @Query("SELECT key FROM boards WHERE id = :id")
+  suspend fun getBoardKey(id: String): Long?
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `resolveBoardKey`
+   */
+  suspend fun resolveBoardKey(id: String): Long {
+    mintTombstonedBoard(id, UNKNOWN_TELEMETRY_BOARD_NAME, System.currentTimeMillis())
+    return checkNotNull(getBoardKey(id))
+  }
+
+  @Query("""INSERT OR IGNORE INTO boards (id, name, ble_id, created_at, deleted_at)
+    VALUES (:id, :name, NULL, :nowMs, :nowMs)""")
+  suspend fun mintTombstonedBoard(id: String, name: String, nowMs: Long)
+
   // @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `fetchRideTrack`
   @Query(RIDE_TRACK_RANGE_QUERY + " LIMIT :limit")
   suspend fun getRideTrackPoints(
@@ -198,36 +240,30 @@ interface VescapeDao {
     toMs: Long,
     boardId: String?,
     limit: Int,
-  ): List<RideTrackPointEntity>
+  ): List<RideTrackPoint>
 
-  // Raw keyset pages: advance using the last RAW row, even when every row is imprecise.
   // @parity /modules/vescape-core/ios/telemetry/RideExport.swift `rideExportTrackPage`
   @Query("""
-    SELECT * FROM ride_track_points
-    WHERE fix_at_ms >= :fromMs AND fix_at_ms <= :toMs
-      AND board_id IS :boardId
-      AND (fix_at_ms > :afterMs OR (fix_at_ms = :afterMs AND id > :afterId))
-    ORDER BY fix_at_ms, id LIMIT :limit
+    $RIDE_TRACK_SELECT
+    WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms <= :toMs
+      AND t.board_key IS $BOARD_KEY_OF_BOARD_ID
+      AND (t.fix_at_ms > :afterMs OR (t.fix_at_ms = :afterMs AND t.id > :afterId))
+    ORDER BY t.fix_at_ms, t.id LIMIT :limit
   """)
   suspend fun getRideExportTrackPage(fromMs: Long, toMs: Long, boardId: String?,
-    afterMs: Long, afterId: Long, limit: Int): List<RideTrackPointEntity>
+    afterMs: Long, afterId: Long, limit: Int): List<RideTrackPoint>
 
-  /** Complete input for durable summaries and bucket rebuilds, without the bridge read cap. */
   // @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `fetchRideTrackForAggregation`
   @Query(RIDE_TRACK_RANGE_QUERY)
   suspend fun getRideTrackForAggregation(
     fromMs: Long,
     toMs: Long,
     boardId: String?,
-  ): List<RideTrackPointEntity>
+  ): List<RideTrackPoint>
 
   @Query("SELECT COUNT(*) FROM ride_track_points")
   suspend fun countRideTrackPoints(): Long
 
-  /**
-   * Ride Track bounds, on the GPS clock. A rebuild covers them as well as the frame bounds: a
-   * minute can hold fixes and no frame at all, and that minute still owns a bucket (ADR 0038).
-   */
   @Query("SELECT MIN(fix_at_ms) FROM ride_track_points")
   suspend fun firstRideTrackAt(): Long?
 
@@ -242,10 +278,7 @@ interface VescapeDao {
     DELETE FROM ride_track_points
     WHERE fix_at_ms >= :fromMs
       AND fix_at_ms <= :toMs
-      AND (
-        (:boardId IS NOT NULL AND board_id = :boardId)
-        OR (:boardId IS NULL AND board_id IS NULL)
-      )
+      AND board_key IS $BOARD_KEY_OF_BOARD_ID
     """,
   )
   suspend fun deleteRideTrackPointsRange(fromMs: Long, toMs: Long, boardId: String?): Int
@@ -308,13 +341,6 @@ interface VescapeDao {
   @Query("SELECT * FROM telemetry_minute_buckets ORDER BY bucket_start_ms ASC")
   suspend fun getAllHistoryBucketsAsc(): List<TelemetryMinuteBucketEntity>
 
-  /**
-   * Ride grouping reads every bucket, including the ones a Ride Track wrote with no Telemetry
-   * Sample in them. A board dropout is exactly when those minutes exist, and they carry the Moving
-   * Window and route anchor that keep Time and the seek timeline honest across it (ADR 0038).
-   * [getHistoryBuckets] stays sample-only: its rows are graph buckets.
-   * The limit is soft: every bucket in the boundary minute is included.
-   */
   // @parity /modules/vescape-core/ios/telemetry/RideHistoryRepository.swift `fetchRideHistoryBucketBatch`
   @Query(
     """
@@ -362,51 +388,99 @@ interface VescapeDao {
     limit: Int,
   ): List<DiagnosticEventEntity>
 
-  // @parity /modules/vescape-core/ios/telemetry/RideExport.swift `forEachFrame`
-  @Query("""
-    SELECT * FROM telemetry_frames WHERE captured_at_ms < :fromMs AND board_id IS :boardId
-      AND (flags & 1) != 0
-    ORDER BY captured_at_ms DESC, id DESC LIMIT 1
-  """)
-  suspend fun getRideExportKeyframe(fromMs: Long, boardId: String?): TelemetryFrameEntity?
-
-  // @parity /modules/vescape-core/ios/telemetry/RideExport.swift `forEachFrame`
+  // @parity /modules/vescape-core/ios/telemetry/TelemetryChunkStore.swift `telemetryStream`
   @Query("""
     SELECT * FROM telemetry_frames WHERE captured_at_ms >= :fromMs AND captured_at_ms <= :toMs
-      AND board_id IS :boardId
+      AND (:allBoards OR board_id IS :boardId)
       AND (captured_at_ms > :afterMs OR (captured_at_ms = :afterMs AND id > :afterId))
     ORDER BY captured_at_ms, id LIMIT :limit
   """)
-  suspend fun getRideExportTelemetryPage(fromMs: Long, toMs: Long, boardId: String?,
+  suspend fun getBufferFramesPage(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean,
     afterMs: Long, afterId: Long, limit: Int): List<TelemetryFrameEntity>
 
-  @Query(
-    """
-    SELECT * FROM telemetry_frames
-    WHERE captured_at_ms <= :fromMs
-      AND (:boardId IS NULL OR board_id = :boardId)
-      AND (flags & :keyframeFlag) != 0
-    ORDER BY captured_at_ms DESC
-    LIMIT 1
-    """,
-  )
-  suspend fun getLatestKeyframeBefore(
-    fromMs: Long,
-    boardId: String?,
-    keyframeFlag: Int = TELEMETRY_FLAG_KEYFRAME,
-  ): TelemetryFrameEntity?
+  @Query("""
+    SELECT MAX(captured_at_ms) FROM telemetry_frames WHERE captured_at_ms < :beforeMs
+      AND (:allBoards OR board_id IS :boardId) AND (flags & 1) != 0
+  """)
+  suspend fun latestBufferKeyframeBefore(beforeMs: Long, boardId: String?, allBoards: Boolean): Long?
 
-  @Query(
-    """
-    SELECT * FROM telemetry_frames
-    WHERE captured_at_ms >= :fromMs
-      AND captured_at_ms <= :toMs
-      AND (:boardId IS NULL OR board_id = :boardId)
-    ORDER BY captured_at_ms ASC
-    LIMIT :limit
-    """,
-  )
-  suspend fun getFrames(fromMs: Long, toMs: Long, boardId: String?, limit: Int): List<TelemetryFrameEntity>
+  @Query("""
+    SELECT first_at_ms FROM telemetry_chunks WHERE minute_start_ms < :beforeMs AND first_at_ms < :beforeMs
+      AND (:allBoards OR board_key IS $BOARD_KEY_OF_BOARD_ID)
+    ORDER BY minute_start_ms DESC LIMIT 1
+  """)
+  suspend fun latestChunkStartBefore(beforeMs: Long, boardId: String?, allBoards: Boolean): Long?
+
+  @Query("""
+    SELECT c.id, b.id AS board_id, c.minute_start_ms, c.sample_count, c.first_at_ms, c.last_at_ms
+    FROM telemetry_chunks c LEFT JOIN boards b ON b.key = c.board_key
+    WHERE c.minute_start_ms > :fromMs - 60000 AND c.minute_start_ms <= :toMs
+      AND c.last_at_ms >= :fromMs AND c.first_at_ms <= :toMs
+      AND (:allBoards OR c.board_key IS $BOARD_KEY_OF_BOARD_ID)
+    ORDER BY c.minute_start_ms, c.board_key
+  """)
+  suspend fun getTelemetryChunkHeaders(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean): List<TelemetryChunkHeader>
+
+  @Query("SELECT payload FROM telemetry_chunks WHERE id = :id")
+  suspend fun getTelemetryChunkPayload(id: Long): ByteArray
+
+  @Query("SELECT id FROM telemetry_chunks WHERE board_key IS :boardKey AND minute_start_ms = :minuteStartMs")
+  suspend fun getTelemetryChunkId(boardKey: Long?, minuteStartMs: Long): Long?
+
+  @Query("""
+    SELECT MIN(first_at_ms) FROM telemetry_chunks WHERE minute_start_ms =
+      (SELECT MIN(minute_start_ms) FROM telemetry_chunks WHERE minute_start_ms > :minuteStartMs)
+  """)
+  suspend fun firstChunkStartAfterMinute(minuteStartMs: Long): Long?
+
+  @Insert
+  suspend fun insertTelemetryChunk(chunk: TelemetryChunkEntity): Long
+
+  @Query("""UPDATE telemetry_chunks SET codec_version = :codecVersion, sample_count = :sampleCount,
+    first_at_ms = :firstAtMs, last_at_ms = :lastAtMs, payload = :payload WHERE id = :id""")
+  suspend fun updateTelemetryChunk(id: Long, codecVersion: Int, sampleCount: Int, firstAtMs: Long, lastAtMs: Long, payload: ByteArray)
+
+  @Query("DELETE FROM telemetry_chunks WHERE id = :id")
+  suspend fun deleteTelemetryChunk(id: Long)
+
+  @Query("DELETE FROM telemetry_chunks")
+  suspend fun clearTelemetryChunks()
+
+  @Query("DELETE FROM telemetry_frames WHERE id IN (:ids)")
+  suspend fun deleteFramesByIds(ids: List<Long>)
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TelemetryChunkStore.swift `closedTelemetryMinutes`
+   */
+  @Query("""
+    SELECT DISTINCT board_id AS boardId, (captured_at_ms / 60000) * 60000 AS minuteStartMs FROM telemetry_frames
+    WHERE captured_at_ms < :beforeMs ORDER BY minuteStartMs
+  """)
+  suspend fun closedTelemetryMinutes(beforeMs: Long): List<TelemetryMinuteKey>
+
+  @Query("SELECT EXISTS(SELECT 1 FROM telemetry_frames WHERE captured_at_ms < :beforeMs LIMIT 1)")
+  suspend fun hasClosedTelemetryMinute(beforeMs: Long): Boolean
+
+  @Transaction
+  suspend fun getFrames(fromMs: Long, toMs: Long, boardId: String?, limit: Int): List<TelemetryFrameEntity> =
+    readTelemetryFramesImpl(fromMs, toMs, boardId, boardId == null, Long.MIN_VALUE, Long.MIN_VALUE, limit)
+
+  @Transaction
+  suspend fun getAnchoredFrames(fromMs: Long, toMs: Long, boardId: String?, limit: Int): List<TelemetryFrameEntity> {
+    val allBoards = boardId == null
+    val anchor = telemetryAnchorMs(fromMs + 1, boardId, allBoards)
+    val prefix = if (anchor == null || anchor >= fromMs) emptyList() else
+      readTelemetryFramesImpl(anchor, fromMs - 1, boardId, allBoards, Long.MIN_VALUE, Long.MIN_VALUE, Int.MAX_VALUE)
+    return prefix + readTelemetryFramesImpl(fromMs, toMs, boardId, allBoards, Long.MIN_VALUE, Long.MIN_VALUE, limit)
+  }
+
+  @Transaction
+  suspend fun sealTelemetryMinute(boardId: String?, minuteStartMs: Long): Int =
+    sealTelemetryMinuteImpl(boardId, minuteStartMs)
+
+  @Transaction
+  suspend fun drainTelemetryMinutes(keys: List<TelemetryMinuteKey>, nowMs: Long, gapMs: Long): TelemetrySealBatch? =
+    drainTelemetryMinutesImpl(keys, nowMs, gapMs)
 
   @Query(
     """
@@ -435,14 +509,28 @@ interface VescapeDao {
     boardId: String,
   ): TelemetryFrameEntity?
 
-  @Query("SELECT COUNT(*) FROM telemetry_frames")
+  @Query("SELECT (SELECT COUNT(*) FROM telemetry_frames) + (SELECT IFNULL(SUM(sample_count), 0) FROM telemetry_chunks)")
   suspend fun countFrames(): Long
 
-  @Query("SELECT MIN(captured_at_ms) FROM telemetry_frames")
+  @Query("SELECT MIN(at) FROM (SELECT MIN(captured_at_ms) AS at FROM telemetry_frames UNION ALL SELECT MIN(first_at_ms) FROM telemetry_chunks)")
   suspend fun firstFrameAt(): Long?
 
-  @Query("SELECT MAX(captured_at_ms) FROM telemetry_frames")
+  @Query("SELECT MAX(at) FROM (SELECT MAX(captured_at_ms) AS at FROM telemetry_frames UNION ALL SELECT MAX(last_at_ms) FROM telemetry_chunks)")
   suspend fun lastFrameAt(): Long?
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `lastSampleAtOrBefore`
+   */
+  @Query(
+    """
+    SELECT MAX(at) FROM (
+      SELECT MAX(captured_at_ms) AS at FROM telemetry_frames WHERE captured_at_ms <= :nowMs
+      UNION ALL SELECT MAX(MIN(last_at_ms, :nowMs)) FROM telemetry_chunks WHERE first_at_ms <= :nowMs
+      UNION ALL SELECT MAX(fix_at_ms) FROM ride_track_points WHERE fix_at_ms <= :nowMs
+    )
+    """
+  )
+  suspend fun lastSampleAtOrBefore(nowMs: Long): Long?
 
   @Query("DELETE FROM telemetry_frames WHERE captured_at_ms < :beforeMs")
   suspend fun deleteFramesBefore(beforeMs: Long): Int
@@ -456,9 +544,15 @@ interface VescapeDao {
   @Query("DELETE FROM diagnostic_events WHERE occurred_at_ms < :beforeMs")
   suspend fun deleteDiagnosticEventsBefore(beforeMs: Long): Int
 
+  @Query(
+    "DELETE FROM diagnostic_events WHERE id IN " +
+      "(SELECT id FROM diagnostic_events WHERE occurred_at_ms < :beforeMs LIMIT :limit)",
+  )
+  suspend fun deleteDiagnosticEventsBatchBefore(beforeMs: Long, limit: Int): Int
+
   @Transaction
   suspend fun deleteBefore(beforeMs: Long): Int {
-    val frames = deleteFramesBefore(beforeMs)
+    val frames = deleteFramesBefore(beforeMs) + trimTelemetryChunks(Long.MIN_VALUE, beforeMs - 1, null, true)
     deleteMarkersBefore(beforeMs)
     deleteBucketsBefore(beforeMs)
     deleteDiagnosticEventsBefore(beforeMs)
@@ -503,10 +597,9 @@ interface VescapeDao {
   )
   suspend fun deleteBucketsRange(fromMs: Long, toMs: Long, bucketBoardId: String): Int
 
-  /** Every telemetry table keys on [boardId] (ADR 0028). Null means "every Board". */
   @Transaction
   suspend fun deleteRange(fromMs: Long, toMs: Long, boardId: String?): Int {
-    val frames = deleteFramesRange(fromMs, toMs, boardId)
+    val frames = deleteFramesRange(fromMs, toMs, boardId) + trimTelemetryChunks(fromMs, toMs, boardId, false)
     deleteMarkersRange(fromMs, toMs, boardId)
     deleteBucketsRange(fromMs, toMs, boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
     deleteExclusionsRangeForBoard(fromMs, toMs, boardId)
@@ -531,7 +624,7 @@ interface VescapeDao {
 
   @Transaction
   suspend fun deleteRangeAllDevices(fromMs: Long, toMs: Long): Int {
-    val frames = deleteFramesRangeAllDevices(fromMs, toMs)
+    val frames = deleteFramesRangeAllDevices(fromMs, toMs) + trimTelemetryChunks(fromMs, toMs, null, true)
     deleteMarkersRangeAllDevices(fromMs, toMs)
     deleteBucketsRangeAllDevices(fromMs, toMs)
     deleteExclusionsRange(fromMs, toMs)
@@ -546,7 +639,6 @@ interface VescapeDao {
       else deleteRange(range.startMs, range.endMs, boardId)
     }
 
-  /** Several Boards' ranges in one transaction, e.g. a bulk ride delete. */
   @Transaction
   suspend fun deleteBoardRanges(rangesByBoard: Map<String?, List<TelemetryTimeRange>>): Int =
     rangesByBoard.entries.sumOf { (boardId, ranges) -> deleteRanges(ranges, boardId, allBoards = false) }
@@ -566,12 +658,14 @@ interface VescapeDao {
   @Transaction
   suspend fun clearAll() {
     clearFrames()
+    clearTelemetryChunks()
     clearMarkers()
     clearBuckets()
     clearDiagnosticEvents()
     clearExclusions()
     clearRideTrackPoints()
     clearWeatherObservations()
+    forgetTelemetryStorage()
   }
 
   @Transaction
@@ -581,7 +675,6 @@ interface VescapeDao {
     subtractProtectedTelemetryRanges(requested, protectedRanges).forEach { range ->
       deleteRangeAllDevices(range.startMs, range.endMs)
     }
-    // A Favorite keeps the rows its weather reads: every row inside it, and an applicable start row.
     val weatherProtected = protectedRanges.map {
       TelemetryTimeRange(weatherProtectionStart(it.startMs), it.endMs)
     }
@@ -589,9 +682,14 @@ interface VescapeDao {
       deleteWeatherObservations(range.startMs, range.endMs)
     }
     clearDiagnosticEvents()
+    forgetTelemetryStorage()
   }
 
-  // Weather Observations (`weather_observations`)
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/TelemetryChunkStore.swift `forgetTelemetryStorage`
+   */
+  @Query("DELETE FROM app_settings WHERE key IN ('maintenanceJob.telemetryStorage', 'maintenanceJob.telemetryBacklogDrain')")
+  suspend fun forgetTelemetryStorage()
 
   @Query("DELETE FROM weather_observations")
   suspend fun clearWeatherObservations()
@@ -607,8 +705,6 @@ interface VescapeDao {
   suspend fun insertWeatherObservation(row: WeatherObservationEntity): Long
 
   /**
-   * The last row at or before [startMs] plus every row up to [endMs]: what a ride, a Favorite or a
-   * whole History page spans.
    * @parity /modules/vescape-core/ios/telemetry/WeatherObservations.swift `weatherObservationsSpanning`
    */
   @Query(
@@ -624,8 +720,6 @@ interface VescapeDao {
   suspend fun getWeatherObservationsSpanning(startMs: Long, endMs: Long): List<WeatherObservationEntity>
 
   /**
-   * Store [observation] when it earns a row after the newest one at or before it. The read and
-   * the insert share one transaction so two writers cannot both decide on a stale previous row.
    * @parity /modules/vescape-core/ios/telemetry/WeatherObservations.swift `storeWeatherObservation`
    */
   @Transaction
@@ -635,12 +729,10 @@ interface VescapeDao {
     return insertWeatherObservation(WeatherObservationEntity.of(observation)) != -1L
   }
 
-  /** One Ride weather scan page, read in a single transaction. */
   @Transaction
   suspend fun weatherBackfillPage(cursor: WeatherBackfillCursor, nowMs: Long, gapMs: Long): WeatherBackfillPage =
     weatherBackfillPageImpl(cursor, nowMs, gapMs)
 
-  /** One Ride weather window, rechecked and written in a single transaction. */
   @Transaction
   suspend fun storeWeatherBackfill(segments: List<WeatherBackfillSegment>, samples: List<WeatherObservation>): List<Boolean> =
     storeWeatherBackfillImpl(segments, samples)
@@ -655,13 +747,12 @@ interface VescapeDao {
 
   // @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `firstPreciseRideTrackFix`
   @Query("""
-    SELECT * FROM ride_track_points
-    WHERE fix_at_ms >= :fromMs AND fix_at_ms <= :toMs AND accuracy_cm IS NOT NULL AND accuracy_cm <= :maxAccuracyCm
-    ORDER BY fix_at_ms, id LIMIT 1
+    $RIDE_TRACK_SELECT
+    WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms <= :toMs AND t.accuracy_cm IS NOT NULL AND t.accuracy_cm <= :maxAccuracyCm
+    ORDER BY t.fix_at_ms, t.id LIMIT 1
   """)
-  suspend fun getFirstPreciseRideTrackFix(fromMs: Long, toMs: Long, maxAccuracyCm: Int): RideTrackPointEntity?
+  suspend fun getFirstPreciseRideTrackFix(fromMs: Long, toMs: Long, maxAccuracyCm: Int): RideTrackPoint?
 
-  /** One Ride summaries Maintenance Job chunk, read and replaced in a single transaction. */
   @Transaction
   suspend fun rebuildRideSummariesChunk(
     fromMs: Long,
@@ -678,50 +769,57 @@ interface VescapeDao {
   suspend fun deleteExclusionRange(id: Long)
 
   @Query("SELECT MIN(captured_at_ms) FROM telemetry_frames WHERE captured_at_ms >= :fromMs")
-  suspend fun firstFrameAtOrAfter(fromMs: Long): Long?
+  suspend fun firstBufferFrameAtOrAfter(fromMs: Long): Long?
+
+  suspend fun firstFrameAtOrAfter(fromMs: Long): Long? = firstTelemetrySampleAtOrAfter(fromMs)
 
   @Query("SELECT MIN(fix_at_ms) FROM ride_track_points WHERE fix_at_ms >= :fromMs")
   suspend fun firstRideTrackAtOrAfter(fromMs: Long): Long?
 
   @Query("SELECT EXISTS(SELECT 1 FROM telemetry_frames WHERE captured_at_ms = :atMs AND board_id IS :boardId)")
-  suspend fun frameExists(atMs: Long, boardId: String?): Boolean
+  suspend fun bufferFrameExists(atMs: Long, boardId: String?): Boolean
+
+  suspend fun frameExists(atMs: Long, boardId: String?): Boolean = telemetrySampleExists(atMs, boardId)
 
   @Query("SELECT EXISTS(SELECT 1 FROM ride_track_points WHERE id = :id)")
   suspend fun rideTrackPointExists(id: Long): Boolean
 
-  /** Live Boards only — a tombstoned Board is gone from every Rider-facing list (ADR 0027). */
   @Query("SELECT * FROM boards WHERE deleted_at IS NULL ORDER BY created_at ASC")
   suspend fun getBoards(): List<BoardEntity>
 
-  /**
-   * Resolves tombstones too, deliberately: Ride History still has to name a deleted Board. Callers
-   * that act on a Board rather than describe one check [BoardEntity.deletedAt] and refuse.
-   */
   @Query("SELECT * FROM boards WHERE id = :id LIMIT 1")
   suspend fun getBoard(id: String): BoardEntity?
 
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun insertBoardRow(board: BoardEntity)
+  @Insert
+  suspend fun insertNewBoardRow(board: BoardEntity)
+
+  @Query("""UPDATE boards SET name = :name, ble_id = :bleId, created_at = :createdAt, deleted_at = :deletedAt
+    WHERE id = :id""")
+  suspend fun updateBoardRow(id: String, name: String, bleId: String?, createdAt: Long, deletedAt: Long?): Int
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/BoardSettingsPersistence.swift `saveBoardRow`
+   */
+  @Transaction
+  suspend fun saveBoardRow(board: BoardEntity) {
+    if (updateBoardRow(board.id, board.name, board.bleId, board.createdAt, board.deletedAt) == 0) {
+      insertNewBoardRow(board.copy(key = 0))
+    }
+  }
 
   @Query("SELECT deleted_at FROM boards WHERE id = :id")
   suspend fun getBoardDeletedAt(id: String): Long?
 
-  /**
-   * An existing tombstone survives the write, so an ordinary upsert can never resurrect a deleted
-   * Board — deletion is terminal (ADR 0027). Only [deleteBoardWithSettings] stamps a new one.
-   */
   @Transaction
   suspend fun upsertBoard(board: BoardEntity) {
-    insertBoardRow(board.copy(deletedAt = board.deletedAt ?: getBoardDeletedAt(board.id)))
+    saveBoardRow(board.copy(deletedAt = board.deletedAt ?: getBoardDeletedAt(board.id)))
   }
 
-  /**
-   * Every Board including tombstones, for Ride History name resolution. Names are looked up on read
-   * rather than denormalized onto telemetry rows (ADR 0028), so a rename retroactively relabels the
-   * history and a deleted Board is still nameable.
-   */
   @Query("SELECT id, name FROM boards")
   suspend fun getBoardNames(): List<BoardNameRow>
+
+  @Query("SELECT * FROM board_settings WHERE board_id = :boardId AND key = :key LIMIT 1")
+  suspend fun getBoardSetting(boardId: String, key: String): BoardSettingEntity?
 
   @Query("SELECT * FROM board_settings WHERE board_id = :boardId")
   suspend fun getBoardSettings(boardId: String): List<BoardSettingEntity>
@@ -736,8 +834,6 @@ interface VescapeDao {
   suspend fun deleteBoardSetting(boardId: String, key: String)
 
   /**
-   * The Board, its settings, and any [alerts] rows (a new Board's preset rows and rider rules) in
-   * one transaction, so no reader sees the Board without its alert setup.
    * @parity /modules/vescape-core/ios/telemetry/BoardSettingsPersistence.swift `upsertBoard`
    */
   @Transaction
@@ -764,22 +860,15 @@ interface VescapeDao {
   @Query("DELETE FROM board_settings WHERE board_id = :boardId")
   suspend fun deleteBoardSettings(boardId: String)
 
-  /**
-   * The Rider-facing delete: configuration goes, the Board row stays as a tombstone (ADR 0027).
-   * Telemetry and Tune Profiles are untouched — both outlive the Board.
-   *
-   * An unknown or already-tombstoned id is a no-op.
-   */
   @Transaction
   suspend fun deleteBoardWithSettings(id: String, deletedAt: Long) {
     val board = getBoard(id)?.takeIf { it.deletedAt == null } ?: return
     deleteBoardSettings(id)
     deleteBoardWarnings(id)
-    // Alert Rules are Board-owned (#254) — drop them with the Board so no orphan rows survive.
     deleteAlertRules(id)
     deleteBoardConfigValues(id)
     deleteBoardConfigChangeNotice(id)
-    insertBoardRow(board.copy(deletedAt = deletedAt))
+    saveBoardRow(board.copy(deletedAt = deletedAt))
   }
 
   @Query("SELECT * FROM alerts WHERE board_id = :boardId ORDER BY created_at ASC")
@@ -824,7 +913,6 @@ interface VescapeDao {
     }
   }
 
-  // Tune Profile / Tune History DAO. Transactional bodies below are mirrored in Swift.
   // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift
   @Query("SELECT * FROM tune_profiles WHERE board_id = :boardId ORDER BY created_at ASC")
   suspend fun getStoredTuneProfilesByBoard(boardId: String): List<TuneProfileEntity>
@@ -840,9 +928,6 @@ interface VescapeDao {
   @Query("DELETE FROM tune_profiles WHERE id = :id")
   suspend fun deleteTuneProfile(id: String)
 
-  @Query("DELETE FROM tune_history_entries WHERE profile_id = :profileId")
-  suspend fun deleteTuneHistoryForProfile(profileId: String)
-
   @Query("UPDATE tune_profiles SET name = :name, icon = :icon, color = :color, updated_at = :updatedAt WHERE id = :profileId")
   suspend fun updateProfileMetadata(
     profileId: String,
@@ -851,9 +936,6 @@ interface VescapeDao {
     color: String,
     updatedAt: Long,
   ): Int
-
-  @Query("SELECT * FROM tune_history_entries WHERE id = :id LIMIT 1")
-  suspend fun getTuneHistoryEntry(id: Long): TuneHistoryEntryEntity?
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertTuneProfile(profile: TuneProfileEntity)
@@ -864,35 +946,18 @@ interface VescapeDao {
   suspend fun countTuneProfilesForBoard(boardId: String, refloatBaseVersion: String): Int =
     getTuneProfilesByBoard(boardId, refloatBaseVersion).size
 
-  @Insert
-  suspend fun insertTuneHistoryEntry(entry: TuneHistoryEntryEntity): Long
-
   @Transaction
-  suspend fun createTuneProfile(profile: TuneProfileEntity, historyEntry: TuneHistoryEntryEntity): TuneProfileEntity {
+  suspend fun createTuneProfile(profile: TuneProfileEntity): TuneProfileEntity {
     upsertTuneProfile(profile)
-    insertTuneHistoryEntry(historyEntry)
     return getTuneProfile(profile.id) ?: throw IllegalStateException("Tune Profile disappeared during save: ${profile.id}")
   }
-
-  // `id` breaks ties: a save and a rollback can land in the same millisecond, and without a
-  // monotonic tiebreaker `created_at DESC` alone returns them in insertion order — oldest first —
-  // which is the opposite of what Tune History shows.
-  @Query("SELECT * FROM tune_history_entries WHERE profile_id = :profileId ORDER BY created_at DESC, id DESC")
-  suspend fun getTuneHistoryEntries(profileId: String): List<TuneHistoryEntryEntity>
 
   @Query("UPDATE tune_profiles SET fields_json = :fieldsJson, updated_at = :updatedAt WHERE id = :profileId")
   suspend fun updateProfileFields(profileId: String, fieldsJson: String, updatedAt: Long): Int
 
   @Transaction
   suspend fun saveTuneProfile(profileId: String, fieldsJson: String, updatedAt: Long): TuneProfileEntity {
-    val current = getTuneProfile(profileId) ?: throw IllegalArgumentException("Tune Profile not found: $profileId")
-    insertTuneHistoryEntry(
-      TuneHistoryEntryEntity(
-        profileId = current.id,
-        fieldsJson = current.fieldsJson,
-        createdAt = updatedAt,
-      ),
-    )
+    getTuneProfile(profileId) ?: throw IllegalArgumentException("Tune Profile not found: $profileId")
     updateProfileFields(profileId, fieldsJson, updatedAt)
     return getTuneProfile(profileId) ?: throw IllegalStateException("Tune Profile disappeared during save: $profileId")
   }
@@ -903,40 +968,17 @@ interface VescapeDao {
     if (countTuneProfilesForBoard(profile.boardId, profile.refloatBaseVersion) <= 1) {
       throw IllegalStateException("Cannot delete the last profile for a board")
     }
-    deleteTuneHistoryForProfile(profileId)
     deleteTuneProfile(profileId)
   }
 
   @Transaction
-  suspend fun rollbackTuneProfile(profileId: String, historyEntryId: Long): TuneProfileEntity {
-    val profile = getTuneProfile(profileId) ?: throw IllegalArgumentException("Tune Profile not found: $profileId")
-    val entry = getTuneHistoryEntry(historyEntryId) ?: throw IllegalArgumentException("History entry not found: $historyEntryId")
-    if (entry.profileId != profileId) throw IllegalArgumentException("History entry does not belong to this profile")
-    val now = System.currentTimeMillis()
-    insertTuneHistoryEntry(
-      TuneHistoryEntryEntity(
-        profileId = profile.id,
-        fieldsJson = profile.fieldsJson,
-        createdAt = now,
-      ),
-    )
-    updateProfileFields(profileId, entry.fieldsJson, now)
-    return getTuneProfile(profileId) ?: throw IllegalStateException("Tune Profile disappeared during rollback: $profileId")
-  }
-
-  @Transaction
-  suspend fun insertTuneProfileIfBoardHasNone(
-    profile: TuneProfileEntity,
-    historyEntry: TuneHistoryEntryEntity,
-  ): TuneProfileEntity? {
+  suspend fun insertTuneProfileIfBoardHasNone(profile: TuneProfileEntity): TuneProfileEntity? {
     if (countTuneProfilesForBoard(profile.boardId, profile.refloatBaseVersion) > 0) return null
     val inserted = insertTuneProfile(profile)
     if (inserted == -1L) return null
-    insertTuneHistoryEntry(historyEntry)
     return profile
   }
 
-  // Board Warnings — see BoardWarningRegistry for lifecycle rules.
   // @parity /modules/vescape-core/ios/warnings/BoardWarningStore.swift
 
   @Query("SELECT * FROM board_warnings WHERE board_id = :boardId AND kind = :kind LIMIT 1")
@@ -957,8 +999,6 @@ interface VescapeDao {
   @Query("DELETE FROM board_warnings WHERE board_id = :boardId")
   suspend fun deleteBoardWarnings(boardId: String): Int
 
-  // Enrolled Accessories. Deliberately unrelated to `boards`: an Accessory Binding targets whichever
-  // Board is connected, so deleting a Board must not forget the rider's hardware.
   // @parity /modules/vescape-core/ios/telemetry/AccessoryPersistence.swift
 
   @Query("SELECT * FROM accessories ORDER BY enrolled_at ASC")
@@ -967,25 +1007,12 @@ interface VescapeDao {
   @Query("SELECT * FROM accessories WHERE accessory_id = :accessoryId LIMIT 1")
   suspend fun getAccessory(accessoryId: String): SavedAccessoryEntity?
 
-  /**
-   * Enroll or re-validate. `REPLACE` on the manifest identity is the whole duplicate defence: the
-   * same hardware under a new name, a new firmware version or a new BLE handle updates its row
-   * instead of adding one.
-   */
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun upsertAccessory(accessory: SavedAccessoryEntity)
 
   @Query("DELETE FROM accessories WHERE accessory_id = :accessoryId")
   suspend fun deleteAccessory(accessoryId: String): Int
 
-  /**
-   * Forgetting, with everything the rider calibrated against this Accessory.
-   *
-   * One transaction, and the calibration goes first. Deleting the identity alone would leave rows
-   * nothing can reach and nothing can clean up — and re-adding the same hardware later would find
-   * them and drive the board to numbers the rider set for a mounting position they have since
-   * changed. "Forget" means forget.
-   */
   @Transaction
   suspend fun forgetAccessory(accessoryId: String): Int {
     deleteGroundClearances(accessoryId)
@@ -994,18 +1021,9 @@ interface VescapeDao {
     return deleteAccessory(accessoryId)
   }
 
-  /**
-   * Adopts what the last handshake declared as the new baseline for saved settings.
-   *
-   * Separate from [revalidateAccessory] on purpose: that one deliberately preserves the baseline so
-   * the "declared limits changed" warning survives a restart. This is the other half — the rider
-   * saved a calibration that fits the *current* manifest, which is the moment the new limits stop
-   * being a change to warn about and start being the limits.
-   */
   @Query("UPDATE accessories SET capabilities_json = :capabilitiesJson WHERE accessory_id = :accessoryId")
   suspend fun adoptAccessoryCapabilities(accessoryId: String, capabilitiesJson: String): Int
 
-  // Ground-clearance calibration, keyed on the Accessory *and* the capability.
   @Query("SELECT * FROM accessory_brake_light ORDER BY accessory_id, capability_id")
   suspend fun getBrakeLights(): List<AccessoryBrakeLightEntity>
 
@@ -1057,13 +1075,6 @@ interface VescapeDao {
   @Query("DELETE FROM accessory_ground_clearance WHERE accessory_id = :accessoryId")
   suspend fun deleteGroundClearances(accessoryId: String): Int
 
-  /**
-   * Records what the last handshake observed, for a row that still exists.
-   *
-   * Update-only on purpose: a handshake landing just after the rider forgot the Accessory must not
-   * resurrect it. `capabilities_json` and `enrolled_at` are left alone — the first is the baseline
-   * saved settings were validated against, the second is when the rider added it.
-   */
   @Query(
     """
     UPDATE accessories
@@ -1084,8 +1095,6 @@ interface VescapeDao {
     connectedAt: Long?,
   ): Int
 
-  // VESC Fault Occurrences — see VescFaultCoordinator for lifecycle rules. Deliberately absent from
-  // `deleteBoardWithSettings`: fault evidence outlives the Board record.
   // @parity /modules/vescape-core/ios/faults/VescFaultStore.swift
 
   @Query("SELECT * FROM vesc_fault_occurrences WHERE board_id = :boardId ORDER BY occurred_at DESC, rowid DESC")
@@ -1097,7 +1106,6 @@ interface VescapeDao {
   @Query("SELECT * FROM vesc_fault_occurrences WHERE id = :id LIMIT 1")
   suspend fun getVescFault(id: String): VescFaultOccurrenceEntity?
 
-  /** Newest still-open occurrence for a Board — rehydrates coordinator state after restart. */
   @Query(
     "SELECT * FROM vesc_fault_occurrences WHERE board_id = :boardId AND cleared_at IS NULL " +
       "ORDER BY occurred_at DESC, rowid DESC LIMIT 1",
@@ -1116,11 +1124,6 @@ interface VescapeDao {
     clearedAt: Long?,
   )
 
-  /**
-   * Insert-or-advance. Deliberately not a `REPLACE` upsert: that rewrites `dismissed` from the
-   * caller's in-memory snapshot, so a stale heartbeat could un-dismiss what the rider just
-   * acknowledged. Dismissal has its own statement.
-   */
   @Transaction
   suspend fun upsertVescFault(fault: VescFaultOccurrenceEntity) {
     if (insertVescFault(fault) == -1L) {
@@ -1131,8 +1134,6 @@ interface VescapeDao {
   @Query("UPDATE vesc_fault_occurrences SET dismissed = :dismissed WHERE id = :id")
   suspend fun setVescFaultDismissed(id: String, dismissed: Boolean): Int
 
-  // VESC Fault Captures — one self-contained window of decoded Board samples per occurrence. Append
-  // only, no GPS, and outside every Ride History retention/pruning path.
   // @parity /modules/vescape-core/ios/faults/VescFaultCaptureStore.swift
 
   @Upsert
@@ -1168,6 +1169,89 @@ interface VescapeDao {
   @Query("DELETE FROM board_config_values WHERE board_id = :boardId")
   suspend fun deleteBoardConfigValues(boardId: String)
 
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertBoardConfigSchemaIfAbsent(schema: BoardConfigSchemaEntity)
+
+  @Query("SELECT * FROM board_config_schemas WHERE schema_hash = :schemaHash LIMIT 1")
+  suspend fun getBoardConfigSchema(schemaHash: String): BoardConfigSchemaEntity?
+
+  @Query("SELECT COUNT(*) FROM board_config_schemas")
+  suspend fun countBoardConfigSchemas(): Int
+
+  @Insert
+  suspend fun insertBoardConfigRevision(revision: BoardConfigRevisionEntity): Long
+
+  @Query(
+    """
+    SELECT id, board_id, refloat_version, schema_hash, package_signature, source, changes_json, tune_profile_id, created_at
+    FROM board_config_revisions
+    WHERE board_id = :boardId
+    ORDER BY created_at DESC, id DESC
+    LIMIT :limit
+    """,
+  )
+  suspend fun getBoardConfigRevisionSummaries(boardId: String, limit: Int): List<BoardConfigRevisionSummaryRow>
+
+  @Query("SELECT * FROM board_config_revisions WHERE board_id = :boardId ORDER BY created_at DESC, id DESC LIMIT :limit")
+  suspend fun getBoardConfigRevisions(boardId: String, limit: Int): List<BoardConfigRevisionEntity>
+
+  @Query("SELECT * FROM board_config_revisions WHERE board_id = :boardId ORDER BY created_at DESC, id DESC LIMIT 1")
+  suspend fun getLatestBoardConfigRevision(boardId: String): BoardConfigRevisionEntity?
+
+  @Query("SELECT * FROM board_config_revisions WHERE id = :id LIMIT 1")
+  suspend fun getBoardConfigRevision(id: Long): BoardConfigRevisionEntity?
+
+  @Query("SELECT COUNT(*) FROM board_config_revisions WHERE board_id = :boardId")
+  suspend fun countBoardConfigRevisions(boardId: String): Int
+
+  @Query(
+    """
+    DELETE FROM board_config_revisions
+    WHERE id IN (
+      SELECT id FROM (
+        SELECT id, ROW_NUMBER() OVER (PARTITION BY board_id ORDER BY created_at DESC, id DESC) AS rn
+        FROM board_config_revisions
+      )
+      WHERE rn > :retainPerBoard
+    )
+    """,
+  )
+  suspend fun pruneExcessBoardConfigRevisions(retainPerBoard: Int): Int
+
+  @Query(
+    """
+    DELETE FROM board_config_schemas
+    WHERE NOT EXISTS (
+      SELECT 1 FROM board_config_revisions r WHERE r.schema_hash = board_config_schemas.schema_hash
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM board_config_values v WHERE v.schema_hash = board_config_schemas.schema_hash
+    )
+    """,
+  )
+  suspend fun deleteUnreferencedBoardConfigSchemas(): Int
+
+  @Transaction
+  suspend fun upsertBoardConfigValuesWithSchema(
+    values: BoardConfigValuesEntity,
+    schema: BoardConfigSchemaEntity?,
+  ) {
+    if (schema != null) insertBoardConfigSchemaIfAbsent(schema)
+    upsertBoardConfigValues(values)
+  }
+
+  @Transaction
+  suspend fun saveBoardConfigWrite(
+    values: BoardConfigValuesEntity,
+    schema: BoardConfigSchemaEntity?,
+    buildRevision: suspend (BoardConfigRevisionEntity?) -> BoardConfigRevisionEntity?,
+  ) {
+    if (schema != null) insertBoardConfigSchemaIfAbsent(schema)
+    upsertBoardConfigValues(values)
+    val latest = getLatestBoardConfigRevision(values.boardId)
+    buildRevision(latest)?.let { insertBoardConfigRevision(it) }
+  }
+
   @Query("SELECT * FROM motor_config_values WHERE board_id = :boardId ORDER BY captured_at DESC LIMIT 1")
   suspend fun getLatestMotorConfigValues(boardId: String): MotorConfigValuesEntity?
 
@@ -1177,17 +1261,13 @@ interface VescapeDao {
   @Query("DELETE FROM motor_config_values WHERE board_id = :boardId")
   suspend fun deleteMotorConfigValues(boardId: String)
 
-  /**
-   * Same baseline-then-notice transaction as [replaceBaselineAndNotice], for motor config. Both
-   * configs write into one notice row per Board: a rider does not care which subsystem a setting
-   * lives in, only that their board changed while Vescape was away.
-   */
   @Transaction
   suspend fun replaceMotorBaselineAndNotice(
     values: MotorConfigValuesEntity,
-    buildNotice: (MotorConfigValuesEntity?, BoardConfigChangeNoticeEntity?) -> BoardConfigChangeNoticeEntity?,
+    buildNotice: (MotorConfigValuesEntity?, BoardConfigChangeNoticeEntity?, String?) -> BoardConfigChangeNoticeEntity?,
   ): BoardConfigChangeNoticeEntity? {
-    val notice = buildNotice(getLatestMotorConfigValues(values.boardId), getBoardConfigChangeNotice(values.boardId))
+    val ignoredJson = getBoardSetting(values.boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)?.valueJson
+    val notice = buildNotice(getLatestMotorConfigValues(values.boardId), getBoardConfigChangeNotice(values.boardId), ignoredJson)
     if (notice != null) upsertBoardConfigChangeNotice(notice)
     upsertMotorConfigValues(values)
     return notice
@@ -1202,7 +1282,21 @@ interface VescapeDao {
   @Query("DELETE FROM board_config_change_notices WHERE board_id = :boardId")
   suspend fun deleteBoardConfigChangeNotice(boardId: String)
 
-  /** Clears every cached config scope and its notice as one durable operation. */
+  @Transaction
+  suspend fun setIgnoredConfigChangeField(
+    boardId: String,
+    now: Long,
+    transform: (String?) -> String?,
+  ) {
+    val currentJson = getBoardSetting(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)?.valueJson
+    val nextJson = transform(currentJson)
+    if (nextJson == null) {
+      deleteBoardSetting(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)
+    } else {
+      upsertBoardSetting(BoardSettingEntity(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY, nextJson, now))
+    }
+  }
+
   @Transaction
   suspend fun clearBoardConfigState(boardId: String) {
     deleteBoardConfigValues(boardId)
@@ -1211,21 +1305,30 @@ interface VescapeDao {
   }
 
   @Transaction
-  suspend fun replaceBaselineAndNotice(values: BoardConfigValuesEntity, buildNotice: (BoardConfigValuesEntity?, BoardConfigChangeNoticeEntity?) -> BoardConfigChangeNoticeEntity?): BoardConfigChangeNoticeEntity? {
-    val notice = buildNotice(getBoardConfigValues(values.boardId, values.refloatBaseVersion), getBoardConfigChangeNotice(values.boardId))
+  suspend fun replaceBaselineAndNotice(
+    values: BoardConfigValuesEntity,
+    schema: BoardConfigSchemaEntity? = null,
+    buildNotice: (BoardConfigValuesEntity?, BoardConfigChangeNoticeEntity?, String?) -> BoardConfigChangeNoticeEntity?,
+    buildRevision: suspend (BoardConfigRevisionEntity?) -> BoardConfigRevisionEntity? = { null },
+    buildDefaultTuneProfile: () -> TuneProfileEntity? = { null },
+    completeTuneProfileFields: ((TuneProfileEntity) -> String?)? = null,
+  ): BoardConfigChangeNoticeEntity? {
+    if (schema != null) insertBoardConfigSchemaIfAbsent(schema)
+    val ignoredJson = getBoardSetting(values.boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)?.valueJson
+    val notice = buildNotice(getBoardConfigValues(values.boardId, values.refloatBaseVersion), getBoardConfigChangeNotice(values.boardId), ignoredJson)
     if (notice != null) upsertBoardConfigChangeNotice(notice)
     upsertBoardConfigValues(values)
+    val latest = getLatestBoardConfigRevision(values.boardId)
+    buildRevision(latest)?.let { insertBoardConfigRevision(it) }
+    buildDefaultTuneProfile()?.let { insertTuneProfileIfBoardHasNone(it) }
+    if (completeTuneProfileFields != null) {
+      for (profile in getTuneProfilesByBoard(values.boardId, values.refloatBaseVersion)) {
+        completeTuneProfileFields(profile)?.let { updateProfileFields(profile.id, it, profile.updatedAt) }
+      }
+    }
     return notice
   }
 
-  /**
-   * Patch a few fields of the stored baseline in one transaction, leaving every other field and the
-   * row's `capturedAt` alone.
-   *
-   * A runtime command that mutates config on the board has to teach the baseline about it, but it
-   * holds a snapshot taken when the session read ran — writing that whole snapshot back would undo a
-   * fresh read that landed in between and resurrect its stale values as the comparison base.
-   */
   @Transaction
   suspend fun patchBoardConfigValues(
     boardId: String,
@@ -1236,8 +1339,6 @@ interface VescapeDao {
     upsertBoardConfigValues(patch(row))
   }
 
-  // Favorites — durable pins over Ride History (ADR 0029). Deleting a row only unpins; telemetry
-  // inside the range is never touched here.
   // @parity /modules/vescape-core/ios/telemetry/FavoriteStore.swift
 
   @Query("SELECT * FROM favorites ORDER BY start_ms DESC")
@@ -1249,14 +1350,12 @@ interface VescapeDao {
   @Query("SELECT * FROM favorites WHERE id = :id")
   suspend fun getFavorite(id: String): FavoriteEntity?
 
-  /** Re-trim/rename one row in place so its identity and Favorite Media remain stable. */
   @Update
   suspend fun updateFavorite(favorite: FavoriteEntity): Int
 
   @Query("DELETE FROM favorites WHERE id = :id")
   suspend fun deleteFavoriteRow(id: String): Int
 
-  // Favorite Media — native manifest metadata truth (ADR 0030).
   // @parity /modules/vescape-core/ios/telemetry/FavoriteMediaStore.swift
 
   @Query("SELECT * FROM favorite_media WHERE favorite_id = :favoriteId ORDER BY created_at, id")
@@ -1274,7 +1373,6 @@ interface VescapeDao {
   @Query("DELETE FROM favorite_media WHERE favorite_id NOT IN (SELECT id FROM favorites)")
   suspend fun deleteOrphanFavoriteMedia(): Int
 
-  /** Parent-covered raw cascade: media rows and Favorite disappear in one SQLite transaction. */
   @Transaction
   suspend fun deleteFavorite(id: String): Int {
     deleteFavoriteMediaForFavorite(id)

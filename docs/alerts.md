@@ -26,19 +26,20 @@ Every effects pack fills four required sound slots, `severity.positive|info|warn
 and `tts(…)` stay info/warning/critical. App cues with an optional slot of their own fall back to a
 required slot when the pack leaves theirs out:
 
-| App cue           | Slot                    | Missing ⇒ |
-| ----------------- | ----------------------- | --------- |
-| Connect           | `cue.on`                | positive  |
-| Disconnect        | `cue.off`               | warning   |
-| Ride end          | `cue.ride.end`          | info      |
-| New Group Ride    | `cue.groupRide.created` | positive  |
-| Joined Group Ride | `cue.groupRide.joined`  | positive  |
+| App cue            | Slot                    | Missing ⇒ |
+| ------------------ | ----------------------- | --------- |
+| Connect            | `cue.on`                | positive  |
+| Disconnect         | `cue.off`               | warning   |
+| Ride end           | `cue.ride.end`          | info      |
+| New Public Ride    | `cue.groupRide.created` | positive  |
+| Joined Public Ride | `cue.groupRide.joined`  | positive  |
 
-The other app cues have no slot and always play a fixed severity sound: Error ⇒ critical, Rider
-joined ⇒ info, Rider left ⇒ warning, Group Ride lost ⇒ warning, Group Ride restored ⇒ positive.
-Their voice lines are unchanged and still speak at Voice level Full. Ride end plays when the ride
-dropout grace expires after a lost link, the point at which a Board Session ride is treated as
-ended.
+The other app cues have no slot and always play a fixed severity sound: Ready ⇒ positive, Error ⇒
+critical, Rider joined ⇒ info, Rider left ⇒ warning, Public Ride lost ⇒ warning, Public Ride
+restored ⇒ positive. Their voice lines are unchanged and still speak at Voice detail Full. The app
+never plays Ride end: the ride dropout grace expiring is not a reliable ride end (a failed connect
+or a parked board losing its link expires it too), so its sound and voice lines stay in the packs
+unused.
 
 ### My sounds and overrides
 
@@ -85,21 +86,53 @@ Speech comes from a second app-wide choice next to Sound effects:
   per message key plus value clips. Unset (`matching`) plays the voice the effects pack's `pack.json`
   names (HEV → Radio; Arc, Pulse → Nova); Settings shows that voice as selected, with no
   separate Matching option. Picking an effects pack resets Voice to `matching`, so it always
-  switches to that pack's voice. Picking a voice level previews it.
-- **Voice level** (`voiceLevel`: `off`, `minimal`, `standard`, `full`; default `standard`) sets what
-  speaks and how much. Off plays effects only for presets. Minimal and Standard speak preset alerts:
-  Minimal the shortest wording ("Motor… 95 degrees"), Standard with severity ("Motor overheating…
-  95 degrees"). Full speaks Standard's lines with more variety and an occasional ending, and also
-  speaks app cues and Group Ride events:
-  the cue's effect, then its voice line (`on` → `boardConnection.connected`, `off` → `boardConnection.lost`, `error` →
-  `system.error`, `ride.end`, and each `groupRide.*` cue under its own key). Off, Minimal and
-  Standard play their effect only; settings previews of a pack's cues never speak. Custom rules
-  speak whatever the level, with its wording (Off reads as Standard).
-- **Group Ride cues**, all native from `GroupRideObserver`: `groupRide.created` (a new ride the
+  switches to that pack's voice. Picking a voice or voice detail previews it.
+- - **Voice detail** (`voiceLevel`: `off`, `minimal`, `standard`, `full`; default `standard`) sets
+    what speaks and how much. Off plays effects only for presets. Minimal and Standard speak preset
+    alerts: Minimal the shortest wording ("Motor… 95 degrees"), Standard with severity ("Motor
+    overheating… 95 degrees"). Full speaks Standard's lines with more variety and an occasional
+    ending, and also speaks app cues and Public Ride events: the cue's effect, then its voice line
+    (`on` → `boardConnection.connected`, `off` → `boardConnection.lost`, `ready` →
+    `boardConnection.ready`, `error` → `system.error`, `ride.end`, and each `groupRide.*` cue under
+    its own key). Off, Minimal and Standard play their effect only, except safety cues (Rider Signal
+    `groupRide.signal.*` and Ride Hazard `groupRide.hazard.*`): they speak at Minimal and Standard
+    too, so a group hears who sent what. Settings previews of a pack's cues never speak. Custom rules
+    speak whatever the level, with its wording (Off reads as Standard).
+- **Public Ride cues**, all native from `GroupRideObserver`: `groupRide.created` (a new ride the
   rider created, or one within the 40 km nearby radius of the latest GPS position), `groupRide.joined` (the rider joined),
-  `groupRide.riderJoined` / `groupRide.riderLeft` (someone else in the joined ride's roster),
-  `groupRide.lost` (the joined ride's relay socket dropped), `groupRide.restored` (rejoined after a
-  loss). All are gated by the app sounds switch (`connectionSoundsEnabled`).
+  `groupRide.riderJoined` (a Rider id not seen before in the joined ride), `groupRide.riderLeft`
+  (another Rider who was live in the previous roster left it: a manual leave, or an Android Exit),
+  `groupRide.lost` (the joined ride's relay socket has been down for 15 s), `groupRide.restored`
+  (rejoined after a `lost`). A Rider whose link drops stays in the roster as away, so going away
+  or coming back plays nothing, and an away Rider leaving the roster (the relay drops them after
+  30 min away, or their late `leave` arrives) plays nothing either. Several Riders leaving in one
+  roster play one `riderLeft` when at least one of them was live. Exit from the Android
+  notification or the back button (and swiping the app away) sends `leave` before closing the
+  socket when the rider is in a ride and connected, so the others hear them leave; with the socket
+  down nothing is sent and the relay's away expiry removes them. No other stop sends `leave`, and
+  iOS has no Exit. The seen ids are kept per joined ride: the first roster after
+  joining seeds them silently, and leaving, joining another ride, stopping, an online block or the
+  ride ending clears them. A rejoin within the 15 s plays neither `lost` nor `restored`, a longer
+  outage plays one `lost`, and the first roster after our own rejoin only catches up, so our
+  reconnect never plays peer cues. Leaving, stopping, an online block or the ride ending cancels
+  a pending `lost`. The decisions live in `GroupRideObserver` (`.kt`, `.swift`). All are gated by
+  the app sounds switch (`connectionSoundsEnabled`) except safety cues.
+- **Rider Signal cues** `groupRide.signal.<kind>` (`serious` ⇒ critical; `battery`,
+  `tire`, `overheat`, `board`, `minor` ⇒ warning; `down`, `wait`, `break` ⇒ info) play when
+  the relay first delivers another Rider's active signal. Repeated deliveries of the same
+  `startedAt` stay silent through reconnects. On explicit clear, the relay identifies the cleared
+  signal by its `startedAt` so riders who saw it hear `groupRide.signal.ok` (positive). A sender
+  hears `groupRide.signal.sent` (info) when the relay echoes their new signal, and
+  `groupRide.signal.cleared` (positive) when the echo removes it before expiry. These safety cues
+  play independently of the connection sounds switch. They play the effect at Voice Off and
+  add speech at Minimal, Standard and Full.
+- **Ride Hazard cues** `groupRide.hazard.<kind>` (`water`, `terrain`, `obstacle`, `police` ⇒ warning)
+  never play when another Rider marks the hazard. Each phone plays one once, from its own GPS fixes
+  (`RideHazardCues`, `.kt`, `.swift`), the first time it comes within 30 m of the pin while closing
+  in (the distance shrank by 2 m or more since the previous fix, so jitter while standing next to
+  it stays silent): about 5 s ahead at 20 km/h. The nearest of several cues first. The rider's own
+  hazard never cues; a replaced hazard (new `startedAt`) is a new pin. Same safety gates as Rider
+  Signal cues.
 
 A `voice(<severity>):<key>:<value>` sound plays the effects pack's `severity.<severity>` sound
 once, then the voice line, starting once the sound has finished, or 1.5 s after it starts if it runs longer (the same timing as TTS). Native
@@ -115,7 +148,7 @@ stay cached.
 - **Value**: from the sound string, else the metric's current reading, so a repeat says where it is now. Battery speaks a
   percent, so a battery rule without a battery percent speaks no value. Speed is km/h, read in mph
   under the `mi` distance unit. Degrees are °C, converted
-  to °F under the `mi` distance unit before rounding to the nearest clip (degree clips say only
+  to °F under the `fahrenheit` temperature unit (`temperatureUnit`) before rounding to the nearest clip (degree clips say only
   "degrees", −30…300). A missing value clip is skipped.
 - **Multi-value lines**: a `VoiceAnnouncement` carries an ordered list of `VoiceValue(type, value)`;
   the type travels with each value, so one line can say "Rain" + "in two and a half hours" +
@@ -126,8 +159,9 @@ stay cached.
   clip (or once on interrupt).
 - **Line**: Minimal reads the generic `<key>` only; Standard and Full read `<key>.<severity>`, else
   `<key>`; no line plays the severity sound only (never silence). The level then picks the phrases:
-  Minimal `minimal` (else `start`), Standard `start`, Full `full.start` (else `start`) and then one
-  of `full.end` at `full.endChance` (default 1). Only Full ever adds an ending. Variants are picked
+  Minimal `minimal` (else `start`), Standard `start`, Full `full.rare` at `full.rareChance` (if set,
+  skipping `full.end`), else `full.start` (else `start`) and then one
+  of `full.end` at `full.endChance` (default 1). Only Full ever adds an ending or plays rare lines. Variants are picked
   at random; the same `start` never repeats twice in a row for a key, severity and level. The pick for the next announcement of a line is made and joined in the
   background right after each one plays, so variety adds no latency.
 
@@ -139,12 +173,9 @@ the rest `warning`, and a one-point ladder is `critical`.
 on the Message tab. Its **TTS** switch turns on the text template (`tts(<severity>):<text>`).
 Other metrics have no voice lines: TTS is forced on and the switch is hidden. Preview plays the
 severity sound and the voice line with the threshold as value, or the TTS text. Custom rules use
-the Voice pack and the Voice level's wording.
+the Voice pack and the Voice detail's wording.
 
 Presets play the app-wide effects and voice packs; there is no per-preset pack choice.
-
-Planned (not implemented): all sounds that can fire during a ride stay decoded in memory for the
-session (#576).
 
 ### Built-in packs
 
@@ -152,8 +183,8 @@ The voice picker offers Nova, Radio, and Nicole. Nicole uses Kokoro `af_nicole` 
 playful Full-level lines, including occasional battery and temperature remarks. She is
 selected manually; no effects pack selects her through Matching, and defaults stay unchanged.
 Her Standard lines use factual wording; interjections and personal remarks belong to Full.
-The Sounds settings voice preview uses a motor-temperature warning at 75 degrees, whose Nicole
-Full starts demonstrate the playful wording without waiting for a random ending.
+The Sounds settings voice and detail previews play each voice's `voice.intro` line at the active
+detail level (Off plays an alert sound only).
 
 Packs are committed under `shared/alerts/packs/`: effects packs are made by hand in a DAW (slots,
 format, `pack.json`, adding a pack, and the HEV/Pulse sox recipes are in
@@ -175,14 +206,18 @@ shared/alerts/packs/
   voice-<id>/pack.json + lines/<key>.<start|end>.<i>.m4a + values/<type>/<n>.m4a
 ```
 
+- **Kokoro helper**: `kokoro.py` patches `mlx_audio`'s `interpolate`, which sizes outputs as
+  `ceil(width / 300)` and overshoots on exact multiples (`ceil(240.00000000000003) == 241`), killing
+  Kokoro with a broadcast error; the patch snaps near-integers before the ceil.
 - **Effect slots**: required `severity.positive` (a short rising two- or three-note chime),
   `severity.info|warning|critical` (HEV/Pulse: 1/2/3 beeps; Arc: recorded effects with a reverb tail), and `geiger.soft|mid|hard`; optional `cue.on`, `cue.off`, `cue.ride.end`,
   `cue.groupRide.created|joined`, each falling back as in [Sound effects](#sound-effects). All three
   built-in packs fill every optional slot today.
   Effects packs never contain voice; `pack.json` names the matching voice pack.
 - **Voice keys**: `battery` (percent), `motorTemp`, `controllerTemp` (degrees), `speed`, `dutyCycle`
-  (number), `boardConnection.connected`,
-  `boardConnection.lost`, `system.error`, `groupRide.created|joined|riderJoined|riderLeft|lost|restored`,
+  (number), `boardConnection.connected`, `boardConnection.lost`, `boardConnection.ready`,
+  `system.error`, `groupRide.created|joined|riderJoined|riderLeft|lost|restored`,
+  `groupRide.signal.board|battery|down|wait|help|ok|sent|cleared`,
   `ride.end`. Each key needs a
   generic line; `<key>.<severity>` lines are optional. A line has `start` (one fixed phrase in Radio
   and Nova), an optional `minimal` (generic lines only; a short form such as "Motor…"), and an
@@ -230,26 +265,14 @@ Legal Mode is durable per-Board state in `board_settings`, independent of Board-
 rows. Native combines that Board's `legalMode.enabled` with the app-wide Legal Policy jurisdiction
 and adds a virtual geiger speed rule whenever rules load. Nothing is written to `alerts`.
 
-## Schema — `alerts` table
+## Storage note
 
-| column                 | type             | notes                                                                    |
-| ---------------------- | ---------------- | ------------------------------------------------------------------------ |
-| `board_id`             | TEXT             | owning Board; PK is `(board_id, id)`                                     |
-| `id`                   | TEXT             | UUID, or `preset:<metric>` for an Alert Preset row                       |
-| `control_id`           | TEXT             | see Control IDs below                                                    |
-| `threshold`            | REAL             | trigger point                                                            |
-| `threshold_max`        | REAL nullable    | range upper bound (Geiger mode)                                          |
-| `enabled`              | INTEGER 0/1      | toggled by user                                                          |
-| `spec`                 | TEXT             | sound string, e.g. `alert(3):warning`, `tts:Slow down`, `preset(normal)` |
-| `created_at`           | INTEGER          | ms epoch                                                                 |
-| `repeat_every_seconds` | INTEGER nullable | repeat cadence for a single-threshold rule; NULL is one-shot             |
-| `threshold_kind`       | TEXT             | `fixed` or `config-relative`                                             |
-| `config_field_id`      | TEXT nullable    | VESC config field used by a relative rule                                |
-| `threshold_offset`     | REAL nullable    | start offset in alert units                                              |
-| `threshold_max_offset` | REAL nullable    | range ceiling offset in alert units                                      |
+The `alerts` table schema lives in `modules/vescape-core/schema/database.json` (PK `(board_id, id)`). A preset row (`id = preset:<metric>`) uses only `board_id`, `id`, `control_id`, `spec`, and `created_at`; threshold, repeat, enabled, and config-relative columns are ignored because the preset definition owns them.
 
-A preset row uses only `board_id`, `id`, `control_id`, `spec`, and `created_at`; threshold,
-repeat, enabled, and config-relative columns are ignored, because the preset definition owns them.
+A config-relative `thresholdRule` crosses the bridge without a null `thresholdMaxOffset`
+(`bridgeableAlertRule` in `modules/vescape-core/src/index.ts`): Expo's untyped-object converter
+rejects `null` inside a nested object (`Value is null, expected an Object`). Native reads every
+offset optionally, so an omitted key is the same value; top-level nulls are fine.
 
 ## Control IDs & implicit direction
 
@@ -277,8 +300,8 @@ saved before the sound string grammar keep working through the parser: `preset:t
 
 The speed and duty cycle presets and the custom geiger form offer a Soft / Mid / Hard select.
 On a preset it is the `geiger=<level>` option of the preset string, applied to every geiger point
-the definition gives that metric; without it the definition's default plays (speed soft, duty cycle
-hard). `preset(off)` keeps its options, so Off and back keeps the level. The interval shrinks linearly:
+the definition gives that metric; without it the definition's default plays (speed hard, duty cycle
+soft). `preset(off)` keeps its options, so Off and back keeps the level. The interval shrinks linearly:
 
 - at `threshold` → about 800 ms between ticks
 - at `threshold_max` → the tick loops continuously
@@ -289,7 +312,8 @@ A single-threshold rule announces when the metric crosses it, then latches. It s
 until it re-arms — the metric must travel back past the threshold by that metric's re-arm margin
 (`TelemetryMetricDef.alertRearmMargin`: 3 °C temperature, 5 pp duty, 3 km/h speed, 10 pp battery).
 A value hovering on the threshold therefore cannot re-announce, and there is no time-based debounce
-anywhere in the engine (ADR 0032).
+anywhere in the engine. Because no global cooldown safety net exists, any new alert rule flavor must
+define its own re-arm condition or it will fire on every telemetry tick.
 
 Set `repeat_every_seconds` to keep announcing on a fixed cadence for as long as the metric stays
 past the threshold. Native floors it at `ALERT_REPEAT_MIN_SECONDS` (3 s). Re-arming resets the
@@ -325,25 +349,62 @@ delay:
 - A sound that still has to wait on a load queues and plays once ready; speech after it is timed
   from the sound's actual start, so a short sound never overlaps it.
 - iOS sounds lease a player node from a pool of attached nodes instead of attaching one per sound.
+  Test and live players share the process-wide `AVAudioSession`. Only the last owner deactivates it
+  so stopping a test leaves live alerts audible.
 - A sound starting 150 ms or more after its request (`ALERT_AUDIO_LATENCY_REPORT_MS`) records one
   `alert_audio_latency` Diagnostic Event (`sound`, `latency_ms`, `path`) per sound per session.
+
+### Board link cues
+
+Native decides which Board Link changes the rider hears (`BoardLinkCues`, `.kt`, `.swift`), so a
+link flapping at the edge of range next to a parked board stays quiet. It is reset with each Board
+Session and fed by four events: board ready (the first telemetry after a connect), link loss (a
+reconnect starting from Connected or Stale), a terminal connect failure, and every telemetry
+sample's engaged flag (`isRefloatEngaged`, the predicate Idle Pause uses: RUNNING, TILTBACK,
+WHEELSLIP).
+
+| Event          | When                                                     | Plays                                              |
+| -------------- | -------------------------------------------------------- | -------------------------------------------------- |
+| Board ready    | the rider last heard `off`, or the session's first ready | `on`                                               |
+| Board ready    | the rider last heard `on`, or the parked `off`           | nothing                                            |
+| Link loss      | engaged within the last 30 s (`RECENTLY_ENGAGED_MS`)     | `off` at once                                      |
+| Link loss      | otherwise (parked)                                       | nothing; arms a 30 s timer (`PARKED_OFF_DELAY_MS`) |
+| Timer expires  | link still down                                          | `off`, once until the board is engaged again       |
+| Engaged sample | a loss went unannounced, or the parked `off` played      | `ready`                                            |
+| Connect fails  | the rider last heard `on`                                | `off`                                              |
+
+A reconnect before the timer cancels it. The 30 s engaged window keeps a loss during a brief stop
+mid-ride from counting as parked. After the parked `off`, the board coming back stays silent and so
+do later losses: the rider already knows the link went down, and hears `ready` on stepping on.
+Engaging re-arms the parked timer. A loss while riding always announces, because alert rules cannot
+fire without telemetry.
+
+`ready` (`severity.positive`, voice key `boardConnection.ready`, `CONNECTION` priority) tells a
+rider stepping on that the link is live after it went down unannounced or silently came back. Like
+`on` and `off` it speaks only at Voice detail Full and plays its effect otherwise. All three are
+gated by the connection sounds switch (`connectionSoundsEnabled`); the decisions run either way.
 
 ### Announcement Queue
 
 Everything that is not a telemetry alert plays through the native **Announcement Queue**
 (`AnnouncementQueue.kt` / `AnnouncementQueue.swift`, one per alert player, confined to its audio
-thread). See [ADR-0040](./adr/0040-announcement-queue-serializes-non-critical-audio.md).
+thread). Platform TTS queues (`QUEUE_ADD` / `AVSpeechSynthesizer`) cannot coordinate SoundPool or
+voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
 
-- **Members today:** every app cue — `on`, `off`, `error`, `ride.end`, every `groupRide.*` — and
-  [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a planned producer. Phone
-  only; the watch is unaffected.
-- **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `error`;
-  expires after 10 s) › `ADVISORY` (`ride.end`, weather lines; 30 s) › `SOCIAL` (`groupRide.*`; 20 s). An item still
-  waiting at its expiry is dropped, never played late.
+- **Members today:** every app cue — `on`, `off`, `ready`, `error`, `ride.end`, every
+  `groupRide.*` — and [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a
+  planned producer. Phone only; the watch is unaffected.
+- **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `ready`,
+  `error`; expires after 10 s) › `ADVISORY` (`ride.end`, `groupRide.signal.*`, weather lines; 30 s)
+  › `SOCIAL` (other `groupRide.*`; 20 s). An item still waiting at its expiry is dropped, never
+  played late.
 - **One at a time:** the next item starts once the current one reports its `PlaybackOutcome`
   (effect, then voice line at Full).
-- **Settle window:** a connect opens a 4 s window (`ANNOUNCEMENT_SETTLE_MS`). Connection items play
-  in it; everything else waits until it ends and the connect cue has finished.
+  `PlaybackCompletion` fails an item on timeout so a missing sound or TTS callback cannot stall the
+  queue. A long effect may overlap the start of its following voice line within the speech delay bounds.
+- **Settle window:** an announced connect (`on`) opens a 4 s window (`ANNOUNCEMENT_SETTLE_MS`).
+  Connection items play in it; everything else waits until it ends and the connect cue has
+  finished.
 - **Pre-emption:** a single-threshold alert's severity sound or spoken line (`playSingle`,
   `speakVoice`, `speakAfterSeverity`) plays immediately and holds the queue while it plays. The queued
   item playing at that moment is stopped (its speech cut; a short effect may tail out), then put back
@@ -351,8 +412,9 @@ thread). See [ADR-0040](./adr/0040-announcement-queue-serializes-non-critical-au
   item ends.
 - **Geiger ticks and sustained tones never hold the queue** — they run continuously, so holding on
   them would starve it.
-- **Disconnect** drops everything queued (the playing item included) before queuing `off`;
-  releasing the player drops it all.
+- **Disconnect:** an announced `off` drops everything queued (the playing item included) before
+  queuing itself; releasing the player drops it all. A silent link change
+  ([Board link cues](#board-link-cues)) leaves the queue and the settle window alone.
 
 When multiple alerts fire on the same packet, SoundPool lets their clips or geiger loops overlap.
 Within a single evaluation, the most urgent alert is sorted first for telemetry display
@@ -409,7 +471,7 @@ Forecast-driven voice lines about weather coming at the rider within 3 h. Native
   runs while the fetch is out. A failed fetch is silent; the next Fix past the gate retries. State survives Bluetooth dropouts and is cleared when the dropout grace ends the ride.
 - **Voice:** `weather.<kind>` + `duration` and `weather.<kind>.now` for `storm`, `wind`, `rain`;
   storm and rain add `percent` (the slot's precipitation probability, nearest 10, 10–100) on lines
-  above 1 h; nearer lines read `minutely_15`, which has no probability, and `.now` lines never do. At `warning` severity through `speakAdvisory`. Silent at Voice level Off. Radio
+  above 1 h; nearer lines read `minutely_15`, which has no probability, and `.now` lines never do. At `warning` severity through `speakAdvisory`. Silent at Voice detail Off. Radio
   adds endings at Full ("seek shelter", "reduce speed"); Nova has none. Nicole adds
   playful Full variants and occasional endings while keeping the weather kind and lead time explicit.
 
@@ -517,14 +579,6 @@ its points. The metric screen shows the level switch (and Soft / Mid / Hard for 
 then the rider's rules, then **+ Add custom alert**. There is no edit of a preset's points: to replace
 them, set the preset Off and add rules.
 
-Schema v51 turned the earlier per-Board settings into these rows: each live Board gets one row per
-metric from its old `alertPreset` level (none or `custom` became `off`, so nothing new started
-firing; a metric whose old preset points were all disabled became `off` too, while a partly
-disabled ladder kept its level), the geiger level it had chosen, and `match=on` where it matched
-its board config. The
-copied preset rows, the `source` column, and the `alertPreset`, `matchBoardConfig`, and
-`alertPresetSound` Board Settings went; `sound_type` became `spec`.
-
 `applyAlertPreset` sets the level or an option. Native rewrites the preset row in one database
 transaction, reloads evaluation, and publishes an `alerts` data-change event.
 
@@ -553,60 +607,15 @@ Five metrics, in two feedback families:
 
 Both native expanders consume the single preset definition; edit that file to change preset values.
 
-### Board Top Speed
+### Board Top Speed & units
 
-`topSpeedKmh` (a **Board Settings** key, renamed from the former profile-level Rider Top Speed) scales
-the speed preset's thresholds and the speed gauge full-scale — it is the rider's self-assessed top speed
-for that Board, not a legal or firmware limit. The speed preset reads it at expansion. Missing ⇒
-display default 50 km/h.
+`topSpeedKmh` (a **Board Settings** key, default 50 km/h when missing) scales the speed preset's
+thresholds and the speed gauge full-scale — it is the rider's self-assessed top speed for that
+Board, not a legal or firmware limit.
 
-### Board Settings keys
-
-Three per-Board keys sit beside the preset rows, backed by the `board_settings` table and composed
-onto the `Board` object (like `batteryConfig`). Missing keys normalize to display defaults:
-
-| key                     | default  | meaning                                          |
-| ----------------------- | -------- | ------------------------------------------------ |
-| `topSpeedKmh`           | 50       | Board Top Speed (km/h)                           |
-| `alertPresetsOnboarded` | false    | one-time guided-setup gate for this Board        |
-| `legalMode`             | disabled | native-owned `{ enabled }` Legal Mode activation |
-
-### Setup surfaces
-
-One block, `MetricAlerts`, renders a metric's whole alert setup: the preset gauge and level switch
-(`AlertPresetControl`), then the rider's own rules (`AlertRuleList`) and **+ Add custom alert**. It renders
-a `MetricAlertsController` and is reached two ways:
-
-- **Add-board wizard** — the alerts step (`AlertsStep`) sets Board Top Speed, then one sub-step per
-  preset metric, each a `MetricAlerts` over the wizard's in-memory draft (`useDraftMetricAlerts`).
-  On save the levels and draft rules are written to the new Board, which is marked
-  `alertPresetsOnboarded`.
-- **`/control` details** — each control's detail screen shows `MetricAlerts` for the active Board
-  (`useBoardMetricAlerts`), writing presets through `applyAlertPreset` and rules through the Alerts
-  store.
-
-## JS side
-
-```ts
-// store — backed by native VescapeCore APIs, bound to the active Board (#254)
-store.load(boardId)                     // `startAlertsBoardSync` calls this on every active-board change
-store.add(controlId, threshold, thresholdMax?)   // stamps the bound boardId
-store.toggle(id)
-store.remove(id)
-
-// native API is board-scoped
-applyAlertPreset(boardId, metric, { level: 'normal' })   // or { geiger: 'mid' } / { match: true }
-getAlertRules(boardId)
-upsertAlertRule(rule)                    // rule carries boardId
-setAlertRuleEnabled(boardId, id, enabled)
-deleteAlertRule(boardId, id)
-
-// fired alerts arrive on every matching telemetry packet
-onTelemetry: (e) => e.firedAlerts?.forEach(a => ...)
-```
-
-Native alert mutations reload the connected Board's foreground-service rules after writing.
-
-## iOS
-
-iOS mirrors the Android native alert path: persisted rules feed a native evaluator, presets/TTS play without JS, and fired alerts are attached to telemetry payloads.
+All stored thresholds and telemetry stay metric (km/h); conversion happens at presentation and input
+boundaries. Because native expands the speed preset from `topSpeedKmh`, the preset definition, and
+the current display unit on every load, changing display units re-expands speed presets to
+whole-number endpoints in the newly selected unit (changing actual firing speeds without
+accumulating rounding drift). Custom/manual alert thresholds and `topSpeedKmh` are preserved
+verbatim across unit switches and never overwritten with rounded display values unless edited.

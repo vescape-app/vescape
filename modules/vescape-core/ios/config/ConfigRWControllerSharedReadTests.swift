@@ -1,10 +1,7 @@
+import VescapeCore
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
-/// Shared read (#393): the post-trust background read serves every consumer that asks for config
-/// while it is on the wire, instead of rejecting the second caller with `CONFIG_REQUEST_IN_FLIGHT`.
-/// A write in flight is still exclusive.
-///
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/config/ConfigRWControllerSharedReadTest.kt
 final class ConfigRWControllerSharedReadTests: XCTestCase {
   func testReadTimeoutUsesVirtualTime() {
@@ -73,8 +70,10 @@ final class ConfigRWControllerSharedReadTests: XCTestCase {
       startPolling: {},
       sendPayload: { _ in true },
       captureDiagnostic: { _, _ in },
-      loadProfile: { _ in ["boardId": "board-1", "refloatBaseVersion": "3.0.7", "fields": [String: Any]()] },
-      onBoardConfigValues: { _, _ in }
+      loadProfile: { _ in ["boardId": "board-1", "refloatBaseVersion": "3.0.7", "fields": ["kp": 20.0] as [String: Any]] },
+      onBoardConfigValues: { _, _ in },
+      demoteWriteBase: {},
+      rideState: { BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)) }
     )
   }
 }

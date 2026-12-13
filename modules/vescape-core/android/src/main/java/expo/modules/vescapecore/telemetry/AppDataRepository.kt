@@ -7,14 +7,15 @@ import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_SETTINGS
 import expo.modules.vescapecore.config.BoardConfigValues
 import expo.modules.vescapecore.config.MotorConfigValues
 import expo.modules.vescapecore.config.BoardConfigChangeNotice
+import expo.modules.vescapecore.config.BoardConfigRevisionSource
+import expo.modules.vescapecore.config.RefloatConfigSchema
 import expo.modules.vescapecore.recording.RecordingStorageFailure
-import expo.modules.vescapecore.config.RefloatConfigSnapshot
 
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 
 import expo.modules.vescapecore.service.CoreForegroundService
 
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.alerts.EFFECTS_PACK_FALLBACK
 import expo.modules.vescapecore.alerts.EFFECTS_PACK_IDS
@@ -32,7 +33,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
-import expo.modules.vescapecore.alerts.normalizedAlertRepeatSeconds
+import app.vescape.core.alerts.AlertRule
+import app.vescape.core.alerts.normalizedAlertRepeatSeconds
 import expo.modules.vescapecore.database.AlertRuleEntity
 import expo.modules.vescapecore.database.AppSettingEntity
 import expo.modules.vescapecore.database.AppSettings
@@ -40,20 +42,19 @@ import expo.modules.vescapecore.database.BoardConfigValuesEntity
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.PrivacyZoneEntity
-import expo.modules.vescapecore.database.TuneHistoryEntryEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeDatabase
 
 // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `AppDataScope`
 // @parity /modules/vescape-core/src/index.ts `AppDataChangedEvent`
-/** Scope of an `onAppDataChanged` emit; mirrors the JS `AppDataChangedEvent['scope']` union. */
 internal enum class AppDataScope(val wire: String) {
   BOARDS("boards"),
   ALERTS("alerts"),
   SETTINGS("settings"),
+  TUNE_PROFILES("tuneProfiles"),
 }
 
-/** `matching` or a built-in voice pack id. @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `voice` */
+/** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `voice` */
 internal fun validVoice(value: Any?): String? =
   (value as? String)?.let { RENAMED_VOICE_PACK_IDS[it] ?: it }?.takeIf { it == VOICE_MATCHING || it in VOICE_PACK_IDS }
 
@@ -87,14 +88,11 @@ internal fun validLiveHistoryLimitMinutes(value: Any?): Int? =
     ?.toInt()
     ?.coerceIn(MIN_LIVE_HISTORY_LIMIT_MINUTES, MAX_LIVE_HISTORY_LIMIT_MINUTES)
 
-/** SoC Estimate median window in seconds; 0 disables smoothing, capped at 120s (ADR-0016). */
 internal fun validSocEstimateWindowSeconds(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
     ?.coerceIn(0, 120)
 
-/** Max telemetry poll rate in Hz; 0 = unlimited (pure response-paced), capped at 100Hz. */
-/** Board Move strength, percent of full remote input. Floored so a stored 0 cannot mean "no move". */
 internal fun validBoardMoveStrengthPercent(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
@@ -105,39 +103,29 @@ internal fun validTelemetryPollRateHz(value: Any?): Int? =
     ?.toInt()
     ?.coerceIn(0, 100)
 
-/** Companion auto-start pause after manual app exit, minutes; 0 = off, capped at 24h. */
 internal fun validCompanionCooldownMinutes(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
     ?.coerceIn(0, 1440)
 
-/**
- * Acknowledged Community Message IDs: a de-duplicated list of non-empty ID strings, or `null` when
- * the raw value is not a list at all. An empty or all-invalid list normalizes to `[]` (not `null`)
- * so a legitimately-empty stored value is never treated as corrupt.
- */
 internal fun validDismissedCommunityMessageIds(value: Any?): List<String>? {
   val list = value as? List<*> ?: return null
   return list.filterIsInstance<String>().filter { it.isNotEmpty() }.distinct()
 }
 
-/** Ride split gap in minutes; at least 1 so every ride can still end, capped at 24h. */
 internal fun validRideSplitGapMinutes(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
     ?.coerceIn(1, 1440)
 
-/** Auto close delay in minutes; at least 1 so a fired timer always had a real wait. */
 internal fun validAutoCloseDelayMinutes(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
     ?.coerceIn(1, 1440)
 
-/** Display default Board Top Speed in km/h, applied when a Board has no `topSpeedKmh` setting. */
 internal const val DEFAULT_TOP_SPEED_KMH = 50.0
 
 /**
- * Board Top Speed in km/h; the speed gauge full-scale. Clamped to a sane 5–150 km/h band.
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `topSpeedKmh`
  */
 internal fun validTopSpeedKmh(value: Any?): Double? =
@@ -146,13 +134,11 @@ internal fun validTopSpeedKmh(value: Any?): Double? =
     ?.takeIf { it.isFinite() }
     ?.coerceIn(5.0, 150.0)
 
-/** Wrist Tilt stick speed at full deflection, percent of full tilt per second. */
 internal fun validWearTiltRatePercent(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
     ?.coerceIn(1, 100)
 
-/** Watch push rate in Hz; 1 Hz floor, 20 Hz ceiling (the 50 ms the wrist link can still keep up with). */
 internal fun validWearPushRateHz(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
@@ -214,10 +200,6 @@ class AppDataRepository private constructor(private val context: Context) {
   private val tuneAlerts = TuneAlertPersistence(dao)
   private val boardSettings = BoardSettingsPersistence(dao)
 
-  /** Notify JS that persisted data in [scope] changed, so the matching store reloads and stays in
-   *  sync without an app restart. Every mutating method below funnels through here — new writes get
-   *  sync for free by tagging the right scope. Idempotent on the JS side, so emitting after a
-   *  JS-initiated write is harmless (the reload just confirms native truth). */
   private fun notifyDataChanged(scope: AppDataScope) {
     CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
   }
@@ -234,8 +216,6 @@ class AppDataRepository private constructor(private val context: Context) {
   }
 
   /**
-   * Saves the Board; [initialAlerts] (`presets` metric → spec, `rules` rider rules) is a new Board's
-   * alert setup, written in the same transaction.
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `upsertBoard`
    */
   suspend fun upsertBoard(board: Map<String, Any?>, initialAlerts: Map<String, Any?>?): Unit = withContext(Dispatchers.IO) {
@@ -252,74 +232,102 @@ class AppDataRepository private constructor(private val context: Context) {
     notifyDataChanged(AppDataScope.ALERTS)
   }
 
-  /** Tombstones the Board and hard-deletes its configuration; see [VescapeDao.deleteBoardWithSettings]. */
   suspend fun deleteBoard(id: String): Unit = withContext(Dispatchers.IO) {
     boardSettings.deleteBoard(id, System.currentTimeMillis())
     notifyDataChanged(AppDataScope.BOARDS)
   }
 
   /**
-   * Last Known Board Config Values for this Board + Refloat base version — displayable, never a
-   * write base (ADR 0035). Null when none exist for that scope.
    * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `load`
    */
   internal suspend fun getBoardConfigValues(boardId: String, refloatBaseVersion: String): BoardConfigValues? =
     withContext(Dispatchers.IO) {
       if (boardId.isBlank() || refloatBaseVersion.isBlank()) return@withContext null
       val row = dao.getBoardConfigValues(boardId, refloatBaseVersion) ?: return@withContext null
+      val schema = row.schemaHash?.let { configPersistence().loadSchema(it) }
       BoardConfigValues.lastKnown(
         boardId = boardId,
         refloatBaseVersion = refloatBaseVersion,
         capturedAtMs = row.capturedAt,
         valuesJson = row.valuesJson,
+        schemaHash = row.schemaHash,
+        schema = schema,
       )
     }
 
   /**
-   * The most recently captured Last Known scope for a Board, whichever Refloat base version it was
-   * read against.
-   *
-   * For readers with no Board Session to tell them the base version — a screen opened while the
-   * Board is off. Displayable only, exactly like [getBoardConfigValues]: the newest row is the last
-   * thing Vescape saw on that Board, and picking a scope is meaningless without a connection to say
-   * which firmware is running now.
    * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `loadLatest`
    */
   internal suspend fun getLatestBoardConfigValues(boardId: String): BoardConfigValues? =
     withContext(Dispatchers.IO) {
       if (boardId.isBlank()) return@withContext null
       val row = dao.getLatestBoardConfigValues(boardId) ?: return@withContext null
+      val schema = row.schemaHash?.let { configPersistence().loadSchema(it) }
       BoardConfigValues.lastKnown(
         boardId = boardId,
         refloatBaseVersion = row.refloatBaseVersion,
         capturedAtMs = row.capturedAt,
         valuesJson = row.valuesJson,
+        schemaHash = row.schemaHash,
+        schema = schema,
       )
     }
 
   /**
-   * Persist values just read from the board. Values need both Board and Tune Compatibility scope.
-   * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `save`
+   * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `loadSchema`
    */
-  internal suspend fun saveBoardConfigValues(values: BoardConfigValues): Unit = withContext(Dispatchers.IO) {
+  internal suspend fun getBoardConfigSchema(schemaHash: String): RefloatConfigSchema? =
+    withContext(Dispatchers.IO) {
+      configPersistence().loadSchema(schemaHash)
+    }
+
+  /**
+   * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `saveWrite`
+   */
+  internal suspend fun saveBoardConfigValues(
+    values: BoardConfigValues,
+    source: BoardConfigRevisionSource = BoardConfigRevisionSource.APP,
+    tuneProfileId: String? = null,
+  ): Unit = withContext(Dispatchers.IO) {
     val boardId = values.boardId?.takeIf { it.isNotBlank() } ?: return@withContext
     val refloatBaseVersion = values.refloatBaseVersion?.takeIf { it.isNotBlank() } ?: return@withContext
-    dao.upsertBoardConfigValues(
-      BoardConfigValuesEntity(
-        boardId = boardId,
-        refloatBaseVersion = refloatBaseVersion,
-        valuesJson = values.valuesJson(),
-        capturedAt = values.capturedAtMs,
-      ),
+    val schema = values.schema ?: values.writeBase?.schema
+    configPersistence().saveBoardWrite(
+      boardId = boardId,
+      base = refloatBaseVersion,
+      values = values.values,
+      capturedAt = values.capturedAtMs,
+      schema = schema,
+      refloatVersion = values.refloatVersion,
+      rawConfig = values.writeBase?.rawConfig,
+      packageSignature = values.writeBase?.packageSignature,
+      source = source,
+      tuneProfileId = tuneProfileId,
     )
   }
 
   /**
-   * Teach the config-change baseline about fields a runtime command changed on the board, merging
-   * into whatever the stored row holds now rather than replacing it with the caller's snapshot.
-   *
-   * `capturedAt` is deliberately untouched: the row still describes the read it came from, it just
-   * accounts for a change Vescape itself made since.
+   * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `loadRevisions`
+   */
+  internal suspend fun getBoardConfigRevisions(
+    boardId: String,
+    limit: Int = ConfigPersistence.DEFAULT_REVISIONS_LIMIT,
+  ): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
+    configPersistence().loadRevisions(boardId, limit).map { it.toBridgeMap() }
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `planRevert`
+   */
+  internal suspend fun planBoardConfigRevert(
+    boardId: String,
+    current: BoardConfigValues?,
+    revisionId: Long,
+  ): Map<String, Any?> = withContext(Dispatchers.IO) {
+    configPersistence().planRevert(boardId, current, revisionId).toBridgeMap()
+  }
+
+  /**
    * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `patch`
    */
   internal suspend fun patchBoardConfigValues(
@@ -329,19 +337,40 @@ class AppDataRepository private constructor(private val context: Context) {
   ): Unit = withContext(Dispatchers.IO) {
     if (boardId.isBlank() || refloatBaseVersion.isBlank() || patch.isEmpty()) return@withContext
     dao.patchBoardConfigValues(boardId, refloatBaseVersion) { row ->
-      val stored = BoardConfigValues.lastKnown(boardId, refloatBaseVersion, row.capturedAt, row.valuesJson)
+      val stored = BoardConfigValues.lastKnown(boardId, refloatBaseVersion, row.capturedAt, row.valuesJson, row.schemaHash)
       row.copy(valuesJson = stored.copy(values = stored.values + patch).valuesJson())
     }
   }
 
+  private fun configPersistence() = ConfigPersistence(
+    dao = dao,
+    onInvalidIgnoredFields = { error ->
+      RecordingStorageFailure.reportRead("board_config_ignored_fields_read", error)
+    },
+    onInvalidSchemaXml = { error ->
+      RecordingStorageFailure.reportRead("board_config_schema_parse", error)
+    },
+  )
+
   internal suspend fun saveFreshBoardConfigValues(values: BoardConfigValues): BoardConfigChangeNotice? = withContext(Dispatchers.IO) {
     val boardId = values.boardId ?: return@withContext null
     val base = values.refloatBaseVersion ?: return@withContext null
-    ConfigPersistence(dao).saveFreshBoard(boardId, base, values.values, values.capturedAtMs, values.writeBase?.schema)
+    val saved = configPersistence().saveFreshBoard(
+      boardId = boardId,
+      base = base,
+      values = values.values,
+      capturedAt = values.capturedAtMs,
+      schema = values.schema ?: values.writeBase?.schema,
+      refloatVersion = values.refloatVersion,
+      rawConfig = values.writeBase?.rawConfig,
+      packageSignature = values.writeBase?.packageSignature,
+    )
+    if (saved.tuneProfilesCompleted) notifyDataChanged(AppDataScope.TUNE_PROFILES)
+    saved.notice
   }
 
   internal suspend fun getBoardConfigChangeNotice(boardId: String): BoardConfigChangeNotice? = withContext(Dispatchers.IO) {
-    dao.getBoardConfigChangeNotice(boardId)?.let { BoardConfigChangeNotice.from(it.boardId, it.detectedAt, it.diffsJson) }
+    configPersistence().loadNotice(boardId)
   }
 
   suspend fun dismissBoardConfigChangeNotice(boardId: String) = withContext(Dispatchers.IO) {
@@ -349,10 +378,17 @@ class AppDataRepository private constructor(private val context: Context) {
     CoreForegroundService.emitEvent?.invoke("onBoardConfigChangeNotice", mapOf("notice" to null))
   }
 
+  suspend fun setBoardConfigChangeFieldIgnored(boardId: String, fieldId: String, ignored: Boolean) = withContext(Dispatchers.IO) {
+    configPersistence().setFieldIgnored(boardId, fieldId, ignored)
+    notifyDataChanged(AppDataScope.BOARDS)
+  }
+
+  suspend fun clearIgnoredBoardConfigChangeFields(boardId: String) = withContext(Dispatchers.IO) {
+    configPersistence().clearIgnoredFields(boardId)
+    notifyDataChanged(AppDataScope.BOARDS)
+  }
+
   /**
-   * The Board's most recently captured Motor Config Values, whatever signature they were read
-   * under. Restored as `lastKnown`; the caller drops them if the live board turns out to answer
-   * with a different signature.
    * @parity /modules/vescape-core/ios/config/MotorConfigStore.swift `loadLatest`
    */
   internal suspend fun getLatestMotorConfigValues(boardId: String): MotorConfigValues? =
@@ -369,23 +405,15 @@ class AppDataRepository private constructor(private val context: Context) {
     }
 
   /**
-   * A freshly decoded motor config: compare against the Board's last stored motor values, then merge
-   * any differences into the Board's change notice and replace the baseline in one transaction.
-   *
-   * No previous row means first read — a baseline, never a notice. Values read under a *different*
-   * signature are not compared either: a firmware update rewrites the layout wholesale, and every
-   * field would diff.
    * @parity /modules/vescape-core/ios/config/MotorConfigStore.swift `saveFresh`
    */
   internal suspend fun saveFreshMotorConfigValues(values: MotorConfigValues): BoardConfigChangeNotice? =
     withContext(Dispatchers.IO) {
       val boardId = values.boardId?.takeIf { it.isNotBlank() } ?: return@withContext null
-      ConfigPersistence(dao).saveFreshMotor(boardId, values.signature, values.firmware, values.values, values.capturedAtMs)
+      configPersistence().saveFreshMotor(boardId, values.signature, values.firmware, values.values, values.capturedAtMs)
     }
 
   /**
-   * Drop every Last Known scope for a Board. Called when link integrity goes `mismatched`: the firmware
-   * behind the link is not the one those offsets were decoded against.
    * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `clear`
    */
   internal suspend fun clearBoardConfigValues(boardId: String): Unit = withContext(Dispatchers.IO) {
@@ -393,7 +421,6 @@ class AppDataRepository private constructor(private val context: Context) {
     dao.clearBoardConfigState(boardId)
   }
 
-  /** Rider rules plus expanded Alert Presets, the list every rule reader uses. */
   suspend fun getAlertRules(boardId: String): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
     tuneAlerts.alertRules(boardId, ::reportPresetFailure).map { it.toMap() }
   }
@@ -412,15 +439,13 @@ class AppDataRepository private constructor(private val context: Context) {
 
   private fun reportPresetFailure(error: Throwable) = RecordingStorageFailure.reportRead("alert_preset_expand", error)
 
-  /** Each preset metric's stored `preset(…)` spec, the app default where the Board has no row. */
   suspend fun getAlertPresets(boardId: String): Map<String, String> = withContext(Dispatchers.IO) {
     AlertPresetPersistence.specs(dao, boardId)
   }
 
-  /** The given Board's enabled rules — the alert engine evaluates only the connected Board's rules. */
-  suspend fun getEnabledAlertRuleEntities(boardId: String): List<AlertRuleEntity> =
+  suspend fun getEnabledAlertRules(boardId: String): List<AlertRule> =
     withContext(Dispatchers.IO) {
-      tuneAlerts.alertRules(boardId, ::reportPresetFailure).filter { it.enabled }
+      tuneAlerts.alertRules(boardId, ::reportPresetFailure).filter { it.enabled }.map { it.toAlertRule() }
     }
 
   suspend fun upsertAlertRule(rule: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
@@ -470,10 +495,10 @@ class AppDataRepository private constructor(private val context: Context) {
       directionPointLatitude = opt(DIRECTION_POINT_LATITUDE) { (it as? Number)?.toDouble() },
       directionPointLongitude = opt(DIRECTION_POINT_LONGITUDE) { (it as? Number)?.toDouble() },
       movingSpeedThresholdKmh = req("movingSpeedThresholdKmh", 3.0) { (it as? Number)?.toDouble() },
-      freeSpinMaxSpeedDeltaKmh = req("freeSpinMaxSpeedDeltaKmh", DEFAULT_FREE_SPIN_MAX_SPEED_DELTA_KMH) { (it as? Number)?.toDouble() },
-      freeSpinStationaryBoardCapKmh = req("freeSpinStationaryBoardCapKmh", DEFAULT_FREE_SPIN_STATIONARY_BOARD_CAP_KMH) { (it as? Number)?.toDouble() },
       distanceUnit = req("distanceUnit", "km", ::validDistanceUnit),
       temperatureUnit = req("temperatureUnit", "celsius", ::validTemperatureUnit),
+      timeFormat = req("timeFormat", "24h", ::validTimeFormat),
+      dateFormat = req("dateFormat", "dmy", ::validDateFormat),
       themeMode = req("themeMode", "system", ::validThemeMode),
       mapStyleKey = req("mapStyleKey", "onedark", ::validMapStyleKey),
       satelliteOverlayEnabled = req("satelliteOverlayEnabled", true) { it as? Boolean },
@@ -490,8 +515,6 @@ class AppDataRepository private constructor(private val context: Context) {
       boardMoveStrengthPercent = req("boardMoveStrengthPercent", 60, ::validBoardMoveStrengthPercent),
       connectionSoundsEnabled = req("connectionSoundsEnabled", true) { it as? Boolean },
       soundPack = req("soundPack", EFFECTS_PACK_FALLBACK) {
-        // A custom app sound pack id from before My sounds turns into overrides, then reads as invalid;
-        // a retired built-in id reads as the default, a renamed one as its new id.
         (it as? String)?.also { pack -> MySounds.adoptLegacyPack(context, pack) }
           ?.let { pack -> if (pack in RETIRED_EFFECTS_PACK_IDS) EFFECTS_PACK_FALLBACK else RENAMED_EFFECTS_PACK_IDS[pack] ?: pack }
           ?.takeIf { pack -> pack in EFFECTS_PACK_IDS }
@@ -510,7 +533,6 @@ class AppDataRepository private constructor(private val context: Context) {
       wearTelemetryRouteEnabled = req("wearTelemetryRouteEnabled", true) { it as? Boolean },
       wearStreetMapEnabled = req("wearStreetMapEnabled", true) { it as? Boolean },
       wearMapGaugesPercent = req("wearMapGaugesPercent", WatchMapGauges.DEFAULT_PERCENT, WatchMapGauges::percent),
-      groupRidePublicEnabled = req("groupRidePublicEnabled", false) { it as? Boolean },
       wearTiltRatePercent = req("wearTiltRatePercent", 20, ::validWearTiltRatePercent),
       companionPresenceEnabled = req("companionPresenceEnabled", false) { it as? Boolean },
       boardWarningsEnabled = req("boardWarningsEnabled", true) { it as? Boolean },
@@ -523,9 +545,6 @@ class AppDataRepository private constructor(private val context: Context) {
         DEFAULT_RIDE_SPLIT_GAP_MINUTES,
         ::validRideSplitGapMinutes,
       ),
-      riderId = opt("riderId") { it as? String },
-      riderName = opt("riderName") { it as? String },
-      riderColor = opt("riderColor") { it as? String },
       legalPolicy = opt("legalPolicy", ::normalizeLegalPolicy),
       dismissedCommunityMessageIds =
         req("dismissedCommunityMessageIds", emptyList(), ::validDismissedCommunityMessageIds),
@@ -567,10 +586,12 @@ class AppDataRepository private constructor(private val context: Context) {
       "lastGpsLongitude" -> (value as? Number)?.toDouble()
       "movingSpeedThresholdKmh", "avgSpeedCutoffKmh", "movingAvgSpeedThresholdKmh" ->
         ((value as? Number)?.toDouble() ?: return@withContext).coerceAtLeast(0.0)
-      "freeSpinMaxSpeedDeltaKmh", "freeSpinStationaryBoardCapKmh" ->
-        ((value as? Number)?.toDouble() ?: return@withContext).coerceAtLeast(0.0)
       "distanceUnit" -> requireNotNull(validDistanceUnit(value)) { "Invalid distanceUnit" }
       "temperatureUnit" -> validTemperatureUnit(value) ?: return@withContext
+      "timeFormat" -> if (value == null || value == JSONObject.NULL) "24h"
+        else requireNotNull(validTimeFormat(value)) { "Invalid timeFormat" }
+      "dateFormat" -> if (value == null || value == JSONObject.NULL) "dmy"
+        else requireNotNull(validDateFormat(value)) { "Invalid dateFormat" }
       "themeMode" -> validThemeMode(value) ?: return@withContext
       "mapStyleKey" ->
         validMapStyleKey(value) ?: return@withContext
@@ -610,7 +631,6 @@ class AppDataRepository private constructor(private val context: Context) {
       "wearTelemetryRouteEnabled" -> value as? Boolean ?: return@withContext
       "wearStreetMapEnabled" -> value as? Boolean ?: return@withContext
       "wearMapGaugesPercent" -> WatchMapGauges.percent(value) ?: return@withContext
-      "groupRidePublicEnabled" -> value as? Boolean ?: return@withContext
       "wearTiltRatePercent" ->
         validWearTiltRatePercent(value) ?: return@withContext
       "companionPresenceEnabled" -> value as? Boolean ?: return@withContext
@@ -623,8 +643,6 @@ class AppDataRepository private constructor(private val context: Context) {
         validAutoCloseDelayMinutes(value) ?: return@withContext
       "rideSplitGapMinutes" ->
         validRideSplitGapMinutes(value) ?: return@withContext
-      "riderId", "riderName", "riderColor" -> value as? String
-      // Legal Policy is native-owned. JS can request refresh through the dedicated intent.
       "legalPolicy" -> return@withContext
       "dismissedCommunityMessageIds" ->
         if (value == null || value == JSONObject.NULL) emptyList()
@@ -647,10 +665,10 @@ class AppDataRepository private constructor(private val context: Context) {
         "lastGpsLatitude" -> d.lastGpsLatitude
         "lastGpsLongitude" -> d.lastGpsLongitude
         "movingSpeedThresholdKmh" -> d.movingSpeedThresholdKmh
-        "freeSpinMaxSpeedDeltaKmh" -> d.freeSpinMaxSpeedDeltaKmh
-        "freeSpinStationaryBoardCapKmh" -> d.freeSpinStationaryBoardCapKmh
         "distanceUnit" -> d.distanceUnit
         "temperatureUnit" -> d.temperatureUnit
+        "timeFormat" -> d.timeFormat
+        "dateFormat" -> d.dateFormat
         "themeMode" -> d.themeMode
         "mapStyleKey" -> d.mapStyleKey
         "satelliteOverlayEnabled" -> d.satelliteOverlayEnabled
@@ -681,7 +699,6 @@ class AppDataRepository private constructor(private val context: Context) {
         "wearTelemetryRouteEnabled" -> d.wearTelemetryRouteEnabled
         "wearStreetMapEnabled" -> d.wearStreetMapEnabled
         "wearMapGaugesPercent" -> d.wearMapGaugesPercent
-        "groupRidePublicEnabled" -> d.groupRidePublicEnabled
         "wearTiltRatePercent" -> d.wearTiltRatePercent
         "companionPresenceEnabled" -> d.companionPresenceEnabled
         "boardWarningsEnabled" -> d.boardWarningsEnabled
@@ -690,9 +707,6 @@ class AppDataRepository private constructor(private val context: Context) {
         "autoCloseEnabled" -> d.autoCloseEnabled
         "autoCloseDelayMinutes" -> d.autoCloseDelayMinutes
         "rideSplitGapMinutes" -> d.rideSplitGapMinutes
-        "riderId" -> d.riderId
-        "riderName" -> d.riderName
-        "riderColor" -> d.riderColor
         "legalPolicy" -> d.legalPolicy
         "dismissedCommunityMessageIds" -> d.dismissedCommunityMessageIds
         else -> null
@@ -724,8 +738,6 @@ class AppDataRepository private constructor(private val context: Context) {
   }
 
   /**
-   * Persist only the resolved jurisdiction reference; policy values stay in the shared catalog.
-   *
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLegalPolicy`
    */
   suspend fun updateLegalPolicy(jurisdictionCode: String?): Unit = withContext(Dispatchers.IO) {
@@ -758,7 +770,15 @@ class AppDataRepository private constructor(private val context: Context) {
   }
 
   /**
-   * Dedicated native Legal Mode write; generic Board upserts cannot bypass enable validation.
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLastOdometer`
+   */
+  suspend fun updateLastOdometer(boardId: String, meters: Double, atMs: Long): Unit = withContext(Dispatchers.IO) {
+    val value = mapOf("meters" to meters, "at" to atMs)
+    dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastOdometer", encodeSettingJson(value), atMs))
+    notifyDataChanged(AppDataScope.BOARDS)
+  }
+
+  /**
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLegalMode`
    */
   suspend fun updateLegalMode(boardId: String, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
@@ -773,11 +793,15 @@ class AppDataRepository private constructor(private val context: Context) {
     notifyDataChanged(AppDataScope.BOARDS)
   }
 
-  // Tune Profiles: per-board VESC tune configs with reversible Tune History.
-  // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift
+  // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `getTuneProfiles`
   suspend fun getTuneProfiles(boardId: String, refloatBaseVersion: String?): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
     val compatibility = validRefloatBaseVersion(refloatBaseVersion) ?: return@withContext emptyList()
     tuneAlerts.profiles(boardId, compatibility).map { it.toMap() }
+  }
+
+  // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `ensureDefaultTuneProfile`
+  suspend fun ensureDefaultTuneProfile(boardId: String, refloatBaseVersion: String): Map<String, Any?>? = withContext(Dispatchers.IO) {
+    configPersistence().ensureDefaultTuneProfile(boardId, refloatBaseVersion)?.toMap()
   }
 
   suspend fun getTuneProfile(id: String): Map<String, Any?>? = withContext(Dispatchers.IO) {
@@ -826,15 +850,6 @@ class AppDataRepository private constructor(private val context: Context) {
   suspend fun deleteProfile(profileId: String): Unit = withContext(Dispatchers.IO) {
     dao.deleteTuneProfileSafe(profileId)
   }
-
-  suspend fun getProfileHistory(profileId: String): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
-    tuneAlerts.history(profileId).map { it.toMap() }
-  }
-
-  suspend fun rollbackProfile(profileId: String, historyEntryId: Long): Map<String, Any?> =
-    withContext(Dispatchers.IO) {
-      dao.rollbackTuneProfile(profileId, historyEntryId).toMap()
-    }
 
   suspend fun copyProfileToBoard(profileId: String, targetBoardId: String, newName: String): Map<String, Any?> =
     withContext(Dispatchers.IO) {
@@ -885,9 +900,6 @@ class AppDataRepository private constructor(private val context: Context) {
   }
 
   /**
-   * The personal direction target. Not a Map Point: it is never shared, and Group Ride presence
-   * reads it natively while JS is gone.
-   *
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `getDirectionPoint`
    */
   suspend fun getDirectionPoint(): Pair<Double, Double>? = withContext(Dispatchers.IO) {
@@ -911,11 +923,6 @@ class AppDataRepository private constructor(private val context: Context) {
     }
 
   /**
-   * The rider's stored Navigation, as the opaque JSON its own codec writes. Deliberately not part of
-   * the settings projection: it is native-owned, JS receives it through `onNavigation` instead, and
-   * it is by far the largest value here (~14 KB for a long path) so it must not ride along on every
-   * settings read.
-   *
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `navigationPath`
    */
   suspend fun getNavigationPath(): String? = withContext(Dispatchers.IO) {
@@ -933,10 +940,6 @@ class AppDataRepository private constructor(private val context: Context) {
   }
 
   /**
-   * The rider's last chosen Navigation Profile, as its wire string. App data rather than a
-   * user-facing setting: nothing in the settings UI shows it, the rider only ever moves it by
-   * switching profile while looking at a path.
-   *
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `navigationProfile`
    */
   suspend fun getNavigationProfile(): String? = withContext(Dispatchers.IO) {
@@ -986,16 +989,11 @@ private val boardLinkStringIdentityKeys = listOf(
 // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `composeBoard` / `upsertBoard`
 fun BoardEntity.toMap(settings: List<BoardSettingEntity>): Map<String, Any?> {
   val values = settings.mapNotNull { it.decodeBoardSetting() }.toMap()
-  // A Board Link exists only when both a BLE peripheral and a proven transport
-  // are stored; a partial bleId-without-transport row reads as unlinked.
   val transport = values["transport"]
   val link = if (bleId != null && transport != null) {
     buildMap<String, Any?> {
       put("bleId", bleId)
       put("transport", transport)
-      // Only the current schema version survives the read. A missing or older stored version
-      // reads as absent so the link registers as legacy and re-probes, instead of being laundered
-      // into a current-looking link by a default.
       (values["linkVersion"] as? Int)?.takeIf { it == BOARD_LINK_VERSION }?.let { put("linkVersion", it) }
       (values["hasBms"] as? Boolean)?.let { put("hasBms", it) }
       boardLinkStringIdentityKeys.forEach { key ->
@@ -1013,9 +1011,9 @@ fun BoardEntity.toMap(settings: List<BoardSettingEntity>): Map<String, Any?> {
     "createdAt" to createdAt,
     "batteryConfig" to values["batteryConfig"],
     "lastBattery" to values["lastBattery"],
+    "lastOdometer" to values["lastOdometer"],
     "dismissedWarnings" to values["dismissedWarnings"],
-    // Normalized to display defaults when the row is absent so JS always reads a concrete Board
-    // Top Speed / onboarded flag.
+    "ignoredConfigChangeFields" to values[BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY],
     "topSpeedKmh" to (values["topSpeedKmh"] ?: DEFAULT_TOP_SPEED_KMH),
     "alertPresetsOnboarded" to (values["alertPresetsOnboarded"] ?: false),
     "legalMode" to (values["legalMode"] ?: mapOf("enabled" to false)),
@@ -1034,10 +1032,10 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   DIRECTION_POINT_LATITUDE to directionPointLatitude,
   DIRECTION_POINT_LONGITUDE to directionPointLongitude,
   "movingSpeedThresholdKmh" to movingSpeedThresholdKmh,
-  "freeSpinMaxSpeedDeltaKmh" to freeSpinMaxSpeedDeltaKmh,
-  "freeSpinStationaryBoardCapKmh" to freeSpinStationaryBoardCapKmh,
   "distanceUnit" to distanceUnit,
   "temperatureUnit" to temperatureUnit,
+  "timeFormat" to timeFormat,
+  "dateFormat" to dateFormat,
   "themeMode" to themeMode,
   "mapStyleKey" to mapStyleKey,
   "satelliteOverlayEnabled" to satelliteOverlayEnabled,
@@ -1068,7 +1066,6 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "wearTelemetryRouteEnabled" to wearTelemetryRouteEnabled,
   "wearStreetMapEnabled" to wearStreetMapEnabled,
   "wearMapGaugesPercent" to wearMapGaugesPercent,
-  "groupRidePublicEnabled" to groupRidePublicEnabled,
   "wearTiltRatePercent" to wearTiltRatePercent,
   "companionPresenceEnabled" to companionPresenceEnabled,
   "boardWarningsEnabled" to boardWarningsEnabled,
@@ -1077,9 +1074,6 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "autoCloseEnabled" to autoCloseEnabled,
   "autoCloseDelayMinutes" to autoCloseDelayMinutes,
   "rideSplitGapMinutes" to rideSplitGapMinutes,
-  "riderId" to riderId,
-  "riderName" to riderName,
-  "riderColor" to riderColor,
   "legalPolicy" to legalPolicy,
   "dismissedCommunityMessageIds" to dismissedCommunityMessageIds,
 )
@@ -1134,23 +1128,6 @@ fun TuneProfileEntity.toMap(): Map<String, Any?> = mapOf(
 internal fun validRefloatBaseVersion(value: String?): String? =
   tuneCompatibilityVersion(value)
 
-fun TuneHistoryEntryEntity.toMap(): Map<String, Any?> = mapOf(
-  "id" to id,
-  "profileId" to profileId,
-  "fields" to fieldsJson.toJsonMap(),
-  "createdAt" to createdAt,
-)
-
-private fun RefloatConfigSnapshot.fieldsJson(): String {
-  val json = JSONObject()
-  groups.forEach { group ->
-    group.fields.forEach { field ->
-      json.put(field.id, field.value)
-    }
-  }
-  return json.toString()
-}
-
 private fun Map<String, Any?>.toJsonObject(): JSONObject {
   val json = JSONObject()
   forEach { (key, value) ->
@@ -1201,8 +1178,6 @@ fun PrivacyZoneEntity.toMap(): Map<String, Any?> = mapOf(
 )
 
 /**
- * Direction target settings keys. The target is one coordinate, so it rides in app settings rather
- * than a table of its own.
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `directionPointLatitudeKey`
  * @parity /modules/vescape-core/src/index.ts `AppSettings`
  */
@@ -1210,15 +1185,11 @@ internal const val DIRECTION_POINT_LATITUDE = "directionPointLatitude"
 internal const val DIRECTION_POINT_LONGITUDE = "directionPointLongitude"
 
 /**
- * The stored Navigation, next to the Direction Point it belongs to. Native-owned and outside the
- * settings projection — see `getNavigationPath`.
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `navigationPathKey`
  */
 internal const val NAVIGATION_PATH = "navigationPath"
 
 /**
- * The rider's sticky Navigation Profile. Native-owned app data outside the settings projection —
- * see `getNavigationProfile`.
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `navigationProfileKey`
  */
 internal const val NAVIGATION_PROFILE = "navigationProfile"
@@ -1275,10 +1246,13 @@ internal fun Map<String, Any?>.toBoardSettingEntities(boardId: String): Pair<Lis
   putOrDelete("description", (get("description") as? String)?.takeIf { it.isNotBlank() })
   putOrDelete("personalization", normalizePersonalization(get("personalization")))
   putOrDelete("batteryConfig", normalizeBatteryConfig(get("batteryConfig")))
-  putOrDelete("dismissedWarnings", normalizeDismissedWarnings(get("dismissedWarnings")))
+  putOrDelete("dismissedWarnings", normalizeStringList(get("dismissedWarnings")))
+  putOrDelete(
+    BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY,
+    normalizeStringList(get(BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)),
+  )
   putOrDelete("topSpeedKmh", validTopSpeedKmh(get("topSpeedKmh")))
   putOrDelete("alertPresetsOnboarded", get("alertPresetsOnboarded") as? Boolean)
-  // Legal Mode changes only through the dedicated native intent.
   val link = normalizedBoardLink()
   putOrDelete("transport", BoardTransport.encode(BoardTransport.fromBridge(link?.get("transport"))))
   putOrDelete("linkVersion", (link?.get("linkVersion") as? Number)?.toInt()?.takeIf { it == BOARD_LINK_VERSION })
@@ -1307,7 +1281,9 @@ private fun BoardSettingEntity.decodeBoardSetting(): Pair<String, Any?>? {
     "hasBms" -> (raw as? Boolean)?.let { key to it }
     "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion" -> (raw as? String)?.let { key to it }
     "lastBattery" -> decodeLastBattery(raw)?.let { key to it }
-    "dismissedWarnings" -> normalizeDismissedWarnings(raw)?.let { key to it }
+    "lastOdometer" -> decodeLastOdometer(raw)?.let { key to it }
+    "dismissedWarnings", BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY ->
+      normalizeStringList(raw)?.let { key to it }
     "topSpeedKmh" -> validTopSpeedKmh(raw)?.let { key to it }
     "alertPresetsOnboarded" -> (raw as? Boolean)?.let { key to it }
     "legalMode" -> normalizeLegalMode(raw)?.let { key to it }
@@ -1328,14 +1304,12 @@ private fun normalizeLegalMode(raw: Any?): Map<String, Boolean>? =
   (raw.asStringKeyMap()?.get("enabled") as? Boolean)?.let { mapOf("enabled" to it) }
 
 /**
- * Dismissed Board Warning kinds persisted as a board setting: a non-empty list of kind slugs, or
- * null (row removed) when empty/invalid.
- * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `normalizeDismissedWarnings`
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `normalizeStringList`
  */
-private fun normalizeDismissedWarnings(raw: Any?): List<String>? {
+private fun normalizeStringList(raw: Any?): List<String>? {
   val list = raw as? List<*> ?: return null
-  val kinds = list.filterIsInstance<String>().filter { it.isNotEmpty() }
-  return kinds.ifEmpty { null }
+  val items = list.filterIsInstance<String>().filter { it.isNotEmpty() }.distinct()
+  return items.ifEmpty { null }
 }
 
 private fun decodeLastBattery(raw: Any?): Map<String, Any?>? {
@@ -1347,6 +1321,15 @@ private fun decodeLastBattery(raw: Any?): Map<String, Any?>? {
     "voltage" to (map["voltage"] as? Number)?.toDouble(),
     "at" to at,
   )
+}
+
+// @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `decodeLastOdometer`
+// @parity /modules/vescape-core/src/index.ts `LastOdometer`
+private fun decodeLastOdometer(raw: Any?): Map<String, Any?>? {
+  val map = raw as? Map<*, *> ?: return null
+  val meters = (map["meters"] as? Number)?.toDouble()?.takeIf { it.isFinite() && it >= 0.0 } ?: return null
+  val at = (map["at"] as? Number)?.toLong() ?: return null
+  return mapOf("meters" to meters, "at" to at)
 }
 
 internal fun encodeBatteryConfig(value: Any?): String? {
@@ -1401,6 +1384,22 @@ private fun parseLegacyMapString(value: String): Map<String, Any?>? {
     key to (raw.toIntOrNull() ?: raw.toDoubleOrNull() ?: raw)
   }.toMap()
 }
+
+private fun AlertRuleEntity.toAlertRule() = AlertRule(
+  boardId = boardId,
+  id = id,
+  controlId = controlId,
+  threshold = threshold,
+  thresholdMax = thresholdMax,
+  thresholdKind = thresholdKind,
+  configFieldId = configFieldId,
+  thresholdOffset = thresholdOffset,
+  thresholdMaxOffset = thresholdMaxOffset,
+  enabled = enabled,
+  spec = spec,
+  createdAt = createdAt,
+  repeatEverySeconds = repeatEverySeconds,
+)
 
 private fun Map<String, Any?>.toAlertRuleEntity(): AlertRuleEntity = AlertRuleEntity(
   boardId = getString("boardId"),

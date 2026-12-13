@@ -23,6 +23,7 @@ function telemetry(overrides: Partial<TelemetryEvent> = {}): TelemetryEvent {
     adc1: 0.1,
     adc2: 0.2,
     odometer: 123,
+    totalOdometer: 3_123_456,
     tempMosfet: 40,
     tempMotor: 35,
     avgLatency: 18,
@@ -64,6 +65,7 @@ describe('live telemetry runtime', () => {
     expect(runtime.values.pitch.value).toBe(1)
     expect(runtime.values.roll.value).toBe(2)
     expect(runtime.values.balancePitch.value).toBe(3)
+    expect(runtime.values.odometerM.value).toBe(3_123_456)
   })
 
   test('ignores frames from the previous board generation after a connection switch', () => {

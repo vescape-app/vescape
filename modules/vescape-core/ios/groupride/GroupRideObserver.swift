@@ -1,13 +1,6 @@
+import VescapeCore
 import Foundation
 
-/// Group Ride **observe** client: a native WebSocket to the relay server that surfaces
-/// ride-lifecycle events to JS. Observing sends NOTHING — it only receives the active-ride
-/// `snapshot` on connect, then `ride-created` / `ride-updated` / `ride-ended` deltas (global
-/// fan-out). Location leaves the device only when creating/joining, never while observing.
-///
-/// Wire protocol: vescape-server `docs/group-ride/PROTOCOL.md`. All state is touched on the main
-/// thread; URLSession callbacks hop back onto it before mutating anything.
-///
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt
 /// @platform-diff Android hosts the socket in its foreground service; iOS has no such process, so
 /// the observer lives on `BoardSessionController` and rides the app's BLE/`location` background
@@ -23,115 +16,140 @@ internal final class GroupRideObserver: NSObject {
     delegateQueue: nil
   )
 
-  private var webSocket: URLSessionWebSocketTask?
+  private var webSocket: GroupRideSocket?
   private var serverUrl: String?
   private var reconnectAttempt = 0
-  private var stopped = true { didSet { notifyParticipationIfChanged() } }
-  private var riderId: String?
-  private var riderName: String?
-  private var riderColor: String?
-  private var joinedRideId: String? { didSet { notifyParticipationIfChanged() } }
-  private var desiredRideId: String? {
-    didSet {
-      if desiredRideId != oldValue { rideLinkLost = false }
-      notifyParticipationIfChanged()
-    }
-  }
-  /// The joined ride's socket dropped; its next `joined` is a restore, not a fresh join.
-  private var rideLinkLost = false
-  /// Last `participating` value handed to the owner, so only real transitions are reported.
-  private var lastParticipating = false
-  private var lastPresence: RiderPresence?
-  /// Last state handed to JS, replayed by `resync()` so a fresh JS runtime is not stuck on `idle`.
+  private var stopped = true
+  private var signalNotices = RiderSignalNotices()
+  private var hazardCues = RideHazardCues()
+  private var lookingAround = false
+  private var relayFeatures: Set<String> = []
+  private var lastSignalAvailability: [String: Bool]?
   private var lastConnection = "idle"
-  /// Active rides as last known from the relay, in arrival order; the relay only sends a full
-  /// snapshot on connect, so the cache is what a re-subscribing JS runtime gets.
-  private var knownRides: [(id: String, ride: [String: Any?])] = []
-  private var lastRosterRideId: String?
-  private var lastRoster: [[String: Any?]] = []
-  /// `lastRoster` typed for native readers; kept in step by `emitRoster`.
-  private var lastRosterRiders: [GroupRideRosterRider] = []
-  /// Remover for the App Status listener; non-nil only while observing.
   private var onlineUnsub: (() -> Void)?
+  private var networkUnsub: (() -> Void)?
+  private var awaitingPong = false
   private var reconnectWork: Cancellable?
   private var heartbeatWork: Cancellable?
   private var pingWork: Cancellable?
 
-  /// Fired whenever `participating` flips, including the transitions the rider never asked for — a
-  /// host ending the ride, an App Status block tearing the socket down, a relay saying the ride is
-  /// gone. GPS demand is resolved from participation, so a departure nobody reports is a monitor
-  /// left running for a ride that no longer exists.
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `onParticipationChanged`
-  private let onParticipationChanged: () -> Void
-
-  /// Plays a Group Ride app cue: `groupRide.created` for a new ride the rider created or one
-  /// nearby, and `joined`, `riderJoined`, `riderLeft`, `lost`, `restored` as the joined ride changes.
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `onCue`
   private let onCue: (String) -> Void
-  /// The device's latest position (lat, lng), for the nearby test of `groupRide.created`.
   private let ownLocation: () -> (lat: Double, lng: Double)?
+  private let signalContext: () -> RiderSignalContext
+  private let makeSocket: ((URLRequest) -> GroupRideSocket)?
+  private var socketCredential: DeviceCredential?
+  private var missedRetryWork: Cancellable?
+  private var ridersFlushWork: Cancellable?
+  private let deviceCredential: () -> DeviceCredential?
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `watchNetwork`
+  private let watchNetwork: (@escaping () -> Void) -> () -> Void
+  private let lastKnownLocation: () -> (lat: Double, lng: Double)?
+  private var expiryWork: Cancellable?
+
+  private var publicRide: PublicRide!
 
   init(
     emit: @escaping (String, [String: Any?]) -> Void,
     online: OnlineCapability,
     scheduler: Scheduler = MainQueueScheduler(),
-    onParticipationChanged: @escaping () -> Void = {},
     onCue: @escaping (String) -> Void = { _ in },
-    ownLocation: @escaping () -> (lat: Double, lng: Double)? = { nil }
+    ownLocation: @escaping () -> (lat: Double, lng: Double)? = { nil },
+    signalContext: @escaping () -> RiderSignalContext = { RiderSignalContext(fix: nil, insidePrivacyZone: true) },
+    deviceCredential: @escaping () -> DeviceCredential? = { nil },
+    onPublicRideDemandChanged: @escaping () -> Void = {},
+    persistPublicRide: @escaping (PublicRideSwitch) -> Void = { _ in },
+    lastKnownLocation: @escaping () -> (lat: Double, lng: Double)? = { nil },
+    now: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
+    watchNetwork: @escaping (@escaping () -> Void) -> () -> Void = { _ in {} },
+    makeSocket: ((URLRequest) -> GroupRideSocket)? = nil
   ) {
+    self.deviceCredential = deviceCredential
+    self.watchNetwork = watchNetwork
+    self.lastKnownLocation = lastKnownLocation
+    self.signalContext = signalContext
+    self.makeSocket = makeSocket
     self.onCue = onCue
     self.ownLocation = ownLocation
     self.emit = emit
     self.online = online
-    self.onParticipationChanged = onParticipationChanged
     self.scheduler = scheduler
+    super.init()
+    publicRide = PublicRide(
+      now: now,
+      persist: persistPublicRide,
+      scheduleExpiry: { [weak self] delay in
+        guard let self else { return }
+        self.expiryWork?.cancel()
+        self.expiryWork = delay.map { delay in
+          scheduler.postDelayed(delay) { [weak self] in self?.publicRide.expire() }
+        }
+      },
+      emit: { [weak self] name, payload in
+        emit(name, payload)
+        if name == "onPublicRideStatus" { self?.refreshSignalAvailability() }
+      },
+      send: { [weak self] frame in
+        guard let self, self.linkOpen, let ws = self.webSocket else { return false }
+        self.send(ws, frame)
+        return true
+      },
+      scheduleMissedRetry: { [weak self] delay in
+        guard let self else { return }
+        self.missedRetryWork?.cancel()
+        self.missedRetryWork = delay.map { delay in
+          scheduler.postDelayed(delay) { [weak self] in
+            guard let self else { return }
+            self.webSocket?.close()
+            self.scheduleReconnect()
+          }
+        }
+      },
+      scheduleRidersFlush: { [weak self] delay in
+        guard let self else { return }
+        self.ridersFlushWork?.cancel()
+        self.ridersFlushWork = delay.map { delay in
+          scheduler.postDelayed(delay) { [weak self] in self?.publicRide.flushRiders() }
+        }
+      },
+      onPublicRideDemandChanged: { [weak self] in
+        onPublicRideDemandChanged()
+        scheduler.post { [weak self] in
+          guard let self, self.publicRide.needsLink else { return }
+          self.retryNow(restartPending: false)
+        }
+      },
+      onPins: { [weak self] signals, hazards, relayNow in
+        self?.onPublicPins(signals, hazards: hazards, relayNow: relayNow)
+      },
+      onCue: onCue
+    )
   }
 
-  /// True while the observe connection should be kept alive.
   var active: Bool { !stopped }
 
-  /// True while the rider is in (or rejoining) a specific ride. Distinct from `active`: the app
-  /// observes the lobby whenever it is open, but only real ride participation should block
-  /// board-less shutdown paths.
-  var participating: Bool { !stopped && (joinedRideId != nil || desiredRideId != nil) }
+  var publicRideNeedsLink: Bool { publicRide.needsLink }
+  var publicRideNeedsGps: Bool { publicRide.needsGps }
 
-  /// The joined Group Ride for the Watch Mirror, or nil while the Rider is not in one. A roster that
-  /// has not arrived yet (or belongs to another ride) reads as empty: joined, nobody placed. Read on
-  /// the controller's scheduler, like every other access to this observer's state.
-  ///
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `joinedRoster`
-  var joinedRoster: GroupRideRoster? {
-    guard !stopped, let rideId = joinedRideId else { return nil }
-    return GroupRideRoster(ownRiderId: riderId, riders: lastRosterRideId == rideId ? lastRosterRiders : [])
-  }
-
-  /// Watches the three fields `participating` is derived from, so no mutation site has to remember
-  /// to report. Reporting is edge-triggered: the fields are cleared together in several places and
-  /// the owner must not see a departure per field.
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `notifyParticipationIfChanged`
-  private func notifyParticipationIfChanged() {
-    let current = participating
-    guard current != lastParticipating else { return }
-    lastParticipating = current
-    onParticipationChanged()
-  }
+  var watchRoster: GroupRideRoster? { stopped ? nil : publicRide.nearbyRoster }
 
   func start(_ url: String) {
-    // The observer outlives the JS runtime, so a relaunch re-subscribes to a socket that will emit
-    // nothing on its own. Replay instead of returning silently, or JS renders `idle`/OFFLINE over a
-    // live connection.
     if !stopped && url == serverUrl {
-      resync()
+      resyncNow()
+      retryNow(restartPending: false)
       return
     }
+    if serverUrl != nil && serverUrl != url { publicRide.discardMissed() }
     stopped = false
     serverUrl = url
     reconnectAttempt = 0
     onlineUnsub?()
-    // The gate can outlive the JS runtime, so the observe socket reacts to App Status changes
-    // directly rather than through JS — tearing down on a block, resuming when it clears.
     onlineUnsub = online.addListener { [weak self] in self?.onOnlineChanged() }
+    networkUnsub?()
+    networkUnsub = watchNetwork { [weak self] in
+      self?.onMain { [weak self] in self?.retryNow(restartPending: true) }
+    }
     connect()
+    publicRide.resync()
   }
 
   func stop() {
@@ -139,177 +157,249 @@ internal final class GroupRideObserver: NSObject {
     cancelReconnect()
     onlineUnsub?()
     onlineUnsub = nil
-    webSocket?.cancel(with: .normalClosure, reason: nil)
+    networkUnsub?()
+    networkUnsub = nil
+    webSocket?.close()
     webSocket = nil
-    joinedRideId = nil
-    desiredRideId = nil
-    lastPresence = nil
-    knownRides = []
-    lastRosterRideId = nil
-    lastRoster = []
-    lastRosterRiders = []
+    relayFeatures = []
+    lastSignalAvailability = nil
     stopHeartbeat()
     stopPing()
+    publicRide.linkLost()
     emitConnection("idle")
   }
 
-  /// Replay the current observe state to a JS runtime that just re-subscribed.
-  private func resync() {
-    emitConnection(lastConnection)
-    // Snapshot first: JS drops an active ride that is missing from the ride list.
-    emit("onGroupRideSnapshot", ["rides": knownRides.map { $0.ride }])
-    emit("onGroupRideJoined", ["rideId": joinedRideId])
-    emitRoster(lastRosterRideId, lastRoster)
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `resync`
+  func resync() {
+    onMain { [self] in
+      guard !stopped else { return }
+      resyncNow()
+      retryNow(restartPending: false)
+    }
   }
 
-  /// React to an App Status change while observing: tear down the moment online work is blocked,
-  /// or reconnect once a block clears. Runs on the main thread.
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `replayEvent`
+  func replayEvent(_ name: String) {
+    onMain { [self] in
+      guard !stopped else { return }
+      switch name {
+      case "onGroupRideConnection":
+        emitConnection(lastConnection)
+      case "onGroupRideSignalAvailability":
+        lastSignalAvailability = nil
+        refreshSignalAvailability()
+      case "onPublicRideStatus":
+        publicRide.emitCurrentStatus()
+      case "onPublicRiders":
+        publicRide.emitCurrentRiders()
+      case "onPublicPins":
+        publicRide.emitCurrentPins()
+      default:
+        break
+      }
+    }
+  }
+
+  private func resyncNow() {
+    emitConnection(lastConnection)
+    lastSignalAvailability = nil
+    refreshSignalAvailability()
+    publicRide.resync()
+  }
+
+  private func retryNow(restartPending: Bool) {
+    guard !stopped, !online.onlineBlocked, lastConnection != "blocked", !linkOpen else { return }
+    if webSocket != nil && !restartPending { return }
+    reconnectAttempt = 0
+    connect()
+  }
+
+  private func dropSocket() {
+    cancelReconnect()
+    stopPing()
+    guard let previous = webSocket else { return }
+    webSocket = nil
+    previous.close()
+    stopHeartbeat()
+    publicRide.linkLost()
+  }
+
   private func onOnlineChanged() {
     if stopped { return }
     if online.onlineBlocked {
       tearDownForBlock()
     } else if webSocket == nil {
-      // Block cleared while observing with no socket (torn down by an earlier block, or refused at
-      // start): resume. A change arriving while connected leaves the live socket alone.
       connect()
     }
   }
 
-  /// Drop an active/reconnecting observe socket because online work is now blocked: cancel
-  /// reconnect, close the socket, clear ride/roster state, and surface the distinct `blocked`
-  /// connection state instead of a disconnect loop. Board Session, Recording, and History are
-  /// untouched — this only gates Group Ride.
   private func tearDownForBlock() {
     cancelReconnect()
-    webSocket?.cancel(with: .normalClosure, reason: nil)
+    webSocket?.close()
     webSocket = nil
     reconnectAttempt = 0
-    joinedRideId = nil
-    desiredRideId = nil
-    knownRides = []
     stopHeartbeat()
     stopPing()
-    emit("onGroupRideJoined", ["rideId": nil])
-    emitRoster(nil, [])
+    publicRide.linkLost()
     emitConnection("blocked")
   }
 
-  /// Callback may arrive after its socket was closed or superseded.
-  private func isCurrentSocket(_ task: URLSessionWebSocketTask) -> Bool {
+  private var linkOpen: Bool { webSocket != nil && lastConnection == "connected" }
+
+  private func isCurrentSocket(_ task: GroupRideSocket) -> Bool {
     !stopped && !online.onlineBlocked && webSocket === task
   }
 
-  /// Create a Group Ride over the live observe socket: bind this connection's Rider with `hello`,
-  /// then send `create` carrying the creator's location and optional name. This is the only
-  /// location egress while observing. The server fans the result back as `ride-created`, so there
-  /// is no local optimistic insert here. No-op when not connected. With `auto` the relay joins the
-  /// nearest ride in range instead, creating only when none is.
-  func create(riderId: String, riderName: String, riderColor: String?, name: String?, lat: Double, lng: Double, auto: Bool) {
+  func sendSignal(_ kind: String) {
+    sendPin(kind, RiderSignalKind(rawValue: kind))
+  }
+
+  func sendHazard(_ kind: String) {
+    sendPin(kind, RideHazardKind(rawValue: kind))
+  }
+
+  private func sendPin<Kind: PinKind>(_ wire: String, _ kind: Kind?) {
     onMain { [self] in
-      guard !stopped, let ws = webSocket else {
-        NSLog("[GroupRide] create ignored: observe socket not connected")
+      guard let kind, let intent = RiderSignals.sendIntent(kind, signalContext()) else {
+        NSLog("[GroupRide] pin rejected: kind=\(wire), unknown kind or no recent fix")
         return
       }
-      if joinedRideId != nil || desiredRideId != nil {
-        send(ws, ["type": "leave"])
-        joinedRideId = nil
-        desiredRideId = nil
-        stopHeartbeat()
-      }
-      sendHello(ws, riderId: riderId, riderName: riderName, riderColor: riderColor)
-      lastPresence = RiderPresence(lat: lat, lng: lng)
-      var create: [String: Any] = ["type": "create", "location": ["lat": lat, "lng": lng]]
-      if let name, !name.trimmingCharacters(in: .whitespaces).isEmpty { create["name"] = name }
-      if auto { create["auto"] = true }
-      send(ws, create)
+      submitPin(intent)
     }
   }
 
-  func join(riderId: String, riderName: String, riderColor: String?, rideId: String, presence: RiderPresence?) {
+  func clearSignal() {
+    onMain { [self] in submitPin(.clear(.signal)) }
+  }
+
+  func clearHazard() {
+    onMain { [self] in submitPin(.clear(.hazard)) }
+  }
+
+  func refreshSignalAvailability() {
     onMain { [self] in
-      guard !stopped, let ws = webSocket else {
-        NSLog("[GroupRide] join ignored: observe socket not connected")
-        return
-      }
-      let previousRideId = joinedRideId ?? desiredRideId
-      if let previousRideId, previousRideId != rideId {
-        send(ws, ["type": "leave"])
-        joinedRideId = nil
-        stopHeartbeat()
-      }
-      sendHello(ws, riderId: riderId, riderName: riderName, riderColor: riderColor)
-      desiredRideId = rideId
-      if let presence { lastPresence = presence }
-      var join: [String: Any] = ["type": "join", "rideId": rideId]
-      if let presence { join["presence"] = presence.toJson() }
-      send(ws, join)
+      guard !stopped else { return }
+      let context = signalContext()
+      let isPublic = publicRide.canPin
+      let availability = [
+        "supported": isPublic,
+        "hazardsSupported": isPublic,
+        "insidePrivacyZone": context.insidePrivacyZone,
+        "hasRecentFix": context.fix != nil,
+      ]
+      guard availability != lastSignalAvailability else { return }
+      lastSignalAvailability = availability
+      emit("onGroupRideSignalAvailability", availability)
     }
   }
 
-  func leave() {
+  func onFix(lat: Double, lng: Double) {
     onMain { [self] in
-      guard let ws = webSocket else { return }
-      send(ws, ["type": "leave"])
-      joinedRideId = nil
-      desiredRideId = nil
-      stopHeartbeat()
-      emit("onGroupRideJoined", ["rideId": nil])
-      emitRoster(nil, [])
+      guard !stopped else { return }
+      if let cue = hazardCues.fix(lat: lat, lng: lng, relayNow: publicRide.relayNow()) { onCue(cue) }
+      if lookingAround { publicRide.followNearby((lat: lat, lng: lng)) }
     }
   }
 
-  /// Re-bind this connection's Rider identity after a name/color change. Updates the remembered
-  /// identity (so a reconnect re-announces the fresh values) and, while the socket is live,
-  /// re-sends `hello` — the server re-emits the roster so peers update without a rejoin. No-op when
-  /// the observe socket is not connected.
-  func updateIdentity(riderId: String, riderName: String, riderColor: String?) {
-    onMain { [self] in
-      self.riderId = riderId
-      self.riderName = riderName
-      self.riderColor = riderColor
-      guard !stopped, let ws = webSocket else { return }
-      sendHello(ws, riderId: riderId, riderName: riderName, riderColor: riderColor)
-    }
+  private func submitPin(_ intent: RiderPinIntent) {
+    guard !stopped else { return }
+    _ = publicRide.submitPin(intent)
   }
 
   func pushPresence(_ presence: RiderPresence) {
     onMain { [self] in
-      guard !stopped, let ws = webSocket, joinedRideId != nil else { return }
-      lastPresence = presence
-      send(ws, ["type": "presence", "presence": presence.toJson()])
+      guard !stopped else { return }
+      if let atMs = presence.atMs { publicRide.position(presence, atMs: atMs) }
+    }
+  }
+
+  func loadPublicRide(_ stored: PublicRideSwitch, accountId: String?) {
+    onMain { [self] in publicRide.load(stored, accountId: accountId) }
+  }
+
+  func setPublicRide(_ next: PublicRideSwitch) {
+    onMain { [self] in
+      if !publicRide.set(next) { publicRide.resync() }
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `setManualPublicRideSharing`
+  func setManualPublicRideSharing(_ enabled: Bool) {
+    onMain { [self] in publicRide.setManualSharing(enabled) }
+  }
+
+  func setBoardConnected(_ connected: Bool) {
+    onMain { [self] in publicRide.setBoardConnected(connected) }
+  }
+
+  func setAccount(_ accountId: String?) {
+    onMain { [self] in
+      let changed = publicRide.setAccount(accountId)
+      let credential = deviceCredential()
+      guard !stopped, changed || credential?.token != socketCredential?.token || credential?.serverUrl != socketCredential?.serverUrl,
+            let ws = webSocket else { return }
+      webSocket = nil
+      ws.close()
+      reconnectAttempt = 0
+      scheduleReconnect()
+    }
+  }
+
+  func watchPublicRiders() {
+    onMain { [self] in
+      lookingAround = true
+      guard let point = ownLocation() ?? lastKnownLocation() else {
+        NSLog("[GroupRide] look-around waits for a fix: no known position")
+        return
+      }
+      publicRide.watchNearby(point)
+    }
+  }
+
+  func stopWatchingPublicRiders() {
+    onMain { [self] in
+      lookingAround = false
+      publicRide.stopWatchingNearby()
     }
   }
 
   private func connect() {
     guard let url = serverUrl, !stopped else { return }
-    // Native owns the gate: refuse the upgrade (fresh start or scheduled reconnect) while online
-    // work is blocked, surfacing `blocked` instead of hammering the relay.
+    dropSocket()
     if online.onlineBlocked {
       emitConnection("blocked")
       return
     }
-    guard let request = GroupRideOnlineGate.buildObserveRequest(url: url, appVersion: online.appVersion) else {
+    let credential = deviceCredential()
+    socketCredential = credential.flatMap {
+      !$0.token.isEmpty && GroupRideOnlineGate.webSocketUrl(serverBaseUrl: $0.serverUrl) == url ? $0 : nil
+    }
+    guard let request = GroupRideOnlineGate.buildObserveRequest(
+      url: url, appVersion: online.appVersion, deviceToken: socketCredential?.token
+    ) else {
       NSLog("[GroupRide] observe URL is not usable: \(url)")
       return
     }
     emitConnection("connecting")
-    let task = session.webSocketTask(with: request)
+    let task = makeSocket?(request) ?? session.webSocketTask(with: request)
     webSocket = task
-    task.resume()
+    task.open()
     receive(on: task)
-    schedulePing()
+    pingWork = scheduler.postDelayed(Int64(Self.connectTimeoutSeconds * 1000)) { [weak self] in
+      guard let self, self.isCurrentSocket(task), self.lastConnection != "connected" else { return }
+      NSLog("[GroupRide] relay handshake timed out; reconnecting")
+      self.dropDeadLink(task)
+    }
   }
 
-  /// Re-arming receive loop. Failures are ignored here: the delegate's completion callback owns
-  /// teardown and reconnect, so a socket error is handled once rather than twice.
-  private func receive(on task: URLSessionWebSocketTask) {
-    task.receive { [weak self] result in
+  private func receive(on task: GroupRideSocket) {
+    task.receiveText { [weak self] result in
       guard let self else { return }
       switch result {
-      case .success(let message):
+      case .success(let text):
         self.onMain {
           guard self.isCurrentSocket(task) else { return }
-          if case .string(let text) = message { self.handleMessage(text) }
+          if let text { self.handleMessage(text) }
         }
         self.receive(on: task)
       case .failure:
@@ -318,23 +408,20 @@ internal final class GroupRideObserver: NSObject {
     }
   }
 
-  private func onOpen(_ task: URLSessionWebSocketTask) {
+  func onOpen(_ task: GroupRideSocket) {
     onMain { [self] in
       guard isCurrentSocket(task) else { return }
       reconnectAttempt = 0
+      stopPing()
+      schedulePing()
       emitConnection("connected")
-      guard let id = riderId, let name = riderName else { return }
-      sendHello(task, riderId: id, riderName: name, riderColor: riderColor)
-      if let rideId = desiredRideId { sendJoin(task, rideId: rideId, presence: lastPresence) }
     }
   }
 
-  private func onClosed(_ task: URLSessionWebSocketTask, responseCode: Int?) {
+  func onClosed(_ task: GroupRideSocket, responseCode: Int?) {
     onMain { [self] in
       guard isCurrentSocket(task) else { return }
       if responseCode == GroupRideOnlineGate.versionRejectionCode {
-        // Server refused the upgrade for this app version — refresh App Status so the gate learns
-        // the block, and surface `blocked` rather than reconnect-looping.
         online.refresh()
         tearDownForBlock()
         return
@@ -347,15 +434,13 @@ internal final class GroupRideObserver: NSObject {
     webSocket = nil
     stopPing()
     if stopped { return }
-    if joinedRideId != nil {
-      rideLinkLost = true
-      onCue("groupRide.lost")
-    }
-    joinedRideId = nil
     stopHeartbeat()
+    publicRide.linkLost()
     emitConnection("disconnected")
-    let delay = Self.reconnectDelaysSeconds[min(reconnectAttempt, Self.reconnectDelaysSeconds.count - 1)]
+    let delays = publicRide.needsLink ? Self.sharingReconnectDelaysSeconds : Self.idleReconnectDelaysSeconds
+    let delay = delays[min(reconnectAttempt, delays.count - 1)]
     reconnectAttempt += 1
+    cancelReconnect()
     reconnectWork = scheduler.postDelayed(Int64(delay * 1000)) { [weak self] in self?.connect() }
   }
 
@@ -374,89 +459,22 @@ internal final class GroupRideObserver: NSObject {
     }
     switch json["type"] as? String {
     case "snapshot":
-      let rides = (json["rides"] as? [Any] ?? []).compactMap { rideSummary($0 as? [String: Any]) }
-      knownRides = rides.compactMap { ride in (ride["id"] as? String).map { (id: $0, ride: ride) } }
-      emit("onGroupRideSnapshot", ["rides": rides])
-    case "ride-created":
-      if let ride = rideSummary(json["ride"] as? [String: Any]) {
-        let isNew = !knownRides.contains { $0.id == ride["id"] as? String }
-        rememberRide(ride)
-        let location = ride["location"] as? [String: Double]
-        let creatorId = (ride["creator"] as? [String: String])?["id"]
-        if isNew, let lat = location?["lat"], let lng = location?["lng"],
-          Self.rideCreatedAudible(creatorId: creatorId, ownRiderId: riderId, rideLat: lat, rideLng: lng, own: ownLocation())
-        {
-          onCue("groupRide.created")
-        }
-        emit("onGroupRideCreated", ["ride": ride])
-      }
-    case "ride-updated":
-      if let ride = rideSummary(json["ride"] as? [String: Any]) {
-        rememberRide(ride)
-        emit("onGroupRideUpdated", ["ride": ride])
-      }
-    case "ride-ended":
-      guard let rideId = json["rideId"] as? String, !rideId.isEmpty else { return }
-      knownRides.removeAll { $0.id == rideId }
-      emit("onGroupRideEnded", ["rideId": rideId])
-      if rideId == joinedRideId {
-        joinedRideId = nil
-        desiredRideId = nil
-        stopHeartbeat()
-        emit("onGroupRideJoined", ["rideId": nil])
-        emitRoster(nil, [])
-      }
-    case "joined":
-      guard let rideId = json["rideId"] as? String, !rideId.isEmpty else { return }
-      if rideId != joinedRideId { onCue(rideLinkLost ? "groupRide.restored" : "groupRide.joined") }
-      rideLinkLost = false
-      joinedRideId = rideId
-      desiredRideId = rideId
-      startHeartbeat()
-      emit("onGroupRideJoined", ["rideId": rideId])
-    case "roster":
-      let riders = (json["riders"] as? [Any] ?? []).compactMap { riderView($0 as? [String: Any]) }
-      emitRoster((json["rideId"] as? String).flatMap { $0.isEmpty ? nil : $0 }, riders)
+      relayFeatures = Set((json["features"] as? [Any] ?? []).compactMap { $0 as? String })
+      refreshSignalAvailability()
+      publicRide.linkReady(features: relayFeatures, authenticatedAccount: socketCredential?.accountId)
     case "error":
-      if let message = json["message"] as? String, !message.isEmpty { handleError(message) }
+      if let message = json["message"] as? String, !message.isEmpty {
+        publicRide.handleError(message)
+        emit("onGroupRideError", ["message": message])
+      }
+    case let type?:
+      if publicRide.handle(type: type, json: json) && publicRide.riding { startHeartbeat() }
     default:
       break
     }
   }
 
-  private func handleError(_ message: String) {
-    if message.hasPrefix(Self.noSuchRidePrefix) {
-      let missingRideId = String(message.dropFirst(Self.noSuchRidePrefix.count))
-        .trimmingCharacters(in: .whitespaces)
-      let isCurrentRide = missingRideId == desiredRideId || missingRideId == joinedRideId
-      if !isCurrentRide { return }
-      joinedRideId = nil
-      desiredRideId = nil
-      stopHeartbeat()
-      emit("onGroupRideJoined", ["rideId": nil])
-      emitRoster(nil, [])
-    }
-    emit("onGroupRideError", ["message": message])
-  }
-
-  private func sendHello(_ task: URLSessionWebSocketTask, riderId: String, riderName: String, riderColor: String?) {
-    self.riderId = riderId
-    self.riderName = riderName
-    self.riderColor = riderColor
-    var hello: [String: Any] = ["type": "hello", "riderId": riderId, "name": riderName]
-    if let riderColor, !riderColor.trimmingCharacters(in: .whitespaces).isEmpty {
-      hello["color"] = riderColor
-    }
-    send(task, hello)
-  }
-
-  private func sendJoin(_ task: URLSessionWebSocketTask, rideId: String, presence: RiderPresence?) {
-    var join: [String: Any] = ["type": "join", "rideId": rideId]
-    if let presence { join["presence"] = presence.toJson() }
-    send(task, join)
-  }
-
-  private func send(_ task: URLSessionWebSocketTask, _ frame: [String: Any]) {
+  private func send(_ task: GroupRideSocket, _ frame: [String: Any], onFailure: (() -> Void)? = nil) {
     let text: String
     do {
       let data = try JSONSerialization.data(withJSONObject: frame)
@@ -468,9 +486,10 @@ internal final class GroupRideObserver: NSObject {
       UnexpectedNativeError.report(operation: "group_ride_frame_encode", category: "encode_failed", error: error)
       return
     }
-    task.send(.string(text)) { [weak self] error in
+    task.sendText(text) { [weak self] error in
       guard let error, let self else { return }
       self.onMain {
+        onFailure?()
         guard self.isCurrentSocket(task) else { return }
         NSLog("[GroupRide] send failed: \(error.localizedDescription)")
         self.scheduleReconnect()
@@ -478,43 +497,22 @@ internal final class GroupRideObserver: NSObject {
     }
   }
 
-  /// Decode the `RideSummary` shape shared by `snapshot` and `ride-created`.
-  private func rideSummary(_ obj: [String: Any]?) -> [String: Any?]? {
-    guard let obj,
-          let id = obj["id"] as? String, !id.isEmpty,
-          let location = obj["location"] as? [String: Any],
-          let creator = obj["creator"] as? [String: Any]
-    else { return nil }
-    return [
-      "id": id,
-      "name": obj["name"] as? String ?? "",
-      "createdAt": (obj["createdAt"] as? NSNumber)?.int64Value ?? 0,
-      "riderCount": (obj["riderCount"] as? NSNumber)?.intValue ?? 0,
-      "location": [
-        "lat": location.double("lat") ?? 0,
-        "lng": location.double("lng") ?? 0,
-      ],
-      "creator": [
-        "id": creator["id"] as? String ?? "",
-        "name": creator["name"] as? String ?? "",
-      ],
-    ]
-  }
-
-  private func riderView(_ obj: [String: Any]?) -> [String: Any?]? {
+  private func riderView(_ obj: [String: Any]?, signal: RiderSignal?, hazard: RideHazard?) -> [String: Any?]? {
     guard let obj, let id = obj["id"] as? String, !id.isEmpty else { return nil }
     return [
       "id": id,
       "name": obj["name"] as? String ?? "",
-      "color": (obj["color"] as? String).flatMap { $0.isEmpty ? nil : $0 },
       "presence": Self.presenceMap(obj["presence"] as? [String: Any]),
-      "trail": trailList(obj["trail"] as? [Any]),
+      "trail": Self.trailList(obj["trail"] as? [Any]),
       "stale": obj["stale"] as? Bool ?? false,
+      "away": obj["away"] as? Bool ?? false,
       "lastSeen": (obj["lastSeen"] as? NSNumber)?.int64Value ?? 0,
+      "signal": signal?.toMap(),
+      "hazard": hazard?.toMap(),
     ]
   }
 
-  private func trailList(_ arr: [Any]?) -> [[String: Any?]]? {
+  static func trailList(_ arr: [Any]?) -> [[String: Any?]]? {
     guard let arr else { return nil }
     return arr.compactMap { entry in
       guard let point = entry as? [String: Any] else { return nil }
@@ -522,10 +520,6 @@ internal final class GroupRideObserver: NSObject {
     }
   }
 
-  /// Nil without both finite coordinates, so neither the phone map nor the watch places the Rider
-  /// (not at 0,0, not at NaN).
-  ///
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `presenceMap`
   static func presenceMap(_ obj: [String: Any]?) -> [String: Any?]? {
     guard let obj,
       let lat = obj.double("lat"), lat.isFinite,
@@ -547,42 +541,6 @@ internal final class GroupRideObserver: NSObject {
     ]
   }
 
-  /// Discovery radius for nearby Group Rides.
-  /// @parity /src/modules/group-ride/lib/nearby.ts `NEARBY_RADIUS_M`
-  static let nearbyRadiusM = 40_000.0
-
-  /// Whether a ride just created plays `groupRide.created`: the rider created it, or it lies within
-  /// `nearbyRadiusM` of `own`. Without a position only the rider's own ride counts.
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `rideCreatedAudible`
-  static func rideCreatedAudible(
-    creatorId: String?,
-    ownRiderId: String?,
-    rideLat: Double,
-    rideLng: Double,
-    own: (lat: Double, lng: Double)?
-  ) -> Bool {
-    if let ownRiderId, creatorId == ownRiderId { return true }
-    guard let own else { return false }
-    return GeoMath.distanceMeters(own.lat, own.lng, rideLat, rideLng) <= nearbyRadiusM
-  }
-
-  /// Cue for a joined ride's roster going from `previous` to `next` rider ids: `riderJoined` when
-  /// someone else arrived, else `riderLeft` when someone else left. An empty `previous` is the first
-  /// roster after joining, so nobody "joined" then.
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `rosterCue`
-  static func rosterCue(previous: [String], next: [String], ownRiderId: String?) -> String? {
-    if previous.isEmpty { return nil }
-    let before = Set(previous.filter { $0 != ownRiderId })
-    let after = Set(next.filter { $0 != ownRiderId })
-    if !after.subtracting(before).isEmpty { return "groupRide.riderJoined" }
-    if !before.subtracting(after).isEmpty { return "groupRide.riderLeft" }
-    return nil
-  }
-
-  /// A `riderView` map as the typed entry native keeps; nil when it carries no id. No presence
-  /// leaves the Rider unplaced.
-  ///
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `rosterRider`
   static func rosterRider(_ view: [String: Any?]) -> GroupRideRosterRider? {
     guard let id = view["id"] as? String else { return nil }
     let presence = view["presence"] as? [String: Any?]
@@ -591,9 +549,9 @@ internal final class GroupRideObserver: NSObject {
     return GroupRideRosterRider(
       id: id,
       name: view["name"] as? String ?? "",
-      color: view["color"] as? String,
       position: lat.flatMap { lat in lng.map { WatchGeoPoint(latitude: lat, longitude: $0) } },
       stale: view["stale"] as? Bool ?? false,
+      away: view["away"] as? Bool ?? false,
       lastSeenMs: view["lastSeen"] as? Int64 ?? 0,
       soc: presence?["soc"] as? Double,
       motorTempC: presence?["motorTemp"] as? Double,
@@ -601,35 +559,18 @@ internal final class GroupRideObserver: NSObject {
     )
   }
 
-  private func rememberRide(_ ride: [String: Any?]) {
-    guard let id = ride["id"] as? String else { return }
-    if let index = knownRides.firstIndex(where: { $0.id == id }) {
-      knownRides[index] = (id: id, ride: ride)
-    } else {
-      knownRides.append((id: id, ride: ride))
-    }
-  }
-
-  private func emitRoster(_ rideId: String?, _ riders: [[String: Any?]]) {
-    if let rideId, rideId == joinedRideId, rideId == lastRosterRideId,
-      let cue = Self.rosterCue(
-        previous: lastRoster.compactMap { $0["id"] as? String },
-        next: riders.compactMap { $0["id"] as? String },
-        ownRiderId: riderId
-      )
-    {
-      onCue(cue)
-    }
-    lastRosterRideId = rideId
-    lastRoster = riders
-    lastRosterRiders = riders.compactMap(Self.rosterRider)
-    emit("onGroupRideRoster", ["rideId": rideId, "riders": riders])
-  }
-
   // @parity /modules/vescape-core/src/index.ts `GroupRideConnectionState`
   private func emitConnection(_ state: String) {
     lastConnection = state
     emit("onGroupRideConnection", ["state": state])
+  }
+
+  private func onPublicPins(_ signals: [SignalRider], hazards: [String: RideHazard], relayNow: Int64?) {
+    hazardCues.roster(hazards)
+    let localNow = Int64(Date().timeIntervalSince1970 * 1000)
+    let update = signalNotices.roster(signals, ownRiderId: nil, relayNow: relayNow, localNow: localNow)
+    update.clears.forEach { RideNotices.shared.clear(key: $0) }
+    update.posts.forEach { RideNotices.shared.post(key: $0.key, content: $0.content, revision: $0.revision) }
   }
 
   private func startHeartbeat() {
@@ -639,7 +580,10 @@ internal final class GroupRideObserver: NSObject {
 
   private func scheduleHeartbeat() {
     heartbeatWork = scheduler.postDelayed(Int64(Self.heartbeatIntervalSeconds * 1000)) { [weak self] in
-      guard let self, !self.stopped, let ws = self.webSocket, self.joinedRideId != nil else { return }
+      guard let self, !self.stopped, let ws = self.webSocket,
+            self.publicRide.riding
+      else { return }
+      self.refreshSignalAvailability()
       self.send(ws, ["type": "heartbeat"])
       self.scheduleHeartbeat()
     }
@@ -650,33 +594,50 @@ internal final class GroupRideObserver: NSObject {
     heartbeatWork = nil
   }
 
-  /// Keepalive pings. OkHttp drives these from its client config; URLSession has no such knob, so
-  /// the interval is scheduled by hand.
-  /// @platform-diff Android configures `pingInterval` on the shared OkHttp client.
   private func schedulePing() {
     pingWork = scheduler.postDelayed(Int64(Self.pingIntervalSeconds * 1000)) { [weak self] in
-      guard let self, !self.stopped, let ws = self.webSocket else { return }
-      ws.sendPing { _ in }
+      guard let self, let ws = self.webSocket, self.isCurrentSocket(ws) else { return }
+      if self.awaitingPong {
+        NSLog("[GroupRide] relay missed a pong; reconnecting")
+        self.dropDeadLink(ws)
+        return
+      }
+      self.awaitingPong = true
       self.schedulePing()
+      ws.ping { [weak self] error in
+        self?.onMain { [weak self] in
+          guard let self, self.isCurrentSocket(ws) else { return }
+          if error == nil {
+            self.awaitingPong = false
+          } else {
+            self.dropDeadLink(ws)
+          }
+        }
+      }
     }
+  }
+
+  private func dropDeadLink(_ ws: GroupRideSocket) {
+    webSocket = nil
+    ws.close()
+    scheduleReconnect()
   }
 
   private func stopPing() {
     pingWork?.cancel()
     pingWork = nil
+    awaitingPong = false
   }
 
   private func onMain(_ block: @escaping () -> Void) {
     if Thread.isMainThread { block() } else { DispatchQueue.main.async(execute: block) }
   }
 
-  private static let pingIntervalSeconds: TimeInterval = 20
-  // Must stay well under the server's 5s stale threshold: it's the sole keepalive when a Rider
-  // isn't actively streaming presence (stationary, no GPS/board), so a slower beat would leave them
-  // perpetually greyed as "Stale".
+  private static let pingIntervalSeconds: TimeInterval = 5
+  private static let connectTimeoutSeconds: TimeInterval = 5
   private static let heartbeatIntervalSeconds: TimeInterval = 3
-  private static let noSuchRidePrefix = "no such ride:"
-  private static let reconnectDelaysSeconds: [TimeInterval] = [1, 2, 5, 10, 30]
+  private static let sharingReconnectDelaysSeconds: [TimeInterval] = [0.5, 1, 2, 3]
+  private static let idleReconnectDelaysSeconds: [TimeInterval] = [1, 2, 5, 10, 30]
 }
 
 extension GroupRideObserver: URLSessionWebSocketDelegate {
@@ -704,7 +665,35 @@ extension GroupRideObserver: URLSessionWebSocketDelegate {
   }
 }
 
-/// The Rider's shared map target (their direction Map Point).
+protocol GroupRideSocket: AnyObject {
+  func open()
+  func sendText(_ text: String, completion: @escaping (Error?) -> Void)
+  func receiveText(_ completion: @escaping (Result<String?, Error>) -> Void)
+  func ping(_ completion: @escaping (Error?) -> Void)
+  func close()
+}
+
+extension URLSessionWebSocketTask: GroupRideSocket {
+  func open() { resume() }
+
+  func sendText(_ text: String, completion: @escaping (Error?) -> Void) {
+    send(.string(text), completionHandler: completion)
+  }
+
+  func receiveText(_ completion: @escaping (Result<String?, Error>) -> Void) {
+    receive { result in
+      completion(result.map { message in
+        if case .string(let text) = message { return text }
+        return nil
+      })
+    }
+  }
+
+  func ping(_ completion: @escaping (Error?) -> Void) { sendPing(pongReceiveHandler: completion) }
+
+  func close() { cancel(with: .normalClosure, reason: nil) }
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `TargetPoint`
 internal struct TargetPoint {
   let lat: Double
@@ -723,6 +712,7 @@ internal struct RiderPresence {
   var phoneBattery: Double?
   var boardName: String?
   var target: TargetPoint?
+  var atMs: Int64?
 
   func toJson() -> [String: Any] {
     var json: [String: Any] = ["lat": lat, "lng": lng]
@@ -739,6 +729,5 @@ internal struct RiderPresence {
 }
 
 private extension [String: Any] {
-  /// Numeric field, or nil when absent/null/non-numeric — the peer of Android's `optionalDouble`.
   func double(_ key: String) -> Double? { (self[key] as? NSNumber)?.doubleValue }
 }

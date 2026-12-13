@@ -26,6 +26,7 @@ import { IconButton } from '@/components/base/IconButton'
 import { Placeholder } from '@/components/base/Placeholder'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { HistoryFilterPanel } from '@/modules/history/components/HistoryFilterPanel'
 import { HistoryTabs } from '@/modules/history/components/HistoryTabs'
 import { HistoryRideRow, HistoryRideRowSkeleton } from '@/modules/history/components/HistoryRideRow'
@@ -41,7 +42,7 @@ import {
   HISTORY_RIDE_ROW_GAP,
 } from '@/modules/history/lib/historyList'
 import { favoriteSessionId } from '@/modules/history/lib/favorites'
-import { formatFavoriteName, formatRideTime } from '@/modules/history/lib/rideFormat'
+import { formatFavoriteName } from '@/modules/history/lib/rideFormat'
 import { isLiveRide } from '@/modules/history/lib/sessions'
 import { rideDayOf } from '@/modules/history/lib/rideDay'
 import {
@@ -71,7 +72,6 @@ interface HistorySessionSheetProps {
   onSelectSession: (session: HistorySession) => void
   onSelectTab: (tab: 'history' | 'favorites') => void
   onLoadMore: () => void
-  /** Adds Details to each day heading, opening that day's stats and rides. */
   onOpenDay?: (day: RideDay) => void
 }
 
@@ -90,7 +90,8 @@ export function HistorySessionSheet({
   onSelectTab,
   onOpenDay,
 }: HistorySessionSheetProps) {
-  const { formatRideDetails } = useRideFormat()
+  const { dateFormat } = useUserPreferences()
+  const { formatRideDetails, formatRideTime } = useRideFormat()
   const { fontScale } = useWindowDimensions()
   const dateHeaderHeight = 24 + 38 * fontScale
   useHistoryAutoRefresh(visible && !favoriteMode)
@@ -108,7 +109,6 @@ export function HistorySessionSheet({
         : countRideHistory(filter),
     [favoriteMode, listedSessions],
   )
-  // Native filters the ride pages; favorites are all loaded, so they filter here by their ride.
   const sessions = useMemo(() => {
     if (!favoriteMode || !filtered) return listedSessions
     const filter = toRideHistoryFilter(filterSelection)
@@ -120,7 +120,7 @@ export function HistorySessionSheet({
   )
 
   const openDay = favoriteMode ? undefined : onOpenDay
-  const rows = useMemo(() => historyListRows(sessions), [sessions])
+  const rows = useMemo(() => historyListRows(sessions, dateFormat), [dateFormat, sessions])
   const noun = favoriteMode ? FAVORITE_NOUN : RIDE_NOUN
 
   const selectMode = useRideSelectMode({
@@ -136,7 +136,6 @@ export function HistorySessionSheet({
     exit: exitSelect,
     toggle: toggleSelect,
   } = useRideSelectStore.getState()
-  // Ride ids under each date heading, keyed by the heading's first ride.
   const longPressedRef = useRef(false)
   const dayIds = useMemo(() => {
     const days = new Map<string, string[]>()
@@ -168,11 +167,8 @@ export function HistorySessionSheet({
         rideWindow.endMs,
         !favorite && isLiveRide(session, Date.now()),
       )
-      const details = formatRideDetails(
-        rideWindow.endMs - rideWindow.startMs,
-        session.distanceM,
-        favorite?.boardName ?? session.boardName,
-      )
+      const boardName = (favorite?.boardName ?? session.boardName)?.trim() || null
+      const details = formatRideDetails(rideWindow.endMs - rideWindow.startMs, session.distanceM)
       return (
         <View>
           {dateHeader && day ? (
@@ -185,7 +181,7 @@ export function HistorySessionSheet({
                   {dateHeader}
                 </Text>
                 <Text style={styles.dateHeaderDetails} numberOfLines={1}>
-                  {`${day.rides} ${day.rides === 1 ? 'ride' : 'rides'} · ${formatRideDetails(day.durationMs, day.distanceM, null)}`}
+                  {`${day.rides} ${day.rides === 1 ? 'ride' : 'rides'} · ${formatRideDetails(day.durationMs, day.distanceM)}`}
                 </Text>
               </View>
               {selectActive ? (
@@ -224,15 +220,16 @@ export function HistorySessionSheet({
             title={
               favorite ? formatFavoriteName(favorite.name, favorite.startMs, favorite.endMs) : time
             }
-            subtitle={favorite ? time : details}
-            details={favorite ? details : undefined}
+            subtitle={details}
+            details={
+              (favorite ? [time, boardName] : [boardName]).filter(Boolean).join(' · ') || undefined
+            }
             routePoints={session.routePoints}
             selected={selected}
             accent={favorite ? theme.palette.amber.color : undefined}
             weather={session.weather}
             checked={selectActive ? isRideSelected(select, session.id) : undefined}
             onPress={() => {
-              // The release after a long-press can still land as a press on the re-rendered row.
               if (longPressedRef.current) longPressedRef.current = false
               else if (selectActive) toggleSelect([session.id])
               else onSelectSession(session)
@@ -254,6 +251,7 @@ export function HistorySessionSheet({
       onSelectSession,
       selectedSessionId,
       formatRideDetails,
+      formatRideTime,
       dateHeaderHeight,
       openDay,
       dayIds,

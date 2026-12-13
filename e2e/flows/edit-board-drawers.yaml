@@ -1,0 +1,70 @@
+appId: ${APP_ID}
+---
+- runFlow: _launch.yaml
+- openLink: 'vescape://e2e-seed?flow=connect-board'
+- extendedWaitUntil:
+    visible: E2E Board
+    timeout: 15000
+- openLink: 'vescape://editBoard/e2e-board-1'
+- assertVisible: 21s2p.*
+- tapOn:
+    id: edit-board-appearance-button
+- tapOn: '.*Change rail model.*'
+- tapOn: Fungineers
+- tapOn: Thunder Rails
+- back
+- tapOn:
+    id: edit-board-appearance-button
+- assertVisible: '.*Thunder Rails.*'
+- back
+
+- tapOn:
+    id: edit-board-battery-row
+- tapOn:
+    id: edit-board-battery-manual-mode
+- tapOn:
+    id: edit-board-battery-manual-min-input
+- eraseText
+- inputText: 70
+- hideKeyboard
+- tapOn:
+    id: edit-board-battery-manual-max-input
+- eraseText
+- inputText: 65
+- hideKeyboard
+- back
+- assertVisible: Enter a valid voltage range with the maximum above the minimum.
+- tapOn:
+    id: edit-board-battery-manual-max-input
+- eraseText
+- inputText: 84
+- hideKeyboard
+- back
+- assertVisible: Manual voltage range
+- tapOn:
+    id: edit-board-battery-row
+- assertVisible:
+    id: edit-board-battery-manual-min-input
+    text: '70'
+- assertVisible:
+    id: edit-board-battery-manual-max-input
+    text: '84'
+- back
+- scrollUntilVisible:
+    element:
+      id: edit-board-alert-speed
+    direction: DOWN
+- tapOn:
+    id: edit-board-alert-speed
+- scrollUntilVisible:
+    element: Add custom alert
+    direction: DOWN
+- tapOn: Add custom alert
+- scrollUntilVisible:
+    element: '(?-i:Add alert)'
+    direction: DOWN
+- tapOn: '(?-i:Add alert)'
+- tapOn: '.*35 km/h – 45 km/h.*'
+- tapOn: '(?-i:Message)'
+- back
+- assertVisible: '.*Voice line.*'

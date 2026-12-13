@@ -3,16 +3,16 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native'
 import { PencilSimpleIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
-import { theme } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 
 interface BoardNameFieldProps {
   name: string
   saving?: boolean
+  statusColor?: ThemeColor
   onSave: (name: string) => Promise<void> | void
 }
 
-/** Board name shown inline in the hero, with an inline pencil that swaps it for a text input. */
-export function BoardNameField({ name, saving = false, onSave }: BoardNameFieldProps) {
+export function BoardNameField({ name, saving = false, statusColor, onSave }: BoardNameFieldProps) {
   const [draft, setDraft] = useState<string | null>(null)
 
   const commit = () => {
@@ -24,6 +24,7 @@ export function BoardNameField({ name, saving = false, onSave }: BoardNameFieldP
   if (draft !== null) {
     return (
       <TextInput
+        allowFontScaling={false}
         style={[styles.title, styles.input]}
         value={draft}
         onChangeText={setDraft}
@@ -49,6 +50,11 @@ export function BoardNameField({ name, saving = false, onSave }: BoardNameFieldP
       testID="edit-board-name-edit"
       accessibilityLabel="Edit board name"
     >
+      {statusColor ? (
+        <View style={styles.statusSlot}>
+          <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
+        </View>
+      ) : null}
       <Text style={styles.title}>{name.trim() || 'Unnamed board'}</Text>
       <View style={styles.editIcon}>
         <PencilSimpleIcon size={18} color={theme.neutral.textPrimary} weight="duotone" />
@@ -75,6 +81,17 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: theme.neutral.border,
     paddingVertical: 4,
+  },
+  statusSlot: {
+    width: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+    transform: [{ translateY: 2 }],
+  },
+  statusDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
   },
   editIcon: { transform: [{ translateY: 3 }] },
 })

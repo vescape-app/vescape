@@ -1,28 +1,22 @@
-import { ScrollView, StyleSheet } from 'react-native'
+import type { ReactNode } from 'react'
+import { ScrollView, StyleSheet, View } from 'react-native'
 
 import { theme } from '@/constants/theme'
-import { RidePreviewCard } from '@/modules/history/components/RidePreviewCard'
+import {
+  RidePreviewCard,
+  RidePreviewCardSkeleton,
+} from '@/modules/history/components/RidePreviewCard'
 import { useRideFormat } from '@/modules/history/hooks/useRideFormat'
-import { formatRideDate, formatRideTime } from '@/modules/history/lib/rideFormat'
 import { isLiveRide, rideMovingWindow, type HistorySession } from '@/modules/history/lib/sessions'
 
-interface RidePreviewCardListProps {
-  sessions: HistorySession[]
-  onOpenRide: (session: HistorySession) => void
-  /** Set on the first card, for tests. */
-  firstTestID?: string
-  /** How far the strip scrolls past its container's sides, to the screen edge. */
+const SKELETON_COUNT = 3
+
+interface RidePreviewStripProps {
   bleed: number
+  children: ReactNode
 }
 
-/** A horizontal strip of ride cards, newest first. */
-export function RidePreviewCardList({
-  sessions,
-  onOpenRide,
-  firstTestID,
-  bleed,
-}: RidePreviewCardListProps) {
-  const { formatRideDetails } = useRideFormat()
+export function RidePreviewStrip({ bleed, children }: RidePreviewStripProps) {
   return (
     <ScrollView
       horizontal
@@ -30,6 +24,48 @@ export function RidePreviewCardList({
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={[styles.list, { paddingHorizontal: bleed }]}
     >
+      {children}
+    </ScrollView>
+  )
+}
+
+interface RidePreviewStripSkeletonProps {
+  bleed: number
+  accessibilityLabel: string
+}
+
+export function RidePreviewStripSkeleton({
+  bleed,
+  accessibilityLabel,
+}: RidePreviewStripSkeletonProps) {
+  return (
+    <View
+      style={[styles.list, styles.skeleton, { marginHorizontal: -bleed, paddingHorizontal: bleed }]}
+      accessibilityLabel={accessibilityLabel}
+    >
+      {Array.from({ length: SKELETON_COUNT }, (_, index) => (
+        <RidePreviewCardSkeleton key={index} index={index} />
+      ))}
+    </View>
+  )
+}
+
+interface RidePreviewCardListProps {
+  sessions: HistorySession[]
+  onOpenRide: (session: HistorySession) => void
+  firstTestID?: string
+  bleed: number
+}
+
+export function RidePreviewCardList({
+  sessions,
+  onOpenRide,
+  firstTestID,
+  bleed,
+}: RidePreviewCardListProps) {
+  const { formatRideDate, formatRideDetails, formatRideTime } = useRideFormat()
+  return (
+    <RidePreviewStrip bleed={bleed}>
       {sessions.map((session, index) => {
         const window = rideMovingWindow(session) ?? {
           startMs: session.startAtMs,
@@ -41,7 +77,7 @@ export function RidePreviewCardList({
             testID={index === 0 ? firstTestID : undefined}
             title={formatRideTime(window.startMs, window.endMs, isLiveRide(session, Date.now()))}
             date={formatRideDate(window.startMs, window.endMs)}
-            subtitle={formatRideDetails(window.endMs - window.startMs, session.distanceM, null)}
+            subtitle={formatRideDetails(window.endMs - window.startMs, session.distanceM)}
             routePoints={session.routePoints}
             color={theme.palette.purple.color}
             weather={session.weather}
@@ -49,10 +85,11 @@ export function RidePreviewCardList({
           />
         )
       })}
-    </ScrollView>
+    </RidePreviewStrip>
   )
 }
 
 const styles = StyleSheet.create({
   list: { gap: 10 },
+  skeleton: { flexDirection: 'row', overflow: 'hidden' },
 })

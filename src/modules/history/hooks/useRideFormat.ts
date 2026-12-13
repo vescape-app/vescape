@@ -1,24 +1,42 @@
 import { useCallback } from 'react'
 import { DASH } from '@/helpers/format'
 import { rideDistanceFromMeters, rideDistanceUnit } from '@/helpers/units'
-import { useDistanceUnit } from '@/hooks/useDistanceUnit'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   buildHistoryMarkerMessage,
   type SelectedHistoryMarker,
 } from '@/modules/history/lib/historyMapMarkerInfo'
-import { formatRideListDetails } from '@/modules/history/lib/rideFormat'
+import {
+  formatRideDate,
+  formatRideListDetails,
+  formatRideMeta,
+  formatRideTime,
+} from '@/modules/history/lib/rideFormat'
 
 interface HistoryDistance {
   value: string
   unit?: string
 }
 
-/** Bind ride-list presentation to the rider's current units. */
 export function useRideFormat() {
-  const distanceUnit = useDistanceUnit()
+  const { distanceUnit, timeFormat, dateFormat } = useUserPreferences()
+  const formatTime = useCallback(
+    (startMs: number, endMs: number, live = false) =>
+      formatRideTime(startMs, endMs, live, timeFormat),
+    [timeFormat],
+  )
+  const formatDate = useCallback(
+    (startMs: number, endMs: number) => formatRideDate(startMs, endMs, dateFormat),
+    [dateFormat],
+  )
+  const formatMeta = useCallback(
+    (startAtMs: number, endAtMs: number, boardName: string) =>
+      formatRideMeta(startAtMs, endAtMs, boardName, dateFormat),
+    [dateFormat],
+  )
   const formatRideDetails = useCallback(
-    (durationMs: number, distanceM: number | null, boardName: string | null) =>
-      formatRideListDetails(durationMs, distanceM, boardName, distanceUnit),
+    (durationMs: number, distanceM: number | null) =>
+      formatRideListDetails(durationMs, distanceM, distanceUnit),
     [distanceUnit],
   )
   const formatHistoryDistance = useCallback(
@@ -36,8 +54,16 @@ export function useRideFormat() {
     [distanceUnit],
   )
   const formatHistoryMarker = useCallback(
-    (selection: SelectedHistoryMarker) => buildHistoryMarkerMessage(selection, distanceUnit),
-    [distanceUnit],
+    (selection: SelectedHistoryMarker) =>
+      buildHistoryMarkerMessage(selection, distanceUnit, timeFormat, dateFormat),
+    [dateFormat, distanceUnit, timeFormat],
   )
-  return { formatRideDetails, formatHistoryDistance, formatHistoryMarker }
+  return {
+    formatRideTime: formatTime,
+    formatRideDate: formatDate,
+    formatRideMeta: formatMeta,
+    formatRideDetails,
+    formatHistoryDistance,
+    formatHistoryMarker,
+  }
 }

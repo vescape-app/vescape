@@ -1,14 +1,14 @@
 package expo.modules.vescapecore.config
 
 import org.junit.Assert.assertArrayEquals
-import expo.modules.vescapecore.protocol.COMM_FORWARD_CAN
-import expo.modules.vescapecore.protocol.COMM_CUSTOM_APP_DATA
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.COMM_GET_CUSTOM_CONFIG_XML
-import expo.modules.vescapecore.protocol.COMM_SET_CUSTOM_CONFIG
-import expo.modules.vescapecore.protocol.REFLOAT_GET_INFO
-import expo.modules.vescapecore.protocol.REFLOAT_MAGIC
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.COMM_FORWARD_CAN
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG
+import app.vescape.core.protocol.COMM_GET_CUSTOM_CONFIG_XML
+import app.vescape.core.protocol.COMM_SET_CUSTOM_CONFIG
+import app.vescape.core.protocol.REFLOAT_GET_INFO
+import app.vescape.core.protocol.REFLOAT_MAGIC
+import app.vescape.core.protocol.BoardTransport
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
@@ -84,11 +84,98 @@ class ConfigRWFsmTest {
         )
         assertSame(ConfigRWState.Idle, afterConfig)
         val complete = configEffects.filterIsInstance<ConfigRWEffect.EmitReadComplete>().single()
-        assertEquals(12345L, complete.snapshot.capturedAt)
+        assertEquals(12345L, complete.boardConfigValues.capturedAtMs)
         assertTrue(complete.resumePolling)
-        assertEquals(4, complete.snapshot.rawConfigLength)
-        assertEquals("Float/Refloat 1.2", complete.snapshot.refloatVersion)
+        assertEquals(4, complete.boardConfigValues.writeBase?.rawConfig?.size)
+        assertEquals("3.0", complete.boardConfigValues.refloatBaseVersion)
     }
+
+    @Test
+    fun `cached schema reads only info and config when version and signature still match`() {
+        val cached = cachedSchemaFromFullRead()
+
+        val (afterStart, startEffects) = ConfigRWFsm.apply(ConfigRWState.Idle, startRead(canId, wasPolling = true, cached))
+        assertTrue(afterStart is ConfigRWState.ReadAwaitingConfig)
+        assertTimeoutScheduled(startEffects, RefloatConfigErrorCode.CONFIG_READ_TIMEOUT)
+        assertEquals(listOf(COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG), sentCommands(startEffects))
+
+        val (afterInfo, _) = ConfigRWFsm.apply(afterStart, ConfigRWEvent.InfoPayloadReceived(buildInfoV1Payload(12)))
+        val (afterConfig, configEffects) = ConfigRWFsm.apply(
+            afterInfo,
+            ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), capturedAtMs = 777L),
+        )
+
+        assertSame(ConfigRWState.Idle, afterConfig)
+        val complete = configEffects.filterIsInstance<ConfigRWEffect.EmitReadComplete>().single()
+        assertSame(cached.schema, complete.boardConfigValues.writeBase?.schema)
+        assertEquals(12.5, complete.boardConfigValues.values["kp"] as Double, 0.0001)
+    }
+
+    @Test
+    fun `cached schema falls back to a full xml read when the package signature changed`() {
+        val cached = cachedSchemaFromFullRead().copy(packageSignature = 1L)
+
+        val (afterStart, _) = ConfigRWFsm.apply(ConfigRWState.Idle, startRead(canId, wasPolling = true, cached))
+        val (afterInfo, _) = ConfigRWFsm.apply(afterStart, ConfigRWEvent.InfoPayloadReceived(buildInfoV1Payload(12)))
+        val (afterConfig, configEffects) = ConfigRWFsm.apply(
+            afterInfo,
+            ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), capturedAtMs = 777L),
+        )
+
+        assertTrue(afterConfig is ConfigRWState.ReadCollectingXml)
+        assertEquals(0, (afterConfig as ConfigRWState.ReadCollectingXml).nextOffset)
+        assertTimeoutScheduled(configEffects, RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT)
+        assertEquals(listOf(COMM_GET_CUSTOM_CONFIG_XML), sentCommands(configEffects))
+        assertTrue(configEffects.none { it is ConfigRWEffect.EmitReadComplete })
+    }
+
+    @Test
+    fun `cached schema falls back to a full xml read when info never answered`() {
+        val cached = cachedSchemaFromFullRead()
+
+        val (afterStart, _) = ConfigRWFsm.apply(ConfigRWState.Idle, startRead(canId, wasPolling = true, cached))
+        val (afterConfig, configEffects) = ConfigRWFsm.apply(
+            afterStart,
+            ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), capturedAtMs = 777L),
+        )
+
+        assertTrue(afterConfig is ConfigRWState.ReadCollectingXml)
+        assertEquals(listOf(COMM_GET_CUSTOM_CONFIG_XML), sentCommands(configEffects))
+        assertTrue(configEffects.none { it is ConfigRWEffect.EmitReadComplete })
+    }
+
+    @Test
+    fun `cached schema for another board is ignored`() {
+        val cached = cachedSchemaFromFullRead().copy(boardId = "board-2")
+
+        val (afterStart, startEffects) = ConfigRWFsm.apply(ConfigRWState.Idle, startRead(canId, wasPolling = true, cached))
+
+        assertTrue(afterStart is ConfigRWState.ReadCollectingXml)
+        assertEquals(listOf(COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG_XML), sentCommands(startEffects))
+    }
+
+    private fun cachedSchemaFromFullRead(): CachedRefloatSchema {
+        val (afterStart, _) = ConfigRWFsm.apply(ConfigRWState.Idle, startRead(canId, wasPolling = true))
+        val (afterInfo, _) = ConfigRWFsm.apply(afterStart, ConfigRWEvent.InfoPayloadReceived(buildInfoV1Payload(12)))
+        val (afterXml, _) = ConfigRWFsm.apply(
+            afterInfo,
+            ConfigRWEvent.XmlPayloadReceived(buildXmlChunkPayload(schemaXml.size, 0, schemaXml)),
+        )
+        val (_, effects) = ConfigRWFsm.apply(
+            afterXml,
+            ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), capturedAtMs = 1L),
+        )
+        val values = effects.filterIsInstance<ConfigRWEffect.EmitReadComplete>().single().boardConfigValues
+        return CachedRefloatSchema(
+            boardId = values.boardId!!,
+            refloatVersion = values.refloatVersion!!,
+            packageSignature = values.writeBase!!.packageSignature,
+            schema = values.writeBase!!.schema,
+        )
+    }
+
+    private fun sentCommands(effects: List<ConfigRWEffect>): List<Int> =
+        effects.filterIsInstance<ConfigRWEffect.SendFrame>().map { it.payload[2].toInt() and 0xFF }
 
     @Test
     fun `write happy path runs schema config setAck verify and emits snapshot`() {
@@ -113,8 +200,17 @@ class ConfigRWFsmTest {
                 capturedAtMs = 1L,
             ),
         )
-        assertTrue(afterConfig is ConfigRWState.WriteAwaitingSetAck)
-        val sentFrame = configEffects.filterIsInstance<ConfigRWEffect.SendFrame>().single()
+        assertTrue(afterConfig is ConfigRWState.WriteAwaitingIdle)
+        val freshEmit = configEffects.filterIsInstance<ConfigRWEffect.EmitBoardConfigValues>().single()
+        assertEquals(BoardConfigOperationOrigin.FreshRead, freshEmit.origin)
+        assertEquals(12.5, freshEmit.boardConfigValues.number("kp"))
+
+        val (afterIdle, idleEffects) = ConfigRWFsm.apply(
+            afterConfig,
+            ConfigRWEvent.RideStateReceived(BoardRideState(state = 0, switchState = 0, receivedAtMs = 10L), nowMs = 10L),
+        )
+        assertTrue(afterIdle is ConfigRWState.WriteAwaitingSetAck)
+        val sentFrame = idleEffects.filterIsInstance<ConfigRWEffect.SendFrame>().single()
         assertTrue(
             "set custom config frame expected",
             sentFrame.payload.size >= 4 &&
@@ -124,12 +220,12 @@ class ConfigRWFsmTest {
         assertEquals(0x34, sentFrame.payload[5].toInt() and 0xff)
         assertEquals(0x56, sentFrame.payload[6].toInt() and 0xff)
         assertEquals(0x78, sentFrame.payload[7].toInt() and 0xff)
-        val patchedConfig = (afterConfig as ConfigRWState.WriteAwaitingSetAck).patchedConfig
+        val patchedConfig = (afterIdle as ConfigRWState.WriteAwaitingSetAck).patchedConfig
         val patchedKp = ByteBuffer.wrap(patchedConfig).order(ByteOrder.BIG_ENDIAN).float
         assertEquals(33.0f, patchedKp, 0.001f)
 
         val (afterAck, ackEffects) = ConfigRWFsm.apply(
-            afterConfig,
+            afterIdle,
             ConfigRWEvent.SetConfigResponseReceived(buildSetAckPayload()),
         )
         assertTrue(afterAck is ConfigRWState.WriteVerifying)
@@ -144,7 +240,7 @@ class ConfigRWFsmTest {
         )
         assertSame(ConfigRWState.Idle, afterVerify)
         val complete = verifyEffects.filterIsInstance<ConfigRWEffect.EmitWriteComplete>().single()
-        assertEquals(999L, complete.snapshot.capturedAt)
+        assertEquals(999L, complete.boardConfigValues.capturedAtMs)
     }
 
     @Test
@@ -211,6 +307,10 @@ class ConfigRWFsmTest {
             state,
             ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), 0L),
         ).first
+        state = ConfigRWFsm.apply(
+            state,
+            ConfigRWEvent.RideStateReceived(BoardRideState(state = 0, switchState = 0, receivedAtMs = 1L), nowMs = 1L),
+        ).first
         val (next, effects) = ConfigRWFsm.apply(
             state,
             ConfigRWEvent.Timeout(RefloatConfigErrorCode.CONFIG_WRITE_TIMEOUT),
@@ -234,8 +334,11 @@ class ConfigRWFsmTest {
             state,
             ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), 0L),
         ).first
+        state = ConfigRWFsm.apply(
+            state,
+            ConfigRWEvent.RideStateReceived(BoardRideState(state = 0, switchState = 0, receivedAtMs = 1L), nowMs = 1L),
+        ).first
 
-        // Build a corrupt set-config response (wrong command byte = read instead of set)
         val bogus = byteArrayOf(
             COMM_GET_CUSTOM_CONFIG.toByte(),
             0,
@@ -345,6 +448,10 @@ class ConfigRWFsmTest {
             state,
             ConfigRWEvent.ConfigBytesPayloadReceived(buildConfigBytesPayload(configBytes), 0L),
         ).first
+        state = ConfigRWFsm.apply(
+            state,
+            ConfigRWEvent.RideStateReceived(BoardRideState(state = 0, switchState = 0, receivedAtMs = 1L), nowMs = 1L),
+        ).first
         state = ConfigRWFsm.apply(state, ConfigRWEvent.SetConfigResponseReceived(buildSetAckPayload())).first
 
         val tampered = ByteBuffer.allocate(4)
@@ -361,7 +468,101 @@ class ConfigRWFsmTest {
         assertEquals(ConfigWritePhaseTag.VERIFYING, failure.phase)
     }
 
-    private fun startRead(canId: Int?, wasPolling: Boolean): ConfigRWEvent.StartRead =
+    @Test
+    fun `write ignores duplicate and out-of-order XML chunks and retries once on timeout`() {
+        var state = ConfigRWFsm.apply(ConfigRWState.Idle, startWrite(canId, wasPolling = true)).first
+        val firstChunk = ConfigRWEvent.XmlPayloadReceived(
+            buildXmlChunkPayload(schemaXml.size, 0, schemaXml.copyOfRange(0, 10)),
+        )
+        state = ConfigRWFsm.apply(state, firstChunk).first
+
+        val (afterDup, dupEffects) = ConfigRWFsm.apply(state, firstChunk)
+        assertSame(state, afterDup)
+        assertTrue(dupEffects.isEmpty())
+
+        val outOfOrder = ConfigRWEvent.XmlPayloadReceived(
+            buildXmlChunkPayload(schemaXml.size, 20, schemaXml.copyOfRange(20, schemaXml.size)),
+        )
+        val (afterOutOfOrder, outOfOrderEffects) = ConfigRWFsm.apply(state, outOfOrder)
+        assertSame(state, afterOutOfOrder)
+        assertTrue(outOfOrderEffects.isEmpty())
+
+        val (afterRetry, retryEffects) = ConfigRWFsm.apply(
+            state,
+            ConfigRWEvent.Timeout(RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT),
+        )
+        assertTrue(afterRetry is ConfigRWState.WriteCollectingXml)
+        assertEquals(1, retryEffects.filterIsInstance<ConfigRWEffect.SendFrame>().size)
+
+        val (recovered, _) = ConfigRWFsm.apply(
+            afterRetry,
+            ConfigRWEvent.XmlPayloadReceived(
+                buildXmlChunkPayload(schemaXml.size, 10, schemaXml.copyOfRange(10, schemaXml.size)),
+            ),
+        )
+        assertTrue(recovered is ConfigRWState.WriteAwaitingConfig)
+        assertArrayEquals(schemaXml, (recovered as ConfigRWState.WriteAwaitingConfig).xmlBytes)
+    }
+
+    @Test
+    fun `write schema timeout retries once then returns CONFIG_SCHEMA_TIMEOUT`() {
+        val (state, _) = ConfigRWFsm.apply(ConfigRWState.Idle, startWrite(canId, wasPolling = true))
+        val (retry, retryEffects) = ConfigRWFsm.apply(
+            state,
+            ConfigRWEvent.Timeout(RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT),
+        )
+        assertTrue(retry is ConfigRWState.WriteCollectingXml)
+        assertEquals(1, retryEffects.filterIsInstance<ConfigRWEffect.SendFrame>().size)
+
+        val (next, effects) = ConfigRWFsm.apply(
+            retry,
+            ConfigRWEvent.Timeout(RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT),
+        )
+        assertSame(ConfigRWState.Idle, next)
+        val failure = effects.filterIsInstance<ConfigRWEffect.EmitWriteFailure>().single()
+        assertEquals(RefloatConfigErrorCode.CONFIG_SCHEMA_TIMEOUT, failure.code)
+        assertEquals(ConfigWritePhaseTag.READING_SCHEMA, failure.phase)
+        assertTrue(failure.resumePolling)
+    }
+
+    @Test
+    fun `wrapped reply from another CAN id is ignored while unwrapped reply on CAN succeeds`() {
+        val (state, _) = ConfigRWFsm.apply(ConfigRWState.Idle, startRead(canId, wasPolling = false))
+        val wrongCanXml = buildXmlChunkPayloadForCan(9, schemaXml.size, 0, schemaXml)
+        val (afterWrong, wrongEffects) = ConfigRWFsm.apply(state, ConfigRWEvent.XmlPayloadReceived(wrongCanXml))
+        assertSame(state, afterWrong)
+        assertTrue(wrongEffects.isEmpty())
+
+        val unwrappedXml = buildUnwrappedXmlChunkPayload(schemaXml.size, 0, schemaXml)
+        val (afterUnwrapped, _) = ConfigRWFsm.apply(afterWrong, ConfigRWEvent.XmlPayloadReceived(unwrappedXml))
+        assertTrue(afterUnwrapped is ConfigRWState.ReadAwaitingConfig)
+    }
+
+    @Test
+    fun `wrapped reply on direct transport is ignored`() {
+        val directRead = ConfigRWEvent.StartRead(
+            opId = opId,
+            canId = null,
+            transport = BoardTransport.Direct,
+            wasPolling = false,
+            appBoardId = "board-1",
+            fwVersion = "fw-test",
+            refloatBaseVersion = "3.0",
+        )
+        val (state, _) = ConfigRWFsm.apply(ConfigRWState.Idle, directRead)
+        val (afterWrapped, effects) = ConfigRWFsm.apply(
+            state,
+            ConfigRWEvent.XmlPayloadReceived(buildXmlChunkPayload(schemaXml.size, 0, schemaXml)),
+        )
+        assertSame(state, afterWrapped)
+        assertTrue(effects.isEmpty())
+    }
+
+    private fun startRead(
+        canId: Int?,
+        wasPolling: Boolean,
+        cachedSchema: CachedRefloatSchema? = null,
+    ): ConfigRWEvent.StartRead =
         ConfigRWEvent.StartRead(
             opId = opId,
             canId = canId,
@@ -370,6 +571,7 @@ class ConfigRWFsmTest {
             appBoardId = "board-1",
             fwVersion = "fw-test",
             refloatBaseVersion = "3.0",
+            cachedSchema = cachedSchema,
         )
 
     private fun startWrite(canId: Int?, wasPolling: Boolean): ConfigRWEvent.StartWrite =
@@ -378,7 +580,7 @@ class ConfigRWFsmTest {
             canId = canId,
             transport = BoardTransport.Can(canId ?: 0),
             wasPolling = wasPolling,
-            profileFields = profileFields,
+            intent = ConfigWriteIntent.Profile("profile-1", profileFields),
             appBoardId = "board-1",
             fwVersion = "fw-test",
             refloatBaseVersion = "3.0",
@@ -401,6 +603,35 @@ class ConfigRWFsmTest {
             effects.any { it is ConfigRWEffect.SendFrame },
         )
     }
+
+    private fun buildXmlChunkPayloadForCan(
+        replyCanId: Int,
+        totalLength: Int,
+        offset: Int,
+        chunk: ByteArray,
+    ): ByteArray = ByteBuffer.allocate(12 + chunk.size)
+        .order(ByteOrder.BIG_ENDIAN)
+        .put(COMM_FORWARD_CAN.toByte())
+        .put(replyCanId.toByte())
+        .put(COMM_GET_CUSTOM_CONFIG_XML.toByte())
+        .put(0.toByte())
+        .putInt(totalLength)
+        .putInt(offset)
+        .put(chunk)
+        .array()
+
+    private fun buildUnwrappedXmlChunkPayload(
+        totalLength: Int,
+        offset: Int,
+        chunk: ByteArray,
+    ): ByteArray = ByteBuffer.allocate(10 + chunk.size)
+        .order(ByteOrder.BIG_ENDIAN)
+        .put(COMM_GET_CUSTOM_CONFIG_XML.toByte())
+        .put(0.toByte())
+        .putInt(totalLength)
+        .putInt(offset)
+        .put(chunk)
+        .array()
 
     private fun buildXmlChunkPayload(totalLength: Int, offset: Int, chunk: ByteArray): ByteArray =
         buildXmlChunkPayloadWithConfInd(0, totalLength, offset, chunk)
@@ -430,7 +661,7 @@ class ConfigRWFsmTest {
             .put((canId ?: 0).toByte())
             .put(COMM_GET_CUSTOM_CONFIG.toByte())
             .put(0.toByte())
-            .putInt(0x12345678) // package signature
+            .putInt(0x12345678)
             .put(config)
         return buf.array()
     }

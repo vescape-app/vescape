@@ -3,26 +3,24 @@ package expo.modules.vescapecore.telemetry
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
-import expo.modules.vescapecore.database.RideTrackPointEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.VescapeDao
 
-/** Host-runnable recording transaction seam. OS lifecycle stays in [TelemetryRepository]. */
 internal class RecordingPersistence(private val dao: VescapeDao) {
   suspend fun commit(
     frames: List<TelemetryFrameEntity>,
     buckets: Collection<TelemetryMinuteBucketEntity>,
     markers: List<TelemetryMarkerEntity>,
     exclusions: List<MetricExclusionRangeEntity> = emptyList(),
-    trackPoints: List<RideTrackPointEntity> = emptyList(),
+    trackPoints: List<RideTrackPoint> = emptyList(),
   ) = dao.insertBatch(frames, buckets, markers, exclusions, trackPoints)
 
   suspend fun readCommittedRide(): List<TelemetryMinuteBucketEntity> = dao.getAllHistoryBucketsAsc()
 }
 
-/** Process-lifetime fail-closed gate around Ride Recording ingestion and commits. */
 internal class RecordingWriteGate(
   private val onFailure: (Exception) -> Unit,
   initiallyAccepting: Boolean = true,
@@ -40,7 +38,6 @@ internal class RecordingWriteGate(
   }
 }
 
-/** App-used transaction boundary: failed commit closes ingestion before another batch can enter. */
 internal class RecordingCommitBoundary(
   private val persistence: RecordingPersistence,
   onFailure: (Exception) -> Unit,
@@ -56,7 +53,7 @@ internal class RecordingCommitBoundary(
     buckets: Collection<TelemetryMinuteBucketEntity>,
     markers: List<TelemetryMarkerEntity>,
     exclusions: List<MetricExclusionRangeEntity> = emptyList(),
-    trackPoints: List<RideTrackPointEntity> = emptyList(),
+    trackPoints: List<RideTrackPoint> = emptyList(),
   ): Boolean = mutex.withLock {
     if (!gate.isAccepting()) return@withLock false
     return@withLock try {

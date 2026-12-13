@@ -315,6 +315,109 @@
       "foreignKeys": [],
       "indexes": {}
     },
+    "board_config_revisions": {
+      "columns": {
+        "board_id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "changes_json": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "created_at": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "INTEGER"
+        },
+        "package_signature": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "raw_config": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "BLOB"
+        },
+        "refloat_version": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "schema_hash": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "source": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "tune_profile_id": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "TEXT"
+        }
+      },
+      "foreignKeys": [
+        "schema_hash -> board_config_schemas.schema_hash on delete NO ACTION on update NO ACTION"
+      ],
+      "indexes": {
+        "index_board_config_revisions_board_id_created_at": {
+          "columns": ["board_id", "created_at"],
+          "unique": false,
+          "where": null
+        },
+        "index_board_config_revisions_schema_hash": {
+          "columns": ["schema_hash"],
+          "unique": false,
+          "where": null
+        }
+      }
+    },
+    "board_config_schemas": {
+      "columns": {
+        "created_at": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "raw_xml": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "schema_hash": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "TEXT"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {}
+    },
     "board_config_values": {
       "columns": {
         "board_id": {
@@ -333,6 +436,12 @@
           "default": null,
           "notNull": true,
           "primaryKey": 2,
+          "type": "TEXT"
+        },
+        "schema_hash": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
           "type": "TEXT"
         },
         "values_json": {
@@ -458,8 +567,14 @@
         "id": {
           "default": null,
           "notNull": true,
-          "primaryKey": 1,
+          "primaryKey": 0,
           "type": "TEXT"
+        },
+        "key": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "INTEGER"
         },
         "name": {
           "default": null,
@@ -473,6 +588,11 @@
         "index_boards_created_at": {
           "columns": ["created_at"],
           "unique": false,
+          "where": null
+        },
+        "index_boards_id": {
+          "columns": ["id"],
+          "unique": true,
           "where": null
         }
       }
@@ -889,11 +1009,11 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
-        "board_id": {
+        "board_key": {
           "default": null,
           "notNull": false,
           "primaryKey": 0,
-          "type": "TEXT"
+          "type": "INTEGER"
         },
         "fix_at_ms": {
           "default": null,
@@ -926,15 +1046,80 @@
           "type": "INTEGER"
         }
       },
-      "foreignKeys": [],
+      "foreignKeys": ["board_key -> boards.key on delete NO ACTION on update NO ACTION"],
       "indexes": {
-        "index_ride_track_points_board_id_fix_at_ms": {
-          "columns": ["board_id", "fix_at_ms"],
+        "index_ride_track_points_board_key_fix_at_ms": {
+          "columns": ["board_key", "fix_at_ms"],
           "unique": false,
           "where": null
         },
         "index_ride_track_points_fix_at_ms": {
           "columns": ["fix_at_ms"],
+          "unique": false,
+          "where": null
+        }
+      }
+    },
+    "telemetry_chunks": {
+      "columns": {
+        "board_key": {
+          "default": null,
+          "notNull": false,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "codec_version": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "first_at_ms": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "INTEGER"
+        },
+        "last_at_ms": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "minute_start_ms": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "payload": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "BLOB"
+        },
+        "sample_count": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        }
+      },
+      "foreignKeys": ["board_key -> boards.key on delete NO ACTION on update NO ACTION"],
+      "indexes": {
+        "index_telemetry_chunks_board_key_minute_start_ms": {
+          "columns": ["board_key", "minute_start_ms"],
+          "unique": true,
+          "where": null
+        },
+        "index_telemetry_chunks_minute_start_ms": {
+          "columns": ["minute_start_ms"],
           "unique": false,
           "where": null
         }
@@ -1341,47 +1526,6 @@
       "indexes": {
         "index_telemetry_minute_buckets_bucket_start_ms": {
           "columns": ["bucket_start_ms"],
-          "unique": false,
-          "where": null
-        }
-      }
-    },
-    "tune_history_entries": {
-      "columns": {
-        "created_at": {
-          "default": null,
-          "notNull": true,
-          "primaryKey": 0,
-          "type": "INTEGER"
-        },
-        "fields_json": {
-          "default": null,
-          "notNull": true,
-          "primaryKey": 0,
-          "type": "TEXT"
-        },
-        "id": {
-          "default": null,
-          "notNull": true,
-          "primaryKey": 1,
-          "type": "INTEGER"
-        },
-        "profile_id": {
-          "default": null,
-          "notNull": true,
-          "primaryKey": 0,
-          "type": "TEXT"
-        }
-      },
-      "foreignKeys": [],
-      "indexes": {
-        "index_tune_history_entries_created_at": {
-          "columns": ["created_at"],
-          "unique": false,
-          "where": null
-        },
-        "index_tune_history_entries_profile_id": {
-          "columns": ["profile_id"],
           "unique": false,
           "where": null
         }

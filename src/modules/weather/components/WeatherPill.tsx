@@ -6,7 +6,6 @@ interface WeatherPillProps {
   onPress: () => void
 }
 
-/** Store-bound container for the map weather pill. */
 export function WeatherPill({ expanded, onPress }: WeatherPillProps) {
   const weather = useWeatherStore((s) => s.weather)
 
@@ -15,7 +14,7 @@ export function WeatherPill({ expanded, onPress }: WeatherPillProps) {
   return (
     <WeatherPillView
       icon={weather.icon}
-      temperature={weather.temperatureC}
+      temperatureC={weather.temperatureC}
       label={weather.label}
       precipProbability={weather.precipitationProbability}
       sunriseMinuteOfDay={weather.sunriseMinuteOfDay}

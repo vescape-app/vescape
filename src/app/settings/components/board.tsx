@@ -23,12 +23,16 @@ import { VescFaultCaptureSection } from '@/modules/board/components/VescFaultCap
 import { LiveMetricCard } from '@/modules/board/components/LiveMetricCard'
 import { RimTempArc } from '@/modules/board/components/RimTempArc'
 import { presentTelemetryMetric, telemetry } from '@/modules/board/constants/telemetry'
+import { FOOTPAD_CONFIG_ROWS, STATE_CONFIG_ROWS } from '@/modules/board/constants/boardConfigRows'
 import { MOTOR_TEMP_CONFIG_ROWS } from '@/modules/board/constants/motorConfigRows'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { RemoteTiltPadShowcase } from '@/screens/showcase/board/RemoteTiltPadShowcase'
 import { BoardPillShowcase } from '@/screens/showcase/board/BoardPillShowcase'
 import { BoardSelectorSheetShowcase } from '@/screens/showcase/board/BoardSelectorSheetShowcase'
+import { OdometerCounterShowcase } from '@/screens/showcase/board/OdometerCounterShowcase'
 import { BoardAttitudeIndicatorShowcase } from '@/screens/showcase/board/BoardAttitudeIndicatorShowcase'
+import { BoardConfigChangeNoticeShowcase } from '@/screens/showcase/board/BoardConfigChangeNoticeShowcase'
+import { BoardConfigEditorShowcase } from '@/screens/showcase/board/BoardConfigEditorShowcase'
 import { ImuAttitudeDialShowcase } from '@/screens/showcase/board/ImuAttitudeDialShowcase'
 import { FootpadIndicatorShowcase } from '@/screens/showcase/board/FootpadIndicatorShowcase'
 import { GpsStatusPillShowcase } from '@/screens/showcase/board/GpsStatusPillShowcase'
@@ -63,10 +67,6 @@ const TIMELINE_CAPTIONS = [
   'Checking the signature',
 ]
 
-/** Build a 4-step list where everything before `reach` is done, the step at
- *  `reach` is active, and the rest pending. A negative `reach` fails the last
- *  done step instead, to show the error state. `content` demos the inline block
- *  slot under a done step's caption. */
 function buildDemoSteps(reach: number, failed: boolean, content: boolean): TimelineStep[] {
   return TIMELINE_LABELS.map((label, i): TimelineStep => {
     let state: StepState = i < reach ? 'done' : i === reach ? 'active' : 'pending'
@@ -117,7 +117,6 @@ function StepTimelineShowcase() {
 function BoardWarningRowShowcase() {
   const [now] = useState(() => Date.now())
   const [dismissedKinds, setDismissedKinds] = useState<string[]>([])
-  // One critical + one warn row, so both severity styles stay visible side by side.
   const warnings = [
     {
       boardId: 'demo',
@@ -168,7 +167,6 @@ function BoardWarningRowShowcase() {
 function VescFaultRowShowcase() {
   const [now] = useState(() => Date.now())
   const [dismissedIds, setDismissedIds] = useState<string[]>([])
-  // The live-fault shapes: an active known code, a cleared known code and a cleared unknown code.
   const faults = [
     {
       id: 'active',
@@ -221,7 +219,6 @@ function VescFaultRowShowcase() {
   )
 }
 
-/** A response-paced burst: ~30 Hz easing out as the controller struggles into the fault. */
 function buildCaptureSamples(openedAtMs: number) {
   let t = openedAtMs - 5_000
   const samples = []
@@ -330,7 +327,6 @@ function RimTempArcShowcase() {
 
 const ROW_WINDOW_MS = 5 * 60_000
 
-/** A wavy series ending now, sampled every 5 s over `spanMs`. */
 function demoSeries(spanMs: number, base: number, swing: number, phase = 0) {
   const now = Date.now()
   return Array.from({ length: Math.floor(spanMs / 5000) }, (_, i) => ({
@@ -346,7 +342,6 @@ function LiveMetricCardShowcase() {
   const first = useSharedValue<number | null>(null)
   const second = useSharedValue<number | null>(null)
 
-  // Split: each half opens its own detail, the way the temperatures card does.
   const split = kind === 'split'
   const series =
     kind === 'single'
@@ -435,20 +430,39 @@ const CONFIG_SECTION_VALUES = {
 
 function BoardConfigSectionShowcase() {
   const [state, setState] = useState('fresh')
+  const [variant, setVariant] = useState<'plain' | 'card'>('plain')
+  const [showFreshness, setShowFreshness] = useState(true)
+  const [showDescriptions, setShowDescriptions] = useState(true)
 
   return (
     <ShowcaseCard
       name="BoardConfigSection"
       controls={
-        <ChipRow
-          label="state"
-          options={['fresh', 'last known', 'empty']}
-          selected={state}
-          onSelect={setState}
-        />
+        <>
+          <ChipRow
+            label="variant"
+            options={['plain', 'card']}
+            selected={variant}
+            onSelect={(next) => setVariant(next as 'plain' | 'card')}
+          />
+          <ChipRow
+            label="state"
+            options={['fresh', 'last known', 'empty']}
+            selected={state}
+            onSelect={setState}
+          />
+          <ToggleRow label="show freshness" value={showFreshness} onToggle={setShowFreshness} />
+          <ToggleRow
+            label="show descriptions"
+            value={showDescriptions}
+            onToggle={setShowDescriptions}
+          />
+        </>
       }
     >
       <BoardConfigSection
+        variant={variant}
+        showFreshness={showFreshness}
         title="Motor config"
         rows={MOTOR_TEMP_CONFIG_ROWS}
         values={
@@ -457,6 +471,32 @@ function BoardConfigSectionShowcase() {
             : { ...CONFIG_SECTION_VALUES, freshness: state === 'fresh' ? 'fresh' : 'last-known' }
         }
         empty="No motor config read from this board yet. Connect it to read its cutoffs."
+      />
+      <BoardConfigSection
+        variant={variant}
+        title="Footpad and dismount"
+        showDescriptions={showDescriptions}
+        showFreshness={false}
+        rows={FOOTPAD_CONFIG_ROWS.filter((row) =>
+          ['fault_is_dual_switch', 'fault_delay_switch_full', 'enable_quickstop'].includes(row.id),
+        )}
+        values={{
+          freshness: 'fresh',
+          values: { fault_is_dual_switch: 1, fault_delay_switch_full: 600, enable_quickstop: 0 },
+        }}
+      />
+      <BoardConfigSection
+        variant={variant}
+        title="Startup"
+        showDescriptions={showDescriptions}
+        showFreshness={false}
+        rows={STATE_CONFIG_ROWS.filter((row) =>
+          ['startup_simplestart_enabled', 'startup_pushstart_enabled'].includes(row.id),
+        )}
+        values={{
+          freshness: 'fresh',
+          values: { startup_simplestart_enabled: 1, startup_pushstart_enabled: 0 },
+        }}
       />
     </ShowcaseCard>
   )
@@ -475,6 +515,7 @@ export default function BoardComponentsPage() {
         <RemoteTiltPadShowcase />
         <BoardPillShowcase />
         <BoardSelectorSheetShowcase />
+        <OdometerCounterShowcase />
         <GpsStatusPillShowcase />
         <DeviceRowShowcase />
         <StepTimelineShowcase />
@@ -484,6 +525,8 @@ export default function BoardComponentsPage() {
         <FootpadIndicatorShowcase />
         <RimTempArcShowcase />
         <LiveMetricCardShowcase />
+        <BoardConfigChangeNoticeShowcase />
+        <BoardConfigEditorShowcase />
         <BoardConfigSectionShowcase />
       </PageScrollView>
     </SafeAreaView>

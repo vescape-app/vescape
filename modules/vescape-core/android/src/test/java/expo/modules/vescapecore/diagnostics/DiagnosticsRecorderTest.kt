@@ -1,9 +1,8 @@
 package expo.modules.vescapecore.diagnostics
-import expo.modules.vescapecore.connection.BoardTransport
+import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.service.SessionConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DiagnosticsRecorderTest {
@@ -17,7 +16,6 @@ class DiagnosticsRecorderTest {
         transport = BoardTransport.Can(10),
         pollIntervalMs = 100L,
         recordingEnabled = false,
-        telemetryRecordingEnabled = false,
         autoReconnect = true,
     )
 
@@ -63,79 +61,6 @@ class DiagnosticsRecorderTest {
         assertEquals("connect", local[0].properties["operation"])
         assertEquals("AA:BB", local[0].properties["ble_id"])
         assertEquals("ok", local[0].properties["message"])
-    }
-
-    @Test
-    fun `telemetry parse failure reports once across repeated calls`() {
-        val local = mutableListOf<CapturedEvent>()
-        val r = recorder(local)
-        val payload = ByteArray(4) { it.toByte() }
-
-        repeat(5) { r.captureTelemetryParseFailed(payload, session) }
-
-        assertEquals(5, r.telemetryParseFailedCount())
-        assertEquals(1, local.size)
-        assertEquals(1, local.size)
-        assertEquals("telemetry_parse_failed", local[0].name)
-        assertEquals(1, local[0].properties["telemetry_parse_failed_count"])
-        assertEquals("Invalid Refloat telemetry payload", local[0].properties["message"])
-    }
-
-    @Test
-    fun `flush emits aggregate event with total count then resets`() {
-        val local = mutableListOf<CapturedEvent>()
-        val r = recorder(local)
-
-        repeat(4) { r.captureTelemetryParseFailed(ByteArray(2), session) }
-        r.flushTelemetryDiagnostics("reconnect", session)
-
-        assertEquals(0, r.telemetryParseFailedCount())
-        assertEquals(2, local.size)
-        val flushEvent = local[1]
-        assertEquals("telemetry_parse_failed", flushEvent.name)
-        assertEquals(4, flushEvent.properties["telemetry_parse_failed_count"])
-        assertEquals("reconnect", flushEvent.properties["reason"])
-        assertEquals("Telemetry parse failures aggregated", flushEvent.properties["message"])
-    }
-
-    @Test
-    fun `flush is noop when no failures recorded`() {
-        val local = mutableListOf<CapturedEvent>()
-        val r = recorder(local)
-
-        r.flushTelemetryDiagnostics("stop", session)
-
-        assertTrue(local.isEmpty())
-        assertTrue(local.isEmpty())
-    }
-
-    @Test
-    fun `parse failure reports again after flush`() {
-        val local = mutableListOf<CapturedEvent>()
-        val r = recorder(local)
-
-        r.captureTelemetryParseFailed(ByteArray(2), session)
-        r.flushTelemetryDiagnostics("reconnect", session)
-        r.captureTelemetryParseFailed(ByteArray(2), session)
-
-        assertEquals(3, local.size)
-        assertEquals(1, r.telemetryParseFailedCount())
-        assertEquals(1, local[2].properties["telemetry_parse_failed_count"])
-    }
-
-    @Test
-    fun `reset clears count without emitting`() {
-        val local = mutableListOf<CapturedEvent>()
-        val r = recorder(local)
-
-        r.captureTelemetryParseFailed(ByteArray(2), session)
-        r.resetTelemetryParseFailedCounters()
-
-        assertEquals(0, r.telemetryParseFailedCount())
-        assertEquals(1, local.size)
-
-        r.captureTelemetryParseFailed(ByteArray(2), session)
-        assertEquals(2, local.size)
     }
 
     @Test

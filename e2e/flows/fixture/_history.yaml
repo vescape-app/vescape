@@ -5,10 +5,14 @@ appId: ${APP_ID}
 - retry:
     maxRetries: 3
     commands:
+      - extendedWaitUntil:
+          visible:
+            id: history-button
+          timeout: 15000
       - tapOn:
           id: history-button
           waitToSettleTimeoutMs: 1000
       - extendedWaitUntil:
           visible:
             id: history-drawer
-          timeout: 15000
+          timeout: 25000

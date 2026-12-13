@@ -46,6 +46,19 @@ class CoreForegroundServiceLauncherTest {
     }
 
     @Test
+    fun `virtual board session starts without bluetooth permission`() {
+        assertNull(
+            foregroundServiceLaunchSkipReason(
+                ForegroundServiceLaunchPreflight(
+                    action = ForegroundServiceStartAction.BoardSession,
+                    bluetoothConnectGranted = false,
+                    virtualBoard = true,
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun `gps action without location permission skips service start`() {
         assertEquals(
             ForegroundServiceLaunchSkipReason.LocationPermissionMissing,
@@ -81,5 +94,16 @@ class CoreForegroundServiceLauncherTest {
                 ),
             ),
         )
+    }
+
+    @Test
+    fun `auto-connect without bluetooth permission requires a virtual board link`() {
+        val preflight = ForegroundServiceLaunchPreflight(
+            action = ForegroundServiceStartAction.AutoConnectSelectedBoard,
+            selectedBoardId = "board-1",
+            bluetoothConnectGranted = false,
+        )
+        assertEquals(ForegroundServiceLaunchSkipReason.BluetoothPermissionMissing, foregroundServiceLaunchSkipReason(preflight))
+        assertNull(foregroundServiceLaunchSkipReason(preflight.copy(virtualBoard = true)))
     }
 }

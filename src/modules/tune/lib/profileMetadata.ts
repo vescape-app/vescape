@@ -1,4 +1,12 @@
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `DEFAULT_TUNE_PROFILE_ICON`
+ * @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `defaultProfileIcon`
+ */
 export const DEFAULT_TUNE_PROFILE_ICON = 'sliders-horizontal'
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `DEFAULT_TUNE_PROFILE_COLOR`
+ * @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `defaultProfileColor`
+ */
 export const DEFAULT_TUNE_PROFILE_COLOR = 'purple'
 
 export const TUNE_PROFILE_ICON_IDS = [

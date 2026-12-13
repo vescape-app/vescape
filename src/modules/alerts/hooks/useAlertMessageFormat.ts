@@ -1,14 +1,13 @@
 import { useCallback } from 'react'
-import { useDistanceUnit } from '@/hooks/useDistanceUnit'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
 import {
   renderPreviewTemplate,
   type getAlertDialConfig,
 } from '@/modules/alerts/lib/alertFormDefaults'
 
-/** Format alert speech previews with the rider's current display units. */
 export function useAlertMessageFormat() {
-  const distanceUnit = useDistanceUnit()
+  const { distanceUnit, temperatureUnit } = useUserPreferences()
   return useCallback(
     (
       template: string,
@@ -26,7 +25,8 @@ export function useAlertMessageFormat() {
         controlId,
         batteryConfig,
         distanceUnit,
+        temperatureUnit,
       ),
-    [distanceUnit],
+    [distanceUnit, temperatureUnit],
   )
 }

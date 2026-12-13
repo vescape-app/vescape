@@ -232,7 +232,6 @@ export interface SourceRefPreview {
   releasedBranch: boolean
 }
 
-/** Non-throwing preview of what a typed ref points at, so the build screen can show it live. */
 export async function describeSourceRef(input: string): Promise<SourceRefPreview | null> {
   const ref = input.trim()
   if (!ref) return null
@@ -546,15 +545,27 @@ export function downloadHistoricalManifest(runId: number): Promise<HistoricalRel
   return downloadReleaseManifest(runId, parseHistoricalReleaseManifest)
 }
 
-async function downloadReleaseManifest<T>(runId: number, parse: (value: unknown) => T): Promise<T> {
-  const directory = await mkdtemp(join(tmpdir(), 'vescape-release-'))
+function downloadReleaseManifest<T>(runId: number, parse: (value: unknown) => T): Promise<T> {
+  return downloadWorkflowArtifact(runId, 'release-manifest', 'Release manifest', parse)
+}
+
+async function downloadWorkflowArtifact<T>(
+  runId: number,
+  name: string,
+  label: string,
+  parse: (value: unknown) => T,
+): Promise<T> {
+  const directory = await mkdtemp(join(tmpdir(), `vescape-${name}-`))
   try {
-    await checkedGh(
-      ['run', 'download', String(runId), '--name', 'release-manifest', '--dir', directory],
-      'Cannot download release manifest',
-    )
-    const contents = await readFile(join(directory, 'release-manifest.json'), 'utf8')
-    return parseWorkflowArtifact(contents, 'Release manifest', parse)
+    const result = await gh(['run', 'download', String(runId), '--name', name, '--dir', directory])
+    if (result.exitCode !== 0) {
+      const detail = result.stderr || result.stdout
+      if (detail.includes('no valid artifacts found'))
+        throw new InvalidWorkflowArtifactError(`${label} of run ${runId} has expired`)
+      throw new Error(`Cannot download ${label.toLowerCase()}: ${detail}`)
+    }
+    const contents = await readFile(join(directory, `${name}.json`), 'utf8')
+    return parseWorkflowArtifact(contents, label, parse)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
@@ -591,11 +602,6 @@ function parseWorkflowArtifact<T>(
   }
 }
 
-/**
- * Downloads artifacts in id order, skipping ones whose payload no longer parses. `limit` stops
- * after that many valid artifacts — the dashboard only needs the newest per track, and each
- * download is a slow `gh run download` round trip.
- */
 export async function loadValidWorkflowArtifacts<T>(
   runIds: readonly number[],
   load: (runId: number) => Promise<T>,
@@ -621,23 +627,10 @@ export interface WorkflowArtifact<T> {
 
 export interface NewestArtifactOutcome<T> {
   success: WorkflowArtifact<T> | null
-  /** Failed runs newer than `success` — work that was attempted and did not land. */
   failures: Array<WorkflowArtifact<T>>
-  /**
-   * The scan hit `maxScan` before finding a success, so older state may exist unread. Without
-   * this a truncated scan is indistinguishable from "this track was never published".
-   */
   truncated: boolean
 }
 
-/**
- * Walks newest-first until it finds an artifact that records a successful operation, collecting
- * the newer failures on the way. A failed run never advanced a track, so it must not be read as
- * track state — but it does need surfacing, and it must not mask the retry.
- *
- * Every download attempt consumes scan budget, including ones that fail to parse: the bound
- * exists to cap dashboard latency, and unparseable artifacts cost the same round trip.
- */
 export async function newestSuccessfulArtifact<T>(
   runIds: readonly number[],
   load: (runId: number) => Promise<T>,
@@ -693,10 +686,6 @@ export function parseManifestRunIds(value: unknown): number[] {
   return parseArtifactRunIds(value, 'release-manifest')
 }
 
-/**
- * Lists workflow runs that published `artifactName`, newest first. One cheap API call, no
- * artifact downloads — the dashboard counts pending work from these ids alone.
- */
 export async function listArtifactRuns(
   repo: string,
   artifactName: string,
@@ -826,7 +815,6 @@ export function parseReleases(value: unknown): GitHubRelease[] {
     .map((entry) => ({ tagName: entry.tagName, isPrerelease: entry.isPrerelease }))
 }
 
-/** Prerelease tags are cut after internal; they graduate to a full release only at production. */
 export async function listPrereleaseTags(repo: string, limit = 20): Promise<string[]> {
   const output = await checkedGh(
     ['release', 'list', '--repo', repo, '--limit', String(limit), '--json', 'tagName,isPrerelease'],
@@ -837,32 +825,22 @@ export async function listPrereleaseTags(repo: string, limit = 20): Promise<stri
     .map((release) => release.tagName)
 }
 
-export async function downloadPromotionManifest(runId: number): Promise<PromotionManifest> {
-  const directory = await mkdtemp(join(tmpdir(), 'vescape-promotion-'))
-  try {
-    await checkedGh(
-      ['run', 'download', String(runId), '--name', 'promotion-manifest', '--dir', directory],
-      'Cannot download promotion manifest',
-    )
-    const contents = await readFile(join(directory, 'promotion-manifest.json'), 'utf8')
-    return parseWorkflowArtifact(contents, 'Promotion manifest', parsePromotionManifest)
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+export function downloadPromotionManifest(runId: number): Promise<PromotionManifest> {
+  return downloadWorkflowArtifact(
+    runId,
+    'promotion-manifest',
+    'Promotion manifest',
+    parsePromotionManifest,
+  )
 }
 
-export async function downloadProductionManifest(runId: number): Promise<ProductionManifest> {
-  const directory = await mkdtemp(join(tmpdir(), 'vescape-production-'))
-  try {
-    await checkedGh(
-      ['run', 'download', String(runId), '--name', 'production-manifest', '--dir', directory],
-      'Cannot download production manifest',
-    )
-    const contents = await readFile(join(directory, 'production-manifest.json'), 'utf8')
-    return parseWorkflowArtifact(contents, 'Production manifest', parseProductionManifest)
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+export function downloadProductionManifest(runId: number): Promise<ProductionManifest> {
+  return downloadWorkflowArtifact(
+    runId,
+    'production-manifest',
+    'Production manifest',
+    parseProductionManifest,
+  )
 }
 
 export async function retryFailedJobs(runId: number): Promise<void> {

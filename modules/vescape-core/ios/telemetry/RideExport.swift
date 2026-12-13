@@ -2,19 +2,16 @@ import CryptoKit
 import Foundation
 import GRDB
 
-/// Raw keyset page, ordered by timestamp and row id so equal timestamps cannot lose fixes.
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `getRideExportTrackPage`
 internal func rideExportTrackPage(_ db: Database, fromMs: Int64, toMs: Int64, boardId: String?,
   afterMs: Int64, afterId: Int64) throws -> [Row] {
-  try Row.fetchAll(db, sql: """
-    SELECT * FROM ride_track_points
-    WHERE fix_at_ms >= ? AND fix_at_ms <= ? AND board_id IS ?
-      AND (fix_at_ms > ? OR (fix_at_ms = ? AND id > ?))
-    ORDER BY fix_at_ms, id LIMIT ?
-    """, arguments: [fromMs, toMs, boardId, afterMs, afterMs, afterId, RideExport.batchSize])
+  try Row.fetchAll(db, sql: RIDE_TRACK_SELECT + """
+    WHERE t.fix_at_ms >= ? AND t.fix_at_ms <= ? AND t.board_key IS \(BOARD_KEY_OF_BOARD_ID)
+      AND (t.fix_at_ms > ? OR (t.fix_at_ms = ? AND t.id > ?))
+    ORDER BY t.fix_at_ms, t.id LIMIT ?
+    """, arguments: [fromMs, toMs, boardId, boardId, afterMs, afterMs, afterId, RideExport.batchSize])
 }
 
-/// Caller holds one database snapshot across every page; only the file crosses the bridge.
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideExport.kt
 /// @parity /modules/vescape-core/src/index.ts `RideExportOptions`
 /// @parity /modules/vescape-core/src/index.ts `RideExportFile`
@@ -47,7 +44,6 @@ internal enum RideExport {
     }
   }
 
-  /// `batteryPercent` is the Board's 0–100 estimate for pack volts and battery amps, nil when unknown.
   static func floaty(_ db: Database, directory: URL, options: [String: Any],
     batteryPercent: (_ voltageV: Double, _ batteryCurrentA: Double) -> Double?) throws -> [String: Any] {
     try file(directory: directory, options: options, format: .floaty) { from, to, boardId, write in
@@ -65,8 +61,6 @@ internal enum RideExport {
     }
   }
 
-  /// Live telemetry, every frame at full rate, in the ride CSV's columns. Live frames carry no GPS
-  /// fix, so the location columns stay empty.
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideExport.kt `liveCsv`
   static func liveCsv(_ rows: [[String: Any?]], directory: URL) throws -> [String: Any] {
     guard !rows.isEmpty else {
@@ -173,12 +167,8 @@ internal enum RideExport {
     }
   }
 
-  /// Integration stops across gaps longer than this, so a paused recording adds no energy.
   static let floatyGapMs: Int64 = 5000
 
-  /// Floaty 3 session JSON (`schemaVersion` 2) in Floaty's units: every stored frame as a log, every
-  /// precise fix as a location, timestamps unique per array, no nulls in either. Session totals come
-  /// after the arrays, so one streaming pass suffices.
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideExport.kt `writeFloaty`
   static func writeFloaty(_ db: Database, fromMs: Int64, toMs: Int64, boardId: String?, name: String?,
     batteryPercent: (_ voltageV: Double, _ batteryCurrentA: Double) -> Double?,
@@ -188,8 +178,6 @@ internal enum RideExport {
     try write("{\"schemaVersion\":2,\"id\":\"\(id)\",\"name\":\(name.map(jsonString) ?? "null"),\"boardId\":\(jsonString(boardId ?? "")),\"startTime\":\(fromMs),\"endTime\":\(toMs),\"stopReason\":null,\"userId\":null,\"groupRideId\":null,\"logs\":[")
     var lastLog: Int64?, lastOdometer: Int64?, tripCm: Int64 = 0
     var previousVoltage: Int64?, previousCurrent: Int64?
-    // Consumed counters like VESC's: discharge only, regen never subtracts. mA·ms and µW·ms stay
-    // integral, so both platforms round the same totals.
     var milliAmpMs: Int64 = 0, microWattMs: Int64 = 0
     try forEachFrame(db, fromMs: fromMs, toMs: toMs, boardId: boardId) { timestamp, v in
       guard timestamp != lastLog else { return }
@@ -198,7 +186,6 @@ internal enum RideExport {
       }
       let first = lastLog == nil
       lastLog = timestamp; previousVoltage = v[1]; previousCurrent = v[3]
-      // Forward deltas only: an odometer reset rebases instead of going negative.
       if let odometer = v[14] {
         if let previous = lastOdometer, odometer > previous { tripCm += odometer - previous }
         lastOdometer = odometer
@@ -206,7 +193,6 @@ internal enum RideExport {
       let percent = v[1].flatMap { batteryPercent(Double($0) / 1000, Double(v[3] ?? 0) / 1000) }
         .map { Int64((min(max($0, 0), 100) * 100 + 0.5).rounded(.down)) } ?? 0
       func d(_ i: Int, _ scale: Int) -> String { decimal(v[i] ?? 0, scale) }
-      // Floaty stores speed and duty unsigned; reverse riding stays positive like GPS speed.
       func unsigned(_ i: Int, _ scale: Int) -> String { decimal(abs(v[i] ?? 0), scale) }
       let packedState = v[10] ?? 0
       let footpad = footpadSwitch(v[11].map { Int($0) }, v[12].map { Double($0) / 1000 }, v[13].map { Double($0) / 1000 }) ?? 0
@@ -230,7 +216,6 @@ internal enum RideExport {
     try write("],\"distance\":\(decimal(tripCm, 5)),\"polyline\":\(lastFix == nil ? "null" : jsonString(polyline)),\"minLatitude\":\(bound(minLat)),\"maxLatitude\":\(bound(maxLat)),\"minLongitude\":\(bound(minLon)),\"maxLongitude\":\(bound(maxLon))}\n")
   }
 
-  /// Name-based UUID v3 of the exported range, so re-importing the same ride replaces nothing.
   static func floatyId(fromMs: Int64, toMs: Int64, boardId: String?) -> String {
     var b = Array(Insecure.MD5.hash(data: Data("vescape-ride:\(boardId ?? ""):\(fromMs):\(toMs)".utf8)))
     b[6] = b[6] & 0x0f | 0x30; b[8] = b[8] & 0x3f | 0x80
@@ -238,14 +223,12 @@ internal enum RideExport {
       .uuidString.lowercased()
   }
 
-  /// Google encoded polyline, one signed 1e-5 degree delta.
   private static func appendPolyline(_ delta: Int64, to out: inout String) {
     var v = UInt64(bitPattern: delta < 0 ? ~(delta << 1) : delta << 1)
     while v >= 0x20 { out.unicodeScalars.append(UnicodeScalar(UInt8((0x20 | (v & 0x1f)) + 63))); v >>= 5 }
     out.unicodeScalars.append(UnicodeScalar(UInt8(v + 63)))
   }
 
-  /// Exact decimal for an integer stored at `scale` fractional digits, trailing zeros trimmed.
   private static func decimal(_ value: Int64, _ scale: Int) -> String {
     var divisor: UInt64 = 1
     for _ in 0..<scale { divisor *= 10 }
@@ -256,7 +239,6 @@ internal enum RideExport {
     return (value < 0 ? "-" : "") + String(magnitude / divisor) + (fraction.isEmpty ? "" : "." + fraction)
   }
 
-  /// Half-up integer division for positive `divisor`.
   private static func roundDiv(_ value: Int64, _ divisor: Int64) -> Int64 {
     let n = value + divisor / 2
     return n >= 0 ? n / divisor : -((-n + divisor - 1) / divisor)
@@ -275,36 +257,19 @@ internal enum RideExport {
     return out + "\""
   }
 
-  /// Every stored frame in range with its reconstructed values, replaying the mask chain from the
-  /// preceding keyframe even for Android archives imported on iOS. Values are in storage mask bit order.
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `getRideExportKeyframe`
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `getRideExportTelemetryPage`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideExport.kt `forEachFrame`
   private static func forEachFrame(_ db: Database, fromMs: Int64, toMs: Int64, boardId: String?,
     _ body: (_ timestamp: Int64, _ values: [Int64?]) throws -> Void) throws {
-    let keyframe = try Row.fetchOne(db, sql: """
-      SELECT * FROM telemetry_frames WHERE captured_at_ms < ? AND board_id IS ?
-        AND (flags & 1) != 0
-      ORDER BY captured_at_ms DESC, id DESC LIMIT 1
-      """, arguments: [fromMs, boardId])
-    let start: Int64 = keyframe?["captured_at_ms"] ?? fromMs
+    let start = try telemetryAnchorMs(db, beforeMs: fromMs, boardId: boardId, allBoards: false) ?? fromMs
     var afterMs = start, afterId = Int64.min
-    // Storage mask bit order; NULL with a set bit explicitly clears an optional reading.
-    let columns = ["speed_centi_kmh", "battery_voltage_mv", "motor_current_ma", "battery_current_ma",
-      "duty_permille", "pitch_centi_deg", "roll_centi_deg", "balance_pitch_centi_deg", "balance_current_ma",
-      "erpm", "state", "switch_state", "adc1_milli", "adc2_milli", "odometer_cm", "temp_mosfet_deci_c", "temp_motor_deci_c"]
-    var values = [Int64?](repeating: nil, count: columns.count)
+    var values = [Int64?](repeating: nil, count: TELEMETRY_CHUNK_VALUE_COLUMNS)
     while true {
-      let rows = try Row.fetchAll(db, sql: """
-        SELECT * FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ?
-          AND board_id IS ?
-          AND (captured_at_ms > ? OR (captured_at_ms = ? AND id > ?))
-        ORDER BY captured_at_ms, id LIMIT ?
-        """, arguments: [start, toMs, boardId, afterMs, afterMs, afterId, batchSize])
+      let rows = try telemetryFrameRows(db, fromMs: start, toMs: toMs, boardId: boardId, allBoards: false,
+                                        afterMs: afterMs, afterId: afterId, limit: batchSize)
       guard let last = rows.last else { break }
       for row in rows {
         let timestamp: Int64 = row["captured_at_ms"], flags: Int = row["flags"], mask: Int = row["changed_mask_1"]
-        if flags & 1 != 0 { values = [Int64?](repeating: nil, count: columns.count) }
-        for i in columns.indices where flags & 1 != 0 || mask & (1 << i) != 0 { values[i] = row[columns[i]] }
+        reconstructTelemetryValues(&values, flags: flags, changedMask1: mask, row: TELEMETRY_VALUE_COLUMN_NAMES.map { row[$0] as Int64? })
         if timestamp >= fromMs { try body(timestamp, values) }
       }
       afterMs = last["captured_at_ms"]; afterId = last["id"]
@@ -327,7 +292,6 @@ internal enum RideExport {
     try write(batch)
   }
 
-  /// Float Control's switch column from Refloat's raw state: one pad down reads as the side that is.
   private static func footpadSwitch(_ raw: Int?, _ adc1: Double?, _ adc2: Double?) -> Int? {
     switch raw.map({ $0 & 15 }) {
     case 0: return 0

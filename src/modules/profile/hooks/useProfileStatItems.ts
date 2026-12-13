@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useFormat } from '@/hooks/useFormat'
-import { useDistanceUnit } from '@/hooks/useDistanceUnit'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   BatteryChargingVerticalIcon,
   BatteryPlusVerticalIcon,
@@ -12,7 +12,7 @@ import {
   TrophyIcon,
 } from 'phosphor-react-native'
 import type { Icon } from 'phosphor-react-native'
-import type { ProfileStats } from 'vescape-core'
+import type { ProfileStats, RiderStats } from 'vescape-core'
 
 import { formatDistance, formatDuration, formatEnergy } from '@/modules/profile/lib/profileStats'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -20,7 +20,6 @@ import { theme, type ThemeColor } from '@/constants/theme'
 export type ProfileStatKey =
   'distance' | 'rides' | 'rideTime' | 'topSpeed' | 'avgSpeed' | 'longestRide' | 'used' | 'regen'
 
-/** A stat set by one ride, which tapping it opens. */
 export type ProfileRecordKey = 'topSpeed' | 'longestRide'
 
 export type OpenRecordRide = (rideId: string, record: ProfileRecordKey) => void
@@ -31,19 +30,16 @@ export interface ProfileStatItem {
   value: string
   icon: Icon
   accent: ThemeColor
-  /** Set when the figure links somewhere, e.g. the ride that set a record. */
+  valueColor?: ThemeColor
   onPress?: () => void
 }
 
-/** Every riding total as a labelled, formatted, tinted figure — one definition for every surface
- *  that shows profile stats, so a number never carries two different labels. */
 export function useProfileStatItems(
-  stats: ProfileStats,
+  stats: RiderStats & Partial<Pick<ProfileStats, 'topSpeedRideId' | 'longestRideId'>>,
   keys?: ProfileStatKey[],
-  /** Makes Top speed and Longest ride link to the ride that set them. */
   onOpenRecordRide?: OpenRecordRide,
 ): ProfileStatItem[] {
-  const distanceUnit = useDistanceUnit()
+  const { distanceUnit } = useUserPreferences()
   const { formatSpeedWithUnit } = useFormat()
   const items = useMemo<ProfileStatItem[]>(
     () => [
@@ -112,7 +108,7 @@ export function useProfileStatItems(
 }
 
 function recordPress(
-  rideId: string | null,
+  rideId: string | null | undefined,
   record: ProfileRecordKey,
   onOpenRecordRide: OpenRecordRide | undefined,
 ): (() => void) | undefined {

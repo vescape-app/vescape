@@ -1,0 +1,83 @@
+package app.vescape.core.remote
+
+import androidx.annotation.MainThread
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.BOARD_MOVE_INPUT_MAX
+import app.vescape.core.protocol.BoardMoveGeneration
+import app.vescape.core.protocol.buildBoardMoveCommand
+import app.vescape.core.runtime.Cancellable
+import app.vescape.core.runtime.Scheduler
+
+private const val BOARD_MOVE_REMOTE_REPEAT_MS = 100L
+
+private const val BOARD_MOVE_RC_MOVE_REPEAT_MS = 700L
+
+private fun boardMoveRepeatMs(generation: BoardMoveGeneration): Long = when (generation) {
+    BoardMoveGeneration.Remote -> BOARD_MOVE_REMOTE_REPEAT_MS
+    BoardMoveGeneration.RcMove -> BOARD_MOVE_RC_MOVE_REPEAT_MS
+}
+
+/**
+ * @parity /modules/vescape-core/core/swift/remote/BoardMoveController.swift
+ */
+@MainThread
+class BoardMoveController(
+    private val scheduler: Scheduler,
+    private val transport: () -> BoardTransport?,
+    private val canMove: () -> Boolean,
+    private val generation: () -> BoardMoveGeneration,
+    private val send: (payload: ByteArray, urgent: Boolean) -> Boolean,
+) {
+    private var input: Int? = null
+    private var repeat: Cancellable? = null
+
+    val isMoving: Boolean
+        get() = input != null
+
+    fun hold(input: Int): Boolean {
+        val clamped = input.coerceIn(-BOARD_MOVE_INPUT_MAX, BOARD_MOVE_INPUT_MAX)
+        if (clamped == 0) return stop()
+        if (!canMove()) return false
+        val transport = transport() ?: return false
+
+        val alreadyStreaming = repeat != null
+        this.input = clamped
+        if (alreadyStreaming) return true
+
+        val generation = generation()
+        val sent = send(buildBoardMoveCommand(transport, generation, clamped), false)
+        scheduleRepeat(generation)
+        return sent
+    }
+
+    fun stop(): Boolean {
+        val wasMoving = input != null
+        clear()
+        transport()?.let { send(buildBoardMoveCommand(it, generation(), 0), true) }
+        return wasMoving
+    }
+
+    private fun scheduleRepeat(generation: BoardMoveGeneration) {
+        repeat = scheduler.postDelayed(boardMoveRepeatMs(generation)) {
+            val input = input
+            val transport = transport()
+            if (input == null || transport == null) {
+                clear()
+                return@postDelayed
+            }
+            if (!canMove()) {
+                stop()
+                return@postDelayed
+            }
+            val generation = generation()
+            send(buildBoardMoveCommand(transport, generation, input), false)
+            scheduleRepeat(generation)
+        }
+    }
+
+    private fun clear() {
+        input = null
+        repeat?.cancel()
+        repeat = null
+    }
+}

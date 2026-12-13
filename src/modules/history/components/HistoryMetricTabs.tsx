@@ -2,6 +2,8 @@ import { Pressable, StyleSheet, View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { temperatureSymbol } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import {
   OPTIONAL_CHART_METRICS,
   type ChartTabMetricDef,
@@ -11,9 +13,7 @@ import {
 interface HistoryMetricTabsProps {
   activeCharts: ReadonlySet<ChartToggleMetric>
   onToggle: (metric: ChartToggleMetric) => void
-  /** Which metrics to offer. Defaults to the map-colourable ones the ride panel shows. */
   metrics?: readonly ChartTabMetricDef[]
-  /** Tabs per row; the rest wrap onto the next one. Defaults to a single row. */
   columns?: number
 }
 
@@ -23,9 +23,9 @@ export function HistoryMetricTabs({
   metrics = OPTIONAL_CHART_METRICS,
   columns,
 }: HistoryMetricTabsProps) {
+  const { temperatureUnit } = useUserPreferences()
+  const tempUnit = temperatureSymbol(temperatureUnit)
   const perRow = columns ?? metrics.length
-  // A single row reads as a pill; once tabs wrap, that radius cuts into the corner labels, so a
-  // multi-row group is a card instead.
   const wrapped = perRow < metrics.length
   return (
     <View style={[styles.metricTabs, wrapped && styles.metricTabsWrapped]}>
@@ -33,6 +33,12 @@ export function HistoryMetricTabs({
         const active = activeCharts.has(metric.key)
         const lastInRow = index % perRow === perRow - 1
         const firstRow = index < perRow
+        const tabLabel =
+          metric.key === 'tempMotor'
+            ? `Motor ${tempUnit}`
+            : metric.key === 'tempController'
+              ? `Ctrl ${tempUnit}`
+              : metric.tabLabel
         return (
           <Pressable
             key={metric.key}
@@ -54,13 +60,13 @@ export function HistoryMetricTabs({
                 { backgroundColor: active ? metric.color : theme.control.textMuted },
               ]}
             />
-            {metric.tabLabel ? (
+            {tabLabel ? (
               <Text
                 style={[styles.metricTabText, active && styles.metricTabTextActive]}
                 numberOfLines={1}
                 ellipsizeMode="tail"
               >
-                {metric.tabLabel}
+                {tabLabel}
               </Text>
             ) : metric.multilineLabel ? (
               <View style={styles.metricTabTextStack}>
@@ -109,8 +115,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   metricTabFlex: {
-    // A single row splits by flex, not by percentage: percentage widths round up per tab and the
-    // rounding error pushes the last tab onto a second line.
     flexGrow: 1,
     flexShrink: 1,
     flexBasis: 0,

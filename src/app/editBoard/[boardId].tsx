@@ -11,9 +11,13 @@ import { BoardBatteryEditorModal } from '@/modules/board/components/BoardBattery
 import { BoardAppearanceEditorSheet } from '@/modules/board/components/BoardAppearanceEditorSheet'
 import { IconButton } from '@/components/base/IconButton'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
-import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
-import { BoardTopSpeedCard } from '@/modules/alerts/components/BoardTopSpeedCard'
+import { BoardTopSpeedRow } from '@/modules/alerts/components/BoardTopSpeedCard'
+import { MetricAlerts } from '@/modules/alerts/components/MetricAlerts'
+import { ALERT_PRESET_METRIC_UNITS } from '@/modules/alerts/constants/metricLabels'
+import { useBoardAlertsEditor } from '@/modules/alerts/hooks/useBoardAlertsEditor'
+import type { AlertPresetMetric } from '@/modules/alerts/lib/alertPresets'
 import { boardTopSpeedKmh } from '@/modules/alerts/lib/boardAlertSettings'
+import { ALERT_METRIC_META } from '@/modules/board/components/add-board-wizard/alertMetricMeta'
 import { EditBoardSettings } from '@/modules/board/components/EditBoardSettings'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { BoardWarningsSheet } from '@/modules/board/components/BoardWarningsSheet'
@@ -21,6 +25,7 @@ import { VescFaultsSheet } from '@/modules/board/components/VescFaultsSheet'
 import { EMPTY_FAULTS, useVescFaultsStore } from '@/modules/board/store/vescFaultsStore'
 import { useEditBoardForm } from '@/modules/board/hooks/useEditBoardForm'
 import { routes } from '@/navigation/routes'
+import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { EMPTY_WARNINGS, useBoardWarningsStore } from '@/modules/board/store/boardWarningsStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
@@ -37,11 +42,11 @@ export default function EditBoardScreen() {
   )
   const navigation = useNavigation()
   const editingBoard = boards.find((b) => b.id === boardId)
-  // Kill switch off hides the whole Board Warnings surface, matching the board pill.
+  const bleStatus = useBleStore((s) => (s.selectedBoardId === boardId ? s.status : 'idle'))
+  const odometerLive = bleStatus === 'connected' || bleStatus === 'stale'
   const boardWarningsEnabled = useSettingsStore((s) => s.boardWarningsEnabled)
   const storedWarnings = useBoardWarningsStore((s) => s.warningsByBoard[boardId] ?? EMPTY_WARNINGS)
   const warnings = boardWarningsEnabled ? storedWarnings : EMPTY_WARNINGS
-  // Fault evidence stays readable with collection off; only the indicator is suppressed.
   const faults = useVescFaultsStore((s) => s.faultsByBoard[boardId] ?? EMPTY_FAULTS)
   const warningsAnchorRef = useRef<View>(null)
   const [warningsOpen, setWarningsOpen] = useState(false)
@@ -53,6 +58,12 @@ export default function EditBoardScreen() {
   const [appearanceOpen, setAppearanceOpen] = useState(false)
   const [removeConfirmVisible, setRemoveConfirmVisible] = useState(false)
   const [removeSaving, setRemoveSaving] = useState(false)
+  const alertsAnchorRef = useRef<View>(null)
+  const [editingAlertMetric, setEditingAlertMetric] = useState<AlertPresetMetric | null>(null)
+  const { alertSummaries, controller: alertController } = useBoardAlertsEditor(
+    editingBoard,
+    editingAlertMetric,
+  )
   const form = useEditBoardForm({
     board: editingBoard,
     updateBoard,
@@ -64,7 +75,7 @@ export default function EditBoardScreen() {
         <IconButton
           icon={BracketsCurlyIcon}
           onPress={() => router.push({ pathname: routes.editBoardConfig, params: { boardId } })}
-          accessibilityLabel="Board config"
+          accessibilityLabel="Config read"
           testID="edit-board-config-button"
         />
       ),
@@ -83,7 +94,6 @@ export default function EditBoardScreen() {
     }
   }, [editingBoard, removeBoard])
 
-  // Link a device: scan, then probe and save the Board Link.
   const handleLink = () => {
     router.push({
       pathname: routes.addBoardScan,
@@ -91,7 +101,6 @@ export default function EditBoardScreen() {
     })
   }
 
-  // Re-link the board: re-probe its existing peripheral and replace the link.
   const handleRelink = () => {
     router.push({
       pathname: routes.editBoardLink,
@@ -119,27 +128,31 @@ export default function EditBoardScreen() {
             railColorId={editingBoard.personalization?.railColorId}
             nameSaving={form.saving === 'info'}
             onSaveName={form.saveName}
+            odometerMeters={editingBoard.lastOdometer?.meters ?? null}
+            odometerLive={odometerLive}
+            bleStatus={bleStatus}
             link={editingBoard.link}
             linkSaving={form.saving === 'link'}
             keepMissingBatteryConfig={form.keepMissingBatteryConfig}
             batterySummary={form.batterySummary}
-            boardControls={
-              <>
-                <SettingsSectionTitle>Board top speed</SettingsSectionTitle>
-                <BoardTopSpeedCard
-                  value={topSpeedKmh}
-                  onChange={(kmh) => {
-                    void updateBoard({ ...editingBoard, topSpeedKmh: kmh })
-                  }}
-                />
-              </>
+            topSpeedRow={
+              <BoardTopSpeedRow
+                value={topSpeedKmh}
+                onChange={(kmh) => {
+                  void updateBoard({ ...editingBoard, topSpeedKmh: kmh })
+                }}
+              />
             }
+            alertSummaries={alertSummaries}
+            alertsAnchorRef={alertsAnchorRef}
+            onOpenAlertMetric={setEditingAlertMetric}
             warningCounts={warningCounts}
             warningsAnchorRef={warningsAnchorRef}
             onOpenWarnings={() => setWarningsOpen(true)}
             faultCount={faults.length}
             faultsAnchorRef={faultsAnchorRef}
             onOpenFaults={() => setFaultsOpen(true)}
+            onOpenConfig={() => router.push({ pathname: routes.boardConfig, params: { boardId } })}
             onOpenBattery={() => setBatteryModalVisible(true)}
             batteryAnchorRef={batteryAnchorRef}
             appearanceAnchorRef={appearanceAnchorRef}
@@ -179,21 +192,32 @@ export default function EditBoardScreen() {
         />
       </EdgeDrawer>
 
-      <BoardBatteryEditorModal
-        visible={batteryModalVisible}
-        triggerRef={batteryAnchorRef}
-        batteryMode={form.battery.batteryMode}
-        cellPresetId={form.battery.cellPresetId}
-        seriesCount={form.battery.seriesCount}
-        parallelCount={form.battery.parallelCount}
-        manualMinVoltage={form.battery.manualMinVoltage}
-        manualMaxVoltage={form.battery.manualMaxVoltage}
-        saving={form.saving === 'battery'}
-        onSave={async (value) => {
-          if (await form.saveBattery(value)) setBatteryModalVisible(false)
-        }}
-        onCancel={() => setBatteryModalVisible(false)}
-      />
+      <EdgeDrawer
+        visible={editingAlertMetric !== null}
+        triggerRef={alertsAnchorRef}
+        title={editingAlertMetric ? `${ALERT_METRIC_META[editingAlertMetric].name} alerts` : ''}
+        icon={editingAlertMetric ? ALERT_METRIC_META[editingAlertMetric].icon : undefined}
+        iconColor={theme.palette.amber.color}
+        onClose={() => setEditingAlertMetric(null)}
+      >
+        {editingAlertMetric ? (
+          <MetricAlerts
+            controller={alertController}
+            unit={ALERT_PRESET_METRIC_UNITS[editingAlertMetric]}
+          />
+        ) : null}
+      </EdgeDrawer>
+
+      {batteryModalVisible && (
+        <BoardBatteryEditorModal
+          triggerRef={batteryAnchorRef}
+          initial={form.battery}
+          unconfigured={form.keepMissingBatteryConfig}
+          saving={form.saving === 'battery'}
+          onSave={form.saveBattery}
+          onClose={() => setBatteryModalVisible(false)}
+        />
+      )}
       <BoardAppearanceEditorSheet
         visible={appearanceOpen}
         triggerRef={appearanceAnchorRef}

@@ -10,7 +10,6 @@ import {
 import type { BoardWarningSeverity } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
-import { ReplayBadge } from '@/modules/board/components/ReplayBadge'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import { theme, type ThemeColor } from '@/constants/theme'
 
@@ -19,12 +18,6 @@ interface PillAction {
   ref?: RefObject<View | null>
 }
 
-/**
- * A live Accessory link, handed in already resolved.
- *
- * The icon and the label arrive as props because the pill belongs to the Board domain and must not
- * learn what an Accessory is — the same seam the Board selector uses for its Accessories section.
- */
 export interface BoardPillAccessory {
   icon: Icon
   label: string
@@ -35,25 +28,28 @@ interface BoardPillProps {
   maxWidth: number
   name: string | null
   bleStatus: string
-  replay?: boolean
   onOpenSelector: () => void
   onDisconnect: () => void
-  /** Starts a connection while the board is idle; absent when there is no board to reach. */
   onConnect?: () => void
   onStopRecording?: () => void
   warning?: PillAction & { severity: BoardWarningSeverity }
   fault?: PillAction
-  /** Present only while at least one Accessory is actually connected. */
   accessory?: BoardPillAccessory
 }
 
-/** Shared presentation for the live board bar and its state-controlled design preview. */
+export function boardStatusDotColor(bleStatus: string | null | undefined): ThemeColor {
+  return bleStatus === 'connected'
+    ? theme.palette.green.color
+    : bleStatus === 'error'
+      ? theme.status.error.color
+      : theme.control.textMuted
+}
+
 export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
   {
     maxWidth,
     name,
     bleStatus,
-    replay,
     onOpenSelector,
     onDisconnect,
     onConnect,
@@ -70,17 +66,10 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
     bleStatus === 'reconnecting' ||
     bleStatus === 'rescanning' ||
     bleStatus === 'waiting_for_telemetry'
-  const statusColor =
-    bleStatus === 'connected'
-      ? theme.palette.green.color
-      : bleStatus === 'error'
-        ? theme.status.error.color
-        : theme.control.textMuted
+  const statusColor = boardStatusDotColor(bleStatus)
 
   return (
     <View ref={ref} collapsable={false} style={[styles.pill, { maxWidth }]}>
-      {/* Leads the pill, green, only while a link is up: a rider glancing down sees that the
-          hardware is talking without opening anything. */}
       {accessory && (
         <BoardPillButton
           icon={accessory.icon}
@@ -99,12 +88,10 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
         accessibilityLabel={`${name ?? 'No board'}, board selector`}
       >
         <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
-        {replay && <ReplayBadge />}
         <Text style={styles.boardText} numberOfLines={1}>
           {name ?? 'No board'}
         </Text>
       </Pressable>
-      {/* One power key: red while there is a link to cut, quiet gray while there is one to open. */}
       {canDisconnect ? (
         <BoardPillButton
           icon={PowerIcon}
@@ -170,7 +157,6 @@ function BoardPillButton({
   label: string
   testID: string
   color?: ThemeColor
-  /** Which edge the separator sits on, so a leading button is cut off from the name, not the air. */
   dividerSide?: 'before' | 'after'
 }) {
   const divider = <View style={styles.divider} />
@@ -232,8 +218,6 @@ const styles = StyleSheet.create({
     maxWidth: 180,
     flexShrink: 1,
   },
-  // Runs the pill's full height rather than floating in the middle of it — same rule as the
-  // board selector's links strip and the settings status strip.
   divider: {
     width: StyleSheet.hairlineWidth * 2,
     alignSelf: 'stretch',

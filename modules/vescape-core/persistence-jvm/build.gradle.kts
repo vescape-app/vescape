@@ -13,21 +13,28 @@ val extractProductionPersistence by tasks.registering {
     val output = generatedProduction.get().asFile
     delete(output)
     listOf(
-      "expo/modules/vescapecore/alerts/ConfigRelativeFields.kt",
       "expo/modules/vescapecore/alerts/AlertSoundString.kt",
       "expo/modules/vescapecore/alerts/MySoundFileName.kt",
       "expo/modules/vescapecore/telemetry/AlertPresetPersistence.kt",
       "expo/modules/vescapecore/telemetry/AlertPresetGenerator.kt",
       "expo/modules/vescapecore/alerts/SoundPackFileSwap.kt",
       "expo/modules/vescapecore/alerts/SoundSampleQueue.kt",
-      "expo/modules/vescapecore/warnings/BoardWarningSeverity.kt",
       "expo/modules/vescapecore/config/BoardConfigChangeNotice.kt",
+      "expo/modules/vescapecore/config/BoardConfigFields.kt",
+      "expo/modules/vescapecore/config/BoardConfigRevertPlanner.kt",
+      "expo/modules/vescapecore/config/BoardConfigValues.kt",
+      "expo/modules/vescapecore/config/RefloatConfigEncoder.kt",
+      "expo/modules/vescapecore/config/RefloatConfigModels.kt",
       "expo/modules/vescapecore/config/RefloatConfigSchema.kt",
+      "expo/modules/vescapecore/config/RefloatConfigFieldDecoder.kt",
+      "expo/modules/vescapecore/config/RefloatFieldOverlay.kt",
       "expo/modules/vescapecore/database/DatabaseEntities.kt",
       "expo/modules/vescapecore/weather/WeatherAlertDefaults.kt",
       "expo/modules/vescapecore/navigation/RerouteDistance.kt",
       "expo/modules/vescapecore/telemetry/HistoryGpsProjection.kt",
       "expo/modules/vescapecore/telemetry/RideExport.kt",
+      "expo/modules/vescapecore/telemetry/TelemetryChunkCodec.kt",
+      "expo/modules/vescapecore/telemetry/TelemetryChunkStore.kt",
       "expo/modules/vescapecore/telemetry/RideBatch.kt",
       "expo/modules/vescapecore/location/GpsAccuracy.kt",
       "expo/modules/vescapecore/database/VescapeDao.kt",
@@ -70,6 +77,7 @@ ksp { arg("room.schemaLocation", "$projectDir/../android/schemas") }
 tasks.named("compileKotlin") { dependsOn(extractProductionPersistence) }
 tasks.matching { it.name.startsWith("ksp") }.configureEach { dependsOn(extractProductionPersistence) }
 dependencies {
+  implementation("app.vescape:vescape-core-jvm")
   implementation("androidx.room:room-runtime:2.8.4")
   implementation("androidx.sqlite:sqlite-bundled:2.6.2")
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
@@ -80,10 +88,8 @@ dependencies {
 }
 
 tasks.withType<Test>().configureEach {
-  // Host contracts consume shared fixtures and per-run cross-platform artifacts outside this
-  // Gradle project. Never reuse a prior test result for a different archive exchange.
   outputs.upToDateWhen { false }
   outputs.cacheIf { false }
 }
 
-sourceSets.main { resources { srcDirs("../shared", "../../../shared/data"); include("alert-preset-definitions.json", "cell-presets.json") } }
+sourceSets.main { resources { srcDirs("../shared", "../../../shared/data"); include("alert-preset-definitions.json", "cell-presets.json", "refloat-field-overlay.json") } }

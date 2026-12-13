@@ -7,7 +7,6 @@ import { finite, absolute } from '@/helpers/finite'
 interface LiveTelemetryValues {
   speedKmh: SharedValue<number | null>
   dutyPercent: SharedValue<number | null>
-  /** Highest speed / duty across the live window, from native. */
   speedPeakKmh: SharedValue<number | null>
   dutyPeakPercent: SharedValue<number | null>
   motorCurrent: SharedValue<number | null>
@@ -24,9 +23,9 @@ interface LiveTelemetryValues {
   lastPacketAt: SharedValue<number | null>
   avgLatencyMs: SharedValue<number | null>
   pullRateHz: SharedValue<number | null>
+  odometerM: SharedValue<number | null>
 }
 
-/** Plain scalar bundle shipped to the UI thread in one hop, instead of separate SharedValue writes. */
 type TickScalars = Record<keyof LiveTelemetryValues, number | null>
 
 const EMPTY_TICK: TickScalars = {
@@ -48,13 +47,13 @@ const EMPTY_TICK: TickScalars = {
   lastPacketAt: null,
   avgLatencyMs: null,
   pullRateHz: null,
+  odometerM: null,
 }
 
 export interface LiveTelemetryRuntime {
   values: LiveTelemetryValues
   syncConnectionSeq: (connectionSeq: number) => void
   seedFromBoardState: (state: LiveStateEvent['board']) => void
-  /** Per-frame presentation values; native owns telemetry history and series. */
   ingestTick: (tick: TelemetryEvent) => void
   reset: () => void
 }
@@ -84,10 +83,10 @@ function createValues(): LiveTelemetryValues {
     lastPacketAt: makeMutable<number | null>(null),
     avgLatencyMs: makeMutable<number | null>(null),
     pullRateHz: makeMutable<number | null>(null),
+    odometerM: makeMutable<number | null>(null),
   }
 }
 
-/** Pure JS projection of a telemetry frame into the scalar bundle. No SharedValue writes. */
 function tickScalars(telemetry: TelemetryEvent): TickScalars {
   return {
     speedKmh: absolute(telemetry.speed),
@@ -108,15 +107,13 @@ function tickScalars(telemetry: TelemetryEvent): TickScalars {
     lastPacketAt: finite(telemetry.lastPacketAt),
     avgLatencyMs: finite(telemetry.avgLatency),
     pullRateHz: finite(telemetry.pullRateHz),
+    odometerM: finite(telemetry.totalOdometer),
   }
 }
 
 export function createLiveTelemetryRuntime(): LiveTelemetryRuntime {
   const values = createValues()
 
-  // One UI-thread worklet assigns all SharedValues. Only the scalar bundle crosses the
-  // JS→UI boundary (a single serialization per frame) instead of separate `.value=` hops
-  // on the JS thread, which were the dominant live-telemetry cost (createSerializable + GC).
   function applyTick(next: TickScalars): void {
     'worklet'
     values.speedKmh.value = next.speedKmh
@@ -137,6 +134,7 @@ export function createLiveTelemetryRuntime(): LiveTelemetryRuntime {
     values.lastPacketAt.value = next.lastPacketAt
     values.avgLatencyMs.value = next.avgLatencyMs
     values.pullRateHz.value = next.pullRateHz
+    values.odometerM.value = next.odometerM
   }
 
   function pushTick(next: TickScalars): void {

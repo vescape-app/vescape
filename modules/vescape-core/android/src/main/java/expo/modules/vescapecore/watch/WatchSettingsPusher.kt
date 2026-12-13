@@ -12,12 +12,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
- * Phone -> Wear OS settings transport. Pushed whenever the applied settings change, which is every
- * settings write the service reloads for — not per tick.
- *
- * A process-scoped publisher handles both service settings and writes made with no service.
- * The Data Layer retains the latest payload while the watch is disconnected.
- *
  * @parity /modules/vescape-core/ios/watch/WatchColdState.swift
  */
 internal class WatchSettingsPusher(
@@ -34,7 +28,6 @@ internal class WatchSettingsPusher(
                 instance ?: WatchSettingsPusher(
                     write = { settings ->
                         val request = PutDataMapRequest.create(WATCH_SETTINGS_PATH).apply {
-                            dataMap.putString(WATCH_SETTING_RIDER_COLOR, settings.riderColor ?: "")
                             dataMap.putInt(WATCH_SETTING_BOARD_MOVE_STRENGTH, settings.boardMoveStrengthPercent)
                             dataMap.putBoolean(WATCH_SETTING_NAV_ARROW, settings.navArrowEnabled)
                             dataMap.putBoolean(WATCH_SETTING_TELEMETRY_TRAIL, settings.telemetryTrailEnabled)
@@ -43,6 +36,8 @@ internal class WatchSettingsPusher(
                             dataMap.putBoolean(WATCH_SETTING_STREET_MAP, settings.streetMapEnabled)
                             dataMap.putInt(WATCH_SETTING_MAP_GAUGES, settings.mapGaugesPercent)
                             dataMap.putString(WATCH_SETTING_DISTANCE_UNIT, settings.distanceUnit)
+                            dataMap.putString(WATCH_SETTING_TEMPERATURE_UNIT, settings.temperatureUnit)
+                            dataMap.putString(WATCH_SETTING_TIME_FORMAT, settings.timeFormat)
                             dataMap.putInt(WATCH_SETTING_TILT_RATE, settings.tiltRatePercent)
                         }.asPutDataRequest().setUrgent()
                         Tasks.await(Wearable.getDataClient(appContext).putDataItem(request))
@@ -57,13 +52,8 @@ internal class WatchSettingsPusher(
             }
     }
 
-    /**
-     * Serializes writes. The Data Layer is last-value-wins per path, so two writes in flight can
-     * land in either order and leave the wrist holding the settings the rider just replaced.
-     */
     private val writes = Mutex()
 
-    /** Last settings known to be on the wrist; cleared on failure so the next push retries. */
     @Volatile
     private var pushed: WatchSettings? = null
 
@@ -72,7 +62,6 @@ internal class WatchSettingsPusher(
         pushed = settings
         scope.launch {
             writes.withLock {
-                // A value the rider has already replaced is not worth a round trip to the watch.
                 if (settings != pushed) return@withLock
                 try {
                     write(settings)

@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!--
+    Lets a Virtual Board session start the connectedDevice foreground service when Bluetooth
+    permission is denied: Android 14+ accepts CHANGE_NETWORK_STATE as that type's prerequisite.
+    Debug builds only, like the Virtual Hub itself.
+  -->
+  <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
+</manifest>

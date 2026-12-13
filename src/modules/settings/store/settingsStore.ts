@@ -29,11 +29,11 @@ const DEFAULTS: AppSettings = {
   directionPointLatitude: null,
   directionPointLongitude: null,
   movingSpeedThresholdKmh: 3,
-  freeSpinMaxSpeedDeltaKmh: 12,
-  freeSpinStationaryBoardCapKmh: 15,
   rideSplitGapMinutes: DEFAULT_RIDE_SPLIT_GAP_MINUTES,
   distanceUnit: 'km',
   temperatureUnit: 'celsius',
+  timeFormat: '24h',
+  dateFormat: 'dmy',
   themeMode: 'system',
   mapStyleKey: 'onedark',
   satelliteOverlayEnabled: true,
@@ -71,10 +71,6 @@ const DEFAULTS: AppSettings = {
   wearStreetMapEnabled: true,
   wearMapGaugesPercent: 60,
   wearTiltRatePercent: 20,
-  riderId: null,
-  riderName: null,
-  riderColor: null,
-  groupRidePublicEnabled: false,
   legalPolicy: null,
   dismissedCommunityMessageIds: [],
 }
@@ -123,8 +119,6 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         ...s,
         autoConnect: s.companionPresenceEnabled ? true : s.autoConnect,
       }
-      // Reloads can fire often (e.g. the 30s GPS write emits `settings`). Set only the keys that
-      // actually changed so untouched selectors don't re-render, and bail entirely when nothing did.
       const prev = get()
       const patch: Partial<SettingsState> = {}
       for (const key of Object.keys(next) as (keyof AppSettings)[]) {
@@ -157,9 +151,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         throw error
       }
     })()
-    // Settings controls are fire-and-forget; attach an observer while preserving rejection for awaiters.
     // intentional-suppression: settings write error is rendered by AppStorageFailureBanner
-    void operation.catch(() => undefined) // Visible owner: writeError in AppStorageFailureBanner.
+    void operation.catch(() => undefined)
     return operation
   },
 

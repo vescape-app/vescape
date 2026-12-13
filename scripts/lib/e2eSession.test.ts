@@ -45,7 +45,6 @@ test('cancellation stops a running command and fixture flags cannot leak across 
   await expect(
     withE2eSession(
       async (session) => {
-        expect(session.env.EXPO_PUBLIC_E2E).toBe('0')
         expect(session.env.EXPO_PUBLIC_SMOKE).toBe('0')
         expect(session.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe('true')
         const timer = setTimeout(() => session.abort.abort(new Error('cancelled')), 100)
@@ -55,7 +54,7 @@ test('cancellation stops a running command and fixture flags cannot leak across 
           clearTimeout(timer)
         }
       },
-      { ...process.env, EXPO_PUBLIC_E2E: '1', EXPO_PUBLIC_SMOKE: '1' },
+      { ...process.env, EXPO_PUBLIC_SMOKE: '1' },
       io,
     ),
   ).rejects.toThrow('cancelled')

@@ -1,6 +1,6 @@
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
+import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { useMemo, useState } from 'react'
 
 import { ListIcon } from 'phosphor-react-native'
@@ -9,6 +9,7 @@ import { DateField } from '@/components/forms/DateField'
 import { Dropdown, useTriggerRef } from '@/components/forms/Dropdown'
 import { IconHero } from '@/components/settings/IconHero'
 import { Input } from '@/components/forms/Input'
+import { SearchInput } from '@/components/forms/SearchInput'
 import { Select, type SelectOption } from '@/components/forms/Select'
 import { SoundPicker } from '@/components/forms/SoundPicker'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
@@ -51,6 +52,22 @@ function InputShowcase() {
   return (
     <ShowcaseCard name="Input">
       <Input value={text} onChangeText={setText} placeholder="Type something…" />
+    </ShowcaseCard>
+  )
+}
+
+function SearchInputShowcase() {
+  const [query, setQuery] = useState('')
+  return (
+    <ShowcaseCard name="SearchInput">
+      <SearchInput value={query} onChangeText={setQuery} />
+      <SearchInput
+        editable={false}
+        value=""
+        onChangeText={() => {}}
+        placeholder="Find riders by nick"
+      />
+      <SearchInput value="Footpad" onChangeText={() => {}} accessibilityLabel="Filled search" />
     </ShowcaseCard>
   )
 }
@@ -150,18 +167,17 @@ function ColorPickerShowcase() {
 
 export default function FormsPage() {
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <ScrollView contentContainerStyle={styles.content}>
-        <IconHero icon={ListIcon} description="Select, Dropdown, ColorPicker, SoundPicker." />
-        <InputShowcase />
-        <DateFieldShowcase />
-        <TextareaShowcase />
-        <SelectShowcase />
-        <DropdownShowcase />
-        <ColorPickerShowcase />
-        <SoundPickerShowcase />
-      </ScrollView>
-    </SafeAreaView>
+    <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
+      <IconHero icon={ListIcon} description="Select, Dropdown, ColorPicker, SoundPicker." />
+      <InputShowcase />
+      <SearchInputShowcase />
+      <DateFieldShowcase />
+      <TextareaShowcase />
+      <SelectShowcase />
+      <DropdownShowcase />
+      <ColorPickerShowcase />
+      <SoundPickerShowcase />
+    </PageScrollView>
   )
 }
 

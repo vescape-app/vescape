@@ -2,7 +2,9 @@ import { StyleSheet } from 'react-native'
 import { Canvas, Text } from '@shopify/react-native-skia'
 import { useDerivedValue } from 'react-native-reanimated'
 
-import { formatClock, formatRelative } from '@/components/charts/line/chartFormat'
+import { formatClock } from '@/helpers/time'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
+import { formatRelative } from '@/components/charts/line/chartFormat'
 import {
   AXIS_WIDTH,
   TIME_AXIS_BASELINE,
@@ -15,25 +17,16 @@ import { toRealMs } from '@/components/charts/line/timeline'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
-/** Below this window, wall-clock labels gain seconds — above it they would never change. */
 const CLOCK_SECONDS_BELOW_MS = 10 * 60_000
 
 export interface ChartTimeAxisProps {
-  /** `clock` labels the real time of day; `relative` counts back from the live head. */
   timeMode: 'clock' | 'relative'
-  /** Width of one mono glyph, measured once on the JS thread. */
   glyphWidth: number
 }
 
-/**
- * The stretch of time on screen, written once under the whole stack.
- *
- * Its own canvas rather than a strip of the last chart's: it belongs to the group, not to whichever
- * metric happens to sit at the bottom, and a chart closing must not take the time axis with it.
- */
 export function ChartTimeAxis({ timeMode, glyphWidth }: ChartTimeAxisProps) {
-  // See SeriesLayer: derived values and React Compiler memoisation do not mix.
   'use no memo'
+  const { timeFormat } = useUserPreferences()
   const neutral = useResolvedNeutralColors()
   const {
     camera,
@@ -54,18 +47,24 @@ export function ChartTimeAxis({ timeMode, glyphWidth }: ChartTimeAxisProps) {
   const startLabel = useDerivedValue(() => {
     const { startMs, endMs } = viewport.value
     if (timeMode === 'relative') return formatRelative(domainEndMs - startMs)
-    return formatClock(toRealMs(startMs, timeline), endMs - startMs < CLOCK_SECONDS_BELOW_MS)
-  }, [domainEndMs, timeMode, timeline, viewport])
+    return formatClock(
+      toRealMs(startMs, timeline),
+      endMs - startMs < CLOCK_SECONDS_BELOW_MS,
+      timeFormat,
+    )
+  }, [domainEndMs, timeMode, timeFormat, timeline, viewport])
   const endLabel = useDerivedValue(() => {
     const { startMs, endMs } = viewport.value
     if (timeMode === 'relative') return formatRelative(domainEndMs - endMs)
-    return formatClock(toRealMs(endMs, timeline), endMs - startMs < CLOCK_SECONDS_BELOW_MS)
-  }, [domainEndMs, timeMode, timeline, viewport])
+    return formatClock(
+      toRealMs(endMs, timeline),
+      endMs - startMs < CLOCK_SECONDS_BELOW_MS,
+      timeFormat,
+    )
+  }, [domainEndMs, timeMode, timeFormat, timeline, viewport])
   const endLabelX = useDerivedValue(() => {
-    const { startMs, endMs } = viewport.value
-    const withSeconds = endMs - startMs < CLOCK_SECONDS_BELOW_MS
-    return AXIS_WIDTH + plotWidth - glyphWidth * (withSeconds ? 8 : 5)
-  }, [glyphWidth, plotWidth, viewport])
+    return AXIS_WIDTH + Math.max(0, plotWidth - glyphWidth * endLabel.value.length)
+  }, [endLabel, glyphWidth, plotWidth])
   const scrubTimeX = useDerivedValue(() => {
     const width = readout.value.time.length * glyphWidth
     const centered = readout.value.cursorX - width / 2
@@ -74,8 +73,6 @@ export function ChartTimeAxis({ timeMode, glyphWidth }: ChartTimeAxisProps) {
   const scrubTimeOpacity = useDerivedValue(() => (readout.value.time ? 1 : 0), [])
   const scrubTimeText = useDerivedValue(() => readout.value.time, [])
 
-  // The strip still takes its height while a ride loads — an empty frame that keeps the panel
-  // still is the point — but there is no window yet to name.
   if (!axisFont || isEmpty) return <Canvas style={styles.canvas} />
 
   return (

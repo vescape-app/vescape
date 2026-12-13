@@ -1,10 +1,11 @@
 import { useMemo } from 'react'
-import { useDistanceUnit } from '@/hooks/useDistanceUnit'
-import { riderStats } from '@/modules/group-ride/lib/riderStats'
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
+import { riderStats, type RiderReadings } from '@/modules/group-ride/lib/riderStats'
 
-/** Format one roster rider with the current display units. */
-export function useRiderStats(presence: RosterRider['presence']) {
-  const distanceUnit = useDistanceUnit()
-  return useMemo(() => riderStats(presence, distanceUnit), [presence, distanceUnit])
+export function useRiderStats(presence: RiderReadings | null) {
+  const { distanceUnit, temperatureUnit } = useUserPreferences()
+  return useMemo(
+    () => riderStats(presence, distanceUnit, temperatureUnit),
+    [presence, distanceUnit, temperatureUnit],
+  )
 }

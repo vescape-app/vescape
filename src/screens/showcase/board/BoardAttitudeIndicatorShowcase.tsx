@@ -17,6 +17,8 @@ import { RAILS } from '@/modules/board/lib/railPresets'
 
 const POSES: Record<string, [number, number]> = {
   level: [0, 0],
+  'tail down': [20, 0],
+  'nose down': [-20, 0],
   riding: [8, 25],
   underside: [3, -28],
   vertical: [90, 0],
@@ -109,7 +111,7 @@ export function BoardAttitudeIndicatorShowcase() {
       </View>
       <Text>Saved board previews · list / edit</Text>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' }}>
-        <BoardModelPreview railId={railId} railColorId={railColorId} size={64} rollDegrees={0} />
+        <BoardModelPreview railId={railId} railColorId={railColorId} size={64} simple />
         <BoardModelPreview railId={railId} railColorId={railColorId} size={220} />
       </View>
     </ShowcaseCard>

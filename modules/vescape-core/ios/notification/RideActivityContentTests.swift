@@ -1,5 +1,5 @@
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/notification/NotificationPresenterTest.kt
 final class RideActivityContentTests: XCTestCase {
@@ -66,5 +66,26 @@ final class RideActivityContentTests: XCTestCase {
         phase: .connected, batteryPercent: nil, batteryVoltage: 75.13, faultCode: nil),
       "75.1V"
     )
+  }
+
+  func testTopRideNoticeRidesInContentState() {
+    let notice = RideNoticeContent(
+      severity: .warning, title: "Rider stopped", details: "Details", postedAt: 0, location: nil, expiresAt: nil)
+    let state = RideActivityContent.state(
+      deviceName: "ADV", phase: .reconnecting, batteryPercent: nil, batteryVoltage: nil, faultCode: nil, notice: notice)
+
+    XCTAssertEqual(state.noticeTitle, "Rider stopped")
+    XCTAssertEqual(state.noticeSeverity, "warning")
+  }
+
+  func testContentStateFromOlderBuildDecodesWithoutNotice() throws {
+    let json = Data(
+      #"{"deviceName":"ADV","phase":"connected","statusText":"Connected","shortCritical":"45%","batteryPercent":45}"#
+        .utf8)
+    let state = try JSONDecoder().decode(RideActivityAttributes.ContentState.self, from: json)
+
+    XCTAssertEqual(state.deviceName, "ADV")
+    XCTAssertNil(state.noticeTitle)
+    XCTAssertNil(state.noticeSeverity)
   }
 }

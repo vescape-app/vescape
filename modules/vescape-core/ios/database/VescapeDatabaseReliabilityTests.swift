@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/database/VescapeDatabaseReliabilityTest.kt
 final class VescapeDatabaseReliabilityTests: XCTestCase {

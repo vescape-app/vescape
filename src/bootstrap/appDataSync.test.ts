@@ -55,8 +55,6 @@ const boardLoad = mock(async () => {})
 const settingsLoad = mock(async () => {})
 const alertsLoad = mock(async (_boardId: string | null) => {})
 
-// The stores are module singletons shared across test files, so any `load` override must be undone
-// afterwards or it leaks into other suites (e.g. settingsStore.test) as a silent no-op.
 let restore: () => void = () => {}
 
 beforeEach(async () => {
@@ -152,4 +150,27 @@ test('stop unsubscribes both the native and app-state listeners', async () => {
 
   expect(remove).toHaveBeenCalledTimes(1)
   expect(appStateRemove).toHaveBeenCalledTimes(1)
+})
+
+test('tuneProfiles scope reloads the active Board profiles and keeps unsaved edits', async () => {
+  const { useTuneProfileStore } = await import('@/modules/tune/store/tuneProfileStore')
+  const { startAppDataSync } = await import('@/bootstrap/appDataSync')
+  const previous = useTuneProfileStore.getState()
+  const loadProfiles = mock(
+    async (_boardId: string, _base: string | null, _options?: { keepDrafts?: boolean }) => [],
+  )
+  useTuneProfileStore.setState({
+    activeBoardId: 'tune-board',
+    refloatBaseVersion: '1.1',
+    loadProfiles,
+  })
+  const stop = startAppDataSync()
+  try {
+    capturedCb?.({ scope: 'tuneProfiles' })
+    expect(loadProfiles).toHaveBeenCalledWith('tune-board', '1.1', { keepDrafts: true })
+    expect(boardLoad).not.toHaveBeenCalled()
+  } finally {
+    stop()
+    useTuneProfileStore.setState(previous, true)
+  }
 })

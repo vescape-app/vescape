@@ -7,7 +7,7 @@ description: Build, sign, install, launch, and smoke-check local Wear OS app on 
 
 Use when user says `/wear`, asks update watch app, build/push Wear changes, install to watch, or debug local Wear install.
 
-Caveman style. Short. Command facts.
+Short. Command facts.
 
 ## Commands
 

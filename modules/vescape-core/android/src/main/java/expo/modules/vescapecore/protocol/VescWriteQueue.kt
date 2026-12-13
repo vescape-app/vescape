@@ -1,12 +1,9 @@
 package expo.modules.vescapecore.protocol
 
 /**
- * Serializes BLE writes while keeping transient remote input (tilt, Board Move) replaceable.
- *
- * Normal commands preserve FIFO ordering. Remote input has at most one pending
- * command: a newer value replaces an older one. Ordinary remote commands and
- * normal traffic alternate when both are pending; emergency neutral always
- * dispatches first once the current write completes.
+ * @parity /modules/vescape-core/ios/protocol/VescWriteQueue.swift
+ * @platform-diff Android's `writeCharacteristic` can refuse to start a write, so [retryInFlight]
+ * puts it back; CoreBluetooth cannot refuse, and the iOS queue has no retry.
  */
 internal class VescWriteQueue {
     sealed interface Write {
@@ -16,66 +13,121 @@ internal class VescWriteQueue {
         data class RemoteInput(override val bytes: ByteArray) : Write
     }
 
-    private val normal = ArrayDeque<ByteArray>()
+    private data class NormalEntry(val bytes: ByteArray, val tag: String? = null)
+    private val normal = ArrayDeque<NormalEntry>()
     private data class RemoteInput(val bytes: ByteArray, val urgent: Boolean)
 
     private var pendingRemoteInput: RemoteInput? = null
     private var inFlight: Write? = null
     private var preferRemoteInput = false
 
+    private var frame: Write? = null
+    private var frameTag: String? = null
+    private var frameOffset = 0
+    private var inFlightOffset = 0
+    private var chunkLimit = DEFAULT_CHUNK_LIMIT
+
     @Synchronized
-    fun enqueueNormal(bytes: ByteArray) {
-        normal.addLast(bytes)
+    fun setChunkLimit(bytes: Int) {
+        chunkLimit = bytes.coerceAtLeast(DEFAULT_CHUNK_LIMIT)
     }
 
-    /**
-     * Replace any unsent remote input with [bytes].
-     *
-     * An unsent urgent write survives: it is a neutral/stop, and Remote Tilt and Board Move share
-     * this one slot, so a routine tick from the other feature must not swallow a stop that has not
-     * reached the board yet. A newer urgent write still replaces an older one.
-     */
+    @Synchronized
+    fun enqueueNormal(bytes: ByteArray, tag: String? = null) {
+        normal.addLast(NormalEntry(bytes, tag))
+    }
+
+    @Synchronized
+    fun dropNormal(tag: String): Int {
+        var dropped = 0
+        val iterator = normal.iterator()
+        while (iterator.hasNext()) {
+            if (iterator.next().tag == tag) {
+                iterator.remove()
+                dropped++
+            }
+        }
+        if (frameTag == tag) {
+            frame = null
+            frameTag = null
+            frameOffset = 0
+            inFlightOffset = 0
+            dropped++
+        }
+        return dropped
+    }
+
     @Synchronized
     fun replaceRemoteInput(bytes: ByteArray, urgent: Boolean = false) {
         if (!urgent && pendingRemoteInput?.urgent == true) return
         pendingRemoteInput = RemoteInput(bytes, urgent)
     }
 
-    /** Start next write, or `null` while another write is active or queue is empty. */
     @Synchronized
     fun startNext(): Write? {
         if (inFlight != null) return null
-
-        val remoteInput = pendingRemoteInput
-        if (remoteInput != null && (remoteInput.urgent || normal.isEmpty() || preferRemoteInput)) {
-            pendingRemoteInput = null
-            preferRemoteInput = false
-            return Write.RemoteInput(remoteInput.bytes).also { inFlight = it }
+        val current = frame ?: nextFrame() ?: return null
+        val end = minOf(frameOffset + chunkLimit, current.bytes.size)
+        val bytes = if (frameOffset == 0 && end == current.bytes.size) {
+            current.bytes
+        } else {
+            current.bytes.copyOfRange(frameOffset, end)
         }
-
-        val next = normal.removeFirstOrNull() ?: return null
-        preferRemoteInput = true
-        return Write.Normal(next).also { inFlight = it }
+        inFlightOffset = frameOffset
+        frameOffset = end
+        val write = when (current) {
+            is Write.Normal -> Write.Normal(bytes)
+            is Write.RemoteInput -> Write.RemoteInput(bytes)
+        }
+        return write.also { inFlight = it }
     }
 
-    /** Complete current write after its GATT callback. */
-    @Synchronized
-    fun completeInFlight(): Write? = inFlight.also { inFlight = null }
+    private fun nextFrame(): Write? {
+        val remoteInput = pendingRemoteInput
+        val next = if (remoteInput != null && (remoteInput.urgent || normal.isEmpty() || preferRemoteInput)) {
+            pendingRemoteInput = null
+            preferRemoteInput = false
+            frameTag = null
+            Write.RemoteInput(remoteInput.bytes)
+        } else {
+            val entry = normal.removeFirstOrNull() ?: return null
+            preferRemoteInput = true
+            frameTag = entry.tag
+            Write.Normal(entry.bytes)
+        }
+        frame = next
+        frameOffset = 0
+        return next
+    }
 
-    /**
-     * Put a write that Android refused to start back into the queue. A newer
-     * remote input value wins over the refused one.
-     */
+    @Synchronized
+    fun completeInFlight(failed: Boolean = false): Write? {
+        val completed = inFlight
+        inFlight = null
+        if (failed || frameOffset >= (frame?.bytes?.size ?: 0)) {
+            frame = null
+            frameTag = null
+        }
+        return completed
+    }
+
     @Synchronized
     fun retryInFlight() {
-        when (val write = inFlight) {
-            is Write.Normal -> normal.addFirst(write.bytes)
-            is Write.RemoteInput -> if (pendingRemoteInput == null) {
-                pendingRemoteInput = RemoteInput(write.bytes, urgent = false)
-            }
-            null -> Unit
-        }
+        if (inFlight == null) return
         inFlight = null
+        val refused = frame ?: return
+        if (inFlightOffset > 0) {
+            frameOffset = inFlightOffset
+            return
+        }
+        when (refused) {
+            is Write.Normal -> normal.addFirst(NormalEntry(refused.bytes, frameTag))
+            is Write.RemoteInput -> if (pendingRemoteInput == null) {
+                pendingRemoteInput = RemoteInput(refused.bytes, urgent = false)
+            }
+        }
+        frame = null
+        frameTag = null
     }
 
     @Synchronized
@@ -84,5 +136,14 @@ internal class VescWriteQueue {
         pendingRemoteInput = null
         inFlight = null
         preferRemoteInput = false
+        frame = null
+        frameTag = null
+        frameOffset = 0
+        inFlightOffset = 0
+        chunkLimit = DEFAULT_CHUNK_LIMIT
+    }
+
+    companion object {
+        const val DEFAULT_CHUNK_LIMIT = 20
     }
 }

@@ -11,7 +11,6 @@ internal data class NativeFailureReport(
 )
 
 /**
- * Process-scoped, operation-keyed deduplication shared by persistence and other native failures.
  * @parity /modules/vescape-core/ios/diagnostics/NativeFailureReporter.swift
  */
 internal class NativeFailureReporter(private val sink: (NativeFailureReport) -> Unit) {
@@ -31,14 +30,12 @@ internal class NativeFailureReporter(private val sink: (NativeFailureReport) -> 
 
 internal object UnexpectedNativeError {
   private val reporter = NativeFailureReporter { report ->
-    Sentry.withScope { scope ->
-      scope.level = SentryLevel.ERROR
+    Sentry.captureMessage("Native operation failed", SentryLevel.ERROR) { scope ->
       scope.fingerprint = listOf("native", report.category, report.operation)
       scope.setTag("native.operation", report.operation)
       scope.setTag("native.category", report.category)
       scope.setExtra("native.error_type", report.errorType)
       report.errorCode?.let { scope.setExtra("native.error_code", it.toString()) }
-      Sentry.captureMessage("Native operation failed")
     }
   }
 

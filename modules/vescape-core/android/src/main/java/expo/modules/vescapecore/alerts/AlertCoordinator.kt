@@ -1,25 +1,26 @@
 package expo.modules.vescapecore.alerts
 
-import expo.modules.vescapecore.protocol.RefloatTelemetry
+import app.vescape.core.protocol.RefloatTelemetry
 
-import expo.modules.vescapecore.database.AlertRuleEntity
+import app.vescape.core.alerts.AlertEngine
+import app.vescape.core.alerts.AlertRule
+import app.vescape.core.alerts.FiredAlert
 
 internal class AlertCoordinator(
     private val feedback: () -> AlertFeedback,
-    /** Test feedback must not start a system vibration that cannot be cancelled per source. */
     private val vibrateSingles: Boolean = true,
 ) {
     // @parity /modules/vescape-core/ios/alerts/AlertCoordinator.swift
     var distanceUnit: String = "km"
     var temperatureUnit: String = "celsius"
     private val engine = AlertEngine()
-    private var rules: List<AlertRuleEntity> = emptyList()
+    private var rules: List<AlertRule> = emptyList()
     private var activeGeigerRuleIds: Set<String> = emptySet()
     fun updateBoardConfigValues(values: Map<String, Any>) = engine.updateBoardConfigValues(values)
 
     fun updateMotorConfigValues(values: Map<String, Any>) = engine.updateMotorConfigValues(values)
 
-    fun replaceRules(value: List<AlertRuleEntity>) {
+    fun replaceRules(value: List<AlertRule>) {
         val geigerRuleIds = value
             .asSequence()
             .filter { it.thresholdMax != null }
@@ -47,7 +48,6 @@ internal class AlertCoordinator(
         )
     }
 
-    /** Isolated alert tests call the same evaluator + feedback path with synthetic metric values. */
     fun evaluateValues(
         values: Map<String, Double>,
         batteryPercent: Double?,
@@ -85,18 +85,14 @@ internal class AlertCoordinator(
 
         val single = fired.filter { it.rangeDepth == null }
         if (single.isNotEmpty()) {
-            // Preset voice rules at Voice level Off play their severity sound only and leave the
-            // spoken slot to the rest.
             val mutedPresets = if (feedback().presetVoiceEnabled) emptySet() else single.filter {
                 it.ruleId.startsWith(PRESET_RULE_PREFIX) && parseVoiceAlertSound(it.spec) != null
             }.mapTo(HashSet()) { it.ruleId }
-            // One spoken announcement per evaluation: the most severe, which sorts first.
             single.firstOrNull {
                 it.thresholdMax == null && isSpokenSpec(it.spec) && it.ruleId !in mutedPresets
             }?.let { alert ->
                 val voice = parseVoiceAlertSound(alert.spec)
                 if (voice != null) {
-                    // A repeat speaks where the metric is now, not the threshold it crossed.
                     val spoken = if (alert.controlId == "battery") batteryPercent ?: alert.threshold else alert.value
                     feedback().speakVoice(
                         voiceAnnouncement(voice, alert.controlId, spoken, batteryPercent != null, distanceUnit, temperatureUnit),
@@ -104,7 +100,7 @@ internal class AlertCoordinator(
                     return@let
                 }
                 val tts = parseTtsAlertSound(alert.spec) ?: return@let
-                val text = renderAlertMessageTemplate(tts.text, alert, batteryPercent, onDiagnostic, distanceUnit)
+                val text = renderAlertMessageTemplate(tts.text, alert, batteryPercent, onDiagnostic, distanceUnit, temperatureUnit)
                 if (text.isNotEmpty()) feedback().speakAfterSeverity(tts.severity, text)
             }
             for (alert in single) {

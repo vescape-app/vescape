@@ -1,31 +1,13 @@
-import type { GroupRideRider } from 'vescape-core'
+import type { GroupRideRider, PublicRider, PublicRiderPins } from 'vescape-core'
 
 import { distanceMeters } from '@/helpers/mapGeometry'
 
 export interface RosterRider extends GroupRideRider {
-  distanceM: number | null
-  /** True for the device's own Rider — pinned first and labelled "You". */
   isSelf: boolean
 }
 
 export const RIDER_STALE_AFTER_MS = 5_000
-export const RIDER_DROP_AFTER_MS = 30_000
 
-export function clientFreshRoster(riders: GroupRideRider[], nowMs: number): GroupRideRider[] {
-  return riders
-    .filter((rider) => nowMs - rider.lastSeen < RIDER_DROP_AFTER_MS)
-    .map((rider) => ({
-      ...rider,
-      stale: rider.stale || nowMs - rider.lastSeen >= RIDER_STALE_AFTER_MS,
-    }))
-}
-
-/**
- * True when both roster views are equivalent, so store updates can keep the
- * previous array reference and downstream selectors/memos stay quiet.
- * Rows are shallow-compared: `presence`/`trail` come from the same source
- * rider objects, so reference equality covers them.
- */
 export function rosterRowsEqual(a: RosterRider[], b: RosterRider[]): boolean {
   if (a === b) return true
   if (a.length !== b.length) return false
@@ -34,12 +16,13 @@ export function rosterRowsEqual(a: RosterRider[], b: RosterRider[]): boolean {
     return (
       row.id === other.id &&
       row.name === other.name &&
-      row.color === other.color &&
       row.presence === other.presence &&
       row.trail === other.trail &&
       row.stale === other.stale &&
+      row.away === other.away &&
+      row.signal === other.signal &&
+      row.hazard === other.hazard &&
       row.lastSeen === other.lastSeen &&
-      row.distanceM === other.distanceM &&
       row.isSelf === other.isSelf
     )
   })
@@ -48,30 +31,101 @@ export function rosterRowsEqual(a: RosterRider[], b: RosterRider[]): boolean {
 export function riderRoster(
   riders: GroupRideRider[],
   ownRiderId: string | null,
-  ownLocation: { lat: number; lng: number } | null,
   nowMs = Date.now(),
 ): RosterRider[] {
-  const from = ownLocation ? { latitude: ownLocation.lat, longitude: ownLocation.lng } : null
-
-  return clientFreshRoster(riders, nowMs)
+  return riders
     .map((rider) => ({
       ...rider,
+      stale: rider.stale || rider.away || nowMs - rider.lastSeen >= RIDER_STALE_AFTER_MS,
       isSelf: rider.id === ownRiderId,
-      distanceM:
-        from && rider.presence
-          ? distanceMeters(from, {
-              latitude: rider.presence.lat,
-              longitude: rider.presence.lng,
-            })
-          : null,
     }))
     .sort((a, b) => {
-      // The device's own Rider is always pinned to the front of the roster.
       if (a.isSelf !== b.isSelf) return a.isSelf ? -1 : 1
-      if (a.stale !== b.stale) return a.stale ? 1 : -1
-      if (a.distanceM == null && b.distanceM == null) return a.name.localeCompare(b.name)
-      if (a.distanceM == null) return 1
-      if (b.distanceM == null) return -1
-      return a.distanceM - b.distanceM
+      return a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     })
+}
+
+export const NEARBY_RIDER_LIMIT = 20
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/GroupRideFrameBuilder.kt `GROUP_RIDE_NEARBY_BAND_M`
+ * @parity /modules/vescape-core/ios/watch/GroupRideFrameBuilder.swift `GROUP_RIDE_NEARBY_BAND_M`
+ */
+export const NEARBY_RIDER_BAND_M = 250
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/GroupRideFrameBuilder.kt `nearbyOrder`
+ * @parity /modules/vescape-core/ios/watch/GroupRideFrameBuilder.swift `nearbyOrder`
+ */
+export function publicRiderRoster(
+  riders: PublicRider[],
+  ownLocation: { lat: number; lng: number } | null,
+  pins: PublicRiderPins[] = [],
+  limit = NEARBY_RIDER_LIMIT,
+): RosterRider[] {
+  const pinsOf = new Map(pins.map((entry) => [entry.accountId, entry]))
+  const ranked = riders.map((rider, index) => ({
+    rider,
+    index,
+    distanceM:
+      ownLocation && rider.presence
+        ? distanceMeters(
+            { latitude: ownLocation.lat, longitude: ownLocation.lng },
+            { latitude: rider.presence.lat, longitude: rider.presence.lng },
+          )
+        : rider.presence
+          ? null
+          : Infinity,
+  }))
+  const nearest = ranked
+    .slice()
+    .sort((a, b) => rankDistance(a) - rankDistance(b) || a.index - b.index)
+    .slice(0, limit)
+  const rows: RosterRider[] = nearest
+    .sort((a, b) => {
+      const band = rankBand(a) - rankBand(b)
+      if (band) return band
+      if (!ownLocation) return a.index - b.index
+      return a.rider.accountId < b.rider.accountId
+        ? -1
+        : a.rider.accountId > b.rider.accountId
+          ? 1
+          : 0
+    })
+    .map(({ rider }) => ({
+      id: rider.accountId,
+      name: rider.nick,
+      presence: rider.presence,
+      trail: rider.trail,
+      stale: rider.stale || rider.away,
+      away: rider.away,
+      lastSeen: rider.lastSeen,
+      signal: pinsOf.get(rider.accountId)?.signal ?? null,
+      hazard: pinsOf.get(rider.accountId)?.hazard ?? null,
+      isSelf: false,
+    }))
+  const shown = new Set(rows.map((row) => row.id))
+  const unplaced = pins
+    .filter((entry) => !shown.has(entry.accountId))
+    .map((entry) => ({
+      id: entry.accountId,
+      name: entry.nick,
+      presence: null,
+      trail: null,
+      stale: false,
+      away: false,
+      lastSeen: 0,
+      signal: entry.signal,
+      hazard: entry.hazard,
+      isSelf: false,
+    }))
+  return [...rows, ...unplaced]
+}
+
+function rankDistance({ distanceM }: { distanceM: number | null }): number {
+  return distanceM ?? 0
+}
+
+function rankBand({ distanceM }: { distanceM: number | null }): number {
+  return distanceM == null ? 0 : Math.floor(distanceM / NEARBY_RIDER_BAND_M)
 }

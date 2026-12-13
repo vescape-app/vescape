@@ -10,10 +10,6 @@ import type { OffscreenMapIndicatorState } from '@/screens/main/map/offscreenMap
 import type { MainMapHandle } from '@/screens/main/map/MainMap'
 import type { useMainScreenController } from '@/screens/main/useMainScreenController'
 
-/**
- * The map's write side: what the rider tapped, long-pressed or is navigating to, and the reverse
- * geocoding that fills a dropped pin in after the fact.
- */
 export function useMainScreenMapTargets(
   controller: ReturnType<typeof useMainScreenController>,
   mapRef: React.RefObject<MainMapHandle | null>,
@@ -190,6 +186,15 @@ export function useMainScreenMapTargets(
     },
     [controller, mapRef],
   )
+  const handleFocusCoordinate = useCallback(
+    (coordinate: { latitude: number; longitude: number }) => {
+      controller.dismissMapSelector()
+      setSelectedNavigationTarget(null)
+      controller.handleMapFocus()
+      mapRef.current?.focusCoordinate([coordinate.longitude, coordinate.latitude])
+    },
+    [controller, mapRef],
+  )
   const navigateToTarget = useCallback(
     async (target: MapSelection) => {
       await setDirectionPoint(target.latitude, target.longitude)
@@ -200,8 +205,6 @@ export function useMainScreenMapTargets(
       })
       clearSelectedMapPoints()
       setSelectedNavigationTarget(null)
-      // Deliberately stays on the map: the path is a proposal until the rider accepts it from the
-      // navigation sheet, which is what closes the map. See `onConfirmNavigation`.
     },
     [clearSelectedMapPoints, setDirectionPoint],
   )
@@ -305,6 +308,7 @@ export function useMainScreenMapTargets(
     handleClearDirectionPoint,
     handleDismissSelectedTarget,
     handleOffscreenIndicatorPress,
+    handleFocusCoordinate,
     handleNavigateSelectedTarget,
     handleNavigateTarget,
   }

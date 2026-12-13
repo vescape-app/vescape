@@ -1,6 +1,14 @@
+import { UserPreferencesContext, useUserPreferences } from '@/hooks/useUserPreferences'
+import type { TimeFormat } from '@/helpers/time'
 import { PageScrollView } from '@/components/base/PageScrollView'
-import { DistanceUnitContext, useDistanceUnit } from '@/hooks/useDistanceUnit'
-import { speedFromKmh, speedUnit, type DistanceUnit } from '@/helpers/units'
+import {
+  speedFromKmh,
+  speedUnit,
+  temperatureDisplayOffset,
+  temperatureDisplayScale,
+  temperatureSymbol,
+  type DistanceUnit,
+} from '@/helpers/units'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -36,115 +44,6 @@ import {
   getHistoryMetricHotRange,
   type HistoryMetricKey,
 } from '@/modules/history/lib/metricColorScale'
-
-import { RouteSparkline } from '@/modules/history/components/RouteSparkline'
-import { RidePreviewCard } from '@/modules/history/components/RidePreviewCard'
-import { HistoryRideRowShowcase } from '@/screens/showcase/history/HistoryRideRowShowcase'
-import type { RoutePoint } from '@/modules/history/lib/routePreview'
-
-const PREVIEW_ROUTES: Record<string, RoutePoint[]> = {
-  corners: [
-    { latitude: 52, longitude: 18 },
-    { latitude: 52.001, longitude: 18 },
-    { latitude: 52.001, longitude: 18.0015 },
-    { latitude: 52.0005, longitude: 18.0015 },
-    { latitude: 52.0005, longitude: 18.002 },
-  ],
-  straight: [
-    { latitude: 52, longitude: 18 },
-    { latitude: 52, longitude: 18.002 },
-  ],
-  gap: [
-    { latitude: 52, longitude: 18 },
-    { latitude: 52.001, longitude: 18 },
-    { latitude: 52.001, longitude: 18.0015, breakBefore: true },
-    { latitude: 52.0005, longitude: 18.0015 },
-  ],
-  empty: [],
-}
-
-function RouteSparklineShowcase() {
-  const [route, setRoute] = useState('corners')
-  const [endpoints, setEndpoints] = useState(true)
-  const [map, setMap] = useState(false)
-  return (
-    <ShowcaseCard
-      name="RouteSparkline"
-      controls={
-        <>
-          <ChipRow
-            label="route"
-            options={Object.keys(PREVIEW_ROUTES)}
-            selected={route}
-            onSelect={setRoute}
-          />
-          <ToggleRow label="endpoints" value={endpoints} onToggle={setEndpoints} />
-          <ToggleRow label="map" value={map} onToggle={setMap} />
-        </>
-      }
-    >
-      <RouteSparkline
-        points={PREVIEW_ROUTES[route]}
-        width={74}
-        height={52}
-        endpoints={endpoints}
-        map={map}
-      />
-      <RouteSparkline
-        points={PREVIEW_ROUTES[route]}
-        width={148}
-        height={104}
-        endpoints={endpoints}
-        map={map}
-      />
-    </ShowcaseCard>
-  )
-}
-
-function RidePreviewCardShowcase() {
-  const [route, setRoute] = useState('corners')
-  return (
-    <ShowcaseCard
-      name="RidePreviewCard"
-      controls={
-        <ChipRow
-          label="route"
-          options={Object.keys(PREVIEW_ROUTES)}
-          selected={route}
-          onSelect={setRoute}
-        />
-      }
-    >
-      <View style={styles.rideCards}>
-        <RidePreviewCard
-          title="15:29 – 15:30"
-          date="11 Sep 2026"
-          subtitle="1 min · 0.80 km · 23 km/h"
-          routePoints={PREVIEW_ROUTES[route]}
-          color={theme.palette.purple.color}
-          map={false}
-          weather={{
-            icon: 'cloud',
-            minTemperatureC: 8,
-            maxTemperatureC: 20,
-            maxGustKmh: 30,
-            rainMinutes: 0,
-          }}
-          onPress={() => undefined}
-        />
-        <RidePreviewCard
-          title="Evening ride"
-          date="10 Oct 2026"
-          subtitle="12 min · 3.45 km"
-          routePoints={PREVIEW_ROUTES[route]}
-          color={theme.palette.amber.color}
-          map={false}
-          onPress={() => undefined}
-        />
-      </View>
-    </ShowcaseCard>
-  )
-}
 
 const EMPTY_SERIES: ChartSeriesData = { ts: [], vs: [] }
 
@@ -211,7 +110,6 @@ function SparklineShowcase() {
   const [colorKey, setColorKey] = useState<keyof typeof colors>('speed')
   const [noSamples, setNoSamples] = useState(false)
   const generated = useMemo(() => generateSparklineData(120, 42, 2, 11), [])
-  // Empty series is the disconnected case: the max badge hides itself, the row keeps its height.
   const points = noSamples ? [] : generated
 
   return (
@@ -240,12 +138,13 @@ function SparklineShowcase() {
 }
 
 function AnimatedSingleGaugeShowcase() {
-  const distanceUnit = useDistanceUnit()
+  const { distanceUnit, temperatureUnit } = useUserPreferences()
   const [metricKey, setMetricKey] = useState<'speed' | 'duty' | 'motorTemp' | 'controllerTemp'>(
     'speed',
   )
   const value = useSharedValue<number | null>(34)
   const metric = telemetry[metricKey]
+  const isTemp = metricKey === 'motorTemp' || metricKey === 'controllerTemp'
   const hotMetricKey: HistoryMetricKey =
     metricKey === 'motorTemp'
       ? 'tempMotor'
@@ -284,12 +183,25 @@ function AnimatedSingleGaugeShowcase() {
       }
     >
       <SingleGauge
-        displayScale={metricKey === 'speed' ? speedFromKmh(1, distanceUnit) : 1}
+        displayScale={
+          metricKey === 'speed'
+            ? speedFromKmh(1, distanceUnit)
+            : isTemp
+              ? temperatureDisplayScale(temperatureUnit)
+              : 1
+        }
+        displayOffset={isTemp ? temperatureDisplayOffset(temperatureUnit) : 0}
         value={value}
         min={metric.chartRange.min}
         max={metric.chartRange.max}
         color={metric.color}
-        unit={metricKey === 'speed' ? speedUnit(distanceUnit) : metric.unit}
+        unit={
+          metricKey === 'speed'
+            ? speedUnit(distanceUnit)
+            : isTemp
+              ? temperatureSymbol(temperatureUnit)
+              : metric.unit
+        }
         decimals={metric.decimals}
         label={metric.label.toUpperCase()}
         hotRange={hotRange}
@@ -312,10 +224,8 @@ function AnimatedSingleGaugeShowcase() {
 
 const SHOWCASE_SPEED_MAX = 50
 const SHOWCASE_DUTY_MAX = 100
-/** `ride` follows the ramp like a real window peak; the rest pin it at a share of full scale. */
 const PEAK_MODES = ['ride', 'off', '20%', '39%', '40%', '70%', '100%', '120%']
 
-/** Peak for the showcase ramp: the sweep's running max, or pinned at a share of full scale. */
 function useShowcasePeak(value: SharedValue<number | null>, max: number, mode: string) {
   const peak = useSharedValue<number | null>(null)
   useEffect(() => {
@@ -325,7 +235,6 @@ function useShowcasePeak(value: SharedValue<number | null>, max: number, mode: s
     () => value.value,
     (v) => {
       if (mode !== 'ride' || v == null) return
-      // Each sweep starts fresh, as if the old peak had rolled out of the live window.
       if (v < max * 0.02) peak.value = null
       else if (peak.value == null || v > peak.value) peak.value = v
     },
@@ -422,8 +331,6 @@ function LinearGaugeShowcase() {
         aux={empty ? undefined : mode === 'stale old' ? `${voltageText} · 2h ago` : voltageText}
         charging={charging}
         alerts={[
-          // One of each rule flavor: one-shot (tick only), geiger and repeating (both band the
-          // rest of the scale, since both keep making noise above where their marks stop).
           { id: 'one-shot', threshold: 20, thresholdMax: null },
           { id: 'geiger', threshold: 40, thresholdMax: 60 },
           { id: 'repeating', threshold: 90, thresholdMax: null, repeats: true },
@@ -434,7 +341,6 @@ function LinearGaugeShowcase() {
   )
 }
 
-/** The overlay a detail chart wears until its focused series lands. */
 function ChartLoadingOverlayShowcase() {
   const [loading, setLoading] = useState(true)
   const data = useMemo(
@@ -552,20 +458,26 @@ function BmsCellVoltagesShowcase() {
 }
 
 export default function ChartsPage() {
+  const preferences = useUserPreferences()
+  const [timeFormat, setTimeFormat] = useState<TimeFormat>(preferences.timeFormat)
   const [distanceUnit, setUnits] = useState<DistanceUnit>('km')
+  const pagePreferences = { ...preferences, timeFormat, distanceUnit }
   return (
-    <DistanceUnitContext value={distanceUnit}>
+    <UserPreferencesContext value={pagePreferences}>
       <SafeAreaView style={styles.container} edges={[]}>
         <PageScrollView contentContainerStyle={styles.content}>
           <IconHero
             icon={ChartLineUpIcon}
             description="ChartStack, Sparkline, LinearGauge, SingleGauge, DualGauge, ChartLoadingOverlay, ChartGestureHint, BmsCellVoltages."
           />
+          <ChipRow
+            label="time format"
+            options={['24h', '12h']}
+            selected={timeFormat}
+            onSelect={(value) => setTimeFormat(value as TimeFormat)}
+          />
           <ChartStackShowcase />
           <SparklineShowcase />
-          <RouteSparklineShowcase />
-          <RidePreviewCardShowcase />
-          <HistoryRideRowShowcase />
           <LinearGaugeShowcase />
           <ChipRow
             label="units"
@@ -583,7 +495,7 @@ export default function ChartsPage() {
           <BmsCellVoltagesShowcase />
         </PageScrollView>
       </SafeAreaView>
-    </DistanceUnitContext>
+    </UserPreferencesContext>
   )
 }
 
@@ -591,5 +503,4 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 12, paddingBottom: 40 },
   chartExample: { marginBottom: 10 },
-  rideCards: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
 })

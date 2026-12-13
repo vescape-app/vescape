@@ -24,7 +24,6 @@ export function MapTargetSheet({
   onSignInForDetails,
   onAddFeature,
   onEdit,
-  onSave,
   onSaveMapPoint,
   onVoteMapPoint,
   onDelete,
@@ -35,23 +34,16 @@ export function MapTargetSheet({
   bottom: number
   mode: 'select' | 'navigation' | 'edit'
   action: MapTargetSheetAction
-  /** Navigation mode only: smaller buttons flanking the primary one. */
   sideActions?: readonly MapTargetSheetAction[]
-  /** Navigation mode only: the target's colour for the header badge. */
   targetColor?: ThemeColor
   targetTextColor?: ThemeColor
-  /** Navigation mode only: why there is no path, in rider-facing words. */
   notice?: string | null
-  /** Navigation mode only: how far the drawn path runs and how long it takes. */
   path?: { distanceMeters: number; durationSeconds: number } | null
-  /** Navigation mode only: native is computing a path right now. */
   computing?: boolean
-  /** Navigation mode only: the Navigation Profile switcher, shown beside the drawn path. */
   profileSelector?: ReactNode
   onSignInForDetails?: () => void
   onAddFeature?: () => void
   onEdit?: () => void
-  onSave?: () => void
   onSaveMapPoint?: (id: string, patch: MapPointPatch) => Promise<MapPoint | null>
   onVoteMapPoint?: (id: string, reaction: 'up' | 'down' | null) => boolean
   onDelete?: () => void
@@ -68,7 +60,6 @@ export function MapTargetSheet({
         target={target}
         bottom={bottom}
         media={media}
-        onSave={onSave}
         onSaveMapPoint={onSaveMapPoint}
         onDelete={onDelete}
         onDismiss={onDismiss}

@@ -37,7 +37,7 @@ beforeEach(() => {
   write('shared/alerts/packs/effects-arc/severity.warning.m4a', 'beep')
   write('shared/data/cell-presets.json', '{}')
   write('modules/vescape-core/expo-module.config.json', '{}')
-  write('modules/vescape-core/ios/VescapeCore.podspec', 'spec')
+  write('modules/vescape-core/ios/VescapeNative.podspec', 'spec')
   write('modules/vescape-core/ios/VescapeCoreModule.swift', 'class VescapeCoreModule {}')
 })
 
@@ -63,9 +63,23 @@ describe('podsFingerprint', () => {
     expect(podsFingerprint(root)).not.toEqual(before)
   })
 
+  it('follows every podspec a module declares, so core pod layout changes are seen', () => {
+    write(
+      'modules/vescape-core/expo-module.config.json',
+      JSON.stringify({
+        ios: { podspecPath: ['ios/VescapeNative.podspec', 'core/swift/VescapeCore.podspec'] },
+      }),
+    )
+    write('modules/vescape-core/core/swift/VescapeCore.podspec', 'core spec')
+    const before = podsFingerprint(root)
+    write('modules/vescape-core/core/swift/protocol/VescProtocol.swift', 'enum VescProtocol {}')
+
+    expect(podsFingerprint(root)).not.toEqual(before)
+  })
+
   it('changes when the podspec changes', () => {
     const before = podsFingerprint(root)
-    write('modules/vescape-core/ios/VescapeCore.podspec', 'spec with new dependency')
+    write('modules/vescape-core/ios/VescapeNative.podspec', 'spec with new dependency')
 
     expect(podsFingerprint(root)).not.toEqual(before)
   })

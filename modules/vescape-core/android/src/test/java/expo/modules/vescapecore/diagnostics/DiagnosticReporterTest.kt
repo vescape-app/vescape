@@ -6,18 +6,6 @@ import org.junit.Test
 
 class DiagnosticReporterTest {
   @Test
-  fun shapesTelemetryPayloadDebugFieldsWithoutFullPayload() {
-    val payload = ByteArray(40) { it.toByte() }
-
-    val properties = DiagnosticReporter.telemetryPayloadProperties(payload)
-
-    assertEquals(40, properties["payload_size"])
-    assertEquals(0, properties["command_byte"])
-    assertEquals(3, properties["mode_byte"])
-    assertEquals(64, (properties["payload_prefix_hex"] as String).length)
-  }
-
-  @Test
   fun configBlobPropertiesIncludeRawConfigOnlyForExplicitConfigFailures() {
     val properties = DiagnosticReporter.configBlobProperties(byteArrayOf(0x01, 0x2a, 0xff.toByte()))
 

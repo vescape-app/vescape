@@ -1,6 +1,7 @@
+import VescapeCore
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class TelemetryPersistenceTests: XCTestCase {
   private var dbQueue: DatabaseQueue!
@@ -17,7 +18,7 @@ final class TelemetryPersistenceTests: XCTestCase {
         hasFault: false, faultCode: 0, pitch: 0, roll: 0, balancePitch: 0,
         balanceCurrent: 0, speed: 15, batteryVoltage: 80, motorCurrent: 5,
         batteryCurrent: 2, erpm: 1000, dutyCycle: 0.2, state: 1, switchState: 2,
-        adc1: 1, adc2: 1, odometer: 123, tempMosfet: 30, tempMotor: 35,
+        adc1: 1, adc2: 1, odometer: 123, totalOdometer: nil, tempMosfet: 30, tempMotor: 35,
         avgLatency: nil, pullRateHz: nil, lastPacketAt: 1_800_000
       ), location: nil
     ))

@@ -22,10 +22,13 @@ trace IDs, or dashboard exports in this repository, issues, logs, screenshots, o
 
 The integration is owned by these durable files:
 
-- `app.config.ts` enables the Clerk and SecureStore Expo plugins.
+- `app.config.ts` enables the Clerk and SecureStore Expo plugins (`configureAndroidBackup: false` on
+  `expo-secure-store`, because `modules/vescape-core/android` owns `vescape_backup_rules.xml` and
+  `vescape_data_extraction_rules.xml` to exclude both `SecureStore` and `vescape_device_auth.xml`
+  from Android Auto Backup and device transfer).
 - `src/app/_layout.tsx` creates `ClerkProvider` with the publishable key and Clerk token cache.
 - `src/modules/profile/screens/ClerkAuthScreen.tsx` renders the native `AuthView`.
-- `src/modules/profile/screens/ClerkAccountScreen.tsx` owns revoke-before-clear sign-out.
+- `src/modules/profile/screens/ClerkAccountScreen.tsx` owns sign-out and account deletion teardown.
 - `src/modules/profile/components/DeviceAuthSync.tsx` exchanges the active Clerk session once and
   provisions native Device Token storage.
 - `src/modules/profile/components/AccountWidget.tsx` exposes sign-in and account management in the
@@ -34,18 +37,62 @@ The integration is owned by these durable files:
   requests. Android encrypts with an Android Keystore key. iOS uses Keychain accessibility
   `AfterFirstUnlockThisDeviceOnly`, so long-lived native work can read it while the screen is locked.
 
-Device Tokens are never exposed back to JS after provisioning. Native App Status attaches the
+Device Tokens are bound to the server origin they were minted for (a token for one origin is never
+sent to another) and are never exposed back to JS after provisioning. Native App Status attaches the
 credential, persists renewed expiry, and changes the credential state to `rejected` for expired or
-revoked tokens. A `401` from a native authenticated request does the same without retrying.
+revoked tokens. A `401` from a native request using `AuthMode.Required` with the stored token does
+the same without retrying; optional-auth requests and explicit bearer provisioning calls do not
+reject the stored credential.
+
+Both teardowns turn off every Account feature on the phone before anything leaves Clerk or the
+server: the Device Token is gone locally before Clerk sign-out and before the account deletion
+request. Both run in `ClerkAccountScreen` through `src/modules/profile/lib/accountTeardown.ts`.
+Suspending `DeviceAuthSync` (`src/modules/profile/lib/deviceProvisioning.ts`) blocks new exchanges,
+invalidates any exchange still in flight so its Device Token is never installed, and waits only for
+a native install already running, so nothing reinstalls a credential after the local clear. Clearing
+the credential fires the credential change listeners, which stop Public Ride sharing and Rider Month
+Stats sending on both platforms; native requests that require a Device Token stop. Resuming
+provisioning forgets which Clerk sessions already exchanged, so the same session can exchange a
+fresh Device Token and the features come back; Public Ride sharing stays off until the rider turns
+it on again, because credential loss resets it on both platforms. An exchange abandoned by a
+teardown settles as suspended and never touches the state of the exchange that replaced it.
 
 Sign-out ordering is security-sensitive:
 
 ```text
-native revoke -> native clear -> Clerk sign-out
+suspend DeviceAuthSync -> native revoke (server revoke, then native clear) -> Clerk sign-out
 ```
 
-If revocation fails, the app stays signed in and retains the credential so it can retry. Never clear
-Clerk first: that would strand a live Device Token the client can no longer revoke.
+If revocation or Clerk sign-out fails, the app resumes provisioning and the rider can retry. A failed
+revocation retains the credential. Never clear Clerk first: that would strand a live Device Token the
+client can no longer revoke.
+
+Account deletion ordering:
+
+```text
+(iOS Sign in with Apple only: requestAppleAuthorizationCode) -> suspend DeviceAuthSync -> native clear -> DELETE /api/account (Clerk token + optional appleAuthorizationCode) -> reset Rider Profile -> Clerk sign-out
+```
+
+When an iOS rider has a connected Apple account, the app prompts native Sign in with Apple once before clearing credentials to obtain a fresh single-use `authorizationCode` (cancelling aborts deletion cleanly). `vescape-server` exchanges and revokes it against Apple's `/auth/token` and `/auth/revoke` endpoints (App Store Guideline 5.1.1(v)) before fencing and deleting the Account.
+
+The local clear uses `clearDeviceCredential`, not revoke: the server revokes every Device Token as
+part of the deletion. If the local clear fails, the request is never sent; provisioning resumes and
+the rider can retry. `200` (deleted) and `202` (queued for background Clerk deletion) both count as
+accepted; anything else resumes provisioning, so `DeviceAuthSync` exchanges a fresh Device Token,
+and lets the rider retry. If Clerk sign-out fails after acceptance, the screen keeps provisioning
+suspended and offers **Finish signing out**, which retries only the local clean-up, never the server
+request. Provisioning resumes when Clerk reports signed out. A failed Device Token exchange still
+routes the account pill to the account screen, so Online-Blocked builds keep Sign out and Delete
+account reachable.
+`DELETE /api/account` is exempt from Online Block so outdated builds can still delete accounts.
+
+The account screen shows the account whenever the Device Token is ready or Clerk is signed in
+(`src/modules/profile/lib/accountScreen.ts`). The two can disagree: a Clerk session can end without
+a sign-out while the Device Token stays ready. Rider Profile edits and Sign out need only the Device
+Token, so they stay available. Account deletion needs a Clerk token, so without a Clerk session the
+screen offers sign-in instead. With neither, it shows a signed-out state with Sign in. The screen
+never navigates away on its own; it leaves only after a sign-out or deletion the rider started there.
+Deleting a Vescape Account never touches local phone data.
 
 Do not fix Clerk integration in generated `android/` or `ios/` folders. Plugin or dependency changes
 require a fresh native sync/build through `bun run android`.

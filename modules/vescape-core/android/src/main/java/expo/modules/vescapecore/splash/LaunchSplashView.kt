@@ -23,20 +23,8 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 
-/**
- * Adaptive vector launch splash animation drawn natively on the UI thread before JS boots:
- * 1. Starts with the Vescape sygnet centered at [START_SYGNET_SCALE] on the system light/dark bg.
- * 2. Slides the sygnet left into the full wordmark lockup while revealing letters right-to-left
- *    along their stroke centerlines with a mint -> teal -> sky -> wordmark-color trail.
- * 3. Expands a radial color-to-slate wave from the screen center across the 1:1 HUD wireframe
- *    (DualGauge arcs + zero ticks, RimTempArcs, battery bar, and 5 corner/board buttons).
- * 4. Keeps a slow drift + periodic "wziuuuu" shimmer on the sygnet while waiting for JS.
- * 5. On [startExit], erases the letters and sygnet rapidly along their paths while the background
- *    and UI wireframe melt smoothly into the live app.
- *
- * @parity /modules/vescape-core/ios/splash/LaunchSplash.swift
- * TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro & stroke-erase exit once Android presets are finalized.
- */
+// @parity /modules/vescape-core/ios/splash/LaunchSplash.swift
+// TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro & stroke-erase exit.
 internal class LaunchSplashView(context: Context) : View(context) {
   companion object {
     const val HOLD_MS = 340L
@@ -61,12 +49,10 @@ internal class LaunchSplashView(context: Context) : View(context) {
     private const val VIEWBOX_H = 375f
     private const val TRAIL_STEPS = 16
 
-    // Dark theme palette
     private const val DARK_BG = 0xFF111827.toInt()
     private const val DARK_WORDMARK = 0xFFF8FAFC.toInt()
     private const val DARK_SKELETON = 0xFF243044.toInt()
 
-    // Light theme palette (matches neutralColors.light in src/constants/theme.ts)
     private const val LIGHT_BG = 0xFFFFFFFF.toInt()
     private const val LIGHT_WORDMARK = 0xFF0F172A.toInt()
     private const val LIGHT_SKELETON = 0xFFD9E1E8.toInt()
@@ -268,7 +254,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
 
   init {
     setBackgroundColor(Color.TRANSPARENT)
-    isClickable = true // swallow touches while visible
+    isClickable = true
     sygnetPaint.shader = sygnetShader
     sygnetEraseBasePaint.shader = sygnetShader
 
@@ -290,7 +276,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     if (exitStartMs != null) return
     exitStartMs = SystemClock.uptimeMillis()
     onExitFinished = onFinished
-    isClickable = false // let the rider interact immediately as the app fades in
+    isClickable = false
   }
 
   override fun onAttachedToWindow() {
@@ -320,7 +306,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
     val insetTopDp = insetTopPx / d
     val insetBottomDp = insetBottomPx / d
 
-    // Top DualGaugePair geometry (exact 1:1 with LiveHud + DualGauge + DualGaugePair)
     val edge = 12f
     val topPad = max(insetTopDp + 46f, 64f) + 2f
     val arcGap = 32f
@@ -349,7 +334,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
     topArcsPath.arcTo(rightRect, 0f, -90f, true)
     uiArcPaint.strokeWidth = UI_STROKE_DP * d
 
-    // Horizontal zero ticks at the base of the two main gauges
     topTicksPath.reset()
     topTicksPath.moveTo((leftCx - dualR - 0.5f * dualScale) * d, leftCy * d)
     topTicksPath.lineTo((leftCx - dualR + 10f * dualScale) * d, leftCy * d)
@@ -357,7 +341,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
     topTicksPath.lineTo((rightCx + dualR - 10f * dualScale) * d, rightCy * d)
     uiTickPaint.strokeWidth = UI_STROKE_DP * d
 
-    // BottomTelemetryStrip geometry (RimTempArc + LinearGaugeBar)
     val smallScreen = hDp < 700f
     val rimR = if (smallScreen) 60f else 72f
     val stripBottom = max(insetBottomDp * 0.5f, if (smallScreen) 4f else 8f)
@@ -390,7 +373,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
     bottomRimPath.lineTo(batX2 * d, lineY * d)
     uiRimPaint.strokeWidth = UI_STROKE_DP * d
 
-    // 5 UI buttons: top-left (38dp), top-right (38dp), board pill (134x37dp), bottom-left/right (54dp)
     val topBarY = max(insetTopDp, 8f)
     val topCy = topBarY + 19f
     val stripContentH = 4f + rimR + auxH + stripBottomPad
@@ -506,7 +488,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.translate(left, top)
     canvas.scale(vbScale, vbScale)
 
-    // 1. Wordmark letters (RTL stagger in; fast stroke-erase out on exit)
     val lettersStart = HOLD_MS + SLIDE_MS * 0.22f
     val count = letters.size
     for (idx in 0 until count) {
@@ -522,7 +503,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
 
       if (tail >= 1f) {
         if (exitElapsed != null) {
-          // All letters erase simultaneously over EXIT_LOGO_MS so the eye opens onto the whole app.
           val lp = clamp01(exitElapsed / EXIT_LOGO_MS)
           if (lp <= 0f) {
             canvas.drawPath(letter.glyphPath, letterFillPaint)
@@ -578,7 +558,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
       canvas.restore()
     }
 
-    // 2. Sygnet (slow drift + "wziuuuu" shimmer; fast stroke-erase along centerline on exit)
     val activeT = max(0f, tMs - HOLD_MS)
     val u = (activeT % FLOW_CYCLE_MS) / FLOW_CYCLE_MS
     val burstT = clamp01((u - FLOW_BURST_START) / (FLOW_BURST_END - FLOW_BURST_START))
@@ -600,7 +579,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.translate(-246.967f, -170.265f)
 
     if (exitElapsed != null) {
-      // Sygnet erases simultaneously with all letters over EXIT_LOGO_MS.
       val sp = clamp01(exitElapsed / EXIT_LOGO_MS)
       if (sp <= 0f) {
         canvas.drawPath(sygnet.glyphPath, sygnetPaint)

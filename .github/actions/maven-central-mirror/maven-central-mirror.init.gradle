@@ -1,0 +1,35 @@
+def mavenCentralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def mavenCentralHosts = ['repo.maven.apache.org', 'repo1.maven.org']
+def googleMavenGroups = ['com\\.android(\\..*)?', 'androidx\\..*', 'com\\.google\\.android\\..*']
+
+def useMirror = { RepositoryHandler repositories ->
+  repositories.withType(MavenArtifactRepository).configureEach { repository ->
+    if (repository.url.host in mavenCentralHosts) {
+      repository.url = mavenCentralMirror
+    }
+    if (repository.url.host == 'plugins.gradle.org') {
+      repository.content { googleMavenGroups.each { excludeGroupByRegex(it) } }
+    }
+  }
+}
+
+def useMirrorInSettings = { settings ->
+  useMirror(settings.buildscript.repositories)
+  useMirror(settings.pluginManagement.repositories)
+  useMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+beforeSettings { settings ->
+  settings.pluginManagement.repositories.maven {
+    name = 'MavenCentralMirror'
+    url = mavenCentralMirror
+  }
+  settings.pluginManagement.repositories.gradlePluginPortal()
+  useMirrorInSettings(settings)
+}
+settingsEvaluated(useMirrorInSettings)
+
+allprojects {
+  useMirror(buildscript.repositories)
+  useMirror(repositories)
+}

@@ -19,6 +19,7 @@ import { MapVignette } from '@/screens/main/map/MapVignette'
 import type { OffscreenMapIndicatorState } from '@/screens/main/map/offscreenMapIndicators'
 import { useMainScreenStore, type MapSelector } from '@/screens/main/mainScreenStore'
 import type { MainViewState } from '@/screens/main/mainViewState'
+import { RideNoticeOverlay } from '@/screens/main/overlays/RideNoticeOverlay'
 import { MapPointStatusBanner } from '@/modules/map-points/components/MapPointStatusBanner'
 import { TelemetryOverlay } from '@/screens/main/overlays/TelemetryOverlay'
 import { WeatherSidePill } from '@/screens/main/overlays/WeatherSidePill'
@@ -53,6 +54,8 @@ interface MainMapOverlayProps {
   enterLegalLimits: () => void
   exitLegalLimits: () => void
   weatherLocation: { latitude: number; longitude: number } | null
+  ownLocation: { latitude: number; longitude: number } | null
+  onFocusCoordinate: (coordinate: { latitude: number; longitude: number }) => void
   directionPoint: DirectionPoint | null
   activeNavigationTarget: MapSelection | null
   selectedNavigationTarget: MapSelection | null
@@ -79,10 +82,6 @@ interface MainOverlaysProps {
   history: MainHistoryOverlayProps
 }
 
-/**
- * Everything drawn on top of the map. One overlay per mode, each owning its own state; this only
- * decides which of them is on screen and holds the few values two modes share.
- */
 export function MainOverlays({
   mode,
   mapRef,
@@ -93,16 +92,12 @@ export function MainOverlays({
 }: MainOverlaysProps) {
   const insets = useSafeAreaInsets()
   const weather = useWeatherStore((s) => s.weather)
-  // In the store rather than in state: the map camera frames the route into the space this panel
-  // leaves, and it lives in a different tree.
   const panelHeight = useMainScreenStore((s) => s.historyPanelHeight)
   const setPanelHeight = useMainScreenStore((s) => s.setHistoryPanelHeight)
-  // Owned here because the telemetry drag fades the map vignette as well as the telemetry face.
   const revealProgress = useSharedValue(0)
   const dragOpacity = useSharedValue(0)
   const telemetryPanel = useTelemetryPanel(mode === 'telemetry')
 
-  // Coming back to telemetry undoes whatever the reveal drag left behind.
   useLayoutEffect(() => {
     if (mode !== 'telemetry') return
     revealProgress.value = 0
@@ -112,6 +107,7 @@ export function MainOverlays({
   const mapControlsBottom = Math.max(insets.bottom, 12) + 12
   const mapModeTabsTop = Math.max(insets.top, 8)
   const belowMapModeTabsTop = mapModeTabsTop + 48
+  const rideNoticeTop = mode === 'telemetry' ? belowMapModeTabsTop : belowMapModeTabsTop + 48
   const mapTargetBottom = Math.max(insets.bottom, 16) + 16
   const isMapMode = mode === 'map' || mode === 'weather' || mode === 'legalLimits'
 
@@ -152,7 +148,7 @@ export function MainOverlays({
       {weather && (mode === 'telemetry' || mode === 'map') ? (
         <WeatherSidePill
           icon={weather.icon}
-          temperature={weather.temperatureC}
+          temperatureC={weather.temperatureC}
           precipProbability={weather.precipitationProbability}
           onPress={map.enterWeather}
         />
@@ -218,6 +214,14 @@ export function MainOverlays({
         top={mapModeTabsTop}
         onExit={map.exitLegalLimits}
       />
+
+      {mode === 'telemetry' || mode === 'map' ? (
+        <RideNoticeOverlay
+          top={rideNoticeTop}
+          ownLocation={map.ownLocation}
+          onShowOnMap={map.onFocusCoordinate}
+        />
+      ) : null}
 
       <HistoryOverlay
         visible={mode === 'history'}

@@ -2,13 +2,10 @@ package expo.modules.vescapecore.telemetry
 
 import kotlin.math.cos
 import org.json.JSONArray
-import expo.modules.vescapecore.database.RideTrackPointEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.VescapeDao
 
 /**
- * Derived thumbnail geometry. route_preview stores JSON segments [firstFixMs,lastFixMs,polyline],
- * with signed delta-varint polyline coordinates at E7 precision. NULL means not generated yet.
- * Always simplify original fixes, never an earlier preview. Endpoints survive every simplification.
  * @parity /modules/vescape-core/ios/telemetry/BucketRoutePreview.swift
  */
 internal object BucketRoutePreview {
@@ -19,8 +16,8 @@ internal object BucketRoutePreview {
   data class Coordinate(val latitudeE7: Long, val longitudeE7: Long)
   data class Segment(val firstAtMs: Long, val lastAtMs: Long, val points: List<Coordinate>)
 
-  fun build(track: List<RideTrackPointEntity>): String {
-    val segments = mutableListOf<MutableList<RideTrackPointEntity>>()
+  fun build(track: List<RideTrackPoint>): String {
+    val segments = mutableListOf<MutableList<RideTrackPoint>>()
     for (point in track.filter { it.isPrecise() }.sortedBy { it.fixAtMs }) {
       val previous = segments.lastOrNull()?.lastOrNull()
       if (previous == null || point.fixAtMs - previous.fixAtMs > GAP_MS ||
@@ -114,7 +111,7 @@ internal object BucketRoutePreview {
   }
 }
 
-/** Full minutes reuse previews; only trimmed edge minutes need original fixes for exact boundaries.
+/**
  * @parity /modules/vescape-core/ios/telemetry/BucketRoutePreview.swift `favoriteRoutePreview`
  */
 internal suspend fun VescapeDao.favoriteRoutePreview(startMs: Long, endMs: Long, boardId: String?): List<Map<String, Any>> {

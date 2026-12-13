@@ -1,16 +1,19 @@
 # Issue tracker: GitHub
 
-Issues and PRDs for this repo live as GitHub issues. This is a private repo, so use the authenticated `gh` CLI from inside the local clone for all issue operations. Do not fetch GitHub issue pages over plain HTTP.
+Specs and tickets for this repo live as GitHub issues. This is a private repo, so use the authenticated `gh` CLI from inside the local clone for all issue operations. Do not fetch GitHub issue pages over plain HTTP.
 
 ## Conventions
 
 - **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
 - **Read an issue**: `gh issue view <number> --json number,title,body,state,labels,assignees,comments,url --jq '.'`. Prefer JSON output because plain `gh issue view --comments` can produce empty formatted output in non-interactive agent shells.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
+- **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
+- **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh issue create --blocked-by <n>,<n> ...` or `gh issue edit <child> --add-blocked-by <blocker>` (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
+- **Count open blockers**: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` (open blockers only; 0 means startable). `gh issue view <n> --json blockedBy` also lists closed blockers, so filter it: `--jq '[.blockedBy.nodes[] | select(.state == "OPEN")] | length'`.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Create a label**: choose its color from the Area label colors policy below, then run `gh label create "area:<slug>" --description "<short area description>" --color "<hex>"`
-- **Close**: `gh issue close <number> --comment "..."`
+- **Close**: post the explanation with `gh issue comment <number> --body "..."`, then `gh issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
@@ -20,21 +23,21 @@ Do not recreate unused GitHub default labels: `documentation`, `duplicate`, `goo
 
 Create a GitHub issue in `vescape-app/vescape`.
 
-## PRD issues
+## Spec issues
 
-When publishing a PRD, create a GitHub issue whose title starts with `[PRD][<Area>] `.
+When publishing a spec, create a GitHub issue whose title starts with `[Spec][<Area>] `.
 
 Example:
 
 ```text
-[PRD][History] Ride export
+[Spec][History] Ride export
 ```
 
 Keep titles short: prefixes plus a 2-5 word noun phrase.
 
-## Implementation issues
+## Ticket titles
 
-When publishing implementation issues from a PRD, keep the same area prefix and include the approved slice number:
+When publishing implementation tickets from a spec, keep the same area prefix and include the approved slice number:
 
 ```text
 [<Area>] <number> - <Short verb phrase>
@@ -46,15 +49,15 @@ Example:
 [History] 1 - Export ride file
 ```
 
-Use the slice number from the approved breakdown, not the GitHub issue number. Publish dependent issues sequentially so blocker references use real issue numbers.
+Use the slice number from the approved breakdown, not the GitHub issue number. Publish dependent tickets sequentially so blocker references use real issue numbers.
 
-Include a `## Likely files` section in each implementation issue. List repo-relative paths that are probably useful starting points for an AFK agent, with one short reason per path:
+Include a `## Likely files` section in each implementation ticket. List repo-relative paths that are probably useful starting points for an AFK agent, with one short reason per path:
 
 ```markdown
 ## Likely files
 
-- `src/tune/readConfig.ts` - existing tune config read flow
-- `modules/vesc-native/ios/VescNativeModule.swift` - native VESC bridge entrypoint
+- `src/modules/tune/lib/readConfig.ts` - existing tune config read flow
+- `modules/vescape-core/ios/VescapeCoreModule.swift` - native VESC bridge entrypoint
 ```
 
 Treat these as navigational hints, not a complete file list or ownership boundary. Keep the section small, normally 3-8 paths. Use codebase evidence from local exploration; if the relevant files cannot be narrowed confidently, say what area to inspect first instead of inventing paths.
@@ -94,7 +97,7 @@ Use one or more app-area labels for filtering:
 | `area:pin-lock`     | `[PIN Lock]`     | VESC PIN write-lock: capability probe, PIN on Board Link, unlock-wrapped firmware commands                                  |
 | `area:gps`          | `[GPS]`          | GPS Fixes, Ride Track, location lifetime, precision and phase reporting                                                     |
 
-When a PRD or issue-planning skill creates or starts using a new app-area label, update this table in the same turn. Add the label, title prefix, and a short "Use for" description so future PRDs and implementation issues can reuse the prefix consistently.
+When a spec or ticket-planning skill creates or starts using a new app-area label, update this table in the same turn. Add the label, title prefix, and a short "Use for" description so future specs and implementation tickets can reuse the prefix consistently.
 
 If a user writes a typo for a known area, normalize it in metadata. For example, use `area:sanitizers` and `[Sanitizers]` for `sanatizers`.
 
@@ -108,27 +111,30 @@ Area-label color communicates implementation hazard, not product identity:
 | Purple | `5319E7` | `area:server`, `area:sync`                         |
 | Gray   | `6E7781` | Every other `area:*` label                         |
 
-When creating a new `area:*` label, use gray unless it belongs to an explicitly approved hazard or server grouping. Do not introduce a new area color ad hoc. If a label changes category, update both GitHub and this policy in the same turn.
+When creating a new `area:*` label, use gray unless it belongs to an explicitly approved hazard or server grouping. Do not introduce a new area color ad hoc. If a label changes category, update both GitHub and this policy in the same turn. When an issue carries `area:native` or `area:db`, expect native rebuilds and/or storage migrations — factor that into the agent brief and complexity rating.
+
+## Triage labels
+
+Every triaged issue carries one state role (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, or `wontfix`). Map canonical category role `bug` to `🐛🐞🐜🐝🪲 BUG!!!`. The `enhancement` category role has no label: feature work carries no kind label.
 
 ## Complexity labels
 
 Every implementation issue must have exactly one complexity label. Complexity reflects **risk and precision needed**, not size. A 5-line native pipeline change can be `complexity:high`; a 100-line UI component can be `complexity:low`.
 
-| Label               | When to use                                                                                                                    | Claude         | OpenAI        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ | -------------- | ------------- |
-| `complexity:low`    | Routine changes with a clear solution and easy checks. Can touch multiple files or platforms when following existing patterns. | sonnet / haiku | GPT-5.3 Codex |
-| `complexity:medium` | Moderate integration surface, needs care but not safety-critical                                                               | sonnet         | GPT-5.4 Codex |
-| `complexity:high`   | Critical paths, subtle correctness, native pipelines, data integrity                                                           | opus           | GPT-5.5       |
+| Label               | When to use                                                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `complexity:low`    | Routine changes with a clear solution and easy checks. Can touch multiple files or platforms when following existing patterns. |
+| `complexity:medium` | Moderate integration surface, needs care but not safety-critical                                                               |
+| `complexity:high`   | Critical paths, subtle correctness, native pipelines, data integrity                                                           |
 
 ## Kind labels
 
-Alongside the area and complexity labels, tag what kind of work an issue is. These are not
-mutually exclusive with `area:*` — an issue carries both.
+Optional, alongside the area and complexity labels. These are not mutually exclusive with
+`area:*` — an issue carries both. Do not create or apply an `enhancement` label.
 
 | Label               | Use for                                                             |
 | ------------------- | ------------------------------------------------------------------- |
 | `🐛🐞🐜🐝🪲 BUG!!!` | Something is broken: crashes, hangs, wrong behavior in shipped code |
-| `enhancement`       | New feature or capability                                           |
 | `nice-to-have`      | Wanted, but nothing is blocked without it                           |
 
 The bug label is literally named `🐛🐞🐜🐝🪲 BUG!!!`, emoji and all. Match it exactly when
@@ -142,20 +148,3 @@ gh issue list --label "🐛🐞🐜🐝🪲 BUG!!!" --state open
 Do not create a plain `bug` label. A `gh label list | grep -i "^bug"` will miss the real one
 because of the emoji prefix — check the full `gh label list` output before concluding a label is
 absent.
-
-## When a skill says "fetch the relevant ticket"
-
-Run:
-
-```bash
-gh issue view <number> --json number,title,body,state,labels,assignees,comments,url --jq '.'
-```
-
-Do not use unauthenticated HTTP requests or browser scraping for GitHub issue content. Do not treat empty output from plain `gh issue view --comments` as an empty issue; retry with JSON.
-
-## When implementing an issue
-
-1. Fetch the issue with `gh issue view <number> --json number,title,body,state,labels,assignees,comments,url --jq '.'`.
-2. Use local files in the checked-out repo for code and docs.
-3. Use `gh issue comment <number> --body "..."` for implementation notes when needed.
-4. Never rely on public GitHub HTTP URLs for issue or repository contents; this repo is private.

@@ -15,8 +15,6 @@ const getSettings = mock(async () => ({
   lastGpsLongitude: null,
   movingSpeedThresholdKmh: 3,
   rideSplitGapMinutes: 30,
-  freeSpinMaxSpeedDeltaKmh: 10,
-  freeSpinStationaryBoardCapKmh: 15,
   mapStyleKey: 'onedark',
   satelliteOverlayEnabled: true,
   satelliteImageryOpacity: 0.2,
@@ -218,4 +216,14 @@ test('removing the active Board moves the native selection to a remaining Board'
 
   expect(setSelectedBoard).toHaveBeenCalledWith(second.id)
   expect(useBoardStore.getState().activeBoardId).toBe(second.id)
+})
+
+test('adding a board that native saved as deleted rejects and leaves the store unchanged', async () => {
+  const { useBoardStore } = await import('@/modules/board/store/boardStore')
+  upsertBoard.mockImplementationOnce(async () => {})
+
+  await expect(useBoardStore.getState().addBoard({ id: 'draft', name: 'ADV' })).rejects.toThrow()
+
+  expect(useBoardStore.getState().boards).toEqual([])
+  expect(useBoardStore.getState().activeBoardId).toBeNull()
 })

@@ -1,8 +1,9 @@
 import { useNavigation } from 'expo-router'
 import { BellRingingIcon } from 'phosphor-react-native'
 import { type ReactNode, useEffect, useMemo } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
+import { PageScrollView } from '@/components/base/PageScrollView'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { Text } from '@/components/base/Text'
 
@@ -23,20 +24,10 @@ interface Props {
   children: ReactNode
   controlId?: string
   unit?: string
-  /**
-   * Live telemetry for the alert gauge. Preset metrics render their gauge inside the alerts block
-   * (markers and levels are the same thing), so the value goes here rather than into `gauge`.
-   */
   liveValue?: SharedValue<number | null>
-  /** Gauge for controls without Alert Presets, rendered above the alerts block. */
   gauge?: ReactNode
 }
 
-/**
- * Shared chrome for a `/control/<metric>` detail screen: title, gauge, the control's alert setup,
- * and the screen's own charts. Every control gets the same alerts block — {@link MetricAlerts}
- * decides whether that means preset levels, the rider's own rules, or the no-board notice.
- */
 export function ControlDetailLayout({
   title,
   children,
@@ -51,7 +42,7 @@ export function ControlDetailLayout({
   }, [title, navigation])
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
+    <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
       {controlId ? (
         <ControlDetailAlerts controlId={controlId} unit={unit} liveValue={liveValue} gauge={gauge}>
           {children}
@@ -62,14 +53,10 @@ export function ControlDetailLayout({
           {children}
         </>
       )}
-    </ScrollView>
+    </PageScrollView>
   )
 }
 
-/**
- * Bind one control's gauge, alert controls, and history chart to one immutable rule snapshot.
- * Alert controls stay directly below the main gauge; telemetry charts follow the complete block.
- */
 function ControlDetailAlerts({
   controlId,
   unit,

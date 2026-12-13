@@ -8,16 +8,14 @@ def require_release_env(*names)
   UI.user_error!("Missing Android release env: #{missing.join(", ")}") unless missing.empty?
 end
 
-def signing_properties
-  names = %w[
-    VESCAPE_UPLOAD_STORE_FILE
-    VESCAPE_UPLOAD_STORE_PASSWORD
-    VESCAPE_UPLOAD_KEY_ALIAS
-    VESCAPE_UPLOAD_KEY_PASSWORD
-    APP_VERSION
-    VERSION_CODE
-    WEAR_VERSION_CODE
-  ]
+def gradle_properties
+  require_release_env(
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_STORE_FILE",
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_STORE_PASSWORD",
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_KEY_ALIAS",
+    "ORG_GRADLE_PROJECT_VESCAPE_UPLOAD_KEY_PASSWORD"
+  )
+  names = %w[APP_VERSION VERSION_CODE WEAR_VERSION_CODE]
   require_release_env(*names)
   names.to_h { |name| [name, ENV.fetch(name)] }
 end
@@ -169,7 +167,7 @@ end
 platform :android do
   desc "Build the signed phone and Wear AABs once"
   lane :build_internal do
-    properties = signing_properties
+    properties = gradle_properties
     gradle(project_dir: "android", task: ":app:bundleRelease", properties: properties)
     gradle(project_dir: "android", task: ":wearos:bundleRelease", properties: properties)
   end
@@ -340,7 +338,8 @@ platform :ios do
       { target: "RideActivity", bundle: "app.vescape.widget" },
       # The watchOS Mirror is embedded in the phone IPA and must be signed with its own
       # profile; an unsigned embedded watch app fails export, not archive.
-      { target: "VescapeWatch", bundle: "app.vescape.watchkitapp" }
+      { target: "VescapeWatch", bundle: "app.vescape.watchkitapp" },
+      { target: "WatchBattery", bundle: "app.vescape.watchkitapp.battery" }
     ].each do |t|
       UI.user_error!("No appstore profile for #{t[:bundle]} — run `fastlane ios bootstrap_certs`") unless profiles[t[:bundle]]
       update_code_signing_settings(

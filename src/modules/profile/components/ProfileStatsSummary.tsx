@@ -6,7 +6,6 @@ import { Placeholder } from '@/components/base/Placeholder'
 import { SegmentedToggle, type SegmentedOption } from '@/components/controls/SegmentedToggle'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
-import { useResolvedAccentColors } from '@/hooks/useTheme'
 import {
   useProfileStatItems,
   type OpenRecordRide,
@@ -19,7 +18,6 @@ import { formatMonthLabel } from '@/modules/profile/lib/profileStats'
 type Scope = 'today' | 'total' | 'month'
 
 const SUMMARY_KEYS: ProfileStatKey[] = ['topSpeed', 'distance', 'longestRide', 'rides']
-/** A day is about how far and how hard, not records or ride counts. */
 const TODAY_KEYS: ProfileStatKey[] = [
   'topSpeed',
   'distance',
@@ -30,19 +28,11 @@ const TODAY_KEYS: ProfileStatKey[] = [
 ]
 
 interface ProfileStatsSummaryProps {
-  /** Load and refresh while the containing drawer or screen is visible. */
   active?: boolean
-  /** Action pinned opposite the scope switch, e.g. a link into the full stats screen. */
   action?: ReactNode
-  /** Tapping Top speed or Longest ride opens the ride that set it. */
   onOpenRecordRide?: OpenRecordRide
 }
 
-/**
- * The rider's headline totals: four figures, switchable between all time and the current month.
- * After a ride today, Today replaces the month and opens first; both labels do not fit together.
- * The full breakdown lives on the Profile Stats screen; this is the glance version.
- */
 export function ProfileStatsSummary({
   active = true,
   action,
@@ -50,7 +40,6 @@ export function ProfileStatsSummary({
 }: ProfileStatsSummaryProps) {
   const { total, monthly, today, selectedMonth, loading, error, empty } = useProfileStats(active)
   const surface = useResolvedSecondaryWidgetSurface()
-  const accent = useResolvedAccentColors()
   const [picked, setPicked] = useState<Scope | null>(null)
   const options: SegmentedOption<Scope>[] =
     today.rideCount > 0
@@ -64,8 +53,6 @@ export function ProfileStatsSummary({
         ]
   const scope = options.find((option) => option.value === picked)?.value ?? options[0].value
   const stats = { today, total, month: monthly }[scope]
-  // Today is a different view from the rider's lifetime profile; the card says so at a glance.
-  const todayStyle = scope === 'today' && { borderColor: accent.sky.border }
   const items = useProfileStatItems(
     stats,
     scope === 'today' ? TODAY_KEYS : SUMMARY_KEYS,
@@ -74,7 +61,7 @@ export function ProfileStatsSummary({
 
   return (
     <View
-      style={[surface, styles.card, todayStyle && [styles.todayCard, todayStyle]]}
+      style={[surface, styles.card]}
       testID="profile-stats-summary"
       accessibilityState={{ busy: loading }}
     >
@@ -112,9 +99,6 @@ const styles = StyleSheet.create({
   card: {
     padding: 14,
     gap: 12,
-  },
-  todayCard: {
-    borderWidth: 1.5,
   },
   head: {
     flexDirection: 'row',

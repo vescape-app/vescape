@@ -14,7 +14,9 @@ pre-commit:
       run: bun run scripts/check-bun.ts
     format:
       glob: '*.{ts,tsx,json,md,yml,yaml}'
-      run: bun fmt {staged_files}
+      run: >-
+        set --; for f in {staged_files}; do [ -L "$f" ] || set -- "$@" "$f"; done;
+        [ $# -eq 0 ] || bun fmt "$@"
       stage_fixed: true
     skills-check:
       glob: '{.agents,.claude}/skills/**'
@@ -29,6 +31,9 @@ pre-commit:
     lint:
       glob: '*.{ts,tsx,json}'
       run: bun run lint
+    comments-check:
+      glob: '*.{ts,tsx,js,jsx,mjs,cjs,kt,kts,swift,gradle,py,rb}'
+      run: bun run comments:check --staged
     knip:
       glob: '*.{ts,tsx,json}'
       run: bun knip
@@ -36,8 +41,10 @@ pre-commit:
       glob: '*.{ts,tsx}'
       run: bun run test:bun
     test-android:
-      glob: '*.{kt,kts}'
-      run: bun run test:android
+      glob: '*.{kt,kts,gradle}'
+      run: >-
+        if printf '%s\n' {staged_files} | grep -q '^watch/wearos/'; then bun x expo prebuild --platform android --no-install; fi
+        && bun run test:core:jvm && bun run test:android && bun run lint:android
     test-ios:
       glob: '*.swift'
       run: bun run test:ios

@@ -53,6 +53,9 @@ internal class NotificationController(
             )
     }
 
+    fun isShowing(): Boolean =
+        service.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == notificationId }
+
     fun cancel() {
         service.getSystemService(NotificationManager::class.java).cancel(notificationId)
     }

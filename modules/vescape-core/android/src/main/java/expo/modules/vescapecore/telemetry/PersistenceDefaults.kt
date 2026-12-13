@@ -1,8 +1,6 @@
 package expo.modules.vescapecore.telemetry
 
 internal const val METRIC_EXCLUSION_RANGE_MERGE_GAP_MS = 2_000L
-internal const val DEFAULT_FREE_SPIN_MAX_SPEED_DELTA_KMH = 12.0
-internal const val DEFAULT_FREE_SPIN_STATIONARY_BOARD_CAP_KMH = 15.0
 
 /** @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `UNKNOWN_TELEMETRY_BOARD_ID` */
 internal const val UNKNOWN_TELEMETRY_BOARD_ID = ""
@@ -35,3 +33,19 @@ internal fun validDistanceUnit(value: Any?): String? =
  */
 internal fun validTemperatureUnit(value: Any?): String? =
   (value as? String)?.takeIf { it == "celsius" || it == "fahrenheit" }
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/PersistenceDefaults.swift `validTimeFormat`
+ * @parity /modules/vescape-core/src/index.ts `TimeFormat`
+ */
+internal fun validTimeFormat(value: Any?): String? =
+  (value as? String)?.takeIf { it == "24h" || it == "12h" }
+
+private val VALID_DATE_FORMATS = setOf("dmy", "mdy", "dmy-slash", "mdy-slash", "dmy-dot", "ymd")
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/PersistenceDefaults.swift `validDateFormat`
+ * @parity /modules/vescape-core/src/index.ts `DateFormat`
+ */
+internal fun validDateFormat(value: Any?): String? =
+  (value as? String)?.takeIf { it in VALID_DATE_FORMATS }

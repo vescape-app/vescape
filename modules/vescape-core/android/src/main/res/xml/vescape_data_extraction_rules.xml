@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup and device-transfer rules for Android 12+: exclude hardware-keystore-backed SharedPreferences. -->
+<data-extraction-rules>
+  <cloud-backup>
+    <include domain="sharedpref" path="."/>
+    <exclude domain="sharedpref" path="SecureStore"/>
+    <exclude domain="sharedpref" path="SecureStore.xml"/>
+    <exclude domain="sharedpref" path="vescape_device_auth.xml"/>
+  </cloud-backup>
+  <device-transfer>
+    <include domain="sharedpref" path="."/>
+    <exclude domain="sharedpref" path="SecureStore"/>
+    <exclude domain="sharedpref" path="SecureStore.xml"/>
+    <exclude domain="sharedpref" path="vescape_device_auth.xml"/>
+  </device-transfer>
+</data-extraction-rules>

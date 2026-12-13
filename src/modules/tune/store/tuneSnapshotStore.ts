@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import {
-  getRefloatConfigSnapshot as nativeGetRefloatConfigSnapshot,
-  type RefloatConfigSnapshot,
+  refreshBoardConfigValues as nativeRefreshBoardConfigValues,
+  type BoardConfigValues,
 } from 'vescape-core'
 
 import { errorMessage } from '@/helpers/error'
@@ -11,26 +11,27 @@ import {
 } from '@/modules/board/lib/boardLinkIntegrity'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardConfigValuesStore } from '@/modules/board/store/boardConfigValuesStore'
+import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 
 type TuneSnapshotStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 interface TuneSnapshotState {
   status: TuneSnapshotStatus
-  snapshot: RefloatConfigSnapshot | null
+  boardConfig: BoardConfigValues | null
   error: string | null
 }
 
 interface TuneSnapshotActions {
-  read: () => Promise<RefloatConfigSnapshot | null>
-  setSnapshot: (snapshot: RefloatConfigSnapshot | null) => void
+  read: () => Promise<BoardConfigValues | null>
+  setBoardConfig: (boardConfig: BoardConfigValues | null) => void
   clear: () => void
 }
-let readInFlight: Promise<RefloatConfigSnapshot | null> | null = null
+let readInFlight: Promise<BoardConfigValues | null> | null = null
 let generation = 0
 
 export const useTuneSnapshotStore = create<TuneSnapshotState & TuneSnapshotActions>((set) => ({
   status: 'idle',
-  snapshot: null,
+  boardConfig: null,
   error: null,
 
   read() {
@@ -38,36 +39,29 @@ export const useTuneSnapshotStore = create<TuneSnapshotState & TuneSnapshotActio
     const linkIntegrity = useBleStore.getState().linkIntegrity
     if (!canRunFirmwareCommand(linkIntegrity)) {
       const message = firmwareCommandBlockedMessage(linkIntegrity)
-      set({ status: 'error', snapshot: null, error: message })
+      set({ status: 'error', boardConfig: null, error: message })
       return Promise.resolve(null)
     }
 
     const readGeneration = ++generation
-    // Deliberately keeps whatever is already displayed: a re-read of the same config must not blink
-    // the screen back to a loading state, and a prefill has to survive the read starting.
     set({ status: 'loading', error: null })
-    readInFlight = nativeGetRefloatConfigSnapshot()
-      .then((snapshot) => {
+    readInFlight = nativeRefreshBoardConfigValues()
+      .then((boardConfig) => {
         if (readGeneration === generation) {
-          set((state) => ({
+          useBoardConfigValuesStore.getState().replace(boardConfig)
+          set({
             status: 'ready',
-            // Same board and same raw config as what is on screen -> keep the object, so nothing
-            // downstream recomputes. Anything else is a plain refresh, not a diff prompt.
-            snapshot:
-              state.snapshot?.boardId === snapshot.boardId &&
-              state.snapshot?.rawConfigHash === snapshot.rawConfigHash
-                ? state.snapshot
-                : snapshot,
+            boardConfig,
             error: null,
-          }))
+          })
         }
-        return snapshot
+        return boardConfig
       })
       .catch((error: unknown) => {
         if (readGeneration === generation) {
           set({
             status: 'error',
-            snapshot: null,
+            boardConfig: null,
             error: errorMessage(error, 'Unable to read Refloat config.'),
           })
         }
@@ -82,12 +76,12 @@ export const useTuneSnapshotStore = create<TuneSnapshotState & TuneSnapshotActio
     return readInFlight
   },
 
-  setSnapshot(snapshot) {
+  setBoardConfig(boardConfig) {
     generation += 1
     readInFlight = null
     set({
-      status: snapshot ? 'ready' : 'idle',
-      snapshot,
+      status: boardConfig ? 'ready' : 'idle',
+      boardConfig,
       error: null,
     })
   },
@@ -95,18 +89,17 @@ export const useTuneSnapshotStore = create<TuneSnapshotState & TuneSnapshotActio
   clear() {
     generation += 1
     readInFlight = null
-    set({ status: 'idle', snapshot: null, error: null })
+    set({ status: 'idle', boardConfig: null, error: null })
   },
 }))
 
-/**
- * Tie the Tune Snapshot to the Board Session it was read in (ADR 0035): native empties the Board
- * Config Values mirror on disconnect, board switch and `mismatched`, and a snapshot from a dead
- * session must not outlive it — the Tune screen is often unmounted when that happens, so the screen
- * cannot be the one to notice. Call once at app root; returns an unsubscribe.
- */
 export function startTuneSnapshotSessionSync(): () => void {
   return useBoardConfigValuesStore.subscribe((state, previous) => {
     if (previous.values && !state.values) useTuneSnapshotStore.getState().clear()
+    const prevSchema = previous.values?.schema ?? previous.lastKnown?.schema ?? null
+    const nextSchema = state.values?.schema ?? state.lastKnown?.schema ?? null
+    if (prevSchema !== nextSchema) {
+      useTuneProfileStore.getState().recomputeForSchema()
+    }
   })
 }

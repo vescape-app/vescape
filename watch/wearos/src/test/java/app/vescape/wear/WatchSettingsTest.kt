@@ -1,11 +1,19 @@
 package app.vescape.wear
 
-import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class WatchSettingsTest {
+    @org.junit.Test fun timeFormatDefaultsAndClockBoundaries() {
+        assertEquals("24h", WatchSettings.decode(emptyMap()).timeFormat)
+        assertEquals("24h", WatchSettings.decode(mapOf(SETTING_TIME_FORMAT to "system")).timeFormat)
+        assertEquals("12h", WatchSettings.decode(mapOf(SETTING_TIME_FORMAT to "12h")).timeFormat)
+        assertEquals("12:00 AM", formatHour(0, "12h"))
+        assertEquals("12:00 PM", formatHour(720, "12h"))
+        assertEquals("2:05 PM", formatHour(845, "12h"))
+        assertEquals("2:05:09 PM", formatHour(845, "12h", 9))
+    }
+
     @Test fun `telemetry trail is enabled for older phones and false survives settings reload`() {
         assertEquals(true, WatchSettings.decode(emptyMap()).telemetryTrailEnabled)
         assertEquals(true, WatchSettings.decode(mapOf(SETTING_TELEMETRY_TRAIL to "false")).telemetryTrailEnabled)
@@ -32,7 +40,6 @@ class WatchSettingsTest {
         assertEquals(false, WatchSettings.decode(mapOf(SETTING_TELEMETRY_ROUTE to false)).telemetryRouteEnabled)
     }
 
-    /** Issue #557: an older phone, or a value off the steps, reads as the 60 % default. */
     @Test fun `map behind gauges keeps its step and falls back to the default`() {
         assertEquals(60, WatchSettings.decode(emptyMap()).mapGaugesPercent)
         assertEquals(30, WatchSettings.decode(mapOf(SETTING_MAP_GAUGES to 30)).mapGaugesPercent)
@@ -55,28 +62,19 @@ class WatchSettingsTest {
     }
 
     @Test
+    fun `temperature unit defaults to celsius and accepts fahrenheit`() {
+        for (invalid in listOf(null, "kelvin", 1, true)) {
+            assertEquals("celsius", WatchSettings.decode(mapOf(SETTING_TEMPERATURE_UNIT to invalid)).temperatureUnit)
+        }
+        assertEquals("celsius", WatchSettings.decode(emptyMap()).temperatureUnit)
+        assertEquals("fahrenheit", WatchSettings.decode(mapOf(SETTING_TEMPERATURE_UNIT to "fahrenheit")).temperatureUnit)
+    }
+
+    @Test
     fun `tilt rate defaults until a phone sends it and is held to a sane range`() {
         assertEquals(DEFAULT_TILT_RATE_PERCENT, WatchSettings.decode(emptyMap()).tiltRatePercent)
         assertEquals(30, WatchSettings.decode(mapOf(SETTING_TILT_RATE to 30)).tiltRatePercent)
         assertEquals(100, WatchSettings.decode(mapOf(SETTING_TILT_RATE to 5000)).tiltRatePercent)
         assertEquals(DEFAULT_TILT_RATE_PERCENT, WatchSettings.decode(mapOf(SETTING_TILT_RATE to "fast")).tiltRatePercent)
-    }
-
-    @Test
-    fun `a phone rider colour becomes an opaque wrist colour`() {
-        assertEquals(Color(0xFF38BDF8), parseRiderColor("#38bdf8"))
-        // Written without the hash, or with padding, by an older or future phone build.
-        assertEquals(Color(0xFF38BDF8), parseRiderColor(" 38BDF8 "))
-        assertEquals(Color(0x8038BDF8), parseRiderColor("#8038bdf8"))
-    }
-
-    @Test
-    fun `anything the wrist cannot read leaves it on its own palette`() {
-        assertNull(parseRiderColor(null))
-        // Blank is how the phone says "rider picked no colour".
-        assertNull(parseRiderColor(""))
-        assertNull(parseRiderColor("rebeccapurple"))
-        assertNull(parseRiderColor("#38bdf"))
-        assertNull(parseRiderColor("#zzzzzz"))
     }
 }

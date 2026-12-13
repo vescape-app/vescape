@@ -70,7 +70,7 @@ iOS has a peer Swift implementation, including background recording and Live
 Activity support. Native contracts are linked by `@parity` tags so changes stay
 aligned across platforms.
 
-See [Architecture](docs/architecture.md), [Connection state](docs/connectionState.md),
+See [Connection state](docs/connectionState.md), [VESC protocol](docs/vescProtocol.md),
 and [iOS](docs/ios.md) for the details.
 
 ## Project layout
@@ -106,6 +106,15 @@ Install dependencies:
 ```bash
 bun install
 ```
+
+Environment: `.env` holds the committed public production defaults; local overrides and secrets go
+in `.env.local` (gitignored), which Expo layers on top. `.env.example` lists every variable. Unset
+`EXPO_PUBLIC_VESCAPE_APP_VARIANT` builds production (`app.vescape`); unset `EXPO_PUBLIC_SENTRY_DSN`
+disables Sentry, and `SENTRY_ORG`/`SENTRY_PROJECT`/`SENTRY_AUTH_TOKEN` are only for build-time
+source-map and symbol upload. For a local `bun dev` server in `../vescape-server`, set
+`EXPO_PUBLIC_SERVER_URL=http://localhost:3000`; `bun run android` tunnels the device's
+`localhost:3000`, and `bun run relay:reverse` restores the tunnel after a device or adb restart.
+`MAPBOX_SECRET_TOKEN` is only for `scripts/publish-map-thumbnail-style.ts`.
 
 Start Expo:
 
@@ -159,6 +168,40 @@ bun run test:android
 bun run test:ios
 ```
 
+Native VESC and Refloat protocol tests compile the C firmware for the host (macOS or Linux for
+Android; macOS for iOS). Generate the `android/` project for the Kotlin lane before the first run.
+
+```bash
+bun x expo prebuild --platform android --no-install
+bun run test:fw-protocol
+bun run test:fw-protocol ios
+bun run test:fw-protocol android
+```
+
+Exercises the Kotlin and Swift wire protocol and binary config and telemetry decoders against
+host-compiled C firmware across the firmware version matrix. Session lifecycle and UI have their
+own test suites.
+
+Native core integration tests run the real session, config, recording, alert and Board Warning
+code headlessly against emulated boards on a Virtual Hub. Like the protocol tests, they run Swift
+with `swift test` on macOS and Android on macOS or Linux with the generated `android/` project,
+with no simulator:
+
+```bash
+bun run test:core-integration
+bun run test:core-integration ios
+bun run test:core-integration android
+```
+
+| Suite                           | Covers                                                |
+| ------------------------------- | ----------------------------------------------------- |
+| `bun run test`                  | JS and native unit tests, no Virtual Hub              |
+| `bun run test:fw-protocol`      | native codecs against the firmware version matrix     |
+| `bun run test:core-integration` | native core features end to end, without UI           |
+| `bun run e2e`                   | Maestro flows through the app UI on an Android device |
+
+None of the Virtual Hub suites run in `bun run test` or the pre-commit hook.
+
 Type-check:
 
 ```bash
@@ -186,20 +229,31 @@ Bug reports, board compatibility feedback, code, and documentation are welcome.
 what happened, and the board, firmware, phone, and app version involved.
 
 Before changing code, read [AGENTS.md](AGENTS.md) for repository conventions and
-[CONTEXT.md](CONTEXT.md) for the domain language. Open pull requests against `dev`;
+[GLOSSARY.md](GLOSSARY.md) for the domain language. Open pull requests against `dev`;
 `main` is reserved for production releases. Keep changes focused and include the
 verification relevant to your change.
 
 Project-local coding-agent workflows live in [.agents/skills/](.agents/skills/).
 
+### Typical agent workflow
+
+Most features follow a short plan → slice → test → review loop:
+
+1. **Grill** — `/grill-with-docs` (or `/grill-me` without doc updates) walks the design tree round by round and updates [GLOSSARY.md](GLOSSARY.md) and `docs/adr/` inline.
+2. **Spec** — `/to-spec` turns the settled context and test seams into a `[PRD]` issue on GitHub.
+3. **Tickets** — `/to-tickets` breaks the spec into vertical slices with native blocking edges and complexity labels, then optionally runs `/judge-plan` against the real code.
+4. **Implement & test** — `/prep-pr` opens a draft feature PR, then `/burndown` (or `/burn` / `/to-code` per ticket) builds each slice with focused tests (`bun test`, `test:android`, `test:ios`, `test:persistence`, or `/e2e`). `lefthook` pre-commit hooks and CI handle formatting, typecheck, lint, and knip.
+5. **Review** — `/code-review` for a read-only diff pass, or `/judge-pr` for a stricter pre-merge audit.
+
+For hard bugs, `/diagnosing-bugs` builds a fast red repro loop, minimises it, and locks down a regression test before fixing.
+
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Domain language](CONTEXT.md)
+- [Documentation index](docs/index.md)
+- [Domain language](GLOSSARY.md)
 - [Architecture Decision Records](docs/adr/)
 - [VESC protocol](docs/vescProtocol.md)
 - [Refloat GET_ALLDATA layout](docs/refloatAlldata.md)
-- [Android BLE notes](docs/bleAndroid.md)
 - [Tune](docs/tune.md)
 - [Alerts](docs/alerts.md)
 - [Ride history](docs/history.md)

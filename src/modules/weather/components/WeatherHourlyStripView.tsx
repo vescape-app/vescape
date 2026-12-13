@@ -4,20 +4,24 @@ import { Text } from '@/components/base/Text'
 
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 import { theme } from '@/constants/theme'
-import { formatHour } from '@/helpers/format'
+import { formatTimeOfDay } from '@/helpers/time'
+import { temperatureFromC } from '@/helpers/units'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { weatherIconColor } from '@/modules/weather/lib/weather'
 
 function HourItem({ item }: { item: WeatherHour }) {
+  const { timeFormat, temperatureUnit } = useUserPreferences()
+  const displayTemp = Math.round(temperatureFromC(item.temperatureC, temperatureUnit))
   return (
     <View style={styles.item}>
-      <Text style={styles.hour}>{formatHour(item.minuteOfDay)}</Text>
+      <Text style={styles.hour}>{formatTimeOfDay(item.minuteOfDay, timeFormat)}</Text>
       <WeatherIcon
         icon={item.icon}
         size={20}
         color={weatherIconColor(item.icon)}
         weight="duotone"
       />
-      <Text style={styles.temp}>{item.temperatureC}°</Text>
+      <Text style={styles.temp}>{displayTemp}°</Text>
       {item.precipitationProbability > 0 && (
         <Text style={styles.precip}>{item.precipitationProbability}%</Text>
       )}
@@ -25,7 +29,6 @@ function HourItem({ item }: { item: WeatherHour }) {
   )
 }
 
-/** Horizontal scroll of hourly forecast items. */
 export function WeatherHourlyStrip({ hours }: { hours: WeatherHour[] }) {
   return (
     <ScrollView

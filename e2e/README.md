@@ -18,14 +18,16 @@ If Maestro is missing or has a different version, the terminal offers to install
 Non-interactive shells must prepare it first with `bun run maestro:setup`.
 
 The terminal menu defaults to **All tests**. Press Enter to run native smoke, phone flows,
-watch telemetry, and group rides in that order, or choose one suite. The shared device picker asks
-for the phone and, when needed, a Wear emulator before any build. It can boot an existing AVD.
+UI components, watch telemetry, and Public Ride in that order, or choose one suite. The shared
+device picker asks for the phone and, when needed, a Wear emulator before any build. It can boot
+an existing AVD.
 Suites run sequentially because they install different app modes on the same phone. A workspace
 lock rejects a second `bun run e2e` while one is active.
 
-Each suite builds the current app and prepares its state. Phone, watch, and group suites own
-isolated Metro servers; group rides also own a local relay. Servers, child processes, and temporary
-ADB reverse listeners are cleaned up after success, failure, or Ctrl-C. Existing development
+Each suite builds the current app and prepares its state. Phone, UI, watch, and Public Ride suites own
+isolated Metro servers. Phone E2E also starts Virtual Hub and a fixture server. The Public Ride suite
+starts a local relay. Servers, child processes, and temporary ADB reverse listeners are cleaned up
+after success, failure, or Ctrl-C. Existing development
 Metro sessions and unrelated tunnels are preserved. Flows reset the selected app's data.
 The summary reports passed, failed, and not-run suites; a failure stops subsequent installs.
 
@@ -34,6 +36,7 @@ Use flags to skip the menus, including in non-interactive shells:
 ```sh
 bun run e2e --all --device Medium_Phone --watch WearLarge
 bun run e2e --suite phone --device Medium_Phone
+bun run e2e --suite public-ride --device Medium_Phone --watch WearLarge
 bun run e2e --suite smoke --flow 02-alerts-speed --device Medium_Phone
 bun run e2e --flow connect-board --device Medium_Phone
 bun run e2e --help
@@ -41,27 +44,26 @@ bun run e2e --help
 
 Without a terminal, the workflow defaults to all. An ambiguous device choice requires `--device`
 or `--watch`; the runner never chooses a different device midway through the run.
-`--flow` alone selects the phone suite. It cannot be combined with all, watch, or group.
-All means the four Android validation suites, excluding screenshot capture, preview tours,
+`--flow` alone selects the phone suite. It cannot be combined with all, watch, or Public Ride.
+All means the five Android validation suites, excluding screenshot capture, preview tours,
 performance measurements, and iOS tests.
 
-Watch and group require paired Google Play phone/Wear AVDs. Initial companion pairing can require
-one manual "Pair with emulator" action, described in
-[watch emulator setup](../docs/agents/watch-emulators.md). Group rides require the sibling
-`../vescape-server` checkout with Bun dependencies installed, or `GROUP_RIDE_SERVER_DIR`.
+The watch and Public Ride suites require paired Google Play phone/Wear AVDs. Initial companion
+pairing can require one manual "Pair with emulator" action, described in
+[watch emulator setup](../docs/agents/watch-emulators.md). Public Ride E2E requires the sibling
+`../vescape-server` checkout with Bun dependencies installed, or `PUBLIC_RIDE_SERVER_DIR`.
 Missing Maestro or server prerequisites are handled before builds.
 
-For a fast phone rerun against an already prepared E2E app and Metro:
+For a fast phone rerun against an already prepared app with Metro, Virtual Hub, and the fixture server still running:
 
 ```sh
 bun run e2e:run --device Medium_Phone
 bun run e2e:run --device Medium_Phone --flow connect-board
 ```
 
-`e2e:run` only runs public phone flows in `e2e/flows/*.yaml`, excluding `_` helpers and the legacy
-`e2e.yaml` aggregate. It defaults to port 8081; set `E2E_METRO_PORT` to reuse another Metro.
+`e2e:run` runs public phone flows in `e2e/flows/*.yaml` (or UI showcase flows in `e2e/flows/ui/*.yaml` with `--suite ui`), excluding `_` helpers. It defaults to port 8081; set `E2E_METRO_PORT` to reuse another Metro.
 
-The setup-board flow clears app state, discovers `E2E VESC Board` through `EXPO_PUBLIC_E2E=1`, reviews and saves its Direct link, names it `E2E Board`, adjusts the battery config, skips alert customization, and saves. It then connects the saved board and checks that telemetry appears.
+The setup-board flow clears app state, discovers `E2E VESC Board` through Virtual Hub, reviews and saves its Direct link, names it `E2E Board`, adjusts the battery config, skips alert customization, and saves. It then connects the saved board and checks that telemetry appears.
 
 Because this repo currently installs an Expo development build, the launch helper waits for the Expo dev-client launcher, then opens this run's Metro URL directly. The dev-client config hides the tools button, skips onboarding, and prevents the dev menu from opening at launch. Those settings are native config plugin values, so rebuild the Android app after changing them.
 
@@ -78,7 +80,8 @@ First-time pairing may need the Wear OS companion's "Pair with emulator" action;
 
 This runs as part of the all-tests workflow or independently. It starts its own Metro and rebuilds/installs the current phone
 development app and watch app, checks the real Data Layer link, and starts the thor301 recording
-on the phone. The watch launches normally, without its standalone fixture replay. No database
+on the phone. A replay runs as the selected Board, so the ride link selects a saved Board, or saves
+`Watch Ride Board` on a cleared phone first. The watch launches normally, without its standalone fixture replay. No database
 backup is restored and navigation is skipped, so Directions is not a prerequisite.
 
 Android UI Automator reads the watch's displayed speed and duty through accessibility. The test
@@ -88,44 +91,52 @@ placeholders, and another app's UI do not match. UI dumps and a screenshot are s
 Maestro is not used here because its Android device discovery excludes the Wear emulator. Owned Metro processes and reverse tunnels are removed afterward; installed apps remain.
 Apple Watch is not covered by this command.
 
-## Group Ride E2E, phone + Wear OS
+## Public Ride E2E, phone + Wear OS
 
 ```sh
-bun run e2e:group --device Medium_Phone
+bun run e2e:public-ride --device Medium_Phone
 ```
 
 Requires the sibling `../vescape-server` checkout with its Bun dependencies installed, Maestro,
-and a paired phone + Wear OS emulator with Google Play services. Set `GROUP_RIDE_SERVER_DIR` for
+and a paired phone + Wear OS emulator with Google Play services. Set `PUBLIC_RIDE_SERVER_DIR` for
 another server checkout and `WEAR_AVD` for another watch AVD. The selected pair is used even when other emulators are connected. Initial pairing follows [watch emulator setup](../docs/agents/watch-emulators.md).
 
 The command owns an isolated Metro and a local server process on temporary ports. It rebuilds
 both current development apps and sets emulator GPS. Phone state is cleared before starting the
 Mirror, with location, nearby-device, activity and notification permissions granted for the test. The UI
 flow preserves that state and the established phone/watch connection. It mounts
-the server's real Group Ride relay, protocol validation, version gate, and App Status routes using
-`MemoryStore`. No database, Redis, server credentials, production rooms, JS native fake, or watch
-fixture replay are used. The sibling server revision is the implementation under test.
+the server's real Public Ride relay, protocol validation, version gate, and App Status routes using
+`MemoryStore` and the server's discarding ride history and Ride Store. No database, Redis, Clerk, server
+credentials, JS native fake, or watch fixture replay are used. The sibling server revision is the
+implementation under test.
 
-A simulated WebSocket rider creates a nearby ride. Maestro sets the phone's rider name and joins
-through Social. The peer must receive native phone GPS presence without a Board Session. The
-watch's real roster must show that peer and battery. Changing the peer's presence must update
-the phone board name/battery and wrist battery/distance. Leaving through Social must remove the phone
-from the relay roster and remove the wrist group page.
+Accounts are stubbed, not authenticated: `scripts/lib/publicRideAccounts.ts` fixes a phone and a peer
+Account, each with a Device Token and nick. The host resolves those tokens for the relay and answers
+`/api/account`, `/api/rider-profile`, `/api/friends` and rider-stats uploads for them. The phone build
+receives its token through `EXPO_PUBLIC_E2E_DEVICE_TOKEN` and `EXPO_PUBLIC_E2E_ACCOUNT_ID` and
+provisions the native credential at startup instead of signing in with Clerk.
+
+A simulated WebSocket peer rides public nearby. Maestro turns the phone's Public Ride to Always and
+shares without a board. The peer must receive native phone GPS presence without a Board Session, and the
+phone's Nearby list and the watch's roster must show the peer and its battery. Changing the peer's
+presence must update the phone battery and the wrist battery/distance. The peer's Rider Signal must
+appear and clear on the phone's Nearby row. The phone's Rider Signal and Ride Hazard, sent from the
+signal picker, must reach the peer and clear there. Turning the phone off must remove it from the
+peer's nearby riders; the peer then turns off, which must remove it from the phone and the watch roster.
 
 Android UI Automator checks the Wear UI; Maestro drives the phone. Logs, the peer's protocol
 transcript, phone Maestro artifacts, and watch XML/screenshots are saved under
-`.expo/group-ride-e2e/<timestamp>/`. Failures exit nonzero. Owned server/Metro processes stop and their ADB reverse tunnels are removed on success or failure; installed apps remain. Already running emulators are left running. This suite is separate from smoke, regular fake
-phone E2E, and `e2e:watch`. Apple Watch, BLE reception, reconnect, public auto-join and Privacy
-Zone suppression are outside this flow.
+`.expo/public-ride-e2e/<timestamp>/`. Failures exit nonzero. Owned server/Metro processes stop and their ADB reverse tunnels are removed on success or failure; installed apps remain. Already running emulators are left running. This suite is separate from smoke, Virtual Hub
+phone E2E, and `e2e:watch`. Apple Watch, BLE reception, reconnect, friends, timed Public Rides, a peer Ride Hazard on the
+phone map and Privacy Zone suppression are outside this flow.
 
 ## Component-library smoke
 
-`components.yaml` opens the base, chart, and typography previews and exercises the
-IconButton progress ring. It preserves app data and does not require E2E mode.
-Run it against a development app already connected to Metro for the current workspace:
+`e2e/flows/ui/components.yaml` opens the buttons preview and exercises the IconButton progress ring. It preserves app data and lives in the `ui` suite (`bun run e2e --suite ui`).
+Run it directly against a development app already connected to Metro for the current workspace:
 
 ```sh
-maestro --device emulator-5554 test -e APP_ID=app.vescape.dev e2e/flows/components.yaml
+maestro --device emulator-5554 test -e APP_ID=app.vescape.dev e2e/flows/ui/components.yaml
 ```
 
 Confirm the device appears in Metro's `http://localhost:8081/json/list` before using
@@ -155,36 +166,15 @@ rendered state, not animation smoothness or the correctness of the initial refer
 `edge-drawer-focus` also checks row 1 through ScrollView expansion and reopening, FlatList focus
 on row 80 outside the initial render window, and rows arriving after opening. Emptying and
 refilling the late list must restore the same rendered height and opacity.
-Both flows join the regular phone suite automatically.
+Both flows live in `e2e/flows/ui/` and run under `bun run e2e --suite ui`.
 
 ## Seeded live telemetry
 
-Use the private `e2e-seed` route to put the app into a deterministic connected-board state. It
-creates `E2E Board`, connects it, and starts the native fake telemetry feed. This is useful for
-visual checks and rendering/performance work without manually completing the add-board flow.
-
-The seed requires an E2E build and a Metro server:
-
-```sh
-bun run android:e2e
-```
-
-Run the helper flow to clear app state, open Metro, seed/connect the fake board, and land on the
-live telemetry screen:
-
-```sh
-maestro test e2e/flows/_perf-home.yaml
-```
-
-`_perf-home.yaml` is deliberately private: helper flows start with `_` and are excluded from
-`bun run e2e --all`. Its deep link is:
-
-```text
-vescape://e2e-seed?flow=connect-board
-```
-
-Do not use the deep link alone for perf baselines: it does not clear prior app state or open the
-dev-client Metro server. Use `_perf-home.yaml` first.
+The performance harness starts Virtual Hub and serves the fixture backup. Its private
+`_perf-home.yaml` flow clears app state and opens `vescape://e2e-seed?flow=connect-board`.
+The seed route saves `E2E Board` in native SQLite, and the flow connects it to Virtual Hub.
+The live screen receives telemetry through the native Board Session. The history flow restores
+the fixture backup into native SQLite.
 
 Measure a seeded telemetry screen with the bundled harness:
 
@@ -199,24 +189,21 @@ best-effort per-thread CPU. After manually preparing the same screen, skip setup
 bun run perf --label telemetry --seconds 20 --no-setup
 ```
 
-Future board-session flows should use an E2E native simulation mode instead of mocking JS stores. Native still owns Board Session, BLE/GPS, telemetry, and durable storage. The smoke run below is
-the first step of that: it boots from fixtures and a replay instead of `e2eFake`.
-
 ## Smoke
 
-`bun run smoke` walks the screens a rider actually opens — live telemetry, custom alerts alongside persisted presets,
+`bun run e2e:smoke` walks the screens a rider actually opens — live telemetry, custom alerts alongside persisted presets,
 map modes, Ride History, Profile stats, and the add-board wizard — and asserts on them on Android
 and iOS.
 
 ```sh
-bun run smoke                      # picks a device, builds, runs every flow
-bun run smoke --no-build           # reuse the smoke build already installed
-bun run smoke --flow 03-history    # build and run one flow
-bun run smoke --no-build --flow 02-alerts-speed # speed alerts against an installed smoke build
-bun run smoke --device <serial>    # skip the picker
-bun run smoke --platform ios       # use an iOS simulator
-bun run smoke --build-only --output .expo/smoke/app.apk
-bun run smoke --app .expo/smoke/app.apk --flow 03-history
+bun run e2e:smoke                      # picks a device, builds, runs every flow
+bun run e2e:smoke --no-build           # reuse the smoke build already installed
+bun run e2e:smoke --flow 03-history    # build and run one flow
+bun run e2e:smoke --no-build --flow 02-alerts-speed # speed alerts against an installed smoke build
+bun run e2e:smoke --device <serial>    # skip the picker
+bun run e2e:smoke --platform ios       # use an iOS simulator
+bun run e2e:smoke --build-only --output .expo/smoke/app.apk
+bun run e2e:smoke --app .expo/smoke/app.apk --flow 03-history
 ```
 
 `02-alerts-battery` selects HEV effects, previews its Warning sound, and overrides the matching Radio
@@ -250,6 +237,9 @@ A JavaScript export error may therefore fail twice, once during repack and again
 The workflow discovers public flow files through `bun run scripts/smoke.ts --list-flows`, so a new
 flow automatically joins both platform matrices. Manual dispatch can select one flow and/or one
 platform. Failed jobs retain their own Maestro diagnostics; one failure does not cancel siblings.
+Pushes gate on Android only; iOS smoke runs by manual dispatch because hosted macOS XCTest startup
+is too flaky to gate on. Android boots the emulator in parallel with setup, since a fresh image can
+sit in Data Migration for minutes.
 Each job runs boot and its selected flow in one Maestro session, so iOS starts XCTest only once.
 Android smoke launches the prepared app through `adb am start -W` with a 60-second timeout, then
 Maestro checks readiness. This avoids its [unbounded Android launch/permission calls](https://github.com/mobile-dev-inc/Maestro/issues/3658);
@@ -260,12 +250,16 @@ Android keeps the Pixel 6 layout in dp at a lower render resolution for the soft
 Smoke flows use known exit controls and bounded settling waits, then assert the destination;
 continuously animated telemetry does not need to become visually idle before every tap.
 
-It shares its boot with the screenshot capture below — Release build, restored fixture database,
-Debug Recording replayed through the real telemetry pipeline — and that is the whole point.
-`EXPO_PUBLIC_E2E=1` reroutes board and telemetry reads to `e2eFake` (~40 call sites in
-`modules/vescape-core/src/index.ts`), so the flows in `e2e/flows/*.yaml` assert against a fake and
-cannot catch a native regression. A smoke build sets `EXPO_PUBLIC_SMOKE=1` instead: nothing between
-the recorded BLE chunks and the rendered gauge is faked.
+Smoke and screenshot capture use a Release build, a restored SQLite fixture, and a Debug
+Recording replayed through the native telemetry pipeline. Phone E2E uses a development build
+with Virtual Hub and native SQLite.
+
+Quick suite map:
+
+- `bun run e2e:smoke` (`--suite smoke`, `.github/workflows/smoke.yml`): Release build + SQLite fixture + Debug Recording replay.
+- `bun run smoke:core` (`.github/workflows/smoke-core.yml`): Debug build + Virtual Hub + native bridge assertions (no Maestro).
+- `bun run e2e --suite phone`: Debug build + Virtual Hub + real SQLite Maestro flows (`e2e/flows/*.yaml`).
+- `bun run e2e --suite ui`: Debug build Maestro UI component/drawer flows (`e2e/flows/ui/*.yaml`).
 
 Simulator boot has two CI-specific requirements. The iOS runner ad-hoc signs the built app with a
 stable simulator application identifier and keychain group; an unsigned app throws OSStatus
@@ -275,10 +269,8 @@ Normal and screenshot builds retain the default GWP-ASan setting. Native sync tr
 flag so switching modes regenerates the manifest. Remove this workaround once the runtime crash
 is resolved; a passing smoke run does not validate GWP-ASan compatibility.
 
-One thing stays faked, and only one. An emulator or a desk-bound phone has no board to advertise, so
-BLE _discovery_ falls back to `e2eFake.scan()` — `FAKE_SCAN` in `modules/vescape-core/src/index.ts`.
-That fake stands in for absent hardware; every other `E2E_ENABLED` branch stands in for absent data,
-which fixtures and replay now supply.
+The Release smoke build sets `EXPO_PUBLIC_SMOKE=1`. Its `05-add-board` flow uses
+`smokeFakeScan` to discover a board and exercises the offline path when the native BLE probe fails.
 
 Smoke replays `replay-thor301-1hz.jsonl`: the same 13-minute ride as `replay-thor301.jsonl`, thinned
 by `scripts/thin-replay-fixture.ts` to one telemetry frame and one heading per second. At the
@@ -292,10 +284,8 @@ is still up or has already ended on its own.
 
 In a local full pass, flow order is load-bearing. `05-add-board` runs last because saving a board hands it to the
 connection manager, which goes at the real BLE stack, finds nothing, and takes the replay session
-down with it. That flow therefore asserts the wizard and the durable write, not a connection: a
-replay runs under a synthetic `replay:` board id (ADR 0024) and cannot stand in for a chosen board's
-session. Binding a replay to a given board id is native work; until then the board-connect path
-stays covered by the E2E suite's `connect-board`.
+down with it. That flow therefore asserts the wizard and the durable write, not a connection; the
+board-connect path stays covered by the E2E suite's `connect-board`.
 CI's isolated flow jobs each restore their own fixtures, so add-board cannot interrupt another
 flow's replay.
 
@@ -317,6 +307,29 @@ than a frozen fake.
 
 `e2e/flows/fixture/` holds what the two runs share: the boot, the return-to-home dismissal ladder
 and the map reveal gesture.
+
+Rules the flows follow:
+
+- Live values never reach Maestro's hierarchy: gauges and chart titles are drawn in Skia and the
+  strip formats through `TickText` on the UI thread. Assert controls, tabs and row wrappers, never a
+  live number.
+- Dismiss through on-screen controls, not `back`. Overlays (map, weather, legal limits, History) are
+  view states, iOS has no hardware back for them, and Maestro's `back` does not close a JS drawer.
+  The same taps on both platforms keep one flow per panel.
+- `_home.yaml` probes with instantaneous `when: visible:` checks and ends on `battery-bar`. A caller
+  hands it a settled screen: after closing a sheet, wait until the sheet is gone and the header is
+  back. Each caller settles its own screen; a blanket settle there would be charged twice.
+- Taps on a live dashboard can be swallowed. Retry only idempotent navigation (History, speed
+  detail, ending the replay) and stop retrying once the destination is open.
+- The map reveal swipe (`_map-mode.yaml`) is slow and retried: `MapRevealGesture` runs on the JS
+  thread next to replay telemetry, a fast swipe drops motion events short of the 120 dp reveal, and
+  a failed attempt springs back to the start.
+- iOS merges labels: a settings row reads as title plus hint, the board name row as
+  `<value>, Name your board`, the selector pill as `<name>, board selector`. Match with a trailing
+  `.*` or an id.
+- Text matching ignores case, and `assertVisible` means inside the viewport: scroll to anything
+  below the fold, such as the add-board link-failure actions.
+- `clearState` drops the dev client's cached bundle, so `_launch.yaml` allows a cold Metro fetch.
 
 ## Store screenshots
 
@@ -353,19 +366,15 @@ zip is copied straight into the simulator container
 (`xcrun simctl get_app_container <udid> <bundle> data` → `Documents/`); Android pushes it to the
 app's external files dir with `adb`.
 
-A screenshot build is a **Release** build with `EXPO_PUBLIC_SCREENSHOTS=1` and `EXPO_PUBLIC_E2E`
-**unset**. That distinction is load-bearing: `EXPO_PUBLIC_E2E=1` reroutes `getBoards`,
-`getLiveState`, `getTelemetryHistory` and friends to `e2eFake`, while `startDebugReplay` always goes
-to native — an E2E build would run a replay session the UI never sees. Screenshot mode uses the real
-native module end to end, and only suppresses developer chrome (replay badge, `REC`, no-board pill,
-render-rate warning).
+A screenshot build is a **Release** build with `EXPO_PUBLIC_SCREENSHOTS=1`. It uses
+the native module and suppresses developer chrome (REC, no-board pill, render-rate warning).
 
 Data comes from two existing mechanisms, no new native code:
 
 - durable (history, boards, tunes, alerts): a backup zip at `shared/fixtures/screenshot-db.zip`,
   staged into the app's fixture dir (`src/config/fixtureSession.ts`) and restored by
   `restoreDatabase` on startup — Room on Android, GRDB on iOS, already `@parity` peers.
-- live (home hero panel): `startDebugReplay` at 1x through the real telemetry pipeline.
+- live (home hero panel): `startDebugReplay` plays a recording as the selected Board through the real session (ADR 0048).
 
 `screenshots/` is gitignored; the fixture zip is committed. It is generated from a real backup by
 
@@ -401,17 +410,16 @@ the device.
 
 Other flags: `--replay <name>` (default `replay-thor301`), `--platform android|ios|both` (default `both`).
 
-Replay warmup covers the first six minutes up front: it plays at 30× against a clock shifted that
-far into the past, which fills the live window instead of compressing the samples into a fraction of
-it (ADR 0024). The replay recording must be at least as long as the whole run, warmup included,
-since it spends recording too.
+Replay Warmup prefills the first six minutes: they are fed into live display state up front,
+stamped back from the start, and playback continues at 1× from there (ADR 0048). The replay
+recording must be at least as long as the whole run, warmup included.
 
 ## App preview videos
 
 `bun run preview` records a Release fixture build with the platform recorder, then exports H.264
 MP4 footage for a landing page or promo. It reuses screenshot device preparation and the sanitized
-history database. `EXPO_PUBLIC_PREVIEW=1` selects dark appearance and fast-forwards the first seven
-minutes off-camera through the same native replay warmup used by screenshots. The map opens on the
+history database. `EXPO_PUBLIC_PREVIEW=1` selects dark appearance and prefills the first seven
+minutes through the same Replay Warmup prefill used by screenshots. The map opens on the
 later western stretch with an established trail and filled charts, then plays recorded BLE/GPS at 1×.
 Normal rider controls, including REC, remain visible.
 

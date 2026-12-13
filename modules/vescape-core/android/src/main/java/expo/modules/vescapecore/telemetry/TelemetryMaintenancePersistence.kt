@@ -1,11 +1,19 @@
 package expo.modules.vescapecore.telemetry
 
-import expo.modules.vescapecore.database.RideTrackPointEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
+import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_CURRENT
+import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_VOLTAGE
+import expo.modules.vescapecore.database.TELEMETRY_MASK_DUTY
+import expo.modules.vescapecore.database.TELEMETRY_MASK_MOTOR_CURRENT
+import expo.modules.vescapecore.database.TELEMETRY_MASK_ODOMETER
+import expo.modules.vescapecore.database.TELEMETRY_MASK_SPEED
+import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOSFET
+import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOTOR
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
+import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
 
-/** App-used outer transactions for maintenance operations that may span several protected ranges. */
 internal class TelemetryMaintenancePersistence(
   private val dao: VescapeDao,
 ) {
@@ -30,15 +38,19 @@ internal data class RebuildState(
     speed, voltage, motorCurrent, batteryCurrent, duty, odometer, tempMosfet, tempMotor)
   companion object {
     fun apply(previous: RebuildState?, frame: TelemetryFrameEntity): RebuildState? {
-      val old = previous?.takeIf { frame.flags and TELEMETRY_FLAG_KEYFRAME == 0 && it.boardId == frame.boardId }
+      val keyframe = frame.flags and TELEMETRY_FLAG_KEYFRAME != 0
+      val old = previous?.takeIf { !keyframe && it.boardId == frame.boardId }
+      fun <T> pick(value: T?, fallback: T?, mask: Int): T? =
+        if (keyframe || frame.changedMask1 and mask != 0) value else fallback
       return RebuildState(frame.capturedAtMs, frame.boardId,
-        frame.speedCentiKmh ?: old?.speed ?: return null,
-        frame.batteryVoltageMv ?: old?.voltage ?: return null,
-        frame.motorCurrentMa ?: old?.motorCurrent ?: return null,
-        frame.batteryCurrentMa ?: old?.batteryCurrent ?: return null,
-        frame.dutyPermille ?: old?.duty ?: return null,
-        frame.odometerCm ?: old?.odometer, frame.tempMosfetDeciC ?: old?.tempMosfet,
-        frame.tempMotorDeciC ?: old?.tempMotor)
+        pick(frame.speedCentiKmh, old?.speed, TELEMETRY_MASK_SPEED) ?: return null,
+        pick(frame.batteryVoltageMv, old?.voltage, TELEMETRY_MASK_BATTERY_VOLTAGE) ?: return null,
+        pick(frame.motorCurrentMa, old?.motorCurrent, TELEMETRY_MASK_MOTOR_CURRENT) ?: return null,
+        pick(frame.batteryCurrentMa, old?.batteryCurrent, TELEMETRY_MASK_BATTERY_CURRENT) ?: return null,
+        pick(frame.dutyPermille, old?.duty, TELEMETRY_MASK_DUTY) ?: return null,
+        pick(frame.odometerCm, old?.odometer, TELEMETRY_MASK_ODOMETER),
+        pick(frame.tempMosfetDeciC, old?.tempMosfet, TELEMETRY_MASK_TEMP_MOSFET),
+        pick(frame.tempMotorDeciC, old?.tempMotor, TELEMETRY_MASK_TEMP_MOTOR))
     }
   }
 }
@@ -46,40 +58,88 @@ internal data class RebuildState(
 internal const val RIDE_SUMMARIES_CHUNK_MS = 3_600_000L
 
 /**
- * Read-only state one Ride summaries chunk hands the next: each Board's delta chain and the last
- * precise Ride Track fix. It shapes the next chunk's output but is never written as it. Every chunk
- * re-checks it against the database, so a ride deleted between chunks cannot leak into the rebuild.
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `DIAGNOSTIC_EVENT_RETENTION_MS`
  */
-class RideSummariesContext {
-  internal val latestStates = mutableMapOf<String?, RebuildState>()
-  internal var previousTrack: RideTrackPointEntity? = null
+internal const val DIAGNOSTIC_EVENT_RETENTION_MS = 30L * 24 * 60 * 60 * 1000
+/** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `DIAGNOSTIC_EVENT_PRUNE_BATCH` */
+internal const val DIAGNOSTIC_EVENT_PRUNE_BATCH = 5_000
+
+/** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `BOARD_CONFIG_REVISION_RETENTION_PER_BOARD` */
+internal const val BOARD_CONFIG_REVISION_RETENTION_PER_BOARD = 200
+
+/** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `BoardConfigRevisionPruneResult` */
+internal data class BoardConfigRevisionPruneResult(
+  val deletedRevisions: Int,
+  val deletedSchemas: Int,
+  val yielded: Boolean,
+)
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `pruneBoardConfigRevisions`
+ */
+internal suspend fun pruneBoardConfigRevisions(
+  scope: MaintenanceJobScope,
+  gapMs: Long,
+  retainPerBoard: Int = BOARD_CONFIG_REVISION_RETENTION_PER_BOARD,
+): BoardConfigRevisionPruneResult {
+  val deleted = scope.chunk { dao ->
+    if (dao.activeRideStartMs(scope.nowMs(), gapMs) != null) null
+    else {
+      val revisions = dao.pruneExcessBoardConfigRevisions(retainPerBoard)
+      val schemas = dao.deleteUnreferencedBoardConfigSchemas()
+      revisions to schemas
+    }
+  } ?: return BoardConfigRevisionPruneResult(0, 0, true)
+  return BoardConfigRevisionPruneResult(deleted.first, deleted.second, false)
 }
 
-/** What one Ride summaries chunk did. Owned ranges are half-open `[from, to)` on whole minutes. */
+/** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `DiagnosticEventPruneResult` */
+internal data class DiagnosticEventPruneResult(val deleted: Int, val yielded: Boolean)
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `pruneDiagnosticEvents`
+ */
+internal suspend fun pruneDiagnosticEvents(
+  scope: MaintenanceJobScope,
+  gapMs: Long,
+  batch: Int = DIAGNOSTIC_EVENT_PRUNE_BATCH,
+): DiagnosticEventPruneResult {
+  val beforeMs = scope.nowMs() - DIAGNOSTIC_EVENT_RETENTION_MS
+  var deleted = 0
+  while (true) {
+    val count = scope.chunk { dao ->
+      if (dao.activeRideStartMs(scope.nowMs(), gapMs) != null) null
+      else dao.deleteDiagnosticEventsBatchBefore(beforeMs, batch)
+    } ?: return DiagnosticEventPruneResult(deleted, true)
+    deleted += count
+    scope.progress(deleted, deleted)
+    if (count < batch) return DiagnosticEventPruneResult(deleted, false)
+  }
+}
+
+class RideSummariesContext {
+  internal val latestStates = mutableMapOf<String?, RebuildState>()
+  internal var previousTrack: RideTrackPoint? = null
+  internal var freeSpin = FreeSpinCarry()
+}
+
 sealed class RideSummariesChunkResult {
-  /** Rebuilt `[fromMs, toMs)`; `endMs` is where this run currently stops. */
   data class Rebuilt(val toMs: Long, val endMs: Long) : RideSummariesChunkResult()
-  /** Nothing left to rebuild: every old-generation minute is replaced. */
   data object Finished : RideSummariesChunkResult()
-  /** The rest belongs to a potentially active ride; check again at [retryAtMs]. */
   data class ActiveRide(val retryAtMs: Long) : RideSummariesChunkResult()
 }
 
 private fun floorMinute(ms: Long) = Math.floorDiv(ms, TELEMETRY_BUCKET_SIZE_MS) * TELEMETRY_BUCKET_SIZE_MS
 private fun floorChunk(ms: Long) = Math.floorDiv(ms, RIDE_SUMMARIES_CHUNK_MS) * RIDE_SUMMARIES_CHUNK_MS
 
-/** First owned chunk start, or null for a database with no frames and no Ride Track. */
 internal suspend fun VescapeDao.rideSummariesStartMs(): Long? =
   listOfNotNull(firstFrameAt(), firstRideTrackAt()).minOrNull()?.let(::floorChunk)
 
 /**
- * Start of the derived ride that may still be recording (ADR 0041), or null when the newest sample
- * is a full split gap old. Every Board and both streams count, and a Stop Recording is ignored, so
- * the cutoff can only be earlier than the real ride start, never later.
  * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `activeRideStartMs`
  */
 internal suspend fun VescapeDao.activeRideStartMs(nowMs: Long, gapMs: Long): Long? {
-  val last = listOfNotNull(lastFrameAt(), lastRideTrackAt()).maxOrNull() ?: return null
+  val last = lastSampleAtOrBefore(nowMs) ?: return null
   if (nowMs - last >= gapMs) return null
   var start = last
   while (true) {
@@ -91,9 +151,6 @@ internal suspend fun VescapeDao.activeRideStartMs(nowMs: Long, gapMs: Long): Lon
 }
 
 /**
- * Replace the complete minute buckets and exclusion portions in one owned chunk starting at
- * [fromMs], reading frames, Ride Track and boundary context in the same transaction. Live additive
- * upserts never meet a rebuilt bucket: the potentially active ride is never owned.
  * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `rebuildRideSummariesChunk`
  */
 internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
@@ -112,17 +169,18 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   }
   val toMs = minOf(floorChunk(fromMs) + RIDE_SUMMARIES_CHUNK_MS, end)
 
-  // Context that a deletion removed since the last chunk no longer exists to carry.
   for ((boardId, state) in context.latestStates.entries.toList()) {
     if (!frameExists(state.at, boardId)) context.latestStates.remove(boardId)
   }
+  context.freeSpin = FreeSpinCarry(context.freeSpin.boards.filterValues { state ->
+    state.previous?.let { frameExists(it.capturedAtMs, it.boardId) } ?: true
+  })
   context.previousTrack = context.previousTrack?.takeIf { rideTrackPointExists(it.id) }
 
   deleteBucketsRange(fromMs, toMs)
   trimExclusions(fromMs, toMs)
 
   val states = mutableListOf<RebuildState>()
-  // Carry each independent delta chain across chunks, including unattributed legacy samples.
   for (row in getFrames(fromMs, toMs - 1, null, Int.MAX_VALUE)) {
     val current = RebuildState.apply(context.latestStates[row.boardId], row) ?: continue
     context.latestStates[row.boardId] = current
@@ -130,21 +188,17 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   }
   states.sortBy { it.at }
   val track = getRideTrackForAggregation(fromMs, toMs - 1, null)
-  // Free spin reads the nearest fix, which may sit just outside the owned span.
-  val sanitizerTrack = getRideTrackForAggregation(
-    fromMs - FREE_SPIN_NEAREST_GPS_MAX_AGE_MS, toMs - 1 + FREE_SPIN_NEAREST_GPS_MAX_AGE_MS, null,
-  )
   val locations = track.toBucketLocationPoints(previous = context.previousTrack,
     movingThresholdCentiKmh = config.movingSpeedThresholdCentiKmh)
   context.previousTrack = track.lastOrNull { it.isPrecise() } ?: context.previousTrack
   val points = states.map { it.point() }
-  val sanitization = sanitizeTelemetrySamples(points, sanitizerTrack, config)
+  val sanitization = sanitizeTelemetrySamples(points, config, context.freeSpin)
+  context.freeSpin = sanitization.freeSpinCarry
   val sanitized = points.mapIndexed { i, point -> point.copy(
     excludedFromAvgSpeed = sanitization.samples[i].excludedFromAvgSpeed,
     excludedFromMaxSpeed = sanitization.samples[i].excludedFromMaxSpeed,
     excludedFromMaxDuty = sanitization.samples[i].excludedFromMaxDuty,
   ) }
-  // Plain inserts: merging into a neighbouring range would rewrite another chunk's output.
   for (exclusion in sanitization.exclusions) insertExclusionRange(exclusion)
   val buckets = buildTelemetryBuckets(sanitized, locations)
   upsertBuckets(buckets)
@@ -152,7 +206,6 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   return RideSummariesChunkResult.Rebuilt(toMs, end)
 }
 
-/** Remove the `[fromMs, toMs)` portion of every exclusion range, keeping what lies outside it. */
 private suspend fun VescapeDao.trimExclusions(fromMs: Long, toMs: Long) {
   for (range in getExclusions(fromMs, toMs - 1, null)) {
     deleteExclusionRange(range.id)

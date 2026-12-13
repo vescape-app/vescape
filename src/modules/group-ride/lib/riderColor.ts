@@ -1,25 +1,35 @@
 import { accentColors, theme, type ResolvedAccentColors } from '@/constants/theme'
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
 
-/** Fallback tints assigned by roster index when a Rider has not picked a color. */
-function riderFallbackColors(accents: ResolvedAccentColors) {
-  return [
-    accents.cyan.color,
-    accents.green.color,
-    accents.amber.color,
-    accents.fuchsia.color,
-    accents.sky.color,
-  ]
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/GroupRideRoster.kt `GROUP_RIDE_RIDER_COLORS`
+ * @parity /modules/vescape-core/ios/watch/GroupRideRoster.swift `GROUP_RIDE_RIDER_COLORS`
+ */
+const RIDER_HUES = ['cyan', 'green', 'amber', 'fuchsia', 'sky'] as const
+
+export type RiderHue = (typeof RIDER_HUES)[number]
+
+const FNV_OFFSET_BASIS = 0x811c9dc5
+const FNV_PRIME = 0x01000193
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/GroupRideRoster.kt `groupRideRiderPaletteIndex`
+ * @parity /modules/vescape-core/ios/watch/GroupRideRoster.swift `groupRideRiderPaletteIndex`
+ */
+export function riderPaletteIndex(id: string): number {
+  let hash = FNV_OFFSET_BASIS
+  for (const byte of new TextEncoder().encode(id)) {
+    hash = Math.imul(hash ^ byte, FNV_PRIME)
+  }
+  return (hash >>> 0) % RIDER_HUES.length
 }
 
-/** Marker/trail tint for a Rider: their chosen color, a palette fallback, or muted when stale. */
-export function rosterRiderColor(
-  rider: RosterRider,
-  index: number,
+export function riderHue(id: string): RiderHue {
+  return RIDER_HUES[riderPaletteIndex(id)]
+}
+
+export function riderMapColor(
+  rider: { id: string; stale: boolean },
   accents: ResolvedAccentColors = accentColors.dark,
 ): string {
-  const fallbackColors = riderFallbackColors(accents)
-  return rider.stale
-    ? theme.palette.slate.textMuted
-    : (rider.color ?? fallbackColors[index % fallbackColors.length])
+  return rider.stale ? theme.palette.slate.textMuted : accents[riderHue(rider.id)].color
 }

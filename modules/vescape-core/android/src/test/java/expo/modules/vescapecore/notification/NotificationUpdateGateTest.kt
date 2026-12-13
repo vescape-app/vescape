@@ -1,5 +1,5 @@
 package expo.modules.vescapecore.notification
-import expo.modules.vescapecore.connection.BoardPhase
+import app.vescape.core.connection.BoardPhase
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

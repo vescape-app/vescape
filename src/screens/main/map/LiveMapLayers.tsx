@@ -1,12 +1,22 @@
 import { FillLayer, LineLayer, MarkerView, ShapeSource } from '@rnmapbox/maps'
+import { useEffect } from 'react'
+import { router } from 'expo-router'
 import { processColor } from 'react-native'
 
+import { useInMapLayer } from '@/components/map/inMapLayer'
 import { theme } from '@/constants/theme'
-import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
-import { RiderPresencePin, RiderTrail } from '@/modules/group-ride/components/RiderMapLayers'
+import { useResolvedAccentColors, useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
+import {
+  RiderPresencePin,
+  LiveRiderSignalPins,
+  RiderTrail,
+} from '@/modules/group-ride/components/RiderMapLayers'
+import { riderProfileHref } from '@/navigation/links'
+import { DEFAULT_RAIL_COLOR_ID } from '@/modules/board/lib/railColor'
 import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
-import { GpsPuck } from '@/modules/map/components/GpsPuck'
+import { coinShadowAlpha, GpsPuck } from '@/modules/map/components/GpsPuck'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
+import { puckLayerChannel } from '@/modules/map/lib/nativePuck'
 import type { MainMapLayersProps } from '@/screens/main/map/mainMapLayerTypes'
 
 export function LiveMapLayers({
@@ -30,7 +40,7 @@ export function LiveMapLayers({
   const neutral = useResolvedNeutralColors()
   const accents = useResolvedAccentColors()
   const accuracyFillColor = theme.alpha(accents.violet.color, 0.12)
-  const gpsPointColor = riderColor ?? accents.purple.color
+  const gpsPointColor = riderColor ?? accents[DEFAULT_RAIL_COLOR_ID].color
   const trailColor = riderColor ?? accents.violet.color
   const trailGradientStart = riderColor
     ? theme.alpha(riderColor, 0)
@@ -39,6 +49,26 @@ export function LiveMapLayers({
   const trailGradientEnd = riderColor
     ? theme.alpha(riderColor, 0.85)
     : theme.alpha(accents.violet.color, 0.85)
+  const puckLng = accuracyFix?.longitude
+  const puckLat = accuracyFix?.latitude
+  const puckLight = useThemeStore((state) => state.resolvedTheme === 'light')
+  const { layer: puckLayer, view: puckView } = useInMapLayer()
+  useEffect(() => {
+    if (!puckLayer) return
+    if (puckLng == null || puckLat == null) {
+      puckLayerChannel.setPlacement(null)
+      return
+    }
+    const color = processColor(gpsPointColor)
+    puckLayerChannel.setPlacement({
+      lngLat: [puckLng, puckLat],
+      color: typeof color === 'number' ? color : 0,
+      shadowAlpha: coinShadowAlpha(puckLight),
+    })
+  }, [puckLayer, puckLng, puckLat, gpsPointColor, puckLight])
+  useEffect(() => {
+    if (puckLayer) return () => puckLayerChannel.setPlacement(null)
+  }, [puckLayer])
   return (
     <>
       {liveTrailShape && (
@@ -84,24 +114,28 @@ export function LiveMapLayers({
               />
             </ShapeSource>
           )}
-          <MarkerView coordinate={[accuracyFix.longitude, accuracyFix.latitude]} allowOverlap>
-            <GpsPuck color={gpsPointColor} bearing={puckBearing} mapPose={mapPose} />
-          </MarkerView>
+          {puckView && (
+            <MarkerView coordinate={[accuracyFix.longitude, accuracyFix.latitude]} allowOverlap>
+              <GpsPuck color={gpsPointColor} bearing={puckBearing} mapPose={mapPose} />
+            </MarkerView>
+          )}
         </>
       )}
-      {riders.map((rider, index) =>
+      {riders.map((rider) =>
         rider.trail && rider.trail.length >= 2 ? (
-          <RiderTrail
+          <RiderTrail key={rider.id} rider={rider} highContrastRoutes={highContrastRoutes} />
+        ) : null,
+      )}
+      {riders.map((rider) =>
+        rider.presence ? (
+          <RiderPresencePin
             key={rider.id}
             rider={rider}
-            index={index}
-            highContrastRoutes={highContrastRoutes}
+            onPress={rider.isSelf ? undefined : () => router.push(riderProfileHref(rider.id))}
           />
         ) : null,
       )}
-      {riders.map((rider, index) =>
-        rider.presence ? <RiderPresencePin key={rider.id} rider={rider} index={index} /> : null,
-      )}
+      <LiveRiderSignalPins />
     </>
   )
 }

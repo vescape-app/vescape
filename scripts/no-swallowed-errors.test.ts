@@ -7,6 +7,8 @@ const MARKER = /intentional-suppression:\s*\S.*/
 const JS_ROOTS = ['src', 'modules', 'scripts', 'plugins']
 const NATIVE_ROOTS = [
   'modules/vescape-core/ios',
+  'modules/vescape-core/core/swift',
+  'modules/vescape-core/core/kotlin/src/main',
   'modules/vescape-core/android/src/main',
   'watch/wearos/src/main',
 ]
@@ -101,7 +103,6 @@ function noopCatchViolations(path: string, text: string): string[] {
   return violations
 }
 
-/** Masks native comments and string literals while retaining offsets and real marker comments. */
 function lexNative(text: string): { code: string; markers: Set<number> } {
   const chars = [...text]
   const markers = new Set<number>()
@@ -178,10 +179,6 @@ function nativeViolations(path: string, text: string): string[] {
     .map((match) => `${path}:${lineAt(text, match.index!)}`)
 }
 
-// Reads and lexes every source file in the repo, so it scales with the codebase and with whatever
-// disk the runner got. Well under a second locally, but it has already tripped Bun's 5s default on
-// a cold CI runner — the budget is explicit so a slow machine fails the build only when it is
-// genuinely stuck.
 const SCAN_TIMEOUT_MS = 60_000
 
 test(

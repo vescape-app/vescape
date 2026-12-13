@@ -1,6 +1,7 @@
+import VescapeCore
 import GRDB
 import XCTest
-@testable import VescapeCore
+@testable import VescapeNative
 
 final class ManualBoardStopTests: XCTestCase {
   private var defaults: UserDefaults!
@@ -70,9 +71,6 @@ final class ManualBoardStopTests: XCTestCase {
     )
   }
 
-  /// The clear a Board Session start performs (`BoardSessionController.beginSession`, mirroring
-  /// Android's `connectSelectedBoard`): after a manual stop followed by a real reconnect, the next
-  /// launch auto-connects again instead of staying gated forever.
   func testSessionStartClearLetsTheNextLaunchAutoConnect() {
     var activeBoardId: String? = "board-1"
     let command = ManualBoardStop(
@@ -135,15 +133,15 @@ final class ManualBoardStopTests: XCTestCase {
     for phase: BoardPhase in [.connecting, .discovering, .subscribing, .waitingForTelemetry, .rescanning, .reconnecting] {
       let scheduler = TestScheduler()
       let controller = BoardSessionController(appData: appData, scheduler: scheduler, makeGatt: {
-        VescGattClient(listener: $0, scheduler: $1)
+        VescGattClient(listener: $0, scanListener: $0, scheduler: $1)
       })
       controller.connect(config: config, onSuccess: {}, onError: { _, _ in })
       switch phase {
-      case .discovering: controller.onGattConnected()
-      case .subscribing: controller.onGattSubscribing()
-      case .waitingForTelemetry: controller.onGattReady()
+      case .discovering: controller.onTransportConnected()
+      case .subscribing: controller.onTransportSubscribing()
+      case .waitingForTelemetry: controller.onTransportReady()
       case .rescanning, .reconnecting:
-        controller.onGattDisconnected(intentional: false, message: "Board unavailable")
+        controller.onTransportDisconnected(intentional: false, status: nil, message: "Board unavailable")
         if phase == .reconnecting { scheduler.advance(Int64(ReconnectPolicy.rescanWindowMs)) }
       default: break
       }
@@ -155,9 +153,9 @@ final class ManualBoardStopTests: XCTestCase {
       XCTAssertNil(controller.connectedBoardId)
       XCTAssertNil(SessionResumeStore.shared.pending)
       XCTAssertTrue(ManualBoardStop.isAutoStartSuppressed(boardId: boardId))
-      controller.onGattConnected()
-      controller.onGattReady()
-      controller.onGattDisconnected(intentional: false, message: "Late callback")
+      controller.onTransportConnected()
+      controller.onTransportReady()
+      controller.onTransportDisconnected(intentional: false, status: nil, message: "Late callback")
       scheduler.advance(60_000)
       XCTAssertEqual(controller.phase, .idle, "Stopped \(phase) session restarted")
     }
@@ -167,9 +165,7 @@ final class ManualBoardStopTests: XCTestCase {
   func testWidgetStopCancelsPendingRestoration() async {
     let scheduler = TestScheduler()
     let controller = BoardSessionController(scheduler: scheduler, makeGatt: {
-      // The unit-test runner has no bluetooth-central background entitlement. Use the real
-      // client without OS restoration registration; drive the launch/restore callbacks ourselves.
-      VescGattClient(listener: $0, scheduler: $1)
+      VescGattClient(listener: $0, scanListener: $0, scheduler: $1)
     })
     let boardId = "widget-stop-restoring"
     SessionResumeStore.shared.save(
@@ -195,9 +191,9 @@ final class ManualBoardStopTests: XCTestCase {
   @MainActor
   func testStopCancelsConnectWaitingForBluetooth() {
     let listener = StopTestGattListener()
-    let client = VescGattClient(listener: listener)
+    let client = VescGattClient(listener: listener, scanListener: listener)
     let target = UUID()
-    client.connect(peripheralId: target.uuidString)
+    client.connect(deviceId: target.uuidString)
     XCTAssertEqual(client.pendingConnectId, target)
     let command = ManualBoardStop(
       defaults: defaults,
@@ -211,21 +207,21 @@ final class ManualBoardStopTests: XCTestCase {
     XCTAssertTrue(command.perform())
     XCTAssertNil(client.pendingConnectId, "Stop must cancel the connect deferred until Bluetooth powers on")
     let nextTarget = UUID()
-    client.connect(peripheralId: nextTarget.uuidString)
+    client.connect(deviceId: nextTarget.uuidString)
     XCTAssertEqual(client.pendingConnectId, nextTarget)
     client.disconnect()
     XCTAssertNil(client.pendingConnectId)
   }
 }
 
-private final class StopTestGattListener: VescGattListener {
+private final class StopTestGattListener: SessionTransportListener, BleScanListener {
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String]) {}
   func onScanFailure(_ message: String) {}
-  func onGattConnected() {}
-  func onGattSubscribing() {}
-  func onGattReady() {}
-  func onGattDisconnected(intentional: Bool, message: String) {}
-  func onGattFailure(code: String, message: String) {}
-  func onGattFrameChunk(_ chunk: [UInt8]) {}
+  func onTransportConnected() {}
+  func onTransportSubscribing() {}
+  func onTransportReady() {}
+  func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) {}
+  func onTransportFailure(code: String, message: String) {}
+  func onTransportBytes(_ chunk: [UInt8]) {}
   func onGattRestored(peripheralIds: [String]) {}
 }

@@ -25,61 +25,14 @@ allow an observation to drop those known facts. VESC firmware, BMS, and Board Li
 still apply. The comparison also accepts the corresponding derived base-version precision change;
 it does not rewrite persisted versions or change Tune Compatibility keys.
 
-## Shape
+## Snapshot vs event contract
 
-Native emits `onLiveState` and exposes `getLiveState()`. Both platforms use the same history
-contract: `getLiveState()` includes the retained `recentTelemetry` and `recentLocations` windows;
-`onLiveState` status events carry empty history arrays, including storage-failure events. The arrays
-in an event mean history was omitted, not cleared. JS merges the latest GPS fixes from events and
-replaces its history only from an explicit snapshot. Replay teardown still clears replay fixes.
-
-The shared shape is:
-
-```ts
-type LiveState = {
-  board: {
-    phase:
-      | 'idle'
-      | 'connecting'
-      | 'discovering'
-      | 'subscribing'
-      | 'waiting_for_telemetry'
-      | 'connected'
-      | 'stale'
-      | 'reconnecting'
-      | 'disconnecting'
-      | 'error'
-    selectedBoardId: string | null
-    connectedBoardId: string | null
-    bleId: string | null
-    name: string | null
-    connectionSeq: number
-    lastTelemetryAt: number | null
-    recentTelemetry: TelemetryEvent[]
-    error: string | null
-    autoConnect: boolean
-  }
-
-  gps: {
-    phase: 'idle' | 'starting' | 'active' | 'error'
-    latestFix: LocationEvent | null
-    recentLocations: LocationEvent[]
-    error: string | null
-  }
-
-  scan: {
-    phase: 'idle' | 'scanning' | 'error'
-    devices: DeviceFoundEvent[]
-    error: string | null
-  }
-
-  recording: {
-    enabled: boolean
-    activeBoardId: string | null
-    startedAt: number | null
-  }
-}
-```
+Native emits `onLiveState` and exposes `getLiveState()` (canonical `LiveStateEvent` type lives in
+`modules/vescape-core/src/index.ts`). Both platforms use the same history contract: `getLiveState()`
+includes the retained `recentTelemetry` and `recentLocations` windows; `onLiveState` status events
+carry empty history arrays, including storage-failure events. The empty arrays in an event mean
+history was omitted, not cleared. JS merges the latest GPS fixes from events and replaces its
+history only from an explicit snapshot. Replay teardown still clears replay fixes.
 
 ## Runtime split
 
@@ -102,15 +55,15 @@ resolved from demand — see below.
 `GpsDemand.resolve` is the one place that decides the **GPS Power Mode**, on both platforms, from
 five facts:
 
-| input                    | source                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| app visible              | activity/app lifecycle, pushed into the controller                                                            |
-| riding                   | a Board Session exists, Idle Pause is not holding it, and the link is up or inside the **Ride Dropout Grace** |
-| Group Ride participating | the rider's position is being broadcast                                                                       |
-| watch navigating         | a Watch Mirror is taking frames while Navigation has a drawable route (`WatchMirrorCoordinator.navigating`)   |
-| replay owns position     | a replay is feeding recorded fixes through the live path                                                      |
+| input                | source                                                                                                        |
+| -------------------- | ------------------------------------------------------------------------------------------------------------- |
+| app visible          | activity/app lifecycle, pushed into the controller                                                            |
+| riding               | a Board Session exists, Idle Pause is not holding it, and the link is up or inside the **Ride Dropout Grace** |
+| manual Public Ride   | the rider explicitly started sharing location without a Board Session                                         |
+| watch navigating     | a Watch Mirror is taking frames while Navigation has a drawable route (`WatchMirrorCoordinator.navigating`)   |
+| replay owns position | a replay is feeding recorded fixes through the live path                                                      |
 
-Resolution, in order: a replay forces `off`; riding, Group Ride participation or watch navigating
+Resolution, in order: a replay forces `off`; riding, a manual Public Ride or watch navigating
 gives `ride`; a visible app gives `map`; otherwise `off`.
 
 The modes differ only in what they cost:
@@ -142,8 +95,8 @@ Consequences worth naming:
   on an edge.
 - Backgrounding the app with no ride, no Group Ride and no wrist Navigation stops GPS entirely. On
   Android that also drops the `LOCATION` foreground-service type, which lets an otherwise idle host stop existing.
-- Idle Pause stands GPS down while the app is backgrounded. Recording is already halted there
-  (ADR 0021), so nothing is lost but the time-to-first-fix on resume.
+- Idle Pause stands GPS down while the app is backgrounded. Recording is already halted there,
+  so nothing is lost but the time-to-first-fix on resume.
 - The `gps_fix_stale` watchdog runs only in `ride` mode. In `map` mode a stationary rider produces no
   fixes by design, so watching for silence would log noise rather than a fault.
 
@@ -174,19 +127,35 @@ changes restore both mirrors from one `getLiveState()` snapshot.
   position marker without entering the precise trail.
 - Full snapshots replace each domain's retained history, including an empty native window.
   Status events merge latest GPS fixes and never interpret omitted history as a clear command.
-- Entering, leaving, or switching debug replay resets both mirrors before applying native state,
-  so replay coordinates cannot join the real trail.
+- Starting or ending a debug replay sends a full snapshot with the trail cleared, so replay
+  coordinates cannot join the real trail.
 - Board connect/disconnect and GPS permission refresh do not own the location subscription.
-  Background collection and GPS power decisions stay native on both platforms.
+  Background collection and GPS power decisions stay native on both platforms. JS calls
+  `refreshLocationDemand()` once a location permission prompt is answered — a nudge, not a start
+  command, because permission grant is the one demand input native cannot observe for itself.
 
-Commands call native only:
+Board Warning and VESC Fault pushes replace the Board's whole slice. If a push arrives during a
+pull, discard the older pull result. Native re-emits Maintenance Job state and Ride Notices when the
+frontend becomes active. See [ADR 0062](./adr/0062-native-js-mirrors-are-gated-pushes-healed-by-foreground-pulls.md)
+for the background delivery rule.
 
-- `connect(boardId)` → `selectBoard(boardId)`
-- `disconnect()` → `stopBoard()`
-- `refreshGpsDemand()` → `refreshLocationDemand()` — a nudge, not a command to start. JS calls it
-  once the location permission is answered, because a grant is the one demand input native cannot
-  observe for itself.
-- `startTelemetryRecording()` → `setTelemetryRecordingEnabled(true)`
+## Navigation
+
+Navigation follows the Direction Point, including while routing fails. Changing the Direction Point
+clears the old path immediately. Recomputing to the same point keeps a usable path if the request fails.
+Native claims intent tokens before dispatching work so the last tap wins across asynchronous requests.
+Path and Navigation Profile writes share a queue and re-read current state before persisting.
+The saved `polyline6` route stays outside the JS settings snapshot to keep unrelated settings reads small.
+
+Route Progress projects onto the nearest segment even far from the route so the rider can reattach
+after a detour. This can snap between nearby legs on a figure eight or out-and-back. Automatic
+reroute uses deviation from the route and backs off after failures.
+
+## Android Board notification
+
+The foreground notification survives a disconnected Board Session as an idle Connect action until
+Exit or auto close. While a session still exists, including during reconnect, the rider can cancel
+it with Disconnect. Live telemetry appears only while Connected.
 
 ## Auto-connect
 
@@ -214,6 +183,9 @@ on its own, with or without a JS runtime.
 
 Native owns the connection throughout. On Android the foreground service keeps BLE work
 alive while JS is backgrounded or frozen.
+Companion auto-start starts that service from the background, and Android withholds while-in-use
+location from a background-started foreground service, so hands-off rides record GPS only with
+"Allow all the time" location access.
 
 ### Accessories
 
@@ -268,11 +240,11 @@ writes during startup.
 ## Recording
 
 Recording means real Ride Recording capture. A connected Board arms it; what becomes a ride in
-history is decided afterwards from the recorded data alone (ADR 0041).
+history is decided afterwards from the recorded data alone.
 
 - A connected Board must have armed it. Standalone GPS never starts one — GPS without a Board is
   map/status only, and creates no ride history.
-- It saves Board telemetry **and** a Ride Track of GPS fixes, on two separate clocks (ADR 0038).
+- It saves Board telemetry **and** a Ride Track of GPS fixes, on two separate clocks.
 - **It outlives the Board Link.** An unexpected drop does not disarm capture, and telemetry resumes
   when the Board returns. GPS fixes keep landing for the **Ride Dropout Grace**; past it the phone
   stops producing fixes, so the Ride Track ends there even though capture and the reconnect loop
@@ -296,17 +268,30 @@ rider stopped. Auto-recording is therefore a _connect_ rule: enabling the settin
 not start a recording, and a later reconnect's board-ready does not either. The next Board Session
 picks it up.
 
+A Board Link session (the finalize step of Add Board) never records, whatever the auto-recording
+setting or a pending record request says. It runs under the Add Board wizard's draft Board id before
+any Board row exists, and a telemetry or Ride Track write for an unknown Board id mints a tombstoned
+Board row ([ADR 0028](adr/0028-telemetry-is-keyed-on-board-id.md)). That tombstone would then make
+the save from the wizard keep the board deleted. Both platforms mark the session with
+`linkAttemptId` on the session config (`SessionConfig` / `BoardConnectConfig`), and
+`RecordingCoordinator` refuses to record while it is set. The `link` scenario of
+`test:core-integration` guards this with auto-recording on and GPS fixes flowing.
+
 ### Idle Pause and disconnection
 
-While **connected**, the Board controls Idle Pause (ADR 0021): the first disengaged Refloat sample
+While **connected**, the Board controls Idle Pause: the first disengaged Refloat sample
 pauses both telemetry and Ride Track writes. RUNNING, TILTBACK, and WHEELSLIP are engaged states;
 the next sample in any of those states resumes both streams, even at zero speed. Polling remains
 at about 1 Hz while paused, accepting about a second of resume latency to save battery.
+While the IMU detail screen is visible, polling uses the configured telemetry rate so the attitude
+dial follows board movement. Closing the screen or backgrounding the app restores paused polling.
 Phone movement cannot override the Board, and paused samples are never backfilled.
 
 On **unexpected disconnection the pause gate is released**, because it halts GPS too and off the link
-there is no Board engagement signal to ever reopen it. Recording continues on GPS alone until the rider
-stops it. On reconnection the detector takes over again from the next board-ready.
+there is no Board engagement signal to ever reopen it. Recording continues on GPS alone for the
+**Ride Dropout Grace** (`RIDE_DROPOUT_GRACE_MS = 120_000` ms) while capture and reconnect stay open;
+past that grace, `ride` GPS demand drops until the Board returns or the rider stops recording. On
+reconnection the detector takes over again from the next board-ready.
 
 ### Changing Boards
 
@@ -336,7 +321,7 @@ service truth, not from cached JS status.
 
 A CoreBluetooth state-restoration relaunch (ADR 0034) rebuilds the Board Session that was live when
 the process died, and re-arms capture when the resume marker says recording was on. Whether that
-makes one ride or two is decided by the recorded data (ADR 0041): riding again inside the split
+makes one ride or two is decided by the recorded data: riding again inside the split
 window stays one ride. The dead interval stays a real gap in both streams: nothing is fabricated for
 time the process could not run.
 

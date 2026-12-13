@@ -1,19 +1,15 @@
 package expo.modules.vescapecore.replay
 
-import expo.modules.vescapecore.protocol.BmsTelemetry
-import expo.modules.vescapecore.protocol.VescPacketReassembler
-import expo.modules.vescapecore.protocol.parseBmsValues
+import app.vescape.core.protocol.BmsTelemetry
+import app.vescape.core.protocol.VescPacketReassembler
+import app.vescape.core.protocol.parseBmsValues
 
 import org.json.JSONObject
 import java.util.Base64
 
-/** One recorded incoming BLE chunk: milliseconds since recording start plus the raw bytes. */
 internal data class ReplayChunk(val t: Long, val bytes: ByteArray)
 
 /**
- * One recorded GPS fix, replayed in place of the phone's own. A replay reproduces the ride that was
- * recorded, and position is the centre of that ride — so the recording owns it outright.
- *
  * @parity /modules/vescape-core/ios/replay/ReplayChunkDecoder.swift `ReplayLocation`
  */
 internal data class ReplayLocation(
@@ -27,24 +23,20 @@ internal data class ReplayLocation(
 )
 
 /**
- * Pure decode core for Debug Recording replay (ADR 0024): turns a `.jsonl` Debug Recording into the
- * byte stream and decoded frames the session stack originally saw. Shared by the unit replay
- * harness (test source) and the dev-mode ReplayTransport. `ble-chunk` lines with
- * `direction == "rx"` carry the board stream and `location` lines carry the ride's GPS track;
- * every other kind (meta, session-state, tx traffic) and any malformed line — real recordings can
- * end mid-write — is skipped, never fatal.
- *
  * @parity /modules/vescape-core/ios/replay/ReplayChunkDecoder.swift
  */
 internal object ReplayChunkDecoder {
-    /** Recorded `rx` chunks in file order with their recorded time offsets. */
-    fun rxChunks(jsonl: String): List<ReplayChunk> =
+    fun rxChunks(jsonl: String): List<ReplayChunk> = chunks(jsonl, "rx")
+
+    fun txChunks(jsonl: String): List<ReplayChunk> = chunks(jsonl, "tx")
+
+    private fun chunks(jsonl: String, direction: String): List<ReplayChunk> =
         jsonl.lineSequence().mapNotNull { line ->
             if (line.isBlank()) return@mapNotNull null
             try {
                 val json = JSONObject(line)
                 if (json.optString("kind") != "ble-chunk") return@mapNotNull null
-                if (json.optString("direction") != "rx") return@mapNotNull null
+                if (json.optString("direction") != direction) return@mapNotNull null
                 ReplayChunk(
                     t = json.getLong("t"),
                     bytes = Base64.getDecoder().decode(json.getString("base64")),
@@ -54,7 +46,6 @@ internal object ReplayChunkDecoder {
             }
         }.toList()
 
-    /** Recorded GPS fixes in file order with their recorded time offsets. */
     fun locations(jsonl: String): List<ReplayLocation> =
         jsonl.lineSequence().mapNotNull { line ->
             if (line.isBlank()) return@mapNotNull null
@@ -78,10 +69,6 @@ internal object ReplayChunkDecoder {
     private fun JSONObject.optDoubleOrNull(key: String): Double? =
         if (isNull(key)) null else optDouble(key).takeIf { !it.isNaN() }
 
-    /**
-     * Decoded smart-BMS frames with the recorded chunk time as `capturedAt`, produced by running the
-     * recorded `rx` bytes through the real packet reassembler and BMS parser.
-     */
     fun bmsFrames(jsonl: String): List<BmsTelemetry> {
         val reassembler = VescPacketReassembler()
         return rxChunks(jsonl).flatMap { chunk ->

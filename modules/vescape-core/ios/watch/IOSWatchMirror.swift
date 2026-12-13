@@ -1,9 +1,9 @@
+import VescapeCore
 import Foundation
 
+#if os(iOS)
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/AndroidWatchMirror.kt
 /// @platform-diff WCSession lives for the process; stop releases callbacks without deactivating the system session.
-/// WCSession delivery adapter. System reachability already gates sleeping/unreachable wrist apps;
-/// unlike Wear's Data Layer, the wake lease is needed for cadence and Group Ride only (ADR-0033).
 private final class IOSWatchMirrorTransport: WatchMirrorTransport {
   private let pusher: WatchTelemetryPusher
   private var pushedWeather: WatchWeather?
@@ -34,7 +34,39 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
   func pushRoute(_ payload: [String: Any]) { pusher.pushColdState(channel: watchRouteChannel, payload: payload) }
   func pushLastBattery(_ battery: WatchLastBattery?) { pusher.pushLastBattery(battery) }
   func pushBoard(_ board: WatchBoardLights) { pusher.pushColdState(channel: watchBoardChannel, payload: board.payload) }
+  private var lastRideNoticesSentAtMs: Int64 = 0
+  func pushRideNotices(_ notices: [RideNotice]) {
+    lastRideNoticesSentAtMs = max(Int64(Date().timeIntervalSince1970 * 1000), lastRideNoticesSentAtMs + 1)
+    pusher.pushRideNotices(notices, sentAtMs: lastRideNoticesSentAtMs)
+  }
 }
+#else
+private final class IOSWatchMirrorTransport: WatchMirrorTransport {
+  let mapTiles: WatchMapTileTransport = UnpairedWatchMapTiles()
+  init(record: @escaping (String, [String: Any?]) -> Void) {}
+  var reachable: Bool { false }
+  var requiresWakeReport: Bool { false }
+  func start(command: @escaping (WatchCommand) -> Void) {}
+  func stop() {}
+  func pushFrame(_ frame: Data) {}
+  func pushGroup(_ frame: Data) {}
+  func pushRouteStatus(_ status: WatchRouteStatus) {}
+  func pushSettings(_ settings: WatchSettings) {}
+  func pushWeather(_ weather: WatchWeather) {}
+  func pushRoute(_ payload: [String: Any]) {}
+  func pushLastBattery(_ battery: WatchLastBattery?) {}
+  func pushBoard(_ board: WatchBoardLights) {}
+  func pushRideNotices(_ notices: [RideNotice]) {}
+}
+
+private final class UnpairedWatchMapTiles: WatchMapTileTransport {
+  var onWatchReset: (() -> Void)?
+  var onLost: ((WatchMapTile) -> Void)?
+  func delivered() -> Set<WatchMapTile>? { nil }
+  func hold(wanted: [WatchMapTile], dropped: Set<WatchMapTile>) {}
+  func send(_ tile: WatchMapTile, jpeg: URL) async -> Bool { false }
+}
+#endif
 
 private final class IOSWatchMirrorSources: WatchMirrorSources {
   func routeStatus() -> WatchRouteStatus {
@@ -94,8 +126,6 @@ func iosWatchMirror(
 }
 
 extension WatchMirrorCoordinator {
-  /// Settings are process scoped, even when the board telemetry settings have no session to reload.
-  /// The returned strength belongs to the existing Board Move relay, not the mirror.
   func reloadSettings(from appData: AppDataRepository) -> Int? {
     let settings: [String: Any?]
     do { settings = try appData.getSettings() }
@@ -107,7 +137,6 @@ extension WatchMirrorCoordinator {
       ?? AppDataRepository.defaultWearPushRateHz
     let strength = AppDataRepository.boardMoveStrengthPercent(settings["boardMoveStrengthPercent"] ?? nil)
     applySettings(WatchSettings(
-      riderColor: (settings["riderColor"] ?? nil) as? String,
       boardMoveStrengthPercent: strength,
       navArrowEnabled: (settings["wearNavArrowEnabled"] ?? nil) as? Bool ?? false,
       telemetryTrailEnabled: (settings["wearTelemetryTrailEnabled"] ?? nil) as? Bool ?? true,
@@ -116,6 +145,8 @@ extension WatchMirrorCoordinator {
       streetMapEnabled: (settings["wearStreetMapEnabled"] ?? nil) as? Bool ?? true,
       mapGaugesPercent: WatchMapGauges.percent(settings["wearMapGaugesPercent"] ?? nil) ?? WatchMapGauges.defaultPercent,
       distanceUnit: (settings["distanceUnit"] ?? nil) as? String == "mi" ? "mi" : "km",
+      temperatureUnit: (settings["temperatureUnit"] ?? nil) as? String == "fahrenheit" ? "fahrenheit" : "celsius",
+      timeFormat: (settings["timeFormat"] ?? nil) as? String == "12h" ? "12h" : "24h",
       tiltRatePercent: AppDataRepository.wearTiltRatePercent(settings["wearTiltRatePercent"] ?? nil) ?? watchDefaultTiltRatePercent
     ), intervalMs: Int64(1000 / hz))
     return strength

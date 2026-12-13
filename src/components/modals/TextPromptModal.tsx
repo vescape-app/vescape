@@ -11,7 +11,6 @@ interface TextPromptModalContentProps {
   placeholder?: string
   initialValue: string
   confirmLabel: string
-  /** Allow confirming with an empty value, for fields that can be cleared (e.g. optional names). */
   allowEmpty?: boolean
   onConfirm: (value: string) => void
   onDismiss: () => void
@@ -35,7 +34,13 @@ function TextPromptModalContent({
   return (
     <Pressable style={styles.modalBackdrop} onPress={loading ? undefined : onDismiss}>
       <Pressable style={styles.promptModal} onPress={(e) => e.stopPropagation()}>
-        <Text style={styles.promptTitle}>{title}</Text>
+        <Text
+          style={styles.promptTitle}
+          textBreakStrategy="balanced"
+          lineBreakStrategyIOS="standard"
+        >
+          {title}
+        </Text>
         <Input
           style={styles.promptInput}
           value={text}

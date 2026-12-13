@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router'
 import { useMemo } from 'react'
 
 import { computeAutoRangeFromValues } from '@/components/charts/chartMath'
@@ -19,9 +20,10 @@ const rollCfg = telemetry.roll
 const balanceCfg = telemetry.balancePitch
 
 export default function ImuScreen() {
-  const pitch = useLiveMetric(liveSelectors.pitch)
-  const roll = useLiveMetric(liveSelectors.roll)
-  const balancePitch = useLiveMetric(liveSelectors.balancePitch)
+  const focused = useIsFocused()
+  const pitch = useLiveMetric(liveSelectors.pitch, focused)
+  const roll = useLiveMetric(liveSelectors.roll, focused)
+  const balancePitch = useLiveMetric(liveSelectors.balancePitch, focused)
   const windowMs = useLiveWindowMs()
   const hot = liveTelemetryRuntime.values
   const connected = useBleStore((s) => s.status === 'connected')
@@ -29,8 +31,6 @@ export default function ImuScreen() {
     (s) => s.boards.find((board) => board.id === s.activeBoardId)?.personalization,
   )
 
-  // Pitch, roll and balance in one stack: they are read against each other, and one gesture over
-  // the column puts the same moment under the finger on all three.
   const charts = useMemo(() => {
     const series = [
       { key: 'pitch', metric: pitchCfg, data: toChartSeries(pitch, windowMs) },

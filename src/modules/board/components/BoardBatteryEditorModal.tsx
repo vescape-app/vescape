@@ -1,140 +1,87 @@
 import { useState, type RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
-import type { BatteryConfig } from 'vescape-core'
+import type { BoardBatteryDraft } from '@/modules/board/hooks/useEditBoardForm'
+import { Text } from '@/components/base/Text'
 import { BatteryChargingIcon } from 'phosphor-react-native'
 
 import { BoardBatteryForm } from '@/modules/board/components/BoardBatteryForm'
 import { Button } from '@/components/base/Button'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { buildBatteryConfig } from '@/modules/board/lib/boardSetup'
 import { theme } from '@/constants/theme'
 
-type BatteryMode = BatteryConfig['mode']
-
 interface BoardBatteryEditorModalProps {
-  visible: boolean
   triggerRef: RefObject<View | null>
-  batteryMode: BatteryMode
-  cellPresetId: string
-  seriesCount: number
-  parallelCount: number
-  manualMinVoltage: string
-  manualMaxVoltage: string
-  saving?: boolean
-  onSave: (value: {
-    batteryMode: BatteryMode
-    cellPresetId: string
-    seriesCount: number
-    parallelCount: number
-    manualMinVoltage: string
-    manualMaxVoltage: string
-  }) => Promise<void> | void
-  onCancel: () => void
+  initial: BoardBatteryDraft
+  unconfigured: boolean
+  saving: boolean
+  onSave: (draft: BoardBatteryDraft) => Promise<boolean>
+  onClose: () => void
 }
 
 export function BoardBatteryEditorModal({
-  visible,
   triggerRef,
-  batteryMode,
-  cellPresetId,
-  seriesCount,
-  parallelCount,
-  manualMinVoltage,
-  manualMaxVoltage,
-  saving = false,
+  initial,
+  unconfigured,
+  saving,
   onSave,
-  onCancel,
+  onClose,
 }: BoardBatteryEditorModalProps) {
-  const handleCancel = () => {
-    if (!saving) onCancel()
+  const [draft, setDraft] = useState(initial)
+  const [error, setError] = useState('')
+  const changed = (Object.keys(initial) as (keyof BoardBatteryDraft)[]).some(
+    (key) => draft[key] !== initial[key],
+  )
+  function change<K extends keyof BoardBatteryDraft>(key: K, value: BoardBatteryDraft[K]) {
+    setError('')
+    setDraft((current) => ({ ...current, [key]: value }))
   }
-
+  const persist = async () => {
+    try {
+      if (await onSave(draft)) return true
+      setError('Enter a valid voltage range with the maximum above the minimum.')
+    } catch {
+      setError('Could not save the battery configuration. Close again to retry.')
+    }
+    return false
+  }
   return (
     <EdgeDrawer
-      visible={visible}
+      visible
       triggerRef={triggerRef}
-      onClose={handleCancel}
+      onClose={onClose}
+      beforeClose={async () => !saving && (!changed || (await persist()))}
       title="Battery"
       icon={BatteryChargingIcon}
       iconColor={theme.settingsIcon.battery}
     >
-      {visible ? (
-        <BoardBatteryEditorModalContent
-          batteryMode={batteryMode}
-          cellPresetId={cellPresetId}
-          seriesCount={seriesCount}
-          parallelCount={parallelCount}
-          manualMinVoltage={manualMinVoltage}
-          manualMaxVoltage={manualMaxVoltage}
-          saving={saving}
-          onSave={onSave}
+      <View style={styles.content} pointerEvents={saving ? 'none' : 'auto'}>
+        <BoardBatteryForm
+          {...draft}
+          onChangeBatteryMode={(value) => change('batteryMode', value)}
+          onChangeCellPresetId={(value) => change('cellPresetId', value)}
+          onChangeSeriesCount={(value) => change('seriesCount', value)}
+          onChangeParallelCount={(value) => change('parallelCount', value)}
+          onChangeManualMinVoltage={(value) => change('manualMinVoltage', value)}
+          onChangeManualMaxVoltage={(value) => change('manualMaxVoltage', value)}
+          testIDPrefix="edit-board-battery"
         />
-      ) : null}
+        {unconfigured && !changed && (
+          <Button
+            label="Use this battery configuration"
+            loading={saving}
+            onPress={async () => {
+              if (await persist()) onClose()
+            }}
+          />
+        )}
+        {error ? (
+          <>
+            <Text>{error}</Text>
+            <Button label="Discard changes" variant="secondary" onPress={onClose} />
+          </>
+        ) : null}
+      </View>
     </EdgeDrawer>
-  )
-}
-
-function BoardBatteryEditorModalContent({
-  batteryMode,
-  cellPresetId,
-  seriesCount,
-  parallelCount,
-  manualMinVoltage,
-  manualMaxVoltage,
-  saving = false,
-  onSave,
-}: Omit<BoardBatteryEditorModalProps, 'visible' | 'triggerRef' | 'onCancel'>) {
-  const [draftBatteryMode, setDraftBatteryMode] = useState(batteryMode)
-  const [draftCellPresetId, setDraftCellPresetId] = useState(cellPresetId)
-  const [draftSeriesCount, setDraftSeriesCount] = useState(seriesCount)
-  const [draftParallelCount, setDraftParallelCount] = useState(parallelCount)
-  const [draftManualMinVoltage, setDraftManualMinVoltage] = useState(manualMinVoltage)
-  const [draftManualMaxVoltage, setDraftManualMaxVoltage] = useState(manualMaxVoltage)
-
-  const canSave =
-    buildBatteryConfig(
-      draftBatteryMode,
-      draftCellPresetId,
-      draftSeriesCount,
-      draftParallelCount,
-      draftManualMinVoltage,
-      draftManualMaxVoltage,
-    ) !== null
-
-  return (
-    <View style={styles.content}>
-      <BoardBatteryForm
-        batteryMode={draftBatteryMode}
-        cellPresetId={draftCellPresetId}
-        seriesCount={draftSeriesCount}
-        parallelCount={draftParallelCount}
-        manualMinVoltage={draftManualMinVoltage}
-        manualMaxVoltage={draftManualMaxVoltage}
-        onChangeBatteryMode={setDraftBatteryMode}
-        onChangeCellPresetId={setDraftCellPresetId}
-        onChangeSeriesCount={setDraftSeriesCount}
-        onChangeParallelCount={setDraftParallelCount}
-        onChangeManualMinVoltage={setDraftManualMinVoltage}
-        onChangeManualMaxVoltage={setDraftManualMaxVoltage}
-        testIDPrefix="edit-board-battery"
-      />
-      <Button
-        label="Save"
-        loading={saving}
-        disabled={!canSave}
-        onPress={() =>
-          onSave({
-            batteryMode: draftBatteryMode,
-            cellPresetId: draftCellPresetId,
-            seriesCount: draftSeriesCount,
-            parallelCount: draftParallelCount,
-            manualMinVoltage: draftManualMinVoltage,
-            manualMaxVoltage: draftManualMaxVoltage,
-          })
-        }
-        testID="edit-board-battery-save"
-      />
-    </View>
   )
 }
 

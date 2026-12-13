@@ -1,3 +1,5 @@
+import { formatClock, formatDateTime } from '@/helpers/time'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
@@ -41,11 +43,13 @@ const GOOD_EVENTS = new Set([
 ])
 
 const INFO_EVENTS = new Set([
+  'ble_connect_started',
   'board_probe_can_responders_updated',
   'board_probe_progress',
   'board_probe_started',
   'board_probe_transport_finished',
   'board_probe_transport_probe_started',
+  'gatt_subscribing',
   'gps_session_summary',
 ])
 
@@ -73,8 +77,8 @@ const BAD_EVENTS = new Set([
   'reconnect_scan_timeout',
   'connect_phase_timeout',
   'telemetry_parse_failed',
+  'telemetry_polling_unavailable',
   'telemetry_stale',
-  'telemetry_unavailable',
   'watch_frame_send_failed',
   'watch_frame_no_nodes',
   'watch_nodes_lookup_failed',
@@ -104,7 +108,8 @@ interface EventItemProps {
 }
 
 function EventItem({ event, expanded, onToggle }: EventItemProps) {
-  const time = new Date(event.occurredAtMs).toLocaleTimeString()
+  const { timeFormat, dateFormat } = useUserPreferences()
+  const time = formatClock(event.occurredAtMs, true, timeFormat)
   const meta = [event.operation, event.phase].filter(Boolean).join(' · ')
   const dotColor = getEventColor(event.eventName)
 
@@ -127,7 +132,7 @@ function EventItem({ event, expanded, onToggle }: EventItemProps) {
         <View style={styles.eventExpanded}>
           <Text style={styles.fieldLabel}>timestamp</Text>
           <Text style={styles.fieldValue} selectable>
-            {new Date(event.occurredAtMs).toLocaleString()}
+            {formatDateTime(event.occurredAtMs, timeFormat, dateFormat)}
           </Text>
           {event.boardId ? (
             <>

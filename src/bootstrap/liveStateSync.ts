@@ -3,7 +3,6 @@ import {
   addLiveStateListener,
   addLocationListener,
   getLiveState,
-  isReplayBoardId,
   refreshLocationDemand,
   type LiveStateEvent,
 } from 'vescape-core'
@@ -19,39 +18,42 @@ import { useLocationStore } from '@/modules/location/store/locationStore'
 import { getLiveWindowMs, useSettingsStore } from '@/modules/settings/store/settingsStore'
 
 let stopSync: (() => void) | null = null
-let replayBoardId: string | null = null
+let seenConnectionSeq: number | null = null
+let seenConnected = false
+
+function onLiveStateEvent(state: LiveStateEvent): void {
+  const connected = state.board.phase === 'connected'
+  const newSession = state.board.connectionSeq !== seenConnectionSeq
+  if (newSession || (connected && !seenConnected)) {
+    if (newSession) resetBoardLivePresentation()
+    syncLiveState()
+    return
+  }
+  applyLiveState(state, 'event')
+}
 
 function applyLiveState(state: LiveStateEvent, source: 'snapshot' | 'event'): void {
-  const nextReplayId = isReplayBoardId(state.board.connectedBoardId)
-    ? state.board.connectedBoardId
-    : null
-  if (nextReplayId !== replayBoardId) {
-    resetBoardLivePresentation()
-    useLocationStore.getState().reset()
-  }
-  replayBoardId = nextReplayId
+  seenConnectionSeq = state.board.connectionSeq
+  seenConnected = state.board.phase === 'connected'
   applyBoardLiveState(state, source)
   const location = useLocationStore.getState()
   if (source === 'snapshot') location.applySnapshot(state.gps, getLiveWindowMs())
   else location.applyStatus(state.gps, getLiveWindowMs())
 }
 
-/** Authoritative catch-up after startup, foreground entry, or a retention-setting change. */
 export function syncLiveState(): void {
   applyLiveState(getLiveState(), 'snapshot')
 }
 
-/** Permission changes are intents; native still chooses GPS power and collection lifecycle. */
 export function refreshGpsDemand(): void {
   refreshLocationDemand()
   syncLiveState()
 }
 
-/** One app-wide subscription owner. Board actions never stop the phone-location stream. */
 export function startLiveStateSync(): () => void {
   stopSync?.()
   const stopBoard = startBoardLiveStreams()
-  const stateSub = addLiveStateListener((state) => applyLiveState(state, 'event'))
+  const stateSub = addLiveStateListener(onLiveStateEvent)
   const locationSub = addLocationListener((location) => {
     useLocationStore.getState().ingestLocation(location, getLiveWindowMs())
   })
@@ -82,7 +84,6 @@ export function startLiveStateSync(): () => void {
   return cleanup
 }
 
-// Fast Refresh must not leave the previous module's native listeners or publication timer alive.
 const syncGlobal = globalThis as typeof globalThis & { __vescLiveStateSyncCleanup?: () => void }
 syncGlobal.__vescLiveStateSyncCleanup?.()
 syncGlobal.__vescLiveStateSyncCleanup = () => stopSync?.()

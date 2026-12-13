@@ -9,7 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
-import expo.modules.vescapecore.database.RideTrackPointEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 
 class BucketRoutePreviewHostTest {
@@ -22,13 +22,12 @@ class BucketRoutePreviewHostTest {
     Files.delete(path)
     fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).setDriver(BundledSQLiteDriver()).build()
     var db = open()
-    suspend fun flush(points: List<RideTrackPointEntity>) {
+    suspend fun flush(points: List<RideTrackPoint>) {
       RecordingPersistence(db.vescapeDao()).commit(emptyList(), buildTelemetryBuckets(emptyList(), points.toBucketLocationPoints()), emptyList(), trackPoints = points)
     }
     flush(fixes.take(3))
     assertEquals(2, BucketRoutePreview.decode(db.vescapeDao().getBucket(0, board)!!.routePreview!!).single().points.size)
     db.close(); db = open()
-    // Out-of-order later batches must use every original fix, including the previously removed one.
     flush(fixes.drop(5))
     flush(fixes.subList(3, 5))
     val buckets = db.vescapeDao().getAllHistoryBucketsAsc()
@@ -46,15 +45,12 @@ class BucketRoutePreviewHostTest {
       }
     }
     val previews = buckets.map { it.routePreview }
-    // Telemetry-only merges must preserve the already-written route.
     val telemetry = BucketTelemetryPoint(3000, board, 1500, 80000, 1000, 500, 100, null)
     RecordingPersistence(db.vescapeDao()).commit(emptyList(), buildTelemetryBuckets(listOf(telemetry), emptyList()), emptyList())
     assertEquals(previews, db.vescapeDao().getAllHistoryBucketsAsc().map { it.routePreview })
-    // The GPS-only second minute is the ride's tail: one ride, one route.
     val session = groupRideSessions(db.vescapeDao().getAllHistoryBucketsAsc(), emptyList(), 1_800_000).single()
     assertEquals(8, session.routePoints.size)
     assertEquals(listOf(5), session.routePoints.mapIndexedNotNull { i, p -> i.takeIf { p.breakBefore } })
-    // Existing maintenance is the explicit backfill, and must produce the same geometry.
     rebuildRideSummaries(db.vescapeDao())
     assertEquals(previews, db.vescapeDao().getAllHistoryBucketsAsc().map { it.routePreview })
     db.close()
@@ -118,11 +114,11 @@ class BucketRoutePreviewHostTest {
 }
 
 internal val bucketPreviewFixture = JSONObject(Files.readString(Path.of("../shared/bucket-route-preview-contract.json")))
-internal fun bucketPreviewFixes(): List<RideTrackPointEntity> {
+internal fun bucketPreviewFixes(): List<RideTrackPoint> {
   val values = bucketPreviewFixture.getJSONArray("fixes")
   return (0 until values.length()).map { index ->
     val point = values.getJSONArray(index)
-    RideTrackPointEntity(boardId = bucketPreviewFixture.getString("boardId"), fixAtMs = point.getLong(0),
+    RideTrackPoint(boardId = bucketPreviewFixture.getString("boardId"), fixAtMs = point.getLong(0),
       latitudeE7 = point.getInt(1), longitudeE7 = point.getInt(2), accuracyCm = point.getInt(3),
       gpsSpeedCentiMps = 400, bearingCentiDeg = null, altitudeCm = null)
   }

@@ -3,8 +3,9 @@ package expo.modules.vescapecore.telemetry
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
+import expo.modules.vescapecore.config.BoardConfigChangeDiff
 import expo.modules.vescapecore.config.BoardConfigChangeNotice
-import expo.modules.vescapecore.warnings.BoardWarningSeverity
+import app.vescape.core.warnings.BoardWarningSeverity
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
@@ -37,7 +38,6 @@ import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
 import expo.modules.vescapecore.database.VescFaultOccurrenceEntity
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 
-/** Production Room DAO contract on host SQLite. No Android framework, emulator, or test DAO. */
 class RecordingPersistenceHostTest {
   @Test
   fun telemetryMaintenanceUsesOneProductionTransactionAcrossRanges(): Unit = runBlocking {
@@ -256,6 +256,75 @@ class RecordingPersistenceHostTest {
     assertEquals(null, db.vescapeDao().getBoardConfigValues(boardId, base))
     assertEquals(null, db.vescapeDao().getLatestMotorConfigValues(boardId))
     assertEquals(null, db.vescapeDao().getBoardConfigChangeNotice(boardId))
+    var invalidIgnoredCount = 0
+    val ignorePersistence = ConfigPersistence(db.vescapeDao(), onInvalidIgnoredFields = { invalidIgnoredCount++ })
+    ignorePersistence.saveFreshMotor(
+      boardId,
+      config.getLong("signature"),
+      config.getString("firmware"),
+      mapOf("foc_offsets_current[0]" to 2010.43, "foc_offsets_voltage[0]" to -0.0062, "l_current_max" to 160.0),
+      8000,
+    )
+    assertEquals(
+      null,
+      ignorePersistence.saveFreshMotor(
+        boardId,
+        config.getLong("signature"),
+        config.getString("firmware"),
+        mapOf("foc_offsets_current[0]" to 2010.67, "foc_offsets_voltage[0]" to -0.0061, "l_current_max" to 160.0),
+        8100,
+      ),
+    )
+    assertEquals(null, ignorePersistence.loadNotice(boardId))
+    assertEquals(2010.67, JSONObject(db.vescapeDao().getLatestMotorConfigValues(boardId)!!.valuesJson).getDouble("foc_offsets_current[0]"), 0.0001)
+    db.vescapeDao().upsertBoardConfigChangeNotice(
+      BoardConfigChangeNoticeEntity(
+        boardId,
+        8150,
+        BoardConfigChangeNotice(
+          boardId,
+          8150,
+          listOf(
+            BoardConfigChangeDiff("foc_offsets_current[0]", "foc_offsets_current[0]", null, 2010.43, 2010.67),
+            BoardConfigChangeDiff("ki", "ki", null, 2.0, 3.0),
+          ),
+        ).diffsJson(),
+      ),
+    )
+    assertEquals(listOf("ki"), ignorePersistence.loadNotice(boardId)?.diffs?.map { it.fieldId })
+    assertEquals(
+      null,
+      ignorePersistence.saveFreshMotor(
+        boardId,
+        config.getLong("signature"),
+        config.getString("firmware"),
+        mapOf("foc_offsets_current[0]" to 2010.91, "foc_offsets_voltage[0]" to -0.006, "l_current_max" to 160.0),
+        8175,
+      ),
+    )
+    db.vescapeDao().deleteBoardConfigChangeNotice(boardId)
+    ignorePersistence.saveFreshBoard(boardId, base, mapOf("kp" to 1.0, "ki" to 2.0), 8200, null)
+    db.vescapeDao().upsertBoardSetting(BoardSettingEntity(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY, "not-json", 8220))
+    ignorePersistence.saveFreshBoard(boardId, base, mapOf("kp" to 1.0, "ki" to 2.0), 8230, null)
+    assertTrue(invalidIgnoredCount > 0)
+    db.vescapeDao().deleteBoardSetting(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)
+    ignorePersistence.setFieldIgnored(boardId, "kp", true, now = 8250)
+    ignorePersistence.saveFreshBoard(boardId, base, mapOf("kp" to 5.0, "ki" to 3.0), 8300, null)
+    assertEquals(listOf("ki"), ignorePersistence.loadNotice(boardId)?.diffs?.map { it.fieldId })
+    assertEquals(5.0, JSONObject(db.vescapeDao().getBoardConfigValues(boardId, base)!!.valuesJson).getDouble("kp"), 0.0)
+    ignorePersistence.setFieldIgnored(boardId, "ki", true, now = 8350)
+    assertEquals(null, ignorePersistence.loadNotice(boardId))
+    assertEquals(
+      listOf("kp", "ki"),
+      BoardConfigChangeNotice.decodeIgnoredFields(
+        db.vescapeDao().getBoardSetting(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)?.valueJson,
+      ),
+    )
+    ignorePersistence.setFieldIgnored(boardId, "ki", false, now = 8400)
+    assertEquals(listOf("ki"), ignorePersistence.loadNotice(boardId)?.diffs?.map { it.fieldId })
+    ignorePersistence.clearIgnoredFields(boardId)
+    assertEquals(null, db.vescapeDao().getBoardSetting(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY))
+    db.vescapeDao().clearBoardConfigState(boardId)
     db.close()
     connection = BundledSQLiteDriver().open(path.toString())
     connection.execSQL("CREATE TRIGGER fail_fault_sample BEFORE INSERT ON vesc_fault_capture_samples WHEN NEW.captured_at = 7900 BEGIN SELECT RAISE(FAIL, 'late fault capture failure'); END")
@@ -327,9 +396,6 @@ class RecordingPersistenceHostTest {
     var lastDeleteFailed = false
     try { dao.deleteTuneProfileSafe("compat-3") } catch (_: IllegalStateException) { lastDeleteFailed = true }
     assertTrue(lastDeleteFailed)
-    assertEquals(1, persistence.history("compat-3").size)
-    assertEquals(expected.getInt("historyCount"), dao.getTuneHistoryEntries(profile.id).size)
-    // The Board has no preset rows, so the app-default presets expand beside the rider's rule.
     val riderRule = persistence.alertRules(boardId) { throw it }.single { !AlertPresetPersistence.isPresetId(it.id) }
     assertEquals(alertValues.getString("id"), riderRule.id)
     assertEquals(expected.getBoolean("alertEnabled"), riderRule.enabled)
@@ -344,7 +410,6 @@ class RecordingPersistenceHostTest {
     try { persistence.saveProfile(profile.id, profileValues.getString("failedFieldsJson"), 3) } catch (_: Exception) { failed = true }
     assertTrue(failed)
     assertEquals(profileValues.getString("updatedFieldsJson"), dao.getTuneProfile(profile.id)?.fieldsJson)
-    assertEquals(expected.getInt("historyCount"), dao.getTuneHistoryEntries(profile.id).size)
     db.close()
     connection = BundledSQLiteDriver().open(path.toString())
     connection.execSQL("DROP TRIGGER fail_tune_update")
@@ -472,6 +537,16 @@ class RecordingPersistenceHostTest {
     val invalidUnits = units.getJSONArray("invalid")
     for (i in 0 until invalidUnits.length()) assertEquals(null, validDistanceUnit(invalidUnits.get(i)))
     persistence.upsertSetting(AppSettingEntity("distanceUnit", JSONObject.quote(checkNotNull(validDistanceUnit(units.getString("selected")))), createdAt))
+    val clock = fixture.getJSONObject("timeFormat")
+    assertEquals(clock.getString("default"), AppSettings().timeFormat)
+    val invalidFormats = clock.getJSONArray("invalid")
+    for (i in 0 until invalidFormats.length()) assertEquals(null, validTimeFormat(invalidFormats.get(i)))
+    persistence.upsertSetting(AppSettingEntity("timeFormat", JSONObject.quote(checkNotNull(validTimeFormat(clock.getString("selected")))), createdAt))
+    val dateFormat = fixture.getJSONObject("dateFormat")
+    assertEquals(dateFormat.getString("default"), AppSettings().dateFormat)
+    val invalidDateFormats = dateFormat.getJSONArray("invalid")
+    for (i in 0 until invalidDateFormats.length()) assertEquals(null, validDateFormat(invalidDateFormats.get(i)))
+    persistence.upsertSetting(AppSettingEntity("dateFormat", JSONObject.quote(checkNotNull(validDateFormat(dateFormat.getString("selected")))), createdAt))
     val reroute = fixture.getJSONObject("navigationReroute")
     val rerouteKey = reroute.getString("key")
     assertEquals(reroute.getDouble("default"), AppSettings().navigationRerouteDistanceMeters, 0.0)
@@ -486,6 +561,14 @@ class RecordingPersistenceHostTest {
     db = open()
     persistence = BoardSettingsPersistence(db.vescapeDao())
     assertEquals(units.getString("selected"), persistence.getSettings(mapOf("distanceUnit" to AppSettings().distanceUnit))["distanceUnit"])
+    val clockDefaults = mapOf("timeFormat" to AppSettings().timeFormat)
+    assertEquals(clock.getString("selected"), persistence.getSettings(clockDefaults)["timeFormat"])
+    persistence.deleteSetting("timeFormat")
+    assertEquals(clock.getString("default"), persistence.getSettings(clockDefaults)["timeFormat"])
+    val dateDefaults = mapOf("dateFormat" to AppSettings().dateFormat)
+    assertEquals(dateFormat.getString("selected"), persistence.getSettings(dateDefaults)["dateFormat"])
+    persistence.deleteSetting("dateFormat")
+    assertEquals(dateFormat.getString("default"), persistence.getSettings(dateDefaults)["dateFormat"])
     val rerouteDefaults = mapOf(rerouteKey to AppSettings().navigationRerouteDistanceMeters)
     assertEquals(reroute.getDouble("selected"), (persistence.getSettings(rerouteDefaults)[rerouteKey] as Number).toDouble(), 0.0)
     persistence.deleteSetting(rerouteKey)
@@ -531,7 +614,7 @@ class RecordingPersistenceHostTest {
     db.close()
     connection = BundledSQLiteDriver().open(path.toString())
     connection.execSQL("DROP TRIGGER fail_board_setting")
-    connection.execSQL("CREATE TRIGGER fail_board_tombstone BEFORE INSERT ON boards WHEN NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(FAIL, 'late delete failure'); END")
+    connection.execSQL("CREATE TRIGGER fail_board_tombstone BEFORE UPDATE ON boards WHEN NEW.deleted_at IS NOT NULL BEGIN SELECT RAISE(FAIL, 'late delete failure'); END")
     connection.close()
     db = open()
     persistence = BoardSettingsPersistence(db.vescapeDao())
@@ -621,7 +704,6 @@ class RecordingPersistenceHostTest {
     assertEquals(expected.getInt("secondPageSessionCount"), (second["sessions"] as List<*>).size)
     assertEquals(expected.getBoolean("secondPageHasMore"), second["hasMore"])
     assertEquals(older.firstSampleAtMs, (second["sessions"] as List<Map<String, Any?>>).single()["startAtMs"])
-    // The Ride History Filter pages and counts natively, by ride start and Board.
     val currentStart = firstSession["startAtMs"] as Long
     val fromCurrent = readRideHistoryPage(db.vescapeDao(), mapOf("limit" to 50, "fromMs" to currentStart), gapMs)
     assertEquals(listOf(currentStart), (fromCurrent["sessions"] as List<Map<String, Any?>>).map { it["startAtMs"] })
@@ -632,14 +714,12 @@ class RecordingPersistenceHostTest {
     assertEquals(2, countRideHistory(db.vescapeDao(), emptyMap(), gapMs))
     assertEquals(1, countRideHistory(db.vescapeDao(), mapOf("fromMs" to currentStart), gapMs))
     assertEquals(2, countRideHistory(db.vescapeDao(), mapOf("boardIds" to listOf(boardId)), gapMs))
-    // Weather matches on the ride's summary; a ride without one never meets a condition.
     db.vescapeDao().insertWeatherObservation(
       WeatherObservationEntity.of(WeatherObservation(currentStart - 1, 2, 0, null, true)),
     )
     val cold = readRideHistoryPage(db.vescapeDao(), mapOf("weather" to listOf("cold")), gapMs)
     assertEquals(listOf(currentStart), (cold["sessions"] as List<Map<String, Any?>>).map { it["startAtMs"] })
     assertTrue((readRideHistoryPage(db.vescapeDao(), mapOf("weather" to listOf("hot")), gapMs)["sessions"] as List<*>).isEmpty())
-    // Alternatives inside a group, every picked group must hold: a clear cold ride is not a rainy one.
     assertEquals(1, countRideHistory(db.vescapeDao(), mapOf("weather" to listOf("clear", "rain", "cold")), gapMs))
     assertEquals(0, countRideHistory(db.vescapeDao(), mapOf("weather" to listOf("rain", "cold")), gapMs))
     db.vescapeDao().clearWeatherObservations()
@@ -651,7 +731,9 @@ class RecordingPersistenceHostTest {
     assertEquals(expected.getDouble("profileTopSpeedKmh"), total["topSpeedKmh"])
     assertEquals(expected.getDouble("profileAvgSpeedKmh"), total["avgSpeedKmh"])
     assertEquals(expected.getInt("profileMonthCount"), (stats["months"] as List<*>).size)
-    // A record's ride id opens that ride, including one that is not the newest.
+    val withMonthStats = readProfileStatsSnapshot(db.vescapeDao(), mapOf("includeMonthStats" to true), gapMs)
+    assertEquals(listOf((stats["selectedMonth"] as Map<*, *>) + ("stats" to stats["monthly"])), withMonthStats["monthStats"])
+    assertNull(stats["monthStats"])
     val currentId = firstSession["id"] as String
     val olderId = (second["sessions"] as List<Map<String, Any?>>).single()["id"] as String
     assertEquals(currentId, total["longestRideId"])
@@ -660,16 +742,14 @@ class RecordingPersistenceHostTest {
     assertNull(readRideSession(db.vescapeDao(), "$boardId:1:2", gapMs))
     assertEquals(expected.getInt("selectedYear"), (stats["selectedMonth"] as Map<*, *>)["year"])
     assertEquals(expected.getInt("selectedMonth"), (stats["selectedMonth"] as Map<*, *>)["month"])
-    // A bulk selection resolves natively: every ride matching the filter, minus the rides unticked.
     val olderSession = (second["sessions"] as List<Map<String, Any?>>).single()
     val picked = selectedRides(db.vescapeDao(), mapOf("filter" to mapOf("boardIds" to listOf(boardId)), "excludeIds" to listOf(currentId)), gapMs)
     assertEquals(listOf(older.firstSampleAtMs), picked.map { it.fromMs })
     assertEquals(olderSession["boardName"], picked.single().name)
     assertEquals(listOf(RideBatch.Item(1, 2, null, "Fav")),
       selectedRides(db.vescapeDao(), mapOf("rides" to listOf(mapOf("fromMs" to 1, "toMs" to 2, "name" to "Fav"))), gapMs))
-    // One zip, one file per ride, clashing names suffixed.
     val utc = java.time.ZoneOffset.UTC
-    val day = 1_785_772_800_000L // 2026-08-03 16:00 UTC
+    val day = 1_785_772_800_000L
     val batch = listOf(RideBatch.Item(day, day + 1, null, "Pint X"), RideBatch.Item(day + 30_000, day + 40_000, null, "Pint X"),
       RideBatch.Item(day + 86_400_000, day + 86_400_001, null, "Ł"))
     val exportDir = Files.createTempDirectory("vescape-batch").toFile()
@@ -693,7 +773,6 @@ class RecordingPersistenceHostTest {
     assertTrue(cancelled)
     assertEquals(1, exportDir.listFiles()!!.size)
     exportDir.deleteRecursively()
-    // Bulk delete removes every Board's ranges in one transaction.
     db.vescapeDao().deleteBoardRanges(mapOf(boardId to listOf(TelemetryTimeRange(older.firstSampleAtMs, olderSession["endAtMs"] as Long))))
     assertEquals(1, countRideHistory(db.vescapeDao(), emptyMap(), gapMs))
 

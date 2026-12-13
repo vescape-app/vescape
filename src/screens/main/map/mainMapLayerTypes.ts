@@ -21,7 +21,6 @@ import type { DirectionPoint } from '@/modules/map/store/mapStore'
 
 export interface MainMapLayersProps {
   historyActive: boolean
-  expandSelectedMapPoints: boolean
   isMapy: boolean
   isOneDark: boolean
   isSatellite: boolean
@@ -36,7 +35,6 @@ export interface MainMapLayersProps {
   } | null
   accuracyFix: { longitude: number; latitude: number } | null
   accuracyShape: ReturnType<typeof makeCircleFeature> | null
-  /** The puck arrow's map bearing — GPS course or phone compass; null hides the arrow. */
   puckBearing: SharedValue<number | null>
   mapPose: SharedValue<MapPose>
   riders: RosterRider[]
@@ -54,7 +52,6 @@ export interface MainMapLayersProps {
   activeNavigationTarget: MapSelection | null
   selectedNavigationTarget: MapSelection | null
   mapPoints: MapPoint[]
-  selectedMapPointId: string | null
   hiddenMapPointCategories: MapPointCategory[]
   onToggleMapPointSelection: (id: string) => void
   onSuppressNextMapPress: () => void

@@ -6,7 +6,8 @@ import { PaletteIcon } from 'phosphor-react-native'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
-import { formatHour } from '@/helpers/format'
+import { formatClock } from '@/helpers/time'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { THEME_OPTIONS } from '@/modules/settings/lib/themeOptions'
 import { useSunThemeClock } from '@/modules/settings/hooks/useSunThemeClock'
 import {
@@ -17,11 +18,6 @@ import {
 } from '@/modules/settings/lib/themeMode'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 
-function formatClock(date: Date): string {
-  return formatHour(date.getHours() * 60 + date.getMinutes())
-}
-
-/** Next light and dark switches of the `sun` mode in time order, empty without a location or switch. */
 function upcomingSunSwitches(
   now: Date,
   coordinate: ThemeCoordinate,
@@ -33,8 +29,8 @@ function upcomingSunSwitches(
   return second ? [first, second] : [first]
 }
 
-/** Inline appearance choices in the quick-settings drawer. */
 export function ThemePicker() {
+  const { timeFormat } = useUserPreferences()
   const mode = useSettingsStore((s) => s.themeMode)
   const setSetting = useSettingsStore((s) => s.set)
   const [headerWidth, setHeaderWidth] = useState(0)
@@ -82,7 +78,9 @@ export function ThemePicker() {
               <View key={to} style={styles.switch}>
                 <option.Icon size={16} color={option.hue.color} weight="duotone" />
                 <Text style={styles.hintText}>{option.label} at</Text>
-                <Text style={[styles.hintText, styles.hintTime]}>{formatClock(at)}</Text>
+                <Text style={[styles.hintText, styles.hintTime]}>
+                  {formatClock(at.getTime(), false, timeFormat)}
+                </Text>
               </View>
             )
           })}

@@ -39,8 +39,6 @@ import {
 } from '@/modules/map-points/components/MapPointSvgIcons'
 
 const MAP_POINT_KIND_ICONS: Record<MapPinKind, Icon> = {
-  // The pin, the same one the target sheet's header shows: the rider looks between the map and the
-  // sheet while deciding on a path, and two icons for one Direction Point read as two things.
   direction: MapPinIcon,
   drop: DropMapPointIcon,
   bonk: BonkMapPointIcon,
@@ -54,7 +52,7 @@ export function getMapPointKindIcon(kind: MapPinKind) {
   return MAP_POINT_KIND_ICONS[kind]
 }
 
-const PLACE_CATEGORY_ICONS: Record<PlaceCategoryIconKey, Icon> = {
+const PLACE_CATEGORY_ICONS: Record<Exclude<PlaceCategoryIconKey, 'place'>, Icon> = {
   nature: TreeIcon,
   food: ForkKnifeIcon,
   coffee: CoffeeIcon,
@@ -76,10 +74,9 @@ const PLACE_CATEGORY_ICONS: Record<PlaceCategoryIconKey, Icon> = {
   sports: SoccerBallIcon,
   swimming: SwimmingPoolIcon,
   scenic: CameraIcon,
-  place: MapPinIcon,
 }
 
-/** Maps Mapbox's free-form place category onto the same Phosphor family as Vescape Map Points. */
-export function getPlaceCategoryIcon(category: string | null) {
-  return PLACE_CATEGORY_ICONS[getPlaceCategoryIconKey(category)]
+export function getPlaceCategoryIcon(category: string | null, fallback: Icon = MapPinIcon) {
+  const key = getPlaceCategoryIconKey(category)
+  return key === 'place' ? fallback : PLACE_CATEGORY_ICONS[key]
 }

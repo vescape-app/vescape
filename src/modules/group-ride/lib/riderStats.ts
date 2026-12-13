@@ -1,11 +1,21 @@
-import { fmtPercent, fmtTempC } from '@/helpers/format'
-import { formatSpeedMps, type DistanceUnit } from '@/helpers/units'
+import { fmtPercent } from '@/helpers/format'
+import {
+  formatSpeedValue,
+  formatTemperatureValue,
+  type DistanceUnit,
+  type TemperatureUnit,
+} from '@/helpers/units'
 import {
   batteryLevel,
   tempLevel,
   type TelemetryLevel,
 } from '@/modules/board/constants/telemetryThresholds'
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
+import type { RiderPresence } from 'vescape-core'
+
+export type RiderReadings = Pick<
+  RiderPresence,
+  'speed' | 'soc' | 'motorTemp' | 'ctrlTemp' | 'phoneBattery' | 'boardName'
+>
 
 interface RiderStat {
   value?: string
@@ -22,8 +32,11 @@ interface RiderStats {
 
 const NORMAL_STAT: RiderStat = { level: 'normal' }
 
-/** Per-Rider telemetry values for the roster stat grid, each carrying its alert level. */
-export function riderStats(p: RosterRider['presence'], distanceUnit: DistanceUnit): RiderStats {
+export function riderStats(
+  p: RiderReadings | null,
+  distanceUnit: DistanceUnit,
+  temperatureUnit: TemperatureUnit = 'celsius',
+): RiderStats {
   if (!p)
     return {
       speed: NORMAL_STAT,
@@ -34,7 +47,7 @@ export function riderStats(p: RosterRider['presence'], distanceUnit: DistanceUni
     }
   return {
     speed: {
-      value: p.speed != null ? formatSpeedMps(p.speed, distanceUnit) : undefined,
+      value: p.speed != null ? formatSpeedValue(p.speed * 3.6, distanceUnit) : undefined,
       level: 'normal',
     },
     soc: {
@@ -42,11 +55,15 @@ export function riderStats(p: RosterRider['presence'], distanceUnit: DistanceUni
       level: batteryLevel(p.soc),
     },
     motor: {
-      value: p.motorTemp != null ? `M ${fmtTempC(p.motorTemp)}` : undefined,
+      value:
+        p.motorTemp != null
+          ? `${formatTemperatureValue(p.motorTemp, temperatureUnit)}°`
+          : undefined,
       level: tempLevel(p.motorTemp),
     },
     ctrl: {
-      value: p.ctrlTemp != null ? `C ${fmtTempC(p.ctrlTemp)}` : undefined,
+      value:
+        p.ctrlTemp != null ? `${formatTemperatureValue(p.ctrlTemp, temperatureUnit)}°` : undefined,
       level: tempLevel(p.ctrlTemp),
     },
     phone: {

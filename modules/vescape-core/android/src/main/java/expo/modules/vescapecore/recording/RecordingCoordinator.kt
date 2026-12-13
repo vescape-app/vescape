@@ -1,6 +1,9 @@
 package expo.modules.vescapecore.recording
 
-import expo.modules.vescapecore.protocol.LocationSnapshot
+import expo.modules.vescapecore.riderprofiles.RiderStatsSender
+import app.vescape.core.recording.RecordingSpan
+import app.vescape.core.recording.RideRecordingGate
+import app.vescape.core.location.LocationSnapshot
 import android.content.Context
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository
@@ -17,26 +20,13 @@ internal class RecordingCoordinator(
     private val onRecordingFailure: () -> Unit,
 ) {
     private var recorder: SessionRecorder? = null
-    private var telemetryStore: TelemetryRepository? = null
-    private var connectionLostMarkerAt: Long? = null
-
-    /** Board the armed store records; GPS Fixes carry it because a fix has no Board of its own. */
-    private var recordingBoardId: String? = null
-
-    /**
-     * The rider stopped recording during this Board Session. Survives reconnects so a re-ready board
-     * cannot auto-restart what they explicitly stopped; cleared when a new Board Session begins.
-     */
-    private var explicitlyStopped = false
-
-    /**
-     * Auto-recording is a *connect* rule, not a re-ready rule: it fires at the first board-ready of
-     * a Board Session and stays quiet for every reconnect's board-ready after it.
-     */
-    private var boardReadySeen = false
+    private val gate = RideRecordingGate()
+    private val store: TelemetryRepository by lazy {
+        TelemetryRepository.get(context).also { it.observeRecordingFailure { onRecordingFailure() } }
+    }
 
     val telemetryRecordingEnabled: Boolean
-        get() = telemetryStore != null
+        get() = gate.isRecording
 
     companion object {
         @Volatile
@@ -49,20 +39,7 @@ internal class RecordingCoordinator(
 
     fun currentRecorder(): SessionRecorder? = recorder
 
-    /**
-     * Begin a Board Session's recording side. Ride boundaries are derived from the recorded data
-     * (ADR 0041), so a connect never opens or closes a ride: it only decides whether capture is
-     * armed.
-     */
     fun beginBoardSession(config: SessionConfig) {
-        connectionLostMarkerAt = null
-        // Tapping Connect to the same Board during a reconnect loop keeps capture armed, so no fix is
-        // dropped between this connect and the board-ready that would otherwise enable it (#450).
-        val wasRecording = telemetryStore != null && recordingBoardId == config.appBoardId
-        // A new Board Session spends the rider's previous stop: the gate exists to stop a *reconnect*
-        // from restarting what they stopped, not to keep the next ride from recording.
-        explicitlyStopped = false
-        boardReadySeen = false
         recorder = if (config.recordingEnabled) try {
             SessionRecorder(context, config).also { it.start() }
         } catch (error: Exception) {
@@ -71,59 +48,27 @@ internal class RecordingCoordinator(
             )
             null
         } else null
-        telemetryStore = if (
-            RecordingStorageFailure.value() == null &&
-            (config.telemetryRecordingEnabled || requestedTelemetryRecordingEnabled || wasRecording)
-        ) {
-            configuredTelemetryStore(config)
-        } else {
-            null
+        if (gate.beginBoardSession(config.appBoardId, config.linkAttemptId == null && requestedTelemetryRecordingEnabled)) {
+            startRecording(config)
         }
     }
 
-    /**
-     * Board-ready for the current Board Session — the first one after a connect, and again after
-     * every reconnect that gets telemetry flowing.
-     *
-     * Auto-recording only fires on the first: a reconnect that re-readied the board must not start a
-     * recording the rider stopped (#450). The `connected` marker still lands on every ready, as
-     * disconnect evidence inside a continuing ride.
-     */
     fun markBoardReady(config: SessionConfig) {
-        connectionLostMarkerAt = null
-        val firstReady = !boardReadySeen
-        val autoRecording = try {
-            kotlinx.coroutines.runBlocking {
-                AppDataRepository.get(context).getTypedSettings().autoRecording
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            RecordingStorageFailure.reportRead("auto_recording_settings_read", e)
-            return
-        }
-        boardReadySeen = true
-        if (autoRecording && telemetryStore == null && firstReady && !explicitlyStopped && RecordingStorageFailure.value() == null) {
-            telemetryStore = configuredTelemetryStore(config)
-        }
+        if (config.linkAttemptId != null) return
+        val autoRecording = readSettings("auto_recording_settings_read")?.autoRecording ?: return
+        if (gate.boardReady(autoRecording)) startRecording(config)
         recordMarker("connected", config)
     }
 
     fun finishBoardSession(status: String, markerType: String, config: SessionConfig?) {
         finishRecording(status)
         recordMarker(markerType, config)
-        flushTelemetryBlocking()
-        telemetryStore = null
-        connectionLostMarkerAt = null
-        boardReadySeen = false
+        flushTelemetryBlocking(gate.endBoardSession())
     }
 
     fun failSession(status: String = "error") {
         finishRecording(status)
-        flushTelemetryBlocking()
-        telemetryStore = null
-        connectionLostMarkerAt = null
-        boardReadySeen = false
+        flushTelemetryBlocking(gate.endBoardSession())
     }
 
     fun finishDebugRecording(status: String) {
@@ -143,18 +88,13 @@ internal class RecordingCoordinator(
     }
 
     fun recordTelemetry(capture: TelemetryCapture) {
-        telemetryStore?.recordTelemetry(capture)
+        if (gate.isRecording) store.recordTelemetry(capture)
     }
 
-    /**
-     * Offer one GPS Fix to the Ride Track. Independent of telemetry arrival: while recording is
-     * armed and unpaused, fixes keep landing straight through a board dropout (ADR 0038).
-     */
     fun recordGpsFix(location: TelemetryLocationCapture) {
-        telemetryStore?.recordGpsFix(location, recordingBoardId)
+        if (gate.isRecording) store.recordGpsFix(location, gate.boardId)
     }
 
-    /** Marks where recording entered an Idle Pause so the resulting gap is explained (ADR-0021). */
     fun recordIdlePauseMarker(config: SessionConfig?) {
         recordMarker("auto_pause", config, "Recording paused — idle")
     }
@@ -164,39 +104,35 @@ internal class RecordingCoordinator(
         recordMarker("error", config, message)
     }
 
-    fun recordConnectionLost(config: SessionConfig, markerAt: Long, reason: String) {
-        val store = telemetryStore ?: return
-        if (markerAt <= 0L) return
-        if (connectionLostMarkerAt == markerAt) return
-        connectionLostMarkerAt = markerAt
+    /**
+     * @parity /modules/vescape-core/ios/recording/RecordingCoordinator.swift `recordConnectionLost`
+     */
+    fun recordConnectionLost(config: SessionConfig, lastTelemetryAtMs: Long?, reason: String) {
+        val markerAtMs = gate.connectionLostMarkerAt(lastTelemetryAtMs) ?: return
         store.recordMarker(
             type = "connection_lost",
             boardId = config.appBoardId,
             message = reason,
-            occurredAtMs = markerAt,
+            occurredAtMs = markerAtMs,
         )
     }
 
     fun enableTelemetryRecording(config: SessionConfig) {
-        if (RecordingStorageFailure.value() != null) return
-        explicitlyStopped = false
-        if (telemetryStore == null) {
-            telemetryStore = configuredTelemetryStore(config)
-            recordMarker("connected", config)
-        }
+        if (gate.manualStart() && startRecording(config)) recordMarker("connected", config)
     }
 
     fun disableTelemetryRecording(config: SessionConfig?) {
-        // Explicit Stop Recording: the only marker that splits a ride (ADR 0041).
-        explicitlyStopped = true
         recordMarker(RECORDING_STOP_MARKER, config, "Recording stopped")
-        flushTelemetryBlocking()
-        telemetryStore = null
-        connectionLostMarkerAt = null
+        flushTelemetryBlocking(gate.manualStop())
     }
 
     fun applySettings(settings: AppSettings) {
-        telemetryStore?.applySettings(settings)
+        if (gate.isRecording) store.applySettings(settings)
+    }
+
+    fun handleStorageFailure() {
+        gate.storageFailed()
+        requestedTelemetryRecordingEnabled = false
     }
 
     private fun finishRecording(status: String) {
@@ -204,27 +140,17 @@ internal class RecordingCoordinator(
         recorder = null
     }
 
-    private fun flushTelemetryBlocking() {
-        telemetryStore?.flushBlocking()
+    private fun flushTelemetryBlocking(span: RecordingSpan?) {
+        span ?: return
+        store.flushBlocking()
+        val boardId = span.boardId ?: return
+        RiderStatsSender.get(context).recordingEnded(boardId, span.startedAtMs)
     }
 
-    private fun configuredTelemetryStore(config: SessionConfig?): TelemetryRepository? {
-        val store = TelemetryRepository.get(context)
-        store.observeRecordingFailure {
-            onRecordingFailure()
-        }
-        val settings = try {
-            kotlinx.coroutines.runBlocking {
-                AppDataRepository.get(context).getTypedSettings()
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            RecordingStorageFailure.reportRead("recording_settings_read", e)
-            return null
-        }
-        applyLiveSettings(settings)
-        store.applySettings(settings)
+    private fun startRecording(config: SessionConfig): Boolean {
+        if (config.linkAttemptId != null) return false
+        if (RecordingStorageFailure.value() != null) return false
+        val settings = readSettings("recording_settings_read") ?: return false
         val zones = try {
             kotlinx.coroutines.runBlocking {
                 AppDataRepository.get(context).getEnabledPrivacyZoneEntities()
@@ -233,25 +159,25 @@ internal class RecordingCoordinator(
             throw e
         } catch (e: Exception) {
             RecordingStorageFailure.reportRead("recording_privacy_zones_read", e)
-            return null
+            return false
         }
+        applyLiveSettings(settings)
+        store.applySettings(settings)
         store.reloadPrivacyZones(zones)
-        recordingBoardId = config?.appBoardId
-        return store
+        gate.started(config.appBoardId, System.currentTimeMillis())
+        return true
     }
 
-    /** Runs on Board Session owner scheduler after repository IO reports a failed transaction. */
-    fun handleStorageFailure() {
-        telemetryStore = null
-        requestedTelemetryRecordingEnabled = false
-        connectionLostMarkerAt = null
+    private fun readSettings(operation: String): AppSettings? = try {
+        kotlinx.coroutines.runBlocking { AppDataRepository.get(context).getTypedSettings() }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        RecordingStorageFailure.reportRead(operation, e)
+        null
     }
 
     private fun recordMarker(type: String, config: SessionConfig?, message: String? = null) {
-        telemetryStore?.recordMarker(
-            type,
-            config?.appBoardId,
-            message,
-        )
+        if (gate.isRecording) store.recordMarker(type, config?.appBoardId, message)
     }
 }
