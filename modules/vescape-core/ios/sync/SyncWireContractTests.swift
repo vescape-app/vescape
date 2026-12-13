@@ -246,8 +246,8 @@ final class SyncWireContractTests: XCTestCase {
         rows: [
           SyncPendingRow(cursor: 1, json: try SyncWire.deleteAction(.init(target: "accessoryGroundClearance", boardId: "acc-1", entityId: "clearance-removed", scope: nil, startMs: nil, endMs: nil, deletedAt: 1000))),
           SyncPendingRow(cursor: 2, json: try SyncWire.deleteAction(.init(target: "appSetting", boardId: nil, entityId: "setting-removed", scope: nil, startMs: nil, endMs: nil, deletedAt: 1000))),
-          SyncPendingRow(cursor: 3, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: nil, entityId: nil, scope: "unowned", startMs: 500000, endMs: 560000, deletedAt: 1000))),
-          SyncPendingRow(cursor: 4, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: boardId, entityId: nil, scope: "board", startMs: 500000, endMs: 560000, deletedAt: 1000))),
+          SyncPendingRow(cursor: 3, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: nil, entityId: nil, scope: "unowned", startMs: 500000, endMs: 560000, deletedAt: 700000))),
+          SyncPendingRow(cursor: 4, json: try SyncWire.deleteAction(.init(target: "telemetryRange", boardId: boardId, entityId: nil, scope: "board", startMs: 500000, endMs: 560000, deletedAt: 700000))),
         ]
       ),
     ]

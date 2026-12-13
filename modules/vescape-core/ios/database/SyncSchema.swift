@@ -48,6 +48,18 @@ enum SyncSchema {
 
   static let seedSql = "INSERT OR IGNORE INTO sync_sequences (name, value) VALUES ('\(globalSequence)', 0)"
 
+  static let accountSwitchResetSql = [
+    "DELETE FROM sync_binding",
+    "DELETE FROM sync_cursors",
+    "DELETE FROM sync_pull_cursors",
+    "DELETE FROM sync_actions",
+    "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncRidesBannerDismissed')",
+  ] + (mutableTables + insertOnlySeqTables).map { table in
+    "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(sync_seq) FROM \(table)), 0))"
+  } + (pulledFlagTables + ["diagnostic_events"]).map { table in
+    "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(id) FROM \(table)), 0))"
+  }
+
   static let restoreResetSql = [
     "DELETE FROM sync_binding",
     "DELETE FROM sync_cursors",
@@ -66,15 +78,19 @@ enum SyncSchema {
   } + ["INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 0)"]
 
   static let triggersSql: [String] = mutableTables.flatMap { table -> [String] in
-    let stamp = "sync_seq = \(currentSeq)" + (triggerStampedTables.contains(table) ? ", updated_at = \(nowMs)" : "")
-    let body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
-      "UPDATE \(table) SET \(stamp) WHERE rowid = NEW.rowid; END"
+    let insertStamp = "sync_seq = \(currentSeq)" + (triggerStampedTables.contains(table) ? ", updated_at = \(nowMs)" : "")
+    let updateStamp = "sync_seq = \(currentSeq)" +
+      (triggerStampedTables.contains(table) ? ", updated_at = MAX(\(nowMs), OLD.updated_at + 1)" : "")
+    let insertBody = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
+      "UPDATE \(table) SET \(insertStamp) WHERE rowid = NEW.rowid; END"
+    let updateBody = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
+      "UPDATE \(table) SET \(updateStamp) WHERE rowid = NEW.rowid; END"
     return [
       "DROP TRIGGER IF EXISTS sync_seq_insert_\(table)",
-      "CREATE TRIGGER sync_seq_insert_\(table) AFTER INSERT ON \(table) WHEN \(notPulling) \(body)",
+      "CREATE TRIGGER sync_seq_insert_\(table) AFTER INSERT ON \(table) WHEN \(notPulling) \(insertBody)",
       "DROP TRIGGER IF EXISTS sync_seq_update_\(table)",
       "CREATE TRIGGER sync_seq_update_\(table) AFTER UPDATE ON \(table) " +
-        "WHEN \(notPulling) AND (NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < \(currentSeq)) \(body)",
+        "WHEN \(notPulling) AND (NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < \(currentSeq)) \(updateBody)",
     ]
   } + insertOnlySeqTables.flatMap { table -> [String] in
     let body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +

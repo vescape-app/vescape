@@ -28,6 +28,7 @@
   "boardRange": { "boardId": "board-a", "fromMs": 60000, "toMs": 119999 },
   "unownedRange": { "fromMs": 120000, "toMs": 179999 },
   "favoriteRange": { "fromMs": 300000, "toMs": 359999 },
+  "clearAtMs": 4102444000000,
   "expected": [
     { "target": "appSetting", "boardId": null, "entityId": "units" },
     { "target": "boardSetting", "boardId": "board-a", "entityId": "ignoredConfigChangeFields" },
@@ -37,7 +38,7 @@
     { "target": "privacyZone", "boardId": null, "entityId": "zone-1" },
     { "target": "favorite", "boardId": null, "entityId": "fav-1" },
     { "target": "accessory", "boardId": null, "entityId": "acc-1" },
-    { "target": "board", "boardId": "board-b", "entityId": null },
+    { "target": "board", "boardId": "board-b", "entityId": null, "deletedAt": 5 },
     {
       "target": "telemetryRange",
       "scope": "board",
@@ -67,7 +68,8 @@
       "scope": "all",
       "boardId": null,
       "startMs": 360000,
-      "endMs": 9007199254740991
+      "endMs": 4102444000000,
+      "deletedAt": 4102444000000
     }
   ]
 }

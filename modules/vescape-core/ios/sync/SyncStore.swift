@@ -91,7 +91,7 @@ final class SyncStore {
       }
       let resetOccurred = existing != nil
       if resetOccurred {
-        for sql in SyncSchema.restoreResetSql { try db.execute(sql: sql) }
+        for sql in SyncSchema.accountSwitchResetSql { try db.execute(sql: sql) }
       }
       let replicaId = UUID().uuidString.lowercased()
       try db.execute(
@@ -107,7 +107,7 @@ final class SyncStore {
 
   func clearBindingAndCursors() throws {
     try databaseProvider().write { db in
-      for sql in SyncSchema.restoreResetSql { try db.execute(sql: sql) }
+      for sql in SyncSchema.accountSwitchResetSql { try db.execute(sql: sql) }
     }
   }
 
@@ -296,7 +296,7 @@ final class SyncStore {
     let lanes = SyncTier.allCases.filter { tiers.contains($0) }
     if lanes.isEmpty { return .empty }
     let sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) " +
-      "FROM sync_actions WHERE \(actionLaneSql(lanes))"
+      "FROM sync_actions WHERE (\(actionLaneSql(lanes))) AND (target != 'telemetryRange' OR start_ms <= MIN(end_ms, deleted_at))"
     let arguments = StatementArguments(lanes.map { cursors[$0.actionCursorName] ?? 0 })
     guard let row = try Row.fetchOne(db, sql: sql, arguments: arguments) else { return .empty }
     return SyncPendingSummary(pendingRows: row[0], pendingBytes: row[1])
@@ -311,19 +311,23 @@ final class SyncStore {
     let lanes = SyncTier.allCases.filter { tiers.contains($0) }
     if lanes.isEmpty { return [] }
     let sql = "SELECT id, target, board_id, entity_id, scope, start_ms, end_ms, deleted_at " +
-      "FROM sync_actions WHERE \(actionLaneSql(lanes)) ORDER BY id ASC LIMIT ?"
+      "FROM sync_actions WHERE (\(actionLaneSql(lanes))) AND (target != 'telemetryRange' OR start_ms <= MIN(end_ms, deleted_at)) ORDER BY id ASC LIMIT ?"
     var values: [(any DatabaseValueConvertible)?] = lanes.map { cursors[$0.actionCursorName] ?? 0 }
     values.append(limit)
     let rows = try Row.fetchAll(db, sql: sql, arguments: StatementArguments(values))
     return try rows.map { row in
+      let target: String = row[1]
+      let deletedAt: Int64 = row[7]
+      let rawEndMs: Int64? = row[6]
+      let boundedEndMs = (target == "telemetryRange" && rawEndMs != nil) ? min(rawEndMs!, deletedAt) : rawEndMs
       let json = try SyncWire.deleteAction(.init(
-        target: row[1],
+        target: target,
         boardId: row[2],
         entityId: row[3],
         scope: row[4],
         startMs: row[5],
-        endMs: row[6],
-        deletedAt: row[7]
+        endMs: boundedEndMs,
+        deletedAt: deletedAt
       ))
       return SyncPendingRow(cursor: row[0], json: json)
     }

@@ -49,6 +49,7 @@ struct SyncState: Equatable {
   let wifiDeferredRows: Int
   let syncing: Bool
   let pullBehind: Bool
+  let ridesPullDeferredForWifi: Bool
 
   init(
     nowMs: Int64,
@@ -61,7 +62,8 @@ struct SyncState: Equatable {
     retryAtMs: Int64,
     wifiDeferredRows: Int = 0,
     syncing: Bool = false,
-    pullBehind: Bool = false
+    pullBehind: Bool = false,
+    ridesPullDeferredForWifi: Bool = false
   ) {
     self.nowMs = nowMs
     self.pendingRows = pendingRows
@@ -74,6 +76,7 @@ struct SyncState: Equatable {
     self.wifiDeferredRows = wifiDeferredRows
     self.syncing = syncing
     self.pullBehind = pullBehind
+    self.ridesPullDeferredForWifi = ridesPullDeferredForWifi
   }
 }
 
@@ -108,7 +111,9 @@ enum SyncPolicy {
     if !state.credentialReady { return .signedOut }
     if state.pause != nil { return .paused }
     if state.syncing { return .syncing }
-    if state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind { return .upToDate }
+    if state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind && !state.ridesPullDeferredForWifi {
+      return .upToDate
+    }
     if !state.online || state.onlineBlocked { return .offline }
     if state.pendingRows <= 0 && !state.pullBehind { return .waitingForWifi }
     return .syncing
@@ -120,6 +125,10 @@ enum SyncPolicy {
 
   static func pullTiers(_ env: SyncEnvironment) -> [SyncTier] {
     ridesAllowed(env) && !env.ridingSamples ? [.core, .rides] : [.core]
+  }
+
+  static func ridesPullDeferredForWifi(_ env: SyncEnvironment) -> Bool {
+    env.ridesSyncEnabled && env.wifiOnly && !env.onWifi
   }
 
   private static func ridesAllowed(_ env: SyncEnvironment) -> Bool {

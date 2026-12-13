@@ -1506,6 +1506,7 @@ public class VescapeCoreModule: Module {
           promise.reject("ERR_CREATE_FAVORITE", "favorite range is invalid")
           return
         }
+        SyncCoordinator.shared.notifyDataChanged()
         promise.resolve(favorite)
       } catch {
         RecordingStorageFailure.report(operation: "favorite_create", category: "write_failed", error: error)
@@ -1520,6 +1521,7 @@ public class VescapeCoreModule: Module {
           promise.reject("ERR_UPDATE_FAVORITE", "Favorite does not exist or range is invalid")
           return
         }
+        SyncCoordinator.shared.notifyDataChanged()
         promise.resolve(favorite)
       } catch {
         RecordingStorageFailure.report(operation: "favorite_update", category: "write_failed", error: error)
@@ -1534,6 +1536,7 @@ public class VescapeCoreModule: Module {
           promise.reject("ERR_DELETE_FAVORITE", "Favorite does not exist")
           return
         }
+        SyncCoordinator.shared.notifyDataChanged()
         promise.resolve(true)
       } catch let error as FavoriteMediaStoreError where error == .cleanupFailed {
         // @parity /src/modules/history/store/favoriteStore.ts `FAVORITE_MEDIA_CLEANUP_ERROR`

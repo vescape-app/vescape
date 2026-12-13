@@ -416,8 +416,8 @@ class SyncWireContractTest {
         listOf(
           SyncPendingRow(1, SyncWire.deleteAction(SyncActionEntity(1, "accessoryGroundClearance", "acc-1", "clearance-removed", null, null, null, 1000))),
           SyncPendingRow(2, SyncWire.deleteAction(SyncActionEntity(2, "appSetting", null, "setting-removed", null, null, null, 1000))),
-          SyncPendingRow(3, SyncWire.deleteAction(SyncActionEntity(3, "telemetryRange", null, null, "unowned", 500000, 560000, 1000))),
-          SyncPendingRow(4, SyncWire.deleteAction(SyncActionEntity(4, "telemetryRange", boardId, null, "board", 500000, 560000, 1000))),
+          SyncPendingRow(3, SyncWire.deleteAction(SyncActionEntity(3, "telemetryRange", null, null, "unowned", 500000, 560000, 700000))),
+          SyncPendingRow(4, SyncWire.deleteAction(SyncActionEntity(4, "telemetryRange", boardId, null, "board", 500000, 560000, 700000))),
         ),
       ),
     )

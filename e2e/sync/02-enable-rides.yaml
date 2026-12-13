@@ -23,7 +23,7 @@ appId: ${APP_ID}
     visible:
       id: rides-sync-banner
     timeout: 15000
-- assertVisible: Sync your rides & favorites\?
+- assertVisible: Never lose a ride
 - tapOn:
     id: rides-sync-banner-enable
 - extendedWaitUntil:

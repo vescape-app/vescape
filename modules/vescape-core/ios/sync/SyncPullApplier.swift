@@ -138,6 +138,11 @@ final class SyncPullApplier {
       if spec.table == .appSettings, changed > 0, let key = String.fromDatabaseValue(row[0]) {
         mutatedSettingKeys.insert(key)
       }
+      if spec.table == .boards, changed > 0, !row[5].isNull, let boardId = String.fromDatabaseValue(row[0]) {
+        for table in SyncPullApplier.boardLocalTables {
+          try execute([], "DELETE FROM \(table) WHERE board_id = ?", [boardId.databaseValue])
+        }
+      }
     }
 
     func applyDelete(_ delete: SyncPullDelete) throws {
@@ -152,16 +157,21 @@ final class SyncPullApplier {
             [delete.boardId.databaseValue, delete.deletedAt.databaseValue]
           )
         }
-        let tombstoned = try execute(
+        try execute(
           [.boards],
           "UPDATE boards SET deleted_at = CASE WHEN updated_at = 0 THEN ? ELSE COALESCE(deleted_at, ?) END, "
-            + "updated_at = ?, sync_seq = 0 WHERE id = ? AND updated_at <= ?",
+            + "updated_at = MAX(updated_at, ?), sync_seq = 0 WHERE id = ? AND (deleted_at IS NULL OR updated_at = 0)",
           [
             delete.deletedAt.databaseValue, delete.deletedAt.databaseValue, delete.deletedAt.databaseValue,
-            delete.boardId.databaseValue, delete.deletedAt.databaseValue,
+            delete.boardId.databaseValue,
           ]
         )
-        guard tombstoned > 0 else { return }
+        let isTombstoned = try Int.fetchOne(
+          db,
+          sql: "SELECT 1 FROM boards WHERE id = ? AND deleted_at IS NOT NULL",
+          arguments: [delete.boardId]
+        ) != nil
+        guard isTombstoned else { return }
         for table in SyncPullApplier.boardLocalTables {
           try execute([], "DELETE FROM \(table) WHERE board_id = ?", [delete.boardId.databaseValue])
         }
@@ -192,7 +202,9 @@ final class SyncPullApplier {
     }
 
     private func deleteTelemetryRange(_ delete: SyncPullDelete) throws {
-      guard let startMs = delete.startMs, let endMs = delete.endMs else { return }
+      guard let startMs = delete.startMs, let rawEndMs = delete.endMs else { return }
+      let endMs = min(rawEndMs, delete.deletedAt)
+      guard startMs <= endMs else { return }
       let favorites = try Row.fetchAll(db, sql: "SELECT start_ms, end_ms FROM favorites").map {
         expandTelemetryRangeToBuckets(TelemetryTimeRange(startMs: $0[0], endMs: $0[1]))
       }

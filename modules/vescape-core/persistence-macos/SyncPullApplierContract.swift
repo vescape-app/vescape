@@ -90,11 +90,41 @@ func runSyncPullApplierContract() throws {
     let h = try Harness()
     try h.apply(try page(section("core")), nowMs)
     try h.apply(try page(section("rides")), nowMs)
-    try require(try h.store.pendingCount() == 0, "pulled rows start settled")
+    try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"imperial\"', 2000)")
+    try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 2000)")
+    try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesBannerDismissed', 'true', 2000)")
+    try h.sql(
+      "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-a', 'home', 'Home A', 1, 100, 200, 150, 2000, 2000)"
+    )
+    let boardKey = try h.long("SELECT key FROM boards WHERE id = '\(boardId)'")!
+    try h.sql(
+      "INSERT INTO ride_track_points (board_key, fix_at_ms, latitude_e7, longitude_e7, accuracy_cm, gps_speed_centi_mps, bearing_centi_deg, altitude_cm) " +
+        "VALUES (\(boardKey), 750000, 100, 200, 500, 0, 0, 0)"
+    )
+    try require(try h.store.pendingCount() >= 3, "account A writes are pending")
+
+    try require(try h.store.bindAccount(accountId: "acct-2", serverBaseUrl: "https://sync.example", nowMs: 2).resetOccurred, "rebind resets")
+    try require(try h.store.pendingCount() == 0, "account switch suppresses prior account rows")
+    try require(try !h.store.readSyncRidesEnabled(), "account switch clears rides consent")
+    try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'syncRidesEnabled'") == nil, "rides flag removed")
+    try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'syncRidesBannerDismissed'") == nil, "banner flag removed")
+    try require(try h.text("SELECT id FROM privacy_zones WHERE id = 'zone-a'") != nil, "offline local data stays on phone")
+
+    try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 3000)")
+    try require(try h.store.pendingCount() == 1, "post-switch writes upload to new account")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page(section("core")), nowMs)
+    try h.apply(try page(section("rides")), nowMs)
+    try require(try h.store.pendingCount() == 0, "pulled rows start clean")
     let tuneUpdatedAt = try h.long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'")
     let chunkUpdatedAt = try h.long("SELECT updated_at FROM telemetry_chunks")
     let boardUpdatedAt = try h.long("SELECT updated_at FROM boards WHERE id = '\(boardId)'")
-    try require(try h.store.bindAccount(accountId: "acct-2", serverBaseUrl: "https://sync.example", nowMs: 2).resetOccurred, "rebind resets")
+    for statement in SyncSchema.restoreResetSql { try h.sql(statement) }
+    try require(try !h.store.bindAccount(accountId: h.binding.accountId, serverBaseUrl: h.binding.serverBaseUrl, nowMs: 2).resetOccurred, "same-account restore binds fresh")
     let seqTables = SyncSchema.mutableTables + SyncSchema.insertOnlySeqTables
     for table in seqTables {
       try require(try h.long("SELECT COUNT(*) FROM \(table) WHERE sync_seq = 0") == 0, "\(table) is re-armed")
@@ -243,26 +273,32 @@ func runSyncPullApplierContract() throws {
     try require(try h.text("SELECT key FROM app_settings WHERE key = 'old'") == nil, "older row is deleted")
     try require(try h.text("SELECT key FROM app_settings WHERE key = 'new'") != nil, "newer row survives")
     try require(try h.long("SELECT deleted_at FROM boards WHERE id = '\(boardId)'") == 1300, "board is tombstoned")
-    try require(try h.long("SELECT deleted_at FROM boards WHERE id = 'board-newer'") == nil, "newer board survives")
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = 'board-newer'") == 1300, "board tombstone beats newer offline rename")
+    try require(try h.long("SELECT updated_at FROM boards WHERE id = 'board-newer'") == 1400, "board tombstone preserves newer updated_at")
     try require(try h.long("SELECT deleted_at FROM boards WHERE id = 'board-gone'") == 1250, "earlier tombstone is kept")
 
     let chunk = row("rides", "telemetryChunks")
     try h.apply(
       try page("rides", 5, [
         "favorites": [row("rides", "favorites")],
-        "telemetryChunks": [chunk, chunk.merging(["minuteStartMs": 600000, "firstAtMs": 600100, "lastAtMs": 629900]) { _, new in new }],
+        "telemetryChunks": [
+          chunk,
+          chunk.merging(["minuteStartMs": 600000, "firstAtMs": 600100, "lastAtMs": 629900]) { _, new in new },
+          chunk.merging(["minuteStartMs": 780000, "firstAtMs": 780100, "lastAtMs": 809900]) { _, new in new },
+        ],
       ]),
       nowMs
     )
     let range = try h.apply(
       try page("rides", 6, [
-        "deleteActions": [["target": "telemetryRange", "scope": "all", "startMs": 0, "endMs": 700000, "deletedAt": 1300]],
+        "deleteActions": [["target": "telemetryRange", "scope": "all", "startMs": 0, "endMs": 9_007_199_254_740_991, "deletedAt": 700000]],
       ]),
       nowMs
     )
     try require(range.mutatedTables.contains(.telemetryChunks), "range delete mutates chunks")
-    try require(try h.long("SELECT minute_start_ms FROM telemetry_chunks") == 60000, "favorite chunk survives")
-    try require(try h.count("telemetry_chunks") == 1, "unprotected chunk is deleted")
+    try require(try h.count("telemetry_chunks") == 2, "favorite and newer chunk survive")
+    try require(try h.long("SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 60000") == 1, "favorite chunk survives")
+    try require(try h.long("SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 780000") == 1, "newer local chunk survives delayed unbounded pull")
     try require(try h.count("favorites") == 1, "favorite survives")
     try require(try h.count("sync_actions") == 0, "range delete writes no sync actions")
   }
@@ -283,6 +319,24 @@ func runSyncPullApplierContract() throws {
     try h.apply(try page("core", 31, ["boards": [row("core", "boards", 0, ["updatedAt": 1250])]]), nowMs)
     try require(try h.long("SELECT deleted_at FROM boards WHERE id = '\(boardId)'") == 1300, "stale board cannot resurrect")
     try require(try h.store.pendingCount() == 0, "board delete leaves nothing pending")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page("core", 10, ["boards": [row("core", "boards", 0, ["updatedAt": 1400, "deletedAt": NSNull()])]]), nowMs)
+    try h.sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('\(boardId)', '1.0', '{}', 1, NULL)")
+    try h.sql("INSERT INTO board_config_change_notices (board_id, detected_at, diffs_json) VALUES ('\(boardId)', 1, '[]')")
+    try h.apply(
+      try page("core", 11, [
+        "boards": [row("core", "boards", 0, ["name": "Offline Rename", "updatedAt": 1400, "deletedAt": 1300])],
+        "deleteActions": [["target": "board", "id": boardId, "deletedAt": 1300]],
+      ]),
+      nowMs
+    )
+    try require(try h.long("SELECT deleted_at FROM boards WHERE id = '\(boardId)'") == 1300, "renamed board converges to tombstone")
+    try require(try h.long("SELECT updated_at FROM boards WHERE id = '\(boardId)'") == 1400, "renamed board keeps updated_at")
+    try require(try h.long("SELECT COUNT(*) FROM board_config_values WHERE board_id = '\(boardId)'") == 0, "local config values cleaned up")
+    try require(try h.long("SELECT COUNT(*) FROM board_config_change_notices WHERE board_id = '\(boardId)'") == 0, "local config notices cleaned up")
   }
 
   do {
@@ -310,6 +364,6 @@ func runSyncPullApplierContract() throws {
     try h.store.clearBindingAndCursors()
     try require(try h.apply(try page(section("core")), nowMs) == .fenced, "missing binding is fenced")
     try require(try h.totalRows() == before, "fenced pulls write nothing")
-    try require(try h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") == 0, "fenced pulls never set pull_active")
+    try require(try (h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?? 0) == 0, "fenced pulls never set pull_active")
   }
 }

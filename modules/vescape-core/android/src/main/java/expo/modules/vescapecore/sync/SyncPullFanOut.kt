@@ -75,6 +75,6 @@ internal object SyncPullFanOut {
     if (historyChanged(tables)) {
       MaintenanceRunner.notifyHistoryChanged()
     }
-    scopes(tables).forEach { AppDataRepository.notifyDataChanged(it) }
+    scopes(tables).forEach { AppDataRepository.notifyDataChanged(it, triggerSync = false) }
   }
 }

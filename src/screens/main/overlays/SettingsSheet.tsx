@@ -241,9 +241,15 @@ function BackupCell({
         icon={ArrowsClockwiseIcon}
         accent={accent}
         value="Wi-Fi only"
-        label={`${fmtCompactCount(backup.pendingRows)} pending`}
+        label={
+          backup.pendingRows > 0 ? `${fmtCompactCount(backup.pendingRows)} pending` : 'Rides paused'
+        }
         onPress={onOpenSync}
-        accessibilityLabel={`Waiting for Wi-Fi, ${backup.pendingRows} items pending`}
+        accessibilityLabel={
+          backup.pendingRows > 0
+            ? `Waiting for Wi-Fi, ${backup.pendingRows} items pending`
+            : 'Waiting for Wi-Fi to sync rides'
+        }
       />
     )
   }
@@ -273,6 +279,24 @@ function BackupCell({
         dot={theme.status.warning.color}
         onPress={onOpenSync}
         accessibilityLabel="Sync is paused"
+      />
+    )
+  }
+
+  if (backup.total <= 0) {
+    return (
+      <StripCell
+        icon={ArrowsClockwiseIcon}
+        accent={accent}
+        value="Syncing"
+        valueColor={accent}
+        label={backup.downloaded > 0 ? `${fmtCompactCount(backup.downloaded)} pulled` : 'Checking'}
+        onPress={onOpenSync}
+        accessibilityLabel={
+          backup.downloaded > 0
+            ? `Syncing, ${backup.downloaded} items downloaded`
+            : 'Checking for changes'
+        }
       />
     )
   }

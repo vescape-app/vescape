@@ -98,6 +98,12 @@ internal class SyncPullApplier(
       val keyValues = spec.keys.map { key -> values[spec.columns.indexOfFirst { it.column == key }] }
       val changed = execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
       if (spec.table == SyncTable.APP_SETTINGS && changed > 0) mutatedSettingKeys += row[0] as String
+      if (spec.table == SyncTable.BOARDS && changed > 0 && row[5] != null) {
+        val boardId = row[0] as String
+        for (table in BOARD_LOCAL_TABLES) {
+          execute(emptyList(), "DELETE FROM $table WHERE board_id = ?", listOf(boardId))
+        }
+      }
     }
 
     suspend fun applyDelete(delete: SyncPullDelete) {
@@ -107,13 +113,17 @@ internal class SyncPullApplier(
           for (table in BOARD_CHILD_TABLES) {
             execute(listOf(table), "DELETE FROM ${table.cursorName} WHERE board_id = ? AND updated_at <= ?", listOf(delete.boardId, delete.deletedAt))
           }
-          val tombstoned = execute(
+          execute(
             listOf(SyncTable.BOARDS),
             "UPDATE boards SET deleted_at = CASE WHEN updated_at = 0 THEN ? ELSE COALESCE(deleted_at, ?) END, " +
-              "updated_at = ?, sync_seq = 0 WHERE id = ? AND updated_at <= ?",
-            listOf(delete.deletedAt, delete.deletedAt, delete.deletedAt, delete.boardId, delete.deletedAt),
+              "updated_at = MAX(updated_at, ?), sync_seq = 0 WHERE id = ? AND (deleted_at IS NULL OR updated_at = 0)",
+            listOf(delete.deletedAt, delete.deletedAt, delete.deletedAt, delete.boardId),
           )
-          if (tombstoned == 0) return
+          val isTombstoned = conn.usePrepared("SELECT 1 FROM boards WHERE id = ? AND deleted_at IS NOT NULL") { stmt ->
+            stmt.bindText(1, delete.boardId!!)
+            stmt.step()
+          }
+          if (!isTombstoned) return
           for (table in BOARD_LOCAL_TABLES) {
             execute(emptyList(), "DELETE FROM $table WHERE board_id = ?", listOf(delete.boardId))
           }
@@ -150,7 +160,10 @@ internal class SyncPullApplier(
           favorites += expandTelemetryRangeToBuckets(TelemetryTimeRange(stmt.getLong(0), stmt.getLong(1)))
         }
       }
-      val ranges = subtractProtectedTelemetryRanges(TelemetryTimeRange(delete.startMs!!, delete.endMs!!), favorites)
+      val startMs = delete.startMs ?: return
+      val endMs = minOf(delete.endMs ?: return, delete.deletedAt)
+      if (startMs > endMs) return
+      val ranges = subtractProtectedTelemetryRanges(TelemetryTimeRange(startMs, endMs), favorites)
       if (ranges.isEmpty()) return
       counted(TELEMETRY_RANGE_TABLES) {
         db.vescapeDao().deleteRangesUnlogged(ranges, delete.boardId, allBoards = delete.scope == "all")

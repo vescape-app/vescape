@@ -464,12 +464,14 @@ class SyncCoordinatorTest {
     coord.onCredentialProvisioned("acc-2", "https://api.vescape.app")
     coord.stop()
     assertEquals("acc-2", store.readBinding()?.accountId)
-    assertEquals(0L, store.readCursor(SyncTable.BOARDS))
-    assertEquals(1, store.pendingCount())
+    assertTrue(store.readCursor(SyncTable.BOARDS) > 0L)
+    assertEquals(0, store.pendingCount())
+    assertFalse(store.readSyncRidesEnabled())
 
     coord.teardownForAccountDeletion()
     assertNull(store.readBinding())
-    assertEquals(0L, store.readCursor(SyncTable.BOARDS))
+    assertTrue(store.readCursor(SyncTable.BOARDS) > 0L)
+    assertEquals(0, store.pendingCount())
     env = env.copy(online = true)
     assertEquals(SyncPass.Idle, coord.drainOnce())
     assertTrue(recordedFailures.isEmpty())
@@ -529,7 +531,7 @@ class SyncCoordinatorTest {
       )
       w.execSQL(
         "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) " +
-          "VALUES ('telemetryRange', '$boardId', NULL, 'board', 500000, 560000, 1000)",
+          "VALUES ('telemetryRange', '$boardId', NULL, 'board', 500000, 560000, 700000)",
       )
     }
 
@@ -808,12 +810,12 @@ class SyncCoordinatorTest {
     coord.onDatabaseReplaced()
     assertNotEquals(firstReplicaId, assertBinding("acc-1"))
 
+    val batchesBeforeSwitch = server.receivedBatches.size
     env = env.copy(accountId = "acc-2", serverBaseUrl = "https://api.vescape.app")
-    assertTrue(coord.drainOnce() is SyncPass.Sent)
+    assertTrue(coord.drainOnce() is SyncPass.Waiting)
     assertEquals("acc-2", store.readBinding()?.accountId)
-    val lastBatch = server.receivedBatches.last()
-    assertEquals(1, lastBatch.getJSONArray("boards").length())
-    assertFalse(lastBatch.has("deleteActions"))
+    assertFalse(store.readSyncRidesEnabled())
+    assertEquals(batchesBeforeSwitch, server.receivedBatches.size)
   }
 
   @Test
@@ -1195,5 +1197,62 @@ class SyncCoordinatorTest {
     )
     assertTrue(SyncPullFanOut.historyChanged(tables))
     assertFalse(SyncPullFanOut.historyChanged(setOf(SyncTable.BOARDS, SyncTable.DIAGNOSTIC_EVENTS)))
+  }
+
+  @Test
+  fun `wifi-only skipped rides pull reports waitingForWifi and does not stamp lastSyncedAtMs`() = runBlocking {
+    enableRidesSync()
+    store.writeSyncWifiOnly(true, 1000L)
+    env = env.copy(ridesSyncEnabled = true, wifiOnly = true, onWifi = false)
+    val (coord, _) = boundCoordinator()
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 3, hasMore = false, "units" to "\"imperial\""))
+    coord.requestPull()
+    coord.drainBurst()
+
+    assertEquals(listOf(SyncTier.CORE), server.pullRequests.map { it.tier })
+    assertEquals(SyncActivity.WAITING_FOR_WIFI, coord.statusSnapshot().activity)
+    assertNull(coord.statusSnapshot().lastSyncedAtMs)
+    assertNull(store.readLastSyncedAtMs())
+  }
+
+  @Test
+  fun `pull exceeding maxDrainSteps keeps syncing true and preserves downloadedRows across yield`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    for (i in 1..52) {
+      server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = i.toLong(), hasMore = i < 52, "k$i" to "\"v$i\""))
+    }
+    coord.requestPull()
+
+    val firstWake = coord.drainBurst()
+    assertEquals(nowMs, firstWake)
+    val midSnapshot = coord.statusSnapshot()
+    assertTrue(midSnapshot.syncing)
+    assertEquals(50, midSnapshot.downloadedRows)
+
+    val secondWake = coord.drainBurst()
+    assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, secondWake)
+    val endSnapshot = coord.statusSnapshot()
+    assertFalse(endSnapshot.syncing)
+    assertEquals(0, endSnapshot.downloadedRows)
+    assertEquals(52L, store.readPullCursor(SyncTier.CORE))
+  }
+
+  @Test
+  fun `transient pull failure halves pull limit on retry and restores it after success`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    server.pullPages[SyncTier.CORE] = ArrayDeque(listOf(SyncResponse.Transient("network")))
+    coord.requestPull()
+    coord.drainBurst()
+
+    nowMs += SyncPolicy.BACKOFF_START_MS
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 5, hasMore = false))
+    coord.drainBurst()
+
+    nowMs += SyncPolicy.IDLE_INTERVAL_MS
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 6, hasMore = false))
+    coord.requestPull()
+    coord.drainBurst()
+
+    assertEquals(listOf(MAX_SYNC_BATCH_ROWS, MAX_SYNC_BATCH_ROWS / 2, MAX_SYNC_BATCH_ROWS), server.pullRequests.map { it.limit })
   }
 }

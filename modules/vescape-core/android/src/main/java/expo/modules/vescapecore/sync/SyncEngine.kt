@@ -73,6 +73,7 @@ internal class SyncEngine(
   private var retryAtMs: Long = 0L
   private var backoffMs: Long = 0L
   private var byteTarget: Int = MAX_SYNC_BATCH_BYTES
+  private var pullLimit: Int = MAX_SYNC_BATCH_ROWS
 
   fun currentPause(): SyncPauseReason? = pause
 
@@ -83,6 +84,7 @@ internal class SyncEngine(
     retryAtMs = 0L
     backoffMs = 0L
     byteTarget = MAX_SYNC_BATCH_BYTES
+    pullLimit = MAX_SYNC_BATCH_ROWS
   }
 
   fun clearBackoff() {
@@ -132,9 +134,14 @@ internal class SyncEngine(
       return backOff(backoffMs)
     }
     val fenceTicket = source.fenceTicket()
-    val response = transport.pull(tier, afterSeq, MAX_SYNC_BATCH_ROWS, binding.replicaId.ifEmpty { null })
+    val response = transport.pull(tier, afterSeq, pullLimit, binding.replicaId.ifEmpty { null })
     if (source.generation() != generation) return SyncPass.Idle
-    if (response !is SyncResponse.Accepted) return fail(response, "pull:")
+    if (response !is SyncResponse.Accepted) {
+      if (response is SyncResponse.Transient) {
+        pullLimit = maxOf(pullLimit / 2, MIN_PULL_LIMIT)
+      }
+      return fail(response, "pull:")
+    }
 
     val page = SyncPullPage.parse(response.body) ?: return pauseWith(SyncPauseReason.PROTOCOL, "pull:invalidPage")
     if (page.tier != tier || page.nextSeq < afterSeq || (page.hasMore && page.nextSeq == afterSeq)) {
@@ -150,6 +157,7 @@ internal class SyncEngine(
     if (!result.applied) return SyncPass.Idle
     backoffMs = 0L
     retryAtMs = 0L
+    pullLimit = MAX_SYNC_BATCH_ROWS
     return SyncPass.Pulled(result, page.hasMore)
   }
 
@@ -197,6 +205,10 @@ internal class SyncEngine(
     return when (response) {
       is SyncResponse.Accepted -> accept(batch, response.body, snapshot)
       SyncResponse.TooLarge -> shrink(batch)
+      is SyncResponse.Transient -> {
+        byteTarget = maxOf(byteTarget / 2, MIN_BYTE_TARGET)
+        fail(response, "")
+      }
       else -> fail(response, "")
     }
   }
@@ -272,5 +284,6 @@ internal class SyncEngine(
 
   private companion object {
     const val MIN_BYTE_TARGET = 16 * 1024
+    const val MIN_PULL_LIMIT = 25
   }
 }

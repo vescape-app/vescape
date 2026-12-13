@@ -1292,7 +1292,8 @@ class VescapeCoreModule : Module() {
         RecordingStorageFailure.report("favorite_create", "write_failed", error)
         throw CodedException("ERR_CREATE_FAVORITE", "Favorite could not be stored", error)
       }
-      favorite ?: throw CodedException("ERR_CREATE_FAVORITE", "favorite range is invalid", null)
+      favorite?.also { SyncCoordinator.get(context).notifyDataChanged() }
+        ?: throw CodedException("ERR_CREATE_FAVORITE", "favorite range is invalid", null)
     }
     AsyncFunction("updateFavorite") Coroutine { id: String, options: Map<String, Any?> ->
       RecordingStorageFailure.requireAvailable()
@@ -1303,7 +1304,8 @@ class VescapeCoreModule : Module() {
         RecordingStorageFailure.report("favorite_update", "write_failed", error)
         throw CodedException("ERR_UPDATE_FAVORITE", "Favorite could not be stored", error)
       }
-      favorite ?: throw CodedException("ERR_UPDATE_FAVORITE", "Favorite does not exist or range is invalid", null)
+      favorite?.also { SyncCoordinator.get(context).notifyDataChanged() }
+        ?: throw CodedException("ERR_UPDATE_FAVORITE", "Favorite does not exist or range is invalid", null)
     }
     AsyncFunction("deleteFavorite") Coroutine { id: String ->
       RecordingStorageFailure.requireAvailable()
@@ -1320,6 +1322,7 @@ class VescapeCoreModule : Module() {
         throw CodedException("ERR_DELETE_FAVORITE", "Favorite could not be deleted", error)
       }
       if (!deleted) throw CodedException("ERR_DELETE_FAVORITE", "Favorite does not exist", null)
+      SyncCoordinator.get(context).notifyDataChanged()
       true
     }
     AsyncFunction("getFavoriteMedia") Coroutine { favoriteId: String ->

@@ -87,10 +87,14 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   and wait for the `diagnostic_events` cursor while a **Sync Binding** is active.
 - **Sync Binding (`sync_binding`)**: Ties local cursors and actions to `(account_id, server_base_url)`.
   Each new binding gets a fresh random `replica_id` (UUID v4), exposed as `SyncBinding.replicaId`.
-  Switching Accounts clears `sync_binding`, `sync_cursors`, `sync_pull_cursors`, and
-  `sync_actions`; deleting an Account stops sync and clears the same tables; local database restore
-  clears `sync_binding`, `sync_cursors`, and `sync_pull_cursors` so the restored data uploads
-  cleanly and pulls from the start.
+  Switching Accounts (or deleting an Account) clears `sync_binding`, `sync_pull_cursors`,
+  `sync_actions`, `syncLastSyncedAtMs`, `syncRidesEnabled`, and `syncRidesBannerDismissed`, and
+  advances every push cursor in `sync_cursors` to the current local high-water mark without
+  re-arming existing or previously pulled rows — preventing Account A's local data from uploading to
+  Account B while requiring fresh rides opt-in consent. Local `.zip` database restore clears
+  `sync_binding`, `sync_cursors`, `sync_pull_cursors`, `sync_actions`, and `syncLastSyncedAtMs`,
+  and re-arms `sync_seq = 0` / `pulled = 1` rows (preserving `updated_at`) so the restored data
+  uploads cleanly and pulls from the start.
 - **Upload Cadence & Telemetry Sealing**: While telemetry recording is active, `SyncCoordinator`
   wakes on `RIDE_INTERVAL_MS` (30 s) to upload live `ride_track_points`,
   `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
@@ -118,10 +122,11 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
   `setSyncRidesEnabled(true)` and `setSyncWifiOnly(false)` (when rides become pullable),
   `triggerSync()`, and the 5-minute idle timer. Requested pulls count as behind for status; the
   idle-timer pull does not.
-- **Failures** reuse the push classification in `SyncPolicy`: transient failures back off, `401`
-  pauses for `authentication`, and a malformed page or a `nextSeq` behind the cursor pauses for
-  `protocol`. A page that hits a replaced database or a changed binding writes nothing, leaves the
-  cursors where they were, and ends the drain.
+- **Failures** reuse the push classification in `SyncPolicy`: transient failures (including
+  timeouts on the 60 s sync transfer budget) back off and adaptively halve the push byte budget or
+  pull row limit until a pass succeeds, `401` pauses for `authentication`, and a malformed page or
+  a `nextSeq` behind the cursor pauses for `protocol`. A page that hits a replaced database or a
+  changed binding writes nothing, leaves the cursors where they were, and ends the drain.
 - **Fan-out** (`SyncPullFanOut`) runs after each applied page:
   - `app_settings` reloads telemetry, watch, and alert settings and the reroute distance, and calls
     `MaintenanceRunner.onSettingChanged` for each pulled key.
@@ -171,16 +176,18 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 `directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
 `selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:
 
-- `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Because it
-  is a phone-local `app_settings` preference (not cleared on Account switch or local restore), it
-  follows the phone.
+- `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Cleared
+  on Account switch (along with `syncRidesBannerDismissed`) so a newly signed-in Account always
+  gives explicit rides opt-in consent.
 - `syncWifiOnly` (boolean, default `false`) — when `true`, native waits for Wi-Fi before uploading
-  the rides tier. Core is never gated.
+  or pulling the rides tier. Core is never gated. When rides are enabled and held for Wi-Fi,
+  activity reports `waitingForWifi` and `syncLastSyncedAtMs` is not stamped until rides also sync.
 - `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider dismisses the
-  Settings Drawer's "Sync your rides & favorites?" banner, which shows while signed in with rides
-  off.
+  Settings Drawer's "Never lose a ride" banner, which shows while signed in with rides
+  off. Cleared on Account switch.
 - `syncLastSyncedAtMs` (epoch ms) — when this phone last finished a full drain (push drained and
-  every allowed tier pulled). Cleared on Account switch and local restore.
+  every enabled tier pulled, including rides when enabled). Cleared on Account switch and local
+  restore.
 
 ## Native ↔ JS Bridge Contract
 

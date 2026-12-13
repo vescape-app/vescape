@@ -61,6 +61,7 @@ data class SyncState(
   val wifiDeferredRows: Int = 0,
   val syncing: Boolean = false,
   val pullBehind: Boolean = false,
+  val ridesPullDeferredForWifi: Boolean = false,
 )
 
 /**
@@ -94,7 +95,9 @@ object SyncPolicy {
     if (!state.credentialReady) return SyncActivity.SIGNED_OUT
     if (state.pause != null) return SyncActivity.PAUSED
     if (state.syncing) return SyncActivity.SYNCING
-    if (state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind) return SyncActivity.UP_TO_DATE
+    if (state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind && !state.ridesPullDeferredForWifi) {
+      return SyncActivity.UP_TO_DATE
+    }
     if (!state.online || state.onlineBlocked) return SyncActivity.OFFLINE
     if (state.pendingRows <= 0 && !state.pullBehind) return SyncActivity.WAITING_FOR_WIFI
     return SyncActivity.SYNCING
@@ -105,6 +108,9 @@ object SyncPolicy {
 
   fun pullTiers(env: SyncEnvironment): List<SyncTier> =
     if (ridesAllowed(env) && !env.ridingSamples) listOf(SyncTier.CORE, SyncTier.RIDES) else listOf(SyncTier.CORE)
+
+  fun ridesPullDeferredForWifi(env: SyncEnvironment): Boolean =
+    env.ridesSyncEnabled && env.wifiOnly && !env.onWifi
 
   private fun ridesAllowed(env: SyncEnvironment): Boolean = env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi)
 

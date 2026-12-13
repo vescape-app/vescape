@@ -122,7 +122,7 @@ internal class SyncStore(
         }
         val resetOccurred = existing != null
         if (resetOccurred) {
-          SyncSchema.RESTORE_RESET_SQL.forEach { execSQL(it) }
+          SyncSchema.ACCOUNT_SWITCH_RESET_SQL.forEach { execSQL(it) }
         }
         val replicaId = UUID.randomUUID().toString()
         usePrepared(
@@ -143,7 +143,7 @@ internal class SyncStore(
   suspend fun clearBindingAndCursors() {
     databaseProvider().useWriterConnection { writer ->
       writer.immediateTransaction {
-        SyncSchema.RESTORE_RESET_SQL.forEach { execSQL(it) }
+        SyncSchema.ACCOUNT_SWITCH_RESET_SQL.forEach { execSQL(it) }
       }
     }
   }
@@ -365,7 +365,7 @@ internal class SyncStore(
     if (tiers.isEmpty()) return SyncPendingSummary.EMPTY
     return conn.usePrepared(
       "SELECT COUNT(*), COALESCE(SUM(LENGTH(target) + COALESCE(LENGTH(board_id), 0) + COALESCE(LENGTH(entity_id), 0) + 96), 0) " +
-        "FROM sync_actions WHERE ${actionLanes(tiers)}",
+        "FROM sync_actions WHERE (${actionLanes(tiers)}) AND (target != 'telemetryRange' OR start_ms <= MIN(end_ms, deleted_at))",
     ) { stmt ->
       bindActionCursors(stmt, cursors, tiers)
       if (!stmt.step()) SyncPendingSummary.EMPTY else SyncPendingSummary(stmt.getInt(0), stmt.getLong(1))
@@ -381,21 +381,25 @@ internal class SyncStore(
     if (tiers.isEmpty()) return emptyList()
     return conn.usePrepared(
       "SELECT id, target, board_id, entity_id, scope, start_ms, end_ms, deleted_at " +
-        "FROM sync_actions WHERE ${actionLanes(tiers)} ORDER BY id ASC LIMIT ?",
+        "FROM sync_actions WHERE (${actionLanes(tiers)}) AND (target != 'telemetryRange' OR start_ms <= MIN(end_ms, deleted_at)) ORDER BY id ASC LIMIT ?",
     ) { stmt ->
       val limitIndex = bindActionCursors(stmt, cursors, tiers)
       stmt.bindLong(limitIndex, limit.toLong())
       buildList {
         while (stmt.step()) {
+          val target = stmt.getText(1)
+          val deletedAt = stmt.getLong(7)
+          val rawEndMs = if (stmt.isNull(6)) null else stmt.getLong(6)
+          val boundedEndMs = if (target == "telemetryRange" && rawEndMs != null) minOf(rawEndMs, deletedAt) else rawEndMs
           val entity = SyncActionEntity(
             id = stmt.getLong(0),
-            target = stmt.getText(1),
+            target = target,
             boardId = if (stmt.isNull(2)) null else stmt.getText(2),
             entityId = if (stmt.isNull(3)) null else stmt.getText(3),
             scope = if (stmt.isNull(4)) null else stmt.getText(4),
             startMs = if (stmt.isNull(5)) null else stmt.getLong(5),
-            endMs = if (stmt.isNull(6)) null else stmt.getLong(6),
-            deletedAt = stmt.getLong(7),
+            endMs = boundedEndMs,
+            deletedAt = deletedAt,
           )
           add(SyncPendingRow(stmt.getLong(0), SyncWire.deleteAction(entity)))
         }

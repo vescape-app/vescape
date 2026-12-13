@@ -120,7 +120,37 @@ class SyncPullApplierHostTest {
     assertEquals(90000L, long("SELECT updated_at FROM telemetry_chunks"))
   }
 
-  @Test fun rebindingToAnotherAccountReArmsPulledRowsKeepingUpdatedAt() = harness {
+  @Test fun accountSwitchSuppressesPriorRowsAndClearsRidesConsent() = harness {
+    apply(page(section("core")), nowMs)
+    apply(page(section("rides")), nowMs)
+    val dao = room.vescapeDao()
+    dao.upsertAppSetting(AppSettingEntity("units", "\"imperial\"", 2000))
+    dao.upsertAppSetting(AppSettingEntity("syncRidesEnabled", "true", 2000))
+    dao.upsertAppSetting(AppSettingEntity("syncRidesBannerDismissed", "true", 2000))
+    sql(
+      "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-a', 'home', 'Home A', 1, 100, 200, 150, 2000, 2000)",
+    )
+    val boardKey = long("SELECT key FROM boards WHERE id = '$boardId'")!!
+    sql(
+      "INSERT INTO ride_track_points (board_key, fix_at_ms, latitude_e7, longitude_e7, accuracy_cm, gps_speed_centi_mps, bearing_centi_deg, altitude_cm) " +
+        "VALUES ($boardKey, 750000, 100, 200, 500, 0, 0, 0)",
+    )
+    assertTrue(store.pendingCount() >= 3)
+
+    assertTrue(store.bindAccount("acct-2", "https://sync.example", 2L).resetOccurred)
+
+    assertEquals(0, store.pendingCount())
+    assertFalse(store.readSyncRidesEnabled())
+    assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesEnabled'"))
+    assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesBannerDismissed'"))
+    assertNotNull(text("SELECT id FROM privacy_zones WHERE id = 'zone-a'"))
+
+    dao.upsertAppSetting(AppSettingEntity("units", "\"metric\"", 3000))
+    assertEquals(1, store.pendingCount())
+  }
+
+  @Test fun localRestoreResetReArmsPulledRowsKeepingUpdatedAt() = harness {
     apply(page(section("core")), nowMs)
     apply(page(section("rides")), nowMs)
     assertEquals(0, store.pendingCount())
@@ -128,7 +158,8 @@ class SyncPullApplierHostTest {
     val chunkUpdatedAt = long("SELECT updated_at FROM telemetry_chunks")
     val boardUpdatedAt = long("SELECT updated_at FROM boards WHERE id = '$boardId'")
 
-    assertTrue(store.bindAccount("acct-2", "https://sync.example", 2L).resetOccurred)
+    SyncSchema.RESTORE_RESET_SQL.forEach { sql(it) }
+    assertFalse(store.bindAccount(binding.accountId, binding.serverBaseUrl, 2L).resetOccurred)
 
     for (table in SyncSchema.MUTABLE_TABLES + SyncSchema.INSERT_ONLY_SEQ_TABLES) {
       assertEquals("$table is re-armed", 0L, long("SELECT COUNT(*) FROM $table WHERE sync_seq = 0"))
@@ -269,7 +300,8 @@ class SyncPullApplierHostTest {
     assertNull(text("SELECT key FROM app_settings WHERE key = 'old'"))
     assertNotNull(text("SELECT key FROM app_settings WHERE key = 'new'"))
     assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = '$boardId'"))
-    assertNull(long("SELECT deleted_at FROM boards WHERE id = 'board-newer'"))
+    assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = 'board-newer'"))
+    assertEquals(1400L, long("SELECT updated_at FROM boards WHERE id = 'board-newer'"))
     assertEquals(1250L, long("SELECT deleted_at FROM boards WHERE id = 'board-gone'"))
 
     val chunk = row("rides", "telemetryChunks")
@@ -280,6 +312,7 @@ class SyncPullApplierHostTest {
         "telemetryChunks" to listOf(
           chunk,
           JSONObject(chunk.toString()).put("minuteStartMs", 600000).put("firstAtMs", 600100).put("lastAtMs", 629900),
+          JSONObject(chunk.toString()).put("minuteStartMs", 780000).put("firstAtMs", 780100).put("lastAtMs", 809900),
         ),
       ),
       nowMs,
@@ -287,13 +320,16 @@ class SyncPullApplierHostTest {
     val range = apply(
       page(
         "rides", 6,
-        "deleteActions" to listOf(json("target" to "telemetryRange", "scope" to "all", "startMs" to 0, "endMs" to 700000, "deletedAt" to 1300)),
+        "deleteActions" to listOf(
+          json("target" to "telemetryRange", "scope" to "all", "startMs" to 0, "endMs" to 9_007_199_254_740_991L, "deletedAt" to 700000),
+        ),
       ),
       nowMs,
     )
     assertTrue(SyncTable.TELEMETRY_CHUNKS in range.mutatedTables)
-    assertEquals(listOf(60000L), listOfNotNull(long("SELECT minute_start_ms FROM telemetry_chunks")))
-    assertEquals(1L, count("telemetry_chunks"))
+    assertEquals(2L, count("telemetry_chunks"))
+    assertEquals(1L, long("SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 60000"))
+    assertEquals(1L, long("SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 780000"))
     assertEquals(1L, count("favorites"))
     assertEquals(0L, count("sync_actions"))
   }
@@ -317,6 +353,24 @@ class SyncPullApplierHostTest {
     assertEquals(0, store.pendingCount())
   }
 
+  @Test fun boardTombstoneWith1msOrNewerRenameStillCleansLocalConfigTables() = harness {
+    apply(page("core", 10, "boards" to listOf(row("core", "boards", 0, "updatedAt" to 1400, "deletedAt" to null))), nowMs)
+    sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('$boardId', '1.0', '{}', 1, NULL)")
+    sql("INSERT INTO board_config_change_notices (board_id, detected_at, diffs_json) VALUES ('$boardId', 1, '[]')")
+    apply(
+      page(
+        "core", 11,
+        "boards" to listOf(row("core", "boards", 0, "name" to "Offline Rename", "updatedAt" to 1400, "deletedAt" to 1300)),
+        "deleteActions" to listOf(json("target" to "board", "id" to boardId, "deletedAt" to 1300)),
+      ),
+      nowMs,
+    )
+    assertEquals(1300L, long("SELECT deleted_at FROM boards WHERE id = '$boardId'"))
+    assertEquals(1400L, long("SELECT updated_at FROM boards WHERE id = '$boardId'"))
+    assertEquals(0L, long("SELECT COUNT(*) FROM board_config_values WHERE board_id = '$boardId'"))
+    assertEquals(0L, long("SELECT COUNT(*) FROM board_config_change_notices WHERE board_id = '$boardId'"))
+  }
+
   @Test fun boardDeleteAdvancesPlaceholderSoAStaleBoardCannotRestoreIt() = harness {
     apply(page(section("rides")), nowMs)
     assertEquals(0L, long("SELECT updated_at FROM boards WHERE id = '$boardId'"))
@@ -338,6 +392,6 @@ class SyncPullApplierHostTest {
     store.clearBindingAndCursors()
     assertEquals(SyncPullResult.FENCED, apply(page(section("core")), nowMs))
     assertEquals(before, totalRows())
-    assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'"))
+    assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?: 0L)
   }
 }

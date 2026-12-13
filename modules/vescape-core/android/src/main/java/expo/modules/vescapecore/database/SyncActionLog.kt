@@ -87,7 +87,7 @@ internal object SyncActionLog {
     is SyncAction.AccessoryGroundClearance -> row("accessoryGroundClearance", action.accessoryId, action.capabilityId, deletedAt)
     is SyncAction.TelemetryRange -> {
       val startMs = action.startMs.coerceAtLeast(0)
-      val endMs = action.endMs.coerceAtMost(MAX_WIRE_MS)
+      val endMs = minOf(action.endMs, deletedAt, MAX_WIRE_MS)
       if (startMs > endMs) null
       else SyncActionEntity(
         target = "telemetryRange",

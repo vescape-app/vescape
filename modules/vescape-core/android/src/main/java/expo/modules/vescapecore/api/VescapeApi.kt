@@ -200,7 +200,9 @@ class VescapeApi(
     private const val JSON_CONTENT_TYPE = "application/json"
     private const val RETRY_DELAY_MILLIS = 300L
 
-    fun forOrigin(context: Context, serverUrl: String): VescapeApi {
+    const val DEFAULT_TIMEOUT_SECONDS = 10L
+
+    fun forOrigin(context: Context, serverUrl: String, timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS): VescapeApi {
       val app = context.applicationContext
       val store = DeviceCredentialStore(app)
       return VescapeApi(
@@ -211,6 +213,7 @@ class VescapeApi(
           store.reject()
           AppStatusCoordinator.get(app).refresh()
         },
+        transport = OkHttpApiTransport.withTimeout(timeoutSeconds),
       )
     }
   }
@@ -220,10 +223,23 @@ class VescapeApi(
  * @parity /modules/vescape-core/ios/api/VescapeApi.swift `UrlSessionApiTransport`
  */
 object OkHttpApiTransport : ApiTransport {
-  private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
+  private val baseClient = OkHttpClient.Builder().callTimeout(VescapeApi.DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
   private val jsonMediaType = "application/json".toMediaType()
+  private val clientsByTimeout = java.util.concurrent.ConcurrentHashMap<Long, OkHttpClient>()
 
-  override fun execute(request: ApiRequest): ApiResponse {
+  fun withTimeout(timeoutSeconds: Long): ApiTransport =
+    if (timeoutSeconds == VescapeApi.DEFAULT_TIMEOUT_SECONDS) this else TimedOkHttpApiTransport(timeoutSeconds)
+
+  override fun execute(request: ApiRequest): ApiResponse = executeWith(baseClient, request)
+
+  internal fun execute(request: ApiRequest, timeoutSeconds: Long): ApiResponse {
+    val client = clientsByTimeout.computeIfAbsent(timeoutSeconds) { seconds ->
+      baseClient.newBuilder().callTimeout(seconds, TimeUnit.SECONDS).build()
+    }
+    return executeWith(client, request)
+  }
+
+  private fun executeWith(client: OkHttpClient, request: ApiRequest): ApiResponse {
     val builder = Request.Builder().url(request.url)
     request.headers.forEach { (name, value) -> builder.header(name, value) }
     val body = when {
@@ -240,5 +256,9 @@ object OkHttpApiTransport : ApiTransport {
       }
       ApiResponse(response.code, response.body?.string().orEmpty(), headers)
     }
+  }
+
+  private class TimedOkHttpApiTransport(private val timeoutSeconds: Long) : ApiTransport {
+    override fun execute(request: ApiRequest): ApiResponse = OkHttpApiTransport.execute(request, timeoutSeconds)
   }
 }

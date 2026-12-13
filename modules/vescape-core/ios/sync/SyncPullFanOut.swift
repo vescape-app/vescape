@@ -71,6 +71,6 @@ enum SyncPullFanOut {
     if historyChanged(tables) {
       MaintenanceRunner.shared.notifyHistoryChanged()
     }
-    for scope in scopes(tables) { AppDataRepository.notifyDataChanged(scope) }
+    for scope in scopes(tables) { AppDataRepository.notifyDataChanged(scope, triggerSync: false) }
   }
 }

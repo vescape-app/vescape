@@ -27,7 +27,10 @@ internal class TelemetryMaintenancePersistence(
   suspend fun deleteBoardRanges(rangesByBoard: Map<String?, List<TelemetryTimeRange>>): Int =
     dao.deleteBoardRanges(rangesByBoard)
 
-  suspend fun clear(protectedRanges: List<TelemetryTimeRange>) = dao.clearExcept(protectedRanges)
+  suspend fun clear(
+    protectedRanges: List<TelemetryTimeRange>,
+    nowMs: Long = System.currentTimeMillis(),
+  ) = dao.clearExcept(protectedRanges, nowMs)
 }
 
 internal data class RebuildState(

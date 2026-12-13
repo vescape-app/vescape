@@ -649,7 +649,7 @@ async function restoreReset() {
 }
 
 async function accountSwitch() {
-  step('Scenario 7b: Account switch rebinds with zero cross-Account leakage')
+  step('Scenario 7b: Account switch prevents cross-Account upload and consent carryover')
   await seed({
     flow: 'sync-account',
     token: SYNC_SECOND_ACCOUNT.token,
@@ -660,17 +660,30 @@ async function accountSwitch() {
     async () => (await phoneBinding())?.account_id === SYNC_SECOND_ACCOUNT.id,
     signal,
   )
+  await waitFor(
+    'syncRidesEnabled cleared after Account switch',
+    async () => (await phoneSetting('syncRidesEnabled')) !== 'true',
+    signal,
+  )
   const primaryAfterSwitch = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
   await seed({
     flow: 'sync-zone',
     zone: SWITCH_ZONE_ID,
     name: 'E2E Switched Zone',
   })
+  const secondBeforeConsent = await rows('privacyZones', SYNC_SECOND_ACCOUNT)
+  if (secondBeforeConsent.length > 0)
+    fail(`Privacy zones leaked to second Account before opt-in: ${secondBeforeConsent.length}`)
+  await flow('02-enable-rides-switch')
   await waitFor(
-    'phone data and the post-switch change under the second Account',
+    'only the post-switch change under the second Account',
     async () => {
       const zones = await rows('privacyZones', SYNC_SECOND_ACCOUNT)
-      return [ZONE_ID, WIFI_ZONE_ID, SWITCH_ZONE_ID].every((id) => hasRow(zones, 'id', id))
+      return (
+        hasRow(zones, 'id', SWITCH_ZONE_ID) &&
+        !hasRow(zones, 'id', ZONE_ID) &&
+        !hasRow(zones, 'id', WIFI_ZONE_ID)
+      )
     },
     signal,
   )

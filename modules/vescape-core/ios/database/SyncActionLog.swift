@@ -103,7 +103,7 @@ enum SyncActionLog {
       (target, boardId, entityId) = ("accessoryGroundClearance", accessoryId, capabilityId)
     case .telemetryRange(let rangeScope, let start, let end):
       let clampedStart = max(start, 0)
-      let clampedEnd = min(end, maxWireMs)
+      let clampedEnd = min(end, deletedAt, maxWireMs)
       if clampedStart > clampedEnd { return }
       (target, boardId, scope, startMs, endMs) = ("telemetryRange", rangeScope.boardId, rangeScope.wire, clampedStart, clampedEnd)
     }

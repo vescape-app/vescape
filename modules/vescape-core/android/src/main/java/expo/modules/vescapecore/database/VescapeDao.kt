@@ -673,10 +673,14 @@ interface VescapeDao {
    * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `clear`
    */
   @Transaction
-  suspend fun clearExcept(protectedRanges: List<TelemetryTimeRange>) {
+  suspend fun clearExcept(
+    protectedRanges: List<TelemetryTimeRange>,
+    nowMs: Long = System.currentTimeMillis(),
+  ) {
     val requested = TelemetryTimeRange(Long.MIN_VALUE, Long.MAX_VALUE)
     val deleted = subtractProtectedTelemetryRanges(requested, protectedRanges)
-    recordTelemetryRangeDeletes(TelemetryRangeScope.All, deleted)
+    val recorded = subtractProtectedTelemetryRanges(TelemetryTimeRange(0L, nowMs), protectedRanges)
+    recordTelemetryRangeDeletes(TelemetryRangeScope.All, recorded, nowMs)
     if (protectedRanges.isEmpty()) return clearAll()
     deleted.forEach { range ->
       deleteRangeAllDevices(range.startMs, range.endMs)
@@ -883,7 +887,7 @@ interface VescapeDao {
     deleteBoardConfigValues(id)
     deleteBoardConfigChangeNotice(id)
     saveBoardRow(board.copy(deletedAt = deletedAt))
-    recordSyncAction(SyncAction.Board(id))
+    recordSyncAction(SyncAction.Board(id), deletedAt)
   }
 
   @Query("SELECT * FROM alerts WHERE board_id = :boardId ORDER BY created_at ASC")

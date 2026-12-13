@@ -51,7 +51,7 @@ describe('backupSlotFromSyncStatus', () => {
         totalRows: 10,
         pendingRows: 6,
       }),
-    ).toEqual({ kind: 'syncing', current: 4, total: 10 })
+    ).toEqual({ kind: 'syncing', current: 4, total: 10, downloaded: 0 })
 
     expect(
       backupSlotFromSyncStatus(true, {
@@ -61,8 +61,9 @@ describe('backupSlotFromSyncStatus', () => {
         uploadedRows: 0,
         totalRows: 0,
         pendingRows: 8,
+        downloadedRows: 3,
       }),
-    ).toEqual({ kind: 'syncing', current: 0, total: 8 })
+    ).toEqual({ kind: 'syncing', current: 0, total: 8, downloaded: 3 })
   })
 
   test('maps waitingForWifi, offline, paused, and signedOut activities cleanly', () => {
@@ -101,10 +102,18 @@ describe('backupSlotFromSyncStatus', () => {
 
 describe('backupProgressFraction', () => {
   test('clamps syncing progress to [0, 1] and returns null for non-syncing or empty totals', () => {
-    expect(backupProgressFraction({ kind: 'syncing', current: 3, total: 12 })).toBeCloseTo(0.25)
-    expect(backupProgressFraction({ kind: 'syncing', current: 20, total: 10 })).toBe(1)
-    expect(backupProgressFraction({ kind: 'syncing', current: -1, total: 10 })).toBe(0)
-    expect(backupProgressFraction({ kind: 'syncing', current: 0, total: 0 })).toBeNull()
+    expect(
+      backupProgressFraction({ kind: 'syncing', current: 3, total: 12, downloaded: 0 }),
+    ).toBeCloseTo(0.25)
+    expect(backupProgressFraction({ kind: 'syncing', current: 20, total: 10, downloaded: 0 })).toBe(
+      1,
+    )
+    expect(backupProgressFraction({ kind: 'syncing', current: -1, total: 10, downloaded: 0 })).toBe(
+      0,
+    )
+    expect(
+      backupProgressFraction({ kind: 'syncing', current: 0, total: 0, downloaded: 4 }),
+    ).toBeNull()
     expect(backupProgressFraction({ kind: 'idle', lastSyncedAtMs: null })).toBeNull()
     expect(
       backupProgressFraction({ kind: 'waitingForWifi', pendingRows: 4, pendingBytes: 512 }),
@@ -148,6 +157,17 @@ describe('sync status copy', () => {
     expect(syncStatusDetail(true, { ...BASE, ridesSyncEnabled: false })).toBe(
       'Boards and settings are synced.',
     )
+    expect(syncStatusDetail(true, { ...BASE, activity: 'waitingForWifi', pendingRows: 0 })).toBe(
+      'Rides will sync on Wi-Fi.',
+    )
+    expect(
+      syncStatusDetail(true, {
+        ...BASE,
+        activity: 'waitingForWifi',
+        pendingRows: 2,
+        pendingBytes: 1024,
+      }),
+    ).toBe('2 items · 1.0 KB waiting for Wi-Fi.')
     expect(
       syncStatusDetail(true, {
         ...BASE,

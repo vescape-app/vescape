@@ -56,7 +56,7 @@ class SyncActionLogHostTest {
       val board = fixture.getJSONObject("boardRange")
       maintenance.deleteRanges(listOf(board.range()), board.getString("boardId"), allBoards = false)
       maintenance.deleteRanges(listOf(fixture.getJSONObject("unownedRange").range()), null, allBoards = false)
-      maintenance.clear(listOf(fixture.getJSONObject("favoriteRange").range()))
+      maintenance.clear(listOf(fixture.getJSONObject("favoriteRange").range()), fixture.getLong("clearAtMs"))
 
       val expected = fixture.getJSONArray("expected")
       val actions = dao.getSyncActions()

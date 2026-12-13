@@ -56,6 +56,18 @@ internal object SyncSchema {
 
   val SEED_SQL = "INSERT OR IGNORE INTO sync_sequences (name, value) VALUES ('$GLOBAL_SEQUENCE', 0)"
 
+  val ACCOUNT_SWITCH_RESET_SQL = listOf(
+    "DELETE FROM sync_binding",
+    "DELETE FROM sync_cursors",
+    "DELETE FROM sync_pull_cursors",
+    "DELETE FROM sync_actions",
+    "DELETE FROM app_settings WHERE key IN ('$LAST_SYNCED_AT_KEY', 'syncRidesEnabled', 'syncRidesBannerDismissed')",
+  ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).map { table ->
+    "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(sync_seq) FROM $table), 0))"
+  } + (PULLED_FLAG_TABLES + "diagnostic_events").map { table ->
+    "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(id) FROM $table), 0))"
+  }
+
   val RESTORE_RESET_SQL = listOf(
     "DELETE FROM sync_binding",
     "DELETE FROM sync_cursors",
@@ -74,15 +86,19 @@ internal object SyncSchema {
   } + "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 0)"
 
   val TRIGGERS_SQL: List<String> = MUTABLE_TABLES.flatMap { table ->
-    val stamp = "sync_seq = $CURRENT_SEQ" + if (table in TRIGGER_STAMPED_TABLES) ", updated_at = $NOW_MS" else ""
-    val body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '$GLOBAL_SEQUENCE'; " +
-      "UPDATE $table SET $stamp WHERE rowid = NEW.rowid; END"
+    val insertStamp = "sync_seq = $CURRENT_SEQ" + if (table in TRIGGER_STAMPED_TABLES) ", updated_at = $NOW_MS" else ""
+    val updateStamp = "sync_seq = $CURRENT_SEQ" +
+      if (table in TRIGGER_STAMPED_TABLES) ", updated_at = MAX($NOW_MS, OLD.updated_at + 1)" else ""
+    val insertBody = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '$GLOBAL_SEQUENCE'; " +
+      "UPDATE $table SET $insertStamp WHERE rowid = NEW.rowid; END"
+    val updateBody = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '$GLOBAL_SEQUENCE'; " +
+      "UPDATE $table SET $updateStamp WHERE rowid = NEW.rowid; END"
     listOf(
       "DROP TRIGGER IF EXISTS sync_seq_insert_$table",
-      "CREATE TRIGGER sync_seq_insert_$table AFTER INSERT ON $table WHEN $NOT_PULLING $body",
+      "CREATE TRIGGER sync_seq_insert_$table AFTER INSERT ON $table WHEN $NOT_PULLING $insertBody",
       "DROP TRIGGER IF EXISTS sync_seq_update_$table",
       "CREATE TRIGGER sync_seq_update_$table AFTER UPDATE ON $table " +
-        "WHEN $NOT_PULLING AND (NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < $CURRENT_SEQ) $body",
+        "WHEN $NOT_PULLING AND (NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < $CURRENT_SEQ) $updateBody",
     )
   } + INSERT_ONLY_SEQ_TABLES.flatMap { table ->
     val body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '$GLOBAL_SEQUENCE'; " +

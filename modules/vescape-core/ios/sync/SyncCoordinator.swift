@@ -138,7 +138,7 @@ private struct SyncHttpTransport: SyncTransport {
     body: String?,
     replicaId: String?
   ) async -> SyncResponse {
-    let api = VescapeApi.forOrigin(AppStatusCoordinator.serverBaseUrl)
+    let api = VescapeApi.forOrigin(AppStatusCoordinator.serverBaseUrl, timeout: 60)
     let headers = replicaId.map { [SyncCoordinator.syncReplicaHeader: $0] } ?? [:]
     guard let response = await api.exchange(method, path: path, body: body, query: query, headers: headers) else {
       return .transient("network")
@@ -400,16 +400,27 @@ final class SyncCoordinator: @unchecked Sendable {
     if SyncPolicy.pullTiers(await resolveEnvironment()).contains(.rides) { incrementPullRequest() }
   }
 
-  func drainBurst() async -> Int64 {
-    let wakeAtMs = await drainPushThenPull()
-    stateLock.lock()
-    sessionDownloadedRows = 0
-    stateLock.unlock()
-    endSyncing()
-    return wakeAtMs
+  private struct BurstOutcome {
+    let wakeAtMs: Int64
+    let continuing: Bool
+    init(wakeAtMs: Int64, continuing: Bool = false) {
+      self.wakeAtMs = wakeAtMs
+      self.continuing = continuing
+    }
   }
 
-  private func drainPushThenPull() async -> Int64 {
+  func drainBurst() async -> Int64 {
+    let outcome = await drainPushThenPull()
+    if !outcome.continuing {
+      stateLock.lock()
+      sessionDownloadedRows = 0
+      stateLock.unlock()
+      endSyncing()
+    }
+    return outcome.wakeAtMs
+  }
+
+  private func drainPushThenPull() async -> BurstOutcome {
     var steps = 0
     while steps < Self.maxDrainSteps && !Task.isCancelled {
       steps += 1
@@ -420,14 +431,14 @@ final class SyncCoordinator: @unchecked Sendable {
       case .retry, .pulled:
         continue
       case .waiting(let atMs):
-        return pushDrained() ? await afterPush(atMs, pullFollows: pullFollows) : atMs
+        return pushDrained() ? await afterPush(atMs, pullFollows: pullFollows) : BurstOutcome(wakeAtMs: atMs)
       case .idle:
         return await afterPush(idleWakeAtMs(), pullFollows: pullFollows)
       case .paused:
-        return Int64.max
+        return BurstOutcome(wakeAtMs: Int64.max)
       }
     }
-    return clock()
+    return BurstOutcome(wakeAtMs: clock(), continuing: !Task.isCancelled)
   }
 
   private func pullDue() -> Bool {
@@ -451,36 +462,37 @@ final class SyncCoordinator: @unchecked Sendable {
     return Int64.max
   }
 
-  private func afterPush(_ pushWakeAtMs: Int64, pullFollows: Bool) async -> Int64 {
-    let pullWakeAtMs: Int64
+  private func afterPush(_ pushWakeAtMs: Int64, pullFollows: Bool) async -> BurstOutcome {
+    let pullOutcome: BurstOutcome
     if storageFailed() || isAccountDeleting() || !currentEnv().credentialReady {
-      pullWakeAtMs = Int64.max
+      pullOutcome = BurstOutcome(wakeAtMs: Int64.max)
     } else if pullFollows {
-      pullWakeAtMs = await drainPull()
+      pullOutcome = await drainPull()
     } else {
-      pullWakeAtMs = scheduledPullAtMs()
+      pullOutcome = BurstOutcome(wakeAtMs: scheduledPullAtMs())
     }
-    return min(pushWakeAtMs, pullWakeAtMs)
+    return BurstOutcome(wakeAtMs: min(pushWakeAtMs, pullOutcome.wakeAtMs), continuing: pullOutcome.continuing)
   }
 
-  private func drainPull() async -> Int64 {
+  private func drainPull() async -> BurstOutcome {
     let generation = currentGeneration()
     let targetSeq = currentPullRequestSeq()
     let bound: Bool
     do {
       bound = try store.readBinding() != nil
     } catch {
-      return clock() + SyncPolicy.backoffStartMs
+      return BurstOutcome(wakeAtMs: clock() + SyncPolicy.backoffStartMs)
     }
     if !bound {
       completePull(generation: generation, targetSeq: targetSeq)
-      return scheduleNextPull()
+      return BurstOutcome(wakeAtMs: scheduleNextPull())
     }
     var pages = 0
     for tier in Self.pullOrder {
       tierLoop: while true {
         pages += 1
-        if pages > Self.maxDrainSteps || Task.isCancelled { return clock() }
+        if Task.isCancelled { return BurstOutcome(wakeAtMs: clock(), continuing: false) }
+        if pages > Self.maxDrainSteps { return BurstOutcome(wakeAtMs: clock(), continuing: true) }
         switch await pullStep(tier) {
         case nil:
           break tierLoop
@@ -488,15 +500,15 @@ final class SyncCoordinator: @unchecked Sendable {
           if !result.mutatedTables.isEmpty { await onPulled(result) }
           if !hasMore { break tierLoop }
         case .waiting(let atMs):
-          return atMs
+          return BurstOutcome(wakeAtMs: atMs)
         case .paused:
-          return Int64.max
+          return BurstOutcome(wakeAtMs: Int64.max)
         default:
-          return scheduleNextPull()
+          return BurstOutcome(wakeAtMs: scheduleNextPull())
         }
       }
     }
-    return await finishPull(generation: generation, targetSeq: targetSeq)
+    return BurstOutcome(wakeAtMs: await finishPull(generation: generation, targetSeq: targetSeq))
   }
 
   private func pullStep(_ tier: SyncTier) async -> SyncPass? {
@@ -555,7 +567,7 @@ final class SyncCoordinator: @unchecked Sendable {
       let fallback = latestPending
       stateLock.unlock()
       let pending = readPendingSafe(fallback: fallback)
-      if pending.summary(SyncPolicy.uploadTiers(env)).pendingRows <= 0 {
+      if pending.summary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env) {
         do {
           try store.writeLastSyncedAtMs(nowMs)
           stateLock.lock()
@@ -607,7 +619,7 @@ final class SyncCoordinator: @unchecked Sendable {
         endSyncing()
         return .idle
       }
-      let env = await resolveEnvironment()
+      var env = await resolveEnvironment()
       if Task.isCancelled {
         endSyncing()
         return .idle
@@ -617,7 +629,9 @@ final class SyncCoordinator: @unchecked Sendable {
         return .paused(.authentication)
       }
       do {
-        try ensureAccountBound(env)
+        if try ensureAccountBound(env) {
+          env = await resolveEnvironment()
+        }
       } catch {
         _ = publish(pending: readPendingSafe(), env: env, syncing: false)
         return .waiting(atMs: clock() + SyncPolicy.backoffStartMs)
@@ -841,16 +855,18 @@ final class SyncCoordinator: @unchecked Sendable {
     (try? store.pendingByTier()) ?? fallback
   }
 
-  private func ensureAccountBound(_ env: SyncEnvironment) throws {
-    guard env.credentialReady, let accountId = env.accountId, let serverBaseUrl = env.serverBaseUrl else { return }
+  @discardableResult
+  private func ensureAccountBound(_ env: SyncEnvironment) throws -> Bool {
+    guard env.credentialReady, let accountId = env.accountId, let serverBaseUrl = env.serverBaseUrl else { return false }
     let normalizedOrigin = serverBaseUrl.hasSuffix("/") ? String(serverBaseUrl.dropLast()) : serverBaseUrl
     let existing = try store.readBinding()
-    if let existing, existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin { return }
+    if let existing, existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin { return false }
     let result = try store.bindAccount(accountId: accountId, serverBaseUrl: normalizedOrigin, nowMs: clock())
     if result.resetOccurred {
       incrementGeneration()
       resetAccountState()
     }
+    return result.resetOccurred
   }
 
   private func syncMirroredEngineState() {
@@ -898,8 +914,12 @@ final class SyncCoordinator: @unchecked Sendable {
     }
     let waitMs = max(wakeAtMs - clock(), 100)
     let timer = Task { [weak self] in
-      // intentional-suppression: timer cancellation is expected when an explicit kick wakes the loop
-      try? await Task.sleep(nanoseconds: UInt64(waitMs) * 1_000_000)
+      do {
+        try await Task.sleep(nanoseconds: UInt64(waitMs) * 1_000_000)
+      } catch {
+        return
+      }
+      guard !Task.isCancelled else { return }
       self?.kick()
     }
     await waitForKick()
@@ -983,7 +1003,8 @@ final class SyncCoordinator: @unchecked Sendable {
       retryAtMs: retryAtMs,
       wifiDeferredRows: counted.pendingRows - uploadable.pendingRows,
       syncing: activeSyncing,
-      pullBehind: pullRequestSeq > completedPullSeq
+      pullBehind: pullRequestSeq > completedPullSeq,
+      ridesPullDeferredForWifi: SyncPolicy.ridesPullDeferredForWifi(env)
     )
     let activity = SyncPolicy.describe(state)
     let snapshot = SyncStatusSnapshot(

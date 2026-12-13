@@ -220,7 +220,9 @@ final class VescapeApi {
     return (error as? URLError)?.code == .cancelled
   }
 
-  static func forOrigin(_ serverUrl: String) -> VescapeApi {
+  static let defaultTimeout: TimeInterval = 10
+
+  static func forOrigin(_ serverUrl: String, timeout: TimeInterval = defaultTimeout) -> VescapeApi {
     let store = DeviceCredentialStore.shared
     return VescapeApi(
       baseUrl: serverUrl,
@@ -229,14 +231,19 @@ final class VescapeApi {
       onUnauthorized: {
         try store.reject()
         Task { @MainActor in AppStatusCoordinator.shared.refresh() }
-      }
+      },
+      transport: UrlSessionApiTransport(timeout: timeout)
     )
   }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/api/VescapeApi.kt `OkHttpApiTransport`
 struct UrlSessionApiTransport: ApiTransport {
-  private let timeout: TimeInterval = 10
+  private let timeout: TimeInterval
+
+  init(timeout: TimeInterval = VescapeApi.defaultTimeout) {
+    self.timeout = timeout
+  }
 
   func execute(_ request: ApiRequest) async throws -> ApiResponse {
     guard let url = URL(string: request.url) else {

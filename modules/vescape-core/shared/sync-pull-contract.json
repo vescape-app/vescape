@@ -365,21 +365,21 @@
           "boardId": "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f",
           "startMs": 500000,
           "endMs": 560000,
-          "deletedAt": 1300
+          "deletedAt": 700000
         },
         {
           "target": "telemetryRange",
           "scope": "unowned",
           "startMs": 500000,
           "endMs": 560000,
-          "deletedAt": 1300
+          "deletedAt": 700000
         },
         {
           "target": "telemetryRange",
           "scope": "all",
           "startMs": 600000,
           "endMs": 660000,
-          "deletedAt": 1300
+          "deletedAt": 700000
         }
       ]
     }

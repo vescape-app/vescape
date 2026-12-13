@@ -87,6 +87,7 @@ enum SyncPass: Equatable {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncEngine`
 final class SyncEngine {
   private static let minByteTarget = 16 * 1024
+  private static let minPullLimit = 25
 
   private let source: SyncSource
   private let transport: SyncTransport
@@ -97,6 +98,7 @@ final class SyncEngine {
   private var retryAtMs: Int64 = 0
   private var backoffMs: Int64 = 0
   private var byteTarget: Int = MAX_SYNC_BATCH_BYTES
+  private var pullLimit: Int = MAX_SYNC_BATCH_ROWS
 
   init(
     source: SyncSource,
@@ -119,6 +121,7 @@ final class SyncEngine {
     retryAtMs = 0
     backoffMs = 0
     byteTarget = MAX_SYNC_BATCH_BYTES
+    pullLimit = MAX_SYNC_BATCH_ROWS
   }
 
   func clearBackoff() {
@@ -171,11 +174,16 @@ final class SyncEngine {
     let response = await transport.pull(
       tier: tier,
       afterSeq: afterSeq,
-      limit: MAX_SYNC_BATCH_ROWS,
+      limit: pullLimit,
       replicaId: binding.replicaId.isEmpty ? nil : binding.replicaId
     )
     if source.generation() != generation { return .idle }
-    guard case .accepted(let body) = response else { return await fail(response, detailPrefix: "pull:") }
+    guard case .accepted(let body) = response else {
+      if case .transient = response {
+        pullLimit = max(pullLimit / 2, Self.minPullLimit)
+      }
+      return await fail(response, detailPrefix: "pull:")
+    }
 
     guard let page = SyncPullPage.parse(body) else { return await pauseWith(.protocol, detail: "pull:invalidPage") }
     if page.tier != tier || page.nextSeq < afterSeq || (page.hasMore && page.nextSeq == afterSeq) {
@@ -191,6 +199,7 @@ final class SyncEngine {
     if !result.applied { return .idle }
     backoffMs = 0
     retryAtMs = 0
+    pullLimit = MAX_SYNC_BATCH_ROWS
     return .pulled(result, hasMore: page.hasMore)
   }
 
@@ -262,6 +271,9 @@ final class SyncEngine {
       )
     case .tooLarge:
       return await shrink(counts: counts, advances: advances, rowCount: rowCount)
+    case .transient:
+      byteTarget = max(byteTarget / 2, Self.minByteTarget)
+      return await fail(response, detailPrefix: "")
     default:
       return await fail(response, detailPrefix: "")
     }

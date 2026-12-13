@@ -158,7 +158,7 @@ In order, one run checks:
 1. With Wi-Fi off and rides sync at its default (off), the core tier (the Board, Board settings, an
    app setting and a tune profile) reaches Postgres right after sign-in while the Privacy Zone stays
    on the phone; the Sync screen shows Synced with both switches off.
-2. Enabling rides from the Settings Drawer's "Sync your rides & favorites?" banner persists
+2. Enabling rides from the Settings Drawer's "Never lose a ride" banner persists
    `syncRidesEnabled` and uploads the Privacy Zone; turning on Sync over Wi-Fi only persists
    `syncWifiOnly`; phone-local keys (`syncRidesEnabled`, `syncWifiOnly`,
    `syncRidesBannerDismissed`, `maintenanceJob.*`) never reach Postgres; both surfaces show Synced

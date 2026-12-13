@@ -250,16 +250,20 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   suspend fun drainOnce(): SyncPass = drainStep(continuing = false)
 
+  private data class BurstOutcome(val wakeAtMs: Long, val continuing: Boolean = false)
+
   @WorkerThread
   internal suspend fun drainBurst(): Long {
-    val wakeAtMs = drainPushThenPull()
-    synchronized(stateLock) { sessionDownloadedRows = 0 }
-    endSyncing()
-    return wakeAtMs
+    val outcome = drainPushThenPull()
+    if (!outcome.continuing) {
+      synchronized(stateLock) { sessionDownloadedRows = 0 }
+      endSyncing()
+    }
+    return outcome.wakeAtMs
   }
 
   @WorkerThread
-  private suspend fun drainPushThenPull(): Long {
+  private suspend fun drainPushThenPull(): BurstOutcome {
     var steps = 0
     while (steps < MAX_DRAIN_STEPS) {
       steps += 1
@@ -267,12 +271,13 @@ internal class SyncCoordinator internal constructor(
       when (val pass = drainStep(continuing = true, pullFollows = pullFollows)) {
         is SyncPass.Sent -> if (!pass.morePending) return afterPush(clock() + idleWakeIntervalMs(), pullFollows)
         SyncPass.Retry, is SyncPass.Pulled -> Unit
-        is SyncPass.Waiting -> return if (pushDrained()) afterPush(pass.atMs, pullFollows) else pass.atMs
+        is SyncPass.Waiting ->
+          return if (pushDrained()) afterPush(pass.atMs, pullFollows) else BurstOutcome(pass.atMs)
         SyncPass.Idle -> return afterPush(idleWakeAtMs(), pullFollows)
-        is SyncPass.Paused -> return Long.MAX_VALUE
+        is SyncPass.Paused -> return BurstOutcome(Long.MAX_VALUE)
       }
     }
-    return clock()
+    return BurstOutcome(clock(), continuing = true)
   }
 
   private fun pullDue(): Boolean = pullBehind() || clock() >= nextPullAtMs
@@ -295,50 +300,50 @@ internal class SyncCoordinator internal constructor(
     }
 
   @WorkerThread
-  private suspend fun afterPush(pushWakeAtMs: Long, pullFollows: Boolean): Long {
-    val pullWakeAtMs = when {
-      storageFailed() || accountDeleting.get() || !cachedEnv.credentialReady -> Long.MAX_VALUE
+  private suspend fun afterPush(pushWakeAtMs: Long, pullFollows: Boolean): BurstOutcome {
+    val pullOutcome = when {
+      storageFailed() || accountDeleting.get() || !cachedEnv.credentialReady -> BurstOutcome(Long.MAX_VALUE)
       pullFollows -> drainPull()
-      else -> nextPullAtMs
+      else -> BurstOutcome(nextPullAtMs)
     }
-    return minOf(pushWakeAtMs, pullWakeAtMs)
+    return BurstOutcome(minOf(pushWakeAtMs, pullOutcome.wakeAtMs), continuing = pullOutcome.continuing)
   }
 
   @WorkerThread
-  private suspend fun drainPull(): Long {
+  private suspend fun drainPull(): BurstOutcome {
     val generation = generationCounter.get()
     val targetSeq = pullRequestSeq.get()
     val bound = try {
       store.readBinding() != null
     } catch (_: Exception) {
-      return clock() + SyncPolicy.BACKOFF_START_MS
+      return BurstOutcome(clock() + SyncPolicy.BACKOFF_START_MS)
     }
     if (!bound) {
       completePull(generation, targetSeq)
       nextPullAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
-      return nextPullAtMs
+      return BurstOutcome(nextPullAtMs)
     }
     var pages = 0
     for (tier in PULL_ORDER) {
       while (true) {
         pages += 1
-        if (pages > MAX_DRAIN_STEPS) return clock()
+        if (pages > MAX_DRAIN_STEPS) return BurstOutcome(clock(), continuing = true)
         when (val pass = pullStep(tier)) {
           null -> break
           is SyncPass.Pulled -> {
             if (pass.result.mutatedTables.isNotEmpty()) fanOut(pass.result)
             if (!pass.hasMore) break
           }
-          is SyncPass.Waiting -> return pass.atMs
-          is SyncPass.Paused -> return Long.MAX_VALUE
+          is SyncPass.Waiting -> return BurstOutcome(pass.atMs)
+          is SyncPass.Paused -> return BurstOutcome(Long.MAX_VALUE)
           else -> {
             nextPullAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
-            return nextPullAtMs
+            return BurstOutcome(nextPullAtMs)
           }
         }
       }
     }
-    return finishPull(generation, targetSeq)
+    return BurstOutcome(finishPull(generation, targetSeq))
   }
 
   @WorkerThread
@@ -406,7 +411,7 @@ internal class SyncCoordinator internal constructor(
     completePull(generation, targetSeq)
     val env = cachedEnv
     val pending = readPendingSafe(fallback = synchronized(stateLock) { latestPending })
-    if (pending.summary(SyncPolicy.uploadTiers(env)).pendingRows <= 0) {
+    if (pending.summary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env)) {
       try {
         store.writeLastSyncedAtMs(nowMs)
         synchronized(stateLock) { lastSyncedAtMs = nowMs }
@@ -425,13 +430,15 @@ internal class SyncCoordinator internal constructor(
       endSyncing()
       return@withLock SyncPass.Idle
     }
-    val env = currentEnvironment()
+    var env = currentEnvironment()
     if (!env.credentialReady) {
       publish(readPendingSafe(), env, syncing = false)
       return@withLock SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
     }
     try {
-      ensureAccountBound(env)
+      if (ensureAccountBound(env)) {
+        env = currentEnvironment()
+      }
       // intentional-suppression: binding DB failure backs off instead of uploading without sync_binding
     } catch (_: Exception) {
       publish(readPendingSafe(), env, syncing = false)
@@ -645,18 +652,19 @@ internal class SyncCoordinator internal constructor(
   }
 
   @WorkerThread
-  private suspend fun ensureAccountBound(env: SyncEnvironment) {
-    if (!env.credentialReady) return
-    val accountId = env.accountId ?: return
-    val serverBaseUrl = env.serverBaseUrl ?: return
+  private suspend fun ensureAccountBound(env: SyncEnvironment): Boolean {
+    if (!env.credentialReady) return false
+    val accountId = env.accountId ?: return false
+    val serverBaseUrl = env.serverBaseUrl ?: return false
     val normalizedOrigin = serverBaseUrl.trimEnd('/')
     val existing = store.readBinding()
-    if (existing != null && existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin) return
+    if (existing != null && existing.accountId == accountId && existing.serverBaseUrl == normalizedOrigin) return false
     val result = store.bindAccount(accountId, normalizedOrigin, clock())
     if (result.resetOccurred) {
       generationCounter.incrementAndGet()
       resetAccountState()
     }
+    return result.resetOccurred
   }
 
   private fun syncMirroredEngineState() {
@@ -743,6 +751,7 @@ internal class SyncCoordinator internal constructor(
         wifiDeferredRows = counted.pendingRows - uploadable.pendingRows,
         syncing = activeSyncing,
         pullBehind = pullBehind(),
+        ridesPullDeferredForWifi = SyncPolicy.ridesPullDeferredForWifi(env),
       )
       val activity = SyncPolicy.describe(state)
       SyncStatusSnapshot(
@@ -868,7 +877,7 @@ private class SyncHttpTransport(
     body: String?,
     replicaId: String?,
   ): SyncResponse {
-    val api = VescapeApi.forOrigin(appContext, AppStatusCoordinator.serverBaseUrl(appContext))
+    val api = VescapeApi.forOrigin(appContext, AppStatusCoordinator.serverBaseUrl(appContext), timeoutSeconds = 60L)
     val headers = replicaId?.let { mapOf(SyncCoordinator.SYNC_REPLICA_HEADER to it) }.orEmpty()
     val response = api.exchange(method, path, body, query = query, headers = headers)
       ?: return SyncResponse.Transient("network")

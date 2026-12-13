@@ -480,12 +480,14 @@ final class SyncCoordinatorTests: XCTestCase {
     try await coord.onCredentialProvisioned(accountId: "acc-2", serverBaseUrl: "https://api.vescape.app")
     coord.stop()
     XCTAssertEqual(try store.readBinding()?.accountId, "acc-2")
-    XCTAssertEqual(try store.readCursor(.boards), 0)
-    XCTAssertEqual(try store.pendingCount(), 1)
+    XCTAssertGreaterThan(try store.readCursor(.boards), 0)
+    XCTAssertEqual(try store.pendingCount(), 0)
+    XCTAssertFalse(try store.readSyncRidesEnabled())
 
     try await coord.teardownForAccountDeletion()
     XCTAssertNil(try store.readBinding())
-    XCTAssertEqual(try store.readCursor(.boards), 0)
+    XCTAssertGreaterThan(try store.readCursor(.boards), 0)
+    XCTAssertEqual(try store.pendingCount(), 0)
     env = SyncEnvironment(
       ridingSamples: false,
       online: true,
@@ -551,7 +553,7 @@ final class SyncCoordinatorTests: XCTestCase {
         sql: "INSERT INTO diagnostic_events (occurred_at_ms, elapsed_realtime_ms, event_name, operation, phase, board_id, message, properties_json) VALUES (1000, 60000, 'ble_connect', 'connect', 'start', '', NULL, '{\"rssi\":-60}')"
       )
       try db.execute(
-        sql: "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('telemetryRange', ?, NULL, 'board', 500000, 560000, 1000)",
+        sql: "INSERT INTO sync_actions (target, board_id, entity_id, scope, start_ms, end_ms, deleted_at) VALUES ('telemetryRange', ?, NULL, 'board', 500000, 560000, 700000)",
         arguments: [boardId]
       )
     }
@@ -824,12 +826,14 @@ final class SyncCoordinatorTests: XCTestCase {
       accountId: "acc-2",
       serverBaseUrl: "https://api.vescape.app"
     )
+    let batchesBeforeSwitch = server.receivedBatches.count
     let switched = await coord.drainOnce()
-    XCTAssertEqual(switched, .sent(rowCount: 1, morePending: false))
+    if case .waiting = switched {} else {
+      XCTFail("Expected waiting with zero pending rows after account switch, got \(switched)")
+    }
     XCTAssertEqual(try store.readBinding()?.accountId, "acc-2")
-    let lastBatch = try XCTUnwrap(server.receivedBatches.last)
-    XCTAssertEqual((lastBatch["boards"] as? [Any])?.count, 1)
-    XCTAssertNil(lastBatch["deleteActions"])
+    XCTAssertFalse(try store.readSyncRidesEnabled())
+    XCTAssertEqual(server.receivedBatches.count, batchesBeforeSwitch)
   }
 
   func testBoardConfigSchemasSyncSeqAvoidsIdleFlashClearsPauseAndCapsRetryAfter() async throws {
@@ -1192,6 +1196,89 @@ final class SyncCoordinatorTests: XCTestCase {
     )
     XCTAssertTrue(SyncPullFanOut.historyChanged(tables))
     XCTAssertFalse(SyncPullFanOut.historyChanged([.boards, .diagnosticEvents]))
+  }
+
+  func testWifiOnlySkippedRidesPullReportsWaitingForWifiWithoutStampingLastSyncedAt() async throws {
+    try enableRidesSync()
+    try store.writeSyncWifiOnly(true, nowMs: 1000)
+    env = SyncEnvironment(
+      ridingSamples: false,
+      online: true,
+      wifiOnly: true,
+      onWifi: false,
+      credentialReady: true,
+      onlineBlocked: false,
+      ridesSyncEnabled: true,
+      accountId: "acc-1",
+      serverBaseUrl: "https://api.vescape.app"
+    )
+    let (coord, _) = try boundCoordinator()
+    server.queuePull(.core, pullPage(.core, nextSeq: 3, hasMore: false, settings: [("units", "\"imperial\"")]))
+    coord.requestPull()
+    _ = await coord.drainBurst()
+
+    XCTAssertEqual(server.pullRequests.map(\.tier), [.core])
+    XCTAssertEqual(coord.statusSnapshot().activity, .waitingForWifi)
+    XCTAssertNil(coord.statusSnapshot().lastSyncedAtMs)
+    XCTAssertNil(try store.readLastSyncedAtMs())
+  }
+
+  func testPullExceedingMaxDrainStepsKeepsSyncingAndDownloadedRowsAcrossYield() async throws {
+    let (coord, _) = try boundCoordinator()
+    for i in 1...52 {
+      server.queuePull(.core, pullPage(.core, nextSeq: Int64(i), hasMore: i < 52, settings: [("k\(i)", "\"v\(i)\"")]))
+    }
+    coord.requestPull()
+
+    let firstWake = await coord.drainBurst()
+    XCTAssertEqual(firstWake, nowMs)
+    let midSnapshot = coord.statusSnapshot()
+    XCTAssertTrue(midSnapshot.syncing)
+    XCTAssertEqual(midSnapshot.downloadedRows, 50)
+
+    let secondWake = await coord.drainBurst()
+    XCTAssertEqual(secondWake, nowMs + SyncPolicy.idleIntervalMs)
+    let endSnapshot = coord.statusSnapshot()
+    XCTAssertFalse(endSnapshot.syncing)
+    XCTAssertEqual(endSnapshot.downloadedRows, 0)
+    XCTAssertEqual(try store.readPullCursor(.core), 52)
+  }
+
+  func testTransientPullFailureHalvesPullLimitOnRetryAndRestoresAfterSuccess() async throws {
+    let (coord, _) = try boundCoordinator()
+    server.pullPages[.core] = [.transient("network")]
+    coord.requestPull()
+    _ = await coord.drainBurst()
+
+    nowMs += SyncPolicy.backoffStartMs
+    server.queuePull(.core, pullPage(.core, nextSeq: 5, hasMore: false))
+    _ = await coord.drainBurst()
+
+    nowMs += SyncPolicy.idleIntervalMs
+    server.queuePull(.core, pullPage(.core, nextSeq: 6, hasMore: false))
+    coord.requestPull()
+    _ = await coord.drainBurst()
+
+    XCTAssertEqual(server.pullRequests.map(\.limit), [MAX_SYNC_BATCH_ROWS, MAX_SYNC_BATCH_ROWS / 2, MAX_SYNC_BATCH_ROWS])
+  }
+
+  func testEarlyKickDuringFiniteSleepDoesNotHotLoop() async throws {
+    let (coord, _) = try boundCoordinator()
+    let pulls = Recorder<Int64>()
+    server.onPull = { pulls.append(self.nowMs) }
+
+    coord.start()
+    try await Task.sleep(nanoseconds: 120_000_000)
+    let countBeforeKick = pulls.values.count
+    coord.requestPull()
+    try await Task.sleep(nanoseconds: 150_000_000)
+    let countAfterKick = pulls.values.count
+    try await Task.sleep(nanoseconds: 150_000_000)
+    let countAfterSettling = pulls.values.count
+    coord.stop()
+
+    XCTAssertGreaterThanOrEqual(countAfterKick, countBeforeKick + 1)
+    XCTAssertEqual(countAfterSettling, countAfterKick)
   }
 
   @discardableResult

@@ -49,13 +49,16 @@ struct TelemetryMaintenancePersistence {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `clearExcept`
-  func clear(protectedRanges: [TelemetryTimeRange]) throws {
+  func clear(protectedRanges: [TelemetryTimeRange], nowMs: Int64 = SyncActionLog.nowMs()) throws {
     let ranges = subtractProtectedTelemetryRanges(
       deleteRange: .init(startMs: Int64.min, endMs: Int64.max), protectedRanges: protectedRanges
     )
+    let recorded = subtractProtectedTelemetryRanges(
+      deleteRange: .init(startMs: 0, endMs: nowMs), protectedRanges: protectedRanges
+    )
     if protectedRanges.isEmpty {
       try writer.write { db in
-        try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: ranges)
+        try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: recorded, nowMs: nowMs)
         try db.execute(sql: "DELETE FROM ride_track_points")
         try db.execute(sql: "DELETE FROM telemetry_frames")
         try db.execute(sql: "DELETE FROM telemetry_chunks")
@@ -68,7 +71,7 @@ struct TelemetryMaintenancePersistence {
       }
     } else {
       try writer.write { db in
-        try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: ranges)
+        try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: recorded, nowMs: nowMs)
         try db.execute(sql: "DELETE FROM diagnostic_events")
         try forgetTelemetryStorage(db)
         for range in ranges {

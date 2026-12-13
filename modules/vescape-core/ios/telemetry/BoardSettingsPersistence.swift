@@ -117,7 +117,7 @@ final class BoardSettingsPersistence {
       try db.execute(sql: "DELETE FROM board_config_change_notices WHERE board_id = ?", arguments: [id])
       board = PersistedBoard(id: board.id, name: board.name, bleId: board.bleId, createdAt: board.createdAt, deletedAt: deletedAt)
       try board.saveBoardRow(db)
-      try SyncActionLog.record(db, .board(id: id))
+      try SyncActionLog.record(db, .board(id: id), deletedAt: deletedAt)
     }
   }
 

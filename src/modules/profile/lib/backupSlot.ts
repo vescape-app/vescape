@@ -6,7 +6,7 @@ export type BackupSlot =
   | { kind: 'unavailable' }
   | { kind: 'signedOut' }
   | { kind: 'idle'; lastSyncedAtMs: number | null }
-  | { kind: 'syncing'; current: number; total: number }
+  | { kind: 'syncing'; current: number; total: number; downloaded: number }
   | { kind: 'waitingForWifi'; pendingRows: number; pendingBytes: number }
   | { kind: 'offline'; pendingRows: number; pendingBytes: number }
   | { kind: 'paused'; pauseReason: SyncPauseReason | null; pendingRows: number }
@@ -24,7 +24,12 @@ export function backupSlotFromSyncStatus(
       return { kind: 'idle', lastSyncedAtMs: status.lastSyncedAtMs }
     case 'syncing': {
       const total = status.totalRows > 0 ? status.totalRows : status.pendingRows
-      return { kind: 'syncing', current: status.uploadedRows, total }
+      return {
+        kind: 'syncing',
+        current: status.uploadedRows,
+        total,
+        downloaded: status.downloadedRows,
+      }
     }
     case 'waitingForWifi':
       return {
@@ -108,7 +113,9 @@ export function syncStatusDetail(signedIn: boolean, status: SyncStatusSnapshot |
         : 'Checking your other devices for changes.'
     }
     case 'waitingForWifi':
-      return `${syncPendingSummaryText(status.pendingRows, status.pendingBytes)} waiting for Wi-Fi.`
+      return status.pendingRows > 0
+        ? `${syncPendingSummaryText(status.pendingRows, status.pendingBytes)} waiting for Wi-Fi.`
+        : 'Rides will sync on Wi-Fi.'
     case 'offline':
       return `${syncPendingSummaryText(status.pendingRows, status.pendingBytes)} waiting for a connection.`
     case 'paused':

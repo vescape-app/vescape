@@ -3,7 +3,7 @@ import { settingsTriggerState } from './settingsTrigger'
 import { theme } from '@/constants/theme'
 
 const IDLE = { kind: 'idle', lastSyncedAtMs: null } as const
-const SYNCING = { kind: 'syncing', current: 3, total: 12 } as const
+const SYNCING = { kind: 'syncing', current: 3, total: 12, downloaded: 0 } as const
 
 describe('settingsTriggerState', () => {
   test('rests as a plain gear with nothing happening', () => {
@@ -58,7 +58,7 @@ describe('settingsTriggerState', () => {
     const state = settingsTriggerState({
       versionWarning: false,
       updateAvailable: false,
-      backup: { kind: 'syncing', current: 0, total: 0 },
+      backup: { kind: 'syncing', current: 0, total: 0, downloaded: 0 },
       maintenance: null,
     })
     expect(state.takeover).toBe('backup')

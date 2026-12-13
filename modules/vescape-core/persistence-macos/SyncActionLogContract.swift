@@ -43,7 +43,8 @@ func runSyncActionLogContract() throws {
   let boardId = (fixture["boardRange"] as! [String: Any])["boardId"] as! String
   _ = try maintenance.deleteRanges([range("boardRange")], boardId: boardId, allBoards: false)
   _ = try maintenance.deleteRanges([range("unownedRange")], boardId: nil, allBoards: false)
-  try maintenance.clear(protectedRanges: [range("favoriteRange")])
+  let clearAtMs = (fixture["clearAtMs"] as! NSNumber).int64Value
+  try maintenance.clear(protectedRanges: [range("favoriteRange")], nowMs: clearAtMs)
 
   let expected = fixture["expected"] as! [[String: Any]]
   let actions = try queue.read { try Row.fetchAll($0, sql: "SELECT * FROM sync_actions ORDER BY id") }

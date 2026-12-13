@@ -43,8 +43,11 @@ final class AppDataRepository {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `notifyDataChanged`
-  static func notifyDataChanged(_ scope: AppDataScope) {
+  static func notifyDataChanged(_ scope: AppDataScope, triggerSync: Bool = true) {
     onDataChanged?(scope.rawValue)
+    if triggerSync {
+      SyncCoordinator.shared.notifyDataChanged()
+    }
   }
 
   private func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -384,17 +387,20 @@ final class AppDataRepository {
     let updatedAt = Self.longValue(zone["updatedAt"] ?? nil) ?? now
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
     try PrivacyZonePersistence(writer: writer).save(.init(id: id, preset: preset, name: name, enabled: enabled, centerLatitudeE7: latitude.toE7, centerLongitudeE7: longitude.toE7, radiusMeters: radius, createdAt: createdAt, updatedAt: updatedAt))
+    Self.notifyDataChanged(.privacyZones)
   }
 
   func setPrivacyZoneEnabled(_ id: String, _ enabled: Bool) throws {
     let updatedAt = nowMs()
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
     try PrivacyZonePersistence(writer: writer).setEnabled(id: id, enabled: enabled, updatedAt: updatedAt)
+    Self.notifyDataChanged(.privacyZones)
   }
 
   func deletePrivacyZone(_ id: String) throws {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
     try PrivacyZonePersistence(writer: writer).delete(id: id)
+    Self.notifyDataChanged(.privacyZones)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getDirectionPoint`
