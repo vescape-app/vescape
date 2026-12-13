@@ -39,22 +39,23 @@ import kotlin.math.pow
  */
 internal class LaunchSplashView(context: Context) : View(context) {
   companion object {
-    const val HOLD_MS = 320L
+    const val HOLD_MS = 340L
     const val SLIDE_MS = 460L
     const val LOGO_WIDTH_DP = 260f
     const val START_SYGNET_SCALE = 1.35f
-    const val LETTER_STAGGER_MS = 90L
-    const val LETTER_DUR_MS = 480L
-    const val TRAIL_WIDTH = 0.69f
+    const val LETTER_STAGGER_MS = 80L
+    const val LETTER_DUR_MS = 1000L
+    const val TRAIL_WIDTH = 0.20f
     const val RTL_ORDER = true
-    const val FLOW_CYCLE_MS = 2600f
+    const val FLOW_CYCLE_MS = 2200f
     private const val FLOW_DRIFT_WEIGHT = 0.08f
     private const val FLOW_BURST_START = 0.60f
     private const val FLOW_BURST_END = 0.92f
-    const val HUD_DELAY_MS = 480L
-    const val HUD_DUR_MS = 1490L
-    const val EXIT_LOGO_MS = 420L
-    const val EXIT_BG_FADE_MS = 720L
+    const val HUD_DELAY_MS = 700L
+    const val HUD_DUR_MS = 1800L
+    const val EXIT_LOGO_MS = 500L
+    const val EXIT_BG_FADE_MS = 1000L
+    private const val UI_STROKE_DP = 1.4f
 
     private const val VIEWBOX_W = 1221f
     private const val VIEWBOX_H = 375f
@@ -346,7 +347,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
       (rightCy + dualR) * d,
     )
     topArcsPath.arcTo(rightRect, 0f, -90f, true)
-    uiArcPaint.strokeWidth = (1f * dualScale) * d
+    uiArcPaint.strokeWidth = UI_STROKE_DP * d
 
     // Horizontal zero ticks at the base of the two main gauges
     topTicksPath.reset()
@@ -354,7 +355,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     topTicksPath.lineTo((leftCx - dualR + 10f * dualScale) * d, leftCy * d)
     topTicksPath.moveTo((rightCx + dualR + 0.5f * dualScale) * d, rightCy * d)
     topTicksPath.lineTo((rightCx + dualR - 10f * dualScale) * d, rightCy * d)
-    uiTickPaint.strokeWidth = (1.5f * dualScale) * d
+    uiTickPaint.strokeWidth = UI_STROKE_DP * d
 
     // BottomTelemetryStrip geometry (RimTempArc + LinearGaugeBar)
     val smallScreen = hDp < 700f
@@ -387,7 +388,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     bottomRimPath.arcTo(brRect, 0f, 90f, true)
     bottomRimPath.moveTo(batX1 * d, lineY * d)
     bottomRimPath.lineTo(batX2 * d, lineY * d)
-    uiRimPaint.strokeWidth = 2f * d
+    uiRimPaint.strokeWidth = UI_STROKE_DP * d
 
     // 5 UI buttons: top-left (38dp), top-right (38dp), board pill (134x37dp), bottom-left/right (54dp)
     val topBarY = max(insetTopDp, 8f)
@@ -411,7 +412,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     buttonsPath.addRoundRect(pillRect, (pillH / 2f) * d, (pillH / 2f) * d, Path.Direction.CW)
     buttonsPath.addCircle(39f * d, botCy * d, 26.5f * d, Path.Direction.CW)
     buttonsPath.addCircle((wDp - 39f) * d, botCy * d, 26.5f * d, Path.Direction.CW)
-    uiBtnPaint.strokeWidth = 1.15f * d
+    uiBtnPaint.strokeWidth = UI_STROKE_DP * d
   }
 
   override fun onDraw(canvas: Canvas) {
@@ -521,9 +522,8 @@ internal class LaunchSplashView(context: Context) : View(context) {
 
       if (tail >= 1f) {
         if (exitElapsed != null) {
-          val lStagger = EXIT_LOGO_MS * 0.065f
-          val lDur = EXIT_LOGO_MS * 0.48f
-          val lp = clamp01((exitElapsed - orderIdx * lStagger) / lDur)
+          // All letters erase simultaneously over EXIT_LOGO_MS so the eye opens onto the whole app.
+          val lp = clamp01(exitElapsed / EXIT_LOGO_MS)
           if (lp <= 0f) {
             canvas.drawPath(letter.glyphPath, letterFillPaint)
             continue
@@ -600,9 +600,8 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.translate(-246.967f, -170.265f)
 
     if (exitElapsed != null) {
-      val sStart = EXIT_LOGO_MS * 0.36f
-      val sDur = EXIT_LOGO_MS * 0.62f
-      val sp = clamp01((exitElapsed - sStart) / sDur)
+      // Sygnet erases simultaneously with all letters over EXIT_LOGO_MS.
+      val sp = clamp01(exitElapsed / EXIT_LOGO_MS)
       if (sp <= 0f) {
         canvas.drawPath(sygnet.glyphPath, sygnetPaint)
       } else if (sp < 1f) {
