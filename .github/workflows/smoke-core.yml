@@ -114,7 +114,7 @@ jobs:
             adb -s emulator-5554 shell pm grant "$APP_ID" "android.permission.$perm" || true
           done
           adb -s emulator-5554 reverse tcp:8081 tcp:8081
-          bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
+          EXPO_UNSTABLE_HEADLESS=1 bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
           METRO_PID=$!
           adb -s emulator-5554 logcat -c || true
           adb -s emulator-5554 logcat -v threadtime > /tmp/smoke-core-logcat.txt 2>&1 &
@@ -132,6 +132,15 @@ jobs:
             echo "Metro did not become ready within 60s" >&2
             exit 1
           fi
+          bundle_url=$(curl -fsS --max-time 30 \
+            -H 'expo-platform: android' -H 'accept: application/json' \
+            http://127.0.0.1:8081/ | bun -e '
+              const { launchAsset } = await Bun.stdin.json()
+              if (!launchAsset?.url) throw new Error("Android manifest is missing its bundle URL")
+              console.log(launchAsset.url)
+            ')
+          echo "Building the Metro Android bundle before launching the app"
+          curl -fsS --max-time 300 --output /dev/null "$bundle_url"
           adb -s emulator-5554 shell am start -a android.intent.action.VIEW \
             -d "exp+vescape://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081" \
             "$APP_ID"
