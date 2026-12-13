@@ -156,9 +156,24 @@ jobs:
             echo "$APP_ID did not connect to Metro within 120s" >&2
             exit 1
           fi
-          sleep 3
-          adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "vescape://settings/about" "$APP_ID"
-          sleep 2
+          about_ready=0
+          about_deadline=$((SECONDS + 90))
+          while [ "$SECONDS" -lt "$about_deadline" ]; do
+            adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "vescape://settings/about" "$APP_ID"
+            if hierarchy=$(timeout 8s adb -s emulator-5554 shell '
+              dump=/data/local/tmp/vescape-smoke-window.xml
+              rm -f "$dump" && uiautomator dump "$dump" >/dev/null && cat "$dump"
+            ') &&
+              [[ "$hierarchy" == *'text="About us"'* ]]; then
+              about_ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$about_ready" -ne 1 ]; then
+            echo "$APP_ID did not render the About screen within 90s" >&2
+            exit 1
+          fi
           args=(--platform android --device emulator-5554 --metro-port 8081)
           if [ -n "${SMOKE_CASE:-}" ]; then args+=(--case "$SMOKE_CASE"); fi
           bun run smoke:core "${args[@]}"
