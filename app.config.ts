@@ -114,7 +114,7 @@ const config: ExpoConfig = {
         image: './assets/images/splashIcon.png',
         imageWidth: SPLASH_SYGNET_WIDTH,
         resizeMode: 'contain',
-        backgroundColor: '#111827',
+        backgroundColor: '#ffffff',
         dark: {
           backgroundColor: '#111827',
         },

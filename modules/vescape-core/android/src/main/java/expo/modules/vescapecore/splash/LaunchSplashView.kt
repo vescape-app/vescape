@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.splash
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
@@ -23,16 +24,18 @@ import kotlin.math.min
 import kotlin.math.pow
 
 /**
- * Vector launch splash animation drawn natively on the UI thread before JS boots:
- * 1. Starts with the Vescape sygnet centered at [START_SYGNET_SCALE].
+ * Adaptive vector launch splash animation drawn natively on the UI thread before JS boots:
+ * 1. Starts with the Vescape sygnet centered at [START_SYGNET_SCALE] on the system light/dark bg.
  * 2. Slides the sygnet left into the full wordmark lockup while revealing letters right-to-left
- *    along their stroke centerlines with a mint -> teal -> sky -> white trail.
+ *    along their stroke centerlines with a mint -> teal -> sky -> wordmark-color trail.
  * 3. Expands a radial color-to-slate wave from the screen center across the 1:1 HUD wireframe
  *    (DualGauge arcs + zero ticks, RimTempArcs, battery bar, and 5 corner/board buttons).
- * 4. Keeps a gentle directional gradient drifting through the sygnet while waiting for JS.
+ * 4. Keeps a slow drift + periodic "wziuuuu" shimmer on the sygnet while waiting for JS.
+ * 5. On [startExit], erases the letters and sygnet rapidly along their paths while the background
+ *    and UI wireframe melt smoothly into the live app.
  *
  * @parity /modules/vescape-core/ios/splash/LaunchSplash.swift
- * TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro once Android presets are finalized.
+ * TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro & stroke-erase exit once Android presets are finalized.
  */
 internal class LaunchSplashView(context: Context) : View(context) {
   companion object {
@@ -45,21 +48,28 @@ internal class LaunchSplashView(context: Context) : View(context) {
     const val TRAIL_WIDTH = 0.69f
     const val RTL_ORDER = true
     const val FLOW_CYCLE_MS = 2600f
-    /** Fraction of the cycle covered by the calm baseline drift so the gradient never fully stops. */
     private const val FLOW_DRIFT_WEIGHT = 0.08f
-    /** Window inside each cycle where the fast shimmer ("wziuuuu") sweeps across the sygnet. */
     private const val FLOW_BURST_START = 0.60f
     private const val FLOW_BURST_END = 0.92f
     const val HUD_DELAY_MS = 480L
     const val HUD_DUR_MS = 1490L
-    const val EXIT_FADE_MS = 280L
+    const val EXIT_LOGO_MS = 420L
+    const val EXIT_BG_FADE_MS = 720L
 
     private const val VIEWBOX_W = 1221f
     private const val VIEWBOX_H = 375f
     private const val TRAIL_STEPS = 16
-    private const val BG_COLOR = 0xFF111827.toInt()
-    private const val WHITE_COLOR = 0xFFF8FAFC.toInt()
-    private const val SLATE_BORDER = 0xFF334155.toInt()
+
+    // Dark theme palette
+    private const val DARK_BG = 0xFF111827.toInt()
+    private const val DARK_WORDMARK = 0xFFF8FAFC.toInt()
+    private const val DARK_SKELETON = 0xFF243044.toInt()
+
+    // Light theme palette (matches neutralColors.light in src/constants/theme.ts)
+    private const val LIGHT_BG = 0xFFFFFFFF.toInt()
+    private const val LIGHT_WORDMARK = 0xFF0F172A.toInt()
+    private const val LIGHT_SKELETON = 0xFFD9E1E8.toInt()
+
     private const val SKY_COLOR = 0xFF38BDF8.toInt()
     private const val TEAL_COLOR = 0xFF14B8A6.toInt()
     private const val MINT_COLOR = 0xFF09FCE1.toInt()
@@ -71,6 +81,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     )
 
     private const val SYGNET_DATA = "M465.749 42.5L419.227 154.206H409.478L452.251 51.5H331.017C323.944 51.5 317.565 55.7576 314.854 62.29L226.039 276.223C217.026 297.933 186.308 298.031 177.155 276.38L112.986 124.57C106.976 110.351 86.8371 110.314 80.7734 124.511L41.8154 215.726H96.9727L86.9727 224.726H28.1846L72.4971 120.976C81.6793 99.4769 112.175 99.5336 121.276 121.066L185.445 272.876C191.489 287.174 211.774 287.109 217.727 272.772L306.542 58.8389C310.649 48.9472 320.306 42.5 331.017 42.5H465.749Z"
+    private const val SYGNET_CENTER_DATA = "M 95 220 L 35 220 L 76 123 C 85 104 108 104 117 123 L 181 274 C 190 293 213 293 222 274 L 310 61 C 316 49 324 47 334 47 L 459 47 L 413 156"
 
     private data class LetterSpec(val glyphData: String, val centerData: String)
 
@@ -108,7 +119,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
 
   private class Contour(val path: Path, val length: Float)
 
-  private class CompiledLetter(
+  private class MeasuredPath(
     val glyphPath: Path,
     val contours: List<Contour>,
     val totalLength: Float,
@@ -140,10 +151,9 @@ internal class LaunchSplashView(context: Context) : View(context) {
     }
   }
 
-  private val sygnetPath: Path = PathParser.createPathFromPathData(SYGNET_DATA)
-  private val letters: List<CompiledLetter> = LETTER_SPECS.map { spec ->
-    val glyph = PathParser.createPathFromPathData(spec.glyphData)
-    val center = PathParser.createPathFromPathData(spec.centerData)
+  private fun compileMeasured(glyphData: String, centerData: String): MeasuredPath {
+    val glyph = PathParser.createPathFromPathData(glyphData)
+    val center = PathParser.createPathFromPathData(centerData)
     val pm = PathMeasure(center, false)
     val contours = mutableListOf<Contour>()
     var total = 0f
@@ -156,15 +166,43 @@ internal class LaunchSplashView(context: Context) : View(context) {
         total += len
       }
     } while (pm.nextContour())
-    CompiledLetter(glyph, contours, max(total, 1f))
+    return MeasuredPath(glyph, contours, max(total, 1f))
+  }
+
+  private val isDark: Boolean =
+    (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+  private val bgColor: Int = if (isDark) DARK_BG else LIGHT_BG
+  private val wordmarkColor: Int = if (isDark) DARK_WORDMARK else LIGHT_WORDMARK
+  private val skeletonColor: Int = if (isDark) DARK_SKELETON else LIGHT_SKELETON
+
+  private val sygnet: MeasuredPath = compileMeasured(SYGNET_DATA, SYGNET_CENTER_DATA)
+  private val letters: List<MeasuredPath> = LETTER_SPECS.map { spec ->
+    compileMeasured(spec.glyphData, spec.centerData)
   }
 
   private val trailColors: IntArray = IntArray(TRAIL_STEPS) { i ->
-    sampleWhiteRamp((i + 1).toFloat() / TRAIL_STEPS)
+    sampleWordmarkRamp((i + 1).toFloat() / TRAIL_STEPS)
+  }
+
+  private val bgPaint = Paint().apply {
+    style = Paint.Style.FILL
+    color = bgColor
   }
 
   private val sygnetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.FILL
+  }
+  private val sygnetEraseBasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = 32f
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+  }
+  private val sygnetEraseTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeWidth = 32f
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
   }
   private val sygnetShader = LinearGradient(
     35f,
@@ -185,11 +223,10 @@ internal class LaunchSplashView(context: Context) : View(context) {
   }
   private val letterFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.FILL
-    color = WHITE_COLOR
+    color = wordmarkColor
   }
   private val segmentPath = Path()
 
-  // 1:1 UI wireframe paths rebuilt on size/insets change
   private val uiArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
     strokeCap = Paint.Cap.BUTT
@@ -215,6 +252,9 @@ internal class LaunchSplashView(context: Context) : View(context) {
   private var insetTopPx = 0
   private var insetBottomPx = 0
   private var startTimeMs = SystemClock.uptimeMillis()
+  private var exitStartMs: Long? = null
+  private var onExitFinished: (() -> Unit)? = null
+  private var exitDispatched = false
   private var running = false
 
   private val frameCallback = object : Choreographer.FrameCallback {
@@ -226,9 +266,10 @@ internal class LaunchSplashView(context: Context) : View(context) {
   }
 
   init {
-    setBackgroundColor(BG_COLOR)
+    setBackgroundColor(Color.TRANSPARENT)
     isClickable = true // swallow touches while visible
     sygnetPaint.shader = sygnetShader
+    sygnetEraseBasePaint.shader = sygnetShader
 
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
       val statusTop = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top
@@ -243,6 +284,13 @@ internal class LaunchSplashView(context: Context) : View(context) {
   }
 
   fun elapsedMs(): Long = max(0L, SystemClock.uptimeMillis() - startTimeMs)
+
+  fun startExit(onFinished: () -> Unit) {
+    if (exitStartMs != null) return
+    exitStartMs = SystemClock.uptimeMillis()
+    onExitFinished = onFinished
+    isClickable = false // let the rider interact immediately as the app fades in
+  }
 
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
@@ -372,14 +420,35 @@ internal class LaunchSplashView(context: Context) : View(context) {
     val h = height.toFloat()
     if (w <= 0f || h <= 0f) return
 
-    val tMs = elapsedMs().toFloat()
-    drawUiWireframe(canvas, w, h, tMs)
-    drawLogo(canvas, w, h, tMs)
+    val now = SystemClock.uptimeMillis()
+    val tMs = max(0L, now - startTimeMs).toFloat()
+    val exitElapsed = exitStartMs?.let { max(0L, now - it).toFloat() }
+
+    val bgAlpha = if (exitElapsed == null) {
+      1f
+    } else {
+      1f - easeInOutCubic(clamp01(exitElapsed / EXIT_BG_FADE_MS))
+    }
+
+    if (bgAlpha > 0.004f) {
+      bgPaint.alpha = (bgAlpha * 255f).toInt()
+      canvas.drawRect(0f, 0f, w, h, bgPaint)
+      drawUiWireframe(canvas, w, h, tMs, bgAlpha)
+    }
+
+    drawLogo(canvas, w, h, tMs, exitElapsed)
+
+    if (exitElapsed != null && !exitDispatched && exitElapsed >= max(EXIT_LOGO_MS, EXIT_BG_FADE_MS)) {
+      exitDispatched = true
+      val cb = onExitFinished
+      onExitFinished = null
+      post { cb?.invoke() }
+    }
   }
 
-  private fun drawUiWireframe(canvas: Canvas, w: Float, h: Float, tMs: Float) {
+  private fun drawUiWireframe(canvas: Canvas, w: Float, h: Float, tMs: Float, layerAlpha: Float) {
     val hudP = clamp01((tMs - (HOLD_MS + HUD_DELAY_MS)) / HUD_DUR_MS)
-    if (hudP <= 0f) return
+    if (hudP <= 0f || layerAlpha <= 0.004f) return
 
     val hudE = easeOutCubic(hudP)
     val maxR = hypot(w * 0.5f, h * 0.5f) * 1.08f
@@ -400,7 +469,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
         h * 0.5f,
         max(maxR, 1f),
         intArrayOf(
-          SLATE_BORDER,
+          skeletonColor,
           SKY_COLOR,
           withAlpha(TEAL_COLOR, 0.95f),
           withAlpha(MINT_COLOR, 0.75f),
@@ -411,9 +480,11 @@ internal class LaunchSplashView(context: Context) : View(context) {
       )
     }
 
+    val alphaInt = (layerAlpha * 255f).toInt()
     for (p in arrayOf(uiArcPaint, uiTickPaint, uiRimPaint, uiBtnPaint)) {
       p.shader = shader
-      p.color = SLATE_BORDER
+      p.color = skeletonColor
+      p.alpha = alphaInt
     }
 
     canvas.drawPath(topArcsPath, uiArcPaint)
@@ -422,7 +493,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.drawPath(buttonsPath, uiBtnPaint)
   }
 
-  private fun drawLogo(canvas: Canvas, w: Float, h: Float, tMs: Float) {
+  private fun drawLogo(canvas: Canvas, w: Float, h: Float, tMs: Float, exitElapsed: Float?) {
     val d = resources.displayMetrics.density
     val logoWidthPx = LOGO_WIDTH_DP * d
     val vbScale = logoWidthPx / VIEWBOX_W
@@ -434,7 +505,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.translate(left, top)
     canvas.scale(vbScale, vbScale)
 
-    // 1. Wordmark letters (RTL stagger, clipped to exact glyph path)
+    // 1. Wordmark letters (RTL stagger in; fast stroke-erase out on exit)
     val lettersStart = HOLD_MS + SLIDE_MS * 0.22f
     val count = letters.size
     for (idx in 0 until count) {
@@ -449,6 +520,39 @@ internal class LaunchSplashView(context: Context) : View(context) {
       val letter = letters[idx]
 
       if (tail >= 1f) {
+        if (exitElapsed != null) {
+          val lStagger = EXIT_LOGO_MS * 0.065f
+          val lDur = EXIT_LOGO_MS * 0.48f
+          val lp = clamp01((exitElapsed - orderIdx * lStagger) / lDur)
+          if (lp <= 0f) {
+            canvas.drawPath(letter.glyphPath, letterFillPaint)
+            continue
+          }
+          if (lp >= 1f) continue
+
+          val lep = easeInOutCubic(lp)
+          val etw = min(0.65f, TRAIL_WIDTH)
+          val cutPos = lep * (1f + etw) - etw
+          val colorEnd = cutPos + etw
+
+          canvas.save()
+          canvas.clipPath(letter.glyphPath)
+          if (colorEnd < 1f && letter.extractSegment(max(0f, colorEnd - 0.02f), 1f, segmentPath)) {
+            letterStrokePaint.color = wordmarkColor
+            canvas.drawPath(segmentPath, letterStrokePaint)
+          }
+          val stepSize = etw / TRAIL_STEPS
+          for (s in 0 until TRAIL_STEPS) {
+            val segS = cutPos + s * stepSize
+            val segE = segS + stepSize + 0.015f
+            if (letter.extractSegment(segS, segE, segmentPath)) {
+              letterStrokePaint.color = trailColors[TRAIL_STEPS - 1 - s]
+              canvas.drawPath(segmentPath, letterStrokePaint)
+            }
+          }
+          canvas.restore()
+          continue
+        }
         canvas.drawPath(letter.glyphPath, letterFillPaint)
         continue
       }
@@ -457,7 +561,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
       canvas.clipPath(letter.glyphPath)
 
       if (tail > 0f && letter.extractSegment(0f, min(1f, tail + 0.02f), segmentPath)) {
-        letterStrokePaint.color = WHITE_COLOR
+        letterStrokePaint.color = wordmarkColor
         canvas.drawPath(segmentPath, letterStrokePaint)
       }
 
@@ -474,9 +578,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
       canvas.restore()
     }
 
-    // 2. Sygnet (starts centered at START_SYGNET_SCALE, slides left into lockup)
-    // Gradient starts in its exact original position, creeps very slowly while waiting, then fires
-    // a fast "wziuuuu" sweep across the sygnet and eases back into the slow drift.
+    // 2. Sygnet (slow drift + "wziuuuu" shimmer; fast stroke-erase along centerline on exit)
     val activeT = max(0f, tMs - HOLD_MS)
     val u = (activeT % FLOW_CYCLE_MS) / FLOW_CYCLE_MS
     val burstT = clamp01((u - FLOW_BURST_START) / (FLOW_BURST_END - FLOW_BURST_START))
@@ -496,9 +598,40 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.translate(246.967f, 170.265f)
     canvas.scale(sc, sc)
     canvas.translate(-246.967f, -170.265f)
-    canvas.drawPath(sygnetPath, sygnetPaint)
-    canvas.restore()
 
+    if (exitElapsed != null) {
+      val sStart = EXIT_LOGO_MS * 0.36f
+      val sDur = EXIT_LOGO_MS * 0.62f
+      val sp = clamp01((exitElapsed - sStart) / sDur)
+      if (sp <= 0f) {
+        canvas.drawPath(sygnet.glyphPath, sygnetPaint)
+      } else if (sp < 1f) {
+        val ep = easeInOutCubic(sp)
+        val tw = 0.45f
+        val erasePos = ep * (1f + tw) - tw
+        val colorHead = clamp01(erasePos + tw)
+
+        canvas.save()
+        canvas.clipPath(sygnet.glyphPath)
+        if (colorHead < 1f && sygnet.extractSegment(max(0f, colorHead - 0.015f), 1f, segmentPath)) {
+          canvas.drawPath(segmentPath, sygnetEraseBasePaint)
+        }
+        val stepSize = tw / TRAIL_STEPS
+        for (s in 0 until TRAIL_STEPS) {
+          val segS = erasePos + s * stepSize
+          val segE = segS + stepSize + 0.015f
+          if (sygnet.extractSegment(segS, segE, segmentPath)) {
+            sygnetEraseTrailPaint.color = trailColors[TRAIL_STEPS - 1 - s]
+            canvas.drawPath(segmentPath, sygnetEraseTrailPaint)
+          }
+        }
+        canvas.restore()
+      }
+    } else {
+      canvas.drawPath(sygnet.glyphPath, sygnetPaint)
+    }
+
+    canvas.restore()
     canvas.restore()
   }
 
@@ -509,15 +642,14 @@ internal class LaunchSplashView(context: Context) : View(context) {
   private fun easeInOutCubic(t: Float): Float =
     if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).pow(3) / 2f
 
-  /** Quintic C2 smoothstep for the fast sygnet gradient shimmer burst. */
   private fun smootherStep(t: Float): Float = t * t * t * (t * (t * 6f - 15f) + 10f)
 
   private fun withAlpha(color: Int, alpha: Float): Int =
     Color.argb((alpha.coerceIn(0f, 1f) * 255f).toInt(), Color.red(color), Color.green(color), Color.blue(color))
 
-  private fun sampleWhiteRamp(t: Float): Int {
+  private fun sampleWordmarkRamp(t: Float): Int {
     val stops = floatArrayOf(0f, 0.36f, 0.72f, 1f)
-    val colors = intArrayOf(WHITE_COLOR, SKY_COLOR, TEAL_COLOR, MINT_COLOR)
+    val colors = intArrayOf(wordmarkColor, SKY_COLOR, TEAL_COLOR, MINT_COLOR)
     for (i in 0 until stops.size - 1) {
       if (t <= stops[i + 1]) {
         val u = (t - stops[i]) / (stops[i + 1] - stops[i])
