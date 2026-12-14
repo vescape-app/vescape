@@ -108,8 +108,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
+          key: gradle-release-build-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
           restore-keys: |
+            gradle-release-build-${{ runner.os }}-
             gradle-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:

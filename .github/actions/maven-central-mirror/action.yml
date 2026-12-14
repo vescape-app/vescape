@@ -11,7 +11,7 @@ runs:
         mkdir -p ~/.gradle/init.d
         cp "$GITHUB_ACTION_PATH/maven-central-mirror.init.gradle" ~/.gradle/init.d/
         touch ~/.gradle/gradle.properties
-        grep -v -E '^(org\.gradle\.(caching|daemon)|systemProp\.org\.gradle\.internal\.network\.retry\.(max\.attempts|initial\.backOff))=' ~/.gradle/gradle.properties > ~/.gradle/gradle.properties.tmp || true
+        grep -v -E '^(org\.gradle\.(caching|daemon)|systemProp\.org\.gradle\.internal\.network\.retry\.(max\.attempts|initial\.backOff))=' ~/.gradle/gradle.properties > ~/.gradle/gradle.properties.tmp || [ $? -eq 1 ]
         cat <<'EOF' >> ~/.gradle/gradle.properties.tmp
         org.gradle.caching=true
         org.gradle.daemon=false
