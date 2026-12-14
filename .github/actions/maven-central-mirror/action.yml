@@ -1,7 +1,8 @@
 name: Maven Central mirror
 description: >-
-  Route Gradle's Maven Central traffic through Google's official Maven Central mirror. Hosted
-  runners share IPs, and repo.maven.apache.org answers their bursts with 429 Too Many Requests.
+  Route Gradle's Maven Central traffic through Google's official Maven Central mirror and configure
+  Gradle network retries in ~/.gradle/gradle.properties. Hosted runners share IPs, and
+  repo.maven.apache.org answers their bursts with 429 Too Many Requests.
 runs:
   using: composite
   steps:
@@ -9,3 +10,12 @@ runs:
       run: |
         mkdir -p ~/.gradle/init.d
         cp "$GITHUB_ACTION_PATH/maven-central-mirror.init.gradle" ~/.gradle/init.d/
+        touch ~/.gradle/gradle.properties
+        grep -v -E '^(org\.gradle\.(caching|daemon)|systemProp\.org\.gradle\.internal\.network\.retry\.(max\.attempts|initial\.backOff))=' ~/.gradle/gradle.properties > ~/.gradle/gradle.properties.tmp || true
+        cat <<'EOF' >> ~/.gradle/gradle.properties.tmp
+        org.gradle.caching=true
+        org.gradle.daemon=false
+        systemProp.org.gradle.internal.network.retry.max.attempts=8
+        systemProp.org.gradle.internal.network.retry.initial.backOff=2000
+        EOF
+        mv ~/.gradle/gradle.properties.tmp ~/.gradle/gradle.properties

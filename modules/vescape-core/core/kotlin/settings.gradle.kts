@@ -1,5 +1,5 @@
 pluginManagement {
-  repositories { gradlePluginPortal(); google(); mavenCentral() }
+  repositories { google(); mavenCentral() }
   plugins {
     kotlin("jvm") version "2.1.20"
     id("com.android.lint") version "8.12.0"

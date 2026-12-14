@@ -12,6 +12,7 @@ on:
       - 'src/bootstrap/virtualHubSync.ts'
       - 'src/modules/diagnostics/lib/virtualHub.ts'
       - 'package.json'
+      - '.github/actions/**'
       - '.github/workflows/smoke-core.yml'
   push:
     branches: [dev]
@@ -24,6 +25,7 @@ on:
       - 'src/bootstrap/virtualHubSync.ts'
       - 'src/modules/diagnostics/lib/virtualHub.ts'
       - 'package.json'
+      - '.github/actions/**'
       - '.github/workflows/smoke-core.yml'
   workflow_dispatch:
     inputs:
@@ -48,11 +50,6 @@ jobs:
       EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
       ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
-      # Maven Central answers bursts with 429; Gradle retries those, so give it more room.
-      GRADLE_OPTS: >-
-        -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
-        -Dorg.gradle.internal.repository.max.retries=8
-        -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/maven-central-mirror
@@ -73,7 +70,7 @@ jobs:
           key: gradle-smoke-core-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle') }}
           restore-keys: |
             gradle-smoke-core-v2-${{ runner.os }}-
-            gradle-ci-android-lint-v1-${{ runner.os }}-
+            gradle-ci-android-lint-v2-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:
           packages: ''

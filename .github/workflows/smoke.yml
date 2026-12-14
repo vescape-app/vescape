@@ -69,11 +69,6 @@ jobs:
       EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
       SENTRY_DISABLE_AUTO_UPLOAD: 'true'
       ORG_GRADLE_PROJECT_reactNativeArchitectures: x86_64
-      # Maven Central answers bursts with 429; Gradle retries those, so give it more room.
-      GRADLE_OPTS: >-
-        -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
-        -Dorg.gradle.internal.repository.max.retries=8
-        -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/maven-central-mirror
@@ -91,10 +86,10 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-smoke-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts') }}-${{ github.sha }}
+          key: gradle-smoke-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
           restore-keys: |
-            gradle-smoke-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts') }}-
-            gradle-smoke-${{ runner.os }}-
+            gradle-smoke-v2-${{ runner.os }}-
+            gradle-ci-android-lint-v2-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
@@ -111,7 +106,7 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Save Gradle cache
-        if: always() && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: success() && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: |
