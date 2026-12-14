@@ -263,7 +263,7 @@ internal class AlertFeedback(
         val rate = 8_000
         val frames = rate / 2
         AudioTrack.Builder()
-            .setAudioAttributes(audioAttributes(audioSource, AudioAttributes.CONTENT_TYPE_SONIFICATION))
+            .setAudioAttributes(audioAttributes("media", AudioAttributes.CONTENT_TYPE_SONIFICATION))
             .setAudioFormat(
                 AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate)
                     .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
@@ -342,7 +342,6 @@ internal class AlertFeedback(
         waitingPlays.forEach { it() }
         releaseMine()
         prepare(prepared)
-        if (warmTrack != null) { goIdle(); wake() }
         tts?.stop()
         tts?.setAudioAttributes(audioAttributes(audioSource, AudioAttributes.CONTENT_TYPE_SPEECH))
     }

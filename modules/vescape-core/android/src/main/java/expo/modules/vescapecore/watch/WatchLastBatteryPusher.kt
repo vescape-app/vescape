@@ -25,6 +25,7 @@ internal object WatchLastBatteryPusher {
     }
 
     private suspend fun write(context: Context) {
+        if (!WearableApi.available(context)) return
         val battery = try {
             val repo = AppDataRepository.get(context)
             val id = repo.getTypedSettings().selectedBoardId

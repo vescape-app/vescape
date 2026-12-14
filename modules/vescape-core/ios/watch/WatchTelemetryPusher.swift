@@ -17,6 +17,10 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
   private var budgetExhausted = false
 
   private lazy var coldState = WatchColdState(
+    canWrite: { [weak self] in
+      guard let session = self?.session else { return false }
+      return session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
+    },
     context: { [weak self] in self?.session?.applicationContext ?? [:] },
     write: { [weak self] merged in
       guard let session = self?.session, session.activationState == .activated else {
@@ -177,6 +181,9 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
       ["paired": session.isPaired, "app_installed": session.isWatchAppInstalled]
     )
     mapTiles.watchStateChanged()
+    if session.activationState == .activated && session.isPaired && session.isWatchAppInstalled {
+      DispatchQueue.main.async { self.coldState.flush(); self.wakeComplication() }
+    }
   }
 
   func sessionDidBecomeInactive(_ session: WCSession) {

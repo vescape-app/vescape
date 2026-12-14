@@ -342,6 +342,9 @@ delay:
   (`goIdle`). Android plays a looping silent track; iOS keeps its engine and `.playback` session
   running. Either way the output route, Bluetooth included, stays awake between sounds and the
   first sound after a quiet stretch is not clipped. Loaded sounds survive `goIdle`.
+- The Android silent track always plays as media, even when the Alarm output is selected. Android's
+  Flash notifications accessibility setting flashes the screen and camera light for as long as any
+  alarm playback is active, so a silent alarm loop would flash for the whole session.
 - All built-in effects pack slots load when the player is created (Android: on its own audio thread,
   which also runs geiger ticks, off the main looper). Installing rules (`prepare`) decodes My sounds
   for slot overrides and `my:` rules, prepares a MediaPlayer per one-shot My sound on Android, and
