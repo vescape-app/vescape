@@ -86,6 +86,7 @@ internal class WatchRoutePusher(
         scope.launch {
             writes.withLock {
                 if (synchronized(generationLock) { request != generation }) return@withLock
+                if (!WearableApi.available(context)) return@withLock
                 try {
                     write()
                     origin = nextOrigin

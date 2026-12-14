@@ -31,7 +31,7 @@ internal class WatchWeatherPusher(
         pushed = weather
         scope.launch {
             writes.withLock {
-                if (weather != pushed) return@withLock
+                if (weather != pushed || !WearableApi.available(context)) return@withLock
                 try {
                     val request = PutDataMapRequest.create(WATCH_WEATHER_PATH).apply {
                         dataMap.putInt(WATCH_WEATHER_TEMP_C, weather.temperatureC)

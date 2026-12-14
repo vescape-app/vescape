@@ -5,11 +5,13 @@ final class WatchColdStateTests: XCTestCase {
   private final class Wire {
     var context: [String: Any] = [:]
     var writes = 0
+    var canWrite = true
     var failWith: Error?
     var events: [String] = []
 
     func coldState() -> WatchColdState {
       WatchColdState(
+        canWrite: { self.canWrite },
         context: { self.context },
         write: { merged in
           if let failure = self.failWith { throw failure }
@@ -90,5 +92,22 @@ final class WatchColdStateTests: XCTestCase {
     coldState.put(channel: watchSettingsChannel, payload: ["navArrowEnabled": true])
     coldState.flush()
     XCTAssertEqual(wire.writes, 1)
+  }
+
+  func testUnpairedWatchRetainsStateSilentlyUntilAvailable() {
+    let wire = Wire()
+    wire.canWrite = false
+    let coldState = wire.coldState()
+    coldState.put(channel: watchSettingsChannel, payload: ["distanceUnit": "km"])
+    coldState.put(channel: watchSettingsChannel, payload: ["distanceUnit": "mi"])
+    coldState.flush()
+    XCTAssertEqual(wire.writes, 0)
+    XCTAssertEqual(wire.events, [])
+
+    wire.canWrite = true
+    coldState.flush()
+    XCTAssertEqual(wire.writes, 1)
+    XCTAssertEqual(wire.events, [])
+    XCTAssertEqual((wire.context[watchSettingsChannel] as? [String: Any])?["distanceUnit"] as? String, "mi")
   }
 }

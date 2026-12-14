@@ -28,7 +28,7 @@ internal class WatchBoardPusher(
         pushed = board
         scope.launch {
             writes.withLock {
-                if (board != pushed) return@withLock
+                if (board != pushed || !WearableApi.available(context)) return@withLock
                 try {
                     val request = PutDataMapRequest.create(WATCH_BOARD_PATH).apply {
                         board.lightsEnabled?.let {
