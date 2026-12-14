@@ -63,11 +63,15 @@ rider whose Clerk session expired logs in first. Clerk owns those buttons, so Cl
 Clerk sign-out or deletion -> suspend DeviceAuthSync -> native revoke (server revoke, then native clear) -> resume
 ```
 
-`ClerkProfileScreen` revokes the Device Token when the Clerk session ends while the page is open. The
-revoke needs only the Device Token. If it fails, the token is retained and the page offers **Finish
-signing out**. If the rider leaves or the app dies first, the phone stays linked and keeps syncing, and
-the account screen says so; logging in and signing out again completes it. Any other Clerk session
-loss is treated as an expired login and never unlinks the phone.
+The app draws its own close button on `ClerkProfileScreen`. Clerk's inline profile is non-dismissible
+because native dismissal can precede the JS session update on sign-out. Closing while signed in leaves
+the phone linked.
+When the session ends on this page, the screen skips revocation for an expired or abandoned session
+(including either elapsed deadline). Otherwise it revokes using only the Device Token. If that fails,
+the token is retained and the page offers **Finish signing out**. If the rider leaves or the app dies
+first, the phone stays linked and keeps syncing. The account screen says so, and logging in and signing
+out again completes it. Any other Clerk session loss is treated as an expired login and never unlinks
+the phone.
 
 Clerk's deletion removes only the Clerk user. `vescape-server` does not yet react to it, so the Vescape
 Account and its data stay on the server until it handles Clerk's `user.deleted` webhook; a release must

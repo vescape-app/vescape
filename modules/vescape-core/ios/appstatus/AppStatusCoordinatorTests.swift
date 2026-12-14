@@ -3,6 +3,28 @@ import XCTest
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/appstatus/AppStatusCoordinatorTest.kt
 final class AppStatusCoordinatorTests: XCTestCase {
+  func testConcurrentRegistrationRemovalAndRefresh() {
+    let body = statusBody("current")
+    let subject = AppStatusCoordinator(
+      installedVersion: "0.70.0", baseUrl: "", transport: { _, _, _, done in done(body) },
+      deviceTokenProvider: { nil }
+    )
+    DispatchQueue.concurrentPerform(iterations: 500) { _ in
+      let remove = subject.addChangeListener { _ in
+        XCTAssertNotNil(subject.current)
+        subject.addListener {}()
+      }
+      subject.refresh()
+      remove()
+    }
+    var calls = 0
+    let remove = subject.addListener { calls += 1 }
+    subject.refresh()
+    remove()
+    subject.refresh()
+    XCTAssertEqual(calls, 1)
+  }
+
   private final class RecordingTransport {
     var urls: [String] = []
     var versions: [String] = []

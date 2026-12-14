@@ -1,25 +1,31 @@
-import { useAuth } from '@clerk/expo'
+import { useAuth, useSession } from '@clerk/expo'
 import { UserProfileView } from '@clerk/expo/native'
 import { useRouter } from 'expo-router'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { XIcon } from 'phosphor-react-native'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { revokeDeviceCredential } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
+import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import {
   resumeDeviceProvisioning,
   suspendDeviceProvisioning,
 } from '@/modules/profile/lib/deviceProvisioning'
+import { profileSessionAction } from '@/modules/profile/lib/profileSession'
 import { useDeviceAuthStore } from '@/modules/profile/store/deviceAuthStore'
 import { routes } from '@/navigation/routes'
 
 export function ClerkProfileScreen() {
   const router = useRouter()
+  const insets = useSafeAreaInsets()
   const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false })
+  const { session } = useSession()
   const setDeviceAuthStatus = useDeviceAuthStore((s) => s.setStatus)
-  const openedSignedIn = useRef(false)
+  const opened = useRef<NonNullable<typeof session> | null>(null)
   const finishing = useRef(false)
   const [revokeFailed, setRevokeFailed] = useState(false)
 
@@ -43,19 +49,15 @@ export function ClerkProfileScreen() {
   }, [leave, setDeviceAuthStatus])
 
   useEffect(() => {
-    if (!isLoaded) return
-    if (isSignedIn) {
-      openedSignedIn.current = true
-      return
-    }
-    if (openedSignedIn.current) {
-      if (finishing.current) return
+    if (!isLoaded || (isSignedIn && !session)) return
+    if (session) opened.current = session
+    const action = profileSessionAction(opened.current, session, finishing.current, Date.now())
+    if (action === 'leave') leave()
+    if (action === 'revoke') {
       finishing.current = true
       void finishSignOut()
-    } else {
-      leave()
     }
-  }, [finishSignOut, isLoaded, isSignedIn, leave])
+  }, [finishSignOut, isLoaded, isSignedIn, session, leave])
 
   if (revokeFailed) {
     return (
@@ -70,7 +72,7 @@ export function ClerkProfileScreen() {
     )
   }
 
-  if (!isLoaded || !isSignedIn) {
+  if (!isLoaded || !session) {
     return (
       <View style={styles.centered}>
         <ActivityIndicator color={theme.neutral.textMuted} />
@@ -80,7 +82,13 @@ export function ClerkProfileScreen() {
 
   return (
     <View style={styles.container}>
-      <UserProfileView isDismissible onDismiss={leave} style={styles.profile} />
+      <UserProfileView isDismissible={false} style={styles.profile} />
+      <IconButton
+        icon={XIcon}
+        onPress={leave}
+        accessibilityLabel="Close"
+        style={[styles.close, { top: insets.top + 4 }]}
+      />
     </View>
   )
 }
@@ -92,6 +100,10 @@ const styles = StyleSheet.create({
   },
   profile: {
     flex: 1,
+  },
+  close: {
+    position: 'absolute',
+    right: 16,
   },
   centered: {
     flex: 1,

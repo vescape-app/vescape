@@ -692,7 +692,7 @@ final class AppDataRepository {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validRerouteDistanceMeters`
   static func navigationRerouteDistanceMeters(_ value: Any?) -> Double? {
-    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+    guard let number = nonBooleanNumber(value) else { return nil }
     let distance = number.doubleValue
     return distance.isFinite && NavigationController.rerouteDistanceRange.contains(distance) ? distance : nil
   }
@@ -764,25 +764,25 @@ final class AppDataRepository {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validWearPushRateHz`
   static func wearPushRateHz(_ value: Any?) -> Int? {
-    guard let number = value as? NSNumber, !(value is Bool) else { return nil }
+    guard let number = nonBooleanNumber(value) else { return nil }
     return min(20, max(1, number.intValue))
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validWearTiltRatePercent`
   static func wearTiltRatePercent(_ value: Any?) -> Int? {
-    guard let number = value as? NSNumber, !(value is Bool) else { return nil }
+    guard let number = nonBooleanNumber(value) else { return nil }
     return min(100, max(1, number.intValue))
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validBoardMoveStrengthPercent`
   static func boardMoveStrengthPercent(_ value: Any?) -> Int? {
-    guard let number = value as? NSNumber, !(value is Bool) else { return nil }
+    guard let number = nonBooleanNumber(value) else { return nil }
     return min(100, max(10, number.intValue))
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validRideSplitGapMinutes`
   static func rideSplitGapMinutes(_ value: Any?) -> Int? {
-    guard let number = value as? NSNumber, !(value is Bool) else { return nil }
+    guard let number = nonBooleanNumber(value) else { return nil }
     return min(1440, max(1, number.intValue))
   }
 
