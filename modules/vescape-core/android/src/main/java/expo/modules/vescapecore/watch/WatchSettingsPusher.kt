@@ -26,7 +26,8 @@ internal class WatchSettingsPusher(
             instance ?: synchronized(this) {
                 val appContext = context.applicationContext
                 instance ?: WatchSettingsPusher(
-                    write = { settings ->
+                    write = write@{ settings ->
+                        if (!WearableApi.available(appContext)) return@write
                         val request = PutDataMapRequest.create(WATCH_SETTINGS_PATH).apply {
                             dataMap.putInt(WATCH_SETTING_BOARD_MOVE_STRENGTH, settings.boardMoveStrengthPercent)
                             dataMap.putBoolean(WATCH_SETTING_NAV_ARROW, settings.navArrowEnabled)

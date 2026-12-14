@@ -51,6 +51,8 @@ const INFO_EVENTS = new Set([
   'board_probe_transport_probe_started',
   'gatt_subscribing',
   'gps_session_summary',
+  'watch_mirror_absent',
+  'watch_wearable_unavailable',
 ])
 
 const WARNING_EVENTS = new Set([
@@ -59,7 +61,6 @@ const WARNING_EVENTS = new Set([
   'board_probe_disconnected_mid_detection',
   'gps_fix_stale',
   'gps_updates_stopped',
-  'watch_mirror_absent',
   'watch_mirror_launch_skipped',
 ])
 

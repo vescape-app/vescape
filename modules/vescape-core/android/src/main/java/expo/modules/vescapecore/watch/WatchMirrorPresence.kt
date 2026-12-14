@@ -41,6 +41,9 @@ internal class WatchMirrorPresence(
 
     private var refreshJob: Job? = null
 
+    @Volatile
+    private var listenersRegistered = false
+
     private val listener = CapabilityClient.OnCapabilityChangedListener { info ->
         if (info.name == WATCH_MIRROR_WAKE_CAPABILITY) {
             reportsWakeLevel = info.nodes.isNotEmpty()
@@ -51,25 +54,38 @@ internal class WatchMirrorPresence(
 
     fun start() {
         if (refreshJob?.isActive == true) return
-        capabilityClient.addListener(listener, WATCH_MIRROR_CAPABILITY)
-        capabilityClient.addListener(listener, WATCH_MIRROR_WAKE_CAPABILITY)
+        WearableApi.recheck()
         refreshJob = scope.launch(Dispatchers.IO) {
+            if (!WearableApi.available(context)) {
+                record("watch_wearable_unavailable", emptyMap())
+                return@launch
+            }
+            if (!isActive) return@launch
+            capabilityClient.addListener(listener, WATCH_MIRROR_CAPABILITY)
+            capabilityClient.addListener(listener, WATCH_MIRROR_WAKE_CAPABILITY)
+            listenersRegistered = true
             var attempt = 0
+            var queryFailing = false
             while (isActive) {
                 // intentional-suppression: watch presence errors are reported or lifecycle teardown is best effort
-                val capabilityPresent = runCatching {
+                val capability = runCatching {
                     Tasks.await(
                         capabilityClient.getCapability(WATCH_MIRROR_CAPABILITY, CapabilityClient.FILTER_REACHABLE),
                     )
-                }.onFailure { record("watch_mirror_presence_query_failed", mapOf("capability" to "mirror")) }
-                    .getOrNull()?.nodes?.isNotEmpty()
+                }
                 // intentional-suppression: watch presence errors are reported or lifecycle teardown is best effort
-                val wakePresent = runCatching {
+                val wake = runCatching {
                     Tasks.await(
                         capabilityClient.getCapability(WATCH_MIRROR_WAKE_CAPABILITY, CapabilityClient.FILTER_REACHABLE),
                     )
-                }.onFailure { record("watch_mirror_presence_query_failed", mapOf("capability" to "wake")) }
-                    .getOrNull()?.nodes?.isNotEmpty()
+                }
+                val error = capability.exceptionOrNull() ?: wake.exceptionOrNull()
+                if (error != null && !queryFailing) {
+                    record("watch_mirror_presence_query_failed", mapOf("error" to error.message))
+                }
+                queryFailing = error != null
+                val capabilityPresent = capability.getOrNull()?.nodes?.isNotEmpty()
+                val wakePresent = wake.getOrNull()?.nodes?.isNotEmpty()
                 if (capabilityPresent != null && wakePresent != null) {
                     reportsWakeLevel = wakePresent
                     val debugPresent = if (capabilityPresent) false else debugReachableWearNode()
@@ -86,10 +102,13 @@ internal class WatchMirrorPresence(
     fun stop() {
         refreshJob?.cancel()
         refreshJob = null
-        // intentional-suppression: watch presence errors are reported or lifecycle teardown is best effort
-        runCatching { capabilityClient.removeListener(listener, WATCH_MIRROR_CAPABILITY) }
-        // intentional-suppression: watch presence errors are reported or lifecycle teardown is best effort
-        runCatching { capabilityClient.removeListener(listener, WATCH_MIRROR_WAKE_CAPABILITY) }
+        if (listenersRegistered) {
+            listenersRegistered = false
+            // intentional-suppression: watch presence errors are reported or lifecycle teardown is best effort
+            runCatching { capabilityClient.removeListener(listener, WATCH_MIRROR_CAPABILITY) }
+            // intentional-suppression: watch presence errors are reported or lifecycle teardown is best effort
+            runCatching { capabilityClient.removeListener(listener, WATCH_MIRROR_WAKE_CAPABILITY) }
+        }
         present = false
         reportsWakeLevel = false
     }

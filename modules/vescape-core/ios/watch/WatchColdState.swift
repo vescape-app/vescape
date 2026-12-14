@@ -10,6 +10,7 @@ enum WatchColdStateError: Error {
 }
 
 final class WatchColdState {
+  private let canWrite: () -> Bool
   private let context: () -> [String: Any]
   private let write: ([String: Any]) throws -> Void
   private let record: (String, [String: Any?]) -> Void
@@ -22,10 +23,12 @@ final class WatchColdState {
   var onFailed: ((String) -> Void)?
 
   init(
+    canWrite: @escaping () -> Bool = { true },
     context: @escaping () -> [String: Any],
     write: @escaping ([String: Any]) throws -> Void,
     record: @escaping (String, [String: Any?]) -> Void
   ) {
+    self.canWrite = canWrite
     self.context = context
     self.write = write
     self.record = record
@@ -35,10 +38,12 @@ final class WatchColdState {
     let boxed = payload as NSDictionary
     if desired[channel] == boxed, pushed[channel] == boxed { return }
     desired[channel] = boxed
+    guard canWrite() else { return }
     send(channel: channel, payload: payload)
   }
 
   func flush() {
+    guard canWrite() else { return }
     for (channel, payload) in desired where pushed[channel] != payload {
       guard let payload = payload as? [String: Any] else { continue }
       send(channel: channel, payload: payload)

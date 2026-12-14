@@ -58,7 +58,7 @@ internal class WatchRideNoticePusher private constructor(
         pushed = notices
         scope.launch {
             writes.withLock {
-                if (notices != pushed) return@withLock
+                if (notices != pushed || !WearableApi.available(context)) return@withLock
                 try {
                     lastSentAtMs = maxOf(System.currentTimeMillis(), lastSentAtMs + 1)
                     val bytes = RideNoticeFrameCodec.encode(notices.toRideNoticeFrame(lastSentAtMs))

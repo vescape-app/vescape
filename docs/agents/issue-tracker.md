@@ -64,7 +64,7 @@ Treat these as navigational hints, not a complete file list or ownership boundar
 
 ## App-area labels
 
-Use one or more app-area labels for filtering:
+Use one or more app-area labels for filtering. Pick by what the work touches, not by the closest-sounding description; if no label fits, add a new one (below) instead of stretching an existing one.
 
 | Area label          | Title prefix     | Use for                                                                                                                     |
 | ------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -72,7 +72,7 @@ Use one or more app-area labels for filtering:
 | `area:sanitizers`   | `[Sanitizers]`   | metric sanitizers and exclusions                                                                                            |
 | `area:map`          | `[Map]`          | maps, routes, GPS display                                                                                                   |
 | `area:weather`      | `[Weather]`      | weather data and UI                                                                                                         |
-| `area:core`         | `[Core]`         | app shell, storage, lifecycle, infra                                                                                        |
+| `area:core`         | `[Core]`         | native core (BLE, VESC protocol, board session), app shell, storage, lifecycle, infra                                       |
 | `area:server`       | `[Server]`       | Vescape backend APIs, relay behavior, server policy, and deployment-facing contracts                                        |
 | `area:board`        | `[Board]`        | board profiles, board table/settings                                                                                        |
 | `area:accessories`  | `[Accessories]`  | accessory discovery, protocol, configuration, and Board bindings                                                            |
@@ -97,6 +97,7 @@ Use one or more app-area labels for filtering:
 | `area:pin-lock`     | `[PIN Lock]`     | VESC PIN write-lock: capability probe, PIN on Board Link, unlock-wrapped firmware commands                                  |
 | `area:gps`          | `[GPS]`          | GPS Fixes, Ride Track, location lifetime, precision and phase reporting                                                     |
 | `area:sync`         | `[Sync]`         | ride history backup, sync cursors, Sync Actions, and native uploader                                                        |
+| `area:community`    | `[Community]`    | community links and surfaces: Discord, socials, website contact                                                             |
 
 When a spec or ticket-planning skill creates or starts using a new app-area label, update this table in the same turn. Add the label, title prefix, and a short "Use for" description so future specs and implementation tickets can reuse the prefix consistently.
 
