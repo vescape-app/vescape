@@ -43,8 +43,7 @@ import { useMainMapFocusActions } from '@/screens/main/map/useMainMapFocusAction
 import { useMapOverlaySelection } from '@/screens/main/map/useMapOverlaySelection'
 import { useMapPressHandlers } from '@/screens/main/map/useMapPressHandlers'
 import { useMapRevealAnimation } from '@/screens/main/map/useMapRevealAnimation'
-import { useMapStyleLoadGuard } from '@/screens/main/map/useMapStyleLoadGuard'
-import { useMapSettledSignal } from '@/screens/main/map/useMapSettledSignal'
+import { useMainMapLifecycle } from '@/screens/main/map/useMainMapLifecycle'
 import { useMapViewport } from '@/screens/main/map/useMapViewport'
 import { useNavigationDiagnosticsSync } from '@/screens/main/map/useNavigationDiagnosticsSync'
 import { useNavigationPathFraming } from '@/screens/main/map/useNavigationPathFraming'
@@ -233,6 +232,7 @@ export const MainMap = memo(
     const mapStyle = useResolvedMapStyle({ ...styleProps, mode })
 
     const settingsLoaded = useSettingsStore((s) => s.loaded)
+    const settingsLoadError = useSettingsStore((s) => s.loadError)
     const mapboxToken = useMapServicesStore((s) => s.mapboxToken)
     const lastGpsLatitude = useSettingsStore((s) => s.lastGpsLatitude)
     const lastGpsLongitude = useSettingsStore((s) => s.lastGpsLongitude)
@@ -381,7 +381,7 @@ export const MainMap = memo(
       onMapInteraction,
     })
 
-    const { mapOpacity } = useMapRevealAnimation({
+    const { mapOpacity, mapRevealed } = useMapRevealAnimation({
       settingsLoaded,
       cameraReady,
       setCameraReady,
@@ -431,18 +431,15 @@ export const MainMap = memo(
       setCameraZoom,
     })
 
-    const {
-      appliedStyle,
-      styleReady,
-      mapStyleLoading,
-      mapLoadFailed,
-      handleStyleLoaded,
-      handleStyleLoadError,
-      retryStyleLoad,
-      styleRetryNonce,
-    } = useMapStyleLoadGuard({
+    const mapUnavailable = !mapboxToken || (!settingsLoaded && settingsLoadError != null)
+    const mapLifecycle = useMainMapLifecycle({
       document: mapStyle,
+      settingsLoaded,
+      mapUnavailable,
+      mapRevealed,
+      mode,
       onStyleLoaded: handleMapLoaded,
+      onMapIdle: handleMapIdle,
     })
 
     const { handleMapPress, handleLongPress, suppressNextMapPress } = useMapPressHandlers({
@@ -467,44 +464,42 @@ export const MainMap = memo(
       }
     }, [mode, offscreenMapIndicators, onOffscreenMapIndicatorsChange])
 
-    const { mapSettled, handleIdle } = useMapSettledSignal({
-      enabled: captureMode,
-      mode,
-      onMapIdle: handleMapIdle,
-    })
-
-    if (!mapboxToken) {
-      return <MapUnavailable />
+    if (mapUnavailable) {
+      return <MapUnavailable message={settingsLoadError ?? undefined} />
     }
 
     if (!settingsLoaded) {
+      if (mapLifecycle.initialMapWaitExpired) {
+        return <MapUnavailable message="Map settings are taking too long to load." />
+      }
       return <MapLoadingPlaceholder />
     }
 
     return (
       <>
-        {captureMode && mapSettled && (
+        {captureMode && mapLifecycle.mapSettled && (
           <View testID="map-settled" collapsable={false} pointerEvents="none" />
         )}
         <MainMapScene
-          mapOpacity={mapOpacity}
+          mapOpacity={mapLifecycle.forceMapVisible ? 1 : mapOpacity}
           onLayout={handleMapLayout}
           onTouchStart={handleTouchStart}
           mapViewRef={mapViewRef}
           cameraRef={cameraRef}
           mapStyle={mapStyle}
-          appliedStyle={appliedStyle}
-          styleReady={styleReady}
+          appliedStyle={mapLifecycle.appliedStyle}
+          styleReady={mapLifecycle.styleReady}
           rotationLocked={rotationLocked}
-          onDidFinishLoadingStyle={handleStyleLoaded}
-          onMapLoadingError={handleStyleLoadError}
-          mapLoading={mapStyleLoading}
-          mapLoadFailed={mapLoadFailed}
-          onRetryStyleLoad={retryStyleLoad}
-          styleRetryNonce={styleRetryNonce}
+          onDidFinishLoadingStyle={mapLifecycle.handleStyleLoaded}
+          onDidFinishLoadingMap={mapLifecycle.handleVisibleMapLoaded}
+          onMapLoadingError={mapLifecycle.handleStyleLoadError}
+          mapLoading={mapLifecycle.mapLoading}
+          mapLoadFailed={mapLifecycle.mapLoadFailed}
+          onRetryStyleLoad={mapLifecycle.retryStyleLoad}
+          styleRetryNonce={mapLifecycle.styleRetryNonce}
           onPress={handleMapPress}
           onLongPress={handleLongPress}
-          onMapIdle={handleIdle}
+          onMapIdle={mapLifecycle.handleIdle}
           onCameraChanged={handleCameraChanged}
           getLiveFollowCamera={getLiveFollowCamera}
           historyActive={historyActive}

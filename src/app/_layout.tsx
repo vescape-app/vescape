@@ -7,7 +7,6 @@ import { resourceCache } from '@clerk/expo/resource-cache'
 import { useFonts } from 'expo-font'
 import { Stack } from 'expo-router/js-stack'
 import * as SplashScreen from 'expo-splash-screen'
-import { hideLaunchSplash } from 'vescape-core'
 import { StatusBar } from 'expo-status-bar'
 import { useEffect, useMemo } from 'react'
 import { Platform, View } from 'react-native'
@@ -26,6 +25,7 @@ import { startLiveStateSync } from '@/bootstrap/liveStateSync'
 import { startAppDataSync } from '@/bootstrap/appDataSync'
 import { startMaintenanceSync } from '@/bootstrap/maintenanceSync'
 import { startVirtualHubSync } from '@/bootstrap/virtualHubSync'
+import { LaunchSplash } from '@/bootstrap/launchSplash'
 import { useSessionFixtures } from '@/bootstrap/sessionFixtures'
 import { startBoardConfigValuesSync } from '@/modules/board/store/boardConfigValuesStore'
 import { startMotorConfigValuesSync } from '@/modules/board/store/motorConfigValuesStore'
@@ -68,9 +68,11 @@ initSentry()
 
 function RootLayout() {
   return (
-    <DrawerBlurProvider>
-      <RootContent />
-    </DrawerBlurProvider>
+    <LaunchSplash>
+      <DrawerBlurProvider>
+        <RootContent />
+      </DrawerBlurProvider>
+    </LaunchSplash>
   )
 }
 
@@ -99,12 +101,6 @@ function RootContent() {
     'JetBrainsMono-700': require('../../assets/fonts/JetBrainsMono-700.ttf'),
     'JetBrainsMono-800': require('../../assets/fonts/JetBrainsMono-800.ttf'),
   })
-
-  useEffect(() => {
-    if (!fontsLoaded && !fontError) return
-    void SplashScreen.hideAsync()
-    void hideLaunchSplash()
-  }, [fontsLoaded, fontError])
 
   const fixturesReady = useSessionFixtures()
 

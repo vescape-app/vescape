@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
-import { ActivityIndicator, View, StyleSheet } from 'react-native'
+import { View, StyleSheet } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
 
-import { VescapeWordmark } from '@/components/base/VescapeWordmark'
-import { SPLASH_LOGO_WIDTH } from '@/config/splash'
 import { MainMap, type MainMapHandle } from '@/screens/main/map/MainMap'
 import { MainOverlays } from '@/screens/main/overlays/MainOverlays'
 import { useMainScreenController } from '@/screens/main/useMainScreenController'
@@ -17,7 +15,7 @@ interface MainScreenProps {
   activeBoard: Board | undefined
   activeBoardId: string | null
   boards: Board[]
-  boardsLoaded: boolean
+  boardsSettled: boolean
   bleStatus: string
   onStopScan: () => void
   onRetryConnect: () => void
@@ -83,7 +81,7 @@ export function MainScreen({
   activeBoard,
   activeBoardId,
   boards,
-  boardsLoaded,
+  boardsSettled,
   bleStatus,
   onStopScan,
   onRetryConnect,
@@ -209,22 +207,7 @@ export function MainScreen({
     ],
   )
 
-  if (!boardsLoaded) {
-    return (
-      <View style={styles.container}>
-        <View style={styles.empty}>
-          <View>
-            <VescapeWordmark width={SPLASH_LOGO_WIDTH} />
-            <ActivityIndicator
-              size="small"
-              color={theme.palette.sky.color}
-              style={styles.loadingSpinner}
-            />
-          </View>
-        </View>
-      </View>
-    )
-  }
+  if (!boardsSettled) return null
 
   return (
     <View style={styles.container}>
@@ -312,17 +295,5 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: theme.neutral.bg,
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loadingSpinner: {
-    position: 'absolute',
-    top: '100%',
-    left: 0,
-    right: 0,
-    marginTop: 24,
   },
 })

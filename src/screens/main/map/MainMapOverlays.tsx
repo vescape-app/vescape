@@ -76,13 +76,15 @@ export function MainMapOverlays({
   )
 }
 
-export function MapUnavailable() {
+export function MapUnavailable({
+  message = 'The map service is not configured yet. Connect to the internet and reopen the app.',
+}: {
+  message?: string
+}) {
   return (
     <View style={styles.unavailable}>
       <Text style={styles.unavailableTitle}>Map unavailable</Text>
-      <Text style={styles.unavailableMessage}>
-        The map service is not configured yet. Connect to the internet and reopen the app.
-      </Text>
+      <Text style={styles.unavailableMessage}>{message}</Text>
     </View>
   )
 }

@@ -19,7 +19,7 @@ type OverlayProps = ComponentProps<typeof MainMapOverlays>
 type MapViewProps = ComponentProps<typeof Mapbox.MapView>
 
 interface MainMapSceneProps {
-  mapOpacity: Animated.Value
+  mapOpacity: Animated.Value | 1
   onLayout: ComponentProps<typeof Animated.View>['onLayout']
   onTouchStart: ComponentProps<typeof Animated.View>['onTouchStart']
   mapViewRef: RefObject<ComponentRef<typeof Mapbox.MapView> | null>
@@ -29,6 +29,7 @@ interface MainMapSceneProps {
   styleReady: boolean
   rotationLocked: boolean
   onDidFinishLoadingStyle: MapViewProps['onDidFinishLoadingStyle']
+  onDidFinishLoadingMap: MapViewProps['onDidFinishLoadingMap']
   onMapLoadingError: MapViewProps['onMapLoadingError']
   mapLoading: boolean
   mapLoadFailed: boolean
@@ -76,6 +77,7 @@ export function MainMapScene({
   styleReady,
   rotationLocked,
   onDidFinishLoadingStyle,
+  onDidFinishLoadingMap,
   onMapLoadingError,
   mapLoading,
   mapLoadFailed,
@@ -133,6 +135,7 @@ export function MainMapScene({
         attributionEnabled={mapStyle.mapDetailsVisible}
         attributionPosition={{ bottom: 8, left: 92 }}
         onDidFinishLoadingStyle={onDidFinishLoadingStyle}
+        onDidFinishLoadingMap={onDidFinishLoadingMap}
         onMapLoadingError={onMapLoadingError}
         onPress={onPress}
         onLongPress={onLongPress}

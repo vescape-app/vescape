@@ -9,40 +9,42 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
-import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.os.SystemClock
 import android.view.Choreographer
 import android.view.View
+import android.view.animation.DecelerateInterpolator
+import androidx.annotation.MainThread
 import androidx.core.graphics.PathParser
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import kotlin.math.hypot
+import kotlin.math.PI
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sin
 
 // @parity /modules/vescape-core/ios/splash/LaunchSplash.swift
 // TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro & stroke-erase exit.
 internal class LaunchSplashView(context: Context) : View(context) {
   companion object {
-    const val HOLD_MS = 340L
     const val SLIDE_MS = 460L
     const val LOGO_WIDTH_DP = 260f
     const val START_SYGNET_SCALE = 1.35f
-    const val LETTER_STAGGER_MS = 80L
-    const val LETTER_DUR_MS = 1000L
-    const val TRAIL_WIDTH = 0.20f
-    const val RTL_ORDER = true
+    private const val LETTER_STAGGER_MS = 60L
+    private const val LETTER_DUR_MS = 640L
+    private const val TRAIL_WIDTH = 0.50f
     const val FLOW_CYCLE_MS = 2200f
-    private const val FLOW_DRIFT_WEIGHT = 0.08f
-    private const val FLOW_BURST_START = 0.60f
-    private const val FLOW_BURST_END = 0.92f
-    const val HUD_DELAY_MS = 700L
-    const val HUD_DUR_MS = 1800L
-    const val EXIT_LOGO_MS = 500L
-    const val EXIT_BG_FADE_MS = 1000L
+    private const val FLOW_START_MS = 650f
+    private const val FLOW_SPEED_VARIATION = 0.62f
+    private const val HUD_TRAIL_WIDTH = 0.55f
+    private const val HUD_TRAIL_STEPS = 32
+    private const val HUD_GLOW_OPACITY = 0.15f
+    private const val SYGNET_GLOW_OPACITY = 0.25f
+    private const val GLOW_RADIUS_DP = 16f
+    private const val GAUGE_HALFWAY = 0.5f / 1.255f
+    private const val EXIT_FADE_MS = 1000L
     private const val UI_STROKE_DP = 1.4f
 
     private const val VIEWBOX_W = 1221f
@@ -61,14 +63,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     private const val TEAL_COLOR = 0xFF14B8A6.toInt()
     private const val MINT_COLOR = 0xFF09FCE1.toInt()
 
-    val INTRO_END_MS: Long = maxOf(
-      HOLD_MS + SLIDE_MS,
-      HOLD_MS + (SLIDE_MS * 0.22f).toLong() + 6 * LETTER_STAGGER_MS + LETTER_DUR_MS,
-      HOLD_MS + HUD_DELAY_MS + HUD_DUR_MS,
-    )
-
     private const val SYGNET_DATA = "M465.749 42.5L419.227 154.206H409.478L452.251 51.5H331.017C323.944 51.5 317.565 55.7576 314.854 62.29L226.039 276.223C217.026 297.933 186.308 298.031 177.155 276.38L112.986 124.57C106.976 110.351 86.8371 110.314 80.7734 124.511L41.8154 215.726H96.9727L86.9727 224.726H28.1846L72.4971 120.976C81.6793 99.4769 112.175 99.5336 121.276 121.066L185.445 272.876C191.489 287.174 211.774 287.109 217.727 272.772L306.542 58.8389C310.649 48.9472 320.306 42.5 331.017 42.5H465.749Z"
-    private const val SYGNET_CENTER_DATA = "M 95 220 L 35 220 L 76 123 C 85 104 108 104 117 123 L 181 274 C 190 293 213 293 222 274 L 310 61 C 316 49 324 47 334 47 L 459 47 L 413 156"
 
     private data class LetterSpec(val glyphData: String, val centerData: String)
 
@@ -111,6 +106,8 @@ internal class LaunchSplashView(context: Context) : View(context) {
     val contours: List<Contour>,
     val totalLength: Float,
   ) {
+    private val measure = PathMeasure()
+
     fun extractSegment(startFrac: Float, endFrac: Float, dst: Path): Boolean {
       dst.reset()
       val s = startFrac.coerceIn(0f, 1f) * totalLength
@@ -119,15 +116,14 @@ internal class LaunchSplashView(context: Context) : View(context) {
 
       var cursor = 0f
       var added = false
-      val pm = PathMeasure()
       for (c in contours) {
         val cEnd = cursor + c.length
         if (e > cursor && s < cEnd) {
           val localS = max(0f, s - cursor)
           val localE = min(c.length, e - cursor)
           if (localE - localS > 0.2f) {
-            pm.setPath(c.path, false)
-            if (pm.getSegment(localS, localE, dst, true)) {
+            measure.setPath(c.path, false)
+            if (measure.getSegment(localS, localE, dst, true)) {
               added = true
             }
           }
@@ -156,13 +152,26 @@ internal class LaunchSplashView(context: Context) : View(context) {
     return MeasuredPath(glyph, contours, max(total, 1f))
   }
 
+  private class HudStroke(path: Path, private vararg val graySegments: Float) {
+    val measure = PathMeasure(path, false)
+    val length = measure.length
+    val outline = Path().apply { drawOutline(length, this) }
+
+    fun drawOutline(distance: Float, target: Path) {
+      for (index in graySegments.indices step 2) {
+        val start = graySegments[index]
+        measure.getSegment(start, min(distance, graySegments[index + 1]), target, true)
+      }
+    }
+  }
+
   private val isDark: Boolean =
     (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
   private val bgColor: Int = if (isDark) DARK_BG else LIGHT_BG
   private val wordmarkColor: Int = if (isDark) DARK_WORDMARK else LIGHT_WORDMARK
   private val skeletonColor: Int = if (isDark) DARK_SKELETON else LIGHT_SKELETON
 
-  private val sygnet: MeasuredPath = compileMeasured(SYGNET_DATA, SYGNET_CENTER_DATA)
+  private val sygnet = PathParser.createPathFromPathData(SYGNET_DATA)
   private val letters: List<MeasuredPath> = LETTER_SPECS.map { spec ->
     compileMeasured(spec.glyphData, spec.centerData)
   }
@@ -171,25 +180,8 @@ internal class LaunchSplashView(context: Context) : View(context) {
     sampleWordmarkRamp((i + 1).toFloat() / TRAIL_STEPS)
   }
 
-  private val bgPaint = Paint().apply {
-    style = Paint.Style.FILL
-    color = bgColor
-  }
-
   private val sygnetPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.FILL
-  }
-  private val sygnetEraseBasePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    style = Paint.Style.STROKE
-    strokeWidth = 32f
-    strokeCap = Paint.Cap.ROUND
-    strokeJoin = Paint.Join.ROUND
-  }
-  private val sygnetEraseTrailPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    style = Paint.Style.STROKE
-    strokeWidth = 32f
-    strokeCap = Paint.Cap.ROUND
-    strokeJoin = Paint.Join.ROUND
   }
   private val sygnetShader = LinearGradient(
     35f,
@@ -201,6 +193,26 @@ internal class LaunchSplashView(context: Context) : View(context) {
     Shader.TileMode.REPEAT,
   )
   private val sygnetMatrix = Matrix()
+  private val sygnetGlowShader = LinearGradient(
+    35f,
+    222f,
+    35f + 874.768f,
+    222f - 259.9022f,
+    intArrayOf(Color.TRANSPARENT, TEAL_COLOR, MINT_COLOR, TEAL_COLOR, Color.TRANSPARENT),
+    floatArrayOf(0f, 0.38f, 0.50f, 0.75f, 1f),
+    Shader.TileMode.REPEAT,
+  )
+  private val sygnetGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    shader = sygnetGlowShader
+    alpha = (255f * SYGNET_GLOW_OPACITY).toInt()
+  }
+  private val letterGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    style = Paint.Style.STROKE
+    strokeCap = Paint.Cap.ROUND
+    strokeJoin = Paint.Join.ROUND
+    strokeWidth = 9f
+    color = withAlpha(TEAL_COLOR, HUD_GLOW_OPACITY)
+  }
 
   private val letterStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
@@ -214,34 +226,40 @@ internal class LaunchSplashView(context: Context) : View(context) {
   }
   private val segmentPath = Path()
 
-  private val uiArcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+  private val hudPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
-    strokeCap = Paint.Cap.BUTT
+    strokeWidth = UI_STROKE_DP
   }
-  private val uiTickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+  private val hudGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
     style = Paint.Style.STROKE
-    strokeCap = Paint.Cap.BUTT
+    strokeWidth = 7f
+    strokeCap = Paint.Cap.ROUND
+    color = withAlpha(MINT_COLOR, HUD_GLOW_OPACITY * 0.55f)
+    setShadowLayer(GLOW_RADIUS_DP, 0f, 0f, withAlpha(MINT_COLOR, HUD_GLOW_OPACITY))
   }
-  private val uiRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    style = Paint.Style.STROKE
-    strokeCap = Paint.Cap.BUTT
+  private val hudBlueGlowPaint = Paint(hudGlowPaint).apply {
+    color = withAlpha(SKY_COLOR, HUD_GLOW_OPACITY * 0.05f)
+    setShadowLayer(GLOW_RADIUS_DP, 0f, 0f, withAlpha(SKY_COLOR, HUD_GLOW_OPACITY * 0.1f))
   }
-  private val uiBtnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-    style = Paint.Style.STROKE
-    strokeCap = Paint.Cap.BUTT
+  private val hudTrailColors = IntArray(HUD_TRAIL_STEPS) { i ->
+    val t = (i + 1f) / HUD_TRAIL_STEPS
+    when {
+      t < 0.2f -> lerpColor(skeletonColor, SKY_COLOR, t / 0.2f)
+      t < 0.6f -> lerpColor(SKY_COLOR, TEAL_COLOR, (t - 0.2f) / 0.4f)
+      t < 0.84f -> lerpColor(TEAL_COLOR, MINT_COLOR, (t - 0.6f) / 0.24f)
+      else -> lerpColor(MINT_COLOR, DARK_WORDMARK, (t - 0.84f) / 0.16f)
+    }
   }
-
-  private val topArcsPath = Path()
-  private val topTicksPath = Path()
-  private val bottomRimPath = Path()
-  private val buttonsPath = Path()
+  private val hudOutline = Path()
+  private val hudMirror = Matrix()
+  private val hudSegment = Path()
+  private val hudSymmetric = Path()
+  private val wordmarkDurationMs = LETTER_DUR_MS + (letters.size - 1) * LETTER_STAGGER_MS
+  private var hudStrokes = emptyList<HudStroke>()
 
   private var insetTopPx = 0
   private var insetBottomPx = 0
   private var startTimeMs = SystemClock.uptimeMillis()
-  private var exitStartMs: Long? = null
-  private var onExitFinished: (() -> Unit)? = null
-  private var exitDispatched = false
   private var running = false
 
   private val frameCallback = object : Choreographer.FrameCallback {
@@ -253,10 +271,12 @@ internal class LaunchSplashView(context: Context) : View(context) {
   }
 
   init {
-    setBackgroundColor(Color.TRANSPARENT)
+    setBackgroundColor(bgColor)
     isClickable = true
     sygnetPaint.shader = sygnetShader
-    sygnetEraseBasePaint.shader = sygnetShader
+    val logoGlowRadius = GLOW_RADIUS_DP * VIEWBOX_W / LOGO_WIDTH_DP
+    sygnetGlowPaint.setShadowLayer(logoGlowRadius, 0f, 0f, withAlpha(MINT_COLOR, SYGNET_GLOW_OPACITY))
+    letterGlowPaint.setShadowLayer(logoGlowRadius, 0f, 0f, withAlpha(MINT_COLOR, HUD_GLOW_OPACITY))
 
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
       val statusTop = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.statusBars()).top
@@ -270,13 +290,15 @@ internal class LaunchSplashView(context: Context) : View(context) {
     }
   }
 
-  fun elapsedMs(): Long = max(0L, SystemClock.uptimeMillis() - startTimeMs)
-
+  @MainThread
   fun startExit(onFinished: () -> Unit) {
-    if (exitStartMs != null) return
-    exitStartMs = SystemClock.uptimeMillis()
-    onExitFinished = onFinished
     isClickable = false
+    animate()
+      .alpha(0f)
+      .setDuration(EXIT_FADE_MS)
+      .setInterpolator(DecelerateInterpolator())
+      .withEndAction { onFinished() }
+      .start()
   }
 
   override fun onAttachedToWindow() {
@@ -288,9 +310,14 @@ internal class LaunchSplashView(context: Context) : View(context) {
   }
 
   override fun onDetachedFromWindow() {
+    stopDrawingFrames()
+    animate().cancel()
+    super.onDetachedFromWindow()
+  }
+
+  private fun stopDrawingFrames() {
     running = false
     Choreographer.getInstance().removeFrameCallback(frameCallback)
-    super.onDetachedFromWindow()
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -300,102 +327,73 @@ internal class LaunchSplashView(context: Context) : View(context) {
 
   private fun rebuildUiGeometry(wPx: Int, hPx: Int) {
     if (wPx <= 0 || hPx <= 0) return
-    val d = resources.displayMetrics.density
-    val wDp = wPx / d
-    val hDp = hPx / d
-    val insetTopDp = insetTopPx / d
-    val insetBottomDp = insetBottomPx / d
-
+    val density = resources.displayMetrics.density
+    val w = wPx / density
+    val h = hPx / density
+    val insetTop = insetTopPx / density
+    val insetBottom = insetBottomPx / density
     val edge = 12f
-    val topPad = max(insetTopDp + 46f, 64f) + 2f
-    val arcGap = 32f
-    val cellW = max(0f, (wDp - edge * 2f - arcGap) / 2f)
-    val dualScale = cellW / 82f
-    val dualR = 80f * dualScale
-    val leftCx = edge + 81f * dualScale
-    val leftCy = topPad + 88f * dualScale
-    val rightCx = edge + cellW + arcGap + 1f * dualScale
-    val rightCy = leftCy
+    val halfWidth = w * 0.5f
 
-    topArcsPath.reset()
-    val leftRect = RectF(
-      (leftCx - dualR) * d,
-      (leftCy - dualR) * d,
-      (leftCx + dualR) * d,
-      (leftCy + dualR) * d,
+    val cellWidth = max(0f, (w - edge * 2f - 32f) / 2f)
+    val gaugeScale = cellWidth / 82f
+    val gaugeRadius = 80f * gaugeScale
+    val gaugeX = w - edge - cellWidth + gaugeScale
+    val gaugeY = max(insetTop + 46f, 64f) + 2f + 88f * gaugeScale
+    val gaugePath = Path().apply {
+      arcTo(circleBounds(gaugeX, gaugeY, gaugeRadius), -90f, 90f, true)
+      lineTo(gaugeX + gaugeRadius - 10f * gaugeScale, gaugeY)
+    }
+    val gauge = solidHudStroke(gaugePath)
+
+    val smallScreen = h < 700f
+    val rimRadius = if (smallScreen) 60f else 72f
+    val stripBottom = max(insetBottom * 0.5f, if (smallScreen) 4f else 8f)
+    val rimY = h - stripBottom - 26f - rimRadius
+    val rimX = w - edge - rimRadius
+    val rimArcRadius = 35.5f * (rimRadius / 36f)
+    val batteryY = rimY + rimArcRadius
+    val batteryEndX = max(halfWidth, rimX - 8f)
+    val buttonX = w - 39f
+    val buttonY = h - (rimRadius + stripBottom + 35f) - 27f
+    val buttonRadius = 26.5f
+    val lowerPath = Path().apply {
+      moveTo(halfWidth, batteryY)
+      lineTo(rimX, batteryY)
+      arcTo(circleBounds(rimX, rimY, rimArcRadius), 90f, -90f, false)
+    }
+    val rimEnd = PathMeasure(lowerPath, false).length
+    lowerPath.quadTo(rimX + rimArcRadius, (rimY + buttonY) * 0.5f, buttonX + buttonRadius, buttonY)
+    val buttonStart = PathMeasure(lowerPath, false).length
+    lowerPath.arcTo(circleBounds(buttonX, buttonY, buttonRadius), 0f, -180f, false)
+    lowerPath.arcTo(circleBounds(buttonX, buttonY, buttonRadius), -180f, -180f, false)
+    val lower = HudStroke(
+      lowerPath,
+      0f, batteryEndX - halfWidth,
+      rimX - halfWidth, rimEnd,
+      buttonStart, PathMeasure(lowerPath, false).length,
     )
-    topArcsPath.arcTo(leftRect, 180f, 90f, true)
-    val rightRect = RectF(
-      (rightCx - dualR) * d,
-      (rightCy - dualR) * d,
-      (rightCx + dualR) * d,
-      (rightCy + dualR) * d,
-    )
-    topArcsPath.arcTo(rightRect, 0f, -90f, true)
-    uiArcPaint.strokeWidth = UI_STROKE_DP * d
 
-    topTicksPath.reset()
-    topTicksPath.moveTo((leftCx - dualR - 0.5f * dualScale) * d, leftCy * d)
-    topTicksPath.lineTo((leftCx - dualR + 10f * dualScale) * d, leftCy * d)
-    topTicksPath.moveTo((rightCx + dualR + 0.5f * dualScale) * d, rightCy * d)
-    topTicksPath.lineTo((rightCx + dualR - 10f * dualScale) * d, rightCy * d)
-    uiTickPaint.strokeWidth = UI_STROKE_DP * d
-
-    val smallScreen = hDp < 700f
-    val rimR = if (smallScreen) 60f else 72f
-    val stripBottom = max(insetBottomDp * 0.5f, if (smallScreen) 4f else 8f)
-    val stripBottomPad = 10f
-    val auxH = 16f
-    val rimTopY = hDp - stripBottom - stripBottomPad - auxH - rimR
-    val rimArcR = 35.5f * (rimR / 36f)
-    val lineY = rimTopY + rimArcR
-    val batX1 = edge + rimR + 8f
-    val batX2 = wDp - edge - rimR - 8f
-
-    bottomRimPath.reset()
-    val blCx = edge + rimR
-    val blRect = RectF(
-      (blCx - rimArcR) * d,
-      (rimTopY - rimArcR) * d,
-      (blCx + rimArcR) * d,
-      (rimTopY + rimArcR) * d,
-    )
-    bottomRimPath.arcTo(blRect, 180f, -90f, true)
-    val brCx = wDp - edge - rimR
-    val brRect = RectF(
-      (brCx - rimArcR) * d,
-      (rimTopY - rimArcR) * d,
-      (brCx + rimArcR) * d,
-      (rimTopY + rimArcR) * d,
-    )
-    bottomRimPath.arcTo(brRect, 0f, 90f, true)
-    bottomRimPath.moveTo(batX1 * d, lineY * d)
-    bottomRimPath.lineTo(batX2 * d, lineY * d)
-    uiRimPaint.strokeWidth = UI_STROKE_DP * d
-
-    val topBarY = max(insetTopDp, 8f)
-    val topCy = topBarY + 19f
-    val stripContentH = 4f + rimR + auxH + stripBottomPad
-    val aboveStripBottom = stripContentH + stripBottom + 8f
-    val btnBottom = aboveStripBottom - (54f - 48f) / 2f
-    val botCy = hDp - btnBottom - 27f
-
-    buttonsPath.reset()
-    buttonsPath.addCircle(29f * d, topCy * d, 18.5f * d, Path.Direction.CW)
-    buttonsPath.addCircle((wDp - 29f) * d, topCy * d, 18.5f * d, Path.Direction.CW)
-    val pillW = 134f
-    val pillH = 37f
-    val pillRect = RectF(
-      (wDp / 2f - pillW / 2f) * d,
-      (topCy - pillH / 2f) * d,
-      (wDp / 2f + pillW / 2f) * d,
-      (topCy + pillH / 2f) * d,
-    )
-    buttonsPath.addRoundRect(pillRect, (pillH / 2f) * d, (pillH / 2f) * d, Path.Direction.CW)
-    buttonsPath.addCircle(39f * d, botCy * d, 26.5f * d, Path.Direction.CW)
-    buttonsPath.addCircle((wDp - 39f) * d, botCy * d, 26.5f * d, Path.Direction.CW)
-    uiBtnPaint.strokeWidth = UI_STROKE_DP * d
+    val upperButton = Path().apply {
+      val bounds = circleBounds(w - 29f, max(insetTop, 8f) + 19f, 18.5f)
+      arcTo(bounds, 90f, -180f, true)
+      arcTo(bounds, -90f, -180f, false)
+    }
+    hudStrokes = listOf(lower, gauge, solidHudStroke(upperButton))
+    hudMirror.setScale(-1f, 1f)
+    hudMirror.postTranslate(w, 0f)
+    hudOutline.rewind()
+    for (stroke in hudStrokes) {
+      hudOutline.addPath(stroke.outline)
+      hudOutline.addPath(stroke.outline, hudMirror)
+    }
   }
+
+  private fun circleBounds(x: Float, y: Float, radius: Float): RectF =
+    RectF(x - radius, y - radius, x + radius, y + radius)
+
+  private fun solidHudStroke(path: Path) =
+    HudStroke(path, 0f, PathMeasure(path, false).length)
 
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
@@ -403,80 +401,67 @@ internal class LaunchSplashView(context: Context) : View(context) {
     val h = height.toFloat()
     if (w <= 0f || h <= 0f) return
 
-    val now = SystemClock.uptimeMillis()
-    val tMs = max(0L, now - startTimeMs).toFloat()
-    val exitElapsed = exitStartMs?.let { max(0L, now - it).toFloat() }
-
-    val bgAlpha = if (exitElapsed == null) {
-      1f
-    } else {
-      1f - easeInOutCubic(clamp01(exitElapsed / EXIT_BG_FADE_MS))
-    }
-
-    if (bgAlpha > 0.004f) {
-      bgPaint.alpha = (bgAlpha * 255f).toInt()
-      canvas.drawRect(0f, 0f, w, h, bgPaint)
-      drawUiWireframe(canvas, w, h, tMs, bgAlpha)
-    }
-
-    drawLogo(canvas, w, h, tMs, exitElapsed)
-
-    if (exitElapsed != null && !exitDispatched && exitElapsed >= max(EXIT_LOGO_MS, EXIT_BG_FADE_MS)) {
-      exitDispatched = true
-      val cb = onExitFinished
-      onExitFinished = null
-      post { cb?.invoke() }
-    }
+    val motionMs = (SystemClock.uptimeMillis() - startTimeMs).toFloat()
+    canvas.save()
+    val density = resources.displayMetrics.density
+    canvas.scale(density, density)
+    drawUiWireframe(canvas, motionMs)
+    canvas.restore()
+    drawLogo(canvas, w, h, motionMs)
   }
 
-  private fun drawUiWireframe(canvas: Canvas, w: Float, h: Float, tMs: Float, layerAlpha: Float) {
-    val hudP = clamp01((tMs - (HOLD_MS + HUD_DELAY_MS)) / HUD_DUR_MS)
-    if (hudP <= 0f || layerAlpha <= 0.004f) return
-
-    val hudE = easeOutCubic(hudP)
-    val maxR = hypot(w * 0.5f, h * 0.5f) * 1.08f
-    val band = 0.24f
-    val head = 0.22f + hudE * (0.88f + band)
-    val tail = head - band
-
-    val shader: Shader? = if (tail >= 1f) {
-      null
-    } else {
-      val s0 = clamp01(tail)
-      val s1 = clamp01(tail + band * 0.42f)
-      val s2 = clamp01(tail + band * 0.78f)
-      val s3 = clamp01(head)
-      val s4 = clamp01(head + 0.03f)
-      RadialGradient(
-        w * 0.5f,
-        h * 0.5f,
-        max(maxR, 1f),
-        intArrayOf(
-          skeletonColor,
-          SKY_COLOR,
-          withAlpha(TEAL_COLOR, 0.95f),
-          withAlpha(MINT_COLOR, 0.75f),
-          withAlpha(MINT_COLOR, 0f),
-        ),
-        floatArrayOf(s0, s1, s2, s3, s4),
-        Shader.TileMode.CLAMP,
-      )
+  private fun drawUiWireframe(canvas: Canvas, motionMs: Float) {
+    val progress = clamp01(motionMs / wordmarkDurationMs)
+    if (progress <= 0f) return
+    hudPaint.color = skeletonColor
+    if (progress >= 1f) {
+      canvas.drawPath(hudOutline, hudPaint)
+      return
     }
 
-    val alphaInt = (layerAlpha * 255f).toInt()
-    for (p in arrayOf(uiArcPaint, uiTickPaint, uiRimPaint, uiBtnPaint)) {
-      p.shader = shader
-      p.color = skeletonColor
-      p.alpha = alphaInt
+    val upperProgress = clamp01((progress - GAUGE_HALFWAY) / (1f - GAUGE_HALFWAY))
+    hudSymmetric.rewind()
+    for ((index, stroke) in hudStrokes.withIndex()) {
+      val edge = brushEdge(if (index == 2) upperProgress else progress)
+      hudSegment.rewind()
+      stroke.drawOutline((edge + 0.004f) * stroke.length, hudSegment)
+      hudSymmetric.addPath(hudSegment)
+      hudSymmetric.addPath(hudSegment, hudMirror)
+    }
+    canvas.drawPath(hudSymmetric, hudPaint)
+
+    for ((index, stroke) in hudStrokes.withIndex()) {
+      val edge = brushEdge(if (index == 2) upperProgress else progress)
+      drawHudSegment(canvas, stroke, edge + HUD_TRAIL_WIDTH * 0.20f, edge + HUD_TRAIL_WIDTH * 0.62f, hudBlueGlowPaint)
+      drawHudSegment(canvas, stroke, edge + HUD_TRAIL_WIDTH * 0.56f, edge + HUD_TRAIL_WIDTH * 0.92f, hudGlowPaint)
     }
 
-    canvas.drawPath(topArcsPath, uiArcPaint)
-    canvas.drawPath(topTicksPath, uiTickPaint)
-    canvas.drawPath(bottomRimPath, uiRimPaint)
-    canvas.drawPath(buttonsPath, uiBtnPaint)
+    val step = HUD_TRAIL_WIDTH / HUD_TRAIL_STEPS
+    for (index in hudTrailColors.indices) {
+      hudPaint.color = hudTrailColors[index]
+      for ((strokeIndex, stroke) in hudStrokes.withIndex()) {
+        if (strokeIndex == 2 && upperProgress <= 0f) continue
+        val start = brushEdge(if (strokeIndex == 2) upperProgress else progress) + index * step
+        drawHudSegment(canvas, stroke, start, start + step + 0.002f, hudPaint)
+      }
+    }
+    hudPaint.color = skeletonColor
   }
 
-  private fun drawLogo(canvas: Canvas, w: Float, h: Float, tMs: Float, exitElapsed: Float?) {
+  private fun brushEdge(progress: Float): Float =
+    1.255f * progress + (HUD_TRAIL_WIDTH - 0.255f) * clamp01((progress - 0.8f) / 0.2f) - HUD_TRAIL_WIDTH
+
+  private fun drawHudSegment(canvas: Canvas, stroke: HudStroke, start: Float, end: Float, paint: Paint) {
+    if (end <= 0f || start >= 1f) return
+    hudSegment.rewind()
+    if (!stroke.measure.getSegment(clamp01(start) * stroke.length, clamp01(end) * stroke.length, hudSegment, true)) return
+    hudSymmetric.rewind()
+    hudSymmetric.addPath(hudSegment)
+    hudSymmetric.addPath(hudSegment, hudMirror)
+    canvas.drawPath(hudSymmetric, paint)
+  }
+
+  private fun drawLogo(canvas: Canvas, w: Float, h: Float, motionMs: Float) {
     val d = resources.displayMetrics.density
     val logoWidthPx = LOGO_WIDTH_DP * d
     val vbScale = logoWidthPx / VIEWBOX_W
@@ -488,53 +473,22 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.translate(left, top)
     canvas.scale(vbScale, vbScale)
 
-    val lettersStart = HOLD_MS + SLIDE_MS * 0.22f
-    val count = letters.size
-    for (idx in 0 until count) {
-      val orderIdx = if (RTL_ORDER) (count - 1 - idx) else idx
-      val start = lettersStart + orderIdx * LETTER_STAGGER_MS
-      val p = clamp01((tMs - start) / LETTER_DUR_MS)
+    for ((idx, letter) in letters.withIndex()) {
+      val startMs = (letters.lastIndex - idx) * LETTER_STAGGER_MS
+      val p = clamp01((motionMs - startMs) / LETTER_DUR_MS)
       if (p <= 0f) continue
 
       val ep = easeOutCubic(p)
       val head = ep * (1f + TRAIL_WIDTH)
       val tail = head - TRAIL_WIDTH
-      val letter = letters[idx]
 
       if (tail >= 1f) {
-        if (exitElapsed != null) {
-          val lp = clamp01(exitElapsed / EXIT_LOGO_MS)
-          if (lp <= 0f) {
-            canvas.drawPath(letter.glyphPath, letterFillPaint)
-            continue
-          }
-          if (lp >= 1f) continue
-
-          val lep = easeInOutCubic(lp)
-          val etw = min(0.65f, TRAIL_WIDTH)
-          val cutPos = lep * (1f + etw) - etw
-          val colorEnd = cutPos + etw
-
-          canvas.save()
-          canvas.clipPath(letter.glyphPath)
-          if (colorEnd < 1f && letter.extractSegment(max(0f, colorEnd - 0.02f), 1f, segmentPath)) {
-            letterStrokePaint.color = wordmarkColor
-            canvas.drawPath(segmentPath, letterStrokePaint)
-          }
-          val stepSize = etw / TRAIL_STEPS
-          for (s in 0 until TRAIL_STEPS) {
-            val segS = cutPos + s * stepSize
-            val segE = segS + stepSize + 0.015f
-            if (letter.extractSegment(segS, segE, segmentPath)) {
-              letterStrokePaint.color = trailColors[TRAIL_STEPS - 1 - s]
-              canvas.drawPath(segmentPath, letterStrokePaint)
-            }
-          }
-          canvas.restore()
-          continue
-        }
         canvas.drawPath(letter.glyphPath, letterFillPaint)
         continue
+      }
+
+      if (letter.extractSegment(tail + TRAIL_WIDTH * 0.72f, head, segmentPath)) {
+        canvas.drawPath(segmentPath, letterGlowPaint)
       }
 
       canvas.save()
@@ -558,16 +512,15 @@ internal class LaunchSplashView(context: Context) : View(context) {
       canvas.restore()
     }
 
-    val activeT = max(0f, tMs - HOLD_MS)
-    val u = (activeT % FLOW_CYCLE_MS) / FLOW_CYCLE_MS
-    val burstT = clamp01((u - FLOW_BURST_START) / (FLOW_BURST_END - FLOW_BURST_START))
-    val burstE = smootherStep(burstT)
-    val phase = FLOW_DRIFT_WEIGHT * u + (1f - FLOW_DRIFT_WEIGHT) * burstE
+    val flowMs = max(0f, motionMs - FLOW_START_MS)
+    val u = (flowMs % FLOW_CYCLE_MS) / FLOW_CYCLE_MS
+    val turn = (2 * PI).toFloat()
+    val phase = u - FLOW_SPEED_VARIATION * sin(turn * u) / turn
     sygnetMatrix.setTranslate(phase * 874.768f, phase * -259.9022f)
     sygnetShader.setLocalMatrix(sygnetMatrix)
+    sygnetGlowShader.setLocalMatrix(sygnetMatrix)
 
-    val slideT = clamp01((tMs - HOLD_MS) / SLIDE_MS)
-    val slideE = easeInOutCubic(slideT)
+    val slideE = smootherStep(clamp01(motionMs / SLIDE_MS))
     val tx = (1f - slideE) * 363.533f
     val ty = (1f - slideE) * 17.235f
     val sc = START_SYGNET_SCALE + (1f - START_SYGNET_SCALE) * slideE
@@ -578,35 +531,8 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.scale(sc, sc)
     canvas.translate(-246.967f, -170.265f)
 
-    if (exitElapsed != null) {
-      val sp = clamp01(exitElapsed / EXIT_LOGO_MS)
-      if (sp <= 0f) {
-        canvas.drawPath(sygnet.glyphPath, sygnetPaint)
-      } else if (sp < 1f) {
-        val ep = easeInOutCubic(sp)
-        val tw = 0.45f
-        val erasePos = ep * (1f + tw) - tw
-        val colorHead = clamp01(erasePos + tw)
-
-        canvas.save()
-        canvas.clipPath(sygnet.glyphPath)
-        if (colorHead < 1f && sygnet.extractSegment(max(0f, colorHead - 0.015f), 1f, segmentPath)) {
-          canvas.drawPath(segmentPath, sygnetEraseBasePaint)
-        }
-        val stepSize = tw / TRAIL_STEPS
-        for (s in 0 until TRAIL_STEPS) {
-          val segS = erasePos + s * stepSize
-          val segE = segS + stepSize + 0.015f
-          if (sygnet.extractSegment(segS, segE, segmentPath)) {
-            sygnetEraseTrailPaint.color = trailColors[TRAIL_STEPS - 1 - s]
-            canvas.drawPath(segmentPath, sygnetEraseTrailPaint)
-          }
-        }
-        canvas.restore()
-      }
-    } else {
-      canvas.drawPath(sygnet.glyphPath, sygnetPaint)
-    }
+    canvas.drawPath(sygnet, sygnetGlowPaint)
+    canvas.drawPath(sygnet, sygnetPaint)
 
     canvas.restore()
     canvas.restore()
@@ -615,9 +541,6 @@ internal class LaunchSplashView(context: Context) : View(context) {
   private fun clamp01(v: Float): Float = v.coerceIn(0f, 1f)
 
   private fun easeOutCubic(t: Float): Float = 1f - (1f - t).pow(3)
-
-  private fun easeInOutCubic(t: Float): Float =
-    if (t < 0.5f) 4f * t * t * t else 1f - (-2f * t + 2f).pow(3) / 2f
 
   private fun smootherStep(t: Float): Float = t * t * t * (t * (t * 6f - 15f) + 10f)
 

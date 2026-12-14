@@ -4,28 +4,28 @@ import android.app.Activity
 import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
+import androidx.annotation.MainThread
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
 import expo.modules.splashscreen.SplashScreenManager
 
 // @parity /modules/vescape-core/ios/splash/LaunchSplash.swift
 object LaunchSplash : ReactActivityLifecycleListener {
-  private const val SETTLE_AFTER_INTRO_MS = 140L
-
   private var overlay: LaunchSplashView? = null
   private var dismissed = false
-  private var hidePending = false
 
+  @MainThread
   override fun onCreate(activity: Activity, savedInstanceState: Bundle?) {
     if (dismissed) return
     activity.window.decorView.post { attach(activity) }
   }
 
+  @MainThread
   private fun attach(activity: Activity) {
     if (dismissed) return
     val decor = activity.window.decorView as ViewGroup
     val existing = overlay
     if (existing != null && existing.parent === decor) return
-    detach()
+    existing?.let(::detach)
     val view = LaunchSplashView(activity)
     decor.addView(
       view,
@@ -42,39 +42,19 @@ object LaunchSplash : ReactActivityLifecycleListener {
       }
     }
     SplashScreenManager.hide()
-
-    if (hidePending) {
-      scheduleExit(view)
-    }
   }
 
+  @MainThread
   fun hide() {
     if (dismissed) return
-    hidePending = true
-    val view = overlay ?: run {
-      dismissed = true
-      return
-    }
-    scheduleExit(view)
-  }
-
-  private fun scheduleExit(view: LaunchSplashView) {
-    val remaining = (LaunchSplashView.INTRO_END_MS + SETTLE_AFTER_INTRO_MS) - view.elapsedMs()
-    if (remaining <= 0L) {
-      startExit(view)
-    } else {
-      view.postDelayed({ startExit(view) }, remaining)
-    }
-  }
-
-  private fun startExit(view: LaunchSplashView) {
-    if (dismissed || overlay !== view) return
     dismissed = true
-    view.startExit(::detach)
+    val view = overlay ?: return
+    overlay = null
+    view.startExit { detach(view) }
   }
 
-  private fun detach() {
-    overlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
-    overlay = null
+  @MainThread
+  private fun detach(view: LaunchSplashView) {
+    (view.parent as? ViewGroup)?.removeView(view)
   }
 }
