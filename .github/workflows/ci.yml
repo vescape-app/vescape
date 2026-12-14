@@ -45,6 +45,7 @@ jobs:
               - '.github/workflows/ci.yml'
             android:
               - *shared
+              - '.github/actions/**'
               - 'modules/*/android/**'
               - 'modules/*/core/kotlin/**'
               - 'modules/*/expo-module.config.json'
@@ -88,12 +89,6 @@ jobs:
     needs: native-gate
     if: needs.native-gate.outputs.android == 'true'
     runs-on: ubuntu-24.04
-    env:
-      # Maven Central answers bursts with 429; Gradle retries those, so give it more room.
-      GRADLE_OPTS: >-
-        -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
-        -Dorg.gradle.internal.repository.max.retries=8
-        -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/maven-central-mirror
@@ -111,10 +106,9 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-ci-android-lint-v1-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle') }}
+          key: gradle-ci-android-lint-v2-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'modules/vescape-core/core/kotlin/gradle/wrapper/*', 'watch/wearos/build.gradle', 'plugins/**') }}
           restore-keys: |
-            gradle-ci-android-lint-v1-${{ runner.os }}-
-            gradle-${{ runner.os }}-
+            gradle-ci-android-lint-v2-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
@@ -177,11 +171,6 @@ jobs:
       needs.native-gate.outputs.firmware == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    env:
-      GRADLE_OPTS: >-
-        -Dorg.gradle.caching=true -Dorg.gradle.daemon=false
-        -Dorg.gradle.internal.repository.max.retries=8
-        -Dorg.gradle.internal.repository.initial.backoff=2000
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/maven-central-mirror
@@ -212,7 +201,7 @@ jobs:
           key: core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
           restore-keys: |
             core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-
-            gradle-ci-android-lint-v1-${{ runner.os }}-
+            gradle-ci-android-lint-v2-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun run copy:shared
       - run: bun x expo prebuild --platform android --no-install
