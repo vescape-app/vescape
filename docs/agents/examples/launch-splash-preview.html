@@ -1,0 +1,1468 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vescape · Launch animation</title>
+  <style>
+    :where(:root) {
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --card: #f8fafc;
+      --secondary: #eef2f6;
+      --secondary-foreground: #0f172a;
+      --border: #cbd5e1;
+      --primary: #1495a0;
+      --primary-foreground: #fff;
+      --ring: #007984;
+      --accent-surface: #d7eff2;
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    .sample-screen {
+      background:
+        repeating-linear-gradient(31deg, transparent 0 42px, #27465a 43px 44px, transparent 45px 69px),
+        repeating-linear-gradient(-40deg, transparent 0 34px, #1d3448 35px 36px, transparent 37px 70px),
+        #152735;
+      overflow: hidden;
+    }
+    .sample-screen::before, .sample-screen::after {
+      position: absolute;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: #111827;
+      color: #e2e8f0;
+      white-space: nowrap;
+    }
+    .sample-screen::before { content: "Vescape · Home"; top: 5%; }
+    .sample-screen::after { content: "Map preview"; bottom: 12%; }
+    .app-screen[hidden] { display: none; }
+    .backdrop-picker { display: grid; gap: 4px; padding-top: 10px; }
+    .backdrop-picker input { width: 100%; }
+    .hud-modes { margin-bottom: 20px; }
+    .hud-description { margin: 8px 0 0; min-height: 2.8em; color: var(--muted-foreground); }
+    .layout > .phone-col { grid-area: phone; }
+    .layout > .controls-col { grid-area: controls; }
+    .layout { grid-template-areas: "phone controls"; }
+    @media (max-width: 620px) {
+      body .layout { grid-template-columns: minmax(0, 1fr); grid-template-areas: "controls" "phone"; }
+    }
+    .handoff-panel .btn-row { margin-bottom: 12px; }
+    .handoff-times { margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+    #handoffState { color: var(--muted-foreground); }
+    .phone { max-width: 100%; }
+    .scrubber-wrap { max-width: 100%; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+      color: var(--foreground);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 282px minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 620px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .phone-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .phone {
+      width: 276px;
+      height: 599px;
+      border-radius: 34px;
+      border: 6px solid #1e293b;
+      background: #111827;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      user-select: none;
+    }
+
+    .app-screen {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+      display: block;
+      z-index: 5;
+    }
+
+    .splash-overlay {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      will-change: opacity;
+    }
+    .splash-bg {
+      position: absolute;
+      inset: 0;
+      background: #111827;
+      will-change: opacity;
+    }
+
+    .hud-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .logo-svg {
+      width: 47.62%;
+      height: auto;
+      overflow: visible;
+    }
+
+    .scrubber-wrap {
+      width: 276px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .scrubber-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted-foreground);
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--secondary);
+      color: var(--secondary-foreground, var(--foreground));
+      border-radius: calc(var(--radius) - 2px);
+      padding: 6px 9px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--ring, var(--primary)); }
+    button.primary {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+    button.active {
+      background: var(--accent-surface, var(--secondary));
+      border-color: var(--primary);
+      color: var(--foreground);
+    }
+
+    .controls-col {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .panel-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted-foreground);
+      margin: 0;
+    }
+
+    .slider-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .slider-row {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 3px 10px;
+      align-items: center;
+    }
+
+    .slider-label { font-size: 12px; color: var(--foreground); }
+    .slider-val {
+      font-family: var(--font-mono, ui-monospace, monospace);
+      font-size: 11px;
+      color: var(--muted-foreground);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      grid-column: 1 / -1;
+      width: 100%;
+      accent-color: var(--primary);
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="phone-col">
+      <div class="phone">
+        <div class="app-screen sample-screen" aria-hidden="true"></div>
+        <img class="app-screen" id="appBackdrop" alt="Local screenshot of the Vescape app" hidden>
+
+        <div class="splash-overlay" id="splashOverlay">
+          <div class="splash-bg" id="splashBg"></div>
+          <!-- Radial center-outward UI wireframe -->
+          <svg class="hud-layer" id="hudSvg" viewBox="0 0 420 933.33" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <!-- Radial gradient stroke: center-outward from (210, 466.67) -->
+              <radialGradient id="uiRadialStroke" cx="210" cy="466.67" r="560" gradientUnits="userSpaceOnUse">
+                <stop id="radS0" offset="0%" stop-color="#243044" stop-opacity="1"/>
+                <stop id="radS1" offset="0%" stop-color="#243044" stop-opacity="1"/>
+                <stop id="radS2" offset="0%" stop-color="#243044" stop-opacity="0"/>
+                <stop id="radS3" offset="0%" stop-color="#243044" stop-opacity="0"/>
+                <stop id="radS4" offset="100%" stop-color="#243044" stop-opacity="0"/>
+              </radialGradient>
+            </defs>
+
+            <g id="hudGroup" stroke="url(#uiRadialStroke)" fill="none">
+              <path d="M 14.22 297.32 A 177.56 177.56 0 0 1 191.78 119.76" stroke-width="1.4" stroke-linecap="butt"/>
+              <path d="M 405.78 297.32 A 177.56 177.56 0 0 0 228.22 119.76" stroke-width="1.4" stroke-linecap="butt"/>
+              <path d="M 13.11 297.32 L 36.41 297.32" stroke-width="1.4" stroke-linecap="butt"/>
+              <path d="M 406.89 297.32 L 383.59 297.32" stroke-width="1.4" stroke-linecap="butt"/>
+              <path d="M 13.00 827.33 A 71.00 71.00 0 0 0 84.00 898.33" stroke-width="1.4" stroke-linecap="butt"/>
+              <path d="M 407.00 827.33 A 71.00 71.00 0 0 1 336.00 898.33" stroke-width="1.4" stroke-linecap="butt"/>
+              <line x1="92.00" y1="898.33" x2="328.00" y2="898.33" stroke-width="1.4" stroke-linecap="butt"/>
+            </g>
+            <g id="btnGroup" stroke="url(#uiRadialStroke)" fill="none">
+              <circle cx="29" cy="73" r="18.5" stroke-width="1.4"/>
+              <circle cx="391" cy="73" r="18.5" stroke-width="1.4"/>
+              <rect x="143" y="54.5" width="134" height="37" rx="18.5" stroke-width="1.4"/>
+              <circle cx="39" cy="791.33" r="26.5" stroke-width="1.4"/>
+              <circle cx="381" cy="791.33" r="26.5" stroke-width="1.4"/>
+            </g>
+          </svg>
+
+          <div class="stage">
+            <svg class="logo-svg" id="logoSvg" viewBox="0 0 1221 375" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs id="svgDefs">
+                <linearGradient id="sygnetGrad" x1="35" y1="222" x2="472.384" y2="92.0489" gradientUnits="userSpaceOnUse">
+                  <stop offset="0.0961538" stop-color="#38BDF8"/>
+                  <stop offset="0.802885" stop-color="#14B8A6"/>
+                  <stop offset="1" stop-color="#09FCE1"/>
+                </linearGradient>
+                <clipPath id="sygnetClip"><path id="sygnetClipPath" d=""/></clipPath>
+                <linearGradient id="sygnetFlowGrad" x1="35" y1="222" x2="909.768" y2="-37.9022" gradientUnits="userSpaceOnUse" spreadMethod="repeat">
+                  <stop offset="0%" stop-color="#38BDF8"/>
+                  <stop offset="38%" stop-color="#14B8A6"/>
+                  <stop offset="50%" stop-color="#09FCE1"/>
+                  <stop offset="75%" stop-color="#14B8A6"/>
+                  <stop offset="100%" stop-color="#38BDF8"/>
+                </linearGradient>
+              </defs>
+              <g id="lettersLayer"></g>
+              <g id="sygnetGroup">
+                <path id="sygnetPath" d="M465.749 42.5L419.227 154.206H409.478L452.251 51.5H331.017C323.944 51.5 317.565 55.7576 314.854 62.29L226.039 276.223C217.026 297.933 186.308 298.031 177.155 276.38L112.986 124.57C106.976 110.351 86.8371 110.314 80.7734 124.511L41.8154 215.726H96.9727L86.9727 224.726H28.1846L72.4971 120.976C81.6793 99.4769 112.175 99.5336 121.276 121.066L185.445 272.876C191.489 287.174 211.774 287.109 217.727 272.772L306.542 58.8389C310.649 48.9472 320.306 42.5 331.017 42.5H465.749Z" fill="url(#sygnetFlowGrad)"/>
+                <g id="sygnetEraseGroup" clip-path="url(#sygnetClip)" style="display:none"></g>
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="scrubber-wrap">
+        <div class="scrubber-head">
+          <span id="timeReadout">0 ms</span>
+          <span id="totalReadout">3050 ms</span>
+        </div>
+        <input type="range" id="scrubber" min="0" max="1000" value="0" />
+      </div>
+
+      <div class="btn-row" style="justify-content:center;">
+        <button class="primary" id="btnReplay">Replay</button>
+        <button id="btnPause">Play</button>
+        <button id="btnCompare">Overlay at 55%</button>
+        <button class="speed" data-speed="0.25">0.25x</button>
+        <button class="speed" data-speed="0.5">0.5x</button>
+        <button class="speed active" data-speed="1">1x</button>
+      </div>
+    </div>
+
+    <div class="controls-col">
+      <section class="panel handoff-panel" aria-label="App handoff">
+        <p class="panel-title">App handoff</p>
+        <div class="btn-row hud-modes" role="group" aria-label="HUD animation">
+          <button type="button" data-hud="radial" aria-pressed="false">Radial wave</button>
+          <button type="button" data-hud="each" aria-pressed="false">Individual strokes</button>
+          <button type="button" data-hud="horizontal" aria-pressed="false">Horizontal wave</button>
+          <button type="button" data-hud="brush" class="active" aria-pressed="true">Brush stroke</button>
+        </div>
+        <p class="hud-description" id="hudDescription"></p>
+        <label class="toggle-row">
+          <span>HUD and logo glow</span>
+          <input type="checkbox" id="brushGlow" checked />
+        </label>
+        <div class="slider-row">
+          <label class="slider-label" for="glowPower">HUD and letter trail glow strength</label>
+          <span class="slider-val" id="vGlowPower"></span>
+          <input type="range" id="glowPower" min="0" max="300" step="5" value="15" />
+        </div>
+        <div class="slider-row">
+          <label class="slider-label" for="glowBlur">Blur</label>
+          <span class="slider-val" id="vGlowBlur"></span>
+          <input type="range" id="glowBlur" min="0" max="16" step="0.5" value="16" />
+        </div>
+        <div class="slider-row">
+          <label class="slider-label" for="readyMs">App ready after</label>
+          <span class="slider-val" id="vReadyMs"></span>
+          <input type="range" id="readyMs" min="400" max="7000" step="50" value="1850" />
+        </div>
+        <div class="slider-row">
+          <label class="slider-label" for="quickFadeMs">Fade duration</label>
+          <span class="slider-val" id="vQuickFadeMs"></span>
+          <input type="range" id="quickFadeMs" min="150" max="1400" step="10" value="1000" />
+        </div>
+        <p class="handoff-times" id="handoffTimes"></p>
+        <p class="handoff-times" id="handoffState"></p>
+        <label class="backdrop-picker" for="backdropPicker">
+          <span>Local Home screenshot</span>
+          <input type="file" id="backdropPicker" accept="image/png,image/jpeg,image/webp">
+        </label>
+      </section>
+      <div class="panel">
+        <details><summary class="panel-title">HUD and symbol settings</summary>
+        <div class="btn-row" role="group" aria-label="Handoff timing">
+          <button type="button" id="btnImmediate" class="active" aria-pressed="true">On app readiness</button>
+          <button type="button" id="btnOriginal" aria-pressed="false">Original intro timing</button>
+        </div>
+        <label class="toggle-row">
+          <span>Draw letters right to left</span>
+          <input type="checkbox" id="rtlOrder" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Moving symbol gradient while loading</span>
+          <input type="checkbox" id="flowSygnet" checked />
+        </label>
+        <div class="slider-row">
+          <span class="slider-label">Symbol gradient cycle</span>
+          <span class="slider-val" id="vFlowMs">2600 ms</span>
+          <input type="range" id="flowMs" min="1200" max="6000" step="100" value="2200" />
+        </div>
+        <label class="toggle-row">
+          <span>HUD lines (gauges, ticks, temperature and battery)</span>
+          <input type="checkbox" id="showHud" checked />
+        </label>
+        <label class="toggle-row">
+          <span>HUD buttons</span>
+          <input type="checkbox" id="showButtons" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Colored HUD wave</span>
+          <input type="checkbox" id="uiColorGrad" checked />
+        </label>
+        <div class="slider-row">
+          <span class="slider-label">Original HUD wave delay</span>
+          <span class="slider-val" id="vHudDelay">480 ms</span>
+          <input type="range" id="hudDelay" min="0" max="1200" step="20" value="700" />
+        </div>
+        <div class="slider-row">
+          <span class="slider-label">Original HUD wave duration</span>
+          <span class="slider-val" id="vHudDur">1490 ms</span>
+          <input type="range" id="hudDur" min="250" max="1800" step="10" value="1800" />
+        </div>
+        <label class="toggle-row">
+          <span>Show the app handoff</span>
+          <input type="checkbox" id="showHandoff" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Original stroke erase exit</span>
+          <input type="checkbox" id="strokeExit" checked />
+        </label>
+        <div class="slider-row">
+          <span class="slider-label">Original logo exit duration</span>
+          <span class="slider-val" id="vExitMs">580 ms</span>
+          <input type="range" id="exitMs" min="200" max="1100" step="20" value="500" />
+        </div>
+        <div class="slider-row">
+          <span class="slider-label">Original background fade duration</span>
+          <span class="slider-val" id="vBgFadeMs">720 ms</span>
+          <input type="range" id="bgFadeMs" min="200" max="1500" step="20" value="1000" />
+        </div>
+        </details>
+      </div>
+
+      <div class="panel">
+        <details><summary class="panel-title">Logo animation settings</summary>
+        <div class="slider-list">
+          <div class="slider-row">
+            <span class="slider-label">Initial symbol hold</span>
+            <span class="slider-val" id="vHold">320 ms</span>
+            <input type="range" id="holdMs" min="0" max="800" step="20" value="340" />
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Symbol slide duration</span>
+            <span class="slider-val" id="vSlide">460 ms</span>
+            <input type="range" id="slideMs" min="200" max="1200" step="20" value="460" />
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Final logo scale</span>
+            <span class="slider-val" id="vLogoScale">1.30x (260dp)</span>
+            <input type="range" id="logoScale" min="0.80" max="1.80" step="0.05" value="1.30" />
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Initial symbol scale</span>
+            <span class="slider-val" id="vStartScale">1.35x</span>
+            <input type="range" id="startScale" min="1.00" max="1.65" step="0.05" value="1.35" />
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Delay between letters</span>
+            <span class="slider-val" id="vStagger">90 ms</span>
+            <input type="range" id="staggerMs" min="25" max="200" step="5" value="80" />
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Time to draw one letter</span>
+            <span class="slider-val" id="vLetterDur">480 ms</span>
+            <input type="range" id="letterDur" min="180" max="1000" step="20" value="1000" />
+          </div>
+          <div class="slider-row">
+            <span class="slider-label">Colored trail length</span>
+            <span class="slider-val" id="vTrail">69%</span>
+            <input type="range" id="trailWidth" min="15" max="90" step="1" value="50" />
+          </div>
+        </div>
+
+        <label class="toggle-row">
+          <span>Auto-loop</span>
+          <input type="checkbox" id="autoLoop" checked />
+        </label>
+        </details>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const LETTERS = [{"ch":"v","d":"M352.706 291L310.174 189.08H320.562L357.998 280.612L395.63 189.08H405.43L362.898 291H352.706Z","x0":310,"x1":406,"center":"M 314 185 L 358 291 L 402 185"},{"ch":"e","d":"M486.328 292.96C479.141 292.96 472.477 291.588 466.336 288.844C460.194 285.969 454.837 282.115 450.264 277.28C445.821 272.315 442.293 266.631 439.68 260.228C437.197 253.695 435.956 246.835 435.956 239.648C435.956 229.979 438.112 221.224 442.424 213.384C446.736 205.544 452.681 199.272 460.26 194.568C467.838 189.733 476.332 187.316 485.74 187.316C495.409 187.316 503.968 189.733 511.416 194.568C518.864 199.403 524.744 205.805 529.056 213.776C533.498 221.616 535.72 230.24 535.72 239.648C535.72 240.432 535.72 241.216 535.72 242C535.72 242.784 535.654 243.437 535.524 243.96H446.148C446.67 251.669 448.826 258.66 452.616 264.932C456.405 271.204 461.24 276.169 467.12 279.828C473.13 283.356 479.664 285.12 486.72 285.12C493.776 285.12 500.44 283.291 506.712 279.632C512.984 275.973 517.361 271.269 519.844 265.52L528.468 267.872C526.508 272.707 523.372 277.019 519.06 280.808C514.878 284.597 509.913 287.603 504.164 289.824C498.545 291.915 492.6 292.96 486.328 292.96ZM445.756 236.316H526.312C525.789 228.345 523.698 221.289 520.04 215.148C516.381 209.007 511.546 204.172 505.536 200.644C499.656 197.116 493.122 195.352 485.936 195.352C478.749 195.352 472.216 197.116 466.336 200.644C460.456 204.172 455.686 209.007 452.028 215.148C448.369 221.289 446.278 228.345 445.756 236.316Z","x0":435,"x1":536,"center":"M 441 240 L 531 240 C 531 209 511 191 486 191 C 458 191 441 212 441 240 C 441 269 460 289 487 289 C 507 289 522 280 530 265"},{"ch":"s","d":"M610.985 292.96C602.884 292.96 595.371 291.588 588.445 288.844C581.52 286.1 575.444 281.919 570.217 276.3L574.725 269.44C580.344 274.797 586.028 278.717 591.777 281.2C597.527 283.552 603.799 284.728 610.593 284.728C619.348 284.728 626.404 282.899 631.761 279.24C637.249 275.581 639.993 270.485 639.993 263.952C639.993 259.509 638.687 256.112 636.073 253.76C633.591 251.277 629.932 249.317 625.097 247.88C620.393 246.312 614.644 244.679 607.849 242.98C600.924 241.151 595.044 239.256 590.209 237.296C585.505 235.336 581.977 232.788 579.625 229.652C577.273 226.516 576.097 222.269 576.097 216.912C576.097 210.248 577.731 204.76 580.997 200.448C584.395 196.005 588.903 192.739 594.521 190.648C600.271 188.427 606.608 187.316 613.533 187.316C621.504 187.316 628.429 188.623 634.309 191.236C640.32 193.849 644.893 197.312 648.029 201.624L642.737 207.896C639.471 203.715 635.224 200.644 629.997 198.684C624.771 196.593 619.021 195.548 612.749 195.548C608.045 195.548 603.603 196.201 599.421 197.508C595.24 198.815 591.843 200.971 589.229 203.976C586.747 206.851 585.505 210.771 585.505 215.736C585.505 219.656 586.42 222.727 588.249 224.948C590.209 227.169 593.084 228.999 596.873 230.436C600.663 231.743 605.367 233.18 610.985 234.748C618.956 236.708 625.816 238.733 631.565 240.824C637.315 242.915 641.757 245.659 644.893 249.056C648.029 252.323 649.597 256.961 649.597 262.972C649.597 272.249 646.069 279.567 639.013 284.924C631.957 290.281 622.615 292.96 610.985 292.96Z","x0":570,"x1":650,"center":"M 647 205 C 638 195 625 191 612 191 C 591 191 581 202 581 216 C 581 232 595 236 613 240 C 634 245 645 251 645 264 C 645 280 631 289 611 289 C 594 289 581 283 571 271"},{"ch":"c","d":"M737.506 292.96C730.45 292.96 723.852 291.588 717.71 288.844C711.569 285.969 706.212 282.115 701.638 277.28C697.065 272.315 693.472 266.631 690.858 260.228C688.376 253.825 687.134 246.965 687.134 239.648C687.134 229.848 689.29 221.028 693.602 213.188C697.914 205.348 703.86 199.076 711.438 194.372C719.017 189.668 727.641 187.316 737.31 187.316C746.588 187.316 754.754 189.472 761.81 193.784C768.866 197.965 774.158 203.715 777.686 211.032L768.082 214.168C765.077 208.549 760.765 204.172 755.146 201.036C749.658 197.769 743.582 196.136 736.918 196.136C729.47 196.136 722.741 198.031 716.73 201.82C710.72 205.609 705.885 210.836 702.226 217.5C698.698 224.033 696.934 231.416 696.934 239.648C696.934 247.749 698.764 255.197 702.422 261.992C706.081 268.787 710.916 274.209 716.926 278.26C723.068 282.18 729.797 284.14 737.114 284.14C741.818 284.14 746.392 283.291 750.834 281.592C755.408 279.763 759.328 277.411 762.594 274.536C765.992 271.661 768.213 268.591 769.258 265.324L778.862 268.068C777.164 272.903 774.224 277.215 770.042 281.004C765.861 284.663 760.961 287.603 755.342 289.824C749.854 291.915 743.909 292.96 737.506 292.96Z","x0":687,"x1":779,"center":"M 776 213 C 766 199 753 191 737 191 C 710 191 692 212 692 240 C 692 268 710 289 737 289 C 755 289 769 281 776 265"},{"ch":"a","d":"M814.127 261.6C814.127 255.459 815.956 250.167 819.615 245.724C823.274 241.151 828.304 237.623 834.707 235.14C841.11 232.527 848.492 231.22 856.855 231.22C862.082 231.22 867.504 231.677 873.123 232.592C878.742 233.507 883.772 234.748 888.215 236.316V226.712C888.215 217.304 885.471 209.791 879.983 204.172C874.626 198.553 867.178 195.744 857.639 195.744C852.543 195.744 847.251 196.789 841.763 198.88C836.275 200.971 830.656 203.976 824.907 207.896L820.791 200.84C827.455 196.397 833.858 193.065 839.999 190.844C846.271 188.492 852.478 187.316 858.619 187.316C870.771 187.316 880.375 190.909 887.431 198.096C894.487 205.283 898.015 215.083 898.015 227.496V278.064C898.015 279.632 898.342 280.808 898.995 281.592C899.779 282.376 900.89 282.833 902.327 282.964V291C901.151 291.131 900.171 291.196 899.387 291.196C898.603 291.196 897.95 291.196 897.427 291.196C894.944 290.804 892.984 289.759 891.547 288.06C890.24 286.361 889.522 284.467 889.391 282.376V274.34C884.687 280.22 878.611 284.793 871.163 288.06C863.846 291.327 856.136 292.96 848.035 292.96C841.632 292.96 835.818 291.588 830.591 288.844C825.495 286.1 821.444 282.376 818.439 277.672C815.564 272.837 814.127 267.48 814.127 261.6ZM884.295 270.028C885.602 268.329 886.582 266.696 887.235 265.128C887.888 263.56 888.215 262.123 888.215 260.816V243.96C883.511 242.131 878.611 240.759 873.515 239.844C868.419 238.929 863.192 238.472 857.835 238.472C847.643 238.472 839.346 240.497 832.943 244.548C826.671 248.599 823.535 254.087 823.535 261.012C823.535 265.324 824.646 269.309 826.867 272.968C829.088 276.627 832.159 279.567 836.079 281.788C840.13 284.009 844.768 285.12 849.995 285.12C857.312 285.12 864.042 283.748 870.183 281.004C876.455 278.129 881.159 274.471 884.295 270.028Z","x0":814,"x1":903,"center":"M 821 205 C 835 195 848 191 859 191 C 881 191 893 206 893 228 L 893 263 C 885 279 870 289 850 289 C 831 289 819 277 819 261 C 819 245 833 235 857 235 C 871 235 883 237 893 241 L 893 284 C 893 287 898 288 905 288"},{"ch":"p","d":"M999.172 292.96C990.418 292.96 982.578 290.673 975.652 286.1C968.858 281.396 963.37 275.712 959.188 269.048V332.748H949.388V189.08H958.404V209.464C962.586 202.931 968.139 197.639 975.064 193.588C981.99 189.407 989.307 187.316 997.016 187.316C1004.2 187.316 1010.74 188.819 1016.62 191.824C1022.5 194.699 1027.59 198.684 1031.9 203.78C1036.35 208.745 1039.74 214.364 1042.1 220.636C1044.58 226.908 1045.82 233.441 1045.82 240.236C1045.82 249.644 1043.86 258.399 1039.94 266.5C1036.02 274.471 1030.53 280.873 1023.48 285.708C1016.55 290.543 1008.45 292.96 999.172 292.96ZM996.82 284.14C1002.83 284.14 1008.19 282.899 1012.89 280.416C1017.73 277.933 1021.84 274.601 1025.24 270.42C1028.64 266.239 1031.25 261.535 1033.08 256.308C1034.91 251.081 1035.82 245.724 1035.82 240.236C1035.82 234.356 1034.78 228.803 1032.69 223.576C1030.6 218.219 1027.66 213.515 1023.87 209.464C1020.21 205.413 1015.9 202.212 1010.93 199.86C1006.1 197.377 1000.81 196.136 995.056 196.136C991.528 196.136 987.739 196.855 983.688 198.292C979.768 199.729 975.979 201.755 972.32 204.368C968.792 206.981 965.852 209.987 963.5 213.384C961.148 216.651 959.711 220.048 959.188 223.576V257.092C961.54 262.057 964.546 266.631 968.204 270.812C971.994 274.863 976.371 278.129 981.336 280.612C986.302 282.964 991.463 284.14 996.82 284.14Z","x0":949,"x1":1046,"center":"M 954 186 L 954 335 M 954 220 C 963 201 978 191 996 191 C 1022 191 1041 212 1041 240 C 1041 268 1022 289 997 289 C 979 289 964 279 954 261"},{"ch":"e","d":"M1134.28 292.96C1127.09 292.96 1120.43 291.588 1114.28 288.844C1108.14 285.969 1102.79 282.115 1098.21 277.28C1093.77 272.315 1090.24 266.631 1087.63 260.228C1085.15 253.695 1083.9 246.835 1083.9 239.648C1083.9 229.979 1086.06 221.224 1090.37 213.384C1094.68 205.544 1100.63 199.272 1108.21 194.568C1115.79 189.733 1124.28 187.316 1133.69 187.316C1143.36 187.316 1151.92 189.733 1159.36 194.568C1166.81 199.403 1172.69 205.805 1177 213.776C1181.45 221.616 1183.67 230.24 1183.67 239.648C1183.67 240.432 1183.67 241.216 1183.67 242C1183.67 242.784 1183.6 243.437 1183.47 243.96H1094.1C1094.62 251.669 1096.77 258.66 1100.56 264.932C1104.35 271.204 1109.19 276.169 1115.07 279.828C1121.08 283.356 1127.61 285.12 1134.67 285.12C1141.72 285.12 1148.39 283.291 1154.66 279.632C1160.93 275.973 1165.31 271.269 1167.79 265.52L1176.42 267.872C1174.46 272.707 1171.32 277.019 1167.01 280.808C1162.83 284.597 1157.86 287.603 1152.11 289.824C1146.49 291.915 1140.55 292.96 1134.28 292.96ZM1093.7 236.316H1174.26C1173.74 228.345 1171.65 221.289 1167.99 215.148C1164.33 209.007 1159.49 204.172 1153.48 200.644C1147.6 197.116 1141.07 195.352 1133.88 195.352C1126.7 195.352 1120.16 197.116 1114.28 200.644C1108.4 204.172 1103.63 209.007 1099.98 215.148C1096.32 221.289 1094.23 228.345 1093.7 236.316Z","x0":1084,"x1":1184,"center":"M 1089 240 L 1179 240 C 1179 209 1159 191 1134 191 C 1106 191 1089 212 1089 240 C 1089 269 1108 289 1135 289 C 1155 289 1170 280 1178 265"}];
+    const NS = "http://www.w3.org/2000/svg";
+    const defs = document.getElementById("svgDefs");
+    const lettersLayer = document.getElementById("lettersLayer");
+    const logoSvg = document.getElementById("logoSvg");
+    const sygnetGroup = document.getElementById("sygnetGroup");
+    const sygnetPath = document.getElementById("sygnetPath");
+    const sygnetFlowGrad = document.getElementById("sygnetFlowGrad");
+    const hudGroup = document.getElementById("hudGroup");
+    const btnGroup = document.getElementById("btnGroup");
+    function makeHudOutline(group) {
+      const outline = group.cloneNode(true);
+      outline.removeAttribute("id");
+      outline.setAttribute("stroke", "#243044");
+      group.before(outline);
+      return outline;
+    }
+
+    const hudCopy = hudGroup.cloneNode(false);
+    hudCopy.removeAttribute("id");
+    const buttonCopy = btnGroup.cloneNode(false);
+    buttonCopy.removeAttribute("id");
+    hudGroup.after(hudCopy);
+    btnGroup.after(buttonCopy);
+
+    function localTraces(source, layer) {
+      return Array.from(source.children, shape => {
+        const length = shape.getTotalLength();
+        const stroke = color => {
+          const clone = shape.cloneNode(false);
+          clone.setAttribute("stroke", color);
+          layer.append(clone);
+          return clone;
+        };
+        return { length, base: stroke("#243044"), trail: ["#38BDF8", "#14B8A6", "#09FCE1"].map(stroke) };
+      });
+    }
+
+    const hudTraces = localTraces(hudGroup, hudCopy);
+    const buttonTraces = localTraces(btnGroup, buttonCopy);
+    function horizontalGradient(id) {
+      const gradient = document.createElementNS(NS, "linearGradient");
+      gradient.id = id;
+      gradient.setAttribute("gradientUnits", "userSpaceOnUse");
+      gradient.setAttribute("x1", "0");
+      gradient.setAttribute("x2", "420");
+      hudGroup.ownerSVGElement.querySelector("defs").append(gradient);
+      return Array.from({ length: 10 }, () => {
+        const stop = document.createElementNS(NS, "stop");
+        gradient.append(stop);
+        return stop;
+      });
+    }
+
+    const hudGradientStops = horizontalGradient("horizontalHud");
+    const buttonGradientStops = horizontalGradient("horizontalButtons");
+    const brushLayer = document.createElementNS(NS, "g");
+    brushLayer.setAttribute("fill", "none");
+    brushLayer.setAttribute("stroke-width", "1.4");
+    brushLayer.setAttribute("stroke-linecap", "round");
+    brushLayer.setAttribute("stroke-linejoin", "round");
+    const brushGlowLayer = document.createElementNS(NS, "g");
+    brushGlowLayer.setAttribute("fill", "none");
+    brushGlowLayer.setAttribute("stroke-linecap", "round");
+    brushGlowLayer.setAttribute("stroke-linejoin", "round");
+    const brushOutlineLayer = brushLayer.cloneNode(false);
+    btnGroup.after(brushOutlineLayer, brushGlowLayer, brushLayer);
+
+    const glowingLogo = document.createElementNS(NS, "g");
+    lettersLayer.before(glowingLogo);
+    glowingLogo.append(lettersLayer);
+
+    function bloomFilter(target, id, bounds, showSource, onlyAccent) {
+      const defs = target.ownerSVGElement.querySelector("defs");
+      const element = (tag, attrs, parent) => {
+        const node = document.createElementNS(NS, tag);
+        Object.entries(attrs).forEach(([name, value]) => node.setAttribute(name, value));
+        parent.append(node);
+        return node;
+      };
+      const filter = element("filter", { id, filterUnits: "userSpaceOnUse", "color-interpolation-filters": "sRGB", ...bounds }, defs);
+      if (onlyAccent) {
+        element("feColorMatrix", {
+          in: "SourceGraphic",
+          type: "matrix",
+          values: "1 0 0 0 0   0 1 0 0 0   0 0 1 0 0   -1 3.2 -2.2 0 -0.07",
+          result: "accent",
+        }, filter);
+        element("feComposite", { in: "accent", in2: "SourceGraphic", operator: "in", result: "accentStroke" }, filter);
+      }
+      const blur = element("feGaussianBlur", {
+        in: onlyAccent ? "accentStroke" : "SourceGraphic", result: "soft",
+      }, filter);
+      const transfer = element("feComponentTransfer", { in: "soft", result: "glow" }, filter);
+      const power = element("feFuncA", { type: "linear" }, transfer);
+      if (showSource) {
+        const merge = element("feMerge", {}, filter);
+        element("feMergeNode", { in: "glow" }, merge);
+        element("feMergeNode", { in: "SourceGraphic" }, merge);
+      }
+      return (enabled, radius, strength) => {
+        target.setAttribute("filter", enabled ? "url(#" + id + ")" : "none");
+        blur.setAttribute("stdDeviation", radius);
+        power.setAttribute("slope", strength);
+      };
+    }
+
+    const tuneBrushGlow = bloomFilter(brushGlowLayer, "hudBloom", { x: -40, y: -40, width: 500, height: 1014 }, false);
+    const logoGlowBounds = { x: -250, y: -250, width: 1721, height: 875 };
+    const sygnetGlowPower = 0.25;
+    const tuneWordmarkGlow = bloomFilter(glowingLogo, "wordmarkBloom", logoGlowBounds, true, true);
+    const tuneSygnetGlow = bloomFilter(sygnetGroup, "sygnetBloom", logoGlowBounds, true, true);
+
+    function circleStroke(cx, cy, radius, startAtBottom = false) {
+      const startX = startAtBottom ? cx : cx + radius;
+      const startY = startAtBottom ? cy + radius : cy;
+      const oppositeX = startAtBottom ? cx : cx - radius;
+      const oppositeY = startAtBottom ? cy - radius : cy;
+      return `M ${startX} ${startY} A ${radius} ${radius} 0 0 0 ${oppositeX} ${oppositeY} A ${radius} ${radius} 0 0 0 ${startX} ${startY}`;
+    }
+
+    const battery = "M 210 898.33 L 328 898.33";
+    const temperatureArc = "A 71 71 0 0 0 407 827.33";
+    const buttonBridge = "Q 407 807 407.5 791.33";
+    const lowerButton = circleStroke(381, 791.33, 26.5);
+    const bottomWithoutButton = battery + " M 336 898.33 " + temperatureArc;
+    const bottomStroke = bottomWithoutButton + " " + lowerButton;
+    const paintedTemperature = battery + " L 336 898.33 " + temperatureArc;
+    const paintedBottom = paintedTemperature + " " + buttonBridge + " " + lowerButton.slice(lowerButton.indexOf(" A"));
+    function pathLength(d) {
+      const path = document.createElementNS(NS, "path");
+      path.setAttribute("d", d);
+      return path.getTotalLength();
+    }
+    const arcEnd = pathLength(paintedTemperature);
+    const buttonBridgeLength = pathLength("M 407 827.33 " + buttonBridge);
+    const batteryGap = [118, 126];
+    const buttonGap = [arcEnd, arcEnd + buttonBridgeLength];
+    const gaugeStroke = "M 228.22 119.76 A 177.56 177.56 0 0 1 405.78 297.32 L 381 297.32";
+    const upperButtonStroke = circleStroke(391, 73, 18.5, true);
+    const brushTrailWidth = 0.55;
+    const brushTrailSteps = 48;
+    const brushStops = [
+      [0, [36, 48, 68]],
+      [0.20, [56, 189, 248]],
+      [0.60, [20, 184, 166]],
+      [0.84, [9, 252, 225]],
+      [1, [248, 250, 252]],
+    ];
+    const brushRamp = Array.from({ length: brushTrailSteps }, (_, i) => {
+      const t = i / (brushTrailSteps - 1);
+      const end = brushStops.findIndex(([offset], index) => index > 0 && t <= offset);
+      const [from, a] = brushStops[end - 1];
+      const [to, b] = brushStops[end];
+      const mix = (t - from) / (to - from);
+      return "rgb(" + a.map((channel, index) => Math.round(channel + (b[index] - channel) * mix)).join(", ") + ")";
+    });
+
+    function brushPair(path, basePath = path, gaps = []) {
+      return ["", "translate(420 0) scale(-1 1)"].map(transform => {
+        const newStroke = (color, d = path, layer = brushLayer) => {
+          const stroke = document.createElementNS(NS, "path");
+          stroke.setAttribute("d", d);
+          if (transform) stroke.setAttribute("transform", transform);
+          stroke.setAttribute("stroke", color);
+          layer.append(stroke);
+          return stroke;
+        };
+        const glow = Array.from({ length: 20 }, (_, i) => {
+          const t = i / 19;
+          const color = brushRamp[Math.round((0.18 + t * 0.67) * (brushRamp.length - 1))];
+          const stroke = newStroke(color, path, brushGlowLayer);
+          stroke.setAttribute("stroke-width", 15);
+          stroke.setAttribute("stroke-linecap", i === 0 || i === 19 ? "round" : "butt");
+          const green = clamp01((t - 0.28) / 0.52);
+          const accent = green * green * (3 - 2 * green);
+          const tipTaper = 1 - 0.35 * clamp01((t - 0.86) / 0.14);
+          stroke.setAttribute("stroke-opacity", ((0.025 + 0.72 * accent) * tipTaper).toFixed(3));
+          return stroke;
+        });
+        const base = newStroke("#243044", basePath, brushOutlineLayer);
+        const trail = brushRamp.map((color, i) => {
+          const stroke = newStroke(color);
+          stroke.setAttribute("stroke-linecap", i === brushRamp.length - 1 ? "round" : "butt");
+          return stroke;
+        });
+        const length = trail[0].getTotalLength();
+        const baseLength = base.getTotalLength();
+        const baseProgress = progress => {
+          const distance = clamp01(progress) * length;
+          const skipped = gaps.reduce((total, [start, end]) =>
+            total + Math.max(0, Math.min(distance, end) - start), 0);
+          return (distance - skipped) / baseLength;
+        };
+        return { base, length, baseLength, baseProgress, trail, glow };
+      });
+    }
+
+    const lowerBrush = brushPair(paintedBottom, bottomStroke, [batteryGap, buttonGap]);
+    const lowerBrushPlain = brushPair(paintedTemperature, bottomWithoutButton, [batteryGap]);
+    const gaugeBrush = brushPair(gaugeStroke);
+    const upperBrush = brushPair(upperButtonStroke);
+    let hudMode = "brush";
+
+    const hudOutline = makeHudOutline(hudGroup);
+    const buttonOutline = makeHudOutline(btnGroup);
+    const radialStroke = document.getElementById("uiRadialStroke");
+    const centerX = Number(radialStroke.getAttribute("cx"));
+    const centerY = Number(radialStroke.getAttribute("cy"));
+    const gradientRadius = Number(radialStroke.getAttribute("r"));
+    const hudDistances = [...hudGroup.children, ...btnGroup.children].flatMap(shape => {
+      const length = shape.getTotalLength();
+      return Array.from({ length: 65 }, (_, i) => {
+        const { x, y } = shape.getPointAtLength(length * i / 64);
+        return Math.hypot(x - centerX, y - centerY) / gradientRadius;
+      });
+    });
+    const firstHudStroke = Math.min(...hudDistances);
+    const lastHudStroke = Math.max(...hudDistances);
+    const radStops = [0, 1, 2, 3, 4].map((i) => document.getElementById("radS" + i));
+    const splashOverlay = document.getElementById("splashOverlay");
+    const splashBg = document.getElementById("splashBg");
+    const sygnetEraseGroup = document.getElementById("sygnetEraseGroup");
+    document.getElementById("sygnetClipPath").setAttribute("d", sygnetPath.getAttribute("d"));
+    const scrubber = document.getElementById("scrubber");
+    const timeReadout = document.getElementById("timeReadout");
+    const totalReadout = document.getElementById("totalReadout");
+
+    const ui = {
+      rtlOrder: document.getElementById("rtlOrder"),
+      flowSygnet: document.getElementById("flowSygnet"),
+      flowMs: document.getElementById("flowMs"),
+      readyMs: document.getElementById("readyMs"),
+      brushGlow: document.getElementById("brushGlow"),
+      glowPower: document.getElementById("glowPower"),
+      glowBlur: document.getElementById("glowBlur"),
+      quickFadeMs: document.getElementById("quickFadeMs"),
+      showHud: document.getElementById("showHud"),
+      showButtons: document.getElementById("showButtons"),
+      uiColorGrad: document.getElementById("uiColorGrad"),
+      showHandoff: document.getElementById("showHandoff"),
+      hudDelay: document.getElementById("hudDelay"),
+      hudDur: document.getElementById("hudDur"),
+      strokeExit: document.getElementById("strokeExit"),
+      exitMs: document.getElementById("exitMs"),
+      bgFadeMs: document.getElementById("bgFadeMs"),
+      holdMs: document.getElementById("holdMs"),
+      slideMs: document.getElementById("slideMs"),
+      logoScale: document.getElementById("logoScale"),
+      startScale: document.getElementById("startScale"),
+      staggerMs: document.getElementById("staggerMs"),
+      letterDur: document.getElementById("letterDur"),
+      trailWidth: document.getElementById("trailWidth"),
+      autoLoop: document.getElementById("autoLoop"),
+    };
+
+    const labels = {
+      flowMs: document.getElementById("vFlowMs"),
+      hudDelay: document.getElementById("vHudDelay"),
+      hudDur: document.getElementById("vHudDur"),
+      exitMs: document.getElementById("vExitMs"),
+      bgFadeMs: document.getElementById("vBgFadeMs"),
+      holdMs: document.getElementById("vHold"),
+      slideMs: document.getElementById("vSlide"),
+      logoScale: document.getElementById("vLogoScale"),
+      startScale: document.getElementById("vStartScale"),
+      staggerMs: document.getElementById("vStagger"),
+      letterDur: document.getElementById("vLetterDur"),
+      trailWidth: document.getElementById("vTrail"),
+    };
+
+    function lerp(a, b, t) { return a + (b - a) * t; }
+    function rgb(c) { return "rgb(" + Math.round(c[0]) + "," + Math.round(c[1]) + "," + Math.round(c[2]) + ")"; }
+
+    const WHITE_RAMP = [
+      { t: 0.00, c: [248, 250, 252] },
+      { t: 0.36, c: [56, 189, 248]  },
+      { t: 0.72, c: [20, 184, 166]  },
+      { t: 1.00, c: [9, 252, 225]   },
+    ];
+    function sampleWhiteRamp(t) {
+      for (let i = 0; i < WHITE_RAMP.length - 1; i++) {
+        const a = WHITE_RAMP[i], b = WHITE_RAMP[i + 1];
+        if (t <= b.t) {
+          const u = (t - a.t) / (b.t - a.t);
+          return rgb([lerp(a.c[0], b.c[0], u), lerp(a.c[1], b.c[1], u), lerp(a.c[2], b.c[2], u)]);
+        }
+      }
+      return rgb(WHITE_RAMP[WHITE_RAMP.length - 1].c);
+    }
+
+    const TRAIL_STEPS = 16;
+    const WHITE_TRAIL = Array.from({ length: TRAIL_STEPS }, (_, i) => sampleWhiteRamp((i + 1) / TRAIL_STEPS));
+
+    const backdrop = document.getElementById("appBackdrop");
+    const backdropPicker = document.getElementById("backdropPicker");
+    let backdropUrl;
+    backdropPicker.addEventListener("change", () => {
+      if (backdropUrl) URL.revokeObjectURL(backdropUrl);
+      const file = backdropPicker.files[0];
+      if (!file) {
+        backdrop.hidden = true;
+        backdrop.removeAttribute("src");
+        backdropUrl = undefined;
+        return;
+      }
+      backdropUrl = URL.createObjectURL(file);
+      backdrop.src = backdropUrl;
+      backdrop.hidden = false;
+    });
+
+    const btnImmediate = document.getElementById("btnImmediate");
+    const btnOriginal = document.getElementById("btnOriginal");
+    const handoffTimes = document.getElementById("handoffTimes");
+    const handoffState = document.getElementById("handoffState");
+    let immediate = true;
+    let speed = 1;
+    let playing = false;
+    let compare50 = false;
+    let elapsed = 0;
+    let lastTs = null;
+
+    function setSegment(pathEl, totalLen, startFrac, endFrac) {
+      const s = Math.max(0, Math.min(1, startFrac));
+      const e = Math.max(0, Math.min(1, endFrac));
+      const len = (e - s) * totalLen;
+      if (len <= 0.3) {
+        pathEl.setAttribute("visibility", "hidden");
+        return;
+      }
+      pathEl.setAttribute("visibility", "visible");
+      pathEl.setAttribute("stroke-dasharray", len.toFixed(2) + " " + (totalLen + 100).toFixed(2));
+      pathEl.setAttribute("stroke-dashoffset", (-s * totalLen).toFixed(2));
+    }
+
+    const SYGNET_CENTER = "M 95 220 L 35 220 L 76 123 C 85 104 108 104 117 123 L 181 274 C 190 293 213 293 222 274 L 310 61 C 316 49 324 47 334 47 L 459 47 L 413 156";
+    const sygnetBaseStroke = (() => {
+      const el = document.createElementNS(NS, "path");
+      el.setAttribute("d", SYGNET_CENTER);
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke", "url(#sygnetFlowGrad)");
+      el.setAttribute("stroke-width", "32");
+      el.setAttribute("stroke-linecap", "round");
+      el.setAttribute("stroke-linejoin", "round");
+      sygnetEraseGroup.appendChild(el);
+      return el;
+    })();
+    const sygnetTotalLen = sygnetBaseStroke.getTotalLength();
+    const sygnetEraseTrail = WHITE_TRAIL.map((col, i) => {
+      const el = document.createElementNS(NS, "path");
+      el.setAttribute("d", SYGNET_CENTER);
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke", col);
+      el.setAttribute("stroke-width", "32");
+      el.setAttribute("stroke-linecap", "round");
+      el.setAttribute("stroke-linejoin", "round");
+      sygnetEraseGroup.appendChild(el);
+      return el;
+    });
+
+    const letterNodes = LETTERS.map((item, idx) => {
+      const clipId = "lclip_" + idx;
+      const cp = document.createElementNS(NS, "clipPath");
+      cp.setAttribute("id", clipId);
+      const cpPath = document.createElementNS(NS, "path");
+      cpPath.setAttribute("d", item.d);
+      cp.appendChild(cpPath);
+      defs.appendChild(cp);
+
+      const g = document.createElementNS(NS, "g");
+      g.setAttribute("clip-path", "url(#" + clipId + ")");
+
+      function makeStroke(color) {
+        const p = document.createElementNS(NS, "path");
+        p.setAttribute("d", item.center);
+        p.setAttribute("fill", "none");
+        p.setAttribute("stroke", color);
+        p.setAttribute("stroke-width", "26");
+        p.setAttribute("stroke-linecap", "round");
+        p.setAttribute("stroke-linejoin", "round");
+        g.appendChild(p);
+        return p;
+      }
+
+      const whiteStroke = makeStroke("#F8FAFC");
+      const totalLen = whiteStroke.getTotalLength();
+      const trailStrokes = WHITE_TRAIL.map((col) => makeStroke(col));
+
+      const finalFill = document.createElementNS(NS, "path");
+      finalFill.setAttribute("d", item.d);
+      finalFill.setAttribute("fill", "#F8FAFC");
+      finalFill.setAttribute("opacity", "0");
+      g.appendChild(finalFill);
+
+      lettersLayer.appendChild(g);
+      return { item, g, whiteStroke, trailStrokes, finalFill, totalLen };
+    });
+
+    function cfg() {
+      return {
+        rtlOrder: ui.rtlOrder.checked,
+        flowSygnet: ui.flowSygnet.checked,
+        flowMs: parseInt(ui.flowMs.value, 10),
+        immediate,
+        readyMs: Number(ui.readyMs.value),
+        brushGlow: ui.brushGlow.checked,
+        glowPower: Number(ui.glowPower.value) / 100,
+        glowBlur: Number(ui.glowBlur.value),
+        quickFadeMs: Number(ui.quickFadeMs.value),
+        showHud: ui.showHud.checked,
+        showButtons: ui.showButtons.checked,
+        uiColorGrad: ui.uiColorGrad.checked,
+        showHandoff: ui.showHandoff.checked,
+        hudDelay: parseInt(ui.hudDelay.value, 10),
+        hudDur: parseInt(ui.hudDur.value, 10),
+        strokeExit: ui.strokeExit.checked,
+        exitMs: parseInt(ui.exitMs.value, 10),
+        bgFadeMs: parseInt(ui.bgFadeMs.value, 10),
+        holdMs: parseInt(ui.holdMs.value, 10),
+        slideMs: parseInt(ui.slideMs.value, 10),
+        logoScale: parseFloat(ui.logoScale.value),
+        startScale: parseFloat(ui.startScale.value),
+        staggerMs: parseInt(ui.staggerMs.value, 10),
+        letterDur: parseInt(ui.letterDur.value, 10),
+        trailWidth: parseInt(ui.trailWidth.value, 10) / 100,
+        autoLoop: ui.autoLoop.checked,
+      };
+    }
+
+    const sequentialLetterMs = 640;
+    const sequentialStaggerMs = 60;
+    const sequentialWordmarkMs = sequentialLetterMs + (LETTERS.length - 1) * sequentialStaggerMs;
+
+    function introEndMs(c) {
+      if (c.immediate) return Math.max(c.slideMs, sequentialWordmarkMs);
+      const lettersStart = c.holdMs + c.slideMs * 0.22;
+      const lettersEnd = lettersStart + (LETTERS.length - 1) * c.staggerMs + c.letterDur;
+      const hudEnd = c.holdMs + c.hudDelay + c.hudDur;
+      return Math.max(c.holdMs + c.slideMs, lettersEnd, hudEnd);
+    }
+
+    function handoff(c) {
+      if (c.immediate) return { start: c.readyMs, fade: c.quickFadeMs, stroke: false };
+      return { start: Math.max(c.readyMs, introEndMs(c) + 140), fade: c.bgFadeMs, stroke: c.strokeExit };
+    }
+
+    function exitDuration(c, exit) {
+      return exit.stroke ? Math.max(c.exitMs, exit.fade) : exit.fade;
+    }
+
+    function totalDuration(c) {
+      if (!c.showHandoff) return introEndMs(c) + 750;
+      const exit = handoff(c);
+      return exit.start + exitDuration(c, exit) + 1000;
+    }
+
+    function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+    function easeInOutCubic(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+    function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+
+    function updateLabels() {
+      const c = cfg();
+      const exit = handoff(c);
+      document.getElementById("vReadyMs").textContent = c.readyMs + " ms";
+      document.getElementById("vQuickFadeMs").textContent = c.quickFadeMs + " ms";
+      ui.quickFadeMs.disabled = !c.immediate;
+      ui.glowPower.disabled = ui.glowBlur.disabled = !c.brushGlow;
+      document.getElementById("vGlowPower").textContent = Math.round(c.glowPower * 100) + "%";
+      document.getElementById("vGlowBlur").textContent = c.glowBlur + " dp";
+      tuneBrushGlow(c.brushGlow, c.glowBlur, c.glowPower);
+      const logoBlur = c.glowBlur * 1221 / (200 * c.logoScale);
+      tuneWordmarkGlow(c.brushGlow && c.glowPower > 0, logoBlur, c.glowPower);
+      tuneSygnetGlow(c.brushGlow, logoBlur, sygnetGlowPower);
+      for (const control of [ui.holdMs, ui.staggerMs, ui.letterDur, ui.hudDelay, ui.hudDur, ui.exitMs, ui.bgFadeMs, ui.strokeExit]) {
+        control.disabled = c.immediate;
+      }
+      handoffTimes.textContent = c.showHandoff
+        ? "Fade starts at " + Math.round(exit.start) + " ms · overlay gone at " + Math.round(exit.start + exitDuration(c, exit)) + " ms"
+        : "App handoff disabled";
+      labels.flowMs.textContent = c.flowMs + " ms";
+      labels.hudDelay.textContent = c.immediate ? "0 ms" : c.hudDelay + " ms";
+      labels.hudDur.textContent = (c.immediate ? sequentialWordmarkMs : c.hudDur) + " ms";
+      labels.exitMs.textContent = c.exitMs + " ms";
+      labels.bgFadeMs.textContent = c.bgFadeMs + " ms";
+      labels.holdMs.textContent = c.immediate ? "0 ms" : c.holdMs + " ms";
+      labels.slideMs.textContent = c.slideMs + " ms";
+      const logoDp = Math.round(200 * c.logoScale);
+      labels.logoScale.textContent = c.logoScale.toFixed(2) + "x (" + logoDp + "dp)";
+      logoSvg.style.width = ((200 * c.logoScale / 420) * 100).toFixed(2) + "%";
+      labels.startScale.textContent = c.startScale.toFixed(2) + "x";
+      labels.staggerMs.textContent = (c.immediate ? sequentialStaggerMs : c.staggerMs) + " ms";
+      labels.letterDur.textContent = (c.immediate ? sequentialLetterMs : c.letterDur) + " ms";
+      labels.trailWidth.textContent = Math.round(c.trailWidth * 100) + "%";
+      totalReadout.textContent = Math.round(totalDuration(c)) + " ms";
+      hudGroup.style.display = c.showHud ? "inline" : "none";
+      btnGroup.style.display = c.showButtons ? "inline" : "none";
+    }
+
+    function drawLocalTraces(traces, progress, color) {
+      const reach = progress * 1.24;
+      const tail = Math.max(0, reach - 0.24);
+      traces.forEach(({ length, base, trail }) => {
+        if (progress >= 1) {
+          base.setAttribute("visibility", "visible");
+          base.removeAttribute("stroke-dasharray");
+        } else {
+          setSegment(base, length, 0, color ? tail : progress);
+        }
+        trail.forEach((stroke, i) => {
+          const start = reach - 0.24 + i * 0.08;
+          setSegment(stroke, length, color && progress > 0 && progress < 1 ? start : 0, color && progress > 0 && progress < 1 ? start + 0.085 : 0);
+        });
+      });
+    }
+
+    function drawHorizontalWave(gradientStops, progress, color) {
+      const head = 0.10 + 1.14 * progress;
+      const half = [
+        [Math.max(0, head - 0.32), "#243044", 1],
+        [Math.max(0, head - 0.22), color ? "#38BDF8" : "#243044", 1],
+        [Math.max(0, head - 0.10), color ? "#14B8A6" : "#243044", 1],
+        [head, color ? "#09FCE1" : "#243044", color ? 0.9 : 0.4],
+        [head + 0.03, "#09FCE1", 0],
+      ];
+      const mirrored = half.slice().reverse().map(([d, c, a]) => [(1 - d) / 2, c, a]);
+      mirrored.concat(half.map(([d, c, a]) => [(1 + d) / 2, c, a]))
+        .forEach(([offset, color, alpha], i) => {
+          const stop = gradientStops[i];
+          stop.setAttribute("offset", clamp01(offset).toFixed(4));
+          stop.setAttribute("stop-color", color);
+          stop.setAttribute("stop-opacity", alpha);
+        });
+    }
+
+    function drawBrush(strokes, motion, visible, color, showGlow) {
+      const step = brushTrailWidth / brushTrailSteps;
+      for (const { base, length, baseLength, baseProgress, trail, glow } of strokes) {
+        const progress = visible ? clamp01(motion) : 0;
+        const reach = 1.255 * progress + (brushTrailWidth - 0.255) * clamp01((progress - 0.8) / 0.2);
+        const edge = reach - brushTrailWidth;
+        const glowActive = showGlow && color && progress > 0 && progress < 1;
+        const glowStep = brushTrailWidth * 0.72 / glow.length;
+        glow.forEach((stroke, i) => {
+          const start = edge + brushTrailWidth * 0.20 + i * glowStep;
+          setSegment(stroke, length, glowActive ? start - 0.001 : 0, glowActive ? start + glowStep + 0.001 : 0);
+        });
+        if (progress === 1) {
+          base.setAttribute("visibility", "visible");
+          base.removeAttribute("stroke-dasharray");
+        } else {
+          setSegment(base, baseLength, 0, baseProgress(color ? edge + 0.004 : progress));
+        }
+        trail.forEach((stroke, i) => {
+          if (progress > 0 && progress < 1 && color) {
+            const start = edge + i * step;
+            setSegment(stroke, length, start, start + step + 0.0018);
+          } else {
+            setSegment(stroke, length, 0, 0);
+          }
+        });
+      }
+    }
+
+    function renderHudVariant(c, progress) {
+      const vertical = hudMode === "radial";
+      const useTraces = hudMode === "each" || hudMode === "horizontal";
+      const horizontal = hudMode === "horizontal";
+      const brush = hudMode === "brush";
+      brushLayer.style.display = brush ? "inline" : "none";
+      brushOutlineLayer.style.display = brush ? "inline" : "none";
+      brushGlowLayer.style.display = brush && c.brushGlow && c.glowPower > 0 ? "inline" : "none";
+      if (brush) {
+        drawBrush(lowerBrush, progress, c.showHud && c.showButtons, c.uiColorGrad, c.brushGlow);
+        drawBrush(lowerBrushPlain, progress, c.showHud && !c.showButtons, c.uiColorGrad, c.brushGlow);
+        drawBrush(gaugeBrush, progress, c.showHud, c.uiColorGrad, c.brushGlow);
+        const gaugeHalf = 0.5 / 1.255;
+        drawBrush(upperBrush, (progress - gaugeHalf) / (1 - gaugeHalf), c.showButtons, c.uiColorGrad, c.brushGlow);
+      }
+      hudOutline.style.display = vertical && c.showHud ? "inline" : "none";
+      buttonOutline.style.display = vertical && c.showButtons ? "inline" : "none";
+      hudCopy.style.display = useTraces && !horizontal && c.showHud ? "inline" : "none";
+      buttonCopy.style.display = useTraces && !horizontal && c.showButtons ? "inline" : "none";
+      hudGroup.style.display = (vertical || horizontal) && c.showHud ? "inline" : "none";
+      btnGroup.style.display = (vertical || horizontal) && c.showButtons ? "inline" : "none";
+      hudGroup.setAttribute("stroke", horizontal ? "url(#horizontalHud)" : "url(#uiRadialStroke)");
+      btnGroup.setAttribute("stroke", horizontal ? "url(#horizontalButtons)" : "url(#uiRadialStroke)");
+      for (const shape of hudGroup.children) {
+        const gain = horizontal && shape.tagName.toLowerCase() !== "line" ? clamp01((progress - 0.07) / 0.14) : 1;
+        shape.style.opacity = gain.toFixed(3);
+      }
+      if (!useTraces) return;
+      if (horizontal) {
+        hudGroup.style.opacity = progress > 0 ? "1" : "0";
+        drawHorizontalWave(hudGradientStops, clamp01(progress / 0.78), c.uiColorGrad);
+        const buttonProgress = clamp01((progress - 0.62) / 0.38);
+        btnGroup.style.opacity = clamp01(buttonProgress * 8).toFixed(3);
+        drawHorizontalWave(buttonGradientStops, buttonProgress, c.uiColorGrad);
+      } else {
+        drawLocalTraces(hudTraces, progress, c.uiColorGrad);
+        drawLocalTraces(buttonTraces, progress, c.uiColorGrad);
+      }
+    }
+
+    function sygnetFlowPhase(u) {
+      const turn = 2 * Math.PI;
+      return u - 0.62 * Math.sin(u * turn) / turn;
+    }
+
+    function renderAt(tMs) {
+      const c = cfg();
+      const total = totalDuration(c);
+      const exit = handoff(c);
+      const fadeStart = exit.start;
+      const motionMs = tMs;
+      handoffState.textContent = !c.showHandoff || compare50 ? "Overlay preview" :
+        tMs < c.readyMs ? "Loading app" :
+        tMs < fadeStart ? "App ready · intro playing" :
+        tMs < fadeStart + exitDuration(c, exit) ? "Revealing app" : "Home screen";
+      const exitElapsed = c.showHandoff && !compare50 ? Math.max(0, tMs - fadeStart) : 0;
+      const inExit = c.showHandoff && !compare50 && tMs >= fadeStart;
+      splashOverlay.style.pointerEvents = inExit ? "none" : "auto";
+      const totalExitMs = exitDuration(c, exit);
+      const exitP = inExit ? clamp01(exitElapsed / totalExitMs) : 0;
+      const bgP = inExit ? clamp01(exitElapsed / exit.fade) : 0;
+
+      if (compare50) {
+        splashOverlay.style.opacity = "0.55";
+        splashBg.style.opacity = "1";
+        hudGroup.style.opacity = "1";
+        btnGroup.style.opacity = "1";
+      } else if (!inExit) {
+        splashOverlay.style.opacity = "1";
+        splashBg.style.opacity = "1";
+        hudGroup.style.opacity = "1";
+        btnGroup.style.opacity = "1";
+      } else if (!exit.stroke) {
+        const a = c.immediate ? (1 - bgP) ** 2 : 1 - easeInOutCubic(bgP);
+        splashOverlay.style.opacity = a.toFixed(3);
+        splashBg.style.opacity = "1";
+        hudGroup.style.opacity = "1";
+        btnGroup.style.opacity = "1";
+      } else {
+        // Stroke-erase exit: logo zips away in exitMs while background & wireframe melt out smoothly over bgFadeMs!
+        splashOverlay.style.opacity = exitP >= 1 ? "0" : "1";
+        const bgFade = 1 - easeInOutCubic(bgP);
+        splashBg.style.opacity = bgFade.toFixed(3);
+        hudGroup.style.opacity = bgFade.toFixed(3);
+        btnGroup.style.opacity = bgFade.toFixed(3);
+      }
+
+      const hold = c.immediate ? 0 : c.holdMs;
+      const outlineOpacity = c.immediate ? easeOutCubic(clamp01(motionMs / sequentialWordmarkMs)) : 0;
+      hudOutline.style.opacity = c.showHud ? outlineOpacity.toFixed(3) : "0";
+      buttonOutline.style.opacity = c.showButtons ? outlineOpacity.toFixed(3) : "0";
+
+      // Slow sygnet gradient starting at exact original position
+      if (c.flowSygnet) {
+        const flowStartMs = c.immediate ? 650 : hold;
+        const activeT = Math.max(0, motionMs - flowStartMs);
+        const u = (activeT % c.flowMs) / c.flowMs;
+        const phase = sygnetFlowPhase(u);
+        const dx2 = 874.768, dy2 = -259.9022;
+        const ox = phase * dx2, oy = phase * dy2;
+        sygnetFlowGrad.setAttribute("x1", (35 + ox).toFixed(2));
+        sygnetFlowGrad.setAttribute("y1", (222 + oy).toFixed(2));
+        sygnetFlowGrad.setAttribute("x2", (35 + dx2 + ox).toFixed(2));
+        sygnetFlowGrad.setAttribute("y2", (222 + dy2 + oy).toFixed(2));
+        sygnetPath.setAttribute("fill", "url(#sygnetFlowGrad)");
+      } else {
+        sygnetPath.setAttribute("fill", "url(#sygnetGrad)");
+      }
+
+      const slideT = clamp01((motionMs - hold) / c.slideMs);
+      const slideE = c.immediate ? slideT ** 3 * (slideT * (slideT * 6 - 15) + 10) : easeInOutCubic(slideT);
+      const tx = (1 - slideE) * 363.5;
+      const ty = (1 - slideE) * 17.235;
+      const sc = c.startScale + (1 - c.startScale) * slideE;
+
+      sygnetGroup.setAttribute(
+        "transform",
+        "translate(" + tx.toFixed(2) + " " + ty.toFixed(2) + ") translate(247 170) scale(" + sc.toFixed(4) + ") translate(-247 -170)"
+      );
+
+      if (inExit && exit.stroke) {
+        // Sygnet erases simultaneously with all letters over full exitMs
+        const sp = clamp01(exitElapsed / c.exitMs);
+        if (sp <= 0) {
+          sygnetPath.style.display = "inline";
+          sygnetEraseGroup.style.display = "none";
+        } else if (sp >= 1) {
+          sygnetPath.style.display = "none";
+          sygnetEraseGroup.style.display = "none";
+        } else {
+          sygnetPath.style.display = "none";
+          sygnetEraseGroup.style.display = "inline";
+          const ep = easeInOutCubic(sp);
+          const tw = 0.45;
+          // Remaining visible portion shrinks from [eraseHead .. 1] -> empty!
+          const erasePos = ep * (1 + tw) - tw;
+          const colorTail = clamp01(erasePos);
+          const colorHead = clamp01(erasePos + tw);
+          // Remaining original gradient part: [colorHead .. 1]
+          setSegment(sygnetBaseStroke, sygnetTotalLen, colorHead - 0.015, 1);
+          // Glowing blue -> teal -> mint edge eating the sygnet: [colorTail .. colorHead]
+          const stepSize = tw / TRAIL_STEPS;
+          for (let i = 0; i < TRAIL_STEPS; i++) {
+            // Reverse index so mint green is at the erasing cut edge (colorTail)
+            const segS = erasePos + i * stepSize;
+            const segE = segS + stepSize + 0.015;
+            setSegment(sygnetEraseTrail[TRAIL_STEPS - 1 - i], sygnetTotalLen, segS, segE);
+          }
+        }
+      } else {
+        sygnetPath.style.display = "inline";
+        sygnetEraseGroup.style.display = "none";
+      }
+
+      // Radial center-outward UI reveal from (210, 466.67)
+      // Closest UI element is ~170dp from center (0.30 of 560), farthest corner circle is ~460dp (0.83 of 560)
+      const hudP = c.immediate
+        ? clamp01(motionMs / sequentialWordmarkMs)
+        : clamp01((motionMs - (c.holdMs + c.hudDelay)) / c.hudDur);
+      const band = c.immediate ? 0.30 : 0.24;
+      const waveProgress = c.immediate ? hudP : easeOutCubic(hudP);
+      const head = c.immediate
+        ? firstHudStroke + (lastHudStroke - firstHudStroke) * waveProgress + band * 0.22
+        : 0.22 + waveProgress * (0.88 + band);
+      const tail = head - band;
+      if (c.immediate) {
+        const opacity = 1 - clamp01((hudP - 0.93) / 0.07);
+        hudGroup.style.opacity = opacity.toFixed(3);
+        btnGroup.style.opacity = opacity.toFixed(3);
+      }
+
+      if (hudP <= 0) {
+        radStops.forEach((s) => { s.setAttribute("offset", "0%"); s.setAttribute("stop-opacity", "0"); });
+      } else if (tail >= 1) {
+        radStops.forEach((s) => {
+          s.setAttribute("offset", "100%");
+          s.setAttribute("stop-color", "#243044");
+          s.setAttribute("stop-opacity", "1");
+        });
+        radStops[0].setAttribute("offset", "0%");
+      } else if (c.uiColorGrad) {
+        const s0 = clamp01(tail);
+        const s1 = clamp01(tail + band * 0.42);
+        const s2 = clamp01(tail + band * 0.78);
+        const s3 = clamp01(head);
+        const s4 = clamp01(head + 0.03);
+        radStops[0].setAttribute("offset", (s0 * 100).toFixed(1) + "%");
+        radStops[0].setAttribute("stop-color", "#243044");
+        radStops[0].setAttribute("stop-opacity", "1");
+
+        radStops[1].setAttribute("offset", (s1 * 100).toFixed(1) + "%");
+        radStops[1].setAttribute("stop-color", "#38BDF8");
+        radStops[1].setAttribute("stop-opacity", "1");
+
+        radStops[2].setAttribute("offset", (s2 * 100).toFixed(1) + "%");
+        radStops[2].setAttribute("stop-color", "#14B8A6");
+        radStops[2].setAttribute("stop-opacity", "0.95");
+
+        radStops[3].setAttribute("offset", (s3 * 100).toFixed(1) + "%");
+        radStops[3].setAttribute("stop-color", "#09FCE1");
+        radStops[3].setAttribute("stop-opacity", "0.75");
+
+        radStops[4].setAttribute("offset", (s4 * 100).toFixed(1) + "%");
+        radStops[4].setAttribute("stop-color", "#09FCE1");
+        radStops[4].setAttribute("stop-opacity", "0");
+      } else {
+        // Pure delicate transparent -> #243044 gray radial wave from center outward
+        const s0 = clamp01(tail);
+        const s1 = clamp01(tail + band * 0.45);
+        const s2 = clamp01(tail + band * 0.75);
+        const s3 = clamp01(head);
+        radStops[0].setAttribute("offset", (s0 * 100).toFixed(1) + "%");
+        radStops[0].setAttribute("stop-color", "#243044");
+        radStops[0].setAttribute("stop-opacity", "1");
+
+        radStops[1].setAttribute("offset", (s1 * 100).toFixed(1) + "%");
+        radStops[1].setAttribute("stop-color", "#243044");
+        radStops[1].setAttribute("stop-opacity", "0.55");
+
+        radStops[2].setAttribute("offset", (s2 * 100).toFixed(1) + "%");
+        radStops[2].setAttribute("stop-color", "#243044");
+        radStops[2].setAttribute("stop-opacity", "0.18");
+
+        radStops[3].setAttribute("offset", (s3 * 100).toFixed(1) + "%");
+        radStops[3].setAttribute("stop-color", "#243044");
+        radStops[3].setAttribute("stop-opacity", "0");
+
+        radStops[4].setAttribute("offset", "100%");
+        radStops[4].setAttribute("stop-color", "#243044");
+        radStops[4].setAttribute("stop-opacity", "0");
+      }
+
+      renderHudVariant(c, hudP);
+
+      // Wordmark letters
+      const lettersStart = c.immediate ? 0 : c.holdMs + c.slideMs * 0.22;
+      letterNodes.forEach((n, idx) => {
+        const orderIdx = c.rtlOrder ? (LETTERS.length - 1 - idx) : idx;
+        const start = lettersStart + orderIdx * (c.immediate ? sequentialStaggerMs : c.staggerMs);
+        const duration = c.immediate ? sequentialLetterMs : c.letterDur;
+        const p = clamp01((motionMs - start) / duration);
+        const ep = easeOutCubic(p);
+
+        if (p <= 0) {
+          n.g.setAttribute("opacity", "0");
+          return;
+        }
+        n.g.setAttribute("opacity", "1");
+
+        const tw = c.trailWidth;
+        const head = ep * (1 + tw);
+        const tail = head - tw;
+
+        if (tail >= 1) {
+          if (inExit && exit.stroke) {
+            // All letters erase simultaneously over full exitMs (no focal pull to one side)
+            const lp = clamp01(exitElapsed / c.exitMs);
+            if (lp <= 0) {
+              n.whiteStroke.setAttribute("visibility", "hidden");
+              n.trailStrokes.forEach((s) => s.setAttribute("visibility", "hidden"));
+              n.finalFill.setAttribute("opacity", "1");
+              return;
+            }
+            if (lp >= 1) {
+              n.g.setAttribute("opacity", "0");
+              return;
+            }
+            n.finalFill.setAttribute("opacity", "0");
+            const lep = easeInOutCubic(lp);
+            const etw = Math.min(0.65, c.trailWidth);
+            const cutPos = lep * (1 + etw) - etw;
+            const colorEnd = cutPos + etw;
+            // Remaining white part: [colorEnd .. 1]
+            setSegment(n.whiteStroke, n.totalLen, Math.max(0, colorEnd - 0.02), 1);
+            // Color wave eating the white stroke: mint green at cut edge -> teal -> blue -> white
+            const stepSize = etw / TRAIL_STEPS;
+            for (let i = 0; i < TRAIL_STEPS; i++) {
+              const segS = cutPos + i * stepSize;
+              const segE = segS + stepSize + 0.015;
+              setSegment(n.trailStrokes[TRAIL_STEPS - 1 - i], n.totalLen, segS, segE);
+            }
+            return;
+          }
+          n.whiteStroke.setAttribute("visibility", "hidden");
+          n.trailStrokes.forEach((s) => s.setAttribute("visibility", "hidden"));
+          n.finalFill.setAttribute("opacity", "1");
+          return;
+        }
+
+        n.finalFill.setAttribute("opacity", "0");
+        setSegment(n.whiteStroke, n.totalLen, 0, Math.min(1, tail + 0.02));
+
+        const stepSize = tw / TRAIL_STEPS;
+        for (let i = 0; i < TRAIL_STEPS; i++) {
+          const segStart = tail + i * stepSize;
+          const segEnd = segStart + stepSize + 0.015;
+          setSegment(n.trailStrokes[i], n.totalLen, segStart, Math.min(head, segEnd));
+        }
+      });
+
+      timeReadout.textContent = Math.round(tMs) + " ms";
+      scrubber.value = Math.round((tMs / total) * 1000);
+    }
+
+    function tick(ts) {
+      if (lastTs === null) lastTs = ts;
+      const dt = (ts - lastTs) * speed;
+      lastTs = ts;
+
+      if (playing) {
+        const c = cfg();
+        const total = totalDuration(c);
+        elapsed += dt;
+        if (elapsed >= total) {
+          if (c.autoLoop) {
+            elapsed = 0;
+          } else {
+            elapsed = total;
+            playing = false;
+            document.getElementById("btnPause").textContent = "Play";
+          }
+        }
+        renderAt(elapsed);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    document.getElementById("btnReplay").addEventListener("click", () => {
+      compare50 = false;
+      document.getElementById("btnCompare").classList.remove("active");
+      elapsed = 0;
+      playing = true;
+      document.getElementById("btnPause").textContent = "Pause";
+      renderAt(0);
+    });
+
+    document.getElementById("btnPause").addEventListener("click", (e) => {
+      playing = !playing;
+      e.target.textContent = playing ? "Pause" : "Play";
+    });
+
+    document.getElementById("btnCompare").addEventListener("click", (e) => {
+      compare50 = !compare50;
+      e.target.classList.toggle("active", compare50);
+      if (compare50) {
+        playing = false;
+        document.getElementById("btnPause").textContent = "Play";
+        elapsed = introEndMs(cfg()) + 40;
+      }
+      renderAt(elapsed);
+    });
+
+    scrubber.addEventListener("input", () => {
+      playing = false;
+      document.getElementById("btnPause").textContent = "Play";
+      const total = totalDuration(cfg());
+      elapsed = (parseInt(scrubber.value, 10) / 1000) * total;
+      renderAt(elapsed);
+    });
+
+    document.querySelectorAll(".speed").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".speed").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        speed = parseFloat(b.dataset.speed);
+      });
+    });
+
+    Object.values(ui).forEach((el) => {
+      el.addEventListener("input", () => { updateLabels(); renderAt(elapsed); });
+      el.addEventListener("change", () => {
+        updateLabels();
+        if (el === ui.rtlOrder) { elapsed = 0; playing = true; document.getElementById("btnPause").textContent = "Pause"; }
+        renderAt(elapsed);
+      });
+    });
+
+    function selectMode(next) {
+      immediate = next;
+      btnImmediate.classList.toggle("active", immediate);
+      btnOriginal.classList.toggle("active", !immediate);
+      btnImmediate.setAttribute("aria-pressed", String(immediate));
+      btnOriginal.setAttribute("aria-pressed", String(!immediate));
+      updateLabels();
+      document.getElementById("btnReplay").click();
+    }
+
+    btnImmediate.addEventListener("click", () => selectMode(true));
+    btnOriginal.addEventListener("click", () => selectMode(false));
+    ui.readyMs.addEventListener("change", () => document.getElementById("btnReplay").click());
+    ui.quickFadeMs.addEventListener("change", () => document.getElementById("btnReplay").click());
+
+    const descriptions = {
+      radial: "The wave starts at the center of the screen and reaches the lower lines later.",
+      each: "Each gauge, bar and button starts drawing along its own outline at the same time.",
+      horizontal: "The wave starts at the center of the battery bar and moves outward through the buttons.",
+      brush: "Color runs from the battery through the temperature arcs to the buttons. The gray outline has gaps. The upper buttons start halfway through the gauge strokes.",
+    };
+    const modeButtons = Array.from(document.querySelectorAll("[data-hud]"));
+    const hudDescription = document.getElementById("hudDescription");
+    modeButtons.forEach(button => button.addEventListener("click", () => {
+      hudMode = button.dataset.hud;
+      hudDescription.textContent = descriptions[hudMode];
+      modeButtons.forEach(item => {
+        const active = item === button;
+        item.classList.toggle("active", active);
+        item.setAttribute("aria-pressed", String(active));
+      });
+      document.getElementById("btnReplay").click();
+    }));
+    hudDescription.textContent = descriptions[hudMode];
+    updateLabels();
+    elapsed = 710;
+    renderAt(elapsed);
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
