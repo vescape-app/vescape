@@ -114,6 +114,7 @@ jobs:
             adb -s emulator-5554 shell pm grant "$APP_ID" "android.permission.$perm" || true
           done
           adb -s emulator-5554 reverse tcp:8081 tcp:8081
+          # Skip the standalone React Native DevTools GUI, whose Chromium sandbox fails on CI.
           EXPO_UNSTABLE_HEADLESS=1 bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
           METRO_PID=$!
           adb -s emulator-5554 logcat -c || true
@@ -144,37 +145,7 @@ jobs:
           adb -s emulator-5554 shell am start -a android.intent.action.VIEW \
             -d "exp+vescape://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081" \
             "$APP_ID"
-          app_ready=0
-          for _ in $(seq 1 120); do
-            if curl -sf http://127.0.0.1:8081/json/list | grep -q "\"appId\": *\"$APP_ID\""; then
-              app_ready=1
-              break
-            fi
-            sleep 1
-          done
-          if [ "$app_ready" -ne 1 ]; then
-            echo "$APP_ID did not connect to Metro within 120s" >&2
-            exit 1
-          fi
-          about_ready=0
-          about_deadline=$((SECONDS + 90))
-          while [ "$SECONDS" -lt "$about_deadline" ]; do
-            adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "vescape://settings/about" "$APP_ID"
-            if hierarchy=$(timeout 8s adb -s emulator-5554 shell '
-              dump=/data/local/tmp/vescape-smoke-window.xml
-              rm -f "$dump" && uiautomator dump "$dump" >/dev/null && cat "$dump"
-            ') &&
-              [[ "$hierarchy" == *'text="About us"'* ]]; then
-              about_ready=1
-              break
-            fi
-            sleep 2
-          done
-          if [ "$about_ready" -ne 1 ]; then
-            echo "$APP_ID did not render the About screen within 90s" >&2
-            exit 1
-          fi
-          args=(--platform android --device emulator-5554 --metro-port 8081)
+          args=(--platform android --device emulator-5554 --metro-port 8081 --park-on-about)
           if [ -n "${SMOKE_CASE:-}" ]; then args+=(--case "$SMOKE_CASE"); fi
           bun run smoke:core "${args[@]}"
           EOF

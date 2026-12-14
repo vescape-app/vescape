@@ -38,40 +38,58 @@ export class MetroInspector {
     })
   }
 
-  static async connect(port: number, appId: string, timeoutMs = 120_000): Promise<MetroInspector> {
+  static async connect(
+    port: number,
+    appId: string,
+    readinessExpression: string,
+    timeoutMs = 120_000,
+  ): Promise<MetroInspector> {
     const deadlineAt = Date.now() + timeoutMs
+    const remainingMs = () => Math.max(0, deadlineAt - Date.now())
     let lastProblem = 'no attempt made'
-    while (Date.now() < deadlineAt) {
-      const targets = await MetroInspector.listTargets(port, appId).catch((error: unknown) => {
+    while (remainingMs() > 0) {
+      const targets = await MetroInspector.listTargets(
+        port,
+        appId,
+        AbortSignal.timeout(Math.min(5_000, remainingMs())),
+      ).catch((error: unknown) => {
         lastProblem = String(error)
         return null
       })
       if (targets?.length === 0) lastProblem = `no ${appId} debugger target`
       for (const target of targets ?? []) {
-        const inspector = await MetroInspector.open(port, target.webSocketDebuggerUrl!).catch(
-          (error: unknown) => {
-            lastProblem = String(error)
-            return null
-          },
-        )
-        if (!inspector) continue
+        if (remainingMs() === 0) break
+        let inspector: MetroInspector | undefined
         try {
-          await inspector.evaluateRaw('1')
+          inspector = await MetroInspector.open(
+            port,
+            target.webSocketDebuggerUrl!,
+            Math.min(5_000, remainingMs()),
+          )
+          const ready = await inspector.evaluateRaw(
+            readinessExpression,
+            Math.min(8_000, remainingMs()),
+          )
+          if (ready !== true) throw new Error('App readiness probe returned false')
           return inspector
         } catch (error) {
           lastProblem = `${target.title ?? 'target'}: ${String(error)}`
-          inspector.close()
+          inspector?.close()
         }
       }
-      await Bun.sleep(1_000)
+      await Bun.sleep(Math.min(1_000, remainingMs()))
     }
     throw new Error(
-      `No responsive ${appId} debugger target on Metro port ${port} within ${timeoutMs} ms (${lastProblem}). Start Metro and open the dev app first.`,
+      `App ${appId} did not become ready through the Metro inspector on port ${port} within ${timeoutMs} ms (${lastProblem}). Start Metro and open the dev app first.`,
     )
   }
 
-  private static async listTargets(port: number, appId: string): Promise<DebuggerTarget[]> {
-    const response = await fetch(`http://127.0.0.1:${port}/json/list`)
+  private static async listTargets(
+    port: number,
+    appId: string,
+    signal: AbortSignal,
+  ): Promise<DebuggerTarget[]> {
+    const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal })
     if (!response.ok) {
       throw new Error(`Metro /json/list returned ${response.status} on port ${port}`)
     }
@@ -89,7 +107,7 @@ export class MetroInspector {
     ]
   }
 
-  private static async open(port: number, url: string): Promise<MetroInspector> {
+  private static async open(port: number, url: string, timeoutMs: number): Promise<MetroInspector> {
     const BunWebSocket = WebSocket as unknown as new (
       url: string,
       options: { headers: Record<string, string> },
@@ -99,7 +117,10 @@ export class MetroInspector {
     })
 
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('Metro inspector connect timed out')), 5_000)
+      const timer = setTimeout(
+        () => reject(new Error('Metro inspector connect timed out')),
+        timeoutMs,
+      )
       timer.unref()
       socket.addEventListener(
         'open',
@@ -117,12 +138,15 @@ export class MetroInspector {
         },
         { once: true },
       )
+    }).catch((error: unknown) => {
+      socket.close()
+      throw error
     })
 
     return new MetroInspector(socket)
   }
 
-  private async evaluateRaw(expression: string): Promise<unknown> {
+  private async evaluateRaw(expression: string, timeoutMs = 8_000): Promise<unknown> {
     const requestId = ++this.nextId
     const response = await Promise.race([
       new Promise<CdpResponse>((resolve) => {
@@ -135,7 +159,7 @@ export class MetroInspector {
           }),
         )
       }),
-      Bun.sleep(8_000).then(() => {
+      Bun.sleep(timeoutMs).then(() => {
         this.inflight.delete(requestId)
         throw new Error('Runtime.evaluate timed out')
       }),

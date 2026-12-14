@@ -12,6 +12,7 @@ interface Args {
   device: string | null
   metroPort: number
   cases: string[]
+  parkOnAbout: boolean
   list: boolean
   help: boolean
 }
@@ -57,6 +58,7 @@ function readArgs(argv: string[]): Args {
     device: null,
     metroPort: 8081,
     cases: [],
+    parkOnAbout: false,
     list: false,
     help: false,
   }
@@ -88,6 +90,8 @@ function readArgs(argv: string[]): Args {
       args.cases.push(value)
     } else if (arg === '--list') {
       args.list = true
+    } else if (arg === '--park-on-about') {
+      args.parkOnAbout = true
     } else if (arg === '--help' || arg === '-h') {
       args.help = true
     } else {
@@ -836,6 +840,7 @@ Options:
   --device <serial|name>   Android device serial/name for adb reverse
   --metro-port <port>      Metro port for CDP inspector (default: 8081)
   --case <name>            Run only the named case (repeatable)
+  --park-on-about          Open About once after startup to reduce Android map rendering load
   --list                   List available smoke cases
   -h, --help               Show this help
 `)
@@ -889,7 +894,11 @@ async function main(): Promise<void> {
       reversed = true
     }
 
-    inspector = await MetroInspector.connect(args.metroPort, applicationId)
+    inspector = await MetroInspector.connect(
+      args.metroPort,
+      applicationId,
+      'Boolean(globalThis.expo?.modules?.VescapeCore?.getLiveState()?.board?.phase)',
+    )
 
     const boardA = await hubServer.hub.create({ name: 'Smoke Core A', topology: 'direct' })
     const boardB = await hubServer.hub.create({ name: 'Smoke Core B', topology: 'direct' })
@@ -908,6 +917,20 @@ async function main(): Promise<void> {
         autoRecording: Boolean(settings?.autoRecording),
       };
     `)
+
+    if (androidSerial && args.parkOnAbout) {
+      await runAdb(androidSerial, [
+        'shell',
+        'am',
+        'start',
+        '-W',
+        '-a',
+        'android.intent.action.VIEW',
+        '-d',
+        'vescape://settings/about',
+        applicationId,
+      ])
+    }
 
     const runId = Date.now()
     const ctx: SmokeContext = {
