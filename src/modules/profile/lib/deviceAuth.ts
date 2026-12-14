@@ -39,43 +39,40 @@ export async function exchangeDeviceToken({
   return body
 }
 
+interface FetchAccountIdOptions {
+  serverUrl: string
+  clerkToken: string
+  appVersion: string
+  fetcher?: Fetcher
+}
+
+const UPGRADE_REQUIRED = 426
+
+export async function fetchAccountId({
+  serverUrl,
+  clerkToken,
+  appVersion,
+  fetcher = fetch,
+}: FetchAccountIdOptions): Promise<string | null> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 10_000)
+  const response = await fetcher(`${serverUrl.replace(/\/+$/, '')}/api/account`, {
+    headers: {
+      Authorization: `Bearer ${clerkToken}`,
+      [APP_VERSION_HEADER]: appVersion,
+    },
+    signal: controller.signal,
+  }).finally(() => clearTimeout(timeout))
+
+  if (response.status === UPGRADE_REQUIRED) return null
+  if (!response.ok) throw new Error(`Account lookup failed (${response.status})`)
+  const body = (await response.json()) as { id?: unknown } | null
+  if (typeof body?.id !== 'string') throw new Error('Account lookup response is invalid')
+  return body.id
+}
+
 function isExchangeResponse(value: unknown): value is DeviceTokenExchange {
   if (value === null || typeof value !== 'object') return false
   const record = value as Record<string, unknown>
   return typeof record.accountId === 'string' && typeof record.deviceToken === 'string'
-}
-
-type AccountDeletionOutcome = 'deleted' | 'queued'
-
-interface DeleteAccountOptions {
-  serverUrl: string
-  clerkToken: string
-  appleAuthorizationCode?: string
-  fetcher?: Fetcher
-}
-
-export async function deleteAccount({
-  serverUrl,
-  clerkToken,
-  appleAuthorizationCode,
-  fetcher = fetch,
-}: DeleteAccountOptions): Promise<AccountDeletionOutcome> {
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 30_000)
-  const headers: Record<string, string> = { Authorization: `Bearer ${clerkToken}` }
-  let body: string | undefined
-  if (appleAuthorizationCode) {
-    headers['Content-Type'] = 'application/json'
-    body = JSON.stringify({ appleAuthorizationCode })
-  }
-  const response = await fetcher(`${serverUrl.replace(/\/+$/, '')}/api/account`, {
-    method: 'DELETE',
-    headers,
-    ...(body === undefined ? {} : { body }),
-    signal: controller.signal,
-  }).finally(() => clearTimeout(timeout))
-
-  if (response.status === 200) return 'deleted'
-  if (response.status === 202) return 'queued'
-  throw new Error(`Account deletion failed (${response.status})`)
 }

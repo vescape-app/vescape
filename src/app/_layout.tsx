@@ -197,7 +197,8 @@ function RootContent() {
                   name={stackScreens.signIn}
                   options={{ title: 'Sign in', headerShown: Platform.OS !== 'ios' }}
                 />
-                <Stack.Screen name={stackScreens.account} options={{ headerShown: false }} />
+                <Stack.Screen name={stackScreens.account} options={{ title: 'Account' }} />
+                <Stack.Screen name={stackScreens.accountLogin} options={{ headerShown: false }} />
                 <Stack.Screen name={stackScreens.settings} options={{ title: 'Settings' }} />
                 <Stack.Screen name={stackScreens.settingsDev} options={{ title: 'Dev' }} />
                 <Stack.Screen

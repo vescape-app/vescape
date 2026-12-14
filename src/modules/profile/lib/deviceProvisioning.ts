@@ -8,7 +8,7 @@ export interface DeviceProvisioningSteps {
 
 export class DeviceProvisioningSuspendedError extends Error {
   constructor() {
-    super('Device credential provisioning is suspended during account deletion')
+    super('Device credential provisioning is suspended during sign-out')
   }
 }
 
