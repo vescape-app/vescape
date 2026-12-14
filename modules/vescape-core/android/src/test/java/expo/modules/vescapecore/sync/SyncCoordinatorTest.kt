@@ -114,6 +114,8 @@ class SyncCoordinatorTest {
   private var storageFailed = false
   private val pulled = mutableListOf<SyncPullResult>()
   private val recordedFailures = mutableListOf<Pair<SyncPauseReason, String>>()
+  private val drains = mutableListOf<SyncDrainReport>()
+  private var drainsEnded = 0
 
   @Before
   fun setUp() {
@@ -129,6 +131,8 @@ class SyncCoordinatorTest {
     storageFailed = false
     pulled.clear()
     recordedFailures.clear()
+    drains.clear()
+    drainsEnded = 0
     env = SyncEnvironment(
       ridingSamples = false,
       online = true,
@@ -154,6 +158,8 @@ class SyncCoordinatorTest {
     storageFailed = { storageFailed },
     recordFailure = { reason, detail -> recordedFailures.add(reason to detail) },
     onPulled = { pulled.add(it) },
+    onDrainEnded = { drainsEnded += 1 },
+    recordDrain = { drains.add(it) },
   )
 
   private suspend fun appSettingJson(key: String): String? = db.useWriterConnection { w ->
@@ -989,6 +995,75 @@ class SyncCoordinatorTest {
     server.handler = null
     coord.drainBurst()
     assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+  }
+
+  @Test
+  fun `a drain that moves data is reported once and its own diagnostic upload is not`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    enableRidesSync()
+    insertAppSetting("units")
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 10, hasMore = false, "theme" to "\"dark\""))
+
+    coord.requestPull()
+    coord.drainBurst()
+    val report = drains.single()
+    assertEquals(SyncDrainOutcome.COMPLETED, report.outcome)
+    assertEquals(1, report.totals.uploadedRows)
+    assertEquals(1, report.totals.downloadedRows)
+    assertEquals(1, drainsEnded)
+
+    insertDiagnosticEvent()
+    server.receivedBatches.clear()
+    coord.drainBurst()
+    assertEquals(1, server.receivedBatches.single().getJSONArray("diagnosticEvents").length())
+    assertEquals(1, drains.size)
+    assertEquals(2, drainsEnded)
+  }
+
+  @Test
+  fun `an outage is reported once, followed by its recovery`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    insertAppSetting("units")
+    server.handler = { SyncResponse.Transient("http 503") }
+
+    coord.drainBurst()
+    nowMs += SyncPolicy.BACKOFF_START_MS
+    coord.drainBurst()
+    assertEquals(listOf(SyncDrainOutcome.SERVER_UNREACHABLE), drains.map { it.outcome })
+
+    server.handler = null
+    nowMs += SyncPolicy.BACKOFF_MAX_MS
+    coord.drainBurst()
+    assertEquals(
+      listOf(SyncDrainOutcome.SERVER_UNREACHABLE, SyncDrainOutcome.COMPLETED),
+      drains.map { it.outcome },
+    )
+  }
+
+  @Test
+  fun `routine uploads while riding are not reported`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    env = env.copy(ridingSamples = true)
+    insertAppSetting("units")
+    coord.drainBurst()
+    assertEquals(1, server.receivedBatches.size)
+    assertTrue(drains.isEmpty())
+    assertEquals(1, drainsEnded)
+  }
+
+  private suspend fun insertAppSetting(key: String) {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('$key', '1', 1000)")
+    }
+  }
+
+  private suspend fun insertDiagnosticEvent() {
+    db.useWriterConnection { w ->
+      w.execSQL(
+        "INSERT INTO diagnostic_events (occurred_at_ms, elapsed_realtime_ms, event_name, properties_json) " +
+          "VALUES (1000, 1000, 'sync_finished', '{}')",
+      )
+    }
   }
 
   @Test

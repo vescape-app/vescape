@@ -84,6 +84,16 @@ enum SyncPass: Equatable {
   case paused(SyncPauseReason)
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncTransferTotals`
+struct SyncTransferTotals: Equatable {
+  var uploadedRows = 0
+  var downloadedRows = 0
+  var requests = 0
+  var failedRequests = 0
+
+  var movedData: Bool { uploadedRows > 0 || downloadedRows > 0 }
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncEngine`
 final class SyncEngine {
   private static let minByteTarget = 16 * 1024
@@ -100,6 +110,7 @@ final class SyncEngine {
   private var serverUnreachable = false
   private var byteTarget: Int = MAX_SYNC_BATCH_BYTES
   private var pullLimit: Int = MAX_SYNC_BATCH_ROWS
+  private var totals = SyncTransferTotals()
 
   init(
     source: SyncSource,
@@ -111,6 +122,11 @@ final class SyncEngine {
     self.transport = transport
     self.environment = environment
     self.clock = clock
+  }
+
+  func takeTotals() -> SyncTransferTotals {
+    defer { totals = SyncTransferTotals() }
+    return totals
   }
 
   func currentPause() -> SyncPauseReason? { pause }
@@ -176,6 +192,7 @@ final class SyncEngine {
       return backOff(backoffMs)
     }
     let fenceTicket = source.fenceTicket()
+    totals.requests += 1
     let response = await transport.pull(
       tier: tier,
       afterSeq: afterSeq,
@@ -202,6 +219,7 @@ final class SyncEngine {
       return backOff(backoffMs)
     }
     if !result.applied { return .idle }
+    totals.downloadedRows += result.appliedRows
     backoffMs = 0
     retryAtMs = 0
     serverUnreachable = false
@@ -263,6 +281,7 @@ final class SyncEngine {
     snapshot: SyncPendingSnapshot,
     replicaId: String?
   ) async -> SyncPass {
+    totals.requests += 1
     let response = await transport.send(body, replicaId: replicaId)
     if source.generation() != generation { return .idle }
 
@@ -335,6 +354,7 @@ final class SyncEngine {
       return backOff(backoffMs)
     }
     if !committed { return .idle }
+    totals.uploadedRows += rowCount - (counts[.diagnosticEvents] ?? 0)
 
     backoffMs = 0
     retryAtMs = 0
@@ -362,6 +382,7 @@ final class SyncEngine {
 
   private func backOff(_ delayMs: Int64, serverFailed: Bool = false) -> SyncPass {
     serverUnreachable = serverFailed
+    if serverFailed { totals.failedRequests += 1 }
     retryAtMs = clock() + delayMs
     return .waiting(atMs: retryAtMs)
   }

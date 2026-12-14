@@ -61,6 +61,18 @@ internal sealed interface SyncPass {
 }
 
 /**
+ * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncTransferTotals`
+ */
+internal data class SyncTransferTotals(
+  val uploadedRows: Int = 0,
+  val downloadedRows: Int = 0,
+  val requests: Int = 0,
+  val failedRequests: Int = 0,
+) {
+  val movedData: Boolean get() = uploadedRows > 0 || downloadedRows > 0
+}
+
+/**
  * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncEngine`
  */
 internal class SyncEngine(
@@ -75,6 +87,9 @@ internal class SyncEngine(
   private var serverUnreachable: Boolean = false
   private var byteTarget: Int = MAX_SYNC_BATCH_BYTES
   private var pullLimit: Int = MAX_SYNC_BATCH_ROWS
+  private var totals = SyncTransferTotals()
+
+  fun takeTotals(): SyncTransferTotals = totals.also { totals = SyncTransferTotals() }
 
   fun currentPause(): SyncPauseReason? = pause
 
@@ -139,6 +154,7 @@ internal class SyncEngine(
       return backOff(backoffMs)
     }
     val fenceTicket = source.fenceTicket()
+    totals = totals.copy(requests = totals.requests + 1)
     val response = transport.pull(tier, afterSeq, pullLimit, binding.replicaId.ifEmpty { null })
     if (source.generation() != generation) return SyncPass.Idle
     if (response !is SyncResponse.Accepted) {
@@ -160,6 +176,7 @@ internal class SyncEngine(
       return backOff(backoffMs)
     }
     if (!result.applied) return SyncPass.Idle
+    totals = totals.copy(downloadedRows = totals.downloadedRows + result.appliedRows)
     backoffMs = 0L
     retryAtMs = 0L
     serverUnreachable = false
@@ -205,6 +222,7 @@ internal class SyncEngine(
     snapshot: SyncPendingSnapshot,
     replicaId: String?,
   ): SyncPass {
+    totals = totals.copy(requests = totals.requests + 1)
     val response = transport.send(batch.body, replicaId)
     if (source.generation() != generation) return SyncPass.Idle
 
@@ -255,6 +273,8 @@ internal class SyncEngine(
       return backOff(backoffMs)
     }
     if (!committed) return SyncPass.Idle
+    val dataRows = batch.rowCount - (batch.counts[SyncTable.DIAGNOSTIC_EVENTS] ?: 0)
+    totals = totals.copy(uploadedRows = totals.uploadedRows + dataRows)
 
     backoffMs = 0L
     retryAtMs = 0L
@@ -281,6 +301,7 @@ internal class SyncEngine(
 
   private fun backOff(delayMs: Long, serverFailed: Boolean = false): SyncPass {
     serverUnreachable = serverFailed
+    if (serverFailed) totals = totals.copy(failedRequests = totals.failedRequests + 1)
     retryAtMs = clock() + delayMs
     return SyncPass.Waiting(retryAtMs)
   }

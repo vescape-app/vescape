@@ -13,17 +13,20 @@ import expo.modules.vescapecore.auth.DeviceCredentialStore
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.recording.RecordingStorageFailure
+import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
@@ -62,6 +65,37 @@ data class SyncStatusSnapshot(
 }
 
 /**
+ * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncDrainOutcome`
+ */
+internal enum class SyncDrainOutcome(val slug: String) {
+  COMPLETED("completed"),
+  OFFLINE("offline"),
+  SERVER_UNREACHABLE("serverUnreachable"),
+  PAUSED("paused"),
+  FAILED("failed"),
+  INTERRUPTED("interrupted"),
+}
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncDrainReport`
+ */
+internal data class SyncDrainReport(
+  val outcome: SyncDrainOutcome,
+  val totals: SyncTransferTotals,
+  val durationMs: Long,
+) {
+  fun properties(): Map<String, Any?> = mapOf(
+    "operation" to "sync",
+    "phase" to outcome.slug,
+    "uploaded_rows" to totals.uploadedRows,
+    "downloaded_rows" to totals.downloadedRows,
+    "requests" to totals.requests,
+    "failed_requests" to totals.failedRequests,
+    "duration_ms" to durationMs,
+  )
+}
+
+/**
  * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncCoordinator`
  */
 @AnyThread
@@ -74,6 +108,8 @@ internal class SyncCoordinator internal constructor(
   private val recordFailure: (SyncPauseReason, String) -> Unit = { _, _ -> },
   private val registerNetworkWatch: ((() -> Unit) -> () -> Unit)? = null,
   private val onPulled: suspend (SyncPullResult) -> Unit = {},
+  private val onDrainEnded: () -> Unit = {},
+  private val recordDrain: (SyncDrainReport) -> Unit = {},
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val passLock = Mutex()
@@ -90,6 +126,8 @@ internal class SyncCoordinator internal constructor(
   @Volatile private var loopJob: Job? = null
   @Volatile private var unwatchNetwork: (() -> Unit)? = null
   @Volatile private var nextPullAtMs: Long = 0L
+  @Volatile private var drainStartedAtMs: Long? = null
+  @Volatile private var drainFailureRecorded: Boolean = false
   private var lastSyncedAtMs: Long? = null
   private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason? = null
@@ -251,16 +289,46 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   suspend fun drainOnce(): SyncPass = drainStep(continuing = false)
 
-  private data class BurstOutcome(val wakeAtMs: Long, val continuing: Boolean = false)
+  private data class BurstOutcome(val wakeAtMs: Long, val continuing: Boolean = false, val interrupted: Boolean = false)
 
   @WorkerThread
   internal suspend fun drainBurst(): Long {
+    if (drainStartedAtMs == null) drainStartedAtMs = clock()
     val outcome = drainPushThenPull()
     if (!outcome.continuing) {
       synchronized(stateLock) { sessionDownloadedRows = 0 }
       endSyncing()
+      finishDrain(if (outcome.interrupted) SyncDrainOutcome.INTERRUPTED else drainOutcome())
     }
     return outcome.wakeAtMs
+  }
+
+  private fun drainOutcome(): SyncDrainOutcome = synchronized(stateLock) {
+    when {
+      !cachedEnv.credentialReady -> SyncDrainOutcome.INTERRUPTED
+      mirroredPause != null -> SyncDrainOutcome.PAUSED
+      mirroredServerUnreachable -> SyncDrainOutcome.SERVER_UNREACHABLE
+      mirroredRetryAtMs > clock() -> SyncDrainOutcome.FAILED
+      !cachedEnv.online || cachedEnv.onlineBlocked -> SyncDrainOutcome.OFFLINE
+      else -> SyncDrainOutcome.COMPLETED
+    }
+  }
+
+  private suspend fun finishDrain(outcome: SyncDrainOutcome) {
+    onDrainEnded()
+    val startedAtMs = drainStartedAtMs ?: return
+    drainStartedAtMs = null
+    val totals = passLock.withLock { engine.takeTotals() }
+    val failed = outcome == SyncDrainOutcome.SERVER_UNREACHABLE || outcome == SyncDrainOutcome.FAILED
+    val shouldRecord = when {
+      failed -> totals.movedData || !drainFailureRecorded
+      outcome == SyncDrainOutcome.COMPLETED ->
+        drainFailureRecorded || (totals.movedData && !cachedEnv.ridingSamples)
+      else -> totals.movedData
+    }
+    if (failed) drainFailureRecorded = true
+    if (outcome == SyncDrainOutcome.COMPLETED) drainFailureRecorded = false
+    if (shouldRecord) recordDrain(SyncDrainReport(outcome, totals, clock() - startedAtMs))
   }
 
   @WorkerThread
@@ -307,7 +375,7 @@ internal class SyncCoordinator internal constructor(
       pullFollows -> drainPull()
       else -> BurstOutcome(nextPullAtMs)
     }
-    return BurstOutcome(minOf(pushWakeAtMs, pullOutcome.wakeAtMs), continuing = pullOutcome.continuing)
+    return pullOutcome.copy(wakeAtMs = minOf(pushWakeAtMs, pullOutcome.wakeAtMs))
   }
 
   @WorkerThread
@@ -317,7 +385,7 @@ internal class SyncCoordinator internal constructor(
     val bound = try {
       store.readBinding() != null
     } catch (_: Exception) {
-      return BurstOutcome(clock() + SyncPolicy.BACKOFF_START_MS)
+      return BurstOutcome(clock() + SyncPolicy.BACKOFF_START_MS, interrupted = true)
     }
     if (!bound) {
       completePull(generation, targetSeq)
@@ -339,7 +407,7 @@ internal class SyncCoordinator internal constructor(
           is SyncPass.Paused -> return BurstOutcome(Long.MAX_VALUE)
           else -> {
             nextPullAtMs = clock() + SyncPolicy.IDLE_INTERVAL_MS
-            return BurstOutcome(nextPullAtMs)
+            return BurstOutcome(nextPullAtMs, interrupted = true)
           }
         }
       }
@@ -643,6 +711,7 @@ internal class SyncCoordinator internal constructor(
 
   private fun resetAccountState() {
     synchronized(recordedFailures) { recordedFailures.clear() }
+    drainFailureRecorded = false
     synchronized(stateLock) {
       lastSyncedAtMs = null
       lastSyncedLoaded = true
@@ -707,12 +776,14 @@ internal class SyncCoordinator internal constructor(
         } catch (_: Exception) {
           synchronized(stateLock) { sessionDownloadedRows = 0 }
           endSyncing()
+          finishDrain(SyncDrainOutcome.FAILED)
           clock() + SyncPolicy.BACKOFF_START_MS
         }
         awaitNextWake(nextWakeAtMs)
       }
     } finally {
       endSyncing()
+      withContext(NonCancellable) { finishDrain(SyncDrainOutcome.INTERRUPTED) }
     }
   }
 
@@ -843,6 +914,10 @@ internal class SyncCoordinator internal constructor(
           watchNetwork(appContext, onNewNetwork = onChange, onChange = onChange)
         },
         onPulled = { result -> SyncPullFanOut.apply(appContext, result) },
+        onDrainEnded = { MaintenanceRunner.onSyncDrained() },
+        recordDrain = { report ->
+          TelemetryRepository.get(appContext).recordDiagnosticEvent("sync_finished", report.properties())
+        },
       )
       return coordinator
     }

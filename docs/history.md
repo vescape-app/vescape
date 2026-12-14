@@ -143,6 +143,8 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   launch (10 s after startup), when the network comes back (network jobs only), 3 s after the last
   change to an input setting (a running pass is cancelled and restarted with the new values), when
   a skipped active ride closes, and after Restore or Clear all.
+  Ride summaries also stays `pending` from the first synced page with telemetry until that sync
+  stops, then runs once; the other jobs keep running.
 - **Restore and Clear all.** Every job write is a chunk under `DatabaseReplacementFence`. A fence
   waits for the in-flight chunk, and the next chunk of a run that started before it stops the run.
   The runner then checks again against the resulting database, also when the restore failed.
@@ -153,9 +155,12 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   next launch.
 - **State.** `getMaintenanceState()` and `onMaintenanceState` carry each job's status (`pending`,
   `running`, `done`, `waitingForNetwork`, `failed`), progress, last run, duration and last error,
-  plus a `historyRevision` bumped at most every 3 s after committed chunks. JS re-reads open history
+  plus a `historyRevision` bumped at most every 3 s after committed chunks and pulled history. JS re-reads open history
   pages and Favorites on a new revision. Failures are reported to Sentry; start, chunk, finish and
-  cancel leave breadcrumbs and log lines.
+  cancel leave breadcrumbs and log lines. Every run also writes a `maintenance_job` Diagnostic Event
+  when it stops: `phase` (`completed`, `deferred`, `cancelled`, `failed`), `job`, the `reason` it
+  started, `done`, `total`, `duration_ms` and any error.
+- **Upload.** Rows written by Telemetry storage and Ride summaries wake sync once, when the run stops.
 - **UI.** A running job takes over the Settings button (database icon and progress ring, below
   update and backup) and replaces the drawer Storage cell's size with its progress. A failed job
   puts a warning dot on the Storage cell; waiting for network does not. The Database screen lists

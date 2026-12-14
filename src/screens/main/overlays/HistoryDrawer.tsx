@@ -175,12 +175,12 @@ export function HistoryDrawer({
                 iconPosition="right"
                 size="sm"
                 variant="secondary"
-                disabled={!ridesLoaded || historyLoading || sessions.length === 0}
+                disabled={sessions.length === 0}
                 onPress={() => showList('rides')}
               />
             }
           />
-          {!ridesLoaded || historyLoading ? (
+          {sessions.length === 0 && (!ridesLoaded || historyLoading) ? (
             <RidePreviewStripSkeleton
               bleed={CARD_BLEED}
               accessibilityLabel="Loading recent rides"

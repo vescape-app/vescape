@@ -152,6 +152,35 @@ private struct SyncHttpTransport: SyncTransport {
   }
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncDrainOutcome`
+enum SyncDrainOutcome: String {
+  case completed
+  case offline
+  case serverUnreachable
+  case paused
+  case failed
+  case interrupted
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncDrainReport`
+struct SyncDrainReport: Equatable {
+  let outcome: SyncDrainOutcome
+  let totals: SyncTransferTotals
+  let durationMs: Int64
+
+  var properties: [String: Any?] {
+    [
+      "operation": "sync",
+      "phase": outcome.rawValue,
+      "uploaded_rows": totals.uploadedRows,
+      "downloaded_rows": totals.downloadedRows,
+      "requests": totals.requests,
+      "failed_requests": totals.failedRequests,
+      "duration_ms": durationMs,
+    ]
+  }
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncCoordinator`
 final class SyncCoordinator: @unchecked Sendable {
   static let syncPath = "/api/sync"
@@ -170,6 +199,8 @@ final class SyncCoordinator: @unchecked Sendable {
   private let recordFailure: (SyncPauseReason, String) -> Void
   private let networkState: SyncNetworkState?
   private let onPulled: (SyncPullResult) async -> Void
+  private let onDrainEnded: () -> Void
+  private let recordDrain: (SyncDrainReport) -> Void
 
   private let passLock = SyncPassLock()
   private let stateLock = NSLock()
@@ -183,6 +214,8 @@ final class SyncCoordinator: @unchecked Sendable {
   private var pullRequestSeq: Int64 = 0
   private var completedPullSeq: Int64 = 0
   private var nextPullAtMs: Int64 = 0
+  private var drainStartedAtMs: Int64?
+  private var drainFailureRecorded = false
   private var lastSyncedAtMs: Int64?
   private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason?
@@ -249,7 +282,9 @@ final class SyncCoordinator: @unchecked Sendable {
     storageFailed: @escaping () -> Bool = { RecordingStorageFailure.value() != nil },
     recordFailure: @escaping (SyncPauseReason, String) -> Void = { _, _ in },
     networkState: SyncNetworkState? = nil,
-    onPulled: @escaping (SyncPullResult) async -> Void = { _ in }
+    onPulled: @escaping (SyncPullResult) async -> Void = { _ in },
+    onDrainEnded: @escaping () -> Void = {},
+    recordDrain: @escaping (SyncDrainReport) -> Void = { _ in }
   ) {
     self.store = store
     self.transportProvider = transportProvider
@@ -259,6 +294,8 @@ final class SyncCoordinator: @unchecked Sendable {
     self.recordFailure = recordFailure
     self.networkState = networkState
     self.onPulled = onPulled
+    self.onDrainEnded = onDrainEnded
+    self.recordDrain = recordDrain
     self.engine = SyncEngine(
       source: SourceAdapter(self),
       transport: ForwardingSyncTransport { [weak self] in self?.transportProvider() },
@@ -404,21 +441,75 @@ final class SyncCoordinator: @unchecked Sendable {
   private struct BurstOutcome {
     let wakeAtMs: Int64
     let continuing: Bool
-    init(wakeAtMs: Int64, continuing: Bool = false) {
+    let interrupted: Bool
+    init(wakeAtMs: Int64, continuing: Bool = false, interrupted: Bool = false) {
       self.wakeAtMs = wakeAtMs
       self.continuing = continuing
+      self.interrupted = interrupted
     }
   }
 
   func drainBurst() async -> Int64 {
+    beginDrain()
     let outcome = await drainPushThenPull()
     if !outcome.continuing {
       stateLock.lock()
       sessionDownloadedRows = 0
       stateLock.unlock()
       endSyncing()
+      await finishDrain(outcome.interrupted || Task.isCancelled ? .interrupted : drainOutcome())
     }
     return outcome.wakeAtMs
+  }
+
+  private func beginDrain() {
+    stateLock.lock()
+    if drainStartedAtMs == nil { drainStartedAtMs = clock() }
+    stateLock.unlock()
+  }
+
+  private func drainOutcome() -> SyncDrainOutcome {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    if !cachedEnv.credentialReady { return .interrupted }
+    if mirroredPause != nil { return .paused }
+    if mirroredServerUnreachable { return .serverUnreachable }
+    if mirroredRetryAtMs > clock() { return .failed }
+    if !cachedEnv.online || cachedEnv.onlineBlocked { return .offline }
+    return .completed
+  }
+
+  private func takeDrainStart() -> Int64? {
+    stateLock.lock()
+    defer {
+      drainStartedAtMs = nil
+      stateLock.unlock()
+    }
+    return drainStartedAtMs
+  }
+
+  private func finishDrain(_ outcome: SyncDrainOutcome) async {
+    onDrainEnded()
+    guard let startedAtMs = takeDrainStart() else { return }
+    let totals = await passLock.withLock { engine.takeTotals() }
+    if shouldRecordDrain(outcome, totals: totals) {
+      recordDrain(SyncDrainReport(outcome: outcome, totals: totals, durationMs: clock() - startedAtMs))
+    }
+  }
+
+  private func shouldRecordDrain(_ outcome: SyncDrainOutcome, totals: SyncTransferTotals) -> Bool {
+    stateLock.lock()
+    defer { stateLock.unlock() }
+    switch outcome {
+    case .serverUnreachable, .failed:
+      defer { drainFailureRecorded = true }
+      return totals.movedData || !drainFailureRecorded
+    case .completed:
+      defer { drainFailureRecorded = false }
+      return drainFailureRecorded || (totals.movedData && !cachedEnv.ridingSamples)
+    case .offline, .paused, .interrupted:
+      return totals.movedData
+    }
   }
 
   private func drainPushThenPull() async -> BurstOutcome {
@@ -472,7 +563,11 @@ final class SyncCoordinator: @unchecked Sendable {
     } else {
       pullOutcome = BurstOutcome(wakeAtMs: scheduledPullAtMs())
     }
-    return BurstOutcome(wakeAtMs: min(pushWakeAtMs, pullOutcome.wakeAtMs), continuing: pullOutcome.continuing)
+    return BurstOutcome(
+      wakeAtMs: min(pushWakeAtMs, pullOutcome.wakeAtMs),
+      continuing: pullOutcome.continuing,
+      interrupted: pullOutcome.interrupted
+    )
   }
 
   private func drainPull() async -> BurstOutcome {
@@ -482,7 +577,7 @@ final class SyncCoordinator: @unchecked Sendable {
     do {
       bound = try store.readBinding() != nil
     } catch {
-      return BurstOutcome(wakeAtMs: clock() + SyncPolicy.backoffStartMs)
+      return BurstOutcome(wakeAtMs: clock() + SyncPolicy.backoffStartMs, interrupted: true)
     }
     if !bound {
       completePull(generation: generation, targetSeq: targetSeq)
@@ -505,7 +600,7 @@ final class SyncCoordinator: @unchecked Sendable {
         case .paused:
           return BurstOutcome(wakeAtMs: Int64.max)
         default:
-          return BurstOutcome(wakeAtMs: scheduleNextPull())
+          return BurstOutcome(wakeAtMs: scheduleNextPull(), interrupted: true)
         }
       }
     }
@@ -844,6 +939,7 @@ final class SyncCoordinator: @unchecked Sendable {
   private func resetAccountState() {
     stateLock.lock()
     recordedFailures.removeAll()
+    drainFailureRecorded = false
     lastSyncedAtMs = nil
     lastSyncedLoaded = true
     sessionUploadedRows = 0
@@ -893,12 +989,13 @@ final class SyncCoordinator: @unchecked Sendable {
   }
 
   private func runLoop() async {
-    defer { endSyncing() }
     while !Task.isCancelled {
       let nextWakeAtMs = await drainBurst()
       if Task.isCancelled { break }
       await awaitNextWake(wakeAtMs: nextWakeAtMs)
     }
+    endSyncing()
+    await finishDrain(.interrupted)
   }
 
   private func endSyncing() {
@@ -1095,7 +1192,11 @@ final class SyncCoordinator: @unchecked Sendable {
         )
       },
       networkState: net,
-      onPulled: { result in await SyncPullFanOut.apply(result) }
+      onPulled: { result in await SyncPullFanOut.apply(result) },
+      onDrainEnded: { MaintenanceRunner.shared.onSyncDrained() },
+      recordDrain: { report in
+        TelemetryRepository.shared.recordDiagnosticEvent(eventName: "sync_finished", properties: report.properties)
+      }
     )
     box.value = coordinator
     return coordinator

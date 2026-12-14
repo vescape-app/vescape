@@ -75,6 +75,8 @@ final class SyncCoordinatorTests: XCTestCase {
   private var storageFailed = false
   private var pulled: [SyncPullResult] = []
   private var recordedFailures: [(SyncPauseReason, String)] = []
+  private var drains: [SyncDrainReport] = []
+  private var drainsEnded = 0
 
   override func setUpWithError() throws {
     queue = try DatabaseQueue()
@@ -86,6 +88,8 @@ final class SyncCoordinatorTests: XCTestCase {
     storageFailed = false
     pulled = []
     recordedFailures = []
+    drains = []
+    drainsEnded = 0
     env = SyncEnvironment(
       ridingSamples: false,
       online: true,
@@ -122,7 +126,9 @@ final class SyncCoordinatorTests: XCTestCase {
       clock: { [unowned self] in self.nowMs },
       storageFailed: { [unowned self] in self.storageFailed },
       recordFailure: { [unowned self] reason, detail in self.recordedFailures.append((reason, detail)) },
-      onPulled: { [unowned self] result in self.pulled.append(result) }
+      onPulled: { [unowned self] result in self.pulled.append(result) },
+      onDrainEnded: { [unowned self] in self.drainsEnded += 1 },
+      recordDrain: { [unowned self] report in self.drains.append(report) }
     )
   }
 
@@ -1006,6 +1012,65 @@ final class SyncCoordinatorTests: XCTestCase {
     server.handler = nil
     _ = await coord.drainBurst()
     XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
+  }
+
+  func testDrainThatMovesDataIsReportedOnceAndItsOwnDiagnosticUploadIsNot() async throws {
+    let (coord, _) = try boundCoordinator()
+    try enableRidesSync()
+    try await insertAppSetting("units")
+    server.queuePull(.core, pullPage(.core, nextSeq: 10, hasMore: false, settings: [("theme", "\"dark\"")]))
+
+    coord.requestPull()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(drains.count, 1)
+    XCTAssertEqual(drains.first?.outcome, .completed)
+    XCTAssertEqual(drains.first?.totals.uploadedRows, 1)
+    XCTAssertEqual(drains.first?.totals.downloadedRows, 1)
+    XCTAssertEqual(drainsEnded, 1)
+
+    try await queue.write { db in
+      try db.execute(
+        sql: "INSERT INTO diagnostic_events (occurred_at_ms, elapsed_realtime_ms, event_name, properties_json) VALUES (1000, 1000, 'sync_finished', '{}')"
+      )
+    }
+    server.receivedBatches = []
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.receivedBatches.count, 1)
+    XCTAssertEqual((server.receivedBatches.first?["diagnosticEvents"] as? [Any])?.count, 1)
+    XCTAssertEqual(drains.count, 1)
+    XCTAssertEqual(drainsEnded, 2)
+  }
+
+  func testOutageIsReportedOnceFollowedByItsRecovery() async throws {
+    let (coord, _) = try boundCoordinator()
+    try await insertAppSetting("units")
+    server.handler = { _ in .transient("http 503") }
+
+    _ = await coord.drainBurst()
+    nowMs += SyncPolicy.backoffStartMs
+    _ = await coord.drainBurst()
+    XCTAssertEqual(drains.map(\.outcome), [.serverUnreachable])
+
+    server.handler = nil
+    nowMs += SyncPolicy.backoffMaxMs
+    _ = await coord.drainBurst()
+    XCTAssertEqual(drains.map(\.outcome), [.serverUnreachable, .completed])
+  }
+
+  func testRoutineUploadsWhileRidingAreNotReported() async throws {
+    let (coord, _) = try boundCoordinator()
+    coord.setRidingSamples(true)
+    try await insertAppSetting("units")
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.receivedBatches.count, 1)
+    XCTAssertTrue(drains.isEmpty)
+    XCTAssertEqual(drainsEnded, 1)
+  }
+
+  private func insertAppSetting(_ key: String) async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, '1', 1000)", arguments: [key])
+    }
   }
 
   func testLocalDatabaseFailureBacksOffWithoutBlamingTheServer() async throws {

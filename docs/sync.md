@@ -100,7 +100,7 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
   [ADR-0045](adr/0045-telemetry-chunks-replace-sealed-frames.md), recording never seals chunks;
   `MaintenanceRunner` (`telemetryStorage`) seals closed minutes into `telemetry_chunks` after the
-  ride closes and notifies `SyncCoordinator` to upload them automatically. When idle,
+  ride closes and notifies `SyncCoordinator` once, when the run stops. When idle,
   `SyncCoordinator` wakes on `IDLE_INTERVAL_MS` (5 min) or immediately on local writes.
 - **Pulled Ride summaries**: Because chunks arrive after a ride's live buckets, a phone can hold
   another phone's `telemetry_minute_buckets` without the telemetry behind them. Ride summaries
@@ -132,13 +132,21 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
     `MaintenanceRunner.onSettingChanged` for each pulled key.
   - Boards, Board settings and alerts reload alert rules and the active Board's data.
   - `privacy_zones` reloads the recorder's Privacy Zones.
-  - `telemetry_chunks` calls `MaintenanceRunner.invalidateRideSummaries`.
+  - `telemetry_chunks` calls `MaintenanceRunner.invalidateRideSummaries`, which clears the job's
+    done state right away but holds the rebuild until the drain ends (`onSyncDrained`), so a long
+    pull rebuilds once.
   - History tables (chunks, track points, minute buckets, markers, Favorites) call
     `notifyHistoryChanged`.
   - Each touched scope emits `AppDataChanged` (`settings`, `boards`, `alerts`, `tuneProfiles`,
     `privacyZones`, `accessories`, `boardWarnings`, `vescFaults`, `boardConfigRevisions`), which
     `src/bootstrap/appDataSync.ts` maps to store reloads. Native accessory managers keep their
     in-memory state; only the JS list reloads.
+- **Diagnostics**: a drain that moved data writes one `sync_finished` Diagnostic Event with its
+  outcome as `phase` (`completed`, `offline`, `serverUnreachable`, `paused`, `failed`,
+  `interrupted`), `uploaded_rows`, `downloaded_rows`, `requests`, `failed_requests` and
+  `duration_ms`. An outage is written once, and so is the recovery from it. Uploaded Diagnostic
+  Events do not count as moved data, otherwise each event would cause the next one. Completed
+  drains are not written while riding, where sync runs every 30 s.
 
 ## Pull Applier
 

@@ -61,6 +61,10 @@ final class MaintenanceRunner {
   private var historyRevision = 0
   private var lastRevisionAt = Date.distantPast
   private var revisionPending = false
+  private var revisionFlush: DispatchWorkItem?
+  private var uploadPending = false
+  private var pullHeld = false
+  private var triggerReason = "launch"
   private var lastProgressEmitAt = Date.distantPast
   private var invalidated = Set<String>()
 
@@ -131,21 +135,31 @@ final class MaintenanceRunner {
     }
     queue.async {
       self.invalidated.insert(id)
-      if self.runningId == id { self.runGeneration += 1 }
-      self.triggerLocked("invalidate:\(id)")
+      self.pullHeld = true
+      if self.runningId == id {
+        self.runGeneration += 1
+        self.triggerLocked("sync_pull")
+      }
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceRunner.kt `onSyncDrained`
+  func onSyncDrained() {
+    queue.async {
+      guard self.pullHeld else { return }
+      self.pullHeld = false
+      self.triggerLocked("sync_drained")
     }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceRunner.kt `notifyHistoryChanged`
   func notifyHistoryChanged() {
-    queue.async {
-      self.bumpHistoryRevisionLocked()
-      self.publishLocked()
-    }
+    queue.async { self.queueHistoryRevisionLocked() }
   }
 
   private func triggerLocked(_ reason: String) {
     guard started else { return }
+    triggerReason = reason
     if running { rerun = true; return }
     running = true
     breadcrumb("pass", ["reason": reason])
@@ -175,7 +189,12 @@ final class MaintenanceRunner {
   }
 
   private func runIfStale(_ job: MaintenanceJob, settings: [String: Any?], generation: Int) {
+    if job.id == RideSummariesJob.jobId && onQueue({ pullHeld }) {
+      update(job.id) { $0.status = .pending }
+      return
+    }
     let fingerprint = maintenanceFingerprint(job, settings: settings)
+    let reason = onQueue { triggerReason }
     let fence = DatabaseReplacementFence.process
     let ticket = fence.ticket()
     let scope = MaintenanceJobScope(
@@ -202,7 +221,7 @@ final class MaintenanceRunner {
     } catch is MaintenanceRunCancelled {
       return
     } catch {
-      fail(job, fingerprint: fingerprint, error: error, startedAt: Date())
+      fail(job, fingerprint: fingerprint, error: error, reason: reason, startedAt: Date())
       return
     }
     if !stale {
@@ -221,6 +240,7 @@ final class MaintenanceRunner {
     }
     breadcrumb("start", ["job": job.id, "fingerprint": fingerprint])
     var status: MaintenanceJobStatus
+    let phase: String
     do {
       try job.begin(scope, settings: settings)
       switch try job.run(scope, settings: settings) {
@@ -228,26 +248,30 @@ final class MaintenanceRunner {
         try job.complete(scope, settings: settings)
         breadcrumb("finish", ["job": job.id])
         status = .done
+        phase = "completed"
       case .deferred(let retryAtMs):
         breadcrumb("deferred", ["job": job.id, "retryAtMs": retryAtMs])
         scheduleClosureCheck(retryAtMs)
         status = job.requiresNetwork && !onQueue({ online }) ? .waitingForNetwork : .pending
+        phase = "deferred"
       }
     } catch is MaintenanceRunFenced {
       breadcrumb("cancel", ["job": job.id, "reason": "database_replaced"])
       onQueue { rerun = true }
       status = .pending
+      phase = "cancelled"
     } catch is MaintenanceRunCancelled {
       breadcrumb("cancel", ["job": job.id, "reason": "restart"])
       status = .pending
+      phase = "cancelled"
     } catch {
-      fail(job, fingerprint: fingerprint, error: error, startedAt: startedAt)
+      fail(job, fingerprint: fingerprint, error: error, reason: reason, startedAt: startedAt)
       return
     }
-    finishRun(job.id, startedAt: startedAt) { $0.status = status }
+    finishRun(job.id, phase: phase, reason: reason, startedAt: startedAt) { $0.status = status }
   }
 
-  private func fail(_ job: MaintenanceJob, fingerprint: String, error: Error, startedAt: Date) {
+  private func fail(_ job: MaintenanceJob, fingerprint: String, error: Error, reason: String, startedAt: Date) {
     Self.log.error("Maintenance Job \(job.id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)")
 #if canImport(Sentry)
     let event = Event(error: error)
@@ -255,14 +279,20 @@ final class MaintenanceRunner {
     event.extra = ["maintenance.fingerprint": fingerprint]
     SentrySDK.capture(event: event)
 #endif
-    finishRun(job.id, startedAt: startedAt) {
+    finishRun(job.id, phase: "failed", reason: reason, startedAt: startedAt) {
       $0.status = .failed
       $0.lastError = error.localizedDescription
     }
   }
 
-  private func finishRun(_ id: String, startedAt: Date, _ change: (inout MaintenanceJobState) -> Void) {
-    onQueue {
+  private func finishRun(
+    _ id: String,
+    phase: String,
+    reason: String,
+    startedAt: Date,
+    _ change: (inout MaintenanceJobState) -> Void
+  ) {
+    let upload: Bool = onQueue {
       runningId = nil
       if var state = states[id] {
         change(&state)
@@ -271,7 +301,25 @@ final class MaintenanceRunner {
       }
       if revisionPending { bumpHistoryRevisionLocked() }
       publishLocked()
+      if let state = states[id] { recordRun(state, phase: phase, reason: reason) }
+      defer { uploadPending = false }
+      return uploadPending
     }
+    if upload { SyncCoordinator.shared.notifyDataChanged() }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceRunner.kt `recordRun`
+  private func recordRun(_ state: MaintenanceJobState, phase: String, reason: String) {
+    TelemetryRepository.shared.recordDiagnosticEvent(eventName: "maintenance_job", properties: [
+      "operation": "maintenance",
+      "phase": phase,
+      "job": state.id,
+      "reason": reason,
+      "done": state.done,
+      "total": state.total,
+      "duration_ms": state.lastDurationMs,
+      "message": state.lastError,
+    ])
   }
 
   private func scheduleClosureCheck(_ retryAtMs: Int64) {
@@ -303,16 +351,29 @@ final class MaintenanceRunner {
   }
 
   private func chunkCommitted(_ jobId: String) {
-    if jobId == "telemetryStorage" || jobId == "rideSummaries" {
-      SyncCoordinator.shared.notifyDataChanged()
-    }
     onQueue {
-      revisionPending = true
-      if Date().timeIntervalSince(lastRevisionAt) >= maintenanceHistoryRevisionInterval {
-        bumpHistoryRevisionLocked()
-        publishLocked()
-      }
+      if jobId == "telemetryStorage" || jobId == "rideSummaries" { uploadPending = true }
+      queueHistoryRevisionLocked()
     }
+  }
+
+  private func queueHistoryRevisionLocked() {
+    revisionPending = true
+    if revisionFlush != nil { return }
+    let wait = maintenanceHistoryRevisionInterval - Date().timeIntervalSince(lastRevisionAt)
+    if wait <= 0 {
+      bumpHistoryRevisionLocked()
+      publishLocked()
+      return
+    }
+    let item = DispatchWorkItem {
+      self.revisionFlush = nil
+      guard self.revisionPending else { return }
+      self.bumpHistoryRevisionLocked()
+      self.publishLocked()
+    }
+    revisionFlush = item
+    queue.asyncAfter(deadline: .now() + wait, execute: item)
   }
 
   private func bumpHistoryRevisionLocked() {
