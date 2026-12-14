@@ -22,6 +22,7 @@ enum class SyncActivity(val slug: String) {
   SYNCING("syncing"),
   WAITING_FOR_WIFI("waitingForWifi"),
   OFFLINE("offline"),
+  SERVER_UNREACHABLE("serverUnreachable"),
   PAUSED("paused"),
 }
 
@@ -62,6 +63,7 @@ data class SyncState(
   val syncing: Boolean = false,
   val pullBehind: Boolean = false,
   val ridesPullDeferredForWifi: Boolean = false,
+  val serverUnreachable: Boolean = false,
 )
 
 /**
@@ -100,6 +102,7 @@ object SyncPolicy {
     }
     if (!state.online || state.onlineBlocked) return SyncActivity.OFFLINE
     if (state.pendingRows <= 0 && !state.pullBehind) return SyncActivity.WAITING_FOR_WIFI
+    if (state.serverUnreachable) return SyncActivity.SERVER_UNREACHABLE
     return SyncActivity.SYNCING
   }
 

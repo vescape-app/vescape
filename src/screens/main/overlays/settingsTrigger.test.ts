@@ -85,10 +85,11 @@ describe('settingsTriggerState', () => {
     expect(withBackup.takeover).toBe('backup')
   })
 
-  test('does not take over when backup is waiting for Wi-Fi, offline, or paused', () => {
+  test('does not take over when backup is waiting for Wi-Fi, offline, cut off from the server, or paused', () => {
     for (const backup of [
       { kind: 'waitingForWifi', pendingRows: 5, pendingBytes: 1024 } as const,
       { kind: 'offline', pendingRows: 3, pendingBytes: 512 } as const,
+      { kind: 'serverUnreachable', pendingRows: 2 } as const,
       { kind: 'paused', pauseReason: 'protocol', pendingRows: 2 } as const,
     ]) {
       const state = settingsTriggerState({

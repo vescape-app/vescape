@@ -208,7 +208,12 @@ Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModul
   pull alike, across its intermediate batches, pages and shrink retries, and turns `false` only
   when the drain stops (all synced, waiting, paused, failed, or stopped).
 
-`SyncActivity` values: `signedOut`, `upToDate`, `syncing`, `waitingForWifi`, `offline`, `paused`.
+`SyncActivity` values: `signedOut`, `upToDate`, `syncing`, `waitingForWifi`, `offline`,
+`serverUnreachable`, `paused`.
 `upToDate` and `waitingForWifi` require both the push drained and no requested pull outstanding;
 until then activity stays `syncing`.
+`serverUnreachable` means the phone is online but the last request got no answer or a retryable
+error (network failure, 5xx, 409, 429), and work is still outstanding. The loop retries by itself;
+activity is `syncing` during each attempt and the status clears on success or `triggerSync()`. A
+local database failure also backs off but never reports `serverUnreachable`.
 `SyncPauseReason` values: `authentication`, `protocol`, `rowTooLarge`.

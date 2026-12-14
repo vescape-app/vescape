@@ -9,6 +9,7 @@ export type BackupSlot =
   | { kind: 'syncing'; current: number; total: number; downloaded: number }
   | { kind: 'waitingForWifi'; pendingRows: number; pendingBytes: number }
   | { kind: 'offline'; pendingRows: number; pendingBytes: number }
+  | { kind: 'serverUnreachable'; pendingRows: number }
   | { kind: 'paused'; pauseReason: SyncPauseReason | null; pendingRows: number }
 
 export function backupSlotFromSyncStatus(
@@ -43,6 +44,8 @@ export function backupSlotFromSyncStatus(
         pendingRows: status.pendingRows,
         pendingBytes: status.pendingBytes,
       }
+    case 'serverUnreachable':
+      return { kind: 'serverUnreachable', pendingRows: status.pendingRows }
     case 'paused':
       return {
         kind: 'paused',
@@ -82,15 +85,20 @@ export function syncStatusTitle(signedIn: boolean, status: SyncStatusSnapshot | 
       return 'Waiting for Wi-Fi'
     case 'offline':
       return 'Offline'
+    case 'serverUnreachable':
+      return "Can't reach server"
     case 'paused':
       return 'Sync paused'
   }
 }
 
+function pendingItemsLabel(pendingRows: number): string {
+  return pendingRows === 1 ? '1 item' : `${fmtCompactCount(pendingRows)} items`
+}
+
 export function syncPendingSummaryText(pendingRows: number, pendingBytes: number): string {
   if (pendingRows <= 0) return 'Nothing pending'
-  const itemLabel = pendingRows === 1 ? '1 item' : `${fmtCompactCount(pendingRows)} items`
-  return `${itemLabel} · ${formatBytes(pendingBytes)}`
+  return `${pendingItemsLabel(pendingRows)} · ${formatBytes(pendingBytes)}`
 }
 
 export function syncStatusDetail(signedIn: boolean, status: SyncStatusSnapshot | null): string {
@@ -118,6 +126,10 @@ export function syncStatusDetail(signedIn: boolean, status: SyncStatusSnapshot |
         : 'Rides will sync on Wi-Fi.'
     case 'offline':
       return `${syncPendingSummaryText(status.pendingRows, status.pendingBytes)} waiting for a connection.`
+    case 'serverUnreachable':
+      return status.pendingRows > 0
+        ? `${pendingItemsLabel(status.pendingRows)} waiting. We'll try again automatically.`
+        : "We'll try again automatically."
     case 'paused':
       return syncPauseReasonLabel(status.pauseReason)
   }

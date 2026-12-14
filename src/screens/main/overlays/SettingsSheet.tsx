@@ -269,6 +269,25 @@ function BackupCell({
     )
   }
 
+  if (backup.kind === 'serverUnreachable') {
+    return (
+      <StripCell
+        icon={ArrowsClockwiseIcon}
+        accent={theme.status.warning.color}
+        value="No server"
+        label={
+          backup.pendingRows > 0 ? `${fmtCompactCount(backup.pendingRows)} pending` : 'Will retry'
+        }
+        onPress={onOpenSync}
+        accessibilityLabel={
+          backup.pendingRows > 0
+            ? `Can't reach server, ${backup.pendingRows} items pending`
+            : "Can't reach server"
+        }
+      />
+    )
+  }
+
   if (backup.kind === 'paused') {
     return (
       <StripCell

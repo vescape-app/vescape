@@ -9,6 +9,7 @@ import {
   ClockCounterClockwiseIcon,
   CloudArrowUpIcon,
   CloudSlashIcon,
+  CloudWarningIcon,
   PathIcon,
   WarningCircleIcon,
   WifiHighIcon,
@@ -62,6 +63,8 @@ function statusVisual(
       return { icon: WifiHighIcon, color: theme.palette.sky.color }
     case 'offline':
       return { icon: CloudSlashIcon, color: theme.neutral.textMuted }
+    case 'serverUnreachable':
+      return { icon: CloudWarningIcon, color: theme.status.warning.color }
     case 'paused':
       return { icon: WarningCircleIcon, color: theme.status.warning.color }
   }

@@ -962,6 +962,48 @@ class SyncCoordinatorTest {
     }
   }
 
+  @Test
+  fun `failed uploads report serverUnreachable until the server answers`() = runBlocking {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    val (coord, _) = boundCoordinator()
+    coord.requestPull()
+    for (failure in listOf(SyncResponse.Transient("network"), SyncResponse.RateLimited(45_000L))) {
+      server.handler = { failure }
+      coord.drainOnce()
+      assertEquals(SyncActivity.SERVER_UNREACHABLE, coord.statusSnapshot().activity)
+      assertEquals(1, coord.statusSnapshot().pendingRows)
+      assertFalse(coord.statusSnapshot().syncing)
+      nowMs += 45_000L
+      assertEquals(SyncActivity.SERVER_UNREACHABLE, coord.refreshStatus().activity)
+    }
+
+    env = env.copy(online = false)
+    assertEquals(SyncActivity.OFFLINE, coord.refreshStatus().activity)
+    env = env.copy(online = true)
+
+    coord.triggerManualSync()
+    assertEquals(SyncActivity.SYNCING, coord.refreshStatus().activity)
+
+    server.handler = null
+    coord.drainBurst()
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+  }
+
+  @Test
+  fun `a local database failure backs off without blaming the server`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    db.useWriterConnection { w ->
+      w.execSQL("CREATE TRIGGER reject_settings BEFORE INSERT ON app_settings BEGIN SELECT RAISE(ABORT, 'full'); END")
+    }
+    server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 5, hasMore = false, "units" to "\"imperial\""))
+    coord.requestPull()
+    assertEquals(nowMs + SyncPolicy.BACKOFF_START_MS, coord.drainBurst())
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+    assertEquals(SyncActivity.SYNCING, coord.statusSnapshot().activity)
+  }
+
   private suspend fun assertBinding(accountId: String): String {
     val binding = requireNotNull(store.readBinding())
     assertEquals(SyncBinding(accountId, "https://api.vescape.app", nowMs, binding.replicaId), binding)
@@ -1115,7 +1157,7 @@ class SyncCoordinatorTest {
     coord.requestPull()
     assertEquals(nowMs + SyncPolicy.BACKOFF_START_MS, coord.drainBurst())
     assertEquals(0L, store.readPullCursor(SyncTier.CORE))
-    assertEquals(SyncActivity.SYNCING, coord.statusSnapshot().activity)
+    assertEquals(SyncActivity.SERVER_UNREACHABLE, coord.statusSnapshot().activity)
 
     nowMs += SyncPolicy.BACKOFF_START_MS
     server.queuePull(SyncTier.CORE, page(SyncTier.CORE, nextSeq = 4, hasMore = true))

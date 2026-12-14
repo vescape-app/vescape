@@ -187,6 +187,7 @@ final class SyncCoordinator: @unchecked Sendable {
   private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason?
   private var mirroredRetryAtMs: Int64 = 0
+  private var mirroredServerUnreachable = false
   private var activeSyncing = false
   private var sessionUploadedRows = 0
   private var sessionTotalRows = 0
@@ -683,6 +684,7 @@ final class SyncCoordinator: @unchecked Sendable {
       stateLock.lock()
       mirroredPause = engine.currentPause()
       mirroredRetryAtMs = engine.currentRetryAtMs()
+      mirroredServerUnreachable = engine.isServerUnreachable()
       switch pass {
       case .sent(let rowCount, let morePending):
         sessionUploadedRows += rowCount
@@ -739,6 +741,7 @@ final class SyncCoordinator: @unchecked Sendable {
       stateLock.lock()
       mirroredPause = engine.currentPause()
       mirroredRetryAtMs = engine.currentRetryAtMs()
+      mirroredServerUnreachable = engine.isServerUnreachable()
       activeSyncing = false
       sessionUploadedRows = 0
       sessionTotalRows = 0
@@ -767,6 +770,7 @@ final class SyncCoordinator: @unchecked Sendable {
       stateLock.lock()
       mirroredPause = engine.currentPause()
       mirroredRetryAtMs = engine.currentRetryAtMs()
+      mirroredServerUnreachable = engine.isServerUnreachable()
       activeSyncing = false
       stateLock.unlock()
     }
@@ -781,6 +785,7 @@ final class SyncCoordinator: @unchecked Sendable {
       stateLock.lock()
       mirroredPause = engine.currentPause()
       mirroredRetryAtMs = engine.currentRetryAtMs()
+      mirroredServerUnreachable = engine.isServerUnreachable()
       activeSyncing = false
       stateLock.unlock()
       let env = await resolveEnvironment()
@@ -873,6 +878,7 @@ final class SyncCoordinator: @unchecked Sendable {
     stateLock.lock()
     mirroredPause = engine.currentPause()
     mirroredRetryAtMs = engine.currentRetryAtMs()
+    mirroredServerUnreachable = engine.isServerUnreachable()
     stateLock.unlock()
   }
 
@@ -1004,7 +1010,8 @@ final class SyncCoordinator: @unchecked Sendable {
       wifiDeferredRows: counted.pendingRows - uploadable.pendingRows,
       syncing: activeSyncing,
       pullBehind: pullRequestSeq > completedPullSeq,
-      ridesPullDeferredForWifi: SyncPolicy.ridesPullDeferredForWifi(env)
+      ridesPullDeferredForWifi: SyncPolicy.ridesPullDeferredForWifi(env),
+      serverUnreachable: mirroredServerUnreachable
     )
     let activity = SyncPolicy.describe(state)
     let snapshot = SyncStatusSnapshot(

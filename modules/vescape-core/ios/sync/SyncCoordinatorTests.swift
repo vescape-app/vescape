@@ -151,12 +151,12 @@ final class SyncCoordinatorTests: XCTestCase {
     }
   }
 
-  private func setOnWifi(_ onWifi: Bool) {
+  private func setNetwork(online: Bool? = nil, onWifi: Bool? = nil) {
     env = SyncEnvironment(
       ridingSamples: env.ridingSamples,
-      online: env.online,
+      online: online ?? env.online,
       wifiOnly: env.wifiOnly,
-      onWifi: onWifi,
+      onWifi: onWifi ?? env.onWifi,
       credentialReady: env.credentialReady,
       onlineBlocked: env.onlineBlocked,
       accountId: env.accountId,
@@ -326,7 +326,7 @@ final class SyncCoordinatorTests: XCTestCase {
     try await insertRideRows(boardId: boardId)
     try enableRidesSync()
     try store.writeSyncWifiOnly(true, nowMs: 1000)
-    setOnWifi(false)
+    setNetwork(onWifi: false)
 
     let coord = coordinator()
     let corePass = await coord.drainOnce()
@@ -342,7 +342,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(waiting.pendingRows, 4)
     XCTAssertEqual(waiting.pendingBytes, try store.pendingSummary([.rides]).pendingBytes)
 
-    setOnWifi(true)
+    setNetwork(onWifi: true)
     let ridesPass = await coord.drainOnce()
     XCTAssertEqual(ridesPass, .sent(rowCount: 4, morePending: false))
     XCTAssertEqual(batchKeys(server.receivedBatches.last), ["privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"])
@@ -353,7 +353,7 @@ final class SyncCoordinatorTests: XCTestCase {
   func testRidesSyncOffUploadsOnlyCoreTablesExcludesRidesFromPendingAndEnablingItUploadsRides() async throws {
     let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     try await insertRideRows(boardId: boardId)
-    setOnWifi(false)
+    setNetwork(onWifi: false)
 
     let coord = coordinator()
     let initial = await coord.refreshStatus()
@@ -751,7 +751,7 @@ final class SyncCoordinatorTests: XCTestCase {
         sql: "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 1, 511236615, 170112050, 200, 1000, 1000)"
       )
     }
-    setOnWifi(false)
+    setNetwork(onWifi: false)
 
     let coord = coordinator()
     var seen: [SyncStatusSnapshot] = []
@@ -977,6 +977,50 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(coord.statusSnapshot().activity, .paused)
   }
 
+  func testFailedUploadsReportServerUnreachableUntilTheServerAnswers() async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    let (coord, _) = try boundCoordinator()
+    coord.requestPull()
+    for failure in [SyncResponse.transient("network"), .rateLimited(retryAfterMs: 45_000)] {
+      server.handler = { _ in failure }
+      _ = await coord.drainOnce()
+      XCTAssertEqual(coord.statusSnapshot().activity, .serverUnreachable)
+      XCTAssertEqual(coord.statusSnapshot().pendingRows, 1)
+      XCTAssertFalse(coord.statusSnapshot().syncing)
+      nowMs += 45_000
+      let waiting = await coord.refreshStatus()
+      XCTAssertEqual(waiting.activity, .serverUnreachable)
+    }
+
+    setNetwork(online: false)
+    let offline = await coord.refreshStatus()
+    XCTAssertEqual(offline.activity, .offline)
+    setNetwork(online: true)
+
+    await coord.triggerManualSync()
+    let retrying = await coord.refreshStatus()
+    XCTAssertEqual(retrying.activity, .syncing)
+
+    server.handler = nil
+    _ = await coord.drainBurst()
+    XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
+  }
+
+  func testLocalDatabaseFailureBacksOffWithoutBlamingTheServer() async throws {
+    let (coord, _) = try boundCoordinator()
+    try await queue.write { db in
+      try db.execute(sql: "CREATE TRIGGER reject_settings BEFORE INSERT ON app_settings BEGIN SELECT RAISE(ABORT, 'full'); END")
+    }
+    server.queuePull(.core, pullPage(.core, nextSeq: 5, hasMore: false, settings: [("units", "\"imperial\"")]))
+    coord.requestPull()
+    let wakeAtMs = await coord.drainBurst()
+    XCTAssertEqual(wakeAtMs, nowMs + SyncPolicy.backoffStartMs)
+    XCTAssertEqual(try store.readPullCursor(.core), 0)
+    XCTAssertEqual(coord.statusSnapshot().activity, .syncing)
+  }
+
   func testBurstPushesFirstThenDrainsMultipageCorePullWithReplicaHeaderAndStampsLastSyncedAt() async throws {
     try await queue.write { db in
       try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
@@ -1105,13 +1149,13 @@ final class SyncCoordinatorTests: XCTestCase {
   func testRidesPullIsSkippedWhileRidingAndGatedByWifiOnlyWhileCoreStillPullsOnCellular() async throws {
     try enableRidesSync()
     try store.writeSyncWifiOnly(true, nowMs: 1_000)
-    setOnWifi(false)
+    setNetwork(onWifi: false)
     let (coord, _) = try boundCoordinator()
     coord.requestPull()
     _ = await coord.drainBurst()
     XCTAssertEqual(server.calls, ["pull:core"])
 
-    setOnWifi(true)
+    setNetwork(onWifi: true)
     coord.requestPull()
     _ = await coord.drainBurst()
     XCTAssertEqual(server.calls, ["pull:core", "pull:core", "pull:rides"])
@@ -1129,7 +1173,7 @@ final class SyncCoordinatorTests: XCTestCase {
     let backoffWake = await coord.drainBurst()
     XCTAssertEqual(backoffWake, nowMs + SyncPolicy.backoffStartMs)
     XCTAssertEqual(try store.readPullCursor(.core), 0)
-    XCTAssertEqual(coord.statusSnapshot().activity, .syncing)
+    XCTAssertEqual(coord.statusSnapshot().activity, .serverUnreachable)
 
     nowMs += SyncPolicy.backoffStartMs
     server.queuePull(.core, pullPage(.core, nextSeq: 4, hasMore: true), pullPage(.core, nextSeq: 4, hasMore: true))

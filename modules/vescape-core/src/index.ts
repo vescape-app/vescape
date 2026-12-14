@@ -2397,7 +2397,13 @@ export interface DeviceCredentialStatus {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncActivity`
  */
 export type SyncActivity =
-  'signedOut' | 'upToDate' | 'syncing' | 'waitingForWifi' | 'offline' | 'paused'
+  | 'signedOut'
+  | 'upToDate'
+  | 'syncing'
+  | 'waitingForWifi'
+  | 'offline'
+  | 'serverUnreachable'
+  | 'paused'
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncPauseReason`

@@ -97,6 +97,7 @@ final class SyncEngine {
   private var pause: SyncPauseReason?
   private var retryAtMs: Int64 = 0
   private var backoffMs: Int64 = 0
+  private var serverUnreachable = false
   private var byteTarget: Int = MAX_SYNC_BATCH_BYTES
   private var pullLimit: Int = MAX_SYNC_BATCH_ROWS
 
@@ -116,9 +117,12 @@ final class SyncEngine {
 
   func currentRetryAtMs() -> Int64 { retryAtMs }
 
+  func isServerUnreachable() -> Bool { serverUnreachable }
+
   func resume() {
     pause = nil
     retryAtMs = 0
+    serverUnreachable = false
     backoffMs = 0
     byteTarget = MAX_SYNC_BATCH_BYTES
     pullLimit = MAX_SYNC_BATCH_ROWS
@@ -126,6 +130,7 @@ final class SyncEngine {
 
   func clearBackoff() {
     retryAtMs = 0
+    serverUnreachable = false
     backoffMs = 0
   }
 
@@ -199,6 +204,7 @@ final class SyncEngine {
     if !result.applied { return .idle }
     backoffMs = 0
     retryAtMs = 0
+    serverUnreachable = false
     pullLimit = MAX_SYNC_BATCH_ROWS
     return .pulled(result, hasMore: page.hasMore)
   }
@@ -290,10 +296,10 @@ final class SyncEngine {
     case .invalid(let status, let error):
       return await pauseWith(.protocol, detail: "\(detailPrefix)\(status):\(error)")
     case .rateLimited(let retryAfterMs):
-      return backOff(max(retryAfterMs, 0))
+      return backOff(max(retryAfterMs, 0), serverFailed: true)
     case .transient:
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
-      return backOff(backoffMs)
+      return backOff(backoffMs, serverFailed: true)
     case .tooLarge:
       return await pauseWith(.protocol, detail: "\(detailPrefix)413")
     case .accepted:
@@ -332,6 +338,7 @@ final class SyncEngine {
 
     backoffMs = 0
     retryAtMs = 0
+    serverUnreachable = false
     byteTarget = MAX_SYNC_BATCH_BYTES
     // intentional-suppression: post-commit pending count check is advisory and next loop pass recounts
     let remaining = (try? await source.pendingCount(tiers: snapshot.tiers)) ?? 0
@@ -353,7 +360,8 @@ final class SyncEngine {
     return .retry
   }
 
-  private func backOff(_ delayMs: Int64) -> SyncPass {
+  private func backOff(_ delayMs: Int64, serverFailed: Bool = false) -> SyncPass {
+    serverUnreachable = serverFailed
     retryAtMs = clock() + delayMs
     return .waiting(atMs: retryAtMs)
   }

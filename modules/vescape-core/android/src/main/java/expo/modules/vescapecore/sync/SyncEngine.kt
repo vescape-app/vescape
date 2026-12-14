@@ -72,6 +72,7 @@ internal class SyncEngine(
   private var pause: SyncPauseReason? = null
   private var retryAtMs: Long = 0L
   private var backoffMs: Long = 0L
+  private var serverUnreachable: Boolean = false
   private var byteTarget: Int = MAX_SYNC_BATCH_BYTES
   private var pullLimit: Int = MAX_SYNC_BATCH_ROWS
 
@@ -79,9 +80,12 @@ internal class SyncEngine(
 
   fun currentRetryAtMs(): Long = retryAtMs
 
+  fun isServerUnreachable(): Boolean = serverUnreachable
+
   fun resume() {
     pause = null
     retryAtMs = 0L
+    serverUnreachable = false
     backoffMs = 0L
     byteTarget = MAX_SYNC_BATCH_BYTES
     pullLimit = MAX_SYNC_BATCH_ROWS
@@ -89,6 +93,7 @@ internal class SyncEngine(
 
   fun clearBackoff() {
     retryAtMs = 0L
+    serverUnreachable = false
     backoffMs = 0L
   }
 
@@ -157,6 +162,7 @@ internal class SyncEngine(
     if (!result.applied) return SyncPass.Idle
     backoffMs = 0L
     retryAtMs = 0L
+    serverUnreachable = false
     pullLimit = MAX_SYNC_BATCH_ROWS
     return SyncPass.Pulled(result, page.hasMore)
   }
@@ -222,8 +228,9 @@ internal class SyncEngine(
       SyncPass.Paused(SyncPauseReason.AUTHENTICATION)
     }
     is SyncResponse.Invalid -> pauseWith(SyncPauseReason.PROTOCOL, "$detailPrefix${response.status}:${response.error}")
-    is SyncResponse.RateLimited -> backOff(maxOf(response.retryAfterMs, 0L))
-    is SyncResponse.Transient -> backOff(SyncPolicy.nextBackoffMs(backoffMs).also { backoffMs = it })
+    is SyncResponse.RateLimited -> backOff(maxOf(response.retryAfterMs, 0L), serverFailed = true)
+    is SyncResponse.Transient ->
+      backOff(SyncPolicy.nextBackoffMs(backoffMs).also { backoffMs = it }, serverFailed = true)
     SyncResponse.TooLarge -> pauseWith(SyncPauseReason.PROTOCOL, "${detailPrefix}413")
     is SyncResponse.Accepted -> pauseWith(SyncPauseReason.PROTOCOL, "${detailPrefix}unexpectedAccepted")
   }
@@ -251,6 +258,7 @@ internal class SyncEngine(
 
     backoffMs = 0L
     retryAtMs = 0L
+    serverUnreachable = false
     byteTarget = MAX_SYNC_BATCH_BYTES
     val remaining = try {
       source.pendingCount(snapshot.tiers)
@@ -271,7 +279,8 @@ internal class SyncEngine(
     return SyncPass.Retry
   }
 
-  private fun backOff(delayMs: Long): SyncPass {
+  private fun backOff(delayMs: Long, serverFailed: Boolean = false): SyncPass {
+    serverUnreachable = serverFailed
     retryAtMs = clock() + delayMs
     return SyncPass.Waiting(retryAtMs)
   }

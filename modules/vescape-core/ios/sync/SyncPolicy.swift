@@ -16,6 +16,7 @@ enum SyncActivity: String, Equatable, Sendable {
   case syncing
   case waitingForWifi
   case offline
+  case serverUnreachable
   case paused
 }
 
@@ -50,6 +51,7 @@ struct SyncState: Equatable {
   let syncing: Bool
   let pullBehind: Bool
   let ridesPullDeferredForWifi: Bool
+  let serverUnreachable: Bool
 
   init(
     nowMs: Int64,
@@ -63,7 +65,8 @@ struct SyncState: Equatable {
     wifiDeferredRows: Int = 0,
     syncing: Bool = false,
     pullBehind: Bool = false,
-    ridesPullDeferredForWifi: Bool = false
+    ridesPullDeferredForWifi: Bool = false,
+    serverUnreachable: Bool = false
   ) {
     self.nowMs = nowMs
     self.pendingRows = pendingRows
@@ -77,6 +80,7 @@ struct SyncState: Equatable {
     self.syncing = syncing
     self.pullBehind = pullBehind
     self.ridesPullDeferredForWifi = ridesPullDeferredForWifi
+    self.serverUnreachable = serverUnreachable
   }
 }
 
@@ -116,6 +120,7 @@ enum SyncPolicy {
     }
     if !state.online || state.onlineBlocked { return .offline }
     if state.pendingRows <= 0 && !state.pullBehind { return .waitingForWifi }
+    if state.serverUnreachable { return .serverUnreachable }
     return .syncing
   }
 

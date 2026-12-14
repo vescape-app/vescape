@@ -94,6 +94,7 @@ internal class SyncCoordinator internal constructor(
   private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason? = null
   private var mirroredRetryAtMs: Long = 0L
+  private var mirroredServerUnreachable: Boolean = false
   @Volatile private var cachedEnv: SyncEnvironment = SyncEnvironment(
     ridingSamples = false,
     online = false,
@@ -548,6 +549,7 @@ internal class SyncCoordinator internal constructor(
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
+        mirroredServerUnreachable = engine.isServerUnreachable()
         activeSyncing = false
         sessionUploadedRows = 0
         sessionTotalRows = 0
@@ -575,6 +577,7 @@ internal class SyncCoordinator internal constructor(
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
+        mirroredServerUnreachable = engine.isServerUnreachable()
         activeSyncing = false
       }
     }
@@ -590,6 +593,7 @@ internal class SyncCoordinator internal constructor(
       synchronized(stateLock) {
         mirroredPause = engine.currentPause()
         mirroredRetryAtMs = engine.currentRetryAtMs()
+        mirroredServerUnreachable = engine.isServerUnreachable()
         activeSyncing = false
       }
       val env = currentEnvironment()
@@ -671,6 +675,7 @@ internal class SyncCoordinator internal constructor(
     synchronized(stateLock) {
       mirroredPause = engine.currentPause()
       mirroredRetryAtMs = engine.currentRetryAtMs()
+      mirroredServerUnreachable = engine.isServerUnreachable()
     }
   }
 
@@ -753,6 +758,7 @@ internal class SyncCoordinator internal constructor(
         syncing = activeSyncing,
         pullBehind = pullBehind(),
         ridesPullDeferredForWifi = SyncPolicy.ridesPullDeferredForWifi(env),
+        serverUnreachable = mirroredServerUnreachable,
       )
       val activity = SyncPolicy.describe(state)
       SyncStatusSnapshot(
