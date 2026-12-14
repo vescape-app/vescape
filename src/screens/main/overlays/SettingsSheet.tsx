@@ -235,6 +235,19 @@ function BackupCell({
     )
   }
 
+  if (backup.kind === 'pending') {
+    return (
+      <StripCell
+        icon={ArrowsClockwiseIcon}
+        accent={accent}
+        value="Waiting"
+        label={`${fmtCompactCount(backup.pendingRows)} pending`}
+        onPress={onOpenSync}
+        accessibilityLabel={`Waiting to sync, ${backup.pendingRows} items pending`}
+      />
+    )
+  }
+
   if (backup.kind === 'waitingForWifi') {
     return (
       <StripCell

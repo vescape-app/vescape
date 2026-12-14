@@ -426,19 +426,16 @@ class CoreForegroundService : Service() {
             if (!result.started) {
                 pendingGpsStart = false
                 result.logIfSkipped("GPS service start skipped")
-                return
             }
-            onMain { instance?.controller?.consumePendingGpsStart() }
         }
 
         fun stopGpsMonitoring(context: Context) {
             pendingGpsStart = false
-            val service = instance ?: return
+            if (instance == null) return
             val intent = Intent(context, CoreForegroundService::class.java).apply {
                 action = ACTION_STOP_GPS_MONITORING
             }
             context.startService(intent)
-            onMain { service.controller.stopGpsMonitoring() }
         }
 
         fun startGroupRideObserve(context: Context, url: String) {

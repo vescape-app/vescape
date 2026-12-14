@@ -575,7 +575,7 @@ final class SyncCoordinatorTests: XCTestCase {
     unsub()
 
     XCTAssertEqual(pass, .sent(rowCount: 7, morePending: false))
-    XCTAssertTrue(snapshots.contains { $0.syncing && $0.totalRows == 7 && $0.pendingBytes == beforeSummary.pendingBytes })
+    XCTAssertTrue(snapshots.contains { $0.syncing && $0.totalRows == 7 && $0.pendingRows == 6 && $0.pendingBytes > 0 && $0.pendingBytes < beforeSummary.pendingBytes })
 
     let batch = try XCTUnwrap(server.receivedBatches.first)
     let chunk = try XCTUnwrap((batch["telemetryChunks"] as? [[String: Any]])?.first)
@@ -1028,17 +1028,40 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(drains.first?.totals.downloadedRows, 1)
     XCTAssertEqual(drainsEnded, 1)
 
-    try await queue.write { db in
-      try db.execute(
-        sql: "INSERT INTO diagnostic_events (occurred_at_ms, elapsed_realtime_ms, event_name, properties_json) VALUES (1000, 1000, 'sync_finished', '{}')"
-      )
-    }
+    try await insertDiagnosticEvent()
     server.receivedBatches = []
     _ = await coord.drainBurst()
     XCTAssertEqual(server.receivedBatches.count, 1)
     XCTAssertEqual((server.receivedBatches.first?["diagnosticEvents"] as? [Any])?.count, 1)
     XCTAssertEqual(drains.count, 1)
     XCTAssertEqual(drainsEnded, 2)
+  }
+
+  func testWaitingDiagnosticEventsReadAsSyncedAndStillUploadWithTheNextDrain() async throws {
+    let (coord, _) = try boundCoordinator()
+    try enableRidesSync()
+    try await insertDiagnosticEvent()
+
+    let idle = await coord.refreshStatus()
+    XCTAssertEqual(idle.activity, .upToDate)
+    XCTAssertEqual(idle.pendingRows, 0)
+    XCTAssertEqual(idle.pendingBytes, 0)
+    XCTAssertEqual(try store.pendingCount(), 1)
+
+    _ = await coord.drainBurst()
+    XCTAssertEqual(server.receivedBatches.count, 1)
+    XCTAssertEqual((server.receivedBatches.first?["diagnosticEvents"] as? [Any])?.count, 1)
+    XCTAssertEqual(try store.pendingCount(), 0)
+  }
+
+  func testRowsWaitingForTheNextDrainArePendingNotSyncing() async throws {
+    let (coord, _) = try boundCoordinator()
+    try await insertAppSetting("units")
+    let waiting = await coord.refreshStatus()
+    XCTAssertEqual(waiting.activity, .pending)
+    XCTAssertEqual(waiting.pendingRows, 1)
+    _ = await coord.drainBurst()
+    XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
   }
 
   func testOutageIsReportedOnceFollowedByItsRecovery() async throws {
@@ -1070,6 +1093,14 @@ final class SyncCoordinatorTests: XCTestCase {
   private func insertAppSetting(_ key: String) async throws {
     try await queue.write { db in
       try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES (?, '1', 1000)", arguments: [key])
+    }
+  }
+
+  private func insertDiagnosticEvent() async throws {
+    try await queue.write { db in
+      try db.execute(
+        sql: "INSERT INTO diagnostic_events (occurred_at_ms, elapsed_realtime_ms, event_name, properties_json) VALUES (1000, 1000, 'sync_finished', '{}')"
+      )
     }
   }
 

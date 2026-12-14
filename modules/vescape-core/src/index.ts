@@ -2399,6 +2399,7 @@ export interface DeviceCredentialStatus {
 export type SyncActivity =
   | 'signedOut'
   | 'upToDate'
+  | 'pending'
   | 'syncing'
   | 'waitingForWifi'
   | 'offline'

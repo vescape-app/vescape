@@ -19,16 +19,26 @@ struct SyncPendingSummary: Equatable {
   static func + (lhs: SyncPendingSummary, rhs: SyncPendingSummary) -> SyncPendingSummary {
     SyncPendingSummary(pendingRows: lhs.pendingRows + rhs.pendingRows, pendingBytes: lhs.pendingBytes + rhs.pendingBytes)
   }
+
+  static func - (lhs: SyncPendingSummary, rhs: SyncPendingSummary) -> SyncPendingSummary {
+    SyncPendingSummary(pendingRows: lhs.pendingRows - rhs.pendingRows, pendingBytes: lhs.pendingBytes - rhs.pendingBytes)
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncStore.kt `SyncTierPending`
 struct SyncTierPending: Equatable {
   let byTier: [SyncTier: SyncPendingSummary]
+  let diagnosticEvents: SyncPendingSummary
 
-  static let empty = SyncTierPending(byTier: [:])
+  static let empty = SyncTierPending(byTier: [:], diagnosticEvents: .empty)
 
   func summary(_ tiers: Set<SyncTier>) -> SyncPendingSummary {
     tiers.reduce(SyncPendingSummary.empty) { total, tier in total + (byTier[tier] ?? .empty) }
+  }
+
+  func riderSummary(_ tiers: Set<SyncTier>) -> SyncPendingSummary {
+    let all = summary(tiers)
+    return tiers.contains(SyncTable.diagnosticEvents.tier) ? all - diagnosticEvents : all
   }
 }
 
@@ -191,6 +201,7 @@ final class SyncStore {
     try databaseProvider().read { db in
       let cursors = try readCursors(db)
       var byTier: [SyncTier: SyncPendingSummary] = [:]
+      var diagnosticEvents = SyncPendingSummary.empty
       for table in tables {
         if table == .deleteActions {
           for tier in SyncTier.allCases {
@@ -199,9 +210,10 @@ final class SyncStore {
         } else {
           let summary = try countPending(db, table: table, cursor: cursors[table.cursorName] ?? 0)
           byTier[table.tier] = (byTier[table.tier] ?? .empty) + summary
+          if table == .diagnosticEvents { diagnosticEvents = summary }
         }
       }
-      return SyncTierPending(byTier: byTier)
+      return SyncTierPending(byTier: byTier, diagnosticEvents: diagnosticEvents)
     }
   }
 

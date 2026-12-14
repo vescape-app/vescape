@@ -57,6 +57,7 @@ function statusVisual(
   switch (status.activity) {
     case 'upToDate':
       return { icon: CheckCircleIcon, color: theme.status.success.color }
+    case 'pending':
     case 'syncing':
       return { icon: ArrowsClockwiseIcon, color: theme.settingsIcon.sync }
     case 'waitingForWifi':

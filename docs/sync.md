@@ -34,6 +34,8 @@ Pending volume and activity follow the tiers:
 - Rides on, `syncWifiOnly` on, not on Wi-Fi: core still syncs; afterwards activity is
   `waitingForWifi` with the held rides rows and bytes as pending.
 - Rides on and allowed on this network: both tiers sync and count as pending.
+- Diagnostic Events never count towards `pendingRows`/`pendingBytes`, activity or
+  `lastSyncedAtMs`. They upload with the next drain, so waiting ones alone leave sync `upToDate`.
 
 Server storage and ingest rules live in
 [`vescape-server/docs/adr/0020-backup-stores-sealed-telemetry-chunks.md`](../../vescape-server/docs/adr/0020-backup-stores-sealed-telemetry-chunks.md).
@@ -216,10 +218,12 @@ Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModul
   pull alike, across its intermediate batches, pages and shrink retries, and turns `false` only
   when the drain stops (all synced, waiting, paused, failed, or stopped).
 
-`SyncActivity` values: `signedOut`, `upToDate`, `syncing`, `waitingForWifi`, `offline`,
+`SyncActivity` values: `signedOut`, `upToDate`, `pending`, `syncing`, `waitingForWifi`, `offline`,
 `serverUnreachable`, `paused`.
 `upToDate` and `waitingForWifi` require both the push drained and no requested pull outstanding;
-until then activity stays `syncing`.
+an outstanding requested pull reports `syncing`, because it is about to run.
+`syncing` otherwise means a drain is running. `pending` means rows wait for the next drain and
+nothing is running, for example between the 30 s drains of a ride.
 `serverUnreachable` means the phone is online but the last request got no answer or a retryable
 error (network failure, 5xx, 409, 429), and work is still outstanding. The loop retries by itself;
 activity is `syncing` during each attempt and the status clears on success or `triggerSync()`. A

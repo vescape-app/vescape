@@ -6,6 +6,7 @@ export type BackupSlot =
   | { kind: 'unavailable' }
   | { kind: 'signedOut' }
   | { kind: 'idle'; lastSyncedAtMs: number | null }
+  | { kind: 'pending'; pendingRows: number }
   | { kind: 'syncing'; current: number; total: number; downloaded: number }
   | { kind: 'waitingForWifi'; pendingRows: number; pendingBytes: number }
   | { kind: 'offline'; pendingRows: number; pendingBytes: number }
@@ -23,6 +24,8 @@ export function backupSlotFromSyncStatus(
       return { kind: 'signedOut' }
     case 'upToDate':
       return { kind: 'idle', lastSyncedAtMs: status.lastSyncedAtMs }
+    case 'pending':
+      return { kind: 'pending', pendingRows: status.pendingRows }
     case 'syncing': {
       const total = status.totalRows > 0 ? status.totalRows : status.pendingRows
       return {
@@ -79,6 +82,8 @@ export function syncStatusTitle(signedIn: boolean, status: SyncStatusSnapshot | 
   switch (status.activity) {
     case 'upToDate':
       return 'Synced'
+    case 'pending':
+      return 'Waiting to sync'
     case 'syncing':
       return 'Syncing'
     case 'waitingForWifi':
@@ -111,6 +116,8 @@ export function syncStatusDetail(signedIn: boolean, status: SyncStatusSnapshot |
       return status.ridesSyncEnabled
         ? 'Boards, settings, rides, and favorites are synced.'
         : 'Boards and settings are synced.'
+    case 'pending':
+      return `${pendingItemsLabel(status.pendingRows)} waiting. Sync starts automatically.`
     case 'syncing': {
       const total = status.totalRows > 0 ? status.totalRows : status.pendingRows
       if (total > 0) {

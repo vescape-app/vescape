@@ -480,7 +480,7 @@ internal class SyncCoordinator internal constructor(
     completePull(generation, targetSeq)
     val env = cachedEnv
     val pending = readPendingSafe(fallback = synchronized(stateLock) { latestPending })
-    if (pending.summary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env)) {
+    if (pending.riderSummary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env)) {
       try {
         store.writeLastSyncedAtMs(nowMs)
         synchronized(stateLock) { lastSyncedAtMs = nowMs }
@@ -809,8 +809,8 @@ internal class SyncCoordinator internal constructor(
     env: SyncEnvironment,
     syncing: Boolean?,
   ): SyncStatusSnapshot {
-    val counted = pending.summary(SyncPolicy.countedTiers(env))
-    val uploadable = pending.summary(SyncPolicy.uploadTiers(env))
+    val counted = pending.riderSummary(SyncPolicy.countedTiers(env))
+    val uploadable = pending.riderSummary(SyncPolicy.uploadTiers(env))
     val snapshot = synchronized(stateLock) {
       if (syncing != null) activeSyncing = syncing
       latestPending = pending

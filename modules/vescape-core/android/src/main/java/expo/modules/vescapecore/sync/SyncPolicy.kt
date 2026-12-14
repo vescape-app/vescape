@@ -19,6 +19,7 @@ enum class SyncPauseReason(val slug: String) {
 enum class SyncActivity(val slug: String) {
   SIGNED_OUT("signedOut"),
   UP_TO_DATE("upToDate"),
+  PENDING("pending"),
   SYNCING("syncing"),
   WAITING_FOR_WIFI("waitingForWifi"),
   OFFLINE("offline"),
@@ -103,7 +104,7 @@ object SyncPolicy {
     if (!state.online || state.onlineBlocked) return SyncActivity.OFFLINE
     if (state.pendingRows <= 0 && !state.pullBehind) return SyncActivity.WAITING_FOR_WIFI
     if (state.serverUnreachable) return SyncActivity.SERVER_UNREACHABLE
-    return SyncActivity.SYNCING
+    return if (state.pullBehind) SyncActivity.SYNCING else SyncActivity.PENDING
   }
 
   fun uploadTiers(env: SyncEnvironment): Set<SyncTier> =

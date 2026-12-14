@@ -552,7 +552,7 @@ class SyncCoordinatorTest {
     unsub()
 
     assertEquals(SyncPass.Sent(7, morePending = false), pass)
-    assertTrue(snapshots.any { it.syncing && it.totalRows == 7 && it.pendingBytes == beforeSummary.pendingBytes })
+    assertTrue(snapshots.any { it.syncing && it.totalRows == 7 && it.pendingRows == 6 && it.pendingBytes in 1L until beforeSummary.pendingBytes })
 
     val batch = server.receivedBatches.single()
     val chunk = batch.getJSONArray("telemetryChunks").getJSONObject(0)
@@ -1018,6 +1018,34 @@ class SyncCoordinatorTest {
     assertEquals(1, server.receivedBatches.single().getJSONArray("diagnosticEvents").length())
     assertEquals(1, drains.size)
     assertEquals(2, drainsEnded)
+  }
+
+  @Test
+  fun `waiting diagnostic events read as synced and still upload with the next drain`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    enableRidesSync()
+    insertDiagnosticEvent()
+
+    val idle = coord.refreshStatus()
+    assertEquals(SyncActivity.UP_TO_DATE, idle.activity)
+    assertEquals(0, idle.pendingRows)
+    assertEquals(0L, idle.pendingBytes)
+    assertEquals(1, store.pendingCount())
+
+    coord.drainBurst()
+    assertEquals(1, server.receivedBatches.single().getJSONArray("diagnosticEvents").length())
+    assertEquals(0, store.pendingCount())
+  }
+
+  @Test
+  fun `rows waiting for the next drain are pending, not syncing`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    insertAppSetting("units")
+    val waiting = coord.refreshStatus()
+    assertEquals(SyncActivity.PENDING, waiting.activity)
+    assertEquals(1, waiting.pendingRows)
+    coord.drainBurst()
+    assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
   }
 
   @Test

@@ -1003,8 +1003,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun consumePendingGpsStart() {
-        if (!CoreForegroundService.claimPendingGpsStart()) return
-        startGpsMonitoring()
+        promoteConnectedDeviceForeground()
+        if (CoreForegroundService.claimPendingGpsStart()) refreshGpsDemand()
+        reassertForeground()
     }
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startGroupRideObserve` */
@@ -1145,11 +1146,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 CompanionRestartGate.suppressFor(appCtx, settings.companionPresenceCooldownMinutes)
             }
         }
-    }
-
-    private fun startGpsMonitoring() {
-        isStoppingService = false
-        refreshGpsDemand()
     }
 
     /**

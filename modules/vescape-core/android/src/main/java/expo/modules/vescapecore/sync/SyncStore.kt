@@ -56,6 +56,9 @@ data class SyncPendingSummary(
   operator fun plus(other: SyncPendingSummary): SyncPendingSummary =
     SyncPendingSummary(pendingRows + other.pendingRows, pendingBytes + other.pendingBytes)
 
+  operator fun minus(other: SyncPendingSummary): SyncPendingSummary =
+    SyncPendingSummary(pendingRows - other.pendingRows, pendingBytes - other.pendingBytes)
+
   companion object {
     val EMPTY = SyncPendingSummary(0, 0L)
   }
@@ -66,12 +69,18 @@ data class SyncPendingSummary(
  */
 data class SyncTierPending(
   val byTier: Map<SyncTier, SyncPendingSummary>,
+  val diagnosticEvents: SyncPendingSummary,
 ) {
   fun summary(tiers: Set<SyncTier>): SyncPendingSummary =
     tiers.fold(SyncPendingSummary.EMPTY) { total, tier -> total + (byTier[tier] ?: SyncPendingSummary.EMPTY) }
 
+  fun riderSummary(tiers: Set<SyncTier>): SyncPendingSummary {
+    val all = summary(tiers)
+    return if (SyncTable.DIAGNOSTIC_EVENTS.tier in tiers) all - diagnosticEvents else all
+  }
+
   companion object {
-    val EMPTY = SyncTierPending(emptyMap())
+    val EMPTY = SyncTierPending(emptyMap(), SyncPendingSummary.EMPTY)
   }
 }
 
@@ -238,6 +247,7 @@ internal class SyncStore(
       reader.deferredTransaction {
         val cursors = readCursors(this)
         val byTier = HashMap<SyncTier, SyncPendingSummary>()
+        var diagnosticEvents = SyncPendingSummary.EMPTY
         fun add(tier: SyncTier, summary: SyncPendingSummary) {
           byTier[tier] = (byTier[tier] ?: SyncPendingSummary.EMPTY) + summary
         }
@@ -247,10 +257,12 @@ internal class SyncStore(
               add(tier, countPendingActions(this, cursors, setOf(tier)))
             }
           } else {
-            add(table.tier, countPending(this, table, cursors[table.cursorName] ?: 0L))
+            val summary = countPending(this, table, cursors[table.cursorName] ?: 0L)
+            add(table.tier, summary)
+            if (table == SyncTable.DIAGNOSTIC_EVENTS) diagnosticEvents = summary
           }
         }
-        SyncTierPending(byTier)
+        SyncTierPending(byTier, diagnosticEvents)
       }
     }
 

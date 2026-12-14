@@ -663,7 +663,7 @@ final class SyncCoordinator: @unchecked Sendable {
       let fallback = latestPending
       stateLock.unlock()
       let pending = readPendingSafe(fallback: fallback)
-      if pending.summary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env) {
+      if pending.riderSummary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env) {
         do {
           try store.writeLastSyncedAtMs(nowMs)
           stateLock.lock()
@@ -1088,8 +1088,8 @@ final class SyncCoordinator: @unchecked Sendable {
     env: SyncEnvironment,
     syncing: Bool?
   ) -> SyncStatusSnapshot {
-    let counted = pending.summary(SyncPolicy.countedTiers(env))
-    let uploadable = pending.summary(SyncPolicy.uploadTiers(env))
+    let counted = pending.riderSummary(SyncPolicy.countedTiers(env))
+    let uploadable = pending.riderSummary(SyncPolicy.uploadTiers(env))
     stateLock.lock()
     if let syncing { activeSyncing = syncing }
     latestPending = pending

@@ -66,7 +66,11 @@ describe('backupSlotFromSyncStatus', () => {
     ).toEqual({ kind: 'syncing', current: 0, total: 8, downloaded: 3 })
   })
 
-  test('maps waitingForWifi, offline, serverUnreachable, paused, and signedOut activities cleanly', () => {
+  test('maps pending, waitingForWifi, offline, serverUnreachable, paused, and signedOut activities cleanly', () => {
+    expect(
+      backupSlotFromSyncStatus(true, { ...BASE, activity: 'pending', pendingRows: 3 }),
+    ).toEqual({ kind: 'pending', pendingRows: 3 })
+
     expect(
       backupSlotFromSyncStatus(true, {
         ...BASE,
@@ -179,6 +183,12 @@ describe('sync status copy', () => {
         pauseReason: 'protocol',
       }),
     ).toBe('Update Vescape to resume sync.')
+  })
+
+  test('says waiting changes sync by themselves without claiming a sync is running', () => {
+    const status = { ...BASE, activity: 'pending', pendingRows: 3 } as const
+    expect(syncStatusTitle(true, status)).toBe('Waiting to sync')
+    expect(syncStatusDetail(true, status)).toBe('3 items waiting. Sync starts automatically.')
   })
 
   test('says the server is unreachable and that sync retries by itself', () => {

@@ -13,6 +13,7 @@ enum SyncPauseReason: String, Equatable, Sendable {
 enum SyncActivity: String, Equatable, Sendable {
   case signedOut
   case upToDate
+  case pending
   case syncing
   case waitingForWifi
   case offline
@@ -121,7 +122,7 @@ enum SyncPolicy {
     if !state.online || state.onlineBlocked { return .offline }
     if state.pendingRows <= 0 && !state.pullBehind { return .waitingForWifi }
     if state.serverUnreachable { return .serverUnreachable }
-    return .syncing
+    return state.pullBehind ? .syncing : .pending
   }
 
   static func uploadTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
