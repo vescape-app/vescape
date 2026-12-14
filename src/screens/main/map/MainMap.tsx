@@ -33,7 +33,7 @@ import type { MainViewState } from '@/screens/main/mainViewState'
 import { type HistoryPreviewTarget, useCameraControls } from '@/screens/main/map/useCameraControls'
 import type { PhoneHeadingStatus } from '@/modules/map/lib/phoneHeading'
 import type { OffscreenMapIndicatorState } from '@/screens/main/map/offscreenMapIndicators'
-import { MapLoadingPlaceholder, MapUnavailable } from '@/screens/main/map/MainMapOverlays'
+import { MapUnavailable } from '@/screens/main/map/MainMapOverlays'
 import { MainMapScene } from '@/screens/main/map/MainMapScene'
 import { useLiveMapModel } from '@/screens/main/map/useLiveMapModel'
 import { useMainScreenStore } from '@/screens/main/mainScreenStore'
@@ -168,7 +168,6 @@ export const MainMap = memo(
     const selectedMapPointId = mapPointProps.selectedId
     const hiddenMapPointCategories = mapPointProps.hiddenCategories
 
-    const [cameraReady, setCameraReady] = useState(false)
     const {
       selectedHistoryMarker,
       selectedLegalCountry,
@@ -231,7 +230,6 @@ export const MainMap = memo(
 
     const mapStyle = useResolvedMapStyle({ ...styleProps, mode })
 
-    const settingsLoaded = useSettingsStore((s) => s.loaded)
     const settingsLoadError = useSettingsStore((s) => s.loadError)
     const mapboxToken = useMapServicesStore((s) => s.mapboxToken)
     const lastGpsLatitude = useSettingsStore((s) => s.lastGpsLatitude)
@@ -381,12 +379,7 @@ export const MainMap = memo(
       onMapInteraction,
     })
 
-    const { mapOpacity, mapRevealed } = useMapRevealAnimation({
-      settingsLoaded,
-      cameraReady,
-      setCameraReady,
-      centerCoordinate: gpsCamera.centerCoordinate,
-    })
+    const { mapOpacity, mapRevealed, revealMap } = useMapRevealAnimation()
 
     useNavigationDiagnosticsSync({
       gpsFix,
@@ -427,14 +420,13 @@ export const MainMap = memo(
       scheduleOffscreenMapIndicatorRefresh,
       updateOffscreenMapIndicators,
       mapPose,
-      setCameraReady,
+      onCameraReady: revealMap,
       setCameraZoom,
     })
 
-    const mapUnavailable = !mapboxToken || (!settingsLoaded && settingsLoadError != null)
+    const mapUnavailable = !mapboxToken || settingsLoadError != null
     const mapLifecycle = useMainMapLifecycle({
       document: mapStyle,
-      settingsLoaded,
       mapUnavailable,
       mapRevealed,
       mode,
@@ -468,20 +460,13 @@ export const MainMap = memo(
       return <MapUnavailable message={settingsLoadError ?? undefined} />
     }
 
-    if (!settingsLoaded) {
-      if (mapLifecycle.initialMapWaitExpired) {
-        return <MapUnavailable message="Map settings are taking too long to load." />
-      }
-      return <MapLoadingPlaceholder />
-    }
-
     return (
       <>
         {captureMode && mapLifecycle.mapSettled && (
           <View testID="map-settled" collapsable={false} pointerEvents="none" />
         )}
         <MainMapScene
-          mapOpacity={mapLifecycle.forceMapVisible ? 1 : mapOpacity}
+          mapOpacity={mapOpacity}
           onLayout={handleMapLayout}
           onTouchStart={handleTouchStart}
           mapViewRef={mapViewRef}
@@ -492,7 +477,9 @@ export const MainMap = memo(
           rotationLocked={rotationLocked}
           onDidFinishLoadingStyle={mapLifecycle.handleStyleLoaded}
           onDidFinishLoadingMap={mapLifecycle.handleVisibleMapLoaded}
-          onMapLoadingError={mapLifecycle.handleStyleLoadError}
+          onMapLoadingError={mapLifecycle.handleMapLoadError}
+          onDidFinishRenderingFrame={mapLifecycle.onPartialFrame}
+          onDidFinishRenderingFrameFully={mapLifecycle.onFullFrame}
           mapLoading={mapLifecycle.mapLoading}
           mapLoadFailed={mapLifecycle.mapLoadFailed}
           onRetryStyleLoad={mapLifecycle.retryStyleLoad}

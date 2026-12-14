@@ -1,17 +1,14 @@
-import { useCallback, useEffect, useEffectEvent, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
-import { useSettleHomeLaunch } from '@/bootstrap/launchSplash'
+import { dismissLaunchSplash, useLaunchSplashStore } from '@/bootstrap/launchSplash'
 import { captureMode } from '@/config/env'
 import type { MapStyleDocument } from '@/screens/main/map/mapStyleLifecycle'
 import { useMapResumeLoading } from '@/screens/main/map/useMapResumeLoading'
 import { useMapSettledSignal } from '@/screens/main/map/useMapSettledSignal'
 import { useMapStyleLoadGuard } from '@/screens/main/map/useMapStyleLoadGuard'
 
-const INITIAL_MAP_WAIT_MS = 10_000
-
 export function useMainMapLifecycle({
   document,
-  settingsLoaded,
   mapUnavailable,
   mapRevealed,
   mode,
@@ -19,7 +16,6 @@ export function useMainMapLifecycle({
   onMapIdle,
 }: {
   document: MapStyleDocument
-  settingsLoaded: boolean
   mapUnavailable: boolean
   mapRevealed: boolean
   mode: string
@@ -27,36 +23,26 @@ export function useMainMapLifecycle({
   onMapIdle: () => void
 }) {
   const style = useMapStyleLoadGuard({ document, onStyleLoaded })
-  const { appliedStyle, handleStyleLoadError, mapLoadFailed, styleReady } = style
-  const settleHomeLaunch = useSettleHomeLaunch()
-  const [initialRenderedStyle, setInitialRenderedStyle] = useState<string | null>(null)
-  const [initialMapWaitExpired, setInitialMapWaitExpired] = useState(false)
-  const initialMapReady =
-    styleReady && mapRevealed && initialRenderedStyle === appliedStyle.styleSignature
-  const { loading: mapResuming, settle: settleMapResume } = useMapResumeLoading(
-    !settleHomeLaunch && settingsLoaded && !mapUnavailable && !mapLoadFailed,
-  )
+  const { handleStyleLoadError, mapLoadFailed, styleReady } = style
+  const splashDismissed = useLaunchSplashStore((state) => state.dismissed)
+  const [mapLoaded, setMapLoaded] = useState(false)
+  const resume = useMapResumeLoading(splashDismissed && !mapUnavailable && !mapLoadFailed)
+  const settleMapResume = resume.settle
 
   useEffect(() => {
-    if (mapUnavailable || mapLoadFailed || initialMapReady || initialMapWaitExpired) {
-      settleHomeLaunch?.()
+    if (mapUnavailable || mapLoadFailed || (styleReady && mapRevealed && mapLoaded)) {
+      dismissLaunchSplash()
     }
-  }, [initialMapReady, initialMapWaitExpired, mapLoadFailed, mapUnavailable, settleHomeLaunch])
-
-  const expireInitialMapWait = useEffectEvent(() => {
-    if (!styleReady) handleStyleLoadError()
-    setInitialMapWaitExpired(true)
-  })
-  useEffect(() => {
-    if (!settleHomeLaunch || mapUnavailable || mapLoadFailed || initialMapReady) return
-    const timeout = setTimeout(expireInitialMapWait, INITIAL_MAP_WAIT_MS)
-    return () => clearTimeout(timeout)
-  }, [initialMapReady, mapLoadFailed, mapUnavailable, settleHomeLaunch])
+  }, [mapLoadFailed, mapLoaded, mapRevealed, mapUnavailable, styleReady])
 
   const handleVisibleMapLoaded = useCallback(() => {
-    if (settleHomeLaunch) setInitialRenderedStyle(appliedStyle.styleSignature)
+    setMapLoaded(true)
     settleMapResume()
-  }, [appliedStyle.styleSignature, settleHomeLaunch, settleMapResume])
+  }, [settleMapResume])
+  const handleMapLoadError = useCallback(() => {
+    handleStyleLoadError()
+    settleMapResume()
+  }, [handleStyleLoadError, settleMapResume])
   const handleVisibleMapIdle = useCallback(() => {
     onMapIdle()
     settleMapResume()
@@ -69,11 +55,12 @@ export function useMainMapLifecycle({
 
   return {
     ...style,
-    initialMapWaitExpired,
-    forceMapVisible: mapLoadFailed || initialMapWaitExpired,
-    mapLoading: (style.mapStyleLoading || mapResuming) && !settleHomeLaunch,
+    mapLoading: (style.mapStyleLoading || resume.loading) && splashDismissed,
+    onPartialFrame: resume.onPartialFrame,
+    onFullFrame: resume.onFullFrame,
     mapSettled,
     handleIdle,
+    handleMapLoadError,
     handleVisibleMapLoaded,
   }
 }

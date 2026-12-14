@@ -89,10 +89,6 @@ export function MapUnavailable({
   )
 }
 
-export function MapLoadingPlaceholder() {
-  return <View style={styles.loading} />
-}
-
 const styles = StyleSheet.create({
   edgeGuardLeft: {
     position: 'absolute',
@@ -142,8 +138,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 19,
-  },
-  loading: {
-    ...StyleSheet.absoluteFill,
   },
 })

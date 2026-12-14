@@ -2,44 +2,44 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AppState } from 'react-native'
 
 const LONG_BACKGROUND_MS = 30_000
-const SPINNER_DELAY_MS = 350
-const RESUME_WAIT_MS = 5_000
+const OBSERVE_RESUME_MS = 5_000
 
 export function useMapResumeLoading(enabled: boolean) {
-  const [loading, setLoading] = useState(false)
-  const showTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [phase, setPhase] = useState<'idle' | 'observing' | 'loading'>('idle')
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const clearWait = useCallback(() => {
-    if (showTimer.current != null) clearTimeout(showTimer.current)
-    if (hideTimer.current != null) clearTimeout(hideTimer.current)
-    showTimer.current = null
-    hideTimer.current = null
+    if (timer.current != null) clearTimeout(timer.current)
+    timer.current = null
   }, [])
 
   const settle = useCallback(() => {
-    if (showTimer.current == null && hideTimer.current == null) return
+    if (timer.current == null) return
     clearWait()
-    setLoading(false)
+    setPhase('idle')
   }, [clearWait])
+
+  const markPartialFrame = useCallback(() => {
+    if (timer.current != null) setPhase('loading')
+  }, [])
 
   useEffect(() => {
     if (!enabled) {
-      setLoading(false)
+      setPhase('idle')
       return
     }
 
     let backgroundedAtMs: number | null = null
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
-        backgroundedAtMs = Date.now()
         settle()
+        backgroundedAtMs = Date.now()
       } else if (state === 'active' && backgroundedAtMs != null) {
         const backgroundDurationMs = Date.now() - backgroundedAtMs
         backgroundedAtMs = null
         if (backgroundDurationMs < LONG_BACKGROUND_MS) return
-        showTimer.current = setTimeout(() => setLoading(true), SPINNER_DELAY_MS)
-        hideTimer.current = setTimeout(settle, RESUME_WAIT_MS)
+        setPhase('observing')
+        timer.current = setTimeout(settle, OBSERVE_RESUME_MS)
       }
     })
     return () => {
@@ -48,5 +48,11 @@ export function useMapResumeLoading(enabled: boolean) {
     }
   }, [clearWait, enabled, settle])
 
-  return { loading: enabled && loading, settle }
+  const observing = enabled && phase !== 'idle'
+  return {
+    loading: observing && phase === 'loading',
+    onPartialFrame: observing ? markPartialFrame : undefined,
+    onFullFrame: observing ? settle : undefined,
+    settle,
+  }
 }

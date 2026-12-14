@@ -1,34 +1,36 @@
 import { usePathname, useRootNavigationState } from 'expo-router'
 import * as SplashScreen from 'expo-splash-screen'
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import type { PropsWithChildren } from 'react'
+import { useEffect, type PropsWithChildren } from 'react'
 import { hideLaunchSplash } from 'vescape-core'
+import { create } from 'zustand'
 
 import { routes } from '@/navigation/routes'
 
-const HomeLaunchContext = createContext<(() => void) | null>(null)
+const MAX_LAUNCH_SPLASH_MS = 5_000
+
+export const useLaunchSplashStore = create(() => ({ dismissed: false }))
+
+export function dismissLaunchSplash() {
+  if (useLaunchSplashStore.getState().dismissed) return
+  useLaunchSplashStore.setState({ dismissed: true })
+  void SplashScreen.hideAsync()
+  void hideLaunchSplash()
+}
 
 export function LaunchSplash({ children }: PropsWithChildren) {
   const pathname = usePathname()
   const navigationKey = useRootNavigationState()?.key
-  const [homeSettled, setHomeSettled] = useState(false)
-  const [dismissed, setDismissed] = useState(false)
-  const dismissalStarted = useRef(false)
-  const settleHome = useCallback(() => setHomeSettled(true), [])
+  const dismissed = useLaunchSplashStore((state) => state.dismissed)
 
   useEffect(() => {
-    if (!navigationKey || (pathname === routes.home && !homeSettled) || dismissalStarted.current) {
-      return
-    }
-    dismissalStarted.current = true
-    void SplashScreen.hideAsync()
-    void hideLaunchSplash()
-    setDismissed(true)
-  }, [homeSettled, navigationKey, pathname])
+    if (navigationKey && pathname !== routes.home) dismissLaunchSplash()
+  }, [navigationKey, pathname])
 
-  return <HomeLaunchContext value={dismissed ? null : settleHome}>{children}</HomeLaunchContext>
-}
+  useEffect(() => {
+    if (dismissed) return
+    const timeout = setTimeout(dismissLaunchSplash, MAX_LAUNCH_SPLASH_MS)
+    return () => clearTimeout(timeout)
+  }, [dismissed])
 
-export function useSettleHomeLaunch() {
-  return useContext(HomeLaunchContext)
+  return children
 }
