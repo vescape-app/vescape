@@ -64,7 +64,7 @@ Treat these as navigational hints, not a complete file list or ownership boundar
 
 ## App-area labels
 
-Use one or more app-area labels for filtering:
+Use one or more app-area labels for filtering. Pick by what the work touches, not by the closest-sounding description; if no label fits, add a new one (below) instead of stretching an existing one.
 
 | Area label          | Title prefix     | Use for                                                                                                                     |
 | ------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -72,7 +72,7 @@ Use one or more app-area labels for filtering:
 | `area:sanitizers`   | `[Sanitizers]`   | metric sanitizers and exclusions                                                                                            |
 | `area:map`          | `[Map]`          | maps, routes, GPS display                                                                                                   |
 | `area:weather`      | `[Weather]`      | weather data and UI                                                                                                         |
-| `area:core`         | `[Core]`         | app shell, storage, lifecycle, infra                                                                                        |
+| `area:core`         | `[Core]`         | the native core (`modules/vescape-core`): BLE transport, VESC protocol, board session, recording. Not a catch-all           |
 | `area:server`       | `[Server]`       | Vescape backend APIs, relay behavior, server policy, and deployment-facing contracts                                        |
 | `area:board`        | `[Board]`        | board profiles, board table/settings                                                                                        |
 | `area:accessories`  | `[Accessories]`  | accessory discovery, protocol, configuration, and Board bindings                                                            |
