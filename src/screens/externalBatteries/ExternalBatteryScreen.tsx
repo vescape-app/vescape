@@ -87,7 +87,6 @@ export function ExternalBatteryScreen({
           title={battery.name}
           description={[battery.typeLabel ?? battery.type, status.label].join(' · ')}
         />
-        {battery.reading && status.detail ? <Text style={styles.hint}>{status.detail}</Text> : null}
         <ExternalBatteryReadings
           connection={battery}
           empty={status.detail ?? 'Waiting for the first cell reading.'}
