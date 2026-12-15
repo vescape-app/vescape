@@ -1,37 +1,23 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Animated } from 'react-native'
 
-export function useMapRevealAnimation({
-  settingsLoaded,
-  cameraReady,
-  setCameraReady,
-  centerCoordinate,
-}: {
-  settingsLoaded: boolean
-  cameraReady: boolean
-  setCameraReady: Dispatch<SetStateAction<boolean>>
-  centerCoordinate: [number, number]
-}) {
-  const mapRevealedRef = useRef(false)
-
+export function useMapRevealAnimation() {
   const [mapOpacity] = useState(() => new Animated.Value(0))
+  const [mapRevealed, setMapRevealed] = useState(false)
+  const revealStarted = useRef(false)
 
-  useEffect(() => {
-    if (mapRevealedRef.current) return
-    mapOpacity.setValue(0)
-    setCameraReady(false)
-  }, [centerCoordinate, mapOpacity, setCameraReady])
-
-  useEffect(() => {
-    if (!settingsLoaded || !cameraReady) return
+  const revealMap = useCallback(() => {
+    if (revealStarted.current) return
+    revealStarted.current = true
     Animated.timing(mapOpacity, {
       toValue: 1,
       duration: 200,
       useNativeDriver: true,
-    }).start(() => {
-      mapRevealedRef.current = true
+    }).start(({ finished }) => {
+      if (finished) setMapRevealed(true)
+      else revealStarted.current = false
     })
-  }, [cameraReady, mapOpacity, settingsLoaded])
+  }, [mapOpacity])
 
-  return { mapOpacity }
+  return { mapOpacity, mapRevealed, revealMap }
 }

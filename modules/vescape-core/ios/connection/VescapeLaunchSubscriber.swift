@@ -9,6 +9,7 @@ public final class VescapeLaunchSubscriber: ExpoAppDelegateSubscriber {
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
     NSLog("[VescAutoConnect] didFinishLaunchingWithOptions")
+    LaunchSplash.install()
     Task { await RiderStatsSender.shared.foreground() }
     BoardSessionController.shared.prepareForLaunch()
     BoardSessionController.shared.autoConnectSelectedBoard()

@@ -58,7 +58,23 @@ beforeEach(async () => {
     boards: [],
     activeBoardId: null,
     hasLoaded: false,
+    loadError: null,
   })
+})
+
+test('a failed board read remains visible until a successful retry', async () => {
+  const { useBoardStore } = await import('@/modules/board/store/boardStore')
+  const error = new Error('board storage unavailable')
+  getBoards.mockRejectedValueOnce(error)
+
+  await expect(useBoardStore.getState().load()).rejects.toBe(error)
+  expect(useBoardStore.getState()).toMatchObject({
+    hasLoaded: false,
+    loadError: expect.stringContaining('Boards could not be read'),
+  })
+
+  await useBoardStore.getState().load()
+  expect(useBoardStore.getState()).toMatchObject({ hasLoaded: true, loadError: null })
 })
 
 test('new boards default to Molicel P50B 20S2P preset battery config', async () => {

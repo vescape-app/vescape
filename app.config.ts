@@ -2,6 +2,7 @@ import type { ExpoConfig } from 'expo/config'
 import pkg from './package.json' with { type: 'json' }
 import { applicationId, isDevelopmentApp } from './src/config/appVariant.ts'
 import { androidVersionCode } from './src/helpers/version.ts'
+import { SPLASH_SYGNET_WIDTH } from './src/config/splash.ts'
 
 const appleTeamId = process.env.APPLE_TEAM_ID
 if (!appleTeamId) {
@@ -89,9 +90,9 @@ const config: ExpoConfig = {
       'expo-splash-screen',
       {
         image: './assets/images/splashIcon.png',
-        imageWidth: 200,
+        imageWidth: SPLASH_SYGNET_WIDTH,
         resizeMode: 'contain',
-        backgroundColor: '#111827',
+        backgroundColor: '#ffffff',
         dark: {
           backgroundColor: '#111827',
         },

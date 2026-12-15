@@ -29,7 +29,10 @@ interface MainMapSceneProps {
   styleReady: boolean
   rotationLocked: boolean
   onDidFinishLoadingStyle: MapViewProps['onDidFinishLoadingStyle']
+  onDidFinishLoadingMap: MapViewProps['onDidFinishLoadingMap']
   onMapLoadingError: MapViewProps['onMapLoadingError']
+  onDidFinishRenderingFrame: MapViewProps['onDidFinishRenderingFrame']
+  onDidFinishRenderingFrameFully: MapViewProps['onDidFinishRenderingFrameFully']
   mapLoading: boolean
   mapLoadFailed: boolean
   onRetryStyleLoad: () => void
@@ -76,7 +79,10 @@ export function MainMapScene({
   styleReady,
   rotationLocked,
   onDidFinishLoadingStyle,
+  onDidFinishLoadingMap,
   onMapLoadingError,
+  onDidFinishRenderingFrame,
+  onDidFinishRenderingFrameFully,
   mapLoading,
   mapLoadFailed,
   onRetryStyleLoad,
@@ -112,97 +118,98 @@ export function MainMapScene({
   overlays,
 }: MainMapSceneProps) {
   return (
-    <Animated.View
-      style={[styles.container, { opacity: mapOpacity }]}
-      onLayout={onLayout}
-      onTouchStart={onTouchStart}
-    >
-      <Mapbox.MapView
-        key={styleRetryNonce}
-        ref={mapViewRef}
-        surfaceView={false}
-        style={styles.map}
-        styleURL={appliedStyle.styleURL}
-        styleJSON={appliedStyle.styleJSON}
-        pitchEnabled={false}
-        rotateEnabled={!rotationLocked}
-        compassEnabled={false}
-        scaleBarEnabled={false}
-        logoEnabled={mapStyle.mapDetailsVisible}
-        logoPosition={{ bottom: 8, left: 8 }}
-        attributionEnabled={mapStyle.mapDetailsVisible}
-        attributionPosition={{ bottom: 8, left: 92 }}
-        onDidFinishLoadingStyle={onDidFinishLoadingStyle}
-        onMapLoadingError={onMapLoadingError}
-        onPress={onPress}
-        onLongPress={onLongPress}
-        onMapIdle={onMapIdle}
-        onCameraChanged={onCameraChanged}
-      >
-        <Camera
-          ref={cameraRef}
-          defaultSettings={{ ...getLiveFollowCamera() }}
-          maxZoomLevel={MAP_DEFAULTS.maxZoom}
-          animationMode="easeTo"
-        />
-        {styleReady && (
-          <Fragment key={mapStyle.styleSignature}>
-            {mapStyle.isSatelliteOverlay && (
-              <SatelliteImageryLayer paint={mapStyle.satelliteImageryPaint} />
-            )}
-            <MapBaseStyleLayers
-              enabled={!mapStyle.isMapy}
-              existingLayerIds={mapStyle.existingLayerIds}
-              styleKey={mapStyle.styleKey}
-              isOneDark={mapStyle.isOneDark}
-              isSatellite={mapStyle.isSatellite}
-              isSatelliteOverlay={mapStyle.isSatelliteOverlay}
-              mapDetailsVisible={mapStyle.mapDetailsVisible}
-              satelliteRoadLineOpacity={mapStyle.satelliteRoadLineOpacity}
-            />
-            <InMapLayerHostContext value>
-              <MainMapLayers
-                historyActive={historyActive}
-                isMapy={mapStyle.isMapy}
+    <View style={styles.container} onLayout={onLayout} onTouchStart={onTouchStart}>
+      <Animated.View style={[styles.container, { opacity: mapOpacity }]}>
+        <Mapbox.MapView
+          key={styleRetryNonce}
+          ref={mapViewRef}
+          surfaceView={false}
+          style={styles.map}
+          styleURL={appliedStyle.styleURL}
+          styleJSON={appliedStyle.styleJSON}
+          pitchEnabled={false}
+          rotateEnabled={!rotationLocked}
+          compassEnabled={false}
+          scaleBarEnabled={false}
+          logoEnabled={mapStyle.mapDetailsVisible}
+          logoPosition={{ bottom: 8, left: 8 }}
+          attributionEnabled={mapStyle.mapDetailsVisible}
+          attributionPosition={{ bottom: 8, left: 92 }}
+          onDidFinishLoadingStyle={onDidFinishLoadingStyle}
+          onDidFinishLoadingMap={onDidFinishLoadingMap}
+          onMapLoadingError={onMapLoadingError}
+          onDidFinishRenderingFrame={onDidFinishRenderingFrame}
+          onDidFinishRenderingFrameFully={onDidFinishRenderingFrameFully}
+          onPress={onPress}
+          onLongPress={onLongPress}
+          onMapIdle={onMapIdle}
+          onCameraChanged={onCameraChanged}
+        >
+          <Camera
+            ref={cameraRef}
+            defaultSettings={{ ...getLiveFollowCamera() }}
+            maxZoomLevel={MAP_DEFAULTS.maxZoom}
+            animationMode="easeTo"
+          />
+          {styleReady && (
+            <Fragment key={mapStyle.styleSignature}>
+              {mapStyle.isSatelliteOverlay && (
+                <SatelliteImageryLayer paint={mapStyle.satelliteImageryPaint} />
+              )}
+              <MapBaseStyleLayers
+                enabled={!mapStyle.isMapy}
+                existingLayerIds={mapStyle.existingLayerIds}
+                styleKey={mapStyle.styleKey}
                 isOneDark={mapStyle.isOneDark}
-                isSatellite={mapStyle.isSatelliteOverlay}
-                showBuildings3d={mapStyle.showBuildings3d && !mapStyle.isMapy}
-                weatherActive={weatherActive}
-                legalLimitsActive={legalLimitsActive}
-                liveTrailShape={liveTrailShape}
-                rideRouteShape={rideRouteShape}
-                accuracyFix={accuracyFix}
-                accuracyShape={accuracyShape}
-                puckBearing={puckBearing}
-                mapPose={mapPose}
-                riders={riders}
-                rideRoute={rideRoute}
-                rideTelemetrySamples={history.telemetrySamples}
-                activeHistoryMapMetric={history.activeMapMetric}
-                rideMarkers={history.markers}
-                rideGpsSamples={history.gpsSamples}
-                mediaAssets={history.mediaAssets}
-                favoriteRanges={history.favoriteRanges}
-                mapZoom={cameraZoom}
-                historyMetricGradientsEnabled={historyMetricGradientsEnabled}
-                historyMetricHotRanges={historyMetricHotRanges}
-                directionPoint={directionPoint}
-                activeNavigationTarget={activeNavigationTarget}
-                selectedNavigationTarget={selectedNavigationTarget}
-                mapPoints={mapPointProps.points}
-                hiddenMapPointCategories={mapPointProps.hiddenCategories}
-                onToggleMapPointSelection={mapPointProps.onToggleSelection}
-                onSuppressNextMapPress={onSuppressNextMapPress}
-                onSelectMarker={onSelectMarker}
-                onOpenMedia={history.onOpenMedia}
-                onSelectLegalCountry={onSelectLegalCountry}
-                onFocusDirectionPoint={onFocusDirectionPoint}
+                isSatellite={mapStyle.isSatellite}
+                isSatelliteOverlay={mapStyle.isSatelliteOverlay}
+                mapDetailsVisible={mapStyle.mapDetailsVisible}
+                satelliteRoadLineOpacity={mapStyle.satelliteRoadLineOpacity}
               />
-            </InMapLayerHostContext>
-          </Fragment>
-        )}
-      </Mapbox.MapView>
-      <MainMapOverlays {...overlays} />
+              <InMapLayerHostContext value>
+                <MainMapLayers
+                  historyActive={historyActive}
+                  isMapy={mapStyle.isMapy}
+                  isOneDark={mapStyle.isOneDark}
+                  isSatellite={mapStyle.isSatelliteOverlay}
+                  showBuildings3d={mapStyle.showBuildings3d && !mapStyle.isMapy}
+                  weatherActive={weatherActive}
+                  legalLimitsActive={legalLimitsActive}
+                  liveTrailShape={liveTrailShape}
+                  rideRouteShape={rideRouteShape}
+                  accuracyFix={accuracyFix}
+                  accuracyShape={accuracyShape}
+                  puckBearing={puckBearing}
+                  mapPose={mapPose}
+                  riders={riders}
+                  rideRoute={rideRoute}
+                  rideTelemetrySamples={history.telemetrySamples}
+                  activeHistoryMapMetric={history.activeMapMetric}
+                  rideMarkers={history.markers}
+                  rideGpsSamples={history.gpsSamples}
+                  mediaAssets={history.mediaAssets}
+                  favoriteRanges={history.favoriteRanges}
+                  mapZoom={cameraZoom}
+                  historyMetricGradientsEnabled={historyMetricGradientsEnabled}
+                  historyMetricHotRanges={historyMetricHotRanges}
+                  directionPoint={directionPoint}
+                  activeNavigationTarget={activeNavigationTarget}
+                  selectedNavigationTarget={selectedNavigationTarget}
+                  mapPoints={mapPointProps.points}
+                  hiddenMapPointCategories={mapPointProps.hiddenCategories}
+                  onToggleMapPointSelection={mapPointProps.onToggleSelection}
+                  onSuppressNextMapPress={onSuppressNextMapPress}
+                  onSelectMarker={onSelectMarker}
+                  onOpenMedia={history.onOpenMedia}
+                  onSelectLegalCountry={onSelectLegalCountry}
+                  onFocusDirectionPoint={onFocusDirectionPoint}
+                />
+              </InMapLayerHostContext>
+            </Fragment>
+          )}
+        </Mapbox.MapView>
+        <MainMapOverlays {...overlays} />
+      </Animated.View>
       {mapLoading && !mapLoadFailed && (
         <View style={styles.styleLoading} pointerEvents="none">
           <ActivityIndicator size="small" color={theme.neutral.textMuted} />
@@ -226,7 +233,7 @@ export function MainMapScene({
           </Pressable>
         </View>
       )}
-    </Animated.View>
+    </View>
   )
 }
 

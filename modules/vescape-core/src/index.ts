@@ -2540,6 +2540,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   ): Promise<GroundClearanceSaveResult>
   clearGroundClearanceCalibration(accessoryId: string, capabilityId: string): Promise<boolean>
   exitApp(): void
+  hideLaunchSplash(): Promise<void>
   refreshLocationDemand(): void
   startGroupRideObserve(serverUrl: string): void
   stopGroupRideObserve(): void
@@ -3112,6 +3113,10 @@ export async function selectBoard(boardId: string): Promise<void> {
 
 export async function stopBoard(): Promise<void> {
   return native.stopBoard()
+}
+
+export function hideLaunchSplash(): Promise<void> {
+  return native.hideLaunchSplash()
 }
 
 export function exitApp(): void {

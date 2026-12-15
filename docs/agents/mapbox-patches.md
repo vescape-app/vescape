@@ -87,6 +87,12 @@ The layer sits on top of the style. A layer the app adds later without `aboveLay
 covers the puck or a marker. A positioned layer that still lands above is caught the next time the
 puck moves or a marker changes, when `RNMBXPuck` moves its layer back to the top.
 
+## Map render events on Android
+
+The patch forwards completed frames as either partial or full based on Mapbox's render mode, matching iOS.
+The home map observes these events briefly after returning from the background. A partial frame can show
+the loading spinner, while a full frame or map idle clears it. The splash timer never changes map state.
+
 ## Files changed inside `@rnmapbox/maps`
 
 The patch updates all layers required by the package:

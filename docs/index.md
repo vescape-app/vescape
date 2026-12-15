@@ -44,6 +44,7 @@ Working rules and tooling recipes. `AGENTS.md` holds the rules that always apply
 - [agents/react.md](./agents/react.md) — React Native UI conventions, adaptive colors, components, high-frequency live-stream rules
 - [agents/skia.md](./agents/skia.md) — Skia canvas: gesture frame cost, transform-only animation, worklet traps
 - [agents/mapbox-patches.md](./agents/mapbox-patches.md) — Mapbox dependency patches, direct camera/marker layers, background camera-loop traps
+- [agents/launch-splash.md](./agents/launch-splash.md) — launch animation HTML preview, timing, cold-start and map handoff debugging
 - [agents/native-sync.md](./agents/native-sync.md) — keeping generated `ios/`, `android/`, Pods, and SwiftPM in sync
 - [agents/watch-emulators.md](./agents/watch-emulators.md) — `android:up`: phone + Wear emulators paired and mirroring, failures and fixes
 - [agents/virtual-board.md](./agents/virtual-board.md) — `virtual`: Virtual Board server, web control page, gamepad, fault scenarios, app link; `virtual:cli`: drive it from a shell

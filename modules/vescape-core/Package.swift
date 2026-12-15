@@ -8,6 +8,7 @@ let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 let expoOwnedSources: Set<String> = [
   "VescapeCoreModule.swift",
   "connection/VescapeLaunchSubscriber.swift",
+  "splash/LaunchSplash.swift",
   "telemetry/TelemetryRangePayload.swift",
 ]
 

@@ -1,5 +1,6 @@
 package expo.modules.vescapecore
 
+import expo.modules.vescapecore.splash.LaunchSplash
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 import expo.modules.vescapecore.notices.RideNotice
 import expo.modules.vescapecore.notices.RideNoticeContent
@@ -582,6 +583,8 @@ class VescapeCoreModule : Module() {
       AccessorySessionManager.clearGroundClearance(accessoryId, capabilityId) { promise.resolve(it) }
     }
     Function("exitApp") { CoreForegroundService.exitApp(context.applicationContext) }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `hideLaunchSplash`
+    AsyncFunction("hideLaunchSplash") { LaunchSplash.hide() }.runOnQueue(Queues.MAIN)
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `refreshLocationDemand`
     Function("refreshLocationDemand") { refreshLocationDemand() }
     registerGroupRide()

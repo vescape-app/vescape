@@ -24,6 +24,7 @@ interface BoardState {
   boards: Board[]
   activeBoardId: string | null
   hasLoaded: boolean
+  loadError: string | null
 }
 
 interface BoardActions {
@@ -52,29 +53,36 @@ export const useBoardStore = create<BoardState & BoardActions>((set, get) => ({
   boards: [],
   activeBoardId: null,
   hasLoaded: false,
+  loadError: null,
 
   async load() {
-    const boards = await getBoards()
-    const settings = await getSettings()
-    const { activeBoardId, hasLoaded, boards: prevBoards } = get()
-    const activeBoardExists = boards.some((b) => b.id === activeBoardId)
-    const selectedBoardExists = boards.some((b) => b.id === settings.selectedBoardId)
-    const nextActiveBoardId =
-      hasLoaded && activeBoardExists
-        ? activeBoardId
-        : selectedBoardExists
-          ? settings.selectedBoardId
-          : (boards[0]?.id ?? null)
+    try {
+      const boards = await getBoards()
+      const settings = await getSettings()
+      const { activeBoardId, hasLoaded, loadError, boards: prevBoards } = get()
+      const activeBoardExists = boards.some((b) => b.id === activeBoardId)
+      const selectedBoardExists = boards.some((b) => b.id === settings.selectedBoardId)
+      const nextActiveBoardId =
+        hasLoaded && activeBoardExists
+          ? activeBoardId
+          : selectedBoardExists
+            ? settings.selectedBoardId
+            : (boards[0]?.id ?? null)
 
-    const mergedBoards = mergeBoards(prevBoards, boards)
-    const patch: Partial<BoardState> = {}
-    if (mergedBoards !== prevBoards) patch.boards = mergedBoards
-    if (nextActiveBoardId !== activeBoardId) patch.activeBoardId = nextActiveBoardId
-    if (!hasLoaded) patch.hasLoaded = true
-    if (nextActiveBoardId !== settings.selectedBoardId) {
-      nativeSetSelectedBoard(nextActiveBoardId)
+      const mergedBoards = mergeBoards(prevBoards, boards)
+      const patch: Partial<BoardState> = {}
+      if (mergedBoards !== prevBoards) patch.boards = mergedBoards
+      if (nextActiveBoardId !== activeBoardId) patch.activeBoardId = nextActiveBoardId
+      if (!hasLoaded) patch.hasLoaded = true
+      if (loadError) patch.loadError = null
+      if (nextActiveBoardId !== settings.selectedBoardId) {
+        nativeSetSelectedBoard(nextActiveBoardId)
+      }
+      if (Object.keys(patch).length > 0) set(patch)
+    } catch (error) {
+      set({ loadError: 'Boards could not be read. Restart Vescape if the problem persists.' })
+      throw error
     }
-    if (Object.keys(patch).length > 0) set(patch)
   },
 
   async addBoard({

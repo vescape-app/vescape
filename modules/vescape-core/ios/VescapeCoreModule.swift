@@ -406,6 +406,11 @@ public class VescapeCoreModule: Module {
       }
     }
 
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `hideLaunchSplash`
+    AsyncFunction("hideLaunchSplash") {
+      MainActor.assumeIsolated { LaunchSplash.hide() }
+    }.runOnQueue(.main)
+
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startGroupRideObserve`
 
     Function("startGroupRideObserve") { (serverUrl: String) in

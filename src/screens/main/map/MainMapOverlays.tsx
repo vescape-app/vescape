@@ -76,19 +76,17 @@ export function MainMapOverlays({
   )
 }
 
-export function MapUnavailable() {
+export function MapUnavailable({
+  message = 'The map service is not configured yet. Connect to the internet and reopen the app.',
+}: {
+  message?: string
+}) {
   return (
     <View style={styles.unavailable}>
       <Text style={styles.unavailableTitle}>Map unavailable</Text>
-      <Text style={styles.unavailableMessage}>
-        The map service is not configured yet. Connect to the internet and reopen the app.
-      </Text>
+      <Text style={styles.unavailableMessage}>{message}</Text>
     </View>
   )
-}
-
-export function MapLoadingPlaceholder() {
-  return <View style={styles.loading} />
 }
 
 const styles = StyleSheet.create({
@@ -140,8 +138,5 @@ const styles = StyleSheet.create({
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 19,
-  },
-  loading: {
-    ...StyleSheet.absoluteFill,
   },
 })

@@ -26,6 +26,7 @@ import { startAppDataSync } from '@/bootstrap/appDataSync'
 import { startMaintenanceSync } from '@/bootstrap/maintenanceSync'
 import { startSyncStatusSync } from '@/bootstrap/syncStatusSync'
 import { startVirtualHubSync } from '@/bootstrap/virtualHubSync'
+import { LaunchSplash } from '@/bootstrap/launchSplash'
 import { useSessionFixtures } from '@/bootstrap/sessionFixtures'
 import { startBoardConfigValuesSync } from '@/modules/board/store/boardConfigValuesStore'
 import { startMotorConfigValuesSync } from '@/modules/board/store/motorConfigValuesStore'
@@ -68,9 +69,11 @@ initSentry()
 
 function RootLayout() {
   return (
-    <DrawerBlurProvider>
-      <RootContent />
-    </DrawerBlurProvider>
+    <LaunchSplash>
+      <DrawerBlurProvider>
+        <RootContent />
+      </DrawerBlurProvider>
+    </LaunchSplash>
   )
 }
 
@@ -99,10 +102,6 @@ function RootContent() {
     'JetBrainsMono-700': require('../../assets/fonts/JetBrainsMono-700.ttf'),
     'JetBrainsMono-800': require('../../assets/fonts/JetBrainsMono-800.ttf'),
   })
-
-  useEffect(() => {
-    if (fontsLoaded || fontError) void SplashScreen.hideAsync()
-  }, [fontsLoaded, fontError])
 
   const fixturesReady = useSessionFixtures()
 

@@ -1066,7 +1066,28 @@ diff --git a/android/src/main/java/com/rnmapbox/rnmbx/components/mapview/RNMBXMa
 index 9043e025629638d25d3cef4bc4774c2cbf278b4a..33b45602d5003b061afbf2a1bb443f4f21821ce8 100644
 --- a/android/src/main/java/com/rnmapbox/rnmbx/components/mapview/RNMBXMapView.kt
 +++ b/android/src/main/java/com/rnmapbox/rnmbx/components/mapview/RNMBXMapView.kt
-@@ -817,8 +817,8 @@ open class RNMBXMapView(private val mContext: Context, var mManager: RNMBXMapVie
+@@ -20,6 +20,7 @@
+ import com.mapbox.maps.extension.localization.localizeLabels
+ import com.mapbox.maps.extension.observable.eventdata.MapLoadingErrorEventData
+ import com.mapbox.maps.extension.observable.eventdata.RenderFrameFinishedEventData
++import com.mapbox.maps.extension.observable.model.RenderMode
+ import com.mapbox.maps.extension.style.expressions.generated.Expression
+ import com.mapbox.maps.extension.style.layers.Layer
+ import com.mapbox.maps.extension.style.layers.generated.*
+@@ -236,7 +237,11 @@
+        map.addOnRenderFrameFinishedListener(
+            object: OnRenderFrameFinishedListener {
+                override fun onRenderFrameFinished(eventData: RenderFrameFinishedEventData) {
+-                   handleMapChangedEvent(EventTypes.DID_FINISH_RENDERING_FRAME_FULLY)
++                   val eventType = when (eventData.renderMode) {
++                       RenderMode.FULL -> EventTypes.DID_FINISH_RENDERING_FRAME_FULLY
++                       else -> EventTypes.DID_FINISH_RENDERING_FRAME
++                   }
++                   handleMapChangedEvent(eventType)
+                }
+            }
+        )
+@@ -817,8 +822,8 @@ open class RNMBXMapView(private val mContext: Context, var mManager: RNMBXMapVie
          val event: IEvent
          event = when (eventType) {
              EventTypes.REGION_WILL_CHANGE, EventTypes.REGION_DID_CHANGE, EventTypes.REGION_IS_CHANGING -> MapChangeEvent(this, eventType, makeRegionPayload(null))
@@ -1077,7 +1098,7 @@ index 9043e025629638d25d3cef4bc4774c2cbf278b4a..33b45602d5003b061afbf2a1bb443f4f
              else -> MapChangeEvent(this, eventType)
          }
          mManager.handleEvent(event)
-@@ -833,23 +833,29 @@ open class RNMBXMapView(private val mContext: Context, var mManager: RNMBXMapVie
+@@ -833,23 +838,29 @@ open class RNMBXMapView(private val mContext: Context, var mManager: RNMBXMapVie
          return changedEvents == null || changedEvents.contains(event)
      }
  
