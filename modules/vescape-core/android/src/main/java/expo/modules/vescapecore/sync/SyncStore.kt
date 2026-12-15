@@ -169,6 +169,12 @@ internal class SyncStore(
   suspend fun writeSyncWifiOnly(enabled: Boolean, nowMs: Long) = writeFlag(SYNC_WIFI_ONLY_KEY, enabled, nowMs)
 
   @WorkerThread
+  suspend fun readSyncEnabled(): Boolean = !readFlag(SYNC_OFF_KEY)
+
+  @WorkerThread
+  suspend fun writeSyncEnabled(enabled: Boolean, nowMs: Long) = writeFlag(SYNC_OFF_KEY, !enabled, nowMs)
+
+  @WorkerThread
   suspend fun readSyncRidesEnabled(): Boolean = readFlag(SYNC_RIDES_ENABLED_KEY)
 
   @WorkerThread
@@ -974,6 +980,7 @@ internal class SyncStore(
   private companion object {
     const val SYNC_WIFI_ONLY_KEY = "syncWifiOnly"
     const val SYNC_RIDES_ENABLED_KEY = "syncRidesEnabled"
+    const val SYNC_OFF_KEY = "syncOff"
     val RIDES_ACTION_TARGETS_SQL = RIDES_SYNC_ACTION_TARGETS.joinToString(", ") { "'$it'" }
     val LOCAL_APP_SETTINGS_FILTER_SQL =
       SyncActionLog.LOCAL_ONLY_APP_SETTING_PREFIXES.joinToString(" AND ") { "key NOT GLOB '$it*'" } +

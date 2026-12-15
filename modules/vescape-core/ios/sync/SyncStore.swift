@@ -52,6 +52,7 @@ struct SyncBindResult: Equatable {
 final class SyncStore {
   private static let syncWifiOnlyKey = "syncWifiOnly"
   private static let syncRidesEnabledKey = "syncRidesEnabled"
+  private static let syncOffKey = "syncOff"
   private static let ridesActionTargetsSql = RIDES_SYNC_ACTION_TARGETS.map { "'\($0)'" }.joined(separator: ", ")
   private static let localAppSettingsFilterSql =
     SyncActionLog.localOnlyAppSettingPrefixes.map { "key NOT GLOB '\($0)*'" }.joined(separator: " AND ") +
@@ -130,6 +131,14 @@ final class SyncStore {
 
   func writeSyncWifiOnly(_ enabled: Bool, nowMs: Int64) throws {
     try writeFlag(Self.syncWifiOnlyKey, enabled: enabled, nowMs: nowMs)
+  }
+
+  func readSyncEnabled() throws -> Bool {
+    try !readFlag(Self.syncOffKey)
+  }
+
+  func writeSyncEnabled(_ enabled: Bool, nowMs: Int64) throws {
+    try writeFlag(Self.syncOffKey, enabled: !enabled, nowMs: nowMs)
   }
 
   func readSyncRidesEnabled() throws -> Bool {

@@ -152,7 +152,11 @@ class SyncCoordinatorTest {
     store = store,
     transportProvider = { server.transport() },
     environmentProvider = {
-      env.copy(wifiOnly = store.readSyncWifiOnly(), ridesSyncEnabled = store.readSyncRidesEnabled())
+      env.copy(
+        wifiOnly = store.readSyncWifiOnly(),
+        syncEnabled = store.readSyncEnabled(),
+        ridesSyncEnabled = store.readSyncRidesEnabled(),
+      )
     },
     clock = { nowMs },
     storageFailed = { storageFailed },
@@ -368,6 +372,27 @@ class SyncCoordinatorTest {
     )
     assertEquals(0, store.pendingCount())
     assertEquals(SyncActivity.UP_TO_DATE, coord.statusSnapshot().activity)
+  }
+
+  @Test
+  fun `sync off keeps changes on the phone and turning it back on sends them`() = runBlocking {
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    val coord = coordinator()
+
+    val off = coord.setSyncEnabled(false)
+    assertFalse(off.syncEnabled)
+    assertFalse(store.readSyncEnabled())
+    assertEquals(SyncActivity.OFF, off.activity)
+    assertEquals(1, off.pendingRows)
+    assertTrue(coord.drainOnce() is SyncPass.Waiting)
+    assertTrue(server.receivedBatches.isEmpty())
+
+    val on = coord.setSyncEnabled(true)
+    assertTrue(on.syncEnabled)
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    assertEquals(1, server.receivedBatches.size)
   }
 
   @Test
@@ -1174,7 +1199,11 @@ class SyncCoordinatorTest {
       transportProvider = { server.transport() },
       environmentProvider = {
         environmentReads += 1
-        env.copy(wifiOnly = store.readSyncWifiOnly(), ridesSyncEnabled = store.readSyncRidesEnabled())
+        env.copy(
+        wifiOnly = store.readSyncWifiOnly(),
+        syncEnabled = store.readSyncEnabled(),
+        ridesSyncEnabled = store.readSyncRidesEnabled(),
+      )
       },
       clock = { nowMs },
       storageFailed = { storageFailed },

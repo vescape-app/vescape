@@ -46,6 +46,7 @@ data class SyncStatusSnapshot(
   val downloadedRows: Int,
   val lastSyncedAtMs: Long?,
   val wifiOnly: Boolean,
+  val syncEnabled: Boolean,
   val ridesSyncEnabled: Boolean,
   val syncing: Boolean,
 ) {
@@ -59,6 +60,7 @@ data class SyncStatusSnapshot(
     "downloadedRows" to downloadedRows,
     "lastSyncedAtMs" to lastSyncedAtMs,
     "wifiOnly" to wifiOnly,
+    "syncEnabled" to syncEnabled,
     "ridesSyncEnabled" to ridesSyncEnabled,
     "syncing" to syncing,
   )
@@ -156,6 +158,7 @@ internal class SyncCoordinator internal constructor(
     downloadedRows = 0,
     lastSyncedAtMs = null,
     wifiOnly = false,
+    syncEnabled = true,
     ridesSyncEnabled = false,
     syncing = false,
   )
@@ -273,6 +276,15 @@ internal class SyncCoordinator internal constructor(
   }
 
   @WorkerThread
+  suspend fun setSyncEnabled(enabled: Boolean): SyncStatusSnapshot {
+    store.writeSyncEnabled(enabled, clock())
+    if (enabled) pullRequestSeq.incrementAndGet()
+    val snapshot = refreshStatus()
+    kick()
+    return snapshot
+  }
+
+  @WorkerThread
   suspend fun setRidesSyncEnabled(enabled: Boolean): SyncStatusSnapshot {
     store.writeSyncRidesEnabled(enabled, clock())
     if (enabled) requestRidesPull()
@@ -305,7 +317,7 @@ internal class SyncCoordinator internal constructor(
 
   private fun drainOutcome(): SyncDrainOutcome = synchronized(stateLock) {
     when {
-      !cachedEnv.credentialReady -> SyncDrainOutcome.INTERRUPTED
+      !cachedEnv.credentialReady || !cachedEnv.syncEnabled -> SyncDrainOutcome.INTERRUPTED
       mirroredPause != null -> SyncDrainOutcome.PAUSED
       mirroredServerUnreachable -> SyncDrainOutcome.SERVER_UNREACHABLE
       mirroredRetryAtMs > clock() -> SyncDrainOutcome.FAILED
@@ -440,6 +452,7 @@ internal class SyncCoordinator internal constructor(
         online = env.online,
         credentialReady = env.credentialReady,
         onlineBlocked = env.onlineBlocked,
+        syncEnabled = env.syncEnabled,
         pause = engine.currentPause(),
         retryAtMs = engine.currentRetryAtMs(),
       ),
@@ -524,6 +537,7 @@ internal class SyncCoordinator internal constructor(
         online = env.online,
         credentialReady = env.credentialReady,
         onlineBlocked = env.onlineBlocked,
+        syncEnabled = env.syncEnabled,
         pause = engine.currentPause(),
         retryAtMs = engine.currentRetryAtMs(),
       ),
@@ -823,6 +837,7 @@ internal class SyncCoordinator internal constructor(
         online = env.online,
         credentialReady = env.credentialReady,
         onlineBlocked = env.onlineBlocked,
+        syncEnabled = env.syncEnabled,
         pause = pause,
         retryAtMs = retryAtMs,
         wifiDeferredRows = counted.pendingRows - uploadable.pendingRows,
@@ -842,6 +857,7 @@ internal class SyncCoordinator internal constructor(
         downloadedRows = sessionDownloadedRows,
         lastSyncedAtMs = lastSyncedAtMs,
         wifiOnly = env.wifiOnly,
+        syncEnabled = env.syncEnabled,
         ridesSyncEnabled = env.ridesSyncEnabled,
         syncing = activeSyncing,
       )
@@ -885,6 +901,7 @@ internal class SyncCoordinator internal constructor(
           val (online, onWifi) = networkState(appContext)
           val wifiOnly = try { store.readSyncWifiOnly() } catch (_: Exception) { false }
           val ridesSyncEnabled = try { store.readSyncRidesEnabled() } catch (_: Exception) { false }
+          val syncEnabled = try { store.readSyncEnabled() } catch (_: Exception) { true }
           SyncEnvironment(
             ridingSamples = coordinator.isRidingSamples(),
             online = online,
@@ -892,6 +909,7 @@ internal class SyncCoordinator internal constructor(
             onWifi = onWifi,
             credentialReady = credentialReady,
             onlineBlocked = AppStatusCoordinator.get(appContext).onlineBlocked,
+            syncEnabled = syncEnabled,
             ridesSyncEnabled = ridesSyncEnabled,
             accountId = if (credentialReady) credential.accountId else null,
             serverBaseUrl = if (credentialReady) serverBaseUrl else null,

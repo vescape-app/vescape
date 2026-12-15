@@ -22,6 +22,7 @@ export function syncStatusSample(
     downloadedRows: 0,
     lastSyncedAtMs: nowMs - 2 * MINUTE_MS,
     wifiOnly: true,
+    syncEnabled: true,
     ridesSyncEnabled: true,
     syncing: false,
     ...patch,
@@ -51,6 +52,12 @@ const ACTIVITY_SAMPLES: Record<
 > = {
   signedOut: (now) => [
     { name: 'Signed out', status: syncStatusSample(now, { activity: 'signedOut' }) },
+  ],
+  off: (now) => [
+    {
+      name: 'Sync off',
+      status: syncStatusSample(now, { activity: 'off', syncEnabled: false, ...WAITING }),
+    },
   ],
   upToDate: (now) => [
     { name: 'Synced', status: syncStatusSample(now) },

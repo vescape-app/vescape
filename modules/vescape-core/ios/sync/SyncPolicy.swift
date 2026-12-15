@@ -14,6 +14,7 @@ enum SyncPauseReason: String, Equatable, Sendable {
 /// @parity /src/modules/profile/lib/syncStatusSamples.ts `SyncActivity`
 enum SyncActivity: String, Equatable, Sendable {
   case signedOut
+  case off
   case upToDate
   case pending
   case syncing
@@ -48,6 +49,7 @@ struct SyncState: Equatable {
   let online: Bool
   let credentialReady: Bool
   let onlineBlocked: Bool
+  let syncEnabled: Bool
   let pause: SyncPauseReason?
   let retryAtMs: Int64
   let wifiDeferredRows: Int
@@ -63,6 +65,7 @@ struct SyncState: Equatable {
     online: Bool,
     credentialReady: Bool,
     onlineBlocked: Bool,
+    syncEnabled: Bool = true,
     pause: SyncPauseReason?,
     retryAtMs: Int64,
     wifiDeferredRows: Int = 0,
@@ -77,6 +80,7 @@ struct SyncState: Equatable {
     self.online = online
     self.credentialReady = credentialReady
     self.onlineBlocked = onlineBlocked
+    self.syncEnabled = syncEnabled
     self.pause = pause
     self.retryAtMs = retryAtMs
     self.wifiDeferredRows = wifiDeferredRows
@@ -105,6 +109,7 @@ enum SyncPolicy {
   static func decidePull(_ state: SyncState) -> SyncDecision {
     if let pause = state.pause { return .paused(pause) }
     if !state.credentialReady { return .paused(.authentication) }
+    if !state.syncEnabled { return .wait(atMs: state.nowMs + interval(state)) }
     if !state.online || state.onlineBlocked { return .wait(atMs: state.nowMs + interval(state)) }
     if state.retryAtMs > state.nowMs { return .wait(atMs: state.retryAtMs) }
     return .sendNow
@@ -116,6 +121,7 @@ enum SyncPolicy {
 
   static func describe(_ state: SyncState) -> SyncActivity {
     if !state.credentialReady { return .signedOut }
+    if !state.syncEnabled { return .off }
     if state.pause != nil { return .paused }
     if state.syncing { return .syncing }
     if state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind && !state.ridesPullDeferredForWifi {

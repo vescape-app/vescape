@@ -13,6 +13,7 @@ struct SyncStatusSnapshot: Equatable, Sendable {
   let downloadedRows: Int
   let lastSyncedAtMs: Int64?
   let wifiOnly: Bool
+  let syncEnabled: Bool
   let ridesSyncEnabled: Bool
   let syncing: Bool
 
@@ -27,6 +28,7 @@ struct SyncStatusSnapshot: Equatable, Sendable {
       "downloadedRows": downloadedRows,
       "lastSyncedAtMs": lastSyncedAtMs,
       "wifiOnly": wifiOnly,
+      "syncEnabled": syncEnabled,
       "ridesSyncEnabled": ridesSyncEnabled,
       "syncing": syncing,
     ]
@@ -244,6 +246,7 @@ final class SyncCoordinator: @unchecked Sendable {
     downloadedRows: 0,
     lastSyncedAtMs: nil,
     wifiOnly: false,
+    syncEnabled: true,
     ridesSyncEnabled: false,
     syncing: false
   )
@@ -421,6 +424,15 @@ final class SyncCoordinator: @unchecked Sendable {
   }
 
   @discardableResult
+  func setSyncEnabled(_ enabled: Bool) async throws -> SyncStatusSnapshot {
+    try store.writeSyncEnabled(enabled, nowMs: clock())
+    if enabled { incrementPullRequest() }
+    let snapshot = await refreshStatus()
+    kick()
+    return snapshot
+  }
+
+  @discardableResult
   func setRidesSyncEnabled(_ enabled: Bool) async throws -> SyncStatusSnapshot {
     try store.writeSyncRidesEnabled(enabled, nowMs: clock())
     if enabled { await requestRidesPull() }
@@ -471,7 +483,7 @@ final class SyncCoordinator: @unchecked Sendable {
   private func drainOutcome() -> SyncDrainOutcome {
     stateLock.lock()
     defer { stateLock.unlock() }
-    if !cachedEnv.credentialReady { return .interrupted }
+    if !cachedEnv.credentialReady || !cachedEnv.syncEnabled { return .interrupted }
     if mirroredPause != nil { return .paused }
     if mirroredServerUnreachable { return .serverUnreachable }
     if mirroredRetryAtMs > clock() { return .failed }
@@ -620,6 +632,7 @@ final class SyncCoordinator: @unchecked Sendable {
           online: env.online,
           credentialReady: env.credentialReady,
           onlineBlocked: env.onlineBlocked,
+          syncEnabled: env.syncEnabled,
           pause: engine.currentPause(),
           retryAtMs: engine.currentRetryAtMs()
         )
@@ -743,6 +756,7 @@ final class SyncCoordinator: @unchecked Sendable {
           online: env.online,
           credentialReady: env.credentialReady,
           onlineBlocked: env.onlineBlocked,
+          syncEnabled: env.syncEnabled,
           pause: engine.currentPause(),
           retryAtMs: engine.currentRetryAtMs()
         )
@@ -907,6 +921,7 @@ final class SyncCoordinator: @unchecked Sendable {
       onWifi: rawEnv.onWifi,
       credentialReady: rawEnv.credentialReady,
       onlineBlocked: rawEnv.onlineBlocked,
+      syncEnabled: rawEnv.syncEnabled,
       ridesSyncEnabled: rawEnv.ridesSyncEnabled,
       accountId: rawEnv.accountId,
       serverBaseUrl: rawEnv.serverBaseUrl
@@ -1102,6 +1117,7 @@ final class SyncCoordinator: @unchecked Sendable {
       online: env.online,
       credentialReady: env.credentialReady,
       onlineBlocked: env.onlineBlocked,
+      syncEnabled: env.syncEnabled,
       pause: pause,
       retryAtMs: retryAtMs,
       wifiDeferredRows: counted.pendingRows - uploadable.pendingRows,
@@ -1121,6 +1137,7 @@ final class SyncCoordinator: @unchecked Sendable {
       downloadedRows: sessionDownloadedRows,
       lastSyncedAtMs: lastSyncedAtMs,
       wifiOnly: env.wifiOnly,
+      syncEnabled: env.syncEnabled,
       ridesSyncEnabled: env.ridesSyncEnabled,
       syncing: activeSyncing
     )
@@ -1165,6 +1182,8 @@ final class SyncCoordinator: @unchecked Sendable {
         let wifiOnly = (try? store.readSyncWifiOnly()) ?? false
         // intentional-suppression: unreadable rides-sync preference defaults to off until DB is ready
         let ridesSyncEnabled = (try? store.readSyncRidesEnabled()) ?? false
+        // intentional-suppression: unreadable sync preference keeps sync on until DB is ready
+        let syncEnabled = (try? store.readSyncEnabled()) ?? true
         let blocked = await MainActor.run { AppStatusCoordinator.shared.onlineBlocked }
         return SyncEnvironment(
           ridingSamples: box.value?.isRidingSamples() ?? false,
@@ -1173,6 +1192,7 @@ final class SyncCoordinator: @unchecked Sendable {
           onWifi: onWifi,
           credentialReady: credentialReady,
           onlineBlocked: blocked,
+          syncEnabled: syncEnabled,
           ridesSyncEnabled: ridesSyncEnabled,
           accountId: credentialReady ? credential?.accountId : nil,
           serverBaseUrl: credentialReady ? normalizedServer : nil

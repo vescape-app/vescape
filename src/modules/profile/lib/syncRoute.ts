@@ -16,7 +16,7 @@ export type SyncRouteIcon =
   | 'update'
   | 'tooLarge'
   | 'paused'
-  | 'signedOut'
+  | 'phoneOnly'
 
 export type SyncRouteLink = 'connected' | 'broken' | 'forward' | 'backward'
 
@@ -84,7 +84,7 @@ export function syncRouteView(
   nowMs = Date.now(),
 ): SyncRouteView {
   if (!signedIn || status?.activity === 'signedOut') {
-    return view('off', 'signedOut', 'Signed out', 'Only on this phone', {
+    return view('off', 'phoneOnly', 'Signed out', 'Only on this phone', {
       problem: {
         tone: 'busy',
         icon: 'safe',
@@ -100,6 +100,8 @@ export function syncRouteView(
     status.lastSyncedAtMs != null ? `Synced ${fmtTimeAgo(status.lastSyncedAtMs, nowMs)}` : ''
 
   switch (status.activity) {
+    case 'off':
+      return view('off', 'phoneOnly', 'Sync is off', 'Only on this phone')
     case 'upToDate':
       return view(
         'ok',

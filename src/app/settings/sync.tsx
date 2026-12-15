@@ -4,7 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import { useUser } from '@clerk/expo'
 import { CloudArrowUpIcon, PathIcon, WifiHighIcon } from 'phosphor-react-native'
-import { openAppUpdate, setSyncRidesEnabled, setSyncWifiOnly, triggerSync } from 'vescape-core'
+import {
+  openAppUpdate,
+  setSyncEnabled,
+  setSyncRidesEnabled,
+  setSyncWifiOnly,
+  triggerSync,
+} from 'vescape-core'
 
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
@@ -31,12 +37,16 @@ export default function SyncSettingsScreen() {
   const setStatus = useSyncStatusStore((s) => s.setStatus)
   const [wifiPending, setWifiPending] = useState(false)
   const [ridesPending, setRidesPending] = useState(false)
+  const [syncPending, setSyncPending] = useState(false)
   const [runningAction, setRunningAction] = useState<SyncProblemAction | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   const isSignedOut = !signedIn || status?.activity === 'signedOut'
+  const syncOn = status?.syncEnabled ?? true
+  const ridesLocked = isSignedOut || !syncOn
   const ridesOn = status?.ridesSyncEnabled ?? false
+  const wifiLocked = ridesLocked || !ridesOn
   const wifiOnly = status?.wifiOnly ?? false
 
   const setWifiOnly = async (next: boolean) => {
@@ -49,6 +59,19 @@ export default function SyncSettingsScreen() {
       setError('Could not update Wi-Fi sync preference.')
     } finally {
       setWifiPending(false)
+    }
+  }
+
+  const setSync = async (next: boolean) => {
+    if (syncPending) return
+    setSyncPending(true)
+    setError(null)
+    try {
+      setStatus(await setSyncEnabled(next))
+    } catch {
+      setError('Could not update sync preference.')
+    } finally {
+      setSyncPending(false)
     }
   }
 
@@ -94,7 +117,7 @@ export default function SyncSettingsScreen() {
   }
 
   const refresh = async () => {
-    if (isSignedOut) return
+    if (isSignedOut || !syncOn) return
     setRefreshing(true)
     try {
       await startSync()
@@ -108,7 +131,7 @@ export default function SyncSettingsScreen() {
       <PageScrollView
         contentContainerStyle={styles.content}
         refreshControl={
-          isSignedOut ? undefined : (
+          isSignedOut || !syncOn ? undefined : (
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => void refresh()}
@@ -136,18 +159,40 @@ export default function SyncSettingsScreen() {
         <SettingsCard>
           <View style={isSignedOut && styles.dim}>
             <SettingsRow
+              focusId="sync-enabled"
+              icon={CloudArrowUpIcon}
+              iconColor={theme.settingsIcon.sync}
+              label="Sync"
+              hint="Boards and settings"
+              onPress={isSignedOut ? undefined : () => void setSync(!syncOn)}
+              right={
+                <View pointerEvents="none">
+                  <Switch
+                    value={syncOn}
+                    pending={syncPending}
+                    disabled={isSignedOut}
+                    onValueChange={(next) => void setSync(next)}
+                    accessibilityLabel="Sync"
+                    testID="sync-enabled-switch"
+                  />
+                </View>
+              }
+            />
+          </View>
+          <View style={ridesLocked && styles.dim}>
+            <SettingsRow
               focusId="sync-rides-enabled"
               icon={PathIcon}
               iconColor={theme.palette.orange.color}
               label="Rides and favorites"
               hint="Includes routes and locations"
-              onPress={isSignedOut ? undefined : () => void setRides(!ridesOn)}
+              onPress={ridesLocked ? undefined : () => void setRides(!ridesOn)}
               right={
                 <View pointerEvents="none">
                   <Switch
                     value={ridesOn}
                     pending={ridesPending}
-                    disabled={isSignedOut}
+                    disabled={ridesLocked}
                     onValueChange={(next) => void setRides(next)}
                     accessibilityLabel="Sync rides and favorites"
                     testID="sync-rides-enabled-switch"
@@ -156,20 +201,20 @@ export default function SyncSettingsScreen() {
               }
             />
           </View>
-          <View style={(isSignedOut || !ridesOn) && styles.dim}>
+          <View style={wifiLocked && styles.dim}>
             <SettingsRow
               focusId="sync-wifi-only"
               icon={WifiHighIcon}
               iconColor={theme.palette.sky.color}
               label="Wi-Fi only"
               hint="Rides wait for Wi-Fi"
-              onPress={isSignedOut || !ridesOn ? undefined : () => void setWifiOnly(!wifiOnly)}
+              onPress={wifiLocked ? undefined : () => void setWifiOnly(!wifiOnly)}
               right={
                 <View pointerEvents="none">
                   <Switch
                     value={wifiOnly}
                     pending={wifiPending}
-                    disabled={isSignedOut || !ridesOn}
+                    disabled={wifiLocked}
                     onValueChange={(next) => void setWifiOnly(next)}
                     accessibilityLabel="Sync rides over Wi-Fi only"
                     testID="sync-wifi-only-switch"
@@ -179,7 +224,7 @@ export default function SyncSettingsScreen() {
             />
           </View>
         </SettingsCard>
-        <Text style={styles.footnote}>Boards and settings always sync while you’re signed in.</Text>
+        <Text style={styles.footnote}>Turn off Sync to keep everything only on this phone.</Text>
       </PageScrollView>
     </SafeAreaView>
   )

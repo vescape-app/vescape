@@ -713,6 +713,11 @@ class VescapeCoreModule : Module() {
     AsyncFunction("setSyncWifiOnly") Coroutine { enabled: Boolean ->
       withContext(Dispatchers.IO) { SyncCoordinator.get(context).setWifiOnly(enabled).toMap() }
     }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncEnabled`
+    // @parity /modules/vescape-core/src/index.ts `setSyncEnabled`
+    AsyncFunction("setSyncEnabled") Coroutine { enabled: Boolean ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).setSyncEnabled(enabled).toMap() }
+    }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncRidesEnabled`
     // @parity /modules/vescape-core/src/index.ts `setSyncRidesEnabled`
     AsyncFunction("setSyncRidesEnabled") Coroutine { enabled: Boolean ->

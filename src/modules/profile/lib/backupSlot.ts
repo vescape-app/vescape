@@ -3,6 +3,7 @@ import type { SyncPauseReason, SyncStatusSnapshot } from 'vescape-core'
 export type BackupSlot =
   | { kind: 'unavailable' }
   | { kind: 'signedOut' }
+  | { kind: 'off' }
   | { kind: 'idle'; lastSyncedAtMs: number | null }
   | { kind: 'pending'; pendingRows: number }
   | { kind: 'syncing'; current: number; total: number; downloaded: number }
@@ -20,6 +21,8 @@ export function backupSlotFromSyncStatus(
   switch (status.activity) {
     case 'signedOut':
       return { kind: 'signedOut' }
+    case 'off':
+      return { kind: 'off' }
     case 'upToDate':
       return { kind: 'idle', lastSyncedAtMs: status.lastSyncedAtMs }
     case 'pending':

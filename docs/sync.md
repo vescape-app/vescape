@@ -15,13 +15,17 @@ Synced tables split into two tiers (`SyncTier` in `SyncTables`):
 - **Core** — `app_settings`, `boards`, `board_settings`, `board_warnings`, `alerts`,
   `tune_profiles`, `board_config_schemas`, `board_config_revisions`, `accessories`,
   `accessory_brake_light`, `accessory_capability_settings`, `accessory_ground_clearance`, and
-  core-target `sync_actions`. Core always syncs once signed in, on any network; `syncWifiOnly` does
-  not gate it.
+  core-target `sync_actions`. Core syncs once signed in, on any network, unless the Rider turned
+  sync off (`syncOff`); `syncWifiOnly` does not gate it.
 - **Rides** (opt-in, off by default) — `privacy_zones`, `favorites`, `telemetry_chunks`,
   `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
   `vesc_fault_occurrences`, `vesc_fault_captures`, `vesc_fault_capture_samples`, and the
   `privacyZone`, `favorite` and `telemetryRange` `sync_actions`. Rides sync only while
   `syncRidesEnabled` is on, and wait for Wi-Fi on other networks when `syncWifiOnly` is on.
+
+Turning sync off stops every upload and pull on this phone, for both tiers. Changes keep counting
+as pending and upload once sync is turned back on; nothing on the server is deleted. Activity
+reports `off` while signed in with sync off.
 
 Each pass uploads the tiers allowed right now: core alone while rides are off or held for Wi-Fi,
 both tiers otherwise. Turning rides off stops future uploads only; it never deletes server data, and
@@ -186,6 +190,9 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 `directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
 `selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:
 
+- `syncOff` (boolean, default `false`) — when `true`, native neither uploads nor pulls on this
+  phone and activity reports `off`. Stored inverted so phones without the key keep syncing. Kept
+  across Account switch.
 - `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Cleared
   on Account switch (along with `syncRidesBannerDismissed`) so a newly signed-in Account always
   gives explicit rides opt-in consent.
@@ -207,18 +214,20 @@ Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModul
 - `getSyncStatus(): Promise<SyncStatusSnapshot>` — refreshes and returns current snapshot.
 - `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, requests a pull, and
   wakes the loop.
+- `setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncOff` as the
+  inverse, requests a pull when turned on, refreshes status, notifies listeners, and wakes the loop.
 - `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncWifiOnly`,
   refreshes status, notifies listeners, and wakes the loop.
 - `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
   `syncRidesEnabled`, refreshes status, notifies listeners, and wakes the loop.
 - `onSyncStatusChange` — emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
   `pendingBytes`, `uploadedRows`, `totalRows`, `downloadedRows`, `lastSyncedAtMs`, `wifiOnly`,
-  `ridesSyncEnabled`, `syncing`). `downloadedRows` counts rows pulled this session;
+  `syncEnabled`, `ridesSyncEnabled`, `syncing`). `downloadedRows` counts rows pulled this session;
   `lastSyncedAtMs` reads `syncLastSyncedAtMs`. `syncing` stays `true` for a whole drain, push and
   pull alike, across its intermediate batches, pages and shrink retries, and turns `false` only
   when the drain stops (all synced, waiting, paused, failed, or stopped).
 
-`SyncActivity` values: `signedOut`, `upToDate`, `pending`, `syncing`, `waitingForWifi`, `offline`,
+`SyncActivity` values: `signedOut`, `off`, `upToDate`, `pending`, `syncing`, `waitingForWifi`, `offline`,
 `serverUnreachable`, `paused`.
 `upToDate` and `waitingForWifi` require both the push drained and no requested pull outstanding;
 an outstanding requested pull reports `syncing`, because it is about to run.

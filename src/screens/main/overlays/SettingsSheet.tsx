@@ -6,6 +6,7 @@ import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
   CloudArrowUpIcon,
+  CloudSlashIcon,
   BluetoothConnectedIcon,
   CheckCircleIcon,
   DatabaseIcon,
@@ -90,6 +91,7 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
   const showRidesBanner =
     backup.kind !== 'signedOut' &&
     backup.kind !== 'unavailable' &&
+    backup.kind !== 'off' &&
     syncStatus?.ridesSyncEnabled === false &&
     !ridesBannerDismissed
 
@@ -206,6 +208,20 @@ function BackupCell({
         dim
         onPress={onSignIn}
         accessibilityLabel="Sign in to sync your rides"
+      />
+    )
+  }
+
+  if (backup.kind === 'off') {
+    return (
+      <StripCell
+        icon={CloudSlashIcon}
+        accent={theme.neutral.textMuted}
+        value="Sync"
+        label="Off"
+        dim
+        onPress={onOpenSync}
+        accessibilityLabel="Sync is off"
       />
     )
   }

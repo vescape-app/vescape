@@ -8,6 +8,7 @@ struct SyncEnvironment: Equatable, Sendable {
   let onWifi: Bool
   let credentialReady: Bool
   let onlineBlocked: Bool
+  let syncEnabled: Bool
   let ridesSyncEnabled: Bool
   let accountId: String?
   let serverBaseUrl: String?
@@ -19,6 +20,7 @@ struct SyncEnvironment: Equatable, Sendable {
     onWifi: Bool,
     credentialReady: Bool,
     onlineBlocked: Bool,
+    syncEnabled: Bool = true,
     ridesSyncEnabled: Bool = false,
     accountId: String? = nil,
     serverBaseUrl: String? = nil
@@ -29,6 +31,7 @@ struct SyncEnvironment: Equatable, Sendable {
     self.onWifi = onWifi
     self.credentialReady = credentialReady
     self.onlineBlocked = onlineBlocked
+    self.syncEnabled = syncEnabled
     self.ridesSyncEnabled = ridesSyncEnabled
     self.accountId = accountId
     self.serverBaseUrl = serverBaseUrl
@@ -168,6 +171,7 @@ final class SyncEngine {
         online: env.online,
         credentialReady: env.credentialReady,
         onlineBlocked: env.onlineBlocked,
+        syncEnabled: env.syncEnabled,
         pause: pause,
         retryAtMs: retryAtMs
       )

@@ -51,7 +51,7 @@ const ICONS: Record<SyncRouteIcon | SyncProblem['icon'], Icon> = {
   update: DownloadSimpleIcon,
   tooLarge: WarningIcon,
   paused: PauseIcon,
-  signedOut: CloudSlashIcon,
+  phoneOnly: CloudSlashIcon,
   safe: CloudCheckIcon,
 }
 

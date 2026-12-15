@@ -417,6 +417,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         keywords: kw('cloud, wifi, upload, rides, sync'),
         items: [
           item(
+            'sync-enabled',
+            'Sync',
+            'Turn off to keep everything only on this phone',
+            'cloud, sync, off, pause, stop, local, upload',
+          ),
+          item(
             'sync-rides-enabled',
             'Sync rides & favorites',
             'Upload ride routes, locations, and favorites from this phone',

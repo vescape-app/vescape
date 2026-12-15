@@ -119,6 +119,7 @@ final class SyncCoordinatorTests: XCTestCase {
           onWifi: self.env.onWifi,
           credentialReady: self.env.credentialReady,
           onlineBlocked: self.env.onlineBlocked,
+          syncEnabled: (try? self.store.readSyncEnabled()) ?? true,
           ridesSyncEnabled: (try? self.store.readSyncRidesEnabled()) ?? false,
           accountId: self.env.accountId,
           serverBaseUrl: self.env.serverBaseUrl
@@ -355,6 +356,28 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(batchKeys(server.receivedBatches.last), ["privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"])
     XCTAssertEqual(try store.pendingCount(), 0)
     XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
+  }
+
+  func testSyncOffKeepsChangesOnThePhoneAndTurningItBackOnSendsThem() async throws {
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO boards (id, name, ble_id, created_at, deleted_at) VALUES ('board-1', 'GT', NULL, 500, NULL)")
+    }
+    let coord = coordinator()
+
+    let off = try await coord.setSyncEnabled(false)
+    XCTAssertFalse(off.syncEnabled)
+    XCTAssertFalse(try store.readSyncEnabled())
+    XCTAssertEqual(off.activity, .off)
+    XCTAssertEqual(off.pendingRows, 1)
+    let idle = await coord.drainOnce()
+    guard case .waiting = idle else { return XCTFail("Expected waiting with sync off") }
+    XCTAssertTrue(server.receivedBatches.isEmpty)
+
+    let on = try await coord.setSyncEnabled(true)
+    XCTAssertTrue(on.syncEnabled)
+    let sent = await coord.drainOnce()
+    XCTAssertEqual(sent, .sent(rowCount: 1, morePending: false))
+    XCTAssertEqual(server.receivedBatches.count, 1)
   }
 
   func testRidesSyncOffUploadsOnlyCoreTablesExcludesRidesFromPendingAndEnablingItUploadsRides() async throws {

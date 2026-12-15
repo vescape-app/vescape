@@ -2398,6 +2398,7 @@ export interface DeviceCredentialStatus {
  */
 export type SyncActivity =
   | 'signedOut'
+  | 'off'
   | 'upToDate'
   | 'pending'
   | 'syncing'
@@ -2426,6 +2427,7 @@ export interface SyncStatusSnapshot {
   downloadedRows: number
   lastSyncedAtMs: number | null
   wifiOnly: boolean
+  syncEnabled: boolean
   ridesSyncEnabled: boolean
   syncing: boolean
 }
@@ -2616,6 +2618,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getSyncStatus(): Promise<SyncStatusSnapshot>
   triggerSync(): Promise<void>
   setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
@@ -3290,6 +3293,14 @@ export async function triggerSync(): Promise<void> {
  */
 export async function setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot> {
   return native.setSyncWifiOnly(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncEnabled`
+ */
+export async function setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return native.setSyncEnabled(enabled)
 }
 
 /**

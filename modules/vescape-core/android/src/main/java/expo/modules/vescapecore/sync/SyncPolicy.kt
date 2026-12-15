@@ -20,6 +20,7 @@ enum class SyncPauseReason(val slug: String) {
  */
 enum class SyncActivity(val slug: String) {
   SIGNED_OUT("signedOut"),
+  OFF("off"),
   UP_TO_DATE("upToDate"),
   PENDING("pending"),
   SYNCING("syncing"),
@@ -60,6 +61,7 @@ data class SyncState(
   val online: Boolean,
   val credentialReady: Boolean,
   val onlineBlocked: Boolean,
+  val syncEnabled: Boolean = true,
   val pause: SyncPauseReason?,
   val retryAtMs: Long,
   val wifiDeferredRows: Int = 0,
@@ -89,6 +91,7 @@ object SyncPolicy {
   fun decidePull(state: SyncState): SyncDecision {
     state.pause?.let { return SyncDecision.Paused(it) }
     if (!state.credentialReady) return SyncDecision.Paused(SyncPauseReason.AUTHENTICATION)
+    if (!state.syncEnabled) return SyncDecision.Wait(state.nowMs + interval(state))
     if (!state.online || state.onlineBlocked) return SyncDecision.Wait(state.nowMs + interval(state))
     if (state.retryAtMs > state.nowMs) return SyncDecision.Wait(state.retryAtMs)
     return SyncDecision.SendNow
@@ -98,6 +101,7 @@ object SyncPolicy {
 
   fun describe(state: SyncState): SyncActivity {
     if (!state.credentialReady) return SyncActivity.SIGNED_OUT
+    if (!state.syncEnabled) return SyncActivity.OFF
     if (state.pause != null) return SyncActivity.PAUSED
     if (state.syncing) return SyncActivity.SYNCING
     if (state.pendingRows <= 0 && state.wifiDeferredRows <= 0 && !state.pullBehind && !state.ridesPullDeferredForWifi) {

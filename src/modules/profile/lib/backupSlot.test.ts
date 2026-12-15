@@ -13,6 +13,7 @@ const BASE: SyncStatusSnapshot = {
   downloadedRows: 0,
   lastSyncedAtMs: 1_700_000_000_000,
   wifiOnly: false,
+  syncEnabled: true,
   ridesSyncEnabled: true,
   syncing: false,
 }

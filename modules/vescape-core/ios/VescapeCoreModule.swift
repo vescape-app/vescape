@@ -653,6 +653,11 @@ public class VescapeCoreModule: Module {
     AsyncFunction("setSyncWifiOnly") { (enabled: Bool) async throws -> [String: Any?] in
       try await SyncCoordinator.shared.setWifiOnly(enabled).toMap()
     }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncEnabled`
+    // @parity /modules/vescape-core/src/index.ts `setSyncEnabled`
+    AsyncFunction("setSyncEnabled") { (enabled: Bool) async throws -> [String: Any?] in
+      try await SyncCoordinator.shared.setSyncEnabled(enabled).toMap()
+    }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncRidesEnabled`
     // @parity /modules/vescape-core/src/index.ts `setSyncRidesEnabled`
     AsyncFunction("setSyncRidesEnabled") { (enabled: Bool) async throws -> [String: Any?] in

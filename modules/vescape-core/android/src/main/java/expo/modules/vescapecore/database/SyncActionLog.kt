@@ -64,6 +64,7 @@ internal object SyncActionLog {
     "navigationPath",
     "selectedBoardId",
     SyncSchema.LAST_SYNCED_AT_KEY,
+    "syncOff",
     "syncRidesBannerDismissed",
     "syncRidesEnabled",
     "syncWifiOnly",
