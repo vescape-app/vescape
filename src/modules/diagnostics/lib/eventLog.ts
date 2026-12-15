@@ -32,7 +32,7 @@ export function formatEventLog(
   about: Record<string, unknown>,
   events: readonly LocalDiagnosticEvent[],
 ): string {
-  const oldestFirst = events.toSorted((a, b) => a.occurredAtMs - b.occurredAtMs || a.id - b.id)
+  const oldestFirst = [...events].sort((a, b) => a.occurredAtMs - b.occurredAtMs || a.id - b.id)
   const lines = oldestFirst.map(({ occurredAtMs, eventName, propertiesJson }) => ({
     at: new Date(occurredAtMs).toISOString(),
     event: eventName,
