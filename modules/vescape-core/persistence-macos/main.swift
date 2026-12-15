@@ -1751,8 +1751,8 @@ func runBoardConfigSchemaContract() throws {
   try require(try reopenedStore.loadLatest(boardId: "board-rev") == nil, "clear removes last-known board config")
   try require(try reopenedStore.loadRevisions(boardId: "board-rev").count == 3, "link integrity clear preserves board config revisions")
 
-  func readLights(_ base: String, kp: Double, ledsOn: Bool, atMs: Int64) throws -> [String]? {
-    try reopenedStore.saveFresh(BoardConfigValues(
+  func lightsValues(_ base: String, kp: Double, ledsOn: Bool, atMs: Int64) -> BoardConfigValues {
+    BoardConfigValues(
       boardId: "board-\(base)",
       refloatBaseVersion: base,
       capturedAtMs: atMs,
@@ -1760,7 +1760,10 @@ func runBoardConfigSchemaContract() throws {
       values: ["kp": kp, "leds.on": ledsOn],
       writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(kp, ledsOn), packageSignature: 99),
       refloatVersion: base
-    ))
+    )
+  }
+  func readLights(_ base: String, kp: Double, ledsOn: Bool, atMs: Int64) throws -> [String]? {
+    try reopenedStore.saveFresh(lightsValues(base, kp: kp, ledsOn: ledsOn, atMs: atMs))
     return try reopenedStore.loadNotice(boardId: "board-\(base)")?.diffs.map(\.fieldId)
   }
   for base in ["1.1.2", "1.2", "1.2.1"] {
@@ -1772,8 +1775,13 @@ func runBoardConfigSchemaContract() throws {
     try require(try reopenedStore.loadRevisions(boardId: boardId).count == 1, "\(base): switched lights appended an external revision")
     try require(try reopenedStore.load(boardId: boardId, refloatBaseVersion: base)?.flag(.ledsOn) == false, "\(base): last-known values lost the lights read from the board")
     try require(try readLights(base, kp: 21, ledsOn: true, atMs: 4000) == ["kp"], "\(base): external change notice must list only the non-lights field")
+    try require(try readLights(base, kp: 22, ledsOn: false, atMs: 5000) == ["kp"], "\(base): change notice must leave out lights that changed with another field")
     let revisions = try reopenedStore.loadRevisions(boardId: boardId)
-    try require(revisions.count == 2 && revisions[0].changes.map(\.fieldId) == ["kp"], "\(base): external revision must list only the non-lights field")
+    try require(revisions.count == 3 && revisions[0].changes.map(\.fieldId) == ["kp"], "\(base): external revision must list only the non-lights field")
+
+    try reopenedStore.saveWrite(lightsValues(base, kp: 22, ledsOn: true, atMs: 6000), source: .app)
+    let written = try reopenedStore.loadRevisions(boardId: boardId)[0]
+    try require(written.source == .app && written.changes.map(\.fieldId) == ["leds.on"], "\(base): app write must still record a lights change")
   }
   _ = try readLights("1.2.2", kp: 20, ledsOn: false, atMs: 1000)
   try require(try readLights("1.2.2", kp: 20, ledsOn: true, atMs: 2000) == ["leds.on"], "1.2.2: external lights change must raise a change notice")

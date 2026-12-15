@@ -436,6 +436,10 @@ class BoardConfigSchemaPersistenceHostTest {
       try {
         val dao = room.vescapeDao()
         val persistence = ConfigPersistence(dao)
+        fun rawBytes(kp: Double, ledsOn: Boolean): ByteArray {
+          val scaled = (kp * 10.0).toInt()
+          return byteArrayOf(((scaled ushr 8) and 0xff).toByte(), (scaled and 0xff).toByte(), if (ledsOn) 1 else 0)
+        }
         suspend fun read(base: String, kp: Double, ledsOn: Boolean, atMs: Long) = persistence.saveFreshBoard(
           boardId = "board-$base",
           base = base,
@@ -443,7 +447,7 @@ class BoardConfigSchemaPersistenceHostTest {
           capturedAt = atMs,
           schema = schema,
           refloatVersion = base,
-          rawConfig = byteArrayOf(0, (kp * 10).toInt().toByte(), if (ledsOn) 1 else 0),
+          rawConfig = rawBytes(kp, ledsOn),
           packageSignature = 99L,
         ).notice
 
@@ -457,9 +461,24 @@ class BoardConfigSchemaPersistenceHostTest {
           assertEquals(false, JSONObject(dao.getBoardConfigValues(boardId, base)!!.valuesJson).get("leds.on"))
 
           assertEquals(base, listOf("kp"), read(base, 21.0, true, 4000L)?.diffs?.map { it.fieldId })
+          assertEquals(base, listOf("kp"), read(base, 22.0, false, 5000L)?.diffs?.map { it.fieldId })
           val revisions = persistence.loadRevisions(boardId)
-          assertEquals(base, 2, revisions.size)
+          assertEquals(base, 3, revisions.size)
           assertEquals(base, listOf("kp"), revisions[0].changes.map { it.fieldId })
+
+          persistence.saveBoardWrite(
+            boardId = boardId,
+            base = base,
+            values = mapOf("kp" to 22.0, "leds.on" to true),
+            capturedAt = 6000L,
+            schema = schema,
+            refloatVersion = base,
+            rawConfig = rawBytes(22.0, true),
+            packageSignature = 99L,
+          )
+          val written = persistence.loadRevisions(boardId).first()
+          assertEquals(base, BoardConfigRevisionSource.APP, written.source)
+          assertEquals(base, listOf("leds.on"), written.changes.map { it.fieldId })
         }
 
         read("1.2.2", 20.0, false, 1000L)
