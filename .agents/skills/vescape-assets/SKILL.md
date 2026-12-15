@@ -1,6 +1,6 @@
 ---
 name: vescape-assets
-description: Upload, link, and delete Hosted Assets (images) on the Vescape server via the Internal API key. Use when the user wants to host an image, needs a permanent public URL for a screenshot, logo, diagram, or changelog graphic, or asks to put a file "on the server" / "somewhere I can link it" — and when cleaning up an asset that is no longer needed.
+description: Upload, link, and delete Hosted Assets (images, clickable HTML prototypes, and files such as APKs or zips up to 1 GB) on the Vescape server, and render HTML to PNG via the Internal API key. Use when the user wants to host an image, wants to send someone an APK, zip or other file, wants an HTML prototype in an issue or PR, needs a permanent public URL for a screenshot, logo, diagram, or changelog graphic, or asks to put a file "on the server" / "somewhere I can link it" — and when cleaning up an asset that is no longer needed.
 requires:
   bins: ["curl"]
   env: ["VESCAPE_INTERNAL_API_KEY"]
@@ -8,7 +8,8 @@ requires:
 
 # Vescape Hosted Assets
 
-Host an image on the Vescape server and get a stable, paste-ready URL.
+Host an image, a clickable HTML prototype or any other file on the Vescape server and get a
+stable, paste-ready URL.
 
 ## Credential
 
@@ -50,6 +51,67 @@ creating a second copy, so an ambiguous timeout is safe to retry. A malformed or
 non-v4 UUID is a `400`.
 
 Generate one with `uuidgen | tr 'A-Z' 'a-z'`.
+
+## HTML to image
+
+GitHub cannot run HTML in an issue, so render the page to a PNG and upload that. The
+script needs only Bun (`Bun.WebView`: system WebKit on macOS, an installed Chrome
+elsewhere):
+
+```bash
+bun <this-skill>/scripts/html-to-png.ts page.html page.png [width] [height]
+```
+
+Width defaults to 880. Without a height it captures the whole page, up to 4096 px. Look at
+the PNG before uploading it.
+
+The page renders under the same limits as a hosted prototype (a copy of the policy in
+vescape-server `src/assets/prototypes.ts`; keep them equal): only inlined content shows,
+so remote and neighbouring local files stay blank. Render only HTML you or the user wrote,
+not pages from elsewhere: its scripts still run on this machine.
+
+## HTML prototypes
+
+Upload one HTML file and get a URL that opens it as a clickable page:
+
+```bash
+curl -s -X POST "$VESCAPE_API_URL/assets/prototypes" \
+  -H "Authorization: Bearer $VESCAPE_INTERNAL_API_KEY" \
+  -F "file=@path/to/page.html"
+```
+
+It returns `id`, `url` and `bytes`. `id` works as for images, and delete is the same
+request on `/assets/prototypes/<id>`.
+
+- One UTF-8 file starting with `<!doctype html>`, at most 2 MiB. Otherwise `415` or `413`.
+- **Inline everything**: scripts, styles, fonts and images (`data:` URLs). The page has no
+  network, so remote files do not load.
+- The page runs sandboxed: cookies, `localStorage`, forms and popups are blocked, and
+  `srcdoc` iframes can only talk through `postMessage`.
+- For an issue or PR, upload a PNG as well and link it to the page:
+  `[![Prototype](<image url>)](<prototype url>)`.
+- A `404` with the body `Not found` on upload means this server version does not have
+  prototypes yet. Tell the user; do not fall back to a third-party HTML host.
+
+## Files (APK, zip, anything else)
+
+```bash
+bun <this-skill>/scripts/upload-file.ts path/to/app.apk [download-name]
+```
+
+It prints a permanent URL that downloads the file under its own name. The limit is 1 GiB.
+Characters other than letters, digits, `.`, `_` and `-` become `-` in the name.
+
+- The file goes straight to the storage bucket, so large uploads can take a while. Run it in
+  the background or with a long timeout; the script itself sets none.
+- The script needs the two environment variables above. It never prints the key.
+- Files are public to anyone with the link. Check that a build or archive holds no secrets,
+  keystores, logs or rider data before uploading it.
+- Files are stored as they are: never unpacked, scanned or shown in the browser. Use the image
+  and prototype uploads for things that should display.
+- Delete needs the whole path: `DELETE /assets/files/<id>/<name>`.
+- `Upload refused: 404` means this server does not have file hosting yet. Tell the user; do
+  not fall back to another host.
 
 ## Read and resize
 
@@ -103,7 +165,7 @@ Worth knowing so you can set expectations rather than re-checking:
 | Decoded pixels | 50 MP |
 | Formats in | JPEG, PNG, WebP |
 
-No HEIC, AVIF, SVG, GIF, or video. Convert first if the user hands you one —
+These limits are for images. As images: no HEIC, AVIF, SVG, GIF, or video. Convert first if the user hands you one —
 `sips -s format png in.heic --out out.png` on macOS.
 
 ## Errors

@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Vescape prototype</title>
+    <style>
+      @font-face { font-family: Raleway; font-weight: 500; src: url(app:assets/fonts/Raleway-500.ttf); }
+      @font-face { font-family: Raleway; font-weight: 600; src: url(app:assets/fonts/Raleway-600.ttf); }
+      @font-face { font-family: Raleway; font-weight: 700; src: url(app:assets/fonts/Raleway-700.ttf); }
+      @font-face { font-family: Raleway; font-weight: 800; src: url(app:assets/fonts/Raleway-800.ttf); }
+
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 24px 8px 88px; background: #0b1120; }
+      button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+      button:focus-visible { outline: 2px solid var(--sky); outline-offset: 2px; }
+      [data-icon], [data-svg] { display: inline-flex; flex: none; }
+
+      .phone {
+        --bg: #111827; --surface: #1e293b; --deep: #0f172a; --line: #334155;
+        --text: #f1f5f9; --text-2: #94a3b8; --text-3: #64748b; --sky: #38bdf8;
+        width: 390px; max-width: 100%; min-height: 844px; margin: 0 auto; padding: 56px 16px 32px;
+        border: 1px solid var(--line); border-radius: 44px; overflow: hidden;
+        background: var(--bg); color: var(--text);
+        font-family: Raleway, sans-serif; font-variant-numeric: lining-nums;
+      }
+      .phone.light {
+        --bg: #ffffff; --surface: #ffffff; --deep: #f6f8fa; --line: #d9e1e8;
+        --text: #0f172a; --text-2: #475569; --text-3: #64748b; --sky: #0284c7;
+      }
+      .row {
+        display: flex; align-items: center; gap: 14px; width: 100%; padding: 16px;
+        border: 1px solid var(--line); border-radius: 18px; background: var(--deep);
+      }
+      .row:active { background: var(--surface); }
+      .row span { flex: 1; min-width: 0; }
+      .row b { display: block; font-size: 15px; font-weight: 700; }
+      .row small { color: var(--text-2); font-size: 12px; font-weight: 500; }
+      .muted { color: var(--text-3); }
+
+      .proto-picker {
+        position: fixed;
+        bottom: 24px;
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 2147483647;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 4px;
+        border-radius: 999px;
+        background: rgba(10, 10, 10, 0.82);
+        -webkit-backdrop-filter: blur(12px) saturate(1.4);
+        backdrop-filter: blur(12px) saturate(1.4);
+        box-shadow:
+          0 0 0 1px rgba(255, 255, 255, 0.08) inset,
+          0 8px 24px rgba(0, 0, 0, 0.24),
+          0 2px 6px rgba(0, 0, 0, 0.12);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-size: 13px;
+        line-height: 1;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .proto-picker-highlight {
+        position: absolute;
+        top: 4px;
+        left: 0;
+        height: 28px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+      }
+      .proto-picker[data-ready] .proto-picker-highlight {
+        transition:
+          transform 250ms cubic-bezier(0.23, 1, 0.32, 1),
+          width 250ms cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .proto-picker[data-ready] .proto-picker-highlight { transition: none; }
+      }
+      .proto-picker-item {
+        position: relative;
+        display: flex;
+        align-items: center;
+        height: 28px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: rgba(255, 255, 255, 0.55);
+        font: inherit;
+        cursor: pointer;
+        transition:
+          color 150ms ease-out,
+          transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+      }
+      @media (hover: hover) and (pointer: fine) {
+        .proto-picker-item:hover {
+          color: rgba(255, 255, 255, 0.85);
+        }
+      }
+      .proto-picker-item:active {
+        transform: scale(0.97);
+      }
+      .proto-picker-item:focus-visible {
+        outline: 2px solid rgba(255, 255, 255, 0.4);
+        outline-offset: 2px;
+      }
+      .proto-picker-item[data-active] {
+        color: #fff;
+      }
+      .proto-picker-divider {
+        width: 1px;
+        height: 16px;
+        margin: 0 4px;
+        background: rgba(255, 255, 255, 0.12);
+      }
+      .proto-picker-replay {
+        padding: 0 10px;
+        font-size: 14px;
+      }
+      .proto-picker[data-position="top"] {
+        bottom: auto;
+        top: 24px;
+      }
+      .proto-picker[hidden] { display: none; }
+    </style>
+  </head>
+  <body>
+    <main id="stage"></main>
+
+    <template data-variant="Row">
+      <div class="phone">
+        <button class="row" data-action="appearance">
+          <i data-icon="Palette" data-size="22" style="color: var(--sky)"></i>
+          <span><b>Appearance</b><small>Tap to switch light and dark</small></span>
+          <i class="muted" data-icon="CaretRight" data-size="18" data-weight="bold"></i>
+        </button>
+      </div>
+    </template>
+
+    <template data-variant="Compact">
+      <div class="phone">
+        <button class="row" data-action="appearance" style="width: auto; padding: 11px 18px; border-radius: 999px">
+          <i data-icon="Palette" data-size="20" style="color: var(--sky)"></i>
+          <b>Appearance</b>
+        </button>
+      </div>
+    </template>
+
+    <nav class="proto-picker" aria-label="Prototype versions">
+      <span class="proto-picker-highlight" aria-hidden="true"></span>
+    </nav>
+
+    <script>
+      let light = false
+
+      function setup(root) {
+        const phones = root.querySelectorAll('.phone')
+        const paint = () => phones.forEach((phone) => phone.classList.toggle('light', light))
+        root.querySelectorAll('[data-action="appearance"]').forEach((button) =>
+          button.addEventListener('click', () => {
+            light = !light
+            paint()
+          }),
+        )
+        paint()
+      }
+    </script>
+
+    <script>
+      const stage = document.getElementById('stage')
+      const picker = document.querySelector('.proto-picker')
+      const highlight = picker.querySelector('.proto-picker-highlight')
+      const variants = [...document.querySelectorAll('template[data-variant]')]
+      const items = variants.map((variant, index) => {
+        const item = document.createElement('button')
+        item.className = 'proto-picker-item'
+        item.textContent = variant.dataset.variant
+        item.addEventListener('click', () => show(index))
+        picker.append(item)
+        return item
+      })
+      let current = 0
+
+      function moveHighlight() {
+        highlight.style.width = `${items[current].offsetWidth}px`
+        highlight.style.transform = `translateX(${items[current].offsetLeft}px)`
+      }
+
+      function show(index) {
+        current = index
+        items.forEach((item, position) => {
+          item.toggleAttribute('data-active', position === index)
+          if (position === index) item.setAttribute('aria-current', 'true')
+          else item.removeAttribute('aria-current')
+        })
+        moveHighlight()
+        stage.replaceChildren(variants[index].content.cloneNode(true))
+        setup(stage)
+        try {
+          history.replaceState(null, '', `?v=${index + 1}`)
+        } catch {}
+      }
+
+      picker.hidden = variants.length < 2
+      addEventListener('resize', moveHighlight)
+      addEventListener('keydown', (event) => {
+        if (event.metaKey || event.ctrlKey || event.altKey) return
+        if (event.target.closest?.('input, textarea, select, [contenteditable]')) return
+        const number = Number(event.key)
+        if (number >= 1 && number <= variants.length) show(number - 1)
+        else if (event.key === 'ArrowRight') show((current + 1) % variants.length)
+        else if (event.key === 'ArrowLeft') show((current - 1 + variants.length) % variants.length)
+        else if (event.key === 'r') show(current)
+      })
+
+      const requested = Number(new URLSearchParams(location.search).get('v'))
+      show(requested >= 1 && requested <= variants.length ? requested - 1 : 0)
+      requestAnimationFrame(() => requestAnimationFrame(() => picker.setAttribute('data-ready', '')))
+    </script>
+  </body>
+</html>
