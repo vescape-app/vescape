@@ -1,10 +1,5 @@
 import { BOARD_QUICK_CONTROLS, type BoardQuickControl } from 'vescape-core'
 
-export interface PinnedBoardControlsAvailability {
-  hasCompatibleProfiles: boolean
-  quickControlsEnabled: boolean
-}
-
 export function orderPinnedBoardControls(
   pinned: readonly BoardQuickControl[],
 ): BoardQuickControl[] {
@@ -23,22 +18,4 @@ export function togglePinnedBoardControl(
     set.add(control)
   }
   return BOARD_QUICK_CONTROLS.filter((item) => set.has(item))
-}
-
-export function visiblePinnedBoardControls(
-  pinned: readonly BoardQuickControl[],
-  availability: PinnedBoardControlsAvailability,
-): BoardQuickControl[] {
-  return orderPinnedBoardControls(pinned).filter((control) => {
-    switch (control) {
-      case 'tune':
-        return availability.hasCompatibleProfiles
-      case 'lights':
-      case 'tilt':
-      case 'move':
-        return availability.quickControlsEnabled
-      case 'legal':
-        return true
-    }
-  })
 }

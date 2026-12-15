@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { SwatchesIcon } from 'phosphor-react-native'
 
 import { AlertPresetControlShowcase } from '@/screens/showcase/controls/AlertPresetControlShowcase'
+import { BoardLightsShowcase } from '@/screens/showcase/controls/BoardLightsShowcase'
 import {
   FloatingActionPillShowcase,
   FloatingBarShowcase,
@@ -29,6 +30,7 @@ export default function ControlsPage() {
           description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, PillSelector, AlertPresetControl, MetricAlerts."
         />
         <SwitchShowcase />
+        <BoardLightsShowcase />
         <RadioIndicatorShowcase />
         <AlertPresetControlShowcase />
         <MetricAlertsShowcase />

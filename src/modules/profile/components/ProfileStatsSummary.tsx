@@ -29,12 +29,14 @@ const TODAY_KEYS: ProfileStatKey[] = [
 
 interface ProfileStatsSummaryProps {
   active?: boolean
+  recording: boolean
   action?: ReactNode
   onOpenRecordRide?: OpenRecordRide
 }
 
 export function ProfileStatsSummary({
   active = true,
+  recording,
   action,
   onOpenRecordRide,
 }: ProfileStatsSummaryProps) {
@@ -42,9 +44,13 @@ export function ProfileStatsSummary({
   const surface = useResolvedSecondaryWidgetSurface()
   const [picked, setPicked] = useState<Scope | null>(null)
   const options: SegmentedOption<Scope>[] =
-    today.rideCount > 0
+    today.rideCount > 0 || recording
       ? [
-          { value: 'today', label: 'Today', dot: theme.palette.green.color },
+          {
+            value: 'today',
+            label: 'Today',
+            dot: recording ? theme.status.error.color : theme.palette.green.color,
+          },
           { value: 'total', label: 'All time' },
         ]
       : [

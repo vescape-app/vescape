@@ -276,13 +276,13 @@ test('pinnedBoardControls persists via set and survives reload', async () => {
   await useSettingsStore.getState().load()
   expect(useSettingsStore.getState().pinnedBoardControls).toEqual([])
 
-  const next = ['lights', 'tilt', 'legal'] as const
-  await useSettingsStore.getState().set('pinnedBoardControls', [...next])
-  expect(updateSetting).toHaveBeenCalledWith('pinnedBoardControls', ['lights', 'tilt', 'legal'])
-  expect(useSettingsStore.getState().pinnedBoardControls).toEqual(['lights', 'tilt', 'legal'])
+  const next: AppSettings['pinnedBoardControls'] = ['headlight', 'tilt', 'legal']
+  await useSettingsStore.getState().set('pinnedBoardControls', next)
+  expect(updateSetting).toHaveBeenCalledWith('pinnedBoardControls', next)
+  expect(useSettingsStore.getState().pinnedBoardControls).toEqual(next)
 
-  settings = { ...BASE, pinnedBoardControls: ['lights', 'tilt', 'legal'] }
+  settings = { ...BASE, pinnedBoardControls: next }
   useSettingsStore.setState({ pinnedBoardControls: [], loaded: false })
   await useSettingsStore.getState().load()
-  expect(useSettingsStore.getState().pinnedBoardControls).toEqual(['lights', 'tilt', 'legal'])
+  expect(useSettingsStore.getState().pinnedBoardControls).toEqual(next)
 })

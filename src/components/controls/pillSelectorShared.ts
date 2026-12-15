@@ -1,7 +1,15 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { StyleSheet, type View } from 'react-native'
 
-import { theme, type ThemeColor } from '@/constants/theme'
+import {
+  blend,
+  controlColors,
+  resolveAdaptiveColor,
+  theme,
+  type ResolvedTheme,
+  type ThemeColor,
+} from '@/constants/theme'
+import { resolveColoredAction } from '@/hooks/useTheme'
 
 export interface ActiveTheme {
   bg: ThemeColor
@@ -31,6 +39,11 @@ export const TUNE_OPTION_WIDTH = 38
 export const TUNE_DEFAULT_ACTIVE_WIDTH = 112
 export const TUNE_ANIMATION = { duration: 180 } as const
 export const TRANSPARENT = theme.alpha(theme.palette.mono.black, 0)
+
+export function resolvePillAccentBackground(accent: ThemeColor, appearance: ResolvedTheme): string {
+  if (appearance === 'light') return resolveColoredAction(accent, appearance)
+  return blend(controlColors.dark.background, resolveAdaptiveColor(accent, appearance), 0.22)
+}
 
 export type PillSelectorLabelBehavior = 'active-only' | 'always' | 'icon-only'
 export type PillSelectorSlotVisibility = 'active' | 'inactive' | 'always'

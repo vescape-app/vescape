@@ -1,157 +1,22 @@
 import * as Haptics from 'expo-haptics'
-import {
-  CaretDownIcon,
-  CaretUpIcon,
-  HeadlightsIcon,
-  LightbulbIcon,
-  SirenIcon,
-  type Icon,
-} from 'phosphor-react-native'
+import { CaretDownIcon, CaretUpIcon, SirenIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import type { TuneProfile } from 'vescape-core'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import { IconButtonExtensionStat } from '@/components/controls/IconButtonExtension'
 import { Switch } from '@/components/controls/Switch'
+import { useInsetControlHighlight } from '@/components/controls/useInsetControlHighlight'
 import { interaction, theme } from '@/constants/theme'
 import { formatSpeedValue, speedUnit } from '@/helpers/units'
-import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { useBoardLights } from '@/modules/board/hooks/useBoardLights'
 import { useBoardMoveControl } from '@/modules/board/hooks/useBoardMoveControl'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { legalPolicyFromReference } from '@/modules/legal/lib/legalMode'
 import { useLegalModeStore } from '@/modules/legal/store/legalModeStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
-import {
-  tuneProfileColorTheme,
-  tuneProfileIconComponent,
-} from '@/modules/tune/components/TuneProfileMetadataModal'
-
-interface PinnedTuneControlProps {
-  profiles: TuneProfile[]
-  activeProfileId: string | null
-  onSelectProfile: (profileId: string) => void
-}
-
-export function PinnedTuneControl({
-  profiles,
-  activeProfileId,
-  onSelectProfile,
-}: PinnedTuneControlProps) {
-  return (
-    <View style={styles.stack}>
-      {profiles.map((profile) => {
-        const IconComponent = tuneProfileIconComponent(profile.icon)
-        const palette = tuneProfileColorTheme(profile.color)
-        const active = profile.id === activeProfileId
-        return (
-          <Pressable
-            key={profile.id}
-            testID={`pinned-tune-${profile.id}`}
-            accessibilityRole="button"
-            accessibilityLabel={profile.name}
-            accessibilityState={{ selected: active }}
-            onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-              onSelectProfile(profile.id)
-            }}
-            style={({ pressed }) => [
-              styles.iconCell,
-              active && {
-                backgroundColor: palette.bg,
-                borderColor: palette.border,
-              },
-              pressed && { opacity: interaction.pressedOpacity },
-            ]}
-          >
-            <IconComponent size={18} color={palette.color} weight={active ? 'fill' : 'duotone'} />
-          </Pressable>
-        )
-      })}
-    </View>
-  )
-}
-
-export function PinnedLightsControl({ enabled }: { enabled: boolean }) {
-  const lights = useBoardLights()
-  const accent = useResolvedAccentColors()
-
-  return (
-    <View style={styles.stack}>
-      <CompactLightToggle
-        testID="pinned-lights-main"
-        icon={LightbulbIcon}
-        label="Lights"
-        value={lights.enabled}
-        disabled={!enabled}
-        activeBg={accent.amber.bg}
-        activeBorder={accent.amber.border}
-        onToggle={lights.setLights}
-      />
-      <CompactLightToggle
-        testID="pinned-lights-headlight"
-        icon={HeadlightsIcon}
-        label="Headlight"
-        value={lights.headlightsEnabled}
-        disabled={!enabled}
-        activeBg={accent.amber.bg}
-        activeBorder={accent.amber.border}
-        onToggle={lights.setHeadlights}
-      />
-    </View>
-  )
-}
-
-function CompactLightToggle({
-  testID,
-  icon: IconComponent,
-  label,
-  value,
-  disabled,
-  activeBg,
-  activeBorder,
-  onToggle,
-}: {
-  testID: string
-  icon: Icon
-  label: string
-  value: boolean | null
-  disabled: boolean
-  activeBg: string
-  activeBorder: string
-  onToggle: (next: boolean) => void
-}) {
-  const on = value ?? false
-  const off = disabled || value == null
-
-  return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: on, disabled: off }}
-      disabled={off}
-      onPress={() => {
-        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-        onToggle(!on)
-      }}
-      style={({ pressed }) => [
-        styles.iconCell,
-        on && { backgroundColor: activeBg, borderColor: activeBorder },
-        off && styles.disabled,
-        pressed && !off && { opacity: interaction.pressedOpacity },
-      ]}
-    >
-      <IconComponent
-        size={18}
-        color={on ? theme.light.accent : theme.control.textMuted}
-        weight={on ? 'fill' : 'regular'}
-      />
-    </Pressable>
-  )
-}
+import { DASHBOARD_CONTROL_WIDTH, DASHBOARD_EXTENSION_HEIGHT } from './dashboardControlLayout'
 
 export function PinnedMoveControl({
   onGestureActiveChange,
@@ -161,7 +26,7 @@ export function PinnedMoveControl({
   const { canCommand, moveForward, moveBackward, stopMove } = useBoardMoveControl()
 
   return (
-    <View style={styles.stack}>
+    <View testID="pinned-move-control" style={styles.stack}>
       <CompactMoveHoldButton
         testID="pinned-move-forward"
         icon={CaretUpIcon}
@@ -202,7 +67,8 @@ function CompactMoveHoldButton({
   onGestureActiveChange: (active: boolean) => void
 }) {
   const [pressed, setPressed] = useState(false)
-  const accent = useResolvedAccentColors()
+  const holdingRef = useRef(false)
+  const highlight = useInsetControlHighlight(theme.palette.cyan.color)
   const disabledRef = useRef(disabled)
   disabledRef.current = disabled
   const startRef = useRef(onHoldStart)
@@ -210,35 +76,46 @@ function CompactMoveHoldButton({
   const stopRef = useRef(onHoldStop)
   stopRef.current = onHoldStop
 
-  useEffect(() => {
-    if (disabled && pressed) {
+  const endHold = useCallback(() => {
+    if (holdingRef.current) {
+      holdingRef.current = false
       setPressed(false)
       onGestureActiveChange(false)
       stopRef.current()
     }
-  }, [disabled, onGestureActiveChange, pressed])
+  }, [onGestureActiveChange])
+
+  useEffect(() => {
+    if (disabled) endHold()
+  }, [disabled, endHold])
+
+  const startHold = useCallback(() => {
+    if (disabledRef.current || holdingRef.current) return
+    holdingRef.current = true
+    setPressed(true)
+    onGestureActiveChange(true)
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+    startRef.current()
+  }, [onGestureActiveChange])
 
   const holdGesture = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(!disabled)
         .manualActivation(true)
-        .runOnJS(true)
         .onTouchesDown((_, manager) => {
-          if (disabledRef.current) return
+          'worklet'
           manager.activate()
         })
         .onStart(() => {
-          setPressed(true)
-          onGestureActiveChange(true)
-          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-          startRef.current()
+          'worklet'
+          scheduleOnRN(startHold)
         })
         .onFinalize(() => {
-          setPressed(false)
-          onGestureActiveChange(false)
-          stopRef.current()
+          'worklet'
+          scheduleOnRN(endHold)
         }),
-    [onGestureActiveChange],
+    [disabled, endHold, startHold],
   )
 
   return (
@@ -248,17 +125,14 @@ function CompactMoveHoldButton({
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityState={{ disabled }}
-        style={[
-          styles.moveCell,
-          pressed &&
-            !disabled && {
-              backgroundColor: accent.cyan.bg,
-              borderColor: accent.cyan.border,
-            },
-          disabled && styles.disabled,
-        ]}
+        style={[styles.moveCell, disabled && styles.disabled]}
       >
-        <IconComponent size={20} color={theme.palette.cyan.color} weight="bold" />
+        {pressed && !disabled && <View pointerEvents="none" style={highlight} />}
+        <IconComponent
+          size={20}
+          color={theme.palette.cyan.color}
+          weight={pressed ? 'fill' : 'bold'}
+        />
       </View>
     </GestureDetector>
   )
@@ -334,23 +208,10 @@ const styles = StyleSheet.create({
   stack: {
     alignSelf: 'stretch',
     alignItems: 'center',
-    gap: 4,
-  },
-  iconCell: {
-    width: 38,
-    height: 36,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   moveCell: {
-    width: 38,
-    height: 34,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    width: DASHBOARD_CONTROL_WIDTH,
+    height: DASHBOARD_CONTROL_WIDTH,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -360,6 +221,8 @@ const styles = StyleSheet.create({
   legalBlock: {
     alignSelf: 'stretch',
     alignItems: 'center',
+    height: DASHBOARD_EXTENSION_HEIGHT,
+    justifyContent: 'center',
     gap: 4,
     paddingVertical: 2,
   },

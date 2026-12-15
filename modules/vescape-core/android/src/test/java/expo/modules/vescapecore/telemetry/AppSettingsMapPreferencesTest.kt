@@ -60,13 +60,22 @@ class AppSettingsMapPreferencesTest {
   @Test
   fun pinnedBoardControlsKeepsKnownControlsAndDedupes() {
     assertEquals(
-      listOf("lights", "tilt", "legal"),
-      validPinnedBoardControls(listOf("lights", "tilt", "lights", "legal")),
+      listOf("main-lights", "tilt", "legal"),
+      validPinnedBoardControls(listOf("main-lights", "tilt", "main-lights", "legal")),
     )
     assertEquals(
       listOf("tune", "move"),
       validPinnedBoardControls(listOf("tune", "unknown", "", 3, null, "move")),
     )
+  }
+
+  @Test
+  fun pinnedBoardControlsExpandsLegacyLightsWithoutCombiningNewPins() {
+    assertEquals(
+      listOf("main-lights", "headlight", "move"),
+      validPinnedBoardControls(listOf("lights", "headlight", "move")),
+    )
+    assertEquals(listOf("headlight"), validPinnedBoardControls(listOf("headlight")))
   }
 
   @Test

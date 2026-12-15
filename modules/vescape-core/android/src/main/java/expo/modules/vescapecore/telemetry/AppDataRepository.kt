@@ -117,14 +117,17 @@ internal fun validDismissedCommunityMessageIds(value: Any?): List<String>? {
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `boardQuickControls`
  * @parity /modules/vescape-core/src/index.ts `BOARD_QUICK_CONTROLS`
  */
-internal val BOARD_QUICK_CONTROLS = setOf("tune", "lights", "tilt", "move", "legal")
+internal val BOARD_QUICK_CONTROLS = setOf("tune", "main-lights", "headlight", "tilt", "move", "legal")
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `pinnedBoardControls`
  */
 internal fun validPinnedBoardControls(value: Any?): List<String>? {
   val list = value as? List<*> ?: return null
-  return list.filterIsInstance<String>().filter { it in BOARD_QUICK_CONTROLS }.distinct()
+  return list.filterIsInstance<String>()
+    .flatMap { if (it == "lights") listOf("main-lights", "headlight") else listOf(it) }
+    .filter { it in BOARD_QUICK_CONTROLS }
+    .distinct()
 }
 
 internal fun validRideSplitGapMinutes(value: Any?): Int? =

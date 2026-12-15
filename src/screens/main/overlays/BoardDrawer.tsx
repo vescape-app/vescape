@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { router } from 'expo-router'
@@ -40,6 +40,18 @@ interface TuneDrawerProps {
   onOpenLegalLimits: () => void
 }
 
+let pendingPinWrite = Promise.resolve()
+
+function togglePin(control: BoardQuickControl) {
+  const write = pendingPinWrite.then(() => {
+    const settings = useSettingsStore.getState()
+    const next = togglePinnedBoardControl(settings.pinnedBoardControls, control)
+    return settings.set('pinnedBoardControls', next)
+  })
+  // intentional-suppression: settings write error is rendered by AppStorageFailureBanner
+  pendingPinWrite = write.catch(() => undefined)
+}
+
 function resolveActiveProfileLabel(
   activeBoardId: string | null,
   profilesLoadedForBoard: boolean,
@@ -59,19 +71,9 @@ export function BoardDrawer({
   const formatReferenceSpeed = useLegalReferenceSpeedFormat()
   const [legalWarningOpen, setLegalWarningOpen] = useState(false)
   const [legalModeError, setLegalModeError] = useState({ message: '', visible: false })
+  const motionRowRef = useRef<View>(null)
   const pinnedBoardControls = useSettingsStore((state) => state.pinnedBoardControls)
-  const setSetting = useSettingsStore((state) => state.set)
   const pinnedSet = useMemo(() => new Set(pinnedBoardControls), [pinnedBoardControls])
-  const togglePin = useCallback(
-    (control: BoardQuickControl) => {
-      const next = togglePinnedBoardControl(
-        useSettingsStore.getState().pinnedBoardControls,
-        control,
-      )
-      void setSetting('pinnedBoardControls', next)
-    },
-    [setSetting],
-  )
   const activeBoardId = useBoardStore((state) => state.activeBoardId)
   const storedBoardConfig = useBoardConfigFields(activeBoardId ?? undefined)
   const linkRefloatBaseVersion = useBoardStore(
@@ -206,46 +208,56 @@ export function BoardDrawer({
         </TuneProfileSelectCard>
       </PinnableBoardSection>
 
-      <PinnableBoardSection
-        control="lights"
-        label="Lights"
-        pinned={pinnedSet.has('lights')}
-        editing={pinEditMode}
-        onTogglePin={togglePin}
-      >
-        <BoardLightsControl enabled={quickControlsEnabled} />
-      </PinnableBoardSection>
+      <BoardLightsControl
+        enabled={quickControlsEnabled}
+        renderSwitch={(control, label, element) => (
+          <PinnableBoardSection
+            control={control}
+            label={label}
+            pinned={pinnedSet.has(control)}
+            editing={pinEditMode}
+            onTogglePin={togglePin}
+            style={styles.splitCell}
+          >
+            {element}
+          </PinnableBoardSection>
+        )}
+      />
 
-      <PinnableBoardSection
-        control="tilt"
-        label="Tilt"
-        pinned={pinnedSet.has('tilt')}
-        editing={pinEditMode}
-        onTogglePin={togglePin}
-      >
-        <View style={[surface, styles.remoteTiltBox]}>
-          <RemoteTiltControl />
-        </View>
-      </PinnableBoardSection>
+      <View ref={motionRowRef} collapsable={false} style={[surface, styles.splitRow]}>
+        <PinnableBoardSection
+          control="tilt"
+          label="Tilt"
+          pinned={pinnedSet.has('tilt')}
+          editing={pinEditMode}
+          onTogglePin={togglePin}
+          style={styles.splitCell}
+        >
+          <View style={styles.motionCell}>
+            <RemoteTiltControl focusAnchor={motionRowRef} />
+          </View>
+        </PinnableBoardSection>
+        <View style={styles.rowDivider} />
+        <PinnableBoardSection
+          control="move"
+          label="Move"
+          pinned={pinnedSet.has('move')}
+          editing={pinEditMode}
+          onTogglePin={togglePin}
+          style={styles.splitCell}
+        >
+          <View style={styles.motionCell}>
+            <BoardMoveControl focusAnchor={motionRowRef} />
+          </View>
+        </PinnableBoardSection>
+      </View>
 
       {waitingForTrustedLink ? (
         <Text style={styles.quickDisabledNote}>Quick controls waiting for trusted board link.</Text>
       ) : null}
 
-      <PinnableBoardSection
-        control="move"
-        label="Move"
-        pinned={pinnedSet.has('move')}
-        editing={pinEditMode}
-        onTogglePin={togglePin}
-      >
-        <View style={[surface, styles.remoteTiltBox]}>
-          <BoardMoveControl />
-        </View>
-      </PinnableBoardSection>
-
       <View style={[surface, styles.legalGroup]}>
-        <View style={styles.legalRow}>
+        <View style={styles.splitRow}>
           <PinnableBoardSection
             control="legal"
             label="Legal mode"
@@ -262,7 +274,7 @@ export function BoardDrawer({
               onWarningPress={() => setLegalWarningOpen(true)}
             />
           </PinnableBoardSection>
-          <View style={styles.legalRowDivider} />
+          <View style={styles.rowDivider} />
           <View
             pointerEvents={pinEditMode ? 'none' : 'auto'}
             style={[styles.legalMapCell, pinEditMode && styles.unpinnableDimmed]}
@@ -299,8 +311,14 @@ const styles = StyleSheet.create({
   profilePills: {
     marginHorizontal: 0,
   },
-  remoteTiltBox: {
-    padding: 14,
+  motionCell: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  splitCell: {
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
   },
   quickDisabledNote: {
     color: theme.neutral.textDim,
@@ -315,12 +333,12 @@ const styles = StyleSheet.create({
     flexBasis: 0,
     minWidth: 0,
   },
-  legalRow: {
+  splitRow: {
     minHeight: 66,
     flexDirection: 'row',
     alignItems: 'stretch',
   },
-  legalRowDivider: {
+  rowDivider: {
     width: 1,
     alignSelf: 'stretch',
     backgroundColor: theme.neutral.border,

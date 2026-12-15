@@ -327,6 +327,7 @@ export function IconButtonExtensionShowcase() {
   const [disabled, setDisabled] = useState(false)
   const [blink, setBlink] = useState(false)
   const [liked, setLiked] = useState(false)
+  const [fullWidth, setFullWidth] = useState(false)
 
   const extension = {
     none: null,
@@ -374,6 +375,7 @@ export function IconButtonExtensionShowcase() {
           />
           <ToggleRow label="button dot" value={dot} onToggle={setDot} />
           <ToggleRow label="blink" value={blink} onToggle={setBlink} />
+          <ToggleRow label="full width" value={fullWidth} onToggle={setFullWidth} />
           <ToggleRow label="disabled" value={disabled} onToggle={setDisabled} />
         </>
       }
@@ -383,6 +385,8 @@ export function IconButtonExtensionShowcase() {
           extension={extension}
           direction={direction}
           blink={blink}
+          horizontalPadding={fullWidth ? 0 : undefined}
+          edgePadding={fullWidth ? 0 : undefined}
           onPress={content === 'interactive' ? undefined : noop}
           disabled={disabled}
         >

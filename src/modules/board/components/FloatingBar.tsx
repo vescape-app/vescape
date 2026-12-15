@@ -10,7 +10,6 @@ import {
   WarningCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { useCallback } from 'react'
 import type { LinkIntegrity } from 'vescape-core'
 import { useShallow } from 'zustand/react/shallow'
 
@@ -21,6 +20,7 @@ import {
   type FloatingStatusPillModel,
 } from '@/components/controls/FloatingBar'
 import { routes } from '@/navigation/routes'
+import { useRideRecordingAction } from '@/modules/board/hooks/useRideRecordingAction'
 import type { Board } from '@/modules/board/store/boardStore'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { getConnectedLinkIntegrityWarning } from '@/modules/board/lib/boardLinkIntegrity'
@@ -70,10 +70,6 @@ interface ActionPill {
   onPress: () => void
 }
 type StatusPill = SpinnerPill | ActionPill
-
-function canToggleRecording(status: string): boolean {
-  return status === 'connected'
-}
 
 function getStatusPill(
   status: string,
@@ -198,27 +194,10 @@ export function FloatingBar({
   onRetryConnect,
   bottomOffset = 16,
 }: FloatingBarProps) {
-  const { recording, paused, recordingFailure, scanStatus, linkIntegrity, start, stop } =
-    useBleStore(
-      useShallow((s) => ({
-        recording: s.telemetryRecordingEnabled,
-        paused: s.telemetryRecordingPaused,
-        recordingFailure: s.recordingFailure,
-        scanStatus: s.scanStatus,
-        linkIntegrity: s.linkIntegrity,
-        start: s.startTelemetryRecording,
-        stop: s.stopTelemetryRecording,
-      })),
-    )
-
-  const toggleRecord = useCallback(() => {
-    if (!recording && !canToggleRecording(bleStatus)) return
-    if (recording) {
-      stop()
-    } else {
-      start()
-    }
-  }, [bleStatus, recording, start, stop])
+  const { recording, paused, disabled, toggle } = useRideRecordingAction(bleStatus)
+  const { scanStatus, linkIntegrity } = useBleStore(
+    useShallow((s) => ({ scanStatus: s.scanStatus, linkIntegrity: s.linkIntegrity })),
+  )
 
   const pill = getStatusPill(
     bleStatus,
@@ -261,8 +240,8 @@ export function FloatingBar({
         label={recording ? (paused ? 'PAUSED' : 'STOP') : 'REC'}
         active={recording}
         paused={paused}
-        disabled={!recording && (!canToggleRecording(bleStatus) || recordingFailure != null)}
-        onPress={toggleRecord}
+        disabled={disabled}
+        onPress={toggle}
         testID="floating-bar-record"
       />
     </FloatingBarFrame>

@@ -793,18 +793,15 @@ final class AppDataRepository {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `BOARD_QUICK_CONTROLS`
   /// @parity /modules/vescape-core/src/index.ts `BOARD_QUICK_CONTROLS`
-  static let boardQuickControls: Set<String> = ["tune", "lights", "tilt", "move", "legal"]
+  static let boardQuickControls: Set<String> = ["tune", "main-lights", "headlight", "tilt", "move", "legal"]
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validPinnedBoardControls`
   static func pinnedBoardControls(_ value: Any?) -> [String]? {
     guard let array = value as? [Any] else { return nil }
     var seen = Set<String>()
-    var result: [String] = []
-    for entry in array {
-      guard let id = entry as? String, boardQuickControls.contains(id), seen.insert(id).inserted else { continue }
-      result.append(id)
-    }
-    return result
+    return array.compactMap { $0 as? String }
+      .flatMap { $0 == "lights" ? ["main-lights", "headlight"] : [$0] }
+      .filter { boardQuickControls.contains($0) && seen.insert($0).inserted }
   }
 
   private static func normalizeLegalPolicy(_ raw: Any?) -> [String: String]? {

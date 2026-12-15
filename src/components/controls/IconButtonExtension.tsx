@@ -21,6 +21,8 @@ interface IconButtonExtensionProps {
   disabled?: boolean
   blink?: boolean
   maxHeight?: number
+  horizontalPadding?: number
+  edgePadding?: number
   scrollEnabled?: boolean
   testID?: string
   accessibilityLabel?: string
@@ -34,6 +36,8 @@ export function IconButtonExtension({
   disabled = false,
   blink = false,
   maxHeight,
+  horizontalPadding = 4,
+  edgePadding = 14,
   scrollEnabled = true,
   testID,
   accessibilityLabel,
@@ -55,7 +59,14 @@ export function IconButtonExtension({
   const blinkStyle = useAnimatedStyle(() => ({ opacity: 1 - fade.value * 0.75 }))
   if (extension == null) return children
 
-  const extensionStyle = [styles.extension, direction === 'down' && styles.extensionDown]
+  const extensionStyle = [
+    styles.extension,
+    {
+      paddingHorizontal: horizontalPadding,
+      paddingTop: direction === 'up' ? edgePadding : 8,
+      paddingBottom: direction === 'down' ? edgePadding : 8,
+    },
+  ]
   const contentNode = (
     <Animated.View style={[styles.content, blinkStyle]}>{extension}</Animated.View>
   )
@@ -161,18 +172,11 @@ const styles = StyleSheet.create({
   extension: {
     alignSelf: 'stretch',
     alignItems: 'center',
-    paddingTop: 14,
-    paddingBottom: 8,
-    paddingHorizontal: 4,
   },
   content: {
     alignSelf: 'stretch',
     alignItems: 'center',
     gap: 6,
-  },
-  extensionDown: {
-    paddingTop: 8,
-    paddingBottom: 14,
   },
   disabled: {
     opacity: 0.35,

@@ -113,6 +113,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         keywords: ['toggles', 'selectors', 'tabs'],
         items: [
           item('Switch', ['toggle', 'boolean']),
+          item('Board lights', ['headlight', 'switch', 'pin']),
           item('RadioIndicator', ['radio', 'selection']),
           item('AlertPresetControl', ['presets', 'alerts']),
           item('MetricAlerts', ['thresholds', 'warnings']),
@@ -282,6 +283,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         keywords: ['tuning', 'profiles', 'refloat'],
         items: [
           item('TuneDial', ['dial', 'knob']),
+          item('Pinned Tune', ['profile', 'pin', 'selector']),
           item('TuneDial Compact', ['dial', 'compact']),
           item('TuneDial Alert Percentage', ['duty', 'alert']),
           item('TuneDial Geiger Alert', ['geiger', 'alert']),

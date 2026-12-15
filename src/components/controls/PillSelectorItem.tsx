@@ -9,9 +9,8 @@ import Animated, {
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
-import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { interaction, theme, type ResolvedTheme, type ThemeColor } from '@/constants/theme'
 import {
-  useColoredAction,
   useColoredActionForeground,
   useResolvedColor,
   useResolvedControlColors,
@@ -21,6 +20,7 @@ import {
   PILL_SIZES,
   TRANSPARENT,
   TUNE_ANIMATION,
+  resolvePillAccentBackground,
   styles,
   usePillSelectorCtx,
   type ActiveTheme,
@@ -118,7 +118,7 @@ function PillSelectorItemContent({
         <IconComp
           size={size === 'lg' ? 20 : collapseLabel ? 18 : 14}
           color={active ? accentColor : inactiveAccent}
-          weight="duotone"
+          weight={active ? 'fill' : 'duotone'}
         />
       ) : null}
       {collapseLabel ? (
@@ -160,6 +160,7 @@ function resolveStaticItemWidth({
 function resolveFrameColors({
   showFullLabel,
   useLightTabs,
+  accentTabs,
   contained,
   controlBackground,
   controlBackgroundPressed,
@@ -169,6 +170,7 @@ function resolveFrameColors({
 }: {
   showFullLabel: boolean
   useLightTabs: boolean
+  accentTabs: boolean
   contained: boolean
   controlBackground: string
   controlBackgroundPressed: string
@@ -187,16 +189,23 @@ function resolveFrameColors({
   const transparentInactive = useLightTabs || contained
   return {
     inactiveBg: transparentInactive ? TRANSPARENT : controlBackground,
-    activeBg: useLightTabs ? coloredBackground : controlBackgroundPressed,
+    activeBg: accentTabs ? coloredBackground : controlBackgroundPressed,
     inactiveBorder: transparentInactive ? TRANSPARENT : controlBorder,
     activeBorder: accentBorder,
   }
 }
 
-function usePillItemColors(color: ActiveTheme | undefined, useLightTabs: boolean) {
+function usePillItemColors(
+  color: ActiveTheme | undefined,
+  useLightTabs: boolean,
+  appearance: ResolvedTheme,
+) {
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
   const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
-  const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
+  const coloredBackground = resolvePillAccentBackground(
+    color?.color ?? theme.palette.green.color,
+    appearance,
+  )
   const onDarkAccent = useColoredActionForeground(color?.color ?? theme.palette.green.color)
   const accentColor = useLightTabs ? onDarkAccent : resolvedAccent
   const inactiveAccent = useLightTabs ? resolvedAccent : theme.alpha(accentColor, 0.6)
@@ -252,6 +261,7 @@ export function PillSelectorItem({
   const { accentBorder, coloredBackground, accentColor, inactiveAccent } = usePillItemColors(
     color,
     useLightTabs,
+    resolvedTheme,
   )
   const activeProgress = useSharedValue(active ? 1 : 0)
   const labelProgress = useSharedValue(resolved.showLabel ? 1 : 0)
@@ -274,6 +284,7 @@ export function PillSelectorItem({
   const frameColors = resolveFrameColors({
     showFullLabel,
     useLightTabs,
+    accentTabs: variant === 'lightTabs',
     contained,
     controlBackground: control.background,
     controlBackgroundPressed: control.backgroundPressed,

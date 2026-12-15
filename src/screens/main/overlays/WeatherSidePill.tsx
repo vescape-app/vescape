@@ -1,9 +1,10 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Canvas, Circle, Group, Path, Skia, useClock } from '@shopify/react-native-skia'
-import {
+import Animated, {
   cancelAnimation,
   Easing,
+  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withRepeat,
@@ -21,6 +22,9 @@ import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 
 const PILL_WIDTH = 38
 const PILL_HEIGHT = 64
+const BOARD_GAP = 12
+export const WEATHER_BOARD_CLEARANCE = PILL_HEIGHT + BOARD_GAP
+const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 const WAVE_LENGTH = 32
 const WAVE_AMPLITUDE = 2
 const WAVE_PERIOD_MS = Math.round((2 / 1.4) * 1000)
@@ -123,19 +127,31 @@ export function WeatherSidePill({
   temperatureC,
   precipProbability,
   onPress,
+  boardTop,
 }: {
   icon: WeatherIconSlug
   temperatureC: number
   precipProbability: number | null
   onPress?: () => void
+  boardTop?: number | null
 }) {
   const { temperatureUnit } = useUserPreferences()
   const displayTemp = Math.round(temperatureFromC(temperatureC, temperatureUnit))
+  const [restingTop, setRestingTop] = useState<number | null>(null)
+  const offset =
+    boardTop == null || restingTop == null
+      ? 0
+      : Math.min(0, boardTop - restingTop - WEATHER_BOARD_CLEARANCE)
+  const position = useAnimatedStyle(() => ({
+    transform: [{ translateY: withTiming(offset, { duration: 180 }) }],
+  }))
   return (
-    <Pressable
+    <AnimatedPressable
+      testID="weather-side-pill"
       accessibilityLabel={`Weather, ${displayTemp} degrees`}
       onPress={onPress}
-      style={styles.pill}
+      onLayout={(event) => setRestingTop(event.nativeEvent.layout.y)}
+      style={[styles.pill, position]}
     >
       {precipProbability != null && precipProbability > 0 ? (
         <RainWaterFill probability={precipProbability} />
@@ -150,7 +166,7 @@ export function WeatherSidePill({
           </View>
         ) : null}
       </View>
-    </Pressable>
+    </AnimatedPressable>
   )
 }
 

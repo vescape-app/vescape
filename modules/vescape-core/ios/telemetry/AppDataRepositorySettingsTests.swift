@@ -50,13 +50,21 @@ final class AppDataRepositorySettingsTests: XCTestCase {
 
   func testPinnedBoardControlsKeepsKnownControlsAndDedupes() {
     XCTAssertEqual(
-      AppDataRepository.pinnedBoardControls(["lights", "tilt", "lights", "legal"]),
-      ["lights", "tilt", "legal"]
+      AppDataRepository.pinnedBoardControls(["main-lights", "tilt", "main-lights", "legal"]),
+      ["main-lights", "tilt", "legal"]
     )
     XCTAssertEqual(
       AppDataRepository.pinnedBoardControls(["tune", "unknown", "", 3, NSNull(), "move"]),
       ["tune", "move"]
     )
+  }
+
+  func testPinnedBoardControlsExpandsLegacyLightsWithoutCombiningNewPins() {
+    XCTAssertEqual(
+      AppDataRepository.pinnedBoardControls(["lights", "headlight", "move"]),
+      ["main-lights", "headlight", "move"]
+    )
+    XCTAssertEqual(AppDataRepository.pinnedBoardControls(["headlight"]), ["headlight"])
   }
 
   func testPinnedBoardControlsNormalizesEmptyAndRejectsNonLists() {

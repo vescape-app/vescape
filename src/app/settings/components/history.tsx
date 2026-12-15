@@ -81,12 +81,14 @@ function RouteSparklineShowcase() {
 function RidePreviewCardShowcase() {
   const [route, setRoute] = useState('corners')
   const [loading, setLoading] = useState(false)
+  const [recording, setRecording] = useState(true)
   return (
     <ShowcaseCard
       name="RidePreviewCard · RidePreviewStrip"
       controls={
         <>
           <ToggleRow label="loading" value={loading} onToggle={setLoading} />
+          <ToggleRow label="recording" value={recording} onToggle={setRecording} />
           <ChipRow
             label="route"
             options={Object.keys(PREVIEW_ROUTES)}
@@ -101,7 +103,8 @@ function RidePreviewCardShowcase() {
       ) : (
         <RidePreviewStrip bleed={0}>
           <RidePreviewCard
-            title="15:29 – 15:30"
+            title={recording ? '15:29 – now' : '15:29 – 15:30'}
+            recording={recording}
             date="11 Sep 2026"
             subtitle="1 min · 0.80 km · 23 km/h"
             routePoints={PREVIEW_ROUTES[route]}

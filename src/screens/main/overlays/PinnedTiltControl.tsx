@@ -1,8 +1,15 @@
 import * as Haptics from 'expo-haptics'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import Animated, {
+  FadeIn,
+  FadeOut,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import { Text } from '@/components/base/Text'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -22,6 +29,7 @@ import {
   tiltValue,
 } from '@/modules/board/lib/tiltStick'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import { DASHBOARD_EXTENSION_HEIGHT } from './dashboardControlLayout'
 
 const STICK_TOUCH_SLOP_PX = 6
 const STICK_DEADZONE_PX = 6
@@ -30,13 +38,18 @@ const STICK_TRACK_HALF_PX = 30
 const SEND_INTERVAL_MS = 100
 const LOCAL_HOLD_MS = 1_500
 const RESET_WINDOW_MS = 700
+const RESET_HINT_VISIBLE_MS = 1_600
 const TAP_MAX_MS = 400
 const STATE_POLL_MS = 250
 
 export function PinnedTiltControl({
   onGestureActiveChange,
+  hintAnchor,
+  onResetHintChange,
 }: {
   onGestureActiveChange: (active: boolean) => void
+  hintAnchor: RefObject<View | null>
+  onResetHintChange: (centerY: number | null) => void
 }) {
   const { boardConnected, canCommand, sensorTilt, readState, lockRemoteTilt, stopRemoteTilt } =
     useRemoteTiltControl()
@@ -52,6 +65,7 @@ export function PinnedTiltControl({
   const [shownPercent, setShownPercent] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [armed, setArmed] = useState(false)
+  const tiltRef = useRef<View>(null)
 
   const deflectionSv = useSharedValue(0)
   const draggingSv = useSharedValue(0)
@@ -76,18 +90,19 @@ export function PinnedTiltControl({
   const armedAtRef = useRef<number | null>(null)
   const armedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const touchStartYRef = useRef(0)
-  const touchStartMsRef = useRef(0)
+  const touchStartMsRef = useRef<number | null>(null)
   const gestureDraggedRef = useRef(false)
   const movedRef = useRef(false)
 
   const clearArmed = useCallback(() => {
     armedAtRef.current = null
     setArmed(false)
+    onResetHintChange(null)
     if (armedTimerRef.current != null) {
       clearTimeout(armedTimerRef.current)
       armedTimerRef.current = null
     }
-  }, [])
+  }, [onResetHintChange])
 
   useEffect(() => {
     if (!canReset) clearArmed()
@@ -211,67 +226,99 @@ export function PinnedTiltControl({
         setShownPercent(0)
         void stopTiltRef.current()
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-      } else if (Math.round(targetRef.current) !== 0) {
+      } else {
         armedAtRef.current = nowMs
         setArmed(true)
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
         if (armedTimerRef.current != null) clearTimeout(armedTimerRef.current)
         armedTimerRef.current = setTimeout(() => {
-          armedAtRef.current = null
-          armedTimerRef.current = null
-          setArmed(false)
+          const anchor = hintAnchor.current
+          if (anchor && touchStartMsRef.current == null) {
+            tiltRef.current?.measureLayout(anchor, (_x, y, _width, height) => {
+              if (armedAtRef.current === nowMs && touchStartMsRef.current == null) {
+                onResetHintChange(y + height / 2)
+              }
+            })
+          }
+          armedTimerRef.current = setTimeout(clearArmed, RESET_HINT_VISIBLE_MS)
         }, RESET_WINDOW_MS)
       }
     },
-    [clearArmed],
+    [clearArmed, hintAnchor, onResetHintChange],
+  )
+
+  const startTouch = useCallback(
+    (y: number) => {
+      touchStartYRef.current = y
+      touchStartMsRef.current = Date.now()
+      gestureDraggedRef.current = false
+      onResetHintChange(null)
+      onGestureActiveChange(true)
+    },
+    [onGestureActiveChange, onResetHintChange],
+  )
+
+  const moveTouch = useCallback(
+    (y: number) => {
+      if (!canDriveRef.current || touchStartMsRef.current == null) return
+      const dy = touchStartYRef.current - y
+      if (!gestureDraggedRef.current && Math.abs(dy) >= STICK_TOUCH_SLOP_PX) {
+        gestureDraggedRef.current = true
+        draggingSv.value = 1
+        setDragging(true)
+      }
+      if (gestureDraggedRef.current) {
+        deflectionRef.current = dy
+        deflectionSv.value = Math.max(-1, Math.min(1, dy / STICK_FULL_PX))
+      }
+    },
+    [deflectionSv, draggingSv],
+  )
+
+  const finishTouch = useCallback(
+    (completed: boolean) => {
+      const touchStartMs = touchStartMsRef.current
+      if (touchStartMs == null) return
+      touchStartMsRef.current = null
+      onGestureActiveChange(false)
+      if (gestureDraggedRef.current) {
+        gestureDraggedRef.current = false
+        deflectionRef.current = 0
+        deflectionSv.value = withSpring(0, { duration: 240, dampingRatio: 0.75 })
+        draggingSv.value = 0
+        setDragging(false)
+        return
+      }
+      const now = Date.now()
+      if (completed && now - touchStartMs <= TAP_MAX_MS) handleTap(now)
+    },
+    [deflectionSv, draggingSv, handleTap, onGestureActiveChange],
   )
 
   const stickGesture = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(canDrive || canReset)
+        .maxPointers(1)
         .manualActivation(true)
-        .runOnJS(true)
         .onTouchesDown((event, manager) => {
-          if (!canDriveRef.current && !canResetRef.current) return
+          'worklet'
+          if (event.numberOfTouches !== 1) return
           const touch = event.changedTouches[0]
           if (!touch) return
-          touchStartYRef.current = touch.y
-          touchStartMsRef.current = Date.now()
-          gestureDraggedRef.current = false
+          scheduleOnRN(startTouch, touch.y)
           manager.activate()
-          onGestureActiveChange(true)
         })
         .onTouchesMove((event) => {
-          if (!canDriveRef.current) return
+          'worklet'
           const touch = event.changedTouches[0]
-          if (!touch) return
-          const dy = touchStartYRef.current - touch.y
-          if (!gestureDraggedRef.current && Math.abs(dy) >= STICK_TOUCH_SLOP_PX) {
-            gestureDraggedRef.current = true
-            draggingSv.value = 1
-            setDragging(true)
-          }
-          if (gestureDraggedRef.current) {
-            deflectionRef.current = dy
-            deflectionSv.value = Math.max(-1, Math.min(1, dy / STICK_FULL_PX))
-          }
+          if (touch) scheduleOnRN(moveTouch, touch.y)
         })
-        .onFinalize(() => {
-          onGestureActiveChange(false)
-          if (gestureDraggedRef.current) {
-            gestureDraggedRef.current = false
-            deflectionRef.current = 0
-            deflectionSv.value = withSpring(0, { damping: 18, stiffness: 260 })
-            draggingSv.value = 0
-            setDragging(false)
-            return
-          }
-          const elapsed = Date.now() - touchStartMsRef.current
-          if (elapsed <= TAP_MAX_MS) {
-            handleTap(Date.now())
-          }
+        .onFinalize((_, completed) => {
+          'worklet'
+          scheduleOnRN(finishTouch, completed)
         }),
-    [deflectionSv, draggingSv, handleTap, onGestureActiveChange],
+    [canDrive, canReset, finishTouch, moveTouch, startTouch],
   )
 
   const knobStyle = useAnimatedStyle(() => ({
@@ -302,14 +349,24 @@ export function PinnedTiltControl({
   return (
     <GestureDetector gesture={stickGesture}>
       <View
+        ref={tiltRef}
+        collapsable={false}
         testID="pinned-tilt-control"
         accessibilityLabel={`Tilt ${formatTilt(shownPercent)}`}
-        style={[
-          styles.tiltContainer,
-          armed && { backgroundColor: accent.amber.bg, borderColor: accent.amber.border },
-          !canDrive && !sensorTilt.bound && styles.disabled,
-        ]}
+        accessibilityState={{ disabled: !canDrive && !canReset }}
+        style={[styles.tiltContainer, !canDrive && !sensorTilt.bound && styles.disabled]}
       >
+        {armed && (
+          <Animated.View
+            pointerEvents="none"
+            entering={FadeIn.duration(120)}
+            exiting={FadeOut.duration(180)}
+            style={[
+              styles.armedPill,
+              { backgroundColor: accent.amber.bg, borderColor: accent.amber.border },
+            ]}
+          />
+        )}
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
@@ -353,11 +410,22 @@ const styles = StyleSheet.create({
   tiltContainer: {
     alignSelf: 'stretch',
     alignItems: 'center',
-    paddingVertical: 4,
+    height: DASHBOARD_EXTENSION_HEIGHT,
+    justifyContent: 'center',
+    paddingTop: 14,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: 'transparent',
     gap: 2,
+  },
+  armedPill: {
+    position: 'absolute',
+    top: 3,
+    right: 2,
+    bottom: 3,
+    left: 2,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   tiltReadout: {
     fontFamily: 'monospace',

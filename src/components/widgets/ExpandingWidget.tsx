@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useRef, type RefObject } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { CaretRightIcon } from 'phosphor-react-native'
 
@@ -10,9 +10,15 @@ import { theme } from '@/constants/theme'
 interface ExpandingWidgetProps extends WidgetHeaderProps {
   body: React.ComponentType
   surface?: boolean
+  focusAnchor?: RefObject<View | null>
 }
 
-export function ExpandingWidget({ body, surface = true, ...header }: ExpandingWidgetProps) {
+export function ExpandingWidget({
+  body,
+  surface = true,
+  focusAnchor,
+  ...header
+}: ExpandingWidgetProps) {
   const surfaceStyle = useResolvedSecondaryWidgetSurface()
   const rowRef = useRef<View>(null)
   const focus = useWidgetFocus()
@@ -20,7 +26,7 @@ export function ExpandingWidget({ body, surface = true, ...header }: ExpandingWi
   return (
     <View ref={rowRef} collapsable={false} style={surface && [surfaceStyle, styles.widget]}>
       <Pressable
-        onPress={() => focus.open(rowRef, header, body)}
+        onPress={() => focus.open(focusAnchor ?? rowRef, header, body)}
         style={({ pressed }) => [styles.header, pressed && styles.headerPressed]}
         accessibilityRole="button"
         accessibilityLabel={header.title}

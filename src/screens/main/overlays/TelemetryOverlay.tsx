@@ -49,6 +49,8 @@ interface TelemetryOverlayProps {
   revealProgress: SharedValue<number>
   dragOpacity: SharedValue<number>
   telemetryPanel: TelemetryPanelState
+  onBoardTopChange: (top: number) => void
+  weatherClearance: number
   boards: Board[]
   activeBoardId: string | null
   activeBoard: Board | undefined
@@ -74,6 +76,8 @@ export function TelemetryOverlay({
   revealProgress,
   dragOpacity,
   telemetryPanel,
+  onBoardTopChange,
+  weatherClearance,
   boards,
   activeBoardId,
   activeBoard,
@@ -230,7 +234,7 @@ export function TelemetryOverlay({
               collapsable={false}
               style={[styles.historyButton, { bottom: buttonBottom }]}
             >
-              <HistoryButton onPress={() => setHistoryDrawerOpen(true)} />
+              <HistoryButton bleStatus={bleStatus} onPress={() => setHistoryDrawerOpen(true)} />
             </View>
             <HistoryDrawer
               visible={historyDrawerOpen}
@@ -242,10 +246,12 @@ export function TelemetryOverlay({
             <View
               ref={tuneButtonRef}
               collapsable={false}
+              onLayout={(event) => onBoardTopChange(event.nativeEvent.layout.y)}
               style={[styles.tuneButton, { bottom: buttonBottom }]}
             >
               <BoardButton
                 buttonBottom={buttonBottom}
+                weatherClearance={weatherClearance}
                 onPress={() => setTuneDrawerOpen(true)}
                 onControlGestureChange={setBoardControlActive}
               />
