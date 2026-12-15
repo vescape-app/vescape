@@ -36,8 +36,8 @@ final class MapSearchApi {
     switch result {
     case .ok(let body): return body
     case .unauthorized: throw MapSearchApiError(code: MapSearchApiError.signInRequired, message: "Sign-in required")
-    case .invalid(let error): throw MapSearchApiError(code: MapSearchApiError.unavailable, message: error)
-    case .unavailable(let cause): throw MapSearchApiError(code: MapSearchApiError.unavailable, message: cause)
+    case .invalid(let error, _, _): throw MapSearchApiError(code: MapSearchApiError.unavailable, message: error)
+    case .unavailable(let cause, _): throw MapSearchApiError(code: MapSearchApiError.unavailable, message: cause)
     case .cancelled: throw CancellationError()
     default: throw MapSearchApiError(code: MapSearchApiError.unavailable, message: String(describing: result))
     }

@@ -25,7 +25,7 @@ internal interface MaintenanceJob {
     scope.chunk { it.storedMaintenanceFingerprint(id) } != fingerprint(settings)
 
   suspend fun begin(scope: MaintenanceJobScope, settings: AppSettings) {
-    scope.chunk { it.deleteAppSetting(maintenanceJobKey(id)) }
+    scope.chunk { it.deleteAppSettingRow(maintenanceJobKey(id)) }
   }
 
   suspend fun complete(scope: MaintenanceJobScope, settings: AppSettings) {
@@ -144,13 +144,13 @@ internal class TelemetryStorageJob : MaintenanceJob {
   override fun inputs(settings: AppSettings) = ""
 
   override suspend fun hasWork(scope: MaintenanceJobScope, settings: AppSettings): Boolean = scope.chunk {
-    it.deleteAppSetting("maintenanceJob.telemetryBacklogDrain")
+    it.deleteAppSettingRow("maintenanceJob.telemetryBacklogDrain")
     it.storedMaintenanceFingerprint(id) != completion(scope) &&
       it.hasClosedTelemetryMinute(telemetryDrainCutoffMs(scope.nowMs()))
   }
 
   override suspend fun begin(scope: MaintenanceJobScope, settings: AppSettings) {
-    scope.chunk { it.deleteAppSetting(maintenanceJobKey(id)) }
+    scope.chunk { it.deleteAppSettingRow(maintenanceJobKey(id)) }
   }
 
   override suspend fun complete(scope: MaintenanceJobScope, settings: AppSettings) {

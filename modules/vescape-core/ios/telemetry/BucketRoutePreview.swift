@@ -116,9 +116,9 @@ internal func refreshBucketRoutePreview(_ db: Database, bucketStartMs: Int64, bo
     """, arguments: [bucketStartMs, bucketStartMs + TELEMETRY_BUCKET_SIZE_MS, trackBoardId, trackBoardId])
   let points = rows.map(rideTrackPoint)
   try db.execute(sql: """
-    UPDATE telemetry_minute_buckets SET route_preview = ?
-    WHERE bucket_start_ms = ? AND board_id = ?
-    """, arguments: [try BucketRoutePreview.build(points), bucketStartMs, boardId])
+    UPDATE telemetry_minute_buckets SET route_preview = :preview
+    WHERE bucket_start_ms = :bucketStartMs AND board_id = :boardId AND route_preview IS NOT :preview
+    """, arguments: ["preview": try BucketRoutePreview.build(points), "bucketStartMs": bucketStartMs, "boardId": boardId])
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/BucketRoutePreview.kt `favoriteRoutePreview`

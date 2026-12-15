@@ -15,7 +15,7 @@ import org.junit.Test
 class DatabaseSchemaHostTest {
   @Test fun freshDatabaseMatchesTheSharedSchema() {
     val path = Files.createTempFile("vescape-schema-fresh-", ".db").also(Files::delete)
-    val database = Room.databaseBuilder<VescapeRoomDatabase>(path.toString())
+    val database = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate)
       .setDriver(BundledSQLiteDriver())
       .build()
     try {
@@ -91,10 +91,14 @@ internal fun dumpDatabaseSchema(db: SQLiteConnection): JSONObject {
       .map { "${it["from"]} -> ${it["table"]}.${it["to"]} on delete ${it["on_delete"]} on update ${it["on_update"]}" }
       .sorted()
       .forEach(foreignKeys::put)
+    val triggers = JSONArray()
+    rows("SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='$table' ORDER BY name")
+      .forEach { triggers.put(it["name"]) }
     tables.put(table, JSONObject().apply {
       put("columns", columns)
       put("indexes", indexes)
       put("foreignKeys", foreignKeys)
+      put("triggers", triggers)
     })
   }
   return JSONObject().put("tables", tables)
@@ -124,9 +128,11 @@ private fun describeDifferences(expected: JSONObject, actual: JSONObject): Strin
             lines += "  $table.$part.$name: expected ${expectedValue ?: "nothing"}, got ${actualValue ?: "nothing"}"
           }
         }
-        val w = want.getJSONObject(table).getJSONArray("foreignKeys")
-        val h = have.getJSONObject(table).getJSONArray("foreignKeys")
-        if (!w.similar(h)) lines += "  $table.foreignKeys: expected $w, got $h"
+        for (part in listOf("foreignKeys", "triggers")) {
+          val w = want.getJSONObject(table).getJSONArray(part)
+          val h = have.getJSONObject(table).getJSONArray(part)
+          if (!w.similar(h)) lines += "  $table.$part: expected $w, got $h"
+        }
       }
     }
   }

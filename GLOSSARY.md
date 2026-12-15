@@ -431,7 +431,7 @@ An app-wide preference for the units used to show, enter, and announce speed and
 _Avoid_: Board units, telemetry units
 
 **Settings Drawer**:
-The edge drawer behind the top-right button on the main screen: the **Vescape Account**, the app's live self-status (backup, version, storage), the few settings worth one tap, and one link to More settings for everything else. Its button wears whatever inside it needs attention — a required update, or a running backup with its progress — the way the Social button wears an active **Public Ride**.
+The edge drawer behind the top-right button on the main screen: the **Vescape Account**, the app's live self-status (sync, version, storage), the few settings worth one tap, and one link to More settings for everything else. Its button wears whatever inside it needs attention — a required update, or a running sync with its progress — the way the Social button wears an active **Public Ride**.
 _Avoid_: settings menu, settings popover, quick settings
 
 **Board Setting**:
@@ -487,6 +487,38 @@ A Vescape Account with a unique nick and optional nationality. The newest phone 
 An optional online identity that never gates the app's local, offline-first capabilities or ownership of local data.
 _Avoid_: Rider profile, User, Profile
 
+**Device Token**:
+A server-issued, phone-local bearer credential provisioned from a signed-in **Vescape Account** and stored in native secure storage (Android Keystore / iOS Keychain). Native online work — including **Sync**, **Public Ride**, and **Rider Month Stats** — authenticates with the Device Token directly without going through JS or Clerk on every request.
+_Avoid_: Session token, Clerk JWT, API key
+
+**Sync**:
+Native, background upload of durable local data to the signed-in **Vescape Account**, split into **Sync Tiers**. It doubles as an automatic off-phone copy, but it is not a **Backup**.
+_Avoid_: Cloud backup, backup (for the cloud upload)
+
+**Backup**:
+A manual local `.zip` export of the phone's database from Settings → Database, which can be restored on this or another phone. Never uploaded by itself.
+_Avoid_: Sync, cloud backup
+
+**Sync Tier**:
+One of the two groups of synced data. **Core** (app settings, Boards, Board settings and warnings, alerts, tune profiles, Board config, Accessories, and their deletions) always syncs once signed in, on any network. **Rides** (Privacy Zones, Favorites, telemetry, track points, ride markers, Diagnostic Events, VESC fault records, and their deletions) is opt-in per phone, off by default, and is the only tier held by Wi-Fi only. Turning Rides off stops future uploads without deleting server data.
+_Avoid_: Sync level, premium sync, partial backup
+
+**Sync Batch**:
+One byte-budgeted JSON payload posted by native **Sync** to `POST /api/sync`, carrying ordered pending rows across synced tables and **Sync Actions** in dependency order.
+_Avoid_: Backup payload, sync chunk, upload packet
+
+**Sync Cursor**:
+One table's durable high-water mark in `sync_cursors` (`uploaded_seq`), tracking the highest local `sync_seq` (or monotonic row id) confirmed accepted by the server. Advances only after a `200` response and only if no database replacement intervened.
+_Avoid_: Sync timestamp, last sync time, watermark clock
+
+**Sync Action**:
+An append-only row in `sync_actions` recorded inside the same transaction as an explicit Rider deletion (for a single entity or a Favorite-trimmed telemetry time range) so **Sync** propagates intentional deletes without propagating local retention sweeps.
+_Avoid_: Tombstone (reserved for **Board Tombstone**), delete event, soft delete
+
+**Sync Binding**:
+The single-row record in `sync_binding` tying local **Sync Cursors** and **Sync Actions** to one `(account_id, server_base_url)` pair. Switching Accounts, deleting the Account, or restoring a database resets the binding and cursors so another Account's synced data is never mixed with stale progress.
+_Avoid_: Sync account, backup link, cloud session
+
 **Rider Month Stats**:
 A Rider's locally computed Ride History aggregates for one phone-local calendar month, shared with the server while signed in and shown on the Rider's profile alongside totals. Contains distance, ride count, ride time, speed records and averages, longest ride, and battery energy totals; no tracks or local ride identifiers.
 
@@ -524,7 +556,7 @@ _Avoid_: Hazard signal, warning, POI, map point
 - **Last Known Board Config Values** are scoped per **Board** and **Tune Compatibility**, kept while a **Board Link** is outdated, and cleared everywhere when link integrity is mismatched.
 - A **VESC-Relative Alert Rule** resolves from **Last Known Board Config Values** immediately when a **Board Session** starts and follows fresh values automatically when they arrive; it never materializes the referenced config number into the rule.
 - The first **VESC-Relative Alert Rule** is opt-in Duty feedback based on `tiltback_duty`; matching is off by default, and the selected Safe, Normal, or Minimal level determines its lead below the VESC threshold.
-- A fresh read differing from **Last Known Board Config Values** creates or replaces that Board's pending **Board Config Change Notice** unless Vescape made the change itself; every changed field is included except boot-calibrated FOC offsets (`foc_offsets_current[0..2]`, `foc_offsets_voltage[0..2]`, `foc_offsets_voltage_undriven[0..2]`) and fields ignored per **Board**. The new state is also recorded as a **Board Config Revision**, which ignores nothing but the FOC offsets.
+- A fresh read differing from **Last Known Board Config Values** creates or replaces that Board's pending **Board Config Change Notice** unless Vescape made the change itself; every changed field is included except boot-calibrated FOC offsets (`foc_offsets_current[0..2]`, `foc_offsets_voltage[0..2]`, `foc_offsets_voltage_undriven[0..2]`), the light switches (`leds.on`, `leds.headlights_on`), and fields ignored per **Board**. The new state is also recorded as a **Board Config Revision**, which ignores nothing but the FOC offsets and those light switches.
 - Only the active **Board** presents its pending **Board Config Change Notice**; dismissing its modal by any route removes the notice.
 - A **Config Changeset** is validated whole against the **Board Config Schema**, what the wire can carry, and **Field Overlay** hard limits; one invalid field rejects all of it.
 - A **Board Config Revision** records only a state read back from the **Board**; a revert writes a new **Config Changeset** and adds a revision instead of editing history.
@@ -627,8 +659,10 @@ _Avoid_: Hazard signal, warning, POI, map point
 - A **Community Message** never changes whether an **Online Capability** is available.
 - A **Public Ride** is an **Online Capability**; a **Board Session**, **Ride Recording**, **Ride History**, and tuning are not.
 - A **Diagnostic Event** may describe failures around a **Board**, **Live State**, **Telemetry Sample**, **Ride Recording**, or **Tune Profile** workflow.
-- A **Vescape Account** is independent of a **Rider** and may enable optional online services such as backup, sync, or paid entitlements, but is not required to use local Boards, Ride Recording, Ride History, or tuning.
-- Deleting a **Vescape Account** permanently removes server-owned account data — including Clerk identity, **Rider Profile** (freeing the nick), Friends, **Rider Month Stats**, cloud backups, stored **Public Rides**, **Crew Ride** participation (recomputing affected Crew Rides for surviving riders), and authored **Map Points** and **Map Point Reactions** — while leaving phone-owned local data untouched.
+- A **Vescape Account** is independent of a **Rider** and may enable optional online services such as sync or paid entitlements, but is not required to use local Boards, Ride Recording, Ride History, or tuning.
+- A **Device Token** belongs to one phone installation and one **Vescape Account**; revoking or clearing it stops native sync without deleting local data.
+- Each synced table has at most one **Sync Cursor**, except `sync_actions`, which has one per **Sync Tier**; cursors and **Sync Actions** belong to the active **Sync Binding** and reset together when the binding changes or the database is replaced.
+- Deleting a **Vescape Account** permanently removes server-owned account data — including Clerk identity, **Rider Profile** (freeing the nick), Friends, **Rider Month Stats**, synced ride data, stored **Public Rides**, **Crew Ride** participation (recomputing affected Crew Rides for surviving riders), and authored **Map Points** and **Map Point Reactions** — while leaving phone-owned local data untouched.
 - A **Rider Presence** belongs to one **Rider** during a **Public Ride**, derives location from a **GPS Fix** and optional speed, **Battery SoC Estimate** and temperatures from a live **Board Session**, and is not produced while the Rider is inside a **Privacy Zone**.
 
 ## Example Dialogue

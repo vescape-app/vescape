@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import Constants from 'expo-constants'
 import { router, type Href } from 'expo-router'
 import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
+  CloudArrowUpIcon,
+  CloudSlashIcon,
+  TrashIcon,
   BluetoothConnectedIcon,
   CheckCircleIcon,
   DatabaseIcon,
@@ -11,7 +15,7 @@ import {
   WrenchIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { openAppUpdate } from 'vescape-core'
+import { openAppUpdate, setSyncRidesEnabled } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
@@ -19,8 +23,10 @@ import { VescapeWordmark } from '@/components/base/VescapeWordmark'
 import { LinkWidget } from '@/components/widgets/LinkWidget'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { AccountPill } from '@/modules/profile/components/AccountPill'
+import { RidesSyncBanner } from '@/modules/profile/components/RidesSyncBanner'
 import { DASH, fmtCompactCount, fmtTimeAgo, formatBytes } from '@/helpers/format'
 import { backupProgressFraction, type BackupSlot } from '@/modules/profile/lib/backupSlot'
+import { useSyncStatusStore } from '@/modules/profile/store/syncStatusStore'
 import { selectAvailableUpdate } from '@/modules/release/lib/availableUpdate'
 import { useAppStatusStore } from '@/modules/release/store/appStatusStore'
 import { useDatabaseSize } from '@/modules/settings/hooks/useDatabaseSize'
@@ -30,6 +36,7 @@ import {
   type MaintenanceProgress,
 } from '@/modules/settings/lib/maintenance'
 import { useMaintenanceStore } from '@/modules/settings/store/maintenanceStore'
+import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { ThemePicker } from '@/modules/settings/components/ThemePicker'
 import { routes } from '@/navigation/routes'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -76,6 +83,32 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
   const maintenanceHasFailed = maintenanceFailed(maintenanceState)
   const appStatus = useAppStatusStore((s) => s.status)
   const availableUpdate = selectAvailableUpdate(appStatus)
+  const syncStatus = useSyncStatusStore((s) => s.status)
+  const setSyncStatus = useSyncStatusStore((s) => s.setStatus)
+  const ridesBannerDismissed = useSettingsStore((s) => s.syncRidesBannerDismissed)
+  const setSetting = useSettingsStore((s) => s.set)
+  const [enablingRides, setEnablingRides] = useState(false)
+  const [ridesError, setRidesError] = useState<string | null>(null)
+  const showRidesBanner =
+    backup.kind !== 'signedOut' &&
+    backup.kind !== 'unavailable' &&
+    backup.kind !== 'off' &&
+    backup.kind !== 'deleting' &&
+    syncStatus?.ridesSyncEnabled === false &&
+    !ridesBannerDismissed
+
+  const enableRidesSync = async () => {
+    if (enablingRides) return
+    setEnablingRides(true)
+    setRidesError(null)
+    try {
+      setSyncStatus(await setSyncRidesEnabled(true))
+    } catch {
+      setRidesError('Could not turn on ride sync. Try again in Settings → Sync.')
+    } finally {
+      setEnablingRides(false)
+    }
+  }
 
   const go = (route: Href) => {
     onNavigate()
@@ -90,7 +123,11 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
       </View>
 
       <View style={[styles.strip, secondarySurface]}>
-        <BackupCell backup={backup} onSignIn={() => go(routes.signIn)} />
+        <BackupCell
+          backup={backup}
+          onSignIn={() => go(routes.signIn)}
+          onOpenSync={() => go(routes.settingsSync)}
+        />
         <View style={[styles.stripDivider, { backgroundColor: neutral.border }]} />
         <StripCell
           icon={availableUpdate ? ArrowFatLinesUpIcon : CheckCircleIcon}
@@ -108,6 +145,15 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
           onPress={() => go(routes.settingsDatabase)}
         />
       </View>
+
+      {showRidesBanner ? (
+        <RidesSyncBanner
+          enabling={enablingRides}
+          error={ridesError}
+          onEnable={() => void enableRidesSync()}
+          onDismiss={() => void setSetting('syncRidesBannerDismissed', true)}
+        />
+      ) : null}
 
       <ThemePicker />
 
@@ -143,19 +189,54 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
   )
 }
 
-function BackupCell({ backup, onSignIn }: { backup: BackupSlot; onSignIn: () => void }) {
+function BackupCell({
+  backup,
+  onSignIn,
+  onOpenSync,
+}: {
+  backup: BackupSlot
+  onSignIn: () => void
+  onOpenSync: () => void
+}) {
   const accent = theme.settingsIcon.sync
 
   if (backup.kind === 'signedOut') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={theme.neutral.textMuted}
         value="Sync"
         label="No account"
         dim
         onPress={onSignIn}
-        accessibilityLabel="Sign in to back up your rides"
+        accessibilityLabel="Sign in to sync your rides"
+      />
+    )
+  }
+
+  if (backup.kind === 'off') {
+    return (
+      <StripCell
+        icon={CloudSlashIcon}
+        accent={theme.neutral.textMuted}
+        value="Sync"
+        label="Off"
+        dim
+        onPress={onOpenSync}
+        accessibilityLabel="Sync is off"
+      />
+    )
+  }
+
+  if (backup.kind === 'deleting') {
+    return (
+      <StripCell
+        icon={TrashIcon}
+        accent={theme.status.error.color}
+        value="Deleting"
+        label="From the server"
+        onPress={onOpenSync}
+        accessibilityLabel="Deleting the server copy"
       />
     )
   }
@@ -163,12 +244,12 @@ function BackupCell({ backup, onSignIn }: { backup: BackupSlot; onSignIn: () => 
   if (backup.kind === 'unavailable') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={theme.neutral.textMuted}
         value="Sync"
         label="Unavailable"
         dim
-        accessibilityLabel="Backup is not available in this build"
+        accessibilityLabel="Sync is not available in this build"
       />
     )
   }
@@ -176,11 +257,112 @@ function BackupCell({ backup, onSignIn }: { backup: BackupSlot; onSignIn: () => 
   if (backup.kind === 'idle') {
     return (
       <StripCell
+        icon={CloudArrowUpIcon}
+        accent={accent}
+        value="Synced"
+        label={backup.lastSyncedAtMs != null ? fmtTimeAgo(backup.lastSyncedAtMs) : 'Up to date'}
+        onPress={onOpenSync}
+        accessibilityLabel="Sync is up to date"
+      />
+    )
+  }
+
+  if (backup.kind === 'pending') {
+    return (
+      <StripCell
+        icon={CloudArrowUpIcon}
+        accent={accent}
+        value="Waiting"
+        label={`${fmtCompactCount(backup.pendingRows)} pending`}
+        onPress={onOpenSync}
+        accessibilityLabel={`Waiting to sync, ${backup.pendingRows} items pending`}
+      />
+    )
+  }
+
+  if (backup.kind === 'waitingForWifi') {
+    return (
+      <StripCell
+        icon={CloudArrowUpIcon}
+        accent={accent}
+        value="Wi-Fi only"
+        label={
+          backup.pendingRows > 0
+            ? `${fmtCompactCount(backup.pendingRows)} pending`
+            : 'Rides on Wi-Fi'
+        }
+        onPress={onOpenSync}
+        accessibilityLabel={
+          backup.pendingRows > 0
+            ? `Waiting for Wi-Fi, ${backup.pendingRows} items pending`
+            : 'Waiting for Wi-Fi to sync rides'
+        }
+      />
+    )
+  }
+
+  if (backup.kind === 'offline') {
+    return (
+      <StripCell
+        icon={CloudArrowUpIcon}
+        accent={theme.neutral.textMuted}
+        value="Offline"
+        label={`${fmtCompactCount(backup.pendingRows)} pending`}
+        onPress={onOpenSync}
+        accessibilityLabel={`Offline, ${backup.pendingRows} items pending`}
+      />
+    )
+  }
+
+  if (backup.kind === 'serverUnreachable') {
+    return (
+      <StripCell
+        icon={CloudArrowUpIcon}
+        accent={theme.status.warning.color}
+        value="No server"
+        label={
+          backup.pendingRows > 0 ? `${fmtCompactCount(backup.pendingRows)} pending` : 'Will retry'
+        }
+        onPress={onOpenSync}
+        accessibilityLabel={
+          backup.pendingRows > 0
+            ? `Can't reach server, ${backup.pendingRows} items pending`
+            : "Can't reach server"
+        }
+      />
+    )
+  }
+
+  if (backup.kind === 'paused') {
+    return (
+      <StripCell
+        icon={CloudArrowUpIcon}
+        accent={theme.status.warning.color}
+        value="Paused"
+        label={
+          backup.pendingRows > 0 ? `${fmtCompactCount(backup.pendingRows)} pending` : 'Needs action'
+        }
+        dot={theme.status.warning.color}
+        onPress={onOpenSync}
+        accessibilityLabel="Sync is paused"
+      />
+    )
+  }
+
+  if (backup.total <= 0) {
+    return (
+      <StripCell
         icon={ArrowsClockwiseIcon}
         accent={accent}
-        value="Backed up"
-        label={backup.lastUploadAtMs != null ? fmtTimeAgo(backup.lastUploadAtMs) : DASH}
-        accessibilityLabel="Rides are backed up"
+        value="Syncing"
+        valueColor={accent}
+        label={backup.downloaded > 0 ? `${fmtCompactCount(backup.downloaded)} pulled` : 'Checking'}
+        onPress={onOpenSync}
+        accessibilityLabel={
+          backup.downloaded > 0
+            ? `Syncing, ${backup.downloaded} items downloaded`
+            : 'Checking for changes'
+        }
       />
     )
   }
@@ -192,7 +374,8 @@ function BackupCell({ backup, onSignIn }: { backup: BackupSlot; onSignIn: () => 
       value={`${fmtCompactCount(backup.current)}/${fmtCompactCount(backup.total)}`}
       valueColor={accent}
       progress={backupProgressFraction(backup) ?? undefined}
-      accessibilityLabel={`Backing up, ${backup.current} of ${backup.total} rows`}
+      onPress={onOpenSync}
+      accessibilityLabel={`Syncing, ${backup.current} of ${backup.total} items`}
     />
   )
 }

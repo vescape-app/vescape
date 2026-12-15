@@ -1,0 +1,1 @@
+export const SPLASH_SYGNET_WIDTH = 126

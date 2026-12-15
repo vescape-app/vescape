@@ -146,11 +146,11 @@ final class MapPointApi {
       )
     case .notFound:
       throw MapPointApiError(code: MapPointApiError.gone, message: "Map Point no longer exists")
-    case .invalid(let error):
+    case .invalid(let error, _, _):
       throw MapPointApiError(code: MapPointApiError.refused, message: error)
     case .malformed(let cause):
       throw MapPointApiError(code: MapPointApiError.refused, message: cause)
-    case .unavailable(let cause):
+    case .unavailable(let cause, _):
       throw MapPointApiError(code: MapPointApiError.unreachable, message: cause)
     case .cancelled:
       throw CancellationError()

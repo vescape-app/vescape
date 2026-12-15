@@ -59,6 +59,48 @@ final class VescapeApi {
     )
   }
 
+  func exchange(
+    _ method: HttpMethod,
+    path: String,
+    body: String? = nil,
+    auth: AuthMode = .required,
+    query: [String: String] = [:],
+    headers extraHeaders: [String: String] = [:]
+  ) async -> ApiResponse? {
+    let token: String
+    do {
+      guard let resolved = try self.token(for: auth) else { return ApiResponse(status: 401, body: "") }
+      token = resolved
+    } catch {
+      if Self.isCancellation(error) { return nil }
+      UnexpectedNativeError.report(operation: "device_credential_read", category: "secure_store_read", error: error)
+      return nil
+    }
+    let request = ApiRequest(
+      method: method,
+      url: url(path: path, query: query),
+      headers: headers(token: token.isEmpty ? nil : token, hasBody: body != nil)
+        .merging(extraHeaders) { _, extra in extra },
+      body: body
+    )
+    let response: ApiResponse
+    do {
+      response = try await transport.execute(request)
+    } catch {
+      return nil
+    }
+    if response.status == 401 && auth.rejectsStoredCredential && !token.isEmpty {
+      do { try onUnauthorized() }
+      catch {
+        if !Self.isCancellation(error) {
+          UnexpectedNativeError.report(operation: "device_credential_reject", category: "secure_store_delete", error: error)
+        }
+        return nil
+      }
+    }
+    return response
+  }
+
   private func token(for auth: AuthMode) throws -> String? {
     switch auth {
     case .bearer(let token): return token
@@ -107,7 +149,7 @@ final class VescapeApi {
             catch { return .unavailable(error.localizedDescription) }
             continue
           }
-          return .unavailable("Server error (\(response.status))")
+          return .unavailable("Server error (\(response.status))", status: response.status)
         }
         return outcome(response, rejectsStoredCredential: rejectsStoredCredential, parse: parse)
       } catch {
@@ -153,7 +195,7 @@ final class VescapeApi {
         if Self.isCancellation(error) { return .cancelled }
         return .malformed(error.localizedDescription)
       }
-    default: return .invalid(errorSlug(response.body))
+    default: return .invalid(errorSlug(response.body), status: response.status, headers: response.headers)
     }
   }
 
@@ -178,7 +220,9 @@ final class VescapeApi {
     return (error as? URLError)?.code == .cancelled
   }
 
-  static func forOrigin(_ serverUrl: String) -> VescapeApi {
+  static let defaultTimeout: TimeInterval = 10
+
+  static func forOrigin(_ serverUrl: String, timeout: TimeInterval = defaultTimeout) -> VescapeApi {
     let store = DeviceCredentialStore.shared
     return VescapeApi(
       baseUrl: serverUrl,
@@ -187,14 +231,19 @@ final class VescapeApi {
       onUnauthorized: {
         try store.reject()
         Task { @MainActor in AppStatusCoordinator.shared.refresh() }
-      }
+      },
+      transport: UrlSessionApiTransport(timeout: timeout)
     )
   }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/api/VescapeApi.kt `OkHttpApiTransport`
 struct UrlSessionApiTransport: ApiTransport {
-  private let timeout: TimeInterval = 10
+  private let timeout: TimeInterval
+
+  init(timeout: TimeInterval = VescapeApi.defaultTimeout) {
+    self.timeout = timeout
+  }
 
   func execute(_ request: ApiRequest) async throws -> ApiResponse {
     guard let url = URL(string: request.url) else {
@@ -209,6 +258,16 @@ struct UrlSessionApiTransport: ApiTransport {
     guard let http = response as? HTTPURLResponse else {
       throw NSError(domain: "VescapeApi", code: -2)
     }
-    return ApiResponse(status: http.statusCode, body: String(data: data, encoding: .utf8) ?? "")
+    var headers: [String: String] = [:]
+    for (key, value) in http.allHeaderFields {
+      if let name = key as? String {
+        headers[name.lowercased()] = String(describing: value)
+      }
+    }
+    return ApiResponse(
+      status: http.statusCode,
+      body: String(data: data, encoding: .utf8) ?? "",
+      headers: headers
+    )
   }
 }

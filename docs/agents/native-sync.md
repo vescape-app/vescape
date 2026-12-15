@@ -34,7 +34,7 @@ native-sync ios: pod install refreshes the Pods project because:
 (alert audio, cell presets), plus a check that each expected copy is actually on disk. Drift or a
 deleted copy re-runs `copyShared()`. Steps run in order, so this lands before any prebuild.
 
-**Prebuild** (both platforms) — content hashes of `app.config.ts`, `package.json`, `bun.lock`,
+**Prebuild** (both platforms) — content hashes of `app.config.ts`, `clerk-theme.json`, `package.json`, `bun.lock`,
 `plugins/`, `patches/`, every `modules/*/expo-module.config.json` and `modules/*/package.json`, plus
 `targets/` on iOS (`@bacons/apple-targets` copies those into the Xcode project) and `watch/` on
 Android (`withWearMirror` copies the Wear OS Mirror into `android/wearos/`). Any change here means

@@ -1,0 +1,18 @@
+appId: ${APP_ID}
+---
+- openLink: vescape://settings/sync
+- extendedWaitUntil:
+    visible:
+      id: sync-rides-enabled-switch
+    timeout: 15000
+- assertVisible:
+    id: sync-rides-enabled-switch
+    checked: false
+- tapOn:
+    id: sync-rides-enabled-switch
+- extendedWaitUntil:
+    visible:
+      id: sync-rides-enabled-switch
+      checked: true
+    timeout: 15000
+- back

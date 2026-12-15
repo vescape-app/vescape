@@ -208,9 +208,9 @@ id 20 completely and answers id 202 immediately.
 | Command id         | `202`                                               | `20`                                                | `20`                                 |
 | `mask`             | one byte                                            | `uint32` big-endian                                 | `uint32` big-endian                  |
 | Minimum arg length | 2                                                   | 5                                                   | 5                                    |
-| What it writes     | the stored config (`leds.on`, `leds.headlights_on`) | the stored config (`leds.on`, `leds.headlights_on`) | a runtime override, config untouched |
+| What it writes     | the config in RAM (`leds.on`, `leds.headlights_on`) | the config in RAM (`leds.on`, `leds.headlights_on`) | a runtime override, config untouched |
 
-The wire format changed in 1.2.0 but the storage only in 1.2.2, when `lights_control_request`
+The wire format changed in 1.2.0 but where the state lives only in 1.2.2, when `lights_control_request`
 moved from assigning `float_conf.leds` to `leds_set_enabled` / `leds_set_headlights_enabled`.
 
 Request: `[CUSTOM_APP_DATA=0x24] [101] [id] [mask] [value]`. `mask` names which switches to apply —
@@ -229,11 +229,12 @@ write, under their own command id.
 write is sticky for the rest of the power cycle: firmware flags the runtime value as overriding the
 configured one, and from then on stops re-applying the configured lights setting, so a later config
 write of that setting appears to do nothing until reboot. Up to 1.2.1 there is no runtime layer —
-the command assigns the config fields directly, which means the lights survive as long as that config
-does, a config read reports them faithfully, and a client's own change-detection will see its own
-write as an external config edit unless it rebases its baseline. Vescape patches the echoed bits into
-both its last-known values and its fresh write base, so a later tune push cannot restore the old
-lights.
+the command assigns the config fields in RAM without storing them. A config read reports the new
+lights, any later full config write stores them, and a restart without one brings back the stored
+lights. Vescape patches the echoed bits into both its last-known values and its fresh write base, so a
+later tune push cannot restore the old lights. A differing `leds.on` / `leds.headlights_on` on these
+versions therefore does not prove an external edit. The Board Config Change Notice and Board Config
+Revisions leave both fields out on every Refloat version, whoever changed them.
 
 A board with its LEDs configured off still accepts the command and echoes back `enabled` — the flag
 flips, there is just nothing to light up. `GET_INFO` capabilities bit 0 is how a client knows not to

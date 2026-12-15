@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.recording
 
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
+import expo.modules.vescapecore.sync.SyncCoordinator
 import app.vescape.core.recording.RecordingSpan
 import app.vescape.core.recording.RideRecordingGate
 import app.vescape.core.location.LocationSnapshot
@@ -133,6 +134,7 @@ internal class RecordingCoordinator(
     fun handleStorageFailure() {
         gate.storageFailed()
         requestedTelemetryRecordingEnabled = false
+        SyncCoordinator.get(context).setRidingSamples(false)
     }
 
     private fun finishRecording(status: String) {
@@ -143,6 +145,7 @@ internal class RecordingCoordinator(
     private fun flushTelemetryBlocking(span: RecordingSpan?) {
         span ?: return
         store.flushBlocking()
+        SyncCoordinator.get(context).setRidingSamples(false)
         val boardId = span.boardId ?: return
         RiderStatsSender.get(context).recordingEnded(boardId, span.startedAtMs)
     }
@@ -165,6 +168,7 @@ internal class RecordingCoordinator(
         store.applySettings(settings)
         store.reloadPrivacyZones(zones)
         gate.started(config.appBoardId, System.currentTimeMillis())
+        SyncCoordinator.get(context).setRidingSamples(true)
         return true
     }
 

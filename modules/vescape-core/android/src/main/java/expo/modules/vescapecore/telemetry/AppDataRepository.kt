@@ -44,6 +44,7 @@ import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.PrivacyZoneEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeDatabase
+import expo.modules.vescapecore.sync.SyncCoordinator
 
 // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `AppDataScope`
 // @parity /modules/vescape-core/src/index.ts `AppDataChangedEvent`
@@ -52,6 +53,11 @@ internal enum class AppDataScope(val wire: String) {
   ALERTS("alerts"),
   SETTINGS("settings"),
   TUNE_PROFILES("tuneProfiles"),
+  PRIVACY_ZONES("privacyZones"),
+  ACCESSORIES("accessories"),
+  BOARD_WARNINGS("boardWarnings"),
+  VESC_FAULTS("vescFaults"),
+  BOARD_CONFIG_REVISIONS("boardConfigRevisions"),
 }
 
 /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `voice` */
@@ -216,10 +222,6 @@ class AppDataRepository private constructor(private val context: Context) {
   private val dao = VescapeDatabase.get(context).vescapeDao()
   private val tuneAlerts = TuneAlertPersistence(dao)
   private val boardSettings = BoardSettingsPersistence(dao)
-
-  private fun notifyDataChanged(scope: AppDataScope) {
-    CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
-  }
 
   suspend fun getBoards(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
     val boards = boardSettings.getBoards()
@@ -557,6 +559,7 @@ class AppDataRepository private constructor(private val context: Context) {
       companionPresenceCooldownMinutes = req("companionPresenceCooldownMinutes", 60, ::validCompanionCooldownMinutes),
       autoCloseEnabled = req("autoCloseEnabled", false) { it as? Boolean },
       autoCloseDelayMinutes = req("autoCloseDelayMinutes", 15, ::validAutoCloseDelayMinutes),
+      syncRidesBannerDismissed = req("syncRidesBannerDismissed", false) { it as? Boolean },
       rideSplitGapMinutes = req(
         "rideSplitGapMinutes",
         DEFAULT_RIDE_SPLIT_GAP_MINUTES,
@@ -658,6 +661,7 @@ class AppDataRepository private constructor(private val context: Context) {
       "companionPresenceCooldownMinutes" ->
         validCompanionCooldownMinutes(value) ?: return@withContext
       "autoCloseEnabled" -> value as? Boolean ?: return@withContext
+      "syncRidesBannerDismissed" -> value as? Boolean ?: return@withContext
       "autoCloseDelayMinutes" ->
         validAutoCloseDelayMinutes(value) ?: return@withContext
       "rideSplitGapMinutes" ->
@@ -728,6 +732,7 @@ class AppDataRepository private constructor(private val context: Context) {
         "companionPresenceCooldownMinutes" -> d.companionPresenceCooldownMinutes
         "autoCloseEnabled" -> d.autoCloseEnabled
         "autoCloseDelayMinutes" -> d.autoCloseDelayMinutes
+        "syncRidesBannerDismissed" -> d.syncRidesBannerDismissed
         "rideSplitGapMinutes" -> d.rideSplitGapMinutes
         "legalPolicy" -> d.legalPolicy
         "dismissedCommunityMessageIds" -> d.dismissedCommunityMessageIds
@@ -757,7 +762,7 @@ class AppDataRepository private constructor(private val context: Context) {
     val now = System.currentTimeMillis()
     dao.upsertAppSetting(AppSettingEntity("lastGpsLatitude", encodeSettingJson(latitude), now))
     dao.upsertAppSetting(AppSettingEntity("lastGpsLongitude", encodeSettingJson(longitude), now))
-    notifyDataChanged(AppDataScope.SETTINGS)
+    notifyDataChanged(AppDataScope.SETTINGS, triggerSync = false)
   }
 
   /**
@@ -789,7 +794,7 @@ class AppDataRepository private constructor(private val context: Context) {
   ): Unit = withContext(Dispatchers.IO) {
     val value = mapOf("percent" to percent, "voltage" to voltage, "at" to atMs)
     dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastBattery", encodeSettingJson(value), atMs))
-    notifyDataChanged(AppDataScope.BOARDS)
+    notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
   }
 
   /**
@@ -798,7 +803,7 @@ class AppDataRepository private constructor(private val context: Context) {
   suspend fun updateLastOdometer(boardId: String, meters: Double, atMs: Long): Unit = withContext(Dispatchers.IO) {
     val value = mapOf("meters" to meters, "at" to atMs)
     dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastOdometer", encodeSettingJson(value), atMs))
-    notifyDataChanged(AppDataScope.BOARDS)
+    notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
   }
 
   /**
@@ -912,14 +917,17 @@ class AppDataRepository private constructor(private val context: Context) {
 
   suspend fun upsertPrivacyZone(zone: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
     dao.upsertPrivacyZone(zone.toPrivacyZoneEntity())
+    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
   }
 
   suspend fun setPrivacyZoneEnabled(id: String, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
     dao.setPrivacyZoneEnabled(id, enabled, System.currentTimeMillis())
+    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
   }
 
   suspend fun deletePrivacyZone(id: String): Unit = withContext(Dispatchers.IO) {
     dao.deletePrivacyZone(id)
+    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
   }
 
   /**
@@ -987,6 +995,13 @@ class AppDataRepository private constructor(private val context: Context) {
   companion object {
     @Volatile
     private var instance: AppDataRepository? = null
+
+    internal fun notifyDataChanged(scope: AppDataScope, triggerSync: Boolean = true) {
+      CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
+      if (triggerSync) {
+        instance?.let { SyncCoordinator.get(it.context).notifyDataChanged() }
+      }
+    }
 
     fun get(context: Context): AppDataRepository {
       return instance ?: synchronized(this) {
@@ -1096,6 +1111,7 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "companionPresenceCooldownMinutes" to companionPresenceCooldownMinutes,
   "autoCloseEnabled" to autoCloseEnabled,
   "autoCloseDelayMinutes" to autoCloseDelayMinutes,
+  "syncRidesBannerDismissed" to syncRidesBannerDismissed,
   "rideSplitGapMinutes" to rideSplitGapMinutes,
   "legalPolicy" to legalPolicy,
   "dismissedCommunityMessageIds" to dismissedCommunityMessageIds,

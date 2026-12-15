@@ -110,27 +110,31 @@ internal object VescapeDatabase {
   fun get(context: Context): VescapeRoomDatabase =
     instance ?: synchronized(this) {
       migrateLegacyDatabaseFile(context.applicationContext)
-      instance ?: Room.databaseBuilder(
-        context.applicationContext,
-        VescapeRoomDatabase::class.java,
-        DATABASE_NAME,
-      )
-        .setDriver(BundledSQLiteDriver())
-        .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-        .addMigrations(*roomMigrations.values.toTypedArray())
-        .addCallback(object : Callback() {
-          override fun onOpen(db: SQLiteConnection) {
-            db.execSQL("PRAGMA optimize")
-          }
-        })
-        .build()
-        .also { instance = it }
+      instance ?: openUnshared(context).also { instance = it }
     }
 
-  fun closeAndReset() {
+  internal fun openUnshared(context: Context): VescapeRoomDatabase =
+    Room.databaseBuilder(
+      context.applicationContext,
+      VescapeRoomDatabase::class.java,
+      DATABASE_NAME,
+    )
+      .setDriver(BundledSQLiteDriver())
+      .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+      .addMigrations(*roomMigrations.values.toTypedArray())
+      .addCallback(SyncSchema.onCreate)
+      .addCallback(object : Callback() {
+        override fun onOpen(db: SQLiteConnection) {
+          db.execSQL("PRAGMA optimize")
+        }
+      })
+      .build()
+
+  fun closeAndReset(whileClosed: () -> Unit = {}) {
     synchronized(this) {
       instance?.close()
       instance = null
+      whileClosed()
     }
   }
 }

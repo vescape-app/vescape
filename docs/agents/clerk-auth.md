@@ -28,11 +28,13 @@ The integration is owned by these durable files:
   from Android Auto Backup and device transfer).
 - `src/app/_layout.tsx` creates `ClerkProvider` with the publishable key and Clerk token cache.
 - `src/modules/profile/screens/ClerkAuthScreen.tsx` renders the native `AuthView`.
-- `src/modules/profile/screens/ClerkAccountScreen.tsx` owns sign-out and account deletion teardown.
+- `src/modules/profile/screens/ClerkAccountScreen.tsx` shows the linked account and opens
+  Clerk's page.
 - `src/modules/profile/components/DeviceAuthSync.tsx` exchanges the active Clerk session once and
   provisions native Device Token storage.
-- `src/modules/profile/components/AccountWidget.tsx` exposes sign-in and account management in the
-  Social sheet.
+- `src/modules/profile/screens/ClerkProfileScreen.tsx` renders the native `UserProfileView` (email,
+  password, devices) behind **Login & security** on the account screen.
+- `src/modules/profile/components/AccountPill.tsx` exposes sign-in and the account screen.
 - `modules/vescape-core/{android,ios}/auth/` owns Device Token storage and authenticated native
   requests. Android encrypts with an Android Keystore key. iOS uses Keychain accessibility
   `AfterFirstUnlockThisDeviceOnly`, so long-lived native work can read it while the screen is locked.
@@ -44,9 +46,6 @@ revoked tokens. A `401` from a native request using `AuthMode.Required` with the
 the same without retrying; optional-auth requests and explicit bearer provisioning calls do not
 reject the stored credential.
 
-Both teardowns turn off every Account feature on the phone before anything leaves Clerk or the
-server: the Device Token is gone locally before Clerk sign-out and before the account deletion
-request. Both run in `ClerkAccountScreen` through `src/modules/profile/lib/accountTeardown.ts`.
 Suspending `DeviceAuthSync` (`src/modules/profile/lib/deviceProvisioning.ts`) blocks new exchanges,
 invalidates any exchange still in flight so its Device Token is never installed, and waits only for
 a native install already running, so nothing reinstalls a credential after the local clear. Clearing
@@ -57,42 +56,49 @@ fresh Device Token and the features come back; Public Ride sharing stays off unt
 it on again, because credential loss resets it on both platforms. An exchange abandoned by a
 teardown settles as suspended and never touches the state of the exchange that replaced it.
 
-Sign-out ordering is security-sensitive:
+Sign out and **Delete account** live only in Clerk's `UserProfileView`, behind **Login & security**, so a
+rider whose Clerk session expired logs in first. Clerk owns those buttons, so Clerk goes first:
 
 ```text
-suspend DeviceAuthSync -> native revoke (server revoke, then native clear) -> Clerk sign-out
+Clerk sign-out or deletion -> suspend DeviceAuthSync -> native revoke (server revoke, then native clear) -> resume
 ```
 
-If revocation or Clerk sign-out fails, the app resumes provisioning and the rider can retry. A failed
-revocation retains the credential. Never clear Clerk first: that would strand a live Device Token the
-client can no longer revoke.
+The app draws its own close button on `ClerkProfileScreen`. Clerk's inline profile is non-dismissible
+because native dismissal can precede the JS session update on sign-out. Closing while signed in leaves
+the phone linked.
+When the session ends on this page, the screen skips revocation for an expired or abandoned session
+(including either elapsed deadline). Otherwise it revokes using only the Device Token. If that fails,
+the token is retained and the page offers **Finish signing out**. If the rider leaves or the app dies
+first, the phone stays linked and keeps syncing. The account screen says so, and logging in and signing
+out again completes it. Any other Clerk session loss is treated as an expired login and never unlinks
+the phone.
 
-Account deletion ordering:
+Clerk's deletion removes only the Clerk user. `vescape-server` does not yet react to it, so the Vescape
+Account and its data stay on the server until it handles Clerk's `user.deleted` webhook; a release must
+not ship without that. `DELETE /api/account` still serves app versions that have their own delete button.
 
-```text
-(iOS Sign in with Apple only: requestAppleAuthorizationCode) -> suspend DeviceAuthSync -> native clear -> DELETE /api/account (Clerk token + optional appleAuthorizationCode) -> reset Rider Profile -> Clerk sign-out
-```
-
-When an iOS rider has a connected Apple account, the app prompts native Sign in with Apple once before clearing credentials to obtain a fresh single-use `authorizationCode` (cancelling aborts deletion cleanly). `vescape-server` exchanges and revokes it against Apple's `/auth/token` and `/auth/revoke` endpoints (App Store Guideline 5.1.1(v)) before fencing and deleting the Account.
-
-The local clear uses `clearDeviceCredential`, not revoke: the server revokes every Device Token as
-part of the deletion. If the local clear fails, the request is never sent; provisioning resumes and
-the rider can retry. `200` (deleted) and `202` (queued for background Clerk deletion) both count as
-accepted; anything else resumes provisioning, so `DeviceAuthSync` exchanges a fresh Device Token,
-and lets the rider retry. If Clerk sign-out fails after acceptance, the screen keeps provisioning
-suspended and offers **Finish signing out**, which retries only the local clean-up, never the server
-request. Provisioning resumes when Clerk reports signed out. A failed Device Token exchange still
-routes the account pill to the account screen, so Online-Blocked builds keep Sign out and Delete
-account reachable.
-`DELETE /api/account` is exempt from Online Block so outdated builds can still delete accounts.
+A failed Device Token exchange still routes the account pill to the account screen, so Online-Blocked
+builds keep **Login & security** reachable.
 
 The account screen shows the account whenever the Device Token is ready or Clerk is signed in
 (`src/modules/profile/lib/accountScreen.ts`). The two can disagree: a Clerk session can end without
-a sign-out while the Device Token stays ready. Rider Profile edits and Sign out need only the Device
-Token, so they stay available. Account deletion needs a Clerk token, so without a Clerk session the
-screen offers sign-in instead. With neither, it shows a signed-out state with Sign in. The screen
-never navigates away on its own; it leaves only after a sign-out or deletion the rider started there.
+a sign-out while the Device Token stays ready. Rider Profile edits need only the Device Token, so
+they stay available. A ready Device Token therefore counts as signed in everywhere, and
+the account pill uses the same rule. **Login & security** needs a Clerk session. Without one it
+shows a login prompt and continues after a login to the linked Account; nothing else prompts for a
+fresh login. With neither, the screen shows a signed-out state with Sign in. A rejected Device Token without a Clerk
+session is cleared locally, so the next login exchanges a fresh one.
 Deleting a Vescape Account never touches local phone data.
+
+A Clerk login can belong to a different Account than the ready Device Token. `DeviceAuthSync` asks
+`GET /api/account` with the Clerk token once per Clerk session and app run
+(`src/modules/profile/lib/accountLink.ts`) and compares the result with the linked Account:
+
+- Same Account: the Device Token stays.
+- Different Account: the rider confirms the switch. Confirming revokes the old Device Token, then
+  exchanges one for the new Account; native then resets the **Sync Binding** (see
+  [Cloud Sync](../sync.md)). Cancelling signs out of Clerk and keeps the linked Account.
+- Lookup failed: the linked Account stays in use and the check repeats on the next App Status event.
 
 Do not fix Clerk integration in generated `android/` or `ios/` folders. Plugin or dependency changes
 require a fresh native sync/build through `bun run android`.
@@ -108,7 +114,10 @@ palette from `src/constants/theme.ts` (slate surfaces, cyan brand accent, semant
   `ClerkTheme` Info.plist entry. Theme changes require a regenerated native build via
   `bun run android`; Metro reload alone is not enough.
 - Clerk's native views use the system font. Do not patch generated native code to force Raleway.
-- Both Clerk routes hide the Expo header (`src/app/_layout.tsx`); the Clerk views render their own
+- `UserProfileView` paints its page with `muted` and its rows with `background`, so `muted` must stay the
+  darker of the two or rows look sunken.
+- Clerk views apply the system bar insets themselves. Do not wrap them in a `SafeAreaView`.
+- `UserProfileView` runs without the Expo header (`src/app/_layout.tsx`); the Clerk views render their own
   single back/dismiss control (`isDismissible`) and route dismissal back into Expo Router.
 
 ## Hosted Account Portal branding

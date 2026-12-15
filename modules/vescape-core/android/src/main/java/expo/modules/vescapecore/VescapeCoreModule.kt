@@ -1,5 +1,6 @@
 package expo.modules.vescapecore
 
+import expo.modules.vescapecore.splash.LaunchSplash
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 import expo.modules.vescapecore.notices.RideNotice
 import expo.modules.vescapecore.notices.RideNoticeContent
@@ -86,6 +87,9 @@ import expo.modules.vescapecore.mappoints.MapPointApi
 import expo.modules.vescapecore.riderprofiles.RiderProfileApi
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.DatabaseBackupManager
+import expo.modules.vescapecore.sync.SyncCoordinator
+import expo.modules.vescapecore.sync.SyncDeleteScope
+import expo.modules.vescapecore.sync.SyncStatusSnapshot
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
 import expo.modules.vescapecore.telemetry.RideBatch
@@ -159,6 +163,7 @@ class VescapeCoreModule : Module() {
   private var appStatusUnsub: (() -> Unit)? = null
   private var rideNoticesUnsub: (() -> Unit)? = null
   private var serviceConfigUnsub: (() -> Unit)? = null
+  private var syncStatusUnsub: (() -> Unit)? = null
   private val companionPresence by lazy {
     CompanionPresence(context.applicationContext, activityProvider = { appContext.currentActivity })
   }
@@ -216,6 +221,7 @@ class VescapeCoreModule : Module() {
       "onAccessoryState",
       "onAccessoryReading",
       "onRideNotices",
+      "onSyncStatusChange",
     )
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `AccessoryDiscovery`
@@ -421,6 +427,12 @@ class VescapeCoreModule : Module() {
       emitRideNotices(RideNotices.current)
     }
     OnStopObserving("onRideNotices") { stopObserving("onRideNotices") }
+    OnStartObserving("onSyncStatusChange") {
+      startObserving("onSyncStatusChange")
+      emitSyncStatus(SyncCoordinator.get(context).statusSnapshot())
+      CoroutineScope(Dispatchers.IO).launch { SyncCoordinator.get(context).refreshStatus() }
+    }
+    OnStopObserving("onSyncStatusChange") { stopObserving("onSyncStatusChange") }
 
     OnCreate {
       val storageOutageEvents = StorageOutageEventBridge(
@@ -433,6 +445,8 @@ class VescapeCoreModule : Module() {
       RiderStatsSender.get(context).foreground()
       MaintenanceRunner.onChange = ::emitMaintenanceState
       MaintenanceRunner.start(context.applicationContext)
+      SyncCoordinator.get(context.applicationContext).start()
+      syncStatusUnsub = SyncCoordinator.get(context.applicationContext).addListener(::emitSyncStatus)
       rideNoticesUnsub = RideNotices.addListener(::emitRideNotices)
       WatchRideNoticePusher.start(context)
     }
@@ -443,6 +457,8 @@ class VescapeCoreModule : Module() {
       CoreForegroundService.setAppVisible(context.applicationContext, true)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
+      SyncCoordinator.get(context).requestPull()
+      emitSyncStatus(SyncCoordinator.get(context).statusSnapshot())
       RiderStatsSender.get(context).foreground()
       emitMaintenanceState(MaintenanceRunner.snapshot())
       emitRideNotices(RideNotices.current)
@@ -474,6 +490,8 @@ class VescapeCoreModule : Module() {
       serviceConfigUnsub = null
       rideNoticesUnsub?.invoke()
       rideNoticesUnsub = null
+      syncStatusUnsub?.invoke()
+      syncStatusUnsub = null
       previewAlertFeedback?.release()
       previewAlertFeedback = null
       stopAlertTest()
@@ -565,6 +583,8 @@ class VescapeCoreModule : Module() {
       AccessorySessionManager.clearGroundClearance(accessoryId, capabilityId) { promise.resolve(it) }
     }
     Function("exitApp") { CoreForegroundService.exitApp(context.applicationContext) }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `hideLaunchSplash`
+    AsyncFunction("hideLaunchSplash") { LaunchSplash.hide() }.runOnQueue(Queues.MAIN)
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `refreshLocationDemand`
     Function("refreshLocationDemand") { refreshLocationDemand() }
     registerGroupRide()
@@ -676,6 +696,42 @@ class VescapeCoreModule : Module() {
     }
     Function("clearDeviceCredential") {
       NativeAuthCoordinator.get(context).clear()
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `teardownSyncForAccountDeletion`
+    // @parity /modules/vescape-core/src/index.ts `teardownSyncForAccountDeletion`
+    AsyncFunction("teardownSyncForAccountDeletion") Coroutine { ->
+      SyncCoordinator.get(context).teardownForAccountDeletion()
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getSyncStatus`
+    // @parity /modules/vescape-core/src/index.ts `getSyncStatus`
+    AsyncFunction("getSyncStatus") Coroutine { ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).refreshStatus().toMap() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `triggerSync`
+    // @parity /modules/vescape-core/src/index.ts `triggerSync`
+    AsyncFunction("triggerSync") Coroutine { ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).triggerManualSync() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncWifiOnly`
+    // @parity /modules/vescape-core/src/index.ts `setSyncWifiOnly`
+    AsyncFunction("setSyncWifiOnly") Coroutine { enabled: Boolean ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).setWifiOnly(enabled).toMap() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncEnabled`
+    // @parity /modules/vescape-core/src/index.ts `setSyncEnabled`
+    AsyncFunction("setSyncEnabled") Coroutine { enabled: Boolean ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).setSyncEnabled(enabled).toMap() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncRidesEnabled`
+    // @parity /modules/vescape-core/src/index.ts `setSyncRidesEnabled`
+    AsyncFunction("setSyncRidesEnabled") Coroutine { enabled: Boolean ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).setRidesSyncEnabled(enabled).toMap() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deleteSyncServerCopy`
+    // @parity /modules/vescape-core/src/index.ts `deleteSyncServerCopy`
+    AsyncFunction("deleteSyncServerCopy") Coroutine { scope: String ->
+      val deleteScope = requireNotNull(SyncDeleteScope.byWire[scope]) { "Unknown sync delete scope: $scope" }
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).deleteServerCopy(deleteScope).toMap() }
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `requestAppleAuthorizationCode`
     // @platform-diff Sign in with Apple token revocation is iOS-only.
@@ -990,6 +1046,7 @@ class VescapeCoreModule : Module() {
         DatabaseBackupManager.restoreBackup(context.applicationContext, uri)
       } finally {
         MaintenanceRunner.onDatabaseReplaced()
+        SyncCoordinator.get(context).onDatabaseReplaced()
       }
       WatchLastBatteryPusher.push(context)
     }
@@ -1250,7 +1307,8 @@ class VescapeCoreModule : Module() {
         RecordingStorageFailure.report("favorite_create", "write_failed", error)
         throw CodedException("ERR_CREATE_FAVORITE", "Favorite could not be stored", error)
       }
-      favorite ?: throw CodedException("ERR_CREATE_FAVORITE", "favorite range is invalid", null)
+      favorite?.also { SyncCoordinator.get(context).notifyDataChanged() }
+        ?: throw CodedException("ERR_CREATE_FAVORITE", "favorite range is invalid", null)
     }
     AsyncFunction("updateFavorite") Coroutine { id: String, options: Map<String, Any?> ->
       RecordingStorageFailure.requireAvailable()
@@ -1261,7 +1319,8 @@ class VescapeCoreModule : Module() {
         RecordingStorageFailure.report("favorite_update", "write_failed", error)
         throw CodedException("ERR_UPDATE_FAVORITE", "Favorite could not be stored", error)
       }
-      favorite ?: throw CodedException("ERR_UPDATE_FAVORITE", "Favorite does not exist or range is invalid", null)
+      favorite?.also { SyncCoordinator.get(context).notifyDataChanged() }
+        ?: throw CodedException("ERR_UPDATE_FAVORITE", "Favorite does not exist or range is invalid", null)
     }
     AsyncFunction("deleteFavorite") Coroutine { id: String ->
       RecordingStorageFailure.requireAvailable()
@@ -1278,6 +1337,7 @@ class VescapeCoreModule : Module() {
         throw CodedException("ERR_DELETE_FAVORITE", "Favorite could not be deleted", error)
       }
       if (!deleted) throw CodedException("ERR_DELETE_FAVORITE", "Favorite does not exist", null)
+      SyncCoordinator.get(context).notifyDataChanged()
       true
     }
     AsyncFunction("getFavoriteMedia") Coroutine { favoriteId: String ->
@@ -1298,13 +1358,11 @@ class VescapeCoreModule : Module() {
         throw CodedException("ERR_IMPORT_FAVORITE_MEDIA", "Could not save Favorite Media", error)
       }
     }
-    AsyncFunction("deleteTelemetryBefore") Coroutine { beforeMs: Double ->
-      RecordingStorageFailure.requireAvailable()
-      TelemetryRepository.get(context.applicationContext).deleteBefore(beforeMs.toLong())
-    }
     AsyncFunction("deleteTelemetryRange") Coroutine { options: Map<String, Any?> ->
       RecordingStorageFailure.requireAvailable()
-      TelemetryRepository.get(context.applicationContext).deleteRange(options)
+      TelemetryRepository.get(context.applicationContext).deleteRange(options).also {
+        SyncCoordinator.get(context).notifyDataChanged()
+      }
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getMaintenanceState`
     // @parity /modules/vescape-core/src/index.ts `getMaintenanceState`
@@ -1315,6 +1373,7 @@ class VescapeCoreModule : Module() {
         runBlocking { TelemetryRepository.get(context.applicationContext).clearAll() }
       } finally {
         MaintenanceRunner.onDatabaseReplaced()
+        SyncCoordinator.get(context).notifyDataChanged()
       }
     }
     AsyncFunction("getBoards") {
@@ -1411,19 +1470,19 @@ class VescapeCoreModule : Module() {
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
       AppDataRepository.get(appCtx).upsertPrivacyZone(zone)
-      reloadPrivacyZonesIntoRecorder(appCtx)
+      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
     AsyncFunction("setPrivacyZoneEnabled") Coroutine { id: String, enabled: Boolean ->
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
       AppDataRepository.get(appCtx).setPrivacyZoneEnabled(id, enabled)
-      reloadPrivacyZonesIntoRecorder(appCtx)
+      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
     AsyncFunction("deletePrivacyZone") Coroutine { id: String ->
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
       AppDataRepository.get(appCtx).deletePrivacyZone(id)
-      reloadPrivacyZonesIntoRecorder(appCtx)
+      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
     registerMapServices()
     AsyncFunction("setDirectionPoint") Coroutine { latitude: Double?, longitude: Double? ->
@@ -1918,6 +1977,18 @@ class VescapeCoreModule : Module() {
     mainHandler.post { if (shouldEmitToFrontend("onRideNotices")) sendEvent("onRideNotices", body) }
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `emitSyncStatus`
+   * @parity /modules/vescape-core/src/index.ts `SyncStatusSnapshot`
+   */
+  private fun emitSyncStatus(snapshot: SyncStatusSnapshot) {
+    if (!shouldEmitToFrontend("onSyncStatusChange")) return
+    val body = snapshot.toMap()
+    mainHandler.post {
+      if (shouldEmitToFrontend("onSyncStatusChange")) sendEvent("onSyncStatusChange", body)
+    }
+  }
+
   private fun shouldEmitToFrontend(name: String): Boolean = frontendActive && observedEvents.contains(name)
 
   private fun startObserving(name: String) {
@@ -2155,12 +2226,6 @@ class VescapeCoreModule : Module() {
     val latitude = settings.lastGpsLatitude ?: return null
     val longitude = settings.lastGpsLongitude ?: return null
     return latitude to longitude
-  }
-
-  private suspend fun reloadPrivacyZonesIntoRecorder(appContext: Context) {
-    val zones = AppDataRepository.get(appContext).getEnabledPrivacyZoneEntities()
-    TelemetryRepository.get(appContext).reloadPrivacyZones(zones)
-    CoreForegroundService.reloadPrivacyZones(appContext)
   }
 
   private fun setTelemetryRecordingEnabled(enabled: Boolean) {

@@ -25,6 +25,7 @@ Domain vocabulary lives in [GLOSSARY.md](../GLOSSARY.md); hard-to-reverse archit
 
 - [connectionState.md](./connectionState.md) — native-owned live state, GPS Power Mode demand, auto-connect, fast-connect deadlines, Idle Pause, ride boundaries
 - [history.md](./history.md) — two-stream Ride History, Maintenance Jobs, Ride weather, bucket route previews, Favorite Media span rules, exports
+- [sync.md](./sync.md) — cloud sync architecture, Sync Tiers, SyncCoordinator/SyncEngine, Sync Cursors & Sync Actions, Sync Binding, phone-local preferences, bridge contract
 - [alerts.md](./alerts.md) — native alerts, sound/voice packs, Geiger mode, re-arm semantics, Announcement Queue, Weather Alerts, Alert Presets
 - [tune.md](./tune.md) — Tune Preview physical model, Basic slider formulas, Refloat config/runtime protocols, Board Move, version compatibility
 - [remote-tilt.md](./remote-tilt.md) — Remote Tilt gesture ownership, wrist stick, single native arbiter rules
@@ -43,6 +44,7 @@ Working rules and tooling recipes. `AGENTS.md` holds the rules that always apply
 - [agents/react.md](./agents/react.md) — React Native UI conventions, adaptive colors, components, high-frequency live-stream rules
 - [agents/skia.md](./agents/skia.md) — Skia canvas: gesture frame cost, transform-only animation, worklet traps
 - [agents/mapbox-patches.md](./agents/mapbox-patches.md) — Mapbox dependency patches, direct camera/marker layers, background camera-loop traps
+- [agents/launch-splash.md](./agents/launch-splash.md) — launch animation HTML preview, timing, cold-start and map handoff debugging
 - [agents/native-sync.md](./agents/native-sync.md) — keeping generated `ios/`, `android/`, Pods, and SwiftPM in sync
 - [agents/watch-emulators.md](./agents/watch-emulators.md) — `android:up`: phone + Wear emulators paired and mirroring, failures and fixes
 - [agents/virtual-board.md](./agents/virtual-board.md) — `virtual`: Virtual Board server, web control page, gamepad, fault scenarios, app link; `virtual:cli`: drive it from a shell

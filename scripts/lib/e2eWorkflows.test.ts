@@ -4,7 +4,7 @@ import { readE2eArgs, runWorkflowPlan, workflowCommand, workflowPlan } from './e
 test('default plan covers every suite once and pins the same selected phone to setup and tests', () => {
   const args = readE2eArgs([])
   const plan = workflowPlan(args.suite ?? 'all')
-  expect(plan).toEqual(['smoke', 'phone', 'ui', 'watch', 'public-ride'])
+  expect(plan).toEqual(['smoke', 'phone', 'ui', 'watch', 'public-ride', 'sync'])
   for (const suite of plan) {
     const command = workflowCommand(
       suite,
@@ -17,8 +17,10 @@ test('default plan covers every suite once and pins the same selected phone to s
     ])
     if (suite === 'ui') expect(command).toContain('--suite')
     if (suite === 'public-ride') expect(command[2]).toBe('e2e:public-ride')
+    if (suite === 'sync') expect(command[2]).toBe('e2e:sync')
   }
   expect(readE2eArgs(['--suite', 'public-ride']).suite).toBe('public-ride')
+  expect(readE2eArgs(['--suite', 'sync']).suite).toBe('sync')
   expect(readE2eArgs(['--flow', 'history']).suite).toBe('phone')
   expect(readE2eArgs(['--suite', 'ui', '--flow', 'components']).suite).toBe('ui')
   expect(readE2eArgs(['--suite', 'smoke', '--flow', '02-alerts']).suite).toBe('smoke')
@@ -52,5 +54,6 @@ test('suite execution is sequential and a failed suite stops later installs with
     'ui not run',
     'watch not run',
     'public-ride not run',
+    'sync not run',
   ])
 })

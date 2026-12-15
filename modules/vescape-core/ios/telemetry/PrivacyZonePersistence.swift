@@ -45,6 +45,8 @@ struct PrivacyZonePersistence {
   }
 
   func delete(id: String) throws {
-    _ = try writer.write { db in try PersistedPrivacyZone.deleteOne(db, key: id) }
+    try writer.write { db in
+      if try PersistedPrivacyZone.deleteOne(db, key: id) { try SyncActionLog.record(db, .privacyZone(id: id)) }
+    }
   }
 }

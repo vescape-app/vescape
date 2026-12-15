@@ -35,6 +35,11 @@ internal val SHARED_DATABASE_TABLES: Set<String> = setOf(
   "motor_config_values",
   "privacy_zones",
   "ride_track_points",
+  "sync_actions",
+  "sync_binding",
+  "sync_cursors",
+  "sync_pull_cursors",
+  "sync_sequences",
   "telemetry_chunks",
   "telemetry_frames",
   "telemetry_markers",
@@ -64,6 +69,7 @@ internal fun prepareRestoredDatabase(connection: SQLiteConnection) {
     connection.prepare("DELETE FROM app_settings WHERE key IN ('maintenanceJob.telemetryStorage', 'maintenanceJob.telemetryBacklogDrain')").use {
       it.step()
     }
+    SyncSchema.RESTORE_RESET_SQL.forEach(connection::execSQL)
     connection.execSQL("COMMIT")
   } catch (error: Exception) {
     connection.execSQL("ROLLBACK")

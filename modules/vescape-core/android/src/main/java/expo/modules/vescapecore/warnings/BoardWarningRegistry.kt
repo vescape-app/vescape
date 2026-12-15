@@ -204,5 +204,5 @@ private class RoomBoardWarningStore(
     dao.deleteBoardWarning(boardId, kind) > 0
 
   override suspend fun deleteForBoard(boardId: String): Boolean =
-    dao.deleteBoardWarnings(boardId) > 0
+    dao.clearBoardWarnings(boardId) > 0
 }

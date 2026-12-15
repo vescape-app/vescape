@@ -426,19 +426,16 @@ class CoreForegroundService : Service() {
             if (!result.started) {
                 pendingGpsStart = false
                 result.logIfSkipped("GPS service start skipped")
-                return
             }
-            onMain { instance?.controller?.consumePendingGpsStart() }
         }
 
         fun stopGpsMonitoring(context: Context) {
             pendingGpsStart = false
-            val service = instance ?: return
+            if (instance == null) return
             val intent = Intent(context, CoreForegroundService::class.java).apply {
                 action = ACTION_STOP_GPS_MONITORING
             }
             context.startService(intent)
-            onMain { service.controller.stopGpsMonitoring() }
         }
 
         fun startGroupRideObserve(context: Context, url: String) {
@@ -568,9 +565,15 @@ class CoreForegroundService : Service() {
             return onMainSync { controller.legalModeEnableError(boardId) }
         }
 
-        fun reloadPrivacyZones(context: Context) {
+        /**
+         * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `reloadPrivacyZonesIntoRecorder`
+         */
+        suspend fun reloadPrivacyZonesIntoRecorder(context: Context) {
+            val appContext = context.applicationContext
+            val zones = AppDataRepository.get(appContext).getEnabledPrivacyZoneEntities()
+            TelemetryRepository.get(appContext).reloadPrivacyZones(zones)
             appDataScope.launch {
-                instance?.controller?.loadPrivacyZones(context.applicationContext)
+                instance?.controller?.loadPrivacyZones(appContext)
             }
         }
 

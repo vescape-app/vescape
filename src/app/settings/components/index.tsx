@@ -5,6 +5,7 @@ import { router, type Href } from 'expo-router'
 import {
   ChartLineUpIcon,
   ClockCounterClockwiseIcon,
+  CloudArrowUpIcon,
   CloudMoonIcon,
   CubeIcon,
   CursorClickIcon,
@@ -62,6 +63,7 @@ const SECTION_VISUALS: Record<ShowcaseSectionId, { icon: Icon; color: ThemeColor
   weather: { icon: CloudMoonIcon, color: theme.palette.blue.light },
   social: { icon: UsersThreeIcon, color: theme.palette.groupRide.color },
   notices: { icon: MegaphoneIcon, color: theme.status.warning.color },
+  sync: { icon: CloudArrowUpIcon, color: theme.settingsIcon.sync },
   dev: { icon: WrenchIcon, color: theme.palette.amber.color },
 }
 

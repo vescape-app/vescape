@@ -1,0 +1,1 @@
+../ios/database/SyncSchema.swift

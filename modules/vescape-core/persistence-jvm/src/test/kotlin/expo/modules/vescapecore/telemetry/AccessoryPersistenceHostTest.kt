@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -31,7 +32,7 @@ class AccessoryPersistenceHostTest {
 
     val path = Files.createTempFile("vescape-accessories", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString())
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate)
       .setDriver(BundledSQLiteDriver())
       .build()
 
@@ -118,7 +119,7 @@ class AccessoryPersistenceHostTest {
 
     val path = Files.createTempFile("vescape-ground-clearance", ".db")
     Files.deleteIfExists(path)
-    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString())
+    fun open() = Room.databaseBuilder<VescapeRoomDatabase>(path.toString()).addCallback(SyncSchema.onCreate)
       .setDriver(BundledSQLiteDriver())
       .build()
 

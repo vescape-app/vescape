@@ -54,20 +54,15 @@ final class AppStatusCoordinator: OnlineCapability {
     transport: urlSessionTransport()
   )
 
-  private(set) var current: AppStatus?
-
-  private var listeners: [Int: (AppStatus?) -> Void] = [:]
-  private var nextListenerToken = 0
+  private let state = RefreshState<AppStatus?>(nil)
+  var current: AppStatus? { state.current }
 
   var onlineBlocked: Bool { current?.version.status.blocksOnline ?? false }
 
   var appVersion: String { installedVersion }
 
   func addChangeListener(_ listener: @escaping (AppStatus?) -> Void) -> () -> Void {
-    nextListenerToken += 1
-    let token = nextListenerToken
-    listeners[token] = listener
-    return { [weak self] in self?.listeners.removeValue(forKey: token) }
+    state.observe(listener)
   }
 
   func addListener(_ listener: @escaping () -> Void) -> () -> Void {
@@ -78,7 +73,6 @@ final class AppStatusCoordinator: OnlineCapability {
   private let baseUrl: String
   private let transport: AppStatusTransport
   private let deviceTokenProvider: () -> String?
-  private var refreshing = false
 
   init(
     installedVersion: String,
@@ -99,8 +93,7 @@ final class AppStatusCoordinator: OnlineCapability {
   }
 
   func refresh() {
-    guard !refreshing, !installedVersion.isEmpty else { return }
-    refreshing = true
+    guard !installedVersion.isEmpty, state.begin() else { return }
     transport(
       "\(baseUrl)\(Self.appStatusPath)",
       installedVersion,
@@ -111,14 +104,13 @@ final class AppStatusCoordinator: OnlineCapability {
   }
 
   private func onFetched(_ body: Data?) {
-    refreshing = false
     guard let body, let status = decodeAppStatus(body) else {
+      state.cancel()
       NSLog("[AppStatus] refresh failed; keeping \(current == nil ? "unknown" : "last") state")
       return
     }
-    current = status
     applyDeviceTokenState(body)
-    listeners.values.forEach { $0(status) }
+    state.publish(status)
   }
 
   private func applyDeviceTokenState(_ body: Data) {
@@ -163,5 +155,46 @@ final class AppStatusCoordinator: OnlineCapability {
         DispatchQueue.main.async { onResult(ok ? data : nil) }
       }.resume()
     }
+  }
+}
+
+final class RefreshState<Value> {
+  private let lock = NSLock()
+  private var value: Value
+  private var refreshing = false
+  private var listeners: [UUID: (Value) -> Void] = [:]
+
+  init(_ value: Value) { self.value = value }
+
+  var current: Value { lock.withLock { value } }
+
+  func observe(_ listener: @escaping (Value) -> Void) -> () -> Void {
+    let token = UUID()
+    lock.withLock { listeners[token] = listener }
+    return { [weak self] in
+      guard let self else { return }
+      self.lock.withLock { self.listeners[token] = nil }
+    }
+  }
+
+  func begin() -> Bool {
+    lock.withLock {
+      guard !refreshing else { return false }
+      refreshing = true
+      return true
+    }
+  }
+
+  func cancel() {
+    lock.withLock { refreshing = false }
+  }
+
+  func publish(_ next: Value) {
+    let snapshot = lock.withLock {
+      value = next
+      refreshing = false
+      return Array(listeners.values)
+    }
+    snapshot.forEach { $0(next) }
   }
 }

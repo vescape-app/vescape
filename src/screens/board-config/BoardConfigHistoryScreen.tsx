@@ -37,6 +37,7 @@ import {
   resolveBoardConfigField,
   type ResolvedBoardConfigField,
 } from '@/modules/board/lib/refloatFieldOverlay'
+import { useBoardConfigRevisionsStore } from '@/modules/board/store/boardConfigRevisionsStore'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import {
   useBoardConfigFields,
@@ -231,6 +232,7 @@ function useBoardConfigHistoryRevisions(
   lastCapturedAtMs: number | null,
 ) {
   const [revisions, setRevisions] = useState<BoardConfigRevision[]>([])
+  const revisionsGeneration = useBoardConfigRevisionsStore((state) => state.generation)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const loadGenerationRef = useRef(0)
@@ -262,7 +264,7 @@ function useBoardConfigHistoryRevisions(
       return
     }
     void load(selectedBoardId)
-  }, [lastCapturedAtMs, load, selectedBoardId])
+  }, [lastCapturedAtMs, load, revisionsGeneration, selectedBoardId])
 
   return { revisions, loading, error, setError }
 }

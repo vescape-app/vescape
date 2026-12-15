@@ -6,6 +6,7 @@ import expo.modules.vescapecore.api.AuthMode
 import expo.modules.vescapecore.api.HttpMethod
 import expo.modules.vescapecore.api.VescapeApi
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
+import expo.modules.vescapecore.sync.SyncCoordinator
 import org.json.JSONObject
 
 /**
@@ -44,6 +45,7 @@ class NativeAuthCoordinator(private val context: Context) {
 
     store.write(DeviceCredential(origin, token, accountId, null))
     AppStatusCoordinator.get(context).refresh()
+    SyncCoordinator.get(context).onCredentialProvisioned(accountId, origin)
     return stateMap()
   }
 
@@ -60,9 +62,13 @@ class NativeAuthCoordinator(private val context: Context) {
       else -> throw IllegalStateException("Device credential revocation failed ($result)")
     }
     store.clear()
+    SyncCoordinator.get(context).onCredentialCleared()
   }
 
-  fun clear() = store.clear()
+  fun clear() {
+    store.clear()
+    SyncCoordinator.get(context).clearCredentialAsync()
+  }
 
   companion object {
     private const val ACCOUNT_PATH = "/api/account"

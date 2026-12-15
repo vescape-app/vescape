@@ -205,7 +205,7 @@ enum WatchMapGauges {
   static let defaultPercent = 60
 
   static func percent(_ value: Any?) -> Int? {
-    guard let number = value as? NSNumber, !(value is Bool) else { return nil }
+    guard let number = nonBooleanNumber(value) else { return nil }
     let percent = number.intValue
     return steps.contains(percent) && Double(percent) == number.doubleValue ? percent : nil
   }

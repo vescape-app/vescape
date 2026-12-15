@@ -288,14 +288,15 @@ var maintenance = TelemetryMaintenancePersistence(writer: maintenanceQueue!)
 let boardRange = remainingMaintenance["boardRange"] as! [String: Any]
 let allBoardRange = remainingMaintenance["allBoardRange"] as! [String: Any]
 let favoriteRange = remainingMaintenance["favorite"] as! [String: Any]
-let prunedCount = try maintenance.deleteBefore(Int64(int(remainingMaintenance["deleteBeforeMs"])))
+let earlyRange = remainingMaintenance["earlyRange"] as! [String: Any]
+let prunedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(earlyRange["fromMs"])), endMs: Int64(int(earlyRange["toMs"])))], boardId: nil, allBoards: true)
 let boardDeletedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(boardRange["fromMs"])), endMs: Int64(int(boardRange["toMs"])))], boardId: boardRange["boardId"] as? String, allBoards: false)
 let exclusionsAfterBoardDelete = try maintenanceQueue!.read { db in
   try String.fetchAll(db, sql: "SELECT reason FROM metric_exclusion_ranges WHERE start_ms = 61500 ORDER BY reason")
 }
 try require(exclusionsAfterBoardDelete == ["overlap-a"], "Board range preserves peer exclusions")
 let allBoardDeletedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(allBoardRange["fromMs"])), endMs: Int64(int(allBoardRange["toMs"])))], boardId: nil, allBoards: true)
-try require(prunedCount == 1, "maintenance delete-before count")
+try require(prunedCount == 1, "maintenance early range count")
 try require(boardDeletedCount == 1, "maintenance Board range count")
 try require(allBoardDeletedCount == 1, "maintenance all-Board range count")
 let maintenanceFavoriteStore = FavoriteStore(dbWriter: maintenanceQueue!)
@@ -1017,7 +1018,7 @@ for start in migrationIdentifiers {
   try VescapeDatabase.migrator.migrate(migrationQueue, upTo: start)
   let available = try migrationQueue.write { db -> (tune: Bool, favorite: Bool, config: Bool) in
     try db.execute(sql: "INSERT INTO boards (id,name,ble_id,created_at) VALUES ('matrix-board','Matrix Board','matrix-ble',100)")
-    try db.execute(sql: "INSERT INTO app_settings VALUES ('matrix-setting','\"preserved\"',101)")
+    try db.execute(sql: "INSERT INTO app_settings (key,value_json,updated_at) VALUES ('matrix-setting','\"preserved\"',101)")
     let soundColumn = try db.columns(in: "alerts").contains { $0.name == "spec" } ? "spec" : "sound_type"
     try db.execute(sql: "INSERT INTO alerts (board_id,id,control_id,threshold,enabled,\(soundColumn),created_at) VALUES ('matrix-board','matrix-alert','speed',24.5,1,'beep',102)")
     let frameColumns = try db.columns(in: "telemetry_frames").map(\.name)
@@ -1277,17 +1278,17 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
   try VescapeDatabase.migrator.migrate(iosDatabase)
   try iosDatabase.write { db in
     try db.execute(sql: "INSERT INTO boards (id,name,ble_id,created_at) VALUES ('cross-board','Cross Board','cross-ble',100)")
-    try db.execute(sql: "INSERT INTO board_settings VALUES ('cross-board','transport','\"direct\"',100)")
-    try db.execute(sql: "INSERT INTO board_settings VALUES ('cross-board','description','\"durable\"',101)")
-    try db.execute(sql: "INSERT INTO app_settings VALUES ('cross-setting','\"ios\"',102)")
+    try db.execute(sql: "INSERT INTO board_settings (board_id,key,value_json,updated_at) VALUES ('cross-board','transport','\"direct\"',100)")
+    try db.execute(sql: "INSERT INTO board_settings (board_id,key,value_json,updated_at) VALUES ('cross-board','description','\"durable\"',101)")
+    try db.execute(sql: "INSERT INTO app_settings (key,value_json,updated_at) VALUES ('cross-setting','\"ios\"',102)")
     try db.execute(sql: "INSERT INTO tune_profiles (id,board_id,name,icon,color,fields_json,created_at,updated_at,refloat_base_version) VALUES ('cross-tune','cross-board','Cross Tune','gauge','orange','{\"kp\":2}',103,104,'2.0')")
     try db.execute(sql: "INSERT INTO favorites (id,board_id,name,start_ms,end_ms,created_at,updated_at,sample_count,gps_point_count,distance_cm,moving_duration_ms,avg_speed_centi_kmh,max_speed_centi_kmh,battery_used_wh_milli) VALUES ('cross-favorite','cross-board','Cross Favorite',900,1100,105,106,1,0,200,100,2400,2468,2)")
     try db.execute(sql: "INSERT INTO board_config_schemas (schema_hash,raw_xml,created_at) VALUES ('cross-schema-hash','<ConfigParams><Params><kp><type>1</type><vTx>8</vTx><vTxDoubleScale>1000</vTxDoubleScale></kp></Params><SerOrder><ser>kp</ser></SerOrder></ConfigParams>',106)")
     try db.execute(sql: "INSERT INTO board_config_values (board_id,refloat_base_version,values_json,captured_at,schema_hash) VALUES ('cross-board','2.0','{\"motor_current_max\":55.5}',107,'cross-schema-hash')")
-    try db.execute(sql: "INSERT INTO board_config_revisions (board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('cross-board','2.0.0','cross-schema-hash',42,?,'app','[]','cross-tune',108)", arguments: [Data([1, 2, 3])])
+    try db.execute(sql: "INSERT INTO board_config_revisions (uuid,board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('cross-revision','cross-board','2.0.0','cross-schema-hash',42,?,'app','[]','cross-tune',108)", arguments: [Data([1, 2, 3])])
     try db.execute(sql: "INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2,speed_centi_kmh) VALUES (1000,10,'cross-board',1,1,0,2468)")
-    try db.execute(sql: "INSERT INTO vesc_fault_occurrences VALUES ('cross-fault','cross-board',7,1000,1001,NULL,0)")
-    try db.execute(sql: "INSERT INTO vesc_fault_captures VALUES ('cross-fault','cross-board',900,1000,1)")
+    try db.execute(sql: "INSERT INTO vesc_fault_occurrences (id,board_id,code,occurred_at,last_observed_at,cleared_at,dismissed) VALUES ('cross-fault','cross-board',7,1000,1001,NULL,0)")
+    try db.execute(sql: "INSERT INTO vesc_fault_captures (occurrence_id,board_id,started_at,opened_at,sample_count) VALUES ('cross-fault','cross-board',900,1000,1)")
     try db.execute(sql: "INSERT INTO vesc_fault_capture_samples (occurrence_id,captured_at,speed,state) VALUES ('cross-fault',1000,24.68,1)")
     try insertRideTrackPoint(db, RideTrackPoint(boardId: "cross-board", fixAtMs: 1200, latitudeE7: 510000000, longitudeE7: 170000000, accuracyCm: 3500, gpsSpeedCentiMps: 400, bearingCentiDeg: 9000, altitudeCm: 12300))
     let previewFixes = try bucketPreviewFixes()
@@ -1591,6 +1592,9 @@ try runRideWeatherBackfillContract()
 try runTelemetryChunkCodecContract()
 try runTelemetryChunkContract()
 try runBoardConfigSchemaContract()
+try runSyncSchemaContract()
+try runSyncActionLogContract()
+try runSyncPullApplierContract()
 
 print("recording-contract macOS runtimeMs=\(Int(Date().timeIntervalSince(started) * 1000)) scenario=\(fixture["scenario"]!)")
 
@@ -1606,15 +1610,15 @@ func runBoardConfigSchemaContract() throws {
           <longName>Angle P</longName>
           <valDouble>20</valDouble>
         </kp>
-        <leds.on>
+        <startup_pushstart_enabled>
           <type>5</type>
-          <longName>LEDs On</longName>
+          <longName>Push Start</longName>
           <valInt>1</valInt>
-        </leds.on>
+        </startup_pushstart_enabled>
       </Params>
       <SerOrder>
         <ser>kp</ser>
-        <ser>leds.on</ser>
+        <ser>startup_pushstart_enabled</ser>
       </SerOrder>
       <Grouping>
         <group>
@@ -1624,7 +1628,7 @@ func runBoardConfigSchemaContract() throws {
             <subgroupParams>
               <param>::sep::PID</param>
               <param>kp</param>
-              <param>leds.on</param>
+              <param>startup_pushstart_enabled</param>
             </subgroupParams>
           </subgroup>
         </group>
@@ -1641,7 +1645,7 @@ func runBoardConfigSchemaContract() throws {
 
   try queue.write { db in
     try db.execute(
-      sql: "INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at) VALUES ('board-a', '1.3', '{\"kp\":20.0,\"leds.on\":1.0}', 1000)"
+      sql: "INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at) VALUES ('board-a', '1.3', '{\"kp\":20.0,\"startup_pushstart_enabled\":1.0}', 1000)"
     )
   }
   let legacyLoaded = try store.loadLatest(boardId: "board-a")
@@ -1652,7 +1656,7 @@ func runBoardConfigSchemaContract() throws {
     refloatBaseVersion: "1.3",
     capturedAtMs: 2000,
     freshness: .fresh,
-    values: ["kp": 20.0, "leds.on": true],
+    values: ["kp": 20.0, "startup_pushstart_enabled": true],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 0, 1], packageSignature: 1)
   )
   try store.saveFresh(freshA)
@@ -1663,7 +1667,7 @@ func runBoardConfigSchemaContract() throws {
     refloatBaseVersion: "1.3",
     capturedAtMs: 3000,
     freshness: .fresh,
-    values: ["kp": 22.0, "leds.on": false],
+    values: ["kp": 22.0, "startup_pushstart_enabled": false],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 0, 0], packageSignature: 1)
   )
   try store.saveFresh(freshB)
@@ -1693,16 +1697,16 @@ func runBoardConfigSchemaContract() throws {
   try require(try reopenedStore.loadSchema(schemaHash: "corrupt-hash") == nil, "corrupt stored XML returns nil")
   try require(corruptSchemaErrors == 1, "corrupt stored XML reports via onInvalidSchemaXml")
 
-  func rawBytes(_ kp: Double, _ ledsOn: Bool) -> [UInt8] {
+  func rawBytes(_ kp: Double, _ pushStart: Bool) -> [UInt8] {
     let scaled = Int(kp * 10.0)
-    return [UInt8((scaled >> 8) & 0xff), UInt8(scaled & 0xff), ledsOn ? 1 : 0]
+    return [UInt8((scaled >> 8) & 0xff), UInt8(scaled & 0xff), pushStart ? 1 : 0]
   }
   let revSeed = BoardConfigValues(
     boardId: "board-rev",
     refloatBaseVersion: "1.3",
     capturedAtMs: 5000,
     freshness: .fresh,
-    values: ["kp": 20.0, "leds.on": true],
+    values: ["kp": 20.0, "startup_pushstart_enabled": true],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(20.0, true), packageSignature: 99),
     refloatVersion: "1.3.0"
   )
@@ -1718,7 +1722,7 @@ func runBoardConfigSchemaContract() throws {
     refloatBaseVersion: "1.3",
     capturedAtMs: 6000,
     freshness: .fresh,
-    values: ["kp": 25.0, "leds.on": true],
+    values: ["kp": 25.0, "startup_pushstart_enabled": true],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(25.0, true), packageSignature: 99),
     refloatVersion: "1.3.0"
   )
@@ -1728,24 +1732,66 @@ func runBoardConfigSchemaContract() throws {
   try require(afterWrite.count == 2 && afterWrite[0].source == .app && afterWrite[0].tuneProfileId == "profile-trail", "verified write appends one app revision")
   try require(afterWrite[0].changes.map(\.fieldId) == ["kp"], "app revision records only changed fields")
 
-  try reopenedStore.setFieldIgnored(boardId: "board-rev", fieldId: "leds.on", ignored: true)
+  try reopenedStore.setFieldIgnored(boardId: "board-rev", fieldId: "startup_pushstart_enabled", ignored: true)
   let revIgnoredExternal = BoardConfigValues(
     boardId: "board-rev",
     refloatBaseVersion: "1.3",
     capturedAtMs: 7000,
     freshness: .fresh,
-    values: ["kp": 25.0, "leds.on": false],
+    values: ["kp": 25.0, "startup_pushstart_enabled": false],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(25.0, false), packageSignature: 99),
     refloatVersion: "1.3.0"
   )
   try reopenedStore.saveFresh(revIgnoredExternal)
   try require(try reopenedStore.loadNotice(boardId: "board-rev") == nil, "ignored field suppresses change notice")
   let afterIgnored = try reopenedStore.loadRevisions(boardId: "board-rev")
-  try require(afterIgnored.count == 3 && afterIgnored[0].source == .external && afterIgnored[0].changes.map(\.fieldId) == ["leds.on"], "ignored field still records external revision")
+  try require(afterIgnored.count == 3 && afterIgnored[0].source == .external && afterIgnored[0].changes.map(\.fieldId) == ["startup_pushstart_enabled"], "ignored field still records external revision")
 
   try reopenedStore.clear(boardId: "board-rev")
   try require(try reopenedStore.loadLatest(boardId: "board-rev") == nil, "clear removes last-known board config")
   try require(try reopenedStore.loadRevisions(boardId: "board-rev").count == 3, "link integrity clear preserves board config revisions")
+
+  let lightsSchema = try RefloatConfigSchemaParser.parse(Array(xml.replacingOccurrences(of: "startup_pushstart_enabled", with: "leds.on").utf8))
+  func lightsValues(_ base: String, kp: Double, ledsOn: Bool, atMs: Int64) -> BoardConfigValues {
+    BoardConfigValues(
+      boardId: "board-\(base)",
+      refloatBaseVersion: base,
+      capturedAtMs: atMs,
+      freshness: .fresh,
+      values: ["kp": kp, "leds.on": ledsOn],
+      writeBase: BoardConfigWriteBase(schema: lightsSchema, rawConfig: rawBytes(kp, ledsOn), packageSignature: 99),
+      refloatVersion: base
+    )
+  }
+  func readLights(_ base: String, kp: Double, ledsOn: Bool, atMs: Int64) throws -> [String]? {
+    try reopenedStore.saveFresh(lightsValues(base, kp: kp, ledsOn: ledsOn, atMs: atMs))
+    return try reopenedStore.loadNotice(boardId: "board-\(base)")?.diffs.map(\.fieldId)
+  }
+  for base in ["1.2.1", "1.2.2"] {
+    let boardId = "board-\(base)"
+    _ = try readLights(base, kp: 20, ledsOn: true, atMs: 1000)
+    try reopenedStore.patch(boardId: boardId, refloatBaseVersion: base, values: ["leds.on": false])
+    try require(try readLights(base, kp: 20, ledsOn: true, atMs: 2000) == nil, "\(base): lights reverted by a board restart raised a change notice")
+    try require(try readLights(base, kp: 20, ledsOn: false, atMs: 3000) == nil, "\(base): switched lights raised a change notice")
+    try require(try reopenedStore.loadRevisions(boardId: boardId).count == 1, "\(base): switched lights appended an external revision")
+    try require(try reopenedStore.load(boardId: boardId, refloatBaseVersion: base)?.flag(.ledsOn) == false, "\(base): last-known values lost the lights read from the board")
+    try require(try readLights(base, kp: 21, ledsOn: true, atMs: 4000) == ["kp"], "\(base): external change notice must list only the non-lights field")
+    try require(try readLights(base, kp: 22, ledsOn: false, atMs: 5000) == ["kp"], "\(base): change notice must leave out lights that changed with another field")
+    let revisions = try reopenedStore.loadRevisions(boardId: boardId)
+    try require(revisions.count == 3 && revisions[0].changes.map(\.fieldId) == ["kp"], "\(base): external revision must list only the non-lights field")
+
+    try reopenedStore.saveWrite(lightsValues(base, kp: 22, ledsOn: true, atMs: 6000), source: .app)
+    try require(try reopenedStore.loadRevisions(boardId: boardId).count == 3, "\(base): app write that only switches lights appended a revision")
+    try require(try reopenedStore.load(boardId: boardId, refloatBaseVersion: base)?.flag(.ledsOn) == true, "\(base): last-known values lost the lights written by the app")
+
+    let pendingLights = BoardConfigChangeNotice(
+      boardId: boardId,
+      detectedAtMs: 7000,
+      diffs: [BoardConfigChangeDiff(fieldId: "leds.headlights_on", label: "Headlights On", unit: nil, oldValue: .bool(false), newValue: .bool(true))]
+    )
+    try queue.write { db in try ConfigNoticeRecord(boardId: boardId, detectedAt: 7000, diffsJson: pendingLights.diffsJson()).save(db) }
+    try require(try reopenedStore.loadNotice(boardId: boardId) == nil, "\(base): an already pending lights notice must stay hidden")
+  }
 
   let metaXml = """
     <ConfigParams>
@@ -1849,7 +1895,7 @@ func runBoardConfigSchemaContract() throws {
     refloatBaseVersion: "1.3",
     capturedAtMs: 13_000,
     freshness: .fresh,
-    values: ["kp": 20.0, "leds.on": true],
+    values: ["kp": 20.0, "startup_pushstart_enabled": true],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 200, 1], packageSignature: 1)
   )
   try reopenedStore.saveFresh(tuneRead)
@@ -1858,7 +1904,7 @@ func runBoardConfigSchemaContract() throws {
   }
   let filledFields = try JSONSerialization.jsonObject(with: Data((filled?["fields_json"] as String? ?? "{}").utf8)) as? [String: Any]
   try require((filledFields?["kp"] as? NSNumber)?.doubleValue == 18.0, "fill-in keeps the profile's own Tune values")
-  try require((filledFields?["leds.on"] as? Bool) == true, "fill-in adds Tune fields missing from a saved profile")
+  try require((filledFields?["startup_pushstart_enabled"] as? Bool) == true, "fill-in adds Tune fields missing from a saved profile")
   try require((filled?["updated_at"] as Int64?) == 500, "fill-in keeps the profile's updated_at")
   try require(tuneProfilesCompletedEvents == 1, "fill-in reports tuneProfiles once after commit")
   try reopenedStore.saveFresh(tuneRead)

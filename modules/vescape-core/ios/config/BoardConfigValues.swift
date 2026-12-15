@@ -49,8 +49,7 @@ struct BoardConfigValues {
   }
 
   func number(_ id: String) -> Double? {
-    guard let value = values[id], !(value is Bool) else { return nil }
-    guard let double = value as? Double else { return nil }
+    guard let double = nonBooleanNumber(values[id])?.doubleValue else { return nil }
     return double.isFinite ? double : nil
   }
 
@@ -60,12 +59,13 @@ struct BoardConfigValues {
   }
 
   func bool(_ id: String) -> Bool? {
-    values[id] as? Bool
+    guard let number = values[id] as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+    return number.boolValue
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigValues.kt `flag`
   func flag(_ field: BoardConfigFlagField) -> Bool? {
-    if let flag = values[field.id] as? Bool { return flag }
+    if let flag = bool(field.id) { return flag }
     guard let number = number(field.id) else { return nil }
     return number != 0
   }
@@ -76,9 +76,9 @@ struct BoardConfigValues {
     let type: RefloatConfigValueType
     if let schemaType {
       type = schemaType
-    } else if values[field.id] is Bool {
+    } else if bool(field.id) != nil {
       type = .bool
-    } else if values[field.id] is Double {
+    } else if number(field.id) != nil {
       type = .int8
     } else {
       return nil

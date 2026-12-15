@@ -40,7 +40,7 @@ export function useMainMapCameraEvents({
   scheduleOffscreenMapIndicatorRefresh,
   updateOffscreenMapIndicators,
   mapPose,
-  setCameraReady,
+  onCameraReady,
   setCameraZoom,
 }: {
   cameraRef: RefObject<Camera | null>
@@ -70,7 +70,7 @@ export function useMainMapCameraEvents({
   scheduleOffscreenMapIndicatorRefresh: () => void
   updateOffscreenMapIndicators: () => void
   mapPose: SharedValue<MapPose>
-  setCameraReady: Dispatch<SetStateAction<boolean>>
+  onCameraReady: () => void
   setCameraZoom: Dispatch<SetStateAction<number>>
 }) {
   const handleMapLoaded = useCallback(
@@ -145,7 +145,7 @@ export function useMainMapCameraEvents({
         Math.abs(longitude - targetLongitude) < 0.0001 &&
         Math.abs(latitude - targetLatitude) < 0.0001
       ) {
-        setCameraReady(true)
+        onCameraReady()
       }
       if (
         !previewPanActive &&
@@ -222,7 +222,7 @@ export function useMainMapCameraEvents({
       scheduleOffscreenMapIndicatorRefresh,
       setFollowGps,
       setFollowZoomLevel,
-      setCameraReady,
+      onCameraReady,
       setCameraZoom,
       updateOffscreenMapIndicators,
     ],

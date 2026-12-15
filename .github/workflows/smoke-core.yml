@@ -35,7 +35,8 @@ on:
         type: string
 
 concurrency:
-  group: smoke-core-${{ github.ref }}
+  # Only a newer push to the same PR cancels a run; dev and manual runs each finish.
+  group: smoke-core-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
@@ -111,12 +112,13 @@ jobs:
             adb -s emulator-5554 shell pm grant "$APP_ID" "android.permission.$perm" || true
           done
           adb -s emulator-5554 reverse tcp:8081 tcp:8081
-          bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
+          # Skip the standalone React Native DevTools GUI, whose Chromium sandbox fails on CI.
+          EXPO_UNSTABLE_HEADLESS=1 bunx expo start --dev-client --port 8081 > /tmp/smoke-core-metro.log 2>&1 &
           METRO_PID=$!
           adb -s emulator-5554 logcat -c || true
           adb -s emulator-5554 logcat -v threadtime > /tmp/smoke-core-logcat.txt 2>&1 &
           LOGCAT_PID=$!
-          trap 'kill $METRO_PID $LOGCAT_PID 2>/dev/null || true' EXIT
+          trap 'adb -s emulator-5554 exec-out screencap -p > /tmp/smoke-core-screen.png || true; kill $METRO_PID $LOGCAT_PID 2>/dev/null || true' EXIT
           metro_ready=0
           for _ in $(seq 1 60); do
             if curl -sf http://127.0.0.1:8081/status >/dev/null; then
@@ -129,25 +131,19 @@ jobs:
             echo "Metro did not become ready within 60s" >&2
             exit 1
           fi
+          bundle_url=$(curl -fsS --max-time 30 \
+            -H 'expo-platform: android' -H 'accept: application/json' \
+            http://127.0.0.1:8081/ | bun -e '
+              const { launchAsset } = await Bun.stdin.json()
+              if (!launchAsset?.url) throw new Error("Android manifest is missing its bundle URL")
+              console.log(launchAsset.url)
+            ')
+          echo "Building the Metro Android bundle before launching the app"
+          curl -fsS --max-time 300 --output /dev/null "$bundle_url"
           adb -s emulator-5554 shell am start -a android.intent.action.VIEW \
             -d "exp+vescape://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081" \
             "$APP_ID"
-          app_ready=0
-          for _ in $(seq 1 120); do
-            if curl -sf http://127.0.0.1:8081/json/list | grep -q "\"appId\": *\"$APP_ID\""; then
-              app_ready=1
-              break
-            fi
-            sleep 1
-          done
-          if [ "$app_ready" -ne 1 ]; then
-            echo "$APP_ID did not connect to Metro within 120s" >&2
-            exit 1
-          fi
-          sleep 3
-          adb -s emulator-5554 shell am start -a android.intent.action.VIEW -d "vescape://settings/about" "$APP_ID"
-          sleep 2
-          args=(--platform android --device emulator-5554 --metro-port 8081)
+          args=(--platform android --device emulator-5554 --metro-port 8081 --park-on-about)
           if [ -n "${SMOKE_CASE:-}" ]; then args+=(--case "$SMOKE_CASE"); fi
           bun run smoke:core "${args[@]}"
           EOF
@@ -169,13 +165,14 @@ jobs:
             -noaudio -camera-back none
           disable-animations: true
           script: bash /tmp/run-smoke-core.sh
-      - name: Upload Metro and logcat logs on failure
-        if: failure() || cancelled()
+      - name: Upload Metro and logcat logs and the final screen
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: smoke-core-android-logs
           path: |
             /tmp/smoke-core-metro.log
             /tmp/smoke-core-logcat.txt
+            /tmp/smoke-core-screen.png
           if-no-files-found: warn
           retention-days: 3

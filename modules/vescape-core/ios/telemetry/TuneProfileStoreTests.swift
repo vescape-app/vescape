@@ -8,7 +8,7 @@ final class TuneProfileStoreTests: XCTestCase {
 
   override func setUpWithError() throws {
     queue = try DatabaseQueue()
-    try queue.write { db in try TuneProfileStore.createTables(db) }
+    try VescapeDatabase.migrator.migrate(queue)
     store = TuneProfileStore(dbWriter: queue)
   }
 

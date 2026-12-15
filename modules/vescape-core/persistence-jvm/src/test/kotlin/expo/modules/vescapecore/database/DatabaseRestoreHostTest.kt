@@ -25,7 +25,7 @@ import expo.modules.vescapecore.telemetry.reconstructTelemetryValues
 
 class DatabaseRestoreHostTest {
   private fun open(path: String) =
-    Room.databaseBuilder<VescapeRoomDatabase>(path).setDriver(BundledSQLiteDriver()).build()
+    Room.databaseBuilder<VescapeRoomDatabase>(path).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
 
   @Test
   fun crossPlatformProductionArchivePipeline(): Unit = runBlocking {
@@ -114,7 +114,8 @@ class DatabaseRestoreHostTest {
           DatabaseMigrations.MIGRATION_55_56.migrate(connection)
           DatabaseMigrations.MIGRATION_56_57.migrate(connection)
           DatabaseMigrations.MIGRATION_57_58.migrate(connection)
-          connection.execSQL("PRAGMA user_version = 58")
+          DatabaseMigrations.MIGRATION_58_59.migrate(connection)
+          connection.execSQL("PRAGMA user_version = 59")
           connection.execSQL("PRAGMA foreign_keys = ON")
           prepareRestoredDatabase(connection)
         }

@@ -7,7 +7,7 @@
       { "at": 123000, "boardId": "board-a" },
       { "at": 184000, "boardId": "board-b" }
     ],
-    "deleteBeforeMs": 1500,
+    "earlyRange": { "fromMs": 0, "toMs": 1500 },
     "boardRange": { "fromMs": 61000, "toMs": 63000, "boardId": "board-b" },
     "allBoardRange": { "fromMs": 122000, "toMs": 124000 },
     "favorite": { "fromMs": 184000, "toMs": 184000 },
