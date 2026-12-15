@@ -52,7 +52,7 @@ struct MotorConfigStore {
           valuesJson: oldRow.valuesJson
         )
         let ignored = Set(try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: BoardConfigStore.onInvalidIgnoredFields))
-          .union(BoardConfigChangeNotice.volatileMotorFields)
+          .union(BoardConfigChangeNotice.volatileFields)
         let diffs = BoardConfigChangeNotice.diff(old: old.values, new: values.values, schema: nil, ignoredFields: ignored)
         if !diffs.isEmpty {
           let existing = try Row.fetchOne(

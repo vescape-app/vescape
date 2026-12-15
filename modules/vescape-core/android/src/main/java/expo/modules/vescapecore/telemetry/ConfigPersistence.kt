@@ -100,15 +100,15 @@ internal class ConfigPersistence(
       schemaEntity,
       buildNotice = { old, existing, ignoredJson ->
         val oldValues = old?.let { decodeBoardValues(it.valuesJson) } ?: return@replaceBaselineAndNotice null
-        val ignored = BoardConfigChangeNotice.decodeIgnoredFields(ignoredJson, onInvalidIgnoredFields).toSet()
+        val ignored = BoardConfigChangeNotice.decodeIgnoredFields(ignoredJson, onInvalidIgnoredFields).toSet() +
+          BoardConfigChangeNotice.VOLATILE_FIELDS
         val incoming = BoardConfigChangeNotice.diff(oldValues, values, schema, ignored)
         if (incoming.isEmpty()) return@replaceBaselineAndNotice null
         val previous = existing?.let {
           BoardConfigChangeNotice.from(it.boardId, it.detectedAt, it.diffsJson).diffs
         }.orEmpty()
-        val excluded = ignored + BoardConfigChangeNotice.VOLATILE_MOTOR_FIELDS
         val merged = BoardConfigChangeNotice.mergeDiffs(
-          BoardConfigChangeNotice.filterDiffs(previous, excluded),
+          BoardConfigChangeNotice.filterDiffs(previous, ignored),
           incoming,
         )
         BoardConfigChangeNoticeEntity(boardId, capturedAt, BoardConfigChangeNotice(boardId, capturedAt, merged).diffsJson())
@@ -340,7 +340,7 @@ internal class ConfigPersistence(
     val previousSchema = if (latest.schemaHash == validSchema.hash) validSchema else loadSchema(latest.schemaHash)
     val diffs = if (previousSchema != null) {
       val previousValues = RefloatConfigFieldDecoder.decodeFieldMap(previousSchema, latest.rawConfig)
-      val ignoredFields = BoardConfigChangeNotice.VOLATILE_MOTOR_FIELDS +
+      val ignoredFields = BoardConfigChangeNotice.VOLATILE_FIELDS +
         internalFieldIds(validSchema) +
         internalFieldIds(previousSchema)
       BoardConfigChangeNotice.diff(
@@ -367,11 +367,13 @@ internal class ConfigPersistence(
   }
 
   private fun normalizeRevisionRawBytes(schema: RefloatConfigSchema, rawConfig: ByteArray): ByteArray {
-    val metaField = schema.fields.firstOrNull { it.id == "meta.is_default" } ?: return rawConfig
-    val end = metaField.offset + metaField.type.byteSize
-    if (metaField.offset < 0 || rawConfig.size < end) return rawConfig
     val normalized = rawConfig.copyOf()
-    for (i in metaField.offset until end) normalized[i] = 0
+    for (field in schema.fields) {
+      if (field.id != "meta.is_default" && field.id !in BoardConfigChangeNotice.VOLATILE_FIELDS) continue
+      val end = field.offset + field.type.byteSize
+      if (field.offset < 0 || rawConfig.size < end) continue
+      normalized.fill(0, field.offset, end)
+    }
     return normalized
   }
 
@@ -386,7 +388,7 @@ internal class ConfigPersistence(
     val row = dao.replaceMotorBaselineAndNotice(entity) { old, existing, ignoredJson ->
       if (old == null || old.mcconfSignature != signature) return@replaceMotorBaselineAndNotice null
       val ignored = BoardConfigChangeNotice.decodeIgnoredFields(ignoredJson, onInvalidIgnoredFields).toSet() +
-        BoardConfigChangeNotice.VOLATILE_MOTOR_FIELDS
+        BoardConfigChangeNotice.VOLATILE_FIELDS
       val incoming = BoardConfigChangeNotice.diff(decodeMotorValues(old.valuesJson), values, null, ignored)
       if (incoming.isEmpty()) return@replaceMotorBaselineAndNotice null
       val previous = existing?.let { BoardConfigChangeNotice.from(it.boardId, it.detectedAt, it.diffsJson).diffs }.orEmpty()
@@ -404,7 +406,7 @@ internal class ConfigPersistence(
     val loaded = BoardConfigChangeNotice.from(row.boardId, row.detectedAt, row.diffsJson)
     val ignoredJson = dao.getBoardSetting(boardId, BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY)?.valueJson
     val excluded = BoardConfigChangeNotice.decodeIgnoredFields(ignoredJson, onInvalidIgnoredFields).toSet() +
-      BoardConfigChangeNotice.VOLATILE_MOTOR_FIELDS
+      BoardConfigChangeNotice.VOLATILE_FIELDS
     val filtered = BoardConfigChangeNotice.filterDiffs(loaded.diffs, excluded)
     if (filtered.isEmpty()) return null
     return loaded.copy(diffs = filtered)

@@ -3,8 +3,11 @@ package expo.modules.vescapecore.telemetry
 import androidx.room.Room
 import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import expo.modules.vescapecore.config.BoardConfigChangeDiff
+import expo.modules.vescapecore.config.BoardConfigChangeNotice
 import expo.modules.vescapecore.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
+import expo.modules.vescapecore.database.BoardConfigChangeNoticeEntity
 import expo.modules.vescapecore.database.BoardConfigValuesEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeRoomDatabase
@@ -32,15 +35,15 @@ class BoardConfigSchemaPersistenceHostTest {
           <longName>Angle P</longName>
           <valDouble>20</valDouble>
         </kp>
-        <leds.on>
+        <startup_pushstart_enabled>
           <type>5</type>
-          <longName>LEDs On</longName>
+          <longName>Push Start</longName>
           <valInt>1</valInt>
-        </leds.on>
+        </startup_pushstart_enabled>
       </Params>
       <SerOrder>
         <ser>kp</ser>
-        <ser>leds.on</ser>
+        <ser>startup_pushstart_enabled</ser>
       </SerOrder>
       <Grouping>
         <group>
@@ -50,7 +53,7 @@ class BoardConfigSchemaPersistenceHostTest {
             <subgroupParams>
               <param>::sep::PID</param>
               <param>kp</param>
-              <param>leds.on</param>
+              <param>startup_pushstart_enabled</param>
             </subgroupParams>
           </subgroup>
         </group>
@@ -72,14 +75,14 @@ class BoardConfigSchemaPersistenceHostTest {
         val persistence = ConfigPersistence(dao)
 
         dao.upsertBoardConfigValues(
-          BoardConfigValuesEntity("board-a", "1.3", """{"kp":20.0,"leds.on":1.0}""", 1000L, null),
+          BoardConfigValuesEntity("board-a", "1.3", """{"kp":20.0,"startup_pushstart_enabled":1.0}""", 1000L, null),
         )
         assertNull(dao.getLatestBoardConfigValues("board-a")?.schemaHash)
 
         val notice = persistence.saveFreshBoard(
           boardId = "board-a",
           base = "1.3",
-          values = mapOf("kp" to 20.0, "leds.on" to true),
+          values = mapOf("kp" to 20.0, "startup_pushstart_enabled" to true),
           capturedAt = 2000L,
           schema = schema,
         )
@@ -90,7 +93,7 @@ class BoardConfigSchemaPersistenceHostTest {
         persistence.saveFreshBoard(
           boardId = "board-b",
           base = "1.3",
-          values = mapOf("kp" to 22.0, "leds.on" to false),
+          values = mapOf("kp" to 22.0, "startup_pushstart_enabled" to false),
           capturedAt = 3000L,
           schema = schema,
         )
@@ -150,7 +153,7 @@ class BoardConfigSchemaPersistenceHostTest {
         val filled = persistence.saveFreshBoard(
           boardId = "board-tune",
           base = "1.3",
-          values = mapOf("kp" to 20.0, "leds.on" to true),
+          values = mapOf("kp" to 20.0, "startup_pushstart_enabled" to true),
           capturedAt = 13_000L,
           schema = schema,
         )
@@ -158,13 +161,13 @@ class BoardConfigSchemaPersistenceHostTest {
         val profile = dao.getTuneProfile("legacy-tune")
         val fields = JSONObject(profile!!.fieldsJson)
         assertEquals(18.0, fields.getDouble("kp"), 0.0)
-        assertTrue(fields.getBoolean("leds.on"))
+        assertTrue(fields.getBoolean("startup_pushstart_enabled"))
         assertEquals(500L, profile.updatedAt)
 
         val repeated = persistence.saveFreshBoard(
           boardId = "board-tune",
           base = "1.3",
-          values = mapOf("kp" to 20.0, "leds.on" to true),
+          values = mapOf("kp" to 20.0, "startup_pushstart_enabled" to true),
           capturedAt = 14_000L,
           schema = schema,
         )
@@ -173,7 +176,7 @@ class BoardConfigSchemaPersistenceHostTest {
         val withoutSchema = persistence.saveFreshBoard(
           boardId = "board-tune",
           base = "1.3",
-          values = mapOf("kp" to 20.0, "leds.on" to true, "extra" to 1.0),
+          values = mapOf("kp" to 20.0, "startup_pushstart_enabled" to true, "extra" to 1.0),
           capturedAt = 15_000L,
           schema = null,
         )
@@ -192,12 +195,12 @@ class BoardConfigSchemaPersistenceHostTest {
     val file = Files.createTempFile("vescape-revision-contract", ".db").toFile()
     try {
       val schema = RefloatConfigSchemaParser.parse(sampleXml.encodeToByteArray())
-      fun rawBytes(kp: Double, ledsOn: Boolean): ByteArray {
+      fun rawBytes(kp: Double, pushStart: Boolean): ByteArray {
         val scaled = (kp * 10.0).toInt()
         return byteArrayOf(
           ((scaled ushr 8) and 0xff).toByte(),
           (scaled and 0xff).toByte(),
-          if (ledsOn) 1 else 0,
+          if (pushStart) 1 else 0,
         )
       }
       val room = open(file.path)
@@ -208,7 +211,7 @@ class BoardConfigSchemaPersistenceHostTest {
         val firstNotice = persistence.saveFreshBoard(
           boardId = "board-rev",
           base = "1.3",
-          values = mapOf("kp" to 20.0, "leds.on" to true),
+          values = mapOf("kp" to 20.0, "startup_pushstart_enabled" to true),
           capturedAt = 1000L,
           schema = schema,
           refloatVersion = "1.3.0",
@@ -225,7 +228,7 @@ class BoardConfigSchemaPersistenceHostTest {
         persistence.saveFreshBoard(
           boardId = "board-rev",
           base = "1.3",
-          values = mapOf("kp" to 20.0, "leds.on" to true),
+          values = mapOf("kp" to 20.0, "startup_pushstart_enabled" to true),
           capturedAt = 1500L,
           schema = schema,
           refloatVersion = "1.3.0",
@@ -237,7 +240,7 @@ class BoardConfigSchemaPersistenceHostTest {
         persistence.saveBoardWrite(
           boardId = "board-rev",
           base = "1.3",
-          values = mapOf("kp" to 25.0, "leds.on" to true),
+          values = mapOf("kp" to 25.0, "startup_pushstart_enabled" to true),
           capturedAt = 2000L,
           schema = schema,
           refloatVersion = "1.3.0",
@@ -249,7 +252,7 @@ class BoardConfigSchemaPersistenceHostTest {
         persistence.saveBoardWrite(
           boardId = "board-rev",
           base = "1.3",
-          values = mapOf("kp" to 25.0, "leds.on" to true),
+          values = mapOf("kp" to 25.0, "startup_pushstart_enabled" to true),
           capturedAt = 2500L,
           schema = schema,
           refloatVersion = "1.3.0",
@@ -266,11 +269,11 @@ class BoardConfigSchemaPersistenceHostTest {
         assertEquals(20.0, (afterWrite[0].changes[0].oldValue as Number).toDouble(), 1e-6)
         assertEquals(25.0, (afterWrite[0].changes[0].newValue as Number).toDouble(), 1e-6)
 
-        persistence.setFieldIgnored("board-rev", "leds.on", true, 2600L)
+        persistence.setFieldIgnored("board-rev", "startup_pushstart_enabled", true, 2600L)
         val ignoredNotice = persistence.saveFreshBoard(
           boardId = "board-rev",
           base = "1.3",
-          values = mapOf("kp" to 25.0, "leds.on" to false),
+          values = mapOf("kp" to 25.0, "startup_pushstart_enabled" to false),
           capturedAt = 3000L,
           schema = schema,
           refloatVersion = "1.3.0",
@@ -281,7 +284,7 @@ class BoardConfigSchemaPersistenceHostTest {
         val afterExternal = persistence.loadRevisions("board-rev")
         assertEquals(3, afterExternal.size)
         assertEquals(BoardConfigRevisionSource.EXTERNAL, afterExternal[0].source)
-        assertEquals(listOf("leds.on"), afterExternal[0].changes.map { it.fieldId })
+        assertEquals(listOf("startup_pushstart_enabled"), afterExternal[0].changes.map { it.fieldId })
         assertEquals(true, afterExternal[0].changes[0].oldValue)
         assertEquals(false, afterExternal[0].changes[0].newValue)
 
@@ -290,7 +293,7 @@ class BoardConfigSchemaPersistenceHostTest {
           refloatBaseVersion = "1.3",
           capturedAtMs = 3000L,
           freshness = expo.modules.vescapecore.config.BoardConfigFreshness.FRESH,
-          values = mapOf("kp" to 25.0, "leds.on" to false),
+          values = mapOf("kp" to 25.0, "startup_pushstart_enabled" to false),
           writeBase = expo.modules.vescapecore.config.BoardConfigWriteBase(
             schema = schema,
             rawConfig = rawBytes(25.0, false),
@@ -301,7 +304,7 @@ class BoardConfigSchemaPersistenceHostTest {
         val initialRevId = afterExternal.last().id
         val revertPlan = persistence.planRevert("board-rev", currentValues, initialRevId)
         assertTrue(revertPlan.sameSchema)
-        assertEquals(setOf("kp", "leds.on"), revertPlan.changes.keys)
+        assertEquals(setOf("kp", "startup_pushstart_enabled"), revertPlan.changes.keys)
         val revertedBytes = expo.modules.vescapecore.config.RefloatConfigEncoder.encodeChangeset(
           schema,
           rawBytes(25.0, false),
@@ -310,7 +313,7 @@ class BoardConfigSchemaPersistenceHostTest {
         persistence.saveBoardWrite(
           boardId = "board-rev",
           base = "1.3",
-          values = mapOf("kp" to 20.0, "leds.on" to true),
+          values = mapOf("kp" to 20.0, "startup_pushstart_enabled" to true),
           capturedAt = 4000L,
           schema = schema,
           refloatVersion = "1.3.0",
@@ -321,7 +324,7 @@ class BoardConfigSchemaPersistenceHostTest {
         val afterRevert = persistence.loadRevisions("board-rev")
         assertEquals(4, afterRevert.size)
         assertEquals(BoardConfigRevisionSource.REVERT, afterRevert[0].source)
-        assertEquals(setOf("kp", "leds.on"), afterRevert[0].changes.map { it.fieldId }.toSet())
+        assertEquals(setOf("kp", "startup_pushstart_enabled"), afterRevert[0].changes.map { it.fieldId }.toSet())
 
         dao.clearBoardConfigState("board-rev")
         assertNull(dao.getLatestBoardConfigValues("board-rev"))
@@ -419,6 +422,81 @@ class BoardConfigSchemaPersistenceHostTest {
           packageSignature = 11L,
         )
         assertEquals("Schema hash change must record revision", 4, persistence.loadRevisions("board-dedup").size)
+      } finally {
+        room.close()
+      }
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
+  fun lightSwitchesAreLeftOutOfChangeNoticesAndConfigHistory(): Unit = runBlocking {
+    val file = Files.createTempFile("vescape-lights-restart-contract", ".db").toFile()
+    try {
+      val schema = RefloatConfigSchemaParser.parse(
+        sampleXml.replace("startup_pushstart_enabled", "leds.on").encodeToByteArray(),
+      )
+      val room = open(file.path)
+      try {
+        val dao = room.vescapeDao()
+        val persistence = ConfigPersistence(dao)
+        fun rawBytes(kp: Double, ledsOn: Boolean): ByteArray {
+          val scaled = (kp * 10.0).toInt()
+          return byteArrayOf(((scaled ushr 8) and 0xff).toByte(), (scaled and 0xff).toByte(), if (ledsOn) 1 else 0)
+        }
+        suspend fun read(base: String, kp: Double, ledsOn: Boolean, atMs: Long) = persistence.saveFreshBoard(
+          boardId = "board-$base",
+          base = base,
+          values = mapOf("kp" to kp, "leds.on" to ledsOn),
+          capturedAt = atMs,
+          schema = schema,
+          refloatVersion = base,
+          rawConfig = rawBytes(kp, ledsOn),
+          packageSignature = 99L,
+        ).notice
+
+        for (base in listOf("1.2.1", "1.2.2")) {
+          val boardId = "board-$base"
+          read(base, 20.0, true, 1000L)
+          dao.patchBoardConfigValues(boardId, base) { it.copy(valuesJson = """{"kp":20.0,"leds.on":false}""") }
+          assertNull(base, read(base, 20.0, true, 2000L))
+          assertNull(base, read(base, 20.0, false, 3000L))
+          assertEquals(base, 1, persistence.loadRevisions(boardId).size)
+          assertEquals(false, JSONObject(dao.getBoardConfigValues(boardId, base)!!.valuesJson).get("leds.on"))
+
+          assertEquals(base, listOf("kp"), read(base, 21.0, true, 4000L)?.diffs?.map { it.fieldId })
+          assertEquals(base, listOf("kp"), read(base, 22.0, false, 5000L)?.diffs?.map { it.fieldId })
+          val revisions = persistence.loadRevisions(boardId)
+          assertEquals(base, 3, revisions.size)
+          assertEquals(base, listOf("kp"), revisions[0].changes.map { it.fieldId })
+
+          persistence.saveBoardWrite(
+            boardId = boardId,
+            base = base,
+            values = mapOf("kp" to 22.0, "leds.on" to true),
+            capturedAt = 6000L,
+            schema = schema,
+            refloatVersion = base,
+            rawConfig = rawBytes(22.0, true),
+            packageSignature = 99L,
+          )
+          assertEquals(base, 3, persistence.loadRevisions(boardId).size)
+          assertEquals(true, JSONObject(dao.getBoardConfigValues(boardId, base)!!.valuesJson).get("leds.on"))
+
+          dao.upsertBoardConfigChangeNotice(
+            BoardConfigChangeNoticeEntity(
+              boardId,
+              7000L,
+              BoardConfigChangeNotice(
+                boardId,
+                7000L,
+                listOf(BoardConfigChangeDiff("leds.headlights_on", "Headlights On", null, false, true)),
+              ).diffsJson(),
+            ),
+          )
+          assertNull(base, persistence.loadNotice(boardId))
+        }
       } finally {
         room.close()
       }

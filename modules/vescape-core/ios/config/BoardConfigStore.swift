@@ -148,8 +148,8 @@ struct BoardConfigChangeNotice {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `IGNORED_FIELDS_SETTING_KEY`
   static let ignoredFieldsSettingKey = "ignoredConfigChangeFields"
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `VOLATILE_MOTOR_FIELDS`
-  static let volatileMotorFields: Set<String> = [
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `VOLATILE_FIELDS`
+  static let volatileFields: Set<String> = [
     "foc_offsets_current[0]",
     "foc_offsets_current[1]",
     "foc_offsets_current[2]",
@@ -159,6 +159,8 @@ struct BoardConfigChangeNotice {
     "foc_offsets_voltage_undriven[0]",
     "foc_offsets_voltage_undriven[1]",
     "foc_offsets_voltage_undriven[2]",
+    BoardConfigFlagField.ledsOn.id,
+    BoardConfigFlagField.headlightsOn.id,
   ]
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `NUMBER_TOLERANCE`
@@ -502,7 +504,7 @@ struct BoardConfigStore {
       let previousSchema = latest.schemaHash == schema.hash ? schema : try Self.loadSchema(db, schemaHash: latest.schemaHash)
       if let previousSchema {
         let previousValues = RefloatConfigFieldDecoder.decodeFieldMap(schema: previousSchema, rawConfig: Array(latest.rawConfig))
-        let ignoredFields = BoardConfigChangeNotice.volatileMotorFields
+        let ignoredFields = BoardConfigChangeNotice.volatileFields
           .union(Self.internalFieldIds(schema))
           .union(Self.internalFieldIds(previousSchema))
         let diffs = BoardConfigChangeNotice.diff(
@@ -538,11 +540,12 @@ struct BoardConfigStore {
   }
 
   private static func normalizeRevisionRawBytes(_ schema: RefloatConfigSchema, _ rawConfig: [UInt8]) -> [UInt8] {
-    guard let metaField = schema.fields.first(where: { $0.id == "meta.is_default" }) else { return rawConfig }
-    let end = metaField.offset + metaField.type.byteSize
-    guard metaField.offset >= 0, rawConfig.count >= end else { return rawConfig }
     var normalized = rawConfig
-    for i in metaField.offset..<end { normalized[i] = 0 }
+    for field in schema.fields where field.id == "meta.is_default" || BoardConfigChangeNotice.volatileFields.contains(field.id) {
+      let end = field.offset + field.type.byteSize
+      guard field.offset >= 0, rawConfig.count >= end else { continue }
+      for i in field.offset..<end { normalized[i] = 0 }
+    }
     return normalized
   }
 
@@ -598,15 +601,15 @@ struct BoardConfigStore {
       if let oldJson: String = oldRow?["values_json"] {
         let old = try BoardConfigValues.lastKnown(boardId: boardId, refloatBaseVersion: base, capturedAtMs: 0, valuesJson: oldJson)
         let ignored = Set(try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: Self.onInvalidIgnoredFields))
+          .union(BoardConfigChangeNotice.volatileFields)
         let diffs = BoardConfigChangeNotice.diff(old: old.values, new: values.values, schema: schema, ignoredFields: ignored)
         if !diffs.isEmpty {
           let existing = try ConfigNoticeRecord.fetchOne(db, key: boardId)
           let previous = try existing.map {
             try BoardConfigChangeNotice.from(boardId: boardId, detectedAtMs: $0.detectedAt, diffsJson: $0.diffsJson).diffs
           } ?? []
-          let excluded = ignored.union(BoardConfigChangeNotice.volatileMotorFields)
           let merged = BoardConfigChangeNotice.mergeDiffs(
-            previous: BoardConfigChangeNotice.filterDiffs(previous, excludedFields: excluded),
+            previous: BoardConfigChangeNotice.filterDiffs(previous, excludedFields: ignored),
             incoming: diffs
           )
           notice = BoardConfigChangeNotice(boardId: boardId, detectedAtMs: values.capturedAtMs, diffs: merged)
@@ -653,7 +656,7 @@ struct BoardConfigStore {
       guard let row = try ConfigNoticeRecord.fetchOne(db, key: boardId) else { return nil }
       let loaded = try BoardConfigChangeNotice.from(boardId: boardId, detectedAtMs: row.detectedAt, diffsJson: row.diffsJson)
       let ignored = Set(try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: Self.onInvalidIgnoredFields))
-      let filtered = BoardConfigChangeNotice.filterDiffs(loaded.diffs, excludedFields: ignored.union(BoardConfigChangeNotice.volatileMotorFields))
+      let filtered = BoardConfigChangeNotice.filterDiffs(loaded.diffs, excludedFields: ignored.union(BoardConfigChangeNotice.volatileFields))
       guard !filtered.isEmpty else { return nil }
       return BoardConfigChangeNotice(boardId: loaded.boardId, detectedAtMs: loaded.detectedAtMs, diffs: filtered)
     }
