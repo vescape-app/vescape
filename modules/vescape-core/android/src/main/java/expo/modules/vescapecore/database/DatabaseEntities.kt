@@ -496,6 +496,9 @@ data class AppSettings(
   val autoCloseDelayMinutes: Int = 15,
   val legalPolicy: Map<String, String>? = null,
   val dismissedCommunityMessageIds: List<String> = emptyList(),
+  // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
+  // @parity /modules/vescape-core/src/index.ts `AppSettings`
+  val pinnedBoardControls: List<String> = emptyList(),
 )
 
 @Entity(

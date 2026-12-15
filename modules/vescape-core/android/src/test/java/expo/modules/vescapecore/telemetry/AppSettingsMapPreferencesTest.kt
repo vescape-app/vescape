@@ -56,4 +56,24 @@ class AppSettingsMapPreferencesTest {
     assertNull(validDismissedCommunityMessageIds("a"))
     assertNull(validDismissedCommunityMessageIds(42))
   }
+
+  @Test
+  fun pinnedBoardControlsKeepsKnownControlsAndDedupes() {
+    assertEquals(
+      listOf("lights", "tilt", "legal"),
+      validPinnedBoardControls(listOf("lights", "tilt", "lights", "legal")),
+    )
+    assertEquals(
+      listOf("tune", "move"),
+      validPinnedBoardControls(listOf("tune", "unknown", "", 3, null, "move")),
+    )
+  }
+
+  @Test
+  fun pinnedBoardControlsDefaultsToEmptyForValidListsAndRejectsNonLists() {
+    assertEquals(emptyList<String>(), validPinnedBoardControls(emptyList<Any?>()))
+    assertEquals(emptyList<String>(), validPinnedBoardControls(listOf("unknown", 1)))
+    assertNull(validPinnedBoardControls("lights"))
+    assertNull(validPinnedBoardControls(42))
+  }
 }

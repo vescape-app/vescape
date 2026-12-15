@@ -579,6 +579,9 @@ final class AppDataRepository {
     } else if key == "dismissedCommunityMessageIds" {
       guard let ids = Self.dismissedCommunityMessageIds(rawValue) else { return }
       value = ids
+    } else if key == "pinnedBoardControls" {
+      guard let controls = Self.pinnedBoardControls(rawValue) else { return }
+      value = controls
     } else {
       value = rawValue
     }
@@ -670,6 +673,7 @@ final class AppDataRepository {
       "batteryCurrent": ["start": 25, "end": 45],
     ],
     "dismissedCommunityMessageIds": [String](),
+    "pinnedBoardControls": [String](),
   ]
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validRerouteDistanceMeters`
@@ -743,6 +747,8 @@ final class AppDataRepository {
     normalized["legalPolicy"] = normalizeLegalPolicy(settings["legalPolicy"]) ?? NSNull()
     normalized["dismissedCommunityMessageIds"] =
       dismissedCommunityMessageIds(settings["dismissedCommunityMessageIds"]) ?? [String]()
+    normalized["pinnedBoardControls"] =
+      pinnedBoardControls(settings["pinnedBoardControls"]) ?? [String]()
     normalized["legalPolicy"] = normalizeLegalPolicy(settings["legalPolicy"]) ?? NSNull()
     return normalized
   }
@@ -780,6 +786,22 @@ final class AppDataRepository {
     var result: [String] = []
     for entry in array {
       guard let id = entry as? String, !id.isEmpty, seen.insert(id).inserted else { continue }
+      result.append(id)
+    }
+    return result
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `BOARD_QUICK_CONTROLS`
+  /// @parity /modules/vescape-core/src/index.ts `BOARD_QUICK_CONTROLS`
+  static let boardQuickControls: Set<String> = ["tune", "lights", "tilt", "move", "legal"]
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validPinnedBoardControls`
+  static func pinnedBoardControls(_ value: Any?) -> [String]? {
+    guard let array = value as? [Any] else { return nil }
+    var seen = Set<String>()
+    var result: [String] = []
+    for entry in array {
+      guard let id = entry as? String, boardQuickControls.contains(id), seen.insert(id).inserted else { continue }
       result.append(id)
     }
     return result

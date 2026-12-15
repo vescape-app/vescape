@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
+import { ScrollView } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
   Easing,
@@ -19,6 +20,8 @@ interface IconButtonExtensionProps {
   onPress?: () => void
   disabled?: boolean
   blink?: boolean
+  maxHeight?: number
+  scrollEnabled?: boolean
   testID?: string
   accessibilityLabel?: string
 }
@@ -30,6 +33,8 @@ export function IconButtonExtension({
   onPress,
   disabled = false,
   blink = false,
+  maxHeight,
+  scrollEnabled = true,
   testID,
   accessibilityLabel,
 }: IconButtonExtensionProps) {
@@ -50,6 +55,57 @@ export function IconButtonExtension({
   const blinkStyle = useAnimatedStyle(() => ({ opacity: 1 - fade.value * 0.75 }))
   if (extension == null) return children
 
+  const extensionStyle = [styles.extension, direction === 'down' && styles.extensionDown]
+  const contentNode = (
+    <Animated.View style={[styles.content, blinkStyle]}>{extension}</Animated.View>
+  )
+
+  const extensionContainer = onPress ? (
+    <Pressable
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        ...extensionStyle,
+        disabled && styles.disabled,
+        pressed && { opacity: interaction.pressedOpacity },
+      ]}
+    >
+      {contentNode}
+    </Pressable>
+  ) : maxHeight != null ? (
+    <ScrollView
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+      style={[
+        styles.scrollExtension,
+        { maxHeight },
+        width != null &&
+          (direction === 'down'
+            ? { borderBottomLeftRadius: width / 2, borderBottomRightRadius: width / 2 }
+            : { borderTopLeftRadius: width / 2, borderTopRightRadius: width / 2 }),
+        disabled && styles.disabled,
+      ]}
+      contentContainerStyle={extensionStyle}
+      showsVerticalScrollIndicator={false}
+      bounces={false}
+      overScrollMode="never"
+      nestedScrollEnabled
+      scrollEnabled={scrollEnabled && !disabled}
+    >
+      {contentNode}
+    </ScrollView>
+  ) : (
+    <View
+      testID={testID}
+      accessibilityLabel={accessibilityLabel}
+      style={[...extensionStyle, disabled && styles.disabled]}
+    >
+      {contentNode}
+    </View>
+  )
+
   return (
     <View
       style={[
@@ -58,20 +114,7 @@ export function IconButtonExtension({
         width != null && { width: width + 2, borderRadius: width },
       ]}
     >
-      <Pressable
-        testID={testID}
-        accessibilityLabel={accessibilityLabel}
-        onPress={onPress}
-        disabled={disabled || !onPress}
-        style={({ pressed }) => [
-          styles.extension,
-          direction === 'down' && styles.extensionDown,
-          disabled && styles.disabled,
-          pressed && { opacity: interaction.pressedOpacity },
-        ]}
-      >
-        <Animated.View style={[styles.content, blinkStyle]}>{extension}</Animated.View>
-      </Pressable>
+      {extensionContainer}
       <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>{children}</View>
     </View>
   )
@@ -110,6 +153,10 @@ const styles = StyleSheet.create({
   },
   capsuleDown: {
     flexDirection: 'column-reverse',
+  },
+  scrollExtension: {
+    alignSelf: 'stretch',
+    overflow: 'hidden',
   },
   extension: {
     alignSelf: 'stretch',

@@ -113,6 +113,20 @@ internal fun validDismissedCommunityMessageIds(value: Any?): List<String>? {
   return list.filterIsInstance<String>().filter { it.isNotEmpty() }.distinct()
 }
 
+/**
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `boardQuickControls`
+ * @parity /modules/vescape-core/src/index.ts `BOARD_QUICK_CONTROLS`
+ */
+internal val BOARD_QUICK_CONTROLS = setOf("tune", "lights", "tilt", "move", "legal")
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `pinnedBoardControls`
+ */
+internal fun validPinnedBoardControls(value: Any?): List<String>? {
+  val list = value as? List<*> ?: return null
+  return list.filterIsInstance<String>().filter { it in BOARD_QUICK_CONTROLS }.distinct()
+}
+
 internal fun validRideSplitGapMinutes(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
@@ -548,6 +562,8 @@ class AppDataRepository private constructor(private val context: Context) {
       legalPolicy = opt("legalPolicy", ::normalizeLegalPolicy),
       dismissedCommunityMessageIds =
         req("dismissedCommunityMessageIds", emptyList(), ::validDismissedCommunityMessageIds),
+      pinnedBoardControls =
+        req("pinnedBoardControls", emptyList(), ::validPinnedBoardControls),
     )
 
     if (badKeys.isNotEmpty()) {
@@ -647,6 +663,9 @@ class AppDataRepository private constructor(private val context: Context) {
       "dismissedCommunityMessageIds" ->
         if (value == null || value == JSONObject.NULL) emptyList()
         else validDismissedCommunityMessageIds(value) ?: return@withContext
+      "pinnedBoardControls" ->
+        if (value == null || value == JSONObject.NULL) emptyList()
+        else validPinnedBoardControls(value) ?: return@withContext
       else -> return@withContext
     }
     val normalizedKey = when (key) {
@@ -709,6 +728,7 @@ class AppDataRepository private constructor(private val context: Context) {
         "rideSplitGapMinutes" -> d.rideSplitGapMinutes
         "legalPolicy" -> d.legalPolicy
         "dismissedCommunityMessageIds" -> d.dismissedCommunityMessageIds
+        "pinnedBoardControls" -> d.pinnedBoardControls
         else -> null
       }
     }
@@ -1076,6 +1096,7 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "rideSplitGapMinutes" to rideSplitGapMinutes,
   "legalPolicy" to legalPolicy,
   "dismissedCommunityMessageIds" to dismissedCommunityMessageIds,
+  "pinnedBoardControls" to pinnedBoardControls,
 )
 
 private fun validWeatherAlertLevel(value: Any?): String? =
