@@ -188,6 +188,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     alignItems: 'stretch',
+    gap: 6,
   },
   status: {
     fontSize: 13,
