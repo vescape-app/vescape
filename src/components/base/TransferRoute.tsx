@@ -1,0 +1,255 @@
+import { useEffect, useState } from 'react'
+import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
+import type { Icon } from 'phosphor-react-native'
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated'
+
+import { Text } from '@/components/base/Text'
+import { theme, type ThemeColor } from '@/constants/theme'
+import { useResolvedColor } from '@/hooks/useTheme'
+
+export interface TransferTone {
+  color: ThemeColor
+  text: ThemeColor
+}
+
+export type TransferLink = 'connected' | 'broken' | 'forward' | 'backward'
+
+interface TransferRouteProps {
+  from: Icon
+  to: Icon
+  icon: Icon
+  tone: TransferTone
+  link: TransferLink
+  status: string
+  detail?: string
+  fromLit?: boolean
+  toLit?: boolean
+  testID?: string
+}
+
+const NODE = 60
+const MIDDLE = 40
+const DOT = 8
+const DOTS = [0, 1 / 3, 2 / 3]
+const TRIP_MS = 1500
+const DASH = 6
+const DASH_GAP = 5
+
+export function TransferRoute({
+  from: FromIcon,
+  to: ToIcon,
+  icon: MiddleIcon,
+  tone,
+  link,
+  status,
+  detail,
+  fromLit = true,
+  toLit = true,
+  testID,
+}: TransferRouteProps) {
+  const moving = link === 'forward' || link === 'backward'
+  const label = detail ? `${status}, ${detail}` : status
+
+  return (
+    <View testID={testID} accessible accessibilityLabel={label} style={styles.row}>
+      <Node icon={FromIcon} tone={tone} lit={fromLit} />
+      <View style={styles.middle}>
+        <Text numberOfLines={1} style={[styles.status, { color: tone.text }]}>
+          {status}
+        </Text>
+        <View style={styles.wire}>
+          {moving ? (
+            <MovingDots tone={tone} backward={link === 'backward'} />
+          ) : (
+            <>
+              <Line tone={tone} broken={link === 'broken'} />
+              <View style={[styles.middleIcon, { borderColor: tone.color }]}>
+                <MiddleIcon size={20} color={tone.color} weight="bold" />
+              </View>
+              <Line tone={tone} broken={link === 'broken'} />
+            </>
+          )}
+        </View>
+        <Text numberOfLines={1} style={styles.detail}>
+          {detail ?? ' '}
+        </Text>
+      </View>
+      <Node icon={ToIcon} tone={tone} lit={toLit} />
+    </View>
+  )
+}
+
+function Node({ icon: NodeIcon, tone, lit }: { icon: Icon; tone: TransferTone; lit: boolean }) {
+  return (
+    <View style={[styles.node, { borderColor: lit ? tone.color : theme.neutral.border }]}>
+      <NodeIcon size={28} color={lit ? tone.color : theme.neutral.textMuted} weight="duotone" />
+    </View>
+  )
+}
+
+function Line({ tone, broken }: { tone: TransferTone; broken: boolean }) {
+  const [width, setWidth] = useState(0)
+  if (!broken) return <View style={[styles.line, { backgroundColor: tone.color }]} />
+  const dashes = Math.ceil(width / (DASH + DASH_GAP))
+  return (
+    <View
+      style={styles.dashes}
+      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
+    >
+      {Array.from({ length: dashes }, (_, index) => (
+        <View key={index} style={styles.dash} />
+      ))}
+    </View>
+  )
+}
+
+function MovingDots({ tone, backward }: { tone: TransferTone; backward: boolean }) {
+  const [width, setWidth] = useState(0)
+  const reducedMotion = useReducedMotion()
+  const phase = useSharedValue(0)
+  const color = useResolvedColor(tone.color)
+
+  useEffect(() => {
+    if (reducedMotion) return
+    phase.value = 0
+    phase.value = withRepeat(withTiming(1, { duration: TRIP_MS, easing: Easing.linear }), -1)
+    return () => cancelAnimation(phase)
+  }, [phase, reducedMotion])
+
+  return (
+    <View
+      style={styles.track}
+      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
+    >
+      <View style={styles.trackLine} />
+      {width > 0
+        ? DOTS.map((offset) => (
+            <Dot
+              key={offset}
+              phase={phase}
+              offset={offset}
+              width={width}
+              backward={backward}
+              color={color}
+            />
+          ))
+        : null}
+    </View>
+  )
+}
+
+function Dot({
+  phase,
+  offset,
+  width,
+  backward,
+  color,
+}: {
+  phase: SharedValue<number>
+  offset: number
+  width: number
+  backward: boolean
+  color: string
+}) {
+  const style = useAnimatedStyle(() => {
+    const t = (phase.value + offset) % 1
+    const along = backward ? 1 - t : t
+    const fade = Math.min(1, Math.min(t, 1 - t) / 0.12)
+    return { opacity: fade, transform: [{ translateX: along * (width - DOT) }] }
+  })
+  return <Animated.View style={[styles.dot, { backgroundColor: color }, style]} />
+}
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+  },
+  node: {
+    width: NODE,
+    height: NODE,
+    borderRadius: NODE / 2,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  middle: {
+    flex: 1,
+    minWidth: 0,
+    alignItems: 'stretch',
+  },
+  status: {
+    fontSize: 13,
+    fontWeight: '700',
+    lineHeight: 22,
+    textAlign: 'center',
+  },
+  wire: {
+    height: MIDDLE,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  line: {
+    flex: 1,
+    height: 2,
+    borderRadius: 1,
+  },
+  dashes: {
+    flex: 1,
+    height: 2,
+    flexDirection: 'row',
+    gap: DASH_GAP,
+    overflow: 'hidden',
+  },
+  dash: {
+    width: DASH,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: theme.neutral.border,
+  },
+  middleIcon: {
+    width: MIDDLE,
+    height: MIDDLE,
+    borderRadius: MIDDLE / 2,
+    borderWidth: 1.5,
+    marginHorizontal: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  track: {
+    flex: 1,
+    height: DOT,
+    justifyContent: 'center',
+  },
+  trackLine: {
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: theme.neutral.border,
+  },
+  dot: {
+    position: 'absolute',
+    left: 0,
+    width: DOT,
+    height: DOT,
+    borderRadius: DOT / 2,
+  },
+  detail: {
+    fontSize: 12,
+    fontWeight: '500',
+    lineHeight: 22,
+    textAlign: 'center',
+    color: theme.neutral.textSecondary,
+    fontVariant: ['tabular-nums'],
+  },
+})

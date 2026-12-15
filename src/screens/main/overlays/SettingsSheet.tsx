@@ -5,6 +5,7 @@ import { router, type Href } from 'expo-router'
 import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
+  CloudArrowUpIcon,
   BluetoothConnectedIcon,
   CheckCircleIcon,
   DatabaseIcon,
@@ -198,7 +199,7 @@ function BackupCell({
   if (backup.kind === 'signedOut') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={theme.neutral.textMuted}
         value="Sync"
         label="No account"
@@ -212,7 +213,7 @@ function BackupCell({
   if (backup.kind === 'unavailable') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={theme.neutral.textMuted}
         value="Sync"
         label="Unavailable"
@@ -225,7 +226,7 @@ function BackupCell({
   if (backup.kind === 'idle') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={accent}
         value="Synced"
         label={backup.lastSyncedAtMs != null ? fmtTimeAgo(backup.lastSyncedAtMs) : 'Up to date'}
@@ -238,7 +239,7 @@ function BackupCell({
   if (backup.kind === 'pending') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={accent}
         value="Waiting"
         label={`${fmtCompactCount(backup.pendingRows)} pending`}
@@ -251,7 +252,7 @@ function BackupCell({
   if (backup.kind === 'waitingForWifi') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={accent}
         value="Wi-Fi only"
         label={
@@ -272,7 +273,7 @@ function BackupCell({
   if (backup.kind === 'offline') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={theme.neutral.textMuted}
         value="Offline"
         label={`${fmtCompactCount(backup.pendingRows)} pending`}
@@ -285,7 +286,7 @@ function BackupCell({
   if (backup.kind === 'serverUnreachable') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={theme.status.warning.color}
         value="No server"
         label={
@@ -304,7 +305,7 @@ function BackupCell({
   if (backup.kind === 'paused') {
     return (
       <StripCell
-        icon={ArrowsClockwiseIcon}
+        icon={CloudArrowUpIcon}
         accent={theme.status.warning.color}
         value="Paused"
         label={

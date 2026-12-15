@@ -79,10 +79,11 @@ final class SyncCoordinatorTests: XCTestCase {
   private var drainsEnded = 0
 
   override func setUpWithError() throws {
-    queue = try DatabaseQueue()
-    try VescapeDatabase.migrator.migrate(queue)
+    let database = try DatabaseQueue()
+    try VescapeDatabase.migrator.migrate(database)
+    queue = database
     fence = DatabaseReplacementFence()
-    store = SyncStore(databaseProvider: { [unowned self] in self.queue }, fence: fence)
+    store = SyncStore(databaseProvider: { database }, fence: fence)
     server = FakeSyncServer()
     nowMs = 10_000
     storageFailed = false

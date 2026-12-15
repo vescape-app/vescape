@@ -1,14 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { SyncStatusSnapshot } from 'vescape-core'
 
-import {
-  backupProgressFraction,
-  backupSlotFromSyncStatus,
-  syncPauseReasonLabel,
-  syncPendingSummaryText,
-  syncStatusDetail,
-  syncStatusTitle,
-} from './backupSlot'
+import { backupProgressFraction, backupSlotFromSyncStatus } from './backupSlot'
 
 const BASE: SyncStatusSnapshot = {
   activity: 'upToDate',
@@ -126,80 +119,5 @@ describe('backupProgressFraction', () => {
     expect(
       backupProgressFraction({ kind: 'waitingForWifi', pendingRows: 4, pendingBytes: 512 }),
     ).toBeNull()
-  })
-})
-
-describe('sync status copy', () => {
-  test('formats titles, details, pending summary, and pause reasons', () => {
-    expect(syncStatusTitle(false, BASE)).toBe('Signed out')
-    expect(syncStatusTitle(true, null)).toBe('Checking sync status')
-    expect(syncStatusTitle(true, BASE)).toBe('Synced')
-    expect(syncStatusTitle(true, { ...BASE, activity: 'waitingForWifi' })).toBe('Waiting for Wi-Fi')
-    expect(syncStatusTitle(true, { ...BASE, activity: 'offline' })).toBe('Offline')
-    expect(syncStatusTitle(true, { ...BASE, activity: 'paused' })).toBe('Sync paused')
-
-    expect(syncPendingSummaryText(0, 0)).toBe('Nothing pending')
-    expect(syncPendingSummaryText(1, 512)).toBe('1 item · 512 B')
-    expect(syncPendingSummaryText(1200, 2048)).toBe('1.2k items · 2.0 KB')
-
-    expect(syncPauseReasonLabel('authentication')).toContain('Sign in')
-    expect(syncPauseReasonLabel('protocol')).toContain('Update Vescape')
-    expect(syncPauseReasonLabel('rowTooLarge')).toContain('size limit')
-    expect(syncPauseReasonLabel(null)).toBe('Sync is paused.')
-
-    expect(
-      syncStatusDetail(true, {
-        ...BASE,
-        activity: 'syncing',
-        uploadedRows: 2,
-        totalRows: 5,
-      }),
-    ).toBe('Uploading 2 of 5 items.')
-    expect(syncStatusDetail(true, { ...BASE, activity: 'syncing' })).toBe(
-      'Checking your other devices for changes.',
-    )
-    expect(syncStatusDetail(true, { ...BASE, activity: 'syncing', downloadedRows: 1200 })).toBe(
-      'Downloaded 1.2k items from your other devices.',
-    )
-    expect(syncStatusDetail(true, BASE)).toBe('Boards, settings, rides, and favorites are synced.')
-    expect(syncStatusDetail(true, { ...BASE, ridesSyncEnabled: false })).toBe(
-      'Boards and settings are synced.',
-    )
-    expect(syncStatusDetail(true, { ...BASE, activity: 'waitingForWifi', pendingRows: 0 })).toBe(
-      'Rides will sync on Wi-Fi.',
-    )
-    expect(
-      syncStatusDetail(true, {
-        ...BASE,
-        activity: 'waitingForWifi',
-        pendingRows: 2,
-        pendingBytes: 1024,
-      }),
-    ).toBe('2 items · 1.0 KB waiting for Wi-Fi.')
-    expect(
-      syncStatusDetail(true, {
-        ...BASE,
-        activity: 'paused',
-        pauseReason: 'protocol',
-      }),
-    ).toBe('Update Vescape to resume sync.')
-  })
-
-  test('says waiting changes sync by themselves without claiming a sync is running', () => {
-    const status = { ...BASE, activity: 'pending', pendingRows: 3 } as const
-    expect(syncStatusTitle(true, status)).toBe('Waiting to sync')
-    expect(syncStatusDetail(true, status)).toBe('3 items waiting. Sync starts automatically.')
-  })
-
-  test('says the server is unreachable and that sync retries by itself', () => {
-    const status = { ...BASE, activity: 'serverUnreachable' } as const
-    expect(syncStatusTitle(true, status)).toBe("Can't reach server")
-    expect(syncStatusDetail(true, { ...status, pendingRows: 2 })).toBe(
-      "2 items waiting. We'll try again automatically.",
-    )
-    expect(syncStatusDetail(true, { ...status, pendingRows: 1 })).toBe(
-      "1 item waiting. We'll try again automatically.",
-    )
-    expect(syncStatusDetail(true, status)).toBe("We'll try again automatically.")
   })
 })

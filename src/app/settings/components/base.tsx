@@ -38,6 +38,10 @@ import { Placeholder } from '@/components/base/Placeholder'
 import { SkeletonLine, SkeletonPulse } from '@/components/base/Skeleton'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
+import {
+  ActionCardShowcase,
+  TransferRouteShowcase,
+} from '@/screens/showcase/base/TransferShowcases'
 import { theme, type MonoWeight } from '@/constants/theme'
 
 function PlaceholderShowcase() {
@@ -223,12 +227,14 @@ export default function BaseComponentsPage() {
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icon={CubeIcon}
-          description="SectionHeader, Banner, Placeholder, Skeleton, TickText."
+          description="SectionHeader, Banner, ActionCard, TransferRoute, Placeholder, Skeleton, TickText."
         />
         <SectionHeaderShowcase />
         <PlaceholderShowcase />
         <SkeletonShowcase />
         <BannerShowcase />
+        <ActionCardShowcase />
+        <TransferRouteShowcase />
         <TickTextShowcase />
       </PageScrollView>
     </SafeAreaView>
