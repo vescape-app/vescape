@@ -108,6 +108,10 @@ _Avoid_: Battery level, voltage percent, smoothed battery (in raw-telemetry cont
 The native-retained, in-memory series of smart-BMS per-cell-group voltages and balancing state, held within the recent live-telemetry window (`liveHistoryLimit`, default 5 min) and never persisted. Native retains it continuously during a **Board Session** — the BMS is already polled, so retention is free — but it crosses the bridge to JS only on demand, while the battery-detail view is focused, so that view can scrub cells at any past moment in the window. The always-on cell **spread** (delta) is not part of the 30Hz telemetry frame nor persisted with telemetry history; it is derived from the latest smart-BMS frame on the BMS event pipe (`onBms`, ~4Hz), which flows continuously and independently of the battery-detail view. Used to watch battery sag and spot a cell group breaking away from the pack in real time, not to track battery health over the pack's life. Dies with the **Board Session** or as it rolls off the window.
 _Avoid_: Battery Diagnostic Snapshot, BMS telemetry sample, cell voltage log, battery ride sample, BMS history
 
+**External Battery**:
+A battery whose BMS has its own Bluetooth connection, saved by the rider and read directly by the phone. Standalone or associated with one Board; a Board can have several. Read-only, and separate from an **Accessory** (no manifest, capabilities, or bindings) and from the controller-reported smart BMS behind the **Live BMS Series**.
+_Avoid_: Battery accessory, Bluetooth BMS, SSBMS (as the general term)
+
 **GPS Fix**:
 A single phone location sample used for live map position or ride recording.
 _Avoid_: Location event, GPS point

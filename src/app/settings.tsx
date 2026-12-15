@@ -9,6 +9,7 @@ import { router, useNavigation, type Href } from 'expo-router'
 import Constants from 'expo-constants'
 import {
   CloudArrowUpIcon,
+  BatteryVerticalHighIcon,
   BluetoothConnectedIcon,
   BracketsCurlyIcon,
   CodeIcon,
@@ -68,6 +69,7 @@ const SECTION_VISUALS: Record<SettingsSectionId, { icon: Icon; color: ThemeColor
   sounds: { icon: SpeakerHighIcon, color: theme.settingsIcon.sounds },
   watch: { icon: WatchIcon, color: theme.settingsIcon.watch },
   accessories: { icon: AccessoryIcon, color: theme.palette.teal.color },
+  externalBatteries: { icon: BatteryVerticalHighIcon, color: theme.settingsIcon.battery },
   privacyZones: { icon: HouseIcon, color: theme.settingsIcon.privacyZones },
   history: { icon: ClockCounterClockwiseIcon, color: theme.settingsIcon.filters },
   sync: { icon: CloudArrowUpIcon, color: theme.settingsIcon.sync },
