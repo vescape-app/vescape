@@ -1,16 +1,12 @@
 import UIKit
 
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/splash/LaunchSplash.kt
-// TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro & stroke-erase exit.
 @MainActor
 enum LaunchSplash {
-  private static let pulseScale: CGFloat = 1.04
-  private static let pulseDuration: TimeInterval = 1.2
-  private static let exitFadeDuration: TimeInterval = 0.25
   private static let ignoredRootPrefixes = ["EXDevLauncher", "RCTLogBox", "RCTDevMenu", "EXDevMenu"]
 
   private static var observer: NSObjectProtocol?
-  private static var overlay: UIView?
+  private static var overlay: LaunchSplashView?
   private static var dismissed = false
 
   static func install() {
@@ -35,35 +31,15 @@ enum LaunchSplash {
     observer = nil
     guard let view = overlay else { return }
     overlay = nil
-    UIView.animate(withDuration: exitFadeDuration) {
-      view.alpha = 0
-    } completion: { _ in
-      view.removeFromSuperview()
-    }
+    view.startExit()
   }
 
   private static func attach(to window: UIWindow) {
-    guard
-      !dismissed,
-      let name = Bundle.main.object(forInfoDictionaryKey: "UILaunchStoryboardName") as? String,
-      Bundle.main.path(forResource: name, ofType: "storyboardc") != nil,
-      let splash = UIStoryboard(name: name, bundle: nil).instantiateInitialViewController()?.view
-    else { return }
-
-    splash.frame = window.bounds
+    guard !dismissed else { return }
+    let splash = LaunchSplashView(frame: window.bounds)
     splash.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    splash.isUserInteractionEnabled = true
     window.addSubview(splash)
     overlay = splash
-
-    guard let logo = splash.subviews.first(where: { $0 is UIImageView }) else { return }
-    UIView.animate(
-      withDuration: pulseDuration,
-      delay: 0,
-      options: [.autoreverse, .repeat, .curveEaseInOut, .allowUserInteraction]
-    ) {
-      logo.transform = CGAffineTransform(scaleX: pulseScale, y: pulseScale)
-    }
   }
 
   private static func hostsApp(_ window: UIWindow) -> Bool {

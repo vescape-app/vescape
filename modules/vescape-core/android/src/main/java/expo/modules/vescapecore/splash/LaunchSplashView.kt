@@ -25,8 +25,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 
-// @parity /modules/vescape-core/ios/splash/LaunchSplash.swift
-// TODO(ios parity): port the vector sygnet-to-wordmark + radial HUD wireframe intro & stroke-erase exit.
+// @parity /modules/vescape-core/ios/splash/LaunchSplashView.swift
 internal class LaunchSplashView(context: Context) : View(context) {
   companion object {
     const val SLIDE_MS = 460L
@@ -290,6 +289,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     }
   }
 
+  // @parity /modules/vescape-core/ios/splash/LaunchSplashView.swift `startExit`
   @MainThread
   fun startExit(onFinished: () -> Unit) {
     isClickable = false
@@ -325,6 +325,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     rebuildUiGeometry(w, h)
   }
 
+  // @parity /modules/vescape-core/ios/splash/LaunchSplashView.swift `rebuildUiGeometry`
   private fun rebuildUiGeometry(wPx: Int, hPx: Int) {
     if (wPx <= 0 || hPx <= 0) return
     val density = resources.displayMetrics.density
@@ -410,6 +411,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     drawLogo(canvas, w, h, motionMs)
   }
 
+  // @parity /modules/vescape-core/ios/splash/LaunchSplashView.swift `drawUiWireframe`
   private fun drawUiWireframe(canvas: Canvas, motionMs: Float) {
     val progress = clamp01(motionMs / wordmarkDurationMs)
     if (progress <= 0f) return
@@ -461,6 +463,7 @@ internal class LaunchSplashView(context: Context) : View(context) {
     canvas.drawPath(hudSymmetric, paint)
   }
 
+  // @parity /modules/vescape-core/ios/splash/LaunchSplashView.swift `drawLogo`
   private fun drawLogo(canvas: Canvas, w: Float, h: Float, motionMs: Float) {
     val d = resources.displayMetrics.density
     val logoWidthPx = LOGO_WIDTH_DP * d
