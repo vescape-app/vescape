@@ -150,6 +150,38 @@ async function waitForPhase(
   return last
 }
 
+const APP_MOUNTED_EXPRESSION =
+  'globalThis.expo?.modules?.VescapeCore?.listenerCount("onLiveState") > 0'
+const RESPONSIVE_QUIET_MS = 3_000
+const RESPONSIVE_MAX_PROBE_MS = 500
+const RESPONSIVE_TIMEOUT_MS = 45_000
+
+async function startupStep<T>(name: string, run: () => Promise<T>): Promise<T> {
+  const startedAt = Date.now()
+  const elapsed = () => `${((Date.now() - startedAt) / 1000).toFixed(1)} s`
+  try {
+    const result = await run()
+    console.log(`startup: ${name} ${elapsed()}`)
+    return result
+  } catch (error) {
+    throw new Error(
+      `smoke:core startup failed at "${name}" after ${elapsed()}; no smoke case ran: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    )
+  }
+}
+
+async function settleApp(inspector: MetroInspector): Promise<void> {
+  const { responsive, slowestProbeMs } = await inspector.waitUntilResponsive(
+    RESPONSIVE_QUIET_MS,
+    RESPONSIVE_MAX_PROBE_MS,
+    RESPONSIVE_TIMEOUT_MS,
+  )
+  const detail = `slowest JS probe ${slowestProbeMs} ms`
+  if (responsive) console.log(`App JS is responsive, ${detail}`)
+  else console.warn(`App JS stayed busy for ${RESPONSIVE_TIMEOUT_MS} ms, continuing; ${detail}`)
+}
+
 const TELEMETRY_FLOW_ADVANCES = 4
 const TELEMETRY_FLOW_SPAN_MS = 3_000
 const TELEMETRY_FLOW_MAX_GAP_MS = 2_000
@@ -894,43 +926,48 @@ async function main(): Promise<void> {
       reversed = true
     }
 
-    inspector = await MetroInspector.connect(
-      args.metroPort,
-      applicationId,
-      'Boolean(globalThis.expo?.modules?.VescapeCore?.getLiveState()?.board?.phase)',
+    const app = await startupStep('wait for the app to mount', () =>
+      MetroInspector.connect(args.metroPort, applicationId, APP_MOUNTED_EXPRESSION),
     )
+    inspector = app
+    await startupStep('wait for the home screen to settle', () => settleApp(app))
+
+    if (androidSerial && args.parkOnAbout) {
+      await startupStep('park on About', async () => {
+        await runAdb(androidSerial, [
+          'shell',
+          'am',
+          'start',
+          '-W',
+          '-a',
+          'android.intent.action.VIEW',
+          '-d',
+          'vescape://settings/about',
+          applicationId,
+        ])
+        await settleApp(app)
+      })
+    }
 
     const boardA = await hubServer.hub.create({ name: 'Smoke Core A', topology: 'direct' })
     const boardB = await hubServer.hub.create({ name: 'Smoke Core B', topology: 'direct' })
 
-    savedSettings = await inspector.eval(`
-      const core = globalThis.expo.modules.VescapeCore;
-      const hub = await core.getVirtualHubSettings();
-      const settings = await core.getSettings();
-      await core.stopBoard();
-      await core.setVirtualHubOverrideUrl(${JSON.stringify(`http://127.0.0.1:${hubPort}`)});
-      await core.updateSetting("autoConnect", false);
-      await core.updateSetting("autoRecording", false);
-      return {
-        overrideUrl: hub?.overrideUrl ?? null,
-        autoConnect: Boolean(settings?.autoConnect),
-        autoRecording: Boolean(settings?.autoRecording),
-      };
-    `)
-
-    if (androidSerial && args.parkOnAbout) {
-      await runAdb(androidSerial, [
-        'shell',
-        'am',
-        'start',
-        '-W',
-        '-a',
-        'android.intent.action.VIEW',
-        '-d',
-        'vescape://settings/about',
-        applicationId,
-      ])
-    }
+    savedSettings = await startupStep('apply smoke settings', () =>
+      app.eval<NonNullable<typeof savedSettings>>(`
+        const core = globalThis.expo.modules.VescapeCore;
+        const hub = await core.getVirtualHubSettings();
+        const settings = await core.getSettings();
+        await core.stopBoard();
+        await core.setVirtualHubOverrideUrl(${JSON.stringify(`http://127.0.0.1:${hubPort}`)});
+        await core.updateSetting("autoConnect", false);
+        await core.updateSetting("autoRecording", false);
+        return {
+          overrideUrl: hub?.overrideUrl ?? null,
+          autoConnect: Boolean(settings?.autoConnect),
+          autoRecording: Boolean(settings?.autoRecording),
+        };
+      `),
+    )
 
     const runId = Date.now()
     const ctx: SmokeContext = {
@@ -955,8 +992,12 @@ async function main(): Promise<void> {
       createdAlertRules,
     }
 
-    await linkBoard(ctx, boardA.id, ctx.boardAId, 'Smoke Core A')
-    await linkBoard(ctx, boardB.id, ctx.boardBId, 'Smoke Core B')
+    await startupStep('link Smoke Core A', () =>
+      linkBoard(ctx, boardA.id, ctx.boardAId, 'Smoke Core A'),
+    )
+    await startupStep('link Smoke Core B', () =>
+      linkBoard(ctx, boardB.id, ctx.boardBId, 'Smoke Core B'),
+    )
 
     const suiteStart = Date.now()
     let failures = 0
