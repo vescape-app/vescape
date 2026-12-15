@@ -119,9 +119,13 @@ Use this shape by default:
 - #<ticket>
 - #<ticket>
 
-## Description
+## Problem
 
-<Problem solved, final behavior, and important design or user-facing constraints.>
+<What is broken, missing, or painful today, and why it matters.>
+
+## Solution
+
+<Intended final behavior and important design or user-facing constraints.>
 ```
 
 Omit `## Tasks` only when no spec, implementation ticket, or tracking parent exists. Keep the body short. It should help future agents understand and navigate the feature, not duplicate the spec or inventory changed files.

@@ -94,9 +94,13 @@ gh pr create --base dev --title "<title>" --body "$(cat <<'EOF'
 > **Complexity:** <Low | Medium | High> <1–10>/10 - <short reason>
 > **DB:** <category> — <short impact>
 
-## Description
+## Problem
 
-<Problem solved, behavior delivered, and important constraints.>
+<What is broken, missing, or painful today, and why it matters.>
+
+## Solution
+
+<How this PR solves it, behavior delivered, and important constraints.>
 EOF
 )"
 ```
