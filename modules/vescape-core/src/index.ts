@@ -40,6 +40,72 @@ export interface AccessoryScanErrorEvent {
 }
 
 /**
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/battery/ExternalBatteryLink.kt `ExternalBatteryPhase`
+ * @parity /modules/vescape-core/core/swift/battery/ExternalBatteryLink.swift `ExternalBatteryPhase`
+ */
+export type ExternalBatteryPhase = 'idle' | 'connecting' | 'live'
+
+/**
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/battery/ExternalBatteryLink.kt `ExternalBatteryError`
+ * @parity /modules/vescape-core/core/swift/battery/ExternalBatteryLink.swift `ExternalBatteryError`
+ */
+export type ExternalBatteryError =
+  'bluetooth-unavailable' | 'connect-failed' | 'disconnected' | 'profile-missing' | 'timeout'
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatterySessionManager.kt `onFound`
+ * @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift `onFound`
+ */
+export interface ExternalBatteryDeviceEvent {
+  id: string
+  name: string | null
+  type: string
+  typeLabel: string
+  rssi: number
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatteryScanner.kt
+ * @parity /modules/vescape-core/ios/externalbattery/ExternalBatteryScanner.swift
+ */
+export interface ExternalBatteryScanErrorEvent {
+  error: 'bluetooth-unavailable' | 'scan-failed'
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatterySessionManager.kt `describe`
+ * @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift `describe`
+ */
+export interface ExternalBatteryConnection {
+  phase: ExternalBatteryPhase
+  error: ExternalBatteryError | null
+  reading: { capturedAtMs: number; cellVoltages: number[] } | null
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatterySessionManager.kt `publish`
+ * @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift `publish`
+ */
+export interface ExternalBattery extends ExternalBatteryConnection {
+  id: string
+  name: string
+  type: string
+  typeLabel: string | null
+  boardId: string | null
+  linked: boolean
+}
+
+export interface ExternalBatteryCandidate extends ExternalBatteryConnection {
+  deviceId: string
+  type: string
+}
+
+export interface ExternalBatteryStateEvent {
+  batteries: ExternalBattery[]
+  candidate: ExternalBatteryCandidate | null
+}
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/accessory/AccessoryProtocol.kt `TYPE_GROUND_CLEARANCE`
  * @parity /modules/vescape-core/ios/accessory/AccessoryProtocol.swift `typeGroundClearance`
  */
@@ -2484,6 +2550,9 @@ type VescapeCoreEvents = {
   onAccessoryScanError: (event: AccessoryScanErrorEvent) => void
   onAccessoryState: (event: AccessoryStateEvent) => void
   onAccessoryReading: (event: AccessoryReadingEvent) => void
+  onExternalBatteryDevice: (event: ExternalBatteryDeviceEvent) => void
+  onExternalBatteryScanError: (event: ExternalBatteryScanErrorEvent) => void
+  onExternalBatteryState: (event: ExternalBatteryStateEvent) => void
 }
 
 interface NativeEventEmitter<TEvents extends Record<string, (...args: never[]) => void>> {
@@ -2501,6 +2570,14 @@ interface NativeEventEmitter<TEvents extends Record<string, (...args: never[]) =
 type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   scan(): void
   stopScan(): void
+  setExternalBatteryScanning(scanning: boolean): void
+  setWatchedExternalBatteries(batteryIds: string[]): void
+  startExternalBatteryCandidate(deviceId: string, type: string): void
+  stopExternalBatteryCandidate(): void
+  saveExternalBatteryCandidate(name: string, boardId: string | null): Promise<string | null>
+  linkExternalBatteryCandidate(batteryId: string): Promise<boolean>
+  updateExternalBattery(batteryId: string, name: string, boardId: string | null): Promise<boolean>
+  deleteExternalBattery(batteryId: string): Promise<boolean>
   startAccessoryScan(): void
   stopAccessoryScan(): void
   cancelAccessoryInspection(): void
@@ -2839,6 +2916,49 @@ export function stopScan(): void {
   }
 
   native.stopScan()
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setExternalBatteryScanning`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setExternalBatteryScanning`
+ */
+export function setExternalBatteryScanning(scanning: boolean): void {
+  native.setExternalBatteryScanning(scanning)
+}
+
+export function setWatchedExternalBatteries(batteryIds: string[]): void {
+  native.setWatchedExternalBatteries(batteryIds)
+}
+
+export function startExternalBatteryCandidate(deviceId: string, type: string): void {
+  native.startExternalBatteryCandidate(deviceId, type)
+}
+
+export function stopExternalBatteryCandidate(): void {
+  native.stopExternalBatteryCandidate()
+}
+
+export function saveExternalBatteryCandidate(
+  name: string,
+  boardId: string | null,
+): Promise<string | null> {
+  return native.saveExternalBatteryCandidate(name, boardId)
+}
+
+export function linkExternalBatteryCandidate(batteryId: string): Promise<boolean> {
+  return native.linkExternalBatteryCandidate(batteryId)
+}
+
+export function updateExternalBattery(
+  batteryId: string,
+  name: string,
+  boardId: string | null,
+): Promise<boolean> {
+  return native.updateExternalBattery(batteryId, name, boardId)
+}
+
+export function deleteExternalBattery(batteryId: string): Promise<boolean> {
+  return native.deleteExternalBattery(batteryId)
 }
 
 export function startAccessoryScan(): void {
@@ -4277,6 +4397,24 @@ export function addDeviceListener(cb: (event: DeviceFoundEvent) => void): EventS
 export function addDeviceLostListener(cb: (event: DeviceLostEvent) => void): EventSubscription {
   if (SMOKE_FAKE_SCAN) return { remove() {} }
   return emitter.addListener('onDeviceLost', cb)
+}
+
+export function addExternalBatteryDeviceListener(
+  cb: (event: ExternalBatteryDeviceEvent) => void,
+): EventSubscription {
+  return emitter.addListener('onExternalBatteryDevice', cb)
+}
+
+export function addExternalBatteryScanErrorListener(
+  cb: (event: ExternalBatteryScanErrorEvent) => void,
+): EventSubscription {
+  return emitter.addListener('onExternalBatteryScanError', cb)
+}
+
+export function addExternalBatteryStateListener(
+  cb: (event: ExternalBatteryStateEvent) => void,
+): EventSubscription {
+  return emitter.addListener('onExternalBatteryState', cb)
 }
 
 export function addAccessoryDeviceListener(

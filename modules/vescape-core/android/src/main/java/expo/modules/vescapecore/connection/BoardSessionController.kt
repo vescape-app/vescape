@@ -10,6 +10,7 @@ import app.vescape.core.connection.pollIntervalMsForHz
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.accessory.AccessorySessionManager
 import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
+import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.service.foregroundServiceType
 import expo.modules.vescapecore.service.ACTION_CONNECT_FROM_NOTIFICATION
 import expo.modules.vescapecore.service.ACTION_DISCONNECT_FROM_NOTIFICATION
@@ -2510,6 +2511,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (next == publishedPhase) return
         publishedPhase = next
         publicRideBoardPhase(next)
+        ExternalBatterySessionManager.setBoardLink(
+            deviceId = boardConfig?.deviceId,
+            connectedBoardId = boardConfig?.appBoardId?.takeIf { isBoardLinked() },
+        )
         pushWatchBoard()
         recordingCoordinator.recordState(next.wireValue)
         rescheduleAutoClose()

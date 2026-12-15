@@ -1,6 +1,8 @@
 package expo.modules.vescapecore.sync
 
 import android.content.Context
+import expo.modules.vescapecore.externalbattery.EXTERNAL_BATTERY_KEY_PREFIX
+import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.navigation.NavigationController
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.telemetry.AppDataRepository
@@ -59,6 +61,9 @@ internal object SyncPullFanOut {
       CoreForegroundService.reloadAlertRules(appContext)
       if (REROUTE_DISTANCE_KEY in result.mutatedSettingKeys) {
         NavigationController.get(appContext).reloadRerouteDistance()
+      }
+      if (result.mutatedSettingKeys.any { it.startsWith(EXTERNAL_BATTERY_KEY_PREFIX) }) {
+        ExternalBatterySessionManager.load(appContext)
       }
       result.mutatedSettingKeys.forEach { MaintenanceRunner.onSettingChanged(it) }
     }

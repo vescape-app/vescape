@@ -52,7 +52,7 @@ enum SyncAction: Equatable {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `recordSyncAction`
 enum SyncActionLog {
   static let maxWireMs: Int64 = 9_007_199_254_740_991
-  static let localOnlyAppSettingPrefixes = ["maintenanceJob.", "wear"]
+  static let localOnlyAppSettingPrefixes = ["maintenanceJob.", "wear", "externalBatteryDevice."]
   static let localOnlyAppSettings: Set<String> = [
     "audioSource",
     "autoCloseDelayMinutes",

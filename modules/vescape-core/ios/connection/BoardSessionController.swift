@@ -1588,6 +1588,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     guard publishedPhase != phase else { return }
     publishedPhase = phase
     publicRideBoardPhase(phase)
+    ExternalBatterySessionController.shared.setBoardLink(
+      deviceId: bleId,
+      connectedBoardId: phase == .connected || phase == .stale ? connectedBoardId : nil)
     pushWatchBoard()
     recordingCoordinator.recordState(phase.rawValue)
     onStateChanged?()

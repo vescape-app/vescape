@@ -25,6 +25,7 @@ import expo.modules.vescapecore.telemetry.FavoriteMediaCleanupException
 
 import expo.modules.vescapecore.accessory.AccessoryDiscovery
 import expo.modules.vescapecore.accessory.AccessorySessionManager
+import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.alerts.AlertFeedback
 import app.vescape.core.alerts.AlertRule
@@ -220,6 +221,9 @@ class VescapeCoreModule : Module() {
       "onAccessoryScanError",
       "onAccessoryState",
       "onAccessoryReading",
+      "onExternalBatteryDevice",
+      "onExternalBatteryScanError",
+      "onExternalBatteryState",
       "onRideNotices",
       "onSyncStatusChange",
     )
@@ -231,6 +235,11 @@ class VescapeCoreModule : Module() {
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `AccessorySessionController`
     AccessorySessionManager.emit = { name, body ->
+      mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
+    }
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `ExternalBatterySessionController`
+    ExternalBatterySessionManager.emit = { name, body ->
       mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
     }
 
@@ -446,6 +455,7 @@ class VescapeCoreModule : Module() {
       MaintenanceRunner.onChange = ::emitMaintenanceState
       MaintenanceRunner.start(context.applicationContext)
       SyncCoordinator.get(context.applicationContext).start()
+      ExternalBatterySessionManager.load(context.applicationContext)
       syncStatusUnsub = SyncCoordinator.get(context.applicationContext).addListener(::emitSyncStatus)
       rideNoticesUnsub = RideNotices.addListener(::emitRideNotices)
       WatchRideNoticePusher.start(context)
@@ -464,9 +474,11 @@ class VescapeCoreModule : Module() {
       emitRideNotices(RideNotices.current)
       RideNotices.expireNow()
       CoreForegroundService.resyncGroupRide()
+      ExternalBatterySessionManager.setVisible(true)
     }
     OnActivityEntersBackground {
       frontendActive = false
+      ExternalBatterySessionManager.setVisible(false)
       CoreForegroundService.setAppVisible(context.applicationContext, false)
     }
     OnActivityResult { _, result ->
@@ -502,6 +514,8 @@ class VescapeCoreModule : Module() {
       AccessoryDiscovery.cancelInspection()
       AccessorySessionManager.emit = null
       AccessorySessionManager.releasePreviews()
+      ExternalBatterySessionManager.emit = null
+      ExternalBatterySessionManager.releaseScreen()
       if (CoreForegroundService.emitEvent === eventListener) {
         CoreForegroundService.emitEvent = null
       }
@@ -616,6 +630,7 @@ class VescapeCoreModule : Module() {
     Function("playPackSound") { pack: String, slot: String ->
       CoreForegroundService.playPackSound(context.applicationContext, pack, slot)
     }
+    registerExternalBatteries()
     registerMySounds()
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `mapTile`
     AsyncFunction("mapTile") Coroutine { z: Int, x: Int, y: Int ->
@@ -1920,6 +1935,43 @@ class VescapeCoreModule : Module() {
     Function("setDebugReplayPaused") { paused: Boolean -> debugReplayStateMap { it.setPaused(paused) } }
     Function("setDebugReplayLoop") { loop: Boolean -> debugReplayStateMap { it.setLoop(loop) } }
     Function("dropDebugReplayLink") { debugReplayStateMap { it.dropLink() } }
+  }
+
+  // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setExternalBatteryScanning`
+  // @parity /modules/vescape-core/src/index.ts `setExternalBatteryScanning`
+  private fun ModuleDefinitionBuilder.registerExternalBatteries() {
+    OnStartObserving("onExternalBatteryDevice") { startObserving("onExternalBatteryDevice") }
+    OnStopObserving("onExternalBatteryDevice") { stopObserving("onExternalBatteryDevice") }
+    OnStartObserving("onExternalBatteryScanError") { startObserving("onExternalBatteryScanError") }
+    OnStopObserving("onExternalBatteryScanError") { stopObserving("onExternalBatteryScanError") }
+    OnStartObserving("onExternalBatteryState") {
+      startObserving("onExternalBatteryState")
+      ExternalBatterySessionManager.emitState()
+    }
+    OnStopObserving("onExternalBatteryState") { stopObserving("onExternalBatteryState") }
+
+    Function("setExternalBatteryScanning") { scanning: Boolean ->
+      ExternalBatterySessionManager.setScanning(scanning)
+    }
+    Function("setWatchedExternalBatteries") { batteryIds: List<String> ->
+      ExternalBatterySessionManager.setWatched(batteryIds.toSet())
+    }
+    Function("startExternalBatteryCandidate") { deviceId: String, type: String ->
+      ExternalBatterySessionManager.startCandidate(deviceId, type)
+    }
+    Function("stopExternalBatteryCandidate") { ExternalBatterySessionManager.stopCandidate() }
+    AsyncFunction("saveExternalBatteryCandidate") { name: String, boardId: String?, promise: Promise ->
+      ExternalBatterySessionManager.saveCandidate(name, boardId) { promise.resolve(it) }
+    }
+    AsyncFunction("linkExternalBatteryCandidate") { batteryId: String, promise: Promise ->
+      ExternalBatterySessionManager.linkCandidate(batteryId) { promise.resolve(it) }
+    }
+    AsyncFunction("updateExternalBattery") { batteryId: String, name: String, boardId: String?, promise: Promise ->
+      ExternalBatterySessionManager.update(batteryId, name, boardId) { promise.resolve(it) }
+    }
+    AsyncFunction("deleteExternalBattery") { batteryId: String, promise: Promise ->
+      ExternalBatterySessionManager.delete(batteryId) { promise.resolve(it) }
+    }
   }
 
   private fun ModuleDefinitionBuilder.registerMySounds() {

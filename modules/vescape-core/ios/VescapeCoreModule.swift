@@ -58,7 +58,7 @@ public class VescapeCoreModule: Module {
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `Events`
     // @parity /modules/vescape-core/src/index.ts `VescapeCoreEvents`
-    Events("onDevice", "onDeviceLost", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onGroupRideConnection", "onGroupRideError", "onGroupRideSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onRideNotices", "onSyncStatusChange")
+    Events("onDevice", "onDeviceLost", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onGroupRideConnection", "onGroupRideError", "onGroupRideSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onExternalBatteryDevice", "onExternalBatteryScanError", "onExternalBatteryState", "onRideNotices", "onSyncStatusChange")
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
     OnStartObserving("onDevice") { self.observedEvents.insert("onDevice") }
@@ -178,6 +178,15 @@ public class VescapeCoreModule: Module {
     OnStopObserving("onAccessoryState") { self.observedEvents.remove("onAccessoryState") }
     OnStartObserving("onAccessoryReading") { self.observedEvents.insert("onAccessoryReading") }
     OnStopObserving("onAccessoryReading") { self.observedEvents.remove("onAccessoryReading") }
+    OnStartObserving("onExternalBatteryDevice") { self.observedEvents.insert("onExternalBatteryDevice") }
+    OnStopObserving("onExternalBatteryDevice") { self.observedEvents.remove("onExternalBatteryDevice") }
+    OnStartObserving("onExternalBatteryScanError") { self.observedEvents.insert("onExternalBatteryScanError") }
+    OnStopObserving("onExternalBatteryScanError") { self.observedEvents.remove("onExternalBatteryScanError") }
+    OnStartObserving("onExternalBatteryState") {
+      self.observedEvents.insert("onExternalBatteryState")
+      ExternalBatterySessionController.shared.emitState()
+    }
+    OnStopObserving("onExternalBatteryState") { self.observedEvents.remove("onExternalBatteryState") }
     OnStartObserving("onRideNotices") {
       self.observedEvents.insert("onRideNotices")
       self.emitRideNotices(RideNotices.shared.current)
@@ -202,6 +211,12 @@ public class VescapeCoreModule: Module {
 
       // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `AccessorySessionManager`
       AccessorySessionController.shared.emit = { [weak self] name, body in
+        guard let self, self.shouldEmitToFrontend(name) else { return }
+        self.sendEvent(name, body)
+      }
+
+      // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ExternalBatterySessionManager`
+      ExternalBatterySessionController.shared.emit = { [weak self] name, body in
         guard let self, self.shouldEmitToFrontend(name) else { return }
         self.sendEvent(name, body)
       }
@@ -267,9 +282,11 @@ public class VescapeCoreModule: Module {
       self.emitRideNotices(RideNotices.shared.current)
       RideNotices.shared.expireNow()
       onMain { self.coordinator.resyncGroupRide() }
+      ExternalBatterySessionController.shared.setVisible(true)
     }
     OnAppEntersBackground {
       self.frontendActive = false
+      ExternalBatterySessionController.shared.setVisible(false)
       onMain { self.coordinator.appVisible = false }
     }
 
@@ -304,6 +321,8 @@ public class VescapeCoreModule: Module {
       AccessoryDiscovery.shared.cancelInspection()
       AccessorySessionController.shared.emit = nil
       AccessorySessionController.shared.releasePreviews()
+      ExternalBatterySessionController.shared.emit = nil
+      ExternalBatterySessionController.shared.releaseScreen()
     }
 
     Function("scan") { () -> Void in
@@ -314,6 +333,33 @@ public class VescapeCoreModule: Module {
     Function("stopScan") { () -> Void in
       let coordinator = self.coordinator
       DispatchQueue.main.async { coordinator.stopScan() }
+    }
+
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setExternalBatteryScanning`
+    // @parity /modules/vescape-core/src/index.ts `setExternalBatteryScanning`
+    Function("setExternalBatteryScanning") { (scanning: Bool) in
+      ExternalBatterySessionController.shared.setScanning(scanning)
+    }
+    Function("setWatchedExternalBatteries") { (batteryIds: [String]) in
+      ExternalBatterySessionController.shared.setWatched(Set(batteryIds))
+    }
+    Function("startExternalBatteryCandidate") { (deviceId: String, type: String) in
+      ExternalBatterySessionController.shared.startCandidate(deviceId: deviceId, typeId: type)
+    }
+    Function("stopExternalBatteryCandidate") {
+      ExternalBatterySessionController.shared.stopCandidate()
+    }
+    AsyncFunction("saveExternalBatteryCandidate") { (name: String, boardId: String?, promise: Promise) in
+      ExternalBatterySessionController.shared.saveCandidate(name: name, boardId: boardId) { promise.resolve($0) }
+    }
+    AsyncFunction("linkExternalBatteryCandidate") { (batteryId: String, promise: Promise) in
+      ExternalBatterySessionController.shared.linkCandidate(batteryId: batteryId) { promise.resolve($0) }
+    }
+    AsyncFunction("updateExternalBattery") { (batteryId: String, name: String, boardId: String?, promise: Promise) in
+      ExternalBatterySessionController.shared.update(batteryId: batteryId, name: name, boardId: boardId) { promise.resolve($0) }
+    }
+    AsyncFunction("deleteExternalBattery") { (batteryId: String, promise: Promise) in
+      ExternalBatterySessionController.shared.delete(batteryId: batteryId) { promise.resolve($0) }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startAccessoryScan`

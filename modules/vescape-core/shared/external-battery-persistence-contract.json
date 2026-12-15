@@ -1,0 +1,35 @@
+{
+  "scenario": "external-battery-storage",
+  "batteries": [
+    {
+      "id": "battery-2",
+      "name": "alpha pack",
+      "type": "ssbms",
+      "boardId": "board-1",
+      "deviceId": "device-2"
+    },
+    {
+      "id": "battery-1",
+      "name": "Powerbank",
+      "type": "future-bms",
+      "boardId": null,
+      "deviceId": null
+    },
+    { "id": "battery-3", "name": "Powerbank", "type": "ssbms", "boardId": null, "deviceId": null }
+  ],
+  "malformed": {
+    "externalBattery.broken-json": "{",
+    "externalBattery.missing-type": "{\"name\":\"No type\"}",
+    "externalBatteryDevice.orphan": "\"device-9\""
+  },
+  "edited": {
+    "id": "battery-2",
+    "name": "Board pack \"B\"",
+    "type": "ssbms",
+    "boardId": null,
+    "deviceId": "device-2"
+  },
+  "relinkedDeviceId": "device-5",
+  "deletedId": "battery-2",
+  "syncedDeletes": ["externalBattery.battery-2"]
+}

@@ -58,6 +58,9 @@ enum SyncPullFanOut {
       if result.mutatedSettingKeys.contains(rerouteDistanceKey) {
         NavigationController.shared.reloadRerouteDistance()
       }
+      if result.mutatedSettingKeys.contains(where: { $0.hasPrefix(externalBatteryKeyPrefix) }) {
+        ExternalBatterySessionController.shared.load()
+      }
       for key in result.mutatedSettingKeys { MaintenanceRunner.shared.onSettingChanged(key) }
     }
     if tables.contains(.privacyZones) {
