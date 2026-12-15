@@ -7,8 +7,7 @@ import VescapeCore
 final class ExternalBatterySessionController {
   static let shared = ExternalBatterySessionController()
 
-  private var emit: ((String, [String: Any?]) -> Void)?
-  private var frontend: ObjectIdentifier?
+  var emit: ((String, [String: Any?]) -> Void)?
 
   private lazy var scanner = ExternalBatteryScanner(
     log: ExternalBatteryScanLog(log: Self.record),
@@ -56,24 +55,10 @@ final class ExternalBatterySessionController {
     onMain { self.session.setWatched(batteryIds) }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatterySessionManager.kt `attachFrontend`
-  func attachFrontend(_ frontend: ObjectIdentifier, emit: @escaping (String, [String: Any?]) -> Void) {
-    onMain {
-      self.frontend = frontend
-      self.emit = emit
-    }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatterySessionManager.kt `detachFrontend`
-  func detachFrontend(_ frontend: ObjectIdentifier) {
-    onMain {
-      guard self.frontend == frontend else { return }
-      self.frontend = nil
-      self.emit = nil
-      self.setScanning(false)
-      self.setWatched([])
-      self.stopCandidate()
-    }
+  func releaseScreen() {
+    setScanning(false)
+    setWatched([])
+    stopCandidate()
   }
 
   func setScanning(_ scanning: Bool) {

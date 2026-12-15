@@ -27,8 +27,7 @@ import kotlinx.coroutines.launch
 /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift */
 @AnyThread
 internal object ExternalBatterySessionManager {
-    private var emit: ((String, Map<String, Any?>) -> Unit)? = null
-    private var frontend: Any? = null
+    var emit: ((String, Map<String, Any?>) -> Unit)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val storage = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
@@ -84,24 +83,10 @@ internal object ExternalBatterySessionManager {
         handler.post { session.setWatched(batteryIds) }
     }
 
-    /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift `attachFrontend` */
-    fun attachFrontend(frontend: Any, emit: (String, Map<String, Any?>) -> Unit) {
-        handler.post {
-            this.frontend = frontend
-            this.emit = emit
-        }
-    }
-
-    /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift `detachFrontend` */
-    fun detachFrontend(frontend: Any) {
-        handler.post {
-            if (this.frontend !== frontend) return@post
-            this.frontend = null
-            emit = null
-            setScanning(false)
-            setWatched(emptySet())
-            stopCandidate()
-        }
+    fun releaseScreen() {
+        setScanning(false)
+        setWatched(emptySet())
+        stopCandidate()
     }
 
     fun setScanning(scanning: Boolean) {

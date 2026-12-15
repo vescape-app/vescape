@@ -200,30 +200,9 @@ public class VescapeCoreModule: Module {
     OnStopObserving("onSyncStatusChange") { self.observedEvents.remove("onSyncStatusChange") }
 
     OnCreate {
+      FrontendOwner.shared.attach(self) { [weak self] in self?.attachSharedCallbacks() }
       DispatchQueue.main.async {
         self.coordinator.appVisible = UIApplication.shared.applicationState != .background
-      }
-      // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `AccessoryDiscovery`
-      AccessoryDiscovery.shared.emit = { [weak self] name, body in
-        guard let self, self.shouldEmitToFrontend(name) else { return }
-        self.sendEvent(name, body)
-      }
-
-      // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `AccessorySessionManager`
-      AccessorySessionController.shared.emit = { [weak self] name, body in
-        guard let self, self.shouldEmitToFrontend(name) else { return }
-        self.sendEvent(name, body)
-      }
-
-      // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ExternalBatterySessionManager`
-      ExternalBatterySessionController.shared.attachFrontend(ObjectIdentifier(self)) { [weak self] name, body in
-        guard let self, self.shouldEmitToFrontend(name) else { return }
-        self.sendEvent(name, body)
-      }
-
-      RecordingStorageFailure.observeOutage { [weak self] in
-        guard let self, self.shouldEmitToFrontend("onLiveState") else { return }
-        self.sendEvent("onLiveState", self.liveState())
       }
       self.appStatusUnsubscribe?()
       self.appStatusUnsubscribe = AppStatusCoordinator.shared.addChangeListener { [weak self] status in
@@ -234,34 +213,11 @@ public class VescapeCoreModule: Module {
         self?.sendServiceConfig(config)
       }
 
-      WeatherCoordinator.shared.onChange = { [weak self] weather in self?.sendWeather(weather) }
-
-      NavigationController.shared.onChange = { [weak self] navigation in self?.sendNavigation(navigation) }
-      NavigationController.shared.onProgressChange = { [weak self] progress in
-        self?.sendRouteProgress(progress)
-      }
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
       Task { await RiderStatsSender.shared.foreground() }
-      self.attachToCoordinator()
       self.rideNoticesUnsubscribe = RideNotices.shared.addListener { [weak self] in self?.emitRideNotices($0) }
       onMain { [coordinator] in coordinator.reapOrphanLiveActivities() }
-      AppDataRepository.onDataChanged = { [weak self] scope in self?.sendAppDataChanged(scope) }
-      VescFaultCoordinator.shared.onChange = { [weak self] boardId, faults in
-        self?.sendVescFaults(boardId, faults)
-      }
-      BoardWarningRegistry.shared.onChange = { [weak self] boardId, warnings in
-        self?.sendBoardWarnings(boardId, warnings)
-      }
-      BoardConfigStore.onNoticeChanged = { [weak self] notice in self?.sendEvent("onBoardConfigChangeNotice", ["notice": notice?.toMap()]) }
-      BoardConfigStore.onTuneProfilesCompleted = { AppDataRepository.onDataChanged?(AppDataScope.tuneProfiles.rawValue) }
-      BoardConfigStore.onInvalidIgnoredFields = { error in
-        RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
-      }
-      BoardConfigStore.onInvalidSchemaXml = { error in
-        RecordingStorageFailure.reportRead(operation: "board_config_schema_parse", error: error)
-      }
-      MaintenanceRunner.shared.onChange = { [weak self] state in self?.emitMaintenanceState(state) }
       MaintenanceRunner.shared.start()
       SyncCoordinator.shared.start()
       self.syncStatusUnsubscribe?()
@@ -291,15 +247,27 @@ public class VescapeCoreModule: Module {
     }
 
     OnDestroy {
-      RecordingStorageFailure.observeOutage(nil)
-      // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
-      self.detachFromCoordinator()
-      AppDataRepository.onDataChanged = nil
-      MaintenanceRunner.shared.onChange = nil
-      BoardWarningRegistry.shared.onChange = nil
-      VescFaultCoordinator.shared.onChange = nil
-      BoardConfigStore.onNoticeChanged = nil
-      BoardConfigStore.onTuneProfilesCompleted = nil
+      FrontendOwner.shared.release(self) {
+        RecordingStorageFailure.observeOutage(nil)
+        // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
+        self.detachFromCoordinator()
+        AppDataRepository.onDataChanged = nil
+        MaintenanceRunner.shared.onChange = nil
+        BoardWarningRegistry.shared.onChange = nil
+        VescFaultCoordinator.shared.onChange = nil
+        BoardConfigStore.onNoticeChanged = nil
+        BoardConfigStore.onTuneProfilesCompleted = nil
+        WeatherCoordinator.shared.onChange = nil
+        NavigationController.shared.onChange = nil
+        NavigationController.shared.onProgressChange = nil
+        AccessoryDiscovery.shared.emit = nil
+        AccessoryDiscovery.shared.stopScan()
+        AccessoryDiscovery.shared.cancelInspection()
+        AccessorySessionController.shared.emit = nil
+        AccessorySessionController.shared.releasePreviews()
+        ExternalBatterySessionController.shared.emit = nil
+        ExternalBatterySessionController.shared.releaseScreen()
+      }
       self.appStatusUnsubscribe?()
       self.appStatusUnsubscribe = nil
       self.serviceConfigUnsubscribe?()
@@ -308,20 +276,10 @@ public class VescapeCoreModule: Module {
       self.rideNoticesUnsubscribe = nil
       self.syncStatusUnsubscribe?()
       self.syncStatusUnsubscribe = nil
-      NavigationController.shared.onChange = nil
-      NavigationController.shared.onProgressChange = nil
       self.frontendActive = false
       self.observedEvents.removeAll()
       DispatchQueue.main.async { self.boardLinkFlow.cancel(probeId: nil, reason: "module_destroyed") }
-      let coordinator = self.coordinator
-      DispatchQueue.main.async { coordinator.stopScan() }
       self.stopAlertTest()
-      AccessoryDiscovery.shared.emit = nil
-      AccessoryDiscovery.shared.stopScan()
-      AccessoryDiscovery.shared.cancelInspection()
-      AccessorySessionController.shared.emit = nil
-      AccessorySessionController.shared.releasePreviews()
-      ExternalBatterySessionController.shared.detachFrontend(ObjectIdentifier(self))
     }
 
     Function("scan") { () -> Void in
@@ -2204,9 +2162,61 @@ public class VescapeCoreModule: Module {
     }
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `attachSharedCallbacks`
+  private func attachSharedCallbacks() {
+    attachToCoordinator()
+
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `AccessoryDiscovery`
+    AccessoryDiscovery.shared.emit = { [weak self] name, body in
+      guard let self, self.shouldEmitToFrontend(name) else { return }
+      self.sendEvent(name, body)
+    }
+
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `AccessorySessionManager`
+    AccessorySessionController.shared.emit = { [weak self] name, body in
+      guard let self, self.shouldEmitToFrontend(name) else { return }
+      self.sendEvent(name, body)
+    }
+
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ExternalBatterySessionManager`
+    ExternalBatterySessionController.shared.emit = { [weak self] name, body in
+      guard let self, self.shouldEmitToFrontend(name) else { return }
+      self.sendEvent(name, body)
+    }
+
+    RecordingStorageFailure.observeOutage { [weak self] in
+      guard let self, self.shouldEmitToFrontend("onLiveState") else { return }
+      self.sendEvent("onLiveState", self.liveState())
+    }
+
+    WeatherCoordinator.shared.onChange = { [weak self] weather in self?.sendWeather(weather) }
+
+    NavigationController.shared.onChange = { [weak self] navigation in self?.sendNavigation(navigation) }
+    NavigationController.shared.onProgressChange = { [weak self] progress in
+      self?.sendRouteProgress(progress)
+    }
+
+    AppDataRepository.onDataChanged = { [weak self] scope in self?.sendAppDataChanged(scope) }
+    VescFaultCoordinator.shared.onChange = { [weak self] boardId, faults in
+      self?.sendVescFaults(boardId, faults)
+    }
+    BoardWarningRegistry.shared.onChange = { [weak self] boardId, warnings in
+      self?.sendBoardWarnings(boardId, warnings)
+    }
+    BoardConfigStore.onNoticeChanged = { [weak self] notice in self?.sendEvent("onBoardConfigChangeNotice", ["notice": notice?.toMap()]) }
+    BoardConfigStore.onTuneProfilesCompleted = { AppDataRepository.onDataChanged?(AppDataScope.tuneProfiles.rawValue) }
+    BoardConfigStore.onInvalidIgnoredFields = { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
+    }
+    BoardConfigStore.onInvalidSchemaXml = { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_schema_parse", error: error)
+    }
+    MaintenanceRunner.shared.onChange = { [weak self] state in self?.emitMaintenanceState(state) }
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `liveStateChanged`
   private func attachToCoordinator() {
-    onMain { [weak self] in
+    DispatchQueue.main.async { [weak self] in
       guard let self else { return }
       self.coordinator.emit = { [weak self] name, body in
         guard let self, self.shouldEmitToFrontend(name) else { return }
@@ -2220,9 +2230,10 @@ public class VescapeCoreModule: Module {
   }
 
   private func detachFromCoordinator() {
-    onMain {
-      self.coordinator.emit = nil
-      self.coordinator.onStateChanged = nil
+    DispatchQueue.main.async { [coordinator] in
+      coordinator.emit = nil
+      coordinator.onStateChanged = nil
+      coordinator.stopScan()
     }
   }
 
