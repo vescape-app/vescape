@@ -76,7 +76,7 @@ final class BoardConfigChangeNoticeTests: XCTestCase {
       old: old,
       new: new,
       schema: nil,
-      ignoredFields: BoardConfigChangeNotice.volatileMotorFields.union(["l_current_max"])
+      ignoredFields: BoardConfigChangeNotice.volatileFields.union(["l_current_max"])
     )
     XCTAssertEqual(diffs.map(\.fieldId), ["foc_offsets_cal_on_boot", "l_temp_fet_start"])
   }

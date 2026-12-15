@@ -233,9 +233,8 @@ the command assigns the config fields in RAM without storing them. A config read
 lights, any later full config write stores them, and a restart without one brings back the stored
 lights. Vescape patches the echoed bits into both its last-known values and its fresh write base, so a
 later tune push cannot restore the old lights. A differing `leds.on` / `leds.headlights_on` on these
-versions therefore does not prove an external edit, so a fresh read leaves both out of the Board
-Config Change Notice and does not record them as a Board Config Revision. A saved base version without
-a patch number (`1.2`) is treated as one of these versions.
+versions therefore does not prove an external edit. The Board Config Change Notice and Board Config
+Revisions leave both fields out on every Refloat version, whoever changed them.
 
 A board with its LEDs configured off still accepts the command and echoes back `enabled` — the flag
 flips, there is just nothing to light up. `GET_INFO` capabilities bit 0 is how a client knows not to

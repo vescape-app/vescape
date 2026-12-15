@@ -40,9 +40,9 @@ internal data class BoardConfigChangeNotice(val boardId: String, val detectedAtM
     const val IGNORED_FIELDS_SETTING_KEY = "ignoredConfigChangeFields"
 
     /**
-     * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `volatileMotorFields`
+     * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `volatileFields`
      */
-    val VOLATILE_MOTOR_FIELDS: Set<String> = setOf(
+    val VOLATILE_FIELDS: Set<String> = setOf(
       "foc_offsets_current[0]",
       "foc_offsets_current[1]",
       "foc_offsets_current[2]",
@@ -52,6 +52,8 @@ internal data class BoardConfigChangeNotice(val boardId: String, val detectedAtM
       "foc_offsets_voltage_undriven[0]",
       "foc_offsets_voltage_undriven[1]",
       "foc_offsets_voltage_undriven[2]",
+      BoardConfigFlagField.LEDS_ON.id,
+      BoardConfigFlagField.HEADLIGHTS_ON.id,
     )
 
     private const val NUMBER_TOLERANCE = 1e-6

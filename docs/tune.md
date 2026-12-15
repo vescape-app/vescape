@@ -529,7 +529,8 @@ saved profile summary.
 
 Every verified distinct board configuration state is appended to `board_config_revisions` with its
 raw bytes, schema hash, package signature, diff against the previous revision, and `source`
-(`app`, `external`, `revert`, or `import`).
+(`app`, `external`, `revert`, or `import`). A state that differs only in the light switches
+(`leds.on`, `leds.headlights_on`) is not a new revision, and they are left out of the stored diff.
 
 In the config history UI (`src/screens/board-config/BoardConfigHistoryScreen.tsx`), consecutive `app` revisions for the same
 board that contain field changes and are separated by at most `TUNING_SESSION_GAP_MS`

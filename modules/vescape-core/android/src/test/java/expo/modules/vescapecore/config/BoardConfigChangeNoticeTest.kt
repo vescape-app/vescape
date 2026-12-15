@@ -83,7 +83,7 @@ class BoardConfigChangeNoticeTest {
       old = old,
       new = new,
       schema = null,
-      ignoredFields = BoardConfigChangeNotice.VOLATILE_MOTOR_FIELDS + "l_current_max",
+      ignoredFields = BoardConfigChangeNotice.VOLATILE_FIELDS + "l_current_max",
     )
     assertEquals(listOf("foc_offsets_cal_on_boot", "l_temp_fet_start"), diffs.map { it.fieldId })
   }
