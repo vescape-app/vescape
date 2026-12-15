@@ -9,8 +9,10 @@ import app.vescape.core.battery.BmsDrivers
 import app.vescape.core.battery.ExternalBattery
 import app.vescape.core.battery.ExternalBatteryConnection
 import app.vescape.core.battery.ExternalBatteryPhase
+import app.vescape.core.battery.ExternalBatteryScanLog
 import app.vescape.core.battery.ExternalBatterySession
 import expo.modules.vescapecore.database.VescapeDatabase
+import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.runtime.HandlerScheduler
 import expo.modules.vescapecore.telemetry.AppDataRepository
@@ -28,7 +30,7 @@ internal object ExternalBatterySessionManager {
 
     private val handler = Handler(Looper.getMainLooper())
     private val storage = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val scanner = ExternalBatteryScanner(onFound = ::onFound, onError = ::onScanError)
+    private val scanner = ExternalBatteryScanner(ExternalBatteryScanLog(::record), onFound = ::onFound, onError = ::onScanError)
     private val session = ExternalBatterySession(
         scheduler = HandlerScheduler(handler),
         nowMs = System::currentTimeMillis,
@@ -38,8 +40,10 @@ internal object ExternalBatterySessionManager {
                 handler,
                 deviceId,
                 gatt,
+                ::record,
             )
         },
+        log = ::record,
         onChanged = ::publish,
     )
 
@@ -167,6 +171,7 @@ internal object ExternalBatterySessionManager {
                 null
             }
             handler.post {
+                record("external_battery_store", mapOf("phase" to operation, "message" to if (batteries != null) "saved" else "not saved"))
                 if (batteries != null) {
                     beforeApply()
                     session.setBatteries(batteries)
@@ -175,6 +180,11 @@ internal object ExternalBatterySessionManager {
                 onResult(batteries != null)
             }
         }
+    }
+
+    private fun record(eventName: String, properties: Map<String, Any?>) {
+        val app = appContext ?: return
+        DiagnosticReporter.get(app).capture(eventName, properties + mapOf("operation" to "external_battery"))
     }
 
     private fun store(context: Context) = ExternalBatteryStore(VescapeDatabase.get(context).vescapeDao())

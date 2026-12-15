@@ -65,6 +65,14 @@ battery's screen retries at once. The last reading stays visible after a disconn
 The Board Session only reports its Bluetooth device and connected Board. Nothing outside a driver may
 branch on the BMS type.
 
+### Event log
+
+Every step is written as an `external_battery_*` Diagnostic Event: devices seen while scanning
+(including ignored ones, without their address), GATT status codes, MTU and discovered services,
+requests and replies in hex, missed replies, failures, and saves. Raw frames stop after 60 per
+connection and resume when a reply goes missing, so a long ride does not fill the log. Riders send it
+from Settings → Diagnostics → Event log → Share.
+
 ### Adding a BMS type
 
 Add a driver in Swift and Kotlin, register it in `BmsDrivers`, and add a shared protocol fixture. The

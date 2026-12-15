@@ -35,8 +35,14 @@ class ExternalBatteryLinkTest {
     private val scheduler = TestScheduler()
     private val transport = FakeTransport()
     private var changes = 0
+    private val log = mutableListOf<Pair<String, Map<String, Any?>>>()
     private val link = ExternalBatteryLink(
-        FakeDriver, transport, scheduler, { scheduler.currentTimeMs }, { changes += 1 },
+        FakeDriver,
+        transport,
+        scheduler,
+        { scheduler.currentTimeMs },
+        { eventName, properties -> log += eventName to properties },
+        { changes += 1 },
     )
 
     private fun goLive() {
@@ -127,5 +133,51 @@ class ExternalBatteryLinkTest {
         assertEquals(1, transport.connects)
         assertEquals(1, transport.writes.size)
         assertEquals(changesAtStop, changes)
+    }
+
+    private fun frames() = log.filter { it.first == "external_battery_frame" }
+
+    @Test
+    fun `logs frames up to a limit and again after a missed reply`() {
+        goLive()
+        assertEquals(listOf("tx" to "01", "rx" to "29"), frames().map { it.second["phase"] to it.second["message"] })
+
+        repeat(100) {
+            scheduler.advance(1_000)
+            link.onTransportBytes(byteArrayOf(41))
+        }
+        assertEquals(60, frames().size)
+
+        scheduler.advance(1_000 + 1_500)
+        assertEquals("external_battery_reply_missed", log[log.size - 2].first)
+        assertEquals(61, frames().size)
+    }
+
+    @Test
+    fun `logs why a connection failed`() {
+        link.start()
+        link.onTransportReady()
+        scheduler.advance(4_500)
+
+        val (eventName, properties) = log.last()
+        assertEquals("external_battery_failed", eventName)
+        assertEquals("timeout", properties["message"])
+        assertEquals(true, properties["subscribed"])
+        assertEquals(false, properties["setup_complete"])
+        assertEquals(4_500L, properties["after_ms"])
+    }
+
+    @Test
+    fun `scan log names each device once and hides addresses of ignored ones`() {
+        val scan = ExternalBatteryScanLog { eventName, properties -> log += eventName to properties }
+        scan.started()
+        repeat(2) { scan.found("AA", "SSBMS-1", emptyList(), -50, "ssbms") }
+        scan.found("BB", "Headphones", emptyList(), -60, null)
+        scan.found("CC", null, emptyList(), -70, null)
+        scan.stopped()
+        scan.found("DD", "Late", emptyList(), -50, null)
+
+        val devices = log.filter { it.first == "external_battery_scan_device" }.map { it.second }
+        assertEquals(listOf("SSBMS-1" to "AA", "Headphones" to null), devices.map { it["message"] to it["ble_id"] })
     }
 }

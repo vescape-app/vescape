@@ -5,15 +5,17 @@ import VescapeCore
 final class ExternalBatteryGatt: NSObject, ExternalBatteryTransport {
   private let deviceId: String
   private let profile: BmsGattProfile
+  private let log: ExternalBatteryLog
   private lazy var central = CBCentralManager(delegate: self, queue: nil)
   private weak var listener: ExternalBatteryTransportListener?
   private var peripheral: CBPeripheral?
   private var connected = false
   private var writeCharacteristic: CBCharacteristic?
 
-  init(deviceId: String, profile: BmsGattProfile) {
+  init(deviceId: String, profile: BmsGattProfile, log: @escaping ExternalBatteryLog) {
     self.deviceId = deviceId
     self.profile = profile
+    self.log = log
   }
 
   func connect(listener: ExternalBatteryTransportListener) {
@@ -39,6 +41,15 @@ final class ExternalBatteryGatt: NSObject, ExternalBatteryTransport {
     if central.state == .poweredOn { central.cancelPeripheralConnection(target) }
   }
 
+  private func logGatt(_ step: String, _ message: String, error: Error? = nil) {
+    log(
+      "external_battery_gatt",
+      [
+        "ble_id": deviceId, "phase": step, "message": message,
+        "gatt_error": error.map { "\(($0 as NSError).domain) \(($0 as NSError).code): \($0.localizedDescription)" },
+      ])
+  }
+
   private func close(_ error: ExternalBatteryError) {
     let closing = listener
     disconnect()
@@ -52,11 +63,15 @@ final class ExternalBatteryGatt: NSObject, ExternalBatteryTransport {
     case .unknown, .resetting:
       return
     default:
+      logGatt("connect", "Bluetooth state \(central.state.rawValue)")
       return close(.bluetoothUnavailable)
     }
     guard let id = UUID(uuidString: deviceId),
       let target = central.retrievePeripherals(withIdentifiers: [id]).first
-    else { return close(.connectFailed) }
+    else {
+      logGatt("connect", "device not known to this phone")
+      return close(.connectFailed)
+    }
     peripheral = target
     target.delegate = self
     central.connect(target)
@@ -73,6 +88,8 @@ extension ExternalBatteryGatt: CBCentralManagerDelegate {
   func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
     guard peripheral === self.peripheral else { return }
     connected = true
+    logGatt("connection", "connected")
+    logGatt("mtu", String(peripheral.maximumWriteValueLength(for: .withoutResponse) + 3))
     peripheral.discoverServices([CBUUID(string: profile.serviceUuid)])
   }
 
@@ -80,6 +97,7 @@ extension ExternalBatteryGatt: CBCentralManagerDelegate {
     _ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?
   ) {
     guard peripheral === self.peripheral else { return }
+    logGatt("connection", "failed to connect", error: error)
     close(.connectFailed)
   }
 
@@ -87,6 +105,7 @@ extension ExternalBatteryGatt: CBCentralManagerDelegate {
     _ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?
   ) {
     guard peripheral === self.peripheral, connected else { return }
+    logGatt("connection", "disconnected", error: error)
     close(writeCharacteristic == nil ? .connectFailed : .disconnected)
   }
 }
@@ -94,6 +113,7 @@ extension ExternalBatteryGatt: CBCentralManagerDelegate {
 extension ExternalBatteryGatt: CBPeripheralDelegate {
   func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
     guard peripheral === self.peripheral else { return }
+    logGatt("services", (peripheral.services ?? []).map(\.uuid.uuidString).joined(separator: " "), error: error)
     guard error == nil else { return close(.connectFailed) }
     let serviceId = CBUUID(string: profile.serviceUuid)
     guard let service = peripheral.services?.first(where: { $0.uuid == serviceId })
@@ -106,6 +126,10 @@ extension ExternalBatteryGatt: CBPeripheralDelegate {
     _ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?
   ) {
     guard peripheral === self.peripheral else { return }
+    logGatt(
+      "characteristics",
+      (service.characteristics ?? []).map { "\($0.uuid.uuidString)/\($0.properties.rawValue)" }.joined(separator: " "),
+      error: error)
     guard error == nil else { return close(.connectFailed) }
     func characteristic(_ id: String) -> CBCharacteristic? {
       service.characteristics?.first { $0.uuid == CBUUID(string: id) }
@@ -121,6 +145,7 @@ extension ExternalBatteryGatt: CBPeripheralDelegate {
     error: Error?
   ) {
     guard peripheral === self.peripheral else { return }
+    logGatt("subscribed", "notifying \(characteristic.isNotifying)", error: error)
     guard error == nil, characteristic.isNotifying else { return close(.connectFailed) }
     listener?.onTransportReady()
   }

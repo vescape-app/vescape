@@ -17,6 +17,7 @@ import androidx.annotation.BinderThread
 import androidx.annotation.MainThread
 import app.vescape.core.battery.BmsGattProfile
 import app.vescape.core.battery.ExternalBatteryError
+import app.vescape.core.battery.ExternalBatteryLog
 import app.vescape.core.battery.ExternalBatteryTransport
 import app.vescape.core.battery.ExternalBatteryTransportListener
 import java.util.UUID
@@ -31,6 +32,7 @@ internal class ExternalBatteryGatt(
     private val handler: Handler,
     private val deviceId: String,
     private val profile: BmsGattProfile,
+    private val log: ExternalBatteryLog,
 ) : ExternalBatteryTransport {
     private var listener: ExternalBatteryTransportListener? = null
     private var gatt: BluetoothGatt? = null
@@ -44,9 +46,11 @@ internal class ExternalBatteryGatt(
         try {
             gatt = adapter.getRemoteDevice(deviceId)
                 .connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        } catch (_: SecurityException) {
+        } catch (error: SecurityException) {
+            logGatt("connect", error.toString())
             return close(ExternalBatteryError.BLUETOOTH_UNAVAILABLE)
-        } catch (_: IllegalArgumentException) {
+        } catch (error: IllegalArgumentException) {
+            logGatt("connect", error.toString())
             return close(ExternalBatteryError.CONNECT_FAILED)
         }
         if (gatt == null) close(ExternalBatteryError.CONNECT_FAILED)
@@ -61,14 +65,15 @@ internal class ExternalBatteryGatt(
             BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            target.writeCharacteristic(characteristic, payload, writeType)
+            val result = target.writeCharacteristic(characteristic, payload, writeType)
+            if (result != BluetoothStatusCodes.SUCCESS) logGatt("write", "refused with code $result")
             return
         }
         @Suppress("DEPRECATION")
         run {
             characteristic.writeType = writeType
             characteristic.value = payload
-            target.writeCharacteristic(characteristic)
+            if (!target.writeCharacteristic(characteristic)) logGatt("write", "refused")
         }
     }
 
@@ -85,6 +90,13 @@ internal class ExternalBatteryGatt(
         }
     }
 
+    private fun logGatt(step: String, message: String, properties: Map<String, Any?> = emptyMap()) {
+        log.record(
+            "external_battery_gatt",
+            properties + mapOf("ble_id" to deviceId, "phase" to step, "message" to message),
+        )
+    }
+
     private fun close(error: ExternalBatteryError) {
         val closing = listener
         disconnect()
@@ -99,7 +111,7 @@ internal class ExternalBatteryGatt(
         if (notify == null || descriptor == null || writeCharacteristic == null) {
             return close(ExternalBatteryError.PROFILE_MISSING)
         }
-        target.setCharacteristicNotification(notify, true)
+        if (!target.setCharacteristicNotification(notify, true)) logGatt("subscribe", "local notifications refused")
         val value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
         val accepted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             target.writeDescriptor(descriptor, value) == BluetoothStatusCodes.SUCCESS
@@ -110,7 +122,9 @@ internal class ExternalBatteryGatt(
                 target.writeDescriptor(descriptor)
             }
         }
-        if (!accepted) close(ExternalBatteryError.CONNECT_FAILED)
+        if (accepted) return
+        logGatt("subscribe", "descriptor write refused")
+        close(ExternalBatteryError.CONNECT_FAILED)
     }
 
     @AnyThread
@@ -121,6 +135,11 @@ internal class ExternalBatteryGatt(
     private val callback = object : BluetoothGattCallback() {
         @BinderThread
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) = onCurrent(g) {
+            logGatt(
+                "connection",
+                if (newState == BluetoothProfile.STATE_CONNECTED) "connected" else "disconnected",
+                mapOf("gatt_status" to status, "bond_state" to g.device.bondState),
+            )
             when {
                 newState != BluetoothProfile.STATE_CONNECTED -> close(
                     if (writeCharacteristic == null) ExternalBatteryError.CONNECT_FAILED else ExternalBatteryError.DISCONNECTED,
@@ -130,22 +149,36 @@ internal class ExternalBatteryGatt(
         }
 
         @BinderThread
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) = onCurrent(g) { discover(g) }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) = onCurrent(g) {
+            logGatt("mtu", mtu.toString(), mapOf("gatt_status" to status))
+            discover(g)
+        }
 
         @BinderThread
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) = onCurrent(g) {
+            logGatt("services", describeServices(g), mapOf("gatt_status" to status))
             if (status == BluetoothGatt.GATT_SUCCESS) subscribe(g) else close(ExternalBatteryError.CONNECT_FAILED)
         }
 
         @BinderThread
         override fun onDescriptorWrite(g: BluetoothGatt, descriptor: BluetoothGattDescriptor, status: Int) =
             onCurrent(g) {
+                logGatt("subscribed", "descriptor written", mapOf("gatt_status" to status))
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     listener?.onTransportReady()
                 } else {
                     close(ExternalBatteryError.CONNECT_FAILED)
                 }
             }
+
+        @BinderThread
+        override fun onCharacteristicWrite(
+            g: BluetoothGatt,
+            characteristic: BluetoothGattCharacteristic,
+            status: Int,
+        ) = onCurrent(g) {
+            if (status != BluetoothGatt.GATT_SUCCESS) logGatt("write", "failed", mapOf("gatt_status" to status))
+        }
 
         @Suppress("DEPRECATION")
         @BinderThread
@@ -162,7 +195,13 @@ internal class ExternalBatteryGatt(
     }
 
     private fun discover(target: BluetoothGatt) {
-        if (writeCharacteristic == null && !target.discoverServices()) close(ExternalBatteryError.CONNECT_FAILED)
+        if (writeCharacteristic != null || target.discoverServices()) return
+        logGatt("services", "discovery refused")
+        close(ExternalBatteryError.CONNECT_FAILED)
+    }
+
+    private fun describeServices(target: BluetoothGatt): String = target.services.joinToString("; ") { service ->
+        service.characteristics.joinToString(" ", prefix = "${service.uuid}: ") { "${it.uuid}/${it.properties}" }
     }
 
     @AnyThread

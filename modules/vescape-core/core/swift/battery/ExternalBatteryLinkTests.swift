@@ -36,9 +36,11 @@ final class ExternalBatteryLinkTests: XCTestCase {
   private let scheduler = TestScheduler()
   private let transport = FakeTransport()
   private var changes = 0
+  private var log: [(eventName: String, properties: [String: Any?])] = []
   private lazy var link = ExternalBatteryLink(
     driver: FakeDriver(), transport: transport, scheduler: scheduler,
-    nowMs: { [scheduler] in scheduler.currentTimeMs }, onChanged: { [unowned self] in changes += 1 })
+    nowMs: { [scheduler] in scheduler.currentTimeMs },
+    log: { [unowned self] in log.append(($0, $1)) }, onChanged: { [unowned self] in changes += 1 })
 
   private func goLive() {
     link.start()
@@ -122,5 +124,51 @@ final class ExternalBatteryLinkTests: XCTestCase {
     XCTAssertEqual(1, transport.connects)
     XCTAssertEqual(1, transport.writes)
     XCTAssertEqual(changesAtStop, changes)
+  }
+
+  private func frames() -> [[String: Any?]] {
+    log.filter { $0.eventName == "external_battery_frame" }.map(\.properties)
+  }
+
+  func testLogsFramesUpToALimitAndAgainAfterAMissedReply() {
+    goLive()
+    XCTAssertEqual(["tx", "rx"], frames().map { $0["phase"] as? String })
+    XCTAssertEqual(["01", "29"], frames().map { $0["message"] as? String })
+
+    for _ in 0..<100 {
+      scheduler.advance(1_000)
+      link.onTransportBytes([41])
+    }
+    XCTAssertEqual(60, frames().count)
+
+    scheduler.advance(1_000 + 1_500)
+    XCTAssertEqual("external_battery_reply_missed", log[log.count - 2].eventName)
+    XCTAssertEqual(61, frames().count)
+  }
+
+  func testLogsWhyAConnectionFailed() {
+    link.start()
+    link.onTransportReady()
+    scheduler.advance(4_500)
+
+    XCTAssertEqual("external_battery_failed", log.last?.eventName)
+    XCTAssertEqual("timeout", log.last?.properties["message"] as? String)
+    XCTAssertEqual(true, log.last?.properties["subscribed"] as? Bool)
+    XCTAssertEqual(false, log.last?.properties["setup_complete"] as? Bool)
+    XCTAssertEqual(4_500, log.last?.properties["after_ms"] as? Int64)
+  }
+
+  func testScanLogNamesEachDeviceOnceAndHidesAddressesOfIgnoredOnes() {
+    let scan = ExternalBatteryScanLog { [unowned self] in log.append(($0, $1)) }
+    scan.started()
+    for _ in 0..<2 { scan.found(deviceId: "AA", name: "SSBMS-1", serviceUuids: [], rssi: -50, typeId: "ssbms") }
+    scan.found(deviceId: "BB", name: "Headphones", serviceUuids: [], rssi: -60, typeId: nil)
+    scan.found(deviceId: "CC", name: nil, serviceUuids: [], rssi: -70, typeId: nil)
+    scan.stopped()
+    scan.found(deviceId: "DD", name: "Late", serviceUuids: [], rssi: -50, typeId: nil)
+
+    let devices = log.filter { $0.eventName == "external_battery_scan_device" }.map(\.properties)
+    XCTAssertEqual(["SSBMS-1", "Headphones"], devices.map { $0["message"] as? String })
+    XCTAssertEqual(["AA", nil], devices.map { $0["ble_id"] as? String })
   }
 }

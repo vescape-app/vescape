@@ -9,6 +9,7 @@ import android.content.Context
 import androidx.annotation.MainThread
 import app.vescape.core.battery.BmsDriver
 import app.vescape.core.battery.BmsDrivers
+import app.vescape.core.battery.ExternalBatteryScanLog
 
 /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatteryScanner.swift `ExternalBatteryAdvertisement` */
 internal data class ExternalBatteryAdvertisement(
@@ -24,6 +25,7 @@ internal data class ExternalBatteryAdvertisement(
  */
 @MainThread
 internal class ExternalBatteryScanner(
+    private val log: ExternalBatteryScanLog,
     private val onFound: (ExternalBatteryAdvertisement) -> Unit,
     private val onError: (String) -> Unit,
 ) {
@@ -34,31 +36,41 @@ internal class ExternalBatteryScanner(
         val scanner = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
             ?.adapter
             ?.bluetoothLeScanner
-            ?: return onError("bluetooth-unavailable")
+            ?: return fail("bluetooth-unavailable", "Bluetooth is off or missing")
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val name = result.scanRecord?.deviceName ?: return
-                val driver = BmsDrivers.matchingName(name) ?: return
+                val name = result.scanRecord?.deviceName
+                val driver = BmsDrivers.matchingName(name)
+                val services = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid.toString() }
+                log.found(result.device.address, name, services, result.rssi, driver?.typeId)
+                if (name == null || driver == null) return
                 onFound(ExternalBatteryAdvertisement(result.device.address, name, driver, result.rssi))
             }
 
             override fun onScanFailed(errorCode: Int) {
                 active = null
-                onError("scan-failed")
+                fail("scan-failed", "scan error $errorCode")
             }
         }
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         try {
             scanner.startScan(null, settings, callback)
             active = scanner to callback
-        } catch (_: SecurityException) {
-            onError("bluetooth-unavailable")
+            log.started()
+        } catch (error: SecurityException) {
+            fail("bluetooth-unavailable", error.toString())
         }
+    }
+
+    private fun fail(error: String, reason: String) {
+        log.failed(reason)
+        onError(error)
     }
 
     fun stop() {
         val (scanner, callback) = active ?: return
         active = null
+        log.stopped()
         try {
             scanner.stopScan(callback)
         } catch (_: SecurityException) {

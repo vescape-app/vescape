@@ -10,12 +10,14 @@ final class ExternalBatterySessionController {
   var emit: ((String, [String: Any?]) -> Void)?
 
   private lazy var scanner = ExternalBatteryScanner(
+    log: ExternalBatteryScanLog(log: Self.record),
     onFound: { [unowned self] in onFound($0) },
     onError: { [unowned self] in emit?("onExternalBatteryScanError", ["error": $0]) })
   private lazy var session = ExternalBatterySession(
     scheduler: MainQueueScheduler(),
     nowMs: Self.nowMs,
-    transportFor: { ExternalBatteryGatt(deviceId: $0, profile: $1) },
+    transportFor: { ExternalBatteryGatt(deviceId: $0, profile: $1, log: Self.record) },
+    log: Self.record,
     onChanged: { [unowned self] in publish() })
   private var visible = true
   private var scanWanted = false
@@ -134,17 +136,32 @@ final class ExternalBatterySessionController {
     onMain {
       do {
         let store = try self.store()
-        guard try write(store) else { return onResult(false) }
+        guard try write(store) else {
+          Self.recordStore(operation, "not saved")
+          return onResult(false)
+        }
         let batteries = try store.batteries()
         beforeApply()
         self.session.setBatteries(batteries)
       } catch {
         RecordingStorageFailure.report(operation: operation, category: "write_failed", error: error)
+        Self.recordStore(operation, "not saved")
         return onResult(false)
       }
+      Self.recordStore(operation, "saved")
       AppDataRepository.notifyDataChanged(.settings)
       onResult(true)
     }
+  }
+
+  private static func record(_ eventName: String, _ properties: [String: Any?]) {
+    DiagnosticReporter.shared.capture(
+      eventName: eventName,
+      properties: properties.merging(["operation": "external_battery"]) { _, new in new })
+  }
+
+  private static func recordStore(_ operation: String, _ result: String) {
+    record("external_battery_store", ["phase": operation, "message": result])
   }
 
   private func store() throws -> ExternalBatteryStore {

@@ -8,6 +8,7 @@ private const val SETUP_TIMEOUT_MS = 20_000L
 private const val MAX_MISSED_REPLIES = 3
 private const val FIRST_RETRY_DELAY_MS = 5_000L
 private const val MAX_RETRY_DELAY_MS = 60_000L
+private const val LOGGED_FRAMES = 60
 
 /**
  * @parity /modules/vescape-core/core/swift/battery/ExternalBatteryLink.swift `ExternalBatteryPhase`
@@ -54,6 +55,7 @@ class ExternalBatteryLink(
     private val transport: ExternalBatteryTransport,
     private val scheduler: Scheduler,
     private val nowMs: () -> Long,
+    private val log: ExternalBatteryLog,
     private val onChanged: () -> Unit,
 ) : ExternalBatteryTransportListener {
     var phase = ExternalBatteryPhase.IDLE
@@ -66,6 +68,8 @@ class ExternalBatteryLink(
     private var reader: BmsReader? = null
     private var missedReplies = 0
     private var retryDelayMs = FIRST_RETRY_DELAY_MS
+    private var connectStartedAtMs = 0L
+    private var loggedFramesLeft = 0
     private var setupTimeout: Cancellable? = null
     private var replyTimeout: Cancellable? = null
     private var nextPoll: Cancellable? = null
@@ -73,12 +77,14 @@ class ExternalBatteryLink(
 
     fun start() {
         if (phase != ExternalBatteryPhase.IDLE && retry == null) return
+        loggedFramesLeft = LOGGED_FRAMES
         retryDelayMs = FIRST_RETRY_DELAY_MS
         connect()
     }
 
     fun stop() {
         if (phase == ExternalBatteryPhase.IDLE) return
+        log.record("external_battery_stopped", mapOf("phase" to phase.wire))
         release()
         publish(ExternalBatteryPhase.IDLE, null)
     }
@@ -91,6 +97,7 @@ class ExternalBatteryLink(
     }
 
     override fun onTransportBytes(chunk: ByteArray) {
+        logFrame("rx", chunk)
         when (val reply = reader?.receive(chunk)) {
             null -> return
             BmsReply.RequestNext -> {
@@ -104,6 +111,7 @@ class ExternalBatteryLink(
                 missedReplies = 0
                 retryDelayMs = FIRST_RETRY_DELAY_MS
                 reading = BatteryReading(nowMs(), reply.voltages)
+                if (phase != ExternalBatteryPhase.LIVE) logLive(reply.voltages)
                 nextPoll?.cancel()
                 nextPoll = scheduler.postDelayed(driver.pollIntervalMs, ::request)
                 phase = ExternalBatteryPhase.LIVE
@@ -121,6 +129,8 @@ class ExternalBatteryLink(
     private fun connect() {
         release()
         publish(ExternalBatteryPhase.CONNECTING, error)
+        connectStartedAtMs = nowMs()
+        log.record("external_battery_connecting", mapOf("message" to error?.wire?.let { "retry after $it" }))
         setupTimeout = scheduler.postDelayed(SETUP_TIMEOUT_MS) { fail(ExternalBatteryError.TIMEOUT) }
         transport.connect(this)
     }
@@ -129,15 +139,33 @@ class ExternalBatteryLink(
         val payload = reader?.nextRequest() ?: return
         cancelReplyTimeout()
         replyTimeout = scheduler.postDelayed(driver.replyTimeoutMs, ::onReplyMissed)
+        logFrame("tx", payload)
         transport.write(payload)
     }
 
     private fun onReplyMissed() {
         missedReplies += 1
+        if (phase == ExternalBatteryPhase.LIVE) loggedFramesLeft = LOGGED_FRAMES
+        log.record(
+            "external_battery_reply_missed",
+            mapOf("phase" to phase.wire, "message" to "$missedReplies of $MAX_MISSED_REPLIES"),
+        )
         if (missedReplies >= MAX_MISSED_REPLIES) fail(ExternalBatteryError.TIMEOUT) else request()
     }
 
     private fun fail(error: ExternalBatteryError) {
+        log.record(
+            "external_battery_failed",
+            mapOf(
+                "message" to error.wire,
+                "phase" to phase.wire,
+                "setup_complete" to (setupTimeout == null),
+                "subscribed" to (reader != null),
+                "after_ms" to nowMs() - connectStartedAtMs,
+                "retry_in_ms" to retryDelayMs,
+            ),
+        )
+        if (phase == ExternalBatteryPhase.LIVE) loggedFramesLeft = LOGGED_FRAMES
         release()
         retry = scheduler.postDelayed(retryDelayMs, ::connect)
         retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
@@ -154,6 +182,26 @@ class ExternalBatteryLink(
         retry = null
         reader = null
         transport.disconnect()
+    }
+
+    private fun logFrame(direction: String, bytes: ByteArray) {
+        if (loggedFramesLeft == 0) return
+        loggedFramesLeft -= 1
+        log.record(
+            "external_battery_frame",
+            mapOf("phase" to direction, "message" to bytes.toLogHex(), "length" to bytes.size),
+        )
+    }
+
+    private fun logLive(voltages: List<Double>) {
+        log.record(
+            "external_battery_live",
+            mapOf(
+                "message" to "${voltages.size} cells",
+                "cell_voltages" to voltages.joinToString(" "),
+                "after_ms" to nowMs() - connectStartedAtMs,
+            ),
+        )
     }
 
     private fun cancelReplyTimeout() {

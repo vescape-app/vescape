@@ -32,6 +32,7 @@ public final class ExternalBatterySession {
   private let scheduler: Scheduler
   private let nowMs: () -> Int64
   private let transportFor: (_ deviceId: String, _ gatt: BmsGattProfile) -> ExternalBatteryTransport
+  private let log: ExternalBatteryLog
   private let onChanged: () -> Void
 
   private var connections: [String: ExternalBatteryConnection] = [:]
@@ -44,11 +45,13 @@ public final class ExternalBatterySession {
     scheduler: Scheduler,
     nowMs: @escaping () -> Int64,
     transportFor: @escaping (_ deviceId: String, _ gatt: BmsGattProfile) -> ExternalBatteryTransport,
+    log: @escaping ExternalBatteryLog,
     onChanged: @escaping () -> Void
   ) {
     self.scheduler = scheduler
     self.nowMs = nowMs
     self.transportFor = transportFor
+    self.log = log
     self.onChanged = onChanged
   }
 
@@ -82,7 +85,18 @@ public final class ExternalBatterySession {
   }
 
   public func startCandidate(deviceId: String, typeId: String) -> Bool {
-    guard visible, !isTaken(deviceId), let driver = BmsDrivers.byTypeId(typeId) else { return false }
+    guard visible, !isTaken(deviceId), let driver = BmsDrivers.byTypeId(typeId) else {
+      log(
+        "external_battery_connect_refused",
+        [
+          "ble_id": deviceId,
+          "bms_type": typeId,
+          "visible": visible,
+          "used_by_board": deviceId == boardDeviceId,
+          "already_saved": batteries.contains { $0.deviceId == deviceId },
+        ])
+      return false
+    }
     stopCandidate()
     let started = connect(deviceId, driver)
     candidate = started
@@ -137,6 +151,10 @@ public final class ExternalBatterySession {
       typeId: driver.typeId,
       link: ExternalBatteryLink(
         driver: driver, transport: transportFor(deviceId, driver.gatt), scheduler: scheduler,
-        nowMs: nowMs, onChanged: onChanged))
+        nowMs: nowMs,
+        log: { [log] eventName, properties in
+          log(eventName, properties.merging(["ble_id": deviceId, "bms_type": driver.typeId]) { _, new in new })
+        },
+        onChanged: onChanged))
   }
 }

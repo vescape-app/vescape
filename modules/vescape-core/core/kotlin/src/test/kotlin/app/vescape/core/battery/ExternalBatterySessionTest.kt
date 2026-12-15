@@ -22,6 +22,7 @@ class ExternalBatterySessionTest {
                 override fun disconnect() = Unit
             }
         },
+        log = { _, _ -> },
         onChanged = {},
     )
 

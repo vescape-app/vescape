@@ -25,6 +25,7 @@ class ExternalBatterySession(
     private val scheduler: Scheduler,
     private val nowMs: () -> Long,
     private val transportFor: (deviceId: String, gatt: BmsGattProfile) -> ExternalBatteryTransport,
+    private val log: ExternalBatteryLog,
     private val onChanged: () -> Unit,
 ) {
     var batteries: List<ExternalBattery> = emptyList()
@@ -68,8 +69,20 @@ class ExternalBatterySession(
     }
 
     fun startCandidate(deviceId: String, typeId: String): Boolean {
-        val driver = BmsDrivers.byTypeId(typeId) ?: return false
-        if (!visible || isTaken(deviceId)) return false
+        val driver = BmsDrivers.byTypeId(typeId)
+        if (driver == null || !visible || isTaken(deviceId)) {
+            log.record(
+                "external_battery_connect_refused",
+                mapOf(
+                    "ble_id" to deviceId,
+                    "bms_type" to typeId,
+                    "visible" to visible,
+                    "used_by_board" to (deviceId == boardDeviceId),
+                    "already_saved" to batteries.any { it.deviceId == deviceId },
+                ),
+            )
+            return false
+        }
         stopCandidate()
         val started = connect(deviceId, driver)
         candidate = started
@@ -121,6 +134,15 @@ class ExternalBatterySession(
     private fun connect(deviceId: String, driver: BmsDriver) = ExternalBatteryConnection(
         deviceId = deviceId,
         typeId = driver.typeId,
-        link = ExternalBatteryLink(driver, transportFor(deviceId, driver.gatt), scheduler, nowMs, onChanged),
+        link = ExternalBatteryLink(
+            driver = driver,
+            transport = transportFor(deviceId, driver.gatt),
+            scheduler = scheduler,
+            nowMs = nowMs,
+            log = { eventName, properties ->
+                log.record(eventName, properties + mapOf("ble_id" to deviceId, "bms_type" to driver.typeId))
+            },
+            onChanged = onChanged,
+        ),
     )
 }

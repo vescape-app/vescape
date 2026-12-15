@@ -19,6 +19,7 @@ final class ExternalBatterySessionTests: XCTestCase {
     transportFor: { [unowned self] deviceId, _ in
       FakeTransport { [unowned self] in self.connects.append(deviceId) }
     },
+    log: { _, _ in },
     onChanged: {})
 
   private func battery(
