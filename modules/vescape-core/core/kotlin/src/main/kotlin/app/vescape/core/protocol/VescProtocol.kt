@@ -512,7 +512,7 @@ fun parseBmsValues(payload: ByteArray, packetAt: Long): BmsTelemetry? {
     )
 }
 
-private fun crc16(data: ByteArray): Int {
+internal fun crc16(data: ByteArray): Int {
     var crc = 0
     for (b in data) {
         crc = crc xor ((b.toInt() and 0xff) shl 8)
