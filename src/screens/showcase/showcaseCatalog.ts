@@ -360,7 +360,10 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         hint: 'Every sync state the server route and problem card can show',
         route: '/settings/components/sync',
         keywords: ['backup', 'server', 'upload', 'offline', 'paused', 'wi-fi'],
-        items: [item('SyncStatusPanel', ['sync status', 'route', 'problem', 'banner'])],
+        items: [
+          item('SyncStatusPanel', ['sync status', 'route', 'problem', 'banner']),
+          item('SyncDeleteForm', ['delete', 'server', 'rides', 'wipe']),
+        ],
       },
     ],
   },

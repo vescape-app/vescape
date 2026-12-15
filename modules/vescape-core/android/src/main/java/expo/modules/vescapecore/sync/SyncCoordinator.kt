@@ -67,6 +67,11 @@ data class SyncStatusSnapshot(
 }
 
 /**
+ * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncDeleteError`
+ */
+class SyncDeleteException(reason: String) : Exception("The server copy was not deleted: $reason")
+
+/**
  * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncDrainOutcome`
  */
 internal enum class SyncDrainOutcome(val slug: String) {
@@ -119,6 +124,7 @@ internal class SyncCoordinator internal constructor(
   private val kicks = Channel<Unit>(Channel.CONFLATED)
   private val generationCounter = AtomicLong(0L)
   private val accountDeleting = AtomicBoolean(false)
+  private val deletingServerCopy = AtomicBoolean(false)
   private val ridingSamplesActive = AtomicBoolean(false)
   private val pullRequestSeq = AtomicLong(0L)
   private val completedPullSeq = AtomicLong(0L)
@@ -198,6 +204,8 @@ internal class SyncCoordinator internal constructor(
 
       override suspend fun pull(tier: SyncTier, afterSeq: Long, limit: Int, replicaId: String?): SyncResponse =
         transportProvider().pull(tier, afterSeq, limit, replicaId)
+
+      override suspend fun deleteCopy(scope: SyncDeleteScope): SyncResponse = transportProvider().deleteCopy(scope)
     },
     environment = { cachedEnv },
     clock = clock,
@@ -291,6 +299,39 @@ internal class SyncCoordinator internal constructor(
     val snapshot = refreshStatus()
     kick()
     return snapshot
+  }
+
+  @WorkerThread
+  suspend fun deleteServerCopy(scope: SyncDeleteScope): SyncStatusSnapshot {
+    deletingServerCopy.set(true)
+    try {
+      refreshStatus()
+      val response = passLock.withLock { deleteUnderLock(scope) }
+      if (response !is SyncResponse.Accepted) throw SyncDeleteException(response.toString())
+    } finally {
+      deletingServerCopy.set(false)
+      withContext(NonCancellable) { refreshStatus() }
+      kick()
+    }
+    return latestSnapshot
+  }
+
+  @WorkerThread
+  private suspend fun deleteUnderLock(scope: SyncDeleteScope): SyncResponse {
+    val env = currentEnvironment()
+    if (!env.credentialReady || accountDeleting.get()) throw SyncDeleteException("signed out")
+    if (!env.online || env.onlineBlocked) throw SyncDeleteException("offline")
+    store.prepareServerCopyDelete(scope, clock())
+    generationCounter.incrementAndGet()
+    synchronized(stateLock) {
+      if (scope == SyncDeleteScope.ALL) lastSyncedAtMs = null
+      sessionUploadedRows = 0
+      sessionTotalRows = 0
+      sessionDownloadedRows = 0
+      activeSyncing = false
+    }
+    refreshStatus()
+    return transportProvider().deleteCopy(scope)
   }
 
   @WorkerThread
@@ -845,6 +886,7 @@ internal class SyncCoordinator internal constructor(
         pullBehind = pullBehind(),
         ridesPullDeferredForWifi = SyncPolicy.ridesPullDeferredForWifi(env),
         serverUnreachable = mirroredServerUnreachable,
+        deletingServerCopy = deletingServerCopy.get(),
       )
       val activity = SyncPolicy.describe(state)
       SyncStatusSnapshot(
@@ -969,6 +1011,9 @@ private class SyncHttpTransport(
       null,
       replicaId,
     )
+
+  override suspend fun deleteCopy(scope: SyncDeleteScope): SyncResponse =
+    exchange(HttpMethod.DELETE, SyncCoordinator.SYNC_PATH, mapOf("scope" to scope.wire), null, null)
 
   private suspend fun exchange(
     method: HttpMethod,

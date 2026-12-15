@@ -2,7 +2,7 @@ import type { SyncStatusSnapshot } from 'vescape-core'
 
 import { fmtCompactCount, fmtTimeAgo, formatBytes } from '@/helpers/format'
 
-export type SyncTone = 'ok' | 'busy' | 'wait' | 'warn' | 'off'
+export type SyncTone = 'ok' | 'busy' | 'wait' | 'warn' | 'off' | 'danger'
 
 export type SyncRouteIcon =
   | 'synced'
@@ -17,8 +17,9 @@ export type SyncRouteIcon =
   | 'tooLarge'
   | 'paused'
   | 'phoneOnly'
+  | 'trash'
 
-export type SyncRouteLink = 'connected' | 'broken' | 'forward' | 'backward'
+export type SyncRouteLink = 'connected' | 'broken' | 'forward' | 'backward' | 'erasing'
 
 export type SyncProblemAction = 'signIn' | 'retry' | 'update' | 'mobileData'
 
@@ -102,6 +103,11 @@ export function syncRouteView(
   switch (status.activity) {
     case 'off':
       return view('off', 'phoneOnly', 'Sync is off', 'Only on this phone')
+    case 'deleting':
+      return view('danger', 'trash', 'Deleting', 'From the server', {
+        link: 'erasing',
+        serverLit: true,
+      })
     case 'upToDate':
       return view(
         'ok',

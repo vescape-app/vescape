@@ -2398,6 +2398,7 @@ export interface DeviceCredentialStatus {
  */
 export type SyncActivity =
   | 'signedOut'
+  | 'deleting'
   | 'off'
   | 'upToDate'
   | 'pending'
@@ -2406,6 +2407,12 @@ export type SyncActivity =
   | 'offline'
   | 'serverUnreachable'
   | 'paused'
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncDeleteScope`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncDeleteScope`
+ */
+export type SyncDeleteScope = 'rides' | 'all'
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncPauseReason`
@@ -2620,6 +2627,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
   setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
   getRemoteTiltState(): Promise<RemoteTiltState | null>
@@ -3309,6 +3317,14 @@ export async function setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapsh
  */
 export async function setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
   return native.setSyncRidesEnabled(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deleteSyncServerCopy`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deleteSyncServerCopy`
+ */
+export async function deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot> {
+  return native.deleteSyncServerCopy(scope)
 }
 
 /**

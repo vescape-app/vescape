@@ -68,20 +68,37 @@ internal object SyncSchema {
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(id) FROM $table), 0))"
   }
 
+  const val FORGET_LAST_SYNCED_SQL = "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'"
+
+  private val SYNCED_ROW_TABLES = (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES + PULLED_FLAG_TABLES).toSet()
+
   val RESTORE_RESET_SQL = listOf(
     "DELETE FROM sync_binding",
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
-    "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'",
+    FORGET_LAST_SYNCED_SQL,
+  ) + adoptPulledRowsSql(SYNCED_ROW_TABLES)
+
+  /**
+   * @parity /modules/vescape-core/ios/database/SyncSchema.swift `uploadAgainSql`
+   */
+  fun uploadAgainSql(tables: Set<String>, pullTiers: Set<String>): List<String> = listOf(
+    "DELETE FROM sync_cursors WHERE table_name IN (${quoted(tables)})",
+    "DELETE FROM sync_pull_cursors WHERE tier IN (${quoted(pullTiers)})",
+  ) + adoptPulledRowsSql(tables)
+
+  private fun quoted(names: Set<String>): String = names.sorted().joinToString(", ") { "'$it'" }
+
+  private fun adoptPulledRowsSql(tables: Set<String>): List<String> = listOf(
     SEED_SQL,
     "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 1)",
-  ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).flatMap { table ->
+  ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).filter { it in tables }.flatMap { table ->
     listOf(
       "UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid WHERE sync_seq = 0",
       "UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'",
     )
-  } + PULLED_FLAG_TABLES.map { table ->
+  } + PULLED_FLAG_TABLES.filter { it in tables }.map { table ->
     "UPDATE $table SET pulled = 0 WHERE pulled = 1"
   } + "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 0)"
 

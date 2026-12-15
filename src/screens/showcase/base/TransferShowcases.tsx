@@ -5,6 +5,7 @@ import {
   CloudWarningIcon,
   DeviceMobileIcon,
   HardDrivesIcon,
+  TrashIcon,
   WatchIcon,
   type Icon,
 } from 'phosphor-react-native'
@@ -36,9 +37,18 @@ const MIDDLE_ICONS: Record<string, Icon> = {
   check: CheckIcon,
   up: ArrowUpIcon,
   warning: CloudWarningIcon,
+  trash: TrashIcon,
 }
 
-const LINKS: TransferLink[] = ['connected', 'broken', 'forward', 'backward']
+const LINK_STATUS: Record<TransferLink, string> = {
+  connected: 'Synced',
+  broken: 'Offline',
+  forward: 'Sending',
+  backward: 'Getting changes',
+  erasing: 'Deleting',
+}
+
+const LINKS: TransferLink[] = ['connected', 'broken', 'forward', 'backward', 'erasing']
 
 export function TransferRouteShowcase() {
   const [link, setLink] = useState<TransferLink>('connected')
@@ -85,7 +95,7 @@ export function TransferRouteShowcase() {
         icon={MIDDLE_ICONS[middle] ?? CheckIcon}
         tone={TONES[tone]}
         link={link}
-        status={link === 'forward' ? 'Sending' : link === 'backward' ? 'Getting changes' : 'Synced'}
+        status={LINK_STATUS[link]}
         detail={detail ? '1,253 of 3,480' : undefined}
         fromLit={fromLit}
         toLit={toLit}

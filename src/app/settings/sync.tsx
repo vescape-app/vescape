@@ -1,33 +1,46 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { RefreshControl, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { router } from 'expo-router'
+import { router, useNavigation } from 'expo-router'
 import { useUser } from '@clerk/expo'
-import { CloudArrowUpIcon, PathIcon, WifiHighIcon } from 'phosphor-react-native'
 import {
+  CloudArrowUpIcon,
+  DotsThreeIcon,
+  PathIcon,
+  TrashIcon,
+  WifiHighIcon,
+} from 'phosphor-react-native'
+import {
+  deleteSyncServerCopy,
   openAppUpdate,
   setSyncEnabled,
   setSyncRidesEnabled,
   setSyncWifiOnly,
   triggerSync,
+  type SyncDeleteScope,
 } from 'vescape-core'
 
+import { IconButton } from '@/components/base/IconButton'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { Switch } from '@/components/controls/Switch'
+import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
+import { SyncDeleteForm } from '@/modules/profile/components/SyncDeleteForm'
 import { SyncStatusPanel } from '@/modules/profile/components/SyncStatusPanel'
 import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
 import type { SyncProblemAction } from '@/modules/profile/lib/syncRoute'
 import { useSyncStatusStore } from '@/modules/profile/store/syncStatusStore'
+import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { routes } from '@/navigation/routes'
 
 export default function SyncSettingsScreen() {
+  const navigation = useNavigation()
   const neutral = useResolvedNeutralColors()
   const refreshColor = useResolvedColor(theme.settingsIcon.sync)
   const { isSignedIn } = useUser()
@@ -41,13 +54,47 @@ export default function SyncSettingsScreen() {
   const [runningAction, setRunningAction] = useState<SyncProblemAction | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const setSetting = useSettingsStore((s) => s.set)
+  const deleteAnchorRef = useRef<View>(null)
+  const [deleteOpen, setDeleteOpen] = useState(false)
 
   const isSignedOut = !signedIn || status?.activity === 'signedOut'
   const syncOn = status?.syncEnabled ?? true
-  const ridesLocked = isSignedOut || !syncOn
+  const deleting = status?.activity === 'deleting'
+  const syncLocked = isSignedOut || deleting
+  const ridesLocked = syncLocked || !syncOn
   const ridesOn = status?.ridesSyncEnabled ?? false
   const wifiLocked = ridesLocked || !ridesOn
   const wifiOnly = status?.wifiOnly ?? false
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: isSignedOut
+        ? undefined
+        : () => (
+            <View ref={deleteAnchorRef} collapsable={false}>
+              <IconButton
+                icon={DotsThreeIcon}
+                disabled={deleting}
+                onPress={() => setDeleteOpen(true)}
+                accessibilityLabel="Delete from server"
+                testID="sync-delete-open"
+              />
+            </View>
+          ),
+    })
+  }, [navigation, isSignedOut, deleting])
+
+  const deleteServerCopy = async (scope: SyncDeleteScope) => {
+    setDeleteOpen(false)
+    setError(null)
+    void setSetting('syncRidesBannerDismissed', true)
+    try {
+      setStatus(await deleteSyncServerCopy(scope))
+    } catch {
+      setError('Could not delete from the server. Check your connection and try again.')
+    }
+  }
 
   const setWifiOnly = async (next: boolean) => {
     if (wifiPending) return
@@ -117,7 +164,7 @@ export default function SyncSettingsScreen() {
   }
 
   const refresh = async () => {
-    if (isSignedOut || !syncOn) return
+    if (ridesLocked) return
     setRefreshing(true)
     try {
       await startSync()
@@ -131,7 +178,7 @@ export default function SyncSettingsScreen() {
       <PageScrollView
         contentContainerStyle={styles.content}
         refreshControl={
-          isSignedOut || !syncOn ? undefined : (
+          ridesLocked ? undefined : (
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => void refresh()}
@@ -157,20 +204,20 @@ export default function SyncSettingsScreen() {
 
         <SettingsSectionTitle>What syncs</SettingsSectionTitle>
         <SettingsCard>
-          <View style={isSignedOut && styles.dim}>
+          <View style={syncLocked && styles.dim}>
             <SettingsRow
               focusId="sync-enabled"
               icon={CloudArrowUpIcon}
               iconColor={theme.settingsIcon.sync}
               label="Sync"
               hint="Boards and settings"
-              onPress={isSignedOut ? undefined : () => void setSync(!syncOn)}
+              onPress={syncLocked ? undefined : () => void setSync(!syncOn)}
               right={
                 <View pointerEvents="none">
                   <Switch
                     value={syncOn}
                     pending={syncPending}
-                    disabled={isSignedOut}
+                    disabled={syncLocked}
                     onValueChange={(next) => void setSync(next)}
                     accessibilityLabel="Sync"
                     testID="sync-enabled-switch"
@@ -225,6 +272,17 @@ export default function SyncSettingsScreen() {
           </View>
         </SettingsCard>
       </PageScrollView>
+
+      <EdgeDrawer
+        visible={deleteOpen}
+        triggerRef={deleteAnchorRef}
+        title="Delete from server"
+        icon={TrashIcon}
+        iconColor={theme.status.error.color}
+        onClose={() => setDeleteOpen(false)}
+      >
+        <SyncDeleteForm onDelete={(scope) => void deleteServerCopy(scope)} />
+      </EdgeDrawer>
     </SafeAreaView>
   )
 }

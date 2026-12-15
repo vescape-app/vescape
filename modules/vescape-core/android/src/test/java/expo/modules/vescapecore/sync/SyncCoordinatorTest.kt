@@ -61,6 +61,7 @@ class SyncCoordinatorTest {
     val pullPages = mutableMapOf<SyncTier, ArrayDeque<SyncResponse>>()
     val calls = mutableListOf<String>()
     var onPull: (() -> Unit)? = null
+    var onDelete: suspend (SyncDeleteScope) -> SyncResponse = { SyncResponse.Accepted("{}") }
 
     fun transport(): SyncTransport = object : SyncTransport {
       override suspend fun send(body: String, replicaId: String?): SyncResponse {
@@ -76,6 +77,11 @@ class SyncCoordinatorTest {
         calls.add("pull:${tier.wire}")
         onPull?.invoke()
         return pullPages[tier]?.removeFirstOrNull() ?: emptyPage(tier, afterSeq)
+      }
+
+      override suspend fun deleteCopy(scope: SyncDeleteScope): SyncResponse {
+        calls.add("delete:${scope.wire}")
+        return onDelete(scope)
       }
     }
 
@@ -438,6 +444,91 @@ class SyncCoordinatorTest {
     assertTrue(coord.drainOnce() is SyncPass.Waiting)
     assertEquals(2, server.receivedBatches.size)
     assertEquals(1, store.pendingCount(setOf(SyncTier.RIDES)))
+  }
+
+  private suspend fun syncedCoordinator(): SyncCoordinator {
+    insertRideRows("6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f")
+    enableRidesSync()
+    val coord = coordinator()
+    coord.drainBurst()
+    assertEquals(0, store.pendingCount())
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 1)")
+      w.execSQL("UPDATE favorites SET sync_seq = 0")
+      w.execSQL("UPDATE ride_track_points SET pulled = 1")
+      w.execSQL("UPDATE sync_sequences SET value = 0 WHERE name = 'pull_active'")
+    }
+    server.receivedBatches.clear()
+    server.calls.clear()
+    return coord
+  }
+
+  private fun sentTables(): Set<String> = server.receivedBatches.flatMap { it.keys().asSequence() }.toSet()
+
+  @Test
+  fun `deleting rides from the server turns rides off first, keeps core syncing, and lets them upload again`() = runBlocking {
+    val coord = syncedCoordinator()
+    val seen = mutableListOf<SyncActivity>()
+    var ridesOnDuringDelete = true
+    coord.addListener { seen.add(it.activity) }
+    server.onDelete = {
+      ridesOnDuringDelete = store.readSyncRidesEnabled()
+      assertEquals(SyncActivity.DELETING, coord.statusSnapshot().activity)
+      SyncResponse.Accepted("{}")
+    }
+
+    val after = coord.deleteServerCopy(SyncDeleteScope.RIDES)
+
+    assertFalse(ridesOnDuringDelete)
+    assertEquals(listOf("delete:rides"), server.calls)
+    assertTrue(SyncActivity.DELETING in seen)
+    assertFalse(after.ridesSyncEnabled)
+    assertTrue(after.syncEnabled)
+    assertEquals(0, after.pendingRows)
+    coord.drainBurst()
+    assertTrue(server.receivedBatches.isEmpty())
+
+    coord.setRidesSyncEnabled(true)
+    coord.drainBurst()
+    assertEquals(setOf("privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"), sentTables())
+  }
+
+  @Test
+  fun `deleting everything from the server turns sync off, and turning it on uploads core without rides`() = runBlocking {
+    val coord = syncedCoordinator()
+
+    val after = coord.deleteServerCopy(SyncDeleteScope.ALL)
+
+    assertEquals(listOf("delete:all"), server.calls)
+    assertEquals(SyncActivity.OFF, after.activity)
+    assertFalse(after.syncEnabled)
+    assertFalse(after.ridesSyncEnabled)
+    assertEquals(null, after.lastSyncedAtMs)
+    assertEquals(null, store.readLastSyncedAtMs())
+    coord.drainBurst()
+    assertTrue(server.receivedBatches.isEmpty())
+
+    coord.setSyncEnabled(true)
+    coord.drainBurst()
+    assertEquals(setOf("appSettings", "boards", "boardSettings"), sentTables())
+  }
+
+  @Test
+  fun `a failed server delete leaves sync off, and an offline one changes nothing`() = runBlocking {
+    val coord = syncedCoordinator()
+
+    env = env.copy(online = false)
+    assertTrue(runCatching { coord.deleteServerCopy(SyncDeleteScope.ALL) }.exceptionOrNull() is SyncDeleteException)
+    assertTrue(server.calls.isEmpty())
+    assertTrue(store.readSyncEnabled())
+    assertTrue(store.readSyncRidesEnabled())
+
+    env = env.copy(online = true)
+    server.onDelete = { SyncResponse.Transient("network") }
+    assertTrue(runCatching { coord.deleteServerCopy(SyncDeleteScope.ALL) }.exceptionOrNull() is SyncDeleteException)
+    assertEquals(listOf("delete:all"), server.calls)
+    assertFalse(store.readSyncEnabled())
+    assertEquals(SyncActivity.OFF, coord.statusSnapshot().activity)
   }
 
   @Test

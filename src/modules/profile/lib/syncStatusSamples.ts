@@ -59,6 +59,16 @@ const ACTIVITY_SAMPLES: Record<
       status: syncStatusSample(now, { activity: 'off', syncEnabled: false, ...WAITING }),
     },
   ],
+  deleting: (now) => [
+    {
+      name: 'Deleting the server copy',
+      status: syncStatusSample(now, {
+        activity: 'deleting',
+        syncEnabled: false,
+        ridesSyncEnabled: false,
+      }),
+    },
+  ],
   upToDate: (now) => [
     { name: 'Synced', status: syncStatusSample(now) },
     { name: 'Synced, rides off', status: syncStatusSample(now, { ridesSyncEnabled: false }) },

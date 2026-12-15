@@ -21,7 +21,7 @@ export interface TransferTone {
   text: ThemeColor
 }
 
-export type TransferLink = 'connected' | 'broken' | 'forward' | 'backward'
+export type TransferLink = 'connected' | 'broken' | 'forward' | 'backward' | 'erasing'
 
 interface TransferRouteProps {
   from: Icon
@@ -71,11 +71,15 @@ export function TransferRoute({
             <MovingDots tone={tone} backward={link === 'backward'} />
           ) : (
             <>
-              <Line tone={tone} broken={link === 'broken'} />
+              <Line tone={tone} broken={link !== 'connected'} />
               <View style={[styles.middleIcon, { borderColor: tone.color }]}>
                 <MiddleIcon size={20} color={tone.color} weight="bold" />
               </View>
-              <Line tone={tone} broken={link === 'broken'} />
+              {link === 'erasing' ? (
+                <MovingDots tone={tone} backward />
+              ) : (
+                <Line tone={tone} broken={link === 'broken'} />
+              )}
             </>
           )}
         </View>

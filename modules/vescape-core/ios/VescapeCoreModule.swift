@@ -663,6 +663,14 @@ public class VescapeCoreModule: Module {
     AsyncFunction("setSyncRidesEnabled") { (enabled: Bool) async throws -> [String: Any?] in
       try await SyncCoordinator.shared.setRidesSyncEnabled(enabled).toMap()
     }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deleteSyncServerCopy`
+    // @parity /modules/vescape-core/src/index.ts `deleteSyncServerCopy`
+    AsyncFunction("deleteSyncServerCopy") { (scope: String) async throws -> [String: Any?] in
+      guard let deleteScope = SyncDeleteScope(rawValue: scope) else {
+        throw SyncDeleteError(reason: "unknown scope \(scope)")
+      }
+      return try await SyncCoordinator.shared.deleteServerCopy(deleteScope).toMap()
+    }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `requestAppleAuthorizationCode`
     // @parity /modules/vescape-core/src/index.ts `requestAppleAuthorizationCode`
     AsyncFunction("requestAppleAuthorizationCode") { () async throws -> String? in

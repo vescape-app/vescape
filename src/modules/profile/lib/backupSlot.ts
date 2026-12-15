@@ -4,6 +4,7 @@ export type BackupSlot =
   | { kind: 'unavailable' }
   | { kind: 'signedOut' }
   | { kind: 'off' }
+  | { kind: 'deleting' }
   | { kind: 'idle'; lastSyncedAtMs: number | null }
   | { kind: 'pending'; pendingRows: number }
   | { kind: 'syncing'; current: number; total: number; downloaded: number }
@@ -23,6 +24,8 @@ export function backupSlotFromSyncStatus(
       return { kind: 'signedOut' }
     case 'off':
       return { kind: 'off' }
+    case 'deleting':
+      return { kind: 'deleting' }
     case 'upToDate':
       return { kind: 'idle', lastSyncedAtMs: status.lastSyncedAtMs }
     case 'pending':

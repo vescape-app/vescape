@@ -20,6 +20,7 @@ enum class SyncPauseReason(val slug: String) {
  */
 enum class SyncActivity(val slug: String) {
   SIGNED_OUT("signedOut"),
+  DELETING("deleting"),
   OFF("off"),
   UP_TO_DATE("upToDate"),
   PENDING("pending"),
@@ -69,6 +70,7 @@ data class SyncState(
   val pullBehind: Boolean = false,
   val ridesPullDeferredForWifi: Boolean = false,
   val serverUnreachable: Boolean = false,
+  val deletingServerCopy: Boolean = false,
 )
 
 /**
@@ -101,6 +103,7 @@ object SyncPolicy {
 
   fun describe(state: SyncState): SyncActivity {
     if (!state.credentialReady) return SyncActivity.SIGNED_OUT
+    if (state.deletingServerCopy) return SyncActivity.DELETING
     if (!state.syncEnabled) return SyncActivity.OFF
     if (state.pause != null) return SyncActivity.PAUSED
     if (state.syncing) return SyncActivity.SYNCING

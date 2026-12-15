@@ -60,22 +60,45 @@ enum SyncSchema {
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(id) FROM \(table)), 0))"
   }
 
+  static let forgetLastSyncedSql = "DELETE FROM app_settings WHERE key = '\(lastSyncedAtKey)'"
+
+  private static let syncedRowTables = Set(mutableTables + insertOnlySeqTables + pulledFlagTables)
+
   static let restoreResetSql = [
     "DELETE FROM sync_binding",
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
-    "DELETE FROM app_settings WHERE key = '\(lastSyncedAtKey)'",
-    seedSql,
-    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 1)",
-  ] + (mutableTables + insertOnlySeqTables).flatMap { table in
+    forgetLastSyncedSql,
+  ] + adoptPulledRowsSql(syncedRowTables)
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `uploadAgainSql`
+  static func uploadAgainSql(tables: Set<String>, pullTiers: Set<String>) -> [String] {
     [
-      "UPDATE \(table) SET sync_seq = \(currentSeq) + rowid WHERE sync_seq = 0",
-      "UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM \(table)), 0) WHERE name = '\(globalSequence)'",
+      "DELETE FROM sync_cursors WHERE table_name IN (\(quoted(tables)))",
+      "DELETE FROM sync_pull_cursors WHERE tier IN (\(quoted(pullTiers)))",
+    ] + adoptPulledRowsSql(tables)
+  }
+
+  private static func quoted(_ names: Set<String>) -> String {
+    names.sorted().map { "'\($0)'" }.joined(separator: ", ")
+  }
+
+  private static func adoptPulledRowsSql(_ tables: Set<String>) -> [String] {
+    var sql = [
+      seedSql,
+      "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 1)",
     ]
-  } + pulledFlagTables.map { table in
-    "UPDATE \(table) SET pulled = 0 WHERE pulled = 1"
-  } + ["INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 0)"]
+    for table in mutableTables + insertOnlySeqTables where tables.contains(table) {
+      sql.append("UPDATE \(table) SET sync_seq = \(currentSeq) + rowid WHERE sync_seq = 0")
+      sql.append("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM \(table)), 0) WHERE name = '\(globalSequence)'")
+    }
+    for table in pulledFlagTables where tables.contains(table) {
+      sql.append("UPDATE \(table) SET pulled = 0 WHERE pulled = 1")
+    }
+    sql.append("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(pullActive)', 0)")
+    return sql
+  }
 
   static let triggersSql: [String] = mutableTables.flatMap { table -> [String] in
     let insertStamp = "sync_seq = \(currentSeq)" + (triggerStampedTables.contains(table) ? ", updated_at = \(nowMs)" : "")

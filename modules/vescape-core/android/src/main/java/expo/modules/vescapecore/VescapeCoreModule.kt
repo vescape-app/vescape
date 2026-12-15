@@ -87,6 +87,7 @@ import expo.modules.vescapecore.riderprofiles.RiderProfileApi
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.DatabaseBackupManager
 import expo.modules.vescapecore.sync.SyncCoordinator
+import expo.modules.vescapecore.sync.SyncDeleteScope
 import expo.modules.vescapecore.sync.SyncStatusSnapshot
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
@@ -722,6 +723,12 @@ class VescapeCoreModule : Module() {
     // @parity /modules/vescape-core/src/index.ts `setSyncRidesEnabled`
     AsyncFunction("setSyncRidesEnabled") Coroutine { enabled: Boolean ->
       withContext(Dispatchers.IO) { SyncCoordinator.get(context).setRidesSyncEnabled(enabled).toMap() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deleteSyncServerCopy`
+    // @parity /modules/vescape-core/src/index.ts `deleteSyncServerCopy`
+    AsyncFunction("deleteSyncServerCopy") Coroutine { scope: String ->
+      val deleteScope = requireNotNull(SyncDeleteScope.byWire[scope]) { "Unknown sync delete scope: $scope" }
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).deleteServerCopy(deleteScope).toMap() }
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `requestAppleAuthorizationCode`
     // @platform-diff Sign in with Apple token revocation is iOS-only.

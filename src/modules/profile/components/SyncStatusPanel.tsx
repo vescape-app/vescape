@@ -12,6 +12,7 @@ import {
   HardDrivesIcon,
   LockKeyIcon,
   PauseIcon,
+  TrashIcon,
   WarningIcon,
   WifiHighIcon,
   WifiSlashIcon,
@@ -37,6 +38,7 @@ const TONES: Record<SyncTone, TransferTone> = {
   wait: theme.palette.sky,
   warn: theme.status.warning,
   off: { color: theme.neutral.textMuted, text: theme.neutral.textSecondary },
+  danger: theme.status.error,
 }
 
 const ICONS: Record<SyncRouteIcon | SyncProblem['icon'], Icon> = {
@@ -53,6 +55,7 @@ const ICONS: Record<SyncRouteIcon | SyncProblem['icon'], Icon> = {
   paused: PauseIcon,
   phoneOnly: CloudSlashIcon,
   safe: CloudCheckIcon,
+  trash: TrashIcon,
 }
 
 interface SyncStatusPanelProps {

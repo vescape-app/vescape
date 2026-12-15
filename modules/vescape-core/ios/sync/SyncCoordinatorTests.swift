@@ -21,6 +21,7 @@ final class SyncCoordinatorTests: XCTestCase {
     var pullPages: [SyncTier: [SyncResponse]] = [:]
     var calls: [String] = []
     var onPull: (() -> Void)?
+    var onDelete: (SyncDeleteScope) -> SyncResponse = { _ in .accepted("{}") }
 
     func send(_ body: String, replicaId: String?) async -> SyncResponse {
       let data = body.data(using: .utf8) ?? Data()
@@ -42,6 +43,11 @@ final class SyncCoordinatorTests: XCTestCase {
         return next
       }
       return .accepted(pullPage(tier, nextSeq: afterSeq, hasMore: false))
+    }
+
+    func deleteCopy(_ scope: SyncDeleteScope) async -> SyncResponse {
+      calls.append("delete:\(scope.rawValue)")
+      return onDelete(scope)
     }
 
     func queuePull(_ tier: SyncTier, _ pages: String...) {
@@ -425,6 +431,98 @@ final class SyncCoordinatorTests: XCTestCase {
     guard case .waiting = afterDisable else { return XCTFail("Expected waiting with rides off") }
     XCTAssertEqual(server.receivedBatches.count, 2)
     XCTAssertEqual(try store.pendingCount([.rides]), 1)
+  }
+
+  private func syncedCoordinator() async throws -> SyncCoordinator {
+    try await insertRideRows(boardId: "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f")
+    try store.writeSyncRidesEnabled(true, nowMs: 1_000)
+    let coord = coordinator()
+    _ = await coord.drainBurst()
+    XCTAssertEqual(try store.pendingCount(), 0)
+    try await queue.write { db in
+      try db.execute(sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 1)")
+      try db.execute(sql: "UPDATE favorites SET sync_seq = 0")
+      try db.execute(sql: "UPDATE ride_track_points SET pulled = 1")
+      try db.execute(sql: "UPDATE sync_sequences SET value = 0 WHERE name = 'pull_active'")
+    }
+    server.receivedBatches.removeAll()
+    server.calls.removeAll()
+    return coord
+  }
+
+  private func sentTables() -> Set<String> {
+    Set(server.receivedBatches.flatMap(\.keys))
+  }
+
+  private func assertDeleteFails(_ coord: SyncCoordinator, line: UInt = #line) async {
+    do {
+      _ = try await coord.deleteServerCopy(.all)
+      XCTFail("Expected the delete to fail", line: line)
+    } catch {
+      XCTAssertTrue(error is SyncDeleteError, line: line)
+    }
+  }
+
+  func testDeletingRidesFromTheServerTurnsRidesOffFirstKeepsCoreSyncingAndLetsThemUploadAgain() async throws {
+    let coord = try await syncedCoordinator()
+    var ridesOnDuringDelete = true
+    var activityDuringDelete: SyncActivity?
+    server.onDelete = { [unowned self] _ in
+      ridesOnDuringDelete = (try? self.store.readSyncRidesEnabled()) ?? true
+      activityDuringDelete = coord.statusSnapshot().activity
+      return .accepted("{}")
+    }
+
+    let after = try await coord.deleteServerCopy(.rides)
+
+    XCTAssertFalse(ridesOnDuringDelete)
+    XCTAssertEqual(activityDuringDelete, .deleting)
+    XCTAssertEqual(server.calls, ["delete:rides"])
+    XCTAssertFalse(after.ridesSyncEnabled)
+    XCTAssertTrue(after.syncEnabled)
+    XCTAssertEqual(after.pendingRows, 0)
+    _ = await coord.drainBurst()
+    XCTAssertTrue(server.receivedBatches.isEmpty)
+
+    try await coord.setRidesSyncEnabled(true)
+    _ = await coord.drainBurst()
+    XCTAssertEqual(sentTables(), ["privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"])
+  }
+
+  func testDeletingEverythingFromTheServerTurnsSyncOffAndTurningItOnUploadsCoreWithoutRides() async throws {
+    let coord = try await syncedCoordinator()
+
+    let after = try await coord.deleteServerCopy(.all)
+
+    XCTAssertEqual(server.calls, ["delete:all"])
+    XCTAssertEqual(after.activity, .off)
+    XCTAssertFalse(after.syncEnabled)
+    XCTAssertFalse(after.ridesSyncEnabled)
+    XCTAssertNil(after.lastSyncedAtMs)
+    XCTAssertNil(try store.readLastSyncedAtMs())
+    _ = await coord.drainBurst()
+    XCTAssertTrue(server.receivedBatches.isEmpty)
+
+    try await coord.setSyncEnabled(true)
+    _ = await coord.drainBurst()
+    XCTAssertEqual(sentTables(), ["appSettings", "boards", "boardSettings"])
+  }
+
+  func testAFailedServerDeleteLeavesSyncOffAndAnOfflineOneChangesNothing() async throws {
+    let coord = try await syncedCoordinator()
+
+    setNetwork(online: false)
+    await assertDeleteFails(coord)
+    XCTAssertTrue(server.calls.isEmpty)
+    XCTAssertTrue(try store.readSyncEnabled())
+    XCTAssertTrue(try store.readSyncRidesEnabled())
+
+    setNetwork(online: true)
+    server.onDelete = { _ in .transient("network") }
+    await assertDeleteFails(coord)
+    XCTAssertEqual(server.calls, ["delete:all"])
+    XCTAssertFalse(try store.readSyncEnabled())
+    XCTAssertEqual(coord.statusSnapshot().activity, .off)
   }
 
   func testMixedCoreAndRidesSyncActionsNeitherBlockNorDropEachOtherAcrossRidesToggles() async throws {

@@ -14,6 +14,7 @@ enum SyncPauseReason: String, Equatable, Sendable {
 /// @parity /src/modules/profile/lib/syncStatusSamples.ts `SyncActivity`
 enum SyncActivity: String, Equatable, Sendable {
   case signedOut
+  case deleting
   case off
   case upToDate
   case pending
@@ -57,6 +58,7 @@ struct SyncState: Equatable {
   let pullBehind: Bool
   let ridesPullDeferredForWifi: Bool
   let serverUnreachable: Bool
+  let deletingServerCopy: Bool
 
   init(
     nowMs: Int64,
@@ -72,7 +74,8 @@ struct SyncState: Equatable {
     syncing: Bool = false,
     pullBehind: Bool = false,
     ridesPullDeferredForWifi: Bool = false,
-    serverUnreachable: Bool = false
+    serverUnreachable: Bool = false,
+    deletingServerCopy: Bool = false
   ) {
     self.nowMs = nowMs
     self.pendingRows = pendingRows
@@ -88,6 +91,7 @@ struct SyncState: Equatable {
     self.pullBehind = pullBehind
     self.ridesPullDeferredForWifi = ridesPullDeferredForWifi
     self.serverUnreachable = serverUnreachable
+    self.deletingServerCopy = deletingServerCopy
   }
 }
 
@@ -121,6 +125,7 @@ enum SyncPolicy {
 
   static func describe(_ state: SyncState) -> SyncActivity {
     if !state.credentialReady { return .signedOut }
+    if state.deletingServerCopy { return .deleting }
     if !state.syncEnabled { return .off }
     if state.pause != nil { return .paused }
     if state.syncing { return .syncing }

@@ -113,6 +113,11 @@ private struct ForwardingSyncTransport: SyncTransport {
     guard let transport = provider() else { return .transient("released") }
     return await transport.pull(tier: tier, afterSeq: afterSeq, limit: limit, replicaId: replicaId)
   }
+
+  func deleteCopy(_ scope: SyncDeleteScope) async -> SyncResponse {
+    guard let transport = provider() else { return .transient("released") }
+    return await transport.deleteCopy(scope)
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncHttpTransport`
@@ -131,6 +136,10 @@ private struct SyncHttpTransport: SyncTransport {
       body: nil,
       replicaId: replicaId
     )
+  }
+
+  func deleteCopy(_ scope: SyncDeleteScope) async -> SyncResponse {
+    await exchange(.delete, path: SyncCoordinator.syncPath, query: ["scope": scope.rawValue], body: nil, replicaId: nil)
   }
 
   private func exchange(
@@ -152,6 +161,12 @@ private struct SyncHttpTransport: SyncTransport {
       accountDeleting: accountDeleting()
     )
   }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncDeleteException`
+struct SyncDeleteError: LocalizedError {
+  let reason: String
+  var errorDescription: String? { "The server copy was not deleted: \(reason)" }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncDrainOutcome`
@@ -209,6 +224,7 @@ final class SyncCoordinator: @unchecked Sendable {
 
   private var generationCounter: Int64 = 0
   private var accountDeleting = false
+  private var deletingServerCopy = false
   private var ridingSamplesActive = false
   private var loopTask: Task<Void, Never>?
   private var kickContinuation: CheckedContinuation<Void, Never>?
@@ -439,6 +455,50 @@ final class SyncCoordinator: @unchecked Sendable {
     let snapshot = await refreshStatus()
     kick()
     return snapshot
+  }
+
+  func deleteServerCopy(_ scope: SyncDeleteScope) async throws -> SyncStatusSnapshot {
+    setDeletingServerCopy(true)
+    _ = await refreshStatus()
+    let result: Result<SyncResponse, Error>
+    do {
+      result = .success(try await passLock.withLock { try await deleteUnderLock(scope) })
+    } catch {
+      result = .failure(error)
+    }
+    setDeletingServerCopy(false)
+    let snapshot = await refreshStatus()
+    kick()
+    let response = try result.get()
+    guard case .accepted = response else { throw SyncDeleteError(reason: String(describing: response)) }
+    return snapshot
+  }
+
+  private func deleteUnderLock(_ scope: SyncDeleteScope) async throws -> SyncResponse {
+    let env = await resolveEnvironment()
+    if !env.credentialReady || isAccountDeleting() { throw SyncDeleteError(reason: "signed out") }
+    if !env.online || env.onlineBlocked { throw SyncDeleteError(reason: "offline") }
+    try store.prepareServerCopyDelete(scope, nowMs: clock())
+    incrementGeneration()
+    endSession(forgetLastSynced: scope == .all)
+    _ = await refreshStatus()
+    return await transportProvider().deleteCopy(scope)
+  }
+
+  private func endSession(forgetLastSynced: Bool) {
+    stateLock.lock()
+    if forgetLastSynced { lastSyncedAtMs = nil }
+    sessionUploadedRows = 0
+    sessionTotalRows = 0
+    sessionDownloadedRows = 0
+    activeSyncing = false
+    stateLock.unlock()
+  }
+
+  private func setDeletingServerCopy(_ value: Bool) {
+    stateLock.lock()
+    deletingServerCopy = value
+    stateLock.unlock()
   }
 
   @discardableResult
@@ -1124,7 +1184,8 @@ final class SyncCoordinator: @unchecked Sendable {
       syncing: activeSyncing,
       pullBehind: pullRequestSeq > completedPullSeq,
       ridesPullDeferredForWifi: SyncPolicy.ridesPullDeferredForWifi(env),
-      serverUnreachable: mirroredServerUnreachable
+      serverUnreachable: mirroredServerUnreachable,
+      deletingServerCopy: deletingServerCopy
     )
     let activity = SyncPolicy.describe(state)
     let snapshot = SyncStatusSnapshot(

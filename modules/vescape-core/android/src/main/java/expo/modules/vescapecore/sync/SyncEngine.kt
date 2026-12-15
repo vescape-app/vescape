@@ -47,6 +47,7 @@ internal interface SyncSource {
 interface SyncTransport {
   suspend fun send(body: String, replicaId: String?): SyncResponse
   suspend fun pull(tier: SyncTier, afterSeq: Long, limit: Int, replicaId: String?): SyncResponse
+  suspend fun deleteCopy(scope: SyncDeleteScope): SyncResponse
 }
 
 /**

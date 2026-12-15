@@ -75,6 +75,7 @@ protocol SyncSource: AnyObject {
 protocol SyncTransport: Sendable {
   func send(_ body: String, replicaId: String?) async -> SyncResponse
   func pull(tier: SyncTier, afterSeq: Int64, limit: Int, replicaId: String?) async -> SyncResponse
+  func deleteCopy(_ scope: SyncDeleteScope) async -> SyncResponse
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncEngine.kt `SyncPass`

@@ -24,12 +24,32 @@ Synced tables split into two tiers (`SyncTier` in `SyncTables`):
   `syncRidesEnabled` is on, and wait for Wi-Fi on other networks when `syncWifiOnly` is on.
 
 Turning sync off stops every upload and pull on this phone, for both tiers. Changes keep counting
-as pending and upload once sync is turned back on; nothing on the server is deleted. Activity
+as pending and upload once sync is turned back on; nothing on the server is deleted (see
+[Deleting the server copy](#deleting-the-server-copy)). Activity
 reports `off` while signed in with sync off.
 
 Each pass uploads the tiers allowed right now: core alone while rides are off or held for Wi-Fi,
 both tiers otherwise. Turning rides off stops future uploads only; it never deletes server data, and
 rides changes made while off upload once rides are turned back on.
+
+### Deleting the server copy
+
+**Settings → Sync → ⋯** deletes what the server holds for the account (`DELETE /api/sync?scope=`),
+in one of two scopes (`SyncDeleteScope`): `rides` (the rides tier: everything with a location) or
+`all` (both tiers). The order is fixed:
+
+1. Signed out or offline: the call fails and nothing changes.
+2. The matching switch turns off and is persisted before the request: `syncRidesEnabled` for
+   `rides`; `syncOff`, `syncRidesEnabled` and `syncLastSyncedAtMs` for `all`. A drain can therefore
+   never upload into a copy that is being deleted.
+3. Rows of the deleted tiers become pending again, including ones pulled from another phone, so
+   turning sync back on uploads everything this phone has. Unsent `sync_actions` stay, so earlier
+   deletions still reach the server.
+4. The request runs while activity reports `deleting`.
+
+If the request fails the switch stays off and the rider can repeat the delete. Data on the phone is
+never touched. Other phones are not told: their own sync stays on, they keep what they have, and
+they upload only their new changes.
 
 Pending volume and activity follow the tiers:
 
@@ -199,8 +219,8 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 - `syncWifiOnly` (boolean, default `false`) — when `true`, native waits for Wi-Fi before uploading
   or pulling the rides tier. Core is never gated. When rides are enabled and held for Wi-Fi,
   activity reports `waitingForWifi` and `syncLastSyncedAtMs` is not stamped until rides also sync.
-- `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider dismisses the
-  Settings Drawer's "Never lose a ride" banner, which shows while signed in with rides
+- `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider deletes the server copy or
+  dismisses the Settings Drawer's "Never lose a ride" banner, which shows while signed in with rides
   off. Cleared on Account switch.
 - `syncLastSyncedAtMs` (epoch ms) — when this phone last finished a full drain (push drained and
   every enabled tier pulled, including rides when enabled). Cleared on Account switch and local
@@ -220,6 +240,9 @@ Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModul
   refreshes status, notifies listeners, and wakes the loop.
 - `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
   `syncRidesEnabled`, refreshes status, notifies listeners, and wakes the loop.
+- `deleteSyncServerCopy(scope: 'rides' | 'all'): Promise<SyncStatusSnapshot>` — turns the matching
+  sync off, then deletes that scope from the server; rejects when signed out, offline, or the
+  request fails (§ Deleting the server copy).
 - `onSyncStatusChange` — emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
   `pendingBytes`, `uploadedRows`, `totalRows`, `downloadedRows`, `lastSyncedAtMs`, `wifiOnly`,
   `syncEnabled`, `ridesSyncEnabled`, `syncing`). `downloadedRows` counts rows pulled this session;
@@ -227,7 +250,7 @@ Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModul
   pull alike, across its intermediate batches, pages and shrink retries, and turns `false` only
   when the drain stops (all synced, waiting, paused, failed, or stopped).
 
-`SyncActivity` values: `signedOut`, `off`, `upToDate`, `pending`, `syncing`, `waitingForWifi`, `offline`,
+`SyncActivity` values: `signedOut`, `off`, `deleting`, `upToDate`, `pending`, `syncing`, `waitingForWifi`, `offline`,
 `serverUnreachable`, `paused`.
 `upToDate` and `waitingForWifi` require both the push drained and no requested pull outstanding;
 an outstanding requested pull reports `syncing`, because it is about to run.

@@ -26,6 +26,20 @@ enum class SyncTier(val wire: String, val actionCursorName: String) {
   }
 }
 
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncDeleteScope`
+ * @parity /modules/vescape-core/src/index.ts `SyncDeleteScope`
+ */
+enum class SyncDeleteScope(val wire: String, val tiers: Set<SyncTier>) {
+  RIDES("rides", setOf(SyncTier.RIDES)),
+  ALL("all", SyncTier.ALL),
+  ;
+
+  companion object {
+    val byWire: Map<String, SyncDeleteScope> = entries.associateBy { it.wire }
+  }
+}
+
 // @parity /modules/vescape-core/ios/sync/SyncTables.swift `RIDES_SYNC_ACTION_TARGETS`
 internal val RIDES_SYNC_ACTION_TARGETS = listOf("privacyZone", "favorite", "telemetryRange")
 

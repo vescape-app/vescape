@@ -161,11 +161,28 @@ final class SyncStore {
   }
 
   private func writeFlag(_ key: String, enabled: Bool, nowMs: Int64) throws {
+    try databaseProvider().write { db in try Self.putFlag(db, key, enabled: enabled, nowMs: nowMs) }
+  }
+
+  private static func putFlag(_ db: Database, _ key: String, enabled: Bool, nowMs: Int64) throws {
+    try db.execute(
+      sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+      arguments: [key, enabled ? "true" : "false", nowMs]
+    )
+  }
+
+  func prepareServerCopyDelete(_ scope: SyncDeleteScope, nowMs: Int64) throws {
+    let tables = SyncTable.allCases
+      .filter { $0 != .deleteActions && scope.tiers.contains($0.tier) }
+      .map(\.cursorName)
+    let sql = SyncSchema.uploadAgainSql(tables: Set(tables), pullTiers: Set(scope.tiers.map(\.wire)))
     try databaseProvider().write { db in
-      try db.execute(
-        sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
-        arguments: [key, enabled ? "true" : "false", nowMs]
-      )
+      try Self.putFlag(db, Self.syncRidesEnabledKey, enabled: false, nowMs: nowMs)
+      if scope == .all {
+        try Self.putFlag(db, Self.syncOffKey, enabled: true, nowMs: nowMs)
+        try db.execute(sql: SyncSchema.forgetLastSyncedSql)
+      }
+      for statement in sql { try db.execute(sql: statement) }
     }
   }
 

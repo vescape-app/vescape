@@ -96,6 +96,10 @@ describe('backupSlotFromSyncStatus', () => {
       }),
     ).toEqual({ kind: 'paused', pauseReason: 'protocol', pendingRows: 5 })
 
+    expect(backupSlotFromSyncStatus(true, { ...BASE, activity: 'deleting' })).toEqual({
+      kind: 'deleting',
+    })
+
     expect(backupSlotFromSyncStatus(true, { ...BASE, activity: 'signedOut' })).toEqual({
       kind: 'signedOut',
     })

@@ -190,15 +190,33 @@ internal class SyncStore(
 
   private suspend fun writeFlag(key: String, enabled: Boolean, nowMs: Long) {
     databaseProvider().useWriterConnection { writer ->
+      writer.immediateTransaction { putFlag(this, key, enabled, nowMs) }
+    }
+  }
+
+  private suspend fun putFlag(conn: PooledConnection, key: String, enabled: Boolean, nowMs: Long) {
+    conn.usePrepared("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)") { stmt ->
+      stmt.bindText(1, key)
+      stmt.bindText(2, if (enabled) "true" else "false")
+      stmt.bindLong(3, nowMs)
+      stmt.step()
+    }
+  }
+
+  @WorkerThread
+  suspend fun prepareServerCopyDelete(scope: SyncDeleteScope, nowMs: Long) {
+    val tables = SyncTable.entries
+      .filter { it != SyncTable.DELETE_ACTIONS && it.tier in scope.tiers }
+      .map { it.cursorName }
+      .toSet()
+    databaseProvider().useWriterConnection { writer ->
       writer.immediateTransaction {
-        usePrepared(
-          "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
-        ) { stmt ->
-          stmt.bindText(1, key)
-          stmt.bindText(2, if (enabled) "true" else "false")
-          stmt.bindLong(3, nowMs)
-          stmt.step()
+        putFlag(this, SYNC_RIDES_ENABLED_KEY, false, nowMs)
+        if (scope == SyncDeleteScope.ALL) {
+          putFlag(this, SYNC_OFF_KEY, true, nowMs)
+          execSQL(SyncSchema.FORGET_LAST_SYNCED_SQL)
         }
+        SyncSchema.uploadAgainSql(tables, scope.tiers.map { it.wire }.toSet()).forEach { execSQL(it) }
       }
     }
   }

@@ -10,6 +10,7 @@ import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
+import { SyncDeleteForm } from '@/modules/profile/components/SyncDeleteForm'
 import { SyncStatusPanel } from '@/modules/profile/components/SyncStatusPanel'
 import { syncStatusSamples } from '@/modules/profile/lib/syncStatusSamples'
 import type { SyncProblemAction } from '@/modules/profile/lib/syncRoute'
@@ -54,6 +55,10 @@ export default function SyncShowcase() {
             />
           </ShowcaseCard>
         ) : null}
+
+        <ShowcaseCard name="SyncDeleteForm">
+          <SyncDeleteForm onDelete={() => setSelected('Deleting the server copy')} />
+        </ShowcaseCard>
 
         <SettingsSectionTitle>{`All ${samples.length} states`}</SettingsSectionTitle>
         {samples.map((sample) => (

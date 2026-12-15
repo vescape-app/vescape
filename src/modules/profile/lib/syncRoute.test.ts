@@ -25,6 +25,17 @@ describe('syncRouteView', () => {
     expect(view.detail).toBe('3 changes')
   })
 
+  test('deleting the server copy moves away from the server and leaves the phone alone', () => {
+    const view = syncRouteView(true, syncStatusSample(NOW, { activity: 'deleting' }), NOW)
+    expect([view.status, view.link, view.phoneLit, view.serverLit]).toEqual([
+      'Deleting',
+      'erasing',
+      false,
+      true,
+    ])
+    expect(view.problem).toBeNull()
+  })
+
   test('a drain shows sending first, then getting changes, then checking', () => {
     const syncing = { activity: 'syncing', syncing: true } as const
     const sending = syncRouteView(

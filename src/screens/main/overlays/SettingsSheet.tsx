@@ -7,6 +7,7 @@ import {
   ArrowsClockwiseIcon,
   CloudArrowUpIcon,
   CloudSlashIcon,
+  TrashIcon,
   BluetoothConnectedIcon,
   CheckCircleIcon,
   DatabaseIcon,
@@ -92,6 +93,7 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
     backup.kind !== 'signedOut' &&
     backup.kind !== 'unavailable' &&
     backup.kind !== 'off' &&
+    backup.kind !== 'deleting' &&
     syncStatus?.ridesSyncEnabled === false &&
     !ridesBannerDismissed
 
@@ -222,6 +224,19 @@ function BackupCell({
         dim
         onPress={onOpenSync}
         accessibilityLabel="Sync is off"
+      />
+    )
+  }
+
+  if (backup.kind === 'deleting') {
+    return (
+      <StripCell
+        icon={TrashIcon}
+        accent={theme.status.error.color}
+        value="Deleting"
+        label="From the server"
+        onPress={onOpenSync}
+        accessibilityLabel="Deleting the server copy"
       />
     )
   }

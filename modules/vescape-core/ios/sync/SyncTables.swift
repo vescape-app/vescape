@@ -35,6 +35,20 @@ enum SyncTier: Int, CaseIterable, Hashable, Sendable {
   static let byWire: [String: SyncTier] = Dictionary(uniqueKeysWithValues: allCases.map { ($0.wire, $0) })
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncDeleteScope`
+/// @parity /modules/vescape-core/src/index.ts `SyncDeleteScope`
+enum SyncDeleteScope: String, Sendable {
+  case rides
+  case all
+
+  var tiers: Set<SyncTier> {
+    switch self {
+    case .rides: return [.rides]
+    case .all: return SyncTier.all
+    }
+  }
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `RIDES_SYNC_ACTION_TARGETS`
 let RIDES_SYNC_ACTION_TARGETS = ["privacyZone", "favorite", "telemetryRange"]
 
