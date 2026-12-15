@@ -4,8 +4,8 @@ Read-only cell voltages from a battery whose BMS has its own Bluetooth connectio
 cannot see such a BMS, so the Board Probe reports no smart BMS and Vescape connects to the battery
 directly. SSBMS is the first supported type.
 
-> **Not validated on hardware.** The decoder is tested against synthetic frames only. No physical
-> SSBMS has been connected to either app.
+> **Validated on Android only.** One 32-cell SSBMS has been read on Android, alongside a connected
+> Board. iOS has not been connected to a physical SSBMS, and neither have other cell counts.
 
 An External Battery is not an Accessory: it has no manifest, capabilities, or bindings, and the app
 sends it nothing except read requests. It also never feeds controller telemetry, Board Warnings, ride
@@ -87,7 +87,7 @@ its request builder with a test that proves it.
 | Write without response | `00002760-08c2-11e1-9073-0e8ac72e0001` |
 | Notify                 | `00002760-08c2-11e1-9073-0e8ac72e0002` |
 
-The scan has no service filter because the battery may not advertise its service. `SSBMS` in the
+The scan has no service filter because the battery does not advertise its service. `SSBMS` in the
 name, in any case, makes a device a candidate; a valid reply confirms it.
 
 A request is `16 03`, a big-endian 16-bit register, a big-endian 16-bit count, and a CRC-16

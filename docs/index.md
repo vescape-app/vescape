@@ -8,7 +8,7 @@ Domain vocabulary lives in [GLOSSARY.md](../GLOSSARY.md); hard-to-reverse archit
 ## Unfinished / PoC / Planned
 
 - [accessories.md](./accessories.md) — in-progress accessory behavior: ground-clearance tilt sensor and unvalidated brake-light PoC
-- [external-batteries.md](./external-batteries.md) — batteries with their own Bluetooth BMS: saved entries, connection rules, drivers, SSBMS protocol; not validated on hardware
+- [external-batteries.md](./external-batteries.md) — batteries with their own Bluetooth BMS: saved entries, connection rules, drivers, SSBMS protocol
 - [accessory-protocol.md](./accessory-protocol.md) — JSON/BLE protocol v1 draft shared with ESP32 firmware
 - [pin-lock.md](./pin-lock.md) — upstream VESC PIN write-lock firmware research (not implemented)
 - [legacy-float.md](./legacy-float.md) — removal checklist for legacy INFO v1, saved links, and VESC 6.02 support (`@legacy-float` markers)

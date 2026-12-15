@@ -3,6 +3,19 @@
   "rejectedCountReplies": ["160302000200005d72", "160302000200211e46", "16030200020114d913"],
   "cases": [
     {
+      "name": "captured from a 32-cell SSBMS",
+      "countReply": "160302000200203f56",
+      "request": "16030020002013db",
+      "notifications": [
+        "16030020400fee0fee0fee0ff00fee0ff00fee0ff00fee0fee0fbf0ff00fee0fee0fee0fee0ff00ff00ff00ff00ff00ff00ff20ff00ff20ff00ff00ff00ff00ff00ff00fef0be7"
+      ],
+      "voltages": [
+        4.078, 4.078, 4.078, 4.08, 4.078, 4.08, 4.078, 4.08, 4.078, 4.078, 4.031, 4.08, 4.078,
+        4.078, 4.078, 4.078, 4.08, 4.08, 4.08, 4.08, 4.08, 4.08, 4.082, 4.08, 4.082, 4.08, 4.08,
+        4.08, 4.08, 4.08, 4.08, 4.079
+      ]
+    },
+    {
       "name": "20 cells in one notification",
       "countReply": "16030200020014e820",
       "request": "160300200014c4ad",
