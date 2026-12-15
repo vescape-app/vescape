@@ -1,46 +1,31 @@
 import { useAuth, useUser } from '@clerk/expo'
 import { useNetworkState } from 'expo-network'
-import { useRouter } from 'expo-router'
-import { useCallback, useState } from 'react'
-import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native'
-import { ArrowLeftIcon, UserCircleIcon, WifiSlashIcon } from 'phosphor-react-native'
+import { useIsFocused, useRouter } from 'expo-router'
+import { useEffect, useState } from 'react'
+import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { LockKeyIcon, UserCircleIcon, WifiSlashIcon } from 'phosphor-react-native'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
-import { SERVER_URL } from '@/config/server'
 import { RiderNickForm } from '@/modules/profile/components/RiderNickForm'
-import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
+import { useAccountLinkCheck } from '@/modules/profile/hooks/useAccountLinkCheck'
+import { useDeviceAccountId } from '@/modules/profile/hooks/useDeviceAccountReady'
 import { accountScreenView } from '@/modules/profile/lib/accountScreen'
-import { deleteAccount } from '@/modules/profile/lib/deviceAuth'
-import { stopAccountAndDelete, stopAccountAndSignOut } from '@/modules/profile/lib/accountTeardown'
 import { useDeviceAuthStore } from '@/modules/profile/store/deviceAuthStore'
 import { useRiderProfileStore } from '@/modules/profile/store/riderProfileStore'
 import { routes } from '@/navigation/routes'
-import {
-  clearDeviceCredential,
-  requestAppleAuthorizationCode,
-  revokeDeviceCredential,
-} from 'vescape-core'
-
-const DELETE_ACCOUNT_MESSAGE = [
-  'Permanently deleted: your Vescape account and sign-in email, your rider profile (your nick becomes available again), friends, stored public rides and your part of crew rides, monthly ride stats, cloud backups, and all map points and reactions you added to the map.',
-  'Not affected: data on this phone. Boards, ride history, favorites with their photos and videos, tune profiles, alert rules, privacy zones, and app settings stay here.',
-].join('\n\n')
 
 export function ClerkAccountScreen() {
   const router = useRouter()
-  const { getToken, isLoaded, isSignedIn, signOut } = useAuth({ treatPendingAsSignedOut: false })
+  const { isLoaded, isSignedIn } = useAuth({ treatPendingAsSignedOut: false })
   const { user } = useUser()
   const networkState = useNetworkState()
-  const [signingOut, setSigningOut] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [confirmSignOut, setConfirmSignOut] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [deletionAccepted, setDeletionAccepted] = useState(false)
+  const focused = useIsFocused()
+  const [confirmLogin, setConfirmLogin] = useState(false)
+  const [openAfterLogin, setOpenAfterLogin] = useState(false)
   const deviceAuthStatus = useDeviceAuthStore((s) => s.status)
   const deviceAuthError = useDeviceAuthStore((s) => s.error)
   const retryDeviceAuth = useDeviceAuthStore((s) => s.retry)
@@ -48,95 +33,33 @@ export function ClerkAccountScreen() {
   const hasNick = useRiderProfileStore((s) => s.profile != null)
   const profileError = useRiderProfileStore((s) => s.error)
 
-  const leaveAccount = useCallback(() => {
-    if (router.canGoBack()) router.back()
-    else router.replace(routes.home)
-  }, [router])
-
+  const linkedAccountId = useDeviceAccountId()
+  const checkLink = useAccountLinkCheck()
   const clerkSignedIn = isLoaded && isSignedIn
   const view = accountScreenView({
     clerkLoaded: isLoaded,
     clerkSignedIn,
-    deviceLinked: useDeviceAccountReady(),
+    deviceLinked: linkedAccountId !== null,
   })
 
-  const handleSignOut = useCallback(async () => {
-    setSigningOut(true)
-    setError(null)
-    try {
-      await stopAccountAndSignOut({ revokeCredential: revokeDeviceCredential, signOut })
-      leaveAccount()
-    } catch {
-      retryDeviceAuth()
-      setError('Could not sign out. Check your connection and try again.')
-    } finally {
-      setSigningOut(false)
+  useEffect(() => {
+    if (!openAfterLogin || !focused || !clerkSignedIn) return
+    let cancelled = false
+    const resume = async () => {
+      const link = linkedAccountId === null ? 'same' : await checkLink(linkedAccountId)
+      if (cancelled) return
+      setOpenAfterLogin(false)
+      if (link !== 'different') router.push(routes.accountLogin)
     }
-  }, [leaveAccount, retryDeviceAuth, signOut])
-
-  const finishAccountDeletion = useCallback(async () => {
-    try {
-      useRiderProfileStore.getState().clear()
-      await signOut()
-      leaveAccount()
-    } catch {
-      setDeleting(false)
-      setDeleteError(
-        'Your account was deleted, but this phone could not finish signing out. Try again.',
-      )
-    }
-  }, [leaveAccount, signOut])
-
-  const handleDeleteAccount = useCallback(async () => {
-    setDeleting(true)
-    setDeleteError(null)
-    if (deletionAccepted) {
-      await finishAccountDeletion()
-      return
-    }
-    let appleAuthorizationCode: string | undefined
-    const hasAppleAccount =
-      Platform.OS === 'ios' &&
-      (user?.externalAccounts?.some(
-        (account) =>
-          String(account.provider) === 'apple' || String(account.provider) === 'oauth_apple',
-      ) ??
-        false)
-    if (hasAppleAccount) {
-      try {
-        const code = await requestAppleAuthorizationCode()
-        if (code === null) {
-          setDeleting(false)
-          return
-        }
-        appleAuthorizationCode = code
-      } catch {
-        setDeleting(false)
-        setDeleteError('Could not verify your Apple account. Try again.')
-        return
-      }
-    }
-    const result = await stopAccountAndDelete({
-      clearCredential: clearDeviceCredential,
-      deleteAccount: async () => {
-        const clerkToken = await getToken()
-        if (!clerkToken) throw new Error('Clerk session token is unavailable')
-        await deleteAccount({ serverUrl: SERVER_URL, clerkToken, appleAuthorizationCode })
-      },
+    resume().catch(() => {
+      if (cancelled) return
+      setOpenAfterLogin(false)
+      setError('Could not check your account. Check your connection and try again.')
     })
-    if (result !== 'accepted') {
-      retryDeviceAuth()
-      setDeleting(false)
-      setDeleteError(
-        result === 'credential-clear-failed'
-          ? 'Could not turn off account features on this phone. Try again.'
-          : 'Could not delete your account. Check your connection and try again.',
-      )
-      return
+    return () => {
+      cancelled = true
     }
-    setDeletionAccepted(true)
-    await finishAccountDeletion()
-  }, [deletionAccepted, finishAccountDeletion, getToken, retryDeviceAuth, user?.externalAccounts])
+  }, [checkLink, clerkSignedIn, focused, linkedAccountId, openAfterLogin, router])
 
   if (view === 'loading') {
     return (
@@ -154,14 +77,12 @@ export function ClerkAccountScreen() {
         <Text style={styles.message}>Sign in to ride public and see your friends.</Text>
         <View style={styles.actions}>
           <Button label="Sign in" variant="primary" onPress={() => router.push(routes.signIn)} />
-          <Button label="Go back" variant="secondary" icon={ArrowLeftIcon} onPress={leaveAccount} />
         </View>
       </View>
     )
   }
 
   const offline = networkState.isInternetReachable === false
-  const busy = signingOut || deleting
 
   return (
     <View style={styles.container}>
@@ -183,8 +104,7 @@ export function ClerkAccountScreen() {
       ) : null}
       {offline && (
         <Text style={styles.message}>
-          Signing out and deleting your account need internet so the server can revoke this phone’s
-          native credential first.
+          You need internet to change your login, sign out, or delete your account.
         </Text>
       )}
       {deviceAuthStatus === 'failed' && (
@@ -197,78 +117,31 @@ export function ClerkAccountScreen() {
       )}
       {error && <Text style={styles.error}>{error}</Text>}
       <View style={styles.actions}>
-        <Button label="Go back" variant="primary" icon={ArrowLeftIcon} onPress={leaveAccount} />
-        <DestructiveAction
-          label={signingOut ? 'Signing out…' : 'Sign out'}
-          disabled={busy || offline}
-          onPress={() => setConfirmSignOut(true)}
+        <Button
+          label="Login & security"
+          variant="secondary"
+          icon={LockKeyIcon}
+          disabled={offline || !isLoaded}
+          onPress={() => {
+            setError(null)
+            if (clerkSignedIn) router.push(routes.accountLogin)
+            else setConfirmLogin(true)
+          }}
         />
-        {clerkSignedIn ? (
-          <DestructiveAction
-            label={deleting ? 'Deleting account…' : 'Delete account'}
-            disabled={busy || offline}
-            onPress={() => {
-              setDeleteError(null)
-              setConfirmDelete(true)
-            }}
-          />
-        ) : (
-          <Button
-            label="Sign in to delete account"
-            variant="secondary"
-            onPress={() => router.push(routes.signIn)}
-          />
-        )}
       </View>
       <ConfirmModal
-        visible={confirmSignOut}
-        title="Sign out?"
-        message="Public rides and friends stop until you sign in again."
-        confirmLabel="Sign out"
-        destructive
+        visible={confirmLogin}
+        title="Confirm it’s you"
+        message="Your login has expired. Log in again to make changes to your account."
+        confirmLabel="Log in"
         onConfirm={() => {
-          setConfirmSignOut(false)
-          void handleSignOut()
+          setOpenAfterLogin(true)
+          setConfirmLogin(false)
+          router.push(routes.signIn)
         }}
-        onCancel={() => setConfirmSignOut(false)}
-      />
-      <ConfirmModal
-        visible={confirmDelete}
-        title="Delete your Vescape account?"
-        message={DELETE_ACCOUNT_MESSAGE}
-        confirmLabel={deletionAccepted ? 'Finish signing out' : 'Delete account'}
-        destructive
-        loading={deleting}
-        error={deleteError}
-        onConfirm={handleDeleteAccount}
-        onCancel={() => setConfirmDelete(false)}
+        onCancel={() => setConfirmLogin(false)}
       />
     </View>
-  )
-}
-
-function DestructiveAction({
-  label,
-  disabled,
-  onPress,
-}: {
-  label: string
-  disabled: boolean
-  onPress: () => void
-}) {
-  return (
-    <Pressable
-      disabled={disabled}
-      onPress={onPress}
-      hitSlop={8}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        disabled && styles.disabled,
-        pressed && { opacity: theme.interaction.pressedOpacity },
-      ]}
-    >
-      <Text style={styles.destructive}>{label}</Text>
-    </Pressable>
   )
 }
 
@@ -305,13 +178,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 28,
     marginTop: 12,
-  },
-  destructive: {
-    color: theme.status.error.text,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  disabled: {
-    opacity: 0.4,
   },
 })

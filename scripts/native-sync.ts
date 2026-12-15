@@ -18,6 +18,7 @@ export type Platform = (typeof PLATFORMS)[number]
 
 const PREBUILD_INPUTS = [
   'app.config.ts',
+  'clerk-theme.json',
   'src/config/appVariant.ts',
   'package.json',
   'bun.lock',

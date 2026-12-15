@@ -14,6 +14,8 @@ import { WarningCircleIcon, CaretRightIcon, UserCircleIcon } from 'phosphor-reac
 import { Text } from '@/components/base/Text'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useColoredAction, useColoredActionForeground } from '@/hooks/useTheme'
+import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
+import { accountScreenView } from '@/modules/profile/lib/accountScreen'
 import { useDeviceAuthStore } from '@/modules/profile/store/deviceAuthStore'
 import { useRiderProfileStore } from '@/modules/profile/store/riderProfileStore'
 import { routes } from '@/navigation/routes'
@@ -34,7 +36,13 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
     router.push(route)
   }
 
-  if (!isLoaded) {
+  const view = accountScreenView({
+    clerkLoaded: isLoaded,
+    clerkSignedIn: isLoaded && isSignedIn,
+    deviceLinked: useDeviceAccountReady(),
+  })
+
+  if (view === 'loading') {
     return (
       <View style={styles.pill}>
         <ActivityIndicator size="small" color={theme.settingsIcon.account} />
@@ -43,7 +51,7 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
     )
   }
 
-  if (!isSignedIn) {
+  if (view === 'signed-out') {
     return <AccountSignInPill size={signInSize} onPress={() => navigate(routes.signIn)} />
   }
 
@@ -58,11 +66,11 @@ export function AccountPill({ onNavigate, signInSize }: AccountPillProps) {
     )
   }
 
-  const name = nick ?? user.fullName ?? user.primaryEmailAddress?.emailAddress ?? 'Vescape rider'
+  const name = nick ?? user?.fullName ?? user?.primaryEmailAddress?.emailAddress ?? 'Vescape rider'
 
   return (
     <Pill onPress={() => navigate(routes.account)}>
-      {user.imageUrl ? (
+      {user?.imageUrl ? (
         <Image source={user.imageUrl} style={styles.avatar} contentFit="cover" />
       ) : (
         <UserCircleIcon size={18} color={theme.settingsIcon.account} weight="duotone" />

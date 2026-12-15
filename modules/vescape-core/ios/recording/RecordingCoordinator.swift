@@ -24,6 +24,7 @@ internal final class RecordingCoordinator {
       DispatchQueue.main.async {
         self?.gate.storageFailed()
         self?.requestedTelemetryRecordingEnabled = false
+        SyncCoordinator.shared.setRidingSamples(false)
         self?.onFailure?()
       }
     }
@@ -90,6 +91,7 @@ internal final class RecordingCoordinator {
   private func flushRecordingForStats(_ span: RecordingSpan?) {
     guard let span else { return }
     store.flushBlocking()
+    SyncCoordinator.shared.setRidingSamples(false)
     guard let boardId = span.boardId else { return }
     let throughMs = nowMs()
     Task { await RiderStatsSender.shared.recordingEnded(boardId: boardId, sinceMs: span.startedAtMs, throughMs: throughMs) }
@@ -176,6 +178,7 @@ internal final class RecordingCoordinator {
     store.applySettings(settings)
     gate.started(boardId: config.appBoardId, nowMs: nowMs())
     activeConfig = config
+    SyncCoordinator.shared.setRidingSamples(true)
     return true
   }
 

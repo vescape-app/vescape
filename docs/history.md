@@ -143,6 +143,8 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   launch (10 s after startup), when the network comes back (network jobs only), 3 s after the last
   change to an input setting (a running pass is cancelled and restarted with the new values), when
   a skipped active ride closes, and after Restore or Clear all.
+  Ride summaries also stays `pending` from the first synced page with telemetry until that sync
+  stops, then runs once; the other jobs keep running.
 - **Restore and Clear all.** Every job write is a chunk under `DatabaseReplacementFence`. A fence
   waits for the in-flight chunk, and the next chunk of a run that started before it stops the run.
   The runner then checks again against the resulting database, also when the restore failed.
@@ -153,9 +155,12 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   next launch.
 - **State.** `getMaintenanceState()` and `onMaintenanceState` carry each job's status (`pending`,
   `running`, `done`, `waitingForNetwork`, `failed`), progress, last run, duration and last error,
-  plus a `historyRevision` bumped at most every 3 s after committed chunks. JS re-reads open history
+  plus a `historyRevision` bumped at most every 3 s after committed chunks and pulled history. JS re-reads open history
   pages and Favorites on a new revision. Failures are reported to Sentry; start, chunk, finish and
-  cancel leave breadcrumbs and log lines.
+  cancel leave breadcrumbs and log lines. Every run also writes a `maintenance_job` Diagnostic Event
+  when it stops: `phase` (`completed`, `deferred`, `cancelled`, `failed`), `job`, the `reason` it
+  started, `done`, `total`, `duration_ms` and any error.
+- **Upload.** Rows written by Telemetry storage and Ride summaries wake sync once, when the run stops.
 - **UI.** A running job takes over the Settings button (database icon and progress ring, below
   update and backup) and replaces the drawer Storage cell's size with its progress. A failed job
   puts a warning dot on the Storage cell; waiting for network does not. The Database screen lists
@@ -172,11 +177,15 @@ marker, and Restore and Clear all clear its completion state.
 
 **Cleanup** (`cleanup`) runs last, once per launch and database generation, including after
 Restore or Clear all. Its ordered cleanup steps currently retain 30 days of Diagnostic Events
-(deleting in fenced batches of 5,000 and rechecking for a possibly recording ride before each batch)
-and retain the newest 200 Board Config Revisions per Board while removing Board Config Schemas no
-revision or Last Known Board Config Values row references. Recording defers the job until ride
-closure. A failed step reports its error and allows later steps to run; the job stays failed without
-a completion fingerprint.
+(deleting in fenced batches of 5,000 and rechecking for a possibly recording ride before each batch).
+While a sync binding exists and rides sync (`syncRidesEnabled`) is enabled, an aged Diagnostic Event is only deleted once the `diagnostic_events`
+row in `sync_cursors` has passed its id. A hard cap of 100,000 Diagnostic Events trims the oldest
+rows regardless of binding. Cleanup never records Sync Actions: it only touches tables without a
+Sync Action target, and Clear Diagnostic Events stays local. The steps also retain the newest
+200 Board Config Revisions per Board while removing Board Config Schemas no revision or Last Known
+Board Config Values row references. Recording defers the job until ride closure. A failed step
+reports its error and allows later steps to run; the job stays failed without a completion
+fingerprint.
 
 **Ride summaries** follows Telemetry storage. Its inputs are the Metric Sanitizer settings. It rebuilds
 minute buckets, exclusion ranges and route previews oldest first, one transaction per owned chunk:
@@ -187,6 +196,16 @@ them). It then replaces the chunk's buckets and the chunk's
 portion of every exclusion range, keeping portions outside it. Rebuilt ranges are plain inserts and
 never merge across a chunk edge, so rebuilding twice gives identical rows. History stays complete
 throughout: a mix of old and new hours, never a missing ride.
+
+A bucket is only rebuilt from telemetry this phone holds. The rebuild deletes or replaces a
+`(minute, Board)` bucket only when that minute has local frames or Telemetry Chunks; a bucket with
+samples and no local telemetry, such as one pulled from another phone before its chunks arrive,
+stays exactly as stored even when local Ride Track covers the minute. A bucket is written only when
+its values change, so an unchanged rebuild leaves `sync_seq` and `updated_at` alone. Ride summaries
+does not watch the chunk table: whoever writes Telemetry Chunks outside recording, such as a rides
+pull, calls `MaintenanceRunner.invalidateRideSummaries`. It clears the fingerprint, restarts a
+running Ride summaries run, and triggers a pass that rebuilds the pulled minutes from their chunks.
+`MaintenanceRunner.notifyHistoryChanged` bumps `historyRevision` for other pulled history rows.
 
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before
@@ -336,7 +355,7 @@ GPX, CSV, and Floaty JSON exports are implemented on Android and iOS, plus multi
 **Select all (N)** sends `{filter, excludeIds}` so native resolves matching rides not yet paged in (`N` from `countRideHistory`); explicitly picked rides/Favorites pass `{rides}` windows.
 
 - **Export:** one format (GPX, CSV, or Floaty) per run; native streams a flat `.zip` (no ride cap, stops mid-file on Cancel) named `vescape-rides-<day>.zip` or `vescape-rides-<first>_<last>.zip` with entries `YYYY-MM-DD_HHMM_<board>.<ext>` in device time (`-2`, `-3` on clashes).
-- **Delete:** `deleteRides` runs in one transaction and preserves Favorite ranges inside deleted rides; deleting Favorites keeps their underlying rides.
+- **Delete:** `deleteRides` runs in one transaction and preserves Favorite ranges inside deleted rides; deleting Favorites keeps their underlying rides. Ride deletes, range deletes and Clear History record one `telemetryRange` Sync Action per Board for each post-subtraction range in the same transaction (`board`, `unowned` or `all` scope, `deletedAt` at least the newest affected minute bucket's `updated_at`). Rider-facing entity deletes record their typed Sync Action the same way; local-only app settings (`maintenanceJob.*`, `syncWifiOnly`, `syncRidesEnabled`, `syncRidesBannerDismissed`) record none.
 
 ### CSV mapping and merge
 

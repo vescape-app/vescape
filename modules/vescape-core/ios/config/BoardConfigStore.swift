@@ -51,6 +51,7 @@ private struct BoardConfigRevisionSummaryRow: FetchableRecord, Decodable {
 struct BoardConfigRevisionRecord: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "board_config_revisions"
   var id: Int64?
+  var uuid = UUID().uuidString.lowercased()
   let boardId: String
   let refloatVersion: String
   let schemaHash: String
@@ -62,6 +63,7 @@ struct BoardConfigRevisionRecord: Codable, FetchableRecord, PersistableRecord {
   let createdAt: Int64
   enum CodingKeys: String, CodingKey {
     case id
+    case uuid
     case boardId = "board_id"
     case refloatVersion = "refloat_version"
     case schemaHash = "schema_hash"
@@ -670,10 +672,7 @@ struct BoardConfigStore {
         current.removeAll { $0 == fieldId }
       }
       if current.isEmpty {
-        try db.execute(
-          sql: "DELETE FROM board_settings WHERE board_id = ? AND key = ?",
-          arguments: [boardId, BoardConfigChangeNotice.ignoredFieldsSettingKey]
-        )
+        try Self.deleteIgnoredFields(db, boardId: boardId)
       } else {
         let data = try JSONSerialization.data(withJSONObject: current, options: [])
         let json = String(decoding: data, as: UTF8.self)
@@ -690,11 +689,15 @@ struct BoardConfigStore {
     guard !boardId.isEmpty else { return }
     guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     try writer.write { db in
-      try db.execute(
-        sql: "DELETE FROM board_settings WHERE board_id = ? AND key = ?",
-        arguments: [boardId, BoardConfigChangeNotice.ignoredFieldsSettingKey]
-      )
+      try Self.deleteIgnoredFields(db, boardId: boardId)
     }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `deleteBoardSetting`
+  private static func deleteIgnoredFields(_ db: Database, boardId: String) throws {
+    let key = BoardConfigChangeNotice.ignoredFieldsSettingKey
+    try db.execute(sql: "DELETE FROM board_settings WHERE board_id = ? AND key = ?", arguments: [boardId, key])
+    if db.changesCount > 0 { try SyncActionLog.record(db, .boardSetting(boardId: boardId, key: key)) }
   }
 
   func dismissNotice(boardId: String) throws {

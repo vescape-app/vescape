@@ -1,0 +1,5 @@
+appId: ${APP_ID}
+---
+- runFlow: _seed.yaml
+- runFlow: _relaunch.yaml
+- runFlow: _waiting-for-wifi.yaml

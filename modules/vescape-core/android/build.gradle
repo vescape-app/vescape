@@ -121,13 +121,13 @@ def syncRobolectricSdk = tasks.register("syncRobolectricSdk", Sync) {
 tasks.withType(Test).configureEach {
   inputs.property("firmwareProtocolCases", providers.environmentVariable("VESCAPE_FW_PROTOCOL_CASES").orElse(""))
   inputs.property("coreIntegrationCases", coreIntegrationCases)
+  dependsOn syncSqliteHostNatives, syncRobolectricSdk
+  systemProperty "androidx.sqlite.driver.bundled.path", sqliteHostNativesDir.get().asFile.absolutePath
+  systemProperty "androidx.sqlite.driver.bundled.name", sqliteHostLibrary
+  systemProperty "robolectric.offline", "true"
+  systemProperty "robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath
   if (coreIntegrationEnabled) {
-    dependsOn syncSqliteHostNatives, syncRobolectricSdk
     mustRunAfter ":vescape-core-jvm:test"
-    systemProperty "androidx.sqlite.driver.bundled.path", sqliteHostNativesDir.get().asFile.absolutePath
-    systemProperty "androidx.sqlite.driver.bundled.name", sqliteHostLibrary
-    systemProperty "robolectric.offline", "true"
-    systemProperty "robolectric.dependency.dir", robolectricSdkDir.get().asFile.absolutePath
   } else {
     exclude "**/integration/**"
   }

@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import expo.modules.vescapecore.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
@@ -58,7 +59,7 @@ class BoardConfigSchemaPersistenceHostTest {
   """.trimIndent()
 
   private fun open(path: String) =
-    Room.databaseBuilder<VescapeRoomDatabase>(path).setDriver(BundledSQLiteDriver()).build()
+    Room.databaseBuilder<VescapeRoomDatabase>(path).addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
 
   @Test
   fun deduplicatesSchemasAcrossBoardsAndSkipsFalseBoolUpgradeNotice(): Unit = runBlocking {

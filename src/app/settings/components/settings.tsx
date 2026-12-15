@@ -29,6 +29,7 @@ import {
   type AutoStartCardProps,
 } from '@/modules/settings/components/AutoStartCard'
 import { ReleaseActionPill } from '@/modules/release/components/ReleaseActionPill'
+import { RidesSyncBanner } from '@/modules/profile/components/RidesSyncBanner'
 
 const MOCK_BOARDS: AutoStartBoard[] = [
   { id: 'showcase-1', name: 'Blue Board', bleId: 'AA:BB:CC:11:22:33' },
@@ -92,6 +93,32 @@ function StorageCellShowcase() {
   )
 }
 
+function RidesSyncBannerShowcase() {
+  const [mode, setMode] = useState('idle')
+  return (
+    <ShowcaseCard
+      name="RidesSyncBanner"
+      controls={
+        <ChipRow
+          label="state"
+          options={['idle', 'enabling', 'error']}
+          selected={mode}
+          onSelect={setMode}
+        />
+      }
+    >
+      <RidesSyncBanner
+        enabling={mode === 'enabling'}
+        error={
+          mode === 'error' ? 'Could not turn on ride sync. Try again in Settings → Sync.' : null
+        }
+        onEnable={() => setMode('enabling')}
+        onDismiss={() => setMode('idle')}
+      />
+    </ShowcaseCard>
+  )
+}
+
 export default function SettingsPage() {
   const [darkMode, setDarkMode] = useState(true)
   const [notifications, setNotifications] = useState(false)
@@ -103,6 +130,7 @@ export default function SettingsPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <StorageCellShowcase />
+        <RidesSyncBannerShowcase />
         <ShowcaseCard name="Settings components">
           <IconHero
             icon={GearSixIcon}

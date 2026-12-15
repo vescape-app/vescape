@@ -4,6 +4,27 @@ import XCTest
 
 /// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/config/BoardConfigValuesTest.kt
 final class BoardConfigValuesTests: XCTestCase {
+  func testJSONNumbersRemainDistinctFromBooleans() throws {
+    let values = try XCTUnwrap(JSONSerialization.jsonObject(with: Data("[0,1,true,2]".utf8)) as? [Any])
+    let config = BoardConfigValues(
+      boardId: nil, refloatBaseVersion: nil, capturedAtMs: 0, freshness: .fresh,
+      values: ["zero": values[0], "leds.on": values[1], "leds.headlights_on": values[2]],
+      writeBase: nil
+    )
+    XCTAssertEqual(config.number("zero"), 0)
+    XCTAssertEqual(config.number("leds.on"), 1)
+    XCTAssertNil(config.bool("leds.on"))
+    XCTAssertNil(config.number("leds.headlights_on"))
+    XCTAssertEqual(config.bool("leds.headlights_on"), true)
+    XCTAssertEqual(try config.withFlag(.ledsOn, false)?.number("leds.on"), 0)
+    XCTAssertEqual(try config.withFlag(.headlightsOn, false)?.bool("leds.headlights_on"), false)
+    XCTAssertEqual(values.map(AppDataRepository.rideSplitGapMinutes), [1, 1, nil, 2])
+    XCTAssertEqual(values.map(AppDataRepository.wearPushRateHz), [1, 1, nil, 2])
+    XCTAssertEqual(values.map(AppDataRepository.wearTiltRatePercent), [1, 1, nil, 2])
+    XCTAssertEqual(values.map(AppDataRepository.boardMoveStrengthPercent), [10, 10, nil, 10])
+    XCTAssertEqual(values.map(WatchMapGauges.percent), [0, nil, nil, nil])
+  }
+
   private func schema(_ fields: [RefloatConfigSchemaField]) -> RefloatConfigSchema {
     RefloatConfigSchema(hash: "hash", fields: fields)
   }

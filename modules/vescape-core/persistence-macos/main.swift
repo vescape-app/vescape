@@ -288,14 +288,15 @@ var maintenance = TelemetryMaintenancePersistence(writer: maintenanceQueue!)
 let boardRange = remainingMaintenance["boardRange"] as! [String: Any]
 let allBoardRange = remainingMaintenance["allBoardRange"] as! [String: Any]
 let favoriteRange = remainingMaintenance["favorite"] as! [String: Any]
-let prunedCount = try maintenance.deleteBefore(Int64(int(remainingMaintenance["deleteBeforeMs"])))
+let earlyRange = remainingMaintenance["earlyRange"] as! [String: Any]
+let prunedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(earlyRange["fromMs"])), endMs: Int64(int(earlyRange["toMs"])))], boardId: nil, allBoards: true)
 let boardDeletedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(boardRange["fromMs"])), endMs: Int64(int(boardRange["toMs"])))], boardId: boardRange["boardId"] as? String, allBoards: false)
 let exclusionsAfterBoardDelete = try maintenanceQueue!.read { db in
   try String.fetchAll(db, sql: "SELECT reason FROM metric_exclusion_ranges WHERE start_ms = 61500 ORDER BY reason")
 }
 try require(exclusionsAfterBoardDelete == ["overlap-a"], "Board range preserves peer exclusions")
 let allBoardDeletedCount = try maintenance.deleteRanges([.init(startMs: Int64(int(allBoardRange["fromMs"])), endMs: Int64(int(allBoardRange["toMs"])))], boardId: nil, allBoards: true)
-try require(prunedCount == 1, "maintenance delete-before count")
+try require(prunedCount == 1, "maintenance early range count")
 try require(boardDeletedCount == 1, "maintenance Board range count")
 try require(allBoardDeletedCount == 1, "maintenance all-Board range count")
 let maintenanceFavoriteStore = FavoriteStore(dbWriter: maintenanceQueue!)
@@ -1017,7 +1018,7 @@ for start in migrationIdentifiers {
   try VescapeDatabase.migrator.migrate(migrationQueue, upTo: start)
   let available = try migrationQueue.write { db -> (tune: Bool, favorite: Bool, config: Bool) in
     try db.execute(sql: "INSERT INTO boards (id,name,ble_id,created_at) VALUES ('matrix-board','Matrix Board','matrix-ble',100)")
-    try db.execute(sql: "INSERT INTO app_settings VALUES ('matrix-setting','\"preserved\"',101)")
+    try db.execute(sql: "INSERT INTO app_settings (key,value_json,updated_at) VALUES ('matrix-setting','\"preserved\"',101)")
     let soundColumn = try db.columns(in: "alerts").contains { $0.name == "spec" } ? "spec" : "sound_type"
     try db.execute(sql: "INSERT INTO alerts (board_id,id,control_id,threshold,enabled,\(soundColumn),created_at) VALUES ('matrix-board','matrix-alert','speed',24.5,1,'beep',102)")
     let frameColumns = try db.columns(in: "telemetry_frames").map(\.name)
@@ -1277,17 +1278,17 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
   try VescapeDatabase.migrator.migrate(iosDatabase)
   try iosDatabase.write { db in
     try db.execute(sql: "INSERT INTO boards (id,name,ble_id,created_at) VALUES ('cross-board','Cross Board','cross-ble',100)")
-    try db.execute(sql: "INSERT INTO board_settings VALUES ('cross-board','transport','\"direct\"',100)")
-    try db.execute(sql: "INSERT INTO board_settings VALUES ('cross-board','description','\"durable\"',101)")
-    try db.execute(sql: "INSERT INTO app_settings VALUES ('cross-setting','\"ios\"',102)")
+    try db.execute(sql: "INSERT INTO board_settings (board_id,key,value_json,updated_at) VALUES ('cross-board','transport','\"direct\"',100)")
+    try db.execute(sql: "INSERT INTO board_settings (board_id,key,value_json,updated_at) VALUES ('cross-board','description','\"durable\"',101)")
+    try db.execute(sql: "INSERT INTO app_settings (key,value_json,updated_at) VALUES ('cross-setting','\"ios\"',102)")
     try db.execute(sql: "INSERT INTO tune_profiles (id,board_id,name,icon,color,fields_json,created_at,updated_at,refloat_base_version) VALUES ('cross-tune','cross-board','Cross Tune','gauge','orange','{\"kp\":2}',103,104,'2.0')")
     try db.execute(sql: "INSERT INTO favorites (id,board_id,name,start_ms,end_ms,created_at,updated_at,sample_count,gps_point_count,distance_cm,moving_duration_ms,avg_speed_centi_kmh,max_speed_centi_kmh,battery_used_wh_milli) VALUES ('cross-favorite','cross-board','Cross Favorite',900,1100,105,106,1,0,200,100,2400,2468,2)")
     try db.execute(sql: "INSERT INTO board_config_schemas (schema_hash,raw_xml,created_at) VALUES ('cross-schema-hash','<ConfigParams><Params><kp><type>1</type><vTx>8</vTx><vTxDoubleScale>1000</vTxDoubleScale></kp></Params><SerOrder><ser>kp</ser></SerOrder></ConfigParams>',106)")
     try db.execute(sql: "INSERT INTO board_config_values (board_id,refloat_base_version,values_json,captured_at,schema_hash) VALUES ('cross-board','2.0','{\"motor_current_max\":55.5}',107,'cross-schema-hash')")
-    try db.execute(sql: "INSERT INTO board_config_revisions (board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('cross-board','2.0.0','cross-schema-hash',42,?,'app','[]','cross-tune',108)", arguments: [Data([1, 2, 3])])
+    try db.execute(sql: "INSERT INTO board_config_revisions (uuid,board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('cross-revision','cross-board','2.0.0','cross-schema-hash',42,?,'app','[]','cross-tune',108)", arguments: [Data([1, 2, 3])])
     try db.execute(sql: "INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2,speed_centi_kmh) VALUES (1000,10,'cross-board',1,1,0,2468)")
-    try db.execute(sql: "INSERT INTO vesc_fault_occurrences VALUES ('cross-fault','cross-board',7,1000,1001,NULL,0)")
-    try db.execute(sql: "INSERT INTO vesc_fault_captures VALUES ('cross-fault','cross-board',900,1000,1)")
+    try db.execute(sql: "INSERT INTO vesc_fault_occurrences (id,board_id,code,occurred_at,last_observed_at,cleared_at,dismissed) VALUES ('cross-fault','cross-board',7,1000,1001,NULL,0)")
+    try db.execute(sql: "INSERT INTO vesc_fault_captures (occurrence_id,board_id,started_at,opened_at,sample_count) VALUES ('cross-fault','cross-board',900,1000,1)")
     try db.execute(sql: "INSERT INTO vesc_fault_capture_samples (occurrence_id,captured_at,speed,state) VALUES ('cross-fault',1000,24.68,1)")
     try insertRideTrackPoint(db, RideTrackPoint(boardId: "cross-board", fixAtMs: 1200, latitudeE7: 510000000, longitudeE7: 170000000, accuracyCm: 3500, gpsSpeedCentiMps: 400, bearingCentiDeg: 9000, altitudeCm: 12300))
     let previewFixes = try bucketPreviewFixes()
@@ -1591,6 +1592,9 @@ try runRideWeatherBackfillContract()
 try runTelemetryChunkCodecContract()
 try runTelemetryChunkContract()
 try runBoardConfigSchemaContract()
+try runSyncSchemaContract()
+try runSyncActionLogContract()
+try runSyncPullApplierContract()
 
 print("recording-contract macOS runtimeMs=\(Int(Date().timeIntervalSince(started) * 1000)) scenario=\(fixture["scenario"]!)")
 

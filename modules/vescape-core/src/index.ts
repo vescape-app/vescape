@@ -1496,6 +1496,7 @@ export interface AppSettings {
   companionPresenceCooldownMinutes: number
   autoCloseEnabled: boolean
   autoCloseDelayMinutes: number
+  syncRidesBannerDismissed: boolean
   telemetryPollRateHz: number
   /**
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `wearPushRateHz`
@@ -1816,7 +1817,16 @@ export interface PublicPinsEvent {
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `AppDataScope`
  */
 export interface AppDataChangedEvent {
-  scope: 'boards' | 'settings' | 'alerts' | 'tuneProfiles'
+  scope:
+    | 'boards'
+    | 'settings'
+    | 'alerts'
+    | 'tuneProfiles'
+    | 'privacyZones'
+    | 'accessories'
+    | 'boardWarnings'
+    | 'vescFaults'
+    | 'boardConfigRevisions'
 }
 
 /**
@@ -2382,6 +2392,53 @@ export interface DeviceCredentialStatus {
   expiresAt: string | null
 }
 
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncActivity`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncActivity`
+ */
+export type SyncActivity =
+  | 'signedOut'
+  | 'deleting'
+  | 'off'
+  | 'upToDate'
+  | 'pending'
+  | 'syncing'
+  | 'waitingForWifi'
+  | 'offline'
+  | 'serverUnreachable'
+  | 'paused'
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncDeleteScope`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncDeleteScope`
+ */
+export type SyncDeleteScope = 'rides' | 'all'
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncPauseReason`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPolicy.kt `SyncPauseReason`
+ */
+export type SyncPauseReason = 'authentication' | 'protocol' | 'rowTooLarge'
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncCoordinator.swift `SyncStatusSnapshot`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncCoordinator.kt `SyncStatusSnapshot`
+ */
+export interface SyncStatusSnapshot {
+  activity: SyncActivity
+  pauseReason: SyncPauseReason | null
+  pendingRows: number
+  pendingBytes: number
+  uploadedRows: number
+  totalRows: number
+  downloadedRows: number
+  lastSyncedAtMs: number | null
+  wifiOnly: boolean
+  syncEnabled: boolean
+  ridesSyncEnabled: boolean
+  syncing: boolean
+}
+
 export type CriticalRideNotificationPermissionStatus =
   'not-determined' | 'denied' | 'authorized' | 'provisional' | 'ephemeral' | 'unknown'
 
@@ -2422,6 +2479,7 @@ type VescapeCoreEvents = {
   onRouteProgress: (event: RouteProgressEvent) => void
   onWeather: (event: WeatherEvent) => void
   onRideNotices: (event: RideNoticesEvent) => void
+  onSyncStatusChange: (event: SyncStatusSnapshot) => void
   onAccessoryDevice: (event: AccessoryDeviceEvent) => void
   onAccessoryScanError: (event: AccessoryScanErrorEvent) => void
   onAccessoryState: (event: AccessoryStateEvent) => void
@@ -2563,6 +2621,13 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getDeviceCredentialState(): DeviceCredentialStatus
   revokeDeviceCredential(): Promise<void>
   clearDeviceCredential(): void
+  teardownSyncForAccountDeletion(): Promise<void>
+  getSyncStatus(): Promise<SyncStatusSnapshot>
+  triggerSync(): Promise<void>
+  setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
   getRemoteTiltState(): Promise<RemoteTiltState | null>
@@ -2686,7 +2751,6 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getDayStats(day: RideDay): Promise<ProfileStats>
   getRecentRideStats(sinceMs: number): Promise<ProfileStats>
   getMaintenanceState(): MaintenanceState
-  deleteTelemetryBefore(beforeMs: number): Promise<number>
   deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number>
   clearTelemetryHistory(): Promise<void>
   getBoards(): Promise<Board[]>
@@ -3205,6 +3269,62 @@ export async function revokeDeviceCredential(): Promise<void> {
 
 export function clearDeviceCredential(): void {
   native.clearDeviceCredential()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `teardownSyncForAccountDeletion`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `teardownSyncForAccountDeletion`
+ */
+export async function teardownSyncForAccountDeletion(): Promise<void> {
+  return native.teardownSyncForAccountDeletion()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getSyncStatus`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getSyncStatus`
+ */
+export async function getSyncStatus(): Promise<SyncStatusSnapshot> {
+  return native.getSyncStatus()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `triggerSync`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `triggerSync`
+ */
+export async function triggerSync(): Promise<void> {
+  return native.triggerSync()
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncWifiOnly`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncWifiOnly`
+ */
+export async function setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return native.setSyncWifiOnly(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncEnabled`
+ */
+export async function setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return native.setSyncEnabled(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncRidesEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncRidesEnabled`
+ */
+export async function setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return native.setSyncRidesEnabled(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deleteSyncServerCopy`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deleteSyncServerCopy`
+ */
+export async function deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot> {
+  return native.deleteSyncServerCopy(scope)
 }
 
 /**
@@ -3843,10 +3963,6 @@ export function getMaintenanceState(): MaintenanceState {
   return native.getMaintenanceState()
 }
 
-export async function deleteTelemetryBefore(beforeMs: number): Promise<number> {
-  return native.deleteTelemetryBefore(beforeMs)
-}
-
 export async function deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number> {
   return native.deleteTelemetryRange(options)
 }
@@ -4295,6 +4411,10 @@ export function addMaintenanceStateListener(
   cb: (event: MaintenanceState) => void,
 ): EventSubscription {
   return emitter.addListener('onMaintenanceState', cb)
+}
+
+export function addSyncStatusListener(cb: (event: SyncStatusSnapshot) => void): EventSubscription {
+  return emitter.addListener('onSyncStatusChange', cb)
 }
 
 export function addBoardProbeProgressListener(

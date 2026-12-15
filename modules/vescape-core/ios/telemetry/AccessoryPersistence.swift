@@ -165,7 +165,9 @@ struct AccessoryStore {
         arguments: [accessoryId])
       try db.execute(sql: "DELETE FROM accessory_brake_light WHERE accessory_id = ?", arguments: [accessoryId])
       try db.execute(sql: "DELETE FROM accessory_capability_settings WHERE accessory_id = ?", arguments: [accessoryId])
-      return try Record.deleteOne(db, key: ["accessory_id": accessoryId])
+      let deleted = try Record.deleteOne(db, key: ["accessory_id": accessoryId])
+      if deleted { try SyncActionLog.record(db, .accessory(accessoryId: accessoryId)) }
+      return deleted
     }
   }
 
@@ -226,8 +228,13 @@ struct AccessoryStore {
   @discardableResult
   func clearGroundClearance(_ accessoryId: String, _ capabilityId: String) throws -> Bool {
     try writer().write { db in
-      try GroundClearanceRecord.deleteOne(
+      let deleted = try GroundClearanceRecord.deleteOne(
         db, key: ["accessory_id": accessoryId, "capability_id": capabilityId])
+      if deleted {
+        try SyncActionLog.record(
+          db, .accessoryGroundClearance(accessoryId: accessoryId, capabilityId: capabilityId))
+      }
+      return deleted
     }
   }
 

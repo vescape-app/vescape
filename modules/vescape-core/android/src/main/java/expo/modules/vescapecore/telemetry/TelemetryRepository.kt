@@ -646,10 +646,6 @@ class TelemetryRepository private constructor(context: Context) {
     dao.clearDiagnosticEvents()
   }
 
-  suspend fun deleteBefore(beforeMs: Long): Int = withContext(Dispatchers.IO) {
-    dao.deleteBefore(beforeMs)
-  }
-
   suspend fun deleteRange(options: Map<String, Any?>): Int {
     val query = RangeMutationOptions.from(options)
     return deleteRides(listOf(RideBatch.Item(query.fromMs, query.toMs, query.boardId, null)))

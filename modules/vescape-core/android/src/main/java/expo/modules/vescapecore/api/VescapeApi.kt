@@ -57,6 +57,47 @@ class VescapeApi(
     send(request, rejectsStoredCredential = auth == AuthMode.Required && token.isNotEmpty(), parse = parse)
   }
 
+  suspend fun exchange(
+    method: HttpMethod,
+    path: String,
+    body: String? = null,
+    auth: AuthMode = AuthMode.Required,
+    query: Map<String, String> = emptyMap(),
+    headers: Map<String, String> = emptyMap(),
+  ): ApiResponse? = withContext(Dispatchers.IO) {
+    val token = try {
+      token(auth) ?: return@withContext ApiResponse(401, "")
+    } catch (error: Exception) {
+      currentCoroutineContext().ensureActive()
+      if (error is CancellationException) throw error
+      UnexpectedNativeError.report("device_credential_read", "secure_store_read", error)
+      return@withContext null
+    }
+    val request = ApiRequest(
+      method = method,
+      url = url(path, query),
+      headers = headers(token.ifEmpty { null }, body != null) + headers,
+      body = body,
+    )
+    val response = try {
+      transport.execute(request)
+    } catch (e: Exception) {
+      currentCoroutineContext().ensureActive()
+      if (e is CancellationException) throw e
+      return@withContext null
+    }
+    currentCoroutineContext().ensureActive()
+    if (response.status == 401 && auth == AuthMode.Required && token.isNotEmpty()) {
+      try { onUnauthorized() }
+      catch (error: Exception) {
+        if (error is CancellationException) throw error
+        UnexpectedNativeError.report("device_credential_reject", "secure_store_delete", error)
+        return@withContext null
+      }
+    }
+    response
+  }
+
   private fun token(auth: AuthMode): String? = when (auth) {
     is AuthMode.Bearer -> auth.token
     AuthMode.Optional -> storedToken() ?: ""
@@ -107,7 +148,7 @@ class VescapeApi(
           delay(retryDelayMillis)
           continue
         }
-        return ApiResult.Unavailable("Server error (${response.status})")
+        return ApiResult.Unavailable("Server error (${response.status})", response.status)
       }
 
       return outcome(response, rejectsStoredCredential, parse)
@@ -135,7 +176,8 @@ class VescapeApi(
     }
     response.status == 403 -> ApiResult.Forbidden
     response.status == 404 -> ApiResult.NotFound
-    response.status !in 200..299 -> ApiResult.Invalid(errorSlug(response.body))
+    response.status !in 200..299 ->
+      ApiResult.Invalid(errorSlug(response.body), response.status, response.headers)
     else -> try {
       ApiResult.Ok(parse(response.body))
     } catch (e: Exception) {
@@ -158,7 +200,9 @@ class VescapeApi(
     private const val JSON_CONTENT_TYPE = "application/json"
     private const val RETRY_DELAY_MILLIS = 300L
 
-    fun forOrigin(context: Context, serverUrl: String): VescapeApi {
+    const val DEFAULT_TIMEOUT_SECONDS = 10L
+
+    fun forOrigin(context: Context, serverUrl: String, timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS): VescapeApi {
       val app = context.applicationContext
       val store = DeviceCredentialStore(app)
       return VescapeApi(
@@ -169,6 +213,7 @@ class VescapeApi(
           store.reject()
           AppStatusCoordinator.get(app).refresh()
         },
+        transport = OkHttpApiTransport.withTimeout(timeoutSeconds),
       )
     }
   }
@@ -178,10 +223,23 @@ class VescapeApi(
  * @parity /modules/vescape-core/ios/api/VescapeApi.swift `UrlSessionApiTransport`
  */
 object OkHttpApiTransport : ApiTransport {
-  private val client = OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build()
+  private val baseClient = OkHttpClient.Builder().callTimeout(VescapeApi.DEFAULT_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
   private val jsonMediaType = "application/json".toMediaType()
+  private val clientsByTimeout = java.util.concurrent.ConcurrentHashMap<Long, OkHttpClient>()
 
-  override fun execute(request: ApiRequest): ApiResponse {
+  fun withTimeout(timeoutSeconds: Long): ApiTransport =
+    if (timeoutSeconds == VescapeApi.DEFAULT_TIMEOUT_SECONDS) this else TimedOkHttpApiTransport(timeoutSeconds)
+
+  override fun execute(request: ApiRequest): ApiResponse = executeWith(baseClient, request)
+
+  internal fun execute(request: ApiRequest, timeoutSeconds: Long): ApiResponse {
+    val client = clientsByTimeout.computeIfAbsent(timeoutSeconds) { seconds ->
+      baseClient.newBuilder().callTimeout(seconds, TimeUnit.SECONDS).build()
+    }
+    return executeWith(client, request)
+  }
+
+  private fun executeWith(client: OkHttpClient, request: ApiRequest): ApiResponse {
     val builder = Request.Builder().url(request.url)
     request.headers.forEach { (name, value) -> builder.header(name, value) }
     val body = when {
@@ -191,7 +249,16 @@ object OkHttpApiTransport : ApiTransport {
     }
     builder.method(request.method.name, body)
     return client.newCall(builder.build()).execute().use { response ->
-      ApiResponse(response.code, response.body?.string().orEmpty())
+      val headers = buildMap {
+        for (i in 0 until response.headers.size) {
+          put(response.headers.name(i).lowercase(), response.headers.value(i))
+        }
+      }
+      ApiResponse(response.code, response.body?.string().orEmpty(), headers)
     }
+  }
+
+  private class TimedOkHttpApiTransport(private val timeoutSeconds: Long) : ApiTransport {
+    override fun execute(request: ApiRequest): ApiResponse = OkHttpApiTransport.execute(request, timeoutSeconds)
   }
 }

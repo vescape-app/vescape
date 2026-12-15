@@ -35,27 +35,29 @@ export const useVescFaultsStore = create<VescFaultsState>((set) => ({
   clear: () => set({ faultsByBoard: {} }),
 }))
 
+let revision = 0
+
+export function refreshVescFaults(): void {
+  const startedAt = ++revision
+  void getVescFaults()
+    .then((faults) => {
+      if (revision !== startedAt) return
+      useVescFaultsStore.setState({ faultsByBoard: groupByBoard(faults), error: null })
+    })
+    .catch(() => {
+      if (revision !== startedAt) return
+      useVescFaultsStore.setState({ error: 'Controller faults could not be refreshed.' })
+    })
+}
+
 export function startVescFaultsSync(): () => void {
-  let revision = 0
   const sub = addVescFaultsListener((event) => {
     revision += 1
     useVescFaultsStore.getState().replaceBoard(event.boardId, event.faults)
   })
-  const pull = () => {
-    const startedAt = ++revision
-    void getVescFaults()
-      .then((faults) => {
-        if (revision !== startedAt) return
-        useVescFaultsStore.setState({ faultsByBoard: groupByBoard(faults), error: null })
-      })
-      .catch(() => {
-        if (revision !== startedAt) return
-        useVescFaultsStore.setState({ error: 'Controller faults could not be refreshed.' })
-      })
-  }
-  pull()
+  refreshVescFaults()
   const appStateSub = AppState.addEventListener('change', (nextState) => {
-    if (nextState === 'active') pull()
+    if (nextState === 'active') refreshVescFaults()
   })
   return () => {
     sub.remove()

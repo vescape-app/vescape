@@ -24,6 +24,7 @@ import { startAlertsBoardSync } from '@/bootstrap/alertsBoardSync'
 import { startLiveStateSync } from '@/bootstrap/liveStateSync'
 import { startAppDataSync } from '@/bootstrap/appDataSync'
 import { startMaintenanceSync } from '@/bootstrap/maintenanceSync'
+import { startSyncStatusSync } from '@/bootstrap/syncStatusSync'
 import { startVirtualHubSync } from '@/bootstrap/virtualHubSync'
 import { useSessionFixtures } from '@/bootstrap/sessionFixtures'
 import { startBoardConfigValuesSync } from '@/modules/board/store/boardConfigValuesStore'
@@ -113,6 +114,7 @@ function RootContent() {
     const stopLiveStateSync = startLiveStateSync()
     const stopAppDataSync = startAppDataSync()
     const stopMaintenanceSync = startMaintenanceSync()
+    const stopSyncStatusSync = startSyncStatusSync()
     const stopBoardWarningsSync = startBoardWarningsSync()
     const stopRideNoticesSync = startRideNoticesSync()
     const stopVescFaultsSync = startVescFaultsSync()
@@ -131,6 +133,7 @@ function RootContent() {
       stopLiveStateSync()
       stopAppDataSync()
       stopMaintenanceSync()
+      stopSyncStatusSync()
       stopBoardWarningsSync()
       stopRideNoticesSync()
       stopVescFaultsSync()
@@ -194,7 +197,8 @@ function RootContent() {
                   name={stackScreens.signIn}
                   options={{ title: 'Sign in', headerShown: Platform.OS !== 'ios' }}
                 />
-                <Stack.Screen name={stackScreens.account} options={{ headerShown: false }} />
+                <Stack.Screen name={stackScreens.account} options={{ title: 'Account' }} />
+                <Stack.Screen name={stackScreens.accountLogin} options={{ headerShown: false }} />
                 <Stack.Screen name={stackScreens.settings} options={{ title: 'Settings' }} />
                 <Stack.Screen name={stackScreens.settingsDev} options={{ title: 'Dev' }} />
                 <Stack.Screen
@@ -252,6 +256,7 @@ function RootContent() {
                   name={stackScreens.settingsDatabase}
                   options={{ title: 'Database' }}
                 />
+                <Stack.Screen name={stackScreens.settingsSync} options={{ title: 'Sync' }} />
                 <Stack.Screen name={stackScreens.settingsAbout} options={{ title: 'About us' }} />
                 <Stack.Screen
                   name={stackScreens.settingsReleaseNotes}

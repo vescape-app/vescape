@@ -95,7 +95,7 @@ func runTelemetryChunkContract() throws {
   try require(bucketsBefore == bucketsAfter, "sealing never rewrites buckets")
   try rebuildRideSummaries(reference); try rebuildRideSummaries(sealed)
   let rebuilt = try [reference, sealed].map { pool in
-    try pool.read { try Row.fetchAll($0, sql: "SELECT * FROM telemetry_minute_buckets ORDER BY bucket_start_ms, board_id") }
+    try pool.read { try Row.fetchAll($0, sql: "SELECT \(RecordingPersistenceSQL.bucketColumns.joined(separator: ", ")) FROM telemetry_minute_buckets ORDER BY bucket_start_ms, board_id") }
   }
   try require(rebuilt[0] == rebuilt[1] && !rebuilt[0].isEmpty, "ride summaries rebuild the same from chunks")
 
@@ -139,8 +139,8 @@ func runTelemetryChunkContract() throws {
   try assertSurvivors("partial delete") { !cut($0, $1) }
   try maintenance.clear(protectedRanges: [TelemetryTimeRange(startMs: t0 + 100_000, endMs: t0 + 130_000)])
   try assertSurvivors("favorite protection") { !cut($0, $1) && (t0 + 100_000...t0 + 130_000).contains($0) }
-  _ = try maintenance.deleteBefore(t0 + 120_000)
-  try assertSurvivors("delete before") { at, _ in (t0 + 120_000...t0 + 130_000).contains(at) }
+  _ = try maintenance.deleteRanges([TelemetryTimeRange(startMs: 0, endMs: t0 + 119_999)], boardId: nil, allBoards: true)
+  try assertSurvivors("early range delete") { at, _ in (t0 + 120_000...t0 + 130_000).contains(at) }
   try maintenance.clear(protectedRanges: [])
   try require(try sealed.read { try telemetrySampleCount($0) } == 0, "clear all removes chunks")
 

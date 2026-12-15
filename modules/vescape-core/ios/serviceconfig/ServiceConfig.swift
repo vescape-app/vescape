@@ -58,15 +58,13 @@ final class ServiceConfigCoordinator {
     )
   )
 
-  private(set) var current: ServiceConfig
+  private let state: RefreshState<ServiceConfig>
+  var current: ServiceConfig { state.current }
 
   private let installedVersion: String
   private let baseUrl: String
   private let transport: AppStatusTransport
   private let persistence: ServiceConfigPersistence
-  private var listeners: [Int: (ServiceConfig) -> Void] = [:]
-  private var nextListenerToken = 0
-  private var refreshing = false
 
   init(
     installedVersion: String,
@@ -79,30 +77,24 @@ final class ServiceConfigCoordinator {
     self.baseUrl = baseUrl
     self.transport = transport
     self.persistence = persistence
-    current = persistence.read().flatMap(ServiceConfig.parse) ?? seed
+    state = RefreshState(persistence.read().flatMap(ServiceConfig.parse) ?? seed)
   }
 
   func addChangeListener(_ listener: @escaping (ServiceConfig) -> Void) -> () -> Void {
-    nextListenerToken += 1
-    let token = nextListenerToken
-    listeners[token] = listener
-    return { [weak self] in self?.listeners.removeValue(forKey: token) }
+    state.observe(listener)
   }
 
   func refresh() {
-    guard !refreshing else { return }
-    refreshing = true
+    guard state.begin() else { return }
     transport("\(baseUrl)\(Self.serviceConfigPath)", installedVersion, nil) { [weak self] body in
       self?.onFetched(body)
     }
   }
 
   private func onFetched(_ body: Data?) {
-    refreshing = false
-    guard let body, let config = ServiceConfig.parse(body) else { return }
+    guard let body, let config = ServiceConfig.parse(body) else { return state.cancel() }
     persistence.write(body)
-    guard config != current else { return }
-    current = config
-    listeners.values.forEach { $0(config) }
+    guard config != current else { return state.cancel() }
+    state.publish(config)
   }
 }

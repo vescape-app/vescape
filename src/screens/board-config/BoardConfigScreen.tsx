@@ -40,6 +40,7 @@ import {
 import type { ResolvedBoardConfigField } from '@/modules/board/lib/refloatFieldOverlay'
 import { searchBoardConfig } from '@/modules/board/lib/searchBoardConfig'
 import { splitConfigGroups } from '@/modules/board/lib/splitConfigGroups'
+import { useBoardConfigRevisionsStore } from '@/modules/board/store/boardConfigRevisionsStore'
 import {
   useBoardConfigFields,
   useBoardConfigValuesStore,
@@ -143,6 +144,7 @@ function useRecentBoardConfigRevisions(
   lastCapturedAtMs: number | null,
 ) {
   const [revisions, setRevisions] = useState<BoardConfigRevision[]>([])
+  const generation = useBoardConfigRevisionsStore((state) => state.generation)
   const [loading, setLoading] = useState(Boolean(boardId))
 
   useEffect(() => {
@@ -166,7 +168,7 @@ function useRecentBoardConfigRevisions(
     return () => {
       cancelled = true
     }
-  }, [boardId, lastCapturedAtMs])
+  }, [boardId, lastCapturedAtMs, generation])
 
   return { revisions, loading }
 }

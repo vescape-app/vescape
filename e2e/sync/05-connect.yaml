@@ -1,0 +1,14 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: floating-bar-connect
+    timeout: 30000
+- tapOn:
+    id: floating-bar-connect
+- extendedWaitUntil:
+    visible:
+      id: board-disconnect-button
+    timeout: 30000
+- assertVisible:
+    id: battery-bar

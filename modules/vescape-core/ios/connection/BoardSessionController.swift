@@ -1062,6 +1062,12 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     #endif
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/CoreForegroundService.kt `reloadPrivacyZonesIntoRecorder`
+  nonisolated static func reloadPrivacyZonesIntoRecorder() throws {
+    TelemetryRepository.shared.reloadPrivacyZones(try AppDataRepository.shared.getEnabledPrivacyZoneEntities())
+    Task { @MainActor in shared.loadPrivacyZones() }
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `loadPrivacyZones`
   func loadPrivacyZones() {
     do {

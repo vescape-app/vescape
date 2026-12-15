@@ -12,7 +12,7 @@ final class BoardWarningRegistryTests: XCTestCase {
 
   override func setUpWithError() throws {
     queue = try DatabaseQueue()
-    try queue.write { db in try BoardWarningStore.createTables(db) }
+    try VescapeDatabase.migrator.migrate(queue)
     store = BoardWarningStore(dbWriter: queue)
     breadcrumbs = []
     emits = []

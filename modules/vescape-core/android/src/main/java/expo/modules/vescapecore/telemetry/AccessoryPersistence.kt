@@ -54,5 +54,5 @@ internal class AccessoryPersistence(private val dao: VescapeDao) {
   }
 
   suspend fun clearGroundClearance(accessoryId: String, capabilityId: String): Boolean =
-    dao.deleteGroundClearance(accessoryId, capabilityId) > 0
+    dao.clearGroundClearance(accessoryId, capabilityId) > 0
 }

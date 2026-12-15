@@ -1,6 +1,9 @@
 package expo.modules.vescapecore.telemetry
 
 import androidx.room.Room
+import androidx.room.execSQL
+import androidx.room.useWriterConnection
+import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -9,6 +12,7 @@ import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
+import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
@@ -30,7 +34,7 @@ class MaintenanceJobsHostTest {
   private val hour = 60 * minute
   private val board = "board-a"
 
-  private fun db() = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().setDriver(BundledSQLiteDriver()).build()
+  private fun db() = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
 
   private fun frame(at: Long, speed: Int = 1_000, motorCurrentMa: Int = 1_000) = TelemetryFrameEntity(
     capturedAtMs = at, elapsedRealtimeMs = at, boardId = board, canId = null,
@@ -119,9 +123,64 @@ class MaintenanceJobsHostTest {
     assertTrue("free spin carries across the edge",
       first.second.any { it.reason == EXCLUSION_REASON_FREE_SPIN && it.startMs >= edge && it.startMs < edge + 10_000 })
     assertFalse("rebuild replaces both owned portions of the live range", first.second.any { it.reason == "live" })
+    val seqs = dao.getAllHistoryBucketsAsc().map { it.syncSeq to it.updatedAt }
+    assertTrue(seqs.all { it.first > 0 })
     assertEquals(MaintenanceJobOutcome.Completed, rebuildRideSummaries(dao))
     assertEquals(first, dao.persisted())
+    assertEquals("an unchanged rebuild leaves sync_seq alone", seqs, dao.getAllHistoryBucketsAsc().map { it.syncSeq to it.updatedAt })
     db.close()
+  }
+
+  @Test fun pulledBucketsSurviveRebuildUntilPulledChunksMarkTheJobStale(): Unit = runBlocking {
+    val db = db()
+    try {
+      val dao = db.vescapeDao()
+      val pulled = 20 * minute
+      val local = 10 * minute
+      dao.insertFrames((local until local + minute step 5_000).map { frame(it) })
+      dao.upsertBuckets(buildTelemetryBuckets((pulled until pulled + minute step 1_000).map {
+        BucketTelemetryPoint(it, board, 4_200, 81_000, 7_000, 3_000, 250, it, 410, 390)
+      }, emptyList()))
+      dao.insertBatch(emptyList(), emptyList(), emptyList(), trackPoints = (0 until 30).map {
+        RideTrackPoint(boardId = board, fixAtMs = pulled + it * 2_000L, latitudeE7 = 520_000_000 + it * 200,
+          longitudeE7 = 180_000_000, accuracyCm = 500, gpsSpeedCentiMps = 400, bearingCentiDeg = null, altitudeCm = null)
+      })
+      fun bucketAt(start: Long) = runBlocking { dao.getAllHistoryBucketsAsc().single { it.bucketStartMs == start } }
+      fun stamp(start: Long) = bucketAt(start).let { it to (it.syncSeq to it.updatedAt) }
+      val before = stamp(pulled)
+      assertEquals(60, before.first.sampleCount)
+
+      val fence = DatabaseReplacementFence()
+      val scope = MaintenanceJobScope({ dao }, fence, fence.ticket(), { 100 * hour })
+      val settings = AppSettings()
+      suspend fun runJob() {
+        RideSummariesJob.begin(scope, settings)
+        assertEquals(MaintenanceJobOutcome.Completed, RideSummariesJob.run(scope, settings))
+        RideSummariesJob.complete(scope, settings)
+      }
+      runJob()
+      assertEquals("track points alone never replace or delete a pulled bucket", before, stamp(pulled))
+      val localBefore = stamp(local)
+      runJob()
+      assertEquals("an identical rebuild writes no bucket", localBefore, stamp(local))
+      assertEquals(before, stamp(pulled))
+      assertTrue(dao.getExclusions(Long.MIN_VALUE, Long.MAX_VALUE, null).isEmpty())
+
+      val spinning = pulled + 20_000 until pulled + 26_000
+      dao.insertFrames((pulled until pulled + minute step 500).map {
+        if (it in spinning) frame(it, speed = 5_000, motorCurrentMa = 1_000) else frame(it, speed = 3_000, motorCurrentMa = 20_000)
+      })
+      dao.sealTelemetryMinute(board, pulled)
+      assertFalse("pulled chunks alone do not mark the job stale", RideSummariesJob.hasWork(scope, settings))
+      dao.deleteAppSettingRow(maintenanceJobKey(RideSummariesJob.id))
+      assertTrue(RideSummariesJob.hasWork(scope, settings))
+      runJob()
+      val rebuilt = bucketAt(pulled)
+      assertEquals(120, rebuilt.sampleCount)
+      assertEquals(3_000, rebuilt.maxAbsSpeedCentiKmh)
+      assertTrue(rebuilt.syncSeq > before.second.first)
+      assertTrue(dao.getExclusions(Long.MIN_VALUE, Long.MAX_VALUE, null).any { it.reason == EXCLUSION_REASON_FREE_SPIN })
+    } finally { db.close() }
   }
 
   @Test fun activeRideIsNeverTouchedAndKeepsTheJobStale(): Unit = runBlocking {
@@ -221,6 +280,7 @@ class MaintenanceJobsHostTest {
       dao.publishMaintenanceFingerprint(job.id, fingerprint, now)
       seed()
       runJob()
+      assertEquals("cleanup records no Sync Actions", 0, original.vescapeDao().getSyncActions().size + dao.getSyncActions().size)
     } finally { original.close(); replacement.close() }
   }
 
@@ -258,6 +318,43 @@ class MaintenanceJobsHostTest {
     assertEquals(1, pruneDiagnosticEvents(scope(), gapMs = 30 * 1000, batch = 2).deleted)
     assertEquals(listOf(boundary, now - 1), remaining())
     db.close()
+  }
+
+  @Test fun diagnosticEventPruneWaitsForTheSyncCursorWhileBoundAndEnforcesTheRowCap(): Unit = runBlocking {
+    val db = db()
+    try {
+      val dao = db.vescapeDao()
+      val now = 100 * 24 * hour
+      val old = now - DIAGNOSTIC_EVENT_RETENTION_MS - 1
+      val fence = DatabaseReplacementFence()
+      fun scope() = MaintenanceJobScope({ dao }, fence, fence.ticket(), { now })
+      suspend fun insert(vararg at: Long) = at.forEach {
+        dao.insertDiagnosticEvent(DiagnosticEventEntity(occurredAtMs = it, elapsedRealtimeMs = 0, eventName = "e",
+          operation = null, phase = null, boardId = null, message = null, propertiesJson = "{}"))
+      }
+      suspend fun remaining() = dao.getDiagnosticEvents(Long.MIN_VALUE, Long.MAX_VALUE, null, 100).map { it.id }.sorted()
+      suspend fun sql(statement: String) = db.useWriterConnection { it.execSQL(statement) }
+      insert(old, old, old, now - 1)
+      val ids = remaining()
+      sql("INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)")
+      sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 5)")
+      assertEquals(0, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      sql("INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('diagnostic_events', ${ids[1]})")
+      assertEquals(2, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      assertEquals(ids.drop(2), remaining())
+      sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'false', 6)")
+      assertEquals(1, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      insert(old)
+      sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 7)")
+      assertEquals(0, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      sql("DELETE FROM sync_binding")
+      assertEquals(1, pruneDiagnosticEvents(scope(), gapMs = 0).deleted)
+      insert(now - 3, now - 2)
+      val recent = remaining()
+      assertEquals(1, pruneDiagnosticEvents(scope(), gapMs = 0, rowCap = 2).deleted)
+      assertEquals(recent.drop(1), remaining())
+      assertEquals(0, dao.getSyncActions().size)
+    } finally { db.close() }
   }
 
   @Test fun cleanupPrunesOldBoardConfigRevisionsAndUnreferencedSchemas(): Unit = runBlocking {

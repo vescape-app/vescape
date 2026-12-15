@@ -63,7 +63,7 @@ class DatabaseMigrationMatrixHostTest {
     }
 
   private fun openWithProductionGraph(path: String) {
-    val database = Room.databaseBuilder<VescapeRoomDatabase>(path)
+    val database = Room.databaseBuilder<VescapeRoomDatabase>(path).addCallback(SyncSchema.onCreate)
       .setDriver(BundledSQLiteDriver())
       .addMigrations(*productionMigrations().toTypedArray())
       .build()
@@ -87,7 +87,10 @@ class DatabaseMigrationMatrixHostTest {
   ): Path {
     val path = Files.createTempFile("vescape-v$start-", ".db").also(Files::delete)
     val helper = MigrationTestHelper(schemas, path, BundledSQLiteDriver(), VescapeRoomDatabase::class)
-    helper.createDatabase(start).use { it.seed() }
+    helper.createDatabase(start).use {
+      if (start == VESCAPE_DATABASE_VERSION) SyncSchema.onCreate.onCreate(it)
+      it.seed()
+    }
     helper.runMigrationsAndValidate(VESCAPE_DATABASE_VERSION, productionMigrations(reached)).use { it.check() }
     return path
   }
@@ -228,6 +231,29 @@ class DatabaseMigrationMatrixHostTest {
       assertEquals("Trail", text("SELECT name FROM tune_profiles WHERE id='prof-57'"))
       exec("INSERT INTO board_config_revisions (board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,tune_profile_id,created_at) VALUES ('board-57','1.3.0','hash-57',1234,X'0102','app','[]','prof-57',5703)")
       assertEquals("app", text("SELECT source FROM board_config_revisions WHERE board_id='board-57'"))
+    }
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun v58GainsSyncSequencesAndRevisionUuids() {
+    val path = migrateFromExport(58, seed = {
+      exec("INSERT INTO boards (id,name,created_at) VALUES ('board-58','Fifty Eight',5800)")
+      exec("INSERT INTO app_settings (key,value_json,updated_at) VALUES ('units','\"metric\"',5801)")
+      exec("INSERT INTO board_config_schemas (schema_hash,raw_xml,created_at) VALUES ('hash-58','<ConfigParams/>',5802)")
+      for (at in listOf(5803, 5804)) {
+        exec("INSERT INTO board_config_revisions (board_id,refloat_version,schema_hash,package_signature,raw_config,source,changes_json,created_at) VALUES ('board-58','1.3.0','hash-58',1,X'01','app','[]',$at)")
+      }
+    }) {
+      val board = long("SELECT sync_seq FROM boards WHERE id='board-58'")!!
+      val setting = long("SELECT sync_seq FROM app_settings WHERE key='units'")!!
+      assertTrue(board > 0 && setting > 0 && board != setting)
+      assertTrue(long("SELECT updated_at FROM boards WHERE id='board-58'")!! > 0)
+      assertEquals(5801L, long("SELECT updated_at FROM app_settings WHERE key='units'"))
+      val global = long("SELECT value FROM sync_sequences WHERE name='global'")!!
+      assertTrue(global >= maxOf(board, setting))
+      assertEquals(2L, long("SELECT COUNT(DISTINCT uuid) FROM board_config_revisions WHERE uuid GLOB '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-4[0-9a-f][0-9a-f][0-9a-f]-[89ab][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'"))
+      exec("UPDATE boards SET name='Renamed' WHERE id='board-58'")
+      assertEquals(global + 1, long("SELECT sync_seq FROM boards WHERE id='board-58'"))
     }
     Files.deleteIfExists(path)
   }

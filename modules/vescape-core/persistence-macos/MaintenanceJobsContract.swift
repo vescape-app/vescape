@@ -68,6 +68,60 @@ func runMaintenanceJobsContract() throws {
 
   do {
     let queue = try freshQueue()
+    let pulled = 20 * minute
+    let local = 10 * minute
+    try insertFrames(queue, stride(from: local, to: local + minute, by: 5_000).map { frame($0) })
+    try queue.write { db in
+      for bucket in buildTelemetryBuckets(stride(from: pulled, to: pulled + minute, by: 1_000).map {
+        BucketTelemetryPoint(capturedAtMs: $0, boardId: board, speedCentiKmh: 4_200, batteryVoltageMv: 81_000,
+                             motorCurrentMa: 7_000, batteryCurrentMa: 3_000, dutyPermille: 250, odometerCm: $0,
+                             tempMosfetDeciC: 410, tempMotorDeciC: 390)
+      }) { try upsertBucket(db, bucket) }
+      try RecordingPersistenceSQL.insertTrackAndBuckets(db, track: (0..<30).map {
+        RideTrackPoint(boardId: board, fixAtMs: pulled + Int64($0) * 2_000, latitudeE7: 520_000_000 + Int64($0) * 200,
+                       longitudeE7: 180_000_000, accuracyCm: 500, gpsSpeedCentiMps: 400, bearingCentiDeg: nil, altitudeCm: nil)
+      }, buckets: [])
+      try refreshBucketRoutePreview(db, bucketStartMs: pulled, boardId: board)
+    }
+    func bucketAt(_ start: Int64) throws -> Row {
+      try queue.read { try Row.fetchOne($0, sql: "SELECT * FROM telemetry_minute_buckets WHERE bucket_start_ms = ?", arguments: [start])! }
+    }
+    let before = try bucketAt(pulled)
+    try require(before["sample_count"] as Int == 60 && before["route_preview"] as String? != nil, "pulled bucket seeded")
+    let fence = DatabaseReplacementFence()
+    let scope = MaintenanceJobScope(writer: { queue }, fence: fence, ticket: fence.ticket(), nowMs: { 100 * hour })
+    let job = RideSummariesJob()
+    func runJob() throws {
+      try job.begin(scope, settings: [:])
+      try require(try job.run(scope, settings: [:]) == .completed, "rideSummaries completes")
+      try job.complete(scope, settings: [:])
+    }
+    try runJob()
+    try require(try bucketAt(pulled) == before, "track points alone never replace or delete a pulled bucket")
+    let localBefore = try bucketAt(local)
+    try runJob()
+    try require(try bucketAt(local) == localBefore, "an identical rebuild writes no bucket")
+    try require(try bucketAt(pulled) == before, "pulled bucket survives a second rebuild")
+    try require(try exclusions(queue).isEmpty, "no exclusions before chunks arrive")
+
+    let spinning = (pulled + 20_000)..<(pulled + 26_000)
+    try insertFrames(queue, stride(from: pulled, to: pulled + minute, by: 500).map {
+      spinning.contains($0) ? frame($0, speed: 5_000, motorCurrentMa: 1_000) : frame($0, speed: 3_000, motorCurrentMa: 20_000)
+    })
+    _ = try queue.write { try sealTelemetryMinute($0, TelemetryMinuteKey(boardId: board, minuteStartMs: pulled)) }
+    try require(!(try job.hasWork(scope, settings: [:])), "pulled chunks alone do not mark the job stale")
+    try queue.write { try deleteMaintenanceFingerprint($0, id: RideSummariesJob.jobId) }
+    try require(try job.hasWork(scope, settings: [:]), "invalidation marks the job stale")
+    try runJob()
+    let rebuilt = try bucketAt(pulled)
+    try require(rebuilt["sample_count"] as Int == 120, "chunks rebuild the pulled minute")
+    try require(rebuilt["max_abs_speed_centi_kmh"] as Int == 3_000, "free spin excluded from max speed")
+    try require((rebuilt["sync_seq"] as Int64) > (before["sync_seq"] as Int64), "rebuilt bucket is re-stamped")
+    try require(try exclusions(queue).contains { $0["reason"] == EXCLUSION_REASON_FREE_SPIN }, "chunks produce exclusion ranges")
+  }
+
+  do {
+    let queue = try freshQueue()
     let now = 100 * hour
     try insertFrames(queue, stride(from: 10 * hour, to: 10 * hour + 10 * minute, by: 5_000).map { frame($0) })
     let active = Array(stride(from: now - 3 * hour, through: now - minute, by: Int(20 * minute)))
@@ -158,6 +212,43 @@ func runMaintenanceJobsContract() throws {
     try queue.write { try publishMaintenanceFingerprint($0, id: job.id, fingerprint: fingerprint, nowMs: now) }
     try seed()
     try runJob()
+    try require(try queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_actions") } == 0, "cleanup records no Sync Actions")
+  }
+
+  do {
+    let queue = try freshQueue()
+    let now = 100 * 24 * hour
+    let old = now - DIAGNOSTIC_EVENT_RETENTION_MS - 1
+    let fence = DatabaseReplacementFence()
+    let diagnostics = DiagnosticEventPersistence(writer: queue)
+    func scope() -> MaintenanceJobScope { MaintenanceJobScope(writer: { queue }, fence: fence, ticket: fence.ticket(), nowMs: { now }) }
+    func insert(_ times: [Int64]) throws {
+      for at in times {
+        try diagnostics.insert(.init(id: nil, occurredAtMs: at, elapsedRealtimeMs: 0, eventName: "e", operation: nil,
+                                     phase: nil, boardId: nil, message: nil, propertiesJson: "{}"))
+      }
+    }
+    func remaining() throws -> [Int64] { try queue.read { try Int64.fetchAll($0, sql: "SELECT id FROM diagnostic_events ORDER BY id") } }
+    try insert([old, old, old, now - 1])
+    let ids = try remaining()
+    try queue.write { try $0.execute(sql: "INSERT INTO sync_binding (id, account_id, server_base_url, bound_at) VALUES (1, 'acct', 'https://sync', 5)") }
+    try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 5)") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 0, "a bound database with rides sync enabled keeps events the cursor has not passed")
+    try queue.write { try $0.execute(sql: "INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('diagnostic_events', ?)", arguments: [ids[1]]) }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 2, "the prune follows the diagnostic_events cursor")
+    try require(try remaining() == Array(ids.dropFirst(2)), "events past the cursor stay")
+    try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'false', 6)") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 1, "a bound database with rides sync off prunes by age")
+    try insert([old])
+    try queue.write { try $0.execute(sql: "INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 7)") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 0, "re-enabling rides sync restores the cursor guard")
+    try queue.write { try $0.execute(sql: "DELETE FROM sync_binding") }
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0).deleted == 1, "an unbound database prunes by age only")
+    try insert([now - 3, now - 2])
+    let recent = try remaining()
+    try require(try pruneDiagnosticEvents(scope(), gapMs: 0, rowCap: 2).deleted == 1, "the row cap trims the oldest events")
+    try require(try remaining() == Array(recent.dropFirst()), "the row cap keeps the newest events")
+    try require(try queue.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM sync_actions") } == 0, "the prune records no Sync Actions")
   }
 
   do {
@@ -200,12 +291,12 @@ func runMaintenanceJobsContract() throws {
       for i in 1...4 {
         let hash = i <= 2 ? "schema-old" : "schema-kept"
         try db.execute(
-          sql: "INSERT INTO board_config_revisions (board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES ('board-a', '1.3.0', ?, 1, ?, 'app', '[]', ?)",
-          arguments: [hash, Data([UInt8(i)]), Int64(i * 100)]
+          sql: "INSERT INTO board_config_revisions (uuid, board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES (?, 'board-a', '1.3.0', ?, 1, ?, 'app', '[]', ?)",
+          arguments: ["revision-\(i)", hash, Data([UInt8(i)]), Int64(i * 100)]
         )
       }
       try db.execute(
-        sql: "INSERT INTO board_config_revisions (board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES ('board-b', '1.3.0', 'schema-kept', 1, ?, 'external', '[]', 500)",
+        sql: "INSERT INTO board_config_revisions (uuid, board_id, refloat_version, schema_hash, package_signature, raw_config, source, changes_json, created_at) VALUES ('revision-b', 'board-b', '1.3.0', 'schema-kept', 1, ?, 'external', '[]', 500)",
         arguments: [Data([9])]
       )
     }

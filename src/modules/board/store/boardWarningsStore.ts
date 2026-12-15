@@ -35,27 +35,29 @@ export const useBoardWarningsStore = create<BoardWarningsState>((set) => ({
   clear: () => set({ warningsByBoard: {} }),
 }))
 
+let revision = 0
+
+export function refreshBoardWarnings(): void {
+  const startedAt = ++revision
+  void getBoardWarnings()
+    .then((warnings) => {
+      if (revision !== startedAt) return
+      useBoardWarningsStore.setState({ warningsByBoard: groupByBoard(warnings), error: null })
+    })
+    .catch(() => {
+      if (revision !== startedAt) return
+      useBoardWarningsStore.setState({ error: 'Board warnings could not be refreshed.' })
+    })
+}
+
 export function startBoardWarningsSync(): () => void {
-  let revision = 0
   const sub = addBoardWarningsListener((event) => {
     revision += 1
     useBoardWarningsStore.getState().replaceBoard(event.boardId, event.warnings)
   })
-  const pull = () => {
-    const startedAt = ++revision
-    void getBoardWarnings()
-      .then((warnings) => {
-        if (revision !== startedAt) return
-        useBoardWarningsStore.setState({ warningsByBoard: groupByBoard(warnings), error: null })
-      })
-      .catch(() => {
-        if (revision !== startedAt) return
-        useBoardWarningsStore.setState({ error: 'Board warnings could not be refreshed.' })
-      })
-  }
-  pull()
+  refreshBoardWarnings()
   const appStateSub = AppState.addEventListener('change', (nextState) => {
-    if (nextState === 'active') pull()
+    if (nextState === 'active') refreshBoardWarnings()
   })
   return () => {
     sub.remove()

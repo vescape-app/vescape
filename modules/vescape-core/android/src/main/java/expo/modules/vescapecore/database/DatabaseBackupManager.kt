@@ -86,9 +86,11 @@ object DatabaseBackupManager {
       replaceDatabaseFiles(restoredDb, dbFile) { installed ->
         validateDatabase(installed, manifestVersion.copy(declaredVersion = manifestVersion.roomVersion))
         try {
-          verifyRoomDatabase(appContext)
-          VescapeDatabase.closeAndReset()
-          BundledSQLiteDriver().open(installed.path).use(::prepareRestoredDatabase)
+          VescapeDatabase.closeAndReset {
+            verifyRoomDatabase(appContext)
+            BundledSQLiteDriver().open(installed.path).use(::prepareRestoredDatabase)
+          }
+          resetRepositories()
           MySounds.replaceFromBackup(appContext, soundStage)
         } catch (error: Exception) {
           resetRepositoriesAndCloseDatabase()
@@ -104,9 +106,16 @@ object DatabaseBackupManager {
     }
   }
 
-  private fun verifyRoomDatabase(context: Context) = runBlocking {
-    VescapeDatabase.get(context).useReaderConnection { reader ->
-      reader.usePrepared("SELECT 1") { query -> check(query.step()) }
+  private fun verifyRoomDatabase(context: Context) {
+    val database = VescapeDatabase.openUnshared(context)
+    try {
+      runBlocking {
+        database.useReaderConnection { reader ->
+          reader.usePrepared("SELECT 1") { query -> check(query.step()) }
+        }
+      }
+    } finally {
+      database.close()
     }
   }
 
@@ -220,11 +229,15 @@ object DatabaseBackupManager {
   }
 
   private fun resetRepositoriesAndCloseDatabase() {
+    resetRepositories()
+    VescapeDatabase.closeAndReset()
+  }
+
+  private fun resetRepositories() {
     TelemetryRepository.resetForDatabaseSwap()
     AppDataRepository.resetForDatabaseSwap()
     ProfileStatsRepository.resetForDatabaseSwap()
     RideHistoryRepository.resetForDatabaseSwap()
-    VescapeDatabase.closeAndReset()
   }
 
   private fun utcStamp(): String =

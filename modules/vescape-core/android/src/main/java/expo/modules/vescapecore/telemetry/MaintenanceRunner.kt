@@ -32,6 +32,7 @@ import kotlin.coroutines.resumeWithException
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.VescapeDatabase
+import expo.modules.vescapecore.sync.SyncCoordinator
 import androidx.annotation.WorkerThread
 
 private const val TAG = "MaintenanceRunner"
@@ -68,7 +69,12 @@ internal object MaintenanceRunner {
   private var historyRevision = 0
   private var lastRevisionAtMs = 0L
   private var revisionPending = false
+  private var revisionFlush: Job? = null
+  private var uploadPending = false
+  private var pullHeld = false
+  private var triggerReason = "launch"
   private var lastProgressEmitAtMs = 0L
+  private val invalidated = mutableSetOf<String>()
 
   @Volatile private var published: Map<String, Any?> = buildSnapshot()
 
@@ -87,6 +93,7 @@ internal object MaintenanceRunner {
 
   fun trigger(reason: String) = scope.launch {
     if (!started) return@launch
+    triggerReason = reason
     if (loop?.isActive == true) {
       rerun = true
       return@launch
@@ -112,6 +119,38 @@ internal object MaintenanceRunner {
     }
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `invalidateRideSummaries`
+   */
+  suspend fun invalidateRideSummaries(context: Context) {
+    val fence = DatabaseReplacementFence.process
+    fence.write(fence.ticket()) {
+      VescapeDatabase.get(context).vescapeDao().deleteAppSettingRow(maintenanceJobKey(RideSummariesJob.id))
+    }
+    scope.launch {
+      invalidated += RideSummariesJob.id
+      pullHeld = true
+      if (runningId == RideSummariesJob.id) {
+        loop?.cancelAndJoin()
+        trigger("sync_pull")
+      }
+    }
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `onSyncDrained`
+   */
+  fun onSyncDrained() = scope.launch {
+    if (!pullHeld) return@launch
+    pullHeld = false
+    trigger("sync_drained")
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `notifyHistoryChanged`
+   */
+  fun notifyHistoryChanged() = scope.launch { queueHistoryRevision() }
+
   private suspend fun runPasses() {
     do {
       rerun = false
@@ -123,6 +162,10 @@ internal object MaintenanceRunner {
 
   private suspend fun runIfStale(job: MaintenanceJob, settings: AppSettings) {
     val state = states.getValue(job.id)
+    if (pullHeld && job.id == RideSummariesJob.id) {
+      update(state.copy(status = MaintenanceJobStatus.PENDING))
+      return
+    }
     val fingerprint = job.fingerprint(settings)
     val fence = DatabaseReplacementFence.process
     val ticket = fence.ticket()
@@ -131,12 +174,16 @@ internal object MaintenanceRunner {
       fence = fence,
       ticket = ticket,
       progress = { done, total -> progress(job.id, done, total) },
-      committed = ::chunkCommitted,
+      committed = { chunkCommitted(job.id) },
       sealFailure = { key, error -> TelemetryRepository.get(appContext).recordSealFailure(key, error) },
       diagnostic = { name, properties -> TelemetryRepository.get(appContext).recordDiagnosticEvent(name, properties) },
       http = http,
     )
     val stale = try {
+      if (job.id in invalidated) {
+        runScope.chunk { it.deleteAppSettingRow(maintenanceJobKey(job.id)) }
+        invalidated -= job.id
+      }
       job.hasWork(runScope, settings)
     } catch (fenced: MaintenanceRunFenced) {
       rerun = true
@@ -146,7 +193,9 @@ internal object MaintenanceRunner {
     } catch (error: Throwable) {
       Log.e(TAG, "Maintenance Job ${job.id} check failed", error)
       Sentry.captureException(error)
-      update(state.copy(status = MaintenanceJobStatus.FAILED, lastError = error.message ?: error.javaClass.simpleName))
+      val failed = state.copy(status = MaintenanceJobStatus.FAILED, lastError = error.message ?: error.javaClass.simpleName)
+      update(failed)
+      recordRun(failed, "failed", triggerReason, durationMs = 0)
       return
     }
     if (!stale) {
@@ -159,10 +208,12 @@ internal object MaintenanceRunner {
     }
     val startedAt = System.currentTimeMillis()
     val clock = SystemClock.elapsedRealtime()
+    val reason = triggerReason
     runningId = job.id
     update(state.copy(status = MaintenanceJobStatus.RUNNING, done = 0, total = 0, lastRunAtMs = startedAt, lastError = null))
     breadcrumb("start", mapOf("job" to job.id, "fingerprint" to fingerprint))
     var next: MaintenanceJobState
+    var phase: String
     try {
       job.begin(runScope, settings)
       val outcome = job.run(runScope, settings)
@@ -170,11 +221,13 @@ internal object MaintenanceRunner {
         MaintenanceJobOutcome.Completed -> {
           job.complete(runScope, settings)
           breadcrumb("finish", mapOf("job" to job.id))
+          phase = "completed"
           states.getValue(job.id).copy(status = MaintenanceJobStatus.DONE)
         }
         is MaintenanceJobOutcome.Deferred -> {
           breadcrumb("deferred", mapOf("job" to job.id, "retryAtMs" to outcome.retryAtMs))
           scheduleClosureCheck(outcome.retryAtMs)
+          phase = "deferred"
           val waiting = job.requiresNetwork && !online
           states.getValue(job.id).copy(
             status = if (waiting) MaintenanceJobStatus.WAITING_FOR_NETWORK else MaintenanceJobStatus.PENDING,
@@ -184,10 +237,11 @@ internal object MaintenanceRunner {
     } catch (fenced: MaintenanceRunFenced) {
       breadcrumb("cancel", mapOf("job" to job.id, "reason" to "database_replaced"))
       rerun = true
+      phase = "cancelled"
       next = states.getValue(job.id).copy(status = MaintenanceJobStatus.PENDING)
     } catch (cancelled: CancellationException) {
       breadcrumb("cancel", mapOf("job" to job.id, "reason" to "restart"))
-      finishRun(states.getValue(job.id).copy(status = MaintenanceJobStatus.PENDING), clock)
+      finishRun(states.getValue(job.id).copy(status = MaintenanceJobStatus.PENDING), "cancelled", reason, clock)
       throw cancelled
     } catch (error: Throwable) {
       Log.e(TAG, "Maintenance Job ${job.id} failed", error)
@@ -195,18 +249,44 @@ internal object MaintenanceRunner {
         sentryScope.setTag("maintenance.job", job.id)
         sentryScope.setExtra("maintenance.fingerprint", fingerprint)
       }
+      phase = "failed"
       next = states.getValue(job.id).copy(
         status = MaintenanceJobStatus.FAILED,
         lastError = error.message ?: error.javaClass.simpleName,
       )
     }
-    finishRun(next, clock)
+    finishRun(next, phase, reason, clock)
   }
 
-  private fun finishRun(next: MaintenanceJobState, startedClock: Long) {
+  private fun finishRun(next: MaintenanceJobState, phase: String, reason: String, startedClock: Long) {
     runningId = null
-    update(next.copy(lastDurationMs = SystemClock.elapsedRealtime() - startedClock))
+    val durationMs = SystemClock.elapsedRealtime() - startedClock
+    update(next.copy(lastDurationMs = durationMs))
     if (revisionPending) bumpHistoryRevision()
+    recordRun(next, phase, reason, durationMs)
+    if (uploadPending) {
+      uploadPending = false
+      SyncCoordinator.get(appContext).notifyDataChanged()
+    }
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `recordRun`
+   */
+  private fun recordRun(state: MaintenanceJobState, phase: String, reason: String, durationMs: Long) {
+    TelemetryRepository.get(appContext).recordDiagnosticEvent(
+      "maintenance_job",
+      mapOf(
+        "operation" to "maintenance",
+        "phase" to phase,
+        "job" to state.id,
+        "reason" to reason,
+        "done" to state.done,
+        "total" to state.total,
+        "duration_ms" to durationMs,
+        "message" to state.lastError,
+      ),
+    )
   }
 
   private fun scheduleClosureCheck(retryAtMs: Long) {
@@ -229,9 +309,23 @@ internal object MaintenanceRunner {
     publish()
   }
 
-  private fun chunkCommitted() {
+  private fun chunkCommitted(jobId: String) {
+    if (jobId == "telemetryStorage" || jobId == "rideSummaries") uploadPending = true
+    queueHistoryRevision()
+  }
+
+  private fun queueHistoryRevision() {
     revisionPending = true
-    if (SystemClock.elapsedRealtime() - lastRevisionAtMs >= HISTORY_REVISION_INTERVAL_MS) bumpHistoryRevision()
+    if (revisionFlush?.isActive == true) return
+    val waitMs = lastRevisionAtMs + HISTORY_REVISION_INTERVAL_MS - SystemClock.elapsedRealtime()
+    if (waitMs <= 0) {
+      bumpHistoryRevision()
+      return
+    }
+    revisionFlush = scope.launch {
+      delay(waitMs)
+      if (revisionPending) bumpHistoryRevision()
+    }
   }
 
   private fun bumpHistoryRevision() {

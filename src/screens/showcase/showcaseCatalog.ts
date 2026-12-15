@@ -27,6 +27,7 @@ export type ShowcaseSectionId =
   | 'weather'
   | 'social'
   | 'notices'
+  | 'sync'
   | 'dev'
 
 type ShowcaseItem = SearchableItem
@@ -69,12 +70,14 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
       {
         id: 'base',
         label: 'Base',
-        hint: 'Banners, placeholders, skeletons, and everyday building blocks',
+        hint: 'Banners, action cards, transfer routes, placeholders, and everyday building blocks',
         route: '/settings/components/base',
         keywords: ['primitives', 'loading'],
         items: [
           item('Placeholder', ['empty state', 'ghost']),
           item('Banner', ['alert', 'warning', 'info', 'error', 'notice']),
+          item('ActionCard', ['banner', 'problem', 'call to action', 'prompt']),
+          item('TransferRoute', ['sync', 'transfer', 'upload', 'download', 'link', 'progress']),
           item('TickText / MonoValue', ['animated number', 'counter', 'readout']),
           item('SectionHeader', ['heading', 'divider']),
           item('Skeleton', ['loading', 'shimmer', 'pulse']),
@@ -224,6 +227,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('Settings components', ['SettingsCard', 'SettingsRow', 'SettingsSectionTitle']),
           item('BoardTopSpeedCard', ['top speed', 'record']),
           item('AutoStartCard', ['automation', 'recording']),
+          item('RidesSyncBanner', ['sync', 'rides', 'favorites', 'banner']),
         ],
       },
     ],
@@ -349,6 +353,17 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         route: '/settings/components/notices',
         keywords: ['hazards', 'alerts', 'map notices'],
         items: [item('RideNoticeCard', ['hazard', 'severity', 'notice'])],
+      },
+      {
+        id: 'sync',
+        label: 'Sync',
+        hint: 'Every sync state the server route and problem card can show',
+        route: '/settings/components/sync',
+        keywords: ['backup', 'server', 'upload', 'offline', 'paused', 'wi-fi'],
+        items: [
+          item('SyncStatusPanel', ['sync status', 'route', 'problem', 'banner']),
+          item('SyncDeleteForm', ['delete', 'server', 'rides', 'wipe']),
+        ],
       },
     ],
   },
