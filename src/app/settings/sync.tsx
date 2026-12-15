@@ -224,7 +224,6 @@ export default function SyncSettingsScreen() {
             />
           </View>
         </SettingsCard>
-        <Text style={styles.footnote}>Turn off Sync to keep everything only on this phone.</Text>
       </PageScrollView>
     </SafeAreaView>
   )
@@ -245,11 +244,5 @@ const styles = StyleSheet.create({
   },
   dim: {
     opacity: 0.4,
-  },
-  footnote: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    lineHeight: 17,
-    paddingHorizontal: 16,
   },
 })
