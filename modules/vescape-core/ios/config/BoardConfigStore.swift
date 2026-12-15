@@ -483,7 +483,8 @@ struct BoardConfigStore {
     values: [String: Any],
     source: BoardConfigRevisionSource,
     tuneProfileId: String?,
-    createdAt: Int64
+    createdAt: Int64,
+    volatileFields: Set<String> = []
   ) throws {
     guard let schema, !schema.hash.isEmpty, !schema.rawXml.isEmpty, let writeBase else { return }
     let rawData = Data(writeBase.rawConfig)
@@ -496,13 +497,15 @@ struct BoardConfigStore {
     if let latest {
       if latest.schemaHash == schema.hash,
          latest.packageSignature == signature,
-         normalizeRevisionRawBytes(schema, Array(latest.rawConfig)) == normalizeRevisionRawBytes(schema, writeBase.rawConfig) {
+         normalizeRevisionRawBytes(schema, Array(latest.rawConfig), volatileFields)
+           == normalizeRevisionRawBytes(schema, writeBase.rawConfig, volatileFields) {
         return
       }
       let previousSchema = latest.schemaHash == schema.hash ? schema : try Self.loadSchema(db, schemaHash: latest.schemaHash)
       if let previousSchema {
         let previousValues = RefloatConfigFieldDecoder.decodeFieldMap(schema: previousSchema, rawConfig: Array(latest.rawConfig))
         let ignoredFields = BoardConfigChangeNotice.volatileMotorFields
+          .union(volatileFields)
           .union(Self.internalFieldIds(schema))
           .union(Self.internalFieldIds(previousSchema))
         let diffs = BoardConfigChangeNotice.diff(
@@ -537,12 +540,17 @@ struct BoardConfigStore {
     Set(schema.fields.map(\.id).filter { $0.hasPrefix("meta.") || RefloatFieldOverlay.shared.isInternal($0) })
   }
 
-  private static func normalizeRevisionRawBytes(_ schema: RefloatConfigSchema, _ rawConfig: [UInt8]) -> [UInt8] {
-    guard let metaField = schema.fields.first(where: { $0.id == "meta.is_default" }) else { return rawConfig }
-    let end = metaField.offset + metaField.type.byteSize
-    guard metaField.offset >= 0, rawConfig.count >= end else { return rawConfig }
+  private static func normalizeRevisionRawBytes(
+    _ schema: RefloatConfigSchema,
+    _ rawConfig: [UInt8],
+    _ volatileFields: Set<String>
+  ) -> [UInt8] {
     var normalized = rawConfig
-    for i in metaField.offset..<end { normalized[i] = 0 }
+    for field in schema.fields where field.id == "meta.is_default" || volatileFields.contains(field.id) {
+      let end = field.offset + field.type.byteSize
+      guard field.offset >= 0, rawConfig.count >= end else { continue }
+      for i in field.offset..<end { normalized[i] = 0 }
+    }
     return normalized
   }
 
@@ -592,12 +600,14 @@ struct BoardConfigStore {
     var tuneProfilesCompleted = false
     let schema = values.schema ?? values.writeBase?.schema
     let schemaHash = (values.schemaHash ?? schema?.hash).flatMap { $0.isEmpty ? nil : $0 }
+    let volatileLights = volatileLightsFields(base)
     try writer.write { db in
       try Self.insertSchemaIfAbsent(db, schema: schema, createdAt: values.capturedAtMs)
       let oldRow = try Row.fetchOne(db, sql: "SELECT values_json FROM board_config_values WHERE board_id = ? AND refloat_base_version = ?", arguments: [boardId, base])
       if let oldJson: String = oldRow?["values_json"] {
         let old = try BoardConfigValues.lastKnown(boardId: boardId, refloatBaseVersion: base, capturedAtMs: 0, valuesJson: oldJson)
         let ignored = Set(try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: Self.onInvalidIgnoredFields))
+          .union(volatileLights)
         let diffs = BoardConfigChangeNotice.diff(old: old.values, new: values.values, schema: schema, ignoredFields: ignored)
         if !diffs.isEmpty {
           let existing = try ConfigNoticeRecord.fetchOne(db, key: boardId)
@@ -624,7 +634,8 @@ struct BoardConfigStore {
         values: values.values,
         source: .external,
         tuneProfileId: nil,
-        createdAt: values.capturedAtMs
+        createdAt: values.capturedAtMs,
+        volatileFields: volatileLights
       )
       let tuneFields = RefloatFieldOverlay.shared.tuneFields(values.values, schema: schema)
       try TuneProfileStore.seedMainIfMissing(

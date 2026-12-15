@@ -13,6 +13,7 @@ import expo.modules.vescapecore.config.RefloatConfigFieldDecoder
 import expo.modules.vescapecore.config.RefloatConfigSchema
 import expo.modules.vescapecore.config.RefloatConfigSchemaParser
 import expo.modules.vescapecore.config.RefloatFieldOverlay
+import expo.modules.vescapecore.config.volatileLightsFields
 import org.json.JSONArray
 import org.json.JSONObject
 import expo.modules.vescapecore.database.BoardConfigChangeNoticeEntity
@@ -91,6 +92,7 @@ internal class ConfigPersistence(
   ): FreshBoardConfigSave {
     val tuneFieldIds = RefloatFieldOverlay.shared.tuneFieldIds(schema)
     val boardTuneFields = values.filterKeys { it in tuneFieldIds }
+    val volatileLights = volatileLightsFields(base)
     var tuneProfilesCompleted = false
     val schemaEntity = schema?.takeIf { it.hash.isNotBlank() && it.rawXml.isNotBlank() }?.let {
       BoardConfigSchemaEntity(schemaHash = it.hash, rawXml = it.rawXml, createdAt = capturedAt)
@@ -100,7 +102,7 @@ internal class ConfigPersistence(
       schemaEntity,
       buildNotice = { old, existing, ignoredJson ->
         val oldValues = old?.let { decodeBoardValues(it.valuesJson) } ?: return@replaceBaselineAndNotice null
-        val ignored = BoardConfigChangeNotice.decodeIgnoredFields(ignoredJson, onInvalidIgnoredFields).toSet()
+        val ignored = BoardConfigChangeNotice.decodeIgnoredFields(ignoredJson, onInvalidIgnoredFields).toSet() + volatileLights
         val incoming = BoardConfigChangeNotice.diff(oldValues, values, schema, ignored)
         if (incoming.isEmpty()) return@replaceBaselineAndNotice null
         val previous = existing?.let {
@@ -125,6 +127,7 @@ internal class ConfigPersistence(
           source = BoardConfigRevisionSource.EXTERNAL,
           tuneProfileId = null,
           createdAt = capturedAt,
+          volatileFields = volatileLights,
         )
       },
       buildDefaultTuneProfile = {
@@ -313,6 +316,7 @@ internal class ConfigPersistence(
     source: BoardConfigRevisionSource,
     tuneProfileId: String?,
     createdAt: Long,
+    volatileFields: Set<String> = emptySet(),
   ): BoardConfigRevisionEntity? {
     val validSchema = schema?.takeIf { it.hash.isNotBlank() && it.rawXml.isNotBlank() } ?: return null
     val bytes = rawConfig ?: return null
@@ -332,8 +336,8 @@ internal class ConfigPersistence(
     }
     if (latest.schemaHash == validSchema.hash &&
       latest.packageSignature == signature &&
-      normalizeRevisionRawBytes(validSchema, latest.rawConfig)
-        .contentEquals(normalizeRevisionRawBytes(validSchema, bytes))
+      normalizeRevisionRawBytes(validSchema, latest.rawConfig, volatileFields)
+        .contentEquals(normalizeRevisionRawBytes(validSchema, bytes, volatileFields))
     ) {
       return null
     }
@@ -341,6 +345,7 @@ internal class ConfigPersistence(
     val diffs = if (previousSchema != null) {
       val previousValues = RefloatConfigFieldDecoder.decodeFieldMap(previousSchema, latest.rawConfig)
       val ignoredFields = BoardConfigChangeNotice.VOLATILE_MOTOR_FIELDS +
+        volatileFields +
         internalFieldIds(validSchema) +
         internalFieldIds(previousSchema)
       BoardConfigChangeNotice.diff(
@@ -366,12 +371,18 @@ internal class ConfigPersistence(
     )
   }
 
-  private fun normalizeRevisionRawBytes(schema: RefloatConfigSchema, rawConfig: ByteArray): ByteArray {
-    val metaField = schema.fields.firstOrNull { it.id == "meta.is_default" } ?: return rawConfig
-    val end = metaField.offset + metaField.type.byteSize
-    if (metaField.offset < 0 || rawConfig.size < end) return rawConfig
+  private fun normalizeRevisionRawBytes(
+    schema: RefloatConfigSchema,
+    rawConfig: ByteArray,
+    volatileFields: Set<String>,
+  ): ByteArray {
     val normalized = rawConfig.copyOf()
-    for (i in metaField.offset until end) normalized[i] = 0
+    for (field in schema.fields) {
+      if (field.id != "meta.is_default" && field.id !in volatileFields) continue
+      val end = field.offset + field.type.byteSize
+      if (field.offset < 0 || rawConfig.size < end) continue
+      normalized.fill(0, field.offset, end)
+    }
     return normalized
   }
 

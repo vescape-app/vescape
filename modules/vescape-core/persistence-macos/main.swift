@@ -1751,6 +1751,34 @@ func runBoardConfigSchemaContract() throws {
   try require(try reopenedStore.loadLatest(boardId: "board-rev") == nil, "clear removes last-known board config")
   try require(try reopenedStore.loadRevisions(boardId: "board-rev").count == 3, "link integrity clear preserves board config revisions")
 
+  func readLights(_ base: String, kp: Double, ledsOn: Bool, atMs: Int64) throws -> [String]? {
+    try reopenedStore.saveFresh(BoardConfigValues(
+      boardId: "board-\(base)",
+      refloatBaseVersion: base,
+      capturedAtMs: atMs,
+      freshness: .fresh,
+      values: ["kp": kp, "leds.on": ledsOn],
+      writeBase: BoardConfigWriteBase(schema: schema, rawConfig: rawBytes(kp, ledsOn), packageSignature: 99),
+      refloatVersion: base
+    ))
+    return try reopenedStore.loadNotice(boardId: "board-\(base)")?.diffs.map(\.fieldId)
+  }
+  for base in ["1.1.2", "1.2", "1.2.1"] {
+    let boardId = "board-\(base)"
+    _ = try readLights(base, kp: 20, ledsOn: true, atMs: 1000)
+    try reopenedStore.patch(boardId: boardId, refloatBaseVersion: base, values: ["leds.on": false])
+    try require(try readLights(base, kp: 20, ledsOn: true, atMs: 2000) == nil, "\(base): lights reverted by a board restart raised a change notice")
+    try require(try readLights(base, kp: 20, ledsOn: false, atMs: 3000) == nil, "\(base): switched lights raised a change notice")
+    try require(try reopenedStore.loadRevisions(boardId: boardId).count == 1, "\(base): switched lights appended an external revision")
+    try require(try reopenedStore.load(boardId: boardId, refloatBaseVersion: base)?.flag(.ledsOn) == false, "\(base): last-known values lost the lights read from the board")
+    try require(try readLights(base, kp: 21, ledsOn: true, atMs: 4000) == ["kp"], "\(base): external change notice must list only the non-lights field")
+    let revisions = try reopenedStore.loadRevisions(boardId: boardId)
+    try require(revisions.count == 2 && revisions[0].changes.map(\.fieldId) == ["kp"], "\(base): external revision must list only the non-lights field")
+  }
+  _ = try readLights("1.2.2", kp: 20, ledsOn: false, atMs: 1000)
+  try require(try readLights("1.2.2", kp: 20, ledsOn: true, atMs: 2000) == ["leds.on"], "1.2.2: external lights change must raise a change notice")
+  try require(try reopenedStore.loadRevisions(boardId: "board-1.2.2").count == 2, "1.2.2: external lights change must append a revision")
+
   let metaXml = """
     <ConfigParams>
       <Params>

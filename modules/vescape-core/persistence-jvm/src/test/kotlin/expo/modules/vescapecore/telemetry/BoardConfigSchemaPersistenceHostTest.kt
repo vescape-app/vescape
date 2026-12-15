@@ -426,4 +426,50 @@ class BoardConfigSchemaPersistenceHostTest {
       file.delete()
     }
   }
+
+  @Test
+  fun lightsRevertedByABoardRestartAreNotAnExternalChangeOnRefloatUpTo121(): Unit = runBlocking {
+    val file = Files.createTempFile("vescape-lights-restart-contract", ".db").toFile()
+    try {
+      val schema = RefloatConfigSchemaParser.parse(sampleXml.encodeToByteArray())
+      val room = open(file.path)
+      try {
+        val dao = room.vescapeDao()
+        val persistence = ConfigPersistence(dao)
+        suspend fun read(base: String, kp: Double, ledsOn: Boolean, atMs: Long) = persistence.saveFreshBoard(
+          boardId = "board-$base",
+          base = base,
+          values = mapOf("kp" to kp, "leds.on" to ledsOn),
+          capturedAt = atMs,
+          schema = schema,
+          refloatVersion = base,
+          rawConfig = byteArrayOf(0, (kp * 10).toInt().toByte(), if (ledsOn) 1 else 0),
+          packageSignature = 99L,
+        ).notice
+
+        for (base in listOf("1.1.2", "1.2", "1.2.1")) {
+          val boardId = "board-$base"
+          read(base, 20.0, true, 1000L)
+          dao.patchBoardConfigValues(boardId, base) { it.copy(valuesJson = """{"kp":20.0,"leds.on":false}""") }
+          assertNull(base, read(base, 20.0, true, 2000L))
+          assertNull(base, read(base, 20.0, false, 3000L))
+          assertEquals(base, 1, persistence.loadRevisions(boardId).size)
+          assertEquals(false, JSONObject(dao.getBoardConfigValues(boardId, base)!!.valuesJson).get("leds.on"))
+
+          assertEquals(base, listOf("kp"), read(base, 21.0, true, 4000L)?.diffs?.map { it.fieldId })
+          val revisions = persistence.loadRevisions(boardId)
+          assertEquals(base, 2, revisions.size)
+          assertEquals(base, listOf("kp"), revisions[0].changes.map { it.fieldId })
+        }
+
+        read("1.2.2", 20.0, false, 1000L)
+        assertEquals(listOf("leds.on"), read("1.2.2", 20.0, true, 2000L)?.diffs?.map { it.fieldId })
+        assertEquals(2, persistence.loadRevisions("board-1.2.2").size)
+      } finally {
+        room.close()
+      }
+    } finally {
+      file.delete()
+    }
+  }
 }
