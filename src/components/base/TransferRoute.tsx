@@ -36,6 +36,7 @@ interface TransferRouteProps {
   testID?: string
 }
 
+const MAX_WIDTH = 300
 const NODE = 60
 const MIDDLE = 40
 const DOT = 8
@@ -175,6 +176,9 @@ function Dot({
 
 const styles = StyleSheet.create({
   row: {
+    width: '100%',
+    maxWidth: MAX_WIDTH,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
