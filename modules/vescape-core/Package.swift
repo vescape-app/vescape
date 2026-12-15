@@ -9,6 +9,7 @@ let expoOwnedSources: Set<String> = [
   "VescapeCoreModule.swift",
   "connection/VescapeLaunchSubscriber.swift",
   "splash/LaunchSplash.swift",
+  "splash/LaunchSplashView.swift",
   "telemetry/TelemetryRangePayload.swift",
 ]
 
