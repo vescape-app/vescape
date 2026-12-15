@@ -218,6 +218,7 @@ final class ExternalBatterySessionController {
       "reading": connection?.link.reading.map {
         ["capturedAtMs": $0.capturedAtMs, "cellVoltages": $0.cellVoltages] as [String: Any]
       },
+      "rssi": connection?.link.rssi,
     ]
   }
 }

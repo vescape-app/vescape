@@ -80,6 +80,7 @@ export interface ExternalBatteryConnection {
   phase: ExternalBatteryPhase
   error: ExternalBatteryError | null
   reading: { capturedAtMs: number; cellVoltages: number[] } | null
+  rssi: number | null
 }
 
 /**

@@ -6,9 +6,11 @@ final class ExternalBatteryLinkTests: XCTestCase {
   private final class FakeTransport: ExternalBatteryTransport {
     var connects = 0
     var writes = 0
+    var rssiReads = 0
 
     func connect(listener: ExternalBatteryTransportListener) { connects += 1 }
     func write(_ payload: [UInt8]) { writes += 1 }
+    func readRssi() { rssiReads += 1 }
     func disconnect() {}
   }
 
@@ -36,10 +38,12 @@ final class ExternalBatteryLinkTests: XCTestCase {
   private let scheduler = TestScheduler()
   private let transport = FakeTransport()
   private var changes = 0
+  private var boardConnected = false
   private var log: [(eventName: String, properties: [String: Any?])] = []
   private lazy var link = ExternalBatteryLink(
     driver: FakeDriver(), transport: transport, scheduler: scheduler,
     nowMs: { [scheduler] in scheduler.currentTimeMs },
+    isBoardConnected: { [unowned self] in boardConnected },
     log: { [unowned self] in log.append(($0, $1)) }, onChanged: { [unowned self] in changes += 1 })
 
   private func goLive() {
@@ -92,9 +96,90 @@ final class ExternalBatteryLinkTests: XCTestCase {
     XCTAssertEqual(2, transport.connects)
   }
 
-  func testRetriesBackOffToAMinuteAndStartRetriesAtOnce() {
+  func testAMissingBatteryOrBluetoothBeingOffNeverUsesQuickRetries() {
     link.start()
-    for delayMs: Int64 in [5_000, 10_000, 20_000, 40_000, 60_000, 60_000] {
+    scheduler.advance(20_000)
+    scheduler.advance(4_999)
+    XCTAssertEqual(1, transport.connects)
+    scheduler.advance(1)
+    XCTAssertEqual(2, transport.connects)
+    link.onTransportClosed(.bluetoothUnavailable)
+    XCTAssertEqual(.bluetoothUnavailable, link.error)
+    scheduler.advance(9_999)
+    XCTAssertEqual(2, transport.connects)
+  }
+
+  func testReportsAnErrorOnlyOnceQuickRetriesAreUsedUp() {
+    link.start()
+    for _ in 0..<5 {
+      link.onTransportClosed(.connectFailed)
+      XCTAssertNil(link.error)
+      scheduler.advance(1_000)
+    }
+    link.onTransportClosed(.connectFailed)
+    XCTAssertEqual(.connectFailed, link.error)
+    scheduler.advance(5_000)
+    XCTAssertEqual(.connectFailed, link.error)
+
+    link.onTransportClosed(.connectFailed)
+    link.start()
+    XCTAssertNil(link.error)
+  }
+
+  func testWaitsAtMostTenSecondsWhileTheBoardIsConnectedUnlessTheBatteryNeverAnswers() {
+    boardConnected = true
+    link.start()
+    for delayMs: Int64 in [1_000, 1_000, 1_000, 1_000, 1_000, 5_000, 10_000, 10_000, 10_000] {
+      let before = transport.connects
+      link.onTransportClosed(.connectFailed)
+      scheduler.advance(delayMs - 1)
+      XCTAssertEqual(before, transport.connects)
+      scheduler.advance(1)
+      XCTAssertEqual(before + 1, transport.connects)
+    }
+    let before = transport.connects
+    scheduler.advance(20_000 + 59_999)
+    XCTAssertEqual(before, transport.connects)
+    scheduler.advance(1)
+    XCTAssertEqual(before + 1, transport.connects)
+  }
+
+  func testAReadingRestoresQuickRetries() {
+    link.start()
+    for _ in 0..<6 {
+      link.onTransportClosed(.connectFailed)
+      scheduler.advance(5_000)
+    }
+    link.onTransportReady()
+    link.onTransportBytes([41])
+    let before = transport.connects
+    link.onTransportClosed(.disconnected)
+    scheduler.advance(1_000)
+    XCTAssertEqual(before + 1, transport.connects)
+  }
+
+  func testReadsSignalStrengthWithEachRequestAndForgetsItWhenTheConnectionEnds() {
+    link.start()
+    link.onTransportRssi(-40)
+    XCTAssertNil(link.rssi)
+    link.onTransportReady()
+    XCTAssertEqual(1, transport.rssiReads)
+    link.onTransportRssi(-79)
+    link.onTransportRssi(127)
+    link.onTransportBytes([41])
+    XCTAssertEqual(-79, link.rssi)
+    XCTAssertEqual(-79, log.last?.properties["rssi"] as? Int)
+
+    link.onTransportClosed(.disconnected)
+    XCTAssertNil(link.rssi)
+    XCTAssertEqual(-79, log.last?.properties["rssi"] as? Int)
+    scheduler.advance(999)
+    XCTAssertEqual(1, transport.rssiReads)
+  }
+
+  func testRetriesQuicklyBacksOffToAMinuteAndStartRetriesAtOnce() {
+    link.start()
+    for delayMs: Int64 in [1_000, 1_000, 1_000, 1_000, 1_000, 5_000, 10_000, 20_000, 40_000, 60_000, 60_000] {
       let before = transport.connects
       link.onTransportClosed(.connectFailed)
       scheduler.advance(delayMs - 1)

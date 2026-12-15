@@ -31,6 +31,10 @@ final class ExternalBatteryGatt: NSObject, ExternalBatteryTransport {
       type: profile.writeWithResponse ? .withResponse : .withoutResponse)
   }
 
+  func readRssi() {
+    peripheral?.readRSSI()
+  }
+
   func disconnect() {
     listener = nil
     writeCharacteristic = nil
@@ -155,5 +159,10 @@ extension ExternalBatteryGatt: CBPeripheralDelegate {
   ) {
     guard peripheral === self.peripheral, error == nil, let value = characteristic.value else { return }
     listener?.onTransportBytes([UInt8](value))
+  }
+
+  func peripheral(_ peripheral: CBPeripheral, didReadRSSI RSSI: NSNumber, error: Error?) {
+    guard peripheral === self.peripheral, error == nil else { return }
+    listener?.onTransportRssi(RSSI.intValue)
   }
 }

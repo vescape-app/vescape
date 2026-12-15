@@ -78,10 +78,11 @@ public final class ExternalBatterySession {
 
   public func setBoardLink(deviceId: String?, connectedBoardId: String?) {
     guard boardDeviceId != deviceId || self.connectedBoardId != connectedBoardId else { return }
+    let boardCameOn = self.connectedBoardId != connectedBoardId
     boardDeviceId = deviceId
     self.connectedBoardId = connectedBoardId
     if let deviceId, candidate?.deviceId == deviceId { stopCandidate() }
-    refresh()
+    refresh(retryNow: boardCameOn ? Set(batteries.filter(isBoardConnected).map(\.id)) : [])
   }
 
   public func startCandidate(deviceId: String, typeId: String) -> Bool {
@@ -141,19 +142,31 @@ public final class ExternalBatterySession {
 
   private func isWanted(_ battery: ExternalBattery) -> Bool {
     if let deviceId = battery.deviceId, deviceId == boardDeviceId { return false }
-    let boardConnected = battery.boardId != nil && battery.boardId == connectedBoardId
-    return boardConnected || (visible && watched.contains(battery.id))
+    return isBoardConnected(battery) || (visible && watched.contains(battery.id))
+  }
+
+  private func isBoardConnected(_ battery: ExternalBattery) -> Bool {
+    battery.boardId != nil && battery.boardId == connectedBoardId
   }
 
   private func connect(_ deviceId: String, _ driver: BmsDriver) -> ExternalBatteryConnection {
-    ExternalBatteryConnection(
+    let boardConnected = { [weak self] in
+      guard let self else { return false }
+      return self.batteries.contains { $0.deviceId == deviceId && self.isBoardConnected($0) }
+    }
+    return ExternalBatteryConnection(
       deviceId: deviceId,
       typeId: driver.typeId,
       link: ExternalBatteryLink(
         driver: driver, transport: transportFor(deviceId, driver.gatt), scheduler: scheduler,
         nowMs: nowMs,
-        log: { [log] eventName, properties in
-          log(eventName, properties.merging(["ble_id": deviceId, "bms_type": driver.typeId]) { _, new in new })
+        isBoardConnected: boardConnected,
+        log: { [log, weak self] eventName, properties in
+          let context: [String: Any?] = [
+            "ble_id": deviceId, "bms_type": driver.typeId,
+            "visible": self?.visible, "board_connected": boardConnected(),
+          ]
+          log(eventName, properties.merging(context) { _, new in new })
         },
         onChanged: onChanged))
   }

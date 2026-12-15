@@ -11,10 +11,12 @@ class ExternalBatteryLinkTest {
     private class FakeTransport : ExternalBatteryTransport {
         var connects = 0
         var disconnects = 0
+        var rssiReads = 0
         val writes = mutableListOf<ByteArray>()
 
         override fun connect(listener: ExternalBatteryTransportListener) { connects += 1 }
         override fun write(payload: ByteArray) { writes += payload }
+        override fun readRssi() { rssiReads += 1 }
         override fun disconnect() { disconnects += 1 }
     }
 
@@ -35,12 +37,14 @@ class ExternalBatteryLinkTest {
     private val scheduler = TestScheduler()
     private val transport = FakeTransport()
     private var changes = 0
+    private var boardConnected = false
     private val log = mutableListOf<Pair<String, Map<String, Any?>>>()
     private val link = ExternalBatteryLink(
         FakeDriver,
         transport,
         scheduler,
         { scheduler.currentTimeMs },
+        { boardConnected },
         { eventName, properties -> log += eventName to properties },
         { changes += 1 },
     )
@@ -100,9 +104,95 @@ class ExternalBatteryLinkTest {
     }
 
     @Test
-    fun `retries back off to a minute and start retries at once`() {
+    fun `a missing battery or Bluetooth being off never uses quick retries`() {
         link.start()
-        for (delayMs in listOf(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L)) {
+        scheduler.advance(20_000)
+        scheduler.advance(4_999)
+        assertEquals(1, transport.connects)
+        scheduler.advance(1)
+        assertEquals(2, transport.connects)
+        link.onTransportClosed(ExternalBatteryError.BLUETOOTH_UNAVAILABLE)
+        assertEquals(ExternalBatteryError.BLUETOOTH_UNAVAILABLE, link.error)
+        scheduler.advance(9_999)
+        assertEquals(2, transport.connects)
+    }
+
+    @Test
+    fun `reports an error only once quick retries are used up`() {
+        link.start()
+        repeat(5) {
+            link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+            assertNull(link.error)
+            scheduler.advance(1_000)
+        }
+        link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+        assertEquals(ExternalBatteryError.CONNECT_FAILED, link.error)
+        scheduler.advance(5_000)
+        assertEquals(ExternalBatteryError.CONNECT_FAILED, link.error)
+
+        link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+        link.start()
+        assertNull(link.error)
+    }
+
+    @Test
+    fun `waits at most ten seconds while the board is connected, unless the battery never answers`() {
+        boardConnected = true
+        link.start()
+        for (delayMs in List(5) { 1_000L } + listOf(5_000L, 10_000L, 10_000L, 10_000L)) {
+            val before = transport.connects
+            link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+            scheduler.advance(delayMs - 1)
+            assertEquals(before, transport.connects)
+            scheduler.advance(1)
+            assertEquals(before + 1, transport.connects)
+        }
+        val before = transport.connects
+        scheduler.advance(20_000 + 59_999)
+        assertEquals(before, transport.connects)
+        scheduler.advance(1)
+        assertEquals(before + 1, transport.connects)
+    }
+
+    @Test
+    fun `a reading restores quick retries`() {
+        link.start()
+        repeat(6) {
+            link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+            scheduler.advance(5_000)
+        }
+        link.onTransportReady()
+        link.onTransportBytes(byteArrayOf(41))
+        val before = transport.connects
+        link.onTransportClosed(ExternalBatteryError.DISCONNECTED)
+        scheduler.advance(1_000)
+        assertEquals(before + 1, transport.connects)
+    }
+
+    @Test
+    fun `reads signal strength with each request and forgets it when the connection ends`() {
+        link.start()
+        link.onTransportRssi(-40)
+        assertNull(link.rssi)
+        link.onTransportReady()
+        assertEquals(1, transport.rssiReads)
+        link.onTransportRssi(-79)
+        link.onTransportRssi(127)
+        link.onTransportBytes(byteArrayOf(41))
+        assertEquals(-79, link.rssi)
+        assertEquals(-79, log.last().second["rssi"])
+
+        link.onTransportClosed(ExternalBatteryError.DISCONNECTED)
+        assertNull(link.rssi)
+        assertEquals(-79, log.last().second["rssi"])
+        scheduler.advance(999)
+        assertEquals(1, transport.rssiReads)
+    }
+
+    @Test
+    fun `retries quickly, backs off to a minute and start retries at once`() {
+        link.start()
+        for (delayMs in List(5) { 1_000L } + listOf(5_000L, 10_000L, 20_000L, 40_000L, 60_000L, 60_000L)) {
             val before = transport.connects
             link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
             scheduler.advance(delayMs - 1)

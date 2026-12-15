@@ -19,6 +19,7 @@ const SAVED: ExternalBattery = {
   phase: 'idle',
   error: null,
   reading: null,
+  rssi: null,
 }
 
 const reading = (ageMs: number) => ({
@@ -29,7 +30,8 @@ const reading = (ageMs: number) => ({
 })
 
 const STATES: Record<string, () => Partial<ExternalBattery>> = {
-  live: () => ({ phase: 'live', reading: reading(0) }),
+  live: () => ({ phase: 'live', reading: reading(0), rssi: -55 }),
+  'weak signal': () => ({ phase: 'live', reading: reading(0), rssi: -79 }),
   stale: () => ({ phase: 'connecting', error: 'disconnected', reading: reading(4 * 60_000) }),
   connecting: () => ({ phase: 'connecting' }),
   failed: () => ({ phase: 'connecting', error: 'connect-failed' }),

@@ -62,10 +62,13 @@ class ExternalBatterySession(
 
     fun setBoardLink(deviceId: String?, connectedBoardId: String?) {
         if (boardDeviceId == deviceId && this.connectedBoardId == connectedBoardId) return
+        val boardCameOn = this.connectedBoardId != connectedBoardId
         boardDeviceId = deviceId
         this.connectedBoardId = connectedBoardId
         if (deviceId != null && candidate?.deviceId == deviceId) stopCandidate()
-        refresh()
+        refresh(
+            retryNow = if (boardCameOn) batteries.filter(::isBoardConnected).map { it.id }.toSet() else emptySet(),
+        )
     }
 
     fun startCandidate(deviceId: String, typeId: String): Boolean {
@@ -127,22 +130,36 @@ class ExternalBatterySession(
 
     private fun isWanted(battery: ExternalBattery): Boolean {
         if (battery.deviceId != null && battery.deviceId == boardDeviceId) return false
-        val boardConnected = battery.boardId != null && battery.boardId == connectedBoardId
-        return boardConnected || (visible && battery.id in watched)
+        return isBoardConnected(battery) || (visible && battery.id in watched)
     }
 
-    private fun connect(deviceId: String, driver: BmsDriver) = ExternalBatteryConnection(
-        deviceId = deviceId,
-        typeId = driver.typeId,
-        link = ExternalBatteryLink(
-            driver = driver,
-            transport = transportFor(deviceId, driver.gatt),
-            scheduler = scheduler,
-            nowMs = nowMs,
-            log = { eventName, properties ->
-                log.record(eventName, properties + mapOf("ble_id" to deviceId, "bms_type" to driver.typeId))
-            },
-            onChanged = onChanged,
-        ),
-    )
+    private fun isBoardConnected(battery: ExternalBattery): Boolean =
+        battery.boardId != null && battery.boardId == connectedBoardId
+
+    private fun connect(deviceId: String, driver: BmsDriver): ExternalBatteryConnection {
+        val boardConnected = { batteries.any { it.deviceId == deviceId && isBoardConnected(it) } }
+        return ExternalBatteryConnection(
+            deviceId = deviceId,
+            typeId = driver.typeId,
+            link = ExternalBatteryLink(
+                driver = driver,
+                transport = transportFor(deviceId, driver.gatt),
+                scheduler = scheduler,
+                nowMs = nowMs,
+                isBoardConnected = boardConnected,
+                log = { eventName, properties ->
+                    log.record(
+                        eventName,
+                        properties + mapOf(
+                            "ble_id" to deviceId,
+                            "bms_type" to driver.typeId,
+                            "visible" to visible,
+                            "board_connected" to boardConnected(),
+                        ),
+                    )
+                },
+                onChanged = onChanged,
+            ),
+        )
+    }
 }

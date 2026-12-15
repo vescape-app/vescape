@@ -2,9 +2,13 @@ import Foundation
 
 private let setupTimeoutMs: Int64 = 20_000
 private let maxMissedReplies = 3
+private let quickRetries = 5
+private let quickRetryDelayMs: Int64 = 1_000
 private let firstRetryDelayMs: Int64 = 5_000
 private let maxRetryDelayMs: Int64 = 60_000
+private let maxNearbyRetryDelayMs: Int64 = 10_000
 private let loggedFrames = 60
+private let rssiUnavailable = 127
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/battery/ExternalBatteryLink.kt `ExternalBatteryPhase`
 /// @parity /modules/vescape-core/src/index.ts `ExternalBatteryPhase`
@@ -28,6 +32,7 @@ public enum ExternalBatteryError: String, Sendable {
 public protocol ExternalBatteryTransportListener: AnyObject {
   func onTransportReady()
   func onTransportBytes(_ chunk: [UInt8])
+  func onTransportRssi(_ rssi: Int)
   func onTransportClosed(_ error: ExternalBatteryError)
 }
 
@@ -35,6 +40,7 @@ public protocol ExternalBatteryTransportListener: AnyObject {
 public protocol ExternalBatteryTransport: AnyObject {
   func connect(listener: ExternalBatteryTransportListener)
   func write(_ payload: [UInt8])
+  func readRssi()
   func disconnect()
 }
 
@@ -43,16 +49,19 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
   public private(set) var phase: ExternalBatteryPhase = .idle
   public private(set) var error: ExternalBatteryError?
   public private(set) var reading: BatteryReading?
+  public private(set) var rssi: Int?
 
   private let driver: BmsDriver
   private let transport: ExternalBatteryTransport
   private let scheduler: Scheduler
   private let nowMs: () -> Int64
+  private let isBoardConnected: () -> Bool
   private let log: ExternalBatteryLog
   private let onChanged: () -> Void
 
   private var reader: BmsReader?
   private var missedReplies = 0
+  private var quickRetriesLeft = quickRetries
   private var retryDelayMs = firstRetryDelayMs
   private var connectStartedAtMs: Int64 = 0
   private var loggedFramesLeft = 0
@@ -66,6 +75,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
     transport: ExternalBatteryTransport,
     scheduler: Scheduler,
     nowMs: @escaping () -> Int64,
+    isBoardConnected: @escaping () -> Bool,
     log: @escaping ExternalBatteryLog,
     onChanged: @escaping () -> Void
   ) {
@@ -73,6 +83,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
     self.transport = transport
     self.scheduler = scheduler
     self.nowMs = nowMs
+    self.isBoardConnected = isBoardConnected
     self.log = log
     self.onChanged = onChanged
   }
@@ -80,8 +91,8 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
   public func start() {
     guard phase == .idle || retry != nil else { return }
     loggedFramesLeft = loggedFrames
-    retryDelayMs = firstRetryDelayMs
-    connect()
+    resetRetries()
+    connect(retryAfter: nil)
   }
 
   public func stop() {
@@ -110,7 +121,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
       setupTimeout?.cancel()
       setupTimeout = nil
       missedReplies = 0
-      retryDelayMs = firstRetryDelayMs
+      resetRetries()
       reading = BatteryReading(capturedAtMs: nowMs(), cellVoltages: voltages)
       if phase != .live { logLive(voltages) }
       nextPoll?.cancel()
@@ -121,16 +132,21 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
     }
   }
 
+  public func onTransportRssi(_ rssi: Int) {
+    guard reader != nil, rssi != rssiUnavailable else { return }
+    self.rssi = rssi
+  }
+
   public func onTransportClosed(_ error: ExternalBatteryError) {
     guard phase != .idle, retry == nil else { return }
     fail(error)
   }
 
-  private func connect() {
+  private func connect(retryAfter: ExternalBatteryError?) {
     release()
-    publish(.connecting, error)
+    publish(.connecting, retryAfter == nil ? nil : error)
     connectStartedAtMs = nowMs()
-    log("external_battery_connecting", ["message": error.map { "retry after \($0.rawValue)" }])
+    log("external_battery_connecting", ["message": retryAfter.map { "retry after \($0.rawValue)" }])
     setupTimeout = scheduler.postDelayed(setupTimeoutMs) { [weak self] in self?.fail(.timeout) }
     transport.connect(listener: self)
   }
@@ -141,6 +157,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
     replyTimeout = scheduler.postDelayed(driver.replyTimeoutMs) { [weak self] in self?.onReplyMissed() }
     logFrame("tx", payload)
     transport.write(payload)
+    transport.readRssi()
   }
 
   private func onReplyMissed() {
@@ -148,11 +165,21 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
     if phase == .live { loggedFramesLeft = loggedFrames }
     log(
       "external_battery_reply_missed",
-      ["phase": phase.rawValue, "message": "\(missedReplies) of \(maxMissedReplies)"])
+      ["phase": phase.rawValue, "message": "\(missedReplies) of \(maxMissedReplies)", "rssi": rssi])
     if missedReplies >= maxMissedReplies { fail(.timeout) } else { request() }
   }
 
   private func fail(_ error: ExternalBatteryError) {
+    let refused = error == .connectFailed || error == .disconnected
+    let quick = refused && quickRetriesLeft > 0
+    let delayMs =
+      if quick {
+        quickRetryDelayMs
+      } else if refused, isBoardConnected() {
+        min(retryDelayMs, maxNearbyRetryDelayMs)
+      } else {
+        retryDelayMs
+      }
     log(
       "external_battery_failed",
       [
@@ -161,13 +188,23 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
         "setup_complete": setupTimeout == nil,
         "subscribed": reader != nil,
         "after_ms": nowMs() - connectStartedAtMs,
-        "retry_in_ms": retryDelayMs,
+        "retry_in_ms": delayMs,
+        "rssi": rssi,
       ])
     if phase == .live { loggedFramesLeft = loggedFrames }
     release()
-    retry = scheduler.postDelayed(retryDelayMs) { [weak self] in self?.connect() }
-    retryDelayMs = min(retryDelayMs * 2, maxRetryDelayMs)
-    publish(.connecting, error)
+    retry = scheduler.postDelayed(delayMs) { [weak self] in self?.connect(retryAfter: error) }
+    if quick {
+      quickRetriesLeft -= 1
+    } else {
+      retryDelayMs = min(retryDelayMs * 2, maxRetryDelayMs)
+    }
+    publish(.connecting, quick ? nil : error)
+  }
+
+  private func resetRetries() {
+    quickRetriesLeft = quickRetries
+    retryDelayMs = firstRetryDelayMs
   }
 
   private func release() {
@@ -179,6 +216,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
     retry?.cancel()
     retry = nil
     reader = nil
+    rssi = nil
     transport.disconnect()
   }
 
@@ -197,6 +235,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
         "message": "\(voltages.count) cells",
         "cell_voltages": voltages.map { String($0) }.joined(separator: " "),
         "after_ms": nowMs() - connectStartedAtMs,
+        "rssi": rssi,
       ])
   }
 

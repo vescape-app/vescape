@@ -18,8 +18,8 @@ import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { IconButton } from '@/components/base/IconButton'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { useShareEventLog } from '@/modules/diagnostics/hooks/useShareEventLog'
 import { olderEvents } from '@/modules/diagnostics/lib/eventLog'
-import { shareEventLog } from '@/modules/diagnostics/lib/shareEventLog'
 import { installedAppVersion } from '@/modules/profile/lib/installedAppVersion'
 
 const PAGE_SIZE = 50
@@ -174,24 +174,11 @@ export default function DiagnosticEventsScreen() {
   const [events, setEvents] = useState<LocalDiagnosticEvent[]>([])
   const [loading, setLoading] = useState(false)
   const [clearing, setClearing] = useState(false)
-  const [sharing, setSharing] = useState(false)
-  const [shareError, setShareError] = useState<string | null>(null)
+  const { share, sharing, shareError } = useShareEventLog(installedAppVersion())
   const [clearConfirmVisible, setClearConfirmVisible] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [expandedId, setExpandedId] = useState<number | null>(null)
   const loadingRef = useRef(false)
-
-  const share = useCallback(async () => {
-    setSharing(true)
-    setShareError(null)
-    try {
-      await shareEventLog(installedAppVersion())
-    } catch (cause) {
-      setShareError(cause instanceof Error ? cause.message : 'Could not share the event log')
-    } finally {
-      setSharing(false)
-    }
-  }, [])
 
   useLayoutEffect(() => {
     navigation.setOptions({

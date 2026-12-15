@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   BatteryVerticalHighIcon,
   BluetoothIcon,
+  ExportIcon,
   PencilSimpleIcon,
   TrashIcon,
 } from 'phosphor-react-native'
@@ -24,6 +25,8 @@ import { useWatchedExternalBatteries } from '@/modules/battery/hooks/useWatchedE
 import { externalBatteryStatus, savedBoardId } from '@/modules/battery/lib/externalBattery'
 import { useExternalBatteryStore } from '@/modules/battery/store/externalBatteryStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
+import { useShareEventLog } from '@/modules/diagnostics/hooks/useShareEventLog'
+import { installedAppVersion } from '@/modules/profile/lib/installedAppVersion'
 import { BoardChoice } from '@/screens/externalBatteries/BoardChoice'
 
 const SAVE_FAILED = 'The change could not be saved. Try again.'
@@ -43,6 +46,7 @@ export function ExternalBatteryScreen({
   const [deleting, setDeleting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const { share, sharing, shareError } = useShareEventLog(installedAppVersion())
   useWatchedExternalBatteries([batteryId])
 
   if (!battery) {
@@ -117,6 +121,13 @@ export function ExternalBatteryScreen({
             hint={battery.name}
             onPress={() => open(setRenaming)}
             testID="external-battery-rename"
+          />
+          <SettingsRow
+            icon={ExportIcon}
+            label="Share event log"
+            hint={shareError ?? 'Send it to us when this battery has connection problems.'}
+            onPress={sharing ? undefined : () => void share()}
+            testID="external-battery-share-log"
           />
           <SettingsRow
             icon={TrashIcon}

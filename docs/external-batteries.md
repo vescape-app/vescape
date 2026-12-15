@@ -48,8 +48,19 @@ Board Link uses. While setting up a new battery, the app holds a temporary conne
 saving only after a valid cell reading. Saving hands that connection over without reconnecting.
 
 One 20 s timeout covers the whole setup, from connecting to the first reading. Three missed replies
-in a row count as a lost connection. Retries start at 5 s and double up to 60 s; opening the
-battery's screen retries at once. The last reading stays visible after a disconnect, marked as old.
+in a row count as a lost connection.
+
+After a refused or dropped connection the next five tries are 1 s apart, and the battery keeps
+showing "Connecting…". After that, and at once when the battery does not answer or Bluetooth is off,
+the screen shows the problem and the wait starts at 5 s and doubles up to 60 s. While its Board is
+connected the battery is probably nearby, so after a refused or dropped connection the wait stays at
+10 s at most; a battery that never answers keeps the longer waits, because each such try occupies
+Bluetooth for 20 s. A reading, opening the battery's screen, or its Board connecting starts over with
+quick retries. When neither condition above holds, pending retries are cancelled. The last reading
+stays visible after a disconnect, marked as old.
+
+The signal strength shown with live readings is measured by the phone with every read request. It
+costs no radio traffic and is not saved.
 
 ## Code structure
 
@@ -69,9 +80,11 @@ branch on the BMS type.
 
 Every step is written as an `external_battery_*` Diagnostic Event: devices seen while scanning
 (including ignored ones, without their address), GATT status codes, MTU and discovered services,
-requests and replies in hex, missed replies, failures, and saves. Raw frames stop after 60 per
-connection and resume when a reply goes missing, so a long ride does not fill the log. Riders send it
-from Settings → Diagnostics → Event log → Share.
+requests and replies in hex, missed replies, failures, signal strength, and saves. Raw frames stop after 60 per
+connection and resume when a reply goes missing, so a long ride does not fill the log. Connection
+events also say whether the app was visible and the battery's Board connected, which tells a dropped
+connection from one the app ended. Riders send the log from the battery's screen, or from Settings →
+Diagnostics → Event log → Share.
 
 ### Adding a BMS type
 

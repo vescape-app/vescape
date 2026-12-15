@@ -17,7 +17,7 @@ import { externalBatteryErrorCopy } from '@/modules/battery/lib/externalBattery'
 import { useExternalBatteryStore } from '@/modules/battery/store/externalBatteryStore'
 import { BoardChoice } from '@/screens/externalBatteries/BoardChoice'
 
-const CHECKING = { phase: 'connecting', error: null, reading: null } as const
+const CHECKING = { phase: 'connecting', error: null, reading: null, rssi: null } as const
 
 export function ExternalBatterySetup({
   device,

@@ -77,6 +77,10 @@ internal class ExternalBatteryGatt(
         }
     }
 
+    override fun readRssi() {
+        gatt?.readRemoteRssi()
+    }
+
     override fun disconnect() {
         listener = null
         writeCharacteristic = null
@@ -178,6 +182,11 @@ internal class ExternalBatteryGatt(
             status: Int,
         ) = onCurrent(g) {
             if (status != BluetoothGatt.GATT_SUCCESS) logGatt("write", "failed", mapOf("gatt_status" to status))
+        }
+
+        @BinderThread
+        override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) = onCurrent(g) {
+            if (status == BluetoothGatt.GATT_SUCCESS) listener?.onTransportRssi(rssi)
         }
 
         @Suppress("DEPRECATION")

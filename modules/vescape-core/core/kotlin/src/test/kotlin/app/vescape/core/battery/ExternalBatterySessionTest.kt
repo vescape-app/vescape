@@ -12,6 +12,7 @@ import org.junit.Test
 class ExternalBatterySessionTest {
     private val connects = mutableListOf<String>()
     private val scheduler = TestScheduler()
+    private val log = mutableListOf<Pair<String, Map<String, Any?>>>()
     private val session = ExternalBatterySession(
         scheduler = scheduler,
         nowMs = { scheduler.currentTimeMs },
@@ -19,10 +20,11 @@ class ExternalBatterySessionTest {
             object : ExternalBatteryTransport {
                 override fun connect(listener: ExternalBatteryTransportListener) { connects += deviceId }
                 override fun write(payload: ByteArray) = Unit
+                override fun readRssi() = Unit
                 override fun disconnect() = Unit
             }
         },
-        log = { _, _ -> },
+        log = { eventName, properties -> log += eventName to properties },
         onChanged = {},
     )
 
@@ -69,6 +71,41 @@ class ExternalBatterySessionTest {
     }
 
     @Test
+    fun `in the background nothing connects or retries without a connected board`() {
+        session.setBatteries(listOf(battery("a", boardId = "board"), battery("b")))
+        session.setBoardLink("board-device", null)
+        session.setWatched(setOf("a", "b"))
+        assertEquals(2, connects.size)
+        session.connection("a")?.link?.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+
+        session.setVisible(false)
+        session.setBoardLink(null, null)
+        session.setBoardLink("board-device", null)
+        session.setBatteries(session.batteries)
+        assertFalse(session.startCandidate("new-device", "ssbms"))
+        scheduler.advance(3_600_000)
+        assertEquals(2, connects.size)
+        assertFalse(isConnecting("a"))
+        assertFalse(isConnecting("b"))
+    }
+
+    @Test
+    fun `in the background a missing battery of the connected board is tried about once a minute`() {
+        session.setBatteries(listOf(battery("a", boardId = "board")))
+        session.setVisible(false)
+        session.setBoardLink("board-device", "board")
+        scheduler.advance(600_000)
+        val before = connects.size
+        scheduler.advance(800_000)
+        assertEquals(10, connects.size - before)
+
+        session.setBoardLink("board-device", null)
+        val afterBoard = connects.size
+        scheduler.advance(3_600_000)
+        assertEquals(afterBoard, connects.size)
+    }
+
+    @Test
     fun `opening the screen retries at once but a board change does not`() {
         session.setBatteries(listOf(battery("a", boardId = "board")))
         session.setBoardLink("board-device", "board")
@@ -78,6 +115,30 @@ class ExternalBatterySessionTest {
         assertEquals(1, connects.size)
         session.setWatched(setOf("a"))
         assertEquals(2, connects.size)
+    }
+
+    @Test
+    fun `its board coming on retries at once`() {
+        session.setBatteries(listOf(battery("a", boardId = "board")))
+        session.setWatched(setOf("a"))
+        session.connection("a")?.link?.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+        assertEquals(1, connects.size)
+
+        session.setBoardLink("board-device", "board")
+        assertEquals(2, connects.size)
+        assertEquals(true, log.last().second["board_connected"])
+    }
+
+    @Test
+    fun `the log shows why a battery was let go`() {
+        session.setBatteries(listOf(battery("a")))
+        session.setWatched(setOf("a"))
+        session.setVisible(false)
+
+        val (eventName, properties) = log.last()
+        assertEquals("external_battery_stopped", eventName)
+        assertEquals(false, properties["visible"])
+        assertEquals(false, properties["board_connected"])
     }
 
     @Test

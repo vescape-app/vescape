@@ -244,5 +244,6 @@ internal object ExternalBatterySessionManager {
         "reading" to connection?.link?.reading?.let {
             mapOf("capturedAtMs" to it.capturedAtMs, "cellVoltages" to it.cellVoltages)
         },
+        "rssi" to connection?.link?.rssi,
     )
 }
