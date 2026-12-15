@@ -17,6 +17,7 @@ import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.runtime.HandlerScheduler
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.AppDataScope
+import expo.modules.vescapecore.virtualboard.VirtualBatteries
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,22 +27,19 @@ import kotlinx.coroutines.launch
 /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift */
 @AnyThread
 internal object ExternalBatterySessionManager {
-    var emit: ((String, Map<String, Any?>) -> Unit)? = null
+    private var emit: ((String, Map<String, Any?>) -> Unit)? = null
+    private var frontend: Any? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val storage = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val scanner = ExternalBatteryScanner(ExternalBatteryScanLog(::record), onFound = ::onFound, onError = ::onScanError)
+    private val scanner =
+        ExternalBatteryScanner(handler, ExternalBatteryScanLog(::record), onFound = ::onFound, onError = ::onScanError)
     private val session = ExternalBatterySession(
         scheduler = HandlerScheduler(handler),
         nowMs = System::currentTimeMillis,
         transportFor = { deviceId, gatt ->
-            ExternalBatteryGatt(
-                requireNotNull(appContext) { "ExternalBatterySessionManager used before load" },
-                handler,
-                deviceId,
-                gatt,
-                ::record,
-            )
+            val app = requireNotNull(appContext) { "ExternalBatterySessionManager used before load" }
+            VirtualBatteries.create(app, handler, deviceId) ?: ExternalBatteryGatt(app, handler, deviceId, gatt, ::record)
         },
         log = ::record,
         onChanged = ::publish,
@@ -86,10 +84,24 @@ internal object ExternalBatterySessionManager {
         handler.post { session.setWatched(batteryIds) }
     }
 
-    fun releaseScreen() {
-        setScanning(false)
-        setWatched(emptySet())
-        stopCandidate()
+    /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift `attachFrontend` */
+    fun attachFrontend(frontend: Any, emit: (String, Map<String, Any?>) -> Unit) {
+        handler.post {
+            this.frontend = frontend
+            this.emit = emit
+        }
+    }
+
+    /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift `detachFrontend` */
+    fun detachFrontend(frontend: Any) {
+        handler.post {
+            if (this.frontend !== frontend) return@post
+            this.frontend = null
+            emit = null
+            setScanning(false)
+            setWatched(emptySet())
+            stopCandidate()
+        }
     }
 
     fun setScanning(scanning: Boolean) {

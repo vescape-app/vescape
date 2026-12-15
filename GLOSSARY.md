@@ -419,8 +419,12 @@ A dev-only stand-in for board hardware, served by `bun run virtual` on the devel
 _Avoid_: remote board, board simulator, fake board
 
 **Virtual Hub**:
-The `bun run virtual` server seen as a host of several **Virtual Boards**, each with its own `vb:` id, power, topology and backend: fixture bytes, or a real firmware and Refloat pair run on the Mac. It advertises the powered boards so the app can discover them as it would scan for BLE boards.
+The `bun run virtual` server seen as a host of several **Virtual Boards**, each with its own `vb:` id, power, topology and backend: fixture bytes, or a real firmware and Refloat pair run on the Mac. It advertises the powered boards so the app can discover them as it would scan for BLE boards, and hosts **Virtual Batteries** the same way.
 _Avoid_: board farm, virtual server
+
+**Virtual Battery**:
+A dev-only stand-in for an **External Battery**, hosted by the **Virtual Hub** with its own `vbat:` id. It answers the BMS protocol with its own cells or with the pack of a **Virtual Board** it follows, and flags any request that is not a read. Compiled out of release builds.
+_Avoid_: fake BMS, battery simulator
 
 **Replay Warmup**:
 An opening stretch of a **Debug Recording** fed into live display state before playback starts, stamped backwards from the start so the live charts, Battery SoC window and trail come up already filled. It raises no alerts and records nothing. Playback then runs at 1× from the end of the warmup.

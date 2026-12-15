@@ -8,6 +8,9 @@ internal func isVirtualBoardId(_ deviceId: String?) -> Bool {
   deviceId?.hasPrefix(virtualBoardIdPrefix) == true
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VIRTUAL_BATTERY_ID_PREFIX`
+internal let virtualBatteryIdPrefix = "vbat:"
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/virtualboard/VirtualBoardLink.kt `VirtualBoardError`
 internal enum VirtualBoardError {
   static let unavailable = "VIRTUAL_BOARD_UNAVAILABLE"
@@ -90,7 +93,26 @@ internal enum VirtualBoards {
     onDeviceLost: @escaping (String) -> Void
   ) -> VirtualHubScan? {
     #if DEBUG
-    return VirtualHubClient(scheduler: scheduler, onDevice: onDevice, onDeviceLost: onDeviceLost)
+    return VirtualHubClient(scheduler: scheduler, kind: .board, onDevice: onDevice, onDeviceLost: onDeviceLost)
+    #else
+    return nil
+    #endif
+  }
+}
+
+/// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualBatteries.kt
+internal enum VirtualBatteries {
+  static func create(deviceId: String) -> ExternalBatteryTransport? {
+    #if DEBUG
+    return deviceId.hasPrefix(virtualBatteryIdPrefix) ? RemoteVirtualBattery(deviceId: deviceId) : nil
+    #else
+    return nil
+    #endif
+  }
+
+  static func scan(scheduler: Scheduler, onDevice: @escaping (VirtualHubDevice) -> Void) -> VirtualHubScan? {
+    #if DEBUG
+    return VirtualHubClient(scheduler: scheduler, kind: .battery, onDevice: onDevice, onDeviceLost: { _ in })
     #else
     return nil
     #endif

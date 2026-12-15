@@ -92,6 +92,12 @@ Add a driver in Swift and Kotlin, register it in `BmsDrivers`, and add a shared 
 type ID is saved and synced, so it must never change. A driver may only send requests that read; cover
 its request builder with a test that proves it.
 
+### Testing without a battery
+
+The Virtual Hub serves [Virtual Batteries](./agents/virtual-board.md#batteries) to debug builds on
+both platforms, with weak cells, split or corrupt replies, and lost connections on demand. They
+replace `ExternalBatteryTransport`, so everything above the Bluetooth layer runs unchanged.
+
 ## SSBMS protocol
 
 | GATT role              | UUID                                   |

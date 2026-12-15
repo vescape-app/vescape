@@ -216,7 +216,7 @@ public class VescapeCoreModule: Module {
       }
 
       // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ExternalBatterySessionManager`
-      ExternalBatterySessionController.shared.emit = { [weak self] name, body in
+      ExternalBatterySessionController.shared.attachFrontend(ObjectIdentifier(self)) { [weak self] name, body in
         guard let self, self.shouldEmitToFrontend(name) else { return }
         self.sendEvent(name, body)
       }
@@ -321,8 +321,7 @@ public class VescapeCoreModule: Module {
       AccessoryDiscovery.shared.cancelInspection()
       AccessorySessionController.shared.emit = nil
       AccessorySessionController.shared.releasePreviews()
-      ExternalBatterySessionController.shared.emit = nil
-      ExternalBatterySessionController.shared.releaseScreen()
+      ExternalBatterySessionController.shared.detachFrontend(ObjectIdentifier(self))
     }
 
     Function("scan") { () -> Void in

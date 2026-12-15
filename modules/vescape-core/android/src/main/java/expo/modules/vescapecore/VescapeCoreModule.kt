@@ -239,7 +239,7 @@ class VescapeCoreModule : Module() {
     }
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `ExternalBatterySessionController`
-    ExternalBatterySessionManager.emit = { name, body ->
+    ExternalBatterySessionManager.attachFrontend(this@VescapeCoreModule) { name, body ->
       mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
     }
 
@@ -514,8 +514,7 @@ class VescapeCoreModule : Module() {
       AccessoryDiscovery.cancelInspection()
       AccessorySessionManager.emit = null
       AccessorySessionManager.releasePreviews()
-      ExternalBatterySessionManager.emit = null
-      ExternalBatterySessionManager.releaseScreen()
+      ExternalBatterySessionManager.detachFrontend(this@VescapeCoreModule)
       if (CoreForegroundService.emitEvent === eventListener) {
         CoreForegroundService.emitEvent = null
       }

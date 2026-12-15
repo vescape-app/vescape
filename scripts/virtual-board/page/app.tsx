@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { replayRefusal, type VirtualBoardState } from '../control.ts'
+import { BatteryPopover, BatterySwitcher } from './batteries.tsx'
 import { BoardSwitcher, NewBoardPopover } from './boards.tsx'
 import { clamp } from '../ride.ts'
 import { ConsolePanel } from './console.tsx'
@@ -43,12 +44,14 @@ function App() {
   const controls = useRideInput(send, state)
   const [overlay, setOverlay] = useState<Overlay>(null)
   const [tune, setTune] = useState<TuneTab | null>(null)
+  const [openBattery, setOpenBattery] = useState<string | null>(null)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setOverlay(null)
       setTune(null)
+      setOpenBattery(null)
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
@@ -95,7 +98,10 @@ function App() {
         <button
           type="button"
           className={`vb-chip-btn ${!board.powered || !board.faults.inRange ? 'bad' : board.link === 'linked' ? 'ok' : 'warn'}`}
-          onClick={() => setTune((current) => (current === 'link' ? null : 'link'))}
+          onClick={() => {
+            setOpenBattery(null)
+            setTune((current) => (current === 'link' ? null : 'link'))
+          }}
         >
           <span>
             {!board.powered
@@ -141,17 +147,44 @@ function App() {
         </div>
       </header>
 
-      <ConditionRail state={state} send={send} tune={tune} onTune={setTune}>
+      <ConditionRail
+        state={state}
+        send={send}
+        tune={tune}
+        onTune={(tab) => {
+          setOpenBattery(null)
+          setTune(tab)
+        }}
+      >
         <BoardSwitcher
           boards={hub.boards}
           selected={selected}
           onSelect={select}
           onNew={() => toggle('new-board')}
         />
+        <BatterySwitcher
+          batteries={hub.batteries}
+          board={board.id}
+          open={openBattery}
+          onOpen={(id) => {
+            setTune(null)
+            setOpenBattery(id)
+          }}
+        />
       </ConditionRail>
       <Stage state={state} send={send} controls={controls} />
       <ConsolePanel state={state} send={send} />
 
+      {hub.batteries.some((battery) => battery.id === openBattery) && openBattery && (
+        <div className="vb-anchor tune">
+          <BatteryPopover
+            key={openBattery}
+            id={openBattery}
+            board={board.id}
+            onClose={() => setOpenBattery(null)}
+          />
+        </div>
+      )}
       {tune && (
         <div className="vb-anchor tune">
           <TunePopover state={state} send={send} tab={tune} onClose={() => setTune(null)} />

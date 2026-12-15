@@ -7,7 +7,8 @@ import VescapeCore
 final class ExternalBatterySessionController {
   static let shared = ExternalBatterySessionController()
 
-  var emit: ((String, [String: Any?]) -> Void)?
+  private var emit: ((String, [String: Any?]) -> Void)?
+  private var frontend: ObjectIdentifier?
 
   private lazy var scanner = ExternalBatteryScanner(
     log: ExternalBatteryScanLog(log: Self.record),
@@ -16,7 +17,9 @@ final class ExternalBatterySessionController {
   private lazy var session = ExternalBatterySession(
     scheduler: MainQueueScheduler(),
     nowMs: Self.nowMs,
-    transportFor: { ExternalBatteryGatt(deviceId: $0, profile: $1, log: Self.record) },
+    transportFor: {
+      VirtualBatteries.create(deviceId: $0) ?? ExternalBatteryGatt(deviceId: $0, profile: $1, log: Self.record)
+    },
     log: Self.record,
     onChanged: { [unowned self] in publish() })
   private var visible = true
@@ -53,10 +56,24 @@ final class ExternalBatterySessionController {
     onMain { self.session.setWatched(batteryIds) }
   }
 
-  func releaseScreen() {
-    setScanning(false)
-    setWatched([])
-    stopCandidate()
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatterySessionManager.kt `attachFrontend`
+  func attachFrontend(_ frontend: ObjectIdentifier, emit: @escaping (String, [String: Any?]) -> Void) {
+    onMain {
+      self.frontend = frontend
+      self.emit = emit
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/externalbattery/ExternalBatterySessionManager.kt `detachFrontend`
+  func detachFrontend(_ frontend: ObjectIdentifier) {
+    onMain {
+      guard self.frontend == frontend else { return }
+      self.frontend = nil
+      self.emit = nil
+      self.setScanning(false)
+      self.setWatched([])
+      self.stopCandidate()
+    }
   }
 
   func setScanning(_ scanning: Bool) {

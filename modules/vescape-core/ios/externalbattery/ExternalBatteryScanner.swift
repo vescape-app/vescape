@@ -18,6 +18,7 @@ final class ExternalBatteryScanner: NSObject {
   private let onError: (String) -> Void
   private lazy var central = CBCentralManager(delegate: self, queue: nil)
   private var active = false
+  private var hubScan: VirtualHubScan?
 
   init(
     log: ExternalBatteryScanLog,
@@ -31,14 +32,23 @@ final class ExternalBatteryScanner: NSObject {
 
   func start() {
     active = true
+    hubScan?.stop()
+    hubScan = VirtualBatteries.scan(scheduler: MainQueueScheduler()) { [weak self] in self?.onHubDevice($0) }
     scanWhenReady()
   }
 
   func stop() {
     guard active else { return }
     active = false
+    hubScan?.stop()
+    hubScan = nil
     log.stopped()
     if central.state == .poweredOn { central.stopScan() }
+  }
+
+  private func onHubDevice(_ device: VirtualHubDevice) {
+    guard active, let driver = BmsDrivers.matchingName(device.name) else { return }
+    onFound(.init(deviceId: device.id, name: device.name, driver: driver, rssi: device.rssi))
   }
 
   private func scanWhenReady() {

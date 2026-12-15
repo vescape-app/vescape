@@ -17,6 +17,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONObject
 
 private const val PREFS_NAME = "vescape_virtual_hub"
@@ -95,12 +96,62 @@ internal object VirtualHubStore {
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 }
 
+internal class VirtualHubSocketListener(
+    private val handler: Handler,
+    private val isCurrent: (WebSocket) -> Boolean,
+    private val onOpen: () -> Unit = {},
+    private val onText: (String) -> Unit,
+    private val onBinary: (ByteArray) -> Unit = {},
+    private val onLost: (reason: String, code: Int?) -> Unit,
+) : WebSocketListener() {
+    @WorkerThread
+    override fun onOpen(webSocket: WebSocket, response: Response) = post(webSocket) { onOpen() }
+
+    @WorkerThread
+    override fun onMessage(webSocket: WebSocket, text: String) = post(webSocket) { onText(text) }
+
+    @WorkerThread
+    override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
+        val chunk = bytes.toByteArray()
+        post(webSocket) { onBinary(chunk) }
+    }
+
+    @WorkerThread
+    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+        webSocket.close(NORMAL_CLOSURE, null)
+    }
+
+    @WorkerThread
+    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) =
+        post(webSocket) { onLost("closed $code", code) }
+
+    @WorkerThread
+    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+        val status = response?.code
+        post(webSocket) { onLost(t.message ?: "failure", status) }
+    }
+
+    @WorkerThread
+    private fun post(webSocket: WebSocket, block: () -> Unit) {
+        handler.post { if (isCurrent(webSocket)) block() }
+    }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualHub.swift `VirtualHubDeviceKind`
+ */
+internal enum class VirtualHubDeviceKind(val idPrefix: String, val item: String, val list: String) {
+    BOARD(VIRTUAL_BOARD_ID_PREFIX, "board", "boards"),
+    BATTERY(VIRTUAL_BATTERY_ID_PREFIX, "battery", "batteries"),
+}
+
 /**
  * @parity /modules/vescape-core/ios/virtualboard/VirtualHub.swift `VirtualHubClient`
  */
 internal class VirtualHubClient(
     context: Context,
     private val handler: Handler,
+    private val kind: VirtualHubDeviceKind,
     private val onDevice: (VirtualHubDevice) -> Unit,
     private val onDeviceLost: (String) -> Unit,
     private val sockets: WebSocket.Factory = virtualHubHttp,
@@ -160,12 +211,12 @@ internal class VirtualHubClient(
             return
         }
         when (message.optString("type")) {
-            "advertise" -> message.optJSONObject("board")?.let(::onAdvertise)
+            "advertise" -> message.optJSONObject(kind.item)?.let(::onAdvertise)
             "withdraw" -> withdraw(message.optString("id"))
-            "boards" -> message.optJSONArray("boards")?.let { boards ->
+            kind.list -> message.optJSONArray(kind.list)?.let { devices ->
                 withdrawAll(
-                    (0 until boards.length())
-                        .mapNotNull { boards.optJSONObject(it) }
+                    (0 until devices.length())
+                        .mapNotNull { devices.optJSONObject(it) }
                         .filter { it.optBoolean("powered", true) }
                         .map { it.optString("id") }
                         .toSet(),
@@ -175,12 +226,12 @@ internal class VirtualHubClient(
     }
 
     @MainThread
-    private fun onAdvertise(board: JSONObject) {
-        val id = board.optString("id")
-        if (!isVirtualBoardId(id)) return
-        if (!board.optBoolean("powered", true)) return withdraw(id)
+    private fun onAdvertise(device: JSONObject) {
+        val id = device.optString("id")
+        if (!id.startsWith(kind.idPrefix)) return
+        if (!device.optBoolean("powered", true)) return withdraw(id)
         advertised += id
-        onDevice(VirtualHubDevice(id = id, name = board.optString("name", id), rssi = board.optInt("rssi", -60)))
+        onDevice(VirtualHubDevice(id = id, name = device.optString("name", id), rssi = device.optInt("rssi", -60)))
     }
 
     @MainThread
@@ -197,34 +248,13 @@ internal class VirtualHubClient(
         if (Looper.myLooper() == handler.looper) block() else handler.post(block)
     }
 
-    private fun isCurrent(ws: WebSocket): Boolean = ws === socket
-
-    private val socketListener = object : WebSocketListener() {
-        @WorkerThread
-        override fun onOpen(webSocket: WebSocket, response: Response) {
-            handler.post { if (isCurrent(webSocket)) onOpen() }
-        }
-
-        @WorkerThread
-        override fun onMessage(webSocket: WebSocket, text: String) {
-            handler.post { if (isCurrent(webSocket)) onText(text) }
-        }
-
-        @WorkerThread
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            webSocket.close(NORMAL_CLOSURE, null)
-        }
-
-        @WorkerThread
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            handler.post { if (isCurrent(webSocket)) onLost("closed $code") }
-        }
-
-        @WorkerThread
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            handler.post { if (isCurrent(webSocket)) onLost(t.message ?: "failure") }
-        }
-    }
+    private val socketListener = VirtualHubSocketListener(
+        handler,
+        isCurrent = { it === socket },
+        onOpen = ::onOpen,
+        onText = ::onText,
+        onLost = { reason, _ -> onLost(reason) },
+    )
 
     init {
         onHandler { open() }

@@ -6,10 +6,14 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.os.Handler
 import androidx.annotation.MainThread
 import app.vescape.core.battery.BmsDriver
 import app.vescape.core.battery.BmsDrivers
 import app.vescape.core.battery.ExternalBatteryScanLog
+import expo.modules.vescapecore.virtualboard.VirtualBatteries
+import expo.modules.vescapecore.virtualboard.VirtualHubDevice
+import expo.modules.vescapecore.virtualboard.VirtualHubScan
 
 /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatteryScanner.swift `ExternalBatteryAdvertisement` */
 internal data class ExternalBatteryAdvertisement(
@@ -25,14 +29,17 @@ internal data class ExternalBatteryAdvertisement(
  */
 @MainThread
 internal class ExternalBatteryScanner(
+    private val handler: Handler,
     private val log: ExternalBatteryScanLog,
     private val onFound: (ExternalBatteryAdvertisement) -> Unit,
     private val onError: (String) -> Unit,
 ) {
     private var active: Pair<BluetoothLeScanner, ScanCallback>? = null
+    private var hubScan: VirtualHubScan? = null
 
     fun start(context: Context) {
         stop()
+        hubScan = VirtualBatteries.scan(context, handler, ::onHubDevice)
         val scanner = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
             ?.adapter
             ?.bluetoothLeScanner
@@ -62,12 +69,19 @@ internal class ExternalBatteryScanner(
         }
     }
 
+    private fun onHubDevice(device: VirtualHubDevice) {
+        val driver = BmsDrivers.matchingName(device.name) ?: return
+        onFound(ExternalBatteryAdvertisement(device.id, device.name, driver, device.rssi))
+    }
+
     private fun fail(error: String, reason: String) {
         log.failed(reason)
         onError(error)
     }
 
     fun stop() {
+        hubScan?.stop()
+        hubScan = null
         val (scanner, callback) = active ?: return
         active = null
         log.stopped()

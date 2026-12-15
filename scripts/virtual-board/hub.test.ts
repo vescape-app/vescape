@@ -249,7 +249,7 @@ describe('board lifecycle', () => {
     await expect(hub.power(board, true)).rejects.toThrow('no slot')
     expect(board.powered).toBe(false)
     expect(board.visible).toBe(false)
-    expect(hub.snapshot()).toHaveLength(1)
+    expect(hub.snapshot().map((message) => message.type)).toEqual(['boards', 'batteries'])
     await hub.close()
   })
 
