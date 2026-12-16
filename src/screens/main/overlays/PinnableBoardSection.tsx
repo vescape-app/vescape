@@ -1,12 +1,11 @@
 import * as Haptics from 'expo-haptics'
 import { PushPinIcon } from 'phosphor-react-native'
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { useCallback, useMemo, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import type { BoardQuickControl } from 'vescape-core'
 
-import { interaction, theme } from '@/constants/theme'
+import { interaction } from '@/constants/theme'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 
 interface PinnableBoardSectionProps {
@@ -19,8 +18,6 @@ interface PinnableBoardSectionProps {
   children: ReactNode
 }
 
-const EDIT_SCALE = 0.96
-const SCALE_TIMING = { duration: 160 } as const
 const LONG_PRESS_MS = 450
 
 export function PinnableBoardSection({
@@ -34,16 +31,6 @@ export function PinnableBoardSection({
 }: PinnableBoardSectionProps) {
   const neutral = useResolvedNeutralColors()
   const accent = useResolvedAccentColors()
-  const scale = useSharedValue(editing ? EDIT_SCALE : 1)
-
-  useEffect(() => {
-    scale.value = withTiming(editing ? EDIT_SCALE : 1, SCALE_TIMING)
-  }, [editing, scale])
-
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
-  }))
-
   const handleEditPress = useCallback(() => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     onTogglePin(control)
@@ -65,33 +52,20 @@ export function PinnableBoardSection({
     [editing, handleLongPress],
   )
 
-  const editBadge = (
-    <View
-      pointerEvents="none"
-      style={[
-        styles.editBadge,
-        pinned
-          ? { backgroundColor: accent.sky.solid, borderColor: accent.sky.solid }
-          : { backgroundColor: neutral.surface, borderColor: neutral.border },
-      ]}
-    >
-      <PushPinIcon
-        size={13}
-        weight={pinned ? 'fill' : 'regular'}
-        color={pinned ? accent.sky.onSolid : neutral.textMuted}
-      />
-    </View>
-  )
-
-  const subtleBadge = pinned ? (
-    <View pointerEvents="none" style={styles.subtleBadge}>
-      <PushPinIcon size={13} weight="fill" color={theme.palette.sky.color} />
-    </View>
-  ) : null
-
   return (
-    <Animated.View style={[styles.container, style, animatedStyle]}>
-      {editing ? (
+    <View style={style}>
+      <GestureDetector gesture={longPressGesture}>
+        <View
+          collapsable={false}
+          pointerEvents={editing ? 'none' : 'auto'}
+          accessibilityElementsHidden={editing}
+          importantForAccessibility={editing ? 'no-hide-descendants' : 'auto'}
+          style={styles.content}
+        >
+          {children}
+        </View>
+      </GestureDetector>
+      {editing && (
         <Pressable
           testID={`board-pin-section-${control}`}
           accessibilityRole="button"
@@ -99,57 +73,62 @@ export function PinnableBoardSection({
           accessibilityState={{ selected: pinned }}
           onPress={handleEditPress}
           style={({ pressed }) => [
+            StyleSheet.absoluteFill,
             styles.editTarget,
-            pinned && { borderColor: accent.sky.border },
-            pressed && { opacity: interaction.pressedOpacity },
+            pressed && { backgroundColor: accent.sky.bg, opacity: interaction.pressedOpacity },
+          ]}
+        />
+      )}
+      {editing && pinned && (
+        <View pointerEvents="none" style={[styles.pinOutline, { borderColor: accent.sky.color }]} />
+      )}
+      {(editing || pinned) && (
+        <View
+          pointerEvents="none"
+          style={[
+            styles.pinBadge,
+            {
+              backgroundColor: neutral.surfaceDeep,
+              borderColor: pinned ? accent.sky.color : neutral.border,
+            },
           ]}
         >
-          <View pointerEvents="none" style={styles.inner}>
-            {children}
-          </View>
-          {editBadge}
-        </Pressable>
-      ) : (
-        <GestureDetector gesture={longPressGesture}>
-          <View style={styles.inner}>
-            {children}
-            {subtleBadge}
-          </View>
-        </GestureDetector>
+          <PushPinIcon
+            size={13}
+            weight={pinned ? 'fill' : 'regular'}
+            color={pinned ? accent.sky.color : neutral.textMuted}
+          />
+        </View>
       )}
-    </Animated.View>
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    position: 'relative',
-  },
-  inner: {
-    position: 'relative',
+  content: {
+    flexGrow: 1,
   },
   editTarget: {
-    position: 'relative',
-    borderRadius: 16,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
+    borderRadius: 18,
   },
-  editBadge: {
+  pinOutline: {
     position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    top: -4,
+    right: -4,
+    bottom: -4,
+    left: -4,
+    borderWidth: 1.5,
+    borderRadius: 22,
+  },
+  pinBadge: {
+    position: 'absolute',
+    top: -8,
+    right: -8,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 2,
-  },
-  subtleBadge: {
-    position: 'absolute',
-    top: 7,
-    right: 7,
-    zIndex: 2,
   },
 })

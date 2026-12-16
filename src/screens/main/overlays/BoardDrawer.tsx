@@ -171,6 +171,7 @@ export function BoardDrawer({
 
   return (
     <View style={styles.content}>
+      <Text style={styles.pinHint}>Tap and hold a control to pin it to the dashboard.</Text>
       <PinnableBoardSection
         control="tune"
         label="Tune"
@@ -217,14 +218,14 @@ export function BoardDrawer({
             pinned={pinnedSet.has(control)}
             editing={pinEditMode}
             onTogglePin={togglePin}
-            style={styles.splitCell}
+            style={styles.lightPinCell}
           >
             {element}
           </PinnableBoardSection>
         )}
       />
 
-      <View ref={motionRowRef} collapsable={false} style={[surface, styles.splitRow]}>
+      <View ref={motionRowRef} collapsable={false} style={styles.splitRow}>
         <PinnableBoardSection
           control="tilt"
           label="Tilt"
@@ -233,11 +234,10 @@ export function BoardDrawer({
           onTogglePin={togglePin}
           style={styles.splitCell}
         >
-          <View style={styles.motionCell}>
+          <View style={[surface, styles.motionCell]}>
             <RemoteTiltControl focusAnchor={motionRowRef} />
           </View>
         </PinnableBoardSection>
-        <View style={styles.rowDivider} />
         <PinnableBoardSection
           control="move"
           label="Move"
@@ -246,7 +246,7 @@ export function BoardDrawer({
           onTogglePin={togglePin}
           style={styles.splitCell}
         >
-          <View style={styles.motionCell}>
+          <View style={[surface, styles.motionCell]}>
             <BoardMoveControl focusAnchor={motionRowRef} />
           </View>
         </PinnableBoardSection>
@@ -256,32 +256,24 @@ export function BoardDrawer({
         <Text style={styles.quickDisabledNote}>Quick controls waiting for trusted board link.</Text>
       ) : null}
 
-      <View style={[surface, styles.legalGroup]}>
-        <View style={styles.splitRow}>
-          <PinnableBoardSection
-            control="legal"
-            label="Legal mode"
-            pinned={pinnedSet.has('legal')}
-            editing={pinEditMode}
-            onTogglePin={togglePin}
-            style={styles.legalModePinCell}
-          >
-            <LegalModeWidget
-              value={legalModeEnabled}
-              description={legalModeDescription}
-              warning={showLegalWarning}
-              onValueChange={toggleLegalMode}
-              onWarningPress={() => setLegalWarningOpen(true)}
-            />
-          </PinnableBoardSection>
-          <View style={styles.rowDivider} />
-          <View
-            pointerEvents={pinEditMode ? 'none' : 'auto'}
-            style={[styles.legalMapCell, pinEditMode && styles.unpinnableDimmed]}
-          >
-            <LegalMapWidget onPress={onOpenLegalLimits} />
-          </View>
-        </View>
+      <View style={styles.splitRow}>
+        <PinnableBoardSection
+          control="legal"
+          label="Legal mode"
+          pinned={pinnedSet.has('legal')}
+          editing={pinEditMode}
+          onTogglePin={togglePin}
+          style={styles.splitCell}
+        >
+          <LegalModeWidget
+            value={legalModeEnabled}
+            description={legalModeDescription}
+            warning={showLegalWarning}
+            onValueChange={toggleLegalMode}
+            onWarningPress={() => setLegalWarningOpen(true)}
+          />
+        </PinnableBoardSection>
+        <LegalMapWidget disabled={pinEditMode} onPress={onOpenLegalLimits} />
       </View>
 
       <InfoModal
@@ -308,10 +300,22 @@ const styles = StyleSheet.create({
   content: {
     gap: 14,
   },
+  pinHint: {
+    marginTop: -4,
+    textAlign: 'center',
+    color: theme.neutral.textMuted,
+    fontSize: 12,
+    fontWeight: '500',
+  },
   profilePills: {
     marginHorizontal: 0,
   },
+  lightPinCell: {
+    flexGrow: 1,
+  },
   motionCell: {
+    flexGrow: 1,
+    justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 9,
   },
@@ -325,28 +329,10 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
   },
-  legalGroup: {
-    width: '100%',
-  },
-  legalModePinCell: {
-    flex: 3,
-    flexBasis: 0,
-    minWidth: 0,
-  },
   splitRow: {
     minHeight: 66,
     flexDirection: 'row',
     alignItems: 'stretch',
-  },
-  rowDivider: {
-    width: 1,
-    alignSelf: 'stretch',
-    backgroundColor: theme.neutral.border,
-  },
-  legalMapCell: {
-    width: 82,
-  },
-  unpinnableDimmed: {
-    opacity: 0.4,
+    gap: 14,
   },
 })

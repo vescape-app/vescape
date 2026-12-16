@@ -67,16 +67,10 @@ function LightsCell({
       }}
     >
       {compact && on && <View pointerEvents="none" style={highlight} />}
-      <IconComponent
-        size={compact ? 20 : 22}
-        color={color}
-        weight={compact && on ? 'fill' : 'duotone'}
-      />
+      <IconComponent size={20} color={color} weight={compact && on ? 'fill' : 'duotone'} />
       {!compact && (
         <>
-          <Text style={styles.label} numberOfLines={1}>
-            {label}
-          </Text>
+          <Text style={styles.label}>{label}</Text>
           <View pointerEvents="none">
             <Switch
               value={value}
@@ -136,21 +130,16 @@ export function BoardLightsSwitches({
 
   return (
     <View style={styles.container}>
-      <View style={compact ? styles.compactGroup : [surface, styles.group]}>
-        {controls.map((control, index) => {
+      <View style={compact ? styles.compactGroup : styles.group}>
+        {controls.map((control) => {
           const option = options[control]
-          const cell = <LightsCell {...option} disabled={!enabled} compactSize={compactSize} />
+          const light = <LightsCell {...option} disabled={!enabled} compactSize={compactSize} />
+          if (compact) return <Fragment key={control}>{light}</Fragment>
+          const cell = <View style={[surface, styles.cellSurface]}>{light}</View>
           return (
-            <Fragment key={control}>
-              {!compact && index > 0 && <View style={styles.divider} />}
-              {renderSwitch ? (
-                renderSwitch(control, option.label, cell)
-              ) : compact ? (
-                cell
-              ) : (
-                <View style={styles.cellWrapper}>{cell}</View>
-              )}
-            </Fragment>
+            <View key={control} style={styles.cellWrapper}>
+              {renderSwitch ? renderSwitch(control, option.label, cell) : cell}
+            </View>
           )
         })}
       </View>
@@ -164,31 +153,29 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   group: {
-    width: '100%',
     flexDirection: 'row',
-    alignItems: 'stretch',
-    minHeight: 66,
+    flexWrap: 'wrap',
+    gap: 14,
   },
   compactGroup: {
     alignItems: 'center',
   },
-  divider: {
-    width: 1,
-    alignSelf: 'stretch',
-    backgroundColor: theme.neutral.border,
-  },
   cellWrapper: {
-    flex: 1,
-    flexBasis: 0,
-    minWidth: 0,
+    flexGrow: 1,
+    flexBasis: 188,
+    flexShrink: 1,
+  },
+  cellSurface: {
+    flexGrow: 1,
   },
   cell: {
-    minHeight: 64,
+    flexGrow: 1,
+    minHeight: 66,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    gap: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
   },
   cellPressed: {
     opacity: interaction.pressedOpacity,
