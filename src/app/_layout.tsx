@@ -198,6 +198,10 @@ function RootContent() {
                 />
                 <Stack.Screen name={stackScreens.account} options={{ title: 'Account' }} />
                 <Stack.Screen name={stackScreens.accountLogin} options={{ headerShown: false }} />
+                <Stack.Screen
+                  name={stackScreens.reportProblem}
+                  options={{ title: 'Report a problem' }}
+                />
                 <Stack.Screen name={stackScreens.settings} options={{ title: 'Settings' }} />
                 <Stack.Screen name={stackScreens.settingsDev} options={{ title: 'Dev' }} />
                 <Stack.Screen

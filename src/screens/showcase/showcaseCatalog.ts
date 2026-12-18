@@ -80,6 +80,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('TransferRoute', ['sync', 'transfer', 'upload', 'download', 'link', 'progress']),
           item('TickText / MonoValue', ['animated number', 'counter', 'readout']),
           item('SectionHeader', ['heading', 'divider']),
+          item('WizardProgress', ['steps', 'wizard', 'progress', 'stepper']),
           item('Skeleton', ['loading', 'shimmer', 'pulse']),
         ],
       },

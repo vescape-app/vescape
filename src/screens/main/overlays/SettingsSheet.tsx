@@ -11,6 +11,7 @@ import {
   BluetoothConnectedIcon,
   CheckCircleIcon,
   DatabaseIcon,
+  LifebuoyIcon,
   WatchIcon,
   WrenchIcon,
   type Icon,
@@ -184,6 +185,17 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
         label="More settings"
         hint="Sounds, map, devices, and more"
         onPress={() => go(routes.settings)}
+      />
+
+      <Button
+        testID="settings-report-problem"
+        label="Report a problem"
+        icon={LifebuoyIcon}
+        iconColor={theme.palette.orange.color}
+        iconWeight="duotone"
+        variant="primary"
+        onPress={() => go(routes.reportProblem)}
+        style={styles.reportButton}
       />
     </View>
   )
@@ -534,5 +546,9 @@ const styles = StyleSheet.create({
   },
   updateButton: {
     backgroundColor: theme.status.upgrade.color,
+  },
+  reportButton: {
+    alignSelf: 'center',
+    paddingHorizontal: 18,
   },
 })

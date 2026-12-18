@@ -1,4 +1,4 @@
-import type { Icon } from 'phosphor-react-native'
+import type { Icon, IconWeight } from 'phosphor-react-native'
 import {
   ActivityIndicator,
   Pressable,
@@ -28,6 +28,8 @@ interface ButtonProps {
     | 'groupRide'
   size?: 'sm' | 'md' | 'lg'
   icon?: Icon
+  iconColor?: ThemeColor
+  iconWeight?: IconWeight
   iconPosition?: 'left' | 'right'
   loading?: boolean
   disabled?: boolean
@@ -43,6 +45,8 @@ export function Button({
   variant = 'primary',
   size = 'md',
   icon: IconComponent,
+  iconColor,
+  iconWeight = 'bold',
   iconPosition = 'left',
   loading = false,
   disabled = false,
@@ -77,9 +81,9 @@ export function Button({
   const icon =
     IconComponent && !loading ? (
       <IconComponent
-        size={size === 'sm' ? 13 : size === 'lg' ? 17 : 15}
-        color={foreground}
-        weight="bold"
+        size={ICON_SIZE[size]}
+        color={iconColor && !isDisabled ? iconColor : foreground}
+        weight={iconWeight}
       />
     ) : null
 
@@ -125,6 +129,8 @@ export function Button({
 }
 
 const DISABLED_OPACITY = 0.4
+
+const ICON_SIZE = { sm: 13, md: 15, lg: 17 } as const
 
 const accentColors = {
   primary: {

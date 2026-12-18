@@ -60,7 +60,9 @@ internal object MySounds {
 
   @Volatile private var cached: Pair<File, Store>? = null
 
-  private fun directory(context: Context) = File(context.filesDir, "custom-app-sounds").apply { mkdirs() }
+  internal fun storageDirectory(context: Context) = File(context.filesDir, "custom-app-sounds")
+
+  private fun directory(context: Context) = storageDirectory(context).apply { mkdirs() }
 
   private fun decode(text: String): Store {
     val json = JSONObject(text)
