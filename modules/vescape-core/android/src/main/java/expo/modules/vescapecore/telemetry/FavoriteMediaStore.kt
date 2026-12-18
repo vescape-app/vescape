@@ -20,7 +20,7 @@ internal class FavoriteMediaStore(
   private val sourceOpener: (String) -> InputStream,
 ) {
   constructor(context: Context, dao: VescapeDao) : this(
-    root = File(context.filesDir, "favoriteMedia"),
+    root = rootDirectory(context),
     dao = dao,
     sourceOpener = { uri ->
       context.contentResolver.openInputStream(Uri.parse(uri))
@@ -28,6 +28,10 @@ internal class FavoriteMediaStore(
         ?: error("Could not open media source")
     },
   )
+
+  companion object {
+    fun rootDirectory(context: Context) = File(context.filesDir, "favoriteMedia")
+  }
 
   suspend fun list(favoriteId: String): List<Map<String, Any?>> {
     reconcile(favoriteId)

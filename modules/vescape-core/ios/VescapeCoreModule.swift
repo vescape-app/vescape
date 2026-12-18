@@ -1173,6 +1173,19 @@ public class VescapeCoreModule: Module {
       }
     }
 
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getDiagnosticStats`
+    // @parity /modules/vescape-core/src/index.ts `getDiagnosticStats`
+    AsyncFunction("getDiagnosticStats") { (promise: Promise) in
+      try RecordingStorageFailure.requireAvailable()
+      DispatchQueue.global(qos: .userInitiated).async {
+        do { promise.resolve(try DiagnosticStats.collect()) }
+        catch {
+          RecordingStorageFailure.reportRead(operation: "diagnostic_stats_read", error: error)
+          promise.reject("APP_STORAGE_READ_FAILED", "Could not read diagnostic stats", cause: error)
+        }
+      }
+    }
+
     AsyncFunction("getDatabaseSizeBytes") { (promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
       do { promise.resolve(Int(try VescapeDatabase.databaseSizeBytes())) }

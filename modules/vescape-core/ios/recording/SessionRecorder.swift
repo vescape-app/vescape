@@ -168,6 +168,11 @@ internal final class DebugRecordingStore {
       .appendingPathComponent("vesc-recordings", isDirectory: true)
   }
 
+  static func exportDirectory() -> URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("debug-recording-exports", isDirectory: true)
+  }
+
   static func recordingURL(name: String) -> URL? {
     guard (name as NSString).lastPathComponent == name, name.hasSuffix(".jsonl") else { return nil }
     let url = defaultDirectory().appendingPathComponent(name)
@@ -229,8 +234,7 @@ internal final class DebugRecordingStore {
       )
     }
     let source = directory.appendingPathComponent(name)
-    let exportDir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("debug-recording-exports", isDirectory: true)
+    let exportDir = Self.exportDirectory()
     try FileManager.default.createDirectory(at: exportDir, withIntermediateDirectories: true)
     let export = exportDir.appendingPathComponent(name)
     if FileManager.default.fileExists(atPath: export.path) {
