@@ -1,4 +1,5 @@
-import { StyleSheet } from 'react-native'
+import type { RefObject } from 'react'
+import { StyleSheet, type View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { JoystickIcon } from 'phosphor-react-native'
 
@@ -8,15 +9,15 @@ import { theme } from '@/constants/theme'
 import { useRemoteTiltControl } from '@/modules/board/hooks/useRemoteTiltControl'
 import type { GroundClearanceRelease } from 'vescape-core'
 
-export function RemoteTiltControl() {
+export function RemoteTiltControl({ focusAnchor }: { focusAnchor: RefObject<View | null> }) {
   return (
     <ExpandingWidget
       icon={JoystickIcon}
       title="Tilt"
-      description="Adjust board tilt from your phone in real time."
       accent={theme.palette.sky.color}
       body={RemoteTiltBody}
       surface={false}
+      focusAnchor={focusAnchor}
     />
   )
 }

@@ -1,8 +1,15 @@
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 
-import { BroadcastIcon, GaugeIcon, JoystickIcon, MapPinIcon, XIcon } from 'phosphor-react-native'
+import {
+  ArrowsDownUpIcon,
+  BroadcastIcon,
+  GaugeIcon,
+  JoystickIcon,
+  MapPinIcon,
+  XIcon,
+} from 'phosphor-react-native'
 import { Button } from '@/components/base/Button'
 import { ExpandingWidget } from '@/components/widgets/ExpandingWidget'
 import {
@@ -20,6 +27,7 @@ import { Cell, Row, SizeLabel } from '@/screens/showcase/widgets/WidgetGrid'
 
 export function ExpandingWidgetShowcase() {
   const focus = useWidgetFocusHost()
+  const rowRef = useRef<View>(null)
   return (
     <ShowcaseCard name="ExpandingWidget">
       <View ref={focus.rootRef} collapsable={false}>
@@ -32,6 +40,26 @@ export function ExpandingWidgetShowcase() {
             accent={theme.palette.sky.color}
             body={ExpandingWidgetPreviewBody}
           />
+          <View ref={rowRef} collapsable={false} style={styles.expandingRow}>
+            <View style={styles.expandingCell}>
+              <ExpandingWidget
+                icon={JoystickIcon}
+                title="Tilt"
+                accent={theme.palette.sky.color}
+                body={ExpandingWidgetPreviewBody}
+                focusAnchor={rowRef}
+              />
+            </View>
+            <View style={styles.expandingCell}>
+              <ExpandingWidget
+                icon={ArrowsDownUpIcon}
+                title="Move"
+                accent={theme.palette.cyan.color}
+                body={ExpandingWidgetPreviewBody}
+                focusAnchor={rowRef}
+              />
+            </View>
+          </View>
         </WidgetFocusProvider>
         <WidgetFocusOverlay host={focus} />
       </View>
@@ -236,6 +264,8 @@ export function CanvasWidgetShowcase() {
 }
 
 const styles = StyleSheet.create({
+  expandingRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  expandingCell: { flex: 1, minWidth: 0 },
   collapsiblePreview: { minHeight: 120 },
   fill: { flex: 1 },
   meta: { color: theme.neutral.textSecondary, fontSize: 13 },

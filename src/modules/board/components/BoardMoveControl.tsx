@@ -1,4 +1,5 @@
 import { ArrowsDownUpIcon, CaretDownIcon, CaretUpIcon } from 'phosphor-react-native'
+import type { RefObject } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
@@ -12,15 +13,15 @@ import {
   useBoardMoveControl,
 } from '@/modules/board/hooks/useBoardMoveControl'
 
-export function BoardMoveControl() {
+export function BoardMoveControl({ focusAnchor }: { focusAnchor: RefObject<View | null> }) {
   return (
     <ExpandingWidget
       icon={ArrowsDownUpIcon}
       title="Move"
-      description="Hold to roll the board while you are off it."
       accent={theme.palette.cyan.color}
       body={BoardMoveBody}
       surface={false}
+      focusAnchor={focusAnchor}
     />
   )
 }

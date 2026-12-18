@@ -1544,7 +1544,27 @@ export interface AppSettings {
   wearTiltRatePercent: number
   legalPolicy: LegalPolicyReference | null
   dismissedCommunityMessageIds: string[]
+  /**
+   * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
+   */
+  pinnedBoardControls: BoardQuickControl[]
 }
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `BOARD_QUICK_CONTROLS`
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `boardQuickControls`
+ */
+export const BOARD_QUICK_CONTROLS = [
+  'tune',
+  'main-lights',
+  'headlight',
+  'tilt',
+  'move',
+  'legal',
+] as const
+
+export type BoardQuickControl = (typeof BOARD_QUICK_CONTROLS)[number]
 
 export interface CompanionPresenceBoard {
   boardId: string

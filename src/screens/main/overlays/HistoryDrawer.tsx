@@ -13,6 +13,7 @@ import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
+import { useBleStore } from '@/modules/board/store/bleStore'
 import { FavoriteRideCard } from '@/modules/history/components/FavoriteRideCard'
 import {
   RidePreviewCardList,
@@ -54,6 +55,9 @@ export function HistoryDrawer({
   const pendingListRef = useRef<ListMode>(null)
   const [ridesLoaded, setRidesLoaded] = useState(false)
   const [favoritesLoaded, setFavoritesLoaded] = useState(false)
+  const recording = useBleStore(
+    (state) => state.telemetryRecordingEnabled && !state.telemetryRecordingPaused,
+  )
   const blocks = useHistoryStore((state) => state.blocks)
   const sessions = useHistoryStore((state) => state.sessions)
   const historyLoading = useHistoryStore((state) => state.loading)
@@ -150,6 +154,7 @@ export function HistoryDrawer({
         <View style={styles.content} testID="history-drawer">
           <ProfileStatsSummary
             active={visible}
+            recording={recording}
             onOpenRecordRide={openRecord}
             action={
               <Button
@@ -201,6 +206,7 @@ export function HistoryDrawer({
             />
           ) : (
             <RidePreviewCardList
+              recording={recording}
               sessions={sessions.slice(0, 8)}
               onOpenRide={openRide}
               firstTestID="history-latest-ride"

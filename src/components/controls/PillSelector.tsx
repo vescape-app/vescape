@@ -186,6 +186,7 @@ export function PillSelector({
   const scrollEnabled = viewportWidth > 0 && contentWidth > viewportWidth + 1
   const gap = contained ? 0 : dynamicWidth ? 4 : 8
   const { neutral, appearance, controlBorder, lightTabs } = useTabTheme(variant)
+  const accentTabs = variant === 'lightTabs'
   const tabMetrics = useMemo(
     () =>
       showFullLabel
@@ -196,7 +197,7 @@ export function PillSelector({
             size,
             dynamicWidth,
             itemLayouts,
-            lightTabs,
+            accentTabs,
             appearance,
             controlBorder,
           })
@@ -209,7 +210,7 @@ export function PillSelector({
       size,
       dynamicWidth,
       itemLayouts,
-      lightTabs,
+      accentTabs,
       appearance,
       controlBorder,
     ],
@@ -220,7 +221,7 @@ export function PillSelector({
     : { x: contained ? 1 : 16, width: 0 }
   const highlightColors = activeMetric
     ? { background: activeMetric.background, border: activeMetric.border }
-    : resolveTabHighlightColors(undefined, lightTabs, appearance, controlBorder)
+    : resolveTabHighlightColors(undefined, accentTabs, appearance, controlBorder)
   const metricsSV = useSharedValue<PillTabMetric[]>(tabMetrics)
 
   useEffect(() => {

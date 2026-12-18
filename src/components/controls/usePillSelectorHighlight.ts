@@ -15,11 +15,11 @@ import type Animated from 'react-native-reanimated'
 import type { PillSelectorItemProps } from '@/components/controls/PillSelectorItem'
 import {
   PILL_SIZES,
+  resolvePillAccentBackground,
   TUNE_ANIMATION,
   type ActiveTheme,
 } from '@/components/controls/pillSelectorShared'
 import { resolveAdaptiveColor, theme, type ResolvedTheme } from '@/constants/theme'
-import { resolveColoredAction } from '@/hooks/useTheme'
 
 export interface PillTabMetric {
   id: string
@@ -31,16 +31,17 @@ export interface PillTabMetric {
 
 export function resolveTabHighlightColors(
   color: ActiveTheme | undefined,
-  lightTabs: boolean,
+  accentTabs: boolean,
   appearance: ResolvedTheme,
   controlBorder: string,
 ): { background: string; border: string } {
-  const background = lightTabs
-    ? resolveColoredAction(color?.color ?? theme.palette.green.color, appearance)
+  const background = accentTabs
+    ? resolvePillAccentBackground(color?.color ?? theme.palette.green.color, appearance)
     : resolveAdaptiveColor(color?.bg ?? theme.palette.green.bg, appearance)
-  const border = lightTabs
-    ? controlBorder
-    : resolveAdaptiveColor(color?.border ?? theme.palette.green.border, appearance)
+  const border =
+    accentTabs && appearance === 'light'
+      ? controlBorder
+      : resolveAdaptiveColor(color?.border ?? theme.palette.green.border, appearance)
   return { background, border }
 }
 
@@ -51,7 +52,7 @@ export function resolveTabMetrics({
   size,
   dynamicWidth,
   itemLayouts,
-  lightTabs,
+  accentTabs,
   appearance,
   controlBorder,
 }: {
@@ -61,7 +62,7 @@ export function resolveTabMetrics({
   size: 'md' | 'lg'
   dynamicWidth: boolean
   itemLayouts: Record<string, { x: number; width: number }>
-  lightTabs: boolean
+  accentTabs: boolean
   appearance: ResolvedTheme
   controlBorder: string
 }): PillTabMetric[] {
@@ -78,7 +79,7 @@ export function resolveTabMetrics({
     const width = dynamicWidth ? (measured?.width ?? 0) : staticWidth
     const { background, border } = resolveTabHighlightColors(
       child.props.color,
-      lightTabs,
+      accentTabs,
       appearance,
       controlBorder,
     )

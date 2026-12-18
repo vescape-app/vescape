@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { router } from 'expo-router'
+import type { BoardQuickControl } from 'vescape-core'
 
 import { BoardLightsControl } from '@/modules/board/components/BoardLightsControl'
 import { BoardMoveControl } from '@/modules/board/components/BoardMoveControl'
@@ -13,12 +14,14 @@ import {
 } from '@/modules/tune/components/TuneProfileMetadataModal'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { canRunFirmwareCommand } from '@/modules/board/lib/boardLinkIntegrity'
+import { togglePinnedBoardControl } from '@/modules/board/lib/pinnedBoardControls'
 import { useLegalReferenceSpeedFormat } from '@/modules/legal/hooks/useLegalLimitsFormat'
 import { legalPolicyFromReference } from '@/modules/legal/lib/legalMode'
 import { routes } from '@/navigation/routes'
 import { theme } from '@/constants/theme'
 import { TuneProfileSelectCard } from '@/modules/tune/components/TuneProfileSelectCard'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
+import { PinnableBoardSection } from '@/screens/main/overlays/PinnableBoardSection'
 import { LegalMapWidget, LegalModeWidget } from '@/screens/main/overlays/TuneDrawerLegalWidgets'
 import { errorMessage } from '@/helpers/error'
 import { useBleStore } from '@/modules/board/store/bleStore'
@@ -32,8 +35,21 @@ import { isCompatibleProfile } from '@/modules/tune/store/tuneProfileHelpers'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 
 interface TuneDrawerProps {
+  pinEditMode?: boolean
   onNavigate: () => void
   onOpenLegalLimits: () => void
+}
+
+let pendingPinWrite = Promise.resolve()
+
+function togglePin(control: BoardQuickControl) {
+  const write = pendingPinWrite.then(() => {
+    const settings = useSettingsStore.getState()
+    const next = togglePinnedBoardControl(settings.pinnedBoardControls, control)
+    return settings.set('pinnedBoardControls', next)
+  })
+  // intentional-suppression: settings write error is rendered by AppStorageFailureBanner
+  pendingPinWrite = write.catch(() => undefined)
 }
 
 function resolveActiveProfileLabel(
@@ -47,10 +63,17 @@ function resolveActiveProfileLabel(
   return activeProfileName ?? (profileLoading ? 'Loading...' : 'No config')
 }
 
-export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) {
+export function BoardDrawer({
+  pinEditMode = false,
+  onNavigate,
+  onOpenLegalLimits,
+}: TuneDrawerProps) {
   const formatReferenceSpeed = useLegalReferenceSpeedFormat()
   const [legalWarningOpen, setLegalWarningOpen] = useState(false)
   const [legalModeError, setLegalModeError] = useState({ message: '', visible: false })
+  const motionRowRef = useRef<View>(null)
+  const pinnedBoardControls = useSettingsStore((state) => state.pinnedBoardControls)
+  const pinnedSet = useMemo(() => new Set(pinnedBoardControls), [pinnedBoardControls])
   const activeBoardId = useBoardStore((state) => state.activeBoardId)
   const storedBoardConfig = useBoardConfigFields(activeBoardId ?? undefined)
   const linkRefloatBaseVersion = useBoardStore(
@@ -148,51 +171,100 @@ export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) 
 
   return (
     <View style={styles.content}>
-      <TuneProfileSelectCard
-        title
-        activeProfile={activeProfileForBoard}
-        emptyLabel={activeName}
-        onEdit={openTune}
+      <Text style={styles.pinHint}>Tap and hold a control to pin it to the dashboard.</Text>
+      <PinnableBoardSection
+        control="tune"
+        label="Tune"
+        pinned={pinnedSet.has('tune')}
+        editing={pinEditMode}
+        onTogglePin={togglePin}
       >
-        {hasProfiles ? (
-          <PillSelector
-            size="lg"
-            activeId={activeProfileForBoard?.id ?? ''}
-            contained
-            fitContent
-            variant="lightTabs"
-            style={styles.profilePills}
+        <TuneProfileSelectCard
+          title
+          activeProfile={activeProfileForBoard}
+          emptyLabel={activeName}
+          onEdit={openTune}
+        >
+          {hasProfiles ? (
+            <PillSelector
+              size="lg"
+              activeId={activeProfileForBoard?.id ?? ''}
+              contained
+              fitContent
+              variant="lightTabs"
+              style={styles.profilePills}
+            >
+              {profilesForBoard.map((profile) => (
+                <PillSelectorItem
+                  key={profile.id}
+                  id={profile.id}
+                  label={profile.name}
+                  icon={tuneProfileIconComponent(profile.icon)}
+                  color={tuneProfileColorTheme(profile.color)}
+                  onPress={() => openProfile(profile.id)}
+                />
+              ))}
+            </PillSelector>
+          ) : null}
+        </TuneProfileSelectCard>
+      </PinnableBoardSection>
+
+      <BoardLightsControl
+        enabled={quickControlsEnabled}
+        renderSwitch={(control, label, element) => (
+          <PinnableBoardSection
+            control={control}
+            label={label}
+            pinned={pinnedSet.has(control)}
+            editing={pinEditMode}
+            onTogglePin={togglePin}
+            style={styles.lightPinCell}
           >
-            {profilesForBoard.map((profile) => (
-              <PillSelectorItem
-                key={profile.id}
-                id={profile.id}
-                label={profile.name}
-                icon={tuneProfileIconComponent(profile.icon)}
-                color={tuneProfileColorTheme(profile.color)}
-                onPress={() => openProfile(profile.id)}
-              />
-            ))}
-          </PillSelector>
-        ) : null}
-      </TuneProfileSelectCard>
+            {element}
+          </PinnableBoardSection>
+        )}
+      />
 
-      <BoardLightsControl enabled={quickControlsEnabled} />
-
-      <View style={[surface, styles.remoteTiltBox]}>
-        <RemoteTiltControl />
+      <View ref={motionRowRef} collapsable={false} style={styles.splitRow}>
+        <PinnableBoardSection
+          control="tilt"
+          label="Tilt"
+          pinned={pinnedSet.has('tilt')}
+          editing={pinEditMode}
+          onTogglePin={togglePin}
+          style={styles.splitCell}
+        >
+          <View style={[surface, styles.motionCell]}>
+            <RemoteTiltControl focusAnchor={motionRowRef} />
+          </View>
+        </PinnableBoardSection>
+        <PinnableBoardSection
+          control="move"
+          label="Move"
+          pinned={pinnedSet.has('move')}
+          editing={pinEditMode}
+          onTogglePin={togglePin}
+          style={styles.splitCell}
+        >
+          <View style={[surface, styles.motionCell]}>
+            <BoardMoveControl focusAnchor={motionRowRef} />
+          </View>
+        </PinnableBoardSection>
       </View>
 
       {waitingForTrustedLink ? (
         <Text style={styles.quickDisabledNote}>Quick controls waiting for trusted board link.</Text>
       ) : null}
 
-      <View style={[surface, styles.remoteTiltBox]}>
-        <BoardMoveControl />
-      </View>
-
-      <View style={[surface, styles.legalGroup]}>
-        <View style={styles.legalRow}>
+      <View style={styles.splitRow}>
+        <PinnableBoardSection
+          control="legal"
+          label="Legal mode"
+          pinned={pinnedSet.has('legal')}
+          editing={pinEditMode}
+          onTogglePin={togglePin}
+          style={styles.splitCell}
+        >
           <LegalModeWidget
             value={legalModeEnabled}
             description={legalModeDescription}
@@ -200,11 +272,8 @@ export function BoardDrawer({ onNavigate, onOpenLegalLimits }: TuneDrawerProps) 
             onValueChange={toggleLegalMode}
             onWarningPress={() => setLegalWarningOpen(true)}
           />
-          <View style={styles.legalRowDivider} />
-          <View style={styles.legalMapCell}>
-            <LegalMapWidget onPress={onOpenLegalLimits} />
-          </View>
-        </View>
+        </PinnableBoardSection>
+        <LegalMapWidget disabled={pinEditMode} onPress={onOpenLegalLimits} />
       </View>
 
       <InfoModal
@@ -231,32 +300,39 @@ const styles = StyleSheet.create({
   content: {
     gap: 14,
   },
+  pinHint: {
+    marginTop: -4,
+    textAlign: 'center',
+    color: theme.neutral.textMuted,
+    fontSize: 12,
+    fontWeight: '500',
+  },
   profilePills: {
     marginHorizontal: 0,
   },
-  remoteTiltBox: {
-    padding: 14,
+  lightPinCell: {
+    flexGrow: 1,
+  },
+  motionCell: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+  },
+  splitCell: {
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
   },
   quickDisabledNote: {
     color: theme.neutral.textDim,
     fontSize: 12,
     fontWeight: '600',
   },
-  legalGroup: {
-    width: '100%',
-    overflow: 'hidden',
-  },
-  legalRow: {
+  splitRow: {
     minHeight: 66,
     flexDirection: 'row',
     alignItems: 'stretch',
-  },
-  legalRowDivider: {
-    width: 1,
-    alignSelf: 'stretch',
-    backgroundColor: theme.neutral.border,
-  },
-  legalMapCell: {
-    width: 82,
+    gap: 14,
   },
 })

@@ -1,4 +1,4 @@
-import { useLayoutEffect, type RefObject } from 'react'
+import { useLayoutEffect, useState, type RefObject } from 'react'
 import { useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MapPoint, MapPointPatch } from 'vescape-core'
@@ -22,7 +22,7 @@ import type { MainViewState } from '@/screens/main/mainViewState'
 import { RideNoticeOverlay } from '@/screens/main/overlays/RideNoticeOverlay'
 import { MapPointStatusBanner } from '@/modules/map-points/components/MapPointStatusBanner'
 import { TelemetryOverlay } from '@/screens/main/overlays/TelemetryOverlay'
-import { WeatherSidePill } from '@/screens/main/overlays/WeatherSidePill'
+import { WEATHER_BOARD_CLEARANCE, WeatherSidePill } from '@/screens/main/overlays/WeatherSidePill'
 import { useTelemetryPanel } from '@/screens/main/overlays/TelemetryPanel'
 
 const TELEMETRY_FADE_TIMING = { duration: 260 } as const
@@ -92,6 +92,7 @@ export function MainOverlays({
 }: MainOverlaysProps) {
   const insets = useSafeAreaInsets()
   const weather = useWeatherStore((s) => s.weather)
+  const [boardTop, setBoardTop] = useState<number | null>(null)
   const panelHeight = useMainScreenStore((s) => s.historyPanelHeight)
   const setPanelHeight = useMainScreenStore((s) => s.setHistoryPanelHeight)
   const revealProgress = useSharedValue(0)
@@ -126,6 +127,8 @@ export function MainOverlays({
         revealProgress={revealProgress}
         dragOpacity={dragOpacity}
         telemetryPanel={telemetryPanel}
+        onBoardTopChange={setBoardTop}
+        weatherClearance={weather && mode === 'telemetry' ? WEATHER_BOARD_CLEARANCE : 0}
         boards={board.boards}
         activeBoardId={board.activeBoardId}
         activeBoard={board.activeBoard}
@@ -150,6 +153,7 @@ export function MainOverlays({
           icon={weather.icon}
           temperatureC={weather.temperatureC}
           precipProbability={weather.precipitationProbability}
+          boardTop={mode === 'telemetry' ? boardTop : null}
           onPress={map.enterWeather}
         />
       ) : null}

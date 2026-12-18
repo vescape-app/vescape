@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { SirenIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
+import { PushPinIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { Platform, StyleSheet, View } from 'react-native'
 import Animated, {
@@ -33,6 +33,7 @@ import {
   type TelemetryPanelState,
 } from '@/screens/main/overlays/TelemetryPanel'
 import { TopBar } from '@/screens/main/overlays/TopBar'
+import { BoardButton } from '@/screens/main/overlays/BoardButton'
 import { BoardDrawer } from '@/screens/main/overlays/BoardDrawer'
 import { HistoryButton } from '@/screens/main/overlays/HistoryButton'
 import { HistoryDrawer } from '@/screens/main/overlays/HistoryDrawer'
@@ -48,6 +49,8 @@ interface TelemetryOverlayProps {
   revealProgress: SharedValue<number>
   dragOpacity: SharedValue<number>
   telemetryPanel: TelemetryPanelState
+  onBoardTopChange: (top: number) => void
+  weatherClearance: number
   boards: Board[]
   activeBoardId: string | null
   activeBoard: Board | undefined
@@ -73,6 +76,8 @@ export function TelemetryOverlay({
   revealProgress,
   dragOpacity,
   telemetryPanel,
+  onBoardTopChange,
+  weatherClearance,
   boards,
   activeBoardId,
   activeBoard,
@@ -92,7 +97,9 @@ export function TelemetryOverlay({
   onCancelNavigation,
 }: TelemetryOverlayProps) {
   const [revealGestureActive, setRevealGestureActive] = useState(false)
+  const [boardControlActive, setBoardControlActive] = useState(false)
   const [tuneDrawerOpen, setTuneDrawerOpen] = useState(false)
+  const [boardPinEditMode, setBoardPinEditMode] = useState(false)
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false)
   const historyButtonRef = useRef<View>(null)
   const revealCommittedRef = useRef(false)
@@ -103,8 +110,12 @@ export function TelemetryOverlay({
 
   const aboveStripBottom = useAboveStripBottom()
   const buttonBottom = aboveStripBottom - (HISTORY_BUTTON_SIZE - RECORD_BUTTON_HEIGHT) / 2
-  const legalModeActive = activeBoard?.legalMode?.enabled ?? false
   const interactive = mode === 'telemetry' && !revealGestureActive
+
+  const closeBoardDrawer = useCallback(() => {
+    setTuneDrawerOpen(false)
+    setBoardPinEditMode(false)
+  }, [])
 
   const panelFadeStyle = useTelemetryPanelFadeStyle(telemetryPanel.progress)
   const interfaceFadeStyle = useAnimatedStyle(() => ({
@@ -177,7 +188,7 @@ export function TelemetryOverlay({
     <>
       <MapRevealGesture
         enabled={mode === 'telemetry' || revealGestureActive}
-        paused={telemetryPanel.active}
+        paused={telemetryPanel.active || boardControlActive}
         progress={revealProgress}
         dragOpacity={dragOpacity}
         onPanStart={handleRevealPanStart}
@@ -223,7 +234,7 @@ export function TelemetryOverlay({
               collapsable={false}
               style={[styles.historyButton, { bottom: buttonBottom }]}
             >
-              <HistoryButton onPress={() => setHistoryDrawerOpen(true)} />
+              <HistoryButton bleStatus={bleStatus} onPress={() => setHistoryDrawerOpen(true)} />
             </View>
             <HistoryDrawer
               visible={historyDrawerOpen}
@@ -235,13 +246,14 @@ export function TelemetryOverlay({
             <View
               ref={tuneButtonRef}
               collapsable={false}
+              onLayout={(event) => onBoardTopChange(event.nativeEvent.layout.y)}
               style={[styles.tuneButton, { bottom: buttonBottom }]}
             >
-              <IconButton
-                icon={legalModeActive ? SirenIcon : SlidersHorizontalIcon}
-                size="lg"
-                accent={legalModeActive ? theme.status.error.color : undefined}
+              <BoardButton
+                buttonBottom={buttonBottom}
+                weatherClearance={weatherClearance}
                 onPress={() => setTuneDrawerOpen(true)}
+                onControlGestureChange={setBoardControlActive}
               />
             </View>
             <EdgeDrawer
@@ -249,12 +261,23 @@ export function TelemetryOverlay({
               triggerRef={tuneButtonRef}
               title="Board"
               icon={SlidersHorizontalIcon}
-              onClose={() => setTuneDrawerOpen(false)}
+              headerRight={
+                <IconButton
+                  testID="board-pin-edit-toggle"
+                  icon={PushPinIcon}
+                  size="sm"
+                  accent={boardPinEditMode ? theme.palette.sky.color : undefined}
+                  accessibilityLabel={boardPinEditMode ? 'Done pinning controls' : 'Pin controls'}
+                  onPress={() => setBoardPinEditMode((current) => !current)}
+                />
+              }
+              onClose={closeBoardDrawer}
             >
               <BoardDrawer
-                onNavigate={() => setTuneDrawerOpen(false)}
+                pinEditMode={boardPinEditMode}
+                onNavigate={closeBoardDrawer}
                 onOpenLegalLimits={() => {
-                  setTuneDrawerOpen(false)
+                  closeBoardDrawer()
                   onEnterLegalLimits()
                 }}
               />
