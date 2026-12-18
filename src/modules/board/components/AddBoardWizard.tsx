@@ -1,5 +1,15 @@
 import { useState, type RefObject } from 'react'
 import type { ScrollView } from 'react-native'
+import {
+  BatteryFullIcon,
+  BellRingingIcon,
+  BluetoothIcon,
+  CheckCircleIcon,
+  TextTIcon,
+} from 'phosphor-react-native'
+
+import { WizardProgress, type WizardProgressStep } from '@/components/base/WizardProgress'
+import { theme } from '@/constants/theme'
 
 import {
   ALERT_SUBSTEP_COUNT,
@@ -9,8 +19,15 @@ import { BatteryStep } from '@/modules/board/components/add-board-wizard/Battery
 import { ConfirmStep } from '@/modules/board/components/add-board-wizard/ConfirmStep'
 import { NameStep } from '@/modules/board/components/add-board-wizard/NameStep'
 import { ScanStep } from '@/modules/board/components/add-board-wizard/ScanStep'
-import { WizardProgress } from '@/modules/board/components/add-board-wizard/WizardProgress'
-import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
+import type { UseAddBoardWizard, WizardStepId } from '@/modules/board/hooks/useAddBoardWizard'
+
+const STEP_META: Record<WizardStepId, Omit<WizardProgressStep, 'key'>> = {
+  scan: { label: 'Pair', icon: BluetoothIcon, color: theme.palette.sky.color },
+  name: { label: 'Name', icon: TextTIcon, color: theme.palette.orange.color },
+  battery: { label: 'Battery', icon: BatteryFullIcon, color: theme.palette.green.color },
+  presets: { label: 'Alerts', icon: BellRingingIcon, color: theme.palette.amber.color },
+  confirm: { label: 'Confirm', icon: CheckCircleIcon, color: theme.palette.purple.color },
+}
 
 interface Props {
   wizard: UseAddBoardWizard
@@ -24,13 +41,15 @@ export function AddBoardWizard({ wizard, onLinkActiveStepIndexChange, scrollRef 
   return (
     <>
       <WizardProgress
-        steps={wizard.steps}
+        steps={wizard.steps.map((id) => ({
+          key: id,
+          ...STEP_META[id],
+          substep:
+            id === 'presets' && wizard.stepId === 'presets'
+              ? { index: alertSubstepIndex, total: ALERT_SUBSTEP_COUNT }
+              : undefined,
+        }))}
         step={wizard.step}
-        alertSubstep={
-          wizard.stepId === 'presets'
-            ? { index: alertSubstepIndex, total: ALERT_SUBSTEP_COUNT }
-            : undefined
-        }
       />
       {wizard.stepId === 'scan' && (
         <ScanStep

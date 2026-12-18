@@ -60,6 +60,10 @@ internal func isUnknownTable(_ name: String) -> Bool {
 /// GRDB pool in place; there is no Room `closeAndReset`, so `VescapeDatabase.replaceDatabase`
 /// closes and reopens the pool.
 enum DatabaseBackupManager {
+  static var exportDirectory: URL {
+    FileManager.default.temporaryDirectory.appendingPathComponent("db-backups", isDirectory: true)
+  }
+
   enum BackupError: LocalizedError {
     case databaseUnavailable
     case invalidBackup(String)
@@ -79,7 +83,7 @@ enum DatabaseBackupManager {
     TelemetryRepository.shared.flushBlocking()
 
     let fm = FileManager.default
-    let exportDir = fm.temporaryDirectory.appendingPathComponent("db-backups", isDirectory: true)
+    let exportDir = exportDirectory
     try fm.createDirectory(at: exportDir, withIntermediateDirectories: true)
     let stamp = utcStamp()
     let sqliteExport = exportDir.appendingPathComponent("vescape-\(stamp).sqlite")

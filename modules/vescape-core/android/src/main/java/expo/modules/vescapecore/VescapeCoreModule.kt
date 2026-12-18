@@ -52,6 +52,7 @@ import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
+import expo.modules.vescapecore.diagnostics.DiagnosticStats
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
 import expo.modules.vescapecore.service.ReplaySpec
 import expo.modules.vescapecore.connection.PendingLinkConnect
@@ -957,6 +958,18 @@ class VescapeCoreModule : Module() {
     AsyncFunction("clearDiagnosticEvents") {
       RecordingStorageFailure.requireAvailable()
       runBlocking { TelemetryRepository.get(context.applicationContext).clearDiagnosticEvents() }
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getDiagnosticStats`
+    // @parity /modules/vescape-core/src/index.ts `getDiagnosticStats`
+    AsyncFunction("getDiagnosticStats") Coroutine { ->
+      RecordingStorageFailure.requireAvailable()
+      try {
+        DiagnosticStats.collect(context)
+      } catch (error: CancellationException) { throw error }
+      catch (error: Exception) {
+        RecordingStorageFailure.reportRead("diagnostic_stats_read", error)
+        throw CodedException("APP_STORAGE_READ_FAILED", "Could not read diagnostic stats", error)
+      }
     }
     AsyncFunction("getDatabaseSizeBytes") { promise: Promise ->
       RecordingStorageFailure.requireAvailable()

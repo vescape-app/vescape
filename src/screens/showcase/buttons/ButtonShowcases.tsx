@@ -247,6 +247,15 @@ export function ButtonShowcase() {
             disabled={disabled}
           />
           <Button
+            label="Icon color"
+            icon={FadersIcon}
+            iconColor={theme.palette.orange.color}
+            iconWeight="duotone"
+            onPress={() => {}}
+            loading={loading}
+            disabled={disabled}
+          />
+          <Button
             label="Dynamic accent"
             icon={FadersIcon}
             accent={theme.palette.pink.color}

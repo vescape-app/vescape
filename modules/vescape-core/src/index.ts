@@ -1660,6 +1660,41 @@ export interface MaintenanceState {
   jobs: MaintenanceJobState[]
 }
 
+export interface DiagnosticStorageBucket {
+  fileCount: number
+  bytes: number
+}
+
+/**
+ * @parity /modules/vescape-core/ios/diagnostics/DiagnosticStats.swift
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/diagnostics/DiagnosticStats.kt
+ */
+export interface DiagnosticStats {
+  database: {
+    tableRowCounts: Record<string, number>
+    dbBytes: number
+    walBytes: number
+    shmBytes: number
+    freelistBytes: number
+    schemaVersion: number
+  }
+  storage: {
+    debugRecordings: DiagnosticStorageBucket
+    media: DiagnosticStorageBucket
+    exports: DiagnosticStorageBucket
+    soundPacks: DiagnosticStorageBucket
+    appFiles: DiagnosticStorageBucket
+    cache: DiagnosticStorageBucket
+    freeDiskBytes: number
+  }
+  runtime: {
+    deviceModel: string
+    totalRamBytes: number
+    appMemoryBytes: number
+    isIgnoringBatteryOptimizations: boolean | null
+  }
+}
+
 export interface DatabaseBackupResult {
   uri: string
   name: string
@@ -2830,6 +2865,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   getDayStats(day: RideDay): Promise<ProfileStats>
   getRecentRideStats(sinceMs: number): Promise<ProfileStats>
   getMaintenanceState(): MaintenanceState
+  getDiagnosticStats(): Promise<DiagnosticStats>
   deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number>
   clearTelemetryHistory(): Promise<void>
   getBoards(): Promise<Board[]>
@@ -3859,6 +3895,14 @@ export async function getVescFaultCapture(
  */
 export async function readVescFaultLog(boardId: string): Promise<string> {
   return native.readVescFaultLog(boardId)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getDiagnosticStats`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getDiagnosticStats`
+ */
+export async function getDiagnosticStats(): Promise<DiagnosticStats> {
+  return native.getDiagnosticStats()
 }
 
 export async function getDatabaseSizeBytes(): Promise<number> {

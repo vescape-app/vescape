@@ -15,9 +15,13 @@ Use this shape for new PR bodies. Describe outcome and problem, not changed-file
 - #<ticket>
 - #<ticket>
 
-## Description
+## Problem
 
-<Explain the problem, intended outcome, important behavior, and key design constraints.>
+<What is broken, missing, or painful today, and why it matters.>
+
+## Solution
+
+<How this PR solves it, the behavior delivered, and key design or user-facing constraints.>
 ```
 
 ## Rules
@@ -30,7 +34,8 @@ Use this shape for new PR bodies. Describe outcome and problem, not changed-file
 - Use `[!WARNING]` instead of `[!NOTE]` when Risk is High or a migration is included. Keep all three fields in the same admonition.
 - Tasks is optional. Include it for prepared feature PRs when implementation tickets exist; omit it for ordinary PRs unless a task checklist helps navigation.
 - Use plain issue refs (`- #123`) in dependency order when known. GitHub already renders each issue's open/closed status; do not duplicate it with Markdown checkboxes. Link a spec or tracking parent with the same plain-bullet style.
-- Description explains what problem is solved, what feature or behavior lands, and any important architectural or user-facing constraints.
+- **Problem** explains what is broken, missing, or painful today and why it matters (for features, the user or system gap and motivation).
+- **Solution** explains how the PR solves it, what behavior or feature lands, and any important architectural or user-facing constraints.
 - Do not write file inventories, commit summaries, generic changelogs, or lists like “updated X, added Y, changed Z.”
 - Do not duplicate the spec or ticket bodies. Keep enough context to understand the PR without opening every link.
 - Preserve useful human-written context and links when updating an existing body.

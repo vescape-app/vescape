@@ -179,6 +179,14 @@ Or "None" if this is a standalone ticket with no group siblings.
 
 Do NOT close or modify any parent issue.
 
-### 6. Offer a plan review
+### 6. Offer a UI prototype
+
+Any published ticket touches UI, even small → ask once: "Prototype <screen> before implementation? Which model designs it?" List available models (`orchestrator_capabilities`). Yes only:
+
+- Background `delegate_task` on chosen model, brief = ticket ids + `prototype` skill (+ repo prototype skill if any). No product code.
+- Child iterates with user in its own thread; posts approved prototype to ticket (PNG linked to hosted page); then messages origin thread.
+- Skip for logic/native-only tickets.
+
+### 7. Offer a plan review
 
 After publishing two or more related slices, ask once: "Run `/judge-plan <spec#>` (or `/judge-plan <ticket#,ticket#,…>` when there is no spec) to have a fresh reviewer check the plan against the code?" Run it only on yes. Skip the question for a single standalone ticket.

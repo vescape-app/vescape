@@ -41,5 +41,5 @@ cd ../vescape-home && bun run sync:check
 
 ## 4. Commit & report
 
-- Commit in `vescape-home` first, then commit the synced `.agents/skills/` changes in each updated sibling repo (only when asked to commit/push, or if the user asked to ship the skill update).
+- Always commit after syncing: commit in `vescape-home` first, then commit the synced `.agents/skills/` changes in each updated sibling repo (skip committing a sibling only if it has unrelated dirty/staged work or an in-progress feature branch, and report it).
 - If `../vescape-home` is not present on disk, stop and tell the user rather than silently editing a shared skill locally.
