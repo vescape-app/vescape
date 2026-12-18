@@ -140,13 +140,14 @@ describe('sendProblemReport', () => {
     expect(last?.items.every((item) => item.state === 'sent')).toBe(true)
   })
 
-  test('omits Authorization when signed out and attachment ids without uploads', async () => {
+  test('uses the creation receipt for an anonymous report with no attachments', async () => {
     const { calls, run } = harness({ token: null })
 
-    await run()
+    const result = await run()
 
+    expect(result).toEqual({ id: 'r1', code: 'RPT-ABCD' })
+    expect(calls.map((call) => call.url)).toEqual(['https://api.test/api/problem-reports'])
     expect(headers(calls[0]).authorization).toBeUndefined()
-    expect(body(calls[1])).toEqual({ finalizeToken: 'fin' })
   })
 
   test('maps server statuses to failures', async () => {

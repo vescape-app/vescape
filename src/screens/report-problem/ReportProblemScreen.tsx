@@ -32,7 +32,8 @@ import { useProblemReport, type ReportStep } from '@/screens/report-problem/useP
 const STEPS: WizardProgressStep[] = [
   { key: 'problem', label: 'Problem', icon: WarningCircleIcon, color: theme.palette.orange.color },
   { key: 'details', label: 'Details', icon: NotePencilIcon, color: theme.palette.sky.color },
-  { key: 'include', label: 'Include', icon: PackageIcon, color: theme.palette.green.color },
+  { key: 'include', label: 'Include', icon: PackageIcon, color: theme.palette.violet.color },
+  { key: 'send', label: 'Send', icon: PaperPlaneTiltIcon, color: theme.palette.green.color },
 ]
 
 const STEP_COPY: Record<ReportStep, { title: string; lead: string | null; blocked: string }> = {
@@ -98,9 +99,9 @@ export function ReportProblemScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
+          <WizardProgress steps={STEPS} step={phase.kind === 'form' ? step : STEPS.length - 1} />
           {phase.kind === 'form' ? (
             <>
-              <WizardProgress steps={STEPS} step={step} />
               <View style={styles.heading}>
                 <Text style={styles.title}>{copy.title}</Text>
                 {copy.lead ? <Text style={styles.lead}>{copy.lead}</Text> : null}
@@ -130,7 +131,6 @@ export function ReportProblemScreen() {
                   variant="secondary"
                   size="lg"
                   onPress={() => setStep((step - 1) as ReportStep)}
-                  style={styles.footerButton}
                 />
               ) : null}
               <Button

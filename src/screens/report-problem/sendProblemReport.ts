@@ -149,6 +149,7 @@ export async function sendProblemReport({
   update(0, { sentBytes: requestBytes, state: 'sent' })
 
   if (receipt.uploads.length !== files.length) throw new ProblemReportSendError('server')
+  if (receipt.uploads.length === 0) return { id: receipt.id, code: receipt.code }
 
   for (const [index, grant] of receipt.uploads.entries()) {
     const file = files[index]!
@@ -175,13 +176,10 @@ export async function sendProblemReport({
     update(itemIndex, { sentBytes: file.bytes, state: 'sent' })
   }
 
-  const finalize: FinalizeRequest =
-    receipt.uploads.length > 0
-      ? {
-          finalizeToken: receipt.finalizeToken,
-          uploadedAttachmentIds: receipt.uploads.map((grant) => grant.attachmentId),
-        }
-      : { finalizeToken: receipt.finalizeToken }
+  const finalize: FinalizeRequest = {
+    finalizeToken: receipt.finalizeToken,
+    uploadedAttachmentIds: receipt.uploads.map((grant) => grant.attachmentId),
+  }
   return postJson(
     deps,
     finalizeProblemReportUrl(deps.serverUrl, receipt.id),

@@ -90,9 +90,7 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
             label="Photos / Videos"
             icon={ImageIcon}
             iconColor={theme.palette.sky.color}
-            iconWeight="duotone"
-            variant="secondary"
-            size="sm"
+            size="md"
             disabled={!canAttach}
             onPress={report.pickMedia}
             style={styles.attachButton}
@@ -101,9 +99,7 @@ export function DetailsStep({ report }: { report: ProblemReport }) {
             label="Any file"
             icon={PaperclipIcon}
             iconColor={theme.palette.violet.color}
-            iconWeight="duotone"
-            variant="secondary"
-            size="sm"
+            size="md"
             disabled={!canAttach}
             onPress={report.pickFile}
             style={styles.attachButton}
