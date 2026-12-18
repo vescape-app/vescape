@@ -2,7 +2,7 @@
 name: vescape-prototype
 description: Prototype Vescape UI as a clickable, self-contained HTML page before writing product code, with the app's real fonts, icons and colors and a picker for flipping between versions. Use when the user asks to prototype, mock up, sketch, or explore options for a screen, component or layout, wants to see a UI change before it is built, or wants a design attached to an issue.
 requires:
-  bins: ["bun"]
+  bins: ['bun']
 ---
 
 # Vescape Prototype
@@ -26,11 +26,11 @@ prototype answers one question: what should this look like and how should it beh
 
 ## 1. Pick the size of the job
 
-| Request | Build |
-| --- | --- |
-| The user already described the layout | That one version, no picker |
+| Request                                             | Build                                               |
+| --------------------------------------------------- | --------------------------------------------------- |
+| The user already described the layout               | That one version, no picker                         |
 | One part is undecided ("where does the button go?") | The whole screen, with 2 or 3 versions of that part |
-| Open question ("how should this look?") | 3 different directions in the picker, 5 at most |
+| Open question ("how should this look?")             | 3 different directions in the picker, 5 at most     |
 
 Use HTML for layout, hierarchy, copy, states and simple interactions. Use a development
 route in the app instead when the question is about gestures, haptics, Skia or map
@@ -48,11 +48,11 @@ before switching.
   that drops a state has to say so.
 - The design rules and tokens:
 
-| Surface | Rules | Tokens | Icons |
-| --- | --- | --- | --- |
-| Mobile app | `../vescape/docs/design.md` | `../vescape/src/constants/theme.ts` | Phosphor, `duotone` |
-| Website | `../vescape-web/docs/DESIGN.md` | CSS in the page or component | Phosphor, `duotone` |
-| Admin Panel | `admin-ui` skill in `vescape-server` | `admin/src/theme.stylex.ts` | as used there |
+| Surface     | Rules                                | Tokens                              | Icons               |
+| ----------- | ------------------------------------ | ----------------------------------- | ------------------- |
+| Mobile app  | `../vescape/docs/design.md`          | `../vescape/src/constants/theme.ts` | Phosphor, `duotone` |
+| Website     | `../vescape-web/docs/DESIGN.md`      | CSS in the page or component        | Phosphor, `duotone` |
+| Admin Panel | `admin-ui` skill in `vescape-server` | `admin/src/theme.stylex.ts`         | as used there       |
 
 Screenshots from a phone are usually 2x to 3x. Divide by the real width ratio to get
 layout pixels, or better, read the value in the code.
@@ -65,12 +65,12 @@ the token file, because tokens change.
 
 The template uses shorthand that `scripts/bundle.ts` replaces with inlined content:
 
-| Shorthand | Becomes |
-| --- | --- |
+| Shorthand                                                              | Becomes                                       |
+| ---------------------------------------------------------------------- | --------------------------------------------- |
 | `<i data-icon="DiscordLogo" data-size="20" data-weight="duotone"></i>` | Inline Phosphor SVG in the current text color |
-| `<i data-svg="app:assets/logo/Vescape-text.svg"></i>` | That SVG, inline |
-| `<img src="photo.png">` | `data:` URL |
-| `url(app:assets/fonts/Raleway-700.ttf)` in CSS | `data:` URL |
+| `<i data-svg="app:assets/logo/Vescape-text.svg"></i>`                  | That SVG, inline                              |
+| `<img src="photo.png">`                                                | `data:` URL                                   |
+| `url(app:assets/fonts/Raleway-700.ttf)` in CSS                         | `data:` URL                                   |
 
 `app:` means the root of the `vescape` checkout; other paths are relative to the source
 file. Icon names have no `Icon` suffix: `DiscordLogoIcon` is `DiscordLogo`.
@@ -95,7 +95,9 @@ It fails on a missing icon or file, and warns about remote URLs and pages over 2
 
 ## 4. Check it yourself
 
-Render it and look at the picture before the user does. With the `vescape-assets` skill:
+Render it and look at the picture before the user does. In T3 Code: `html_preview` with `path`
+(`html` arg capped 512 KB). Deeper states: copy with appended click script + animations off.
+Elsewhere, with the `vescape-assets` skill:
 
 ```bash
 bun <vescape-assets>/scripts/html-to-png.ts prototype.html check.png 880
@@ -109,8 +111,14 @@ nothing may have missed its target, so confirm the state really changed.
 
 ## 5. Show it and let the user choose
 
-Show the page in the conversation if your host can render HTML there. Otherwise give the
-absolute file path. Then say, briefly:
+Always show it in the thread with `html_render` (T3 Code), never only a path or a screenshot.
+Frame 728 px wide (~360 phone): wider page, e.g. phones side by side → embed copy, main screen
+first full size, rest below (`zoom` ok), picker and tools `position: relative` on top.
+
+Always host the full page (not the embed copy) with `vescape-assets` (`/assets/prototypes`) and
+give the URL. Each revision = new upload; give newest only.
+
+Then say, briefly:
 
 - what each version is good at and what it costs,
 - which one you would pick and why, based on how the screen is used,
@@ -125,8 +133,7 @@ the other one" means reuse that exact component, not something similar.
 Only when the user asks to put it in an issue or PR:
 
 1. Render a PNG and look at it: it becomes public.
-2. Upload the PNG, and the HTML if a clickable page is wanted, with the `vescape-assets`
-   skill. Never use a third-party HTML host or a gist without asking first and naming it.
+2. Upload the PNG and the HTML with the `vescape-assets` skill; link the PNG to the page. Never use a third-party HTML host or a gist without asking first and naming it.
 3. Add the linked picture to the issue, and write the decision as text as well: placement,
    order, states kept or removed, components shared, files involved. An implementer must be
    able to work without opening the prototype.

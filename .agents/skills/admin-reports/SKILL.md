@@ -2,7 +2,7 @@
 name: admin-reports
 description: Inspect rider-submitted Problem Reports (metadata, diagnostic bundles, screenshots, ride exports, and Debug Recordings) via the read-only Internal API, and explain how to set up access when no reports-scoped key is configured. Use when the user mentions a Problem Report code (`RPT-XXXX`), invokes `/admin-reports`, asks to check rider bug reports, or wants to pull diagnostics from the Admin Panel.
 requires:
-  bins: ["curl"]
+  bins: ['curl']
 ---
 
 # Admin Problem Reports
