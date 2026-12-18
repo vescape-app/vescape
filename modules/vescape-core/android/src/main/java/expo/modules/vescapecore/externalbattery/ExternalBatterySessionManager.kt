@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
 /** @parity /modules/vescape-core/ios/externalbattery/ExternalBatterySessionController.swift */
 @AnyThread
 internal object ExternalBatterySessionManager {
-    var emit: ((String, Map<String, Any?>) -> Unit)? = null
+    @Volatile var emit: ((String, Map<String, Any?>) -> Unit)? = null
 
     private val handler = Handler(Looper.getMainLooper())
     private val storage = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))

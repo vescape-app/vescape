@@ -31,7 +31,9 @@ export function ExternalBatterySetup({
   onCancel: () => void
 }) {
   const batteries = useExternalBatteryStore((s) => s.batteries)
-  const candidate = useExternalBatteryStore((s) => s.candidate) ?? CHECKING
+  const candidate = useExternalBatteryStore((s) =>
+    s.candidate?.deviceId === device.id ? s.candidate : CHECKING,
+  )
   const [isNew, setIsNew] = useState(false)
   const [name, setName] = useState(device.name ?? device.typeLabel)
   const [boardId, setBoardId] = useState(initialBoardId)
@@ -44,7 +46,8 @@ export function ExternalBatterySetup({
   const keep = async (write: () => Promise<string | null>) => {
     setBusy(true)
     setFailed(false)
-    const batteryId = await write()
+    // intentional-suppression: a rejected save is shown as the save error below.
+    const batteryId = await write().catch(() => null)
     if (batteryId) return onSaved(batteryId)
     setBusy(false)
     setFailed(true)

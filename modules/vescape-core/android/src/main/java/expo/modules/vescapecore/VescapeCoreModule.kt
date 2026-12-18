@@ -985,6 +985,7 @@ class VescapeCoreModule : Module() {
       } finally {
         MaintenanceRunner.onDatabaseReplaced()
         SyncCoordinator.get(context).onDatabaseReplaced()
+        ExternalBatterySessionManager.load(context)
       }
       WatchLastBatteryPusher.push(context)
     }

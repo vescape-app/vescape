@@ -35,6 +35,7 @@ class ExternalBatterySession(
 
     private val connections = HashMap<String, ExternalBatteryConnection>()
     private var watched: Set<String> = emptySet()
+    private var pausedCandidate: Pair<String, String>? = null
     private var visible = true
     private var boardDeviceId: String? = null
     private var connectedBoardId: String? = null
@@ -56,8 +57,15 @@ class ExternalBatterySession(
     fun setVisible(visible: Boolean) {
         if (this.visible == visible) return
         this.visible = visible
-        if (!visible) stopCandidate()
+        if (!visible) {
+            val paused = candidate?.let { it.deviceId to it.typeId }
+            stopCandidate()
+            pausedCandidate = paused
+        }
         refresh(retryNow = if (visible) watched else emptySet())
+        val resumed = pausedCandidate.takeIf { visible } ?: return
+        pausedCandidate = null
+        startCandidate(resumed.first, resumed.second)
     }
 
     fun setBoardLink(deviceId: String?, connectedBoardId: String?) {
@@ -94,6 +102,7 @@ class ExternalBatterySession(
     }
 
     fun stopCandidate() {
+        pausedCandidate = null
         val stopped = candidate ?: return
         candidate = null
         stopped.link.stop()
@@ -103,6 +112,7 @@ class ExternalBatterySession(
     fun adoptCandidate(batteryId: String) {
         val adopted = candidate ?: return
         candidate = null
+        watched = watched + batteryId
         connections.put(batteryId, adopted)?.link?.stop()
     }
 

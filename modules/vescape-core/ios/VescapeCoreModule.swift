@@ -265,7 +265,7 @@ public class VescapeCoreModule: Module {
         AccessoryDiscovery.shared.cancelInspection()
         AccessorySessionController.shared.emit = nil
         AccessorySessionController.shared.releasePreviews()
-        ExternalBatterySessionController.shared.emit = nil
+        ExternalBatterySessionController.shared.setEmit(nil)
         ExternalBatterySessionController.shared.releaseScreen()
       }
       self.appStatusUnsubscribe?()
@@ -1208,11 +1208,13 @@ public class VescapeCoreModule: Module {
           try DatabaseBackupManager.restoreBackup(uriString: uri)
           MaintenanceRunner.shared.onDatabaseReplaced()
           await SyncCoordinator.shared.onDatabaseReplaced()
+          ExternalBatterySessionController.shared.load()
           onMain { self.coordinator.pushWatchLastBattery() }
           promise.resolve(nil)
         } catch {
           MaintenanceRunner.shared.onDatabaseReplaced()
           await SyncCoordinator.shared.onDatabaseReplaced()
+          ExternalBatterySessionController.shared.load()
           promise.reject("ERR_RESTORE_DATABASE", error.localizedDescription)
         }
       }
@@ -2179,7 +2181,7 @@ public class VescapeCoreModule: Module {
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ExternalBatterySessionManager`
-    ExternalBatterySessionController.shared.emit = { [weak self] name, body in
+    ExternalBatterySessionController.shared.setEmit { [weak self] name, body in
       guard let self, self.shouldEmitToFrontend(name) else { return }
       self.sendEvent(name, body)
     }

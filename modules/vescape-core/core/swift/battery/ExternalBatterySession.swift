@@ -37,6 +37,7 @@ public final class ExternalBatterySession {
 
   private var connections: [String: ExternalBatteryConnection] = [:]
   private var watched: Set<String> = []
+  private var pausedCandidate: (deviceId: String, typeId: String)?
   private var visible = true
   private var boardDeviceId: String?
   private var connectedBoardId: String?
@@ -72,8 +73,15 @@ public final class ExternalBatterySession {
   public func setVisible(_ visible: Bool) {
     guard self.visible != visible else { return }
     self.visible = visible
-    if !visible { stopCandidate() }
+    if !visible {
+      let paused = candidate.map { (deviceId: $0.deviceId, typeId: $0.typeId) }
+      stopCandidate()
+      pausedCandidate = paused
+    }
     refresh(retryNow: visible ? watched : [])
+    guard visible, let resumed = pausedCandidate else { return }
+    pausedCandidate = nil
+    _ = startCandidate(deviceId: resumed.deviceId, typeId: resumed.typeId)
   }
 
   public func setBoardLink(deviceId: String?, connectedBoardId: String?) {
@@ -106,6 +114,7 @@ public final class ExternalBatterySession {
   }
 
   public func stopCandidate() {
+    pausedCandidate = nil
     guard let stopped = candidate else { return }
     candidate = nil
     stopped.link.stop()
@@ -115,6 +124,7 @@ public final class ExternalBatterySession {
   public func adoptCandidate(as batteryId: String) {
     guard let adopted = candidate else { return }
     candidate = nil
+    watched.insert(batteryId)
     connections.updateValue(adopted, forKey: batteryId)?.link.stop()
   }
 

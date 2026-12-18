@@ -46,6 +46,7 @@ internal class ExternalBatteryScanner(
             ?: return fail("bluetooth-unavailable", "Bluetooth is off or missing")
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
+                if (active?.second !== this) return
                 val name = result.scanRecord?.deviceName
                 val driver = BmsDrivers.matchingName(name)
                 val services = result.scanRecord?.serviceUuids.orEmpty().map { it.uuid.toString() }
@@ -55,6 +56,7 @@ internal class ExternalBatteryScanner(
             }
 
             override fun onScanFailed(errorCode: Int) {
+                if (active?.second !== this) return
                 active = null
                 fail("scan-failed", "scan error $errorCode")
             }
@@ -65,6 +67,8 @@ internal class ExternalBatteryScanner(
             active = scanner to callback
             log.started()
         } catch (error: SecurityException) {
+            fail("bluetooth-unavailable", error.toString())
+        } catch (error: IllegalStateException) {
             fail("bluetooth-unavailable", error.toString())
         }
     }

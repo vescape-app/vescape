@@ -7,7 +7,7 @@ import VescapeCore
 final class ExternalBatterySessionController {
   static let shared = ExternalBatterySessionController()
 
-  var emit: ((String, [String: Any?]) -> Void)?
+  private var emit: ((String, [String: Any?]) -> Void)?
 
   private lazy var scanner = ExternalBatteryScanner(
     log: ExternalBatteryScanLog(log: Self.record),
@@ -34,8 +34,12 @@ final class ExternalBatterySessionController {
     }
   }
 
+  func setEmit(_ emit: ((String, [String: Any?]) -> Void)?) {
+    DispatchQueue.main.async { self.emit = emit }
+  }
+
   func setBoardLink(deviceId: String?, connectedBoardId: String?) {
-    onMain { self.session.setBoardLink(deviceId: deviceId, connectedBoardId: connectedBoardId) }
+    DispatchQueue.main.async { self.session.setBoardLink(deviceId: deviceId, connectedBoardId: connectedBoardId) }
   }
 
   func setVisible(_ visible: Bool) {

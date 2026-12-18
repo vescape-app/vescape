@@ -155,6 +155,22 @@ class ExternalBatteryLinkTest {
     }
 
     @Test
+    fun `a battery that keeps refusing near its board falls back to long waits`() {
+        boardConnected = true
+        link.start()
+        for (delayMs in List(5) { 1_000L } + listOf(5_000L) + List(5) { 10_000L }) {
+            link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+            scheduler.advance(delayMs)
+        }
+        val before = transport.connects
+        link.onTransportClosed(ExternalBatteryError.CONNECT_FAILED)
+        scheduler.advance(59_999)
+        assertEquals(before, transport.connects)
+        scheduler.advance(1)
+        assertEquals(before + 1, transport.connects)
+    }
+
+    @Test
     fun `a reading restores quick retries`() {
         link.start()
         repeat(6) {

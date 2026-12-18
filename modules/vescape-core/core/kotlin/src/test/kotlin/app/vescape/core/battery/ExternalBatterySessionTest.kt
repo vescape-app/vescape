@@ -169,7 +169,6 @@ class ExternalBatterySessionTest {
     fun `saving a candidate keeps its connection`() {
         session.startCandidate("device-a", "ssbms")
         val link = session.candidate?.link
-        session.setWatched(setOf("a"))
         session.adoptCandidate("a")
         session.setBatteries(listOf(battery("a")))
 
@@ -177,6 +176,22 @@ class ExternalBatterySessionTest {
         assertSame(link, session.connection("a")?.link)
         assertTrue(isConnecting("a"))
         assertEquals(listOf("device-a"), connects)
+    }
+
+    @Test
+    fun `a candidate interrupted by the background resumes when the app returns`() {
+        session.startCandidate("device-a", "ssbms")
+        session.setVisible(false)
+        assertNull(session.candidate)
+
+        session.setVisible(true)
+        assertEquals("device-a", session.candidate?.deviceId)
+        assertEquals(listOf("device-a", "device-a"), connects)
+
+        session.setVisible(false)
+        session.stopCandidate()
+        session.setVisible(true)
+        assertNull(session.candidate)
     }
 
     @Test

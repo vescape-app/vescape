@@ -43,22 +43,16 @@ internal class ExternalBatteryGatt(
         this.listener = listener
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
         if (adapter == null || !adapter.isEnabled) return close(ExternalBatteryError.BLUETOOTH_UNAVAILABLE)
-        try {
+        guarded("connect") {
             gatt = adapter.getRemoteDevice(deviceId)
                 .connectGatt(context, false, callback, BluetoothDevice.TRANSPORT_LE)
-        } catch (error: SecurityException) {
-            logGatt("connect", error.toString())
-            return close(ExternalBatteryError.BLUETOOTH_UNAVAILABLE)
-        } catch (error: IllegalArgumentException) {
-            logGatt("connect", error.toString())
-            return close(ExternalBatteryError.CONNECT_FAILED)
+            if (gatt == null) close(ExternalBatteryError.CONNECT_FAILED)
         }
-        if (gatt == null) close(ExternalBatteryError.CONNECT_FAILED)
     }
 
-    override fun write(payload: ByteArray) {
-        val target = gatt ?: return
-        val characteristic = writeCharacteristic ?: return
+    override fun write(payload: ByteArray) = guarded("write") {
+        val target = gatt ?: return@guarded
+        val characteristic = writeCharacteristic ?: return@guarded
         val writeType = if (profile.writeWithResponse) {
             BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
         } else {
@@ -67,7 +61,7 @@ internal class ExternalBatteryGatt(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val result = target.writeCharacteristic(characteristic, payload, writeType)
             if (result != BluetoothStatusCodes.SUCCESS) logGatt("write", "refused with code $result")
-            return
+            return@guarded
         }
         @Suppress("DEPRECATION")
         run {
@@ -77,7 +71,7 @@ internal class ExternalBatteryGatt(
         }
     }
 
-    override fun readRssi() {
+    override fun readRssi() = guarded("rssi") {
         gatt?.readRemoteRssi()
     }
 
@@ -86,11 +80,20 @@ internal class ExternalBatteryGatt(
         writeCharacteristic = null
         val target = gatt ?: return
         gatt = null
+        // intentional-suppression: a dead Bluetooth stack may throw here; close() must still run to free the slot.
+        runCatching { target.disconnect() }
+        runCatching { target.close() }
+    }
+
+    private fun guarded(step: String, block: () -> Unit) {
         try {
-            target.disconnect()
-            target.close()
-        } catch (_: SecurityException) {
-            return
+            block()
+        } catch (error: SecurityException) {
+            logGatt(step, error.toString())
+            close(ExternalBatteryError.BLUETOOTH_UNAVAILABLE)
+        } catch (error: RuntimeException) {
+            logGatt(step, error.toString())
+            close(ExternalBatteryError.CONNECT_FAILED)
         }
     }
 
@@ -133,7 +136,7 @@ internal class ExternalBatteryGatt(
 
     @AnyThread
     private fun onCurrent(target: BluetoothGatt, block: () -> Unit) {
-        handler.post { if (target === gatt) block() }
+        handler.post { if (target === gatt) guarded("callback", block) }
     }
 
     private val callback = object : BluetoothGattCallback() {

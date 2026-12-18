@@ -46,6 +46,7 @@ Nothing else starts a connection, so charging with the Board off needs the batte
 One Bluetooth device has one owner: a battery never connects to, or is offered for, the device a
 Board Link uses. While setting up a new battery, the app holds a temporary connection and allows
 saving only after a valid cell reading. Saving hands that connection over without reconnecting.
+Leaving the app pauses that connection, and returning resumes it.
 
 One 20 s timeout covers the whole setup, from connecting to the first reading. Three missed replies
 in a row count as a lost connection.
@@ -53,9 +54,9 @@ in a row count as a lost connection.
 After a refused or dropped connection the next five tries are 1 s apart, and the battery keeps
 showing "Connecting…". After that, and at once when the battery does not answer or Bluetooth is off,
 the screen shows the problem and the wait starts at 5 s and doubles up to 60 s. While its Board is
-connected the battery is probably nearby, so after a refused or dropped connection the wait stays at
-10 s at most; a battery that never answers keeps the longer waits, because each such try occupies
-Bluetooth for 20 s. A reading, opening the battery's screen, or its Board connecting starts over with
+connected the battery is probably nearby, so after a refused or dropped connection the next six
+waits stay at 10 s at most, then the normal waits resume; a battery that never answers keeps the
+longer waits, because each such try occupies Bluetooth for 20 s. A reading, opening the battery's screen, or its Board connecting starts over with
 quick retries. When neither condition above holds, pending retries are cancelled. The last reading
 stays visible after a disconnect, marked as old.
 

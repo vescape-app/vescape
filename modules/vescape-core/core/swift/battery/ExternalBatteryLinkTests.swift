@@ -144,6 +144,21 @@ final class ExternalBatteryLinkTests: XCTestCase {
     XCTAssertEqual(before + 1, transport.connects)
   }
 
+  func testABatteryThatKeepsRefusingNearItsBoardFallsBackToLongWaits() {
+    boardConnected = true
+    link.start()
+    for delayMs: Int64 in [1_000, 1_000, 1_000, 1_000, 1_000, 5_000, 10_000, 10_000, 10_000, 10_000, 10_000] {
+      link.onTransportClosed(.connectFailed)
+      scheduler.advance(delayMs)
+    }
+    let before = transport.connects
+    link.onTransportClosed(.connectFailed)
+    scheduler.advance(59_999)
+    XCTAssertEqual(before, transport.connects)
+    scheduler.advance(1)
+    XCTAssertEqual(before + 1, transport.connects)
+  }
+
   func testAReadingRestoresQuickRetries() {
     link.start()
     for _ in 0..<6 {

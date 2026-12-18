@@ -162,7 +162,6 @@ final class ExternalBatterySessionTests: XCTestCase {
   func testSavingACandidateKeepsItsConnection() {
     _ = session.startCandidate(deviceId: "device-a", typeId: "ssbms")
     let link = session.candidate?.link
-    session.setWatched(["a"])
     session.adoptCandidate(as: "a")
     session.setBatteries([battery("a")])
 
@@ -170,6 +169,21 @@ final class ExternalBatterySessionTests: XCTestCase {
     XCTAssertTrue(link != nil && link === session.connection("a")?.link)
     XCTAssertTrue(isConnecting("a"))
     XCTAssertEqual(["device-a"], connects)
+  }
+
+  func testACandidateInterruptedByTheBackgroundResumesWhenTheAppReturns() {
+    _ = session.startCandidate(deviceId: "device-a", typeId: "ssbms")
+    session.setVisible(false)
+    XCTAssertNil(session.candidate)
+
+    session.setVisible(true)
+    XCTAssertEqual("device-a", session.candidate?.deviceId)
+    XCTAssertEqual(["device-a", "device-a"], connects)
+
+    session.setVisible(false)
+    session.stopCandidate()
+    session.setVisible(true)
+    XCTAssertNil(session.candidate)
   }
 
   func testARemovedOrRelinkedBatteryDropsItsOldConnection() {

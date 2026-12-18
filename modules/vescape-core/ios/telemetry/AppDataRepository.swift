@@ -475,10 +475,10 @@ final class AppDataRepository {
       try boardSettingsPersistence().deleteSetting("distanceUnit")
       TelemetryRepository.shared.recordDiagnosticEvent(eventName: "app_setting_invalid", properties: ["key": "distanceUnit"])
     }
-    var merged = try boardSettingsPersistence().settings(defaults: Self.defaultSettings)
+    var merged = try boardSettingsPersistence().settings(
+      defaults: Self.defaultSettings, excluding: Self.isFeatureOwnedKey)
     merged.removeValue(forKey: Self.navigationPathKey)
     merged.removeValue(forKey: Self.navigationProfileKey)
-    for key in merged.keys where Self.isFeatureOwnedKey(key) { merged.removeValue(forKey: key) }
     if merged["movingSpeedThresholdKmh"] == nil {
       if let legacy = merged["avgSpeedCutoffKmh"] ?? merged["movingAvgSpeedThresholdKmh"] {
         merged["movingSpeedThresholdKmh"] = legacy

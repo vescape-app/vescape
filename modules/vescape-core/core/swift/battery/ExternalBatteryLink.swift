@@ -7,6 +7,7 @@ private let quickRetryDelayMs: Int64 = 1_000
 private let firstRetryDelayMs: Int64 = 5_000
 private let maxRetryDelayMs: Int64 = 60_000
 private let maxNearbyRetryDelayMs: Int64 = 10_000
+private let nearbyRetries = 6
 private let loggedFrames = 60
 private let rssiUnavailable = 127
 
@@ -62,6 +63,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
   private var reader: BmsReader?
   private var missedReplies = 0
   private var quickRetriesLeft = quickRetries
+  private var nearbyRetriesLeft = nearbyRetries
   private var retryDelayMs = firstRetryDelayMs
   private var connectStartedAtMs: Int64 = 0
   private var loggedFramesLeft = 0
@@ -172,10 +174,11 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
   private func fail(_ error: ExternalBatteryError) {
     let refused = error == .connectFailed || error == .disconnected
     let quick = refused && quickRetriesLeft > 0
+    let nearby = refused && !quick && nearbyRetriesLeft > 0 && isBoardConnected()
     let delayMs =
       if quick {
         quickRetryDelayMs
-      } else if refused, isBoardConnected() {
+      } else if nearby {
         min(retryDelayMs, maxNearbyRetryDelayMs)
       } else {
         retryDelayMs
@@ -197,6 +200,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
     if quick {
       quickRetriesLeft -= 1
     } else {
+      if nearby { nearbyRetriesLeft -= 1 }
       retryDelayMs = min(retryDelayMs * 2, maxRetryDelayMs)
     }
     publish(.connecting, quick ? nil : error)
@@ -204,6 +208,7 @@ public final class ExternalBatteryLink: ExternalBatteryTransportListener {
 
   private func resetRetries() {
     quickRetriesLeft = quickRetries
+    nearbyRetriesLeft = nearbyRetries
     retryDelayMs = firstRetryDelayMs
   }
 

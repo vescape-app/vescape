@@ -11,6 +11,7 @@ private const val QUICK_RETRY_DELAY_MS = 1_000L
 private const val FIRST_RETRY_DELAY_MS = 5_000L
 private const val MAX_RETRY_DELAY_MS = 60_000L
 private const val MAX_NEARBY_RETRY_DELAY_MS = 10_000L
+private const val NEARBY_RETRIES = 6
 private const val LOGGED_FRAMES = 60
 private const val RSSI_UNAVAILABLE = 127
 
@@ -77,6 +78,7 @@ class ExternalBatteryLink(
     private var reader: BmsReader? = null
     private var missedReplies = 0
     private var quickRetriesLeft = QUICK_RETRIES
+    private var nearbyRetriesLeft = NEARBY_RETRIES
     private var retryDelayMs = FIRST_RETRY_DELAY_MS
     private var connectStartedAtMs = 0L
     private var loggedFramesLeft = 0
@@ -172,9 +174,10 @@ class ExternalBatteryLink(
     private fun fail(error: ExternalBatteryError) {
         val refused = error == ExternalBatteryError.CONNECT_FAILED || error == ExternalBatteryError.DISCONNECTED
         val quick = refused && quickRetriesLeft > 0
+        val nearby = refused && !quick && nearbyRetriesLeft > 0 && isBoardConnected()
         val delayMs = when {
             quick -> QUICK_RETRY_DELAY_MS
-            refused && isBoardConnected() -> retryDelayMs.coerceAtMost(MAX_NEARBY_RETRY_DELAY_MS)
+            nearby -> retryDelayMs.coerceAtMost(MAX_NEARBY_RETRY_DELAY_MS)
             else -> retryDelayMs
         }
         log.record(
@@ -195,6 +198,7 @@ class ExternalBatteryLink(
         if (quick) {
             quickRetriesLeft -= 1
         } else {
+            if (nearby) nearbyRetriesLeft -= 1
             retryDelayMs = (retryDelayMs * 2).coerceAtMost(MAX_RETRY_DELAY_MS)
         }
         publish(ExternalBatteryPhase.CONNECTING, if (quick) null else error)
@@ -202,6 +206,7 @@ class ExternalBatteryLink(
 
     private fun resetRetries() {
         quickRetriesLeft = QUICK_RETRIES
+        nearbyRetriesLeft = NEARBY_RETRIES
         retryDelayMs = FIRST_RETRY_DELAY_MS
     }
 
