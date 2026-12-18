@@ -474,6 +474,10 @@ _Avoid_: API keys, env config, remote config
 An app-observed abnormal condition that helps explain board connection, telemetry, tuning, recording, or UI failures. Local debug evidence, not Ride History: native keeps 30 days and prunes older events at app start.
 _Avoid_: Error log, debug session, crash report
 
+**Problem Report**:
+A rider-submitted bug, performance, or support report sent from the app or `vescape.app/report` carrying a description, optional contact, an optional structured diagnostic bundle (device/storage stats, **Diagnostic Events**, **App Settings** without saved GPS coordinates, **Board** and **Board Config Values** snapshots), and optional arbitrary attachments (files, **Debug Recordings**, or ride exports). Stored privately on the server for operator review in the Admin Panel and never published publicly.
+_Avoid_: Support ticket, feedback form, crash dump
+
 **Public Ride**:
 An Account's opt-in live sharing, controlled by a native off, hours or always switch. The relay stores positions by Account and GPS time. Private Ride Recording stays local and independent.
 
