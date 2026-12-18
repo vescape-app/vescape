@@ -13,6 +13,14 @@ interface BoundaryState {
   eventId: string | null
 }
 
+function safely<T>(run: () => T): T | undefined {
+  try {
+    return run()
+  } catch {
+    return undefined
+  }
+}
+
 export class DiagnosticErrorBoundary extends Component<PropsWithChildren, BoundaryState> {
   state: BoundaryState = { error: null, eventId: null }
 
@@ -21,12 +29,14 @@ export class DiagnosticErrorBoundary extends Component<PropsWithChildren, Bounda
   }
 
   componentDidCatch(error: Error, _info: ErrorInfo) {
-    reportUiError(error, 'root_layout')
-    this.setState({ eventId: Sentry.captureException(error) })
+    safely(() => reportUiError(error, 'root_layout'))
+    this.setState({ eventId: safely(() => Sentry.captureException(error)) ?? null })
   }
 
   private reload = () => {
-    Updates.reloadAsync().catch((error: unknown) => reportUiError(error, 'crash_fallback_reload'))
+    Updates.reloadAsync().catch((error: unknown) =>
+      safely(() => reportUiError(error, 'crash_fallback_reload')),
+    )
   }
 
   private report = () => {
@@ -36,7 +46,9 @@ export class DiagnosticErrorBoundary extends Component<PropsWithChildren, Bounda
       appVersion: Constants.expoConfig?.version ?? null,
       platform: Platform.OS,
     })
-    Linking.openURL(url).catch((error: unknown) => reportUiError(error, 'crash_fallback_report'))
+    Linking.openURL(url).catch((error: unknown) =>
+      safely(() => reportUiError(error, 'crash_fallback_report')),
+    )
   }
 
   render() {
@@ -80,6 +92,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'stretch',
     padding: 24,
+    paddingTop: 56,
+    paddingBottom: 40,
     gap: 14,
   },
   ring: {

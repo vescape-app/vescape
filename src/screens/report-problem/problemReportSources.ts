@@ -38,6 +38,14 @@ const appBuild = () => {
   return build == null ? null : String(build)
 }
 
+function resolvedLocale(): Intl.ResolvedDateTimeFormatOptions | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions()
+  } catch {
+    return null
+  }
+}
+
 async function androidPermissions(): Promise<Record<string, boolean> | null> {
   if (Platform.OS !== 'android') return null
   const permissions: Record<string, Permission | undefined> = {
@@ -58,7 +66,7 @@ async function androidPermissions(): Promise<Record<string, boolean> | null> {
 
 export const bundleSources: BundleSources = {
   device: () => {
-    const resolved = Intl.DateTimeFormat().resolvedOptions()
+    const resolved = resolvedLocale()
     return {
       appVersion,
       appBuild: appBuild(),
@@ -66,8 +74,8 @@ export const bundleSources: BundleSources = {
       updateChannel: Updates.channel,
       platform: Platform.OS,
       osVersion: String(Platform.Version),
-      locale: resolved.locale ?? null,
-      timeZone: resolved.timeZone ?? null,
+      locale: resolved?.locale ?? null,
+      timeZone: resolved?.timeZone ?? null,
     }
   },
   diagnosticStats: getDiagnosticStats,
@@ -91,19 +99,43 @@ export const bundleSources: BundleSources = {
 }
 
 export function fileBytes(uri: string): number {
-  return new File(uri).info().size ?? 0
+  try {
+    return new File(uri).info().size ?? 0
+  } catch {
+    return 0
+  }
+}
+
+export function pickedFileBytes(uri: string, reported: number | null | undefined): number {
+  const onDisk = fileBytes(uri)
+  if (onDisk > 0) return onDisk
+  return reported != null && Number.isInteger(reported) && reported > 0 ? reported : 0
+}
+
+export function discardExport(uri: string) {
+  try {
+    const file = new File(uri)
+    if (file.exists) file.delete()
+  } catch {
+    return
+  }
 }
 
 const lastSegment = (uri: string) => decodeURIComponent(uri.split(/[\\/]/).pop() ?? 'file')
 
+export interface ExportedRide {
+  attachment: PreparedAttachment
+  entry: RideBundleEntry
+}
+
 export async function exportRideAttachment(
   ride: RideHistorySession,
   label: string,
-): Promise<{ attachment: PreparedAttachment; entry: RideBundleEntry }> {
+): Promise<ExportedRide> {
   const range = { fromMs: ride.startAtMs, toMs: ride.endAtMs, boardId: ride.boardId ?? undefined }
+  const history = await getHistoryRange({ ...range, limit: 1 })
   const file = await exportRideCsv(range)
   const filename = lastSegment(file.uri)
-  const history = await getHistoryRange({ ...range, limit: 1 })
   return {
     attachment: {
       key: `ride:${ride.id}`,

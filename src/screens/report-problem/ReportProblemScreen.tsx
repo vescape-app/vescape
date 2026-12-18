@@ -53,7 +53,7 @@ export function ReportProblemScreen() {
   const router = useRouter()
   const report = useProblemReport()
   const scrollRef = useRef<ScrollView>(null)
-  const { step, setStep, phase } = report
+  const { step, setStep, phase, cancel, backToForm } = report
   const copy = STEP_COPY[step]
   const canContinue =
     step === 0 ? report.category != null : step === 1 ? report.message.trim() !== '' : true
@@ -65,11 +65,11 @@ export function ReportProblemScreen() {
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (phase.kind === 'uploading') {
-        report.cancel()
+        cancel()
         return true
       }
       if (phase.kind === 'error') {
-        report.backToForm()
+        backToForm()
         return true
       }
       if (phase.kind === 'form' && step > 0) {
@@ -79,7 +79,7 @@ export function ReportProblemScreen() {
       return false
     })
     return () => subscription.remove()
-  }, [phase.kind, report, setStep, step])
+  }, [backToForm, cancel, phase.kind, setStep, step])
 
   const next = () => {
     if (!canContinue) return

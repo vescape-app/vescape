@@ -1,5 +1,6 @@
 import {
   finalizeProblemReportUrl,
+  MAX_ATTACHMENT_BYTES,
   problemReportsUrl,
   type AttachmentKind,
   type AttachmentManifest,
@@ -52,7 +53,14 @@ export interface SendDeps {
 }
 
 export type SendFailure =
-  'network' | 'rate-limited' | 'too-large' | 'rejected' | 'server' | 'upload' | 'cancelled'
+  | 'preparation'
+  | 'network'
+  | 'rate-limited'
+  | 'too-large'
+  | 'rejected'
+  | 'server'
+  | 'upload'
+  | 'cancelled'
 
 export class ProblemReportSendError extends Error {
   constructor(
@@ -90,6 +98,10 @@ export async function sendProblemReport({
   signal: AbortSignal
   onProgress: (progress: SendProgress) => void
 }): Promise<FinalizedProblemReport> {
+  for (const file of files) {
+    if (file.bytes > MAX_ATTACHMENT_BYTES) throw new ProblemReportSendError('too-large')
+    if (!(file.bytes > 0)) throw new ProblemReportSendError('preparation')
+  }
   const items: UploadItemProgress[] = [
     {
       key: REPORT_DATA_KEY,
@@ -119,14 +131,20 @@ export async function sendProblemReport({
   }
   publish()
 
-  const token = await deps.authToken()
-  const receipt = await postJson<ProblemReportReceipt>(
+  let token: string | null
+  try {
+    token = await deps.authToken()
+  } catch {
+    throw new ProblemReportSendError(signal.aborted ? 'cancelled' : 'network')
+  }
+  const receipt = await postJson(
     deps,
     problemReportsUrl(deps.serverUrl),
     { ...request, attachments: manifestFor(files) },
     token,
     signal,
     201,
+    isReceipt,
   )
   update(0, { sentBytes: requestBytes, state: 'sent' })
 
@@ -164,15 +182,27 @@ export async function sendProblemReport({
           uploadedAttachmentIds: receipt.uploads.map((grant) => grant.attachmentId),
         }
       : { finalizeToken: receipt.finalizeToken }
-  return postJson<FinalizedProblemReport>(
+  return postJson(
     deps,
     finalizeProblemReportUrl(deps.serverUrl, receipt.id),
     finalize,
     null,
     signal,
     200,
+    isFinalized,
   )
 }
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null
+
+const hasIdAndCode = (value: unknown): value is Record<string, unknown> =>
+  isRecord(value) && typeof value.id === 'string' && typeof value.code === 'string'
+
+const isFinalized = (value: unknown): value is FinalizedProblemReport => hasIdAndCode(value)
+
+const isReceipt = (value: unknown): value is ProblemReportReceipt =>
+  hasIdAndCode(value) && typeof value.finalizeToken === 'string' && Array.isArray(value.uploads)
 
 function asNetworkError(error: unknown): ProblemReportSendError {
   return error instanceof ProblemReportSendError ? error : new ProblemReportSendError('network')
@@ -185,6 +215,7 @@ async function postJson<T>(
   token: string | null,
   signal: AbortSignal,
   expectedStatus: number,
+  isValid: (value: unknown) => value is T,
 ): Promise<T> {
   let response: Response
   try {
@@ -204,7 +235,14 @@ async function postJson<T>(
     const serverError = await readServerError(response)
     throw new ProblemReportSendError(failureFor(response.status), response.status, serverError)
   }
-  return (await response.json()) as T
+  let parsed: unknown
+  try {
+    parsed = await response.json()
+  } catch {
+    throw new ProblemReportSendError(signal.aborted ? 'cancelled' : 'server', response.status)
+  }
+  if (!isValid(parsed)) throw new ProblemReportSendError('server', response.status)
+  return parsed
 }
 
 async function readServerError(response: Response): Promise<ProblemReportServerError | null> {

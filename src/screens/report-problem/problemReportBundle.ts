@@ -143,7 +143,6 @@ class SectionErrors {
 export async function collectBundle(
   sources: BundleSources,
   options: BundleOptions,
-  extras: { rides: RideBundleEntry[]; debugRecordings: DebugRecording[] },
   nowMs: number,
 ): Promise<CollectedBundle> {
   const sections = new SectionErrors()
@@ -158,7 +157,7 @@ export async function collectBundle(
     collectedAtMs: nowMs,
     always: {
       device: { ...device, deviceModel: stats?.runtime.deviceModel ?? null },
-      accountId: sources.accountId(),
+      accountId: await sections.read('accountId', sources.accountId),
       maintenance: await sections.read('maintenance', sources.maintenance),
       sync: await sections.read('sync', sources.syncStatus),
       companionPresence: {
@@ -166,7 +165,7 @@ export async function collectBundle(
         boardCount: presenceBoards?.length ?? null,
       },
       permissions: await sections.read('permissions', sources.permissions),
-      lastSentryEventId: sources.lastSentryEventId(),
+      lastSentryEventId: await sections.read('lastSentryEventId', sources.lastSentryEventId),
       boardCount: boards?.length ?? null,
       diagnosticStats: stats,
     },
@@ -219,19 +218,30 @@ export async function collectBundle(
     }
   }
 
-  if (extras.rides.length > 0) bundle.rides = extras.rides.map(compactRide)
-  if (extras.debugRecordings.length > 0) {
-    bundle.debugRecordings = extras.debugRecordings.map(({ name, createdAt, sizeBytes }) => ({
-      name,
-      createdAt,
-      sizeBytes,
-    }))
-  }
   bundle.errors = sections.errors
 
   return {
     bundle,
     deviceSummary: deviceSummary(device, stats),
+  }
+}
+
+export function withAttachedData(
+  bundle: Record<string, unknown>,
+  { rides, debugRecordings }: { rides: RideBundleEntry[]; debugRecordings: DebugRecording[] },
+): Record<string, unknown> {
+  return {
+    ...bundle,
+    ...(rides.length > 0 ? { rides: rides.map(compactRide) } : {}),
+    ...(debugRecordings.length > 0
+      ? {
+          debugRecordings: debugRecordings.map(({ name, createdAt, sizeBytes }) => ({
+            name,
+            createdAt,
+            sizeBytes,
+          })),
+        }
+      : {}),
   }
 }
 
@@ -249,7 +259,7 @@ function deviceSummary(device: DeviceInfo, stats: DiagnosticStats | null) {
     dbBytes: stats?.database.dbBytes ?? null,
   }
   if (utf8Bytes(JSON.stringify(summary)) > MAX_DEVICE_SUMMARY_BYTES) {
-    throw new Error('Device summary is too large')
+    throw new ReportTooLargeError()
   }
   return summary
 }

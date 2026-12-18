@@ -27,13 +27,17 @@ import { formatRideDistanceMeters } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { REPORT_CATEGORIES, type ReportPicker } from '@/screens/report-problem/reportCategories'
+import { MAX_ATTACHMENTS } from '@/screens/report-problem/problemReportProtocol'
 import {
+  isSendableRecording,
   MAX_RIDES,
   type IncludeOptions,
   type ProblemReport,
 } from '@/screens/report-problem/useProblemReport'
 
 const PRIVACY_POLICY_URL = 'https://vescape.app/privacy'
+const TOO_LARGE = 'Too large to send, over 1 GB'
+const FILES_FULL = `Up to ${MAX_ATTACHMENTS} files per report. Remove one first.`
 
 const ALWAYS_INCLUDED = [
   'App version and build, OS version, phone model, language, time zone',
@@ -80,6 +84,7 @@ interface PickOption {
   label: string
   detail: string
   selected: boolean
+  disabled?: boolean
 }
 
 function GpsPill() {
@@ -106,6 +111,7 @@ function PickerCard({
   emptyHint,
   on,
   onToggle,
+  full,
   options,
   onPick,
   notice,
@@ -118,6 +124,7 @@ function PickerCard({
   emptyHint: string
   on: boolean
   onToggle: () => void
+  full: boolean
   options: PickOption[]
   onPick: (key: string) => void
   notice: string | null
@@ -125,6 +132,8 @@ function PickerCard({
 }) {
   const neutral = useResolvedNeutralColors()
   const empty = options.length === 0
+  const blocked = !on && full
+  const unsendable = !empty && options.every((option) => option.disabled)
   return (
     <SettingsCard>
       <SettingsRow
@@ -132,9 +141,14 @@ function PickerCard({
         icon={icon}
         iconColor={color}
         label={label}
-        hint={empty ? emptyHint : hint}
+        hint={empty ? emptyHint : unsendable ? TOO_LARGE : blocked ? FILES_FULL : hint}
         right={
-          <Switch value={on} onValueChange={onToggle} disabled={empty} accessibilityLabel={label} />
+          <Switch
+            value={on}
+            onValueChange={onToggle}
+            disabled={empty || unsendable || blocked}
+            accessibilityLabel={label}
+          />
         }
       />
       {on ? (
@@ -144,8 +158,10 @@ function PickerCard({
             <Pressable
               key={option.key}
               onPress={() => onPick(option.key)}
+              disabled={option.disabled}
               style={({ pressed }) => [
                 styles.pick,
+                option.disabled && styles.pickDisabled,
                 pressed && { backgroundColor: neutral.surface },
               ]}
             >
@@ -189,9 +205,13 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
   const recordingOptions: PickOption[] = report.recordings.map((recording) => ({
     key: recording.name,
     label: formatDateTime(recording.createdAt, timeFormat, dateFormat),
-    detail: formatBytes(recording.sizeBytes),
+    detail: isSendableRecording(recording)
+      ? formatBytes(recording.sizeBytes)
+      : `${formatBytes(recording.sizeBytes)} · ${TOO_LARGE}`,
     selected: report.selectedRecordingNames.includes(recording.name),
+    disabled: !isSendableRecording(recording),
   }))
+  const full = report.slotsLeft <= 0
   const rideLimitReached = report.selectedRideIds.length >= MAX_RIDES
 
   const renderPicker = (picker: ReportPicker) =>
@@ -206,9 +226,10 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
         emptyHint="No rides recorded yet"
         on={report.ridesOn}
         onToggle={report.toggleRides}
+        full={full}
         options={rideOptions}
         onPick={report.toggleRide}
-        notice={rideLimitReached ? 'Up to 3 rides. Unselect one first.' : null}
+        notice={rideLimitReached ? 'Up to 3 rides. Unselect one first.' : full ? FILES_FULL : null}
       />
     ) : (
       <PickerCard
@@ -221,9 +242,10 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
         emptyHint="No Debug Recordings on this phone"
         on={report.recordingsOn}
         onToggle={report.toggleRecordings}
+        full={full}
         options={recordingOptions}
         onPick={report.toggleRecording}
-        notice={null}
+        notice={full ? FILES_FULL : null}
       />
     )
 
@@ -325,6 +347,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 8,
     borderRadius: 8,
+  },
+  pickDisabled: {
+    opacity: 0.5,
   },
   pickBody: {
     flex: 1,

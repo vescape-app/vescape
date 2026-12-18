@@ -1023,15 +1023,14 @@ class VescapeCoreModule : Module() {
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getDiagnosticStats`
     // @parity /modules/vescape-core/src/index.ts `getDiagnosticStats`
-    AsyncFunction("getDiagnosticStats") { promise: Promise ->
+    AsyncFunction("getDiagnosticStats") Coroutine { ->
       RecordingStorageFailure.requireAvailable()
-      CoroutineScope(Dispatchers.IO).launch {
-        try {
-          promise.resolve(DiagnosticStats.collect(context))
-        } catch (error: Exception) {
-          RecordingStorageFailure.reportRead("diagnostic_stats_read", error)
-          promise.reject("APP_STORAGE_READ_FAILED", "Could not read diagnostic stats", error)
-        }
+      try {
+        DiagnosticStats.collect(context)
+      } catch (error: CancellationException) { throw error }
+      catch (error: Exception) {
+        RecordingStorageFailure.reportRead("diagnostic_stats_read", error)
+        throw CodedException("APP_STORAGE_READ_FAILED", "Could not read diagnostic stats", error)
       }
     }
     AsyncFunction("getDatabaseSizeBytes") { promise: Promise ->

@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Debug
 import android.os.PowerManager
 import android.os.StatFs
+import androidx.annotation.WorkerThread
 import androidx.room.PooledConnection
 import androidx.room.useReaderConnection
 import expo.modules.vescapecore.alerts.MySounds
@@ -15,6 +16,8 @@ import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.recording.DebugRecordingStore
 import expo.modules.vescapecore.telemetry.FavoriteMediaStore
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * @parity /modules/vescape-core/ios/diagnostics/DiagnosticStats.swift
@@ -23,11 +26,13 @@ import java.io.File
 internal object DiagnosticStats {
   suspend fun collect(context: Context): Map<String, Any?> {
     val app = context.applicationContext
-    return mapOf(
-      "database" to database(app),
-      "storage" to storage(app),
-      "runtime" to runtime(app),
-    )
+    return withContext(Dispatchers.IO) {
+      mapOf(
+        "database" to database(app),
+        "storage" to storage(app),
+        "runtime" to runtime(app),
+      )
+    }
   }
 
   private suspend fun database(context: Context): Map<String, Any?> {
@@ -55,6 +60,7 @@ internal object DiagnosticStats {
   private suspend fun scalar(reader: PooledConnection, sql: String): Long =
     reader.usePrepared(sql) { statement -> if (statement.step()) statement.getLong(0) else 0L }
 
+  @WorkerThread
   private fun storage(context: Context): Map<String, Any?> = mapOf(
     "debugRecordings" to bucket(DebugRecordingStore.directory(context)),
     "media" to bucket(FavoriteMediaStore.rootDirectory(context)),
@@ -68,6 +74,7 @@ internal object DiagnosticStats {
     "freeDiskBytes" to StatFs(context.filesDir.path).availableBytes,
   )
 
+  @WorkerThread
   private fun runtime(context: Context): Map<String, Any?> {
     val memory = ActivityManager.MemoryInfo()
     (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
@@ -81,6 +88,7 @@ internal object DiagnosticStats {
     )
   }
 
+  @WorkerThread
   private fun bucket(vararg roots: File): Map<String, Long> {
     var files = 0L
     var bytes = 0L
@@ -93,5 +101,6 @@ internal object DiagnosticStats {
     return mapOf("fileCount" to files, "bytes" to bytes)
   }
 
+  @WorkerThread
   private fun fileBytes(file: File): Long = if (file.isFile) file.length() else 0L
 }

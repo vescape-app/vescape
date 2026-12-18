@@ -19,6 +19,7 @@ import type { SendFailure, SendProgress } from '@/screens/report-problem/sendPro
 import type { ReportPhase } from '@/screens/report-problem/useProblemReport'
 
 const FAILURE_COPY: Record<SendFailure, string> = {
+  preparation: 'Vescape could not prepare the report data on this phone.',
   network: 'The connection dropped.',
   upload: 'A file stopped uploading.',
   'rate-limited': 'Too many reports in a short time. Wait a few minutes.',
@@ -27,6 +28,8 @@ const FAILURE_COPY: Record<SendFailure, string> = {
   server: 'The server had a problem.',
   cancelled: 'The upload was cancelled.',
 }
+
+const CONNECTION_FAILURES = new Set<SendFailure>(['network', 'upload'])
 
 function Hero({
   icon: HeroIcon,
@@ -155,7 +158,7 @@ export function ReportStatusView({
           icon={CloudXIcon}
           color={theme.palette.red.color}
           title="Upload stopped"
-          body={`${FAILURE_COPY[phase.failure]} Your report is still here, nothing was lost. Try again when you have signal or Wi-Fi.`}
+          body={`${FAILURE_COPY[phase.failure]} Your report is still here, nothing was lost.${CONNECTION_FAILURES.has(phase.failure) ? ' Try again when you have signal or Wi-Fi.' : ''}`}
         />
         {phase.progress ? <ProgressDetails progress={phase.progress} /> : null}
         <Button

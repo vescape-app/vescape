@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
-import type { ProblemReportRequest } from '@/screens/report-problem/problemReportProtocol'
+import {
+  MAX_ATTACHMENT_BYTES,
+  type ProblemReportRequest,
+} from '@/screens/report-problem/problemReportProtocol'
 import {
   ProblemReportSendError,
   sendProblemReport,
@@ -43,6 +46,7 @@ function harness({
   uploadStatus = 200,
   token = 'tok' as string | null,
   files = [] as PreparedAttachment[],
+  createBody = null as string | null,
 } = {}) {
   const calls: Call[] = []
   const uploads: FileUpload[] = []
@@ -56,6 +60,7 @@ function harness({
           status: finalizeStatus,
         })
       }
+      if (createBody != null) return new Response(createBody, { status: createStatus })
       if (createStatus !== 201) {
         return new Response(JSON.stringify({ error: 'rate-limited' }), { status: createStatus })
       }
@@ -158,6 +163,29 @@ describe('sendProblemReport', () => {
       expect(error).toBeInstanceOf(ProblemReportSendError)
       expect((error as ProblemReportSendError).failure).toBe(failure as never)
       expect((error as ProblemReportSendError).status).toBe(status)
+    }
+  })
+
+  test('treats a malformed success body as a server failure', async () => {
+    for (const createBody of ['<html>', JSON.stringify({ id: 'r1', code: 'RPT-ABCD' })]) {
+      const error = await harness({ createBody })
+        .run()
+        .catch((caught: unknown) => caught)
+      expect((error as ProblemReportSendError).failure).toBe('server')
+      expect((error as ProblemReportSendError).status).toBe(201)
+    }
+  })
+
+  test('rejects empty or oversized files before contacting the server', async () => {
+    const cases: [number, string][] = [
+      [0, 'preparation'],
+      [MAX_ATTACHMENT_BYTES + 1, 'too-large'],
+    ]
+    for (const [bytes, failure] of cases) {
+      const { calls, run } = harness({ files: [file('one', bytes)] })
+      const error = await run().catch((caught: unknown) => caught)
+      expect((error as ProblemReportSendError).failure).toBe(failure as never)
+      expect(calls).toHaveLength(0)
     }
   })
 

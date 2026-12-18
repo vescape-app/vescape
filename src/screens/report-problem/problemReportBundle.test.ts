@@ -10,6 +10,7 @@ import {
   scrubAppSettings,
   type BundleOptions,
   type BundleSources,
+  withAttachedData,
 } from '@/screens/report-problem/problemReportBundle'
 import {
   MAX_REPORT_REQUEST_BYTES,
@@ -99,7 +100,6 @@ const allOff: BundleOptions = {
   includeAppSettings: false,
   includeBoards: false,
 }
-const noExtras = { rides: [], debugRecordings: [] }
 
 describe('scrubAppSettings', () => {
   test('drops saved locations and secrets and keeps preferences', () => {
@@ -110,7 +110,7 @@ describe('scrubAppSettings', () => {
 
 describe('collectBundle', () => {
   test('always section is present even with every toggle off', async () => {
-    const { bundle, deviceSummary } = await collectBundle(sources(), allOff, noExtras, 1000)
+    const { bundle, deviceSummary } = await collectBundle(sources(), allOff, 1000)
 
     expect(bundle.diagnosticEvents).toBeUndefined()
     expect(bundle.appSettings).toBeUndefined()
@@ -140,7 +140,6 @@ describe('collectBundle', () => {
         },
       }),
       allOn,
-      noExtras,
       1000,
     )
 
@@ -162,7 +161,6 @@ describe('collectBundle', () => {
         },
       }),
       allOn,
-      noExtras,
       1000,
     )
 
@@ -171,7 +169,22 @@ describe('collectBundle', () => {
     expect(bundle.diagnosticEvents).toHaveLength(3)
   })
 
-  test('ride metadata carries no GPS coordinates or route', async () => {
+  test('a throwing sync source is recorded instead of aborting the report', async () => {
+    const { bundle } = await collectBundle(
+      sources({
+        accountId: () => {
+          throw new Error('keystore locked')
+        },
+      }),
+      allOff,
+      1000,
+    )
+
+    expect(bundle.errors).toEqual({ accountId: 'keystore locked' })
+    expect((bundle.always as Record<string, unknown>).accountId).toBeNull()
+  })
+
+  test('ride metadata carries no GPS coordinates or route', () => {
     const ride = {
       id: 'r1',
       boardId: 'b1',
@@ -184,16 +197,15 @@ describe('collectBundle', () => {
       routePoints: [[52.125, 21.457]],
       weather: null,
     } as unknown as RideHistorySession
-    const { bundle } = await collectBundle(
-      sources(),
-      allOff,
+    const bundle = withAttachedData(
+      {},
       {
         rides: [{ ride, markers: [], exclusions: [], filename: 'ride.csv' }],
         debugRecordings: [],
       },
-      1000,
     )
 
+    expect(bundle.debugRecordings).toBeUndefined()
     const serialized = JSON.stringify(bundle.rides)
     expect(serialized).toContain('ride.csv')
     expect(serialized).not.toContain('52.12')

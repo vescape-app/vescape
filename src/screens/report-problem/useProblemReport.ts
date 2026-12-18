@@ -17,7 +17,7 @@ import {
   collectBundle,
   fitRequest,
   ReportTooLargeError,
-  type RideBundleEntry,
+  withAttachedData,
 } from '@/screens/report-problem/problemReportBundle'
 import {
   MAX_ATTACHMENT_BYTES,
@@ -31,11 +31,14 @@ import {
 import {
   appVersion,
   bundleSources,
+  discardExport,
   exportRecordingAttachment,
   exportRideAttachment,
-  fileBytes,
+  pickedFileBytes,
+  type ExportedRide,
 } from '@/screens/report-problem/problemReportSources'
 import {
+  manifestFor,
   ProblemReportSendError,
   sendProblemReport,
   type FileUpload,
@@ -46,6 +49,10 @@ import {
 
 export const MAX_RIDES = 3
 const PICKER_LIST_LIMIT = 6
+const PICKER_FAILED_NOTICE = 'Could not open that file. Try another one.'
+
+export const isSendableRecording = (recording: DebugRecording) =>
+  recording.sizeBytes > 0 && recording.sizeBytes <= MAX_ATTACHMENT_BYTES
 
 export type ReportStep = 0 | 1 | 2
 
@@ -76,6 +83,7 @@ const fileUploader = ({ uri, url, headers, signal, onProgress }: FileUpload) =>
       httpMethod: 'PUT',
       uploadType: UploadType.BINARY_CONTENT,
       headers,
+      sessionType: 'foreground',
       signal,
       onProgress: ({ bytesSent }) => onProgress(bytesSent),
     })
@@ -166,41 +174,49 @@ export function useProblemReport() {
 
   const pickMedia = useCallback(async () => {
     if (slotsLeft <= 0) return
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images', 'videos'],
-      allowsMultipleSelection: true,
-      selectionLimit: slotsLeft,
-      quality: 1,
-    })
-    if (result.canceled) return
-    addFiles(
-      result.assets.map((asset) => ({
-        uri: asset.uri,
-        filename: clampFilename(asset.fileName ?? asset.uri.split('/').pop() ?? 'media'),
-        contentType: asset.mimeType ?? null,
-        bytes: asset.fileSize ?? fileBytes(asset.uri),
-        preview: asset.type === 'video' ? 'video' : 'image',
-      })),
-    )
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images', 'videos'],
+        allowsMultipleSelection: true,
+        selectionLimit: slotsLeft,
+        quality: 1,
+      })
+      if (result.canceled) return
+      addFiles(
+        result.assets.map((asset) => ({
+          uri: asset.uri,
+          filename: clampFilename(asset.fileName ?? asset.uri.split('/').pop() ?? 'media'),
+          contentType: asset.mimeType ?? null,
+          bytes: pickedFileBytes(asset.uri, asset.fileSize),
+          preview: asset.type === 'video' ? 'video' : 'image',
+        })),
+      )
+    } catch {
+      setFileNotice(PICKER_FAILED_NOTICE)
+    }
   }, [addFiles, slotsLeft])
 
   const pickFile = useCallback(async () => {
     if (slotsLeft <= 0) return
-    const result = await DocumentPicker.getDocumentAsync({
-      type: '*/*',
-      multiple: true,
-      copyToCacheDirectory: true,
-    })
-    if (result.canceled) return
-    addFiles(
-      result.assets.map((asset) => ({
-        uri: asset.uri,
-        filename: clampFilename(asset.name),
-        contentType: asset.mimeType ?? null,
-        bytes: asset.size ?? fileBytes(asset.uri),
-        preview: asset.mimeType?.startsWith('image/') ? 'image' : 'file',
-      })),
-    )
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        multiple: true,
+        copyToCacheDirectory: true,
+      })
+      if (result.canceled) return
+      addFiles(
+        result.assets.map((asset) => ({
+          uri: asset.uri,
+          filename: clampFilename(asset.name),
+          contentType: asset.mimeType ?? null,
+          bytes: pickedFileBytes(asset.uri, asset.size),
+          preview: asset.mimeType?.startsWith('image/') ? 'image' : 'file',
+        })),
+      )
+    } catch {
+      setFileNotice(PICKER_FAILED_NOTICE)
+    }
   }, [addFiles, slotsLeft])
 
   const removeFile = useCallback((key: string) => {
@@ -218,7 +234,7 @@ export function useProblemReport() {
 
   const toggleRecordings = useCallback(() => {
     if (recordingsOn) return setRecordingsOn(false)
-    const first = recordings[0]
+    const first = recordings.find(isSendableRecording)
     if (!first || slotsLeft <= 0) return
     setRecordingsOn(true)
     setRecordingNames((names) => (names.length > 0 ? names.slice(0, slotsLeft) : [first.name]))
@@ -239,15 +255,16 @@ export function useProblemReport() {
 
   const toggleRecording = useCallback(
     (name: string) => {
+      const recording = recordings.find((entry) => entry.name === name)
       const next = recordingNames.includes(name)
         ? recordingNames.filter((recordingName) => recordingName !== name)
-        : slotsLeft > 0
+        : slotsLeft > 0 && recording != null && isSendableRecording(recording)
           ? [...recordingNames, name]
           : recordingNames
       setRecordingNames(next)
       if (next.length === 0) setRecordingsOn(false)
     },
-    [recordingNames, slotsLeft],
+    [recordingNames, recordings, slotsLeft],
   )
 
   const send = useCallback(async () => {
@@ -257,34 +274,8 @@ export function useProblemReport() {
     abort.current = controller
     setPhase({ kind: 'uploading', progress: null })
     let lastProgress: SendProgress | null = null
+    const exportedUris: string[] = []
     try {
-      const chosenRides = rides.filter((ride) => selectedRideIds.includes(ride.id))
-      const chosenRecordings = recordings.filter((recording) =>
-        selectedRecordingNames.includes(recording.name),
-      )
-      const exportedRides = await Promise.all(
-        chosenRides.map((ride, index) => exportRideAttachment(ride, `Ride ${index + 1}`)),
-      )
-      const exportedRecordings = await Promise.all(
-        chosenRecordings.map((recording, index) =>
-          exportRecordingAttachment(recording, `Debug Recording ${index + 1}`),
-        ),
-      )
-      const rideEntries: RideBundleEntry[] = exportedRides.map(({ entry }) => entry)
-      const userFiles: PreparedAttachment[] = files.map((file) => ({
-        key: file.key,
-        kind: 'attachment',
-        label: file.filename,
-        uri: file.uri,
-        filename: file.filename,
-        contentType: file.contentType,
-        bytes: file.bytes,
-      }))
-      const attachments = [
-        ...exportedRides.map(({ attachment }) => attachment),
-        ...exportedRecordings,
-        ...userFiles,
-      ].filter((attachment) => attachment.bytes > 0 && attachment.bytes <= MAX_ATTACHMENT_BYTES)
       const { bundle, deviceSummary } = await collectBundle(
         bundleSources,
         {
@@ -292,9 +283,41 @@ export function useProblemReport() {
           includeAppSettings: include.appSettings,
           includeBoards: include.boards,
         },
-        { rides: rideEntries, debugRecordings: chosenRecordings },
         Date.now(),
       )
+      if (controller.signal.aborted) return
+      const chosenRides = rides.filter((ride) => selectedRideIds.includes(ride.id))
+      const chosenRecordings = recordings.filter((recording) =>
+        selectedRecordingNames.includes(recording.name),
+      )
+      const exportedRides: ExportedRide[] = []
+      for (const [index, ride] of chosenRides.entries()) {
+        const exported = await exportRideAttachment(ride, `Ride ${index + 1}`)
+        exportedUris.push(exported.attachment.uri)
+        exportedRides.push(exported)
+        if (controller.signal.aborted) return
+      }
+      const exportedRecordings: PreparedAttachment[] = []
+      for (const [index, recording] of chosenRecordings.entries()) {
+        const exported = await exportRecordingAttachment(recording, `Debug Recording ${index + 1}`)
+        exportedUris.push(exported.uri)
+        exportedRecordings.push(exported)
+        if (controller.signal.aborted) return
+      }
+      const userFiles: PreparedAttachment[] = files.map((file) => ({
+        key: file.key,
+        kind: 'attachment',
+        label: file.filename,
+        uri: file.uri,
+        filename: file.filename,
+        contentType: file.contentType,
+        bytes: pickedFileBytes(file.uri, file.bytes),
+      }))
+      const attachments = [
+        ...exportedRides.map(({ attachment }) => attachment),
+        ...exportedRecordings,
+        ...userFiles,
+      ]
       const request = fitRequest({
         source: 'app',
         category,
@@ -303,8 +326,11 @@ export function useProblemReport() {
         appVersion,
         platform: Platform.OS,
         deviceSummary,
-        bundle,
-        attachments: [],
+        bundle: withAttachedData(bundle, {
+          rides: exportedRides.map(({ entry }) => entry),
+          debugRecordings: chosenRecordings,
+        }),
+        attachments: manifestFor(attachments),
       })
       const result = await sendProblemReport({
         request,
@@ -330,8 +356,10 @@ export function useProblemReport() {
           ? error.failure
           : error instanceof ReportTooLargeError
             ? 'too-large'
-            : 'network'
+            : 'preparation'
       setPhase({ kind: 'error', failure, progress: lastProgress })
+    } finally {
+      exportedUris.forEach(discardExport)
     }
   }, [
     category,
@@ -352,6 +380,8 @@ export function useProblemReport() {
     abort.current = null
     setPhase({ kind: 'form' })
   }, [])
+
+  const backToForm = useCallback(() => setPhase({ kind: 'form' }), [])
 
   return {
     step,
@@ -388,7 +418,7 @@ export function useProblemReport() {
     phase,
     send,
     cancel,
-    backToForm: () => setPhase({ kind: 'form' }),
+    backToForm,
   }
 }
 
