@@ -19,6 +19,7 @@ import { DiagnosticErrorBoundary } from '@/modules/diagnostics/DiagnosticErrorBo
 import { HeaderBackButton } from '@/components/base/HeaderBackButton'
 import { initSentry } from '@/config/sentry'
 import { routes, stackScreens } from '@/navigation/routes'
+import { startExternalBatteryMirror } from '@/modules/battery/store/externalBatteryStore'
 import { startAccessoryStateMirror } from '@/modules/accessories/store/accessoryStore'
 import { startAlertsBoardSync } from '@/bootstrap/alertsBoardSync'
 import { startLiveStateSync } from '@/bootstrap/liveStateSync'
@@ -127,6 +128,7 @@ function RootContent() {
     const stopNavigationSync = startNavigationSync()
     const stopWeatherSync = startWeatherSync()
     const stopAccessoryStateMirror = startAccessoryStateMirror()
+    const stopExternalBatteryMirror = startExternalBatteryMirror()
     return () => {
       useGroupRideStore.getState().stopObserving()
       stopLiveStateSync()
@@ -146,6 +148,7 @@ function RootContent() {
       stopNavigationSync()
       stopWeatherSync()
       stopAccessoryStateMirror()
+      stopExternalBatteryMirror()
     }
   }, [fixturesReady])
 
@@ -310,6 +313,15 @@ function RootContent() {
                   name={stackScreens.accessoryGroundClearance}
                   options={{ title: 'Ground clearance' }}
                 />
+                <Stack.Screen
+                  name={stackScreens.externalBatteries}
+                  options={{ title: 'External batteries' }}
+                />
+                <Stack.Screen
+                  name={stackScreens.externalBatteryScan}
+                  options={{ title: 'Add battery' }}
+                />
+                <Stack.Screen name={stackScreens.externalBattery} options={{ title: 'Battery' }} />
               </Stack>
             </ThemeController>
             <ReleaseSurfaces />

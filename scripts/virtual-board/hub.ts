@@ -1,4 +1,12 @@
 import {
+  BATTERY_ID_PREFIX,
+  MAX_SSBMS_CELLS,
+  VirtualBattery,
+  type BatterySpec,
+  type FollowedBoard,
+  type HubBattery,
+} from './battery.ts'
+import {
   FixtureBackend,
   VirtualBoard,
   parseTopology,
@@ -35,6 +43,8 @@ export interface HubBoard {
 export type HubMessage =
   | { type: 'boards'; boards: HubBoard[] }
   | { type: 'advertise'; board: HubBoard }
+  | { type: 'batteries'; batteries: HubBattery[] }
+  | { type: 'advertise'; battery: HubBattery }
   | { type: 'withdraw'; id: string; reason: WithdrawReason }
 
 export interface BoardSpec {
@@ -47,7 +57,7 @@ export interface BoardSpec {
   rssi?: number
 }
 
-export class BoardSpecError extends Error {}
+export class SpecError extends Error {}
 
 export interface HubOptions {
   recording: string
@@ -57,13 +67,13 @@ export interface HubOptions {
   log?: (line: string) => void
 }
 
-export function slugify(name: string): string {
+export function slugify(name: string, fallback = 'board'): string {
   return (
     name
       .toLowerCase()
       .normalize('NFKD')
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '') || 'board'
+      .replace(/^-+|-+$/g, '') || fallback
   )
 }
 
@@ -71,7 +81,26 @@ export function boardId(idOrSlug: string): string {
   return idOrSlug.startsWith(BOARD_ID_PREFIX) ? idOrSlug : `${BOARD_ID_PREFIX}${idOrSlug}`
 }
 
+export function batteryId(idOrSlug: string): string {
+  return idOrSlug.startsWith(BATTERY_ID_PREFIX) ? idOrSlug : `${BATTERY_ID_PREFIX}${idOrSlug}`
+}
+
+function freeId(
+  taken: (id: string) => boolean,
+  idFor: (slug: string) => string,
+  slug: string,
+): string {
+  let id = idFor(slug)
+  for (let n = 2; taken(id); n++) id = idFor(`${slug}-${n}`)
+  return id
+}
+
+function followed(board: VirtualBoard): FollowedBoard {
+  return { id: board.id, cellVoltages: () => board.ride.cellVoltages() }
+}
+
 export class VirtualHub {
+  private readonly batteries = new Map<string, VirtualBattery>()
   private readonly boards = new Map<string, VirtualBoard>()
   private readonly starting = new Set<VirtualBoard>()
   private closed = false
@@ -112,12 +141,70 @@ export class VirtualHub {
     }
   }
 
+  listBatteries(): VirtualBattery[] {
+    return [...this.batteries.values()]
+  }
+
+  getBattery(idOrSlug: string): VirtualBattery | undefined {
+    return this.batteries.get(batteryId(idOrSlug))
+  }
+
+  createBattery(spec: BatterySpec): VirtualBattery {
+    const { cells } = spec
+    if (cells != null && (!Number.isInteger(cells) || cells < 1 || cells > MAX_SSBMS_CELLS))
+      throw new SpecError(`cells must be 1 to ${MAX_SSBMS_CELLS}`)
+    if (spec.follow && cells != null)
+      throw new SpecError('a battery that follows a board takes its cells from it')
+    const board = spec.follow ? this.get(spec.follow) : null
+    if (board === undefined) throw new SpecError(`no board ${spec.follow}`)
+    const name = spec.name?.trim() || 'SSBMS Virtual'
+    if (!/ssbms/i.test(name))
+      throw new SpecError('the name must contain SSBMS, as the app scans for it')
+    const slug = slugify(name, 'battery')
+    const id = freeId((candidate) => this.batteries.has(candidate), batteryId, slug)
+    const battery = new VirtualBattery(id, name, cells, this.log)
+    if (board) battery.follow(followed(board))
+    this.batteries.set(id, battery)
+    this.emit({ type: 'advertise', battery: battery.describe() })
+    this.emitBatteries()
+    return battery
+  }
+
+  removeBattery(battery: VirtualBattery): void {
+    this.batteries.delete(battery.id)
+    battery.drop()
+    this.emit({ type: 'withdraw', id: battery.id, reason: 'removed' })
+    this.emitBatteries()
+  }
+
+  changeBattery<T>(battery: VirtualBattery, change: () => T): T {
+    const wasVisible = battery.visible
+    const result = change()
+    if (battery.visible && !wasVisible)
+      this.emit({ type: 'advertise', battery: battery.describe() })
+    if (!battery.visible && wasVisible) {
+      const reason = battery.describe().powered ? 'out-of-range' : 'power-off'
+      this.emit({ type: 'withdraw', id: battery.id, reason })
+    }
+    this.emitBatteries()
+    return result
+  }
+
+  followable(idOrSlug: string) {
+    const board = this.get(idOrSlug)
+    return board && followed(board)
+  }
+
   snapshot(): HubMessage[] {
     return [
       { type: 'boards', boards: this.list().map((board) => this.describe(board)) },
       ...this.list()
         .filter((board) => board.visible)
         .map((board): HubMessage => ({ type: 'advertise', board: this.describe(board) })),
+      { type: 'batteries', batteries: this.listBatteries().map((battery) => battery.describe()) },
+      ...this.listBatteries()
+        .filter((battery) => battery.visible)
+        .map((battery): HubMessage => ({ type: 'advertise', battery: battery.describe() })),
     ]
   }
 
@@ -128,22 +215,22 @@ export class VirtualHub {
 
   async create(spec: BoardSpec): Promise<VirtualBoard> {
     if (spec.vesc && spec.recording)
-      throw new BoardSpecError('pick a recording or a VESC firmware, not both')
-    if (spec.refloat && !spec.vesc) throw new BoardSpecError('refloat needs vesc')
+      throw new SpecError('pick a recording or a VESC firmware, not both')
+    if (spec.refloat && !spec.vesc) throw new SpecError('refloat needs vesc')
     let topology: Topology | null = null
     let pair: EmulatedPair | null = null
     try {
       topology = spec.topology ? parseTopology(spec.topology) : null
       pair = spec.vesc ? resolvePair(spec.vesc, spec.refloat) : null
     } catch (error) {
-      throw new BoardSpecError(error instanceof Error ? error.message : String(error))
+      throw new SpecError(error instanceof Error ? error.message : String(error))
     }
     const recording = spec.recording ?? this.options.recording
     let profile: BoardProfile
     try {
       profile = await this.loadProfile(recording)
     } catch (error) {
-      throw new BoardSpecError(error instanceof Error ? error.message : String(error))
+      throw new SpecError(error instanceof Error ? error.message : String(error))
     }
     const index = this.created++
     const random = seededRandom((this.options.seed ?? 1) + index)
@@ -198,6 +285,11 @@ export class VirtualHub {
     this.boards.delete(board.id)
     this.emit({ type: 'withdraw', id: board.id, reason: 'removed' })
     this.emitBoards()
+    const followers = this.listBatteries().filter(
+      (battery) => battery.describe().follow === board.id,
+    )
+    for (const battery of followers) battery.follow(null)
+    if (followers.length) this.emitBatteries()
     await board.close()
     return true
   }
@@ -219,15 +311,21 @@ export class VirtualHub {
     this.builds.abort(new Error('the hub is shutting down'))
     const boards = [...this.list(), ...this.starting]
     this.boards.clear()
+    for (const battery of this.batteries.values()) battery.drop()
+    this.batteries.clear()
     await Promise.all(boards.map((board) => board.close()))
   }
 
   private uniqueId(name: string): string {
-    const slug = slugify(name)
     const taken = new Set([...this.boards.keys(), ...[...this.starting].map((board) => board.id)])
-    let id = boardId(slug)
-    for (let n = 2; taken.has(id); n++) id = boardId(`${slug}-${n}`)
-    return id
+    return freeId((id) => taken.has(id), boardId, slugify(name))
+  }
+
+  private emitBatteries(): void {
+    this.emit({
+      type: 'batteries',
+      batteries: this.listBatteries().map((battery) => battery.describe()),
+    })
   }
 
   private emitBoards(): void {

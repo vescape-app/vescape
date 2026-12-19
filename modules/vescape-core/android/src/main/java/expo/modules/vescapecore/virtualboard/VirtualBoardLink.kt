@@ -11,6 +11,11 @@ internal const val VIRTUAL_BOARD_ID_PREFIX = "vb:"
 internal fun isVirtualBoardId(deviceId: String?): Boolean = deviceId?.startsWith(VIRTUAL_BOARD_ID_PREFIX) == true
 
 /**
+ * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `virtualBatteryIdPrefix`
+ */
+internal const val VIRTUAL_BATTERY_ID_PREFIX = "vbat:"
+
+/**
  * @parity /modules/vescape-core/ios/virtualboard/VirtualBoardLink.swift `VirtualBoardError`
  */
 internal object VirtualBoardError {

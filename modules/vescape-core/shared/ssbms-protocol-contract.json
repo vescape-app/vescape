@@ -1,0 +1,103 @@
+{
+  "countRequest": "160302000001fe84",
+  "rejectedCountReplies": ["160302000200005d72", "160302000200211e46", "16030200020114d913"],
+  "cases": [
+    {
+      "name": "captured from a 32-cell SSBMS",
+      "countReply": "160302000200203f56",
+      "request": "16030020002013db",
+      "notifications": [
+        "16030020400fee0fee0fee0ff00fee0ff00fee0ff00fee0fee0fbf0ff00fee0fee0fee0fee0ff00ff00ff00ff00ff00ff00ff20ff00ff20ff00ff00ff00ff00ff00ff00fef0be7"
+      ],
+      "voltages": [
+        4.078, 4.078, 4.078, 4.08, 4.078, 4.08, 4.078, 4.08, 4.078, 4.078, 4.031, 4.08, 4.078,
+        4.078, 4.078, 4.078, 4.08, 4.08, 4.08, 4.08, 4.08, 4.08, 4.082, 4.08, 4.082, 4.08, 4.08,
+        4.08, 4.08, 4.08, 4.08, 4.079
+      ]
+    },
+    {
+      "name": "20 cells in one notification",
+      "countReply": "16030200020014e820",
+      "request": "160300200014c4ad",
+      "notifications": [
+        "16030020280e100e170e1e0e250e2c0e330e3a0e410e480e4f0e560e5d0e640e6b0e720e790e800e870e8e0e954486"
+      ],
+      "voltages": [
+        3.6, 3.607, 3.614, 3.621, 3.628, 3.635, 3.642, 3.649, 3.656, 3.663, 3.67, 3.677, 3.684,
+        3.691, 3.698, 3.705, 3.712, 3.719, 3.726, 3.733
+      ]
+    },
+    {
+      "name": "32 cells split over notifications",
+      "countReply": "160302000200203f56",
+      "request": "16030020002013db",
+      "notifications": [
+        "16030020400e100e170e1e0e250e2c0e330e3a0e",
+        "410e480e4f0e560e5d0e640e6b0e720e790e800e",
+        "870e8e0e950e9c0ea30eaa0eb10eb80ebf0ec60e",
+        "cd0ed40edb0ee20ee9d1a4"
+      ],
+      "voltages": [
+        3.6, 3.607, 3.614, 3.621, 3.628, 3.635, 3.642, 3.649, 3.656, 3.663, 3.67, 3.677, 3.684,
+        3.691, 3.698, 3.705, 3.712, 3.719, 3.726, 3.733, 3.74, 3.747, 3.754, 3.761, 3.768, 3.775,
+        3.782, 3.789, 3.796, 3.803, 3.81, 3.817
+      ]
+    },
+    {
+      "name": "noise before the reply",
+      "countReply": "16030200020004d932",
+      "request": "160300200004f5bf",
+      "notifications": ["ff1616030020080e100e170e1e0e25056b"],
+      "voltages": [3.6, 3.607, 3.614, 3.621]
+    },
+    {
+      "name": "damaged reply followed by a good one",
+      "countReply": "16030200020004d932",
+      "request": "160300200004f5bf",
+      "notifications": ["16030020080e100f170e1e0e25056b", "16030020080e100e170e1e0e25056b"],
+      "voltages": [3.6, 3.607, 3.614, 3.621]
+    },
+    {
+      "name": "zero is a measured value",
+      "countReply": "160302000200021f52",
+      "request": "16030020000233df",
+      "notifications": ["160300200400001004fa3e"],
+      "voltages": [0, 4.1]
+    },
+    {
+      "name": "truncated reply",
+      "countReply": "16030200020004d932",
+      "request": "160300200004f5bf",
+      "notifications": ["16030020080e100e170e1e0e2505"],
+      "voltages": null
+    },
+    {
+      "name": "damaged reply",
+      "countReply": "16030200020004d932",
+      "request": "160300200004f5bf",
+      "notifications": ["16030020080e100f170e1e0e25056b"],
+      "voltages": null
+    },
+    {
+      "name": "reply with another cell count",
+      "countReply": "16030200020004d932",
+      "request": "160300200004f5bf",
+      "notifications": ["16030020060e100e170e1eebff"],
+      "voltages": null
+    },
+    {
+      "name": "reply for another register",
+      "countReply": "16030200020004d932",
+      "request": "160300200004f5bf",
+      "notifications": ["16030000080e100e170e1e0e250852"],
+      "voltages": null
+    },
+    {
+      "name": "reply to a write function",
+      "countReply": "16030200020004d932",
+      "request": "160300200004f5bf",
+      "notifications": ["16060020080e100e170e1e0e25a465"],
+      "voltages": null
+    }
+  ]
+}

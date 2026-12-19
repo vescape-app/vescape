@@ -177,7 +177,7 @@ export function BmsCellVoltagesView({
     <BmsCellCard
       groupCount={summary.cellCount}
       summary={summarySV}
-      windowStats={windowStatsSV}
+      windowStats={windowStats === undefined ? null : windowStatsSV}
       windowLabel={formatWindowLabel(windowMs)}
     />
   )
@@ -210,7 +210,7 @@ function useSpreadColor(spread: DerivedValue<number | null>): DerivedValue<strin
 interface BmsCellCardProps {
   groupCount: number
   summary: DerivedValue<BmsSummary | null>
-  windowStats: DerivedValue<BmsWindowStats | null>
+  windowStats: DerivedValue<BmsWindowStats | null> | null
   windowLabel: string
 }
 
@@ -239,17 +239,17 @@ function BmsCellCard({ groupCount, summary, windowStats, windowLabel }: BmsCellC
     return s ? `${s.maxVoltage.toFixed(3)}V` : '--'
   })
   const peakSpreadText = useDerivedValue(() => {
-    const stats = windowStats.value
+    const stats = windowStats?.value
     return stats ? `${stats.peakSpread.toFixed(3)}V` : '--'
   })
   const worstGroupText = useDerivedValue(() => {
-    const stats = windowStats.value
+    const stats = windowStats?.value
     return stats?.worstGroupIndex == null ? '--' : `G${stats.worstGroupIndex + 1}`
   })
 
   const spreadColor = useSpreadColor(useDerivedValue(() => summary.value?.spread ?? null))
   const peakSpreadColor = useSpreadColor(
-    useDerivedValue(() => windowStats.value?.peakSpread ?? null),
+    useDerivedValue(() => windowStats?.value?.peakSpread ?? null),
   )
 
   const summaryStats: BmsStatValue[] = [
@@ -272,11 +272,13 @@ function BmsCellCard({ groupCount, summary, windowStats, windowLabel }: BmsCellC
         description={`${groupCount}S pack`}
       />
       <StatBlock labels={['Δ SPREAD', 'MIN', 'AVG', 'MAX']} values={summaryStats} width={size.w} />
-      <StatBlock
-        labels={[`PEAK Δ (${windowLabel})`, 'WORST GROUP']}
-        values={windowStatValues}
-        width={size.w}
-      />
+      {windowStats ? (
+        <StatBlock
+          labels={[`PEAK Δ (${windowLabel})`, 'WORST GROUP']}
+          values={windowStatValues}
+          width={size.w}
+        />
+      ) : null}
       {size.w > 0 ? (
         <BmsCellRows groupCount={groupCount} summary={summary} scale={scale} width={size.w} />
       ) : null}

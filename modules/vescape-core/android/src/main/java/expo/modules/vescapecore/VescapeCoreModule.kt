@@ -25,6 +25,7 @@ import expo.modules.vescapecore.telemetry.FavoriteMediaCleanupException
 
 import expo.modules.vescapecore.accessory.AccessoryDiscovery
 import expo.modules.vescapecore.accessory.AccessorySessionManager
+import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.alerts.AlertFeedback
 import app.vescape.core.alerts.AlertRule
@@ -103,6 +104,7 @@ import expo.modules.vescapecore.telemetry.AlertPresetPersistence
 import expo.modules.vescapecore.location.LegalPolicyResolver
 import expo.modules.vescapecore.location.LegalPolicyResolution
 import expo.modules.vescapecore.location.LegalPolicyCatalog
+import expo.modules.vescapecore.runtime.FrontendOwner
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -179,10 +181,7 @@ class VescapeCoreModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VescapeCore")
 
-    CoreForegroundService.emitEvent = eventListener
-
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `attachToCoordinator`
-    CoreForegroundService.liveStateChanged = liveStateListener
+    FrontendOwner.shared.attach(this@VescapeCoreModule, ::attachSharedCallbacks)
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `Events`
     // @parity /modules/vescape-core/src/index.ts `VescapeCoreEvents`
@@ -221,19 +220,12 @@ class VescapeCoreModule : Module() {
       "onAccessoryScanError",
       "onAccessoryState",
       "onAccessoryReading",
+      "onExternalBatteryDevice",
+      "onExternalBatteryScanError",
+      "onExternalBatteryState",
       "onRideNotices",
       "onSyncStatusChange",
     )
-
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `AccessoryDiscovery`
-    AccessoryDiscovery.emit = { name, body ->
-      mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
-    }
-
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `AccessorySessionController`
-    AccessorySessionManager.emit = { name, body ->
-      mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
-    }
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendAppStatus`
     // @parity /modules/vescape-core/src/index.ts `AppStatusEvent`
@@ -248,58 +240,6 @@ class VescapeCoreModule : Module() {
     serviceConfigUnsub = ServiceConfigCoordinator.get(context).addChangeListener { config ->
       if (shouldEmitToFrontend("onServiceConfig")) {
         sendEvent("onServiceConfig", mapOf("config" to config.toMap()))
-      }
-    }
-
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendNavigation`
-    // @parity /modules/vescape-core/src/index.ts `NavigationEvent`
-    NavigationController.get(context).onChange = { navigation ->
-      if (shouldEmitToFrontend("onNavigation")) {
-        sendEvent(
-          "onNavigation",
-          mapOf(
-            "navigation" to navigation?.toMap(),
-            "computing" to NavigationController.get(context).computing,
-          ),
-        )
-      }
-    }
-
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendRouteProgress`
-    // @parity /modules/vescape-core/src/index.ts `RouteProgressEvent`
-    NavigationController.get(context).onProgressChange = { progress ->
-      if (shouldEmitToFrontend("onRouteProgress")) {
-        sendEvent("onRouteProgress", mapOf("progress" to progress?.toMap()))
-      }
-    }
-
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendBoardWarnings`
-    // @parity /modules/vescape-core/src/index.ts `BoardWarningsEvent`
-    BoardWarningRegistry.get(context).onChange = { boardId, warnings ->
-      if (shouldEmitToFrontend("onBoardWarnings")) {
-        mainHandler.post {
-          if (shouldEmitToFrontend("onBoardWarnings")) {
-            sendEvent(
-              "onBoardWarnings",
-              mapOf("boardId" to boardId, "warnings" to warnings.map { it.toMap() }),
-            )
-          }
-        }
-      }
-    }
-
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendVescFaults`
-    // @parity /modules/vescape-core/src/index.ts `VescFaultsEvent`
-    VescFaultCoordinator.get(context).onChange = { boardId, faults ->
-      if (shouldEmitToFrontend("onVescFaults")) {
-        mainHandler.post {
-          if (shouldEmitToFrontend("onVescFaults")) {
-            sendEvent(
-              "onVescFaults",
-              mapOf("boardId" to boardId, "faults" to faults.map { it.toMap() }),
-            )
-          }
-        }
       }
     }
 
@@ -436,17 +376,12 @@ class VescapeCoreModule : Module() {
     OnStopObserving("onSyncStatusChange") { stopObserving("onSyncStatusChange") }
 
     OnCreate {
-      val storageOutageEvents = StorageOutageEventBridge(
-        shouldEmit = { shouldEmitToFrontend("onLiveState") },
-        emit = { postLiveState(CoreForegroundService::storageUnavailableLiveState) },
-      )
-      RecordingStorageFailure.observeOutage(storageOutageEvents::onOutage)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
       RiderStatsSender.get(context).foreground()
-      MaintenanceRunner.onChange = ::emitMaintenanceState
       MaintenanceRunner.start(context.applicationContext)
       SyncCoordinator.get(context.applicationContext).start()
+      ExternalBatterySessionManager.load(context.applicationContext)
       syncStatusUnsub = SyncCoordinator.get(context.applicationContext).addListener(::emitSyncStatus)
       rideNoticesUnsub = RideNotices.addListener(::emitRideNotices)
       WatchRideNoticePusher.start(context)
@@ -465,26 +400,39 @@ class VescapeCoreModule : Module() {
       emitRideNotices(RideNotices.current)
       RideNotices.expireNow()
       CoreForegroundService.resyncGroupRide()
+      ExternalBatterySessionManager.setVisible(true)
     }
     OnActivityEntersBackground {
       frontendActive = false
+      ExternalBatterySessionManager.setVisible(false)
       CoreForegroundService.setAppVisible(context.applicationContext, false)
     }
     OnActivityResult { _, result ->
       companionPresence.onActivityResult(result.requestCode, result.resultCode)
     }
     OnDestroy {
-      CoreForegroundService.freshConfigPersisted = null
-      CoreForegroundService.linkConfigUnavailable = null
-      CoreForegroundService.linkSessionEnded = null
-      MaintenanceRunner.onChange = null
-      RecordingStorageFailure.observeOutage(null)
+      FrontendOwner.shared.release(this@VescapeCoreModule) {
+        CoreForegroundService.freshConfigPersisted = null
+        CoreForegroundService.linkConfigUnavailable = null
+        CoreForegroundService.linkSessionEnded = null
+        CoreForegroundService.emitEvent = null
+        CoreForegroundService.liveStateChanged = null
+        MaintenanceRunner.onChange = null
+        RecordingStorageFailure.observeOutage(null)
+        BoardWarningRegistry.get(context).onChange = null
+        VescFaultCoordinator.get(context).onChange = null
+        NavigationController.get(context).onChange = null
+        NavigationController.get(context).onProgressChange = null
+        AccessoryDiscovery.emit = null
+        AccessoryDiscovery.stopScan()
+        AccessoryDiscovery.cancelInspection()
+        AccessorySessionManager.emit = null
+        AccessorySessionManager.releasePreviews()
+        ExternalBatterySessionManager.emit = null
+        ExternalBatterySessionManager.releaseScreen()
+      }
       frontendActive = false
       observedEvents.clear()
-      BoardWarningRegistry.get(context).onChange = null
-      VescFaultCoordinator.get(context).onChange = null
-      NavigationController.get(context).onChange = null
-      NavigationController.get(context).onProgressChange = null
       appStatusUnsub?.invoke()
       appStatusUnsub = null
       serviceConfigUnsub?.invoke()
@@ -498,17 +446,6 @@ class VescapeCoreModule : Module() {
       stopAlertTest()
       mainHandler.post { boardLinkFlow.cancel(null, "module_destroyed") }
       if (boardDiscoveryInstance.isInitialized()) mainHandler.post { boardDiscovery.stop() }
-      AccessoryDiscovery.emit = null
-      AccessoryDiscovery.stopScan()
-      AccessoryDiscovery.cancelInspection()
-      AccessorySessionManager.emit = null
-      AccessorySessionManager.releasePreviews()
-      if (CoreForegroundService.emitEvent === eventListener) {
-        CoreForegroundService.emitEvent = null
-      }
-      if (CoreForegroundService.liveStateChanged === liveStateListener) {
-        CoreForegroundService.liveStateChanged = null
-      }
     }
 
     Function("scan") { mainHandler.post { boardDiscovery.start() } }
@@ -617,6 +554,7 @@ class VescapeCoreModule : Module() {
     Function("playPackSound") { pack: String, slot: String ->
       CoreForegroundService.playPackSound(context.applicationContext, pack, slot)
     }
+    registerExternalBatteries()
     registerMySounds()
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `mapTile`
     AsyncFunction("mapTile") Coroutine { z: Int, x: Int, y: Int ->
@@ -1060,6 +998,7 @@ class VescapeCoreModule : Module() {
       } finally {
         MaintenanceRunner.onDatabaseReplaced()
         SyncCoordinator.get(context).onDatabaseReplaced()
+        ExternalBatterySessionManager.load(context)
       }
       WatchLastBatteryPusher.push(context)
     }
@@ -1935,6 +1874,43 @@ class VescapeCoreModule : Module() {
     Function("dropDebugReplayLink") { debugReplayStateMap { it.dropLink() } }
   }
 
+  // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setExternalBatteryScanning`
+  // @parity /modules/vescape-core/src/index.ts `setExternalBatteryScanning`
+  private fun ModuleDefinitionBuilder.registerExternalBatteries() {
+    OnStartObserving("onExternalBatteryDevice") { startObserving("onExternalBatteryDevice") }
+    OnStopObserving("onExternalBatteryDevice") { stopObserving("onExternalBatteryDevice") }
+    OnStartObserving("onExternalBatteryScanError") { startObserving("onExternalBatteryScanError") }
+    OnStopObserving("onExternalBatteryScanError") { stopObserving("onExternalBatteryScanError") }
+    OnStartObserving("onExternalBatteryState") {
+      startObserving("onExternalBatteryState")
+      ExternalBatterySessionManager.emitState()
+    }
+    OnStopObserving("onExternalBatteryState") { stopObserving("onExternalBatteryState") }
+
+    Function("setExternalBatteryScanning") { scanning: Boolean ->
+      ExternalBatterySessionManager.setScanning(scanning)
+    }
+    Function("setWatchedExternalBatteries") { batteryIds: List<String> ->
+      ExternalBatterySessionManager.setWatched(batteryIds.toSet())
+    }
+    Function("startExternalBatteryCandidate") { deviceId: String, type: String ->
+      ExternalBatterySessionManager.startCandidate(deviceId, type)
+    }
+    Function("stopExternalBatteryCandidate") { ExternalBatterySessionManager.stopCandidate() }
+    AsyncFunction("saveExternalBatteryCandidate") { name: String, boardId: String?, promise: Promise ->
+      ExternalBatterySessionManager.saveCandidate(name, boardId) { promise.resolve(it) }
+    }
+    AsyncFunction("linkExternalBatteryCandidate") { batteryId: String, promise: Promise ->
+      ExternalBatterySessionManager.linkCandidate(batteryId) { promise.resolve(it) }
+    }
+    AsyncFunction("updateExternalBattery") { batteryId: String, name: String, boardId: String?, promise: Promise ->
+      ExternalBatterySessionManager.update(batteryId, name, boardId) { promise.resolve(it) }
+    }
+    AsyncFunction("deleteExternalBattery") { batteryId: String, promise: Promise ->
+      ExternalBatterySessionManager.delete(batteryId) { promise.resolve(it) }
+    }
+  }
+
   private fun ModuleDefinitionBuilder.registerMySounds() {
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `mySounds`
     AsyncFunction("mySounds") { MySounds.state(context.applicationContext) }
@@ -2000,6 +1976,88 @@ class VescapeCoreModule : Module() {
     mainHandler.post {
       if (shouldEmitToFrontend("onSyncStatusChange")) sendEvent("onSyncStatusChange", body)
     }
+  }
+
+  // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `attachSharedCallbacks`
+  private fun attachSharedCallbacks() {
+    CoreForegroundService.emitEvent = eventListener
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `attachToCoordinator`
+    CoreForegroundService.liveStateChanged = liveStateListener
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `AccessoryDiscovery`
+    AccessoryDiscovery.emit = { name, body ->
+      mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
+    }
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `AccessorySessionController`
+    AccessorySessionManager.emit = { name, body ->
+      mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
+    }
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `ExternalBatterySessionController`
+    ExternalBatterySessionManager.emit = { name, body ->
+      mainHandler.post { if (shouldEmitToFrontend(name)) sendEvent(name, body) }
+    }
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendNavigation`
+    // @parity /modules/vescape-core/src/index.ts `NavigationEvent`
+    NavigationController.get(context).onChange = { navigation ->
+      if (shouldEmitToFrontend("onNavigation")) {
+        sendEvent(
+          "onNavigation",
+          mapOf(
+            "navigation" to navigation?.toMap(),
+            "computing" to NavigationController.get(context).computing,
+          ),
+        )
+      }
+    }
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendRouteProgress`
+    // @parity /modules/vescape-core/src/index.ts `RouteProgressEvent`
+    NavigationController.get(context).onProgressChange = { progress ->
+      if (shouldEmitToFrontend("onRouteProgress")) {
+        sendEvent("onRouteProgress", mapOf("progress" to progress?.toMap()))
+      }
+    }
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendBoardWarnings`
+    // @parity /modules/vescape-core/src/index.ts `BoardWarningsEvent`
+    BoardWarningRegistry.get(context).onChange = { boardId, warnings ->
+      if (shouldEmitToFrontend("onBoardWarnings")) {
+        mainHandler.post {
+          if (shouldEmitToFrontend("onBoardWarnings")) {
+            sendEvent(
+              "onBoardWarnings",
+              mapOf("boardId" to boardId, "warnings" to warnings.map { it.toMap() }),
+            )
+          }
+        }
+      }
+    }
+
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendVescFaults`
+    // @parity /modules/vescape-core/src/index.ts `VescFaultsEvent`
+    VescFaultCoordinator.get(context).onChange = { boardId, faults ->
+      if (shouldEmitToFrontend("onVescFaults")) {
+        mainHandler.post {
+          if (shouldEmitToFrontend("onVescFaults")) {
+            sendEvent(
+              "onVescFaults",
+              mapOf("boardId" to boardId, "faults" to faults.map { it.toMap() }),
+            )
+          }
+        }
+      }
+    }
+
+    val storageOutageEvents = StorageOutageEventBridge(
+      shouldEmit = { shouldEmitToFrontend("onLiveState") },
+      emit = { postLiveState(CoreForegroundService::storageUnavailableLiveState) },
+    )
+    RecordingStorageFailure.observeOutage(storageOutageEvents::onOutage)
+    MaintenanceRunner.onChange = ::emitMaintenanceState
   }
 
   private fun shouldEmitToFrontend(name: String): Boolean = frontendActive && observedEvents.contains(name)

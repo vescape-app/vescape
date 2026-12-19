@@ -463,6 +463,11 @@ final class AppDataRepository {
     return value
   }
 
+  private static func isFeatureOwnedKey(_ key: String) -> Bool {
+    [MAINTENANCE_JOB_KEY_PREFIX, externalBatteryKeyPrefix, externalBatteryDeviceKeyPrefix]
+      .contains(where: key.hasPrefix)
+  }
+
   func getSettings() throws -> [String: Any?] {
     // intentional-suppression: invalid unit JSON is deleted and reported as app_setting_invalid below.
     if let row = try boardSettingsPersistence().setting("distanceUnit"),
@@ -470,10 +475,10 @@ final class AppDataRepository {
       try boardSettingsPersistence().deleteSetting("distanceUnit")
       TelemetryRepository.shared.recordDiagnosticEvent(eventName: "app_setting_invalid", properties: ["key": "distanceUnit"])
     }
-    var merged = try boardSettingsPersistence().settings(defaults: Self.defaultSettings)
+    var merged = try boardSettingsPersistence().settings(
+      defaults: Self.defaultSettings, excluding: Self.isFeatureOwnedKey)
     merged.removeValue(forKey: Self.navigationPathKey)
     merged.removeValue(forKey: Self.navigationProfileKey)
-    for key in merged.keys where key.hasPrefix(MAINTENANCE_JOB_KEY_PREFIX) { merged.removeValue(forKey: key) }
     if merged["movingSpeedThresholdKmh"] == nil {
       if let legacy = merged["avgSpeedCutoffKmh"] ?? merged["movingAvgSpeedThresholdKmh"] {
         merged["movingSpeedThresholdKmh"] = legacy
@@ -498,7 +503,7 @@ final class AppDataRepository {
     guard
       key != "legalPolicy", key != "legalMode",
       key != Self.navigationPathKey, key != Self.navigationProfileKey,
-      !key.hasPrefix(MAINTENANCE_JOB_KEY_PREFIX)
+      !Self.isFeatureOwnedKey(key)
     else { return }
     if key == "distanceUnit" {
       let units = rawValue == nil || rawValue is NSNull ? "km" : validDistanceUnit(rawValue)

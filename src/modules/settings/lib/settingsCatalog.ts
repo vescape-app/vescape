@@ -18,6 +18,7 @@ export type SettingsSectionId =
   | 'sounds'
   | 'watch'
   | 'accessories'
+  | 'externalBatteries'
   | 'privacyZones'
   | 'history'
   | 'sync'
@@ -367,6 +368,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         hint: 'Manage sensors and lights',
         route: '/accessories',
         keywords: kw('lights, brake light, lidar, ground clearance, sensors, ble'),
+        items: [],
+      },
+      {
+        id: 'externalBatteries',
+        label: 'External batteries',
+        hint: 'Read cell voltages over Bluetooth',
+        route: '/batteries',
+        keywords: kw('bms, ssbms, smart bms, pack, cells, powerbank, charging, ble'),
         items: [],
       },
     ],

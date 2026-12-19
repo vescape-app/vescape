@@ -42,6 +42,7 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/telemetry/TuneAlertPersistence.kt",
       "expo/modules/vescapecore/telemetry/BoardSettingsPersistence.kt",
       "expo/modules/vescapecore/telemetry/AccessoryPersistence.kt",
+      "expo/modules/vescapecore/externalbattery/ExternalBatteryStore.kt",
       "expo/modules/vescapecore/telemetry/RecordingPersistence.kt",
       "expo/modules/vescapecore/telemetry/BucketRoutePreview.kt",
       "expo/modules/vescapecore/database/VescapeRoomDatabase.kt",

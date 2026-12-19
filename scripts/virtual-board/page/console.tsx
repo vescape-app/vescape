@@ -6,7 +6,7 @@ import {
   BOARD_COMMANDS,
   findCommand,
   onOff,
-  runLine,
+  runBoardLine,
   type BoardContext,
   type Command as BoardCommand,
 } from '../commands.ts'
@@ -504,7 +504,7 @@ export function ConsolePanel(props: { state: VirtualBoardState; send: Send }) {
 
   const run = useCallback(
     (text: string) => {
-      const results = runLine(text, COMMANDS, {
+      const results = runBoardLine(text, COMMANDS, {
         state: () => latest.current,
         send,
         print,

@@ -2,6 +2,7 @@ package expo.modules.vescapecore.service
 
 import app.vescape.core.connection.BoardLinkConfigKind
 import expo.modules.vescapecore.accessory.AccessorySessionManager
+import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.connection.BoardSessionController
 import expo.modules.vescapecore.connection.SESSION_ENDED_ERROR_CODE
@@ -685,6 +686,7 @@ class CoreForegroundService : Service() {
         instance = this
         controller.onCreate()
         controller.appVisible = appVisible
+        ExternalBatterySessionManager.load(applicationContext)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

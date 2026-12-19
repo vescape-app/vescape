@@ -1,6 +1,6 @@
 import { useLayoutEffect, useEffect, useMemo, useCallback } from 'react'
 import { useNavigation, useRouter, useFocusEffect } from 'expo-router'
-import { BracketsCurlyIcon } from 'phosphor-react-native'
+import { BatteryPlusVerticalIcon, BracketsCurlyIcon } from 'phosphor-react-native'
 import { useSharedValue } from 'react-native-reanimated'
 
 import { BmsCellVoltages } from '@/modules/battery/components/BmsCellVoltages'
@@ -10,6 +10,7 @@ import { BoardConfigSection } from '@/modules/board/components/BoardConfigSectio
 import { BATTERY_CONFIG_ROWS } from '@/modules/board/constants/boardConfigRows'
 import { LiveChartStack } from '@/modules/board/components/LiveChartStack'
 import { toChartSeries, toLiveChart } from '@/modules/board/components/metricDetailData'
+import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { computeAutoRangeFromValues } from '@/components/charts/chartMath'
 import { BATTERY_MOTOR_CONFIG_ROWS } from '@/modules/board/constants/motorConfigRows'
@@ -21,6 +22,8 @@ import { deriveBatteryConfig } from '@/modules/battery/lib'
 import { useRenderRateWarning } from '@/hooks/useRenderRateWarning'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { acquireBmsSeriesStream, releaseBmsSeriesStream } from '@/modules/board/store/bleStore'
+import { useExternalBatteryStore } from '@/modules/battery/store/externalBatteryStore'
+import { BoardExternalBatteries } from '@/screens/externalBatteries/BoardExternalBatteries'
 import { routes } from '@/navigation/routes'
 import { useLiveWindowMs } from '@/modules/settings/store/settingsStore'
 
@@ -75,6 +78,9 @@ export default function BatteryScreen() {
   )
 
   const board = useBoardStore((s) => s.boards.find((b) => b.id === s.activeBoardId))
+  const savedBatteries = useExternalBatteryStore((s) => s.batteries)
+  const externalBatteries = savedBatteries.filter((b) => board && b.boardId === board.id)
+  const hasBms = board?.link?.hasBms === true
   const battery = useMemo(
     () => deriveBatteryConfig(board?.batteryConfig ?? null),
     [board?.batteryConfig],
@@ -134,7 +140,27 @@ export default function BatteryScreen() {
       unit={battVoltageCfg.unit}
       liveValue={percentValue}
     >
-      <BmsCellVoltages scrubTimeMs={scrubTimeMs} windowMs={windowMs} />
+      {hasBms || externalBatteries.length === 0 ? (
+        <BmsCellVoltages scrubTimeMs={scrubTimeMs} windowMs={windowMs} />
+      ) : null}
+      {externalBatteries.length > 0 ? (
+        <BoardExternalBatteries
+          batteries={externalBatteries}
+          onOpen={(batteryId) =>
+            router.push({ pathname: routes.externalBattery, params: { batteryId } })
+          }
+        />
+      ) : board && !hasBms ? (
+        <Button
+          label="Add battery with its own Bluetooth"
+          icon={BatteryPlusVerticalIcon}
+          variant="secondary"
+          onPress={() =>
+            router.push({ pathname: routes.externalBatteryScan, params: { boardId: board.id } })
+          }
+          testID="board-add-external-battery"
+        />
+      ) : null}
       <LiveChartStack charts={charts} scrubTimeMs={scrubTimeMs} />
       <BoardConfigSection rows={BATTERY_CONFIG_ROWS} />
       <MotorConfigSection rows={BATTERY_MOTOR_CONFIG_ROWS} />

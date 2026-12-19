@@ -197,6 +197,8 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('LinearGauge', ['bar', 'progress']),
           item('ChartLoadingOverlay', ['spinner', 'loading']),
           item('BmsCellVoltages / horizontal cell rows', ['battery', 'cells', 'voltage']),
+          item('ExternalBattery row and readings', ['battery', 'bms', 'ssbms', 'stale']),
+          item('ExternalBatteryLinkPrompt', ['battery', 'bms', 'sync']),
           item('ChartGestureHint', ['scrub', 'zoom', 'tooltip']),
         ],
       },

@@ -108,6 +108,10 @@ _Avoid_: Battery level, voltage percent, smoothed battery (in raw-telemetry cont
 The native-retained, in-memory series of smart-BMS per-cell-group voltages and balancing state, held within the recent live-telemetry window (`liveHistoryLimit`, default 5 min) and never persisted. Native retains it continuously during a **Board Session** — the BMS is already polled, so retention is free — but it crosses the bridge to JS only on demand, while the battery-detail view is focused, so that view can scrub cells at any past moment in the window. The always-on cell **spread** (delta) is not part of the 30Hz telemetry frame nor persisted with telemetry history; it is derived from the latest smart-BMS frame on the BMS event pipe (`onBms`, ~4Hz), which flows continuously and independently of the battery-detail view. Used to watch battery sag and spot a cell group breaking away from the pack in real time, not to track battery health over the pack's life. Dies with the **Board Session** or as it rolls off the window.
 _Avoid_: Battery Diagnostic Snapshot, BMS telemetry sample, cell voltage log, battery ride sample, BMS history
 
+**External Battery**:
+A battery whose BMS has its own Bluetooth connection, saved by the rider and read directly by the phone. Standalone or associated with one Board; a Board can have several. Read-only, and separate from an **Accessory** (no manifest, capabilities, or bindings) and from the controller-reported smart BMS behind the **Live BMS Series**.
+_Avoid_: Battery accessory, Bluetooth BMS, SSBMS (as the general term)
+
 **GPS Fix**:
 A single phone location sample used for live map position or ride recording.
 _Avoid_: Location event, GPS point
@@ -415,8 +419,12 @@ A dev-only stand-in for board hardware, served by `bun run virtual` on the devel
 _Avoid_: remote board, board simulator, fake board
 
 **Virtual Hub**:
-The `bun run virtual` server seen as a host of several **Virtual Boards**, each with its own `vb:` id, power, topology and backend: fixture bytes, or a real firmware and Refloat pair run on the Mac. It advertises the powered boards so the app can discover them as it would scan for BLE boards.
+The `bun run virtual` server seen as a host of several **Virtual Boards**, each with its own `vb:` id, power, topology and backend: fixture bytes, or a real firmware and Refloat pair run on the Mac. It advertises the powered boards so the app can discover them as it would scan for BLE boards, and hosts **Virtual Batteries** the same way.
 _Avoid_: board farm, virtual server
+
+**Virtual Battery**:
+A dev-only stand-in for an **External Battery**, hosted by the **Virtual Hub** with its own `vbat:` id. It answers the BMS protocol with its own cells or with the pack of a **Virtual Board** it follows, and flags any request that is not a read. Compiled out of release builds.
+_Avoid_: fake BMS, battery simulator
 
 **Replay Warmup**:
 An opening stretch of a **Debug Recording** fed into live display state before playback starts, stamped backwards from the start so the live charts, Battery SoC window and trail come up already filled. It raises no alerts and records nothing. Playback then runs at 1× from the end of the warmup.

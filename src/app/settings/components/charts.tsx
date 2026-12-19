@@ -33,6 +33,10 @@ import type { ChartSeriesData } from '@/components/charts/line/types'
 import { SingleGauge } from '@/modules/board/components/SingleGauge'
 import { DualGauge } from '@/modules/board/components/DualGauge'
 import { Sparkline, type SparklinePoint } from '@/components/charts/Sparkline'
+import {
+  ExternalBatteryLinkPromptShowcase,
+  ExternalBatteryShowcase,
+} from '@/screens/showcase/battery/ExternalBatteryShowcase'
 import { BmsCellVoltagesView } from '@/modules/battery/components/BmsCellVoltages'
 import { summarizeBms, summarizeBmsWindow } from '@/modules/battery/lib'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
@@ -493,6 +497,8 @@ export default function ChartsPage() {
             <ChartGestureHint compact />
           </ShowcaseCard>
           <BmsCellVoltagesShowcase />
+          <ExternalBatteryShowcase />
+          <ExternalBatteryLinkPromptShowcase />
         </PageScrollView>
       </SafeAreaView>
     </UserPreferencesContext>

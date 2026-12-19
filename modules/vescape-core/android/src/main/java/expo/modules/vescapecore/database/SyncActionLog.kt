@@ -48,7 +48,7 @@ sealed class SyncAction {
  */
 internal object SyncActionLog {
   const val MAX_WIRE_MS = 9_007_199_254_740_991L
-  val LOCAL_ONLY_APP_SETTING_PREFIXES = listOf("maintenanceJob.", "wear")
+  val LOCAL_ONLY_APP_SETTING_PREFIXES = listOf("maintenanceJob.", "wear", "externalBatteryDevice.")
   val LOCAL_ONLY_APP_SETTINGS = setOf(
     "audioSource",
     "autoCloseDelayMinutes",

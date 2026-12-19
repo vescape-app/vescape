@@ -204,8 +204,8 @@ invalidate derived data such as Ride summaries.
 ## Phone-Local Preferences
 
 Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isLocalOnlyAppSetting`,
-`SyncStore`, and `SyncPullApplier`): every key starting with `maintenanceJob.` or `wear`, plus
-`audioSource`, `autoCloseDelayMinutes`, `autoCloseEnabled`, `autoConnect`,
+`SyncStore`, and `SyncPullApplier`): every key starting with `maintenanceJob.`, `wear` or
+`externalBatteryDevice.`, plus `audioSource`, `autoCloseDelayMinutes`, `autoCloseEnabled`, `autoConnect`,
 `companionPresenceCooldownMinutes`, `companionPresenceEnabled`, `directionPointLatitude`,
 `directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
 `selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:

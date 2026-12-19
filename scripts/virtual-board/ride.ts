@@ -561,7 +561,7 @@ export class RideModel {
     }
   }
 
-  private cellVoltages(): number[] {
+  cellVoltages(): number[] {
     const recorded = this.mode === 'replay' ? this.replayFrame() : null
     const packV = recorded ? view(recorded).getInt16(23) / 10 : this.voltage
     const load = Math.max(0, this.batteryCurrentA)
