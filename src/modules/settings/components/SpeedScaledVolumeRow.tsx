@@ -64,7 +64,11 @@ export function SpeedScaledVolumeRow() {
               accessibilityLabel="Minimum volume"
               testID="speed-scaled-volume-min-slider"
               onChange={setDraftMinPercent}
-              onCommit={(next) => void set('speedScaledVolumeMinPercent', next)}
+              onCommit={(next) =>
+                void set('speedScaledVolumeMinPercent', next).catch(() =>
+                  setDraftMinPercent(useSettingsStore.getState().speedScaledVolumeMinPercent),
+                )
+              }
             />
           </View>
           <View style={styles.sliderGroup}>
@@ -89,8 +93,14 @@ export function SpeedScaledVolumeRow() {
                 setDraftMaxSpeedKmh(hi)
               }}
               onCommit={(lo, hi) => {
-                void set('speedScaledVolumeMinSpeedKmh', lo)
-                void set('speedScaledVolumeMaxSpeedKmh', hi)
+                void Promise.all([
+                  set('speedScaledVolumeMinSpeedKmh', lo),
+                  set('speedScaledVolumeMaxSpeedKmh', hi),
+                ]).catch(() => {
+                  const s = useSettingsStore.getState()
+                  setDraftMinSpeedKmh(s.speedScaledVolumeMinSpeedKmh)
+                  setDraftMaxSpeedKmh(s.speedScaledVolumeMaxSpeedKmh)
+                })
               }}
             />
           </View>

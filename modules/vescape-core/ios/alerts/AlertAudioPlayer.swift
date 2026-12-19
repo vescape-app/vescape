@@ -50,16 +50,18 @@ private final class GeigerLoop {
   let spec: String
   var rangeDepth: Double
   let sustained: Bool
+  let ignoreSpeedScale: Bool
   var workItem: Cancellable?
   var sustainToken: UUID?
   var sustainedPlaying = false
   var sustainedNode: LeasedNode?
   var sustainedKey: String?
 
-  init(spec: String, rangeDepth: Double, sustained: Bool) {
+  init(spec: String, rangeDepth: Double, sustained: Bool, ignoreSpeedScale: Bool = false) {
     self.spec = spec
     self.rangeDepth = rangeDepth
     self.sustained = sustained
+    self.ignoreSpeedScale = ignoreSpeedScale
   }
 }
 
@@ -289,7 +291,7 @@ internal final class AlertAudioPlayer {
     let gain = currentGain()
     if gain == lastSustainedGain { return }
     lastSustainedGain = gain
-    for loop in geigerLoops.values where loop.sustained {
+    for loop in geigerLoops.values where loop.sustained && !loop.ignoreSpeedScale {
       loop.sustainedNode?.node.volume = gain
     }
   }
@@ -896,26 +898,26 @@ internal final class AlertAudioPlayer {
     play(key, ignoreSpeedScale: true)
   }
 
-  func updateGeiger(ruleId: String, spec: String, rangeDepth: Double) {
+  func updateGeiger(ruleId: String, spec: String, rangeDepth: Double, ignoreSpeedScale: Bool = false) {
     guard !isReleased else { return }
     geigerQueue.async { [weak self] in
       guard let self, !self.isReleased else { return }
-      self.updateGeigerSync(ruleId: ruleId, spec: spec, rangeDepth: rangeDepth)
+      self.updateGeigerSync(ruleId: ruleId, spec: spec, rangeDepth: rangeDepth, ignoreSpeedScale: ignoreSpeedScale)
     }
   }
 
-  private func updateGeigerSync(ruleId: String, spec: String, rangeDepth: Double) {
+  private func updateGeigerSync(ruleId: String, spec: String, rangeDepth: Double, ignoreSpeedScale: Bool) {
     let depth = min(max(rangeDepth, 0.0), 1.0)
     let tickKey = clipKey(geigerSlot(spec), my: mySoundId(spec))
     let existing = geigerLoops[ruleId]
 
     if depth >= 1.0 {
       existing?.workItem?.cancel()
-      if existing?.sustained == true && existing?.sustainedPlaying == true && existing?.sustainedKey == tickKey {
+      if existing?.sustained == true && existing?.sustainedPlaying == true && existing?.sustainedKey == tickKey && existing?.ignoreSpeedScale == ignoreSpeedScale {
         return
       }
       stopSustained(ruleId: ruleId)
-      let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: true)
+      let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: true, ignoreSpeedScale: ignoreSpeedScale)
       geigerLoops[ruleId] = loop
       scheduleSustainedLoop(loop: loop, ruleId: ruleId, clipKey: tickKey)
       return
@@ -924,12 +926,12 @@ internal final class AlertAudioPlayer {
     if existing?.sustained == true {
       stopSustained(ruleId: ruleId)
     }
-    if let existing, !existing.sustained, existing.spec == spec {
+    if let existing, !existing.sustained, existing.spec == spec, existing.ignoreSpeedScale == ignoreSpeedScale {
       existing.rangeDepth = depth
       return
     }
     existing?.workItem?.cancel()
-    let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: false)
+    let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: false, ignoreSpeedScale: ignoreSpeedScale)
     geigerLoops[ruleId] = loop
     scheduleGeigerTick(loop: loop, ruleId: ruleId, slot: geigerSlot(spec))
   }
@@ -966,7 +968,7 @@ internal final class AlertAudioPlayer {
     loop.workItem = scheduler.postDelayed(Int64(delayMs)) { [weak self] in
       self?.onGeigerQueue { owner in
         guard let existing = owner.geigerLoops[ruleId], existing === loop, !existing.sustained else { return }
-        owner.playOnQueue(owner.clipKey(slot, my: mySoundId(loop.spec)))
+        owner.playOnQueue(owner.clipKey(slot, my: mySoundId(loop.spec)), ignoreSpeedScale: loop.ignoreSpeedScale)
         let interval = owner.geigerIntervalMs(rangeDepth: loop.rangeDepth)
         owner.scheduleGeigerTick(loop: loop, ruleId: ruleId, slot: slot, delayMs: interval)
       }
@@ -985,8 +987,8 @@ internal final class AlertAudioPlayer {
     startIfNeeded()
     let leased = loop.sustainedNode ?? leaseNode(format: buffer.format)
     let node = leased.node
-    let gain = currentGain()
-    lastSustainedGain = gain
+    let gain = currentGain(ignoreSpeedScale: loop.ignoreSpeedScale)
+    if !loop.ignoreSpeedScale { lastSustainedGain = gain }
     node.volume = gain
     loop.sustainedNode = leased
     loop.sustainedPlaying = true

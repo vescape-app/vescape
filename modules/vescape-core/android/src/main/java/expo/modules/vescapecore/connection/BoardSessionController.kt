@@ -3261,7 +3261,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `previewWeatherAlert` */
     internal fun previewWeatherAlert(line: WeatherAlertLine) {
-        alertFeedback.speakVoice(line.voiceAnnouncement())
+        alertFeedback.speakVoice(line.voiceAnnouncement(), ignoreSpeedScale = true)
     }
 
     private fun closeAppTask() {

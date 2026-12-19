@@ -1213,7 +1213,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   func previewWeatherAlert(_ line: WeatherAlertLine) {
     do { alertAudioPlayer.applySoundSettings(try appData.getSettings()) }
     catch { RecordingStorageFailure.reportRead(operation: "alert_preview_settings", error: error) }
-    alertAudioPlayer.speakVoice(line.voiceAnnouncement)
+    alertAudioPlayer.speakVoice(line.voiceAnnouncement, ignoreSpeedScale: true)
   }
 
   func playPackSound(pack: String, slot: String) {
@@ -1223,7 +1223,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   func startGeigerSimulation(spec: String, rangeDepth: Double) {
     do { alertAudioPlayer.applySoundSettings(try appData.getSettings()) }
     catch { RecordingStorageFailure.reportRead(operation: "geiger_preview_settings", error: error) }
-    alertAudioPlayer.updateGeiger(ruleId: geigerSimulationId, spec: spec, rangeDepth: rangeDepth)
+    alertAudioPlayer.updateGeiger(ruleId: geigerSimulationId, spec: spec, rangeDepth: rangeDepth, ignoreSpeedScale: true)
   }
 
   func stopGeigerSimulation() {

@@ -92,14 +92,14 @@ export function Slider({
       .minDistance(0)
       .activeOffsetX([-4, 4])
       .failOffsetY([-14, 14])
-      .onBegin((event) => {
+      .onStart((event) => {
         scheduleOnRN(updateFromX, event.x, false)
       })
       .onUpdate((event) => {
         scheduleOnRN(updateFromX, event.x, false)
       })
-      .onFinalize((event) => {
-        scheduleOnRN(updateFromX, event.x, true)
+      .onFinalize((event, success) => {
+        if (success) scheduleOnRN(updateFromX, event.x, true)
       })
     const tap = Gesture.Tap()
       .enabled(!disabled)
@@ -108,6 +108,26 @@ export function Slider({
       })
     return Gesture.Race(pan, tap)
   }, [disabled, updateFromX])
+
+  const handleAccessibilityAction = useCallback(
+    (event: { nativeEvent: { actionName: string } }) => {
+      if (disabled) return
+      const delta =
+        event.nativeEvent.actionName === 'increment'
+          ? step
+          : event.nativeEvent.actionName === 'decrement'
+            ? -step
+            : 0
+      if (delta === 0) return
+      const next = snapToStep(lastValueRef.current + delta, min, max, step)
+      if (next !== lastValueRef.current) {
+        lastValueRef.current = next
+        onChange(next)
+        onCommit?.(next)
+      }
+    },
+    [disabled, min, max, step, onChange, onCommit],
+  )
 
   const ratio = fractionOf(value, min, max)
   const thumbLeft = Math.max(
@@ -122,6 +142,8 @@ export function Slider({
         accessibilityRole="adjustable"
         accessibilityLabel={accessibilityLabel}
         accessibilityValue={{ min, max, now: value }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={handleAccessibilityAction}
         testID={testID}
         onLayout={handleLayout}
         style={[styles.touchArea, disabled && styles.disabled, style]}
@@ -236,9 +258,9 @@ export function RangeSlider({
       let nextLow = pairRef.current.low
       let nextHigh = pairRef.current.high
       if (thumb === 'low') {
-        nextLow = Math.min(snapped, nextHigh - gap)
+        nextLow = Math.max(lo, Math.min(snapped, nextHigh - gap))
       } else {
-        nextHigh = Math.max(snapped, nextLow + gap)
+        nextHigh = Math.min(hi, Math.max(snapped, nextLow + gap))
       }
       if (nextLow !== pairRef.current.low || nextHigh !== pairRef.current.high) {
         pairRef.current = { low: nextLow, high: nextHigh }
@@ -253,20 +275,25 @@ export function RangeSlider({
     [pickThumb],
   )
 
+  const clearThumb = useCallback(() => {
+    activeThumbRef.current = null
+  }, [])
+
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .enabled(!disabled)
       .minDistance(0)
       .activeOffsetX([-4, 4])
       .failOffsetY([-14, 14])
-      .onBegin((event) => {
+      .onStart((event) => {
         scheduleOnRN(updateFromX, event.x, true, false)
       })
       .onUpdate((event) => {
         scheduleOnRN(updateFromX, event.x, false, false)
       })
-      .onFinalize((event) => {
-        scheduleOnRN(updateFromX, event.x, false, true)
+      .onFinalize((event, success) => {
+        if (success) scheduleOnRN(updateFromX, event.x, false, true)
+        else scheduleOnRN(clearThumb)
       })
     const tap = Gesture.Tap()
       .enabled(!disabled)
@@ -274,7 +301,7 @@ export function RangeSlider({
         scheduleOnRN(updateFromX, event.x, true, true)
       })
     return Gesture.Race(pan, tap)
-  }, [disabled, updateFromX])
+  }, [disabled, updateFromX, clearThumb])
 
   const lowRatio = fractionOf(low, min, max)
   const highRatio = fractionOf(high, min, max)
@@ -287,6 +314,7 @@ export function RangeSlider({
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={accessibilityLabel}
+        accessibilityValue={{ min, max, text: `${low} – ${high}` }}
         testID={testID}
         onLayout={handleLayout}
         style={[styles.touchArea, disabled && styles.disabled, style]}
