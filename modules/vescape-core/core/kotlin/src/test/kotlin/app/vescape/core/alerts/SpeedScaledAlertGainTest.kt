@@ -1,10 +1,10 @@
-package expo.modules.vescapecore.alerts
+package app.vescape.core.alerts
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
- * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayerTests.swift `testSpeedScaledAlertGain`
+ * @parity /modules/vescape-core/core/swift/alerts/SpeedScaledAlertGainTests.swift
  */
 class SpeedScaledAlertGainTest {
     @Test

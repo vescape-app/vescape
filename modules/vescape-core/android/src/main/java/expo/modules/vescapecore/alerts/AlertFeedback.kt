@@ -2,6 +2,7 @@ package expo.modules.vescapecore.alerts
 
 import app.vescape.core.alerts.FiredAlert
 import app.vescape.core.alerts.formatValue
+import app.vescape.core.alerts.speedScaledAlertGain
 import app.vescape.core.alerts.telemetryMetricByControlId
 import expo.modules.vescapecore.telemetry.UnitPresentation
 import expo.modules.vescapecore.telemetry.AppDataRepository
@@ -36,26 +37,6 @@ internal const val ALERT_BEEP_SPACING_MS = 350L
  */
 internal const val ALERT_SPEECH_DELAY_MS = 350L
 internal const val ALERT_SPEECH_MAX_DELAY_MS = 1500L
-
-/**
- * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `speedScaledAlertGain`
- */
-internal fun speedScaledAlertGain(
-    enabled: Boolean,
-    minPercent: Int,
-    minSpeedKmh: Int,
-    maxSpeedKmh: Int,
-    speedKmh: Double?,
-): Float {
-    if (!enabled) return 1f
-    val minGain = minPercent.coerceIn(10, 90) / 100f
-    if (speedKmh == null || !speedKmh.isFinite()) return minGain
-    val speed = kotlin.math.abs(speedKmh)
-    if (speed <= minSpeedKmh) return minGain
-    if (maxSpeedKmh <= minSpeedKmh || speed >= maxSpeedKmh) return 1f
-    val fraction = ((speed - minSpeedKmh) / (maxSpeedKmh - minSpeedKmh)).toFloat().coerceIn(0f, 1f)
-    return minGain + (1f - minGain) * fraction
-}
 
 internal fun speechDelayMs(context: Context, pack: String, slot: String): Long =
     (slotClip(context, pack, slot)?.durationMs(context) ?: 0L).coerceIn(ALERT_SPEECH_DELAY_MS, ALERT_SPEECH_MAX_DELAY_MS)
