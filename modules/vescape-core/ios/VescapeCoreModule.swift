@@ -2120,7 +2120,7 @@ public class VescapeCoreModule: Module {
     let settings: [String: Any?]
     do { settings = try appData.getSettings() }
     catch { RecordingStorageFailure.reportRead(operation: "alert_test_settings", error: error); return }
-    let player = AlertAudioPlayer()
+    let player = AlertAudioPlayer(speedScaleAllowed: false)
     player.applySoundSettings(settings)
     let coordinator = AlertCoordinator(player: player, vibrateSingles: false)
     coordinator.distanceUnit = settings["distanceUnit"] as? String ?? "km"

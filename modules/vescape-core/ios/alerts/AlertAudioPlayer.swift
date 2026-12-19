@@ -104,6 +104,7 @@ internal final class AlertAudioPlayer {
   private var speedScaledVolumeMaxSpeedKmh = 35
   private var sessionSpeedKmh: Double?
   private var lastSustainedGain: Float = 1
+  private let speedScaleAllowed: Bool
   private var packsRoot: URL?
   private var effectsVoices: [String: String] = [:]
   private var voiceManifests: [String: VoicePackManifest] = [:]
@@ -129,10 +130,12 @@ internal final class AlertAudioPlayer {
   init(
     assetsDirectory: URL? = nil,
     outputVolume: Float = 1,
+    speedScaleAllowed: Bool = true,
     geigerQueue: DispatchQueue = DispatchQueue(label: "vescape.alerts.geiger", qos: .userInitiated),
     scheduler: Scheduler? = nil
   ) {
     self.assetsDirectory = assetsDirectory
+    self.speedScaleAllowed = speedScaleAllowed
     self.geigerQueue = geigerQueue
     self.scheduler = scheduler ?? DispatchQueueScheduler(queue: geigerQueue)
     playback = PlaybackTracker(deliver: { geigerQueue.async(execute: $0) })
@@ -252,7 +255,7 @@ internal final class AlertAudioPlayer {
   }
 
   private func currentGain(ignoreSpeedScale: Bool = false) -> Float {
-    if ignoreSpeedScale { return 1 }
+    if ignoreSpeedScale || !speedScaleAllowed { return 1 }
     return speedScaledAlertGain(
       enabled: speedScaledVolumeEnabled,
       minPercent: speedScaledVolumeMinPercent,

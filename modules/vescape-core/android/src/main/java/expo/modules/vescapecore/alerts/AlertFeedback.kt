@@ -127,6 +127,7 @@ internal fun audioAttributes(source: String, contentType: Int): AudioAttributes 
 internal class AlertFeedback(
     private val context: Context,
     private val handler: Handler,
+    private val speedScaleAllowed: Boolean = true,
     private val onDiagnostic: (String, Map<String, Any?>) -> Unit = { _, _ -> },
 ) {
     // @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift
@@ -163,7 +164,7 @@ internal class AlertFeedback(
     private var lastSustainedGain: Float = 1f
 
     private fun currentGain(ignoreSpeedScale: Boolean = false): Float =
-        if (ignoreSpeedScale) 1f
+        if (ignoreSpeedScale || !speedScaleAllowed) 1f
         else speedScaledAlertGain(
             speedScaledVolumeEnabled,
             speedScaledVolumeMinPercent,
