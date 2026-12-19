@@ -544,6 +544,15 @@ final class AppDataRepository {
     } else if key == "voiceLevel" {
       guard let level = Self.voiceLevel(rawValue) else { return }
       value = level
+    } else if key == "speedScaledVolumeEnabled" {
+      guard let flag = rawValue as? Bool else { return }
+      value = flag
+    } else if key == "speedScaledVolumeMinPercent" {
+      guard let percent = Self.speedScaledVolumeMinPercent(rawValue) else { return }
+      value = percent
+    } else if key == "speedScaledVolumeMinSpeedKmh" || key == "speedScaledVolumeMaxSpeedKmh" {
+      guard let speed = Self.speedScaledVolumeSpeedKmh(rawValue) else { return }
+      value = speed
     } else if key == "timeFormat" {
       guard let format = validTimeFormat(rawValue) else {
         throw CocoaError(.coderInvalidValue)
@@ -675,6 +684,12 @@ final class AppDataRepository {
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
     "voice": voiceMatching,
     "voiceLevel": voiceLevelDefault,
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
+    // @parity /modules/vescape-core/src/index.ts `AppSettings`
+    "speedScaledVolumeEnabled": true,
+    "speedScaledVolumeMinPercent": 40,
+    "speedScaledVolumeMinSpeedKmh": 10,
+    "speedScaledVolumeMaxSpeedKmh": 35,
     "weatherRainAlertLevel": weatherAlertLevelDefault,
     "weatherWindAlertLevel": weatherAlertLevelDefault,
     "historyMetricGradientsEnabled": true,
@@ -735,6 +750,14 @@ final class AppDataRepository {
     normalized["audioSource"] = audioSource(settings["audioSource"]) ?? "alarm"
     normalized["voice"] = voice(settings["voice"]) ?? voiceMatching
     normalized["voiceLevel"] = voiceLevel(settings["voiceLevel"]) ?? voiceLevelDefault
+    normalized["speedScaledVolumeEnabled"] =
+      (settings["speedScaledVolumeEnabled"] as? Bool) ?? defaultSettings["speedScaledVolumeEnabled"]
+    normalized["speedScaledVolumeMinPercent"] =
+      speedScaledVolumeMinPercent(settings["speedScaledVolumeMinPercent"]) ?? defaultSettings["speedScaledVolumeMinPercent"]
+    normalized["speedScaledVolumeMinSpeedKmh"] =
+      speedScaledVolumeSpeedKmh(settings["speedScaledVolumeMinSpeedKmh"]) ?? defaultSettings["speedScaledVolumeMinSpeedKmh"]
+    normalized["speedScaledVolumeMaxSpeedKmh"] =
+      speedScaledVolumeSpeedKmh(settings["speedScaledVolumeMaxSpeedKmh"]) ?? defaultSettings["speedScaledVolumeMaxSpeedKmh"]
     normalized["weatherRainAlertLevel"] = weatherAlertLevel(settings["weatherRainAlertLevel"]) ?? weatherAlertLevelDefault
     normalized["weatherWindAlertLevel"] = weatherAlertLevel(settings["weatherWindAlertLevel"]) ?? weatherAlertLevelDefault
     let saved = settings["soundPack"] as? String ?? effectsPackFallback
@@ -783,6 +806,18 @@ final class AppDataRepository {
   static func boardMoveStrengthPercent(_ value: Any?) -> Int? {
     guard let number = nonBooleanNumber(value) else { return nil }
     return min(100, max(10, number.intValue))
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validSpeedScaledVolumeMinPercent`
+  static func speedScaledVolumeMinPercent(_ value: Any?) -> Int? {
+    guard let number = nonBooleanNumber(value) else { return nil }
+    return min(90, max(10, number.intValue))
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validSpeedScaledVolumeSpeedKmh`
+  static func speedScaledVolumeSpeedKmh(_ value: Any?) -> Int? {
+    guard let number = nonBooleanNumber(value) else { return nil }
+    return min(50, max(0, number.intValue))
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validRideSplitGapMinutes`

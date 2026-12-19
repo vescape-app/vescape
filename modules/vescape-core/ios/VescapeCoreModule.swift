@@ -2071,6 +2071,10 @@ public class VescapeCoreModule: Module {
         "soundPack",
         "voice",
         "voiceLevel",
+        "speedScaledVolumeEnabled",
+        "speedScaledVolumeMinPercent",
+        "speedScaledVolumeMinSpeedKmh",
+        "speedScaledVolumeMaxSpeedKmh",
         "weatherRainAlertLevel",
         "weatherWindAlertLevel",
       ].contains(key) {

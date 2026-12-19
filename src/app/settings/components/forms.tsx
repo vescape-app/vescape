@@ -11,6 +11,7 @@ import { IconHero } from '@/components/settings/IconHero'
 import { Input } from '@/components/forms/Input'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { Select, type SelectOption } from '@/components/forms/Select'
+import { RangeSlider, Slider } from '@/components/forms/Slider'
 import { SoundPicker } from '@/components/forms/SoundPicker'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { OpenButton } from '@/components/dev/ShowcaseControls'
@@ -165,16 +166,54 @@ function ColorPickerShowcase() {
   )
 }
 
+function SliderShowcase() {
+  const [volume, setVolume] = useState(40)
+  const [low, setLow] = useState(10)
+  const [high, setHigh] = useState(35)
+  return (
+    <ShowcaseCard name="Slider & RangeSlider">
+      <View style={styles.sliderShowcase}>
+        <Text style={styles.sliderLabel}>{`Single slider: ${volume}%`}</Text>
+        <Slider
+          value={volume}
+          min={10}
+          max={90}
+          step={5}
+          accent={theme.settingsIcon.sounds}
+          onChange={setVolume}
+        />
+        <Text style={styles.sliderLabel}>{`Range slider: ${low} – ${high} km/h`}</Text>
+        <RangeSlider
+          low={low}
+          high={high}
+          min={0}
+          max={50}
+          step={1}
+          minGap={2}
+          accent={theme.palette.sky.color}
+          onChange={(nextLow, nextHigh) => {
+            setLow(nextLow)
+            setHigh(nextHigh)
+          }}
+        />
+        <Text style={styles.sliderLabel}>Disabled</Text>
+        <Slider value={60} min={0} max={100} disabled onChange={() => {}} />
+      </View>
+    </ShowcaseCard>
+  )
+}
+
 export default function FormsPage() {
   return (
     <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <IconHero icon={ListIcon} description="Select, Dropdown, ColorPicker, SoundPicker." />
+      <IconHero icon={ListIcon} description="Select, Dropdown, Slider, ColorPicker, SoundPicker." />
       <InputShowcase />
       <SearchInputShowcase />
       <DateFieldShowcase />
       <TextareaShowcase />
       <SelectShowcase />
       <DropdownShowcase />
+      <SliderShowcase />
       <ColorPickerShowcase />
       <SoundPickerShowcase />
     </PageScrollView>
@@ -184,6 +223,8 @@ export default function FormsPage() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 12, paddingBottom: 40 },
+  sliderShowcase: { gap: 8 },
+  sliderLabel: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
   previewHint: { color: theme.neutral.textDim, fontSize: 12, fontStyle: 'italic' },
   dropdownItem: {
     color: theme.neutral.textPrimary,

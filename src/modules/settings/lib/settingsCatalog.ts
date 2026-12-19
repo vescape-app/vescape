@@ -269,6 +269,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
             { platforms: ['android'] },
           ),
           item(
+            'speed-scaled-volume',
+            'Scale volume with speed',
+            'Scale alert and voice playback volume with ride speed',
+            'volume, speed, wind, loud, quiet, dynamic, gain, alerts',
+          ),
+          item(
             'sound-effects',
             'Sound effects',
             'Choose and preview an effects sound pack',

@@ -1564,6 +1564,10 @@ class VescapeCoreModule : Module() {
         key == "audioSource" ||
         key == "voice" ||
         key == "voiceLevel" ||
+        key == "speedScaledVolumeEnabled" ||
+        key == "speedScaledVolumeMinPercent" ||
+        key == "speedScaledVolumeMinSpeedKmh" ||
+        key == "speedScaledVolumeMaxSpeedKmh" ||
         key == "weatherRainAlertLevel" ||
         key == "weatherWindAlertLevel" ||
         key == "temperatureUnit" ||

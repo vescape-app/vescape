@@ -37,6 +37,25 @@ internal const val ALERT_BEEP_SPACING_MS = 350L
 internal const val ALERT_SPEECH_DELAY_MS = 350L
 internal const val ALERT_SPEECH_MAX_DELAY_MS = 1500L
 
+/**
+ * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `speedScaledAlertGain`
+ */
+internal fun speedScaledAlertGain(
+    enabled: Boolean,
+    minPercent: Int,
+    minSpeedKmh: Int,
+    maxSpeedKmh: Int,
+    speedKmh: Double?,
+): Float {
+    if (!enabled || speedKmh == null || !speedKmh.isFinite()) return 1f
+    val minGain = minPercent.coerceIn(10, 90) / 100f
+    val speed = kotlin.math.abs(speedKmh)
+    if (speed <= minSpeedKmh) return minGain
+    if (maxSpeedKmh <= minSpeedKmh || speed >= maxSpeedKmh) return 1f
+    val fraction = ((speed - minSpeedKmh) / (maxSpeedKmh - minSpeedKmh)).toFloat().coerceIn(0f, 1f)
+    return minGain + (1f - minGain) * fraction
+}
+
 internal fun speechDelayMs(context: Context, pack: String, slot: String): Long =
     (slotClip(context, pack, slot)?.durationMs(context) ?: 0L).coerceIn(ALERT_SPEECH_DELAY_MS, ALERT_SPEECH_MAX_DELAY_MS)
 
@@ -130,9 +149,10 @@ internal class AlertFeedback(
 ) {
     // @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift
     // @platform-diff Android selects alarm/media streams; iOS retains its playback session.
+    private data class PendingTts(val text: String, val done: PlaybackCompletion, val ignoreSpeedScale: Boolean)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
-    private var ttsPending: Pair<String, PlaybackCompletion>? = null
+    private var ttsPending: PendingTts? = null
     private val utterances = HashMap<String, PlaybackCompletion>()
     private var utteranceSeq = 0
     @Volatile private var released = false
@@ -153,6 +173,45 @@ internal class AlertFeedback(
     var soundPack: String = EFFECTS_PACK_FALLBACK
     private var voice: String = VOICE_MATCHING
     @Volatile private var voiceLevel: String = VOICE_LEVEL_DEFAULT
+    private var speedScaledVolumeEnabled: Boolean = true
+    private var speedScaledVolumeMinPercent: Int = 40
+    private var speedScaledVolumeMinSpeedKmh: Int = 10
+    private var speedScaledVolumeMaxSpeedKmh: Int = 35
+    private var sessionSpeedKmh: Double? = null
+    private var lastSustainedGain: Float = 1f
+
+    private fun currentGain(ignoreSpeedScale: Boolean = false): Float =
+        if (ignoreSpeedScale) 1f
+        else speedScaledAlertGain(
+            speedScaledVolumeEnabled,
+            speedScaledVolumeMinPercent,
+            speedScaledVolumeMinSpeedKmh,
+            speedScaledVolumeMaxSpeedKmh,
+            sessionSpeedKmh,
+        )
+
+    /**
+     * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `updateSessionSpeed`
+     */
+    fun updateSessionSpeed(speedKmh: Double?) {
+        if (android.os.Looper.myLooper() != handler.looper) {
+            handler.post { updateSessionSpeed(speedKmh) }
+            return
+        }
+        if (released) return
+        sessionSpeedKmh = speedKmh
+        refreshSustainedGeigerVolume()
+    }
+
+    private fun refreshSustainedGeigerVolume() {
+        val gain = currentGain()
+        if (gain == lastSustainedGain) return
+        lastSustainedGain = gain
+        for (loop in geigerLoops.values) {
+            val streamId = loop.streamId ?: continue
+            if (loop.sustained && streamId != 0) soundPool.setVolume(streamId, gain, gain)
+        }
+    }
 
     val presetVoiceEnabled: Boolean get() = voiceLevel != "off"
     private var voiceTrack: AudioTrack? = null
@@ -177,6 +236,11 @@ internal class AlertFeedback(
         soundPack = settings.soundPack
         voice = settings.voice
         voiceLevel = settings.voiceLevel
+        speedScaledVolumeEnabled = settings.speedScaledVolumeEnabled
+        speedScaledVolumeMinPercent = settings.speedScaledVolumeMinPercent
+        speedScaledVolumeMinSpeedKmh = settings.speedScaledVolumeMinSpeedKmh
+        speedScaledVolumeMaxSpeedKmh = settings.speedScaledVolumeMaxSpeedKmh
+        refreshSustainedGeigerVolume()
         setAudioSource(settings.audioSource)
         val pack = voicePack()
         voiceExecutor.execute { VoicePackAssets.prewarm(context, pack) }
@@ -255,6 +319,8 @@ internal class AlertFeedback(
             handler.post { goIdle() }
             return
         }
+        sessionSpeedKmh = null
+        refreshSustainedGeigerVolume()
         warmTrack?.let(::releaseTrack)
         warmTrack = null
     }
@@ -464,18 +530,21 @@ internal class AlertFeedback(
         my: String? = null,
         requestedAt: Long = SystemClock.uptimeMillis(),
         onDone: PlaybackDone = {},
+        ignoreSpeedScale: Boolean = false,
         onStart: () -> Unit = {},
     ) {
         if (released) { onDone(PlaybackOutcome.CANCELLED); return }
         val pack = soundPack
+        val gain = currentGain(ignoreSpeedScale)
         val mine = slotClip(context, pack, slot, my) as? SlotClip.Mine
         if (mine == null) {
-            playPackSlot(slot, pack, requestedAt, onDone, onStart)
+            playPackSlot(slot, pack, requestedAt, gain, onDone, onStart)
             return
         }
         val ready = readyMine[mine.file.path]
         if (ready != null && ready.ready && !ready.player.isPlaying) {
             try {
+                ready.player.setVolume(gain, gain)
                 ready.player.seekTo(0)
                 ready.player.start()
                 reportLatency("my/$slot", requestedAt, "prepared")
@@ -488,11 +557,11 @@ internal class AlertFeedback(
             }
         }
         var started = false
-        MySounds.play(mine.file, audioSource, this, onStart = {
+        MySounds.play(mine.file, audioSource, this, volume = gain, onStart = {
             handler.post { started = true; reportLatency("my/$slot", requestedAt, "load"); onStart() }
         }) { failed ->
             handler.post {
-                if (failed && !started) playPackSlot(slot, pack, requestedAt, onDone, onStart)
+                if (failed && !started) playPackSlot(slot, pack, requestedAt, gain, onDone, onStart)
                 else onDone(if (failed) PlaybackOutcome.FAILED else PlaybackOutcome.COMPLETED)
             }
         }
@@ -502,6 +571,7 @@ internal class AlertFeedback(
         slot: String,
         pack: String,
         requestedAt: Long = SystemClock.uptimeMillis(),
+        volume: Float = currentGain(),
         onDone: PlaybackDone = {},
         onStart: () -> Unit = {},
     ) {
@@ -509,25 +579,26 @@ internal class AlertFeedback(
         val sample = slotSample(slot, pack, mine = false)
         when (samples.state(sample)) {
             SoundSampleQueue.State.READY -> {
-                val played = playRaw(sample)
+                val played = playRaw(sample, volume)
                 reportLatency("$pack/$slot", requestedAt, "ready")
                 onStart()
                 if (!played) onDone(PlaybackOutcome.FAILED)
                 else handler.postDelayed({ onDone(PlaybackOutcome.COMPLETED) }, EffectsPackAssets.durationMs(context, pack, slot))
             }
-            SoundSampleQueue.State.PENDING -> samples.enqueue(sample) { playPackSlot(slot, pack, requestedAt, onDone, onStart) }
+            SoundSampleQueue.State.PENDING -> samples.enqueue(sample) { playPackSlot(slot, pack, requestedAt, volume, onDone, onStart) }
             SoundSampleQueue.State.FAILED -> { onStart(); onDone(PlaybackOutcome.FAILED) }
         }
     }
 
-    private fun playRaw(soundId: Int): Boolean {
+    private fun playRaw(soundId: Int, volume: Float = currentGain()): Boolean {
         if (released) return false
         if (soundId == 0) {
             UnexpectedNativeError.report("alert_audio_connection_asset", "bundled_asset", IllegalStateException())
             return false
         }
+        val gain = volume.coerceIn(0f, 1f)
         return try {
-            check(soundPool.play(soundId, 1f, 1f, 1, 0, 1f) != 0) { "SoundPool refused playback" }
+            check(soundPool.play(soundId, gain, gain, 1, 0, 1f) != 0) { "SoundPool refused playback" }
             true
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Connection sound failed: ${e.message}")
@@ -536,21 +607,21 @@ internal class AlertFeedback(
         }
     }
 
-    private fun speakTracked(text: String, done: PlaybackCompletion) {
+    private fun speakTracked(text: String, done: PlaybackCompletion, ignoreSpeedScale: Boolean = false) {
         if (released) { done.finish(PlaybackOutcome.CANCELLED); return }
         voiceTrack?.let(::releaseTrack)
         voiceTrack = null
         val existing = tts
         if (existing == null) {
-            ttsPending = text to done
+            ttsPending = PendingTts(text, done, ignoreSpeedScale)
             tts = TextToSpeech(context) { status -> handler.post { onTtsInit(status) } }
             return
         }
         if (!ttsReady) {
-            ttsPending = text to done
+            ttsPending = PendingTts(text, done, ignoreSpeedScale)
             return
         }
-        speakNow(text, done)
+        speakNow(text, done, ignoreSpeedScale)
     }
 
     private fun onTtsInit(status: Int) {
@@ -577,20 +648,23 @@ internal class AlertFeedback(
             ttsReady = true
             val pending = ttsPending
             ttsPending = null
-            if (pending != null) speakNow(pending.first, pending.second)
+            if (pending != null) speakNow(pending.text, pending.done, pending.ignoreSpeedScale)
         } else {
-            ttsPending?.second?.finish(PlaybackOutcome.FAILED)
+            ttsPending?.done?.finish(PlaybackOutcome.FAILED)
             ttsPending = null
             Log.w(VESC_SESSION_TAG, "TTS init failed status=$status")
             UnexpectedNativeError.report("alert_audio_tts_init", "audio_start_failed", IllegalStateException("TTS status $status"))
         }
     }
 
-    private fun speakNow(text: String, done: PlaybackCompletion) {
+    private fun speakNow(text: String, done: PlaybackCompletion, ignoreSpeedScale: Boolean = false) {
         val engine = tts ?: run { done.finish(PlaybackOutcome.FAILED); return }
         val id = "vesc_alert_${++utteranceSeq}"
         utterances[id] = done
-        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) {
+        val params = android.os.Bundle().apply {
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, currentGain(ignoreSpeedScale))
+        }
+        if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) != TextToSpeech.SUCCESS) {
             utterances.remove(id)
             done.finish(PlaybackOutcome.FAILED)
         }
@@ -614,6 +688,7 @@ internal class AlertFeedback(
         my: String? = null,
         requestedAt: Long = SystemClock.uptimeMillis(),
         onDone: PlaybackDone = {},
+        ignoreSpeedScale: Boolean = false,
         onStart: () -> Unit = {},
     ) {
         try {
@@ -621,9 +696,9 @@ internal class AlertFeedback(
             val duration = slotClip(context, soundPack, slot, my)?.durationMs(context) ?: 0L
             val interval = if (duration > ALERT_BEEP_SPACING_MS) duration + ALERT_BEEP_SPACING_MS else ALERT_BEEP_SPACING_MS
             fun doneAt(index: Int): PlaybackDone = if (index == sound.count - 1) onDone else ({})
-            playOnce(slot, my, requestedAt, doneAt(0), onStart)
+            playOnce(slot, my, requestedAt, doneAt(0), ignoreSpeedScale, onStart)
             for (index in 1 until sound.count) {
-                handler.postDelayed({ playOnce(slot, my, onDone = doneAt(index)) }, index * interval)
+                handler.postDelayed({ playOnce(slot, my, onDone = doneAt(index), ignoreSpeedScale = ignoreSpeedScale) }, index * interval)
             }
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Alert sound failed: ${e.message}")
@@ -639,10 +714,11 @@ internal class AlertFeedback(
         severity: AlertSeverity,
         text: String,
         requestedAt: Long = SystemClock.uptimeMillis(),
+        ignoreSpeedScale: Boolean = false,
         onDone: PlaybackDone = {},
     ) {
         if (android.os.Looper.myLooper() != handler.looper) {
-            handler.post { speakAfterSeverity(severity, text, requestedAt, onDone) }
+            handler.post { speakAfterSeverity(severity, text, requestedAt, ignoreSpeedScale, onDone) }
             return
         }
         val done = track(critical(onDone))
@@ -652,9 +728,9 @@ internal class AlertFeedback(
         playback.claimSpeech(done)
         val generation = ++voiceGeneration
         val delay = speechDelayMs(context, soundPack, severity.slot)
-        playSeverity(SlotAlertSound(1, severity), requestedAt = requestedAt) {
+        playSeverity(SlotAlertSound(1, severity), requestedAt = requestedAt, ignoreSpeedScale = ignoreSpeedScale) {
             if (released || generation != voiceGeneration) return@playSeverity
-            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) speakTracked(text, done) }
+            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) speakTracked(text, done, ignoreSpeedScale) }
             pendingSpeech = speech
             handler.postDelayed(speech, delay)
         }
@@ -669,13 +745,14 @@ internal class AlertFeedback(
         announcement: VoiceAnnouncement,
         slot: String = announcement.severity.slot,
         requestedAt: Long = SystemClock.uptimeMillis(),
+        ignoreSpeedScale: Boolean = false,
         onDone: PlaybackDone = {},
     ) {
         if (android.os.Looper.myLooper() != handler.looper) {
-            handler.post { speakVoice(announcement, slot, requestedAt, onDone) }
+            handler.post { speakVoice(announcement, slot, requestedAt, ignoreSpeedScale, onDone) }
             return
         }
-        speakVoiceTracked(announcement, slot, requestedAt, track(critical(onDone)))
+        speakVoiceTracked(announcement, slot, requestedAt, track(critical(onDone)), ignoreSpeedScale)
     }
 
     /**
@@ -692,7 +769,13 @@ internal class AlertFeedback(
         }
     }
 
-    private fun speakVoiceTracked(announcement: VoiceAnnouncement, slot: String, requestedAt: Long, done: PlaybackCompletion) {
+    private fun speakVoiceTracked(
+        announcement: VoiceAnnouncement,
+        slot: String,
+        requestedAt: Long,
+        done: PlaybackCompletion,
+        ignoreSpeedScale: Boolean = false,
+    ) {
         if (released) { done.finish(PlaybackOutcome.CANCELLED); return }
         pendingSpeech?.let { handler.removeCallbacks(it) }
         pendingSpeech = null
@@ -708,11 +791,11 @@ internal class AlertFeedback(
             val at = due ?: return
             val pcm = line ?: return
             if (released || generation != voiceGeneration) return
-            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) playVoice(pcm, done) }
+            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) playVoice(pcm, done, ignoreSpeedScale) }
             pendingSpeech = speech
             handler.postAtTime(speech, maxOf(at, SystemClock.uptimeMillis()))
         }
-        playOnce(slot, requestedAt = requestedAt, onDone = { lead = it; finishWithoutLine() }) {
+        playOnce(slot, requestedAt = requestedAt, onDone = { lead = it; finishWithoutLine() }, ignoreSpeedScale = ignoreSpeedScale) {
             due = SystemClock.uptimeMillis() + delay
             speakWhenDue()
         }
@@ -725,12 +808,12 @@ internal class AlertFeedback(
         }
     }
 
-    private fun playVoice(pcm: VoicePcm, done: PlaybackCompletion) {
+    private fun playVoice(pcm: VoicePcm, done: PlaybackCompletion, ignoreSpeedScale: Boolean = false) {
         if (released) { done.finish(PlaybackOutcome.CANCELLED); return }
         voiceTrack?.let(::releaseTrack)
         ttsPending = null
         tts?.stop()
-        voiceTrack = playPcm(pcm, audioSource, handler) { track ->
+        voiceTrack = playPcm(pcm, audioSource, handler, volume = currentGain(ignoreSpeedScale)) { track ->
             if (voiceTrack === track) voiceTrack = null
             done.finish(PlaybackOutcome.COMPLETED)
         }
@@ -744,18 +827,21 @@ internal class AlertFeedback(
         }
         parseVoiceAlertSound(spec)?.let { sound ->
             val settings = kotlinx.coroutines.runBlocking { AppDataRepository.get(context).getTypedSettings() }
-            speakVoice(voiceAnnouncement(sound, null, null, percentAvailable = true, distanceUnit = settings.distanceUnit, temperatureUnit = settings.temperatureUnit))
+            speakVoice(
+                voiceAnnouncement(sound, null, null, percentAvailable = true, distanceUnit = settings.distanceUnit, temperatureUnit = settings.temperatureUnit),
+                ignoreSpeedScale = true,
+            )
             return
         }
         val tts = parseTtsAlertSound(spec)
         if (tts != null) {
             val settings = kotlinx.coroutines.runBlocking { AppDataRepository.get(context).getTypedSettings() }
             val text = renderAlertMessageTemplate(tts.text, ttsSampleAlert(spec), batteryPercent = 42.0, distanceUnit = settings.distanceUnit, temperatureUnit = settings.temperatureUnit)
-            if (text.isNotEmpty()) speakAfterSeverity(tts.severity, text)
+            if (text.isNotEmpty()) speakAfterSeverity(tts.severity, text, ignoreSpeedScale = true)
             return
         }
         try {
-            playOnce(previewSlot(spec), my = mySoundId(spec))
+            playOnce(previewSlot(spec), my = mySoundId(spec), ignoreSpeedScale = true)
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Alert preview failed: ${e.message}")
             UnexpectedNativeError.report("alert_audio_preview", "audio_play_failed", e)
@@ -882,7 +968,9 @@ internal class AlertFeedback(
             samples.enqueue(soundId) { playSlot(slot, loop, my, requestedAt) }
             return 0
         }
-        return soundPool.play(soundId, 1f, 1f, 1, loop, 1f)
+        val gain = currentGain()
+        if (loop == -1) lastSustainedGain = gain
+        return soundPool.play(soundId, gain, gain, 1, loop, 1f)
           .also { check(it != 0) { "SoundPool refused playback" } }
           .also { reportLatency("$soundPack/$slot", requestedAt, "ready") }
     }
@@ -904,7 +992,7 @@ internal class AlertFeedback(
     companion object {
         private val voiceExecutor = Executors.newSingleThreadExecutor { Thread(it, "vescape-voice").apply { isDaemon = true } }
 
-        private fun playPcm(pcm: VoicePcm, source: String, handler: Handler, onDone: (AudioTrack) -> Unit = {}): AudioTrack? {
+        private fun playPcm(pcm: VoicePcm, source: String, handler: Handler, volume: Float = 1f, onDone: (AudioTrack) -> Unit = {}): AudioTrack? {
             if (pcm.samples.isEmpty()) return null
             return try {
                 val track = AudioTrack.Builder()
@@ -920,6 +1008,7 @@ internal class AlertFeedback(
                     .setBufferSizeInBytes(pcm.samples.size * 2)
                     .build()
                 track.write(pcm.samples, 0, pcm.samples.size)
+                track.setVolume(volume.coerceIn(0f, 1f))
                 track.play()
                 handler.postDelayed({ releaseTrack(track); onDone(track) }, pcm.durationMs + 300)
                 track

@@ -36,6 +36,7 @@ import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
 import { Switch } from '@/components/controls/Switch'
 import { interaction, theme } from '@/constants/theme'
+import { SpeedScaledVolumeRow } from '@/modules/settings/components/SpeedScaledVolumeRow'
 import {
   EFFECTS_PACKS,
   PACK_PREVIEW_ROWS,
@@ -165,6 +166,7 @@ export default function SoundsSettingsScreen() {
               </Text>
             </SettingsRow>
           )}
+          <SpeedScaledVolumeRow />
         </SettingsCard>
 
         <View

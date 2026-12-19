@@ -34,6 +34,7 @@ internal final class AlertCoordinator {
     batteryPercent: Double?,
     onDiagnostic: @escaping DiagnosticSink
   ) -> [[String: Any?]] {
+    player.updateSessionSpeed(telemetry.speed)
     let fired = engine.evaluate(rules: rules, telemetry: telemetry, batteryPercent: batteryPercent)
     return deliver(
       fired: fired,

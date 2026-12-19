@@ -249,11 +249,13 @@ internal object MySounds {
     if (owned) onDone(failed)
   }
 
-  fun play(file: File, source: String, owner: Any? = null, onStart: () -> Unit = {}, onDone: (failed: Boolean) -> Unit) {
+  fun play(file: File, source: String, owner: Any? = null, volume: Float = 1f, onStart: () -> Unit = {}, onDone: (failed: Boolean) -> Unit) {
     val player = MediaPlayer()
     synchronized(activePlayers) { activePlayers[player] = owner }
     try {
       player.setAudioAttributes(audioAttributes(source, AudioAttributes.CONTENT_TYPE_SONIFICATION))
+      val gain = volume.coerceIn(0f, 1f)
+      player.setVolume(gain, gain)
       player.setDataSource(file.path)
       player.setOnPreparedListener {
         try { it.start(); onStart() }
