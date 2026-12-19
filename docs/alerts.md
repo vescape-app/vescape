@@ -12,6 +12,27 @@ Fired alerts embedded in that packet's telemetry map → visible in recentTeleme
 
 No separate event. No JS-side audio. Native storage is the source of truth.
 
+## Speed-scaled volume
+
+By default, native alert and voice playback scales software gain (`0.0–1.0`) with current ride
+speed (`abs(speed)` from the active **Board Session** telemetry) without changing system or
+Bluetooth hardware volume:
+
+- **Settings**: `speedScaledVolumeEnabled` (default `true`), `speedScaledVolumeMinPercent`
+  (`10–90%`, default `40%`), `speedScaledVolumeMinSpeedKmh` (`0–50 km/h`, default `10`), and
+  `speedScaledVolumeMaxSpeedKmh` (`0–50 km/h`, default `35`). Stored in `km/h` and displayed in
+  **Rider Units** in **Sounds** settings (`SoundsSettingsScreen`) with a live volume-vs-speed curve
+  and sliders.
+- **Curve**: Linear ramp from `minPercent / 100` at or below `minSpeedKmh` up to `1.0` at or above
+  `maxSpeedKmh`. When not in an active session (`goIdle()` clears cached speed) or speed is
+  unavailable, plays at the quiet `minPercent / 100` floor so connect/app cues stay quiet when not
+  riding. Plays at `1.0` when disabled.
+- **Coverage**: Applies to all native audio — Alert Rules, Geiger Alert Rule ticks and live-updated
+  sustained loops, Voice Pack speech, custom TTS, and Announcement Queue items (iOS per-node
+  `AVAudioPlayerNode.volume` + `AVSpeechUtterance.volume`; Android `SoundPool`, `MediaPlayer`,
+  `AudioTrack.setVolume`, and `TextToSpeech.Engine.KEY_PARAM_VOLUME`). Settings sound previews
+  always bypass speed scaling and play at `1.0`.
+
 ## Sound effects
 
 The app-wide **Sound effects** setting (`soundPack`, default `arc`) picks one built-in effects

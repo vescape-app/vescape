@@ -144,6 +144,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('SearchInput', ['search bar', 'filter', 'query']),
           item('Textarea (Input multiline)', ['multiline', 'notes', 'description']),
           item('Dropdown', ['menu', 'select']),
+          item('Slider & RangeSlider', ['slider', 'range', 'volume']),
           item('SoundPicker', ['audio', 'alert sound']),
           item('ColorPicker', ['swatch', 'hex', 'palette']),
         ],

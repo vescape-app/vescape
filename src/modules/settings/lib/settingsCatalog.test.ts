@@ -17,6 +17,7 @@ const SETTINGS_FOCUS_FILES = [
   'app/settings/units.tsx',
   'app/settings/watch.tsx',
   'modules/settings/components/AutoStartCard.tsx',
+  'modules/settings/components/SpeedScaledVolumeRow.tsx',
   'modules/settings/screens/SoundsSettingsScreen.tsx',
 ]
 

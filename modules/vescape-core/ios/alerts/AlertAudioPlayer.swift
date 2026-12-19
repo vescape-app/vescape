@@ -50,16 +50,18 @@ private final class GeigerLoop {
   let spec: String
   var rangeDepth: Double
   let sustained: Bool
+  let ignoreSpeedScale: Bool
   var workItem: Cancellable?
   var sustainToken: UUID?
   var sustainedPlaying = false
   var sustainedNode: LeasedNode?
   var sustainedKey: String?
 
-  init(spec: String, rangeDepth: Double, sustained: Bool) {
+  init(spec: String, rangeDepth: Double, sustained: Bool, ignoreSpeedScale: Bool = false) {
     self.spec = spec
     self.rangeDepth = rangeDepth
     self.sustained = sustained
+    self.ignoreSpeedScale = ignoreSpeedScale
   }
 }
 
@@ -96,6 +98,13 @@ internal final class AlertAudioPlayer {
   var soundPack = effectsPackFallback
   private var voice = voiceMatching
   private var voiceLevel = voiceLevelDefault
+  private var speedScaledVolumeEnabled = true
+  private var speedScaledVolumeMinPercent = 40
+  private var speedScaledVolumeMinSpeedKmh = 10
+  private var speedScaledVolumeMaxSpeedKmh = 35
+  private var sessionSpeedKmh: Double?
+  private var lastSustainedGain: Float = 1
+  private let speedScaleAllowed: Bool
   private var packsRoot: URL?
   private var effectsVoices: [String: String] = [:]
   private var voiceManifests: [String: VoicePackManifest] = [:]
@@ -121,10 +130,12 @@ internal final class AlertAudioPlayer {
   init(
     assetsDirectory: URL? = nil,
     outputVolume: Float = 1,
+    speedScaleAllowed: Bool = true,
     geigerQueue: DispatchQueue = DispatchQueue(label: "vescape.alerts.geiger", qos: .userInitiated),
     scheduler: Scheduler? = nil
   ) {
     self.assetsDirectory = assetsDirectory
+    self.speedScaleAllowed = speedScaleAllowed
     self.geigerQueue = geigerQueue
     self.scheduler = scheduler ?? DispatchQueueScheduler(queue: geigerQueue)
     playback = PlaybackTracker(deliver: { geigerQueue.async(execute: $0) })
@@ -236,8 +247,38 @@ internal final class AlertAudioPlayer {
   func goIdle() {
     geigerQueue.async { [weak self] in
       guard let self, !self.isReleased else { return }
+      self.sessionSpeedKmh = nil
+      self.refreshSustainedGeigerVolume()
       self.idleRequested = true
       self.idleIfQuietOnQueue()
+    }
+  }
+
+  private func currentGain(ignoreSpeedScale: Bool = false) -> Float {
+    if ignoreSpeedScale || !speedScaleAllowed { return 1 }
+    return speedScaledAlertGain(
+      enabled: speedScaledVolumeEnabled,
+      minPercent: speedScaledVolumeMinPercent,
+      minSpeedKmh: speedScaledVolumeMinSpeedKmh,
+      maxSpeedKmh: speedScaledVolumeMaxSpeedKmh,
+      speedKmh: sessionSpeedKmh
+    )
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `updateSessionSpeed`
+  func updateSessionSpeed(_ speedKmh: Double?) {
+    onGeigerQueue { owner in
+      owner.sessionSpeedKmh = speedKmh
+      owner.refreshSustainedGeigerVolume()
+    }
+  }
+
+  private func refreshSustainedGeigerVolume() {
+    let gain = currentGain()
+    if gain == lastSustainedGain { return }
+    lastSustainedGain = gain
+    for loop in geigerLoops.values where loop.sustained && !loop.ignoreSpeedScale {
+      loop.sustainedNode?.node.volume = gain
     }
   }
 
@@ -412,6 +453,17 @@ internal final class AlertAudioPlayer {
     soundPack = settings["soundPack"] as? String ?? soundPack
     voice = settings["voice"] as? String ?? voice
     voiceLevel = settings["voiceLevel"] as? String ?? voiceLevel
+    let enabled = settings["speedScaledVolumeEnabled"] as? Bool
+    let minPercent = (settings["speedScaledVolumeMinPercent"] as? NSNumber)?.intValue
+    let minSpeed = (settings["speedScaledVolumeMinSpeedKmh"] as? NSNumber)?.intValue
+    let maxSpeed = (settings["speedScaledVolumeMaxSpeedKmh"] as? NSNumber)?.intValue
+    onGeigerQueue { owner in
+      if let enabled { owner.speedScaledVolumeEnabled = enabled }
+      if let minPercent { owner.speedScaledVolumeMinPercent = minPercent }
+      if let minSpeed { owner.speedScaledVolumeMinSpeedKmh = minSpeed }
+      if let maxSpeed { owner.speedScaledVolumeMaxSpeedKmh = maxSpeed }
+      owner.refreshSustainedGeigerVolume()
+    }
     let pack = voicePack()
     DispatchQueue.global(qos: .utility).async { [weak self] in self?.prewarmVoice(pack) }
   }
@@ -570,7 +622,7 @@ internal final class AlertAudioPlayer {
   }
 
   func playPackSound(pack: String, slot: String) {
-    play(clipKey(slot, pack: pack))
+    play(clipKey(slot, pack: pack), ignoreSpeedScale: true)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `playSingle`
@@ -580,38 +632,57 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  private func playSeverity(_ sound: SlotAlertSound, my: String? = nil, onDone: PlaybackDone? = nil) {
+  private func playSeverity(
+    _ sound: SlotAlertSound,
+    my: String? = nil,
+    ignoreSpeedScale: Bool = false,
+    gainOverride: Float? = nil,
+    onDone: PlaybackDone? = nil
+  ) {
     guard !isReleased else {
       onDone?(.cancelled)
       return
     }
     let key = clipKey(sound.severity.slot, my: my)
-    play(key, onDone: sound.count > 1 ? nil : onDone)
+    play(key, ignoreSpeedScale: ignoreSpeedScale, gainOverride: gainOverride, onDone: sound.count > 1 ? nil : onDone)
     guard sound.count > 1 else { return }
     let duration = Double(clipDurationMs(key))
     let interval = duration > alertBeepSpacingMs ? duration + alertBeepSpacingMs : alertBeepSpacingMs
     for index in 1..<sound.count {
       let last = index == sound.count - 1
       scheduler.postDelayed(Int64(interval * Double(index))) { [weak self] in
-        self?.onGeigerQueue { $0.playOnQueue(key, onDone: last ? onDone : nil) }
+        self?.onGeigerQueue { $0.playOnQueue(key, ignoreSpeedScale: ignoreSpeedScale, gainOverride: gainOverride, onDone: last ? onDone : nil) }
       }
     }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `speakAfterSeverity`
-  func speakAfterSeverity(_ severity: AlertSeverity, text: String, onDone: @escaping PlaybackDone = { _ in }) {
-    startCritical(onDone) { player, done in player.speakAfterSeverityOnQueue(severity, text: text, done: done) }
+  func speakAfterSeverity(
+    _ severity: AlertSeverity,
+    text: String,
+    ignoreSpeedScale: Bool = false,
+    onDone: @escaping PlaybackDone = { _ in }
+  ) {
+    startCritical(onDone) { player, done in
+      player.speakAfterSeverityOnQueue(severity, text: text, ignoreSpeedScale: ignoreSpeedScale, done: done)
+    }
   }
 
-  private func speakAfterSeverityOnQueue(_ severity: AlertSeverity, text: String, done: PlaybackCompletion) {
+  private func speakAfterSeverityOnQueue(
+    _ severity: AlertSeverity,
+    text: String,
+    ignoreSpeedScale: Bool = false,
+    done: PlaybackCompletion
+  ) {
     pendingSpeech?.cancel()
     playback.claimSpeech(done)
     let generation = nextSpeechGeneration()
-    playSeverity(SlotAlertSound(count: 1, severity: severity))
+    let gain = currentGain(ignoreSpeedScale: ignoreSpeedScale)
+    playSeverity(SlotAlertSound(count: 1, severity: severity), ignoreSpeedScale: ignoreSpeedScale, gainOverride: gain)
     let delay = speechDelayMs(clipDurationMs(clipKey(severity.slot)))
     pendingSpeech = scheduler.postDelayed(delay) { [weak self] in
       guard let self, self.isCurrentSpeech(generation) else { return }
-      self.speakTracked(text, done: done)
+      self.speakTracked(text, gain: gain, done: done)
     }
   }
 
@@ -635,8 +706,15 @@ internal final class AlertAudioPlayer {
   var presetVoiceEnabled: Bool { voiceLevel != "off" }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `speakVoice`
-  func speakVoice(_ announcement: VoiceAnnouncement, slot: String? = nil, onDone: @escaping PlaybackDone = { _ in }) {
-    startCritical(onDone) { player, done in player.speakVoiceTracked(announcement, slot: slot, done: done) }
+  func speakVoice(
+    _ announcement: VoiceAnnouncement,
+    slot: String? = nil,
+    ignoreSpeedScale: Bool = false,
+    onDone: @escaping PlaybackDone = { _ in }
+  ) {
+    startCritical(onDone) { player, done in
+      player.speakVoiceTracked(announcement, slot: slot, ignoreSpeedScale: ignoreSpeedScale, done: done)
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `speakAdvisory`
@@ -652,7 +730,12 @@ internal final class AlertAudioPlayer {
     }
   }
 
-  private func speakVoiceTracked(_ announcement: VoiceAnnouncement, slot: String?, done: PlaybackCompletion) {
+  private func speakVoiceTracked(
+    _ announcement: VoiceAnnouncement,
+    slot: String?,
+    ignoreSpeedScale: Bool = false,
+    done: PlaybackCompletion
+  ) {
     guard !isReleased else {
       done.finish(.cancelled)
       return
@@ -661,9 +744,10 @@ internal final class AlertAudioPlayer {
     pendingSpeech = nil
     playback.claimSpeech(done)
     let generation = nextSpeechGeneration()
+    let gain = currentGain(ignoreSpeedScale: ignoreSpeedScale)
     let lead = clipKey(slot ?? announcement.severity.slot)
     let leadEnd = LeadEnd()
-    play(lead) { outcome in
+    play(lead, ignoreSpeedScale: ignoreSpeedScale, gainOverride: gain) { outcome in
       if leadEnd.noLine { done.finish(outcome) } else { leadEnd.outcome = outcome }
     }
     guard let line = joinedVoice(announcement, pack: voicePack()) else {
@@ -680,7 +764,10 @@ internal final class AlertAudioPlayer {
         owner.stopVoiceOnQueue()
         let idle = owner.idleRequested || !owner.started
         owner.voiceNode = owner.playBufferOnQueue(
-          line, label: "voice/\(announcement.key ?? "")", requestedAt: DispatchTime.now()
+          line,
+          label: "voice/\(announcement.key ?? "")",
+          requestedAt: DispatchTime.now(),
+          gain: gain
         ) { done.finish($0) }
         if owner.voiceNode == nil { done.finish(.failed) }
         if idle { owner.idleRequested = true }
@@ -778,7 +865,8 @@ internal final class AlertAudioPlayer {
     Self.log("AlertAudioPlayer.preview: \(spec)")
     if let sound = parseVoiceAlertSound(spec) {
       speakVoice(
-        voiceAnnouncement(sound, controlId: nil, reading: nil, percentAvailable: true, distanceUnit: distanceUnit, temperatureUnit: temperatureUnit)
+        voiceAnnouncement(sound, controlId: nil, reading: nil, percentAvailable: true, distanceUnit: distanceUnit, temperatureUnit: temperatureUnit),
+        ignoreSpeedScale: true
       )
       return
     }
@@ -791,34 +879,34 @@ internal final class AlertAudioPlayer {
         temperatureUnit: temperatureUnit
       )
       Self.log("AlertAudioPlayer.preview TTS text='\(text)'")
-      if !text.isEmpty { speakAfterSeverity(tts.severity, text: text) }
+      if !text.isEmpty { speakAfterSeverity(tts.severity, text: text, ignoreSpeedScale: true) }
       return
     }
     let key = clipKey(previewSlot(spec), my: mySoundId(spec))
     Self.log("AlertAudioPlayer.preview resolved=\(key)")
-    play(key)
+    play(key, ignoreSpeedScale: true)
   }
 
-  func updateGeiger(ruleId: String, spec: String, rangeDepth: Double) {
+  func updateGeiger(ruleId: String, spec: String, rangeDepth: Double, ignoreSpeedScale: Bool = false) {
     guard !isReleased else { return }
     geigerQueue.async { [weak self] in
       guard let self, !self.isReleased else { return }
-      self.updateGeigerSync(ruleId: ruleId, spec: spec, rangeDepth: rangeDepth)
+      self.updateGeigerSync(ruleId: ruleId, spec: spec, rangeDepth: rangeDepth, ignoreSpeedScale: ignoreSpeedScale)
     }
   }
 
-  private func updateGeigerSync(ruleId: String, spec: String, rangeDepth: Double) {
+  private func updateGeigerSync(ruleId: String, spec: String, rangeDepth: Double, ignoreSpeedScale: Bool) {
     let depth = min(max(rangeDepth, 0.0), 1.0)
     let tickKey = clipKey(geigerSlot(spec), my: mySoundId(spec))
     let existing = geigerLoops[ruleId]
 
     if depth >= 1.0 {
       existing?.workItem?.cancel()
-      if existing?.sustained == true && existing?.sustainedPlaying == true && existing?.sustainedKey == tickKey {
+      if existing?.sustained == true && existing?.sustainedPlaying == true && existing?.sustainedKey == tickKey && existing?.ignoreSpeedScale == ignoreSpeedScale {
         return
       }
       stopSustained(ruleId: ruleId)
-      let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: true)
+      let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: true, ignoreSpeedScale: ignoreSpeedScale)
       geigerLoops[ruleId] = loop
       scheduleSustainedLoop(loop: loop, ruleId: ruleId, clipKey: tickKey)
       return
@@ -827,12 +915,12 @@ internal final class AlertAudioPlayer {
     if existing?.sustained == true {
       stopSustained(ruleId: ruleId)
     }
-    if let existing, !existing.sustained, existing.spec == spec {
+    if let existing, !existing.sustained, existing.spec == spec, existing.ignoreSpeedScale == ignoreSpeedScale {
       existing.rangeDepth = depth
       return
     }
     existing?.workItem?.cancel()
-    let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: false)
+    let loop = GeigerLoop(spec: spec, rangeDepth: depth, sustained: false, ignoreSpeedScale: ignoreSpeedScale)
     geigerLoops[ruleId] = loop
     scheduleGeigerTick(loop: loop, ruleId: ruleId, slot: geigerSlot(spec))
   }
@@ -869,7 +957,7 @@ internal final class AlertAudioPlayer {
     loop.workItem = scheduler.postDelayed(Int64(delayMs)) { [weak self] in
       self?.onGeigerQueue { owner in
         guard let existing = owner.geigerLoops[ruleId], existing === loop, !existing.sustained else { return }
-        owner.playOnQueue(owner.clipKey(slot, my: mySoundId(loop.spec)))
+        owner.playOnQueue(owner.clipKey(slot, my: mySoundId(loop.spec)), ignoreSpeedScale: loop.ignoreSpeedScale)
         let interval = owner.geigerIntervalMs(rangeDepth: loop.rangeDepth)
         owner.scheduleGeigerTick(loop: loop, ruleId: ruleId, slot: slot, delayMs: interval)
       }
@@ -888,6 +976,9 @@ internal final class AlertAudioPlayer {
     startIfNeeded()
     let leased = loop.sustainedNode ?? leaseNode(format: buffer.format)
     let node = leased.node
+    let gain = currentGain(ignoreSpeedScale: loop.ignoreSpeedScale)
+    if !loop.ignoreSpeedScale { lastSustainedGain = gain }
+    node.volume = gain
     loop.sustainedNode = leased
     loop.sustainedPlaying = true
     node.scheduleBuffer(buffer, at: nil, options: [], completionHandler: { [weak self] in
@@ -926,7 +1017,7 @@ internal final class AlertAudioPlayer {
     return Int(max(60, min(800, 800 - Int(740 * clipped))))
   }
 
-  private func speakTracked(_ text: String, done: PlaybackCompletion) {
+  private func speakTracked(_ text: String, gain: Float, done: PlaybackCompletion) {
     guard !isReleased else {
       done.finish(.cancelled)
       return
@@ -945,6 +1036,7 @@ internal final class AlertAudioPlayer {
     let utterance = AVSpeechUtterance(string: text)
     utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
     utterance.preUtteranceDelay = 0
+    utterance.volume = max(0, min(1, gain))
     speechCompletions.register(utterance, done)
     synthesizer.stopSpeaking(at: .immediate)
     synthesizer.speak(utterance)
@@ -998,18 +1090,35 @@ internal final class AlertAudioPlayer {
     buffersBySlot.removeAll(keepingCapacity: true)
   }
 
-  private func play(_ clipKey: String, onDone: PlaybackDone? = nil) {
+  private func play(
+    _ clipKey: String,
+    ignoreSpeedScale: Bool = false,
+    gainOverride: Float? = nil,
+    onDone: PlaybackDone? = nil
+  ) {
     guard !isReleased else {
       onDone?(.cancelled)
       return
     }
     let requestedAt = DispatchTime.now()
     geigerQueue.async { [weak self] in
-      self?.playOnQueue(clipKey, requestedAt: requestedAt, onDone: onDone)
+      self?.playOnQueue(
+        clipKey,
+        requestedAt: requestedAt,
+        ignoreSpeedScale: ignoreSpeedScale,
+        gainOverride: gainOverride,
+        onDone: onDone
+      )
     }
   }
 
-  private func playOnQueue(_ clipKey: String, requestedAt: DispatchTime = .now(), onDone: PlaybackDone? = nil) {
+  private func playOnQueue(
+    _ clipKey: String,
+    requestedAt: DispatchTime = .now(),
+    ignoreSpeedScale: Bool = false,
+    gainOverride: Float? = nil,
+    onDone: PlaybackDone? = nil
+  ) {
     guard !isReleased else {
       onDone?(.cancelled)
       return
@@ -1019,7 +1128,13 @@ internal final class AlertAudioPlayer {
       onDone?(.failed)
       return
     }
-    playBufferOnQueue(buffer, label: clipKey, requestedAt: requestedAt, onDone: onDone)
+    playBufferOnQueue(
+      buffer,
+      label: clipKey,
+      requestedAt: requestedAt,
+      gain: gainOverride ?? currentGain(ignoreSpeedScale: ignoreSpeedScale),
+      onDone: onDone
+    )
   }
 
   @discardableResult
@@ -1027,6 +1142,7 @@ internal final class AlertAudioPlayer {
     _ buffer: AVAudioPCMBuffer,
     label: String,
     requestedAt: DispatchTime,
+    gain: Float? = nil,
     onDone: PlaybackDone? = nil
   ) -> LeasedNode? {
     guard !isReleased else {
@@ -1036,6 +1152,7 @@ internal final class AlertAudioPlayer {
     startIfNeeded()
     let leased = leaseNode(format: buffer.format)
     let node = leased.node
+    node.volume = max(0, min(1, gain ?? currentGain()))
     activeOneShotNodes.append(node)
     node.scheduleBuffer(buffer, at: nil, options: [], completionHandler: { [weak self] in
       guard let self else { return }

@@ -1555,6 +1555,12 @@ export interface AppSettings {
   /** @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/VoicePacks.kt `VOICE_LEVELS` */
   /** @parity /modules/vescape-core/ios/alerts/VoicePacks.swift `voiceLevels` */
   voiceLevel: 'off' | 'minimal' | 'standard' | 'full'
+  /** @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings` */
+  /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
+  speedScaledVolumeEnabled: boolean
+  speedScaledVolumeMinPercent: number
+  speedScaledVolumeMinSpeedKmh: number
+  speedScaledVolumeMaxSpeedKmh: number
   weatherRainAlertLevel: WeatherAlertLevelSetting
   weatherWindAlertLevel: WeatherAlertLevelSetting
   companionPresenceEnabled: boolean

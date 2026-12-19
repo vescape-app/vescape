@@ -104,6 +104,18 @@ internal fun validBoardMoveStrengthPercent(value: Any?): Int? =
     ?.toInt()
     ?.coerceIn(10, 100)
 
+/** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `speedScaledVolumeMinPercent` */
+internal fun validSpeedScaledVolumeMinPercent(value: Any?): Int? =
+  (value as? Number)
+    ?.toInt()
+    ?.coerceIn(10, 90)
+
+/** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `speedScaledVolumeSpeedKmh` */
+internal fun validSpeedScaledVolumeSpeedKmh(value: Any?): Int? =
+  (value as? Number)
+    ?.toInt()
+    ?.coerceIn(0, 50)
+
 internal fun validTelemetryPollRateHz(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
@@ -524,6 +536,10 @@ class AppDataRepository private constructor(private val context: Context) {
       audioSource = req("audioSource", "alarm") { (it as? String)?.takeIf { source -> source == "alarm" || source == "media" } },
       voice = req("voice", VOICE_MATCHING, ::validVoice),
       voiceLevel = req("voiceLevel", VOICE_LEVEL_DEFAULT) { (it as? String)?.takeIf { level -> level in VOICE_LEVELS } },
+      speedScaledVolumeEnabled = req("speedScaledVolumeEnabled", true) { it as? Boolean },
+      speedScaledVolumeMinPercent = req("speedScaledVolumeMinPercent", 40, ::validSpeedScaledVolumeMinPercent),
+      speedScaledVolumeMinSpeedKmh = req("speedScaledVolumeMinSpeedKmh", 10, ::validSpeedScaledVolumeSpeedKmh),
+      speedScaledVolumeMaxSpeedKmh = req("speedScaledVolumeMaxSpeedKmh", 35, ::validSpeedScaledVolumeSpeedKmh),
       weatherRainAlertLevel = req("weatherRainAlertLevel", WEATHER_ALERT_LEVEL_DEFAULT, ::validWeatherAlertLevel),
       weatherWindAlertLevel = req("weatherWindAlertLevel", WEATHER_ALERT_LEVEL_DEFAULT, ::validWeatherAlertLevel),
       telemetryPollRateHz = req("telemetryPollRateHz", 20, ::validTelemetryPollRateHz),
@@ -622,6 +638,10 @@ class AppDataRepository private constructor(private val context: Context) {
       "audioSource" -> (value as? String)?.takeIf { it == "alarm" || it == "media" } ?: return@withContext
       "voice" -> validVoice(value) ?: return@withContext
       "voiceLevel" -> (value as? String)?.takeIf { it in VOICE_LEVELS } ?: return@withContext
+      "speedScaledVolumeEnabled" -> value as? Boolean ?: return@withContext
+      "speedScaledVolumeMinPercent" -> validSpeedScaledVolumeMinPercent(value) ?: return@withContext
+      "speedScaledVolumeMinSpeedKmh" -> validSpeedScaledVolumeSpeedKmh(value) ?: return@withContext
+      "speedScaledVolumeMaxSpeedKmh" -> validSpeedScaledVolumeSpeedKmh(value) ?: return@withContext
       "weatherRainAlertLevel", "weatherWindAlertLevel" -> validWeatherAlertLevel(value) ?: return@withContext
       "telemetryPollRateHz" ->
         validTelemetryPollRateHz(value) ?: return@withContext
@@ -692,6 +712,10 @@ class AppDataRepository private constructor(private val context: Context) {
         "audioSource" -> d.audioSource
         "voice" -> d.voice
         "voiceLevel" -> d.voiceLevel
+        "speedScaledVolumeEnabled" -> d.speedScaledVolumeEnabled
+        "speedScaledVolumeMinPercent" -> d.speedScaledVolumeMinPercent
+        "speedScaledVolumeMinSpeedKmh" -> d.speedScaledVolumeMinSpeedKmh
+        "speedScaledVolumeMaxSpeedKmh" -> d.speedScaledVolumeMaxSpeedKmh
         "weatherRainAlertLevel" -> d.weatherRainAlertLevel
         "weatherWindAlertLevel" -> d.weatherWindAlertLevel
         "telemetryPollRateHz" -> d.telemetryPollRateHz
@@ -1070,6 +1094,10 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "audioSource" to audioSource,
   "voice" to voice,
   "voiceLevel" to voiceLevel,
+  "speedScaledVolumeEnabled" to speedScaledVolumeEnabled,
+  "speedScaledVolumeMinPercent" to speedScaledVolumeMinPercent,
+  "speedScaledVolumeMinSpeedKmh" to speedScaledVolumeMinSpeedKmh,
+  "speedScaledVolumeMaxSpeedKmh" to speedScaledVolumeMaxSpeedKmh,
   "weatherRainAlertLevel" to weatherRainAlertLevel,
   "weatherWindAlertLevel" to weatherWindAlertLevel,
   "telemetryPollRateHz" to telemetryPollRateHz,

@@ -511,6 +511,14 @@ data class AppSettings(
   val voice: String = "matching",
   /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
   val voiceLevel: String = "standard",
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
+   * @parity /modules/vescape-core/src/index.ts `AppSettings`
+   */
+  val speedScaledVolumeEnabled: Boolean = true,
+  val speedScaledVolumeMinPercent: Int = 40,
+  val speedScaledVolumeMinSpeedKmh: Int = 10,
+  val speedScaledVolumeMaxSpeedKmh: Int = 35,
   /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
   val weatherRainAlertLevel: String = WEATHER_ALERT_LEVEL_DEFAULT,
   val weatherWindAlertLevel: String = WEATHER_ALERT_LEVEL_DEFAULT,

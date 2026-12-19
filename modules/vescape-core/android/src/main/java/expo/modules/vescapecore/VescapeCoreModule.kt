@@ -564,7 +564,7 @@ class VescapeCoreModule : Module() {
       CoreForegroundService.alertSoundPresets()
     }
     Function("startGeigerSimulation") { spec: String, rangeDepth: Double ->
-      val feedback = previewAlertFeedback ?: AlertFeedback(context.applicationContext, mainHandler)
+      val feedback = previewAlertFeedback ?: AlertFeedback(context.applicationContext, mainHandler, speedScaleAllowed = false)
         .also { previewAlertFeedback = it }
       val settings = kotlinx.coroutines.runBlocking { AppDataRepository.get(context.applicationContext).getTypedSettings() }
       feedback.setSoundSettings(settings)
@@ -1564,6 +1564,10 @@ class VescapeCoreModule : Module() {
         key == "audioSource" ||
         key == "voice" ||
         key == "voiceLevel" ||
+        key == "speedScaledVolumeEnabled" ||
+        key == "speedScaledVolumeMinPercent" ||
+        key == "speedScaledVolumeMinSpeedKmh" ||
+        key == "speedScaledVolumeMaxSpeedKmh" ||
         key == "weatherRainAlertLevel" ||
         key == "weatherWindAlertLevel" ||
         key == "temperatureUnit" ||
@@ -1926,7 +1930,7 @@ class VescapeCoreModule : Module() {
     val controlId = rules.firstOrNull()?.controlId ?: return
     if (rules.any { it.controlId != controlId }) return
 
-    val feedback = AlertFeedback(context.applicationContext, mainHandler)
+    val feedback = AlertFeedback(context.applicationContext, mainHandler, speedScaleAllowed = false)
     val settings = kotlinx.coroutines.runBlocking { AppDataRepository.get(context.applicationContext).getTypedSettings() }
     feedback.setSoundSettings(settings)
     val coordinator = AlertCoordinator(feedback = { feedback }, vibrateSingles = false)
