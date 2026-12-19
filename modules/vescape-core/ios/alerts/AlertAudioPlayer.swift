@@ -81,8 +81,9 @@ internal func speedScaledAlertGain(
   maxSpeedKmh: Int,
   speedKmh: Double?
 ) -> Float {
-  guard enabled, let speedKmh, speedKmh.isFinite else { return 1 }
+  guard enabled else { return 1 }
   let minGain = Float(min(90, max(10, minPercent))) / 100
+  guard let speedKmh, speedKmh.isFinite else { return minGain }
   let speed = abs(speedKmh)
   if speed <= Double(minSpeedKmh) { return minGain }
   if maxSpeedKmh <= minSpeedKmh || speed >= Double(maxSpeedKmh) { return 1 }
@@ -650,6 +651,7 @@ internal final class AlertAudioPlayer {
     _ sound: SlotAlertSound,
     my: String? = nil,
     ignoreSpeedScale: Bool = false,
+    gainOverride: Float? = nil,
     onDone: PlaybackDone? = nil
   ) {
     guard !isReleased else {
@@ -657,14 +659,14 @@ internal final class AlertAudioPlayer {
       return
     }
     let key = clipKey(sound.severity.slot, my: my)
-    play(key, ignoreSpeedScale: ignoreSpeedScale, onDone: sound.count > 1 ? nil : onDone)
+    play(key, ignoreSpeedScale: ignoreSpeedScale, gainOverride: gainOverride, onDone: sound.count > 1 ? nil : onDone)
     guard sound.count > 1 else { return }
     let duration = Double(clipDurationMs(key))
     let interval = duration > alertBeepSpacingMs ? duration + alertBeepSpacingMs : alertBeepSpacingMs
     for index in 1..<sound.count {
       let last = index == sound.count - 1
       scheduler.postDelayed(Int64(interval * Double(index))) { [weak self] in
-        self?.onGeigerQueue { $0.playOnQueue(key, ignoreSpeedScale: ignoreSpeedScale, onDone: last ? onDone : nil) }
+        self?.onGeigerQueue { $0.playOnQueue(key, ignoreSpeedScale: ignoreSpeedScale, gainOverride: gainOverride, onDone: last ? onDone : nil) }
       }
     }
   }
@@ -690,11 +692,12 @@ internal final class AlertAudioPlayer {
     pendingSpeech?.cancel()
     playback.claimSpeech(done)
     let generation = nextSpeechGeneration()
-    playSeverity(SlotAlertSound(count: 1, severity: severity), ignoreSpeedScale: ignoreSpeedScale)
+    let gain = currentGain(ignoreSpeedScale: ignoreSpeedScale)
+    playSeverity(SlotAlertSound(count: 1, severity: severity), ignoreSpeedScale: ignoreSpeedScale, gainOverride: gain)
     let delay = speechDelayMs(clipDurationMs(clipKey(severity.slot)))
     pendingSpeech = scheduler.postDelayed(delay) { [weak self] in
       guard let self, self.isCurrentSpeech(generation) else { return }
-      self.speakTracked(text, ignoreSpeedScale: ignoreSpeedScale, done: done)
+      self.speakTracked(text, gain: gain, done: done)
     }
   }
 
@@ -756,9 +759,10 @@ internal final class AlertAudioPlayer {
     pendingSpeech = nil
     playback.claimSpeech(done)
     let generation = nextSpeechGeneration()
+    let gain = currentGain(ignoreSpeedScale: ignoreSpeedScale)
     let lead = clipKey(slot ?? announcement.severity.slot)
     let leadEnd = LeadEnd()
-    play(lead, ignoreSpeedScale: ignoreSpeedScale) { outcome in
+    play(lead, ignoreSpeedScale: ignoreSpeedScale, gainOverride: gain) { outcome in
       if leadEnd.noLine { done.finish(outcome) } else { leadEnd.outcome = outcome }
     }
     guard let line = joinedVoice(announcement, pack: voicePack()) else {
@@ -778,7 +782,7 @@ internal final class AlertAudioPlayer {
           line,
           label: "voice/\(announcement.key ?? "")",
           requestedAt: DispatchTime.now(),
-          gain: owner.currentGain(ignoreSpeedScale: ignoreSpeedScale)
+          gain: gain
         ) { done.finish($0) }
         if owner.voiceNode == nil { done.finish(.failed) }
         if idle { owner.idleRequested = true }
@@ -1028,16 +1032,14 @@ internal final class AlertAudioPlayer {
     return Int(max(60, min(800, 800 - Int(740 * clipped))))
   }
 
-  private func speakTracked(_ text: String, ignoreSpeedScale: Bool = false, done: PlaybackCompletion) {
+  private func speakTracked(_ text: String, gain: Float, done: PlaybackCompletion) {
     guard !isReleased else {
       done.finish(.cancelled)
       return
     }
-    var gain: Float = 1
     let reactivate = { [self] in
       idleRequested = false
       stopVoiceOnQueue()
-      gain = currentGain(ignoreSpeedScale: ignoreSpeedScale)
       // intentional-suppression: a refused activation degrades to silence, never a crash
       try? activateSession()
     }
@@ -1049,7 +1051,7 @@ internal final class AlertAudioPlayer {
     let utterance = AVSpeechUtterance(string: text)
     utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
     utterance.preUtteranceDelay = 0
-    utterance.volume = gain
+    utterance.volume = max(0, min(1, gain))
     speechCompletions.register(utterance, done)
     synthesizer.stopSpeaking(at: .immediate)
     synthesizer.speak(utterance)
@@ -1103,14 +1105,25 @@ internal final class AlertAudioPlayer {
     buffersBySlot.removeAll(keepingCapacity: true)
   }
 
-  private func play(_ clipKey: String, ignoreSpeedScale: Bool = false, onDone: PlaybackDone? = nil) {
+  private func play(
+    _ clipKey: String,
+    ignoreSpeedScale: Bool = false,
+    gainOverride: Float? = nil,
+    onDone: PlaybackDone? = nil
+  ) {
     guard !isReleased else {
       onDone?(.cancelled)
       return
     }
     let requestedAt = DispatchTime.now()
     geigerQueue.async { [weak self] in
-      self?.playOnQueue(clipKey, requestedAt: requestedAt, ignoreSpeedScale: ignoreSpeedScale, onDone: onDone)
+      self?.playOnQueue(
+        clipKey,
+        requestedAt: requestedAt,
+        ignoreSpeedScale: ignoreSpeedScale,
+        gainOverride: gainOverride,
+        onDone: onDone
+      )
     }
   }
 
@@ -1118,6 +1131,7 @@ internal final class AlertAudioPlayer {
     _ clipKey: String,
     requestedAt: DispatchTime = .now(),
     ignoreSpeedScale: Bool = false,
+    gainOverride: Float? = nil,
     onDone: PlaybackDone? = nil
   ) {
     guard !isReleased else {
@@ -1133,7 +1147,7 @@ internal final class AlertAudioPlayer {
       buffer,
       label: clipKey,
       requestedAt: requestedAt,
-      gain: currentGain(ignoreSpeedScale: ignoreSpeedScale),
+      gain: gainOverride ?? currentGain(ignoreSpeedScale: ignoreSpeedScale),
       onDone: onDone
     )
   }

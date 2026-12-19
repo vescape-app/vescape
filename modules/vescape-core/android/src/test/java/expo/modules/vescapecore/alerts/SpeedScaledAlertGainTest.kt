@@ -8,10 +8,10 @@ import org.junit.Test
  */
 class SpeedScaledAlertGainTest {
     @Test
-    fun disabledOrMissingSpeedReturnsFullGain() {
+    fun disabledReturnsFullGainAndMissingSpeedUsesMinGain() {
         assertEquals(1f, speedScaledAlertGain(false, 40, 10, 35, 0.0), 0.0001f)
-        assertEquals(1f, speedScaledAlertGain(true, 40, 10, 35, null), 0.0001f)
-        assertEquals(1f, speedScaledAlertGain(true, 40, 10, 35, Double.NaN), 0.0001f)
+        assertEquals(0.4f, speedScaledAlertGain(true, 40, 10, 35, null), 0.0001f)
+        assertEquals(0.4f, speedScaledAlertGain(true, 40, 10, 35, Double.NaN), 0.0001f)
     }
 
     @Test

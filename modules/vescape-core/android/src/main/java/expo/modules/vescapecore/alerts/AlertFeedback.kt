@@ -47,8 +47,9 @@ internal fun speedScaledAlertGain(
     maxSpeedKmh: Int,
     speedKmh: Double?,
 ): Float {
-    if (!enabled || speedKmh == null || !speedKmh.isFinite()) return 1f
+    if (!enabled) return 1f
     val minGain = minPercent.coerceIn(10, 90) / 100f
+    if (speedKmh == null || !speedKmh.isFinite()) return minGain
     val speed = kotlin.math.abs(speedKmh)
     if (speed <= minSpeedKmh) return minGain
     if (maxSpeedKmh <= minSpeedKmh || speed >= maxSpeedKmh) return 1f
@@ -149,7 +150,7 @@ internal class AlertFeedback(
 ) {
     // @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift
     // @platform-diff Android selects alarm/media streams; iOS retains its playback session.
-    private data class PendingTts(val text: String, val done: PlaybackCompletion, val ignoreSpeedScale: Boolean)
+    private data class PendingTts(val text: String, val done: PlaybackCompletion, val gain: Float)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var ttsPending: PendingTts? = null
@@ -531,11 +532,12 @@ internal class AlertFeedback(
         requestedAt: Long = SystemClock.uptimeMillis(),
         onDone: PlaybackDone = {},
         ignoreSpeedScale: Boolean = false,
+        gainOverride: Float? = null,
         onStart: () -> Unit = {},
     ) {
         if (released) { onDone(PlaybackOutcome.CANCELLED); return }
         val pack = soundPack
-        val gain = currentGain(ignoreSpeedScale)
+        val gain = (gainOverride ?: currentGain(ignoreSpeedScale)).coerceIn(0f, 1f)
         val mine = slotClip(context, pack, slot, my) as? SlotClip.Mine
         if (mine == null) {
             playPackSlot(slot, pack, requestedAt, gain, onDone, onStart)
@@ -607,21 +609,21 @@ internal class AlertFeedback(
         }
     }
 
-    private fun speakTracked(text: String, done: PlaybackCompletion, ignoreSpeedScale: Boolean = false) {
+    private fun speakTracked(text: String, done: PlaybackCompletion, gain: Float) {
         if (released) { done.finish(PlaybackOutcome.CANCELLED); return }
         voiceTrack?.let(::releaseTrack)
         voiceTrack = null
         val existing = tts
         if (existing == null) {
-            ttsPending = PendingTts(text, done, ignoreSpeedScale)
+            ttsPending = PendingTts(text, done, gain)
             tts = TextToSpeech(context) { status -> handler.post { onTtsInit(status) } }
             return
         }
         if (!ttsReady) {
-            ttsPending = PendingTts(text, done, ignoreSpeedScale)
+            ttsPending = PendingTts(text, done, gain)
             return
         }
-        speakNow(text, done, ignoreSpeedScale)
+        speakNow(text, done, gain)
     }
 
     private fun onTtsInit(status: Int) {
@@ -648,7 +650,7 @@ internal class AlertFeedback(
             ttsReady = true
             val pending = ttsPending
             ttsPending = null
-            if (pending != null) speakNow(pending.text, pending.done, pending.ignoreSpeedScale)
+            if (pending != null) speakNow(pending.text, pending.done, pending.gain)
         } else {
             ttsPending?.done?.finish(PlaybackOutcome.FAILED)
             ttsPending = null
@@ -657,12 +659,12 @@ internal class AlertFeedback(
         }
     }
 
-    private fun speakNow(text: String, done: PlaybackCompletion, ignoreSpeedScale: Boolean = false) {
+    private fun speakNow(text: String, done: PlaybackCompletion, gain: Float) {
         val engine = tts ?: run { done.finish(PlaybackOutcome.FAILED); return }
         val id = "vesc_alert_${++utteranceSeq}"
         utterances[id] = done
         val params = android.os.Bundle().apply {
-            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, currentGain(ignoreSpeedScale))
+            putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, gain.coerceIn(0f, 1f))
         }
         if (engine.speak(text, TextToSpeech.QUEUE_FLUSH, params, id) != TextToSpeech.SUCCESS) {
             utterances.remove(id)
@@ -689,6 +691,7 @@ internal class AlertFeedback(
         requestedAt: Long = SystemClock.uptimeMillis(),
         onDone: PlaybackDone = {},
         ignoreSpeedScale: Boolean = false,
+        gainOverride: Float? = null,
         onStart: () -> Unit = {},
     ) {
         try {
@@ -696,9 +699,9 @@ internal class AlertFeedback(
             val duration = slotClip(context, soundPack, slot, my)?.durationMs(context) ?: 0L
             val interval = if (duration > ALERT_BEEP_SPACING_MS) duration + ALERT_BEEP_SPACING_MS else ALERT_BEEP_SPACING_MS
             fun doneAt(index: Int): PlaybackDone = if (index == sound.count - 1) onDone else ({})
-            playOnce(slot, my, requestedAt, doneAt(0), ignoreSpeedScale, onStart)
+            playOnce(slot, my, requestedAt, doneAt(0), ignoreSpeedScale, gainOverride, onStart)
             for (index in 1 until sound.count) {
-                handler.postDelayed({ playOnce(slot, my, onDone = doneAt(index), ignoreSpeedScale = ignoreSpeedScale) }, index * interval)
+                handler.postDelayed({ playOnce(slot, my, onDone = doneAt(index), ignoreSpeedScale = ignoreSpeedScale, gainOverride = gainOverride) }, index * interval)
             }
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Alert sound failed: ${e.message}")
@@ -727,10 +730,11 @@ internal class AlertFeedback(
         pendingSpeech = null
         playback.claimSpeech(done)
         val generation = ++voiceGeneration
+        val gain = currentGain(ignoreSpeedScale)
         val delay = speechDelayMs(context, soundPack, severity.slot)
-        playSeverity(SlotAlertSound(1, severity), requestedAt = requestedAt, ignoreSpeedScale = ignoreSpeedScale) {
+        playSeverity(SlotAlertSound(1, severity), requestedAt = requestedAt, ignoreSpeedScale = ignoreSpeedScale, gainOverride = gain) {
             if (released || generation != voiceGeneration) return@playSeverity
-            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) speakTracked(text, done, ignoreSpeedScale) }
+            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) speakTracked(text, done, gain) }
             pendingSpeech = speech
             handler.postDelayed(speech, delay)
         }
@@ -781,6 +785,7 @@ internal class AlertFeedback(
         pendingSpeech = null
         playback.claimSpeech(done)
         val generation = ++voiceGeneration
+        val gain = currentGain(ignoreSpeedScale)
         val delay = speechDelayMs(context, soundPack, slot)
         var due: Long? = null
         var line: VoicePcm? = null
@@ -791,11 +796,11 @@ internal class AlertFeedback(
             val at = due ?: return
             val pcm = line ?: return
             if (released || generation != voiceGeneration) return
-            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) playVoice(pcm, done, ignoreSpeedScale) }
+            val speech = Runnable { pendingSpeech = null; if (generation == voiceGeneration) playVoice(pcm, done, gain) }
             pendingSpeech = speech
             handler.postAtTime(speech, maxOf(at, SystemClock.uptimeMillis()))
         }
-        playOnce(slot, requestedAt = requestedAt, onDone = { lead = it; finishWithoutLine() }, ignoreSpeedScale = ignoreSpeedScale) {
+        playOnce(slot, requestedAt = requestedAt, onDone = { lead = it; finishWithoutLine() }, ignoreSpeedScale = ignoreSpeedScale, gainOverride = gain) {
             due = SystemClock.uptimeMillis() + delay
             speakWhenDue()
         }
@@ -808,12 +813,12 @@ internal class AlertFeedback(
         }
     }
 
-    private fun playVoice(pcm: VoicePcm, done: PlaybackCompletion, ignoreSpeedScale: Boolean = false) {
+    private fun playVoice(pcm: VoicePcm, done: PlaybackCompletion, gain: Float) {
         if (released) { done.finish(PlaybackOutcome.CANCELLED); return }
         voiceTrack?.let(::releaseTrack)
         ttsPending = null
         tts?.stop()
-        voiceTrack = playPcm(pcm, audioSource, handler, volume = currentGain(ignoreSpeedScale)) { track ->
+        voiceTrack = playPcm(pcm, audioSource, handler, volume = gain) { track ->
             if (voiceTrack === track) voiceTrack = null
             done.finish(PlaybackOutcome.COMPLETED)
         }

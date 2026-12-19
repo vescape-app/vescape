@@ -255,10 +255,13 @@ internal object MySounds {
     try {
       player.setAudioAttributes(audioAttributes(source, AudioAttributes.CONTENT_TYPE_SONIFICATION))
       val gain = volume.coerceIn(0f, 1f)
-      player.setVolume(gain, gain)
       player.setDataSource(file.path)
       player.setOnPreparedListener {
-        try { it.start(); onStart() }
+        try {
+          it.setVolume(gain, gain)
+          it.start()
+          onStart()
+        }
         catch (_: Exception) { finish(it, true, onDone) }
       }
       player.setOnCompletionListener { finish(it, false, onDone) }

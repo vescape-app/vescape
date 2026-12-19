@@ -24,8 +24,9 @@ Bluetooth hardware volume:
   **Rider Units** in **Sounds** settings (`SoundsSettingsScreen`) with a live volume-vs-speed curve
   and sliders.
 - **Curve**: Linear ramp from `minPercent / 100` at or below `minSpeedKmh` up to `1.0` at or above
-  `maxSpeedKmh`. Falls back to `1.0` when disabled, when not in an active session (`goIdle()` clears
-  cached speed), or when speed is unavailable.
+  `maxSpeedKmh`. When not in an active session (`goIdle()` clears cached speed) or speed is
+  unavailable, plays at the quiet `minPercent / 100` floor so connect/app cues stay quiet when not
+  riding. Plays at `1.0` when disabled.
 - **Coverage**: Applies to all native audio — Alert Rules, Geiger Alert Rule ticks and live-updated
   sustained loops, Voice Pack speech, custom TTS, and Announcement Queue items (iOS per-node
   `AVAudioPlayerNode.volume` + `AVSpeechUtterance.volume`; Android `SoundPool`, `MediaPlayer`,
