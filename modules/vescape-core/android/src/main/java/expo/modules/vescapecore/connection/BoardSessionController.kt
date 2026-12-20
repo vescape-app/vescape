@@ -1230,6 +1230,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun startForeground(type: Int) {
         val notification = presenter.build(reportedBoardPhase())
         try {
+            notificationController.createChannel()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 service.startForeground(NOTIFICATION_ID, notification, type)
             } else {
