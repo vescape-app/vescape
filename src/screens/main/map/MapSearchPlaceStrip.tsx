@@ -1,10 +1,10 @@
-import { GearSixIcon, type Icon } from 'phosphor-react-native'
-import { useEffect, useMemo } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { GearSixIcon, ShieldCheckIcon, type Icon } from 'phosphor-react-native'
+import { useEffect, useMemo, useRef } from 'react'
+import { Pressable, ScrollView, StyleSheet } from 'react-native'
 
 import { Text } from '@/components/base/Text'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { buildPlaceChipStrip } from '@/modules/map/lib/placeChips'
 import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 import { defaultPlaceIcon, usePlaceStore, type Place } from '@/modules/map/store/placeStore'
@@ -15,7 +15,7 @@ function PlaceChipButton({
   label,
   accessibilityLabel,
   dashed = false,
-  privacyRing = false,
+  privacyActive = false,
   onPress,
 }: {
   icon: Icon
@@ -23,11 +23,10 @@ function PlaceChipButton({
   label: string
   accessibilityLabel?: string
   dashed?: boolean
-  privacyRing?: boolean
+  privacyActive?: boolean
   onPress: () => void
 }) {
   const neutral = useResolvedNeutralColors()
-  const accents = useResolvedAccentColors()
   return (
     <Pressable
       accessibilityRole="button"
@@ -43,20 +42,16 @@ function PlaceChipButton({
         pressed && styles.pressed,
       ]}
     >
-      <View
-        style={[
-          styles.iconRing,
-          privacyRing && { borderColor: theme.alpha(accents.green.color, 0.7) },
-        ]}
-      >
-        <IconComponent size={14} color={iconColor} weight="duotone" />
-      </View>
+      <IconComponent size={14} color={iconColor} weight="duotone" />
       <Text
         style={[styles.label, { color: dashed ? neutral.textMuted : neutral.textPrimary }]}
         numberOfLines={1}
       >
         {label}
       </Text>
+      {privacyActive ? (
+        <ShieldCheckIcon size={13} color={theme.palette.green.color} weight="duotone" />
+      ) : null}
     </Pressable>
   )
 }
@@ -73,6 +68,7 @@ export function MapSearchPlaceStrip({
   onManagePlaces: () => void
 }) {
   const neutral = useResolvedNeutralColors()
+  const scrollRef = useRef<ScrollView>(null)
   const places = usePlaceStore((s) => s.places)
   const loaded = usePlaceStore((s) => s.loaded)
   const load = usePlaceStore((s) => s.load)
@@ -82,10 +78,15 @@ export function MapSearchPlaceStrip({
     if (!loaded) void load()
   }, [loaded, load])
 
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ x: 0, animated: false })
+  }, [query])
+
   if (strip.chips.length === 0) return null
 
   return (
     <ScrollView
+      ref={scrollRef}
       horizontal
       keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
@@ -113,10 +114,10 @@ export function MapSearchPlaceStrip({
             label={chip.place.name}
             accessibilityLabel={
               chip.place.privacyZoneEnabled
-                ? `${chip.place.name}, Privacy Zone on`
+                ? `${chip.place.name}, privacy zone on`
                 : chip.place.name
             }
-            privacyRing={chip.place.privacyZoneEnabled}
+            privacyActive={chip.place.privacyZoneEnabled}
             onPress={() => onSelectPlace(chip.place)}
           />
         )
@@ -146,20 +147,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingLeft: 5,
-    paddingRight: 14,
+    paddingLeft: 10,
+    paddingRight: 12,
   },
   chipDashed: {
     borderStyle: 'dashed',
-  },
-  iconRing: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   label: {
     fontSize: 13,

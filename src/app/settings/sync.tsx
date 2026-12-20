@@ -4,9 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useNavigation } from 'expo-router'
 import { useUser } from '@clerk/expo'
 import {
+  BookmarkSimpleIcon,
   CloudArrowUpIcon,
   DotsThreeIcon,
-  MapPinIcon,
   PathIcon,
   TrashIcon,
   WifiHighIcon,
@@ -146,7 +146,7 @@ export default function SyncSettingsScreen() {
     try {
       setStatus(await setSyncPlacesEnabled(next))
     } catch {
-      setError('Could not update Places sync preference.')
+      setError('Could not update place sync preference.')
     } finally {
       setPlacesPending(false)
     }
@@ -207,7 +207,7 @@ export default function SyncSettingsScreen() {
       >
         <IconHero
           icon={CloudArrowUpIcon}
-          description="Keep a copy of your boards, settings and rides on the server."
+          description="Keep a copy of your boards, settings, rides and places on the server."
         />
 
         <SyncStatusPanel
@@ -268,10 +268,10 @@ export default function SyncSettingsScreen() {
           <View style={ridesLocked && styles.dim}>
             <SettingsRow
               focusId="sync-places-enabled"
-              icon={MapPinIcon}
+              icon={BookmarkSimpleIcon}
               iconColor={theme.palette.violet.color}
               label="Places"
-              hint="Saved locations and privacy zones"
+              hint="Home, Work and privacy zones"
               onPress={ridesLocked ? undefined : () => void setPlaces(!placesOn)}
               right={
                 <View pointerEvents="none">
@@ -280,7 +280,7 @@ export default function SyncSettingsScreen() {
                     pending={placesPending}
                     disabled={ridesLocked}
                     onValueChange={(next) => void setPlaces(next)}
-                    accessibilityLabel="Sync Places"
+                    accessibilityLabel="Sync places"
                     testID="sync-places-enabled-switch"
                   />
                 </View>

@@ -17,14 +17,14 @@ export function RidesSyncBanner({ enabling, error, onEnable, onDismiss }: RidesS
       icon={CloudArrowUpIcon}
       accent={theme.settingsIcon.sync}
       title="Never lose a ride or place"
-      message="Back up your rides, favorites and Places automatically and pick them up on any device."
+      message="Back up your rides, favorites and places automatically and pick them up on any device."
       action={{
         label: 'Turn on sync',
         onPress: onEnable,
         loading: enabling,
         testID: 'rides-sync-banner-enable',
       }}
-      note="Ride and place locations leave your phone only once you turn this on."
+      note="Your rides and places stay on this phone until you turn this on."
       error={error}
       onDismiss={onDismiss}
       dismissLabel="Not now"

@@ -29,6 +29,7 @@ appId: ${APP_ID}
     id: place-editor-name-input
 - eraseText: 10
 - inputText: 'HQ'
+- hideKeyboard
 - tapOn:
     id: place-editor-save
 - extendedWaitUntil:
@@ -45,7 +46,7 @@ appId: ${APP_ID}
 - tapOn:
     id: place-editor-delete
 - extendedWaitUntil:
-    visible: Delete place
+    visible: Delete HQ?
     timeout: 5000
 - tapOn: Delete
 - extendedWaitUntil:
@@ -63,6 +64,7 @@ appId: ${APP_ID}
 - tapOn:
     id: place-editor-name-input
 - inputText: 'Gym'
+- hideKeyboard
 - tapOn:
     id: place-icon-gym
 - tapOn:

@@ -96,7 +96,8 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
     backup.kind !== 'off' &&
     backup.kind !== 'deleting' &&
     syncStatus != null &&
-    !(syncStatus.ridesSyncEnabled && syncStatus.placesSyncEnabled) &&
+    !syncStatus.ridesSyncEnabled &&
+    !syncStatus.placesSyncEnabled &&
     !ridesBannerDismissed
 
   const enableRidesSync = async () => {

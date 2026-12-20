@@ -65,7 +65,7 @@ export function savedPlaceSelection(place: Place): MapSelection {
     latitude: place.centerLatitude,
     longitude: place.centerLongitude,
     title: place.name,
-    subtitle: place.privacyZoneEnabled ? 'Saved place · Privacy zone' : 'Saved place',
+    subtitle: place.privacyZoneEnabled ? 'Your place · Privacy zone' : 'Your place',
     icon: place.icon,
     privacyZoneEnabled: place.privacyZoneEnabled,
     privacyRadiusMeters: place.privacyRadiusMeters,

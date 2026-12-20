@@ -1,6 +1,12 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { DatabaseIcon, MapPinIcon, PathIcon, TrashIcon, type Icon } from 'phosphor-react-native'
+import {
+  BookmarkSimpleIcon,
+  DatabaseIcon,
+  PathIcon,
+  TrashIcon,
+  type Icon,
+} from 'phosphor-react-native'
 import type { SyncDeleteScope } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
@@ -27,16 +33,16 @@ const SCOPES: Record<SyncDeleteScope, ScopeOption> = {
     action: 'Delete rides from server',
   },
   places: {
-    icon: MapPinIcon,
+    icon: BookmarkSimpleIcon,
     label: 'Places',
-    hint: 'Saved locations and privacy zones',
+    hint: 'Home, Work and privacy zones',
     consequence: 'Places sync turns off first. Rides, boards and settings keep syncing.',
-    action: 'Delete Places from server',
+    action: 'Delete places from server',
   },
   all: {
     icon: DatabaseIcon,
     label: 'Everything',
-    hint: 'Rides, Places, boards and settings',
+    hint: 'Rides, places, boards and settings',
     consequence: 'Sync turns off first.',
     action: 'Delete everything from server',
   },

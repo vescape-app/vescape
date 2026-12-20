@@ -1,6 +1,5 @@
 import type { Camera } from '@rnmapbox/maps'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { Alert } from 'react-native'
 
 import { useLocationStore } from '@/modules/location/store/locationStore'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
@@ -80,6 +79,9 @@ export function usePlaceEditor(
   const [mapReady, setMapReady] = useState(false)
   const [initialized, setInitialized] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
   const [confirmDeleteVisible, setConfirmDeleteVisible] = useState(false)
 
   const initializedRef = useRef(false)
@@ -183,6 +185,7 @@ export function usePlaceEditor(
     const trimmed = name.trim()
     if (!trimmed) return
     setSaving(true)
+    setSaveError(null)
     try {
       const [lon, lat] = cameraCenter
       const id =
@@ -199,7 +202,7 @@ export function usePlaceEditor(
       })
       onDone()
     } catch {
-      Alert.alert('Could not save place', 'Please try again.')
+      setSaveError("Couldn't save. Try again.")
     } finally {
       setSaving(false)
     }
@@ -215,17 +218,30 @@ export function usePlaceEditor(
     onDone,
   ])
 
-  const handleDeleteConfirm = useCallback(async () => {
-    if (!existingPlace) return
+  const openConfirmDelete = useCallback(() => {
+    setDeleteError(null)
+    setConfirmDeleteVisible(true)
+  }, [])
+
+  const closeConfirmDelete = useCallback(() => {
+    setDeleteError(null)
     setConfirmDeleteVisible(false)
+  }, [])
+
+  const handleDeleteConfirm = useCallback(async () => {
+    if (!existingPlace || deleting) return
+    setDeleting(true)
+    setDeleteError(null)
     try {
       await storeRemove(existingPlace.id)
+      setConfirmDeleteVisible(false)
+      onDone()
     } catch {
-      Alert.alert('Could not delete place', 'Please try again.')
-      return
+      setDeleteError("Couldn't delete. Try again.")
+    } finally {
+      setDeleting(false)
     }
-    onDone()
-  }, [existingPlace, storeRemove, onDone])
+  }, [existingPlace, deleting, storeRemove, onDone])
 
   const title = existingPlace
     ? `Edit ${existingPlace.name}`
@@ -245,8 +261,12 @@ export function usePlaceEditor(
   return {
     loaded: loaded && initialized,
     saving,
+    saveError,
+    deleting,
+    deleteError,
     title,
     isExisting: existingPlace != null,
+    existingPlaceName: existingPlace?.name ?? null,
     name,
     setName,
     icon,
@@ -258,7 +278,8 @@ export function usePlaceEditor(
     cameraZoom,
     circleDiameter,
     confirmDeleteVisible,
-    setConfirmDeleteVisible,
+    openConfirmDelete,
+    closeConfirmDelete,
     setMapSize,
     setMapReady,
     handleCameraChanged,

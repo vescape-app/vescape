@@ -184,7 +184,10 @@ export function PlaceEditorScreen() {
           <View
             style={[
               styles.titlePill,
-              { backgroundColor: neutral.surface, borderColor: neutral.border },
+              {
+                backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
+                borderColor: theme.alpha(neutral.textSecondary, 0.3),
+              },
             ]}
           >
             <Text style={styles.titleText} numberOfLines={1}>
@@ -197,7 +200,7 @@ export function PlaceEditorScreen() {
               destructive
               testID="place-editor-delete"
               accessibilityLabel="Delete place"
-              onPress={() => editor.setConfirmDeleteVisible(true)}
+              onPress={editor.openConfirmDelete}
             />
           ) : (
             <View style={styles.topBarSpacer} />
@@ -259,7 +262,7 @@ export function PlaceEditorScreen() {
           <View style={styles.toggleBody}>
             <Text style={styles.toggleLabel}>Privacy zone</Text>
             <Text style={[styles.toggleHint, { color: neutral.textMuted }]}>
-              Drops recording &amp; hides presence
+              Skips recording and hides you on Public Ride
             </Text>
           </View>
           <View pointerEvents="none">
@@ -300,8 +303,10 @@ export function PlaceEditorScreen() {
           </View>
         ) : null}
 
+        {editor.saveError ? <Text style={styles.error}>{editor.saveError}</Text> : null}
+
         <Button
-          label="Save place"
+          label="Save"
           testID="place-editor-save"
           disabled={editor.name.trim().length === 0}
           loading={editor.saving}
@@ -312,16 +317,18 @@ export function PlaceEditorScreen() {
 
       <ConfirmModal
         visible={editor.confirmDeleteVisible}
-        title="Delete place"
+        title={editor.existingPlaceName ? `Delete ${editor.existingPlaceName}?` : 'Delete place?'}
         message={
           editor.privacyZoneEnabled
-            ? 'This place and its privacy zone will be removed. Recording will resume in this area.'
-            : 'This saved place will be removed.'
+            ? 'Its privacy zone goes too, so rides here will record again.'
+            : 'Removes it from your map and search shortcuts.'
         }
         confirmLabel="Delete"
         destructive
+        loading={editor.deleting}
+        error={editor.deleteError}
         onConfirm={() => void editor.handleDeleteConfirm()}
-        onCancel={() => editor.setConfirmDeleteVisible(false)}
+        onCancel={editor.closeConfirmDelete}
       />
     </KeyboardAvoidingView>
   )
@@ -460,6 +467,11 @@ const styles = StyleSheet.create({
   sliderTickText: {
     fontSize: 11,
     fontWeight: '500',
+  },
+  error: {
+    color: theme.status.error.text,
+    fontSize: 12,
+    textAlign: 'center',
   },
   saveButton: {
     marginTop: 2,

@@ -1,7 +1,6 @@
 import {
   BookmarkSimpleIcon,
   GlobeIcon,
-  LockIcon,
   NavigationArrowIcon,
   PlusIcon,
   XIcon,
@@ -90,15 +89,15 @@ export function MapPointAddMenu({
         </View>
         <View style={mapSheetStyles.mapTargetTitleBlock}>
           <Text style={mapSheetStyles.mapTargetTitle} numberOfLines={1}>
-            Add at map center
+            Add here
           </Text>
           <Text style={mapSheetStyles.mapTargetSubtitle} numberOfLines={1}>
-            Choose public spot or private action
+            At the map center
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close add at map center"
+          accessibilityLabel="Close"
           onPress={onToggle}
           style={({ pressed }) => [
             styles.mapAddCloseButton,
@@ -109,7 +108,7 @@ export function MapPointAddMenu({
         </Pressable>
       </View>
       <View style={styles.mapAddButtonGrid}>
-        <MapAddSectionLabel icon={GlobeIcon} label="Public · visible to everyone" />
+        <MapAddSectionLabel icon={GlobeIcon} label="Public spots" />
         <View style={styles.mapAddCompactRow}>
           {compactMapPointOptions.map((option) => {
             const IconComponent = getMapPointKindIcon(option.kind)
@@ -173,7 +172,7 @@ export function MapPointAddMenu({
         <View
           style={[styles.mapAddDivider, { backgroundColor: theme.alpha(neutral.border, 0.6) }]}
         />
-        <MapAddSectionLabel icon={LockIcon} label="Private · only you" />
+        <MapAddSectionLabel label="Just for you" />
         <View style={styles.mapAddPrivateRow}>
           <Pressable
             accessibilityRole="button"
@@ -220,10 +219,12 @@ export function MapPointAddMenu({
   )
 }
 
-function MapAddSectionLabel({ icon: IconComponent, label }: { icon: Icon; label: string }) {
+function MapAddSectionLabel({ icon: IconComponent, label }: { icon?: Icon; label: string }) {
   return (
     <View style={styles.mapAddSectionLabel}>
-      <IconComponent size={13} color={theme.neutral.textMuted} weight="duotone" />
+      {IconComponent ? (
+        <IconComponent size={13} color={theme.neutral.textMuted} weight="duotone" />
+      ) : null}
       <Text style={styles.mapAddSectionLabelText} numberOfLines={1}>
         {label}
       </Text>

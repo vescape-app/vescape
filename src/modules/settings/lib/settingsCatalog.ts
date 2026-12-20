@@ -445,9 +445,9 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
           ),
           item(
             'sync-places-enabled',
-            'Sync Places',
-            'Upload saved locations from this phone',
-            'saved locations, home, work, cloud, sync, upload',
+            'Sync places',
+            'Upload places and privacy zones from this phone',
+            'places, saved locations, home, work, privacy, zones, cloud, sync, upload',
           ),
           item(
             'sync-wifi-only',

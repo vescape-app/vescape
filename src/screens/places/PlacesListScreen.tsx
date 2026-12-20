@@ -1,5 +1,6 @@
 import { useNavigation, useRouter } from 'expo-router'
 import {
+  BookmarkSimpleIcon,
   BriefcaseIcon,
   CaretRightIcon,
   HouseIcon,
@@ -11,10 +12,10 @@ import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
-import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
+import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme, type ThemeColor } from '@/constants/theme'
@@ -31,7 +32,7 @@ interface PlaceRowProps {
   iconColor: ThemeColor
   ringColor: ThemeColor
   title: string
-  subtitle: string
+  subtitle?: string | null
   privacyActive?: boolean
   unset?: boolean
   testID: string
@@ -62,19 +63,21 @@ function PlaceRow({
       </View>
       <View style={styles.rowBody}>
         <Text style={[styles.rowTitle, unset && { color: neutral.textSecondary }]}>{title}</Text>
-        <View style={styles.statusRow}>
-          {privacyActive ? (
-            <ShieldCheckIcon size={14} color={theme.palette.green.color} weight="duotone" />
-          ) : null}
-          <Text
-            style={[
-              styles.rowSubtitle,
-              privacyActive ? { color: theme.palette.green.text } : { color: neutral.textMuted },
-            ]}
-          >
-            {subtitle}
-          </Text>
-        </View>
+        {subtitle ? (
+          <View style={styles.statusRow}>
+            {privacyActive ? (
+              <ShieldCheckIcon size={14} color={theme.palette.green.color} weight="duotone" />
+            ) : null}
+            <Text
+              style={[
+                styles.rowSubtitle,
+                privacyActive ? { color: theme.palette.green.text } : { color: neutral.textMuted },
+              ]}
+            >
+              {subtitle}
+            </Text>
+          </View>
+        ) : null}
       </View>
       {unset ? (
         <PlusIcon size={18} color={neutral.textMuted} weight="bold" />
@@ -85,8 +88,8 @@ function PlaceRow({
   )
 }
 
-function savedPlaceSubtitle(place: Place, distanceUnit: DistanceUnit): string {
-  if (!place.privacyZoneEnabled) return 'Map shortcut only'
+function savedPlaceSubtitle(place: Place, distanceUnit: DistanceUnit): string | null {
+  if (!place.privacyZoneEnabled) return null
   return `Privacy zone · ${formatPrivacyRadius(place.privacyRadiusMeters, distanceUnit)}`
 }
 
@@ -131,10 +134,10 @@ export function PlacesListScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: neutral.bg }]} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
-        <Text style={[styles.description, { color: neutral.textSecondary }]}>
-          Saved locations for map search and optional privacy zones that drop ride recording and
-          hide live presence.
-        </Text>
+        <IconHero
+          icon={BookmarkSimpleIcon}
+          description="Shortcuts for map search, plus privacy zones that skip recording and hide you on Public Ride."
+        />
 
         {!loaded ? (
           <View style={styles.loading}>
@@ -142,18 +145,13 @@ export function PlacesListScreen() {
           </View>
         ) : (
           <>
-            <SettingsSectionTitle>Essentials</SettingsSectionTitle>
             <SettingsCard separatorInset={66}>
               <PlaceRow
                 icon={homeIconMeta?.icon ?? HouseIcon}
                 iconColor={homeIconMeta?.color ?? neutral.textMuted}
                 ringColor={homeIconMeta?.color ?? neutral.border}
                 title={homePlace?.name ?? 'Home'}
-                subtitle={
-                  homePlace
-                    ? savedPlaceSubtitle(homePlace, distanceUnit)
-                    : 'Not set · tap to place on map'
-                }
+                subtitle={homePlace ? savedPlaceSubtitle(homePlace, distanceUnit) : 'Not set'}
                 privacyActive={homePlace?.privacyZoneEnabled ?? false}
                 unset={!homePlace}
                 testID="place-row-home"
@@ -166,11 +164,7 @@ export function PlacesListScreen() {
                 iconColor={workIconMeta?.color ?? neutral.textMuted}
                 ringColor={workIconMeta?.color ?? neutral.border}
                 title={workPlace?.name ?? 'Work'}
-                subtitle={
-                  workPlace
-                    ? savedPlaceSubtitle(workPlace, distanceUnit)
-                    : 'Not set · tap to place on map'
-                }
+                subtitle={workPlace ? savedPlaceSubtitle(workPlace, distanceUnit) : 'Not set'}
                 privacyActive={workPlace?.privacyZoneEnabled ?? false}
                 unset={!workPlace}
                 testID="place-row-work"
@@ -180,7 +174,7 @@ export function PlacesListScreen() {
               />
             </SettingsCard>
 
-            <SettingsSectionTitle>Saved places</SettingsSectionTitle>
+            <SettingsSectionTitle>Other places</SettingsSectionTitle>
             {customPlaces.length > 0 ? (
               <SettingsCard separatorInset={66}>
                 {customPlaces.map((place) => {
@@ -202,19 +196,9 @@ export function PlacesListScreen() {
               </SettingsCard>
             ) : (
               <Text style={[styles.emptyHint, { color: neutral.textMuted }]}>
-                No custom places yet. Add favorite spots, charging stops, or parks.
+                Save your usual spots, chargers, or meetups.
               </Text>
             )}
-
-            <View style={styles.footer}>
-              <Button
-                label="Add place"
-                variant="secondary"
-                icon={PlusIcon}
-                testID="places-add-footer-button"
-                onPress={() => openEditor()}
-              />
-            </View>
           </>
         )}
       </PageScrollView>
@@ -229,11 +213,6 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 8,
-  },
-  description: {
-    fontSize: 13,
-    lineHeight: 19,
-    marginBottom: 4,
   },
   loading: {
     paddingVertical: 40,
@@ -277,8 +256,5 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     paddingHorizontal: 4,
     paddingVertical: 8,
-  },
-  footer: {
-    marginTop: 12,
   },
 })

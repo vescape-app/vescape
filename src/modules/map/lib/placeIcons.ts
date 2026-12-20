@@ -33,7 +33,7 @@ export const PLACE_ICON_OPTIONS: readonly PlaceIconMeta[] = [
   { key: 'coffee', label: 'Coffee', icon: CoffeeIcon, color: theme.palette.orange.color },
   { key: 'park', label: 'Park', icon: TreeIcon, color: theme.palette.teal.color },
   { key: 'gym', label: 'Gym', icon: BarbellIcon, color: theme.palette.pink.color },
-  { key: 'star', label: 'Favorite', icon: StarIcon, color: theme.palette.yellow.color },
+  { key: 'star', label: 'Star', icon: StarIcon, color: theme.palette.yellow.color },
 ]
 
 const ICON_BY_KEY: Record<PlaceIcon, PlaceIconMeta> = Object.fromEntries(
