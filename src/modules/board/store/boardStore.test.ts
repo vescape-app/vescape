@@ -22,6 +22,7 @@ const getSettings = mock(async () => ({
   satelliteImagerySaturation: -0.35,
   hideTelemetryMapDetails: true,
   showHistoryMapMarkers: false,
+  showPlacesOnMap: true,
   mapOrientationMode: 'northUp',
   historyMetricGradientsEnabled: true,
   historyMetricHotRanges: {},

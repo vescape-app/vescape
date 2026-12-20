@@ -1,5 +1,7 @@
 import type { MapPoint } from 'vescape-core'
 
+import type { Place, PlaceIcon } from '@/modules/map/store/placeStore'
+
 export type MapSelection =
   | {
       type: 'coordinate'
@@ -18,6 +20,19 @@ export type MapSelection =
       title: string
       subtitle: string | null
       category: string | null
+      loadingDetails?: boolean
+    }
+  | {
+      type: 'savedPlace'
+      id: string
+      placeId: string
+      latitude: number
+      longitude: number
+      title: string
+      subtitle: string | null
+      icon: PlaceIcon
+      privacyZoneEnabled: boolean
+      privacyRadiusMeters: number
       loadingDetails?: boolean
     }
   | {
@@ -40,6 +55,22 @@ export function formatMapboxCategory(value: string | null) {
     .trim()
   if (!words) return null
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()
+}
+
+export function savedPlaceSelection(place: Place): MapSelection {
+  return {
+    type: 'savedPlace',
+    id: `saved-place-${place.id}`,
+    placeId: place.id,
+    latitude: place.centerLatitude,
+    longitude: place.centerLongitude,
+    title: place.name,
+    subtitle: null,
+    icon: place.icon,
+    privacyZoneEnabled: place.privacyZoneEnabled,
+    privacyRadiusMeters: place.privacyRadiusMeters,
+    loadingDetails: true,
+  }
 }
 
 export function coordinateSelection(

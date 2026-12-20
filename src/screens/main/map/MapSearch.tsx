@@ -9,6 +9,8 @@ import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useMapSearch } from '@/modules/map/hooks/useMapSearch'
 import type { MapSearchResult } from '@/modules/map/lib/search'
 import { getPlaceCategoryIcon } from '@/modules/map-points/constants/mapPointIcons'
+import type { Place } from '@/modules/map/store/placeStore'
+import { MapSearchPlaceStrip } from '@/screens/main/map/MapSearchPlaceStrip'
 import { MapVignette } from '@/screens/main/map/MapVignette'
 
 function MapSearchResultIcon({ category }: { category: string | null }) {
@@ -16,17 +18,26 @@ function MapSearchResultIcon({ category }: { category: string | null }) {
   return <IconComponent size={16} color={theme.palette.green.text} weight="duotone" />
 }
 
+interface MapSearchPlaceActions {
+  onSelectPlace: (place: Place) => void
+  onSetPreset: (preset: 'home' | 'work') => void
+  onManagePlaces: () => void
+}
+
 function MapSearchSheet({
   top,
   searchProximity,
   onClose,
   onSelectResult,
+  onSelectPlace,
+  onSetPreset,
+  onManagePlaces,
 }: {
   top: number
   searchProximity: { latitude: number; longitude: number } | null
   onClose: () => void
   onSelectResult: (result: MapSearchResult) => void
-}) {
+} & MapSearchPlaceActions) {
   const neutral = useResolvedNeutralColors()
   const {
     searchQuery,
@@ -87,6 +98,12 @@ function MapSearchSheet({
             <XIcon size={22} color={neutral.textSecondary} weight="bold" />
           </Pressable>
         </View>
+        <MapSearchPlaceStrip
+          query={searchQuery}
+          onSelectPlace={onSelectPlace}
+          onSetPreset={onSetPreset}
+          onManagePlaces={onManagePlaces}
+        />
         {showResultPanel ? (
           <View
             style={[
@@ -155,6 +172,9 @@ export function MapSearch({
   onOpen,
   onClose,
   onSelectResult,
+  onSelectPlace,
+  onSetPreset,
+  onManagePlaces,
 }: {
   open: boolean
   top: number
@@ -162,7 +182,7 @@ export function MapSearch({
   onOpen: () => void
   onClose: () => void
   onSelectResult: (result: MapSearchResult) => void
-}) {
+} & MapSearchPlaceActions) {
   if (!open) {
     return (
       <IconButton
@@ -179,6 +199,9 @@ export function MapSearch({
       searchProximity={searchProximity}
       onClose={onClose}
       onSelectResult={onSelectResult}
+      onSelectPlace={onSelectPlace}
+      onSetPreset={onSetPreset}
+      onManagePlaces={onManagePlaces}
     />
   )
 }

@@ -8,6 +8,14 @@ export interface PlaceEditorParams {
   name?: string
 }
 
+export function placeEditorHref(params: PlaceEditorParams = {}): Href {
+  const defined = Object.fromEntries(
+    Object.entries(params).filter(([, value]) => value !== undefined),
+  ) as Record<string, string>
+  if (Object.keys(defined).length === 0) return routes.settingsPlaceEdit
+  return { pathname: routes.settingsPlaceEdit as string, params: defined } as Href
+}
+
 export const routes = {
   home: '/',
   profileStats: '/profile-stats',

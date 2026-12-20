@@ -196,6 +196,7 @@ export function MainScreen({
       selectedId: controller.selectedMapPointId,
       hiddenCategories: controller.hiddenMapPointCategories,
       onToggleSelection: targets.handleToggleMapPointSelection,
+      onSelectPlace: targets.handleSelectPlace,
       onCameraSettled: controller.refreshNearbyMapPoints,
     }),
     [
@@ -204,6 +205,7 @@ export function MainScreen({
       controller.refreshNearbyMapPoints,
       controller.selectedMapPointId,
       targets.handleToggleMapPointSelection,
+      targets.handleSelectPlace,
     ],
   )
 

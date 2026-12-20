@@ -1,4 +1,10 @@
-import { PencilSimpleIcon, PlusIcon, ThumbsDownIcon, ThumbsUpIcon } from 'phosphor-react-native'
+import {
+  BookmarkSimpleIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  ThumbsDownIcon,
+  ThumbsUpIcon,
+} from 'phosphor-react-native'
 import { Pressable, StyleSheet, View } from 'react-native'
 
 import { IconButton } from '@/components/base/IconButton'
@@ -25,6 +31,8 @@ export function MapTargetSelectBody({
   onSignInForDetails,
   onAddFeature,
   onEdit,
+  onSavePlace,
+  onEditPlace,
   onVoteMapPoint,
   onDismiss,
   onFocusTarget,
@@ -36,6 +44,8 @@ export function MapTargetSelectBody({
   onSignInForDetails?: () => void
   onAddFeature?: () => void
   onEdit?: () => void
+  onSavePlace?: () => void
+  onEditPlace?: () => void
   onVoteMapPoint?: (id: string, reaction: 'up' | 'down' | null) => boolean
   onDismiss?: () => void
   onFocusTarget?: () => void
@@ -73,7 +83,24 @@ export function MapTargetSelectBody({
           <MapPointVoteButtons point={point} onVote={onVoteMapPoint} />
         ) : null}
         <MapTargetPrimaryAction action={action} />
-        {!point && onAddFeature ? (
+        {target.type === 'savedPlace' && onEditPlace ? (
+          <IconButton
+            icon={PencilSimpleIcon}
+            size="md"
+            onPress={onEditPlace}
+            accessibilityLabel="Edit place"
+          />
+        ) : null}
+        {(target.type === 'place' || target.type === 'coordinate') && onSavePlace ? (
+          <IconButton
+            icon={BookmarkSimpleIcon}
+            size="md"
+            onPress={onSavePlace}
+            accent={accents.pink.light}
+            accessibilityLabel="Save place"
+          />
+        ) : null}
+        {(target.type === 'place' || target.type === 'coordinate') && onAddFeature ? (
           <IconButton
             icon={PlusIcon}
             size="md"

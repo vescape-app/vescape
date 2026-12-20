@@ -46,6 +46,7 @@ import {
   getMapPointKindIcon,
   getPlaceCategoryIcon,
 } from '@/modules/map-points/constants/mapPointIcons'
+import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 
 interface TopBarProps {
   boards: Board[]
@@ -122,7 +123,9 @@ export function TopBar({
       ? getMapPointKindIcon(activeNavigationTarget.point.category)
       : activeNavigationTarget?.type === 'place'
         ? getPlaceCategoryIcon(activeNavigationTarget.category)
-        : getMapPointKindIcon('direction')
+        : activeNavigationTarget?.type === 'savedPlace'
+          ? getPlaceIconMeta(activeNavigationTarget.icon).icon
+          : getMapPointKindIcon('direction')
   const navigationDistance =
     routeProgress && activeNavigationTarget ? formatDistance(routeProgress.remainingMeters) : DASH
 

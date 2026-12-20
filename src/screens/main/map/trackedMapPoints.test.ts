@@ -10,6 +10,9 @@ test('rider and target offscreen arrows are omitted beyond 50 km', () => {
       getMapPointKindIcon: () => StubIcon,
       getPlaceCategoryIcon: () => StubIcon,
     }))
+    mock.module('@/modules/map/lib/placeIcons', () => ({
+      getPlaceIconMeta: () => ({ icon: StubIcon }),
+    }))
     mock.module('@/screens/main/map/offscreenMapIndicators', () => ({
       DESTINATION_POINT_COLOR: 'green',
       DESTINATION_POINT_TEXT_COLOR: 'green',

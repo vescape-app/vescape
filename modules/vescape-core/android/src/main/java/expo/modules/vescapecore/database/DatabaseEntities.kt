@@ -499,6 +499,7 @@ data class AppSettings(
   val satelliteImagerySaturation: Double = -0.35,
   val hideTelemetryMapDetails: Boolean = true,
   val showHistoryMapMarkers: Boolean = false,
+  val showPlacesOnMap: Boolean = true,
   val navigationRerouteDistanceMeters: Double = DEFAULT_REROUTE_DISTANCE_METERS,
   val mapOrientationMode: String = "northUp",
   val historyMetricGradientsEnabled: Boolean = true,

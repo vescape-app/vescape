@@ -1530,6 +1530,7 @@ export interface AppSettings {
   satelliteImagerySaturation: number
   hideTelemetryMapDetails: boolean
   showHistoryMapMarkers: boolean
+  showPlacesOnMap: boolean
   navigationRerouteDistanceMeters: number
   mapOrientationMode: 'northUp' | 'gpsHeading' | 'phoneHeading' | 'freeRotate'
   historyMetricGradientsEnabled: boolean

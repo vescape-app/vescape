@@ -23,6 +23,7 @@ import {
 } from '@/modules/map-points/constants/mapPoints'
 import type { MapPointMediaAsset } from '@/modules/map-points/store/mapPointPhotoFiles'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
+import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 
 export interface MapTargetSheetAction {
   label: string
@@ -125,13 +126,18 @@ export function MapTargetIdentityIcon({
 }) {
   const neutral = useResolvedNeutralColors()
   const isMapPoint = target.type === 'mapPoint'
-  const color = isMapPoint ? getMapPointKindColor(target.point.category) : fallbackColor
-  const textColor = isMapPoint ? getMapPointKindTextColor(target.point.category) : fallbackTextColor
+  const savedPlaceMeta = target.type === 'savedPlace' ? getPlaceIconMeta(target.icon) : null
+  const color = isMapPoint
+    ? getMapPointKindColor(target.point.category)
+    : (savedPlaceMeta?.color ?? fallbackColor)
+  const textColor = isMapPoint
+    ? getMapPointKindTextColor(target.point.category)
+    : (savedPlaceMeta?.color ?? fallbackTextColor)
   const IconComponent = isMapPoint
     ? getMapPointKindIcon(target.point.category)
     : target.type === 'place'
       ? getPlaceCategoryIcon(target.category)
-      : MapPinIcon
+      : (savedPlaceMeta?.icon ?? MapPinIcon)
 
   return (
     <View

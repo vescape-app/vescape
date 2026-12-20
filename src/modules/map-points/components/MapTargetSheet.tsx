@@ -24,6 +24,8 @@ export function MapTargetSheet({
   onSignInForDetails,
   onAddFeature,
   onEdit,
+  onSavePlace,
+  onEditPlace,
   onSaveMapPoint,
   onVoteMapPoint,
   onDelete,
@@ -44,6 +46,8 @@ export function MapTargetSheet({
   onSignInForDetails?: () => void
   onAddFeature?: () => void
   onEdit?: () => void
+  onSavePlace?: () => void
+  onEditPlace?: () => void
   onSaveMapPoint?: (id: string, patch: MapPointPatch) => Promise<MapPoint | null>
   onVoteMapPoint?: (id: string, reaction: 'up' | 'down' | null) => boolean
   onDelete?: () => void
@@ -97,6 +101,8 @@ export function MapTargetSheet({
       media={media.assets}
       onAddFeature={onAddFeature}
       onEdit={onEdit}
+      onSavePlace={onSavePlace}
+      onEditPlace={onEditPlace}
       onVoteMapPoint={onVoteMapPoint}
       onDismiss={onDismiss}
       onFocusTarget={onFocusTarget}

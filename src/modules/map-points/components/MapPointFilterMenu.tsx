@@ -1,4 +1,4 @@
-import { FunnelIcon } from 'phosphor-react-native'
+import { BookmarkSimpleIcon, FunnelIcon } from 'phosphor-react-native'
 import { Pressable, StyleSheet, View } from 'react-native'
 import type { MapPointCategory } from 'vescape-core'
 
@@ -19,17 +19,38 @@ export function MapPointFilterMenu({
   hiddenCategories,
   onToggleMenu,
   onToggleCategory,
+  placesVisible,
+  onTogglePlaces,
 }: {
   bottom: number
   open: boolean
   hiddenCategories: MapPointCategory[]
   onToggleMenu: () => void
   onToggleCategory: (category: MapPointCategory) => void
+  placesVisible: boolean
+  onTogglePlaces: () => void
 }) {
   return (
     <View style={[styles.mapFilterAction, { bottom }]}>
       {open ? (
         <View style={[styles.mapFilterMenu, styles.mapFilterMenuAttached]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Places visibility"
+            accessibilityState={{ checked: placesVisible }}
+            style={({ pressed }) => [
+              styles.mapFilterRow,
+              !placesVisible && styles.mapFilterRowHidden,
+              pressed && mapSheetStyles.mapAddRowPressed,
+            ]}
+            onPress={onTogglePlaces}
+          >
+            <View style={[styles.mapAddRowIcon, { borderColor: theme.palette.pink.color }]}>
+              <BookmarkSimpleIcon size={16} color={theme.palette.pink.text} weight="duotone" />
+            </View>
+            <Text style={styles.mapFilterRowLabel}>Places</Text>
+            <View style={styles.mapFilterRowBorder} />
+          </Pressable>
           {MAP_POINT_CATEGORY_OPTIONS.map((option, index) => {
             const IconComponent = getMapPointKindIcon(option.kind)
             const color = getMapPointKindColor(option.kind)

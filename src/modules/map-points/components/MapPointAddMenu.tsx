@@ -1,4 +1,12 @@
-import { NavigationArrowIcon, PlusIcon, XIcon } from 'phosphor-react-native'
+import {
+  BookmarkSimpleIcon,
+  GlobeIcon,
+  LockIcon,
+  NavigationArrowIcon,
+  PlusIcon,
+  XIcon,
+  type Icon,
+} from 'phosphor-react-native'
 import { Pressable, StyleSheet, View } from 'react-native'
 import Animated from 'react-native-reanimated'
 import type { MapPointCategory } from 'vescape-core'
@@ -34,6 +42,7 @@ export function MapPointAddMenu({
   navigationAction,
   onToggle,
   onSelectCategory,
+  onSavePlace,
   onSelectNavigationPoint,
 }: {
   bottom: number
@@ -42,6 +51,7 @@ export function MapPointAddMenu({
   navigationAction: { color: string; textColor: string }
   onToggle: () => void
   onSelectCategory: (category: MapPointCategory) => void
+  onSavePlace: () => void
   onSelectNavigationPoint: () => void
 }) {
   const accents = useResolvedAccentColors()
@@ -80,15 +90,15 @@ export function MapPointAddMenu({
         </View>
         <View style={mapSheetStyles.mapTargetTitleBlock}>
           <Text style={mapSheetStyles.mapTargetTitle} numberOfLines={1}>
-            Add map feature
+            Add at map center
           </Text>
           <Text style={mapSheetStyles.mapTargetSubtitle} numberOfLines={1}>
-            Places at the map center
+            Choose public spot or private action
           </Text>
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Close add map feature"
+          accessibilityLabel="Close add at map center"
           onPress={onToggle}
           style={({ pressed }) => [
             styles.mapAddCloseButton,
@@ -99,6 +109,7 @@ export function MapPointAddMenu({
         </Pressable>
       </View>
       <View style={styles.mapAddButtonGrid}>
+        <MapAddSectionLabel icon={GlobeIcon} label="Public · visible to everyone" />
         <View style={styles.mapAddCompactRow}>
           {compactMapPointOptions.map((option) => {
             const IconComponent = getMapPointKindIcon(option.kind)
@@ -159,13 +170,38 @@ export function MapPointAddMenu({
             )
           })}
         </View>
-        <View style={styles.mapAddStackedButtons}>
+        <View
+          style={[styles.mapAddDivider, { backgroundColor: theme.alpha(neutral.border, 0.6) }]}
+        />
+        <MapAddSectionLabel icon={LockIcon} label="Private · only you" />
+        <View style={styles.mapAddPrivateRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Save place at map center"
+            onPress={onSavePlace}
+            style={({ pressed }) => [
+              styles.mapAddFeatureButton,
+              styles.mapAddFeatureButtonHorizontal,
+              styles.mapAddPrivateButton,
+              {
+                backgroundColor: theme.alpha(accents.pink.color, 0.12),
+                borderColor: theme.alpha(accents.pink.color, 0.6),
+              },
+              pressed && mapSheetStyles.mapAddRowPressed,
+            ]}
+          >
+            <BookmarkSimpleIcon size={18} color={accents.pink.text} weight="duotone" />
+            <Text style={[styles.mapAddFeatureLabel, { color: accents.pink.text }]}>
+              Save place
+            </Text>
+          </Pressable>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Navigate to map center"
             onPress={() => onSelectNavigationPoint()}
             style={({ pressed }) => [
               styles.mapTargetNavigate,
+              styles.mapAddPrivateButton,
               {
                 backgroundColor: navigateSurface,
                 borderColor: navigationAction.color,
@@ -180,6 +216,17 @@ export function MapPointAddMenu({
           </Pressable>
         </View>
       </View>
+    </View>
+  )
+}
+
+function MapAddSectionLabel({ icon: IconComponent, label }: { icon: Icon; label: string }) {
+  return (
+    <View style={styles.mapAddSectionLabel}>
+      <IconComponent size={13} color={theme.neutral.textMuted} weight="duotone" />
+      <Text style={styles.mapAddSectionLabelText} numberOfLines={1}>
+        {label}
+      </Text>
     </View>
   )
 }
@@ -261,8 +308,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
   },
-  mapAddStackedButtons: {
+  mapAddDivider: {
+    height: 1,
+    marginVertical: 4,
+  },
+  mapAddPrivateButton: {
+    flex: 1,
+    minWidth: 0,
+    height: 46,
+    paddingHorizontal: 8,
+  },
+  mapAddPrivateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 8,
+  },
+  mapAddSectionLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 4,
+  },
+  mapAddSectionLabelText: {
+    color: theme.neutral.textMuted,
+    fontSize: 11,
+    fontWeight: '600',
   },
   mapTargetNavigate: {
     height: 46,

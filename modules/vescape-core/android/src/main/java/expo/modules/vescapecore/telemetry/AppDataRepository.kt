@@ -521,6 +521,7 @@ class AppDataRepository private constructor(private val context: Context) {
       satelliteImagerySaturation = req("satelliteImagerySaturation", -0.35, ::validSatelliteImagerySaturation),
       hideTelemetryMapDetails = req("hideTelemetryMapDetails", true) { it as? Boolean },
       showHistoryMapMarkers = req("showHistoryMapMarkers", false) { it as? Boolean },
+      showPlacesOnMap = req("showPlacesOnMap", true) { it as? Boolean },
       navigationRerouteDistanceMeters = req("navigationRerouteDistanceMeters", DEFAULT_REROUTE_DISTANCE_METERS, ::validRerouteDistanceMeters),
       mapOrientationMode = req("mapOrientationMode", "northUp", ::validMapOrientationMode),
       historyMetricGradientsEnabled = req("historyMetricGradientsEnabled", true) { it as? Boolean },
@@ -623,6 +624,7 @@ class AppDataRepository private constructor(private val context: Context) {
         validSatelliteImagerySaturation(value) ?: return@withContext
       "hideTelemetryMapDetails" -> value as? Boolean ?: return@withContext
       "showHistoryMapMarkers" -> value as? Boolean ?: return@withContext
+      "showPlacesOnMap" -> value as? Boolean ?: return@withContext
       "navigationRerouteDistanceMeters" -> requireNotNull(validRerouteDistanceMeters(value)) { "Invalid navigationRerouteDistanceMeters" }
       "mapOrientationMode" ->
         validMapOrientationMode(value) ?: return@withContext
@@ -701,6 +703,7 @@ class AppDataRepository private constructor(private val context: Context) {
         "satelliteImagerySaturation" -> d.satelliteImagerySaturation
         "hideTelemetryMapDetails" -> d.hideTelemetryMapDetails
         "showHistoryMapMarkers" -> d.showHistoryMapMarkers
+        "showPlacesOnMap" -> d.showPlacesOnMap
         "navigationRerouteDistanceMeters" -> d.navigationRerouteDistanceMeters
         "mapOrientationMode" -> d.mapOrientationMode
         "historyMetricGradientsEnabled" -> d.historyMetricGradientsEnabled
@@ -1083,6 +1086,7 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "satelliteImagerySaturation" to satelliteImagerySaturation,
   "hideTelemetryMapDetails" to hideTelemetryMapDetails,
   "showHistoryMapMarkers" to showHistoryMapMarkers,
+  "showPlacesOnMap" to showPlacesOnMap,
   "navigationRerouteDistanceMeters" to navigationRerouteDistanceMeters,
   "mapOrientationMode" to mapOrientationMode,
   "historyMetricGradientsEnabled" to historyMetricGradientsEnabled,

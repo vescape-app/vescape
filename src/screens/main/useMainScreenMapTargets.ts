@@ -3,7 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 
 import type { MapPointPatch } from 'vescape-core'
 
-import type { MapSelection } from '@/modules/map/lib/mapSelection'
+import { savedPlaceSelection, type MapSelection } from '@/modules/map/lib/mapSelection'
+import type { Place } from '@/modules/map/store/placeStore'
 import { getMapPointKindLabel } from '@/modules/map-points/constants/mapPoints'
 import { reverseGeocodeMapCoordinate } from '@/modules/map/lib/search'
 import type { OffscreenMapIndicatorState } from '@/screens/main/map/offscreenMapIndicators'
@@ -73,6 +74,17 @@ export function useMainScreenMapTargets(
       setSelectedNavigationTarget(selection)
     },
     [clearSelectedMapPoints, selectMapPoint],
+  )
+  const handleSelectPlace = useCallback(
+    (place: Place) => {
+      clearSelectedMapPoints()
+      setSelectedNavigationTarget((current) =>
+        current?.type === 'savedPlace' && current.placeId === place.id
+          ? null
+          : savedPlaceSelection(place),
+      )
+    },
+    [clearSelectedMapPoints],
   )
   const handleToggleMapPointSelection = useCallback(
     (id: string) => {
@@ -302,6 +314,7 @@ export function useMainScreenMapTargets(
     handleMapPress,
     handleSelectNavigationTarget,
     handleToggleMapPointSelection,
+    handleSelectPlace,
     handleRemoveMapPoint,
     handleSetMapPointReaction,
     handleUpdateMapPoint,

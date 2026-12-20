@@ -1,4 +1,4 @@
-import { useNavigation, useRouter, type Href } from 'expo-router'
+import { useNavigation, useRouter } from 'expo-router'
 import {
   BriefcaseIcon,
   CaretRightIcon,
@@ -24,7 +24,7 @@ import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 import { formatPrivacyRadius } from '@/modules/map/lib/placeRadius'
 import { usePlaceStore, type Place } from '@/modules/map/store/placeStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
-import { routes, type PlaceEditorParams } from '@/navigation/routes'
+import { placeEditorHref, type PlaceEditorParams } from '@/navigation/routes'
 
 interface PlaceRowProps {
   icon: Icon
@@ -104,16 +104,7 @@ export function PlacesListScreen() {
   }, [load])
 
   const openEditor = useCallback(
-    (params?: PlaceEditorParams) => {
-      if (params && Object.keys(params).length > 0) {
-        router.push({
-          pathname: routes.settingsPlaceEdit as string,
-          params: params as Record<string, string>,
-        } as Href)
-      } else {
-        router.push(routes.settingsPlaceEdit)
-      }
-    },
+    (params?: PlaceEditorParams) => router.push(placeEditorHref(params)),
     [router],
   )
 

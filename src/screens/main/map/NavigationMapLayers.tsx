@@ -26,6 +26,7 @@ import { useMapStore } from '@/modules/map/store/mapStore'
 import { navigationPathShape } from '@/modules/map/lib/navigationPath'
 import { useNavigationDiagnosticsStore } from '@/modules/map/store/navigationDiagnosticsStore'
 import type { MainMapLayersProps } from '@/screens/main/map/mainMapLayerTypes'
+import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 
 /**
  * @parity /watch/wearos/src/main/java/app/vescape/wear/Palette.kt `NavColor`
@@ -75,7 +76,9 @@ function TargetMarker({
     ? getMapPointKindIcon(category)
     : target?.type === 'place'
       ? getPlaceCategoryIcon(target.category, CircleIcon)
-      : undefined
+      : target?.type === 'savedPlace'
+        ? getPlaceIconMeta(target.icon).icon
+        : undefined
   const neutral = useResolvedNeutralColors()
   const pinColor = useResolvedColor(
     failed ? theme.status.warning.color : category ? getMapPointKindColor(category) : color,

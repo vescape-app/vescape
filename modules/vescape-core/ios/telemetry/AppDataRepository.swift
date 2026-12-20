@@ -695,6 +695,7 @@ final class AppDataRepository {
     "navigationRerouteDistanceMeters": NavigationController.defaultRerouteDistanceMeters,
     "hideTelemetryMapDetails": true,
     "showHistoryMapMarkers": false,
+    "showPlacesOnMap": true,
     "telemetryPollRateHz": 20,
     "wearPushRateHz": defaultWearPushRateHz,
     // @platform-diff Opening the Mirror when a board connects is Android-only: watchOS has no

@@ -34,6 +34,8 @@ interface MapTargetSheetHostProps {
   onDismissSelected: () => void
   onSignInForDetails?: () => void
   onAddFeature: () => void
+  onSavePlace: (target: MapSelection) => void
+  onEditPlace: (placeId: string) => void
   onSaveMapPoint: (id: string, patch: MapPointPatch) => Promise<MapPoint | null>
   onVoteMapPoint: (id: string, reaction: 'up' | 'down' | null) => void
   onRemoveMapPoint: (id: string) => void
@@ -67,6 +69,8 @@ export function MapTargetSheetHost({
   onDismissSelected,
   onSignInForDetails,
   onAddFeature,
+  onSavePlace,
+  onEditPlace,
   onSaveMapPoint,
   onVoteMapPoint,
   onRemoveMapPoint,
@@ -104,7 +108,13 @@ export function MapTargetSheetHost({
         }}
         targetColor={actionColor}
         targetTextColor={actionTextColor}
-        onAddFeature={isMapPoint ? undefined : onAddFeature}
+        onAddFeature={onAddFeature}
+        onSavePlace={() => onSavePlace(selectedTarget)}
+        onEditPlace={
+          selectedTarget.type === 'savedPlace'
+            ? () => onEditPlace(selectedTarget.placeId)
+            : undefined
+        }
         onEdit={
           ownedByMe
             ? () => {

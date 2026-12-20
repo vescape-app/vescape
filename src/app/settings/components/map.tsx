@@ -200,6 +200,7 @@ export default function MapComponentsShowcase() {
                 : (FIXTURE_MAP_POINTS.find((point) => point.id === id) ?? null),
             )
           }
+          onSelectPlace={() => {}}
           onSuppressNextMapPress={() => {}}
           onSelectMarker={() => {}}
           onOpenMedia={() => {}}
