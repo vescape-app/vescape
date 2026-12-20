@@ -53,6 +53,17 @@ interface IconChoiceProps {
   onSelect: () => void
 }
 
+const ICON_CHOICE_SIZE = 44
+const ICON_ROW_INSET = 16
+const ICON_MIN_GAP = 10
+
+function peekGap(rowWidth: number) {
+  const usable = rowWidth - ICON_ROW_INSET - ICON_CHOICE_SIZE / 2
+  const fullIcons = Math.floor((usable + ICON_MIN_GAP) / (ICON_CHOICE_SIZE + ICON_MIN_GAP))
+  if (fullIcons < 1) return ICON_MIN_GAP
+  return (usable - fullIcons * ICON_CHOICE_SIZE) / fullIcons
+}
+
 function IconChoice({ option, selected, onSelect }: IconChoiceProps) {
   const neutral = useResolvedNeutralColors()
   const resolvedColor = useResolvedColor(option.color)
@@ -146,6 +157,12 @@ export function PlaceEditorScreen() {
     const { height } = event.nativeEvent.layout
     setSheetHeight(height)
   }, [])
+
+  const [iconScrollerWidth, setIconScrollerWidth] = useState(0)
+  const handleIconScrollerLayout = useCallback((event: LayoutChangeEvent) => {
+    setIconScrollerWidth(event.nativeEvent.layout.width)
+  }, [])
+  const iconGap = peekGap(iconScrollerWidth)
 
   const viewportWidth = screenSize.width
   const viewportHeight = focusHeight
@@ -271,7 +288,8 @@ export function PlaceEditorScreen() {
             keyboardShouldPersistTaps="handled"
             showsHorizontalScrollIndicator={false}
             style={styles.iconScroller}
-            contentContainerStyle={styles.iconRow}
+            contentContainerStyle={[styles.iconRow, { gap: iconGap }]}
+            onLayout={handleIconScrollerLayout}
           >
             {PLACE_ICON_OPTIONS.map((option) => (
               <IconChoice
@@ -457,14 +475,13 @@ const styles = StyleSheet.create({
   },
   iconRow: {
     flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 16,
+    paddingHorizontal: ICON_ROW_INSET,
     paddingVertical: 2,
   },
   iconChoice: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: ICON_CHOICE_SIZE,
+    height: ICON_CHOICE_SIZE,
+    borderRadius: ICON_CHOICE_SIZE / 2,
     borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',

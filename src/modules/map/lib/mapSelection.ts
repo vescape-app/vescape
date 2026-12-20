@@ -57,7 +57,9 @@ export function formatMapboxCategory(value: string | null) {
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()
 }
 
-export function savedPlaceSelection(place: Place): MapSelection {
+type SavedPlaceSelection = Extract<MapSelection, { type: 'savedPlace' }>
+
+export function savedPlaceSelection(place: Place): SavedPlaceSelection {
   return {
     type: 'savedPlace',
     id: `saved-place-${place.id}`,
@@ -131,4 +133,23 @@ export function placeSelectionFromFeatures(
     category,
     loadingDetails: subtitle == null,
   }
+}
+
+export function reconcileSavedPlaceTarget(
+  target: MapSelection | null,
+  places: readonly Place[],
+): MapSelection | null {
+  if (target?.type !== 'savedPlace') return target
+  const place = places.find((candidate) => candidate.id === target.placeId)
+  if (!place) return null
+  const fresh = savedPlaceSelection(place)
+  const unchanged =
+    fresh.latitude === target.latitude &&
+    fresh.longitude === target.longitude &&
+    fresh.title === target.title &&
+    fresh.subtitle === target.subtitle &&
+    fresh.icon === target.icon &&
+    fresh.privacyZoneEnabled === target.privacyZoneEnabled &&
+    fresh.privacyRadiusMeters === target.privacyRadiusMeters
+  return unchanged ? target : { ...fresh, id: target.id }
 }

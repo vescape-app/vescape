@@ -1,10 +1,14 @@
 import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import type { MapPointPatch } from 'vescape-core'
 
-import { savedPlaceSelection, type MapSelection } from '@/modules/map/lib/mapSelection'
-import type { Place } from '@/modules/map/store/placeStore'
+import {
+  reconcileSavedPlaceTarget,
+  savedPlaceSelection,
+  type MapSelection,
+} from '@/modules/map/lib/mapSelection'
+import { usePlaceStore, type Place } from '@/modules/map/store/placeStore'
 import { getMapPointKindLabel } from '@/modules/map-points/constants/mapPoints'
 import { reverseGeocodeMapCoordinate } from '@/modules/map/lib/search'
 import type { OffscreenMapIndicatorState } from '@/screens/main/map/offscreenMapIndicators'
@@ -167,6 +171,32 @@ export function useMainScreenMapTargets(
     },
     [updateMapPoint],
   )
+  const places = usePlaceStore((s) => s.places)
+  const placesLoaded = usePlaceStore((s) => s.loaded)
+  const liveSelectedTarget = useMemo(
+    () =>
+      placesLoaded
+        ? reconcileSavedPlaceTarget(selectedNavigationTarget, places)
+        : selectedNavigationTarget,
+    [places, placesLoaded, selectedNavigationTarget],
+  )
+  const liveActiveTarget = useMemo(
+    () =>
+      placesLoaded
+        ? reconcileSavedPlaceTarget(activeNavigationTarget, places)
+        : activeNavigationTarget,
+    [places, placesLoaded, activeNavigationTarget],
+  )
+  useEffect(() => {
+    if (liveActiveTarget?.type !== 'savedPlace' || !activeNavigationTarget) return
+    if (
+      liveActiveTarget.latitude === activeNavigationTarget.latitude &&
+      liveActiveTarget.longitude === activeNavigationTarget.longitude
+    ) {
+      return
+    }
+    void setDirectionPoint(liveActiveTarget.latitude, liveActiveTarget.longitude)
+  }, [activeNavigationTarget, liveActiveTarget, setDirectionPoint])
   const handleClearDirectionPoint = useCallback(() => {
     setActiveNavigationTarget(null)
     void clearDirectionPoint()
@@ -221,9 +251,9 @@ export function useMainScreenMapTargets(
     [clearSelectedMapPoints, setDirectionPoint],
   )
   const handleNavigateSelectedTarget = useCallback(async () => {
-    if (!selectedNavigationTarget) return
-    await navigateToTarget(selectedNavigationTarget)
-  }, [navigateToTarget, selectedNavigationTarget])
+    if (!liveSelectedTarget) return
+    await navigateToTarget(liveSelectedTarget)
+  }, [navigateToTarget, liveSelectedTarget])
   const handleNavigateTarget = useCallback(
     async (target: MapSelection) => {
       await navigateToTarget(target)
@@ -303,8 +333,8 @@ export function useMainScreenMapTargets(
   return {
     offscreenMapIndicators,
     setOffscreenMapIndicators,
-    selectedNavigationTarget,
-    activeNavigationTarget,
+    selectedNavigationTarget: liveSelectedTarget,
+    activeNavigationTarget: liveActiveTarget,
     longPressMapTarget,
     setLongPressMapTarget,
     mapInteractionHandlerRef,
