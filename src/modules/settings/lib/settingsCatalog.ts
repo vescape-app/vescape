@@ -569,7 +569,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         label: 'About us',
         hint: 'The people who built this app',
         route: '/settings/about',
-        keywords: kw('credits, team, authors, creators, vescape'),
+        keywords: kw('credits, team, authors, creators, vescape, discord, community'),
         items: [
           item(
             'privacy-policy',
