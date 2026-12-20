@@ -70,7 +70,7 @@ const SECTION_VISUALS: Record<SettingsSectionId, { icon: Icon; color: ThemeColor
   watch: { icon: WatchIcon, color: theme.settingsIcon.watch },
   accessories: { icon: AccessoryIcon, color: theme.palette.teal.color },
   externalBatteries: { icon: BatteryVerticalHighIcon, color: theme.settingsIcon.battery },
-  places: { icon: BookmarkSimpleIcon, color: theme.settingsIcon.privacyZones },
+  places: { icon: BookmarkSimpleIcon, color: theme.settingsIcon.places },
   history: { icon: ClockCounterClockwiseIcon, color: theme.settingsIcon.filters },
   sync: { icon: CloudArrowUpIcon, color: theme.settingsIcon.sync },
   graphs: { icon: ChartLineUpIcon, color: theme.settingsIcon.graphs },

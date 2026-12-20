@@ -96,7 +96,7 @@ export function MapTargetSelectBody({
             icon={BookmarkSimpleIcon}
             size="md"
             onPress={onSavePlace}
-            accent={accents.pink.light}
+            accent={accents.green.light}
             accessibilityLabel="Save place"
           />
         ) : null}

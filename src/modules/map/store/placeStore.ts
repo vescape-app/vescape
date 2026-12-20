@@ -10,17 +10,11 @@ import {
 
 export type { Place, PlaceIcon, PlacePreset } from 'vescape-core'
 
-export function defaultPlaceIcon(preset: PlacePreset): PlaceIcon {
-  if (preset === 'home') return 'home'
-  if (preset === 'work') return 'work'
-  return 'pin'
-}
-
 export interface SavePlaceInput {
   id: string
   preset: PlacePreset
   name: string
-  icon?: PlaceIcon
+  icon: PlaceIcon
   centerLatitude: number
   centerLongitude: number
   privacyZoneEnabled: boolean
@@ -49,14 +43,12 @@ export const usePlaceStore = create<PlaceState & PlaceActions>((set, get) => ({
 
   async save(input) {
     const now = Date.now()
-    const existing =
-      get().places.find((p) => p.id === input.id) ??
-      (input.preset !== 'custom' ? get().places.find((p) => p.preset === input.preset) : undefined)
+    const existing = get().places.find((p) => p.id === input.id)
     const place: Place = {
-      id: existing?.id ?? input.id,
+      id: input.id,
       preset: input.preset,
       name: input.name,
-      icon: input.icon ?? existing?.icon ?? defaultPlaceIcon(input.preset),
+      icon: input.icon,
       centerLatitude: input.centerLatitude,
       centerLongitude: input.centerLongitude,
       privacyZoneEnabled: input.privacyZoneEnabled,

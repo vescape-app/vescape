@@ -35,7 +35,7 @@ const SHORTCUT_ROWS: readonly (readonly Shortcut[])[] = [
   [
     {
       icon: BookmarkSimpleIcon,
-      accent: theme.settingsIcon.privacyZones,
+      accent: theme.settingsIcon.places,
       label: 'Places',
       route: routes.settingsPlaces,
     },

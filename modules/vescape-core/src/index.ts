@@ -606,7 +606,21 @@ export const ALERT_BEEP_COUNT_DEFAULT = 1
 // @parity /modules/vescape-core/ios/telemetry/PrivacyZonePersistence.swift `PersistedPlace`
 export type PlacePreset = 'home' | 'work' | 'custom'
 
-export type PlaceIcon = 'home' | 'work' | 'pin' | 'charging' | 'coffee' | 'park' | 'gym' | 'star'
+export type PlaceIcon =
+  | 'pin'
+  | 'home'
+  | 'work'
+  | 'friends'
+  | 'charging'
+  | 'workshop'
+  | 'coffee'
+  | 'food'
+  | 'bar'
+  | 'shop'
+  | 'school'
+  | 'park'
+  | 'gym'
+  | 'star'
 
 export interface Place {
   id: string

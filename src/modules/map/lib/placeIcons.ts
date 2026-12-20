@@ -1,12 +1,18 @@
 import {
   BarbellIcon,
+  BeerSteinIcon,
   BriefcaseIcon,
   ChargingStationIcon,
   CoffeeIcon,
+  ForkKnifeIcon,
+  GraduationCapIcon,
   HouseIcon,
   MapPinIcon,
   StarIcon,
+  StorefrontIcon,
   TreeIcon,
+  UsersThreeIcon,
+  WrenchIcon,
   type Icon,
 } from 'phosphor-react-native'
 
@@ -21,19 +27,25 @@ export interface PlaceIconMeta {
 }
 
 export const PLACE_ICON_OPTIONS: readonly PlaceIconMeta[] = [
-  { key: 'home', label: 'Home', icon: HouseIcon, color: theme.palette.green.color },
+  { key: 'pin', label: 'Spot', icon: MapPinIcon, color: theme.settingsIcon.places },
+  { key: 'home', label: 'Home', icon: HouseIcon, color: theme.palette.purple.color },
   { key: 'work', label: 'Work', icon: BriefcaseIcon, color: theme.palette.sky.color },
-  { key: 'pin', label: 'Pin', icon: MapPinIcon, color: theme.palette.purple.color },
+  { key: 'friends', label: 'Friends', icon: UsersThreeIcon, color: theme.palette.fuchsia.color },
   {
     key: 'charging',
-    label: 'Charging',
+    label: 'Charger',
     icon: ChargingStationIcon,
     color: theme.palette.amber.color,
   },
+  { key: 'workshop', label: 'Workshop', icon: WrenchIcon, color: theme.palette.cyan.color },
   { key: 'coffee', label: 'Coffee', icon: CoffeeIcon, color: theme.palette.orange.color },
+  { key: 'food', label: 'Food', icon: ForkKnifeIcon, color: theme.palette.red.color },
+  { key: 'bar', label: 'Bar', icon: BeerSteinIcon, color: theme.palette.beige.color },
+  { key: 'shop', label: 'Shop', icon: StorefrontIcon, color: theme.palette.blue.color },
+  { key: 'school', label: 'School', icon: GraduationCapIcon, color: theme.palette.violet.color },
   { key: 'park', label: 'Park', icon: TreeIcon, color: theme.palette.teal.color },
   { key: 'gym', label: 'Gym', icon: BarbellIcon, color: theme.palette.pink.color },
-  { key: 'star', label: 'Star', icon: StarIcon, color: theme.palette.yellow.color },
+  { key: 'star', label: 'Favorite', icon: StarIcon, color: theme.palette.yellow.color },
 ]
 
 const ICON_BY_KEY: Record<PlaceIcon, PlaceIconMeta> = Object.fromEntries(

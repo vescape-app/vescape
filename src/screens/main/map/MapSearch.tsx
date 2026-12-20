@@ -1,9 +1,10 @@
-import { MagnifyingGlassIcon, XIcon } from 'phosphor-react-native'
+import { LockSimpleIcon, MagnifyingGlassIcon, XIcon } from 'phosphor-react-native'
 import { useCallback } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react-native'
 
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
+import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useMapSearch } from '@/modules/map/hooks/useMapSearch'
@@ -19,8 +20,9 @@ function MapSearchResultIcon({ category }: { category: string | null }) {
 }
 
 interface MapSearchPlaceActions {
+  addressSearchAvailable: boolean
+  onSignIn: () => void
   onSelectPlace: (place: Place) => void
-  onSetPreset: (preset: 'home' | 'work') => void
   onManagePlaces: () => void
 }
 
@@ -29,8 +31,9 @@ function MapSearchSheet({
   searchProximity,
   onClose,
   onSelectResult,
+  addressSearchAvailable,
+  onSignIn,
   onSelectPlace,
-  onSetPreset,
   onManagePlaces,
 }: {
   top: number
@@ -46,9 +49,10 @@ function MapSearchSheet({
     searchError,
     handleSearchQueryChange,
     submitSearch,
-  } = useMapSearch({ searchOpen: true, proximityLocation: searchProximity })
+  } = useMapSearch({ searchOpen: addressSearchAvailable, proximityLocation: searchProximity })
 
   const handleSubmit = useCallback(async () => {
+    if (!addressSearchAvailable) return
     const first = searchResults[0]
     if (first) {
       onSelectResult(first)
@@ -56,26 +60,26 @@ function MapSearchSheet({
     }
     const submittedResult = await submitSearch()
     if (submittedResult) onSelectResult(submittedResult)
-  }, [onSelectResult, searchResults, submitSearch])
+  }, [addressSearchAvailable, onSelectResult, searchResults, submitSearch])
 
   const showNoResults =
-    !searchLoading && !searchError && searchQuery.trim().length >= 2 && searchResults.length === 0
+    addressSearchAvailable &&
+    !searchLoading &&
+    !searchError &&
+    searchQuery.trim().length >= 2 &&
+    searchResults.length === 0
   const showResultPanel =
-    searchLoading || searchError != null || showNoResults || searchResults.length > 0
+    !addressSearchAvailable ||
+    searchLoading ||
+    searchError != null ||
+    showNoResults ||
+    searchResults.length > 0
 
   return (
     <>
       <MapVignette mode="map" idPrefix="search-map-vignette" topOnly />
       <View style={[styles.sheet, { top }]}>
-        <View
-          style={[
-            styles.bar,
-            {
-              backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-              borderColor: theme.alpha(neutral.textSecondary, 0.3),
-            },
-          ]}
-        >
+        <GlassSurface style={styles.bar}>
           <MagnifyingGlassIcon size={22} color={neutral.textSecondary} weight="bold" />
           <TextInput
             allowFontScaling={false}
@@ -84,7 +88,7 @@ function MapSearchSheet({
             value={searchQuery}
             onChangeText={handleSearchQueryChange}
             onSubmitEditing={() => void handleSubmit()}
-            placeholder="Address or place"
+            placeholder={addressSearchAvailable ? 'Address or place' : 'Search your places'}
             placeholderTextColor={neutral.textMuted}
             returnKeyType="search"
             style={[styles.input, { color: neutral.textPrimary }]}
@@ -97,23 +101,39 @@ function MapSearchSheet({
           >
             <XIcon size={22} color={neutral.textSecondary} weight="bold" />
           </Pressable>
-        </View>
+        </GlassSurface>
         <MapSearchPlaceStrip
           query={searchQuery}
           onSelectPlace={onSelectPlace}
-          onSetPreset={onSetPreset}
           onManagePlaces={onManagePlaces}
         />
         {showResultPanel ? (
-          <View
-            style={[
-              styles.results,
-              {
-                backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-                borderColor: theme.alpha(neutral.textSecondary, 0.3),
-              },
-            ]}
-          >
+          <GlassSurface style={styles.results}>
+            {!addressSearchAvailable ? (
+              <View style={styles.statusRow}>
+                <LockSimpleIcon size={16} color={neutral.textMuted} weight="duotone" />
+                <Text style={[styles.statusText, styles.statusTextFill]}>
+                  Sign in to search addresses
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Sign in to search addresses"
+                  onPress={onSignIn}
+                  style={({ pressed }) => [
+                    styles.signInButton,
+                    {
+                      backgroundColor: theme.palette.green.bg,
+                      borderColor: theme.palette.green.border,
+                    },
+                    pressed && styles.pressed,
+                  ]}
+                >
+                  <Text style={[styles.signInText, { color: theme.palette.green.text }]}>
+                    Sign in
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
             {searchLoading ? (
               <View style={styles.statusRow}>
                 <ActivityIndicator size="small" color={theme.palette.sky.color} />
@@ -158,7 +178,7 @@ function MapSearchSheet({
                 ) : null}
               </Pressable>
             ))}
-          </View>
+          </GlassSurface>
         ) : null}
       </View>
     </>
@@ -172,8 +192,9 @@ export function MapSearch({
   onOpen,
   onClose,
   onSelectResult,
+  addressSearchAvailable,
+  onSignIn,
   onSelectPlace,
-  onSetPreset,
   onManagePlaces,
 }: {
   open: boolean
@@ -199,8 +220,9 @@ export function MapSearch({
       searchProximity={searchProximity}
       onClose={onClose}
       onSelectResult={onSelectResult}
+      addressSearchAvailable={addressSearchAvailable}
+      onSignIn={onSignIn}
       onSelectPlace={onSelectPlace}
-      onSetPreset={onSetPreset}
       onManagePlaces={onManagePlaces}
     />
   )
@@ -222,7 +244,6 @@ const styles = StyleSheet.create({
   bar: {
     height: 50,
     borderRadius: 25,
-    borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
@@ -247,8 +268,6 @@ const styles = StyleSheet.create({
   },
   results: {
     borderRadius: 20,
-    overflow: 'hidden',
-    borderWidth: 1,
   },
   statusRow: {
     minHeight: 48,
@@ -261,6 +280,21 @@ const styles = StyleSheet.create({
     color: theme.neutral.textSecondary,
     fontSize: 12,
     fontWeight: '700',
+  },
+  statusTextFill: {
+    flex: 1,
+  },
+  signInButton: {
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signInText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   errorText: {
     color: theme.status.error.text,

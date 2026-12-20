@@ -1,6 +1,7 @@
 import {
   BookmarkSimpleIcon,
   GlobeIcon,
+  LockSimpleIcon,
   NavigationArrowIcon,
   PlusIcon,
   XIcon,
@@ -12,6 +13,7 @@ import type { MapPointCategory } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
+import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { theme } from '@/constants/theme'
 import {
   useColoredAction,
@@ -56,6 +58,7 @@ export function MapPointAddMenu({
   const accents = useResolvedAccentColors()
   const neutral = useResolvedNeutralColors()
   const navigateSurface = useColoredAction(navigationAction.color)
+  const savePlaceSurface = useColoredAction(accents.green.color)
 
   if (!open) {
     return (
@@ -68,16 +71,7 @@ export function MapPointAddMenu({
   }
 
   return (
-    <View
-      style={[
-        styles.mapAddSheet,
-        {
-          bottom: sheetBottom,
-          backgroundColor: neutral.surface,
-          borderColor: neutral.border,
-        },
-      ]}
-    >
+    <GlassSurface style={[styles.mapAddSheet, { bottom: sheetBottom }]}>
       <View style={styles.mapAddSheetHeader}>
         <View
           style={[
@@ -170,27 +164,26 @@ export function MapPointAddMenu({
           })}
         </View>
         <View
-          style={[styles.mapAddDivider, { backgroundColor: theme.alpha(neutral.border, 0.6) }]}
+          style={[
+            styles.mapAddDivider,
+            { backgroundColor: theme.alpha(neutral.textSecondary, 0.3) },
+          ]}
         />
-        <MapAddSectionLabel label="Just for you" />
+        <MapAddSectionLabel icon={LockSimpleIcon} label="Just for you" />
         <View style={styles.mapAddPrivateRow}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Save place at map center"
             onPress={onSavePlace}
             style={({ pressed }) => [
-              styles.mapAddFeatureButton,
-              styles.mapAddFeatureButtonHorizontal,
+              styles.mapTargetNavigate,
               styles.mapAddPrivateButton,
-              {
-                backgroundColor: theme.alpha(accents.pink.color, 0.12),
-                borderColor: theme.alpha(accents.pink.color, 0.6),
-              },
-              pressed && mapSheetStyles.mapAddRowPressed,
+              { backgroundColor: savePlaceSurface, borderColor: accents.green.color },
+              pressed && mapSheetStyles.mapTargetNavigatePressed,
             ]}
           >
-            <BookmarkSimpleIcon size={18} color={accents.pink.text} weight="duotone" />
-            <Text style={[styles.mapAddFeatureLabel, { color: accents.pink.text }]}>
+            <BookmarkSimpleIcon size={18} color={accents.green.color} weight="bold" />
+            <Text style={[mapSheetStyles.mapTargetNavigateText, { color: accents.green.color }]}>
               Save place
             </Text>
           </Pressable>
@@ -215,16 +208,15 @@ export function MapPointAddMenu({
           </Pressable>
         </View>
       </View>
-    </View>
+    </GlassSurface>
   )
 }
 
-function MapAddSectionLabel({ icon: IconComponent, label }: { icon?: Icon; label: string }) {
+function MapAddSectionLabel({ icon: IconComponent, label }: { icon: Icon; label: string }) {
+  const neutral = useResolvedNeutralColors()
   return (
     <View style={styles.mapAddSectionLabel}>
-      {IconComponent ? (
-        <IconComponent size={13} color={theme.neutral.textMuted} weight="duotone" />
-      ) : null}
+      <IconComponent size={14} color={neutral.textMuted} weight="duotone" />
       <Text style={styles.mapAddSectionLabelText} numberOfLines={1}>
         {label}
       </Text>
@@ -297,11 +289,8 @@ const styles = StyleSheet.create({
     right: 12,
     zIndex: 45,
     gap: 12,
-    padding: 12,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
   mapAddSheetHeader: {
     minHeight: 46,
@@ -333,7 +322,9 @@ const styles = StyleSheet.create({
   mapAddSectionLabelText: {
     color: theme.neutral.textMuted,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
   },
   mapTargetNavigate: {
     height: 46,

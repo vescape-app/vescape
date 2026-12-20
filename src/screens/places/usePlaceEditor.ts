@@ -2,7 +2,9 @@ import type { Camera } from '@rnmapbox/maps'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 
 import { useLocationStore } from '@/modules/location/store/locationStore'
+import type { CameraPadding } from '@/modules/map/lib/cameraProfiles'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
+import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 import {
   DEFAULT_PLACE_ZOOM,
   DEFAULT_PRIVACY_RADIUS_METERS,
@@ -13,14 +15,14 @@ import {
   zoomToFitRadius,
 } from '@/modules/map/lib/placeRadius'
 import {
-  defaultPlaceIcon,
   generatePlaceId,
   usePlaceStore,
   type Place,
   type PlaceIcon,
-  type PlacePreset,
 } from '@/modules/map/store/placeStore'
 import type { PlaceEditorParams } from '@/navigation/routes'
+
+const DEFAULT_PLACE_ICON: PlaceIcon = 'pin'
 
 function currentLocation(): [number, number] {
   const loc = useLocationStore.getState().latestApproximateLocation
@@ -37,20 +39,10 @@ function parseCoordinate(latRaw?: string, lngRaw?: string): [number, number] | n
   return [lng, lat]
 }
 
-function resolvePreset(raw?: string): 'home' | 'work' | null {
-  if (raw === 'home' || raw === 'work') return raw
-  return null
-}
-
-function defaultPresetName(preset: PlacePreset): string {
-  if (preset === 'home') return 'Home'
-  if (preset === 'work') return 'Work'
-  return ''
-}
-
 export function usePlaceEditor(
   params: PlaceEditorParams,
   cameraRef: RefObject<Camera | null>,
+  cameraPadding: CameraPadding | null,
   onDone: () => void,
 ) {
   const places = usePlaceStore((s) => s.places)
@@ -59,23 +51,19 @@ export function usePlaceEditor(
   const storeSave = usePlaceStore((s) => s.save)
   const storeRemove = usePlaceStore((s) => s.remove)
 
-  const paramPreset = resolvePreset(params.preset)
   const existingPlace: Place | undefined = params.placeId
     ? places.find((p) => p.id === params.placeId)
-    : paramPreset
-      ? places.find((p) => p.preset === paramPreset)
-      : undefined
-  const effectivePreset: PlacePreset = existingPlace?.preset ?? paramPreset ?? 'custom'
+    : undefined
 
   const [name, setName] = useState('')
-  const [icon, setIcon] = useState<PlaceIcon>(() => defaultPlaceIcon(effectivePreset))
-  const [privacyZoneEnabled, setPrivacyZoneEnabled] = useState(effectivePreset !== 'custom')
+  const [icon, setIcon] = useState<PlaceIcon>(DEFAULT_PLACE_ICON)
+  const [privacyZoneEnabled, setPrivacyZoneEnabled] = useState(false)
   const [privacyRadiusMeters, setPrivacyRadiusMeters] = useState(DEFAULT_PRIVACY_RADIUS_METERS)
   const [cameraCenter, setCameraCenter] = useState<[number, number]>(
     () => parseCoordinate(params.lat, params.lng) ?? currentLocation(),
   )
   const [cameraZoom, setCameraZoom] = useState(DEFAULT_PLACE_ZOOM)
-  const [mapSize, setMapSize] = useState({ width: 0, height: 0 })
+  const [viewport, setViewport] = useState({ width: 0, height: 0 })
   const [mapReady, setMapReady] = useState(false)
   const [initialized, setInitialized] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -87,59 +75,85 @@ export function usePlaceEditor(
   const initializedRef = useRef(false)
   const initialCameraAppliedRef = useRef(false)
   const initialCenterRef = useRef<[number, number]>(cameraCenter)
-  const initialZoomRef = useRef<number>(DEFAULT_PLACE_ZOOM)
 
   useEffect(() => {
     if (!loaded) void storeLoad()
   }, [loaded, storeLoad])
 
-  const viewportMinPx = Math.min(mapSize.width, mapSize.height)
+  const viewportMinPx = Math.min(viewport.width, viewport.height)
 
   useEffect(() => {
     if (!loaded || initializedRef.current) return
     initializedRef.current = true
 
-    const initialName =
-      existingPlace?.name ?? params.name?.trim() ?? defaultPresetName(effectivePreset)
-    const initialIcon = existingPlace?.icon ?? defaultPlaceIcon(effectivePreset)
-    const initialPrivacyEnabled = existingPlace
-      ? existingPlace.privacyZoneEnabled
-      : effectivePreset !== 'custom'
-    const initialRadius = existingPlace
-      ? existingPlace.privacyRadiusMeters
-      : DEFAULT_PRIVACY_RADIUS_METERS
     const paramCoord = parseCoordinate(params.lat, params.lng)
-    const initialCenter: [number, number] =
+    initialCenterRef.current =
       paramCoord ??
       (existingPlace
         ? [existingPlace.centerLongitude, existingPlace.centerLatitude]
         : currentLocation())
-    const fitViewport = viewportMinPx > 0 ? viewportMinPx : 340
-    const initialZoom = initialPrivacyEnabled
-      ? zoomToFitRadius(initialRadius, fitViewport, initialCenter[1])
-      : DEFAULT_PLACE_ZOOM
 
-    initialCenterRef.current = initialCenter
-    initialZoomRef.current = initialZoom
-
-    setName(initialName)
-    setIcon(initialIcon)
-    setPrivacyZoneEnabled(initialPrivacyEnabled)
-    setPrivacyRadiusMeters(initialRadius)
-    setCameraCenter(initialCenter)
-    setCameraZoom(initialZoom)
+    setName(existingPlace?.name ?? params.name?.trim() ?? '')
+    setIcon(existingPlace?.icon ?? DEFAULT_PLACE_ICON)
+    setPrivacyZoneEnabled(existingPlace?.privacyZoneEnabled ?? false)
+    setPrivacyRadiusMeters(existingPlace?.privacyRadiusMeters ?? DEFAULT_PRIVACY_RADIUS_METERS)
+    setCameraCenter(initialCenterRef.current)
     setInitialized(true)
-  }, [loaded, existingPlace, effectivePreset, params.lat, params.lng, params.name, viewportMinPx])
+  }, [loaded, existingPlace, params.lat, params.lng, params.name])
 
   useEffect(() => {
-    if (!initialized || !mapReady || initialCameraAppliedRef.current) return
+    if (!initialized || !mapReady || !cameraPadding || viewportMinPx <= 0) return
+    if (initialCameraAppliedRef.current) return
     initialCameraAppliedRef.current = true
+    const center = initialCenterRef.current
     cameraRef.current?.setCamera({
-      centerCoordinate: initialCenterRef.current,
-      zoomLevel: initialZoomRef.current,
+      centerCoordinate: center,
+      zoomLevel: privacyZoneEnabled
+        ? zoomToFitRadius(privacyRadiusMeters, viewportMinPx, center[1])
+        : DEFAULT_PLACE_ZOOM,
+      padding: cameraPadding,
       animationDuration: 0,
     })
-  }, [initialized, mapReady, cameraRef])
+  }, [
+    initialized,
+    mapReady,
+    cameraPadding,
+    viewportMinPx,
+    privacyZoneEnabled,
+    privacyRadiusMeters,
+    cameraRef,
+  ])
+
+  const cameraStateRef = useRef({
+    cameraCenter,
+    cameraZoom,
+    privacyZoneEnabled,
+    privacyRadiusMeters,
+  })
+  useEffect(() => {
+    cameraStateRef.current = { cameraCenter, cameraZoom, privacyZoneEnabled, privacyRadiusMeters }
+  })
+
+  useEffect(() => {
+    if (!initialCameraAppliedRef.current || !cameraPadding || viewportMinPx <= 0) return
+    const state = cameraStateRef.current
+    const radiusFits =
+      !state.privacyZoneEnabled ||
+      radiusFitsInViewport(
+        state.privacyRadiusMeters,
+        state.cameraZoom,
+        viewportMinPx,
+        state.cameraCenter[1],
+      )
+    cameraRef.current?.setCamera({
+      centerCoordinate: state.cameraCenter,
+      zoomLevel: radiusFits
+        ? state.cameraZoom
+        : zoomToFitRadius(state.privacyRadiusMeters, viewportMinPx, state.cameraCenter[1]),
+      padding: cameraPadding,
+      animationDuration: 250,
+    })
+  }, [cameraPadding, viewportMinPx, cameraRef])
 
   const handleCameraChanged = useCallback(
     (state: { properties: { center: number[]; zoom: number } }) => {
@@ -152,16 +166,16 @@ export function usePlaceEditor(
 
   const zoomOutIfNeeded = useCallback(
     (radiusMeters: number) => {
-      if (viewportMinPx <= 0) return
+      if (viewportMinPx <= 0 || !cameraPadding) return
       if (radiusFitsInViewport(radiusMeters, cameraZoom, viewportMinPx, cameraCenter[1])) return
-      const targetZoom = zoomToFitRadius(radiusMeters, viewportMinPx, cameraCenter[1])
       cameraRef.current?.setCamera({
         centerCoordinate: cameraCenter,
-        zoomLevel: targetZoom,
+        zoomLevel: zoomToFitRadius(radiusMeters, viewportMinPx, cameraCenter[1]),
+        padding: cameraPadding,
         animationDuration: 250,
       })
     },
-    [cameraCenter, cameraZoom, viewportMinPx, cameraRef],
+    [cameraCenter, cameraZoom, viewportMinPx, cameraPadding, cameraRef],
   )
 
   const handleSliderChange = useCallback(
@@ -173,12 +187,16 @@ export function usePlaceEditor(
     [zoomOutIfNeeded],
   )
 
-  const handleTogglePrivacyZone = useCallback(
-    (nextEnabled: boolean) => {
-      setPrivacyZoneEnabled(nextEnabled)
-      if (nextEnabled) zoomOutIfNeeded(privacyRadiusMeters)
+  const selectIcon = useCallback(
+    (next: PlaceIcon) => {
+      const previousLabel = getPlaceIconMeta(icon).label
+      setIcon(next)
+      setName((current) => {
+        const trimmed = current.trim()
+        return trimmed === '' || trimmed === previousLabel ? getPlaceIconMeta(next).label : current
+      })
     },
-    [privacyRadiusMeters, zoomOutIfNeeded],
+    [icon],
   )
 
   const handleSave = useCallback(async () => {
@@ -188,11 +206,9 @@ export function usePlaceEditor(
     setSaveError(null)
     try {
       const [lon, lat] = cameraCenter
-      const id =
-        existingPlace?.id ?? (effectivePreset === 'custom' ? generatePlaceId() : effectivePreset)
       await storeSave({
-        id,
-        preset: effectivePreset,
+        id: existingPlace?.id ?? generatePlaceId(),
+        preset: existingPlace?.preset ?? 'custom',
         name: trimmed,
         icon,
         centerLatitude: lat,
@@ -210,7 +226,6 @@ export function usePlaceEditor(
     name,
     cameraCenter,
     existingPlace,
-    effectivePreset,
     storeSave,
     icon,
     privacyZoneEnabled,
@@ -243,18 +258,10 @@ export function usePlaceEditor(
     }
   }, [existingPlace, deleting, storeRemove, onDone])
 
-  const title = existingPlace
-    ? `Edit ${existingPlace.name}`
-    : effectivePreset === 'home'
-      ? 'Set Home'
-      : effectivePreset === 'work'
-        ? 'Set Work'
-        : 'New place'
-
   const rawCircleDiameter = privacyZoneEnabled
     ? radiusDiameterPx(privacyRadiusMeters, cameraZoom, cameraCenter[1])
     : null
-  const maxRenderDiameter = Math.max(mapSize.width, mapSize.height, 400) * 2.2
+  const maxRenderDiameter = Math.max(viewport.width, viewport.height, 400) * 2.2
   const circleDiameter =
     rawCircleDiameter != null ? Math.min(maxRenderDiameter, Math.max(24, rawCircleDiameter)) : null
 
@@ -264,13 +271,13 @@ export function usePlaceEditor(
     saveError,
     deleting,
     deleteError,
-    title,
+    title: existingPlace ? `Edit ${existingPlace.name}` : 'New place',
     isExisting: existingPlace != null,
     existingPlaceName: existingPlace?.name ?? null,
     name,
     setName,
     icon,
-    setIcon,
+    selectIcon,
     privacyZoneEnabled,
     privacyRadiusMeters,
     sliderIndex: radiusToSliderIndex(privacyRadiusMeters),
@@ -280,11 +287,11 @@ export function usePlaceEditor(
     confirmDeleteVisible,
     openConfirmDelete,
     closeConfirmDelete,
-    setMapSize,
+    setViewport,
     setMapReady,
     handleCameraChanged,
     handleSliderChange,
-    handleTogglePrivacyZone,
+    setPrivacyZoneEnabled,
     handleSave,
     handleDeleteConfirm,
   }

@@ -16,6 +16,7 @@ import { MapPointFilterMenu } from '@/modules/map-points/components/MapPointFilt
 import { getMapPointKindLabel } from '@/modules/map-points/constants/mapPoints'
 import { useMapPointStore } from '@/modules/map-points/store/mapPointStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
 import { placeEditorHref, routes } from '@/navigation/routes'
 import { CenterPlacementPointer } from '@/screens/main/map/CenterPlacementPointer'
 import type { AccountGateReason } from '@/screens/main/map/accountGate'
@@ -59,6 +60,7 @@ export function FullMapControls({
   onRequireAccount,
 }: FullMapControlsProps) {
   const router = useRouter()
+  const accountReady = useDeviceAccountReady()
   const accents = useResolvedAccentColors()
   const showPlacesOnMap = useSettingsStore((s) => s.showPlacesOnMap)
   const setSetting = useSettingsStore((s) => s.set)
@@ -140,13 +142,10 @@ export function FullMapControls({
     [mapRef, onSelectNavigationTarget],
   )
 
-  const handleSearchSetPreset = useCallback(
-    (preset: 'home' | 'work') => {
-      setSearchOpen(false)
-      router.push(placeEditorHref({ preset }))
-    },
-    [router],
-  )
+  const handleSearchSignIn = useCallback(() => {
+    setSearchOpen(false)
+    router.push(routes.signIn)
+  }, [router])
 
   const handleSearchManagePlaces = useCallback(() => {
     setSearchOpen(false)
@@ -255,13 +254,12 @@ export function FullMapControls({
         open={searchOpen}
         top={top}
         searchProximity={searchProximity}
-        onOpen={() => {
-          if (onRequireAccount('search')) setSearchOpen(true)
-        }}
+        onOpen={() => setSearchOpen(true)}
         onClose={() => setSearchOpen(false)}
         onSelectResult={handleSearchSelect}
+        addressSearchAvailable={accountReady}
+        onSignIn={handleSearchSignIn}
         onSelectPlace={handleSearchSelectPlace}
-        onSetPreset={handleSearchSetPreset}
         onManagePlaces={handleSearchManagePlaces}
       />
       {bottomControlsVisible && !addMenuOpen ? (

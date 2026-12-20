@@ -45,8 +45,8 @@ export function MapPointFilterMenu({
             ]}
             onPress={onTogglePlaces}
           >
-            <View style={[styles.mapAddRowIcon, { borderColor: theme.palette.pink.color }]}>
-              <BookmarkSimpleIcon size={16} color={theme.palette.pink.text} weight="duotone" />
+            <View style={[styles.mapAddRowIcon, { borderColor: theme.palette.green.color }]}>
+              <BookmarkSimpleIcon size={16} color={theme.palette.green.text} weight="duotone" />
             </View>
             <Text style={styles.mapFilterRowLabel}>Places</Text>
             <View style={styles.mapFilterRowBorder} />

@@ -2,7 +2,6 @@ import type { Href } from 'expo-router'
 
 export interface PlaceEditorParams {
   placeId?: string
-  preset?: 'home' | 'work'
   lat?: string
   lng?: string
   name?: string

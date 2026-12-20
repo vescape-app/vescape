@@ -7,14 +7,13 @@ import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { buildPlaceChipStrip } from '@/modules/map/lib/placeChips'
 import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
-import { defaultPlaceIcon, usePlaceStore, type Place } from '@/modules/map/store/placeStore'
+import { usePlaceStore, type Place } from '@/modules/map/store/placeStore'
 
 function PlaceChipButton({
   icon: IconComponent,
   iconColor,
   label,
   accessibilityLabel,
-  dashed = false,
   privacyActive = false,
   onPress,
 }: {
@@ -22,7 +21,6 @@ function PlaceChipButton({
   iconColor: ThemeColor
   label: string
   accessibilityLabel?: string
-  dashed?: boolean
   privacyActive?: boolean
   onPress: () => void
 }) {
@@ -36,17 +34,13 @@ function PlaceChipButton({
         styles.chip,
         {
           backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-          borderColor: theme.alpha(neutral.textSecondary, dashed ? 0.6 : 0.3),
+          borderColor: theme.alpha(neutral.textSecondary, 0.3),
         },
-        dashed && styles.chipDashed,
         pressed && styles.pressed,
       ]}
     >
       <IconComponent size={14} color={iconColor} weight="duotone" />
-      <Text
-        style={[styles.label, { color: dashed ? neutral.textMuted : neutral.textPrimary }]}
-        numberOfLines={1}
-      >
+      <Text style={[styles.label, { color: neutral.textPrimary }]} numberOfLines={1}>
         {label}
       </Text>
       {privacyActive ? (
@@ -59,12 +53,10 @@ function PlaceChipButton({
 export function MapSearchPlaceStrip({
   query,
   onSelectPlace,
-  onSetPreset,
   onManagePlaces,
 }: {
   query: string
   onSelectPlace: (place: Place) => void
-  onSetPreset: (preset: 'home' | 'work') => void
   onManagePlaces: () => void
 }) {
   const neutral = useResolvedNeutralColors()
@@ -82,7 +74,7 @@ export function MapSearchPlaceStrip({
     scrollRef.current?.scrollTo({ x: 0, animated: false })
   }, [query])
 
-  if (strip.chips.length === 0) return null
+  if (strip.places.length === 0) return null
 
   return (
     <ScrollView
@@ -92,33 +84,19 @@ export function MapSearchPlaceStrip({
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.row}
     >
-      {strip.chips.map((chip) => {
-        if (chip.kind === 'unsetPreset') {
-          return (
-            <PlaceChipButton
-              key={`preset-${chip.preset}`}
-              icon={getPlaceIconMeta(defaultPlaceIcon(chip.preset)).icon}
-              iconColor={neutral.textMuted}
-              label={chip.label}
-              dashed
-              onPress={() => onSetPreset(chip.preset)}
-            />
-          )
-        }
-        const meta = getPlaceIconMeta(chip.place.icon)
+      {strip.places.map((place) => {
+        const meta = getPlaceIconMeta(place.icon)
         return (
           <PlaceChipButton
-            key={chip.place.id}
+            key={place.id}
             icon={meta.icon}
             iconColor={meta.color}
-            label={chip.place.name}
+            label={place.name}
             accessibilityLabel={
-              chip.place.privacyZoneEnabled
-                ? `${chip.place.name}, privacy zone on`
-                : chip.place.name
+              place.privacyZoneEnabled ? `${place.name}, privacy zone on` : place.name
             }
-            privacyActive={chip.place.privacyZoneEnabled}
-            onPress={() => onSelectPlace(chip.place)}
+            privacyActive={place.privacyZoneEnabled}
+            onPress={() => onSelectPlace(place)}
           />
         )
       })}
@@ -149,9 +127,6 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingLeft: 10,
     paddingRight: 12,
-  },
-  chipDashed: {
-    borderStyle: 'dashed',
   },
   label: {
     fontSize: 13,

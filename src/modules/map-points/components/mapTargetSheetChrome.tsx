@@ -1,10 +1,11 @@
 import { MapPinIcon, ThumbsDownIcon, ThumbsUpIcon, XIcon, type Icon } from 'phosphor-react-native'
 import { createElement, type ReactNode } from 'react'
 import { Pressable, StyleSheet, TextInput, View } from 'react-native'
-import Animated, { Keyframe } from 'react-native-reanimated'
+import { Keyframe } from 'react-native-reanimated'
 import type { MapPoint } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
+import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { formatDate } from '@/helpers/time'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -62,7 +63,6 @@ export function MapTargetSheetFrame({
   animateEntrance?: boolean
   children: ReactNode
 }) {
-  const neutral = useResolvedNeutralColors()
   const headerContent = (
     <>
       <MapTargetIdentityIcon
@@ -75,16 +75,9 @@ export function MapTargetSheetFrame({
   )
 
   return (
-    <Animated.View
+    <GlassSurface
       entering={animateEntrance ? MAP_TARGET_ENTERING : undefined}
-      style={[
-        styles.sheet,
-        {
-          bottom,
-          backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-          borderColor: theme.alpha(neutral.textSecondary, 0.3),
-        },
-      ]}
+      style={[styles.sheet, { bottom }]}
     >
       <View style={styles.header}>
         {onFocusTarget ? (
@@ -111,7 +104,7 @@ export function MapTargetSheetFrame({
         ) : null}
       </View>
       {children}
-    </Animated.View>
+    </GlassSurface>
   )
 }
 
@@ -401,11 +394,6 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 22,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
   },
   voteCount: {
     flexDirection: 'row',

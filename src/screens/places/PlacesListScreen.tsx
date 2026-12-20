@@ -1,14 +1,12 @@
 import { useNavigation, useRouter } from 'expo-router'
 import {
   BookmarkSimpleIcon,
-  BriefcaseIcon,
   CaretRightIcon,
-  HouseIcon,
   PlusIcon,
   ShieldCheckIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { useCallback, useEffect, useLayoutEffect, useMemo } from 'react'
+import { useCallback, useEffect, useLayoutEffect } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
@@ -17,7 +15,6 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
-import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme, type ThemeColor } from '@/constants/theme'
 import type { DistanceUnit } from '@/helpers/units'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -34,7 +31,6 @@ interface PlaceRowProps {
   title: string
   subtitle?: string | null
   privacyActive?: boolean
-  unset?: boolean
   testID: string
   onPress: () => void
 }
@@ -46,7 +42,6 @@ function PlaceRow({
   title,
   subtitle,
   privacyActive = false,
-  unset = false,
   testID,
   onPress,
 }: PlaceRowProps) {
@@ -62,7 +57,7 @@ function PlaceRow({
         <IconComponent size={18} color={iconColor} weight="duotone" />
       </View>
       <View style={styles.rowBody}>
-        <Text style={[styles.rowTitle, unset && { color: neutral.textSecondary }]}>{title}</Text>
+        <Text style={styles.rowTitle}>{title}</Text>
         {subtitle ? (
           <View style={styles.statusRow}>
             {privacyActive ? (
@@ -79,11 +74,7 @@ function PlaceRow({
           </View>
         ) : null}
       </View>
-      {unset ? (
-        <PlusIcon size={18} color={neutral.textMuted} weight="bold" />
-      ) : (
-        <CaretRightIcon size={18} color={neutral.textMuted} weight="bold" />
-      )}
+      <CaretRightIcon size={18} color={neutral.textMuted} weight="bold" />
     </Pressable>
   )
 }
@@ -124,13 +115,6 @@ export function PlacesListScreen() {
     })
   }, [navigation, openEditor])
 
-  const homePlace = useMemo(() => places.find((p) => p.preset === 'home'), [places])
-  const workPlace = useMemo(() => places.find((p) => p.preset === 'work'), [places])
-  const customPlaces = useMemo(() => places.filter((p) => p.preset === 'custom'), [places])
-
-  const homeIconMeta = homePlace ? getPlaceIconMeta(homePlace.icon) : null
-  const workIconMeta = workPlace ? getPlaceIconMeta(workPlace.icon) : null
-
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: neutral.bg }]} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
@@ -143,63 +127,29 @@ export function PlacesListScreen() {
           <View style={styles.loading}>
             <ActivityIndicator color={theme.palette.green.color} />
           </View>
+        ) : places.length > 0 ? (
+          <SettingsCard separatorInset={66}>
+            {places.map((place) => {
+              const iconMeta = getPlaceIconMeta(place.icon)
+              return (
+                <PlaceRow
+                  key={place.id}
+                  icon={iconMeta.icon}
+                  iconColor={iconMeta.color}
+                  ringColor={iconMeta.color}
+                  title={place.name}
+                  subtitle={savedPlaceSubtitle(place, distanceUnit)}
+                  privacyActive={place.privacyZoneEnabled}
+                  testID={`place-row-${place.id}`}
+                  onPress={() => openEditor({ placeId: place.id })}
+                />
+              )
+            })}
+          </SettingsCard>
         ) : (
-          <>
-            <SettingsCard separatorInset={66}>
-              <PlaceRow
-                icon={homeIconMeta?.icon ?? HouseIcon}
-                iconColor={homeIconMeta?.color ?? neutral.textMuted}
-                ringColor={homeIconMeta?.color ?? neutral.border}
-                title={homePlace?.name ?? 'Home'}
-                subtitle={homePlace ? savedPlaceSubtitle(homePlace, distanceUnit) : 'Not set'}
-                privacyActive={homePlace?.privacyZoneEnabled ?? false}
-                unset={!homePlace}
-                testID="place-row-home"
-                onPress={() =>
-                  openEditor(homePlace ? { placeId: homePlace.id } : { preset: 'home' })
-                }
-              />
-              <PlaceRow
-                icon={workIconMeta?.icon ?? BriefcaseIcon}
-                iconColor={workIconMeta?.color ?? neutral.textMuted}
-                ringColor={workIconMeta?.color ?? neutral.border}
-                title={workPlace?.name ?? 'Work'}
-                subtitle={workPlace ? savedPlaceSubtitle(workPlace, distanceUnit) : 'Not set'}
-                privacyActive={workPlace?.privacyZoneEnabled ?? false}
-                unset={!workPlace}
-                testID="place-row-work"
-                onPress={() =>
-                  openEditor(workPlace ? { placeId: workPlace.id } : { preset: 'work' })
-                }
-              />
-            </SettingsCard>
-
-            <SettingsSectionTitle>Other places</SettingsSectionTitle>
-            {customPlaces.length > 0 ? (
-              <SettingsCard separatorInset={66}>
-                {customPlaces.map((place) => {
-                  const iconMeta = getPlaceIconMeta(place.icon)
-                  return (
-                    <PlaceRow
-                      key={place.id}
-                      icon={iconMeta.icon}
-                      iconColor={iconMeta.color}
-                      ringColor={iconMeta.color}
-                      title={place.name}
-                      subtitle={savedPlaceSubtitle(place, distanceUnit)}
-                      privacyActive={place.privacyZoneEnabled}
-                      testID={`place-row-${place.id}`}
-                      onPress={() => openEditor({ placeId: place.id })}
-                    />
-                  )
-                })}
-              </SettingsCard>
-            ) : (
-              <Text style={[styles.emptyHint, { color: neutral.textMuted }]}>
-                Save your usual spots, chargers, or meetups.
-              </Text>
-            )}
-          </>
+          <Text style={[styles.emptyHint, { color: neutral.textMuted }]}>
+            Save home, work, chargers, or meetups. Tap + to add your first place.
+          </Text>
         )}
       </PageScrollView>
     </SafeAreaView>
