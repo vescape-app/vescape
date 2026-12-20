@@ -88,7 +88,7 @@ final class FrameReplayer {
       } else {
         print("[replay] missing weather fixture: \(weatherURL.path)")
       }
-      if group { self?.startGroupRide(sceneURL: sceneURL) }
+      if group { self?.startRideTogether(sceneURL: sceneURL) }
       while !Task.isCancelled {
         var previous: Int64 = 0
         for sample in samples {
@@ -113,21 +113,21 @@ final class FrameReplayer {
     }
   }
 
-  /// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `FrameReplayer.pushGroupRide`
+  /// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `FrameReplayer.pushRideTogether`
   @MainActor
-  private func startGroupRide(sceneURL: URL) {
-    let groupURL = sceneURL.appendingPathComponent("watch-group-ride.json")
+  private func startRideTogether(sceneURL: URL) {
+    let groupURL = sceneURL.appendingPathComponent("watch-ride-together.json")
     guard let json = try? String(contentsOf: groupURL, encoding: .utf8),
-      let groupRide = ReplaySceneParser.parseGroupRide(json: json)
+      let rideTogether = ReplaySceneParser.parseRideTogether(json: json)
     else {
-      print("[replay] missing or invalid group ride fixture: \(groupURL.path)")
+      print("[replay] missing or invalid Ride Together fixture: \(groupURL.path)")
       return
     }
     groupTask = Task { @MainActor [link, weak self] in
       let started = Date()
       while !Task.isCancelled {
         let elapsedMs = Int64(Date().timeIntervalSince(started) * 1000)
-        link.acceptReplayGroupRide(groupRide.frame(atMs: elapsedMs, courseDeg: self?.courseDeg))
+        link.acceptReplayRideTogether(rideTogether.frame(atMs: elapsedMs, courseDeg: self?.courseDeg))
         try? await Task.sleep(for: .seconds(1))
       }
     }

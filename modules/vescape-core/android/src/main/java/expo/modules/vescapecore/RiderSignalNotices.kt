@@ -6,7 +6,7 @@ import expo.modules.vescapecore.notices.RideNoticeLocation
 internal data class SignalRider(val id: String, val name: String, val signal: RiderSignal?)
 
 /**
- * @parity /modules/vescape-core/ios/groupride/RiderSignalNotices.swift `RiderSignalNotices`
+ * @parity /modules/vescape-core/ios/ridetogether/RiderSignalNotices.swift `RiderSignalNotices`
  */
 internal class RiderSignalNotices {
     data class Post(val key: String, val content: RideNoticeContent, val revision: String)
@@ -37,7 +37,7 @@ internal class RiderSignalNotices {
     companion object {
         private const val KEY_PREFIX = "riderSignal:"
 
-        /** @parity /src/modules/group-ride/lib/riderSignalNotice.ts `KEY_PREFIX` */
+        /** @parity /src/modules/ride-together/lib/riderSignalNotice.ts `KEY_PREFIX` */
         fun key(riderId: String) = KEY_PREFIX + riderId
 
         private fun content(name: String, signal: RiderSignal, pinned: Pinned) = RideNoticeContent(

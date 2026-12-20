@@ -47,13 +47,13 @@ Every effects pack fills four required sound slots, `severity.positive|info|warn
 and `tts(…)` stay info/warning/critical. App cues with an optional slot of their own fall back to a
 required slot when the pack leaves theirs out:
 
-| App cue            | Slot                    | Missing ⇒ |
-| ------------------ | ----------------------- | --------- |
-| Connect            | `cue.on`                | positive  |
-| Disconnect         | `cue.off`               | warning   |
-| Ride end           | `cue.ride.end`          | info      |
-| New Public Ride    | `cue.groupRide.created` | positive  |
-| Joined Public Ride | `cue.groupRide.joined`  | positive  |
+| App cue            | Slot                       | Missing ⇒ |
+| ------------------ | -------------------------- | --------- |
+| Connect            | `cue.on`                   | positive  |
+| Disconnect         | `cue.off`                  | warning   |
+| Ride end           | `cue.ride.end`             | info      |
+| New Public Ride    | `cue.rideTogether.created` | positive  |
+| Joined Public Ride | `cue.rideTogether.joined`  | positive  |
 
 The other app cues have no slot and always play a fixed severity sound: Ready ⇒ positive, Error ⇒
 critical, Rider joined ⇒ info, Rider left ⇒ warning, Public Ride lost ⇒ warning, Public Ride
@@ -72,8 +72,8 @@ never used for later playback. Native owns the store (`MySounds.kt`, `MySounds.s
 
 **Overrides** are a fixed list of slots, each optionally set to a My sound that wins over the
 effects pack: `severity.positive` (app cues), the `severity.info|warning|critical` sounds (alert
-rules, app cues, and the sound before TTS speech), `cue.on`, `cue.off`, `cue.groupRide.created`,
-and `cue.groupRide.joined`. Clearing one returns the slot to the pack. Native drops stored overrides
+rules, app cues, and the sound before TTS speech), `cue.on`, `cue.off`, `cue.rideTogether.created`,
+and `cue.rideTogether.joined`. Clearing one returns the slot to the pack. Native drops stored overrides
 for slots that are no longer in the list. Ride end and geiger ticks are not overridable. Deleting a sound
 clears its overrides.
 
@@ -114,16 +114,16 @@ Speech comes from a second app-wide choice next to Sound effects:
     overheating… 95 degrees"). Full speaks Standard's lines with more variety and an occasional
     ending, and also speaks app cues and Public Ride events: the cue's effect, then its voice line
     (`on` → `boardConnection.connected`, `off` → `boardConnection.lost`, `ready` →
-    `boardConnection.ready`, `error` → `system.error`, `ride.end`, and each `groupRide.*` cue under
+    `boardConnection.ready`, `error` → `system.error`, `ride.end`, and each `rideTogether.*` cue under
     its own key). Off, Minimal and Standard play their effect only, except safety cues (Rider Signal
-    `groupRide.signal.*` and Ride Hazard `groupRide.hazard.*`): they speak at Minimal and Standard
+    `rideTogether.signal.*` and Ride Hazard `rideTogether.hazard.*`): they speak at Minimal and Standard
     too, so a group hears who sent what. Settings previews of a pack's cues never speak. Custom rules
     speak whatever the level, with its wording (Off reads as Standard).
-- **Public Ride cues**, all native from `GroupRideObserver`: `groupRide.created` (a new ride the
-  rider created, or one within the 40 km nearby radius of the latest GPS position), `groupRide.joined` (the rider joined),
-  `groupRide.riderJoined` (a Rider id not seen before in the joined ride), `groupRide.riderLeft`
+- **Public Ride cues**, all native from `RideTogetherObserver`: `rideTogether.created` (a new ride the
+  rider created, or one within the 40 km nearby radius of the latest GPS position), `rideTogether.joined` (the rider joined),
+  `rideTogether.riderJoined` (a Rider id not seen before in the joined ride), `rideTogether.riderLeft`
   (another Rider who was live in the previous roster left it: a manual leave, or an Android Exit),
-  `groupRide.lost` (the joined ride's relay socket has been down for 15 s), `groupRide.restored`
+  `rideTogether.lost` (the joined ride's relay socket has been down for 15 s), `rideTogether.restored`
   (rejoined after a `lost`). A Rider whose link drops stays in the roster as away, so going away
   or coming back plays nothing, and an away Rider leaving the roster (the relay drops them after
   30 min away, or their late `leave` arrives) plays nothing either. Several Riders leaving in one
@@ -136,18 +136,18 @@ Speech comes from a second app-wide choice next to Sound effects:
   ride ending clears them. A rejoin within the 15 s plays neither `lost` nor `restored`, a longer
   outage plays one `lost`, and the first roster after our own rejoin only catches up, so our
   reconnect never plays peer cues. Leaving, stopping, an online block or the ride ending cancels
-  a pending `lost`. The decisions live in `GroupRideObserver` (`.kt`, `.swift`). All are gated by
+  a pending `lost`. The decisions live in `RideTogetherObserver` (`.kt`, `.swift`). All are gated by
   the app sounds switch (`connectionSoundsEnabled`) except safety cues.
-- **Rider Signal cues** `groupRide.signal.<kind>` (`serious` ⇒ critical; `battery`,
+- **Rider Signal cues** `rideTogether.signal.<kind>` (`serious` ⇒ critical; `battery`,
   `tire`, `overheat`, `board`, `minor` ⇒ warning; `down`, `wait`, `break` ⇒ info) play when
   the relay first delivers another Rider's active signal. Repeated deliveries of the same
   `startedAt` stay silent through reconnects. On explicit clear, the relay identifies the cleared
-  signal by its `startedAt` so riders who saw it hear `groupRide.signal.ok` (positive). A sender
-  hears `groupRide.signal.sent` (info) when the relay echoes their new signal, and
-  `groupRide.signal.cleared` (positive) when the echo removes it before expiry. These safety cues
+  signal by its `startedAt` so riders who saw it hear `rideTogether.signal.ok` (positive). A sender
+  hears `rideTogether.signal.sent` (info) when the relay echoes their new signal, and
+  `rideTogether.signal.cleared` (positive) when the echo removes it before expiry. These safety cues
   play independently of the connection sounds switch. They play the effect at Voice Off and
   add speech at Minimal, Standard and Full.
-- **Ride Hazard cues** `groupRide.hazard.<kind>` (`water`, `terrain`, `obstacle`, `police` ⇒ warning)
+- **Ride Hazard cues** `rideTogether.hazard.<kind>` (`water`, `terrain`, `obstacle`, `police` ⇒ warning)
   never play when another Rider marks the hazard. Each phone plays one once, from its own GPS fixes
   (`RideHazardCues`, `.kt`, `.swift`), the first time it comes within 30 m of the pin while closing
   in (the distance shrank by 2 m or more since the previous fix, so jitter while standing next to
@@ -232,13 +232,13 @@ shared/alerts/packs/
   Kokoro with a broadcast error; the patch snaps near-integers before the ceil.
 - **Effect slots**: required `severity.positive` (a short rising two- or three-note chime),
   `severity.info|warning|critical` (HEV/Pulse: 1/2/3 beeps; Arc: recorded effects with a reverb tail), and `geiger.soft|mid|hard`; optional `cue.on`, `cue.off`, `cue.ride.end`,
-  `cue.groupRide.created|joined`, each falling back as in [Sound effects](#sound-effects). All three
+  `cue.rideTogether.created|joined`, each falling back as in [Sound effects](#sound-effects). All three
   built-in packs fill every optional slot today.
   Effects packs never contain voice; `pack.json` names the matching voice pack.
 - **Voice keys**: `battery` (percent), `motorTemp`, `controllerTemp` (degrees), `speed`, `dutyCycle`
   (number), `boardConnection.connected`, `boardConnection.lost`, `boardConnection.ready`,
-  `system.error`, `groupRide.created|joined|riderJoined|riderLeft|lost|restored`,
-  `groupRide.signal.board|battery|down|wait|help|ok|sent|cleared`,
+  `system.error`, `rideTogether.created|joined|riderJoined|riderLeft|lost|restored`,
+  `rideTogether.signal.board|battery|down|wait|help|ok|sent|cleared`,
   `ride.end`. Each key needs a
   generic line; `<key>.<severity>` lines are optional. A line has `start` (one fixed phrase in Radio
   and Nova), an optional `minimal` (generic lines only; a short form such as "Motor…"), and an
@@ -416,11 +416,11 @@ thread). Platform TTS queues (`QUEUE_ADD` / `AVSpeechSynthesizer`) cannot coordi
 voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
 
 - **Members today:** every app cue — `on`, `off`, `ready`, `error`, `ride.end`, every
-  `groupRide.*` — and [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a
+  `rideTogether.*` — and [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a
   planned producer. Phone only; the watch is unaffected.
 - **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `ready`,
-  `error`; expires after 10 s) › `ADVISORY` (`ride.end`, `groupRide.signal.*`, weather lines; 30 s)
-  › `SOCIAL` (other `groupRide.*`; 20 s). An item still waiting at its expiry is dropped, never
+  `error`; expires after 10 s) › `ADVISORY` (`ride.end`, `rideTogether.signal.*`, weather lines; 30 s)
+  › `SOCIAL` (other `rideTogether.*`; 20 s). An item still waiting at its expiry is dropped, never
   played late.
 - **One at a time:** the next item starts once the current one reports its `PlaybackOutcome`
   (effect, then voice line at Full).

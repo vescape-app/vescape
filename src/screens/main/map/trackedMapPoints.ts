@@ -4,11 +4,12 @@ import { View } from 'react-native'
 import type { MapPoint } from 'vescape-core'
 import { DEFAULT_RAIL_COLOR_ID } from '@/modules/board/lib/railColor'
 
+import { distanceMeters } from '@/helpers/mapGeometry'
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
+import { NEARBY_RIDER_MAX_DISTANCE_M, type RosterRider } from '@/modules/ride-together/lib/roster'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { accentColors, type ResolvedAccentColors } from '@/constants/theme'
-import { riderMapColor } from '@/modules/group-ride/lib/riderColor'
+import { riderMapColor } from '@/modules/ride-together/lib/riderColor'
 import {
   getMapPointKindIcon,
   getPlaceCategoryIcon,
@@ -115,13 +116,25 @@ export function buildActiveNavigationPoint({
   )
 }
 
+function withinArrowDistance(
+  ownCoordinate: { latitude: number; longitude: number } | null | undefined,
+  point: { lat: number; lng: number },
+): boolean {
+  if (!ownCoordinate) return true
+  return (
+    distanceMeters(ownCoordinate, { latitude: point.lat, longitude: point.lng }) <=
+    NEARBY_RIDER_MAX_DISTANCE_M
+  )
+}
+
 export function buildRiderPoints(
   riders: RosterRider[],
   accents?: ResolvedAccentColors,
+  ownCoordinate?: { latitude: number; longitude: number } | null,
 ): TrackedMapPoint[] {
   return riders.flatMap((rider) => {
     const presence = rider.presence
-    if (!presence) return []
+    if (!presence || !withinArrowDistance(ownCoordinate, presence)) return []
     const color = riderMapColor(rider, accents)
     return [
       {
@@ -139,10 +152,19 @@ export function buildRiderPoints(
 export function buildRiderTargetPoints(
   riders: RosterRider[],
   accents?: ResolvedAccentColors,
+  ownCoordinate?: { latitude: number; longitude: number } | null,
 ): TrackedMapPoint[] {
   return riders.flatMap((rider) => {
-    const target = rider.presence?.target
-    if (!target) return []
+    const presence = rider.presence
+    const target = presence?.target
+    if (
+      !presence ||
+      !target ||
+      !withinArrowDistance(ownCoordinate, presence) ||
+      !withinArrowDistance(ownCoordinate, target)
+    ) {
+      return []
+    }
     const color = riderMapColor(rider, accents)
     return [
       {

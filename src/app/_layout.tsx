@@ -37,7 +37,7 @@ import { startTuneSnapshotSessionSync } from '@/modules/tune/store/tuneSnapshotS
 import { startBoardWarningsSync } from '@/modules/board/store/boardWarningsStore'
 import { startRideNoticesSync } from '@/modules/ride-notices/store/rideNoticesStore'
 import { startVescFaultsSync } from '@/modules/board/store/vescFaultsStore'
-import { useGroupRideStore } from '@/modules/group-ride/store/groupRideStore'
+import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import { ReleaseSurfaces } from '@/modules/release/components/ReleaseSurfaces'
 import { startNavigationSync } from '@/modules/map/store/mapStore'
 import { startAppStatusSync } from '@/modules/release/store/appStatusStore'
@@ -110,7 +110,7 @@ function RootContent() {
     if (!fixturesReady) return
     startVirtualHubSync()
     void useSettingsStore.getState().load()
-    useGroupRideStore.getState().startObserving()
+    useRideTogetherStore.getState().startObserving()
     const stopLiveStateSync = startLiveStateSync()
     const stopAppDataSync = startAppDataSync()
     const stopMaintenanceSync = startMaintenanceSync()
@@ -130,7 +130,7 @@ function RootContent() {
     const stopAccessoryStateMirror = startAccessoryStateMirror()
     const stopExternalBatteryMirror = startExternalBatteryMirror()
     return () => {
-      useGroupRideStore.getState().stopObserving()
+      useRideTogetherStore.getState().stopObserving()
       stopLiveStateSync()
       stopAppDataSync()
       stopMaintenanceSync()

@@ -20,9 +20,9 @@ in the open.
 - **Ride Recording and Ride History.** Save routes and telemetry while you ride.
   Revisit your stats, photos, and videos, or dig into the signals to understand
   what happened on the board.
-- **Group Rides.** Create or join a ride, find your crew on the map, share live
+- **Ride Together.** Create or join a ride, find your crew on the map, share live
   telemetry, and choose the next spot together. Your position is shared while
-  you're in the Group Ride.
+  live sharing is on.
 - **Maps and weather.** Find Map Points, check the forecast and rain radar, and
   use privacy zones to control location sharing.
 - **Battery detail.** Follow charge state and charging detection, with per-cell
@@ -32,7 +32,7 @@ in the open.
   and inspect board and connection diagnostics when something feels off.
 
 A Vescape Account is optional. Local board, recording, history, and tuning
-features work offline. Online features such as Group Rides need a connection.
+features work offline. Online features such as Ride Together need a connection.
 
 ## Supported hardware
 

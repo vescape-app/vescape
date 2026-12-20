@@ -2,7 +2,7 @@ import type { SharedValue } from 'react-native-reanimated'
 import type { MapPoint, MapPointCategory } from 'vescape-core'
 
 import type { makeCircleFeature, makeTrailLineString } from '@/helpers/mapGeometry'
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
+import type { RosterRider } from '@/modules/ride-together/lib/roster'
 import type { MapPose } from '@/modules/map/components/GpsPuck'
 import type { MediaHistoryAsset } from '@/modules/history/lib/mediaHistory'
 import type {

@@ -61,7 +61,7 @@ const SECTION_VISUALS: Record<ShowcaseSectionId, { icon: Icon; color: ThemeColor
   history: { icon: ClockCounterClockwiseIcon, color: theme.palette.purple.color },
   map: { icon: MapTrifoldIcon, color: theme.palette.green.light },
   weather: { icon: CloudMoonIcon, color: theme.palette.blue.light },
-  social: { icon: UsersThreeIcon, color: theme.palette.groupRide.color },
+  social: { icon: UsersThreeIcon, color: theme.palette.rideTogether.color },
   notices: { icon: MegaphoneIcon, color: theme.status.warning.color },
   sync: { icon: CloudArrowUpIcon, color: theme.settingsIcon.sync },
   dev: { icon: WrenchIcon, color: theme.palette.amber.color },

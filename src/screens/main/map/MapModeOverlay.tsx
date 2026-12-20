@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
-import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
+import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { useMapStore } from '@/modules/map/store/mapStore'
 import { MapTargetSheetHost } from '@/modules/map-points/components/MapTargetSheetHost'

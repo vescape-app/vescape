@@ -72,12 +72,12 @@ final class WatchMapProjectionTests: XCTestCase {
     XCTAssertEqual(relativeBearingDeg(eastM: -10, northM: 0, courseDeg: 90), 180, accuracy: 1e-9)
   }
 
-  private let sizes = WatchGroupRideMarkSizes(
+  private let sizes = WatchRideTogetherMarkSizes(
     inRangeMargin: 40, edgeInset: 1, edgeCornerRadius: 0, dotRadius: 3, triangleMin: 7, triangleMax: 12
   )
 
-  private func rider(eastM: Double, northM: Double, stale: Bool = false) -> GroupRideFrameRider {
-    GroupRideFrameRider(id: "id", name: "R", colorArgb: 0xFF00FF00, eastM: eastM, northM: northM, stale: stale)
+  private func rider(eastM: Double, northM: Double, stale: Bool = false) -> RideTogetherFrameRider {
+    RideTogetherFrameRider(id: "id", name: "R", colorArgb: 0xFF00FF00, eastM: eastM, northM: northM, stale: stale)
   }
 
   func testARiderOnTheMapIsADotAndOneBeyondItATriangleOnTheEdge() {
@@ -105,7 +105,7 @@ final class WatchMapProjectionTests: XCTestCase {
 
   func testTheTriangleSitsOnTheRoundedRectangleCorner() {
     let radius: CGFloat = 80
-    let rounded = WatchGroupRideMarkSizes(
+    let rounded = WatchRideTogetherMarkSizes(
       inRangeMargin: 40, edgeInset: 1, edgeCornerRadius: radius, dotRadius: 3, triangleMin: 7, triangleMax: 12
     )
     let far = map().mark(for: rider(eastM: 5_000, northM: 5_000 * Double(200 + drop) / 200), sizes: rounded)
@@ -152,21 +152,21 @@ final class WatchMapProjectionTests: XCTestCase {
 
   private let labelSize = CGSize(width: 30, height: 10)
 
-  private func labels(_ marks: [WatchGroupRideMark], labelSize: CGSize? = nil, focus: Double = 1) -> [CGPoint?] {
+  private func labels(_ marks: [WatchRideTogetherMark], labelSize: CGSize? = nil, focus: Double = 1) -> [CGPoint?] {
     map().placeLabels(
       marks: marks, labels: marks.map { _ in labelSize ?? self.labelSize }, gap: 3, navFocus: focus
     )
   }
 
-  private func label(_ mark: WatchGroupRideMark, labelSize: CGSize? = nil) -> CGPoint {
+  private func label(_ mark: WatchRideTogetherMark, labelSize: CGSize? = nil) -> CGPoint {
     labels([mark], labelSize: labelSize)[0]!
   }
 
-  private func riderAt(_ id: String, eastM: Double, northM: Double) -> GroupRideFrameRider {
-    GroupRideFrameRider(id: id, name: id, colorArgb: 0xFF00FF00, eastM: eastM, northM: northM, stale: false)
+  private func riderAt(_ id: String, eastM: Double, northM: Double) -> RideTogetherFrameRider {
+    RideTogetherFrameRider(id: id, name: id, colorArgb: 0xFF00FF00, eastM: eastM, northM: northM, stale: false)
   }
 
-  private func dotBounds(_ mark: WatchGroupRideMark) -> CGRect {
+  private func dotBounds(_ mark: WatchRideTogetherMark) -> CGRect {
     CGRect(x: mark.point.x - mark.size, y: mark.point.y - mark.size, width: mark.size * 2, height: mark.size * 2)
   }
 

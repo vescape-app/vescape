@@ -26,7 +26,7 @@ fun interface AppStatusTransport {
 }
 
 /**
- * @platform-diff Android-only: Group Ride networking is the sole Online Capability consumer and has
+ * @platform-diff Android-only: Ride Together networking is the sole Online Capability consumer and has
  * no iOS peer, so the iOS [AppStatusCoordinator] keeps a single `onChange` sink with none of this.
  */
 /**

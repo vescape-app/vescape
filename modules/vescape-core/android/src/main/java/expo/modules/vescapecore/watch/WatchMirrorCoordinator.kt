@@ -37,7 +37,7 @@ internal class WatchMirrorCoordinator(
     private val nowMs: () -> Long,
     snapshot: () -> WatchSnapshot,
     isStale: () -> Boolean,
-    groupFrame: () -> GroupRideFrame?,
+    groupFrame: () -> RideTogetherFrame?,
     private val transport: WatchMirrorTransport,
     private val sources: WatchMirrorSources,
     private val record: (String, Map<String, Any?>) -> Unit,
@@ -59,7 +59,7 @@ internal class WatchMirrorCoordinator(
         transport.pushFrame(frame)
         pushRouteStatus()
     }, configuredIntervalMs)
-    private val groupTick = GroupRideFrameTick(scheduler, ::canPush, ::effectiveWakeLevel, groupFrame, transport::pushGroup)
+    private val groupTick = RideTogetherFrameTick(scheduler, ::canPush, ::effectiveWakeLevel, groupFrame, transport::pushGroup)
 
     fun start() {
         if (running) return

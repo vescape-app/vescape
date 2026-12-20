@@ -117,12 +117,12 @@ final class AnnouncementQueueTests: XCTestCase {
 
   func testRiderSignalCuesSpeakAtEveryVoiceLevelButOff() {
     for level in ["minimal", "standard", "full"] {
-      XCTAssertTrue(appCueSpeaks("groupRide.signal.down", voiceLevel: level))
-      XCTAssertTrue(appCueSpeaks("groupRide.signal.sent", voiceLevel: level))
+      XCTAssertTrue(appCueSpeaks("rideTogether.signal.down", voiceLevel: level))
+      XCTAssertTrue(appCueSpeaks("rideTogether.signal.sent", voiceLevel: level))
     }
-    XCTAssertFalse(appCueSpeaks("groupRide.signal.down", voiceLevel: "off"))
-    XCTAssertFalse(appCueSpeaks("groupRide.riderJoined", voiceLevel: "standard"))
-    XCTAssertTrue(appCueSpeaks("groupRide.riderJoined", voiceLevel: "full"))
+    XCTAssertFalse(appCueSpeaks("rideTogether.signal.down", voiceLevel: "off"))
+    XCTAssertFalse(appCueSpeaks("rideTogether.riderJoined", voiceLevel: "standard"))
+    XCTAssertTrue(appCueSpeaks("rideTogether.riderJoined", voiceLevel: "full"))
     XCTAssertFalse(appCueSpeaks("on", voiceLevel: "standard"))
   }
 }

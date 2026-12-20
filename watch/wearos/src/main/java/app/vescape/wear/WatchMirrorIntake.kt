@@ -1,6 +1,6 @@
 package app.vescape.wear
 
-import expo.modules.vescapecore.watch.GroupRideFrameCodec
+import expo.modules.vescapecore.watch.RideTogetherFrameCodec
 import expo.modules.vescapecore.watch.RideNoticeFrameCodec
 import expo.modules.vescapecore.watch.RideNoticeFrameItem
 import expo.modules.vescapecore.watch.WatchRouteStatus
@@ -25,7 +25,7 @@ internal class WatchMirrorIntake(
         private set
     var board = WatchBoardLights()
         private set
-    var groupRide: WatchGroupRide? = null
+    var rideTogether: WatchRideTogether? = null
         private set
     var lastFrameAtMs: Long? = null
         private set
@@ -33,7 +33,7 @@ internal class WatchMirrorIntake(
     val rideNoticeCard: RideNoticeFrameItem? get() = rideNotices.card
     private var latestFrame: WatchFrame? = null
     private val recentGapsMs = ArrayDeque<Long>()
-    private var lastGroupRideAtMs: Long? = null
+    private var lastRideTogetherAtMs: Long? = null
 
     fun acceptTelemetry(bytes: ByteArray, receivedAtMs: Long, appliedAtMs: Long): Boolean {
         val frame = WatchFrameDecoder.decode(bytes) ?: return false
@@ -48,10 +48,10 @@ internal class WatchMirrorIntake(
         return true
     }
 
-    fun acceptGroupRide(bytes: ByteArray, receivedAtMs: Long) {
-        val frame = GroupRideFrameCodec.decode(bytes) ?: return
-        groupRide = WatchGroupRide.accepting(frame, groupRide)
-        lastGroupRideAtMs = receivedAtMs
+    fun acceptRideTogether(bytes: ByteArray, receivedAtMs: Long) {
+        val frame = RideTogetherFrameCodec.decode(bytes) ?: return
+        rideTogether = WatchRideTogether.accepting(frame, rideTogether)
+        lastRideTogetherAtMs = receivedAtMs
     }
 
     fun acceptRouteStatus(bytes: ByteArray?) {
@@ -92,10 +92,10 @@ internal class WatchMirrorIntake(
         mirror = MirrorStateReducer.reduce(latestFrame, lastFrameAtMs, nowMs, mirrorDisconnectedTimeoutMs(recentGapsMs.maxOrNull()))
         if (mirror.status == MirrorStatus.DISCONNECTED) routeStatus = null
         rideNotices.prune(wallClockMs())
-        lastGroupRideAtMs?.let {
-            if (nowMs - it > GROUP_RIDE_TIMEOUT_MS) {
-                groupRide = null
-                lastGroupRideAtMs = null
+        lastRideTogetherAtMs?.let {
+            if (nowMs - it > RIDE_TOGETHER_TIMEOUT_MS) {
+                rideTogether = null
+                lastRideTogetherAtMs = null
             }
         }
     }
@@ -113,7 +113,7 @@ internal object MirrorIntakeState {
         SettingsState.accept(intake.settings)
         WeatherState.accept(intake.weather)
         BoardState.accept(intake.board)
-        GroupRideState.group.value = intake.groupRide
+        RideTogetherState.group.value = intake.rideTogether
         RideNoticeState.card.value = intake.rideNoticeCard
     }
 

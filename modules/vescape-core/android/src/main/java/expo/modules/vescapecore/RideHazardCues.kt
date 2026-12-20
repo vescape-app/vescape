@@ -3,7 +3,7 @@ package expo.modules.vescapecore
 import expo.modules.vescapecore.geo.GeoMath
 
 /**
- * @parity /modules/vescape-core/ios/groupride/RideHazardCues.swift `RideHazardCues`
+ * @parity /modules/vescape-core/ios/ridetogether/RideHazardCues.swift `RideHazardCues`
  */
 internal class RideHazardCues {
     private data class Key(val riderId: String, val startedAt: Long)
@@ -41,12 +41,12 @@ internal class RideHazardCues {
     }
 
     companion object {
-        const val CUE_PREFIX = "groupRide.hazard."
+        const val CUE_PREFIX = "rideTogether.hazard."
 
-        /** @parity /modules/vescape-core/ios/groupride/RideHazardCues.swift `approachRadiusM` */
+        /** @parity /modules/vescape-core/ios/ridetogether/RideHazardCues.swift `approachRadiusM` */
         const val APPROACH_RADIUS_M = 30.0
 
-        /** @parity /modules/vescape-core/ios/groupride/RideHazardCues.swift `minClosingM` */
+        /** @parity /modules/vescape-core/ios/ridetogether/RideHazardCues.swift `minClosingM` */
         const val MIN_CLOSING_M = 2.0
     }
 }

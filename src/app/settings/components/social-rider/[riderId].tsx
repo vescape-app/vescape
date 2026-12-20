@@ -1,1 +1,1 @@
-export { default } from '@/screens/showcase/groupRide/DemoRiderProfileScreen'
+export { default } from '@/screens/showcase/rideTogether/DemoRiderProfileScreen'

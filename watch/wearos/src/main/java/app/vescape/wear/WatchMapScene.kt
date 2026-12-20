@@ -33,7 +33,7 @@ internal fun WatchMapScene(
     gauges: @Composable BoxScope.() -> Unit,
     readouts: @Composable BoxScope.() -> Unit,
 ) {
-    val group = GroupRideState.group.value
+    val group = RideTogetherState.group.value
     val route = RouteState.route.value
     val settings = SettingsState.settings.value
     val scene = WatchMapSceneState(frame, route?.routeId, RouteState.status.value, group, ambient.active,
@@ -69,7 +69,7 @@ internal fun WatchMapScene(
                     RiderTrail(frame.trail, mapView, if (muted) DimText else TrailColor)
                 }
             }
-            if (group != null) GroupRideLayer(group = group, mapView = mapView, navFocus = focus, alpha = groupAlpha)
+            if (group != null) RideTogetherLayer(group = group, mapView = mapView, navFocus = focus, alpha = groupAlpha)
             Box(Modifier.fillMaxSize().graphicsLayer { alpha = navStackAlpha() * scene.riderAlpha(focus()) }) {
                 RiderPosition(if (muted) DimText else NavColor, loading = loading)
             }
@@ -100,7 +100,7 @@ internal fun WatchMapScene(
 
         readouts()
         if (scene.drawMap && group != null) {
-            GroupRideEdgeLayer(group = group, mapView = mapView, navFocus = focus, alpha = groupAlpha)
+            RideTogetherEdgeLayer(group = group, mapView = mapView, navFocus = focus, alpha = groupAlpha)
         }
     }
 }

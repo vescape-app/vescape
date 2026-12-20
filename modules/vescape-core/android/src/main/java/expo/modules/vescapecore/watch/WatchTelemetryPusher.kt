@@ -37,9 +37,9 @@ internal class WatchTelemetryPusher(
     fun pushFrame(frame: ByteArray) = send(WATCH_TELEMETRY_PATH, frame)
 
     /**
-     * @parity /modules/vescape-core/ios/watch/WatchTelemetryPusher.swift `pushGroupRideFrame`
+     * @parity /modules/vescape-core/ios/watch/WatchTelemetryPusher.swift `pushRideTogetherFrame`
      */
-    fun pushGroupRideFrame(frame: ByteArray) = send(WATCH_GROUP_RIDE_PATH, frame)
+    fun pushRideTogetherFrame(frame: ByteArray) = send(WATCH_RIDE_TOGETHER_PATH, frame)
 
     /** @parity /modules/vescape-core/ios/watch/WatchTelemetryPusher.swift `pushRouteStatus` */
     fun pushRouteStatus(status: WatchRouteStatus) = send(WATCH_ROUTE_STATUS_PATH, WatchRouteStatusCodec.encode(status))

@@ -233,7 +233,7 @@ export const palette = {
   },
   teal: adaptiveHue('teal'),
   mint: adaptiveHue('mint'),
-  groupRide: adaptiveHue('mint'),
+  rideTogether: adaptiveHue('mint'),
   pink: adaptiveHue('pink'),
   beige: adaptiveHue('beige'),
 } as const
@@ -541,7 +541,7 @@ export const personalizationColorOptions = [
   { id: 'sky', value: palette.sky.color },
   { id: 'cyan', value: palette.cyan.color },
   { id: 'teal', value: palette.teal.color },
-  { id: 'group-ride', label: 'Mint', value: palette.mint.color },
+  { id: 'ride-together', label: 'Mint', value: palette.mint.color },
   { id: 'green', value: palette.green.color },
   { id: 'beige', value: palette.beige.color },
   { id: 'yellow', value: palette.yellow.color },

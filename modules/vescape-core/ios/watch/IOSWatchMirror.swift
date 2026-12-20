@@ -23,7 +23,7 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
     pusher.onColdStateFailed = nil
   }
   func pushFrame(_ frame: Data) { pusher.pushFrame(frame) }
-  func pushGroup(_ frame: Data) { pusher.pushGroupRideFrame(frame) }
+  func pushGroup(_ frame: Data) { pusher.pushRideTogetherFrame(frame) }
   func pushRouteStatus(_ status: WatchRouteStatus) { pusher.pushRouteStatus(status) }
   func pushSettings(_ settings: WatchSettings) { pusher.pushColdState(channel: watchSettingsChannel, payload: settings.payload) }
   func pushWeather(_ weather: WatchWeather) {
@@ -104,7 +104,7 @@ private final class IOSWatchMirrorSources: WatchMirrorSources {
 
 func iosWatchMirror(
   scheduler: Scheduler, snapshot: @escaping () -> WatchSnapshot,
-  isStale: @escaping () -> Bool, groupFrame: @escaping () -> GroupRideFrame?,
+  isStale: @escaping () -> Bool, groupFrame: @escaping () -> RideTogetherFrame?,
   command: @escaping (WatchCommand) -> Void,
   record: @escaping (String, [String: Any?]) -> Void,
   onNavigatingChanged: @escaping () -> Void

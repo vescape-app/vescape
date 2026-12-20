@@ -81,7 +81,7 @@ Two of them are easy to get wrong:
 - **Time** produces no event, so the dropout grace arms a one-shot timer. It belongs to the _first_
   link loss — the reconnect entry point is re-entered on every failed attempt, and re-arming there
   would let an endless retry loop push the cutoff out forever.
-- **Group Ride participation** mostly ends in ways the rider never asked for (the host ends the ride,
+- **Ride Together participation** mostly ends in ways the rider never asked for (the host ends the ride,
   App Status blocks the socket, the relay reports the ride gone). The observer reports its own
   participation edge rather than the caller refreshing after calling `join`/`leave`, which also fixes
   Android ordering — its observer mutates behind a `handler.post`.
@@ -89,11 +89,11 @@ Two of them are easy to get wrong:
 Consequences worth naming:
 
 - The wrist draws its route around the rider's live position, so Navigation on a Watch Mirror keeps
-  fixes flowing from a pocket without a Board or a Group Ride. The input follows the wrist's own
+  fixes flowing from a pocket without a Board or Ride Together. The input follows the wrist's own
   push gate: an asleep or unreachable Watch Mirror, or a route that is computing, failed or cleared,
   stops paying for fixes. The coordinator re-evaluates it on every watch tick and refreshes demand
   on an edge.
-- Backgrounding the app with no ride, no Group Ride and no wrist Navigation stops GPS entirely. On
+- Backgrounding the app with no ride, no Ride Together and no wrist Navigation stops GPS entirely. On
   Android that also drops the `LOCATION` foreground-service type, which lets an otherwise idle host stop existing.
 - Idle Pause stands GPS down while the app is backgrounded. Recording is already halted there,
   so nothing is lost but the time-to-first-fix on resume.
@@ -308,7 +308,7 @@ alone starts a new ride in history. Writes already admitted are flushed under th
 GPS Fixes always carry the Board being recorded. Old reconnect work is cancelled and late callbacks
 for the old Board cannot contaminate the new one.
 
-Stopping a recording releases only its own GPS demand. An independent live GPS consumer — Group Ride,
+Stopping a recording releases only its own GPS demand. An independent live GPS consumer — Ride Together,
 the map — keeps its own lifetime and stays armed.
 
 Debug raw BLE recording is separate. Android Dev → Debug recordings can capture

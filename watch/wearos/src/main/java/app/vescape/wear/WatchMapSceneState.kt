@@ -12,7 +12,7 @@ internal class WatchMapSceneState(
     frame: WatchFrame,
     routeId: Long?,
     routeStatus: WatchRouteStatus?,
-    group: WatchGroupRide?,
+    group: WatchRideTogether?,
     ambient: Boolean,
     private val telemetryTrailEnabled: Boolean,
     private val telemetryGroupEnabled: Boolean,

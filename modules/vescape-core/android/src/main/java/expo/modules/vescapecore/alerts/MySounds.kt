@@ -18,7 +18,7 @@ import java.util.UUID
  */
 internal val SOUND_OVERRIDE_SLOTS = listOf(
   "severity.positive", "severity.info", "severity.warning", "severity.critical",
-  "cue.on", "cue.off", "cue.groupRide.created", "cue.groupRide.joined",
+  "cue.on", "cue.off", "cue.rideTogether.created", "cue.rideTogether.joined",
 )
 
 /**
@@ -48,7 +48,7 @@ internal object MySounds {
     AUDIO_EXTENSIONS.map { "$id.$it" }.firstOrNull { mySoundFileName.matches(it) && File(dir, it).isFile }
   private val legacyCues = listOf<Pair<String, Pair<String?, String>>>(
     "on" to ("cue.on" to "Connect"), "off" to ("cue.off" to "Disconnect"), "error" to (null to "Error"),
-    "created" to ("cue.groupRide.created" to "New Group Ride"), "join" to (null to "Rider joined"),
+    "created" to ("cue.rideTogether.created" to "New Public Ride"), "join" to (null to "Rider joined"),
   )
 
   private data class Sound(val id: String, val name: String)

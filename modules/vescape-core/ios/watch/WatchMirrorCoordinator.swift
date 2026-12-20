@@ -39,7 +39,7 @@ final class WatchMirrorCoordinator {
   private let nowMs: () -> Int64
   private let snapshot: () -> WatchSnapshot
   private let isStale: () -> Bool
-  private let groupFrame: () -> GroupRideFrame?
+  private let groupFrame: () -> RideTogetherFrame?
   private let transport: WatchMirrorTransport
   private let sources: WatchMirrorSources
   private let command: (WatchCommand) -> Void
@@ -69,7 +69,7 @@ final class WatchMirrorCoordinator {
       self?.pushRouteStatus()
     }, intervalMs: configuredIntervalMs
   )
-  private lazy var groupTick = GroupRideFrameTick(
+  private lazy var groupTick = RideTogetherFrameTick(
     scheduler: scheduler,
     canPushWatchFrame: { [weak self] in self?.canPush == true },
     wakeLevel: { [weak self] in self?.effectiveWakeLevel ?? .asleep },
@@ -80,7 +80,7 @@ final class WatchMirrorCoordinator {
   init(
     scheduler: Scheduler, nowMs: @escaping () -> Int64,
     snapshot: @escaping () -> WatchSnapshot, isStale: @escaping () -> Bool,
-    groupFrame: @escaping () -> GroupRideFrame?, transport: WatchMirrorTransport,
+    groupFrame: @escaping () -> RideTogetherFrame?, transport: WatchMirrorTransport,
     sources: WatchMirrorSources, command: @escaping (WatchCommand) -> Void,
     record: @escaping (String, [String: Any?]) -> Void,
     onNavigatingChanged: @escaping () -> Void = {},

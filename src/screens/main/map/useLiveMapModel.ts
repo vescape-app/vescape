@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { LocationEvent, MapPoint, MapPointCategory } from 'vescape-core'
 
-import { useGroupRideStore } from '@/modules/group-ride/store/groupRideStore'
-import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
+import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
+import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import { getLiveGpsPresentation } from '@/helpers/liveGpsPresentation'
 import { makeCircleFeature, makeTrailLineString } from '@/helpers/mapGeometry'
 import type { HistoryGpsSample } from '@/modules/history/store/historyStore'
@@ -19,13 +19,17 @@ import {
 import { useResolvedAccentColors } from '@/hooks/useTheme'
 
 const TRACKING_GRID_DEG = 1e-5
+const RIDER_ARROW_GRID_DEG = 0.005
 
-function usableCoordinate(location: { longitude: number; latitude: number } | null | undefined) {
+function usableCoordinate(
+  location: { longitude: number; latitude: number } | null | undefined,
+  gridDeg = TRACKING_GRID_DEG,
+) {
   if (!location) return null
   if (!Number.isFinite(location.longitude) || !Number.isFinite(location.latitude)) return null
   return {
-    longitude: Math.round(location.longitude / TRACKING_GRID_DEG) * TRACKING_GRID_DEG,
-    latitude: Math.round(location.latitude / TRACKING_GRID_DEG) * TRACKING_GRID_DEG,
+    longitude: Math.round(location.longitude / gridDeg) * gridDeg,
+    latitude: Math.round(location.latitude / gridDeg) * gridDeg,
   }
 }
 
@@ -88,13 +92,32 @@ export function useLiveMapModel({
     [hiddenMapPointCategories, mapPoints, selectedMapPointId],
   )
   const riderColor = useSelectedBoardRailColor()
-  const riderFocusRows = useGroupRideStore((state) => state.rosterRows)
+  const riderFocusRows = useRideTogetherStore((state) => state.rosterRows)
+  const rideTogetherOwnLocation = useRideTogetherStore((state) => state.ownLocation)
+  const quantizedArrowOrigin = usableCoordinate(
+    offscreenMapGpsCoordinate ??
+      (rideTogetherOwnLocation
+        ? { latitude: rideTogetherOwnLocation.lat, longitude: rideTogetherOwnLocation.lng }
+        : null),
+    RIDER_ARROW_GRID_DEG,
+  )
+  const riderArrowOriginRef = useRef(quantizedArrowOrigin)
+  if (
+    riderArrowOriginRef.current?.latitude !== quantizedArrowOrigin?.latitude ||
+    riderArrowOriginRef.current?.longitude !== quantizedArrowOrigin?.longitude
+  ) {
+    riderArrowOriginRef.current = quantizedArrowOrigin
+  }
+  const riderArrowOrigin = riderArrowOriginRef.current
   const mapRiders = useMemo(() => riderFocusRows.filter((row) => !row.isSelf), [riderFocusRows])
   const riderTargetPoints = useMemo(
-    () => buildRiderTargetPoints(mapRiders, accents),
-    [accents, mapRiders],
+    () => buildRiderTargetPoints(mapRiders, accents, riderArrowOrigin),
+    [accents, mapRiders, riderArrowOrigin],
   )
-  const riderPoints = useMemo(() => buildRiderPoints(mapRiders, accents), [accents, mapRiders])
+  const riderPoints = useMemo(
+    () => buildRiderPoints(mapRiders, accents, riderArrowOrigin),
+    [accents, mapRiders, riderArrowOrigin],
+  )
   const activeNavigationPoint = useMemo(
     () =>
       buildActiveNavigationPoint({

@@ -30,7 +30,7 @@ Rules:
 - Before publishing, ask the user to confirm the prefix. Propose the best one you inferred and say whether it maps to an existing area label.
 - If no existing area fits, propose a new short prefix and its label slug (`[Rate Limits]` -> `area:rate-limits`) and ask whether to create it.
 - If the user approves a new area, add the row to the area-labels table in `docs/agents/issue-tracker.md` before or alongside publishing.
-- Normalize obvious typos in issue metadata (`grup-ride` -> `group-ride`). If the user gives an explicit bracket tag, use it as written after fixing only clear typos.
+- Normalize obvious typos in issue metadata (`ride-togther` -> `ride-together`). If the user gives an explicit bracket tag, use it as written after fixing only clear typos.
 
 Keep the confirmation focused:
 

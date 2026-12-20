@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react'
 
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
-import { useGroupRideStore } from '@/modules/group-ride/store/groupRideStore'
+import type { RosterRider } from '@/modules/ride-together/lib/roster'
+import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import type { CameraEngine } from '@/modules/map/lib/cameraEngine/engine'
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
 import type { OffscreenMapIndicatorState } from '@/screens/main/map/offscreenMapIndicators'
@@ -31,8 +31,8 @@ export function useMainMapFocusActions({
   onEnterMapMode: () => void
   onMapInteraction: () => void
 }) {
-  const riderFocusRequest = useGroupRideStore((state) => state.focusRequest)
-  const focusRider = useGroupRideStore((state) => state.focusRider)
+  const riderFocusRequest = useRideTogetherStore((state) => state.focusRequest)
+  const focusRider = useRideTogetherStore((state) => state.focusRider)
   const handledRiderFocusNonceRef = useRef(0)
 
   useEffect(() => {

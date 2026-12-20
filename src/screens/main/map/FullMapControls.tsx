@@ -6,7 +6,7 @@ import type { MapPointCategory } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
-import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
+import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import type { MapSearchResult } from '@/modules/map/lib/search'
 import { MapPointAddMenu } from '@/modules/map-points/components/MapPointAddMenu'

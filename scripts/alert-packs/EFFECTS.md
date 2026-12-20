@@ -22,13 +22,13 @@ Required in every pack:
 Optional; a missing slot plays its fallback (native `OPTIONAL_SLOT_FALLBACK` /
 `optionalSlotFallback` in `EffectsPacks.kt` / `EffectsPacks.swift`):
 
-| Slot                    | Fallback            |
-| ----------------------- | ------------------- |
-| `cue.on`                | `severity.positive` |
-| `cue.off`               | `severity.warning`  |
-| `cue.ride.end`          | `severity.info`     |
-| `cue.groupRide.created` | `severity.positive` |
-| `cue.groupRide.joined`  | `severity.positive` |
+| Slot                       | Fallback            |
+| -------------------------- | ------------------- |
+| `cue.on`                   | `severity.positive` |
+| `cue.off`                  | `severity.warning`  |
+| `cue.ride.end`             | `severity.info`     |
+| `cue.rideTogether.created` | `severity.positive` |
+| `cue.rideTogether.joined`  | `severity.positive` |
 
 All three built-in packs fill every optional slot. Effects packs never contain voice.
 
@@ -41,7 +41,7 @@ All three built-in packs fill every optional slot. Effects packs never contain v
   under 0 dBFS.
 - No length limit is enforced. Severity sounds stay short (≤ ~1.1 s) except Arc's, whose recorded
   tails run up to ~5 s under the voice (speech starts at most 1.5 s in); ticks ~10–25 ms;
-  the longest cue today is 4.3 s (Arc `cue.groupRide.created`). Every slot is decoded into
+  the longest cue today is 4.3 s (Arc `cue.rideTogether.created`). Every slot is decoded into
   memory at player start, so keep files short.
 
 Export a WAV from the DAW, then encode it (bitexact flags keep re-encodes byte-identical):
@@ -95,14 +95,14 @@ All six use spectral resynthesis rather than direct recordings. Permission to re
 these derived assets has not been established.
 Source: [HL2 Soundlist](https://hl2sounds.ceifa.dev/), audio under `/hl2/sound/<path>`.
 
-| HEV slot                | Reference recording         | Processing                                             |
-| ----------------------- | --------------------------- | ------------------------------------------------------ |
-| `cue.on`                | `items/suitchargeok1.wav`   | Spectral resynthesis                                   |
-| `cue.off`               | `items/suitchargeok1.wav`   | Resynthesis with descending ticks and lower buzz       |
-| `severity.positive`     | `common/warning.wav`        | Resynthesis with rising pulses                         |
-| `cue.ride.end`          | `common/warning.wav`        | Resynthesis with a descending step and repeated finish |
-| `cue.groupRide.created` | `ui/buttonclick.wav`        | Spectral resynthesis                                   |
-| `cue.groupRide.joined`  | `ui/buttonclickrelease.wav` | Spectral resynthesis                                   |
+| HEV slot                   | Reference recording         | Processing                                             |
+| -------------------------- | --------------------------- | ------------------------------------------------------ |
+| `cue.on`                   | `items/suitchargeok1.wav`   | Spectral resynthesis                                   |
+| `cue.off`                  | `items/suitchargeok1.wav`   | Resynthesis with descending ticks and lower buzz       |
+| `severity.positive`        | `common/warning.wav`        | Resynthesis with rising pulses                         |
+| `cue.ride.end`             | `common/warning.wav`        | Resynthesis with a descending step and repeated finish |
+| `cue.rideTogether.created` | `ui/buttonclick.wav`        | Spectral resynthesis                                   |
+| `cue.rideTogether.joined`  | `ui/buttonclickrelease.wav` | Spectral resynthesis                                   |
 
 The base recreations use Griffin–Lim reconstruction from magnitude spectra at 22 050 Hz,
 with a 1024-sample Hann window, 128-sample hop, random initial phase, and 180 iterations.
@@ -126,7 +126,7 @@ Info, Warning, Critical, and the Geiger ticks retain the synthesis below.
 ## Sox recipes (HEV, Pulse)
 
 The remaining HEV severity alerts and ticks, and Pulse's tones, were synthesized with sox.
-Arc and Pulse's two Group Ride cues are recordings. Build the WAV, then encode it as above.
+Arc and Pulse's two Ride Together cues are recordings. Build the WAV, then encode it as above.
 
 ```sh
 R="-D -R -r 22050 -b 16 -c 1"

@@ -150,14 +150,14 @@ struct MirrorScreen: View {
     .scrollIndicators(.hidden)
     .environment(\.isScrollEnabled, !isLuminanceReduced && verticalPagingEnabled && !controlHeld)
     .onChange(of: vertical) { _, _ in lastInteraction = Date() }
-    .onChange(of: link.groupRide == nil) { _, left in
+    .onChange(of: link.rideTogether == nil) { _, left in
       if left, vertical == .group { vertical = .nav }
     }
   }
 
   /// @parity /watch/wearos/src/main/java/app/vescape/wear/MirrorScreen.kt `VERTICAL_PAGE_COUNT_JOINED`
   private var verticalPages: [VerticalPage] {
-    link.groupRide == nil ? VerticalPage.allCases.filter { $0 != .group } : VerticalPage.allCases
+    link.rideTogether == nil ? VerticalPage.allCases.filter { $0 != .group } : VerticalPage.allCases
   }
 
   @ViewBuilder
@@ -184,9 +184,9 @@ struct MirrorScreen: View {
     case .nav:
       Color.clear
     case .group:
-      if let groupRide = link.groupRide {
-        GroupRidePage(
-          group: groupRide,
+      if let rideTogether = link.rideTogether {
+        RideTogetherPage(
+          group: rideTogether,
           settled: groupPageSettled,
           distanceUnit: link.settings.distanceUnit,
           onPageBack: { withAnimation { vertical = .nav } }
@@ -294,7 +294,7 @@ struct MirrorScreen: View {
       awayFocus: awayFocus,
       route: link.route,
       routeStatus: link.routeStatus,
-      groupRide: link.groupRide,
+      rideTogether: link.rideTogether,
       navArrowEnabled: link.settings.navArrowEnabled,
       telemetryTrailEnabled: link.settings.telemetryTrailEnabled,
       telemetryGroupEnabled: link.settings.telemetryGroupEnabled,

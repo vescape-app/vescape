@@ -32,7 +32,7 @@ With no spec source, infer a feature tag instead and use the same shape.
 Number **only** when publishing two or more related slices from one coherent sequence. A single standalone ticket, or several unrelated tickets created in the same turn, drops the number:
 
 ```text
-[Group Ride] Fix roster stale flag
+[Ride Together] Fix roster stale flag
 [Core] Add migration runner
 ```
 
@@ -43,7 +43,7 @@ Rules:
 - Use the same prefix for every ticket from one spec unless a slice clearly belongs elsewhere.
 - Before publishing, ask the user to confirm the prefix. Say whether it comes from the parent spec, an existing area label, or a new feature tag.
 - If no existing area fits, propose a new prefix and its label slug (`[Rate Limits]` -> `area:rate-limits`) and ask whether to create it. If approved, add the row to the area-labels table in `docs/agents/issue-tracker.md` in the same turn.
-- If the user gives an explicit bracket tag, use it as written after fixing only clear typos. Normalize known typos in issue metadata (`grup-ride` -> `group-ride`).
+- If the user gives an explicit bracket tag, use it as written after fixing only clear typos. Normalize known typos in issue metadata (`ride-togther` -> `ride-together`).
 
 Keep the confirmation focused:
 

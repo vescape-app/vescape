@@ -40,7 +40,7 @@ import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { DASH } from '@/helpers/format'
 import { useFormat } from '@/hooks/useFormat'
 import { useMapStore } from '@/modules/map/store/mapStore'
-import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
+import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import { ActiveNavigationTopBar } from '@/screens/main/overlays/ActiveNavigationTopBar'
 import {
   getMapPointKindIcon,

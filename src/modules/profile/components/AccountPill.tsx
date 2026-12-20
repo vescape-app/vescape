@@ -94,7 +94,7 @@ export function AccountSignInPill({
   size?: 'sm' | 'lg'
   onPress: () => void
 }) {
-  const accent = theme.palette.groupRide.color
+  const accent = theme.palette.rideTogether.color
   const backgroundColor = useColoredAction(accent)
   const foreground = useColoredActionForeground(accent)
   const large = size === 'lg'

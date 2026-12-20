@@ -7,7 +7,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** @parity /modules/vescape-core/ios/groupride/RiderSignalNoticesTests.swift */
+/** @parity /modules/vescape-core/ios/ridetogether/RiderSignalNoticesTests.swift */
 class RiderSignalNoticesTest {
     private val notices = RiderSignalNotices()
     private val engine = RideNoticeEngine()

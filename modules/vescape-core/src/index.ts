@@ -1794,7 +1794,7 @@ export interface TrailPoint {
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RiderSignal.kt `RiderSignalKind`
- * @parity /modules/vescape-core/ios/groupride/RiderSignal.swift `RiderSignalKind`
+ * @parity /modules/vescape-core/ios/ridetogether/RiderSignal.swift `RiderSignalKind`
  */
 export const RIDER_SIGNAL_KINDS = [
   'down',
@@ -1812,7 +1812,7 @@ export type RiderSignalKind = (typeof RIDER_SIGNAL_KINDS)[number]
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RiderSignal.kt `RideHazardKind`
- * @parity /modules/vescape-core/ios/groupride/RiderSignal.swift `RideHazardKind`
+ * @parity /modules/vescape-core/ios/ridetogether/RiderSignal.swift `RideHazardKind`
  */
 export const RIDE_HAZARD_KINDS = ['water', 'terrain', 'obstacle', 'police'] as const
 
@@ -1820,9 +1820,9 @@ export type RideHazardKind = (typeof RIDE_HAZARD_KINDS)[number]
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RiderSignal.kt `RiderPin`
- * @parity /modules/vescape-core/ios/groupride/RiderSignal.swift `RiderPin`
+ * @parity /modules/vescape-core/ios/ridetogether/RiderSignal.swift `RiderPin`
  */
-export interface GroupRidePin {
+export interface RideTogetherPin {
   kind: string
   lat: number
   lng: number
@@ -1831,10 +1831,10 @@ export interface GroupRidePin {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `riderView`
- * @parity /modules/vescape-core/ios/groupride/GroupRideObserver.swift `riderView`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RideTogetherObserver.kt `riderView`
+ * @parity /modules/vescape-core/ios/ridetogether/RideTogetherObserver.swift `riderView`
  */
-export interface GroupRideRider {
+export interface RideTogetherRider {
   id: string
   name: string
   presence: RiderPresence | null
@@ -1842,51 +1842,59 @@ export interface GroupRideRider {
   stale: boolean
   away: boolean
   lastSeen: number
-  signal?: GroupRidePin | null
-  hazard?: GroupRidePin | null
+  signal?: RideTogetherPin | null
+  hazard?: RideTogetherPin | null
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `emitConnection`
- * @parity /modules/vescape-core/ios/groupride/GroupRideObserver.swift `emitConnection`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RideTogetherObserver.kt `emitConnection`
+ * @parity /modules/vescape-core/ios/ridetogether/RideTogetherObserver.swift `emitConnection`
  */
-export type GroupRideConnectionState =
+export type RideTogetherConnectionState =
   'idle' | 'connecting' | 'connected' | 'disconnected' | 'blocked'
 
-export interface GroupRideConnectionEvent {
-  state: GroupRideConnectionState
+export interface RideTogetherConnectionEvent {
+  state: RideTogetherConnectionState
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/GroupRideObserver.kt `refreshSignalAvailability`
- * @parity /modules/vescape-core/ios/groupride/GroupRideObserver.swift `refreshSignalAvailability`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/RideTogetherObserver.kt `refreshSignalAvailability`
+ * @parity /modules/vescape-core/ios/ridetogether/RideTogetherObserver.swift `refreshSignalAvailability`
  */
-export interface GroupRideSignalAvailability {
+export interface RideTogetherSignalAvailability {
   supported: boolean
   hazardsSupported: boolean
   insidePrivacyZone: boolean
   hasRecentFix: boolean
 }
 
-export interface GroupRideErrorEvent {
+export interface RideTogetherErrorEvent {
   message: string
 }
 
 /**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `PublicRideVisibility`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `PublicRideVisibility`
+ */
+export type PublicRideVisibility = 'everyone' | 'friends'
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `emitStatus`
- * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `emitStatus`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `emitStatus`
  */
 export interface PublicRideStatus {
   activation: 'off' | 'waiting' | 'phone' | 'board'
   until: number | null
+  visibility: PublicRideVisibility
   live: boolean
   supported: boolean
+  visibilitySupported: boolean
   reason: 'replaced' | 'end-time' | 'away-expired' | 'signed-out' | 'refused' | null
 }
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `publicRiderView`
- * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `publicRiderView`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `publicRiderView`
  */
 export interface PublicRider {
   accountId: string
@@ -1906,17 +1914,17 @@ export interface PublicRidersEvent {
 export interface PublicRiderPins {
   accountId: string
   nick: string
-  signal: GroupRidePin | null
-  hazard: GroupRidePin | null
+  signal: RideTogetherPin | null
+  hazard: RideTogetherPin | null
 }
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `emitPins`
- * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `emitPins`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `emitPins`
  */
 export interface PublicPinsEvent {
   pins: PublicRiderPins[]
-  own: { signal: GroupRidePin | null; hazard: GroupRidePin | null }
+  own: { signal: RideTogetherPin | null; hazard: RideTogetherPin | null }
   now: number
 }
 
@@ -2568,9 +2576,9 @@ type VescapeCoreEvents = {
   onMaintenanceState: (event: MaintenanceState) => void
   onBoardProbeProgress: (event: BoardProbeProgressEvent) => void
   onRideExportProgress: (event: RideExportProgressEvent) => void
-  onGroupRideConnection: (event: GroupRideConnectionEvent) => void
-  onGroupRideError: (event: GroupRideErrorEvent) => void
-  onGroupRideSignalAvailability: (event: GroupRideSignalAvailability) => void
+  onRideTogetherConnection: (event: RideTogetherConnectionEvent) => void
+  onRideTogetherError: (event: RideTogetherErrorEvent) => void
+  onRideTogetherSignalAvailability: (event: RideTogetherSignalAvailability) => void
   onPublicRideStatus: (event: PublicRideStatus) => void
   onPublicRiders: (event: PublicRidersEvent) => void
   onPublicPins: (event: PublicPinsEvent) => void
@@ -2661,13 +2669,14 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   exitApp(): void
   hideLaunchSplash(): Promise<void>
   refreshLocationDemand(): void
-  startGroupRideObserve(serverUrl: string): void
-  stopGroupRideObserve(): void
-  sendGroupRideSignal(kind: RiderSignalKind): void
-  clearGroupRideSignal(): void
-  sendGroupRideHazard(kind: RideHazardKind): void
-  clearGroupRideHazard(): void
+  startRideTogetherObserve(serverUrl: string): void
+  stopRideTogetherObserve(): void
+  sendRideTogetherSignal(kind: RiderSignalKind): void
+  clearRideTogetherSignal(): void
+  sendRideTogetherHazard(kind: RideHazardKind): void
+  clearRideTogetherHazard(): void
   setPublicRide(on: boolean, until: number | null): void
+  setPublicRideVisibility(visibility: PublicRideVisibility): void
   setManualPublicRideSharing(enabled: boolean): void
   watchPublicRiders(): void
   stopWatchingPublicRiders(): void
@@ -3071,28 +3080,28 @@ export function refreshLocationDemand(): void {
   native.refreshLocationDemand()
 }
 
-export function startGroupRideObserve(serverUrl: string): void {
-  native.startGroupRideObserve(serverUrl)
+export function startRideTogetherObserve(serverUrl: string): void {
+  native.startRideTogetherObserve(serverUrl)
 }
 
-export function stopGroupRideObserve(): void {
-  native.stopGroupRideObserve()
+export function stopRideTogetherObserve(): void {
+  native.stopRideTogetherObserve()
 }
 
-export function sendGroupRideSignal(kind: RiderSignalKind): void {
-  native.sendGroupRideSignal(kind)
+export function sendRideTogetherSignal(kind: RiderSignalKind): void {
+  native.sendRideTogetherSignal(kind)
 }
 
-export function clearGroupRideSignal(): void {
-  native.clearGroupRideSignal()
+export function clearRideTogetherSignal(): void {
+  native.clearRideTogetherSignal()
 }
 
-export function sendGroupRideHazard(kind: RideHazardKind): void {
-  native.sendGroupRideHazard(kind)
+export function sendRideTogetherHazard(kind: RideHazardKind): void {
+  native.sendRideTogetherHazard(kind)
 }
 
-export function clearGroupRideHazard(): void {
-  native.clearGroupRideHazard()
+export function clearRideTogetherHazard(): void {
+  native.clearRideTogetherHazard()
 }
 
 /**
@@ -3101,6 +3110,14 @@ export function clearGroupRideHazard(): void {
  */
 export function setPublicRide(on: boolean, until: number | null): void {
   native.setPublicRide(on, until)
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPublicRideVisibility`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPublicRideVisibility`
+ */
+export function setPublicRideVisibility(visibility: PublicRideVisibility): void {
+  native.setPublicRideVisibility(visibility)
 }
 
 /**
@@ -3211,8 +3228,8 @@ export type SoundOverrideSlot =
   | 'severity.critical'
   | 'cue.on'
   | 'cue.off'
-  | 'cue.groupRide.created'
-  | 'cue.groupRide.joined'
+  | 'cue.rideTogether.created'
+  | 'cue.rideTogether.joined'
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/MySounds.kt
@@ -4617,22 +4634,22 @@ export function addBoardProbeProgressListener(
   return emitter.addListener('onBoardProbeProgress', cb)
 }
 
-export function addGroupRideConnectionListener(
-  cb: (event: GroupRideConnectionEvent) => void,
+export function addRideTogetherConnectionListener(
+  cb: (event: RideTogetherConnectionEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onGroupRideConnection', cb)
+  return emitter.addListener('onRideTogetherConnection', cb)
 }
 
-export function addGroupRideErrorListener(
-  cb: (event: GroupRideErrorEvent) => void,
+export function addRideTogetherErrorListener(
+  cb: (event: RideTogetherErrorEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onGroupRideError', cb)
+  return emitter.addListener('onRideTogetherError', cb)
 }
 
-export function addGroupRideSignalAvailabilityListener(
-  cb: (event: GroupRideSignalAvailability) => void,
+export function addRideTogetherSignalAvailabilityListener(
+  cb: (event: RideTogetherSignalAvailability) => void,
 ): EventSubscription {
-  return emitter.addListener('onGroupRideSignalAvailability', cb)
+  return emitter.addListener('onRideTogetherSignalAvailability', cb)
 }
 
 export function addPublicRideStatusListener(

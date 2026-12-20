@@ -69,7 +69,7 @@ internal const val ACTION_CONNECT_FROM_NOTIFICATION = "expo.modules.vescapecore.
 internal const val ACTION_DISCONNECT_FROM_NOTIFICATION = "expo.modules.vescapecore.ACTION_DISCONNECT_FROM_NOTIFICATION"
 internal const val ACTION_START_GPS_MONITORING = "expo.modules.vescapecore.ACTION_START_GPS_MONITORING"
 private const val ACTION_STOP_GPS_MONITORING = "expo.modules.vescapecore.ACTION_STOP_GPS_MONITORING"
-internal const val ACTION_START_GROUP_RIDE_OBSERVE = "expo.modules.vescapecore.ACTION_START_GROUP_RIDE_OBSERVE"
+internal const val ACTION_START_RIDE_TOGETHER_OBSERVE = "expo.modules.vescapecore.ACTION_START_RIDE_TOGETHER_OBSERVE"
 internal const val ACTION_AUTO_CONNECT_SELECTED_BOARD = "expo.modules.vescapecore.ACTION_AUTO_CONNECT_SELECTED_BOARD"
 internal const val ACTION_AUTO_CONNECT_ACCESSORIES = "expo.modules.vescapecore.ACTION_AUTO_CONNECT_ACCESSORIES"
 internal const val ACTION_COMPANION_DEVICE_APPEARED = "expo.modules.vescapecore.ACTION_COMPANION_DEVICE_APPEARED"
@@ -147,7 +147,7 @@ class CoreForegroundService : Service() {
         internal var pendingStart: PendingStart? = null
         internal var pendingStop: PendingStop? = null
         internal var pendingGpsStart = false
-        @Volatile internal var pendingGroupRideUrl: String? = null
+        @Volatile internal var pendingRideTogetherUrl: String? = null
         @Volatile internal var lookAroundRequested = false
 
         /**
@@ -184,8 +184,8 @@ class CoreForegroundService : Service() {
             pendingGpsStart.also { pendingGpsStart = false }
         }
 
-        internal fun claimPendingGroupRideUrl(): String? = synchronized(pendingLock) {
-            pendingGroupRideUrl.also { pendingGroupRideUrl = null }
+        internal fun claimPendingRideTogetherUrl(): String? = synchronized(pendingLock) {
+            pendingRideTogetherUrl.also { pendingRideTogetherUrl = null }
         }
 
         internal fun startBoardSession(
@@ -439,49 +439,53 @@ class CoreForegroundService : Service() {
             context.startService(intent)
         }
 
-        fun startGroupRideObserve(context: Context, url: String) {
-            val result = CoreForegroundServiceLauncher.startGroupRideObserve(context) {
-                pendingGroupRideUrl = url
+        fun startRideTogetherObserve(context: Context, url: String) {
+            val result = CoreForegroundServiceLauncher.startRideTogetherObserve(context) {
+                pendingRideTogetherUrl = url
             }
             if (!result.started) {
-                pendingGroupRideUrl = null
-                result.logIfSkipped("Group Ride observe service start skipped")
+                pendingRideTogetherUrl = null
+                result.logIfSkipped("Ride Together observe service start skipped")
                 return
             }
-            onMain { instance?.controller?.consumePendingGroupRideObserve() }
+            onMain { instance?.controller?.consumePendingRideTogetherObserve() }
         }
 
-        fun stopGroupRideObserve() {
-            pendingGroupRideUrl = null
-            onMain { instance?.controller?.stopGroupRideObserve() }
+        fun stopRideTogetherObserve() {
+            pendingRideTogetherUrl = null
+            onMain { instance?.controller?.stopRideTogetherObserve() }
         }
 
-        fun resyncGroupRide() {
-            onMain { instance?.controller?.resyncGroupRide() }
+        fun resyncRideTogether() {
+            onMain { instance?.controller?.resyncRideTogether() }
         }
 
-        fun replayGroupRideEvent(name: String) {
-            onMain { instance?.controller?.replayGroupRideEvent(name) }
+        fun replayRideTogetherEvent(name: String) {
+            onMain { instance?.controller?.replayRideTogetherEvent(name) }
         }
 
-        fun sendGroupRideSignal(kind: String) {
-            onMain { instance?.controller?.sendGroupRideSignal(kind) }
+        fun sendRideTogetherSignal(kind: String) {
+            onMain { instance?.controller?.sendRideTogetherSignal(kind) }
         }
 
-        fun clearGroupRideSignal() {
-            onMain { instance?.controller?.clearGroupRideSignal() }
+        fun clearRideTogetherSignal() {
+            onMain { instance?.controller?.clearRideTogetherSignal() }
         }
 
-        fun sendGroupRideHazard(kind: String) {
-            onMain { instance?.controller?.sendGroupRideHazard(kind) }
+        fun sendRideTogetherHazard(kind: String) {
+            onMain { instance?.controller?.sendRideTogetherHazard(kind) }
         }
 
-        fun clearGroupRideHazard() {
-            onMain { instance?.controller?.clearGroupRideHazard() }
+        fun clearRideTogetherHazard() {
+            onMain { instance?.controller?.clearRideTogetherHazard() }
         }
 
         fun setPublicRide(on: Boolean, until: Long?) {
             onMain { instance?.controller?.setPublicRide(on, until) }
+        }
+
+        fun setPublicRideVisibility(visibility: String) {
+            onMain { instance?.controller?.setPublicRideVisibility(visibility) }
         }
 
         fun setManualPublicRideSharing(enabled: Boolean) {
@@ -578,9 +582,9 @@ class CoreForegroundService : Service() {
             }
         }
 
-        fun reloadGroupRideTarget(context: Context) {
+        fun reloadRideTogetherTarget(context: Context) {
             appDataScope.launch {
-                instance?.controller?.loadGroupRideTarget(context.applicationContext)
+                instance?.controller?.loadRideTogetherTarget(context.applicationContext)
             }
         }
 
@@ -698,7 +702,7 @@ class CoreForegroundService : Service() {
             ACTION_DISCONNECT_FROM_NOTIFICATION -> controller.disconnectFromNotification()
             ACTION_START_GPS_MONITORING -> controller.consumePendingGpsStart()
             ACTION_STOP_GPS_MONITORING -> controller.stopGpsMonitoring()
-            ACTION_START_GROUP_RIDE_OBSERVE -> controller.consumePendingGroupRideObserve()
+            ACTION_START_RIDE_TOGETHER_OBSERVE -> controller.consumePendingRideTogetherObserve()
             ACTION_AUTO_CONNECT_SELECTED_BOARD -> {
                 controller.promoteConnectedDeviceForeground()
                 controller.autoConnectSelectedBoard()

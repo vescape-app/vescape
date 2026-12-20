@@ -22,7 +22,7 @@ import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.tasks.Tasks
 import expo.modules.vescapecore.watch.WATCH_MAP_TILE_ASSET
 import expo.modules.vescapecore.watch.WatchMapTile
-import expo.modules.vescapecore.watch.WATCH_GROUP_RIDE_PATH
+import expo.modules.vescapecore.watch.WATCH_RIDE_TOGETHER_PATH
 import expo.modules.vescapecore.watch.WATCH_RIDE_NOTICES_PATH
 import expo.modules.vescapecore.watch.WATCH_ROUTE_STATUS_PATH
 import java.util.concurrent.TimeUnit
@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
         runOnUiThread {
             when (event.path) {
                 TELEMETRY_PATH -> MirrorIntakeState.acceptTelemetry(bytes, receivedAtMs, SystemClock.elapsedRealtime())
-                WATCH_GROUP_RIDE_PATH -> MirrorIntakeState.apply { acceptGroupRide(bytes, receivedAtMs) }
+                WATCH_RIDE_TOGETHER_PATH -> MirrorIntakeState.apply { acceptRideTogether(bytes, receivedAtMs) }
                 WATCH_ROUTE_STATUS_PATH -> MirrorIntakeState.apply { acceptRouteStatus(bytes) }
                 else -> WatchDiagnostics.recordUnknownPath(event.path)
             }

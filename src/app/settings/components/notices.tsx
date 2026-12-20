@@ -8,7 +8,7 @@ import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
 import { UserPreferencesContext, useUserPreferences } from '@/hooks/useUserPreferences'
-import { RIDER_SIGNAL_KIND_INFO } from '@/modules/group-ride/constants/riderSignalKinds'
+import { RIDER_SIGNAL_KIND_INFO } from '@/modules/ride-together/constants/riderSignalKinds'
 import { RideNoticeCard } from '@/modules/ride-notices/components/RideNoticeCard'
 import { riderSignalNoticeLook } from '@/screens/main/overlays/RideNoticeOverlay'
 

@@ -28,7 +28,7 @@ object WatchMapGauges {
 object WatchMapSpan {
     /**
      * @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `defaultSpanM`
-     * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/GroupRideFrameBuilder.kt `GROUP_RIDE_DEFAULT_SPAN_M`
+     * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/RideTogetherFrameBuilder.kt `RIDE_TOGETHER_DEFAULT_SPAN_M`
      */
     const val DEFAULT_M = 600.0
     private const val MIN_M = 150f

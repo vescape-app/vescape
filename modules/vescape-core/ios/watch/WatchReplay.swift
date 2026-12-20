@@ -67,19 +67,19 @@ enum ReplaySceneParser {
     )
   }
 
-  /// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `ReplaySceneParser.parseGroupRide`
-  static func parseGroupRide(json: String) -> ReplayGroupRide? {
+  /// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `ReplaySceneParser.parseRideTogether`
+  static func parseRideTogether(json: String) -> ReplayRideTogether? {
     // intentional-suppression: malformed replay fixtures return nil; the replay driver logs the failure.
-    guard let fixture = try? JSONDecoder().decode(GroupRideFixture.self, from: Data(json.utf8)),
+    guard let fixture = try? JSONDecoder().decode(RideTogetherFixture.self, from: Data(json.utf8)),
       !fixture.riders.isEmpty
     else { return nil }
-    var riders: [ReplayGroupRider] = []
+    var riders: [ReplayRideTogetherr] = []
     for rider in fixture.riders {
       guard let color = UInt32(rider.color.replacingOccurrences(of: "#", with: ""), radix: 16) else {
         return nil
       }
-      riders.append(ReplayGroupRider(
-        rider: GroupRideFrameRider(
+      riders.append(ReplayRideTogetherr(
+        rider: RideTogetherFrameRider(
           id: rider.id, name: rider.name, colorArgb: 0xFF00_0000 | color,
           eastM: rider.east, northM: rider.north, stale: rider.stale ?? false,
           batteryPercent: rider.battery,
@@ -90,7 +90,7 @@ enum ReplaySceneParser {
         swingPeriodMs: Int64((rider.swing?.periodS ?? 0) * 1000)
       ))
     }
-    return ReplayGroupRide(courseDeg: fixture.courseDeg, spanM: fixture.spanM, riders: riders)
+    return ReplayRideTogether(courseDeg: fixture.courseDeg, spanM: fixture.spanM, riders: riders)
   }
 
   private static func replayLevel(_ name: String?) -> TelemetryLevel {
@@ -101,7 +101,7 @@ enum ReplaySceneParser {
     }
   }
 
-  private struct GroupRideFixture: Decodable {
+  private struct RideTogetherFixture: Decodable {
     let courseDeg: Double?
     let spanM: Double
     let riders: [Rider]
@@ -145,28 +145,28 @@ enum ReplaySceneParser {
   }
 }
 
-/// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `ReplayGroupRide`
-struct ReplayGroupRide: Equatable {
+/// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `ReplayRideTogether`
+struct ReplayRideTogether: Equatable {
   let courseDeg: Double?
   let spanM: Double
-  let riders: [ReplayGroupRider]
+  let riders: [ReplayRideTogetherr]
 
-  func frame(atMs elapsedMs: Int64, courseDeg: Double?) -> GroupRideFrame {
-    GroupRideFrame(
+  func frame(atMs elapsedMs: Int64, courseDeg: Double?) -> RideTogetherFrame {
+    RideTogetherFrame(
       courseDeg: courseDeg ?? self.courseDeg, spanM: spanM,
       riders: riders.map { $0.at(elapsedMs) }
     )
   }
 }
 
-/// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `ReplayGroupRider`
-struct ReplayGroupRider: Equatable {
-  let rider: GroupRideFrameRider
+/// @parity /watch/wearos/src/main/java/app/vescape/wear/FrameReplay.kt `ReplayRideTogetherr`
+struct ReplayRideTogetherr: Equatable {
+  let rider: RideTogetherFrameRider
   let swingEastM: Double
   let swingNorthM: Double
   let swingPeriodMs: Int64
 
-  func at(_ elapsedMs: Int64) -> GroupRideFrameRider {
+  func at(_ elapsedMs: Int64) -> RideTogetherFrameRider {
     guard swingPeriodMs > 0 else { return rider }
     let wave = sin(2 * Double.pi * Double(elapsedMs) / Double(swingPeriodMs))
     var moved = rider
