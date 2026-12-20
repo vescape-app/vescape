@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt
 public class VescapeConfigModule: VescapeModuleBase, AnyModule {
