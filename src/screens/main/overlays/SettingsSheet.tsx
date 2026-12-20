@@ -145,18 +145,19 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
 
       <SettingsShortcutGrid onSelect={go} />
 
-      <DiscordPill />
-
-      <Button
-        testID="settings-report-problem"
-        label="Report a problem"
-        icon={LifebuoyIcon}
-        iconColor={theme.palette.orange.color}
-        iconWeight="duotone"
-        variant="primary"
-        onPress={() => go(routes.reportProblem)}
-        style={styles.reportButton}
-      />
+      <View style={styles.communityActions}>
+        <DiscordPill />
+        <Button
+          testID="settings-report-problem"
+          label="Report a problem"
+          icon={LifebuoyIcon}
+          iconColor={theme.palette.orange.color}
+          iconWeight="duotone"
+          variant="primary"
+          size="lg"
+          onPress={() => go(routes.reportProblem)}
+        />
+      </View>
     </View>
   )
 }
@@ -506,8 +507,9 @@ const styles = StyleSheet.create({
   updateButton: {
     backgroundColor: theme.status.upgrade.color,
   },
-  reportButton: {
+  communityActions: {
     alignSelf: 'center',
-    paddingHorizontal: 18,
+    alignItems: 'stretch',
+    gap: 12,
   },
 })

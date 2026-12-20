@@ -1,17 +1,13 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
-import { ArrowRightIcon, ArrowUpRightIcon, DiscordLogoIcon } from 'phosphor-react-native'
+import { StyleSheet, View } from 'react-native'
+import { ArrowUpRightIcon, DiscordLogoIcon } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
 import { openExternalUrl } from '@/components/base/openExternalUrl'
 import { Text } from '@/components/base/Text'
 import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme } from '@/constants/theme'
-import {
-  useColoredAction,
-  useColoredActionForeground,
-  useResolvedNeutralColors,
-} from '@/hooks/useTheme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 const DISCORD_INVITE_URL = 'https://discord.gg/u2B4cNduT'
 const DISCORD_CHANNEL_URL = 'https://discord.com/channels/846794200308908065/1557366323397529630'
@@ -19,29 +15,20 @@ const DISCORD_CHANNEL_URL = 'https://discord.com/channels/846794200308908065/155
 export function DiscordPill() {
   const [open, setOpen] = useState(false)
   const accent = theme.palette.violet.color
-  const backgroundColor = useColoredAction(accent)
-  const foreground = useColoredActionForeground(accent)
   const neutral = useResolvedNeutralColors()
 
   return (
     <>
-      <Pressable
-        style={({ pressed }) => [
-          styles.pill,
-          { backgroundColor, borderColor: foreground },
-          pressed && { opacity: theme.interaction.pressedOpacity },
-        ]}
-        onPress={() => setOpen(true)}
-        accessibilityRole="button"
-        accessibilityLabel="Join our Discord"
+      <Button
         testID="discord-pill"
-      >
-        <DiscordLogoIcon size={18} color={foreground} weight="duotone" />
-        <Text style={[styles.pillLabel, { color: foreground }]} numberOfLines={1}>
-          Join our Discord
-        </Text>
-        <ArrowRightIcon size={14} color={foreground} weight="bold" />
-      </Pressable>
+        label="Join our Discord"
+        icon={DiscordLogoIcon}
+        iconColor={accent}
+        iconWeight="duotone"
+        variant="primary"
+        size="lg"
+        onPress={() => setOpen(true)}
+      />
 
       <FadeCardModal
         visible={open}
@@ -98,20 +85,6 @@ export function DiscordPill() {
 }
 
 const styles = StyleSheet.create({
-  pill: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    height: 40,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  pillLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-  },
   steps: {
     gap: 14,
   },
