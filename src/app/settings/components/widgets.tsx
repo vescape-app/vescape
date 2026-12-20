@@ -19,6 +19,7 @@ import {
 } from '@/screens/showcase/widgets/InputWidgetShowcases'
 import { RideTogetherRosterShowcase } from '@/screens/showcase/rideTogether/RideTogetherRosterShowcase'
 import { PublicRideSelectorShowcase } from '@/screens/showcase/rideTogether/PublicRideSelectorShowcase'
+import { UnderlineTabsShowcase } from '@/screens/showcase/widgets/UnderlineTabsShowcase'
 
 export default function WidgetsPage() {
   return (
@@ -36,6 +37,7 @@ export default function WidgetsPage() {
         <SwitchWidgetShowcase />
         <DialWidgetShowcase />
         <CanvasWidgetShowcase />
+        <UnderlineTabsShowcase />
         <RideTogetherRosterShowcase />
         <PublicRideSelectorShowcase />
       </PageScrollView>

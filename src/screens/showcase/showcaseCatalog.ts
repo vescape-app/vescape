@@ -126,7 +126,6 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('FloatingActionPill', ['fab', 'pill', 'action']),
           item('PrevNextSelector', ['stepper', 'arrows', 'pager']),
           item('SegmentedToggle', ['segmented control', 'switch']),
-          item('UnderlineTabs', ['tabs', 'widget tabs', 'underline']),
           item('PillSelector', ['chips', 'zone pills', 'filter']),
           item('SwipeTabPager', ['swipe', 'pager', 'tabs', 'carousel']),
           item('ExpandableCircleMenu', ['radial', 'fab', 'menu']),
@@ -219,6 +218,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('LinkWidget', ['navigation', 'tile']),
           item('SelectWidget', ['dropdown', 'tile']),
           item('StepperWidget', ['increment', 'decrement', 'tile']),
+          item('UnderlineTabs', ['tabs', 'widget tabs', 'underline']),
         ],
       },
       {

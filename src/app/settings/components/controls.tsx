@@ -16,7 +16,6 @@ import { MetricAlertsShowcase } from '@/screens/showcase/controls/MetricAlertsSh
 import { RadioIndicatorShowcase } from '@/screens/showcase/controls/RadioIndicatorShowcase'
 import { SwipeTabPagerShowcase } from '@/screens/showcase/controls/SwipeTabPagerShowcase'
 import { SwitchShowcase } from '@/screens/showcase/controls/SwitchShowcase'
-import { UnderlineTabsShowcase } from '@/screens/showcase/controls/UnderlineTabsShowcase'
 import { ZonePillsShowcase } from '@/screens/showcase/controls/ZonePillsShowcase'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
@@ -27,7 +26,7 @@ export default function ControlsPage() {
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icon={SwatchesIcon}
-          description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, SegmentedToggle, UnderlineTabs, PillSelector, AlertPresetControl, MetricAlerts."
+          description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, SegmentedToggle, PillSelector, AlertPresetControl, MetricAlerts."
         />
         <SwitchShowcase />
         <RadioIndicatorShowcase />
@@ -38,7 +37,6 @@ export default function ControlsPage() {
         <FloatingActionPillShowcase />
         <PrevNextSelectorShowcase />
         <SegmentedToggleShowcase />
-        <UnderlineTabsShowcase />
         <ZonePillsShowcase />
         <SwipeTabPagerShowcase />
         <ExpandableCircleMenuShowcase />

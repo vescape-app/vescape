@@ -1,10 +1,17 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { MagnifyingGlassIcon, UsersIcon, UsersThreeIcon, XIcon } from 'phosphor-react-native'
+import {
+  CaretRightIcon,
+  MagnifyingGlassIcon,
+  UsersIcon,
+  UsersThreeIcon,
+  XIcon,
+} from 'phosphor-react-native'
 
+import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
-import { UnderlineTabs, type UnderlineTab } from '@/components/controls/UnderlineTabs'
+import { UnderlineTabs, type UnderlineTab } from '@/components/widgets/UnderlineTabs'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { SearchInput } from '@/components/forms/SearchInput'
@@ -98,6 +105,16 @@ export function UnderlineTabsShowcase() {
             tabs={scopeTabs}
             value={scope}
             onChange={setScope}
+            trailing={
+              <Button
+                label="Details"
+                icon={CaretRightIcon}
+                iconPosition="right"
+                size="sm"
+                variant="secondary"
+                onPress={() => {}}
+              />
+            }
           />
         )}
         <Text style={styles.body}>

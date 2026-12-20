@@ -15,7 +15,7 @@ import { IconButton } from '@/components/base/IconButton'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { Placeholder } from '@/components/base/Placeholder'
 import { Text } from '@/components/base/Text'
-import { UnderlineTabs } from '@/components/controls/UnderlineTabs'
+import { UnderlineTabs } from '@/components/widgets/UnderlineTabs'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
 import {
