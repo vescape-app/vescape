@@ -85,9 +85,6 @@ export function MapPointAddMenu({
           <Text style={mapSheetStyles.mapTargetTitle} numberOfLines={1}>
             Add here
           </Text>
-          <Text style={mapSheetStyles.mapTargetSubtitle} numberOfLines={1}>
-            At the map center
-          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -102,110 +99,110 @@ export function MapPointAddMenu({
         </Pressable>
       </View>
       <View style={styles.mapAddButtonGrid}>
-        <MapAddSectionLabel icon={GlobeIcon} label="Public spots" />
-        <View style={styles.mapAddCompactRow}>
-          {compactMapPointOptions.map((option) => {
-            const IconComponent = getMapPointKindIcon(option.kind)
-            const color = getMapPointKindColor(option.kind, accents)
-            const textColor = getMapPointKindTextColor(option.kind, accents)
-            return (
-              <Pressable
-                key={option.kind}
-                accessibilityRole="button"
-                accessibilityLabel={option.label}
-                style={({ pressed }) => [
-                  styles.mapAddFeatureButton,
-                  {
-                    backgroundColor: theme.alpha(color, 0.12),
-                    borderColor: theme.alpha(color, 0.6),
-                  },
-                  styles.mapAddFeatureButtonHorizontal,
-                  styles.mapAddFeatureButtonCompact,
-                  pressed && mapSheetStyles.mapAddRowPressed,
-                ]}
-                onPress={() => onSelectCategory(option.kind)}
-              >
-                <IconComponent size={16} color={textColor} weight="duotone" />
-                <Text style={[styles.mapAddFeatureLabel, { color: textColor }]} numberOfLines={1}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            )
-          })}
+        <View style={styles.mapAddSection}>
+          <MapAddSectionLabel icon={GlobeIcon} label="Public spots" />
+          <View style={styles.mapAddCompactRow}>
+            {compactMapPointOptions.map((option) => {
+              const IconComponent = getMapPointKindIcon(option.kind)
+              const color = getMapPointKindColor(option.kind, accents)
+              const textColor = getMapPointKindTextColor(option.kind, accents)
+              return (
+                <Pressable
+                  key={option.kind}
+                  accessibilityRole="button"
+                  accessibilityLabel={option.label}
+                  style={({ pressed }) => [
+                    styles.mapAddFeatureButton,
+                    {
+                      backgroundColor: theme.alpha(color, 0.12),
+                      borderColor: theme.alpha(color, 0.6),
+                    },
+                    styles.mapAddFeatureButtonHorizontal,
+                    styles.mapAddFeatureButtonCompact,
+                    pressed && mapSheetStyles.mapAddRowPressed,
+                  ]}
+                  onPress={() => onSelectCategory(option.kind)}
+                >
+                  <IconComponent size={16} color={textColor} weight="duotone" />
+                  <Text style={[styles.mapAddFeatureLabel, { color: textColor }]} numberOfLines={1}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
+          <View style={styles.mapAddSecondaryRow}>
+            {secondaryMapPointOptions.map((option) => {
+              const IconComponent = getMapPointKindIcon(option.kind)
+              const color = getMapPointKindColor(option.kind, accents)
+              const textColor = getMapPointKindTextColor(option.kind, accents)
+              return (
+                <Pressable
+                  key={option.kind}
+                  accessibilityRole="button"
+                  accessibilityLabel={option.label}
+                  style={({ pressed }) => [
+                    styles.mapAddFeatureButton,
+                    {
+                      backgroundColor: theme.alpha(color, 0.12),
+                      borderColor: theme.alpha(color, 0.6),
+                    },
+                    styles.mapAddFeatureButtonHorizontal,
+                    styles.mapAddFeatureButtonSecondary,
+                    pressed && mapSheetStyles.mapAddRowPressed,
+                  ]}
+                  onPress={() => onSelectCategory(option.kind)}
+                >
+                  <IconComponent size={16} color={textColor} weight="duotone" />
+                  <Text style={[styles.mapAddFeatureLabel, { color: textColor }]} numberOfLines={1}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              )
+            })}
+          </View>
         </View>
-        <View style={styles.mapAddSecondaryRow}>
-          {secondaryMapPointOptions.map((option) => {
-            const IconComponent = getMapPointKindIcon(option.kind)
-            const color = getMapPointKindColor(option.kind, accents)
-            const textColor = getMapPointKindTextColor(option.kind, accents)
-            return (
-              <Pressable
-                key={option.kind}
-                accessibilityRole="button"
-                accessibilityLabel={option.label}
-                style={({ pressed }) => [
-                  styles.mapAddFeatureButton,
-                  {
-                    backgroundColor: theme.alpha(color, 0.12),
-                    borderColor: theme.alpha(color, 0.6),
-                  },
-                  styles.mapAddFeatureButtonHorizontal,
-                  styles.mapAddFeatureButtonSecondary,
-                  pressed && mapSheetStyles.mapAddRowPressed,
-                ]}
-                onPress={() => onSelectCategory(option.kind)}
+        <View style={styles.mapAddSection}>
+          <MapAddSectionLabel icon={LockSimpleIcon} label="Just for you" />
+          <View style={styles.mapAddPrivateRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Save place at map center"
+              onPress={onSavePlace}
+              style={({ pressed }) => [
+                styles.mapTargetNavigate,
+                styles.mapAddPrivateButton,
+                { backgroundColor: savePlaceSurface, borderColor: accents.green.color },
+                pressed && mapSheetStyles.mapTargetNavigatePressed,
+              ]}
+            >
+              <BookmarkSimpleIcon size={18} color={accents.green.color} weight="bold" />
+              <Text style={[mapSheetStyles.mapTargetNavigateText, { color: accents.green.color }]}>
+                Save place
+              </Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Navigate to map center"
+              onPress={() => onSelectNavigationPoint()}
+              style={({ pressed }) => [
+                styles.mapTargetNavigate,
+                styles.mapAddPrivateButton,
+                {
+                  backgroundColor: navigateSurface,
+                  borderColor: navigationAction.color,
+                },
+                pressed && mapSheetStyles.mapTargetNavigatePressed,
+              ]}
+            >
+              <NavigationArrowIcon size={18} color={navigationAction.color} weight="bold" />
+              <Text
+                style={[mapSheetStyles.mapTargetNavigateText, { color: navigationAction.color }]}
               >
-                <IconComponent size={16} color={textColor} weight="duotone" />
-                <Text style={[styles.mapAddFeatureLabel, { color: textColor }]} numberOfLines={1}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            )
-          })}
-        </View>
-        <View
-          style={[
-            styles.mapAddDivider,
-            { backgroundColor: theme.alpha(neutral.textSecondary, 0.3) },
-          ]}
-        />
-        <MapAddSectionLabel icon={LockSimpleIcon} label="Just for you" />
-        <View style={styles.mapAddPrivateRow}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Save place at map center"
-            onPress={onSavePlace}
-            style={({ pressed }) => [
-              styles.mapTargetNavigate,
-              styles.mapAddPrivateButton,
-              { backgroundColor: savePlaceSurface, borderColor: accents.green.color },
-              pressed && mapSheetStyles.mapTargetNavigatePressed,
-            ]}
-          >
-            <BookmarkSimpleIcon size={18} color={accents.green.color} weight="bold" />
-            <Text style={[mapSheetStyles.mapTargetNavigateText, { color: accents.green.color }]}>
-              Save place
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Navigate to map center"
-            onPress={() => onSelectNavigationPoint()}
-            style={({ pressed }) => [
-              styles.mapTargetNavigate,
-              styles.mapAddPrivateButton,
-              {
-                backgroundColor: navigateSurface,
-                borderColor: navigationAction.color,
-              },
-              pressed && mapSheetStyles.mapTargetNavigatePressed,
-            ]}
-          >
-            <NavigationArrowIcon size={18} color={navigationAction.color} weight="bold" />
-            <Text style={[mapSheetStyles.mapTargetNavigateText, { color: navigationAction.color }]}>
-              Navigate
-            </Text>
-          </Pressable>
+                Navigate
+              </Text>
+            </Pressable>
+          </View>
         </View>
       </View>
     </GlassSurface>
@@ -233,7 +230,10 @@ const styles = StyleSheet.create({
     gap: 0,
   },
   mapAddButtonGrid: {
-    gap: 8,
+    gap: 20,
+  },
+  mapAddSection: {
+    gap: 10,
   },
   mapAddCloseButton: {
     width: 36,
@@ -297,10 +297,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-  },
-  mapAddDivider: {
-    height: 1,
-    marginVertical: 4,
   },
   mapAddPrivateButton: {
     flex: 1,
