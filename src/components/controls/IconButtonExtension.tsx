@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { Text } from '@/components/base/Text'
+import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 interface IconButtonExtensionProps {
@@ -51,7 +52,7 @@ export function IconButtonExtension({
   if (extension == null) return children
 
   return (
-    <View
+    <GlassSurface
       style={[
         styles.capsule,
         direction === 'down' && styles.capsuleDown,
@@ -73,7 +74,7 @@ export function IconButtonExtension({
         <Animated.View style={[styles.content, blinkStyle]}>{extension}</Animated.View>
       </Pressable>
       <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>{children}</View>
-    </View>
+    </GlassSurface>
   )
 }
 
@@ -104,9 +105,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     margin: -1,
     borderRadius: 999,
-    borderWidth: 1,
     borderColor: theme.control.border,
-    backgroundColor: theme.alpha(theme.control.background, 0.6),
   },
   capsuleDown: {
     flexDirection: 'column-reverse',

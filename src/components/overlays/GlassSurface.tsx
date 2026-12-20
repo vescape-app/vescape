@@ -70,7 +70,7 @@ export function GlassSurface({ style, children, ...rest }: GlassSurfaceProps) {
             style={StyleSheet.absoluteFill}
             blurTarget={target ?? undefined}
             blurMethod={ANDROID_BLUR_METHOD}
-            intensity={40}
+            intensity={20}
             tint={tint}
           />
           <View
