@@ -654,7 +654,7 @@ async function startReplay(
 ) {
   const serial = (await findWatch(requested)).serial
   const packageName = applicationId()
-  console.log(`\nwear: replaying ${fixture}${group ? ' in a Group Ride' : ''} on ${serial}`)
+  console.log(`\nwear: replaying ${fixture}${group ? ' with Ride Together' : ''} on ${serial}`)
   run([
     'adb',
     '-s',

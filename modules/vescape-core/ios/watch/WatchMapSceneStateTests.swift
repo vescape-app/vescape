@@ -10,9 +10,9 @@ final class WatchMapSceneStateTests: XCTestCase {
       trail: [WatchTrailPoint(eastM: -20, northM: 0), WatchTrailPoint(eastM: 0, northM: 0)],
       mapPosition: position)
   }
-  private let group = WatchGroupRide(courseDeg: 180, spanM: 1200, riders: [])
+  private let group = WatchRideTogether(courseDeg: 180, spanM: 1200, riders: [])
   private let ready = WatchRouteStatus(phase: .ready, routeId: 7)
-  private func scene(_ frame: WatchFrame, status: WatchRouteStatus?, group: WatchGroupRide?, ambient: Bool = false, trail: Bool = true, groupOnTelemetry: Bool = true, routeOnTelemetry: Bool = true, streetMap: Bool = true, mapGauges: Int = 60) -> WatchMapSceneState {
+  private func scene(_ frame: WatchFrame, status: WatchRouteStatus?, group: WatchRideTogether?, ambient: Bool = false, trail: Bool = true, groupOnTelemetry: Bool = true, routeOnTelemetry: Bool = true, streetMap: Bool = true, mapGauges: Int = 60) -> WatchMapSceneState {
     WatchMapSceneState(frame: frame, routeId: 7, routeStatus: status, group: group, ambient: ambient, telemetryTrailEnabled: trail, telemetryGroupEnabled: groupOnTelemetry, telemetryRouteEnabled: routeOnTelemetry, streetMapEnabled: streetMap, mapGaugesPercent: mapGauges)
   }
 

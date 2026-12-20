@@ -42,7 +42,7 @@ internal fun MirrorScreen(
     val state by TelemetryState.mirrorState
     var showClosePrompt by remember { mutableStateOf(false) }
     var controlHeld by remember { mutableStateOf(false) }
-    val joined by remember { derivedStateOf { GroupRideState.group.value != null } }
+    val joined by remember { derivedStateOf { RideTogetherState.group.value != null } }
     val verticalPagerState = rememberPagerState(
         initialPage = VERTICAL_PAGE_GAUGES,
         pageCount = { if (joined) VERTICAL_PAGE_COUNT_JOINED else VERTICAL_PAGE_COUNT },
@@ -193,7 +193,7 @@ internal fun MirrorScreen(
                                         VERTICAL_PAGE_RADAR -> RadarScreen(visible = radarVisible)
                                         VERTICAL_PAGE_WEATHER -> WeatherScreen()
                                         VERTICAL_PAGE_NAV -> Unit
-                                        VERTICAL_PAGE_GROUP -> GroupRidePage(settled = groupPageSettled)
+                                        VERTICAL_PAGE_GROUP -> RideTogetherPage(settled = groupPageSettled)
                                         else -> HorizontalPager(
                                             state = controlPagerState,
                                             userScrollEnabled = !isAmbient && !controlHeld,

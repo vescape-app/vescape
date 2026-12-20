@@ -4,8 +4,8 @@ import { makeCircleFeature, makeTrailLineString } from '@/helpers/mapGeometry'
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
 import type { MediaHistoryAsset } from '@/modules/history/lib/mediaHistory'
 import { DEFAULT_HISTORY_METRIC_HOT_RANGES } from '@/modules/history/lib/metricColorScale'
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
-import { monotonicNowMs, type RelayClock } from '@/modules/group-ride/lib/riderSignal'
+import type { RosterRider } from '@/modules/ride-together/lib/roster'
+import { monotonicNowMs, type RelayClock } from '@/modules/ride-together/lib/riderSignal'
 
 const NOW = Date.now()
 const BASE_LON = 14.4378

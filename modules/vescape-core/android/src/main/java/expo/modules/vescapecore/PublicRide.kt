@@ -1,24 +1,48 @@
 package expo.modules.vescapecore
 
 import expo.modules.vescapecore.geo.GeoMath
-import expo.modules.vescapecore.watch.GroupRideRoster
+import expo.modules.vescapecore.watch.RideTogetherRoster
 import org.json.JSONArray
 import org.json.JSONObject
 import androidx.annotation.MainThread
 
 /**
- * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `PublicRideSwitch`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `PublicRideVisibility`
+ * @parity /modules/vescape-core/src/index.ts `PublicRideVisibility`
  */
-internal data class PublicRideSwitch(val on: Boolean, val until: Long?) {
-    fun activeAt(now: Long): Boolean = on && (until == null || until > now)
+internal enum class PublicRideVisibility(val wireValue: String) {
+    EVERYONE("everyone"),
+    FRIENDS("friends");
 
     companion object {
-        val OFF = PublicRideSwitch(on = false, until = null)
+        fun fromWire(value: String?): PublicRideVisibility =
+            when (value) {
+                FRIENDS.wireValue -> FRIENDS
+                else -> EVERYONE
+            }
     }
 }
 
 /**
- * @parity /modules/vescape-core/ios/groupride/PublicRide.swift
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `PublicRideSwitch`
+ */
+internal data class PublicRideSwitch(
+    val on: Boolean,
+    val until: Long?,
+    val visibility: PublicRideVisibility = PublicRideVisibility.EVERYONE,
+) {
+    fun activeAt(now: Long): Boolean = on && (until == null || until > now)
+
+    companion object {
+        val OFF = PublicRideSwitch(on = false, until = null)
+
+        fun off(visibility: PublicRideVisibility = PublicRideVisibility.EVERYONE) =
+            PublicRideSwitch(on = false, until = null, visibility = visibility)
+    }
+}
+
+/**
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift
  */
 @MainThread
 internal class PublicRide(
@@ -44,6 +68,7 @@ internal class PublicRide(
     private var accountId: String? = null
     private var linkReady = false
     private var supported = false
+    private var visibilitySupported = false
     private var sentOn = false
     private var live = false
     private var reason: String? = null
@@ -51,12 +76,12 @@ internal class PublicRide(
     private val riders = LinkedHashMap<String, Map<String, Any?>>()
     private var ridersNow: Long? = null
     /**
-     * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `ridersPending`
+     * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `ridersPending`
      */
     private var ridersPending = false
     private var lastStatus: Map<String, Any?>? = null
     /**
-     * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `pendingPins`
+     * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `pendingPins`
      */
     private val pendingPins = mutableMapOf<PinSlot, RiderPinIntent>()
     private val ownPins = mutableMapOf<PinSlot, Map<String, Any?>>()
@@ -65,11 +90,17 @@ internal class PublicRide(
     private val pins = LinkedHashMap<String, PublicPins>()
     private var pinsNow: Long? = null
     private var pinsReceivedAt = 0L
+    private data class MissedPosition(
+        val atMs: Long,
+        val presence: RiderPresence,
+        val visibility: PublicRideVisibility,
+    )
+
     private var missedSupported = false
     /**
-     * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `missed`
+     * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `missed`
      */
-    private val missed = ArrayDeque<Pair<Long, RiderPresence>>()
+    private val missed = ArrayDeque<MissedPosition>()
     private var missedInFlight = 0
     private var authenticatedAccount: String? = null
     private var lastNeedsLink = false
@@ -92,14 +123,15 @@ internal class PublicRide(
 
     val riding: Boolean get() = wanted && live && linkReady
 
-    val canPin: Boolean get() = wanted && supported
+    val canPin: Boolean
+        get() = wanted && supported && (switch.visibility == PublicRideVisibility.EVERYONE || visibilitySupported)
 
     val needsLink: Boolean get() = wanted || lookAround != null || missed.isNotEmpty()
 
     fun load(stored: PublicRideSwitch, account: String?) {
         accountId = account
         manualSharing = false
-        switch = if (account == null || !stored.activeAt(now())) PublicRideSwitch.OFF else stored
+        switch = if (account == null || !stored.activeAt(now())) PublicRideSwitch.off(stored.visibility) else stored
         if (switch != stored) persist(switch)
         armTimer()
         reconcile()
@@ -114,13 +146,26 @@ internal class PublicRide(
         if (next.on) reason = null
         persist(next)
         armTimer()
-        if (changed && next.on && sentOn) sentOn = false
+        val canGoLive = next.on && (next.visibility == PublicRideVisibility.EVERYONE || visibilitySupported)
+        if (changed && canGoLive && sentOn) sentOn = false
         reconcile()
         emitStatus()
         return true
     }
 
-    /** @parity /modules/vescape-core/ios/groupride/PublicRide.swift `setManualSharing` */
+    /** @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `setActive` */
+    fun setActive(on: Boolean, until: Long?): Boolean =
+        set(if (on) PublicRideSwitch(true, until, switch.visibility) else PublicRideSwitch.off(switch.visibility))
+
+    /** @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `setVisibility` */
+    fun setVisibility(visibility: PublicRideVisibility): Boolean {
+        if (switch.on && !switch.activeAt(now())) {
+            switchOff(REASON_END_TIME)
+        }
+        return set(switch.copy(visibility = visibility))
+    }
+
+    /** @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `setManualSharing` */
     fun setManualSharing(enabled: Boolean) {
         if (boardConnected || activation == Activation.OFF || manualSharing == enabled) return
         manualSharing = enabled
@@ -129,7 +174,7 @@ internal class PublicRide(
         emitStatus()
     }
 
-    /** @parity /modules/vescape-core/ios/groupride/PublicRide.swift `setBoardConnected` */
+    /** @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `setBoardConnected` */
     fun setBoardConnected(connected: Boolean) {
         if (connected == boardConnected) return
         boardConnected = connected
@@ -153,7 +198,7 @@ internal class PublicRide(
         resetReceived()
         discardMissed()
         if (hadAccount && switch.on) {
-            switch = PublicRideSwitch.OFF
+            switch = PublicRideSwitch.off(switch.visibility)
             reason = REASON_SIGNED_OUT
             persist(switch)
             armTimer()
@@ -174,9 +219,14 @@ internal class PublicRide(
         this.authenticatedAccount = authenticatedAccount
         linkReady = true
         supported = PUBLIC_RIDE_FEATURE in features
+        visibilitySupported = PUBLIC_VISIBILITY_FEATURE in features
         missedSupported = MISSED_POSITIONS_FEATURE in features
         missedInFlight = 0
-        if (!missedSupported) discardMissed()
+        if (!missedSupported) {
+            discardMissed()
+        } else if (!visibilitySupported && missed.removeAll { it.visibility == PublicRideVisibility.FRIENDS }) {
+            emitDemand()
+        }
         sentOn = false
         live = false
         sendMissed()
@@ -258,15 +308,15 @@ internal class PublicRide(
     }
 
     /**
-     * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `nearbyRoster`
+     * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `nearbyRoster`
      */
-    val nearbyRoster: GroupRideRoster?
+    val nearbyRoster: RideTogetherRoster?
         get() {
             if (!riding) return null
             val rows = riders.values.mapNotNull { view ->
-                GroupRideObserver.rosterRider(view + mapOf("id" to view["accountId"], "name" to view["nick"]))
+                RideTogetherObserver.rosterRider(view + mapOf("id" to view["accountId"], "name" to view["nick"]))
             }
-            return GroupRideRoster(ownRiderId = accountId, riders = rows)
+            return RideTogetherRoster(ownRiderId = accountId, riders = rows)
         }
 
     fun emitCurrentStatus() = emitStatus(force = true)
@@ -345,11 +395,11 @@ internal class PublicRide(
         if (signal != null && ownPins.containsKey(PinSlot.SIGNAL) &&
             signal.expiresAt > relayTime && signal.startedAt != previous?.startedAt
         ) {
-            onCue("groupRide.signal.sent")
+            onCue("rideTogether.signal.sent")
         } else if (signal == null && !ownPins.containsKey(PinSlot.SIGNAL) &&
             previous != null && previous.expiresAt > relayTime
         ) {
-            onCue("groupRide.signal.cleared")
+            onCue("rideTogether.signal.cleared")
         }
     }
 
@@ -365,9 +415,9 @@ internal class PublicRide(
             (announcedSignals[riderId]?.let { it.startedAt < signal.startedAt } ?: true)
         ) {
             announcedSignals[riderId] = signal
-            onCue("groupRide.signal.${signal.kind.wire}")
+            onCue("rideTogether.signal.${signal.kind.wire}")
         } else if (signal == null && previous != null && previous.startedAt == clearedStartedAt) {
-            onCue("groupRide.signal.ok")
+            onCue("rideTogether.signal.ok")
         }
     }
 
@@ -388,6 +438,11 @@ internal class PublicRide(
 
     private fun onStatus(json: JSONObject) {
         if (json.optBoolean("on")) {
+            if (json.has("visibility") && !json.isNull("visibility") &&
+                PublicRideVisibility.fromWire(json.optString("visibility")) != switch.visibility
+            ) {
+                return
+            }
             live = true
             reason = null
             sendPendingPins()
@@ -412,7 +467,7 @@ internal class PublicRide(
         if (sentOn) send(JSONObject().put("type", "public-off"))
         sentOn = false
         live = false
-        switch = PublicRideSwitch.OFF
+        switch = PublicRideSwitch.off(switch.visibility)
         manualSharing = false
         reason = why
         persist(switch)
@@ -424,11 +479,13 @@ internal class PublicRide(
     private fun reconcile() {
         if (!wanted) dropOwnPins()
         if (!linkReady || !supported || accountId == null || authenticatedAccount != accountId) return
-        if (wanted && !sentOn) {
+        val canGoLive = wanted && (switch.visibility == PublicRideVisibility.EVERYONE || visibilitySupported)
+        if (canGoLive && !sentOn) {
             val frame = JSONObject().put("type", "public-on")
             switch.until?.let { frame.put("until", it) }
+            if (visibilitySupported) frame.put("visibility", switch.visibility.wireValue)
             sentOn = send(frame)
-        } else if (!wanted && sentOn) {
+        } else if (!canGoLive && sentOn) {
             send(JSONObject().put("type", "public-off"))
             sentOn = false
             live = false
@@ -443,12 +500,12 @@ internal class PublicRide(
     }
 
     private fun keepMissed(presence: RiderPresence, atMs: Long) {
-        if (!wanted || (linkReady && !missedSupported)) return
-        val last = missed.lastOrNull()?.first
+        if (!wanted || (linkReady && (!missedSupported || (switch.visibility == PublicRideVisibility.FRIENDS && !visibilitySupported)))) return
+        val last = missed.lastOrNull()?.atMs
         if (last != null && atMs - last < MISSED_SPACING_MS) return
-        missed.addLast(atMs to presence)
+        missed.addLast(MissedPosition(atMs, presence, switch.visibility))
         while (missed.size > missedInFlight &&
-            (atMs - missed[missedInFlight].first > MISSED_MAX_AGE_MS || missed.size > MISSED_MAX_AGE_MS / MISSED_SPACING_MS + 1)
+            (atMs - missed[missedInFlight].atMs > MISSED_MAX_AGE_MS || missed.size > MISSED_MAX_AGE_MS / MISSED_SPACING_MS + 1)
         ) missed.removeAt(missedInFlight)
         emitDemand()
     }
@@ -457,7 +514,11 @@ internal class PublicRide(
         if (!linkReady || accountId == null || authenticatedAccount != accountId || !missedSupported || missedInFlight > 0 || missed.isEmpty()) return
         val batch = missed.take(MISSED_BATCH_MAX)
         val positions = JSONArray()
-        batch.forEach { (atMs, presence) -> positions.put(JSONObject().put("at", atMs).put("presence", presence.toJson())) }
+        batch.forEach { item ->
+            val obj = JSONObject().put("at", item.atMs).put("presence", item.presence.toJson())
+            if (visibilitySupported) obj.put("visibility", item.visibility.wireValue)
+            positions.put(obj)
+        }
         if (send(JSONObject().put("type", "missed-positions").put("positions", positions))) {
             missedInFlight = batch.size
             scheduleMissedRetry(MISSED_RETRY_MS)
@@ -515,8 +576,10 @@ internal class PublicRide(
         val status = mapOf(
             "activation" to activation.wireValue,
             "until" to switch.until,
+            "visibility" to switch.visibility.wireValue,
             "live" to riding,
             "supported" to supported,
+            "visibilitySupported" to visibilitySupported,
             "reason" to reason,
         )
         emitDemand()
@@ -553,6 +616,7 @@ internal class PublicRide(
 
     companion object {
         const val PUBLIC_RIDE_FEATURE = "public-ride"
+        const val PUBLIC_VISIBILITY_FEATURE = "public-visibility"
         const val MISSED_POSITIONS_FEATURE = "missed-positions"
         const val MISSED_RETRY_MS = 10_000L
         const val RIDERS_BATCH_MS = 250L
@@ -583,7 +647,7 @@ internal class PublicRide(
             return mapOf(
                 "accountId" to accountId,
                 "nick" to obj.optString("nick"),
-                "presence" to GroupRideObserver.presenceMap(obj.optJSONObject("presence")),
+                "presence" to RideTogetherObserver.presenceMap(obj.optJSONObject("presence")),
                 "trail" to trail(obj.optJSONArray("trail")),
                 "stale" to obj.optBoolean("stale"),
                 "away" to obj.optBoolean("away"),
@@ -601,28 +665,30 @@ internal class PublicRide(
 }
 
 /**
- * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `PublicPins`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `PublicPins`
  */
 internal data class PublicPins(val nick: String, val signal: RiderSignal?, val hazard: RideHazard?)
 
 private fun JSONObject.optLongOrNull(key: String): Long? = if (has(key) && !isNull(key)) optLong(key) else null
 
 /**
- * @parity /modules/vescape-core/ios/groupride/PublicRide.swift `PublicRideStore`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `PublicRideStore`
  */
 internal class PublicRideStore(context: android.content.Context) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES, android.content.Context.MODE_PRIVATE)
 
     fun read(): PublicRideSwitch {
-        if (!preferences.getBoolean(ON, false)) return PublicRideSwitch.OFF
+        val visibility = PublicRideVisibility.fromWire(preferences.getString(VISIBILITY, null))
+        if (!preferences.getBoolean(ON, false)) return PublicRideSwitch.off(visibility)
         val until = preferences.getLong(UNTIL, NO_END).takeIf { it != NO_END }
-        return PublicRideSwitch(on = true, until = until)
+        return PublicRideSwitch(on = true, until = until, visibility = visibility)
     }
 
     fun write(switch: PublicRideSwitch) {
         preferences.edit()
             .putBoolean(ON, switch.on)
             .putLong(UNTIL, switch.until ?: NO_END)
+            .putString(VISIBILITY, switch.visibility.wireValue)
             .apply()
     }
 
@@ -630,6 +696,7 @@ internal class PublicRideStore(context: android.content.Context) {
         const val PREFERENCES = "vescape_public_ride"
         const val ON = "on"
         const val UNTIL = "until"
+        const val VISIBILITY = "visibility"
         const val NO_END = -1L
     }
 }

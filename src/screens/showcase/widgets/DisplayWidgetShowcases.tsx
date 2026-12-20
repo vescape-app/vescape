@@ -60,7 +60,7 @@ export function SwitchWidgetShowcase() {
       <SizeLabel>full (1×4)</SizeLabel>
       <SwitchWidget
         icon={BroadcastIcon}
-        accent={theme.palette.groupRide.color}
+        accent={theme.palette.rideTogether.color}
         label="Broadcast presence"
         hint="Share your live position with the group"
         value={full}
@@ -87,7 +87,7 @@ export function SwitchWidgetShowcase() {
         <Cell>
           <SwitchWidget
             icon={BroadcastIcon}
-            accent={theme.palette.groupRide.color}
+            accent={theme.palette.rideTogether.color}
             label="Live"
             value={c}
             size="square"
@@ -167,7 +167,7 @@ export function CanvasWidgetShowcase() {
       <CanvasWidget
         icon={BroadcastIcon}
         title="Public Ride"
-        accent={theme.palette.groupRide.color}
+        accent={theme.palette.rideTogether.color}
         surface="secondary"
         active={active}
         height={200}

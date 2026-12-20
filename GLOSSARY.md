@@ -382,7 +382,7 @@ _Avoid_: Watch payload, wear message
 The **Watch Mirror** presentation of the Rider's position, recent ridden trail, Navigation and nearby **Public Ride** Riders. It shares one camera across its layers and can remain visible without a **Board Session** or Navigation. The phone supplies its data; it owns no separate recording or location history.
 _Avoid_: Navigation overlay (the map also works without Navigation), watch recording
 
-**Group Ride Frame**:
+**Ride Together Frame**:
 The compact snapshot of nearby public riders the phone pushes to a **Watch Mirror**: the Rider's own course and, for every other **Rider**, where they are relative to the Rider plus the few facts worth a glance. Independent of the **Watch Frame**, so it flows with or without a **Board Session**.
 _Avoid_: Group watch payload, roster push, rider feed
 
@@ -487,7 +487,7 @@ A rider-submitted bug, performance, or support report sent from the app or `vesc
 _Avoid_: Support ticket, feedback form, crash dump
 
 **Public Ride**:
-An Account's opt-in live sharing, controlled by a native off, hours or always switch. The relay stores positions by Account and GPS time. Private Ride Recording stays local and independent.
+An Account's opt-in live sharing, controlled by a native off, hours or always switch and an Everyone / Friends visibility choice (`everyone` shares with nearby riders within 40 km and friends at any distance; `friends` shares with friends only). On the phone and Watch Mirror, the Nearby list, offscreen arrows and watch radar show riders within 50 km, while friends remain visible on the map at any distance. The relay stores positions by Account, GPS time and visibility. Private Ride Recording stays local and independent.
 
 **Crew Ride**:
 A server-derived shared ride from Public Rides that stayed together. Each participant contributes their together stretch. Solo Public Rides are never listed on the web.
@@ -661,7 +661,7 @@ _Avoid_: Hazard signal, warning, POI, map point
 - An **Alert Message Template** belongs to one **Alert Rule**.
 - A **Watch Mirror** receives **Watch Frames** from the phone and can send rider commands and its own awake state back; it is not a **Board**, a **Board Session**, or a source of **Telemetry Samples**.
 - A **Watch Frame** is derived from **Live State** and is pushed whenever the phone feeds an awake **Watch Mirror**, with or without a **Board Session**; without one its Board readings are empty.
-- A **Group Ride Frame** is the legacy wire name for nearby public riders sent to an awake **Watch Mirror**.
+- A **Ride Together Frame** carries nearby public riders to an awake **Watch Mirror**.
 - A **Watch Mirror** shows nearby public riders independently of Board telemetry.
 - An **App Setting** affects app behavior and is not part of a **Tune Profile** or **Board** identity.
 - A **Release Policy** may issue an **Update Warning**, impose an **Online Block**, or impose an **App Block** for affected app versions.

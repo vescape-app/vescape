@@ -2,13 +2,13 @@ import { StyleSheet } from 'react-native'
 import { dismissRideNotice } from 'vescape-core'
 
 import { theme } from '@/constants/theme'
-import { PinKindBadge } from '@/modules/group-ride/components/PinKindBadge'
+import { PinKindBadge } from '@/modules/ride-together/components/PinKindBadge'
 import {
   type PinKindInfo,
   riderSignalKindInfo,
-} from '@/modules/group-ride/constants/riderSignalKinds'
-import { riderSignalNoticeRider } from '@/modules/group-ride/lib/riderSignalNotice'
-import { useGroupRideStore } from '@/modules/group-ride/store/groupRideStore'
+} from '@/modules/ride-together/constants/riderSignalKinds'
+import { riderSignalNoticeRider } from '@/modules/ride-together/lib/riderSignalNotice'
+import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import {
   RideNoticeCard,
   type RideNoticeLook,
@@ -23,7 +23,7 @@ interface RideNoticeOverlayProps {
 
 export function RideNoticeOverlay({ top, ownLocation, onShowOnMap }: RideNoticeOverlayProps) {
   const notices = useRideNoticesStore((s) => s.notices)
-  const pins = useGroupRideStore((s) => s.publicPins)
+  const pins = useRideTogetherStore((s) => s.publicPins)
   const notice = notices[0]
   if (!notice) return null
 

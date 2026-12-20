@@ -199,8 +199,8 @@ class VescapeCoreModule : Module() {
       "onLocation",
       "onMaintenanceState",
       "onBoardProbeProgress",
-      "onGroupRideConnection",
-      "onGroupRideSignalAvailability",
+      "onRideTogetherConnection",
+      "onRideTogetherSignalAvailability",
       "onPublicRideStatus",
       "onPublicRiders",
       "onPublicPins",
@@ -268,29 +268,29 @@ class VescapeCoreModule : Module() {
     OnStopObserving("onMaintenanceState") { stopObserving("onMaintenanceState") }
     OnStartObserving("onBoardProbeProgress") { startObserving("onBoardProbeProgress") }
     OnStopObserving("onBoardProbeProgress") { stopObserving("onBoardProbeProgress") }
-    OnStartObserving("onGroupRideConnection") {
-      startObserving("onGroupRideConnection")
-      CoreForegroundService.replayGroupRideEvent("onGroupRideConnection")
+    OnStartObserving("onRideTogetherConnection") {
+      startObserving("onRideTogetherConnection")
+      CoreForegroundService.replayRideTogetherEvent("onRideTogetherConnection")
     }
-    OnStopObserving("onGroupRideConnection") { stopObserving("onGroupRideConnection") }
-    OnStartObserving("onGroupRideSignalAvailability") {
-      startObserving("onGroupRideSignalAvailability")
-      CoreForegroundService.replayGroupRideEvent("onGroupRideSignalAvailability")
+    OnStopObserving("onRideTogetherConnection") { stopObserving("onRideTogetherConnection") }
+    OnStartObserving("onRideTogetherSignalAvailability") {
+      startObserving("onRideTogetherSignalAvailability")
+      CoreForegroundService.replayRideTogetherEvent("onRideTogetherSignalAvailability")
     }
-    OnStopObserving("onGroupRideSignalAvailability") { stopObserving("onGroupRideSignalAvailability") }
+    OnStopObserving("onRideTogetherSignalAvailability") { stopObserving("onRideTogetherSignalAvailability") }
     OnStartObserving("onPublicRideStatus") {
       startObserving("onPublicRideStatus")
-      CoreForegroundService.replayGroupRideEvent("onPublicRideStatus")
+      CoreForegroundService.replayRideTogetherEvent("onPublicRideStatus")
     }
     OnStopObserving("onPublicRideStatus") { stopObserving("onPublicRideStatus") }
     OnStartObserving("onPublicRiders") {
       startObserving("onPublicRiders")
-      CoreForegroundService.replayGroupRideEvent("onPublicRiders")
+      CoreForegroundService.replayRideTogetherEvent("onPublicRiders")
     }
     OnStopObserving("onPublicRiders") { stopObserving("onPublicRiders") }
     OnStartObserving("onPublicPins") {
       startObserving("onPublicPins")
-      CoreForegroundService.replayGroupRideEvent("onPublicPins")
+      CoreForegroundService.replayRideTogetherEvent("onPublicPins")
     }
     OnStopObserving("onPublicPins") { stopObserving("onPublicPins") }
     OnStartObserving("onBoardWarnings") {
@@ -399,7 +399,7 @@ class VescapeCoreModule : Module() {
       emitMaintenanceState(MaintenanceRunner.snapshot())
       emitRideNotices(RideNotices.current)
       RideNotices.expireNow()
-      CoreForegroundService.resyncGroupRide()
+      CoreForegroundService.resyncRideTogether()
       ExternalBatterySessionManager.setVisible(true)
     }
     OnActivityEntersBackground {
@@ -525,7 +525,7 @@ class VescapeCoreModule : Module() {
     AsyncFunction("hideLaunchSplash") { LaunchSplash.hide() }.runOnQueue(Queues.MAIN)
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `refreshLocationDemand`
     Function("refreshLocationDemand") { refreshLocationDemand() }
-    registerGroupRide()
+    registerRideTogether()
     Function("setWatchRouteSpanM") { spanM: Double? ->
       WatchRouteMirror.viewportSpanM = spanM
     }
@@ -1447,7 +1447,7 @@ class VescapeCoreModule : Module() {
         RecordingStorageFailure.report("direction_point_save", "write_failed", error)
         throw error
       }
-      CoreForegroundService.reloadGroupRideTarget(appCtx)
+      CoreForegroundService.reloadRideTogetherTarget(appCtx)
 
       val navigation = NavigationController.get(appCtx)
       if (latitude == null || longitude == null) {
@@ -1786,13 +1786,13 @@ class VescapeCoreModule : Module() {
     }
   }
 
-  private fun ModuleDefinitionBuilder.registerGroupRide() {
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startGroupRideObserve`
-    Function("startGroupRideObserve") { serverUrl: String ->
-      CoreForegroundService.startGroupRideObserve(context.applicationContext, serverUrl)
+  private fun ModuleDefinitionBuilder.registerRideTogether() {
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `startRideTogetherObserve`
+    Function("startRideTogetherObserve") { serverUrl: String ->
+      CoreForegroundService.startRideTogetherObserve(context.applicationContext, serverUrl)
     }
-    Function("stopGroupRideObserve") {
-      CoreForegroundService.stopGroupRideObserve()
+    Function("stopRideTogetherObserve") {
+      CoreForegroundService.stopRideTogetherObserve()
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `dismissRideNotice`
     Function("getRideNotices") { RideNotices.current.map { it.toMap() } }
@@ -1818,23 +1818,28 @@ class VescapeCoreModule : Module() {
       )
     }
     Function("devClearRideNotice") { key: String -> RideNotices.clear(key) }
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendGroupRideSignal`
-    Function("sendGroupRideSignal") { kind: String ->
-      CoreForegroundService.sendGroupRideSignal(kind)
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendRideTogetherSignal`
+    Function("sendRideTogetherSignal") { kind: String ->
+      CoreForegroundService.sendRideTogetherSignal(kind)
     }
-    Function("clearGroupRideSignal") {
-      CoreForegroundService.clearGroupRideSignal()
+    Function("clearRideTogetherSignal") {
+      CoreForegroundService.clearRideTogetherSignal()
     }
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendGroupRideHazard`
-    Function("sendGroupRideHazard") { kind: String ->
-      CoreForegroundService.sendGroupRideHazard(kind)
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendRideTogetherHazard`
+    Function("sendRideTogetherHazard") { kind: String ->
+      CoreForegroundService.sendRideTogetherHazard(kind)
     }
-    Function("clearGroupRideHazard") {
-      CoreForegroundService.clearGroupRideHazard()
+    Function("clearRideTogetherHazard") {
+      CoreForegroundService.clearRideTogetherHazard()
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPublicRide`
     Function("setPublicRide") { on: Boolean, until: Double? ->
       CoreForegroundService.setPublicRide(on, until?.toLong())
+    }
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPublicRideVisibility`
+    // @parity /modules/vescape-core/src/index.ts `setPublicRideVisibility`
+    Function("setPublicRideVisibility") { visibility: String ->
+      CoreForegroundService.setPublicRideVisibility(visibility)
     }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setManualPublicRideSharing`
     // @parity /modules/vescape-core/src/index.ts `setManualPublicRideSharing`

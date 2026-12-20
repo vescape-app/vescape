@@ -234,7 +234,7 @@ export function SocialFriendLists({
             <Button
               label="Find riders"
               size="sm"
-              variant="groupRide"
+              variant="rideTogether"
               icon={MagnifyingGlassIcon}
               onPress={onSearch}
             />

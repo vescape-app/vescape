@@ -61,7 +61,7 @@ final class WatchMirrorCoordinatorTests: XCTestCase {
         WatchSnapshot(speed: self.board ? 25 : nil, navBearingDeg: 90, navDistanceM: 100, routeSpanM: 800,
           mapPosition: self.mapPosition, riderSpeedMps: 5)
       },
-      isStale: { false }, groupFrame: { GroupRideFrame(courseDeg: 0, spanM: 600, riders: []) },
+      isStale: { false }, groupFrame: { RideTogetherFrame(courseDeg: 0, spanM: 600, riders: []) },
       transport: transport, sources: sources, command: { _ in self.commands += 1 }, record: { _, _ in },
       onNavigatingChanged: { self.navigatingChanges += 1 },
       mapTiles: { self.mapTiles.append($0) }

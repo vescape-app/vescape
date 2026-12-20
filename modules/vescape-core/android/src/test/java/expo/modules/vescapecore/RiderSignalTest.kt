@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** @parity /modules/vescape-core/ios/groupride/RiderSignalTests.swift */
+/** @parity /modules/vescape-core/ios/ridetogether/RiderSignalTests.swift */
 class RiderSignalTest {
     private val fix = 52.0 to 21.0
 

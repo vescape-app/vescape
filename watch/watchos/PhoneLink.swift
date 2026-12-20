@@ -31,8 +31,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
   @Published private(set) var board = WatchBoardLights()
   @Published private(set) var lastBattery = WatchBatteryDefaults.value
 
-  /// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchGroupRide.kt `GroupRideState`
-  @Published private(set) var groupRide: WatchGroupRide?
+  /// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchRideTogether.kt `RideTogetherState`
+  @Published private(set) var rideTogether: WatchRideTogether?
 
   /// @parity /watch/wearos/src/main/java/app/vescape/wear/RideNoticeCard.kt `RideNoticeState`
   @Published private(set) var rideNoticeCard: RideNoticeFrameItem?
@@ -144,7 +144,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     if settings != intake.settings { settings = intake.settings }
     if weather != intake.weather || weather?.fetchedAtMs != intake.weather?.fetchedAtMs { weather = intake.weather }
     if board != intake.board { board = intake.board }
-    if groupRide != intake.groupRide { groupRide = intake.groupRide }
+    if rideTogether != intake.rideTogether { rideTogether = intake.rideTogether }
     if rideNoticeCard != intake.rideNoticeCard { rideNoticeCard = intake.rideNoticeCard }
     if let list = intake.mapTiles, list != retainedMapTiles {
       retainedMapTiles = list
@@ -208,8 +208,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
   }
 
   @MainActor
-  func acceptReplayGroupRide(_ frame: GroupRideFrame) {
-    acceptGroupRide(GroupRideFrameCodec.encode(frame), receivedAtMs: Self.nowMs())
+  func acceptReplayRideTogether(_ frame: RideTogetherFrame) {
+    acceptRideTogether(RideTogetherFrameCodec.encode(frame), receivedAtMs: Self.nowMs())
   }
 
   @MainActor
@@ -252,8 +252,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
   }
 
   @MainActor
-  private func acceptGroupRide(_ bytes: Data, receivedAtMs: Int64) {
-    intake.acceptGroupRide(bytes, receivedAtMs: receivedAtMs)
+  private func acceptRideTogether(_ bytes: Data, receivedAtMs: Int64) {
+    intake.acceptRideTogether(bytes, receivedAtMs: receivedAtMs)
     publishIntake()
   }
 
@@ -328,8 +328,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
       }
       return
     }
-    guard let bytes = message[watchGroupRideMessageKey] as? Data else { return }
-    DispatchQueue.main.async { self.acceptGroupRide(bytes, receivedAtMs: receivedAtMs) }
+    guard let bytes = message[watchRideTogetherMessageKey] as? Data else { return }
+    DispatchQueue.main.async { self.acceptRideTogether(bytes, receivedAtMs: receivedAtMs) }
   }
 
   func session(_ session: WCSession, didReceive file: WCSessionFile) {

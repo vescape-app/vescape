@@ -8,14 +8,14 @@ sends rider commands and reports its wake level.
 
 Three modules separate phone coordination, incoming wrist state and map presentation:
 
-- `WatchMirrorCoordinator` in `modules/vescape-core` owns the Watch Frame and Group Ride Frame
+- `WatchMirrorCoordinator` in `modules/vescape-core` owns the Watch Frame and Ride Together Frame
   ticks, wake/cadence policy and source subscriptions. Android scopes it to the core service;
   iOS scopes it to the process. `BoardSessionController` supplies Board snapshots and retains
   the existing command actions and safety checks. Ending a Board Session does not end Navigation
-  or Group Ride delivery.
+  or Ride Together delivery.
   While the wrist takes frames and Navigation has a drawable route, the coordinator reports
   `navigating`, a GPS demand input (`docs/connectionState.md`): the wrist route is drawn around the
-  Rider's live position, so it keeps fixes flowing from a pocket without a Board or Group Ride.
+  Rider's live position, so it keeps fixes flowing from a pocket without a Board or Ride Together.
 - `WatchMirrorIntake` on the wrist decodes and applies streamed frames and retained state. It
   owns receipt times, freshness and replacement/clearing rules. Live transport and fixture replay
   enter through the same intake; the UI adapters publish its individual channels. Transport,
@@ -26,7 +26,7 @@ Three modules separate phone coordination, incoming wrist state and map presenta
   remain above them. `WatchMapSceneState` holds the decisions that can be tested without drawing.
 
 Tests exercise coordination with a controlled clock and transport, intake with encoded message
-sequences, and map decisions with combinations of Navigation, Group Ride, ambient and settings.
+sequences, and map decisions with combinations of Navigation, Ride Together, ambient and settings.
 Replay passes fixture data through the phone encoders and the production wrist decoders before
 rendering. It checks application behavior; physical radio delivery and wrist-down runtime still
 require hardware verification.
@@ -152,7 +152,7 @@ adb -s <serial> shell am start -S -n app.vescape.dev/app.vescape.wear.MainActivi
 
 `-S` because a running activity keeps the intent it was started with. `--es replay sweep` walks every
 lane's full range instead of replaying the ride. `bun run wear:replay ride --group` (`--ez group true`)
-also joins the replay to a Group Ride: `watch-group-ride.json` is fed into `GroupRideState` at 1 Hz, a
+also enables Ride Together for the replay: `watch-ride-together.json` is fed into `RideTogetherState` at 1 Hz, a
 cast covering in-range dots, far triangles, stale, battery and heat levels, no Board, and more than
 five rows. Without `--group` the not-joined layout replays. Add `--ez lowBit true` or `--ez burnIn true` to
 render for those panels. Screenshot with `adb -s <serial> exec-out screencap -p > shot.png`.
@@ -197,13 +197,12 @@ on the wrist.
 
 ## Rider position and recent trail
 
-The map page always shows the Rider's position ring, including without Navigation or a Group Ride.
+The map page always shows the Rider's position ring, including without Navigation or Ride Together.
 Settings → Watch → **Trail on telemetry screen** is enabled by default. Turning it off hides the
 trail behind the telemetry gauges; the map page still shows it. The preference persists on the phone
 and syncs to both watch platforms.
 
-The telemetry screen keeps the ring while any of its map layers is on: trail, Group Ride (**Group
-Ride on telemetry screen**), the Navigation route line (**Route line on telemetry screen**) or the
+The telemetry screen keeps the ring while any of its map layers is on: trail, Ride Together (**Ride Together on telemetry screen**), the Navigation route line (**Route line on telemetry screen**) or the
 street map (**Map behind gauges** above Off, with **Street map** on). With all four off the gauges are
 clean and the ring fades in with nav focus like the trail
 (`riderAlpha` in `WatchMapSceneState`, both wrists). The map page never shows a placeholder: with
@@ -248,7 +247,7 @@ These switches remain inside the existing emulator/simulator replay gates.
 ## Street map
 
 A dark raster street map sits under the trail and route whenever the wrist is awake and the phone
-has a GPS fix, with or without Navigation or a Group Ride. The phone owns every decision; the wrist
+has a GPS fix, with or without Navigation or Ride Together. The phone owns every decision; the wrist
 never reports what it holds.
 
 Rain radar uses regional tiles from the same stream. The watch draws them north-up in the radar
@@ -313,7 +312,7 @@ counts once it is decoded, so the old level stays on screen while the new one de
 cell's best held level is decoded (its own tile, else the one-out tile, else the one-in tiles); a
 fallback is drawn only if it is already decoded. It places each tile's corners with `WatchMapPosition` as metres from the
 rider and draws it as one image with the trail's span, course and position motion. Layers, bottom
-up: background, street map, route and trail, Group Ride marks, gauges. The map follows nav focus
+up: background, street map, route and trail, Ride Together marks, gauges. The map follows nav focus
 from the rider's **Map behind gauges** opacity behind the gauges to 100% on the map page
 (`mapAlpha`), and ambient draws none. At most 12
 cells are drawn. Tiles decode off the main thread (RGB_565 on Wear OS) into a cache of 12 that
@@ -323,7 +322,7 @@ already pins 12 tiles after a zoom-out. A tile that fails to read or decode is r
 **Setting**: Settings → Watch → **Street map**, on by default, travels to both wrists as
 `streetMapEnabled` on the settings channel. Off, the tile gate closes the same way a sleeping wrist
 does: sending pauses, no tile is dropped (no Data Layer item deleted, no shrunk `mapTiles` list), and
-the wrist skips `MapTileLayer` (`drawStreetMap`). Route, trail and Group Ride marks stay. Turning it
+the wrist skips `MapTileLayer` (`drawStreetMap`). Route, trail and Ride Together marks stay. Turning it
 back on resends only tiles the wrist does not already hold.
 
 Settings → Watch → **Map behind gauges**, shown only while Street map is on: the street map's
@@ -339,15 +338,15 @@ not change which tiles are sent.
 
 Channels are split by how often the data changes:
 
-| Path            | Transport            | Cadence                       | Payload                                       |
-| --------------- | -------------------- | ----------------------------- | --------------------------------------------- |
-| `/telemetry`    | `MessageClient`      | every watch tick              | Watch Frame: packed Float32 lanes, positional |
-| `/group-ride`   | `MessageClient`      | 1 Hz while joined             | Group Ride Frame: versioned binary            |
-| `/route-status` | `MessageClient`      | route actions and watch ticks | phase and route fingerprint                   |
-| `/route`        | Data Layer item      | per route change              | encoded polyline, versioned binary            |
-| `/settings`     | Data Layer `DataMap` | per settings change           | rider settings, key-value                     |
-| `/map-tile/…`   | Data Layer item      | per planned street-map tile   | 512 px JPEG as an Asset, one item per tile    |
-| `/ride-notices` | Data Layer item      | per Ride Notice list change   | Ride Notice Frame: versioned binary           |
+| Path             | Transport            | Cadence                       | Payload                                       |
+| ---------------- | -------------------- | ----------------------------- | --------------------------------------------- |
+| `/telemetry`     | `MessageClient`      | every watch tick              | Watch Frame: packed Float32 lanes, positional |
+| `/ride-together` | `MessageClient`      | 1 Hz while joined             | Ride Together Frame: versioned binary         |
+| `/route-status`  | `MessageClient`      | route actions and watch ticks | phase and route fingerprint                   |
+| `/route`         | Data Layer item      | per route change              | encoded polyline, versioned binary            |
+| `/settings`      | Data Layer `DataMap` | per settings change           | rider settings, key-value                     |
+| `/map-tile/…`    | Data Layer item      | per planned street-map tile   | 512 px JPEG as an Asset, one item per tile    |
+| `/ride-notices`  | Data Layer item      | per Ride Notice list change   | Ride Notice Frame: versioned binary           |
 
 `MessageClient` drops undelivered sends, which is right for a frame that is stale in 250 ms and wrong
 for cold state — hence the Data Layer for the other two, where the last value stays on the watch
@@ -377,7 +376,7 @@ The split is approximate on the wrist because it uses the projected, potentially
 Preview the receiving state with `bun run wear:replay ride --route-loading`. This is an emulator
 fixture using the live rendering state, not a measurement of Bluetooth transfer latency.
 
-`/group-ride` carries the Group Ride Frame: the Rider's course, the phone map's span, and
+`/ride-together` carries the Ride Together Frame: the Rider's course, the phone map's span, and
 each other Rider's id, name, colour (the palette slot their id owns, the same slot the phone map
 and roster use), stale flag, east/north offset from the Rider's latest GPS Fix,
 battery % (none without a Board Session), battery level and heat level. The phone derives both
@@ -386,28 +385,28 @@ levels (normal, warning, critical) from the app's telemetry thresholds in
 warns below 30% and is critical below 10%; heat is the worse of motor and controller temperature,
 warning above 70 °C and critical above 80 °C. The wrist never classifies. Its marks project with the
 same eased zoom and course as the route (`WatchMapView`, one per frame layout), so a Rider on the
-route stays on it through a zoom or a turn; without Navigation the Group Ride's own span and course
+route stays on it through a zoom or a turn; without Navigation the Ride Together Frame's span and course
 drive that map view. In nav focus it labels
 every live Rider's mark with their distance ("680m"),
 followed by a thermometer when they run hot, else their battery % when it is low. Labels are
 placed nearest Rider first and never overlap the nav distance readout, each other or another Rider's
 mark: a crowded label flips to the dot's other side or moves up to one label height (along the edge
 for a triangle), and one with no clear spot is dropped — the list page has it. The gauges carry no
-Group Ride text. Settings → Watch → **Group Ride on telemetry screen**, on by default, travels to
+Ride Together text. Settings → Watch → **Ride Together on telemetry screen**, on by default, travels to
 both wrists as `telemetryGroupEnabled`. Off, the telemetry screen draws no dots or edge triangles;
 they fade in with nav focus on the map page (`groupAlpha`, like the trail's `trailAlpha`), and the
-Group Ride page is unchanged. The phone keeps pushing the Group Ride Frame either way. The phone pushes it only while the Rider is joined and the wrist reports `ACTIVE` — never in
+Ride Together page is unchanged. The phone keeps pushing the Ride Together Frame either way. The phone pushes it only while the Rider is joined and the wrist reports `ACTIVE` — never in
 ambient, and never to a wrist too old to report its wake level. The wrist drops the group after
-3.5 s without a frame. The codec is one file, `watch/GroupRideFrame.kt`, compiled by the phone and
+3.5 s without a frame. The codec is one file, `watch/RideTogetherFrame.kt`, compiled by the phone and
 copied into the Wear module by `withWearMirror` along with the `TelemetryLevel` wire enum it carries (`telemetry/TelemetryLevel.kt`; watchOS symlinks
 the Swift peer); the thresholds stay phone-only. watchOS gets the same bytes under the
-`groupRide` key of a `sendMessage`. Rider records are length-prefixed, so a new field is appended
+`rideTogether` key of a `sendMessage`. Rider records are length-prefixed, so a new field is appended
 without a version bump; the version byte moves only for a change older wrists must not read. The
 battery and level bytes were appended this way: an older wrist skips them, and a record from an
 older phone decodes as no battery and normal levels.
 
-While the wrist holds a Group Ride, the vertical axis gains a last page one swipe below nav focus:
-the Group Ride page (nearest-first roster with bearing arrow, distance, and status: stale / hot /
+While the wrist receives Ride Together frames, the vertical axis gains a last page one swipe below nav focus:
+the Ride Together page (nearest-first roster with bearing arrow, distance, and status: stale / hot /
 no-Board / battery %; scrolls past 5 rows, pulling down at top returns to nav focus). Dropping the
 group while on this page lands back on nav focus. Not joined, the axis is radar, weather, gauges,
 nav focus.
@@ -454,7 +453,7 @@ again.
 `/ride-notices` carries the phone's whole visible Ride Notice list (dismissed notices are not in it),
 most urgent first, as the Ride Notice Frame: `id`, `rev`, `severity`, `title`, `details` and
 `expiresAt` per notice, plus the phone wall-clock `sentAtMs` of the write. The codec is one file
-per language, `watch/RideNoticeFrame.kt` (copied into the Wear module like the Group Ride Frame) and
+per language, `watch/RideNoticeFrame.kt` (copied into the Wear module like the Ride Together Frame) and
 `ios/watch/RideNoticeFrame.swift` (symlinked by watchOS), versioned the same way: a notice record is
 length-prefixed, so a new field is appended without a version bump and an older wrist skips it; the
 version byte moves only for a change older wrists must not read, and they then keep what they hold.

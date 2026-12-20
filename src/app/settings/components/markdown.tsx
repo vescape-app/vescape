@@ -24,7 +24,7 @@ Firmware compatibility changed, so **update soon** — *balance tuning* stays lo
 ## What changed
 
 - Refloat config reads the new \`float_conf\` layout
-- Group Ride rejects ~~stale~~ incompatible clients
+- Ride Together rejects ~~stale~~ incompatible clients
 - Board Session and Ride Recording are untouched
 
 > An Update Warning never removes a local capability.

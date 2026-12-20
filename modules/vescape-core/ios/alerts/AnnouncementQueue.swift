@@ -27,7 +27,7 @@ internal func appCuePriority(_ cue: String) -> AnnouncementPriority? {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AnnouncementQueue.kt `isSafetyCue`
 internal func isSafetyCue(_ cue: String) -> Bool {
-  cue.hasPrefix("groupRide.signal.") || cue.hasPrefix(RideHazardCues.cuePrefix)
+  cue.hasPrefix("rideTogether.signal.") || cue.hasPrefix(RideHazardCues.cuePrefix)
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AnnouncementQueue.kt `appCueSpeaks`

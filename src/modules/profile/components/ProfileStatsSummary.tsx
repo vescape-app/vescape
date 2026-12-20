@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import { ChartLineUpIcon, WarningCircleIcon } from 'phosphor-react-native'
 
 import { Placeholder } from '@/components/base/Placeholder'
-import { SegmentedToggle, type SegmentedOption } from '@/components/controls/SegmentedToggle'
+import { UnderlineTabs, type UnderlineTab } from '@/components/widgets/UnderlineTabs'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { theme } from '@/constants/theme'
 import {
@@ -16,6 +16,8 @@ import { useProfileStats } from '@/modules/profile/hooks/useProfileStats'
 import { formatMonthLabel } from '@/modules/profile/lib/profileStats'
 
 type Scope = 'today' | 'total' | 'month'
+
+const CARD_PADDING = 14
 
 const SUMMARY_KEYS: ProfileStatKey[] = ['topSpeed', 'distance', 'longestRide', 'rides']
 const TODAY_KEYS: ProfileStatKey[] = [
@@ -41,7 +43,7 @@ export function ProfileStatsSummary({
   const { total, monthly, today, selectedMonth, loading, error, empty } = useProfileStats(active)
   const surface = useResolvedSecondaryWidgetSurface()
   const [picked, setPicked] = useState<Scope | null>(null)
-  const options: SegmentedOption<Scope>[] =
+  const options: UnderlineTab<Scope>[] =
     today.rideCount > 0
       ? [
           { value: 'today', label: 'Today', dot: theme.palette.green.color },
@@ -65,15 +67,13 @@ export function ProfileStatsSummary({
       testID="profile-stats-summary"
       accessibilityState={{ busy: loading }}
     >
-      <View style={styles.head}>
-        <SegmentedToggle<Scope>
-          options={options}
-          value={scope}
-          onChange={setPicked}
-          variant="secondary"
-        />
-        {action}
-      </View>
+      <UnderlineTabs<Scope>
+        bleed={CARD_PADDING}
+        tabs={options}
+        value={scope}
+        onChange={setPicked}
+        trailing={action}
+      />
       <View style={styles.body}>
         {!loading && error ? (
           <Placeholder
@@ -97,14 +97,8 @@ export function ProfileStatsSummary({
 
 const styles = StyleSheet.create({
   card: {
-    padding: 14,
+    padding: CARD_PADDING,
     gap: 12,
-  },
-  head: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
   },
   empty: {
     paddingVertical: 12,

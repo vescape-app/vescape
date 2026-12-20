@@ -9,10 +9,10 @@ import android.os.SystemClock
 import expo.modules.vescapecore.telemetry.TelemetryLevel
 import expo.modules.vescapecore.watch.WatchRouteStatus
 import expo.modules.vescapecore.watch.WatchRouteStatusCodec
-import expo.modules.vescapecore.watch.GroupRideFrameCodec
+import expo.modules.vescapecore.watch.RideTogetherFrameCodec
 import expo.modules.vescapecore.watch.WatchRoutePhase
-import expo.modules.vescapecore.watch.GroupRideFrame
-import expo.modules.vescapecore.watch.GroupRideFrameRider
+import expo.modules.vescapecore.watch.RideTogetherFrame
+import expo.modules.vescapecore.watch.RideTogetherFrameRider
 import expo.modules.vescapecore.watch.WatchMapPosition
 import expo.modules.vescapecore.watch.WatchMapTile
 import org.json.JSONObject
@@ -35,9 +35,9 @@ private const val REPLAY_FIXTURE_WEATHER = "watch-weather.json"
 private const val REPLAY_FIXTURE_MAP_TILES = "watch-map-tiles.json"
 private const val REPLAY_MAP_TILE_DIR = "watch-map-tiles"
 
-private const val REPLAY_FIXTURE_GROUP_RIDE = "watch-group-ride.json"
+private const val REPLAY_FIXTURE_RIDE_TOGETHER = "watch-ride-together.json"
 
-private const val REPLAY_GROUP_RIDE_INTERVAL_MS = 1_000L
+private const val REPLAY_RIDE_TOGETHER_INTERVAL_MS = 1_000L
 
 /** @parity /modules/vescape-core/ios/watch/WatchReplay.swift `ReplaySample` */
 data class ReplaySample(val atMs: Long, val frame: WatchFrame)
@@ -190,19 +190,19 @@ object ReplaySceneParser {
     }
 
     /**
-     * @parity /modules/vescape-core/ios/watch/WatchReplay.swift `ReplaySceneParser.parseGroupRide`
+     * @parity /modules/vescape-core/ios/watch/WatchReplay.swift `ReplaySceneParser.parseRideTogether`
      */
-    internal fun parseGroupRide(json: String): ReplayGroupRide? = try {
+    internal fun parseRideTogether(json: String): ReplayRideTogether? = try {
         val root = JSONObject(json)
         val riders = root.getJSONArray("riders")
-        ReplayGroupRide(
+        ReplayRideTogether(
             courseDeg = root.optDouble("courseDeg").takeIf { !it.isNaN() },
             spanM = root.getDouble("spanM"),
             riders = (0 until riders.length()).map { index ->
                 val rider = riders.getJSONObject(index)
                 val swing = rider.optJSONObject("swing")
-                ReplayGroupRider(
-                    rider = GroupRideFrameRider(
+                ReplayRideTogetherr(
+                    rider = RideTogetherFrameRider(
                         id = rider.getString("id"),
                         name = rider.getString("name"),
                         colorArgb = (0xFF000000 or rider.getString("color").removePrefix("#").toLong(16)).toInt(),
@@ -228,24 +228,24 @@ object ReplaySceneParser {
 }
 
 /**
- * @parity /modules/vescape-core/ios/watch/WatchReplay.swift `ReplayGroupRide`
+ * @parity /modules/vescape-core/ios/watch/WatchReplay.swift `ReplayRideTogether`
  */
-internal data class ReplayGroupRide(val courseDeg: Double?, val spanM: Double, val riders: List<ReplayGroupRider>) {
-    fun frame(atMs: Long, courseDeg: Double?): GroupRideFrame = GroupRideFrame(
+internal data class ReplayRideTogether(val courseDeg: Double?, val spanM: Double, val riders: List<ReplayRideTogetherr>) {
+    fun frame(atMs: Long, courseDeg: Double?): RideTogetherFrame = RideTogetherFrame(
         courseDeg = courseDeg ?: this.courseDeg,
         spanM = spanM,
         riders = riders.map { it.at(atMs) },
     )
 }
 
-/** @parity /modules/vescape-core/ios/watch/WatchReplay.swift `ReplayGroupRider` */
-internal data class ReplayGroupRider(
-    val rider: GroupRideFrameRider,
+/** @parity /modules/vescape-core/ios/watch/WatchReplay.swift `ReplayRideTogetherr` */
+internal data class ReplayRideTogetherr(
+    val rider: RideTogetherFrameRider,
     val swingEastM: Double,
     val swingNorthM: Double,
     val swingPeriodMs: Long,
 ) {
-    fun at(elapsedMs: Long): GroupRideFrameRider {
+    fun at(elapsedMs: Long): RideTogetherFrameRider {
         if (swingPeriodMs <= 0) return rider
         val wave = sin(2 * PI * elapsedMs / swingPeriodMs)
         return rider.copy(eastM = rider.eastM + swingEastM * wave, northM = rider.northM + swingNorthM * wave)
@@ -277,7 +277,7 @@ class FrameReplayer(private val context: Context) {
 
     private var tilt = TILT_CENTER
 
-    private var groupRide: ReplayGroupRide? = null
+    private var rideTogether: ReplayRideTogether? = null
 
     private var courseDeg: Double? = null
     private var startedAt = 0L
@@ -312,22 +312,22 @@ class FrameReplayer(private val context: Context) {
             acceptRouteStatus(if (routeLoading) WatchRouteStatusCodec.encode(WatchRouteStatus(WatchRoutePhase.READY, 1)) else null)
             if (routeLoading) acceptRoute(null)
         }
-        groupRide = if (group) readAsset(REPLAY_FIXTURE_GROUP_RIDE)?.let(ReplaySceneParser::parseGroupRide) else null
+        rideTogether = if (group) readAsset(REPLAY_FIXTURE_RIDE_TOGETHER)?.let(ReplaySceneParser::parseRideTogether) else null
         running = true
         startedAt = SystemClock.elapsedRealtime()
         restartLoop(fromMs)
-        if (groupRide != null) pushGroupRide()
+        if (rideTogether != null) pushRideTogether()
     }
 
     /**
-     * @parity /watch/watchos/FrameReplay.swift `FrameReplayer.startGroupRide`
+     * @parity /watch/watchos/FrameReplay.swift `FrameReplayer.startRideTogether`
      */
-    private fun pushGroupRide() {
-        val group = groupRide ?: return
+    private fun pushRideTogether() {
+        val group = rideTogether ?: return
         if (!running) return
         val now = SystemClock.elapsedRealtime()
-        MirrorIntakeState.apply { acceptGroupRide(GroupRideFrameCodec.encode(group.frame(atMs = now - startedAt, courseDeg = courseDeg)), now) }
-        handler.postDelayed(::pushGroupRide, REPLAY_GROUP_RIDE_INTERVAL_MS)
+        MirrorIntakeState.apply { acceptRideTogether(RideTogetherFrameCodec.encode(group.frame(atMs = now - startedAt, courseDeg = courseDeg)), now) }
+        handler.postDelayed(::pushRideTogether, REPLAY_RIDE_TOGETHER_INTERVAL_MS)
     }
 
     fun stop() {

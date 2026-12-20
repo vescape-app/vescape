@@ -1,7 +1,7 @@
 package app.vescape.wear
 
-import expo.modules.vescapecore.watch.GroupRideFrame
-import expo.modules.vescapecore.watch.GroupRideFrameCodec
+import expo.modules.vescapecore.watch.RideTogetherFrame
+import expo.modules.vescapecore.watch.RideTogetherFrameCodec
 import expo.modules.vescapecore.watch.WatchMapPosition
 import expo.modules.vescapecore.watch.WatchRoutePhase
 import expo.modules.vescapecore.watch.WatchRouteStatus
@@ -104,19 +104,19 @@ class WatchMirrorIntakeTest {
         intake.acceptSettings(mapOf(SETTING_DISTANCE_UNIT to "mi"))
         intake.frame(at = 1_000)
         intake.acceptRouteStatus(WatchRouteStatusCodec.encode(WatchRouteStatus(WatchRoutePhase.COMPUTING)))
-        intake.acceptGroupRide(GroupRideFrameCodec.encode(GroupRideFrame(90.0, 600.0, emptyList())), 1_000)
-        intake.acceptGroupRide(GroupRideFrameCodec.encode(GroupRideFrame(null, 600.0, emptyList())), 2_000)
-        assertEquals(90.0, intake.groupRide!!.courseDeg, 0.0)
-        intake.acceptGroupRide(byteArrayOf(99), 5_000)
+        intake.acceptRideTogether(RideTogetherFrameCodec.encode(RideTogetherFrame(90.0, 600.0, emptyList())), 1_000)
+        intake.acceptRideTogether(RideTogetherFrameCodec.encode(RideTogetherFrame(null, 600.0, emptyList())), 2_000)
+        assertEquals(90.0, intake.rideTogether!!.courseDeg, 0.0)
+        intake.acceptRideTogether(byteArrayOf(99), 5_000)
         intake.acceptRouteStatus(byteArrayOf(99))
         intake.refresh(5_501)
-        assertNull(intake.groupRide)
+        assertNull(intake.rideTogether)
         assertNull(intake.routeStatus)
         assertNotNull(intake.route)
         assertEquals("mi", intake.settings.distanceUnit)
         intake.frame(at = 6_000)
-        intake.acceptGroupRide(GroupRideFrameCodec.encode(GroupRideFrame(null, 600.0, emptyList())), 6_000)
-        assertEquals(0.0, intake.groupRide!!.courseDeg, 0.0)
+        intake.acceptRideTogether(RideTogetherFrameCodec.encode(RideTogetherFrame(null, 600.0, emptyList())), 6_000)
+        assertEquals(0.0, intake.rideTogether!!.courseDeg, 0.0)
         assertEquals(MirrorStatus.LIVE, intake.mirror.status)
     }
 

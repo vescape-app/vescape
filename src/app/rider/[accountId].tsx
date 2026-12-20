@@ -1,1 +1,1 @@
-export { RiderProfilePage as default } from '@/modules/group-ride/components/RiderProfilePage'
+export { RiderProfilePage as default } from '@/modules/ride-together/components/RiderProfilePage'

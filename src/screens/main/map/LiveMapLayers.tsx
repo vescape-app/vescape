@@ -10,10 +10,10 @@ import {
   RiderPresencePin,
   LiveRiderSignalPins,
   RiderTrail,
-} from '@/modules/group-ride/components/RiderMapLayers'
+} from '@/modules/ride-together/components/RiderMapLayers'
 import { riderProfileHref } from '@/navigation/links'
 import { DEFAULT_RAIL_COLOR_ID } from '@/modules/board/lib/railColor'
-import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
+import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import { coinShadowAlpha, GpsPuck } from '@/modules/map/components/GpsPuck'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
 import { puckLayerChannel } from '@/modules/map/lib/nativePuck'

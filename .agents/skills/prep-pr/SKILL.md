@@ -85,7 +85,7 @@ Good:
 
 ```text
 Add ride history backup
-Implement group ride presence
+Implement ride together presence
 Add account provisioning
 ```
 

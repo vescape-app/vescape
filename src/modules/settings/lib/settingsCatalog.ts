@@ -331,10 +331,10 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
             'breadcrumb, path, track, gauges',
           ),
           item(
-            'watch-group-ride',
+            'watch-ride-together',
             'Public Ride on telemetry screen',
             'Show your Public Ride behind the watch gauges',
-            'riders, friends, social, gauges, group ride',
+            'riders, friends, social, gauges, Ride Together',
           ),
           item(
             'watch-route-line',

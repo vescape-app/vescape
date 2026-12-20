@@ -1,4 +1,4 @@
-import { RodeWithRow } from '@/modules/group-ride/components/RodeWith'
+import { RodeWithRow } from '@/modules/ride-together/components/RodeWith'
 import { useMemo } from 'react'
 import type { HistoryGpsSample, TelemetrySample } from 'vescape-core'
 

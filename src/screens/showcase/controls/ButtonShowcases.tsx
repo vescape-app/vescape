@@ -219,7 +219,7 @@ export function SegmentedToggleShowcase() {
         <SegmentedToggle
           options={[
             { value: 'total', label: 'All time' },
-            { value: 'month', label: 'Today', dot: theme.palette.green.color },
+            { value: 'month', label: 'Today' },
           ]}
           value={value}
           onChange={setValue}

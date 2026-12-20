@@ -25,7 +25,7 @@ interface ButtonProps {
     | 'success'
     | 'caution'
     | 'destructive'
-    | 'groupRide'
+    | 'rideTogether'
   size?: 'sm' | 'md' | 'lg'
   icon?: Icon
   iconColor?: ThemeColor
@@ -175,11 +175,11 @@ const accentColors = {
     foreground: theme.palette.red.light,
     text: theme.palette.red.light,
   },
-  groupRide: {
+  rideTogether: {
     colored: true,
-    border: theme.palette.groupRide.color,
-    foreground: theme.palette.groupRide.light,
-    text: theme.palette.groupRide.light,
+    border: theme.palette.rideTogether.color,
+    foreground: theme.palette.rideTogether.light,
+    text: theme.palette.rideTogether.light,
   },
 } as const
 

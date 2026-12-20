@@ -8,7 +8,7 @@ struct WatchMapProjection {
   /// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `ROUTE_EDGE_INSET`
   static let edgeInset: CGFloat = 24
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchMapTile.kt `WatchMapSpan`
-  /// @parity /modules/vescape-core/ios/watch/GroupRideFrameBuilder.swift `GROUP_RIDE_DEFAULT_SPAN_M`
+  /// @parity /modules/vescape-core/ios/watch/RideTogetherFrameBuilder.swift `RIDE_TOGETHER_DEFAULT_SPAN_M`
   static let defaultSpanM = 600.0
   static let minSpanM = 150.0
   static let maxSpanM = 2_000.0
@@ -61,10 +61,10 @@ struct WatchMapProjection {
     return WatchEdgePoint(point: point, outward: exit.normal)
   }
 
-  func mark(for rider: GroupRideFrameRider, sizes: WatchGroupRideMarkSizes) -> WatchGroupRideMark {
+  func mark(for rider: RideTogetherFrameRider, sizes: WatchRideTogetherMarkSizes) -> WatchRideTogetherMark {
     let placed = place(eastM: rider.eastM, northM: rider.northM, margin: sizes.inRangeMargin)
     if placed.inRange {
-      return WatchGroupRideMark(
+      return WatchRideTogetherMark(
         rider: rider, kind: .dot, point: placed.point, direction: placed.direction, size: sizes.dotRadius
       )
     }
@@ -79,17 +79,17 @@ struct WatchMapProjection {
         distanceM: rider.distanceM, boundaryM: boundaryM, min: sizes.triangleMin, max: sizes.triangleMax
       )
     }
-    return WatchGroupRideMark(rider: rider, kind: .triangle, point: edge.point, direction: edge.outward, size: length)
+    return WatchRideTogetherMark(rider: rider, kind: .triangle, point: edge.point, direction: edge.outward, size: length)
   }
 
-  func marks(for riders: [GroupRideFrameRider], sizes: WatchGroupRideMarkSizes) -> [WatchGroupRideMark] {
+  func marks(for riders: [RideTogetherFrameRider], sizes: WatchRideTogetherMarkSizes) -> [WatchRideTogetherMark] {
     riders.sorted { $0.distanceM > $1.distanceM }.map { mark(for: $0, sizes: sizes) }
   }
 
   /// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `placeLabels`
   /// @platform-diff "On the display" is its rectangle here; Wear OS uses its round face's circle.
   func placeLabels(
-    marks: [WatchGroupRideMark], labels: [CGSize?], gap: CGFloat, navFocus: Double
+    marks: [WatchRideTogetherMark], labels: [CGSize?], gap: CGFloat, navFocus: Double
   ) -> [CGPoint?] {
     let readout = navReadoutBounds(navFocus: navFocus, displaySize: size).insetBy(dx: -gap, dy: -gap)
     var placed = [CGRect?](repeating: nil, count: marks.count)
@@ -113,7 +113,7 @@ struct WatchMapProjection {
   }
 
   private func labelSpots(
-    for mark: WatchGroupRideMark, labelSize: CGSize, gap: CGFloat, readout: CGRect
+    for mark: WatchRideTogetherMark, labelSize: CGSize, gap: CGFloat, readout: CGRect
   ) -> [CGPoint] {
     let width = labelSize.width
     let height = labelSize.height
@@ -190,16 +190,16 @@ struct WatchEdgePoint: Equatable {
   let outward: CGVector
 }
 
-/// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `WatchGroupRideMarkKind`
-enum WatchGroupRideMarkKind: Equatable {
+/// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `WatchRideTogetherMarkKind`
+enum WatchRideTogetherMarkKind: Equatable {
   case dot
   case triangle
 }
 
-/// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `WatchGroupRideMark`
-struct WatchGroupRideMark: Equatable {
-  let rider: GroupRideFrameRider
-  let kind: WatchGroupRideMarkKind
+/// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `WatchRideTogetherMark`
+struct WatchRideTogetherMark: Equatable {
+  let rider: RideTogetherFrameRider
+  let kind: WatchRideTogetherMarkKind
   let point: CGPoint
   let direction: CGVector
   let size: CGFloat
@@ -243,8 +243,8 @@ private func triangleOverlaps(_ triangle: [CGPoint], _ box: CGRect) -> Bool {
   }
 }
 
-/// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `WatchGroupRideMarkSizes`
-struct WatchGroupRideMarkSizes {
+/// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchMapProjection.kt `WatchRideTogetherMarkSizes`
+struct WatchRideTogetherMarkSizes {
   var inRangeMargin: CGFloat
   var edgeInset: CGFloat
   var edgeCornerRadius: CGFloat

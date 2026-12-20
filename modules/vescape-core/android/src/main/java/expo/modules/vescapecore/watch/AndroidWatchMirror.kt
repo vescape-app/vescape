@@ -20,7 +20,7 @@ internal fun androidWatchMirror(
     scheduler: Scheduler,
     snapshot: () -> WatchSnapshot,
     isStale: () -> Boolean,
-    groupFrame: () -> GroupRideFrame?,
+    groupFrame: () -> RideTogetherFrame?,
     record: (String, Map<String, Any?>) -> Unit,
     onNavigatingChanged: () -> Unit,
 ): WatchMirrorCoordinator {
@@ -45,7 +45,7 @@ internal fun androidWatchMirror(
             override fun start() = presence.start()
             override fun stop() = presence.stop()
             override fun pushFrame(frame: ByteArray) = telemetry.pushFrame(frame)
-            override fun pushGroup(frame: ByteArray) = telemetry.pushGroupRideFrame(frame)
+            override fun pushGroup(frame: ByteArray) = telemetry.pushRideTogetherFrame(frame)
             override fun pushRouteStatus(status: WatchRouteStatus) = telemetry.pushRouteStatus(status)
             override fun pushSettings(settings: WatchSettings) = settingsPusher.push(settings)
             override fun pushWeather(weather: WatchWeather) = weatherPusher.push(weather)

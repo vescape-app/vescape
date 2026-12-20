@@ -16,7 +16,7 @@ import Foundation
 import UIKit
 import UserNotifications
 
-/// TODO(iOS parity): port Group Ride, debug recording, and Refloat config subsystems to match
+/// TODO(iOS parity): port Ride Together, debug recording, and Refloat config subsystems to match
 /// Android API/events/errors.
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
 public class VescapeCoreModule: Module {
@@ -58,7 +58,7 @@ public class VescapeCoreModule: Module {
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `Events`
     // @parity /modules/vescape-core/src/index.ts `VescapeCoreEvents`
-    Events("onDevice", "onDeviceLost", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onGroupRideConnection", "onGroupRideError", "onGroupRideSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onExternalBatteryDevice", "onExternalBatteryScanError", "onExternalBatteryState", "onRideNotices", "onSyncStatusChange")
+    Events("onDevice", "onDeviceLost", "onRideExportProgress", "onError", "onLiveState", "onLiveTick", "onLiveSeries", "onFocusedSeries", "onBms", "onBmsSeries", "onLocation", "onMaintenanceState", "onBoardProbeProgress", "onAppDataChanged", "onRideTogetherConnection", "onRideTogetherError", "onRideTogetherSignalAvailability", "onPublicRideStatus", "onPublicRiders", "onPublicPins", "onBoardWarnings", "onVescFaults", "onBoardConfigValues", "onMotorConfigValues", "onBoardConfigChangeNotice", "onBoardLights", "onAppStatus", "onServiceConfig", "onNavigation", "onRouteProgress", "onWeather", "onAccessoryDevice", "onAccessoryScanError", "onAccessoryState", "onAccessoryReading", "onExternalBatteryDevice", "onExternalBatteryScanError", "onExternalBatteryState", "onRideNotices", "onSyncStatusChange")
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
     OnStartObserving("onDevice") { self.observedEvents.insert("onDevice") }
@@ -86,32 +86,32 @@ public class VescapeCoreModule: Module {
       self.emitMaintenanceState(MaintenanceRunner.shared.snapshot())
     }
     OnStopObserving("onMaintenanceState") { self.observedEvents.remove("onMaintenanceState") }
-    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onGroupRideConnection`
-    OnStartObserving("onGroupRideConnection") {
-      self.observedEvents.insert("onGroupRideConnection")
-      onMain { self.coordinator.replayGroupRideEvent("onGroupRideConnection") }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onRideTogetherConnection`
+    OnStartObserving("onRideTogetherConnection") {
+      self.observedEvents.insert("onRideTogetherConnection")
+      onMain { self.coordinator.replayRideTogetherEvent("onRideTogetherConnection") }
     }
-    OnStopObserving("onGroupRideConnection") { self.observedEvents.remove("onGroupRideConnection") }
-    OnStartObserving("onGroupRideError") { self.observedEvents.insert("onGroupRideError") }
-    OnStopObserving("onGroupRideError") { self.observedEvents.remove("onGroupRideError") }
-    OnStartObserving("onGroupRideSignalAvailability") {
-      self.observedEvents.insert("onGroupRideSignalAvailability")
-      onMain { self.coordinator.replayGroupRideEvent("onGroupRideSignalAvailability") }
+    OnStopObserving("onRideTogetherConnection") { self.observedEvents.remove("onRideTogetherConnection") }
+    OnStartObserving("onRideTogetherError") { self.observedEvents.insert("onRideTogetherError") }
+    OnStopObserving("onRideTogetherError") { self.observedEvents.remove("onRideTogetherError") }
+    OnStartObserving("onRideTogetherSignalAvailability") {
+      self.observedEvents.insert("onRideTogetherSignalAvailability")
+      onMain { self.coordinator.replayRideTogetherEvent("onRideTogetherSignalAvailability") }
     }
-    OnStopObserving("onGroupRideSignalAvailability") { self.observedEvents.remove("onGroupRideSignalAvailability") }
+    OnStopObserving("onRideTogetherSignalAvailability") { self.observedEvents.remove("onRideTogetherSignalAvailability") }
     OnStartObserving("onPublicRideStatus") {
       self.observedEvents.insert("onPublicRideStatus")
-      onMain { self.coordinator.replayGroupRideEvent("onPublicRideStatus") }
+      onMain { self.coordinator.replayRideTogetherEvent("onPublicRideStatus") }
     }
     OnStopObserving("onPublicRideStatus") { self.observedEvents.remove("onPublicRideStatus") }
     OnStartObserving("onPublicRiders") {
       self.observedEvents.insert("onPublicRiders")
-      onMain { self.coordinator.replayGroupRideEvent("onPublicRiders") }
+      onMain { self.coordinator.replayRideTogetherEvent("onPublicRiders") }
     }
     OnStopObserving("onPublicRiders") { self.observedEvents.remove("onPublicRiders") }
     OnStartObserving("onPublicPins") {
       self.observedEvents.insert("onPublicPins")
-      onMain { self.coordinator.replayGroupRideEvent("onPublicPins") }
+      onMain { self.coordinator.replayRideTogetherEvent("onPublicPins") }
     }
     OnStopObserving("onPublicPins") { self.observedEvents.remove("onPublicPins") }
     OnStartObserving("onBoardWarnings") {
@@ -237,7 +237,7 @@ public class VescapeCoreModule: Module {
       self.emitMaintenanceState(MaintenanceRunner.shared.snapshot())
       self.emitRideNotices(RideNotices.shared.current)
       RideNotices.shared.expireNow()
-      onMain { self.coordinator.resyncGroupRide() }
+      onMain { self.coordinator.resyncRideTogether() }
       ExternalBatterySessionController.shared.setVisible(true)
     }
     OnAppEntersBackground {
@@ -414,16 +414,16 @@ public class VescapeCoreModule: Module {
       MainActor.assumeIsolated { LaunchSplash.hide() }
     }.runOnQueue(.main)
 
-    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startGroupRideObserve`
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `startRideTogetherObserve`
 
-    Function("startGroupRideObserve") { (serverUrl: String) in
+    Function("startRideTogetherObserve") { (serverUrl: String) in
       let coordinator = self.coordinator
-      DispatchQueue.main.async { coordinator.startGroupRideObserve(serverUrl) }
+      DispatchQueue.main.async { coordinator.startRideTogetherObserve(serverUrl) }
     }
 
-    Function("stopGroupRideObserve") {
+    Function("stopRideTogetherObserve") {
       let coordinator = self.coordinator
-      DispatchQueue.main.async { coordinator.stopGroupRideObserve() }
+      DispatchQueue.main.async { coordinator.stopRideTogetherObserve() }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `dismissRideNotice`
@@ -465,27 +465,33 @@ public class VescapeCoreModule: Module {
       RideNotices.shared.clear(key: key)
     }
 
-    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `sendGroupRideSignal`
-    Function("sendGroupRideSignal") { (kind: String) in
-      onMain { self.coordinator.sendGroupRideSignal(kind) }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `sendRideTogetherSignal`
+    Function("sendRideTogetherSignal") { (kind: String) in
+      onMain { self.coordinator.sendRideTogetherSignal(kind) }
     }
 
-    Function("clearGroupRideSignal") {
-      onMain { self.coordinator.clearGroupRideSignal() }
+    Function("clearRideTogetherSignal") {
+      onMain { self.coordinator.clearRideTogetherSignal() }
     }
 
-    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `sendGroupRideHazard`
-    Function("sendGroupRideHazard") { (kind: String) in
-      onMain { self.coordinator.sendGroupRideHazard(kind) }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `sendRideTogetherHazard`
+    Function("sendRideTogetherHazard") { (kind: String) in
+      onMain { self.coordinator.sendRideTogetherHazard(kind) }
     }
 
-    Function("clearGroupRideHazard") {
-      onMain { self.coordinator.clearGroupRideHazard() }
+    Function("clearRideTogetherHazard") {
+      onMain { self.coordinator.clearRideTogetherHazard() }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPublicRide`
     Function("setPublicRide") { (on: Bool, until: Double?) in
       onMain { self.coordinator.setPublicRide(on: on, until: until.map { Int64($0) }) }
+    }
+
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPublicRideVisibility`
+    // @parity /modules/vescape-core/src/index.ts `setPublicRideVisibility`
+    Function("setPublicRideVisibility") { (visibility: String) in
+      onMain { self.coordinator.setPublicRideVisibility(visibility) }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setManualPublicRideSharing`
@@ -1926,7 +1932,7 @@ public class VescapeCoreModule: Module {
         promise.reject("APP_STORAGE_WRITE_FAILED", "Could not save Direction Point", cause: error)
         return
       }
-      onMain { self.coordinator.loadGroupRideTarget() }
+      onMain { self.coordinator.loadRideTogetherTarget() }
 
       if let latitude, let longitude {
         let origin = self.navigationOrigin()

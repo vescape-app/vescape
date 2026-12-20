@@ -13,7 +13,7 @@ internal enum class ForegroundServiceStartAction {
     AutoConnectSelectedBoard,
     AccessorySessions,
     GpsMonitoring,
-    GroupRideObserve,
+    RideTogetherObserve,
 }
 
 internal enum class ForegroundServiceLaunchSkipReason {
@@ -97,7 +97,7 @@ internal fun foregroundServiceLaunchSkipReason(
                 null
             }
         }
-        ForegroundServiceStartAction.GroupRideObserve -> null
+        ForegroundServiceStartAction.RideTogetherObserve -> null
     }
 
 internal object CoreForegroundServiceLauncher {
@@ -178,16 +178,16 @@ internal object CoreForegroundServiceLauncher {
         )
     }
 
-    fun startGroupRideObserve(context: Context, beforeStart: () -> Unit): ForegroundServiceLaunchResult {
+    fun startRideTogetherObserve(context: Context, beforeStart: () -> Unit): ForegroundServiceLaunchResult {
         val intent = Intent(context, CoreForegroundService::class.java).apply {
-            action = ACTION_START_GROUP_RIDE_OBSERVE
+            action = ACTION_START_RIDE_TOGETHER_OBSERVE
         }
         beforeStart()
         return try {
             context.startService(intent)
             ForegroundServiceLaunchResult(started = true)
         } catch (e: Exception) {
-            ForegroundServiceLaunchResult(started = false, failureMessage = "Group Ride observe service start failed: ${e.message}")
+            ForegroundServiceLaunchResult(started = false, failureMessage = "Ride Together observe service start failed: ${e.message}")
         }
     }
 

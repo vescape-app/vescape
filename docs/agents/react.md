@@ -83,12 +83,12 @@ Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read eac
 
 ## High-frequency live streams
 
-Any source faster than a few Hz (telemetry, GPS, magnetometer/heading, Group Ride presence) **must not** call `setState` or bump a Zustand slice per sample:
+Any source faster than a few Hz (telemetry, GPS, magnetometer/heading, Ride Together presence) **must not** call `setState` or bump a Zustand slice per sample:
 
 - Route hot display values to Reanimated SharedValues (`src/modules/board/lib/liveTelemetryRuntime.ts`) and publish a coalesced cold snapshot at ~1 Hz (`LIVE_HISTORY_PUBLISH_MS = 1000`) for components that must re-render.
 - Read natively decimated (`onLiveSeries`) or focused (`onFocusedSeries`) series rather than projecting raw buffers or storing projected arrays in Zustand.
 - Never mix `useSyncExternalStore` with Zustand for the same publish cycle — it triggers synchronous double renders outside React batching.
-- Keep screen subtrees under ~5 renders/second. Wire the dev-only canary `useRenderRateWarning` (`src/hooks/useRenderRateWarning.ts`) at stream boundaries (`MainMap`, `BottomTelemetryStrip`, `GroupRideWidget`).
+- Keep screen subtrees under ~5 renders/second. Wire the dev-only canary `useRenderRateWarning` (`src/hooks/useRenderRateWarning.ts`) at stream boundaries (`MainMap`, `BottomTelemetryStrip`, `RideTogetherWidget`).
 - Gate hidden-screen live work with `useIsFocused()` (`expo-router`): pushed screens leave the Main screen mounted underneath, so unpaused `DeviceMotion` heading, `MapboxMap.setCamera` follow updates, and offscreen indicator scans continue burning JS and UI thread time behind foreground screens.
 - Keep native functions read inside `useSyncExternalStore` snapshots (such as `getDeviceCredentialState()`) backed by an in-memory cache — `getSnapshot` runs synchronously on every render and must never hit Android KeyStore or iOS Keychain IPC per call.
 - For dense tabbed screens with many native-heavy rows (SVG icons, Reanimated `Switch`es, dropdowns), defer the tab body with `useDeferredValue`, lazy-mount closed overlays (`Dropdown`), and keep visited tabs mounted (`display: 'none'` with `accessibilityElementsHidden` / `importantForAccessibility="no-hide-descendants"`) rather than destroying and recreating views on every tab switch.

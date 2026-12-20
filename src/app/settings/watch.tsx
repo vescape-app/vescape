@@ -138,9 +138,9 @@ export default function WatchSettingsScreen() {
             }
           />
           <SettingsRow
-            focusId="watch-group-ride"
+            focusId="watch-ride-together"
             icon={UsersIcon}
-            iconColor={theme.palette.groupRide.color}
+            iconColor={theme.palette.rideTogether.color}
             label="Public Ride on telemetry screen"
             hint="Show your Public Ride behind the watch gauges. Always visible on the map screen"
             right={

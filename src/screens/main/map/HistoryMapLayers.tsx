@@ -28,7 +28,7 @@ import {
   MEDIA_CLUSTER_DISTANCE_M,
 } from '@/modules/history/lib/mediaHistory'
 import type { HistoryGpsSample } from '@/modules/history/store/historyStore'
-import { RodeWithTracks } from '@/modules/group-ride/components/RodeWith'
+import { RodeWithTracks } from '@/modules/ride-together/components/RodeWith'
 import { MapPin } from '@/modules/map/components/MapPin'
 import { RouteZoomFocus } from '@/screens/main/map/RouteZoomFocus'
 import { SeekPositionPin } from '@/screens/main/map/SeekPositionPin'

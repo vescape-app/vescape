@@ -5,7 +5,7 @@ import Foundation
 /// @parity /src/modules/settings/lib/appSounds.ts `SOUND_OVERRIDE_SLOTS`
 internal let soundOverrideSlots = [
   "severity.positive", "severity.info", "severity.warning", "severity.critical",
-  "cue.on", "cue.off", "cue.groupRide.created", "cue.groupRide.joined",
+  "cue.on", "cue.off", "cue.rideTogether.created", "cue.rideTogether.joined",
 ]
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/MySounds.kt
@@ -16,7 +16,7 @@ internal enum MySounds {
   private static let legacyManifestName = "packs.json"
   private static let legacyCues: [(String, String?, String)] = [
     ("on", "cue.on", "Connect"), ("off", "cue.off", "Disconnect"), ("error", nil, "Error"),
-    ("created", "cue.groupRide.created", "New Group Ride"), ("join", nil, "Rider joined"),
+    ("created", "cue.rideTogether.created", "New Public Ride"), ("join", nil, "Rider joined"),
   ]
   private static let lock = NSRecursiveLock()
 

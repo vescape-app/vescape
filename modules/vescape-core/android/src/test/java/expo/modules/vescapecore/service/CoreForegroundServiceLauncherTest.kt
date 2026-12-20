@@ -72,11 +72,11 @@ class CoreForegroundServiceLauncherTest {
     }
 
     @Test
-    fun `group ride observe does not require bluetooth or location permission`() {
+    fun `Ride Together observe does not require bluetooth or location permission`() {
         assertNull(
             foregroundServiceLaunchSkipReason(
                 ForegroundServiceLaunchPreflight(
-                    action = ForegroundServiceStartAction.GroupRideObserve,
+                    action = ForegroundServiceStartAction.RideTogetherObserve,
                     bluetoothConnectGranted = false,
                     locationGranted = false,
                 ),

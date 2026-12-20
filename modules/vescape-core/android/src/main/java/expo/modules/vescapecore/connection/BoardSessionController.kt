@@ -53,10 +53,10 @@ import expo.modules.vescapecore.location.GpsPhase
 import expo.modules.vescapecore.location.GpsPowerMode
 import expo.modules.vescapecore.location.RIDE_DROPOUT_GRACE_MS
 import expo.modules.vescapecore.location.isPreciseGpsFix
-import expo.modules.vescapecore.GroupRideObserver
-import expo.modules.vescapecore.GroupRideOnlineGate
+import expo.modules.vescapecore.RideTogetherObserver
+import expo.modules.vescapecore.RideTogetherOnlineGate
 import expo.modules.vescapecore.PublicRideStore
-import expo.modules.vescapecore.PublicRideSwitch
+import expo.modules.vescapecore.PublicRideVisibility
 import expo.modules.vescapecore.auth.DeviceCredentialStore
 import expo.modules.vescapecore.RiderSignalContext
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
@@ -106,8 +106,8 @@ import expo.modules.vescapecore.notices.RideNotices
 import expo.modules.vescapecore.watch.androidWatchMirror
 import expo.modules.vescapecore.watch.WatchLightsRelay
 import expo.modules.vescapecore.watch.WatchLightsSwitch
-import expo.modules.vescapecore.watch.GroupRideFrame
-import expo.modules.vescapecore.watch.GroupRideFrameBuilder
+import expo.modules.vescapecore.watch.RideTogetherFrame
+import expo.modules.vescapecore.watch.RideTogetherFrameBuilder
 import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
 import expo.modules.vescapecore.watch.WatchMoveRelay
 import expo.modules.vescapecore.watch.WatchRouteMirror
@@ -216,21 +216,21 @@ internal const val SESSION_ENDED_ERROR_MESSAGE = "Board session ended"
 // `connect` never times out.
 private const val GATT_CONNECT_TIMEOUT_MS = 6_000L
 
-internal data class GroupRideTargetReload(val target: TargetPoint?, val loaded: Boolean)
+internal data class RideTogetherTargetReload(val target: TargetPoint?, val loaded: Boolean)
 
-internal suspend fun reloadGroupRideTarget(
+internal suspend fun reloadRideTogetherTarget(
     current: TargetPoint?,
     read: suspend () -> TargetPoint?,
     report: (Throwable) -> Unit = {
-        RecordingStorageFailure.reportRead("group_ride_target_read", it)
+        RecordingStorageFailure.reportRead("ride_together_target_read", it)
     },
-): GroupRideTargetReload = try {
-    GroupRideTargetReload(read(), loaded = true)
+): RideTogetherTargetReload = try {
+    RideTogetherTargetReload(read(), loaded = true)
 } catch (error: kotlinx.coroutines.CancellationException) {
     throw error
 } catch (error: Throwable) {
     report(error)
-    GroupRideTargetReload(current, loaded = false)
+    RideTogetherTargetReload(current, loaded = false)
 }
 
 @SuppressLint("MissingPermission")
@@ -391,7 +391,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private val watchMirror by lazy {
         androidWatchMirror(
             service.applicationContext, CoreForegroundService.appDataScope, scheduler,
-            ::watchSnapshot, { telemetry != null && isTelemetryStale() }, ::groupRideFrame, ::recordWatchDiagnostic,
+            ::watchSnapshot, { telemetry != null && isTelemetryStale() }, ::rideTogetherFrame, ::recordWatchDiagnostic,
             ::refreshGpsDemand,
         )
     }
@@ -486,16 +486,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
     private val credentialStore by lazy { DeviceCredentialStore(service.applicationContext) }
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `groupRideObserver` */
-    private val groupRideObserver by lazy {
-        GroupRideObserver(
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `rideTogetherObserver` */
+    private val rideTogetherObserver by lazy {
+        RideTogetherObserver(
             handler = mainHandler,
             emit = ::emitEvent,
             online = AppStatusCoordinator.get(service.applicationContext),
             onCue = alertFeedback::playAppCue,
             ownLocation = { locationTracker.latestLocation?.let { it.latitude to it.longitude } },
             signalContext = ::riderSignalContext,
-            deviceCredential = { credentialStore.readOrNull("group_ride_credential_read", "group_ride") },
+            deviceCredential = { credentialStore.readOrNull("ride_together_credential_read", "ride_together") },
             onPublicRideDemandChanged = {
                 syncPublicRideLink()
                 mainHandler.post { if (!isStoppingService) refreshGpsDemand() }
@@ -513,10 +513,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var jsObserving = false
     private var credentialUnsubscribe: (() -> Unit)? = null
 
-    private val groupRidePrivacy = PrivacyZoneReadState()
+    private val rideTogetherPrivacy = PrivacyZoneReadState()
 
     @Volatile
-    private var groupRideTarget: TargetPoint? = null
+    private var rideTogetherTarget: TargetPoint? = null
     private val gattClient by lazy {
         VescGattClient(
             context = service,
@@ -955,14 +955,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
         forceStopGps()
         credentialUnsubscribe?.invoke()
         credentialUnsubscribe = null
-        groupRideObserver.stop()
+        rideTogetherObserver.stop()
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
     }
 
     val isStopping: Boolean get() = isStoppingService
 
     fun stopIfIdle() {
-        if (boardConfig == null && !gpsMonitor.active && !groupRideObserver.active &&
+        if (boardConfig == null && !gpsMonitor.active && !rideTogetherObserver.active &&
             !AccessorySessionManager.hasSessions()
         ) {
             isStoppingService = true
@@ -987,7 +987,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         CoreForegroundService.claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
         stop.onSuccess()
-        if (!gpsMonitor.active && !groupRideObserver.active && !AccessorySessionManager.hasSessions()) {
+        if (!gpsMonitor.active && !rideTogetherObserver.active && !AccessorySessionManager.hasSessions()) {
             isStoppingService = true
             service.stopSelf()
         }
@@ -1009,52 +1009,52 @@ internal class BoardSessionController(private val service: CoreForegroundService
         reassertForeground()
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startGroupRideObserve` */
-    fun consumePendingGroupRideObserve() {
-        val url = CoreForegroundService.claimPendingGroupRideUrl() ?: return
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startRideTogetherObserve` */
+    fun consumePendingRideTogetherObserve() {
+        val url = CoreForegroundService.claimPendingRideTogetherUrl() ?: return
         isStoppingService = false
         CoreForegroundService.appDataScope.launch {
             loadPrivacyZones(service.applicationContext)
-            loadGroupRideTarget(service.applicationContext)
+            loadRideTogetherTarget(service.applicationContext)
         }
         jsObserving = true
-        groupRideObserver.start(url)
+        rideTogetherObserver.start(url)
         if (CoreForegroundService.lookAroundRequested) watchPublicRiders()
         reassertForeground()
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `stopGroupRideObserve` */
-    fun stopGroupRideObserve() {
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `stopRideTogetherObserve` */
+    fun stopRideTogetherObserve() {
         jsObserving = false
-        if (groupRideObserver.publicRideNeedsLink) return
-        groupRideObserver.stop()
+        if (rideTogetherObserver.publicRideNeedsLink) return
+        rideTogetherObserver.stop()
         stopIfIdle()
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `resyncGroupRide` */
-    fun resyncGroupRide() {
-        groupRideObserver.resync()
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `resyncRideTogether` */
+    fun resyncRideTogether() {
+        rideTogetherObserver.resync()
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `replayGroupRideEvent` */
-    fun replayGroupRideEvent(name: String) {
-        groupRideObserver.replayEvent(name)
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `replayRideTogetherEvent` */
+    fun replayRideTogetherEvent(name: String) {
+        rideTogetherObserver.replayEvent(name)
     }
 
-    fun sendGroupRideSignal(kind: String) {
-        groupRideObserver.sendSignal(kind)
+    fun sendRideTogetherSignal(kind: String) {
+        rideTogetherObserver.sendSignal(kind)
     }
 
-    fun clearGroupRideSignal() {
-        groupRideObserver.clearSignal()
+    fun clearRideTogetherSignal() {
+        rideTogetherObserver.clearSignal()
     }
 
-    fun sendGroupRideHazard(kind: String) {
-        groupRideObserver.sendHazard(kind)
+    fun sendRideTogetherHazard(kind: String) {
+        rideTogetherObserver.sendHazard(kind)
     }
 
-    fun clearGroupRideHazard() {
-        groupRideObserver.clearHazard()
+    fun clearRideTogetherHazard() {
+        rideTogetherObserver.clearHazard()
     }
 
     /**
@@ -1064,14 +1064,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val context = service.applicationContext
         CoreForegroundService.appDataScope.launch {
             val stored = PublicRideStore(context).read()
-            val accountId = credentialStore.readOrNull("public_ride_credential_read", "group_ride")?.accountId
+            val accountId = credentialStore.readOrNull("public_ride_credential_read", "ride_together")?.accountId
             mainHandler.post {
-                groupRideObserver.loadPublicRide(stored, accountId)
+                rideTogetherObserver.loadPublicRide(stored, accountId)
                 credentialUnsubscribe?.invoke()
                 credentialUnsubscribe = DeviceCredentialStore.addChangeListener {
                     CoreForegroundService.appDataScope.launch {
-                        val account = credentialStore.readOrNull("public_ride_credential_read", "group_ride")?.accountId
-                        mainHandler.post { groupRideObserver.setAccount(account) }
+                        val account = credentialStore.readOrNull("public_ride_credential_read", "ride_together")?.accountId
+                        mainHandler.post { rideTogetherObserver.setAccount(account) }
                     }
                 }
             }
@@ -1082,22 +1082,30 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setPublicRide`
      */
     fun setPublicRide(on: Boolean, until: Long?) {
-        groupRideObserver.setPublicRide(if (on) PublicRideSwitch(true, until) else PublicRideSwitch.OFF)
+        rideTogetherObserver.setPublicRide(on, until)
+        syncPublicRideLink()
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setPublicRideVisibility`
+     */
+    fun setPublicRideVisibility(visibility: String) {
+        rideTogetherObserver.setPublicRideVisibility(PublicRideVisibility.fromWire(visibility))
         syncPublicRideLink()
     }
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setManualPublicRideSharing` */
     fun setManualPublicRideSharing(enabled: Boolean) {
-        groupRideObserver.setManualPublicRideSharing(enabled)
+        rideTogetherObserver.setManualPublicRideSharing(enabled)
     }
 
     fun watchPublicRiders() {
-        groupRideObserver.watchPublicRiders()
+        rideTogetherObserver.watchPublicRiders()
         syncPublicRideLink()
     }
 
     fun stopWatchingPublicRiders() {
-        groupRideObserver.stopWatchingPublicRiders()
+        rideTogetherObserver.stopWatchingPublicRiders()
         syncPublicRideLink()
     }
 
@@ -1107,22 +1115,22 @@ internal class BoardSessionController(private val service: CoreForegroundService
             BoardPhase.Idle, BoardPhase.Disconnecting, BoardPhase.Error -> false
             else -> return
         }
-        groupRideObserver.setBoardConnected(connected)
+        rideTogetherObserver.setBoardConnected(connected)
         syncPublicRideLink()
     }
 
     private fun syncPublicRideLink() {
         mainHandler.post {
             if (isStoppingService) return@post
-            val needed = groupRideObserver.publicRideNeedsLink
-            if (needed && !groupRideObserver.active) {
+            val needed = rideTogetherObserver.publicRideNeedsLink
+            if (needed && !rideTogetherObserver.active) {
                 CoreForegroundService.appDataScope.launch {
                     loadPrivacyZones(service.applicationContext)
-                    loadGroupRideTarget(service.applicationContext)
+                    loadRideTogetherTarget(service.applicationContext)
                 }
-                groupRideObserver.start(GroupRideOnlineGate.webSocketUrl(AppStatusCoordinator.serverBaseUrl(service.applicationContext)))
-            } else if (!needed && !jsObserving && groupRideObserver.active) {
-                groupRideObserver.stop()
+                rideTogetherObserver.start(RideTogetherOnlineGate.webSocketUrl(AppStatusCoordinator.serverBaseUrl(service.applicationContext)))
+            } else if (!needed && !jsObserving && rideTogetherObserver.active) {
+                rideTogetherObserver.stop()
                 stopIfIdle()
             }
         }
@@ -1156,7 +1164,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         CoreForegroundService.pendingGpsStart = false
         forceStopGps()
         emitState()
-        if (boardConfig == null && !groupRideObserver.active && !AccessorySessionManager.hasSessions()) {
+        if (boardConfig == null && !rideTogetherObserver.active && !AccessorySessionManager.hasSessions()) {
             isStoppingService = true
             service.stopSelf()
         } else {
@@ -2086,12 +2094,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `groupRideFrame`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `rideTogetherFrame`
      */
-    private fun groupRideFrame(): GroupRideFrame? {
-        val roster = groupRideObserver.watchRoster ?: return null
+    private fun rideTogetherFrame(): RideTogetherFrame? {
+        val roster = rideTogetherObserver.watchRoster ?: return null
         val rider = locationTracker.riderPosition
-        return GroupRideFrameBuilder.build(
+        return RideTogetherFrameBuilder.build(
             roster = roster,
             own = rider?.let { GeoPoint(it.latitude, it.longitude) },
             courseDeg = rider?.courseDeg,
@@ -2546,7 +2554,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private fun onAutoCloseFired() {
         if (!autoCloseEnabled || isBoardLinked() || isStoppingService) return
-        if (isAppVisible() || groupRideObserver.publicRideNeedsGps) {
+        if (isAppVisible() || rideTogetherObserver.publicRideNeedsGps) {
             rescheduleAutoClose()
             return
         }
@@ -2665,7 +2673,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             riding = riding,
             watchNavigating = watchMirror.navigating,
             replayOwnsPosition = devBoardActive,
-            manualPublicRide = groupRideObserver.publicRideNeedsGps,
+            manualPublicRide = rideTogetherObserver.publicRideNeedsGps,
         )
         val wasActive = gpsMonitor.active
         gpsMonitor.apply(mode)
@@ -2843,9 +2851,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         recordGpsFix(location)
         val snapshot = locationTracker.onLocationUpdated(location)
         recordRideTrackFix(snapshot)
-        latestRiderPresence()?.let(groupRideObserver::pushPresence)
-        groupRideObserver.refreshSignalAvailability()
-        groupRideObserver.onFix(location.latitude, location.longitude)
+        latestRiderPresence()?.let(rideTogetherObserver::pushPresence)
+        rideTogetherObserver.refreshSignalAvailability()
+        rideTogetherObserver.onFix(location.latitude, location.longitude)
         weatherCoordinator.onPosition(location.latitude, location.longitude)
     }
 
@@ -2941,7 +2949,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `latestRiderPresence` */
     private fun latestRiderPresence(): RiderPresence? {
-        val location = groupRidePrivacy.presenceFix(locationTracker.latestPreciseLocation ?: locationTracker.latestLocation)
+        val location = rideTogetherPrivacy.presenceFix(locationTracker.latestPreciseLocation ?: locationTracker.latestLocation)
             ?: return null
         val currentTelemetry = telemetry
         val telemetryFresh = currentTelemetry != null && !isTelemetryStale()
@@ -2955,45 +2963,45 @@ internal class BoardSessionController(private val service: CoreForegroundService
             ctrlTemp = if (telemetryFresh) currentTelemetry?.tempMosfet else null,
             phoneBattery = readPhoneBattery(service),
             boardName = if (boardConfig != null) (boardConfig?.deviceName ?: selectedBoardName) else null,
-            target = groupRideTarget,
+            target = rideTogetherTarget,
             atMs = location.timestamp,
         )
     }
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `riderSignalContext` */
     private fun riderSignalContext(): RiderSignalContext =
-        groupRidePrivacy.signalContext(locationTracker.latestLocation, System.currentTimeMillis())
+        rideTogetherPrivacy.signalContext(locationTracker.latestLocation, System.currentTimeMillis())
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadPrivacyZones`
      */
     suspend fun loadPrivacyZones(context: Context) {
         try {
-            groupRidePrivacy.reload {
+            rideTogetherPrivacy.reload {
                 AppDataRepository.get(context).getEnabledPrivacyZoneEntities()
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Failed to load privacy zones for presence gate: ${e.message}")
-            RecordingStorageFailure.reportRead("group_ride_privacy_zones_read", e)
+            RecordingStorageFailure.reportRead("ride_together_privacy_zones_read", e)
         }
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadGroupRideTarget`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadRideTogetherTarget`
      */
-    suspend fun loadGroupRideTarget(context: Context) {
-        val current = withContext(Dispatchers.Main.immediate) { groupRideTarget }
-        val reload = reloadGroupRideTarget(current, read = {
+    suspend fun loadRideTogetherTarget(context: Context) {
+        val current = withContext(Dispatchers.Main.immediate) { rideTogetherTarget }
+        val reload = reloadRideTogetherTarget(current, read = {
             AppDataRepository.get(context).getDirectionPoint()?.let { (latitude, longitude) ->
                 TargetPoint(lat = latitude, lng = longitude)
             }
         })
         if (!reload.loaded) return
         withContext(Dispatchers.Main.immediate) {
-            groupRideTarget = reload.target
-            latestRiderPresence()?.let(groupRideObserver::pushPresence)
+            rideTogetherTarget = reload.target
+            latestRiderPresence()?.let(rideTogetherObserver::pushPresence)
         }
     }
 
