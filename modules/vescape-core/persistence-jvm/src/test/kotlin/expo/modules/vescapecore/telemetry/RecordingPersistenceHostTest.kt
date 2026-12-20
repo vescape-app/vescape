@@ -210,7 +210,8 @@ class RecordingPersistenceHostTest {
     connection.close()
     db = open()
     var failed = false
-    try { db.vescapeDao().setPlacePrivacyZone(zone.getString("id"), false, 200, 4000) } catch (_: Exception) { failed = true }
+    val storedZone = db.vescapeDao().getPlaces().single()
+    try { db.vescapeDao().upsertPlace(storedZone.copy(privacyZoneEnabled = false, updatedAt = 4000)) } catch (_: Exception) { failed = true }
     assertTrue(failed)
     assertTrue(db.vescapeDao().getPlaces().single().privacyZoneEnabled)
     db.vescapeDao().deletePlace(zone.getString("id"))

@@ -2915,7 +2915,6 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   deleteAlertRule(boardId: string, id: string): Promise<void>
   getPlaces(): Promise<Place[]>
   upsertPlace(place: Place): Promise<void>
-  setPlacePrivacyZone(id: string, enabled: boolean, radiusMeters: number): Promise<void>
   deletePlace(id: string): Promise<void>
   searchMap(query: string, limit: number, proximity: string | null): Promise<string>
   reverseGeocodeMap(latitude: number, longitude: number): Promise<string>
@@ -4296,16 +4295,6 @@ export async function getPlaces(): Promise<Place[]> {
 // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `upsertPlace`
 export async function upsertPlace(place: Place): Promise<void> {
   return native.upsertPlace(place)
-}
-
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPlacePrivacyZone`
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPlacePrivacyZone`
-export async function setPlacePrivacyZone(
-  id: string,
-  enabled: boolean,
-  radiusMeters: number,
-): Promise<void> {
-  return native.setPlacePrivacyZone(id, enabled, radiusMeters)
 }
 
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deletePlace`

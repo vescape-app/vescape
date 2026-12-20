@@ -128,7 +128,8 @@ do { _ = try warningStore.getAll(); throw Failure(description: "Board Warning qu
 try remainingQueue!.write { db in try db.drop(table: "vesc_fault_occurrences") }
 do { _ = try faultStore.getAll(); throw Failure(description: "VESC Fault query failure became empty") } catch is DatabaseError {}
 try remainingQueue!.write { db in try db.execute(sql: "CREATE TRIGGER fail_zone_update BEFORE UPDATE ON places BEGIN SELECT RAISE(FAIL, 'late zone failure'); END") }
-do { try zoneStore.setPrivacyZone(id: remainingZone["id"] as! String, enabled: false, radiusMeters: 200, updatedAt: 4000); throw Failure(description: "failed Place update reported success") } catch is DatabaseError {}
+let storedZone = try zoneStore.places().first!
+do { try zoneStore.save(.init(id: storedZone.id, preset: storedZone.preset, name: storedZone.name, icon: storedZone.icon, centerLatitudeE7: storedZone.centerLatitudeE7, centerLongitudeE7: storedZone.centerLongitudeE7, privacyZoneEnabled: false, privacyRadiusMeters: 200, createdAt: storedZone.createdAt, updatedAt: 4000)); throw Failure(description: "failed Place update reported success") } catch is DatabaseError {}
 let zonesAfterFailure = try zoneStore.places()
 try require(zonesAfterFailure.first?.privacyZoneEnabled == true, "failed Place update changed row")
 try remainingQueue!.write { db in try db.execute(sql: "DROP TRIGGER fail_zone_update") }
@@ -1288,10 +1289,15 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
       try requireSharedSchema("restored-android-v59", db, root: root)
       try require(try !db.tableExists("privacy_zones"), "v59 restore left privacy_zones table behind")
       let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM places")
-      try require(count == 3, "v59 restore did not deduplicate home preset (got \(count ?? -1))")
+      try require(count == 4, "v59 restore dropped a place (got \(count ?? -1))")
+      let oldHome = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='home-old'")
+      try require(oldHome?["preset"] as String? == "custom", "v59 duplicate home demoted to custom")
+      try require(oldHome?["privacy_zone_enabled"] as Int? == 1, "v59 demoted home keeps privacy zone")
+      try require(oldHome?["privacy_radius_meters"] as Int64? == 200, "v59 demoted home keeps radius")
       let home = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='home-new'")
       let work = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='work-1'")
       let custom = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='custom-1'")
+      try require(home?["preset"] as String? == "home", "v59 newest home keeps preset")
       try require(home?["icon"] as String? == "home", "v59 home icon")
       try require(home?["privacy_radius_meters"] as Int64? == 5000, "v59 home >3km radius preserved")
       try require(work?["icon"] as String? == "work", "v59 work icon")

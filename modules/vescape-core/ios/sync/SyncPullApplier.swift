@@ -45,6 +45,7 @@ final class SyncPullApplier {
   ]
 
   private static let uniquePlacePresets: Set<String> = ["home", "work"]
+  private static let customPlacePreset = "custom"
   private static let placeColumns = SYNC_PULL_SPECS_BY_TABLE[.places]!.columns
   private static let placeIdIndex = placeColumns.firstIndex { $0.wire == "id" }!
   private static let placePresetIndex = placeColumns.firstIndex { $0.wire == "preset" }!
@@ -124,11 +125,11 @@ final class SyncPullApplier {
       self.nowMs = nowMs
     }
 
-    func writeRow(_ spec: SyncPullTableSpec, _ row: [DatabaseValue]) throws {
+    func writeRow(_ spec: SyncPullTableSpec, _ pulledRow: [DatabaseValue]) throws {
+      let row = spec.table == .places ? try resolvePlacePreset(pulledRow) : pulledRow
       if spec.table == .appSettings, let key = String.fromDatabaseValue(row[0]), SyncActionLog.isLocalOnlyAppSetting(key) {
         return
       }
-      if spec.table == .places, try !yieldPreset(to: row) { return }
       var values: [DatabaseValue] = []
       for (index, column) in spec.columns.enumerated() {
         if column.kind == .boardKey, let boardId = String.fromDatabaseValue(row[index]) {
@@ -152,20 +153,34 @@ final class SyncPullApplier {
       }
     }
 
-    private func yieldPreset(to row: [DatabaseValue]) throws -> Bool {
+    private func resolvePlacePreset(_ row: [DatabaseValue]) throws -> [DatabaseValue] {
       guard let id = String.fromDatabaseValue(row[SyncPullApplier.placeIdIndex]),
             let preset = String.fromDatabaseValue(row[SyncPullApplier.placePresetIndex]),
             let updatedAt = Int64.fromDatabaseValue(row[SyncPullApplier.placeUpdatedAtIndex]),
             SyncPullApplier.uniquePlacePresets.contains(preset)
-      else { return true }
+      else { return row }
+      let localIsNewer = try Bool.fetchOne(
+        db,
+        sql: "SELECT 1 FROM places WHERE id = ? AND updated_at > ?",
+        arguments: [id, updatedAt]
+      ) ?? false
+      if localIsNewer { return row }
       let newerHolder = try Bool.fetchOne(
         db,
-        sql: "SELECT 1 FROM places WHERE preset = ? AND id != ? AND updated_at > ?",
-        arguments: [preset, id, updatedAt]
+        sql: "SELECT 1 FROM places WHERE preset = ? AND id != ? AND (updated_at > ? OR (updated_at = ? AND id > ?))",
+        arguments: [preset, id, updatedAt, updatedAt, id]
       ) ?? false
-      if newerHolder { return false }
-      try execute([.places], "DELETE FROM places WHERE preset = ? AND id != ?", [preset.databaseValue, id.databaseValue])
-      return true
+      if newerHolder {
+        var demoted = row
+        demoted[SyncPullApplier.placePresetIndex] = SyncPullApplier.customPlacePreset.databaseValue
+        return demoted
+      }
+      try execute(
+        [.places],
+        "UPDATE places SET preset = ? WHERE preset = ? AND id != ?",
+        [SyncPullApplier.customPlacePreset.databaseValue, preset.databaseValue, id.databaseValue]
+      )
+      return row
     }
 
     func applyDelete(_ delete: SyncPullDelete) throws {

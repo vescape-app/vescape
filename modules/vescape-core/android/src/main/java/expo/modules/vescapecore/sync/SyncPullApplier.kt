@@ -89,12 +89,12 @@ internal class SyncPullApplier(
     val mutatedSettingKeys = LinkedHashSet<String>()
     private val boardKeys = HashMap<String, Long>()
 
-    suspend fun writeRow(spec: SyncPullTableSpec, row: List<Any?>) {
-      if (spec.table == SyncTable.APP_SETTINGS && SyncActionLog.isLocalOnlyAppSetting(row[0] as String)) return
+    suspend fun writeRow(spec: SyncPullTableSpec, pulledRow: List<Any?>) {
+      if (spec.table == SyncTable.APP_SETTINGS && SyncActionLog.isLocalOnlyAppSetting(pulledRow[0] as String)) return
+      val row = if (spec.table == SyncTable.PLACES) resolvePlacePreset(pulledRow) else pulledRow
       val values = spec.columns.mapIndexed { index, column ->
         if (column.kind == SyncPullKind.BOARD_KEY) boardKey(row[index] as String) else row[index]
       }
-      if (spec.table == SyncTable.PLACES && !yieldPresetTo(row)) return
       val bound = spec.columns.indices.filter { spec.columns[it].pulled }.map { values[it] }
       val keyValues = spec.keys.map { key -> values[spec.columns.indexOfFirst { it.column == key }] }
       val changed = execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
@@ -107,20 +107,34 @@ internal class SyncPullApplier(
       }
     }
 
-    private suspend fun yieldPresetTo(row: List<Any?>): Boolean {
+    private suspend fun resolvePlacePreset(row: List<Any?>): List<Any?> {
       val id = row[PLACE_ID_INDEX] as String
       val preset = row[PLACE_PRESET_INDEX] as String
       val updatedAt = row[PLACE_UPDATED_AT_INDEX] as Long
-      if (preset !in UNIQUE_PLACE_PRESETS) return true
-      val newerHolder = conn.usePrepared("SELECT 1 FROM places WHERE preset = ? AND id != ? AND updated_at > ?") { stmt ->
+      if (preset !in UNIQUE_PLACE_PRESETS) return row
+      val localIsNewer = conn.usePrepared("SELECT 1 FROM places WHERE id = ? AND updated_at > ?") { stmt ->
+        stmt.bindText(1, id)
+        stmt.bindLong(2, updatedAt)
+        stmt.step()
+      }
+      if (localIsNewer) return row
+      val newerHolder = conn.usePrepared(
+        "SELECT 1 FROM places WHERE preset = ? AND id != ? AND (updated_at > ? OR (updated_at = ? AND id > ?))",
+      ) { stmt ->
         stmt.bindText(1, preset)
         stmt.bindText(2, id)
         stmt.bindLong(3, updatedAt)
+        stmt.bindLong(4, updatedAt)
+        stmt.bindText(5, id)
         stmt.step()
       }
-      if (newerHolder) return false
-      execute(listOf(SyncTable.PLACES), "DELETE FROM places WHERE preset = ? AND id != ?", listOf(preset, id))
-      return true
+      if (newerHolder) return row.toMutableList().apply { this[PLACE_PRESET_INDEX] = CUSTOM_PLACE_PRESET }
+      execute(
+        listOf(SyncTable.PLACES),
+        "UPDATE places SET preset = ? WHERE preset = ? AND id != ?",
+        listOf(CUSTOM_PLACE_PRESET, preset, id),
+      )
+      return row
     }
 
     suspend fun applyDelete(delete: SyncPullDelete) {
@@ -250,6 +264,7 @@ internal class SyncPullApplier(
     )
 
     val UNIQUE_PLACE_PRESETS = setOf("home", "work")
+    const val CUSTOM_PLACE_PRESET = "custom"
     val PLACE_COLUMNS = SYNC_PULL_SPECS_BY_TABLE.getValue(SyncTable.PLACES).columns
     val PLACE_ID_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "id" }
     val PLACE_PRESET_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "preset" }

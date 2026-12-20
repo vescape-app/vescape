@@ -1,5 +1,6 @@
 import type { Camera } from '@rnmapbox/maps'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { Alert } from 'react-native'
 
 import { useLocationStore } from '@/modules/location/store/locationStore'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
@@ -197,6 +198,8 @@ export function usePlaceEditor(
         privacyRadiusMeters,
       })
       onDone()
+    } catch {
+      Alert.alert('Could not save place', 'Please try again.')
     } finally {
       setSaving(false)
     }
@@ -215,7 +218,12 @@ export function usePlaceEditor(
   const handleDeleteConfirm = useCallback(async () => {
     if (!existingPlace) return
     setConfirmDeleteVisible(false)
-    await storeRemove(existingPlace.id)
+    try {
+      await storeRemove(existingPlace.id)
+    } catch {
+      Alert.alert('Could not delete place', 'Please try again.')
+      return
+    }
     onDone()
   }, [existingPlace, storeRemove, onDone])
 

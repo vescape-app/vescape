@@ -924,11 +924,6 @@ class AppDataRepository private constructor(private val context: Context) {
     notifyDataChanged(AppDataScope.PLACES)
   }
 
-  suspend fun setPlacePrivacyZone(id: String, enabled: Boolean, radiusMeters: Int): Unit = withContext(Dispatchers.IO) {
-    dao.setPlacePrivacyZone(id, enabled, radiusMeters, System.currentTimeMillis())
-    notifyDataChanged(AppDataScope.PLACES)
-  }
-
   suspend fun deletePlace(id: String): Unit = withContext(Dispatchers.IO) {
     dao.deletePlace(id)
     notifyDataChanged(AppDataScope.PLACES)
@@ -1252,15 +1247,20 @@ internal fun defaultPlaceIcon(preset: String): String = when (preset) {
 private fun Map<String, Any?>.toPlaceEntity(): PlaceEntity {
   val now = System.currentTimeMillis()
   val preset = get("preset") as? String ?: "custom"
+  val latitude = getDouble("centerLatitude")
+  val longitude = getDouble("centerLongitude")
+  val privacyRadiusMeters = (get("privacyRadiusMeters") as? Number)?.toInt() ?: 200
+  require(latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Invalid Place center" }
+  require(privacyRadiusMeters > 0) { "Invalid Place privacy radius" }
   return PlaceEntity(
     id = getString("id"),
     preset = preset,
     name = getString("name"),
     icon = (get("icon") as? String)?.takeIf { it.isNotBlank() } ?: defaultPlaceIcon(preset),
-    centerLatitudeE7 = ((getDouble("centerLatitude")) * 10_000_000.0).toInt(),
-    centerLongitudeE7 = ((getDouble("centerLongitude")) * 10_000_000.0).toInt(),
+    centerLatitudeE7 = (latitude * 10_000_000.0).toInt(),
+    centerLongitudeE7 = (longitude * 10_000_000.0).toInt(),
     privacyZoneEnabled = getBoolean("privacyZoneEnabled"),
-    privacyRadiusMeters = (get("privacyRadiusMeters") as? Number)?.toInt() ?: 200,
+    privacyRadiusMeters = privacyRadiusMeters,
     createdAt = (get("createdAt") as? Number)?.toLong() ?: now,
     updatedAt = (get("updatedAt") as? Number)?.toLong() ?: now,
   )

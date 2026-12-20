@@ -502,7 +502,7 @@ class DatabaseMigrationMatrixHostTest {
     Files.deleteIfExists(path)
   }
 
-  @Test fun placesMigrationCopiesRowsPreservesSyncSeqDeduplicatesPresetsAndRenamesCursor() {
+  @Test fun placesMigrationCopiesRowsPreservesSyncSeqDemotesDuplicatePresetsAndRenamesCursor() {
     val path = migrateFromExport(
       59,
       seed = {
@@ -520,8 +520,13 @@ class DatabaseMigrationMatrixHostTest {
       },
       check = {
         assertFalse(prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_zones'").use { it.step() })
-        assertEquals(3L, long("SELECT COUNT(*) FROM places"))
-        assertEquals(null, text("SELECT id FROM places WHERE id='home-old'"))
+        assertEquals(4L, long("SELECT COUNT(*) FROM places"))
+        assertEquals("custom", text("SELECT preset FROM places WHERE id='home-old'"))
+        assertEquals("home", text("SELECT icon FROM places WHERE id='home-old'"))
+        assertEquals(1L, long("SELECT privacy_zone_enabled FROM places WHERE id='home-old'"))
+        assertEquals(200L, long("SELECT privacy_radius_meters FROM places WHERE id='home-old'"))
+        assertEquals(10L, long("SELECT sync_seq FROM places WHERE id='home-old'"))
+        assertEquals("home", text("SELECT preset FROM places WHERE id='home-new'"))
         assertEquals("home", text("SELECT icon FROM places WHERE id='home-new'"))
         assertEquals(5000L, long("SELECT privacy_radius_meters FROM places WHERE id='home-new'"))
         assertEquals(20L, long("SELECT sync_seq FROM places WHERE id='home-new'"))

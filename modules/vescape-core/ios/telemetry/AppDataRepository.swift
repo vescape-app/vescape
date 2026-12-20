@@ -27,7 +27,7 @@ final class AppDataRepository {
   private var writer: (any DatabaseWriter)? { dbWriter ?? VescapeDatabase.pool }
 
   private enum StorageUnavailable: Error { case databaseNotOpen }
-  private enum InvalidInput: Error { case alertRuleIdentity }
+  private enum InvalidInput: Error { case alertRuleIdentity, place }
 
   private func boardSettingsPersistence() throws -> BoardSettingsPersistence {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
@@ -391,13 +391,16 @@ final class AppDataRepository {
       let id = place["id"] as? String,
       let name = place["name"] as? String,
       let latitude = Self.doubleValue(place["centerLatitude"] ?? nil),
-      let longitude = Self.doubleValue(place["centerLongitude"] ?? nil)
-    else { throw InvalidInput.alertRuleIdentity }
+      let longitude = Self.doubleValue(place["centerLongitude"] ?? nil),
+      (-90.0...90.0).contains(latitude),
+      (-180.0...180.0).contains(longitude)
+    else { throw InvalidInput.place }
     let preset = place["preset"] as? String ?? "custom"
     let rawIcon = (place["icon"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
     let icon = (rawIcon?.isEmpty == false ? rawIcon! : Self.defaultPlaceIcon(for: preset))
     let privacyZoneEnabled = (place["privacyZoneEnabled"] as? Bool) ?? false
     let privacyRadiusMeters = Self.longValue(place["privacyRadiusMeters"] ?? nil) ?? 200
+    guard privacyRadiusMeters > 0 else { throw InvalidInput.place }
     let now = nowMs()
     let createdAt = Self.longValue(place["createdAt"] ?? nil) ?? now
     let updatedAt = Self.longValue(place["updatedAt"] ?? nil) ?? now
@@ -415,18 +418,6 @@ final class AppDataRepository {
         createdAt: createdAt,
         updatedAt: updatedAt
       )
-    )
-    Self.notifyDataChanged(.places)
-  }
-
-  func setPlacePrivacyZone(_ id: String, enabled: Bool, radiusMeters: Int64) throws {
-    let updatedAt = nowMs()
-    guard let writer else { throw StorageUnavailable.databaseNotOpen }
-    try PrivacyZonePersistence(writer: writer).setPrivacyZone(
-      id: id,
-      enabled: enabled,
-      radiusMeters: radiusMeters,
-      updatedAt: updatedAt
     )
     Self.notifyDataChanged(.places)
   }

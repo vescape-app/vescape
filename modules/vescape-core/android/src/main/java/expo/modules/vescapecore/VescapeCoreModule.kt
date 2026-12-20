@@ -1433,14 +1433,6 @@ class VescapeCoreModule : Module() {
       AppDataRepository.get(appCtx).upsertPlace(place)
       CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
-    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPlacePrivacyZone`
-    // @parity /modules/vescape-core/src/index.ts `setPlacePrivacyZone`
-    AsyncFunction("setPlacePrivacyZone") Coroutine { id: String, enabled: Boolean, radiusMeters: Int ->
-      RecordingStorageFailure.requireAvailable()
-      val appCtx = context.applicationContext
-      AppDataRepository.get(appCtx).setPlacePrivacyZone(id, enabled, radiusMeters)
-      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
-    }
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deletePlace`
     // @parity /modules/vescape-core/src/index.ts `deletePlace`
     AsyncFunction("deletePlace") Coroutine { id: String ->

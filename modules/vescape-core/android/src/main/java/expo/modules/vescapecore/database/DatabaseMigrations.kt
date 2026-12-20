@@ -1671,7 +1671,15 @@ internal object DatabaseMigrations {
       )
       SELECT
         id,
-        preset,
+        CASE
+          WHEN preset IN ('home', 'work') AND id <> (
+            SELECT id FROM privacy_zones p2
+            WHERE p2.preset = pz.preset
+            ORDER BY p2.updated_at DESC, p2.id DESC
+            LIMIT 1
+          ) THEN 'custom'
+          ELSE preset
+        END,
         name,
         CASE preset WHEN 'home' THEN 'home' WHEN 'work' THEN 'work' ELSE 'pin' END,
         center_latitude_e7,
@@ -1682,13 +1690,6 @@ internal object DatabaseMigrations {
         updated_at,
         sync_seq
       FROM privacy_zones pz
-      WHERE preset NOT IN ('home', 'work')
-         OR id = (
-           SELECT id FROM privacy_zones p2
-           WHERE p2.preset = pz.preset
-           ORDER BY p2.updated_at DESC, p2.id DESC
-           LIMIT 1
-         )
       """.trimIndent(),
       SyncSchema.PLACES_PRESET_INDEX_SQL,
       "DROP TRIGGER IF EXISTS sync_seq_insert_privacy_zones",

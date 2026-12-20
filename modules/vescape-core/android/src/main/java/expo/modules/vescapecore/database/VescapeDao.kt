@@ -114,11 +114,16 @@ interface VescapeDao {
   @Query("SELECT * FROM places WHERE privacy_zone_enabled = 1")
   suspend fun getEnabledPrivacyPlaces(): List<PlaceEntity>
 
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun upsertPlace(place: PlaceEntity)
+  @Insert(onConflict = OnConflictStrategy.ABORT)
+  suspend fun insertPlaceRow(place: PlaceEntity)
 
-  @Query("UPDATE places SET privacy_zone_enabled = :enabled, privacy_radius_meters = :radiusMeters, updated_at = :updatedAt WHERE id = :id")
-  suspend fun setPlacePrivacyZone(id: String, enabled: Boolean, radiusMeters: Int, updatedAt: Long)
+  @Update
+  suspend fun updatePlaceRow(place: PlaceEntity): Int
+
+  @Transaction
+  suspend fun upsertPlace(place: PlaceEntity) {
+    if (updatePlaceRow(place) == 0) insertPlaceRow(place)
+  }
 
   @Query("DELETE FROM places WHERE id = :id")
   suspend fun deletePlaceRow(id: String): Int

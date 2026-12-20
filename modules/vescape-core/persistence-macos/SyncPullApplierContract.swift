@@ -110,24 +110,44 @@ func runSyncPullApplierContract() throws {
 
   do {
     let h = try Harness()
-    let insertLocalHome: (Int) throws -> Void = { updatedAt in
+    let insertLocalHome: (String, Int) throws -> Void = { id, updatedAt in
       try h.sql(
         "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
-          "VALUES ('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, \(updatedAt))"
+          "VALUES ('\(id)', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, \(updatedAt))"
       )
     }
-    try insertLocalHome(500)
+    try insertLocalHome("home-local", 500)
     try h.apply(try page("places", 1, ["places": [row("places", "places", 0)]]), nowMs)
-    try require(try h.text("SELECT id FROM places WHERE id = 'home-local'") == nil, "older local home yields")
-    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "zone-1", "pulled home replaces it")
+    try require(try h.text("SELECT preset FROM places WHERE id = 'home-local'") == "custom", "older local home is demoted")
+    try require(try h.long("SELECT privacy_zone_enabled FROM places WHERE id = 'home-local'") == 1, "demoted home keeps its privacy zone")
+    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "zone-1", "pulled home takes the preset")
 
     try h.sql("DELETE FROM places")
-    try insertLocalHome(5000)
+    try insertLocalHome("home-local", 5000)
     let stale = try h.apply(try page("places", 2, ["places": [row("places", "places", 0)]]), nowMs)
     try require(stale.applied, "stale home page applies")
     try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "home-local", "newer local home stays")
-    try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'") == 2, "places cursor advances past skipped home")
+    try require(try h.text("SELECT preset FROM places WHERE id = 'zone-1'") == "custom", "stale pulled home is stored as custom")
+    try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'") == 2, "places cursor advances")
+
+    try h.sql("DELETE FROM places")
+    try insertLocalHome("zzz-local", 1000)
+    try h.apply(try page("places", 3, ["places": [row("places", "places", 0)]]), nowMs)
+    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "zzz-local", "updated_at tie goes to the higher id")
+    try require(try h.text("SELECT preset FROM places WHERE id = 'zone-1'") == "custom", "tie loser is demoted")
     try require(try h.count("sync_actions") == 0, "preset replacement records no sync action")
+  }
+
+  do {
+    let h = try Harness()
+    try h.sql(
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-1', 'custom', 'Renamed', 'pin', 100, 200, 1, 150, 500, 9000), " +
+        "('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 500)"
+    )
+    try h.apply(try page("places", 1, ["places": [row("places", "places", 0)]]), nowMs)
+    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "home-local", "older pull of a newer local row leaves the home holder")
+    try require(try h.text("SELECT name FROM places WHERE id = 'zone-1'") == "Renamed", "newer local row is kept")
   }
 
   do {

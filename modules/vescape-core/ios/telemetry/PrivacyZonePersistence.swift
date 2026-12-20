@@ -40,15 +40,6 @@ struct PrivacyZonePersistence {
     try writer.write { db in try place.save(db) }
   }
 
-  func setPrivacyZone(id: String, enabled: Bool, radiusMeters: Int64, updatedAt: Int64) throws {
-    try writer.write { db in
-      try db.execute(
-        sql: "UPDATE places SET privacy_zone_enabled = ?, privacy_radius_meters = ?, updated_at = ? WHERE id = ?",
-        arguments: [enabled, radiusMeters, updatedAt, id]
-      )
-    }
-  }
-
   func delete(id: String) throws {
     try writer.write { db in
       if try PersistedPlace.deleteOne(db, key: id) { try SyncActionLog.record(db, .place(id: id)) }

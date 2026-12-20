@@ -2,7 +2,6 @@ import { create } from 'zustand'
 import {
   deletePlace,
   getPlaces,
-  setPlacePrivacyZone,
   upsertPlace,
   type Place,
   type PlaceIcon,
@@ -36,7 +35,6 @@ interface PlaceState {
 interface PlaceActions {
   load(): Promise<void>
   save(input: SavePlaceInput): Promise<void>
-  setPrivacyZone(id: string, enabled: boolean, radiusMeters?: number): Promise<void>
   remove(id: string): Promise<void>
 }
 
@@ -66,35 +64,29 @@ export const usePlaceStore = create<PlaceState & PlaceActions>((set, get) => ({
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     }
-    set((s) => {
-      const exists = s.places.some((p) => p.id === place.id)
-      return {
-        places: exists
-          ? s.places.map((p) => (p.id === place.id ? place : p))
-          : [...s.places, place],
-      }
+    const previous = get().places
+    set({
+      places: previous.some((p) => p.id === place.id)
+        ? previous.map((p) => (p.id === place.id ? place : p))
+        : [...previous, place],
     })
-    await upsertPlace(place)
-  },
-
-  async setPrivacyZone(id, enabled, radiusMeters) {
-    const place = get().places.find((p) => p.id === id)
-    if (!place) return
-    const nextRadius = radiusMeters ?? place.privacyRadiusMeters
-    const updatedAt = Date.now()
-    set((s) => ({
-      places: s.places.map((p) =>
-        p.id === id
-          ? { ...p, privacyZoneEnabled: enabled, privacyRadiusMeters: nextRadius, updatedAt }
-          : p,
-      ),
-    }))
-    await setPlacePrivacyZone(id, enabled, nextRadius)
+    try {
+      await upsertPlace(place)
+    } catch (error) {
+      set({ places: previous })
+      throw error
+    }
   },
 
   async remove(id) {
-    set((s) => ({ places: s.places.filter((p) => p.id !== id) }))
-    await deletePlace(id)
+    const previous = get().places
+    set({ places: previous.filter((p) => p.id !== id) })
+    try {
+      await deletePlace(id)
+    } catch (error) {
+      set({ places: previous })
+      throw error
+    }
   },
 }))
 

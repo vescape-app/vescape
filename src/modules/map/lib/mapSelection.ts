@@ -65,11 +65,11 @@ export function savedPlaceSelection(place: Place): MapSelection {
     latitude: place.centerLatitude,
     longitude: place.centerLongitude,
     title: place.name,
-    subtitle: null,
+    subtitle: place.privacyZoneEnabled ? 'Saved place · Privacy zone' : 'Saved place',
     icon: place.icon,
     privacyZoneEnabled: place.privacyZoneEnabled,
     privacyRadiusMeters: place.privacyRadiusMeters,
-    loadingDetails: true,
+    loadingDetails: false,
   }
 }
 

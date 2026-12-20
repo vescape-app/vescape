@@ -143,25 +143,42 @@ class SyncPullApplierHostTest {
     assertEquals(38L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'"))
   }
 
-  @Test fun pulledHomeWithAnotherIdReplacesAnOlderLocalHomeAndYieldsToANewerOne() = harness {
-    sql(
+  @Test fun pulledHomeWithAnotherIdDemotesTheLosingHomeToCustom() = harness {
+    suspend fun insertLocalHome(id: String, updatedAt: Long) = sql(
       "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
-        "VALUES ('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 500)",
+        "VALUES ('$id', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, $updatedAt)",
     )
+    insertLocalHome("home-local", 500)
     apply(page("places", 1, "places" to listOf(row("places", "places", 0))), nowMs)
-    assertNull(text("SELECT id FROM places WHERE id = 'home-local'"))
+    assertEquals("custom", text("SELECT preset FROM places WHERE id = 'home-local'"))
+    assertEquals(1L, long("SELECT privacy_zone_enabled FROM places WHERE id = 'home-local'"))
     assertEquals("zone-1", text("SELECT id FROM places WHERE preset = 'home'"))
 
     sql("DELETE FROM places")
-    sql(
-      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
-        "VALUES ('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 5000)",
-    )
+    insertLocalHome("home-local", 5000)
     val stale = apply(page("places", 2, "places" to listOf(row("places", "places", 0))), nowMs)
     assertTrue(stale.applied)
     assertEquals("home-local", text("SELECT id FROM places WHERE preset = 'home'"))
+    assertEquals("custom", text("SELECT preset FROM places WHERE id = 'zone-1'"))
     assertEquals(2L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'"))
     assertEquals(0L, count("sync_actions"))
+
+    sql("DELETE FROM places")
+    insertLocalHome("zzz-local", 1000)
+    apply(page("places", 3, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertEquals("zzz-local", text("SELECT id FROM places WHERE preset = 'home'"))
+    assertEquals("custom", text("SELECT preset FROM places WHERE id = 'zone-1'"))
+  }
+
+  @Test fun pulledHomeOlderThanTheSameLocalRowLeavesOtherPlacesAlone() = harness {
+    sql(
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-1', 'custom', 'Renamed', 'pin', 100, 200, 1, 150, 500, 9000), " +
+        "('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 500)",
+    )
+    apply(page("places", 1, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertEquals("home-local", text("SELECT id FROM places WHERE preset = 'home'"))
+    assertEquals("Renamed", text("SELECT name FROM places WHERE id = 'zone-1'"))
   }
 
   @Test fun accountSwitchSuppressesPriorRowsAndClearsRidesConsent() = harness {

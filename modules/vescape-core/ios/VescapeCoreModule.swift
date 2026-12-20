@@ -1763,17 +1763,6 @@ public class VescapeCoreModule: Module {
       promise.resolve(nil)
     }
 
-    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPlacePrivacyZone`
-    // @parity /modules/vescape-core/src/index.ts `setPlacePrivacyZone`
-    AsyncFunction("setPlacePrivacyZone") { (id: String, enabled: Bool, radiusMeters: Int, promise: Promise) in
-      try RecordingStorageFailure.requireAvailable()
-      do { try self.appData.setPlacePrivacyZone(id, enabled: enabled, radiusMeters: Int64(radiusMeters)) }
-      catch { RecordingStorageFailure.report(operation: "place_privacy_update", category: "write_failed", error: error); promise.reject("ERR_PLACE_WRITE", "Place could not be updated", cause: error); return }
-      do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
-      catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
-      promise.resolve(nil)
-    }
-
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deletePlace`
     // @parity /modules/vescape-core/src/index.ts `deletePlace`
     AsyncFunction("deletePlace") { (id: String, promise: Promise) in
