@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.config
 
 import app.vescape.core.connection.BoardSessionEngine
-import expo.modules.vescapecore.telemetry.isRefloatEngaged
+import app.vescape.core.recording.isRefloatEngaged
 
 internal data class BoardRideState(
     val state: Int,

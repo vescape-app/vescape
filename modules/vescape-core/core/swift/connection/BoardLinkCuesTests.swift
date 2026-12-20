@@ -1,7 +1,8 @@
+import VescapeCore
 import XCTest
-@testable import VescapeNative
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/connection/BoardLinkCuesTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/connection/BoardLinkCuesTest.kt
+@MainActor
 final class BoardLinkCuesTests: XCTestCase {
   private var cues = BoardLinkCues()
   private let delay = BoardLinkCues.parkedOffDelayMs
@@ -124,5 +125,34 @@ final class BoardLinkCuesTests: XCTestCase {
     XCTAssertEqual(cues.failed(), .off)
     XCTAssertNil(cues.parkedOffDueAtMs)
     XCTAssertNil(cues.failed())
+  }
+
+  func testControllerSchedulesParkedOffTimerAndCancelsOnReset() {
+    let scheduler = TestScheduler()
+    var now: Int64 = 0
+    var emitted: [BoardLinkCue] = []
+    let controller = BoardLinkCueController(
+      scheduler: scheduler,
+      elapsedMs: { now },
+      onCue: { emitted.append($0) }
+    )
+
+    controller.ready()
+    XCTAssertEqual(emitted, [.on])
+    now = laterMs
+    controller.lost()
+    XCTAssertEqual(emitted, [.on])
+    now += delay
+    scheduler.advance(delay)
+    XCTAssertEqual(emitted, [.on, .off])
+
+    controller.reset()
+    controller.ready()
+    now += 1_000
+    controller.lost()
+    controller.reset()
+    now += delay
+    scheduler.advance(delay)
+    XCTAssertEqual(emitted, [.on, .off, .on])
   }
 }

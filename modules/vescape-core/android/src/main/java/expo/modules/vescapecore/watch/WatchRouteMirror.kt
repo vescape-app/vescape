@@ -2,7 +2,7 @@ package expo.modules.vescapecore.watch
 
 import android.content.Context
 import expo.modules.vescapecore.navigation.NavigationController
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 
 /**
@@ -31,7 +31,7 @@ internal object WatchRouteMirror {
         val applicationContext = context.applicationContext
         val active = pusher ?: WatchRoutePusher(
             applicationContext,
-            CoreForegroundService.appDataScope,
+            BoardSessionHost.appDataScope,
             { name, properties ->
                 TelemetryRepository.get(applicationContext)
                     .recordDiagnosticEvent(name, properties + mapOf("operation" to "watch"))

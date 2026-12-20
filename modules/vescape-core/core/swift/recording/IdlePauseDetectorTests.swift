@@ -1,8 +1,8 @@
+import VescapeCore
 import XCTest
 
-@testable import VescapeNative
-
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/telemetry/IdlePauseDetectorTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/recording/IdlePauseDetectorTest.kt
+@MainActor
 final class IdlePauseDetectorTests: XCTestCase {
   func testDisengagementPausesImmediatelyWithoutRepeatedTransitions() {
     let d = IdlePauseDetector()
@@ -43,5 +43,28 @@ final class IdlePauseDetectorTests: XCTestCase {
     XCTAssertFalse(d.isPaused)
     XCTAssertNil(d.onSample(state: 1))
     XCTAssertEqual(.paused, d.onSample(state: 15))
+  }
+
+  func testEffectivePollIntervalSlowsOnlyWhenPausedWithoutVisibleImuFocus() {
+    XCTAssertEqual(
+      effectivePollIntervalMs(configuredPollIntervalMs: 200, idlePaused: false, appVisible: false, imuSeriesFocused: false),
+      200
+    )
+    XCTAssertEqual(
+      effectivePollIntervalMs(configuredPollIntervalMs: 200, idlePaused: true, appVisible: false, imuSeriesFocused: false),
+      IDLE_PAUSE_POLL_INTERVAL_MS
+    )
+    XCTAssertEqual(
+      effectivePollIntervalMs(configuredPollIntervalMs: 200, idlePaused: true, appVisible: false, imuSeriesFocused: true),
+      IDLE_PAUSE_POLL_INTERVAL_MS
+    )
+    XCTAssertEqual(
+      effectivePollIntervalMs(configuredPollIntervalMs: 200, idlePaused: true, appVisible: true, imuSeriesFocused: true),
+      200
+    )
+    XCTAssertEqual(
+      effectivePollIntervalMs(configuredPollIntervalMs: 2_500, idlePaused: true, appVisible: false, imuSeriesFocused: false),
+      2_500
+    )
   }
 }

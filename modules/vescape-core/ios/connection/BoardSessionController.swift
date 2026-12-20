@@ -5,10 +5,6 @@ import UIKit
 #endif
 import UserNotifications
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `FAULT_CODE_UNKNOWN`
-private let faultCodeUnknown = -1
-private let manualFaultLogMaxSpeedKmh = 1.0
-private let manualFaultLogMaxTelemetryAgeMs: Int64 = 3_000
 internal struct BoardConnectConfig {
   let appBoardId: String
   let bleId: String
@@ -89,7 +85,7 @@ internal struct BoardConnectConfig {
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/CoreForegroundService.kt `ReplaySpec`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/SessionModels.kt `ReplaySpec`
 internal struct ReplaySpec {
   let recording: ReplayRecording
   let warmupMs: Int64
@@ -153,7 +149,44 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private lazy var groundClearanceBinding = BoardGroundClearanceBinding(
     remoteInput: remoteInput,
     boundInput: { AccessorySessionController.shared.groundClearanceBound() },
-    tiltInput: { AccessorySessionController.shared.groundClearanceTilt() })
+    tiltInput: { AccessorySessionController.shared.groundClearanceTilt() }
+  )
+  private lazy var lightsCoordinator = BoardLightsCoordinator(
+    scheduler: scheduler,
+    onEchoTimeout: { [weak self] in self?.onLegacyLightsEchoTimeout() },
+    onLightsChanged: { [weak self] _ in self?.publishBoardLights() }
+  )
+  private lazy var faultSession = VescFaultSessionCoordinator(
+    scheduler: scheduler,
+    nowMs: { Self.wallMs() }
+  )
+  private lazy var warningSession = BoardWarningSessionCoordinator(sink: self)
+  private let gpsDiagnostics = GpsSessionDiagnostics()
+  private lazy var dropoutGrace = RideDropoutGrace(
+    scheduler: scheduler,
+    nowMs: { Self.wallMs() },
+    onGraceExpired: { [weak self] in self?.sessionWeather.onRideEnded() },
+    onDemandChanged: { [weak self] in self?.refreshGpsDemand() }
+  )
+  private lazy var boardLinkCues = BoardLinkCueController(
+    scheduler: scheduler,
+    elapsedMs: { [weak self] in self?.elapsedMs() ?? 0 },
+    onCue: { [weak self] cue in
+      guard let self else { return }
+      self.alertAudioPlayer.boardLinkCue(cue, playCue: self.connectionSoundsEnabled)
+    }
+  )
+  private lazy var reconnectCoordinator = ReconnectCoordinator(
+    scheduler: scheduler,
+    isCurrentSession: { [weak self] in self?.engine.isCurrent($0) ?? false },
+    appForeground: { [weak self] in self?.appVisible ?? false },
+    setRescanning: { [weak self] in self?.engine.setRescanning($0) },
+    connectTransport: { [weak self] in self?.transport.connect(deviceId: $0) },
+    disconnectTransport: { [weak self] in self?.transport.disconnect() },
+    reconnectTransport: { [weak self] in self?.transport.reconnect() },
+    startReconnectScan: { [weak self] in self?.transport.startReconnectScan() },
+    stopReconnectScan: { [weak self] in self?.transport.stopReconnectScan() }
+  )
   private let configSafetyReadDelaySeconds = 0.4
 
   var phase: BoardPhase { engine.phase }
@@ -179,8 +212,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private let socWindow = SocMedianWindow()
   private lazy var liveSeries = LiveSeriesEmitter(scheduler: scheduler)
   private let bmsSeriesRing = BmsSeriesRing()
-  private let cellSpreadDetector = CellSpreadDetector()
-  private let batteryConfigMismatchDetector = BatteryConfigMismatchDetector()
   private var imuSeriesFocused = false
   private var bmsSeriesFocused = false
   private let appData: AppDataRepository
@@ -192,9 +223,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }()
 
   func recordingFailure() -> RecordingStorageFailureKind? { RecordingStorageFailure.value() }
-  private lazy var legacyLightsConfigGate = LegacyLightsConfigGate(scheduler: scheduler) { [weak self] in
-    self?.onLegacyLightsEchoTimeout()
-  }
   private lazy var configController = ConfigRWController(scheduler: scheduler)
   private lazy var locationTracker = LocationTracker(
     recentWindowMs: { [weak self] in Int64(max(1, self?.config?.liveHistoryLimitMinutes ?? 5)) * 60_000 },
@@ -210,47 +238,36 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onLocation: { [weak self] location in self?.onLocationUpdated(location) },
     onAuthorizationResolved: { [weak self] in self?.onStateChanged?() }
   )
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `rideTogetherObserver`
-  private lazy var rideTogetherObserver = RideTogetherObserver(
-    emit: { [weak self] event, payload in self?.emit?(event, payload) },
-    online: AppStatusCoordinator.shared,
+  private lazy var rideTogether = RideTogetherSessionCoordinator(
+    appData: appData,
     scheduler: scheduler,
-    onCue: { [weak self] cue in
-      guard let self else { return }
-      self.alertAudioPlayer.playAppCue(cue)
-    },
-    ownLocation: { [weak self] in
-      self?.locationTracker.latestLocation.map { (lat: $0.latitude, lng: $0.longitude) }
-    },
-    signalContext: { [weak self] in
-      self?.riderSignalContext() ?? RiderSignalContext(fix: nil, insidePrivacyZone: true)
-    },
-    // intentional-suppression: an unreadable credential cannot authenticate buffered positions
-    deviceCredential: { try? DeviceCredentialStore.shared.read() },
-    onPublicRideDemandChanged: { [weak self] in
-      self?.scheduler.post { [weak self] in
-        self?.syncPublicRideLink()
-        self?.refreshGpsDemand()
+    emit: { [weak self] event, payload in self?.emit?(event, payload) },
+    onCue: { [weak self] cue in self?.alertAudioPlayer.playAppCue(cue) },
+    latestLocation: { [weak self] in self?.locationTracker.latestLocation },
+    presenceInput: { [weak self] in
+      guard let self else {
+        return PresenceSnapshotInput(
+          latestLocation: nil,
+          latestPreciseLocation: nil,
+          telemetry: nil,
+          telemetryFresh: false,
+          batterySoc: nil,
+          boardName: nil
+        )
       }
+      let current = self.latestTelemetry
+      return PresenceSnapshotInput(
+        latestLocation: self.locationTracker.latestLocation,
+        latestPreciseLocation: self.locationTracker.latestPreciseLocation,
+        telemetry: current,
+        telemetryFresh: current != nil && !self.isTelemetryStale(),
+        batterySoc: self.latestBatterySoc,
+        boardName: self.config.map { $0.name.isEmpty ? self.boardName : $0.name } ?? nil
+      )
     },
-    persistPublicRide: { PublicRideStore().write($0) },
-    lastKnownLocation: { [weak self] in
-      // intentional-suppression: unreadable settings leave look-around without a last position
-      guard let settings = try? self?.appData.getSettings(),
-            let lat = settings["lastGpsLatitude"] as? Double,
-            let lng = settings["lastGpsLongitude"] as? Double
-      else { return nil }
-      return (lat: lat, lng: lng)
-    },
-    watchNetwork: watchNetwork(_:)
+    readPhoneBattery: { [weak self] in self?.readPhoneBattery() },
+    onGpsDemandChanged: { [weak self] in self?.refreshGpsDemand() }
   )
-
-  private var jsObserving = false
-  private var removeCredentialListener: (() -> Void)?
-
-  private var rideTogetherPrivacy = PrivacyZoneReadState()
-
-  private var rideTogetherTarget: TargetPoint?
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `telemetry`
   private var latestTelemetry: RefloatTelemetry?
@@ -261,12 +278,10 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     return player
   }()
   private lazy var alertCoordinator = AlertCoordinator(player: alertAudioPlayer)
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `weatherAlerts`
-  private lazy var weatherAlerts = WeatherAlertMonitor(
+  private lazy var sessionWeather = SessionWeatherCoordinator(
     isLive: { [weak self] in self?.phase == .connected },
-    speak: { [weak self] line in self?.alertAudioPlayer.speakAdvisory(line.voiceAnnouncement) }
+    speakAdvisory: { [weak self] announcement in self?.alertAudioPlayer.speakAdvisory(announcement) }
   )
-  private var removeWeatherListener: (() -> Void)?
   private var removeRideNoticesListener: (() -> Void)?
   private var removeLiveActivityNoticesListener: (() -> Void)?
   private var liveActivityNotice: RideNotice?
@@ -288,36 +303,19 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private var liveBatteryPercent: Int?
   private var liveBatteryVoltage: Double?
   private var liveFaultCode: Int?
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `liveFaultCode`
-  private var lastDispatchedFaultCode: Int? = faultCodeUnknown
-  private var lastFaultDispatchAtMs: Int64 = 0
   private var lastLiveTelemetryRefreshAt: Int64 = 0
   private let liveTelemetryRefreshMinMs: Int64 = 1000
   private var gpsError: String? { gpsMonitor.error }
-  private var gpsSessionStartedAt: Int64?
-  private var gpsFixCount = 0
-  private var gpsPreciseFixCount = 0
-  private var gpsFirstFixAt: Int64?
-  private var gpsFirstPreciseFixAt: Int64?
-  private var gpsLastFixAt: Int64?
 
   private var pendingOnSuccess: (() -> Void)?
   private var pendingOnError: ((String, String) -> Void)?
   private var connectSettled = false
-
-  private var reconnecting = false
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/reconnect/ReconnectScheduler.kt `currentAttempt`
-  private var rescanAttempt = 0
-  private var failureRetryAttempt = 0
-  private var failureRetry: Cancellable?
 
   private(set) var scanPhase = "idle"
   private var hubScan: VirtualHubScan?
   private(set) var scanError: String?
 
   private let idlePauseDetector = IdlePauseDetector()
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `boardWarningsEnabled`
-  private var boardWarningsEnabled = true
   private var connectionSoundsEnabled = false
 
   private var latestBatterySoc: Double?
@@ -337,32 +335,17 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     self.scheduler = scheduler
     self.suppliedTransport = transport
     self.makeGatt = makeGatt
-    removeWeatherListener = WeatherCoordinator.shared.addNativeChangeListener { [weak self] weather in
-      self?.weatherAlerts.evaluate(weather)
-      Self.storeWeatherObservation(weather)
-    }
+    _ = sessionWeather
     liveActivityNotice = RideNotices.shared.current.first
     removeLiveActivityNoticesListener = RideNotices.shared.addListener { [weak self] in
       self?.onRideNoticesChanged($0)
     }
-    loadPublicRide()
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `storeWeatherObservation`
-  private static func storeWeatherObservation(_ weather: Weather) {
-    guard let observation = weather.observation else { return }
-    let ticket = WeatherObservationRecorder.process.ticket()
-    DispatchQueue.global(qos: .utility).async {
-      do { _ = try WeatherObservationRecorder.process.record(observation, ticket: ticket) }
-      catch { RecordingStorageFailure.report(operation: "weather_observations", category: "write_failed", error: error) }
-    }
+    rideTogether.loadPublicRide()
   }
 
   deinit {
-    removeWeatherListener?()
     removeRideNoticesListener?()
     removeLiveActivityNoticesListener?()
-    removeCredentialListener?()
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `start`
@@ -400,8 +383,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     virtualBoard?.close()
     virtualBoard = nil
     releaseGpsFromSession(wasReplay: replacedReplay)
-    resetBoardLinkCues()
-    weatherAlerts.rideEnded()
+    boardLinkCues.reset()
+    sessionWeather.onRideEnded()
     let virtualBoardId = config.replay == nil && isVirtualBoardId(config.bleId) ? config.bleId : nil
     let devBoard = config.replay != nil || virtualBoardId != nil
     if devBoard { gatt.disconnect() }
@@ -519,7 +502,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     )
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/CoreForegroundService.kt `applyBoardConfigChangeset`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardSessionHost.kt `applyBoardConfigChangeset`
   func applyBoardConfigChangeset(
     boardId: String,
     changes: [String: Any],
@@ -598,8 +581,10 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         }
         return BoardGroundClearanceBinding.BoardInput(
           commandsTrusted: self.engine.firmwareCommandsTrusted,
-          telemetryFresh: self.latestTelemetry != nil && !self.isTelemetryStale())
-      })
+          telemetryFresh: self.latestTelemetry != nil && !self.isTelemetryStale()
+        )
+      }
+    )
   }
 
   private func stopGroundClearanceTilt() {
@@ -612,12 +597,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     groundClearanceBinding.state()
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `boardLights`
-  private var boardLights: BoardLightsState?
-
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `lightsEventBody`
   func lightsEventBody() -> [String: Any?] {
-    ["enabled": boardLights?.enabled, "headlightsEnabled": boardLights?.headlightsEnabled]
+    ["enabled": lightsCoordinator.state?.enabled, "headlightsEnabled": lightsCoordinator.state?.headlightsEnabled]
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `publishBoardLights`
@@ -630,8 +612,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private func pushWatchBoard() {
     watchMirror.pushBoard(
       WatchBoardLights(
-        lightsEnabled: boardLights?.enabled,
-        headlightsEnabled: boardLights?.headlightsEnabled,
+        lightsEnabled: lightsCoordinator.state?.enabled,
+        headlightsEnabled: lightsCoordinator.state?.headlightsEnabled,
         lightsControllable: engine.firmwareCommandsTrusted && config != nil
       )
     )
@@ -639,7 +621,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `watchLightsRelay`
   private lazy var watchLightsRelay = WatchLightsRelay(
-    currentLights: { [weak self] in self?.boardLights },
+    currentLights: { [weak self] in self?.lightsCoordinator.state },
     setLights: { [weak self] enabled, headlights in
       self?.setBoardLights(enabled: enabled, headlightsEnabled: headlights) ?? false
     },
@@ -675,19 +657,14 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     recordWatchDiagnostic("watch_tilt_cancel", ["accepted": stopRemoteTilt()])
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `lightsGeneration`
-  private func lightsGeneration() -> BoardLightsGeneration {
-    BoardLightsGeneration.forBaseVersion(config?.refloatBaseVersion)
-  }
-
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `onBoardLightsEcho`
   private func onBoardLightsEcho(_ lights: BoardLightsState) {
-    legacyLightsConfigGate.onLightsEchoReceived()
-    boardLights = lights
-    publishBoardLights()
-    guard lightsCommandChangesBoardConfig(config?.refloatBaseVersion), !configController.isWriteInFlight,
-      let values = boardConfigValues
-    else { return }
+    let shouldRebase = lightsCoordinator.onLightsEcho(
+      lights,
+      refloatBaseVersion: config?.refloatBaseVersion,
+      configWriteInFlight: configController.isWriteInFlight
+    )
+    guard shouldRebase, let values = boardConfigValues else { return }
     let patched: BoardConfigValues?
     do {
       patched = try values.withLights(enabled: lights.enabled, headlightsEnabled: lights.headlightsEnabled)
@@ -701,7 +678,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       )
       // intentional-suppression: provisional values carry no write base, so the encoder is never reached
       patched = try? values.demotedToProvisional().withLights(
-        enabled: lights.enabled, headlightsEnabled: lights.headlightsEnabled)
+        enabled: lights.enabled, headlightsEnabled: lights.headlightsEnabled
+      )
     }
     guard let rebased = patched else { return }
     boardConfigValues = rebased
@@ -715,37 +693,28 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `syncBoardLightsFromConfig`
   private func syncBoardLightsFromConfig(_ values: BoardConfigValues) {
-    if lightsGeneration() == .current, boardLights != nil { return }
-    guard let enabled = values.flag(.ledsOn) else { return }
-    let lights = BoardLightsState(
-      enabled: enabled,
-      headlightsEnabled: values.flag(.headlightsOn) ?? false
+    lightsCoordinator.syncFromConfig(
+      refloatBaseVersion: config?.refloatBaseVersion,
+      ledsOn: values.flag(.ledsOn),
+      headlightsOn: values.flag(.headlightsOn)
     )
-    guard lights != boardLights else { return }
-    boardLights = lights
-    publishBoardLights()
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setBoardLights`
   func setBoardLights(enabled: Bool, headlightsEnabled: Bool) -> Bool {
-    guard engine.firmwareCommandsTrusted, let config else { return false }
-    guard legacyLightsConfigGate.canSendLights(
+    guard let config else { return false }
+    return lightsCoordinator.setLights(
+      enabled: enabled,
+      headlightsEnabled: headlightsEnabled,
+      commandsTrusted: engine.firmwareCommandsTrusted,
+      transport: config.transport,
       refloatBaseVersion: config.refloatBaseVersion,
-      configWriteInFlight: configController.isWriteInFlight
-    ) else { return false }
-    guard let transport = config.transport else { return false }
-    let generation = BoardLightsGeneration.forBaseVersion(config.refloatBaseVersion)
-    let sent = sendPayloadWithRetry(
-      buildLightsControlCommand(
-        transport: transport,
-        generation: generation,
-        enabled: enabled,
-        headlightsEnabled: headlightsEnabled
-      ),
-      session: session
+      configWriteInFlight: configController.isWriteInFlight,
+      send: { [weak self] payload in
+        guard let self else { return false }
+        return self.sendPayloadWithRetry(payload, session: self.session)
+      }
     )
-    if sent { legacyLightsConfigGate.onLightsCommandSent(refloatBaseVersion: config.refloatBaseVersion) }
-    return sent
   }
 
   private func onLegacyLightsEchoTimeout() {
@@ -818,64 +787,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `riding`
   private var riding: Bool {
     guard config != nil, !idlePauseDetector.isPaused else { return false }
-    return GpsDemand.ridingThroughDropout(linkLostAtMs: linkLostAtMs, nowMs: nowMs())
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `linkLostAtMs`
-  private var linkLostAtMs: Int64?
-  private var dropoutGraceTimer: Cancellable?
-
-  private var boardLinkCues = BoardLinkCues()
-  private var parkedOffTimer: Cancellable?
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `updateBoardLink`
-  private func updateBoardLink(_ decide: (inout BoardLinkCues) -> BoardLinkCue?) {
-    let dueAtMs = boardLinkCues.parkedOffDueAtMs
-    let cue = decide(&boardLinkCues)
-    if boardLinkCues.parkedOffDueAtMs != dueAtMs { scheduleParkedOff() }
-    if let cue { alertAudioPlayer.boardLinkCue(cue, playCue: connectionSoundsEnabled) }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `scheduleParkedOff`
-  private func scheduleParkedOff() {
-    parkedOffTimer?.cancel()
-    parkedOffTimer = nil
-    guard let dueAtMs = boardLinkCues.parkedOffDueAtMs else { return }
-    parkedOffTimer = scheduler.postDelayed(max(0, dueAtMs - elapsedMs())) { [weak self] in
-      guard let self else { return }
-      self.parkedOffTimer = nil
-      let nowMs = self.elapsedMs()
-      self.updateBoardLink { $0.parkedOffDue(nowMs: nowMs) }
-      if self.parkedOffTimer == nil { self.scheduleParkedOff() }
-    }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `resetBoardLinkCues`
-  private func resetBoardLinkCues() {
-    boardLinkCues = BoardLinkCues()
-    scheduleParkedOff()
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setLinkLost`
-  private func setLinkLost(_ lost: Bool) {
-    guard lost else {
-      guard linkLostAtMs != nil else { return }
-      dropoutGraceTimer?.cancel()
-      dropoutGraceTimer = nil
-      linkLostAtMs = nil
-      refreshGpsDemand()
-      return
-    }
-    guard linkLostAtMs == nil else { return }
-    linkLostAtMs = nowMs()
-    dropoutGraceTimer?.cancel()
-    dropoutGraceTimer = scheduler.postDelayed(RIDE_DROPOUT_GRACE_MS) { [weak self] in
-      guard let self else { return }
-      self.dropoutGraceTimer = nil
-      self.weatherAlerts.rideEnded()
-      self.refreshGpsDemand()
-    }
-    refreshGpsDemand()
+    return dropoutGrace.isRidingThroughDropout()
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `refreshGpsDemand`
@@ -885,11 +797,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       riding: riding,
       watchNavigating: watchMirror.navigating,
       replayOwnsPosition: devBoardActive,
-      manualPublicRide: rideTogetherObserver.publicRideNeedsGps
+      manualPublicRide: rideTogether.publicRideNeedsGps
     )
     let wasActive = gpsMonitor.active
     gpsMonitor.apply(mode)
-    if config != nil, linkLostAtMs != nil, !riding { alertAudioPlayer.goIdle() }
+    if config != nil, dropoutGrace.linkLostAtMs != nil, !riding { alertAudioPlayer.goIdle() }
     if wasActive, mode == .off {
       DispatchQueue.global(qos: .utility).async { TelemetryRepository.shared.flushBlocking() }
     }
@@ -926,136 +838,38 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   func startRideTogetherObserve(_ url: String) {
     do { applyAppSoundSettings(try appData.getSettings()) }
     catch { RecordingStorageFailure.reportRead(operation: "ride_together_sound_settings", error: error) }
-    loadPrivacyZones()
-    loadRideTogetherTarget()
-    jsObserving = true
-    rideTogetherObserver.start(url)
+    rideTogether.startObserve(url)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `stopRideTogetherObserve`
-  func stopRideTogetherObserve() {
-    jsObserving = false
-    if rideTogetherObserver.publicRideNeedsLink { return }
-    rideTogetherObserver.stop()
-  }
+  func stopRideTogetherObserve() { rideTogether.stopObserve() }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `resyncRideTogether`
-  func resyncRideTogether() {
-    rideTogetherObserver.resync()
-  }
+  func resyncRideTogether() { rideTogether.resync() }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `replayRideTogetherEvent`
-  func replayRideTogetherEvent(_ name: String) {
-    rideTogetherObserver.replayEvent(name)
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `loadPublicRide`
-  private func loadPublicRide() {
-    // intentional-suppression: an unreadable credential reads as signed out, which keeps the switch off
-    let accountId = (try? DeviceCredentialStore.shared.read())?.accountId
-    rideTogetherObserver.loadPublicRide(PublicRideStore().read(), accountId: accountId)
-    removeCredentialListener?()
-    removeCredentialListener = DeviceCredentialStore.shared.addChangeListener { [weak self] in
-      // intentional-suppression: an unreadable credential reads as signed out, which ends the public ride
-      let account = (try? DeviceCredentialStore.shared.read())?.accountId
-      self?.scheduler.post { self?.rideTogetherObserver.setAccount(account) }
-    }
-  }
+  func replayRideTogetherEvent(_ name: String) { rideTogether.replayEvent(name) }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setPublicRide`
-  func setPublicRide(on: Bool, until: Int64?) {
-    rideTogetherObserver.setPublicRide(on: on, until: until)
-    syncPublicRideLink()
-  }
+  func setPublicRide(on: Bool, until: Int64?) { rideTogether.setPublicRide(on: on, until: until) }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setPublicRideVisibility`
-  func setPublicRideVisibility(_ visibility: String) {
-    rideTogetherObserver.setPublicRideVisibility(PublicRideVisibility.fromWire(visibility))
-    syncPublicRideLink()
-  }
+  func setPublicRideVisibility(_ visibility: String) { rideTogether.setPublicRideVisibility(visibility) }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `setManualPublicRideSharing`
-  func setManualPublicRideSharing(_ enabled: Bool) {
-    rideTogetherObserver.setManualPublicRideSharing(enabled)
-  }
+  func setManualPublicRideSharing(_ enabled: Bool) { rideTogether.setManualPublicRideSharing(enabled) }
 
-  func watchPublicRiders() {
-    rideTogetherObserver.watchPublicRiders()
-    syncPublicRideLink()
-  }
+  func watchPublicRiders() { rideTogether.watchPublicRiders() }
 
-  func stopWatchingPublicRiders() {
-    rideTogetherObserver.stopWatchingPublicRiders()
-    syncPublicRideLink()
-  }
+  func stopWatchingPublicRiders() { rideTogether.stopWatchingPublicRiders() }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `publicRideBoardPhase`
-  private func publicRideBoardPhase(_ phase: BoardPhase) {
-    let connected: Bool
-    switch phase {
-    case .connected: connected = true
-    case .idle, .error: connected = false
-    default: return
-    }
-    rideTogetherObserver.setBoardConnected(connected)
-    syncPublicRideLink()
-  }
+  func sendRideTogetherSignal(_ kind: String) { rideTogether.sendSignal(kind) }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `syncPublicRideLink`
-  /// @platform-diff The observer applies changes inline on the main thread here, so nothing is
-  /// posted; Android posts behind its handler queue.
-  private func syncPublicRideLink() {
-    let needed = rideTogetherObserver.publicRideNeedsLink
-    if needed && !rideTogetherObserver.active {
-      loadPrivacyZones()
-      loadRideTogetherTarget()
-      rideTogetherObserver.start(RideTogetherOnlineGate.webSocketUrl(serverBaseUrl: AppStatusCoordinator.serverBaseUrl))
-    } else if !needed && !jsObserving && rideTogetherObserver.active {
-      rideTogetherObserver.stop()
-    }
-  }
+  func clearRideTogetherSignal() { rideTogether.clearSignal() }
 
-  func sendRideTogetherSignal(_ kind: String) {
-    rideTogetherObserver.sendSignal(kind)
-  }
+  func sendRideTogetherHazard(_ kind: String) { rideTogether.sendHazard(kind) }
 
-  func clearRideTogetherSignal() {
-    rideTogetherObserver.clearSignal()
-  }
-
-  func sendRideTogetherHazard(_ kind: String) {
-    rideTogetherObserver.sendHazard(kind)
-  }
-
-  func clearRideTogetherHazard() {
-    rideTogetherObserver.clearHazard()
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `latestRiderPresence`
-  private func latestRiderPresence() -> RiderPresence? {
-    guard let location = rideTogetherPrivacy.presenceFix(locationTracker.latestPreciseLocation ?? locationTracker.latestLocation)
-    else { return nil }
-    let telemetry = latestTelemetry
-    let telemetryFresh = telemetry != nil && !isTelemetryStale()
-    return RiderPresence(
-      lat: location.latitude,
-      lng: location.longitude,
-      heading: location.bearingDeg,
-      speed: telemetryFresh ? telemetry.map { abs($0.speed) / 3.6 } : nil,
-      soc: telemetryFresh ? latestBatterySoc.map { min(max($0 / 100.0, 0), 1) } : nil,
-      motorTemp: telemetryFresh ? telemetry?.tempMotor : nil,
-      ctrlTemp: telemetryFresh ? telemetry?.tempMosfet : nil,
-      phoneBattery: readPhoneBattery(),
-      boardName: config.map { $0.name.isEmpty ? boardName : $0.name } ?? nil,
-      target: rideTogetherTarget,
-      atMs: location.timestamp
-    )
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `riderSignalContext`
-  private func riderSignalContext() -> RiderSignalContext {
-    rideTogetherPrivacy.signalContext(locationTracker.latestLocation, nowMs: Int64(Date().timeIntervalSince1970 * 1000))
-  }
+  func clearRideTogetherHazard() { rideTogether.clearHazard() }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `readPhoneBattery`
   func readPhoneBattery() -> Double? {
@@ -1068,31 +882,17 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     #endif
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/CoreForegroundService.kt `reloadPrivacyZonesIntoRecorder`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardSessionHost.kt `reloadPrivacyZonesIntoRecorder`
   nonisolated static func reloadPrivacyZonesIntoRecorder() throws {
     TelemetryRepository.shared.reloadPrivacyZones(try AppDataRepository.shared.getEnabledPrivacyZoneEntities())
     Task { @MainActor in shared.loadPrivacyZones() }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `loadPrivacyZones`
-  func loadPrivacyZones() {
-    do {
-      try rideTogetherPrivacy.reload { try appData.getEnabledPrivacyZoneEntities() }
-    }
-    catch {
-      RecordingStorageFailure.reportRead(operation: "ride_together_privacy_zones_read", error: error)
-    }
-  }
+  func loadPrivacyZones() { rideTogether.loadPrivacyZones() }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `loadRideTogetherTarget`
-  func loadRideTogetherTarget() {
-    do { rideTogetherTarget = try appData.getDirectionPoint().map { TargetPoint(lat: $0.latitude, lng: $0.longitude) } }
-    catch {
-      RecordingStorageFailure.reportRead(operation: "ride_together_target_read", error: error)
-      return
-    }
-    latestRiderPresence().map(rideTogetherObserver.pushPresence)
-  }
+  func loadRideTogetherTarget() { rideTogether.loadTarget() }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `isTelemetryStale`
   private func isTelemetryStale(now: Int64 = BoardSessionController.wallMs()) -> Bool {
@@ -1166,36 +966,40 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       return
     }
     applyAppSoundSettings(settings)
-    guard let current = config else { return }
     let hz = AppDataRepository.intValue(settings["telemetryPollRateHz"] ?? nil) ?? 0
     let liveHistoryLimit = AppDataRepository.liveHistoryLimitMinutes(settings["liveHistoryLimit"] ?? nil)
-      ?? current.liveHistoryLimitMinutes
-    var updated = current
-    updated.pollIntervalMs = Int(pollIntervalMsForHz(hz))
-    updated.liveHistoryLimitMinutes = liveHistoryLimit
-    config = updated
-    let warningsWereEnabled = boardWarningsEnabled
+      ?? config?.liveHistoryLimitMinutes
+      ?? 5
+    if var updated = config {
+      updated.pollIntervalMs = Int(pollIntervalMsForHz(hz))
+      updated.liveHistoryLimitMinutes = liveHistoryLimit
+      config = updated
+    }
     let collectionWasEnabled = VescFaultCoordinator.shared.collectionEnabled
     let collectionEnabled = settings["vescFaultCollectionEnabled"] as? Bool ?? true
     VescFaultCoordinator.shared.collectionEnabled = collectionEnabled
     VescFaultCaptureCoordinator.shared.setCollectionEnabled(collectionEnabled)
     if !collectionWasEnabled, collectionEnabled {
-      lastDispatchedFaultCode = faultCodeUnknown
-      lastFaultDispatchAtMs = 0
+      faultSession.resetObservation()
     }
-    boardWarningsEnabled = settings["boardWarningsEnabled"] as? Bool ?? true
-    weatherAlerts.settings = WeatherAlertSettings(settings: settings)
+    sessionWeather.updateSettings(WeatherAlertSettings(settings: settings))
     alertCoordinator.distanceUnit = settings["distanceUnit"] as? String ?? "km"
     alertCoordinator.temperatureUnit = settings["temperatureUnit"] as? String ?? "celsius"
-    if !warningsWereEnabled, boardWarningsEnabled, engine.linkIntegrity == .trusted {
-      if let values = boardConfigValues, values.freshness == .fresh {
-        evaluateConfigSafety(values)
-      } else {
-        boardConfigReadScheduled = false
-        scheduleBoardConfigRead()
-      }
+    let warningAction = warningSession.setEnabled(
+      settings["boardWarningsEnabled"] as? Bool ?? true,
+      linkTrusted: engine.linkIntegrity == .trusted,
+      hasFreshBoardConfig: boardConfigValues?.freshness == .fresh
+    )
+    switch warningAction {
+    case .evaluateFreshConfig:
+      if let values = boardConfigValues { evaluateConfigSafety(values) }
+    case .scheduleConfigRead:
+      boardConfigReadScheduled = false
+      scheduleBoardConfigRead()
+    case .none:
+      break
     }
-    engine.setPollIntervalMs(effectivePollIntervalMs())
+    if config != nil { engine.setPollIntervalMs(effectivePollIntervalMs()) }
     liveSeries.setWindowMinutes(liveHistoryLimit)
     socWindow.windowMs = Int64(AppDataRepository.intValue(settings["socEstimateWindowSeconds"] ?? nil) ?? 20) * 1000
     recordingCoordinator.applySettings(settings)
@@ -1380,25 +1184,15 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       failNeedsLink(config, onError: onError)
       return false
     }
-    failureRetryAttempt = 0
-    cancelFaultLogRead()
+    reconnectCoordinator.resetSession()
+    faultSession.cancelRead()
     stopPolling()
-    stopReconnect()
-    legacyLightsConfigGate.reset()
+    lightsCoordinator.resetGate()
     configController.onSessionTerminated("Board session replaced", connection: fallbackConfigRWConnection())
     engine.beginSession(spec: config.sessionSpec(transport: sessionTransport), transport: transport)
     socWindow.reset()
     bmsSeriesRing.clear()
-    if boardWarningsEnabled, let previousBoardId = self.config?.appBoardId {
-      if cellSpreadDetector.sessionEndClean() {
-        BoardWarningRegistry.shared.reportCleanEvaluation(boardId: previousBoardId, kind: BoardWarningKind.cellSpread)
-      }
-      if batteryConfigMismatchDetector.sessionEndClean() {
-        BoardWarningRegistry.shared.reportCleanEvaluation(boardId: previousBoardId, kind: BoardWarningKind.batteryConfigMismatch)
-      }
-    }
-    cellSpreadDetector.reset()
-    batteryConfigMismatchDetector.reset()
+    warningSession.beginSession()
     boardConfigReadScheduled = false
     motorConfigRequested = false
     motorConfigValues = nil
@@ -1422,24 +1216,26 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     }
     VescFaultCoordinator.shared.collectionEnabled = sessionSettings["vescFaultCollectionEnabled"] as? Bool ?? true
     wireFaultCaptures()
-    boardWarningsEnabled = sessionSettings["boardWarningsEnabled"] as? Bool ?? true
-    weatherAlerts.settings = WeatherAlertSettings(settings: sessionSettings)
+    _ = warningSession.setEnabled(
+      sessionSettings["boardWarningsEnabled"] as? Bool ?? true,
+      linkTrusted: false,
+      hasFreshBoardConfig: false
+    )
+    sessionWeather.updateSettings(WeatherAlertSettings(settings: sessionSettings))
     connectionSoundsEnabled = sessionSettings["connectionSoundsEnabled"] as? Bool ?? true
     alertCoordinator.distanceUnit = sessionSettings["distanceUnit"] as? String ?? "km"
     alertCoordinator.temperatureUnit = sessionSettings["temperatureUnit"] as? String ?? "celsius"
     alertAudioPlayer.applySoundSettings(sessionSettings)
     alertAudioPlayer.wake()
     recordingCoordinator.beginBoardSession(config: config, transport: sessionTransport)
-    beginGpsSessionDiagnostics()
+    gpsDiagnostics.begin(atMs: nowMs())
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt
     BoardWarningRegistry.shared.beginSession(config.appBoardId)
     BoardWarningRegistry.shared.onManualClear = { [weak self] boardId, kind in
       DispatchQueue.main.async { self?.onWarningManuallyCleared(boardId: boardId, kind: kind) }
     }
     BoardWarningFailureReporter.shared.beginSession()
-    linkLostAtMs = nil
-    dropoutGraceTimer?.cancel()
-    dropoutGraceTimer = nil
+    dropoutGrace.clear()
     refreshGpsDemand()
     let board: [String: Any?]?
     do { board = try appData.getBoard(config.appBoardId) }
@@ -1472,8 +1268,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     liveBatteryVoltage = nil
     liveFaultCode = nil
     criticalNotificationFaultCode = nil
-    lastDispatchedFaultCode = faultCodeUnknown
-    lastFaultDispatchAtMs = 0
+    faultSession.resetObservation()
     lastLiveTelemetryRefreshAt = 0
     if let simulatedBoard, let spec = config.replay { prefillReplayWarmup(simulatedBoard, warmupMs: spec.warmupMs) }
     publishPhase()
@@ -1485,7 +1280,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         recordingActive: recordingCoordinator.telemetryRecordingEnabled
       )
     }
-    if resume || !appIsForeground {
+    if resume || !appVisible {
       liveActivity.resume(state: currentLiveState())
     } else {
       liveActivity.start(state: currentLiveState())
@@ -1506,7 +1301,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       "error_code": "NEEDS_LINK",
     ])
     boardError = message
-    updateBoardLink { $0.failed() }
+    boardLinkCues.failed()
     emit?("onError", ["message": message])
     engine.fail()
     publishPhase()
@@ -1517,6 +1312,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private func endSession(phase: BoardPhase, error: String?, replaced: Bool = false, errorCode: String? = nil) {
     let wasReplay = devBoardActive
     let endedLinkAttemptId = config?.linkAttemptId
+    let endedBoardId = config?.appBoardId
     SessionResumeStore.shared.clear()
     clearPendingResume()
     stopGroundClearanceTilt()
@@ -1529,34 +1325,25 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     latestBatteryVoltage = nil
     socWindow.reset()
     bmsSeriesRing.clear()
-    if boardWarningsEnabled, let boardId = config?.appBoardId {
-      if cellSpreadDetector.sessionEndClean() {
-        BoardWarningRegistry.shared.reportCleanEvaluation(boardId: boardId, kind: BoardWarningKind.cellSpread)
-      }
-      if batteryConfigMismatchDetector.sessionEndClean() {
-        BoardWarningRegistry.shared.reportCleanEvaluation(boardId: boardId, kind: BoardWarningKind.batteryConfigMismatch)
-      }
-    }
+    warningSession.endSession(boardId: endedBoardId)
     recordGpsSessionSummary()
-    cancelFaultLogRead()
+    faultSession.cancelRead()
     engine.endSession()
     config = nil
     boardConfigValues = nil
     motorConfigValues = nil
     motorConfigRequested = false
     watchMoveRelay.cancel()
-    boardLights = nil
-    publishBoardLights()
+    lightsCoordinator.clearState()
     recordingCoordinator.finishBoardSession(
       status: replaced ? "stopped" : "disconnected",
       markerType: replaced ? "app_stop" : "disconnected"
     )
     stopPolling()
-    stopReconnect()
-    legacyLightsConfigGate.reset()
+    reconnectCoordinator.stop()
     configController.onSessionTerminated(error ?? "Board session ended", connection: fallbackConfigRWConnection())
     alertCoordinator.stopAllGeiger()
-    resetBoardLinkCues()
+    boardLinkCues.reset()
     alertAudioPlayer.goIdle()
     transport.disconnect()
     simulatedBoard = nil
@@ -1567,7 +1354,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     boardName = nil
     boardError = error
     releaseGpsFromSession(wasReplay: wasReplay)
-    weatherAlerts.rideEnded()
+    sessionWeather.onRideEnded()
     endLiveActivity()
     let code = errorCode ?? (error == nil ? "ERROR" : "DISCONNECTED")
     let message = error ?? "Board session ended"
@@ -1593,10 +1380,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     let phase = self.phase
     guard publishedPhase != phase else { return }
     publishedPhase = phase
-    publicRideBoardPhase(phase)
+    rideTogether.onBoardPhaseChanged(phase)
     ExternalBatterySessionController.shared.setBoardLink(
       deviceId: bleId,
-      connectedBoardId: phase == .connected || phase == .stale ? connectedBoardId : nil)
+      connectedBoardId: phase == .connected || phase == .stale ? connectedBoardId : nil
+    )
     pushWatchBoard()
     recordingCoordinator.recordState(phase.rawValue)
     onStateChanged?()
@@ -1613,7 +1401,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     )
     settleConnect(success: false, code: code, message: message)
     recordingCoordinator.recordState("error", extra: [("message", message)])
-    updateBoardLink { $0.failed() }
+    boardLinkCues.failed()
     emit?("onError", ["message": message])
     endSession(phase: .error, error: message, errorCode: code)
   }
@@ -1621,8 +1409,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `scheduleAutoReconnect`
   private func beginReconnect(reason: String, restartTransport: Bool = false, retryDelayMs: Int = 0) {
     guard let config, config.autoReconnect else { return }
-    failureRetry?.cancel()
-    failureRetry = nil
     settleConnect(success: false, code: "RECONNECTING", message: "Board unavailable — retrying")
     let wasConnected = phase == .connected || phase == .stale
     recordConnectionDiagnostic(
@@ -1632,95 +1418,30 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       extra: ["reason": reason, "auto_reconnect_next_attempt": engine.linkAttempt + 1]
     )
     recordingCoordinator.recordConnectionLost(config: config, lastTelemetryAtMs: engine.lastTelemetryAtMs, reason: reason)
-    if wasConnected { updateBoardLink { $0.lost(nowMs: elapsedMs()) } }
+    if wasConnected { boardLinkCues.lost() }
     stopPolling()
-    cancelFaultLogRead()
-    legacyLightsConfigGate.reset()
+    faultSession.cancelRead()
     configController.onSessionTerminated("Board connection lost", connection: fallbackConfigRWConnection())
     resetIdlePause()
     socWindow.reset()
     bmsSeriesRing.clear()
     boardConfigValues = boardConfigValues?.demotedToProvisional()
-    boardLights = nil
-    publishBoardLights()
+    lightsCoordinator.clearState()
     boardConfigReadScheduled = false
     motorConfigValues = motorConfigValues?.demotedToLastKnown()
     motorConfigRequested = false
 
-    reconnecting = true
     boardError = reason
-    rescanAttempt = 0
-    setLinkLost(true)
+    dropoutGrace.setLinkLost(true)
     let retrying = phase == .reconnecting
     engine.enterReconnecting()
     if retrying { onStateChanged?() }
-    if retryDelayMs > 0, let session {
-      transport.disconnect()
-      failureRetry = scheduler.postDelayedForSession(
-        session,
-        delayMs: Int64(retryDelayMs),
-        isCurrent: { [weak self] in self?.engine.isCurrent($0) ?? false }
-      ) { [weak self] session in
-        guard let self else { return }
-        self.failureRetry = nil
-        self.transport.connect(deviceId: config.bleId)
-        self.scheduleRescanCycle(session: session)
-      }
-      return
-    }
-    if restartTransport {
-      transport.disconnect()
-      transport.connect(deviceId: config.bleId)
-    } else {
-      transport.reconnect()
-    }
-    if let session { scheduleRescanCycle(session: session) }
-  }
-
-  private func scheduleRescanCycle(session: BoardSession) {
-    guard reconnecting, session === self.session, session.isActive else { return }
-    rescanAttempt += 1
-    engine.setRescanning(true)
-    transport.startReconnectScan()
-    scheduler.postDelayedForSession(
-      session,
-      delayMs: Int64(rescanWindowMs),
-      isCurrent: { [weak self] in self?.engine.isCurrent($0) ?? false }
-    ) { [weak self] session in
-      guard let self, self.reconnecting else { return }
-      self.transport.stopReconnectScan()
-      self.engine.setRescanning(false)
-      self.scheduler.postDelayedForSession(
-        session,
-        delayMs: Int64(self.rescanIdleMs),
-        isCurrent: { [weak self] in self?.engine.isCurrent($0) ?? false }
-      ) { [weak self] session in
-        self?.scheduleRescanCycle(session: session)
-      }
-    }
-  }
-
-  private func stopReconnect() {
-    failureRetry?.cancel()
-    failureRetry = nil
-    guard reconnecting else { return }
-    reconnecting = false
-    rescanAttempt = 0
-    transport.stopReconnectScan()
-  }
-
-  private var appIsForeground: Bool {
-    #if os(iOS)
-    UIApplication.shared.applicationState == .active
-    #else
-    true
-    #endif
-  }
-
-  private var rescanWindowMs: Int { ReconnectPolicy.rescanWindowMs }
-
-  private var rescanIdleMs: Int {
-    ReconnectPolicy.rescanIdleMs(attempt: rescanAttempt, appForeground: appIsForeground)
+    reconnectCoordinator.begin(
+      session: session,
+      deviceId: config.bleId,
+      restartTransport: restartTransport,
+      retryDelayMs: retryDelayMs
+    )
   }
 
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String]) {
@@ -1770,7 +1491,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   func onTransportConnected() {
     guard session != nil else { return }
-    stopReconnect()
+    reconnectCoordinator.stop()
     engine.onTransportConnected()
   }
 
@@ -1792,7 +1513,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       fail(code: code, message: message)
       return
     }
-    guard failureRetry == nil else { return }
+    guard !reconnectCoordinator.hasPendingFailureRetry else { return }
     recordConnectionDiagnostic(
       "ble_connect_failed",
       operation: "connect",
@@ -1803,11 +1524,10 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       fail(code: code, message: message)
       return
     }
-    failureRetryAttempt = min(failureRetryAttempt + 1, ReconnectPolicy.slowAfterAttempts + 1)
     beginReconnect(
       reason: "connect failed",
       restartTransport: true,
-      retryDelayMs: ReconnectPolicy.failureRetryDelayMs(attempt: failureRetryAttempt, appForeground: appIsForeground)
+      retryDelayMs: reconnectCoordinator.nextFailureRetryDelayMs()
     )
   }
 
@@ -1860,8 +1580,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleBms`
   private func handleBms(_ bms: BmsTelemetry) {
     emit?("onBms", bms.toMap())
-    evaluateCellSpread(bms)
-    evaluateBatteryConfigMismatch(bms)
+    let seriesCount = config?.batteryConfig?["seriesCount"] as? Int
+    warningSession.onBms(boardId: config?.appBoardId, bms: bms, configuredSeriesCount: seriesCount)
     let frame = bmsSeriesRing.append(
       capturedAtMs: bms.capturedAt,
       cellVoltages: bms.cellVoltages,
@@ -1871,50 +1591,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     if let frame, bmsSeriesFocused {
       emitBmsSeries(mode: "append", frames: [frame])
     }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `evaluateCellSpread`
-  private func evaluateCellSpread(_ bms: BmsTelemetry) {
-    guard boardWarningsEnabled, let boardId = config?.appBoardId else { return }
-    let finding: CellSpreadFinding
-    do {
-      guard let value = try cellSpreadDetector.onFrame(
-        cellVoltages: bms.cellVoltages, balancing: bms.balancing,
-        vCharge: bms.vCharge, atMs: bms.capturedAt
-      ) else { return }
-      finding = value
-    } catch {
-      UnexpectedNativeError.report(operation: "cell_spread_payload_encode", category: "serialization", error: error)
-      return
-    }
-    BoardWarningRegistry.shared.reportFinding(
-      boardId: boardId,
-      kind: BoardWarningKind.cellSpread,
-      severity: finding.severity,
-      payloadJson: finding.payloadJson
-    )
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `evaluateBatteryConfigMismatch`
-  private func evaluateBatteryConfigMismatch(_ bms: BmsTelemetry) {
-    guard boardWarningsEnabled, let boardId = config?.appBoardId else { return }
-    let seriesCount = config?.batteryConfig?["seriesCount"] as? Int
-    let payloadJson: String
-    do {
-      guard let value = try batteryConfigMismatchDetector.onFrame(
-        bmsCellCount: bms.cellVoltages.count, configuredSeries: seriesCount
-      ) else { return }
-      payloadJson = value
-    } catch {
-      UnexpectedNativeError.report(operation: "battery_mismatch_payload_encode", category: "serialization", error: error)
-      return
-    }
-    BoardWarningRegistry.shared.reportFinding(
-      boardId: boardId,
-      kind: BoardWarningKind.batteryConfigMismatch,
-      severity: .warn,
-      payloadJson: payloadJson
-    )
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `onBoardConfigValues`
@@ -1945,6 +1621,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   private func clearBoardConfigValues() {
     boardConfigValues = nil
+    lightsCoordinator.resetGate()
     motorConfigValues = nil
     alertCoordinator.updateBoardConfigValues([:])
     guard let boardId = config?.appBoardId else { return }
@@ -1956,38 +1633,18 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `evaluateConfigSafety`
   private func evaluateConfigSafety(_ values: BoardConfigValues) {
-    guard boardWarningsEnabled, let boardId = config?.appBoardId else { return }
     let seriesCount = config?.batteryConfig?["seriesCount"] as? Int
-    let perCellSupported = ConfigSafetyDetector.supportsPerCellVoltage(vescLiveFirmware)
-    let report: ConfigSafetyReport
-    do { report = try ConfigSafetyDetector.evaluate(number: { values.number($0) }, seriesCount: seriesCount, perCell: perCellSupported) }
-    catch {
-      UnexpectedNativeError.report(operation: "config_safety_payload_encode", category: "serialization", error: error)
-      return
-    }
-    for finding in report.findings {
-      BoardWarningRegistry.shared.reportFinding(
-        boardId: boardId,
-        kind: finding.kind,
-        severity: finding.severity,
-        payloadJson: finding.payloadJson
-      )
-    }
-    for kind in report.cleanKinds {
-      BoardWarningRegistry.shared.reportCleanEvaluation(boardId: boardId, kind: kind)
-    }
-    for wire in BoardWarningKind.retiredWire {
-      BoardWarningRegistry.shared.reportCleanEvaluation(boardId: boardId, kind: wire)
-    }
+    warningSession.evaluateConfigSafety(
+      boardId: config?.appBoardId,
+      readNumber: { values.number($0) },
+      seriesCount: seriesCount,
+      firmwareVersion: vescLiveFirmware
+    )
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `onWarningManuallyCleared`
   private func onWarningManuallyCleared(boardId: String, kind: String?) {
-    guard config?.appBoardId == boardId else { return }
-    if kind == nil || kind == BoardWarningKind.cellSpread.rawValue { cellSpreadDetector.reset() }
-    if kind == nil || kind == BoardWarningKind.batteryConfigMismatch.rawValue {
-      batteryConfigMismatchDetector.reset()
-    }
+    warningSession.onManualClear(activeBoardId: config?.appBoardId, clearedBoardId: boardId, kindWire: kind)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `triggerBoardConfigRead`
@@ -2119,6 +1776,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   func motorConfigValuesMap() -> [String: Any?]? {
     motorConfigValues?.toBridgeMap()
   }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `boardConfigValues`
   private var boardConfigValues: BoardConfigValues? {
     didSet { emit?("onBoardConfigValues", ["values": boardConfigValues?.toBridgeMap()]) }
@@ -2133,6 +1791,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   func currentBoardConfigValues() -> BoardConfigValues? {
     boardConfigValues
   }
+
   private var vescLiveFirmware: String?
 
   private func handleLinkIntegrityChanged(_ next: LinkIntegrity) {
@@ -2157,16 +1816,16 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   private func handleBoardReady() {
-    failureRetryAttempt = 0
+    reconnectCoordinator.resetFailureAttempts()
     boardError = nil
     if let config {
       recordingCoordinator.markBoardReady(config: config)
       syncResumeMarkerRecording()
     }
     alertAudioPlayer.wake()
-    updateBoardLink { $0.ready() }
-    setLinkLost(false)
-    WeatherCoordinator.shared.refresh()
+    boardLinkCues.ready()
+    dropoutGrace.setLinkLost(false)
+    sessionWeather.onBoardReady()
   }
 
   private func emitTelemetry(_ telemetry: RefloatTelemetry) {
@@ -2207,7 +1866,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     if let capture = telemetryCapture(telemetry) {
       updateIdlePause(capture)
       let engaged = isRefloatEngaged(state: capture.telemetry.state)
-      updateBoardLink { $0.sample(engaged: engaged, nowMs: elapsedMs()) }
+      boardLinkCues.sample(engaged: engaged)
       AccessorySessionController.shared.setRiding(engaged)
       AccessorySessionController.shared.setLightTelemetry(speedKmh: telemetry.speed, riding: engaged)
       if !idlePauseDetector.isPaused {
@@ -2279,7 +1938,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       "previous_board_phase": phase.rawValue,
       "current_board_phase": phase.rawValue,
       "connection_seq": connectionSeq,
-      "connect_attempt": failureRetryAttempt + 1,
+      "connect_attempt": reconnectCoordinator.connectAttempt,
       "auto_reconnect_attempt": engine.linkAttempt,
       "auto_reconnect_enabled": config?.autoReconnect,
       "can_id": config?.transport?.canId,
@@ -2358,13 +2017,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `rideTogetherFrame`
   private func rideTogetherFrame() -> RideTogetherFrame? {
-    guard let roster = rideTogetherObserver.watchRoster else { return nil }
-    let rider = locationTracker.riderPosition
-    return RideTogetherFrameBuilder.build(
-      roster: roster,
-      own: rider.map { WatchGeoPoint(latitude: $0.latitude, longitude: $0.longitude) },
-      courseDeg: rider?.courseDeg,
-      spanM: WatchRouteMirror.shared.viewportSpanM,
+    rideTogether.watchFrame(
+      rider: locationTracker.riderPosition,
+      viewportSpanM: WatchRouteMirror.shared.viewportSpanM,
       nowMs: Int64(Date().timeIntervalSince1970 * 1000)
     )
   }
@@ -2444,7 +2099,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     lastLiveTelemetryRefreshAt = 0
   }
 
-  /// @platform-diff Android refreshes its notification every telemetry frame; iOS throttles voltage.
+  /// @platform-diff iOS throttles Live Activity voltage updates to 1s while refreshing immediately
+  /// on percent changes; Android gates notification telemetry updates via NotificationUpdateGate.
   private func updateLiveBattery(percent: Double?, voltage: Double?, now: Int64) {
     let steppedPercent = percent.map { Int($0.rounded()) }
     let steppedVoltage = voltage.map { ($0 * 10).rounded() / 10 }
@@ -2459,66 +2115,28 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     }
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `faultLogReader`
-  private var faultLogReader: VescFaultLogReader?
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `cancelFaultLogRead`
-  private func cancelFaultLogRead() {
-    faultLogReader?.cancel()
-    faultLogReader = nil
-  }
-
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `readVescFaultLog`
   func readVescFaultLog(
     boardId: String,
     onSuccess: @escaping (String) -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    guard phase == .connected, config?.appBoardId == boardId, let session, let transport = config?.transport else {
-      onError("VESC_FAULT_LOG_BOARD_NOT_CONNECTED", "Matching Board must be connected")
-      return
-    }
-    guard linkIntegrity == .trusted else {
-      onError("VESC_FAULT_LOG_LINK_NOT_TRUSTED", "Trusted board link required before reading controller fault log")
-      return
-    }
-    guard
-      let lastTelemetryAtMs = engine.lastTelemetryAtMs,
-      (0...manualFaultLogMaxTelemetryAgeMs).contains(nowMs() - lastTelemetryAtMs),
-      let speed = latestTelemetry?.speed, speed.isFinite, abs(speed) <= manualFaultLogMaxSpeedKmh
-    else {
-      onError("VESC_FAULT_LOG_BOARD_MOVING", "Stop the Board before reading controller fault log")
-      return
-    }
-    guard faultLogReader == nil else {
-      onError("VESC_FAULT_LOG_BUSY", "Controller fault log read already in progress")
-      return
-    }
-    let reader = VescFaultLogReader(startedAtMs: nowMs(), onSuccess: onSuccess, onError: onError)
-    faultLogReader = reader
-    _ = sendPayloadWithRetry(buildFaultsTerminalCommand(transport), session: session)
-    scheduleFaultLogTick(session: session)
-  }
-
-  private func scheduleFaultLogTick(session: BoardSession) {
-    scheduler.postDelayedForSession(
-      session,
-      delayMs: Int64(VescFaultLogReader.tickSeconds * 1000),
-      isCurrent: { [weak self] in self?.engine.isCurrent($0) ?? false }
-    ) { [weak self] session in
-      guard let self else { return }
-      guard let reader = self.faultLogReader else { return }
-      guard reader.poll(self.nowMs()) else {
-        self.scheduleFaultLogTick(session: session)
-        return
-      }
-      self.faultLogReader = nil
-    }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handlePrintPayload`
-  private func handlePrintPayload(_ body: [UInt8]) {
-    faultLogReader?.onPrintChunk(body, atMs: nowMs())
+    faultSession.readFaultLog(
+      boardId: boardId,
+      phase: phase,
+      activeBoardId: config?.appBoardId,
+      linkIntegrity: linkIntegrity,
+      lastTelemetryAtMs: engine.lastTelemetryAtMs,
+      speedKmh: latestTelemetry?.speed,
+      session: session,
+      transport: config?.transport,
+      isCurrentSession: { [weak self] in self?.engine.isCurrent($0) ?? false },
+      sendPayload: { [weak self] payload, session in
+        self?.sendPayloadWithRetry(payload, session: session)
+      },
+      onSuccess: onSuccess,
+      onError: onError
+    )
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `wireFaultCaptures`
@@ -2539,26 +2157,14 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private func onRefloatFaultFrame(_ code: Int) {
     updateLiveFault(activeCode: code)
     guard let boardId = config?.appBoardId else { return }
-    let timestamp = nowMs()
-    if lastDispatchedFaultCode == code,
-       timestamp - lastFaultDispatchAtMs < VescFaultCoordinator.observationWriteIntervalMs {
-      return
-    }
-    lastDispatchedFaultCode = code
-    lastFaultDispatchAtMs = timestamp
+    guard faultSession.shouldDispatchFault(code: code) else { return }
     VescFaultCoordinator.shared.onActiveFault(boardId: boardId, code: code)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `onRefloatNormalFrame`
   private func onRefloatNormalFrame() {
     updateLiveFault(activeCode: nil)
-    let timestamp = nowMs()
-    if lastDispatchedFaultCode == nil,
-       timestamp - lastFaultDispatchAtMs < VescFaultCoordinator.observationWriteIntervalMs {
-      return
-    }
-    lastDispatchedFaultCode = nil
-    lastFaultDispatchAtMs = timestamp
+    guard faultSession.shouldDispatchNormal() else { return }
     guard let boardId = config?.appBoardId else { return }
     VescFaultCoordinator.shared.onFaultCleared(boardId: boardId)
   }
@@ -2577,7 +2183,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   private func presentCriticalFaultNotificationIfAllowed(faultCode: Int) {
-    guard !appIsForeground else {
+    #if os(iOS)
+    guard !appVisible else {
       criticalNotificationFaultCode = faultCode
       return
     }
@@ -2601,6 +2208,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         trigger: nil
       ))
     }
+    #else
+    criticalNotificationFaultCode = faultCode
+    #endif
   }
 
   private func criticalNotificationBoardName() -> String {
@@ -2695,20 +2305,16 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `stopCurrentBoardSession`
   private func releaseGpsFromSession(wasReplay: Bool) {
     if wasReplay { locationTracker.resetTrail() }
-    linkLostAtMs = nil
-    dropoutGraceTimer?.cancel()
-    dropoutGraceTimer = nil
+    dropoutGrace.clear()
     refreshGpsDemand()
   }
 
   private func onLocationUpdated(_ incoming: TelemetryLocationCapture) {
-    recordGpsFix(incoming)
+    gpsDiagnostics.recordFix(precise: incoming.precise, atMs: nowMs())
     let location = locationTracker.onLocationUpdated(incoming)
     recordRideTrackFix(location)
-    WeatherCoordinator.shared.onPosition(latitude: location.latitude, longitude: location.longitude)
-    latestRiderPresence().map(rideTogetherObserver.pushPresence)
-    rideTogetherObserver.refreshSignalAvailability()
-    rideTogetherObserver.onFix(lat: location.latitude, lng: location.longitude)
+    sessionWeather.onPosition(latitude: location.latitude, longitude: location.longitude)
+    rideTogether.onLocationFix(latitude: location.latitude, longitude: location.longitude)
     emit?("onLocation", location.map)
   }
 
@@ -2719,29 +2325,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `recordGpsSessionSummary`
-  private func beginGpsSessionDiagnostics() {
-    gpsSessionStartedAt = nowMs()
-    gpsFixCount = 0
-    gpsPreciseFixCount = 0
-    gpsFirstFixAt = nil
-    gpsFirstPreciseFixAt = nil
-    gpsLastFixAt = nil
-  }
-
-  private func recordGpsFix(_ location: TelemetryLocationCapture) {
-    guard gpsSessionStartedAt != nil else { return }
-    gpsFixCount += 1
-    gpsFirstFixAt = gpsFirstFixAt ?? nowMs()
-    gpsLastFixAt = nowMs()
-    if location.precise {
-      gpsPreciseFixCount += 1
-      gpsFirstPreciseFixAt = gpsFirstPreciseFixAt ?? nowMs()
-    }
-  }
-
   private func recordGpsSessionSummary() {
-    guard let startedAt = gpsSessionStartedAt else { return }
-    let endedAt = nowMs()
+    guard let summary = gpsDiagnostics.finish(endedAtMs: nowMs()) else { return }
     recordConnectionDiagnostic(
       "gps_session_summary",
       operation: "gps",
@@ -2749,18 +2334,17 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       extra: [
         "recording_enabled": recordingCoordinator.telemetryRecordingEnabled,
         "updates_started": gpsMonitor.updatesStarted,
-        "fix_count": gpsFixCount,
-        "precise_fix_count": gpsPreciseFixCount,
-        "first_fix_delay_ms": gpsFirstFixAt.map { $0 - startedAt },
-        "first_precise_fix_delay_ms": gpsFirstPreciseFixAt.map { $0 - startedAt },
-        "last_fix_age_ms": gpsLastFixAt.map { endedAt - $0 },
-        "duration_ms": endedAt - startedAt,
+        "fix_count": summary.fixCount,
+        "precise_fix_count": summary.preciseFixCount,
+        "first_fix_delay_ms": summary.firstFixDelayMs,
+        "first_precise_fix_delay_ms": summary.firstPreciseFixDelayMs,
+        "last_fix_age_ms": summary.lastFixAgeMs,
+        "duration_ms": summary.durationMs,
         "authorization": gpsMonitor.authorization,
         "accuracy_authorization": gpsMonitor.accuracyAuthorization,
         "last_error": gpsError,
       ]
     )
-    gpsSessionStartedAt = nil
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `startPolling`
@@ -2783,9 +2367,12 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `effectivePollIntervalMs`
   private func effectivePollIntervalMs() -> Int64 {
-    let configured = Int64(max(0, config?.pollIntervalMs ?? 0))
-    guard idlePauseDetector.isPaused, !(appVisible && imuSeriesFocused) else { return configured }
-    return max(Int64(IDLE_PAUSE_POLL_INTERVAL_MS), configured)
+    VescapeCore.effectivePollIntervalMs(
+      configuredPollIntervalMs: Int64(max(0, config?.pollIntervalMs ?? 0)),
+      idlePaused: idlePauseDetector.isPaused,
+      appVisible: appVisible,
+      imuSeriesFocused: imuSeriesFocused
+    )
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `updateIdlePause`
@@ -2797,9 +2384,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       }
       return
     }
-    let transition = idlePauseDetector.onSample(
-      state: capture.telemetry.state
-    )
+    let transition = idlePauseDetector.onSample(state: capture.telemetry.state)
     guard let transition else { return }
     if transition == .paused, let config {
       recordingCoordinator.recordIdlePauseMarker(config: config)
@@ -2835,7 +2420,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       refloatVersion: config.refloatVersion,
       refloatBaseVersion: config.refloatBaseVersion,
       linkIntegrity: linkIntegrity,
-      boardConfigValues: legacyLightsConfigGate.isEchoPending ? boardConfigValues?.demotedToProvisional() : boardConfigValues,
+      boardConfigValues: lightsCoordinator.isEchoPending ? boardConfigValues?.demotedToProvisional() : boardConfigValues,
       isPollingActive: { [weak self] in self?.engine.isPolling ?? false },
       stopPolling: { [weak self] in self?.stopPolling() },
       startPolling: { [weak self] in self?.restartPollingForConfigRead() },
@@ -2858,7 +2443,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       liveLinkIntegrity: { [weak self] in self?.linkIntegrity ?? .unknown },
       liveBoardConfigValues: { [weak self] in
         guard let self else { return nil }
-        return self.legacyLightsConfigGate.isEchoPending ? self.boardConfigValues?.demotedToProvisional() : self.boardConfigValues
+        return self.lightsCoordinator.isEchoPending ? self.boardConfigValues?.demotedToProvisional() : self.boardConfigValues
       },
       sendTaggedPayload: { [weak self] payload, tag in self?.engine.sendPayload(payload, tag: tag) ?? false },
       cancelQueuedPayloads: { [weak self] tag in self?.transport.cancelQueuedPayloads(tag: tag) }
@@ -2891,6 +2476,49 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private func nowMs() -> Int64 { Self.wallMs() }
   nonisolated private static func wallMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
   private func elapsedMs() -> Int64 { Int64(ProcessInfo.processInfo.systemUptime * 1000.0) }
+}
+
+extension BoardSessionController: BoardWarningSessionSink {
+  func onFinding(boardId: String, kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String) {
+    BoardWarningRegistry.shared.reportFinding(
+      boardId: boardId,
+      kind: kind,
+      severity: severity,
+      payloadJson: payloadJson
+    )
+  }
+
+  func onConfigSafetyReport(boardId: String, report: ConfigSafetyReport, retiredWire: [String]) {
+    for finding in report.findings {
+      BoardWarningRegistry.shared.reportFinding(
+        boardId: boardId,
+        kind: finding.kind,
+        severity: finding.severity,
+        payloadJson: finding.payloadJson
+      )
+    }
+    for kind in report.cleanKinds {
+      BoardWarningRegistry.shared.reportCleanEvaluation(boardId: boardId, kind: kind)
+    }
+    for wire in retiredWire {
+      BoardWarningRegistry.shared.reportCleanEvaluation(boardId: boardId, kind: wire)
+    }
+  }
+
+  func onSessionEndClean(boardId: String, cleanKinds: [BoardWarningKind]) {
+    for kind in cleanKinds {
+      BoardWarningRegistry.shared.reportCleanEvaluation(boardId: boardId, kind: kind)
+    }
+  }
+
+  func onEvaluationFailure(site: String, error: Error) {
+    let operation = switch site {
+    case "cell_spread": "cell_spread_payload_encode"
+    case "battery_config_mismatch": "battery_mismatch_payload_encode"
+    default: "config_safety_payload_encode"
+    }
+    UnexpectedNativeError.report(operation: operation, category: "serialization", error: error)
+  }
 }
 
 @MainActor
@@ -2979,7 +2607,7 @@ extension BoardSessionController: BoardSessionEngineListener {
   }
 
   func onPrintPayload(_ body: [UInt8]) {
-    handlePrintPayload(body)
+    faultSession.onPrintPayload(body)
   }
 
   func onPhaseChanged(_ phase: BoardPhase) {

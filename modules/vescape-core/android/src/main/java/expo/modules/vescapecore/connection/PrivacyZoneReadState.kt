@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.connection
 
+import androidx.annotation.MainThread
 import expo.modules.vescapecore.RiderSignalContext
 import expo.modules.vescapecore.RiderSignals
 import expo.modules.vescapecore.database.PrivacyZoneEntity
@@ -15,6 +16,19 @@ internal class PrivacyZoneReadState {
   private var ready = false
   val zones: List<PrivacyZoneEntity> get() = synchronized(this) { storedZones }
   val allowsLocationEgress: Boolean get() = synchronized(this) { ready }
+
+  @MainThread
+  fun applyLoaded(zones: List<PrivacyZoneEntity>) {
+    synchronized(this) {
+      storedZones = zones
+      ready = true
+    }
+  }
+
+  @MainThread
+  fun markReadFailed() {
+    synchronized(this) { ready = false }
+  }
 
   suspend fun reload(read: suspend () -> List<PrivacyZoneEntity>) {
     val loaded = try {

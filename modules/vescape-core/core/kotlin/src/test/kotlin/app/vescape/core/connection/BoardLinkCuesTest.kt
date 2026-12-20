@@ -1,13 +1,15 @@
-package expo.modules.vescapecore.connection
+package app.vescape.core.connection
 
-import expo.modules.vescapecore.alerts.BoardLinkCue
-import expo.modules.vescapecore.connection.BoardLinkCues.Companion.PARKED_OFF_DELAY_MS
-import expo.modules.vescapecore.connection.BoardLinkCues.Companion.RECENTLY_ENGAGED_MS
+import app.vescape.core.connection.BoardLinkCues.Companion.PARKED_OFF_DELAY_MS
+import app.vescape.core.connection.BoardLinkCues.Companion.RECENTLY_ENGAGED_MS
+import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** @parity /modules/vescape-core/ios/connection/BoardLinkCuesTests.swift */
+/**
+ * @parity /modules/vescape-core/core/swift/connection/BoardLinkCuesTests.swift
+ */
 class BoardLinkCuesTest {
     private val cues = BoardLinkCues()
     private val laterMs = RECENTLY_ENGAGED_MS + 1_000L
@@ -139,5 +141,35 @@ class BoardLinkCuesTest {
         assertEquals(BoardLinkCue.OFF, cues.failed())
         assertNull(cues.parkedOffDueAtMs)
         assertNull(cues.failed())
+    }
+
+    @Test
+    fun `controller schedules parked off timer and cancels on reset`() {
+        val scheduler = TestScheduler()
+        var now = 0L
+        val emitted = mutableListOf<BoardLinkCue>()
+        val controller = BoardLinkCueController(
+            scheduler = scheduler,
+            elapsedMs = { now },
+            onCue = { emitted += it },
+        )
+
+        controller.ready()
+        assertEquals(listOf(BoardLinkCue.ON), emitted)
+        now = laterMs
+        controller.lost()
+        assertEquals(listOf(BoardLinkCue.ON), emitted)
+        now += PARKED_OFF_DELAY_MS
+        scheduler.advance(PARKED_OFF_DELAY_MS)
+        assertEquals(listOf(BoardLinkCue.ON, BoardLinkCue.OFF), emitted)
+
+        controller.reset()
+        controller.ready()
+        now += 1_000L
+        controller.lost()
+        controller.reset()
+        now += PARKED_OFF_DELAY_MS
+        scheduler.advance(PARKED_OFF_DELAY_MS)
+        assertEquals(listOf(BoardLinkCue.ON, BoardLinkCue.OFF, BoardLinkCue.ON), emitted)
     }
 }

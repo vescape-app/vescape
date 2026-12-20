@@ -1,18 +1,18 @@
-import VescapeCore
 import Foundation
 
-internal let LIGHTS_CONFIG_ECHO_TIMEOUT_MS: Int64 = 2_000
+public let LIGHTS_CONFIG_ECHO_TIMEOUT_MS: Int64 = 2_000
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/LegacyLightsConfigGate.kt
-internal final class LegacyLightsConfigGate {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/lights/LegacyLightsConfigGate.kt
+@MainActor
+public final class LegacyLightsConfigGate {
   private let scheduler: Scheduler
   private let onEchoTimeout: () -> Void
   private let timeoutMs: Int64
   private var timeoutHandle: Cancellable?
 
-  private(set) var isEchoPending = false
+  public private(set) var isEchoPending = false
 
-  init(
+  public init(
     scheduler: Scheduler,
     timeoutMs: Int64 = LIGHTS_CONFIG_ECHO_TIMEOUT_MS,
     onEchoTimeout: @escaping () -> Void
@@ -22,11 +22,11 @@ internal final class LegacyLightsConfigGate {
     self.onEchoTimeout = onEchoTimeout
   }
 
-  func canSendLights(refloatBaseVersion: String?, configWriteInFlight: Bool) -> Bool {
+  public func canSendLights(refloatBaseVersion: String?, configWriteInFlight: Bool) -> Bool {
     !(lightsCommandChangesBoardConfig(refloatBaseVersion) && configWriteInFlight)
   }
 
-  func onLightsCommandSent(refloatBaseVersion: String?) {
+  public func onLightsCommandSent(refloatBaseVersion: String?) {
     guard lightsCommandChangesBoardConfig(refloatBaseVersion) else { return }
     timeoutHandle?.cancel()
     isEchoPending = true
@@ -38,13 +38,13 @@ internal final class LegacyLightsConfigGate {
     }
   }
 
-  func onLightsEchoReceived() {
+  public func onLightsEchoReceived() {
     timeoutHandle?.cancel()
     timeoutHandle = nil
     isEchoPending = false
   }
 
-  func reset() {
+  public func reset() {
     timeoutHandle?.cancel()
     timeoutHandle = nil
     isEchoPending = false

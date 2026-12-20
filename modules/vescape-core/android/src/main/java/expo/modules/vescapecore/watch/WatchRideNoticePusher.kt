@@ -9,7 +9,7 @@ import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.notices.RideNotice
 import expo.modules.vescapecore.notices.RideNotices
 import expo.modules.vescapecore.notices.RideNoticeSeverity
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -34,7 +34,7 @@ internal class WatchRideNoticePusher private constructor(
             synchronized(this) {
                 if (instance != null) return
                 val appContext = context.applicationContext
-                val pusher = WatchRideNoticePusher(appContext, CoreForegroundService.appDataScope) { name, properties ->
+                val pusher = WatchRideNoticePusher(appContext, BoardSessionHost.appDataScope) { name, properties ->
                     DiagnosticReporter.get(appContext).capture(name, properties + ("operation" to "watch"))
                 }
                 instance = pusher

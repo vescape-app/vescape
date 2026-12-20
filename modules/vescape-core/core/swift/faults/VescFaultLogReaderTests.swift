@@ -1,8 +1,8 @@
+import VescapeCore
 import XCTest
 
-@testable import VescapeNative
-
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/faults/VescFaultLogReaderTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/faults/VescFaultLogReaderTest.kt
+@MainActor
 final class VescFaultLogReaderTests: XCTestCase {
   func testJoinsChunksAndCompletesAfterSilence() {
     var output: String?

@@ -1,13 +1,17 @@
-package expo.modules.vescapecore.config
+package app.vescape.core.lights
 
+import androidx.annotation.MainThread
 import app.vescape.core.protocol.lightsCommandChangesBoardConfig
 import app.vescape.core.runtime.Cancellable
 import app.vescape.core.runtime.Scheduler
 
-internal const val LIGHTS_CONFIG_ECHO_TIMEOUT_MS = 2_000L
+const val LIGHTS_CONFIG_ECHO_TIMEOUT_MS = 2_000L
 
-// @parity /modules/vescape-core/ios/config/LegacyLightsConfigGate.swift
-internal class LegacyLightsConfigGate(
+/**
+ * @parity /modules/vescape-core/core/swift/lights/LegacyLightsConfigGate.swift
+ */
+@MainThread
+class LegacyLightsConfigGate(
     private val scheduler: Scheduler,
     private val onEchoTimeout: () -> Unit,
     private val timeoutMs: Long = LIGHTS_CONFIG_ECHO_TIMEOUT_MS,

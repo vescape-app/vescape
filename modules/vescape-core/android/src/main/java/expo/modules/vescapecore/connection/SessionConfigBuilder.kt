@@ -37,16 +37,19 @@ internal suspend fun buildSessionConfig(
     }
     @Suppress("UNCHECKED_CAST")
     val link = board["link"] as? Map<String, Any?>
+    @Suppress("UNCHECKED_CAST")
+    val batteryConfig = board["batteryConfig"] as? Map<String, Any?>
     val bleId = (link?.get("bleId") as? String)?.takeIf { it.isNotBlank() }
     val boardName = board["name"] as? String ?: DEFAULT_BOARD_NAME
-    val pollIntervalMs = hardware?.pollIntervalMs ?: pollIntervalMsForHz(try {
-        repo.getTypedSettings().telemetryPollRateHz
+    val appSettings = try {
+        repo.getTypedSettings()
     } catch (error: CancellationException) {
         throw error
     } catch (error: Exception) {
         RecordingStorageFailure.reportRead("board_connect_settings_read", error)
         throw error
-    })
+    }
+    val pollIntervalMs = hardware?.pollIntervalMs ?: pollIntervalMsForHz(appSettings.telemetryPollRateHz)
     if (hardware != null) {
         return SessionConfig(
             appBoardId = boardId,
@@ -61,6 +64,9 @@ internal suspend fun buildSessionConfig(
             pollIntervalMs = pollIntervalMs,
             recordingEnabled = recordingEnabled,
             autoReconnect = true,
+            batteryConfig = batteryConfig,
+            batteryConfigLoaded = true,
+            appSettings = appSettings,
         )
     }
     val transport = link?.let { BoardTransport.fromBridge(it["transport"]) }
@@ -80,5 +86,8 @@ internal suspend fun buildSessionConfig(
         pollIntervalMs = pollIntervalMs,
         recordingEnabled = recordingEnabled,
         autoReconnect = true,
+        batteryConfig = batteryConfig,
+        batteryConfigLoaded = true,
+        appSettings = appSettings,
     )
 }

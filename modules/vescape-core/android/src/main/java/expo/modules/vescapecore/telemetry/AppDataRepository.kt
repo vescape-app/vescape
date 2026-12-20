@@ -13,7 +13,7 @@ import expo.modules.vescapecore.recording.RecordingStorageFailure
 
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.alerts.MySounds
@@ -389,7 +389,7 @@ class AppDataRepository private constructor(private val context: Context) {
 
   suspend fun dismissBoardConfigChangeNotice(boardId: String) = withContext(Dispatchers.IO) {
     dao.deleteBoardConfigChangeNotice(boardId)
-    CoreForegroundService.emitEvent?.invoke("onBoardConfigChangeNotice", mapOf("notice" to null))
+    BoardSessionHost.emitEvent?.invoke("onBoardConfigChangeNotice", mapOf("notice" to null))
   }
 
   suspend fun setBoardConfigChangeFieldIgnored(boardId: String, fieldId: String, ignored: Boolean) = withContext(Dispatchers.IO) {
@@ -998,7 +998,7 @@ class AppDataRepository private constructor(private val context: Context) {
     private var instance: AppDataRepository? = null
 
     internal fun notifyDataChanged(scope: AppDataScope, triggerSync: Boolean = true) {
-      CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
+      BoardSessionHost.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
       if (triggerSync) {
         instance?.let { SyncCoordinator.get(it.context).notifyDataChanged() }
       }

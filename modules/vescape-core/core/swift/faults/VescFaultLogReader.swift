@@ -1,19 +1,20 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultLogReader.kt
-final class VescFaultLogReader {
-  static let tickSeconds = 0.1
-  private static let idleBoundaryMs: Int64 = 500
-  private static let hardBoundMs: Int64 = 4_000
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/faults/VescFaultLogReader.kt
+@MainActor
+public final class VescFaultLogReader {
+  public static let idleBoundaryMs: Int64 = 500
+  public static let hardBoundMs: Int64 = 4_000
+  public static let tickMs: Int64 = 100
 
-  let onSuccess: (String) -> Void
-  let onError: (String, String) -> Void
+  public let onSuccess: (String) -> Void
+  public let onError: (String, String) -> Void
   private let startedAtMs: Int64
   private var bytes: [UInt8] = []
   private var lastChunkAtMs: Int64?
   private var finished = false
 
-  init(
+  public init(
     startedAtMs: Int64,
     onSuccess: @escaping (String) -> Void,
     onError: @escaping (String, String) -> Void
@@ -23,13 +24,13 @@ final class VescFaultLogReader {
     self.onError = onError
   }
 
-  func onPrintChunk(_ chunk: [UInt8], atMs: Int64) {
+  public func onPrintChunk(_ chunk: [UInt8], atMs: Int64) {
     guard !finished, !chunk.isEmpty else { return }
     bytes.append(contentsOf: chunk)
     lastChunkAtMs = atMs
   }
 
-  func poll(_ nowMs: Int64) -> Bool {
+  public func poll(_ nowMs: Int64) -> Bool {
     if finished { return true }
     if let lastChunkAtMs, nowMs - lastChunkAtMs >= Self.idleBoundaryMs {
       finished = true
@@ -42,7 +43,7 @@ final class VescFaultLogReader {
     return true
   }
 
-  func cancel() {
+  public func cancel() {
     guard !finished else { return }
     finished = true
     onError("VESC_FAULT_LOG_DISCONNECTED", "Board disconnected while reading controller fault log")

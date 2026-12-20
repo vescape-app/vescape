@@ -1,8 +1,8 @@
 import VescapeCore
 import XCTest
-@testable import VescapeNative
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/config/LegacyLightsConfigGateTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/lights/LegacyLightsConfigGateTest.kt
+@MainActor
 final class LegacyLightsConfigGateTests: XCTestCase {
   func testRejectsConfigMutatingLightsWhileConfigWriteIsInFlight() {
     let gate = LegacyLightsConfigGate(scheduler: TestScheduler(), onEchoTimeout: {})

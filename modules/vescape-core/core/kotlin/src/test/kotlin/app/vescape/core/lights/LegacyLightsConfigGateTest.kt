@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.config
+package app.vescape.core.lights
 
 import app.vescape.core.runtime.TestScheduler
 import org.junit.Assert.assertEquals
@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * @parity /modules/vescape-core/ios/config/LegacyLightsConfigGateTests.swift
+ * @parity /modules/vescape-core/core/swift/lights/LegacyLightsConfigGateTests.swift
  */
 class LegacyLightsConfigGateTest {
     @Test
