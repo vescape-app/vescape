@@ -1571,7 +1571,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `restoredBoardConfigValues`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `restoreBoardConfigValues`
      */
     private fun restoreBoardConfigValues(config: SessionConfig) {
         val boardId = config.appBoardId ?: return

@@ -136,8 +136,6 @@ struct BoardConfigStore {
   private let onInvalidIgnoredFields: ((Error) -> Void)?
   private let onInvalidSchemaXml: ((Error) -> Void)?
 
-  static let shared = BoardConfigStore { VescapeDatabase.pool }
-
   init(
     onInvalidIgnoredFields: ((Error) -> Void)? = nil,
     onInvalidSchemaXml: ((Error) -> Void)? = nil,

@@ -13,19 +13,8 @@ public class VescapeConfigModule: VescapeModuleBase, AnyModule {
   ]
 
   private let coordinator = BoardSessionController.shared
-  private let boardConfigStore = BoardConfigStore(
-    onInvalidIgnoredFields: { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
-    },
-    onInvalidSchemaXml: { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_schema_parse", error: error)
-    }
-  ) { VescapeDatabase.pool }
-  private let motorConfigStore = MotorConfigStore(
-    onInvalidIgnoredFields: { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
-    }
-  ) { VescapeDatabase.pool }
+  private let boardConfigStore = BoardConfigStore.shared
+  private let motorConfigStore = MotorConfigStore.shared
 
   public override func onStartObserving(event: String) {
     switch event {

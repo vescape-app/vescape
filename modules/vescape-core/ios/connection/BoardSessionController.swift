@@ -224,19 +224,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   func recordingFailure() -> RecordingStorageFailureKind? { RecordingStorageFailure.value() }
   private let configPersistenceQueue = DispatchQueue(label: "app.vescape.config.persistence", qos: .userInitiated)
-  private let boardConfigStore = BoardConfigStore(
-    onInvalidIgnoredFields: { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
-    },
-    onInvalidSchemaXml: { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_schema_parse", error: error)
-    }
-  ) { VescapeDatabase.pool }
-  private let motorConfigStore = MotorConfigStore(
-    onInvalidIgnoredFields: { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
-    }
-  ) { VescapeDatabase.pool }
+  private let boardConfigStore = BoardConfigStore.shared
+  private let motorConfigStore = MotorConfigStore.shared
   private lazy var configPort = SessionConfigRWPort(controller: self)
   private lazy var configController = ConfigRWController(scheduler: scheduler, port: configPort)
   private lazy var locationTracker = LocationTracker(

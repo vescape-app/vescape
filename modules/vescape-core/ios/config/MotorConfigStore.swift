@@ -13,8 +13,6 @@ struct MotorConfigStore {
   private let resolveWriter: () -> DatabaseWriter?
   private let onInvalidIgnoredFields: ((Error) -> Void)?
 
-  static let shared = MotorConfigStore { VescapeDatabase.pool }
-
   init(
     onInvalidIgnoredFields: ((Error) -> Void)? = nil,
     _ resolveWriter: @escaping () -> DatabaseWriter?
