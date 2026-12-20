@@ -28,6 +28,8 @@ import {
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
 
+export const EDGE_DRAWER_HORIZONTAL_PADDING = 12
+
 interface EdgeDrawerVirtualizedContent {
   getItemLayout?: FlatListProps<unknown>['getItemLayout']
   initialFocus?: { offset: number; height: number }
@@ -424,15 +426,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   drawerBody: {
-    paddingHorizontal: 12,
+    paddingHorizontal: EDGE_DRAWER_HORIZONTAL_PADDING,
     gap: 10,
   },
   listChrome: {
-    paddingHorizontal: 12,
+    paddingHorizontal: EDGE_DRAWER_HORIZONTAL_PADDING,
     gap: 10,
   },
   virtualizedContent: {
-    paddingHorizontal: 12,
+    paddingHorizontal: EDGE_DRAWER_HORIZONTAL_PADDING,
   },
   drawerHeader: {
     minHeight: 56,
