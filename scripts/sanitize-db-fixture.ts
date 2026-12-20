@@ -168,7 +168,7 @@ function sanitize(dbPath: string, rides: number): void {
   db.exec(`DELETE FROM metric_exclusion_ranges WHERE NOT (${keepPredicate('start_ms', windows)})`)
 
   db.exec('DELETE FROM diagnostic_events')
-  db.exec('DELETE FROM privacy_zones')
+  db.exec('DELETE FROM places')
   db.exec('DELETE FROM board_warnings')
   db.exec('DELETE FROM favorite_media')
   db.exec('DELETE FROM favorites')

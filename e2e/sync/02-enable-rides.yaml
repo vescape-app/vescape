@@ -10,6 +10,9 @@ appId: ${APP_ID}
     id: sync-rides-enabled-switch
     checked: false
 - assertVisible:
+    id: sync-places-enabled-switch
+    checked: false
+- assertVisible:
     id: sync-wifi-only-switch
     checked: false
 - back
@@ -23,7 +26,7 @@ appId: ${APP_ID}
     visible:
       id: rides-sync-banner
     timeout: 15000
-- assertVisible: Never lose a ride
+- assertVisible: Never lose a ride or place
 - tapOn:
     id: rides-sync-banner-enable
 - extendedWaitUntil:

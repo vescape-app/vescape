@@ -67,12 +67,14 @@ struct SyncPullPage {
     var rows: [SyncTable: [[DatabaseValue]]] = [:]
     var deletes: [SyncPullDelete] = []
     for (key, value) in rowsObject {
+      if key == LEGACY_PRIVACY_ZONES_WIRE && tier == .rides { continue }
       guard let table = SyncTable.byWire[key], let items = value as? [Any] else { return nil }
       let objects = items.compactMap { $0 as? [String: Any] }
       guard objects.count == items.count else { return nil }
       if table == .deleteActions {
-        let decoded = objects.compactMap { decodeDelete(tier, $0) }
-        guard decoded.count == objects.count else { return nil }
+        let current = objects.filter { !(tier == .rides && $0["target"] as? String == LEGACY_PRIVACY_ZONE_TARGET) }
+        let decoded = current.compactMap { decodeDelete(tier, $0) }
+        guard decoded.count == current.count else { return nil }
         deletes = decoded
         continue
       }
@@ -137,7 +139,7 @@ struct SyncPullPage {
 
   private static func decodeDelete(_ tier: SyncTier, _ object: [String: Any]) -> SyncPullDelete? {
     guard let target = object["target"] as? String,
-          RIDES_SYNC_ACTION_TARGETS.contains(target) == (tier == .rides),
+          syncActionTier(target) == tier,
           let deletedAt = long(object["deletedAt"]), deletedAt >= 0
     else { return nil }
     func entity(_ boardField: String?, _ entityField: String?) -> SyncPullDelete? {
@@ -161,7 +163,7 @@ struct SyncPullPage {
     case "boardSetting": return entity("boardId", "key")
     case "boardWarning": return entity("boardId", "kind")
     case "alert": return entity("boardId", "id")
-    case "tuneProfile", "privacyZone", "favorite": return entity(nil, "id")
+    case "tuneProfile", "place", "favorite": return entity(nil, "id")
     case "accessory": return entity(nil, "accessoryId")
     case "accessoryGroundClearance": return entity("accessoryId", "capabilityId")
     case "telemetryRange":
@@ -296,10 +298,12 @@ let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
     ]
   ),
   SyncPullTableSpec(
-    table: .privacyZones, write: .upsert, keys: ["id"],
+    table: .places, write: .upsert, keys: ["id"],
     columns: [
-      col("id", .text), col("preset", .text), col("name", .text), col("enabled", .bool), col("centerLatitudeE7", .long),
-      col("centerLongitudeE7", .long), col("radiusMeters", .long), col("createdAt", .long), col("updatedAt", .long),
+      col("id", .text), col("preset", .text), col("name", .text), col("icon", .text),
+      col("centerLatitudeE7", .long), col("centerLongitudeE7", .long),
+      col("privacyZoneEnabled", .bool), col("privacyRadiusMeters", .long),
+      col("createdAt", .long), col("updatedAt", .long),
     ]
   ),
   SyncPullTableSpec(

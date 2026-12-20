@@ -19,7 +19,7 @@ export type SettingsSectionId =
   | 'watch'
   | 'accessories'
   | 'externalBatteries'
-  | 'privacyZones'
+  | 'places'
   | 'history'
   | 'sync'
   | 'graphs'
@@ -390,11 +390,11 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     title: 'Recording',
     sections: [
       {
-        id: 'privacyZones',
-        label: 'Privacy zones',
-        hint: 'Skip recording near saved places',
-        route: '/settings/privacy-zones',
-        keywords: kw('home, hide, location, gps, geofence, places'),
+        id: 'places',
+        label: 'Places',
+        hint: 'Home, Work, and privacy zones',
+        route: '/settings/places',
+        keywords: kw('home, work, privacy, zones, hide, location, gps, geofence, places, saved'),
         items: [],
       },
       {
@@ -442,6 +442,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
             'Sync rides & favorites',
             'Upload ride routes, locations, and favorites from this phone',
             'rides, favorites, routes, locations, gps, cloud, sync, upload',
+          ),
+          item(
+            'sync-places-enabled',
+            'Sync places',
+            'Upload places and privacy zones from this phone',
+            'places, saved locations, home, work, privacy, zones, cloud, sync, upload',
           ),
           item(
             'sync-wifi-only',
@@ -563,7 +569,7 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         label: 'About us',
         hint: 'The people who built this app',
         route: '/settings/about',
-        keywords: kw('credits, team, authors, creators, vescape'),
+        keywords: kw('credits, team, authors, creators, vescape, discord, community'),
         items: [
           item(
             'privacy-policy',

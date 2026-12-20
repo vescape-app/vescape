@@ -160,29 +160,28 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
       }
     }
 
-    AsyncFunction("getPrivacyZones") { () throws -> [[String: Any?]] in
-      try withStorageRead(operation: "privacy_zones_read", code: "ERR_PRIVACY_ZONE_READ", message: "Could not load Privacy Zones") {
-        try self.appData.getPrivacyZones()
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getPlaces`
+    // @parity /modules/vescape-core/src/index.ts `getPlaces`
+    AsyncFunction("getPlaces") { () throws -> [[String: Any?]] in
+      try withStorageRead(operation: "places_read", code: "ERR_PLACE_READ", message: "Could not load Places") {
+        try self.appData.getPlaces()
       }
     }
 
-    AsyncFunction("upsertPrivacyZone") { (zone: [String: Any]) throws in
-      try withStorageWrite(operation: "privacy_zone_save", code: "ERR_PRIVACY_ZONE_WRITE", message: "Privacy Zone could not be stored") {
-        try self.appData.upsertPrivacyZone(zone)
-      }
-      Self.reloadPrivacyZones()
-    }
-
-    AsyncFunction("setPrivacyZoneEnabled") { (id: String, enabled: Bool) throws in
-      try withStorageWrite(operation: "privacy_zone_enable", code: "ERR_PRIVACY_ZONE_WRITE", message: "Privacy Zone could not be updated") {
-        try self.appData.setPrivacyZoneEnabled(id, enabled)
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `upsertPlace`
+    // @parity /modules/vescape-core/src/index.ts `upsertPlace`
+    AsyncFunction("upsertPlace") { (place: [String: Any]) throws in
+      try withStorageWrite(operation: "place_save", code: "ERR_PLACE_WRITE", message: "Place could not be stored") {
+        try self.appData.upsertPlace(place)
       }
       Self.reloadPrivacyZones()
     }
 
-    AsyncFunction("deletePrivacyZone") { (id: String) throws in
-      try withStorageWrite(operation: "privacy_zone_delete", code: "ERR_PRIVACY_ZONE_WRITE", message: "Privacy Zone could not be deleted") {
-        try self.appData.deletePrivacyZone(id)
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `deletePlace`
+    // @parity /modules/vescape-core/src/index.ts `deletePlace`
+    AsyncFunction("deletePlace") { (id: String) throws in
+      try withStorageWrite(operation: "place_delete", code: "ERR_PLACE_WRITE", message: "Place could not be deleted") {
+        try self.appData.deletePlace(id)
       }
       Self.reloadPrivacyZones()
     }

@@ -1,6 +1,8 @@
 import { BlurTargetView } from 'expo-blur'
 import { createContext, useContext, useRef, type RefObject } from 'react'
-import { Platform, type View } from 'react-native'
+import type { View } from 'react-native'
+
+import { BLUR_SUPPORTED } from '@/components/overlays/blurSupport'
 
 const DrawerBlurContext = createContext<RefObject<View | null> | undefined>(undefined)
 
@@ -17,8 +19,6 @@ export function DrawerBlurProvider({ children }: { children: React.ReactNode }) 
 
 export function useDrawerBlurTarget() {
   const blurTarget = useContext(DrawerBlurContext)
-  const canBlur =
-    blurTarget != null &&
-    (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 31))
+  const canBlur = blurTarget != null && BLUR_SUPPORTED
   return { blurTarget, canBlur }
 }

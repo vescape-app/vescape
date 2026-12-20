@@ -9,7 +9,7 @@ import { useMapStore } from '@/modules/map/store/mapStore'
 import { MapTargetSheetHost } from '@/modules/map-points/components/MapTargetSheetHost'
 import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
-import { routes } from '@/navigation/routes'
+import { placeEditorHref, routes } from '@/navigation/routes'
 import { FullMapControls } from '@/screens/main/map/FullMapControls'
 import { accountGateCopy, type AccountGateReason } from '@/screens/main/map/accountGate'
 import { navigationActionColors } from '@/screens/main/map/navigationActionColors'
@@ -124,11 +124,6 @@ export function MapModeOverlay({
   useEffect(() => {
     if (!visible || !longPressMapTarget) return
     const frame = requestAnimationFrame(() => {
-      if (!accountReady) {
-        setSignInReason('contribute')
-        onLongPressMapTargetHandled()
-        return
-      }
       mapRef.current?.centerCoordinatePreservingCamera([
         longPressMapTarget.longitude,
         longPressMapTarget.latitude,
@@ -139,18 +134,10 @@ export function MapModeOverlay({
       onLongPressMapTargetHandled()
     })
     return () => cancelAnimationFrame(frame)
-  }, [
-    accountReady,
-    longPressMapTarget,
-    mapRef,
-    onDismissSelectedTarget,
-    onLongPressMapTargetHandled,
-    visible,
-  ])
+  }, [longPressMapTarget, mapRef, onDismissSelectedTarget, onLongPressMapTargetHandled, visible])
 
   const handleOpenAddFeatureAtSelectedTarget = useCallback(() => {
     if (!selectedNavigationTarget || selectedNavigationTarget.type === 'mapPoint') return
-    if (!requireMapAccount()) return
     mapRef.current?.centerCoordinatePreservingCamera([
       selectedNavigationTarget.longitude,
       selectedNavigationTarget.latitude,
@@ -158,7 +145,29 @@ export function MapModeOverlay({
     setEditingMapPointId(null)
     setAddMenuOpen(true)
     onDismissSelectedTarget()
-  }, [mapRef, onDismissSelectedTarget, requireMapAccount, selectedNavigationTarget])
+  }, [mapRef, onDismissSelectedTarget, selectedNavigationTarget])
+
+  const handleSavePlaceAtTarget = useCallback(
+    (target: MapSelection) => {
+      onDismissSelectedTarget()
+      router.push(
+        placeEditorHref({
+          lat: String(target.latitude),
+          lng: String(target.longitude),
+          name: target.type === 'place' ? target.title : undefined,
+        }),
+      )
+    },
+    [onDismissSelectedTarget, router],
+  )
+
+  const handleEditPlace = useCallback(
+    (placeId: string) => {
+      onDismissSelectedTarget()
+      router.push(placeEditorHref({ placeId }))
+    },
+    [onDismissSelectedTarget, router],
+  )
 
   return (
     <>
@@ -236,6 +245,8 @@ export function MapModeOverlay({
               onDismissSelectedTarget()
             }}
             onAddFeature={handleOpenAddFeatureAtSelectedTarget}
+            onSavePlace={handleSavePlaceAtTarget}
+            onEditPlace={handleEditPlace}
             onSaveMapPoint={updateMapPoint}
             onVoteMapPoint={setMapPointReaction}
             onRemoveMapPoint={onRemoveMapPoint}

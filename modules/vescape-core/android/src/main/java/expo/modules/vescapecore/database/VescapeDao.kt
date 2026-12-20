@@ -108,24 +108,29 @@ interface VescapeDao {
   @Update
   suspend fun updateExclusionRange(exclusion: MetricExclusionRangeEntity)
 
-  @Query("SELECT * FROM privacy_zones ORDER BY created_at ASC")
-  suspend fun getPrivacyZones(): List<PrivacyZoneEntity>
+  @Query("SELECT * FROM places ORDER BY created_at ASC")
+  suspend fun getPlaces(): List<PlaceEntity>
 
-  @Query("SELECT * FROM privacy_zones WHERE enabled = 1")
-  suspend fun getEnabledPrivacyZones(): List<PrivacyZoneEntity>
+  @Query("SELECT * FROM places WHERE privacy_zone_enabled = 1")
+  suspend fun getEnabledPrivacyPlaces(): List<PlaceEntity>
 
-  @Insert(onConflict = OnConflictStrategy.REPLACE)
-  suspend fun upsertPrivacyZone(zone: PrivacyZoneEntity)
+  @Insert(onConflict = OnConflictStrategy.ABORT)
+  suspend fun insertPlaceRow(place: PlaceEntity)
 
-  @Query("UPDATE privacy_zones SET enabled = :enabled, updated_at = :updatedAt WHERE id = :id")
-  suspend fun setPrivacyZoneEnabled(id: String, enabled: Boolean, updatedAt: Long)
-
-  @Query("DELETE FROM privacy_zones WHERE id = :id")
-  suspend fun deletePrivacyZoneRow(id: String): Int
+  @Update
+  suspend fun updatePlaceRow(place: PlaceEntity): Int
 
   @Transaction
-  suspend fun deletePrivacyZone(id: String) {
-    if (deletePrivacyZoneRow(id) > 0) recordSyncAction(SyncAction.PrivacyZone(id))
+  suspend fun upsertPlace(place: PlaceEntity) {
+    if (updatePlaceRow(place) == 0) insertPlaceRow(place)
+  }
+
+  @Query("DELETE FROM places WHERE id = :id")
+  suspend fun deletePlaceRow(id: String): Int
+
+  @Transaction
+  suspend fun deletePlace(id: String) {
+    if (deletePlaceRow(id) > 0) recordSyncAction(SyncAction.Place(id))
   }
 
   @Insert

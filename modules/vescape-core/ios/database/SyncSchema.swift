@@ -22,9 +22,20 @@ enum SyncSchema {
     "app_settings",
     "board_settings",
     "favorites",
+    "places",
+    "tune_profiles",
+  ]
+
+  private static let v59WriterStampedTables = [
+    "accessory_ground_clearance",
+    "app_settings",
+    "board_settings",
+    "favorites",
     "privacy_zones",
     "tune_profiles",
   ]
+
+  private static let v59MutableTables = (triggerStampedTables + v59WriterStampedTables).sorted()
 
   static let mutableTables = (triggerStampedTables + writerStampedTables).sorted()
 
@@ -53,7 +64,7 @@ enum SyncSchema {
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
-    "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncRidesBannerDismissed')",
+    "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncPlacesEnabled', 'syncRidesBannerDismissed')",
   ] + (mutableTables + insertOnlySeqTables).map { table in
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(sync_seq) FROM \(table)), 0))"
   } + (pulledFlagTables + ["diagnostic_events"]).map { table in
@@ -100,7 +111,10 @@ enum SyncSchema {
     return sql
   }
 
-  static let triggersSql: [String] = mutableTables.flatMap { table -> [String] in
+  static let placesPresetIndexSql =
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_places_preset ON places(preset) WHERE preset IN ('home', 'work')"
+
+  static func triggersSql(for table: String) -> [String] {
     let insertStamp = "sync_seq = \(currentSeq)" + (triggerStampedTables.contains(table) ? ", updated_at = \(nowMs)" : "")
     let updateStamp = "sync_seq = \(currentSeq)" +
       (triggerStampedTables.contains(table) ? ", updated_at = MAX(\(nowMs), OLD.updated_at + 1)" : "")
@@ -115,14 +129,20 @@ enum SyncSchema {
       "CREATE TRIGGER sync_seq_update_\(table) AFTER UPDATE ON \(table) " +
         "WHEN \(notPulling) AND (NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < \(currentSeq)) \(updateBody)",
     ]
-  } + insertOnlySeqTables.flatMap { table -> [String] in
-    let body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
-      "UPDATE \(table) SET sync_seq = \(currentSeq) WHERE rowid = NEW.rowid; END"
-    return [
-      "DROP TRIGGER IF EXISTS sync_seq_insert_\(table)",
-      "CREATE TRIGGER sync_seq_insert_\(table) AFTER INSERT ON \(table) WHEN \(notPulling) \(body)",
-    ]
   }
+
+  private static func insertOnlyTriggersSql(for tables: [String]) -> [String] {
+    tables.flatMap { table -> [String] in
+      let body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
+        "UPDATE \(table) SET sync_seq = \(currentSeq) WHERE rowid = NEW.rowid; END"
+      return [
+        "DROP TRIGGER IF EXISTS sync_seq_insert_\(table)",
+        "CREATE TRIGGER sync_seq_insert_\(table) AFTER INSERT ON \(table) WHEN \(notPulling) \(body)",
+      ]
+    }
+  }
+
+  static let triggersSql: [String] = mutableTables.flatMap(triggersSql(for:)) + insertOnlyTriggersSql(for: insertOnlySeqTables)
 
   static let v59Sql: [String] = {
     var sql = [
@@ -133,7 +153,7 @@ enum SyncSchema {
       "CREATE TABLE IF NOT EXISTS sync_actions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, target TEXT NOT NULL, board_id TEXT, entity_id TEXT, scope TEXT, start_ms INTEGER, end_ms INTEGER, deleted_at INTEGER NOT NULL)",
       seedSql,
     ]
-    for table in mutableTables {
+    for table in v59MutableTables {
       sql.append("ALTER TABLE \(table) ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0")
       let stamped = triggerStampedTables.contains(table)
       if stamped { sql.append("ALTER TABLE \(table) ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0") }
@@ -151,6 +171,6 @@ enum SyncSchema {
     for table in pulledFlagTables {
       sql.append("ALTER TABLE \(table) ADD COLUMN pulled INTEGER NOT NULL DEFAULT 0")
     }
-    return sql + triggersSql
+    return sql + v59MutableTables.flatMap(triggersSql(for:)) + insertOnlyTriggersSql(for: insertOnlySeqTables)
   }()
 }

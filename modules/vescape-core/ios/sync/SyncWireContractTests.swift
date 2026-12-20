@@ -99,8 +99,8 @@ final class SyncWireContractTests: XCTestCase {
         rows: [SyncPendingRow(cursor: 6, json: try SyncWire.tuneProfile(.init(id: "tune-1", boardId: boardId, refloatBaseVersion: "6.2", name: "Mellow", icon: "sliders-horizontal", color: "purple", fieldsJson: #"{"a":1}"#, createdAt: 900, updatedAt: 1000)))]
       ),
       SyncPendingTable(
-        table: .privacyZones,
-        rows: [SyncPendingRow(cursor: 7, json: try SyncWire.privacyZone(.init(id: "zone-1", preset: "home", name: "Home", enabled: true, centerLatitudeE7: 521234567, centerLongitudeE7: 210987654, radiusMeters: 250, createdAt: 900, updatedAt: 1000)))]
+        table: .places,
+        rows: [SyncPendingRow(cursor: 7, json: try SyncWire.place(.init(id: "zone-1", preset: "home", name: "Home", icon: "home", centerLatitudeE7: 521234567, centerLongitudeE7: 210987654, privacyZoneEnabled: true, privacyRadiusMeters: 250, createdAt: 900, updatedAt: 1000)))]
       ),
       SyncPendingTable(
         table: .favorites,

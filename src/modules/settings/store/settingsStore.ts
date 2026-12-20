@@ -42,6 +42,7 @@ const DEFAULTS: AppSettings = {
   satelliteImagerySaturation: DEFAULT_SATELLITE_IMAGERY_SATURATION,
   hideTelemetryMapDetails: true,
   showHistoryMapMarkers: false,
+  showPlacesOnMap: true,
   navigationRerouteDistanceMeters: NAVIGATION_REROUTE_DISTANCE.defaultMeters,
   mapOrientationMode: 'northUp',
   historyMetricGradientsEnabled: true,

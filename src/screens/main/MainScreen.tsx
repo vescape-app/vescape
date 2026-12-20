@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { View, StyleSheet } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
 
+import { GlassBlurScope, GlassBlurTarget } from '@/components/overlays/GlassSurface'
 import { MainMap, type MainMapHandle } from '@/screens/main/map/MainMap'
 import { MainOverlays } from '@/screens/main/overlays/MainOverlays'
 import { useMainScreenController } from '@/screens/main/useMainScreenController'
@@ -196,6 +197,7 @@ export function MainScreen({
       selectedId: controller.selectedMapPointId,
       hiddenCategories: controller.hiddenMapPointCategories,
       onToggleSelection: targets.handleToggleMapPointSelection,
+      onSelectPlace: targets.handleSelectPlace,
       onCameraSettled: controller.refreshNearbyMapPoints,
     }),
     [
@@ -204,90 +206,96 @@ export function MainScreen({
       controller.refreshNearbyMapPoints,
       controller.selectedMapPointId,
       targets.handleToggleMapPointSelection,
+      targets.handleSelectPlace,
     ],
   )
 
   if (!boardsSettled) return null
 
   return (
-    <View style={styles.container}>
-      <MainMap
-        ref={mapRef}
-        mode={controller.mode}
-        liveLocations={controller.liveLocations}
-        latestApproximateLocation={controller.latestApproximateLocation}
-        history={mapHistoryProps}
-        style={mapStyleProps}
-        mapPoints={mapPointProps}
-        mapOrientationMode={controller.mapOrientationMode}
-        rotationLocked={controller.rotationLocked}
-        perspectiveEnabled={controller.perspectiveEnabled}
-        onPerspectiveChange={controller.setPerspectiveEnabled}
-        onHeadingChange={handleHeadingChange}
-        onPhoneHeadingChange={handlePhoneHeadingChange}
-        onLongPressTarget={targets.handleLongPressTarget}
-        onMapInteraction={targets.handleMapInteraction}
-        onRawMapPress={targets.handleRawMapPress}
-        onMapPress={targets.handleMapPress}
-        onEnterMapMode={controller.handleMapFocus}
-        onOffscreenMapIndicatorsChange={targets.setOffscreenMapIndicators}
-        directionPoint={controller.directionPoint}
-        activeNavigationTarget={activeNavigationTarget}
-        selectedNavigationTarget={selectedNavigationTarget}
-        weatherActive={controller.weatherActive}
-        legalLimitsActive={controller.legalLimitsActive}
-      />
-      <MainOverlays
-        mode={controller.mode}
-        mapRef={mapRef}
-        mapInteractionHandlerRef={mapInteractionHandlerRef}
-        board={{
-          boards,
-          activeBoardId,
-          activeBoard,
-          bleStatus,
-          onStopScan,
-          onRetryConnect,
-          onSelectBoard,
-          onAddBoard,
-        }}
-        map={{
-          heading: selectorHeading,
-          mapStyleKey: controller.mapStyleKey,
-          setMapStyleKey: controller.setMapStyleKey,
-          mapOrientationMode: controller.mapOrientationMode,
-          setMapOrientationMode: controller.setMapOrientationMode,
-          mapSelector: controller.mapSelector,
-          setMapSelector: controller.setMapSelector,
-          enterMapFocus: controller.handleMapFocus,
-          exitMapFocus: controller.exitMapFocus,
-          cancelMapFocus: controller.cancelMapFocus,
-          enterWeather: controller.enterWeatherMode,
-          exitWeather: controller.exitWeatherMode,
-          enterLegalLimits: controller.enterLegalLimitsMode,
-          exitLegalLimits: controller.exitLegalLimitsMode,
-          weatherLocation: controller.liveLocations.at(-1) ?? controller.latestApproximateLocation,
-          ownLocation: controller.liveLocations.at(-1) ?? null,
-          onFocusCoordinate: targets.handleFocusCoordinate,
-          directionPoint: controller.directionPoint,
-          activeNavigationTarget,
-          selectedNavigationTarget,
-          longPressMapTarget,
-          onLongPressMapTargetHandled: () => targets.setLongPressMapTarget(null),
-          onSelectNavigationTarget: targets.handleSelectNavigationTarget,
-          onNavigateTarget: targets.handleNavigateTarget,
-          onNavigateSelectedTarget: targets.handleNavigateSelectedTarget,
-          onCancelNavigation: targets.handleClearDirectionPoint,
-          onDismissSelectedTarget: targets.handleDismissSelectedTarget,
-          updateMapPoint: targets.handleUpdateMapPoint,
-          setMapPointReaction: targets.handleSetMapPointReaction,
-          onRemoveMapPoint: targets.handleRemoveMapPoint,
-          offscreenMapIndicators,
-          onOffscreenIndicatorPress: targets.handleOffscreenIndicatorPress,
-        }}
-        history={buildHistoryOverlayProps(controller)}
-      />
-    </View>
+    <GlassBlurScope>
+      <View style={styles.container}>
+        <GlassBlurTarget style={StyleSheet.absoluteFill}>
+          <MainMap
+            ref={mapRef}
+            mode={controller.mode}
+            liveLocations={controller.liveLocations}
+            latestApproximateLocation={controller.latestApproximateLocation}
+            history={mapHistoryProps}
+            style={mapStyleProps}
+            mapPoints={mapPointProps}
+            mapOrientationMode={controller.mapOrientationMode}
+            rotationLocked={controller.rotationLocked}
+            perspectiveEnabled={controller.perspectiveEnabled}
+            onPerspectiveChange={controller.setPerspectiveEnabled}
+            onHeadingChange={handleHeadingChange}
+            onPhoneHeadingChange={handlePhoneHeadingChange}
+            onLongPressTarget={targets.handleLongPressTarget}
+            onMapInteraction={targets.handleMapInteraction}
+            onRawMapPress={targets.handleRawMapPress}
+            onMapPress={targets.handleMapPress}
+            onEnterMapMode={controller.handleMapFocus}
+            onOffscreenMapIndicatorsChange={targets.setOffscreenMapIndicators}
+            directionPoint={controller.directionPoint}
+            activeNavigationTarget={activeNavigationTarget}
+            selectedNavigationTarget={selectedNavigationTarget}
+            weatherActive={controller.weatherActive}
+            legalLimitsActive={controller.legalLimitsActive}
+          />
+        </GlassBlurTarget>
+        <MainOverlays
+          mode={controller.mode}
+          mapRef={mapRef}
+          mapInteractionHandlerRef={mapInteractionHandlerRef}
+          board={{
+            boards,
+            activeBoardId,
+            activeBoard,
+            bleStatus,
+            onStopScan,
+            onRetryConnect,
+            onSelectBoard,
+            onAddBoard,
+          }}
+          map={{
+            heading: selectorHeading,
+            mapStyleKey: controller.mapStyleKey,
+            setMapStyleKey: controller.setMapStyleKey,
+            mapOrientationMode: controller.mapOrientationMode,
+            setMapOrientationMode: controller.setMapOrientationMode,
+            mapSelector: controller.mapSelector,
+            setMapSelector: controller.setMapSelector,
+            enterMapFocus: controller.handleMapFocus,
+            exitMapFocus: controller.exitMapFocus,
+            cancelMapFocus: controller.cancelMapFocus,
+            enterWeather: controller.enterWeatherMode,
+            exitWeather: controller.exitWeatherMode,
+            enterLegalLimits: controller.enterLegalLimitsMode,
+            exitLegalLimits: controller.exitLegalLimitsMode,
+            weatherLocation:
+              controller.liveLocations.at(-1) ?? controller.latestApproximateLocation,
+            ownLocation: controller.liveLocations.at(-1) ?? null,
+            onFocusCoordinate: targets.handleFocusCoordinate,
+            directionPoint: controller.directionPoint,
+            activeNavigationTarget,
+            selectedNavigationTarget,
+            longPressMapTarget,
+            onLongPressMapTargetHandled: () => targets.setLongPressMapTarget(null),
+            onSelectNavigationTarget: targets.handleSelectNavigationTarget,
+            onNavigateTarget: targets.handleNavigateTarget,
+            onNavigateSelectedTarget: targets.handleNavigateSelectedTarget,
+            onCancelNavigation: targets.handleClearDirectionPoint,
+            onDismissSelectedTarget: targets.handleDismissSelectedTarget,
+            updateMapPoint: targets.handleUpdateMapPoint,
+            setMapPointReaction: targets.handleSetMapPointReaction,
+            onRemoveMapPoint: targets.handleRemoveMapPoint,
+            offscreenMapIndicators,
+            onOffscreenIndicatorPress: targets.handleOffscreenIndicatorPress,
+          }}
+          history={buildHistoryOverlayProps(controller)}
+        />
+      </View>
+    </GlassBlurScope>
   )
 }
 

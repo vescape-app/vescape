@@ -45,7 +45,7 @@ const SERVER_TABLES = [
   'boards',
   'boardSettings',
   'tuneProfiles',
-  'privacyZones',
+  'places',
   'favorites',
   'telemetryChunks',
   'rideTrackPoints',
@@ -247,8 +247,8 @@ async function twoTierOptIn() {
     },
     signal,
   )
-  await assertAbsent('The Privacy Zone with rides sync off', async () =>
-    hasRow(await rows('privacyZones'), 'id', ZONE_ID),
+  await assertAbsent('The Place with Places sync off', async () =>
+    hasRow(await rows('places'), 'id', ZONE_ID),
   )
   await flow('02-enable-rides')
   await waitFor(
@@ -258,8 +258,14 @@ async function twoTierOptIn() {
     30_000,
   )
   await waitFor(
-    'the Privacy Zone after enabling rides sync',
-    async () => hasRow(await rows('privacyZones'), 'id', ZONE_ID),
+    'syncPlacesEnabled in local app_settings',
+    async () => (await phoneSetting('syncPlacesEnabled')) === 'true',
+    signal,
+    30_000,
+  )
+  await waitFor(
+    'the Place after enabling rides and Places sync',
+    async () => hasRow(await rows('places'), 'id', ZONE_ID),
     signal,
   )
   await wifi(true)
@@ -280,20 +286,17 @@ async function twoTierOptIn() {
 }
 
 async function wifiGate() {
-  step('Scenario 4 + restart: Wi-Fi-only rides hold survives restart without the opt-in banner')
+  step('Scenario 4 + restart: Places ignore the Wi-Fi-only rides hold across a restart')
   await wifi(false)
-  await flow('04-restart-waiting-for-wifi', {
+  await flow('04-restart-without-wifi', {
     SEED: seedQuery({ flow: 'sync-zone', zone: WIFI_ZONE_ID, name: 'E2E Wi-Fi Zone' }),
   })
-  await assertAbsent('The Wi-Fi-gated Privacy Zone', async () =>
-    hasRow(await rows('privacyZones'), 'id', WIFI_ZONE_ID),
-  )
-  await wifi(true)
   await waitFor(
-    'the Wi-Fi-gated Privacy Zone after Wi-Fi returned',
-    async () => hasRow(await rows('privacyZones'), 'id', WIFI_ZONE_ID),
+    'the Place without Wi-Fi while Wi-Fi only is on',
+    async () => hasRow(await rows('places'), 'id', WIFI_ZONE_ID),
     signal,
   )
+  await wifi(true)
   await flow('_synced')
 }
 
@@ -410,7 +413,7 @@ async function boardTombstone() {
 async function serverSeqs(): Promise<Record<SyncTier, number>> {
   const seq = async (tier: SyncTier) =>
     (await syncServer.pullAll(SYNC_PRIMARY_ACCOUNT, OBSERVER_REPLICA_ID, tier, 0)).nextSeq
-  return { core: await seq('core'), rides: await seq('rides') }
+  return { core: await seq('core'), rides: await seq('rides'), places: await seq('places') }
 }
 
 const replicaMinuteMs = (source: SyncRow) => Number(source.minuteStartMs) + REPLICA_SHIFT_MS
@@ -437,15 +440,16 @@ function replicaBatch(source: SyncRow, nowMs: number) {
         deletedAt: null,
       },
     ],
-    privacyZones: [
+    places: [
       {
         id: REPLICA_ZONE_ID,
         preset: 'custom',
         name: 'E2E Replica Zone',
-        enabled: false,
+        icon: 'pin',
         centerLatitudeE7: 540_000_000,
         centerLongitudeE7: 150_000_000,
-        radiusMeters: 500,
+        privacyZoneEnabled: false,
+        privacyRadiusMeters: 500,
         createdAt: nowMs,
         updatedAt: nowMs,
       },
@@ -525,7 +529,7 @@ function replicaBatch(source: SyncRow, nowMs: number) {
         routePreview: null,
       },
     ],
-    deleteActions: [{ target: 'privacyZone', id: DOOMED_ZONE_ID, deletedAt: nowMs }],
+    deleteActions: [{ target: 'place', id: DOOMED_ZONE_ID, deletedAt: nowMs }],
   }
 }
 
@@ -539,7 +543,7 @@ function echoedReplicaRows(
   }
   check('appSettings', (row) => row.key === 'distanceUnit' || row.key === 'syncWifiOnly')
   check('boards', (row) => row.id === REPLICA_BOARD_ID)
-  check('privacyZones', (row) => row.id === REPLICA_ZONE_ID)
+  check('places', (row) => row.id === REPLICA_ZONE_ID)
   check('favorites', (row) => row.id === REPLICA_FAVORITE_ID)
   for (const table of ['telemetryChunks', 'rideTrackPoints'])
     check(table, (row) => row.boardId === REPLICA_BOARD_ID)
@@ -557,8 +561,8 @@ async function twoDeviceReplica() {
   )
   await seed({ flow: 'sync-zone', zone: DOOMED_ZONE_ID, name: 'E2E Doomed Zone' })
   await waitFor(
-    'the phone-created Privacy Zone in Postgres',
-    async () => hasRow(await rows('privacyZones'), 'id', DOOMED_ZONE_ID),
+    'the phone-created Place in Postgres',
+    async () => hasRow(await rows('places'), 'id', DOOMED_ZONE_ID),
     signal,
   )
   await flow('_synced')
@@ -567,7 +571,7 @@ async function twoDeviceReplica() {
   const bucketStartMs = chunklessBucketMs(source)
   const storedUpdatedAtMs = Math.max(
     0,
-    ...(await rows('privacyZones'))
+    ...(await rows('places'))
       .filter((row) => row.id === DOOMED_ZONE_ID)
       .map((row) => Number(row.updatedAt)),
     ...(await rows('appSettings'))
@@ -596,12 +600,12 @@ async function twoDeviceReplica() {
       const missing = [
         (await phoneHasId('boards', REPLICA_BOARD_ID)) || 'board',
         (await phoneSetting('distanceUnit')) === '"km"' || 'distanceUnit',
-        (await phoneHasId('privacy_zones', REPLICA_ZONE_ID)) || 'privacy zone',
+        (await phoneHasId('places', REPLICA_ZONE_ID)) || 'privacy zone',
         (await phoneHasId('favorites', REPLICA_FAVORITE_ID)) || 'favorite',
         (await phoneBoardRows('telemetry_chunks', REPLICA_BOARD_ID)) > 0 || 'telemetry chunk',
         (await phoneBoardRows('ride_track_points', REPLICA_BOARD_ID)) > 0 || 'track point',
         (await phoneChunklessBuckets()) > 0 || 'chunkless minute bucket',
-        !(await phoneHasId('privacy_zones', DOOMED_ZONE_ID)) || 'remote delete',
+        !(await phoneHasId('places', DOOMED_ZONE_ID)) || 'remote delete',
       ].filter((item) => item !== true)
       if (missing.length) throw new Error(`missing ${missing.join(', ')}`)
       return true
@@ -615,7 +619,7 @@ async function twoDeviceReplica() {
   if ((await phoneChunklessBuckets()) === 0)
     fail('A rideSummaries rebuild removed the pulled chunkless minute bucket')
   const echoes: string[] = []
-  for (const tier of ['core', 'rides'] as const)
+  for (const tier of ['core', 'rides', 'places'] as const)
     echoes.push(
       ...echoedReplicaRows(
         (await syncServer.pullAll(SYNC_PRIMARY_ACCOUNT, OBSERVER_REPLICA_ID, tier, afterSeed[tier]))
@@ -643,7 +647,7 @@ async function restoreReset() {
   if ((await phoneCount('sync_actions')) !== 0) fail('sync_actions survived the restore')
   await flow('_synced')
   const countsAfter = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
-  for (const table of ['boards', 'tuneProfiles', 'privacyZones', 'favorites', 'telemetryChunks'])
+  for (const table of ['boards', 'tuneProfiles', 'places', 'favorites', 'telemetryChunks'])
     if (countsAfter[table] !== countsBefore[table])
       fail(`${table} changed from ${countsBefore[table]} to ${countsAfter[table]} after restore`)
 }
@@ -661,8 +665,10 @@ async function accountSwitch() {
     signal,
   )
   await waitFor(
-    'syncRidesEnabled cleared after Account switch',
-    async () => (await phoneSetting('syncRidesEnabled')) !== 'true',
+    'syncRidesEnabled and syncPlacesEnabled cleared after Account switch',
+    async () =>
+      (await phoneSetting('syncRidesEnabled')) !== 'true' &&
+      (await phoneSetting('syncPlacesEnabled')) !== 'true',
     signal,
   )
   const primaryAfterSwitch = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
@@ -671,14 +677,14 @@ async function accountSwitch() {
     zone: SWITCH_ZONE_ID,
     name: 'E2E Switched Zone',
   })
-  const secondBeforeConsent = await rows('privacyZones', SYNC_SECOND_ACCOUNT)
+  const secondBeforeConsent = await rows('places', SYNC_SECOND_ACCOUNT)
   if (secondBeforeConsent.length > 0)
-    fail(`Privacy zones leaked to second Account before opt-in: ${secondBeforeConsent.length}`)
+    fail(`Places leaked to second Account before opt-in: ${secondBeforeConsent.length}`)
   await flow('02-enable-rides-switch')
   await waitFor(
     'only the post-switch change under the second Account',
     async () => {
-      const zones = await rows('privacyZones', SYNC_SECOND_ACCOUNT)
+      const zones = await rows('places', SYNC_SECOND_ACCOUNT)
       return (
         hasRow(zones, 'id', SWITCH_ZONE_ID) &&
         !hasRow(zones, 'id', ZONE_ID) &&
@@ -688,7 +694,7 @@ async function accountSwitch() {
     signal,
   )
   await flow('_synced')
-  if (hasRow(await rows('privacyZones'), 'id', SWITCH_ZONE_ID))
+  if (hasRow(await rows('places'), 'id', SWITCH_ZONE_ID))
     fail('A change made after the Account switch reached the first Account')
   const primaryAfter = await syncServer.counts(SYNC_PRIMARY_ACCOUNT, SERVER_TABLES)
   for (const table of SERVER_TABLES)
@@ -772,7 +778,7 @@ try {
   await restoreReset()
   await accountSwitch()
   step(
-    'passed: Two-Tier opt-in, Wi-Fi gating, telemetry, range deletion, tombstone, two-device pull, restore, Account switch',
+    'passed: tier opt-in, Places without Wi-Fi, telemetry, range deletion, tombstone, two-device pull, restore, Account switch',
   )
 } catch (error) {
   process.exitCode = 1

@@ -1072,7 +1072,7 @@
       },
       "triggers": []
     },
-    "privacy_zones": {
+    "places": {
       "columns": {
         "center_latitude_e7": {
           "default": null,
@@ -1092,11 +1092,11 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
-        "enabled": {
+        "icon": {
           "default": null,
           "notNull": true,
           "primaryKey": 0,
-          "type": "INTEGER"
+          "type": "TEXT"
         },
         "id": {
           "default": null,
@@ -1116,7 +1116,13 @@
           "primaryKey": 0,
           "type": "TEXT"
         },
-        "radius_meters": {
+        "privacy_radius_meters": {
+          "default": "200",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "privacy_zone_enabled": {
           "default": null,
           "notNull": true,
           "primaryKey": 0,
@@ -1136,8 +1142,14 @@
         }
       },
       "foreignKeys": [],
-      "indexes": {},
-      "triggers": ["sync_seq_insert_privacy_zones", "sync_seq_update_privacy_zones"]
+      "indexes": {
+        "idx_places_preset": {
+          "columns": ["preset"],
+          "unique": true,
+          "where": "preset IN ('home', 'work')"
+        }
+      },
+      "triggers": ["sync_seq_insert_places", "sync_seq_update_places"]
     },
     "ride_track_points": {
       "columns": {

@@ -12,6 +12,7 @@ data class SyncEnvironment(
   val onlineBlocked: Boolean,
   val syncEnabled: Boolean = true,
   val ridesSyncEnabled: Boolean = false,
+  val placesSyncEnabled: Boolean = false,
   val accountId: String? = null,
   val serverBaseUrl: String? = null,
 )

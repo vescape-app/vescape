@@ -1,10 +1,11 @@
 import { MapPinIcon, ThumbsDownIcon, ThumbsUpIcon, XIcon, type Icon } from 'phosphor-react-native'
 import { createElement, type ReactNode } from 'react'
 import { Pressable, StyleSheet, TextInput, View } from 'react-native'
-import Animated, { Keyframe } from 'react-native-reanimated'
+import { Keyframe } from 'react-native-reanimated'
 import type { MapPoint } from 'vescape-core'
 
 import { Text } from '@/components/base/Text'
+import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { formatDate } from '@/helpers/time'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -23,6 +24,7 @@ import {
 } from '@/modules/map-points/constants/mapPoints'
 import type { MapPointMediaAsset } from '@/modules/map-points/store/mapPointPhotoFiles'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
+import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 
 export interface MapTargetSheetAction {
   label: string
@@ -61,7 +63,6 @@ export function MapTargetSheetFrame({
   animateEntrance?: boolean
   children: ReactNode
 }) {
-  const neutral = useResolvedNeutralColors()
   const headerContent = (
     <>
       <MapTargetIdentityIcon
@@ -74,16 +75,9 @@ export function MapTargetSheetFrame({
   )
 
   return (
-    <Animated.View
+    <GlassSurface
       entering={animateEntrance ? MAP_TARGET_ENTERING : undefined}
-      style={[
-        styles.sheet,
-        {
-          bottom,
-          backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-          borderColor: theme.alpha(neutral.textSecondary, 0.3),
-        },
-      ]}
+      style={[styles.sheet, { bottom }]}
     >
       <View style={styles.header}>
         {onFocusTarget ? (
@@ -110,7 +104,7 @@ export function MapTargetSheetFrame({
         ) : null}
       </View>
       {children}
-    </Animated.View>
+    </GlassSurface>
   )
 }
 
@@ -125,13 +119,18 @@ export function MapTargetIdentityIcon({
 }) {
   const neutral = useResolvedNeutralColors()
   const isMapPoint = target.type === 'mapPoint'
-  const color = isMapPoint ? getMapPointKindColor(target.point.category) : fallbackColor
-  const textColor = isMapPoint ? getMapPointKindTextColor(target.point.category) : fallbackTextColor
+  const savedPlaceMeta = target.type === 'savedPlace' ? getPlaceIconMeta(target.icon) : null
+  const color = isMapPoint
+    ? getMapPointKindColor(target.point.category)
+    : (savedPlaceMeta?.color ?? fallbackColor)
+  const textColor = isMapPoint
+    ? getMapPointKindTextColor(target.point.category)
+    : (savedPlaceMeta?.color ?? fallbackTextColor)
   const IconComponent = isMapPoint
     ? getMapPointKindIcon(target.point.category)
     : target.type === 'place'
       ? getPlaceCategoryIcon(target.category)
-      : MapPinIcon
+      : (savedPlaceMeta?.icon ?? MapPinIcon)
 
   return (
     <View
@@ -395,11 +394,6 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: 22,
-    borderCurve: 'continuous',
-    borderWidth: 1,
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
   },
   voteCount: {
     flexDirection: 'row',

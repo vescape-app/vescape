@@ -16,11 +16,13 @@ let MAX_SYNC_WIRE_MS: Int64 = 9_007_199_254_740_991
 enum SyncTier: Int, CaseIterable, Hashable, Sendable {
   case core = 0
   case rides
+  case places
 
   var wire: String {
     switch self {
     case .core: return "core"
     case .rides: return "rides"
+    case .places: return "places"
     }
   }
 
@@ -28,6 +30,7 @@ enum SyncTier: Int, CaseIterable, Hashable, Sendable {
     switch self {
     case .core: return "sync_actions"
     case .rides: return "sync_actions_rides"
+    case .places: return "sync_actions_places"
     }
   }
 
@@ -39,18 +42,36 @@ enum SyncTier: Int, CaseIterable, Hashable, Sendable {
 /// @parity /modules/vescape-core/src/index.ts `SyncDeleteScope`
 enum SyncDeleteScope: String, Sendable {
   case rides
+  case places
   case all
 
   var tiers: Set<SyncTier> {
     switch self {
     case .rides: return [.rides]
+    case .places: return [.places]
     case .all: return SyncTier.all
     }
   }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `RIDES_SYNC_ACTION_TARGETS`
-let RIDES_SYNC_ACTION_TARGETS = ["privacyZone", "favorite", "telemetryRange"]
+let RIDES_SYNC_ACTION_TARGETS = ["favorite", "telemetryRange"]
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `PLACES_SYNC_ACTION_TARGETS`
+let PLACES_SYNC_ACTION_TARGETS = ["place"]
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `syncActionTier`
+func syncActionTier(_ target: String) -> SyncTier {
+  if RIDES_SYNC_ACTION_TARGETS.contains(target) { return .rides }
+  if PLACES_SYNC_ACTION_TARGETS.contains(target) { return .places }
+  return .core
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `LEGACY_PRIVACY_ZONES_WIRE`
+let LEGACY_PRIVACY_ZONES_WIRE = "privacyZones"
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `LEGACY_PRIVACY_ZONE_TARGET`
+let LEGACY_PRIVACY_ZONE_TARGET = "privacyZone"
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncTable`
 enum SyncTable: Int, CaseIterable, Hashable, Sendable {
@@ -60,7 +81,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
   case boardWarnings
   case alerts
   case tuneProfiles
-  case privacyZones
+  case places
   case favorites
   case boardConfigSchemas
   case boardConfigRevisions
@@ -86,7 +107,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
     case .boardWarnings: return "boardWarnings"
     case .alerts: return "alerts"
     case .tuneProfiles: return "tuneProfiles"
-    case .privacyZones: return "privacyZones"
+    case .places: return "places"
     case .favorites: return "favorites"
     case .boardConfigSchemas: return "boardConfigSchemas"
     case .boardConfigRevisions: return "boardConfigRevisions"
@@ -114,7 +135,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
     case .boardWarnings: return "board_warnings"
     case .alerts: return "alerts"
     case .tuneProfiles: return "tune_profiles"
-    case .privacyZones: return "privacy_zones"
+    case .places: return "places"
     case .favorites: return "favorites"
     case .boardConfigSchemas: return "board_config_schemas"
     case .boardConfigRevisions: return "board_config_revisions"
@@ -136,7 +157,9 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
 
   var tier: SyncTier {
     switch self {
-    case .privacyZones, .favorites, .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets,
+    case .places:
+      return .places
+    case .favorites, .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets,
       .telemetryMarkers, .diagnosticEvents, .vescFaultOccurrences, .vescFaultCaptures, .vescFaultCaptureSamples:
       return .rides
     case .appSettings, .boards, .boardSettings, .boardWarnings, .alerts, .tuneProfiles, .boardConfigSchemas,

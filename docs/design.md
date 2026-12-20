@@ -85,6 +85,8 @@ Inside cards, separate rows with a thin `theme.neutral.border` line indented pas
 
 **Corner sheets (EdgeDrawer) in light theme use a translucent white body** — free-floating fields on that surface read as unfinished. Group a sheet's interactive content in the same card boxes used on the settings screens (`SettingsCard`), with the sheet's mode switch (e.g. tab pills) and primary action sitting outside the card.
 
+**Floating map sheets use `GlassSurface`** (`src/components/overlays/GlassSurface.tsx`): the target sheet, Add menu, active navigation sheet, search bar and results, and the place editor. It gives one tint, border and 22px radius, and blurs the map behind it. Blur needs the map wrapped in `GlassBlurTarget` inside a `GlassBlurScope` that also contains the sheets; on Android it works only on API 31+ and only with `surfaceView={false}` maps, and everywhere else the surface falls back to a solid `surfaceDeep` tint. Don't hand-roll `alpha(surfaceDeep, 0.85)` sheet chrome on a map.
+
 ## Info Headers
 
 For screen headers showing metadata (version, OS, DB size), use centered text without card wrappers:

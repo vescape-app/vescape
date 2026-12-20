@@ -170,29 +170,28 @@ class VescapeSettingsModule : VescapeModuleBase() {
       }
     }
 
-    AsyncFunction("getPrivacyZones") Coroutine { ->
-      withStorageRead("privacy_zones_read", "ERR_PRIVACY_ZONE_READ", "Could not load Privacy Zones") {
-        AppDataRepository.get(appCtx).getPrivacyZones()
+    // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getPlaces`
+    // @parity /modules/vescape-core/src/index.ts `getPlaces`
+    AsyncFunction("getPlaces") Coroutine { ->
+      withStorageRead("places_read", "ERR_PLACE_READ", "Could not load Places") {
+        AppDataRepository.get(appCtx).getPlaces()
       }
     }
 
-    AsyncFunction("upsertPrivacyZone") Coroutine { zone: Map<String, Any?> ->
-      withStorageWrite("privacy_zone_save", "ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be stored") {
-        AppDataRepository.get(appCtx).upsertPrivacyZone(zone)
-      }
-      BoardSessionHost.reloadPrivacyZonesIntoRecorder(appCtx)
-    }
-
-    AsyncFunction("setPrivacyZoneEnabled") Coroutine { id: String, enabled: Boolean ->
-      withStorageWrite("privacy_zone_enable", "ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be updated") {
-        AppDataRepository.get(appCtx).setPrivacyZoneEnabled(id, enabled)
+    // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `upsertPlace`
+    // @parity /modules/vescape-core/src/index.ts `upsertPlace`
+    AsyncFunction("upsertPlace") Coroutine { place: Map<String, Any?> ->
+      withStorageWrite("place_save", "ERR_PLACE_WRITE", "Place could not be stored") {
+        AppDataRepository.get(appCtx).upsertPlace(place)
       }
       BoardSessionHost.reloadPrivacyZonesIntoRecorder(appCtx)
     }
 
-    AsyncFunction("deletePrivacyZone") Coroutine { id: String ->
-      withStorageWrite("privacy_zone_delete", "ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be deleted") {
-        AppDataRepository.get(appCtx).deletePrivacyZone(id)
+    // @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `deletePlace`
+    // @parity /modules/vescape-core/src/index.ts `deletePlace`
+    AsyncFunction("deletePlace") Coroutine { id: String ->
+      withStorageWrite("place_delete", "ERR_PLACE_WRITE", "Place could not be deleted") {
+        AppDataRepository.get(appCtx).deletePlace(id)
       }
       BoardSessionHost.reloadPrivacyZonesIntoRecorder(appCtx)
     }

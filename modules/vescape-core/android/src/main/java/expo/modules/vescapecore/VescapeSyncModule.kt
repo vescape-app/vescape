@@ -105,6 +105,12 @@ class VescapeSyncModule : VescapeModuleBase() {
       withContext(Dispatchers.IO) { SyncCoordinator.get(context).setRidesSyncEnabled(enabled).toMap() }
     }
 
+    // @parity /modules/vescape-core/ios/VescapeSyncModule.swift `setSyncPlacesEnabled`
+    // @parity /modules/vescape-core/src/index.ts `setSyncPlacesEnabled`
+    AsyncFunction("setSyncPlacesEnabled") Coroutine { enabled: Boolean ->
+      withContext(Dispatchers.IO) { SyncCoordinator.get(context).setPlacesSyncEnabled(enabled).toMap() }
+    }
+
     // @parity /modules/vescape-core/ios/VescapeSyncModule.swift `deleteSyncServerCopy`
     // @parity /modules/vescape-core/src/index.ts `deleteSyncServerCopy`
     AsyncFunction("deleteSyncServerCopy") Coroutine { scope: String ->

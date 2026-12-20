@@ -12,7 +12,7 @@ import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
@@ -143,12 +143,12 @@ class SyncWireContractTest {
         ),
       ),
       SyncPendingTable(
-        SyncTable.PRIVACY_ZONES,
+        SyncTable.PLACES,
         listOf(
           SyncPendingRow(
             7,
-            SyncWire.privacyZone(
-              PrivacyZoneEntity("zone-1", "home", "Home", true, 521234567, 210987654, 250, 900, 1000),
+            SyncWire.place(
+              PlaceEntity("zone-1", "home", "Home", "home", 521234567, 210987654, true, 250, 900, 1000),
             ),
           ),
         ),

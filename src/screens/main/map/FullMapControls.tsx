@@ -1,4 +1,5 @@
 import * as Haptics from 'expo-haptics'
+import { useRouter } from 'expo-router'
 import { ArrowLeftIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet } from 'react-native'
@@ -7,12 +8,16 @@ import type { MapPointCategory } from 'vescape-core'
 import { IconButton } from '@/components/base/IconButton'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
-import type { MapSelection } from '@/modules/map/lib/mapSelection'
+import { savedPlaceSelection, type MapSelection } from '@/modules/map/lib/mapSelection'
+import type { Place } from '@/modules/map/store/placeStore'
 import type { MapSearchResult } from '@/modules/map/lib/search'
 import { MapPointAddMenu } from '@/modules/map-points/components/MapPointAddMenu'
 import { MapPointFilterMenu } from '@/modules/map-points/components/MapPointFilterMenu'
 import { getMapPointKindLabel } from '@/modules/map-points/constants/mapPoints'
 import { useMapPointStore } from '@/modules/map-points/store/mapPointStore'
+import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import { useDeviceAccountReady } from '@/modules/profile/hooks/useDeviceAccountReady'
+import { placeEditorHref, routes } from '@/navigation/routes'
 import { CenterPlacementPointer } from '@/screens/main/map/CenterPlacementPointer'
 import type { AccountGateReason } from '@/screens/main/map/accountGate'
 import { MapSearch } from '@/screens/main/map/MapSearch'
@@ -54,7 +59,11 @@ export function FullMapControls({
   onBeginEditMapPoint,
   onRequireAccount,
 }: FullMapControlsProps) {
+  const router = useRouter()
+  const accountReady = useDeviceAccountReady()
   const accents = useResolvedAccentColors()
+  const showPlacesOnMap = useSettingsStore((s) => s.showPlacesOnMap)
+  const setSetting = useSettingsStore((s) => s.set)
   const riderColor = useSelectedBoardRailColor()
   const hiddenMapPointCategories = useMapPointStore((s) => s.hiddenMapPointCategories)
   const toggleMapPointCategoryVisibility = useMapPointStore(
@@ -124,18 +133,36 @@ export function FullMapControls({
     [mapRef, onSelectNavigationTarget],
   )
 
+  const handleSearchSelectPlace = useCallback(
+    (place: Place) => {
+      setSearchOpen(false)
+      mapRef.current?.focusCoordinate([place.centerLongitude, place.centerLatitude])
+      onSelectNavigationTarget(savedPlaceSelection(place))
+    },
+    [mapRef, onSelectNavigationTarget],
+  )
+
+  const handleSearchSignIn = useCallback(() => {
+    setSearchOpen(false)
+    router.push(routes.signIn)
+  }, [router])
+
+  const handleSearchManagePlaces = useCallback(() => {
+    setSearchOpen(false)
+    router.push(routes.settingsPlaces)
+  }, [router])
+
   const toggleAddMenu = useCallback(() => {
     setFilterMenuOpen(false)
     if (addMenuOpen) {
       closeAddMenu()
       return
     }
-    if (!onRequireAccount('contribute')) return
     mapRef.current?.zoomBy(0.45)
     addMenuZoomedRef.current = true
     setPlacementPulseKey(0)
     onAddMenuVisibilityChange(true)
-  }, [addMenuOpen, closeAddMenu, mapRef, onAddMenuVisibilityChange, onRequireAccount])
+  }, [addMenuOpen, closeAddMenu, mapRef, onAddMenuVisibilityChange])
 
   const toggleFilterMenu = useCallback(() => {
     closeAddMenu()
@@ -149,6 +176,7 @@ export function FullMapControls({
 
   const handleSelectMapPoint = useCallback(
     async (category: MapPointCategory) => {
+      if (!onRequireAccount('contribute')) return
       const center = await mapRef.current?.getViewfinderCoordinate()
       if (!center) return
       await Haptics.selectionAsync()
@@ -178,9 +206,18 @@ export function FullMapControls({
       closeAddMenu,
       mapRef,
       onBeginEditMapPoint,
+      onRequireAccount,
       onSelectNavigationTarget,
     ],
   )
+
+  const handleSavePlace = useCallback(async () => {
+    const center = await mapRef.current?.getViewfinderCoordinate()
+    if (!center) return
+    await Haptics.selectionAsync()
+    closeAddMenu()
+    router.push(placeEditorHref({ lat: String(center.latitude), lng: String(center.longitude) }))
+  }, [closeAddMenu, mapRef, router])
 
   const handleSelectNavigationPoint = useCallback(async () => {
     const center = await mapRef.current?.getViewfinderCoordinate()
@@ -217,11 +254,13 @@ export function FullMapControls({
         open={searchOpen}
         top={top}
         searchProximity={searchProximity}
-        onOpen={() => {
-          if (onRequireAccount('search')) setSearchOpen(true)
-        }}
+        onOpen={() => setSearchOpen(true)}
         onClose={() => setSearchOpen(false)}
         onSelectResult={handleSearchSelect}
+        addressSearchAvailable={accountReady}
+        onSignIn={handleSearchSignIn}
+        onSelectPlace={handleSearchSelectPlace}
+        onManagePlaces={handleSearchManagePlaces}
       />
       {bottomControlsVisible && !addMenuOpen ? (
         <MapPointFilterMenu
@@ -230,6 +269,8 @@ export function FullMapControls({
           hiddenCategories={hiddenMapPointCategories}
           onToggleMenu={toggleFilterMenu}
           onToggleCategory={toggleMapPointCategoryVisibility}
+          placesVisible={showPlacesOnMap}
+          onTogglePlaces={() => void setSetting('showPlacesOnMap', !showPlacesOnMap)}
         />
       ) : null}
       {bottomControlsVisible ? (
@@ -244,6 +285,7 @@ export function FullMapControls({
           )}
           onToggle={toggleAddMenu}
           onSelectCategory={(category) => void handleSelectMapPoint(category)}
+          onSavePlace={() => void handleSavePlace()}
           onSelectNavigationPoint={() => void handleSelectNavigationPoint()}
         />
       ) : null}

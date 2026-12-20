@@ -139,11 +139,17 @@ enum SyncPolicy {
   }
 
   static func uploadTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
-    ridesAllowed(env) ? SyncTier.all : [.core]
+    var tiers: Set<SyncTier> = [.core]
+    if env.placesSyncEnabled { tiers.insert(.places) }
+    if ridesAllowed(env) { tiers.insert(.rides) }
+    return tiers
   }
 
   static func pullTiers(_ env: SyncEnvironment) -> [SyncTier] {
-    ridesAllowed(env) && !env.ridingSamples ? [.core, .rides] : [.core]
+    var tiers: [SyncTier] = [.core]
+    if env.placesSyncEnabled { tiers.append(.places) }
+    if ridesAllowed(env) && !env.ridingSamples { tiers.append(.rides) }
+    return tiers
   }
 
   static func ridesPullDeferredForWifi(_ env: SyncEnvironment) -> Bool {
@@ -155,7 +161,10 @@ enum SyncPolicy {
   }
 
   static func countedTiers(_ env: SyncEnvironment) -> Set<SyncTier> {
-    env.ridesSyncEnabled ? SyncTier.all : [.core]
+    var tiers: Set<SyncTier> = [.core]
+    if env.placesSyncEnabled { tiers.insert(.places) }
+    if env.ridesSyncEnabled { tiers.insert(.rides) }
+    return tiers
   }
 
   static func nextBackoffMs(_ currentMs: Int64) -> Int64 {

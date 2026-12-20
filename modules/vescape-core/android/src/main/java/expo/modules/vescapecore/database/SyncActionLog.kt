@@ -36,7 +36,7 @@ sealed class SyncAction {
   data class BoardWarning(val boardId: String, val kind: String) : SyncAction()
   data class Alert(val boardId: String, val id: String) : SyncAction()
   data class TuneProfile(val id: String) : SyncAction()
-  data class PrivacyZone(val id: String) : SyncAction()
+  data class Place(val id: String) : SyncAction()
   data class Favorite(val id: String) : SyncAction()
   data class Accessory(val accessoryId: String) : SyncAction()
   data class AccessoryGroundClearance(val accessoryId: String, val capabilityId: String) : SyncAction()
@@ -65,6 +65,7 @@ internal object SyncActionLog {
     "selectedBoardId",
     SyncSchema.LAST_SYNCED_AT_KEY,
     "syncOff",
+    "syncPlacesEnabled",
     "syncRidesBannerDismissed",
     "syncRidesEnabled",
     "syncWifiOnly",
@@ -82,7 +83,7 @@ internal object SyncActionLog {
     is SyncAction.BoardWarning -> row("boardWarning", action.boardId, action.kind, deletedAt)
     is SyncAction.Alert -> row("alert", action.boardId, action.id, deletedAt)
     is SyncAction.TuneProfile -> row("tuneProfile", null, action.id, deletedAt)
-    is SyncAction.PrivacyZone -> row("privacyZone", null, action.id, deletedAt)
+    is SyncAction.Place -> row("place", null, action.id, deletedAt)
     is SyncAction.Favorite -> row("favorite", null, action.id, deletedAt)
     is SyncAction.Accessory -> row("accessory", null, action.accessoryId, deletedAt)
     is SyncAction.AccessoryGroundClearance -> row("accessoryGroundClearance", action.accessoryId, action.capabilityId, deletedAt)

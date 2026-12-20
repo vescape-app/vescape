@@ -433,20 +433,23 @@ data class MetricExclusionRangeEntity(
 )
 
 @Entity(
-  tableName = "privacy_zones",
+  tableName = "places",
+  indices = [Index(value = ["preset"], name = "idx_places_preset", unique = true)],
 )
-data class PrivacyZoneEntity(
+data class PlaceEntity(
   @PrimaryKey
   val id: String,
   val preset: String,
   val name: String,
-  val enabled: Boolean,
+  val icon: String,
   @ColumnInfo(name = "center_latitude_e7")
   val centerLatitudeE7: Int,
   @ColumnInfo(name = "center_longitude_e7")
   val centerLongitudeE7: Int,
-  @ColumnInfo(name = "radius_meters")
-  val radiusMeters: Int,
+  @ColumnInfo(name = "privacy_zone_enabled")
+  val privacyZoneEnabled: Boolean,
+  @ColumnInfo(name = "privacy_radius_meters", defaultValue = "200")
+  val privacyRadiusMeters: Int,
   @ColumnInfo(name = "created_at")
   val createdAt: Long,
   @ColumnInfo(name = "updated_at")
@@ -496,6 +499,7 @@ data class AppSettings(
   val satelliteImagerySaturation: Double = -0.35,
   val hideTelemetryMapDetails: Boolean = true,
   val showHistoryMapMarkers: Boolean = false,
+  val showPlacesOnMap: Boolean = true,
   val navigationRerouteDistanceMeters: Double = DEFAULT_REROUTE_DISTANCE_METERS,
   val mapOrientationMode: String = "northUp",
   val historyMetricGradientsEnabled: Boolean = true,

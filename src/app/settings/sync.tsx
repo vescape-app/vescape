@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useNavigation } from 'expo-router'
 import { useUser } from '@clerk/expo'
 import {
+  BookmarkSimpleIcon,
   CloudArrowUpIcon,
   DotsThreeIcon,
   PathIcon,
@@ -14,6 +15,7 @@ import {
   deleteSyncServerCopy,
   openAppUpdate,
   setSyncEnabled,
+  setSyncPlacesEnabled,
   setSyncRidesEnabled,
   setSyncWifiOnly,
   triggerSync,
@@ -50,6 +52,7 @@ export default function SyncSettingsScreen() {
   const setStatus = useSyncStatusStore((s) => s.setStatus)
   const [wifiPending, setWifiPending] = useState(false)
   const [ridesPending, setRidesPending] = useState(false)
+  const [placesPending, setPlacesPending] = useState(false)
   const [syncPending, setSyncPending] = useState(false)
   const [runningAction, setRunningAction] = useState<SyncProblemAction | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -64,6 +67,7 @@ export default function SyncSettingsScreen() {
   const syncLocked = isSignedOut || deleting
   const ridesLocked = syncLocked || !syncOn
   const ridesOn = status?.ridesSyncEnabled ?? false
+  const placesOn = status?.placesSyncEnabled ?? false
   const wifiLocked = ridesLocked || !ridesOn
   const wifiOnly = status?.wifiOnly ?? false
 
@@ -135,6 +139,19 @@ export default function SyncSettingsScreen() {
     }
   }
 
+  const setPlaces = async (next: boolean) => {
+    if (placesPending) return
+    setPlacesPending(true)
+    setError(null)
+    try {
+      setStatus(await setSyncPlacesEnabled(next))
+    } catch {
+      setError('Could not update place sync preference.')
+    } finally {
+      setPlacesPending(false)
+    }
+  }
+
   const startSync = async () => {
     setError(null)
     try {
@@ -190,7 +207,7 @@ export default function SyncSettingsScreen() {
       >
         <IconHero
           icon={CloudArrowUpIcon}
-          description="Keep a copy of your boards, settings and rides on the server."
+          description="Keep a copy of your boards, settings, rides and places on the server."
         />
 
         <SyncStatusPanel
@@ -243,6 +260,28 @@ export default function SyncSettingsScreen() {
                     onValueChange={(next) => void setRides(next)}
                     accessibilityLabel="Sync rides and favorites"
                     testID="sync-rides-enabled-switch"
+                  />
+                </View>
+              }
+            />
+          </View>
+          <View style={ridesLocked && styles.dim}>
+            <SettingsRow
+              focusId="sync-places-enabled"
+              icon={BookmarkSimpleIcon}
+              iconColor={theme.palette.violet.color}
+              label="Places"
+              hint="Home, Work and privacy zones"
+              onPress={ridesLocked ? undefined : () => void setPlaces(!placesOn)}
+              right={
+                <View pointerEvents="none">
+                  <Switch
+                    value={placesOn}
+                    pending={placesPending}
+                    disabled={ridesLocked}
+                    onValueChange={(next) => void setPlaces(next)}
+                    accessibilityLabel="Sync places"
+                    testID="sync-places-enabled-switch"
                   />
                 </View>
               }

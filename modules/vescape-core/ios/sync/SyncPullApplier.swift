@@ -39,10 +39,17 @@ final class SyncPullApplier {
     "boardWarning": DeleteTarget(table: .boardWarnings, boardColumn: "board_id", entityColumn: "kind"),
     "alert": DeleteTarget(table: .alerts, boardColumn: "board_id", entityColumn: "id"),
     "tuneProfile": DeleteTarget(table: .tuneProfiles, boardColumn: nil, entityColumn: "id"),
-    "privacyZone": DeleteTarget(table: .privacyZones, boardColumn: nil, entityColumn: "id"),
+    "place": DeleteTarget(table: .places, boardColumn: nil, entityColumn: "id"),
     "favorite": DeleteTarget(table: .favorites, boardColumn: nil, entityColumn: "id"),
     "accessoryGroundClearance": DeleteTarget(table: .accessoryGroundClearance, boardColumn: "accessory_id", entityColumn: "capability_id"),
   ]
+
+  private static let uniquePlacePresets: Set<String> = ["home", "work"]
+  private static let customPlacePreset = "custom"
+  private static let placeColumns = SYNC_PULL_SPECS_BY_TABLE[.places]!.columns
+  private static let placeIdIndex = placeColumns.firstIndex { $0.wire == "id" }!
+  private static let placePresetIndex = placeColumns.firstIndex { $0.wire == "preset" }!
+  private static let placeUpdatedAtIndex = placeColumns.firstIndex { $0.wire == "updatedAt" }!
 
   private static let pullSql: [SyncTable: String] =
     Dictionary(uniqueKeysWithValues: SYNC_PULL_SPECS.map { ($0.table, sql(for: $0)) })
@@ -118,7 +125,8 @@ final class SyncPullApplier {
       self.nowMs = nowMs
     }
 
-    func writeRow(_ spec: SyncPullTableSpec, _ row: [DatabaseValue]) throws {
+    func writeRow(_ spec: SyncPullTableSpec, _ pulledRow: [DatabaseValue]) throws {
+      let row = spec.table == .places ? try resolvePlacePreset(pulledRow) : pulledRow
       if spec.table == .appSettings, let key = String.fromDatabaseValue(row[0]), SyncActionLog.isLocalOnlyAppSetting(key) {
         return
       }
@@ -143,6 +151,36 @@ final class SyncPullApplier {
           try execute([], "DELETE FROM \(table) WHERE board_id = ?", [boardId.databaseValue])
         }
       }
+    }
+
+    private func resolvePlacePreset(_ row: [DatabaseValue]) throws -> [DatabaseValue] {
+      guard let id = String.fromDatabaseValue(row[SyncPullApplier.placeIdIndex]),
+            let preset = String.fromDatabaseValue(row[SyncPullApplier.placePresetIndex]),
+            let updatedAt = Int64.fromDatabaseValue(row[SyncPullApplier.placeUpdatedAtIndex]),
+            SyncPullApplier.uniquePlacePresets.contains(preset)
+      else { return row }
+      let localIsNewer = try Bool.fetchOne(
+        db,
+        sql: "SELECT 1 FROM places WHERE id = ? AND updated_at > ?",
+        arguments: [id, updatedAt]
+      ) ?? false
+      if localIsNewer { return row }
+      let newerHolder = try Bool.fetchOne(
+        db,
+        sql: "SELECT 1 FROM places WHERE preset = ? AND id != ? AND (updated_at > ? OR (updated_at = ? AND id > ?))",
+        arguments: [preset, id, updatedAt, updatedAt, id]
+      ) ?? false
+      if newerHolder {
+        var demoted = row
+        demoted[SyncPullApplier.placePresetIndex] = SyncPullApplier.customPlacePreset.databaseValue
+        return demoted
+      }
+      try execute(
+        [.places],
+        "UPDATE places SET preset = ? WHERE preset = ? AND id != ?",
+        [SyncPullApplier.customPlacePreset.databaseValue, preset.databaseValue, id.databaseValue]
+      )
+      return row
     }
 
     func applyDelete(_ delete: SyncPullDelete) throws {

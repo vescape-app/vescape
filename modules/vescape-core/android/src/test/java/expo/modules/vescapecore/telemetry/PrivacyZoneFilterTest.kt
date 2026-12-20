@@ -3,7 +3,7 @@ package expo.modules.vescapecore.telemetry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 
 class PrivacyZoneFilterTest {
 
@@ -14,14 +14,15 @@ class PrivacyZoneFilterTest {
     enabled: Boolean = true,
     id: String = "z1",
     preset: String = "custom",
-  ) = PrivacyZoneEntity(
+  ) = PlaceEntity(
     id = id,
     preset = preset,
     name = "Test",
-    enabled = enabled,
+    icon = "pin",
     centerLatitudeE7 = (lat * 1e7).toInt(),
     centerLongitudeE7 = (lon * 1e7).toInt(),
-    radiusMeters = radiusMeters,
+    privacyZoneEnabled = enabled,
+    privacyRadiusMeters = radiusMeters,
     createdAt = 0L,
     updatedAt = 0L,
   )

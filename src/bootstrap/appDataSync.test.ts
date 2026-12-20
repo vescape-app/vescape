@@ -175,31 +175,31 @@ test('tuneProfiles scope reloads the active Board profiles and keeps unsaved edi
   }
 })
 
-test('pulled privacy zones, accessories and config revisions reload their stores', async () => {
-  const { usePrivacyZoneStore } = await import('@/modules/history/store/privacyZoneStore')
+test('pulled places, accessories and config revisions reload their stores', async () => {
+  const { usePlaceStore } = await import('@/modules/map/store/placeStore')
   const { useAccessoryStore } = await import('@/modules/accessories/store/accessoryStore')
   const { useBoardConfigRevisionsStore } =
     await import('@/modules/board/store/boardConfigRevisionsStore')
   const { startAppDataSync } = await import('@/bootstrap/appDataSync')
-  const previousZones = usePrivacyZoneStore.getState()
+  const previousPlaces = usePlaceStore.getState()
   const previousAccessories = useAccessoryStore.getState()
-  const zonesLoad = mock(async () => {})
+  const placesLoad = mock(async () => {})
   const accessoriesSync = mock(() => {})
-  usePrivacyZoneStore.setState({ load: zonesLoad })
+  usePlaceStore.setState({ load: placesLoad })
   useAccessoryStore.setState({ sync: accessoriesSync })
   const generation = useBoardConfigRevisionsStore.getState().generation
   const stop = startAppDataSync()
   try {
-    capturedCb?.({ scope: 'privacyZones' })
+    capturedCb?.({ scope: 'places' })
     capturedCb?.({ scope: 'accessories' })
     capturedCb?.({ scope: 'boardConfigRevisions' })
-    expect(zonesLoad).toHaveBeenCalledTimes(1)
+    expect(placesLoad).toHaveBeenCalledTimes(1)
     expect(accessoriesSync).toHaveBeenCalledTimes(1)
     expect(useBoardConfigRevisionsStore.getState().generation).toBe(generation + 1)
     expect(boardLoad).not.toHaveBeenCalled()
   } finally {
     stop()
-    usePrivacyZoneStore.setState(previousZones, true)
+    usePlaceStore.setState(previousPlaces, true)
     useAccessoryStore.setState(previousAccessories, true)
   }
 })

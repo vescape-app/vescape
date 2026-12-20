@@ -10,6 +10,7 @@ import {
 } from 'vescape-core'
 
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
+import type { Place } from '@/modules/map/store/placeStore'
 
 import { captureMode } from '@/config/env'
 import {
@@ -104,6 +105,7 @@ export interface MainMapPointsProps {
   selectedId: string | null
   hiddenCategories: MapPointCategory[]
   onToggleSelection: (id: string) => void
+  onSelectPlace: (place: Place) => void
   onCameraSettled: (latitude: number, longitude: number, zoom: number) => void
 }
 

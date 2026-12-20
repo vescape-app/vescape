@@ -15,6 +15,7 @@ const BASE: SyncStatusSnapshot = {
   wifiOnly: false,
   syncEnabled: true,
   ridesSyncEnabled: true,
+  placesSyncEnabled: true,
   syncing: false,
 }
 

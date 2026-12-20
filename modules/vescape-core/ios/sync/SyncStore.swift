@@ -52,8 +52,10 @@ struct SyncBindResult: Equatable {
 final class SyncStore {
   private static let syncWifiOnlyKey = "syncWifiOnly"
   private static let syncRidesEnabledKey = "syncRidesEnabled"
+  private static let syncPlacesEnabledKey = "syncPlacesEnabled"
   private static let syncOffKey = "syncOff"
   private static let ridesActionTargetsSql = RIDES_SYNC_ACTION_TARGETS.map { "'\($0)'" }.joined(separator: ", ")
+  private static let placesActionTargetsSql = PLACES_SYNC_ACTION_TARGETS.map { "'\($0)'" }.joined(separator: ", ")
   private static let localAppSettingsFilterSql =
     SyncActionLog.localOnlyAppSettingPrefixes.map { "key NOT GLOB '\($0)*'" }.joined(separator: " AND ") +
     " AND key NOT IN (\(SyncActionLog.localOnlyAppSettings.sorted().map { "'\($0)'" }.joined(separator: ", ")))"
@@ -149,6 +151,14 @@ final class SyncStore {
     try writeFlag(Self.syncRidesEnabledKey, enabled: enabled, nowMs: nowMs)
   }
 
+  func readSyncPlacesEnabled() throws -> Bool {
+    try readFlag(Self.syncPlacesEnabledKey)
+  }
+
+  func writeSyncPlacesEnabled(_ enabled: Bool, nowMs: Int64) throws {
+    try writeFlag(Self.syncPlacesEnabledKey, enabled: enabled, nowMs: nowMs)
+  }
+
   private func readFlag(_ key: String) throws -> Bool {
     try databaseProvider().read { db in
       guard let raw = try String.fetchOne(
@@ -177,7 +187,8 @@ final class SyncStore {
       .map(\.cursorName)
     let sql = SyncSchema.uploadAgainSql(tables: Set(tables), pullTiers: Set(scope.tiers.map(\.wire)))
     try databaseProvider().write { db in
-      try Self.putFlag(db, Self.syncRidesEnabledKey, enabled: false, nowMs: nowMs)
+      if scope.tiers.contains(.rides) { try Self.putFlag(db, Self.syncRidesEnabledKey, enabled: false, nowMs: nowMs) }
+      if scope.tiers.contains(.places) { try Self.putFlag(db, Self.syncPlacesEnabledKey, enabled: false, nowMs: nowMs) }
       if scope == .all {
         try Self.putFlag(db, Self.syncOffKey, enabled: true, nowMs: nowMs)
         try db.execute(sql: SyncSchema.forgetLastSyncedSql)
@@ -328,8 +339,9 @@ final class SyncStore {
 
   private func actionTierFilter(_ tier: SyncTier) -> String {
     switch tier {
-    case .core: return "target NOT IN (\(Self.ridesActionTargetsSql))"
+    case .core: return "target NOT IN (\(Self.ridesActionTargetsSql), \(Self.placesActionTargetsSql))"
     case .rides: return "target IN (\(Self.ridesActionTargetsSql))"
+    case .places: return "target IN (\(Self.placesActionTargetsSql))"
     }
   }
 
@@ -394,8 +406,8 @@ final class SyncStore {
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + LENGTH(id) + LENGTH(spec) + 192), 0) FROM alerts WHERE sync_seq > ?"
     case .tuneProfiles:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(board_id) + LENGTH(fields_json) + 160), 0) FROM tune_profiles WHERE sync_seq > ?"
-    case .privacyZones:
-      sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + 160), 0) FROM privacy_zones WHERE sync_seq > ?"
+    case .places:
+      sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + LENGTH(icon) + 160), 0) FROM places WHERE sync_seq > ?"
     case .favorites:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + COALESCE(LENGTH(name), 0) + 256), 0) FROM favorites WHERE sync_seq > ?"
     case .boardConfigSchemas:
@@ -555,24 +567,25 @@ final class SyncStore {
         ))
         return SyncPendingRow(cursor: row[0], json: json)
       }
-    case .privacyZones:
+    case .places:
       return try fetchRows(
         db,
-        sql: "SELECT sync_seq, id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at FROM privacy_zones WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+        sql: "SELECT sync_seq, id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at FROM places WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
         cursor: cursor,
         limit: limit
       ) { row in
-        let enabledInt: Int64 = row[4]
-        let json = try SyncWire.privacyZone(.init(
+        let enabledInt: Int64 = row[7]
+        let json = try SyncWire.place(.init(
           id: row[1],
           preset: row[2],
           name: row[3],
-          enabled: enabledInt != 0,
+          icon: row[4],
           centerLatitudeE7: row[5],
           centerLongitudeE7: row[6],
-          radiusMeters: row[7],
-          createdAt: row[8],
-          updatedAt: row[9]
+          privacyZoneEnabled: enabledInt != 0,
+          privacyRadiusMeters: row[8],
+          createdAt: row[9],
+          updatedAt: row[10]
         ))
         return SyncPendingRow(cursor: row[0], json: json)
       }

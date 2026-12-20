@@ -15,4 +15,14 @@ appId: ${APP_ID}
       id: sync-rides-enabled-switch
       checked: true
     timeout: 15000
+- assertVisible:
+    id: sync-places-enabled-switch
+    checked: false
+- tapOn:
+    id: sync-places-enabled-switch
+- extendedWaitUntil:
+    visible:
+      id: sync-places-enabled-switch
+      checked: true
+    timeout: 15000
 - back

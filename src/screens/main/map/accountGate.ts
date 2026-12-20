@@ -1,4 +1,4 @@
-export type AccountGateReason = 'contribute' | 'search' | 'navigate' | 'details'
+export type AccountGateReason = 'contribute' | 'navigate' | 'details'
 
 export const accountGateCopy: Record<AccountGateReason, { title: string; message: string }> = {
   details: {
@@ -9,10 +9,6 @@ export const accountGateCopy: Record<AccountGateReason, { title: string; message
     title: 'Sign in to contribute',
     message:
       'A Vescape account is required to add, edit, delete, or react to map features. Map features are shared with other riders.',
-  },
-  search: {
-    title: 'Sign in to search',
-    message: 'Place search needs a Vescape account. Sign in to find places on the map.',
   },
   navigate: {
     title: 'Sign in to navigate',

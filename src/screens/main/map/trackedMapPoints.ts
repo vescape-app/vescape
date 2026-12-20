@@ -25,6 +25,7 @@ import {
   GPS_POINT_COLOR,
   type TrackedMapPoint,
 } from '@/screens/main/map/offscreenMapIndicators'
+import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 
 const RiderDotIcon: Icon = ({ color }) =>
   createElement(View, { style: { width: 16, height: 16, borderRadius: 8, backgroundColor: color } })
@@ -112,7 +113,9 @@ export function buildActiveNavigationPoint({
     accents,
     activeNavigationTarget.type === 'place'
       ? getPlaceCategoryIcon(activeNavigationTarget.category)
-      : undefined,
+      : activeNavigationTarget.type === 'savedPlace'
+        ? getPlaceIconMeta(activeNavigationTarget.icon).icon
+        : undefined,
   )
 }
 

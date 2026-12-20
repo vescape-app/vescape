@@ -10,6 +10,7 @@ struct SyncEnvironment: Equatable, Sendable {
   let onlineBlocked: Bool
   let syncEnabled: Bool
   let ridesSyncEnabled: Bool
+  let placesSyncEnabled: Bool
   let accountId: String?
   let serverBaseUrl: String?
 
@@ -22,6 +23,7 @@ struct SyncEnvironment: Equatable, Sendable {
     onlineBlocked: Bool,
     syncEnabled: Bool = true,
     ridesSyncEnabled: Bool = false,
+    placesSyncEnabled: Bool = false,
     accountId: String? = nil,
     serverBaseUrl: String? = nil
   ) {
@@ -33,6 +35,7 @@ struct SyncEnvironment: Equatable, Sendable {
     self.onlineBlocked = onlineBlocked
     self.syncEnabled = syncEnabled
     self.ridesSyncEnabled = ridesSyncEnabled
+    self.placesSyncEnabled = placesSyncEnabled
     self.accountId = accountId
     self.serverBaseUrl = serverBaseUrl
   }

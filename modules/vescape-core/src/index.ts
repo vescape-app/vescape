@@ -602,16 +602,35 @@ export const ALERT_BEEP_COUNT_RANGE = { min: 1, max: 5 } as const
 
 export const ALERT_BEEP_COUNT_DEFAULT = 1
 
-export type PrivacyZonePreset = 'home' | 'work' | 'custom'
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `PlaceEntity`
+// @parity /modules/vescape-core/ios/telemetry/PrivacyZonePersistence.swift `PersistedPlace`
+export type PlacePreset = 'home' | 'work' | 'custom'
 
-export interface PrivacyZone {
+export type PlaceIcon =
+  | 'pin'
+  | 'home'
+  | 'work'
+  | 'friends'
+  | 'charging'
+  | 'workshop'
+  | 'coffee'
+  | 'food'
+  | 'bar'
+  | 'shop'
+  | 'school'
+  | 'park'
+  | 'gym'
+  | 'star'
+
+export interface Place {
   id: string
-  preset: PrivacyZonePreset
+  preset: PlacePreset
   name: string
-  enabled: boolean
+  icon: PlaceIcon
   centerLatitude: number
   centerLongitude: number
-  radiusMeters: number
+  privacyZoneEnabled: boolean
+  privacyRadiusMeters: number
   createdAt: number
   updatedAt: number
 }
@@ -1525,6 +1544,7 @@ export interface AppSettings {
   satelliteImagerySaturation: number
   hideTelemetryMapDetails: boolean
   showHistoryMapMarkers: boolean
+  showPlacesOnMap: boolean
   navigationRerouteDistanceMeters: number
   mapOrientationMode: 'northUp' | 'gpsHeading' | 'phoneHeading' | 'freeRotate'
   historyMetricGradientsEnabled: boolean
@@ -1938,7 +1958,7 @@ export interface AppDataChangedEvent {
     | 'settings'
     | 'alerts'
     | 'tuneProfiles'
-    | 'privacyZones'
+    | 'places'
     | 'accessories'
     | 'boardWarnings'
     | 'vescFaults'
@@ -2528,7 +2548,7 @@ export type SyncActivity =
  * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncDeleteScope`
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncDeleteScope`
  */
-export type SyncDeleteScope = 'rides' | 'all'
+export type SyncDeleteScope = 'rides' | 'places' | 'all'
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncPauseReason`
@@ -2552,6 +2572,7 @@ export interface SyncStatusSnapshot {
   wifiOnly: boolean
   syncEnabled: boolean
   ridesSyncEnabled: boolean
+  placesSyncEnabled: boolean
   syncing: boolean
 }
 
@@ -2867,10 +2888,9 @@ type VescapeSettingsNativeModule = NativeEventEmitter<VescapeSettingsEvents> & {
   upsertAlertRule(rule: AlertRule): Promise<void>
   setAlertRuleEnabled(boardId: string, id: string, enabled: boolean): Promise<void>
   deleteAlertRule(boardId: string, id: string): Promise<void>
-  getPrivacyZones(): Promise<PrivacyZone[]>
-  upsertPrivacyZone(zone: PrivacyZone): Promise<void>
-  setPrivacyZoneEnabled(id: string, enabled: boolean): Promise<void>
-  deletePrivacyZone(id: string): Promise<void>
+  getPlaces(): Promise<Place[]>
+  upsertPlace(place: Place): Promise<void>
+  deletePlace(id: string): Promise<void>
   setDirectionPoint(latitude: number | null, longitude: number | null): Promise<void>
   recomputeNavigation(): Promise<void>
   setNavigationProfile(profile: NavigationProfile): Promise<void>
@@ -2949,6 +2969,7 @@ type VescapeSyncNativeModule = NativeEventEmitter<VescapeSyncEvents> & {
   setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
   setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
@@ -3566,6 +3587,14 @@ export async function setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapsh
  */
 export async function setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
   return syncNative.setSyncRidesEnabled(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `setSyncPlacesEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `setSyncPlacesEnabled`
+ */
+export async function setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return syncNative.setSyncPlacesEnabled(enabled)
 }
 
 /**
@@ -4334,20 +4363,22 @@ export async function deleteAlertRule(boardId: string, id: string): Promise<void
   return settingsNative.deleteAlertRule(boardId, id)
 }
 
-export async function getPrivacyZones(): Promise<PrivacyZone[]> {
-  return settingsNative.getPrivacyZones()
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getPlaces`
+// @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getPlaces`
+export async function getPlaces(): Promise<Place[]> {
+  return settingsNative.getPlaces()
 }
 
-export async function upsertPrivacyZone(zone: PrivacyZone): Promise<void> {
-  return settingsNative.upsertPrivacyZone(zone)
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `upsertPlace`
+// @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `upsertPlace`
+export async function upsertPlace(place: Place): Promise<void> {
+  return settingsNative.upsertPlace(place)
 }
 
-export async function setPrivacyZoneEnabled(id: string, enabled: boolean): Promise<void> {
-  return settingsNative.setPrivacyZoneEnabled(id, enabled)
-}
-
-export async function deletePrivacyZone(id: string): Promise<void> {
-  return settingsNative.deletePrivacyZone(id)
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `deletePlace`
+// @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `deletePlace`
+export async function deletePlace(id: string): Promise<void> {
+  return settingsNative.deletePlace(id)
 }
 
 export async function searchMap(

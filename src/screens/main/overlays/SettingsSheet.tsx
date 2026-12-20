@@ -5,23 +5,19 @@ import { router, type Href } from 'expo-router'
 import {
   ArrowFatLinesUpIcon,
   ArrowsClockwiseIcon,
+  CheckCircleIcon,
   CloudArrowUpIcon,
   CloudSlashIcon,
-  TrashIcon,
-  BluetoothConnectedIcon,
-  CheckCircleIcon,
   DatabaseIcon,
   LifebuoyIcon,
-  WatchIcon,
-  WrenchIcon,
+  TrashIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { openAppUpdate, setSyncRidesEnabled } from 'vescape-core'
+import { openAppUpdate, setSyncPlacesEnabled, setSyncRidesEnabled } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { VescapeWordmark } from '@/components/base/VescapeWordmark'
-import { LinkWidget } from '@/components/widgets/LinkWidget'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { AccountPill } from '@/modules/profile/components/AccountPill'
 import { RidesSyncBanner } from '@/modules/profile/components/RidesSyncBanner'
@@ -30,6 +26,7 @@ import { backupProgressFraction, type BackupSlot } from '@/modules/profile/lib/b
 import { useSyncStatusStore } from '@/modules/profile/store/syncStatusStore'
 import { selectAvailableUpdate } from '@/modules/release/lib/availableUpdate'
 import { useAppStatusStore } from '@/modules/release/store/appStatusStore'
+import { DiscordPill } from '@/modules/settings/components/DiscordPill'
 import { useDatabaseSize } from '@/modules/settings/hooks/useDatabaseSize'
 import {
   maintenanceFailed,
@@ -39,36 +36,12 @@ import {
 import { useMaintenanceStore } from '@/modules/settings/store/maintenanceStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { ThemePicker } from '@/modules/settings/components/ThemePicker'
+import { SettingsShortcutGrid } from '@/screens/main/overlays/SettingsShortcutGrid'
 import { routes } from '@/navigation/routes'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 const appVersion = Constants.expoConfig?.version ?? DASH
-
-interface Shortcut {
-  icon: Icon
-  accent: ThemeColor
-  label: string
-  hint: string
-  route: Href
-}
-
-const SHORTCUTS: Shortcut[] = [
-  {
-    icon: BluetoothConnectedIcon,
-    accent: theme.settingsIcon.automation,
-    label: 'Automation',
-    hint: 'Auto start, auto connect, and recording',
-    route: routes.settingsAutomation,
-  },
-  {
-    icon: WatchIcon,
-    accent: theme.settingsIcon.watch,
-    label: 'Watch',
-    hint: 'Push rate and what the wrist shows',
-    route: routes.settingsWatch,
-  },
-]
 
 interface SettingsSheetProps {
   backup: BackupSlot
@@ -95,7 +68,9 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
     backup.kind !== 'unavailable' &&
     backup.kind !== 'off' &&
     backup.kind !== 'deleting' &&
-    syncStatus?.ridesSyncEnabled === false &&
+    syncStatus != null &&
+    !syncStatus.ridesSyncEnabled &&
+    !syncStatus.placesSyncEnabled &&
     !ridesBannerDismissed
 
   const enableRidesSync = async () => {
@@ -104,8 +79,9 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
     setRidesError(null)
     try {
       setSyncStatus(await setSyncRidesEnabled(true))
+      setSyncStatus(await setSyncPlacesEnabled(true))
     } catch {
-      setRidesError('Could not turn on ride sync. Try again in Settings → Sync.')
+      setRidesError('Could not turn on sync. Try again in Settings → Sync.')
     } finally {
       setEnablingRides(false)
     }
@@ -121,6 +97,7 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
       <View style={styles.hero}>
         <VescapeWordmark width={170} />
         <AccountPill onNavigate={onNavigate} />
+        <ThemePicker />
       </View>
 
       <View style={[styles.strip, secondarySurface]}>
@@ -156,8 +133,6 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
         />
       ) : null}
 
-      <ThemePicker />
-
       {availableUpdate ? (
         <Button
           label={`Update to v${availableUpdate.latestVersion}`}
@@ -168,35 +143,21 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
         />
       ) : null}
 
-      {SHORTCUTS.map((s) => (
-        <LinkWidget
-          key={s.label}
-          icon={s.icon}
-          accent={s.accent}
-          label={s.label}
-          hint={s.hint}
-          onPress={() => go(s.route)}
+      <SettingsShortcutGrid onSelect={go} />
+
+      <View style={styles.communityActions}>
+        <DiscordPill />
+        <Button
+          testID="settings-report-problem"
+          label="Report a problem"
+          icon={LifebuoyIcon}
+          iconColor={theme.palette.orange.color}
+          iconWeight="duotone"
+          variant="primary"
+          size="lg"
+          onPress={() => go(routes.reportProblem)}
         />
-      ))}
-
-      <LinkWidget
-        icon={WrenchIcon}
-        accent={theme.settingsIcon.advanced}
-        label="More settings"
-        hint="Sounds, map, devices, and more"
-        onPress={() => go(routes.settings)}
-      />
-
-      <Button
-        testID="settings-report-problem"
-        label="Report a problem"
-        icon={LifebuoyIcon}
-        iconColor={theme.palette.orange.color}
-        iconWeight="duotone"
-        variant="primary"
-        onPress={() => go(routes.reportProblem)}
-        style={styles.reportButton}
-      />
+      </View>
     </View>
   )
 }
@@ -488,9 +449,9 @@ const styles = StyleSheet.create({
   },
   hero: {
     alignItems: 'center',
-    gap: 22,
-    paddingTop: 24,
-    paddingBottom: 10,
+    gap: 16,
+    paddingTop: 20,
+    paddingBottom: 6,
   },
   dim: {
     opacity: 0.5,
@@ -506,7 +467,6 @@ const styles = StyleSheet.create({
   strip: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    marginBottom: 10,
     overflow: 'hidden',
   },
   stripCell: {
@@ -547,8 +507,9 @@ const styles = StyleSheet.create({
   updateButton: {
     backgroundColor: theme.status.upgrade.color,
   },
-  reportButton: {
+  communityActions: {
     alignSelf: 'center',
-    paddingHorizontal: 18,
+    alignItems: 'stretch',
+    gap: 12,
   },
 })

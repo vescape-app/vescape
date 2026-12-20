@@ -9,7 +9,7 @@ enum AppDataScope: String {
   case alerts
   case settings
   case tuneProfiles
-  case privacyZones
+  case places
   case accessories
   case boardWarnings
   case vescFaults
@@ -27,7 +27,7 @@ final class AppDataRepository {
   private var writer: (any DatabaseWriter)? { dbWriter ?? VescapeDatabase.pool }
 
   private enum StorageUnavailable: Error { case databaseNotOpen }
-  private enum InvalidInput: Error { case alertRuleIdentity }
+  private enum InvalidInput: Error { case alertRuleIdentity, place }
 
   private func boardSettingsPersistence() throws -> BoardSettingsPersistence {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
@@ -360,47 +360,72 @@ final class AppDataRepository {
     try AlertRulePersistence(writer: writer).delete(boardId: boardId, id: id)
   }
 
-  func getPrivacyZones() throws -> [[String: Any?]] {
-    guard let writer else { throw StorageUnavailable.databaseNotOpen }
-    return try PrivacyZonePersistence(writer: writer).zones().map { row in
-        [
-          "id": row.id, "preset": row.preset, "name": row.name, "enabled": row.enabled,
-          "centerLatitude": row.centerLatitudeE7.asE7Degrees,
-          "centerLongitude": row.centerLongitudeE7.asE7Degrees,
-          "radiusMeters": row.radiusMeters, "createdAt": row.createdAt, "updatedAt": row.updatedAt,
-        ]
+  static func defaultPlaceIcon(for preset: String) -> String {
+    switch preset {
+    case "home": return "home"
+    case "work": return "work"
+    default: return "pin"
     }
   }
 
-  func upsertPrivacyZone(_ zone: [String: Any?]) throws {
+  func getPlaces() throws -> [[String: Any?]] {
+    guard let writer else { throw StorageUnavailable.databaseNotOpen }
+    return try PrivacyZonePersistence(writer: writer).places().map { row in
+      [
+        "id": row.id,
+        "preset": row.preset,
+        "name": row.name,
+        "icon": row.icon,
+        "centerLatitude": row.centerLatitudeE7.asE7Degrees,
+        "centerLongitude": row.centerLongitudeE7.asE7Degrees,
+        "privacyZoneEnabled": row.privacyZoneEnabled,
+        "privacyRadiusMeters": row.privacyRadiusMeters,
+        "createdAt": row.createdAt,
+        "updatedAt": row.updatedAt,
+      ]
+    }
+  }
+
+  func upsertPlace(_ place: [String: Any?]) throws {
     guard
-      let id = zone["id"] as? String,
-      let name = zone["name"] as? String,
-      let latitude = Self.doubleValue(zone["centerLatitude"] ?? nil),
-      let longitude = Self.doubleValue(zone["centerLongitude"] ?? nil),
-      let radius = Self.longValue(zone["radiusMeters"] ?? nil)
-    else { throw InvalidInput.alertRuleIdentity }
-    let preset = zone["preset"] as? String ?? "custom"
-    let enabled = (zone["enabled"] as? Bool) ?? false
+      let id = place["id"] as? String,
+      let name = place["name"] as? String,
+      let latitude = Self.doubleValue(place["centerLatitude"] ?? nil),
+      let longitude = Self.doubleValue(place["centerLongitude"] ?? nil),
+      (-90.0...90.0).contains(latitude),
+      (-180.0...180.0).contains(longitude)
+    else { throw InvalidInput.place }
+    let preset = place["preset"] as? String ?? "custom"
+    let rawIcon = (place["icon"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let icon = (rawIcon?.isEmpty == false ? rawIcon! : Self.defaultPlaceIcon(for: preset))
+    let privacyZoneEnabled = (place["privacyZoneEnabled"] as? Bool) ?? false
+    let privacyRadiusMeters = Self.longValue(place["privacyRadiusMeters"] ?? nil) ?? 200
+    guard privacyRadiusMeters > 0 else { throw InvalidInput.place }
     let now = nowMs()
-    let createdAt = Self.longValue(zone["createdAt"] ?? nil) ?? now
-    let updatedAt = Self.longValue(zone["updatedAt"] ?? nil) ?? now
+    let createdAt = Self.longValue(place["createdAt"] ?? nil) ?? now
+    let updatedAt = Self.longValue(place["updatedAt"] ?? nil) ?? now
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
-    try PrivacyZonePersistence(writer: writer).save(.init(id: id, preset: preset, name: name, enabled: enabled, centerLatitudeE7: latitude.toE7, centerLongitudeE7: longitude.toE7, radiusMeters: radius, createdAt: createdAt, updatedAt: updatedAt))
-    Self.notifyDataChanged(.privacyZones)
+    try PrivacyZonePersistence(writer: writer).save(
+      .init(
+        id: id,
+        preset: preset,
+        name: name,
+        icon: icon,
+        centerLatitudeE7: latitude.toE7,
+        centerLongitudeE7: longitude.toE7,
+        privacyZoneEnabled: privacyZoneEnabled,
+        privacyRadiusMeters: privacyRadiusMeters,
+        createdAt: createdAt,
+        updatedAt: updatedAt
+      )
+    )
+    Self.notifyDataChanged(.places)
   }
 
-  func setPrivacyZoneEnabled(_ id: String, _ enabled: Bool) throws {
-    let updatedAt = nowMs()
-    guard let writer else { throw StorageUnavailable.databaseNotOpen }
-    try PrivacyZonePersistence(writer: writer).setEnabled(id: id, enabled: enabled, updatedAt: updatedAt)
-    Self.notifyDataChanged(.privacyZones)
-  }
-
-  func deletePrivacyZone(_ id: String) throws {
+  func deletePlace(_ id: String) throws {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
     try PrivacyZonePersistence(writer: writer).delete(id: id)
-    Self.notifyDataChanged(.privacyZones)
+    Self.notifyDataChanged(.places)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getDirectionPoint`
@@ -661,6 +686,7 @@ final class AppDataRepository {
     "navigationRerouteDistanceMeters": NavigationController.defaultRerouteDistanceMeters,
     "hideTelemetryMapDetails": true,
     "showHistoryMapMarkers": false,
+    "showPlacesOnMap": true,
     "telemetryPollRateHz": 20,
     "wearPushRateHz": defaultWearPushRateHz,
     // @platform-diff Opening the Mirror when a board connects is Android-only: watchOS has no

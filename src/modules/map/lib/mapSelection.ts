@@ -1,5 +1,7 @@
 import type { MapPoint } from 'vescape-core'
 
+import type { Place, PlaceIcon } from '@/modules/map/store/placeStore'
+
 export type MapSelection =
   | {
       type: 'coordinate'
@@ -18,6 +20,19 @@ export type MapSelection =
       title: string
       subtitle: string | null
       category: string | null
+      loadingDetails?: boolean
+    }
+  | {
+      type: 'savedPlace'
+      id: string
+      placeId: string
+      latitude: number
+      longitude: number
+      title: string
+      subtitle: string | null
+      icon: PlaceIcon
+      privacyZoneEnabled: boolean
+      privacyRadiusMeters: number
       loadingDetails?: boolean
     }
   | {
@@ -40,6 +55,24 @@ export function formatMapboxCategory(value: string | null) {
     .trim()
   if (!words) return null
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase()
+}
+
+type SavedPlaceSelection = Extract<MapSelection, { type: 'savedPlace' }>
+
+export function savedPlaceSelection(place: Place): SavedPlaceSelection {
+  return {
+    type: 'savedPlace',
+    id: `saved-place-${place.id}`,
+    placeId: place.id,
+    latitude: place.centerLatitude,
+    longitude: place.centerLongitude,
+    title: place.name,
+    subtitle: place.privacyZoneEnabled ? 'Your place · Privacy zone' : 'Your place',
+    icon: place.icon,
+    privacyZoneEnabled: place.privacyZoneEnabled,
+    privacyRadiusMeters: place.privacyRadiusMeters,
+    loadingDetails: false,
+  }
 }
 
 export function coordinateSelection(
@@ -100,4 +133,23 @@ export function placeSelectionFromFeatures(
     category,
     loadingDetails: subtitle == null,
   }
+}
+
+export function reconcileSavedPlaceTarget(
+  target: MapSelection | null,
+  places: readonly Place[],
+): MapSelection | null {
+  if (target?.type !== 'savedPlace') return target
+  const place = places.find((candidate) => candidate.id === target.placeId)
+  if (!place) return null
+  const fresh = savedPlaceSelection(place)
+  const unchanged =
+    fresh.latitude === target.latitude &&
+    fresh.longitude === target.longitude &&
+    fresh.title === target.title &&
+    fresh.subtitle === target.subtitle &&
+    fresh.icon === target.icon &&
+    fresh.privacyZoneEnabled === target.privacyZoneEnabled &&
+    fresh.privacyRadiusMeters === target.privacyRadiusMeters
+  return unchanged ? target : { ...fresh, id: target.id }
 }
