@@ -5,9 +5,7 @@ import {
   BluetoothConnectedIcon,
   BookmarkSimpleIcon,
   CaretRightIcon,
-  ClockCounterClockwiseIcon,
   EngineIcon,
-  MapTrifoldIcon,
   SpeakerHighIcon,
   SquaresFourIcon,
   WatchIcon,
@@ -51,31 +49,19 @@ const SHORTCUT_ROWS: readonly (readonly Shortcut[])[] = [
       label: 'Automation',
       route: routes.settingsAutomation,
     },
+  ],
+  [
     {
       icon: WatchIcon,
       accent: theme.settingsIcon.watch,
       label: 'Watch',
       route: routes.settingsWatch,
     },
-  ],
-  [
-    {
-      icon: MapTrifoldIcon,
-      accent: theme.settingsIcon.map,
-      label: 'Map',
-      route: routes.settingsMap,
-    },
     {
       icon: EngineIcon,
       accent: theme.settingsIcon.diagnostics,
       label: 'Diagnostics',
       route: routes.settingsDiagnostics,
-    },
-    {
-      icon: ClockCounterClockwiseIcon,
-      accent: theme.settingsIcon.filters,
-      label: 'History',
-      route: routes.settingsHistory,
     },
     {
       icon: AccessoryIcon,
