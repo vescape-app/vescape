@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.alerts
 
+import app.vescape.core.connection.BoardLinkCue
+
 import app.vescape.core.alerts.FiredAlert
 import app.vescape.core.alerts.formatValue
 import app.vescape.core.alerts.speedScaledAlertGain

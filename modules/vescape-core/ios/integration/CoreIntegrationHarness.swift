@@ -199,9 +199,6 @@ final class CoreSession {
       self?.recordRecording()
       self?.recordPhase()
     }
-    BoardConfigStore.onNoticeChanged = { [events] notice in
-      events.record("onBoardConfigChangeNotice", ["notice": notice?.toMap()])
-    }
     VescFaultCoordinator.shared.onChange = { [events] _, _ in events.wake() }
     BoardWarningRegistry.shared.onChange = { [events] _, _ in events.wake() }
   }
@@ -270,7 +267,6 @@ final class CoreSession {
     controller.stopScan()
     controller.emit = nil
     controller.onStateChanged = nil
-    BoardConfigStore.onNoticeChanged = nil
     VescFaultCoordinator.shared.onChange = nil
     BoardWarningRegistry.shared.onChange = nil
   }

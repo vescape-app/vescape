@@ -1,8 +1,8 @@
 package expo.modules.vescapecore.replay
 
-import expo.modules.vescapecore.config.BoardConfigOperationOrigin
-import expo.modules.vescapecore.config.BoardConfigValues
-import expo.modules.vescapecore.config.BoardRideState
+import app.vescape.core.config.BoardConfigOperationOrigin
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.BoardRideState
 import expo.modules.vescapecore.config.ConfigConnectionSnapshot
 import expo.modules.vescapecore.config.ConfigRWController
 import expo.modules.vescapecore.config.ConfigRWControllerPort

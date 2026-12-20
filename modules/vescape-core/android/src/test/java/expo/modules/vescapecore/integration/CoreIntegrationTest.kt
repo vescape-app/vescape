@@ -4,17 +4,17 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import app.vescape.core.connection.BoardLinkFlow
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
+import app.vescape.core.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.connection.PendingLinkConnect
 import expo.modules.vescapecore.connection.createBoardLinkFlow
-import expo.modules.vescapecore.config.RefloatConfigEncoder
-import expo.modules.vescapecore.config.RefloatFieldOverlay
+import app.vescape.core.config.RefloatConfigEncoder
+import app.vescape.core.config.RefloatFieldOverlay
 import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.faults.VescFaultOccurrence
 import expo.modules.vescapecore.protocol.HubBoardLink
 import expo.modules.vescapecore.protocol.writeTestResult
 import expo.modules.vescapecore.service.BoardProbeAutoStartGate
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.RideHistoryRepository
 import expo.modules.vescapecore.telemetry.TelemetryRepository
@@ -202,9 +202,9 @@ class CoreIntegrationTest {
             check(!PendingLinkConnect.consume(boardId)) { "Cancelled Board Link armed a connect" }
             check(events.since(start, "recording").none { it["enabled"] == true }) { "Board Link session started recording" }
         } finally {
-            CoreForegroundService.freshConfigPersisted = null
-            CoreForegroundService.linkConfigUnavailable = null
-            CoreForegroundService.linkSessionEnded = null
+            BoardSessionHost.freshConfigPersisted = null
+            BoardSessionHost.linkConfigUnavailable = null
+            BoardSessionHost.linkSessionEnded = null
         }
     }
 
@@ -346,7 +346,7 @@ class CoreIntegrationTest {
             "No app revision to revert to"
         }
         val plan = runBlocking {
-            repo.planBoardConfigRevert(appBoardId, CoreForegroundService.currentBoardConfigValues(), appRevision["id"] as Long)
+            repo.planBoardConfigRevert(appBoardId, BoardSessionHost.currentBoardConfigValues(), appRevision["id"] as Long)
         }
         @Suppress("UNCHECKED_CAST")
         apply(
@@ -468,12 +468,12 @@ class CoreIntegrationTest {
             if (board.refloatBase.startsWith("1.2.")) "RC_MOVE" to "REMOTE" else "REMOTE" to "RC_MOVE"
 
         val moveSinceMs = System.currentTimeMillis()
-        session.events.until("Board Move to be accepted on a trusted link") { CoreForegroundService.startBoardMove(40) }
-        check(!CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt took the slot from Board Move" }
+        session.events.until("Board Move to be accepted on a trusted link") { BoardSessionHost.startBoardMove(40) }
+        check(!BoardSessionHost.setRemoteTilt(200)) { "Remote Tilt took the slot from Board Move" }
         session.events.until("repeated $moveCommand packets") {
             hub.receivedCommands(board.boardId, moveSinceMs).count { it == moveCommand } >= 3
         }
-        check(CoreForegroundService.stopBoardMove()) { "Board Move was not running" }
+        check(BoardSessionHost.stopBoardMove()) { "Board Move was not running" }
         session.events.until("the $moveCommand stop packet to arrive") {
             hub.receivedCommands(board.boardId, moveSinceMs).count { it == moveCommand } >= 4
         }
@@ -482,16 +482,16 @@ class CoreIntegrationTest {
         }
 
         val tiltSinceMs = System.currentTimeMillis()
-        check(CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt was refused once Board Move stopped" }
+        check(BoardSessionHost.setRemoteTilt(200)) { "Remote Tilt was refused once Board Move stopped" }
         session.events.until("repeated Remote Tilt packets") {
             hub.receivedCommands(board.boardId, tiltSinceMs).count { it == "SET_CHUCK_DATA" } >= 3
         }
-        check(CoreForegroundService.startBoardMove(-40)) { "Board Move did not take over from manual Remote Tilt" }
-        check(CoreForegroundService.currentRemoteTiltState() == null) { "Remote Tilt kept streaming under Board Move" }
-        check(CoreForegroundService.stopBoardMove()) { "Board Move was not running" }
-        check(CoreForegroundService.setRemoteTilt(200)) { "Remote Tilt was refused after Board Move" }
-        check(CoreForegroundService.stopRemoteTilt()) { "Remote Tilt was not running" }
-        session.events.until("Remote Tilt to ease back to centre") { CoreForegroundService.currentRemoteTiltState() == null }
+        check(BoardSessionHost.startBoardMove(-40)) { "Board Move did not take over from manual Remote Tilt" }
+        check(BoardSessionHost.currentRemoteTiltState() == null) { "Remote Tilt kept streaming under Board Move" }
+        check(BoardSessionHost.stopBoardMove()) { "Board Move was not running" }
+        check(BoardSessionHost.setRemoteTilt(200)) { "Remote Tilt was refused after Board Move" }
+        check(BoardSessionHost.stopRemoteTilt()) { "Remote Tilt was not running" }
+        session.events.until("Remote Tilt to ease back to centre") { BoardSessionHost.currentRemoteTiltState() == null }
         check(session.phase == "connected") { "Session left connected state during Board Move" }
     }
 
@@ -521,7 +521,7 @@ class CoreIntegrationTest {
 
     private fun refresh(session: CoreSession): Map<*, *> {
         val map = session.events.call<Map<String, Any?>>("the board config read") { onSuccess, onError ->
-            CoreForegroundService.refreshBoardConfigValues(onSuccess, onError)
+            BoardSessionHost.refreshBoardConfigValues(onSuccess, onError)
         }
         return checkNotNull(map["values"] as? Map<*, *>) { "Board config read has no values" }
     }
@@ -533,7 +533,7 @@ class CoreIntegrationTest {
         source: BoardConfigRevisionSource = BoardConfigRevisionSource.APP,
         expectedSchemaHash: String? = null,
     ): Map<String, Any?> = session.events.call("the board config write") { onSuccess, onError ->
-        CoreForegroundService.applyBoardConfigChangeset(appBoardId, changes, onSuccess, onError, source, expectedSchemaHash)
+        BoardSessionHost.applyBoardConfigChangeset(appBoardId, changes, onSuccess, onError, source, expectedSchemaHash)
     }
 
     private fun expectFailure(label: String, body: () -> Unit): CallFailure {

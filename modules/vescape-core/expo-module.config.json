@@ -1,7 +1,15 @@
 {
   "platforms": ["android", "ios"],
   "android": {
-    "modules": ["expo.modules.vescapecore.VescapeCoreModule"],
+    "modules": [
+      "expo.modules.vescapecore.VescapeCoreModule",
+      "expo.modules.vescapecore.VescapeConfigModule",
+      "expo.modules.vescapecore.VescapeHistoryModule",
+      "expo.modules.vescapecore.VescapeSettingsModule",
+      "expo.modules.vescapecore.VescapeSocialModule",
+      "expo.modules.vescapecore.VescapeSyncModule",
+      "expo.modules.vescapecore.VescapeAccessoriesModule"
+    ],
     "projects": [
       {
         "name": "vescape-core-jvm",
@@ -12,7 +20,15 @@
   "ios": {
     "podspecPath": ["ios/VescapeNative.podspec", "core/swift/VescapeCore.podspec"],
     "swiftModuleName": "VescapeNative",
-    "modules": ["VescapeCoreModule"],
+    "modules": [
+      "VescapeCoreModule",
+      "VescapeConfigModule",
+      "VescapeHistoryModule",
+      "VescapeSettingsModule",
+      "VescapeSocialModule",
+      "VescapeSyncModule",
+      "VescapeAccessoriesModule"
+    ],
     "appDelegateSubscribers": ["VescapeLaunchSubscriber"]
   }
 }

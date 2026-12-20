@@ -4,7 +4,7 @@ import android.content.Context
 import expo.modules.vescapecore.externalbattery.EXTERNAL_BATTERY_KEY_PREFIX
 import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.navigation.NavigationController
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.AppDataScope
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
@@ -57,8 +57,8 @@ internal object SyncPullFanOut {
     val appContext = context.applicationContext
     val tables = result.mutatedTables
     if (SyncTable.APP_SETTINGS in tables) {
-      CoreForegroundService.reloadTelemetrySettings(appContext)
-      CoreForegroundService.reloadAlertRules(appContext)
+      BoardSessionHost.reloadTelemetrySettings(appContext)
+      BoardSessionHost.reloadAlertRules(appContext)
       if (REROUTE_DISTANCE_KEY in result.mutatedSettingKeys) {
         NavigationController.get(appContext).reloadRerouteDistance()
       }
@@ -68,11 +68,11 @@ internal object SyncPullFanOut {
       result.mutatedSettingKeys.forEach { MaintenanceRunner.onSettingChanged(it) }
     }
     if (tables.any { it in BOARD_DATA_TABLES }) {
-      CoreForegroundService.reloadAlertRules(appContext)
-      CoreForegroundService.reloadBoardData()
+      BoardSessionHost.reloadAlertRules(appContext)
+      BoardSessionHost.reloadBoardData()
     }
     if (SyncTable.PLACES in tables) {
-      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appContext)
+      BoardSessionHost.reloadPrivacyZonesIntoRecorder(appContext)
     }
     if (SyncTable.TELEMETRY_CHUNKS in tables) {
       MaintenanceRunner.invalidateRideSummaries(appContext)

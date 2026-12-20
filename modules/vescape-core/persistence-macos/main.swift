@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 struct Failure: Error, CustomStringConvertible {
   let description: String
@@ -197,7 +198,8 @@ let clearedMotorConfig = try motorConfigStore.loadLatest(boardId: configBoardId)
 try require(clearedBoardConfig == nil, "Board config clear")
 try require(clearedMotorConfig == nil, "Motor config clear")
 var invalidIgnoredCount = 0
-BoardConfigStore.onInvalidIgnoredFields = { _ in invalidIgnoredCount += 1 }
+boardConfigStore = BoardConfigStore(dbWriter: remainingQueue!, onInvalidIgnoredFields: { _ in invalidIgnoredCount += 1 })
+motorConfigStore = MotorConfigStore(dbWriter: remainingQueue!, onInvalidIgnoredFields: { _ in invalidIgnoredCount += 1 })
 try motorConfigStore.saveFresh(
   MotorConfigValues(
     boardId: configBoardId,
@@ -247,13 +249,12 @@ try require(try boardConfigStore.load(boardId: configBoardId, refloatBaseVersion
 try boardConfigStore.setFieldIgnored(boardId: configBoardId, fieldId: "ki", ignored: true)
 try require(try boardConfigStore.loadNotice(boardId: configBoardId) == nil, "ignored notice field still loaded")
 let ignoredSaved = try remainingQueue!.read { db in
-  try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: configBoardId)
+  try BoardConfigStore.loadIgnoredFields(db, boardId: configBoardId)
 }
 try require(ignoredSaved == ["kp", "ki"], "ignored fields setting not updated")
 try boardConfigStore.setFieldIgnored(boardId: configBoardId, fieldId: "ki", ignored: false)
 try require(try boardConfigStore.loadNotice(boardId: configBoardId)?.diffs.map(\.fieldId) == ["ki"], "unignored notice field did not restore")
 try boardConfigStore.clearIgnoredFields(boardId: configBoardId)
-BoardConfigStore.onInvalidIgnoredFields = nil
 try remainingQueue!.close()
 try FileManager.default.removeItem(at: remainingURL)
 
@@ -1731,16 +1732,13 @@ func runBoardConfigSchemaContract() throws {
   try queue.close()
 
   queue = try DatabaseQueue(path: url.path)
-  let reopenedStore = BoardConfigStore(dbWriter: queue)
+  var corruptSchemaErrors = 0
+  let reopenedStore = BoardConfigStore(dbWriter: queue, onInvalidSchemaXml: { _ in corruptSchemaErrors += 1 })
   let loadedB = try reopenedStore.loadLatest(boardId: "board-b")
   try require(loadedB?.schemaHash == schema.hash, "last-known values carry schema_hash after reopen")
   try require(loadedB?.schema == schema, "last-known values carry parsed schema after reopen")
   try require(try reopenedStore.loadSchema(schemaHash: schema.hash) == schema, "loadSchema returns parsed schema")
 
-  var corruptSchemaErrors = 0
-  let previousSchemaErrorHandler = BoardConfigStore.onInvalidSchemaXml
-  BoardConfigStore.onInvalidSchemaXml = { _ in corruptSchemaErrors += 1 }
-  defer { BoardConfigStore.onInvalidSchemaXml = previousSchemaErrorHandler }
   try queue.write { db in
     try db.execute(
       sql: "INSERT INTO board_config_schemas (schema_hash, raw_xml, created_at) VALUES ('corrupt-hash', '<not-xml', 4000)"
@@ -1938,10 +1936,6 @@ func runBoardConfigSchemaContract() throws {
       sql: "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('legacy-tune', 'board-tune', '1.3', 'Main', '{\"kp\":18.0}', 500, 500)"
     )
   }
-  var tuneProfilesCompletedEvents = 0
-  let previousTuneProfilesCompleted = BoardConfigStore.onTuneProfilesCompleted
-  BoardConfigStore.onTuneProfilesCompleted = { tuneProfilesCompletedEvents += 1 }
-  defer { BoardConfigStore.onTuneProfilesCompleted = previousTuneProfilesCompleted }
   let tuneRead = BoardConfigValues(
     boardId: "board-tune",
     refloatBaseVersion: "1.3",
@@ -1950,7 +1944,7 @@ func runBoardConfigSchemaContract() throws {
     values: ["kp": 20.0, "startup_pushstart_enabled": true],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 200, 1], packageSignature: 1)
   )
-  try reopenedStore.saveFresh(tuneRead)
+  let firstTuneSave = try reopenedStore.saveFresh(tuneRead)
   let filled = try queue.read { db in
     try Row.fetchOne(db, sql: "SELECT fields_json, updated_at FROM tune_profiles WHERE id = 'legacy-tune'")
   }
@@ -1958,9 +1952,9 @@ func runBoardConfigSchemaContract() throws {
   try require((filledFields?["kp"] as? NSNumber)?.doubleValue == 18.0, "fill-in keeps the profile's own Tune values")
   try require((filledFields?["startup_pushstart_enabled"] as? Bool) == true, "fill-in adds Tune fields missing from a saved profile")
   try require((filled?["updated_at"] as Int64?) == 500, "fill-in keeps the profile's updated_at")
-  try require(tuneProfilesCompletedEvents == 1, "fill-in reports tuneProfiles once after commit")
-  try reopenedStore.saveFresh(tuneRead)
-  try require(tuneProfilesCompletedEvents == 1, "complete profiles do not report tuneProfiles again")
+  try require(firstTuneSave.tuneProfilesCompleted, "fill-in reports tuneProfilesCompleted after commit")
+  let secondTuneSave = try reopenedStore.saveFresh(tuneRead)
+  try require(!secondTuneSave.tuneProfilesCompleted, "complete profiles do not report tuneProfilesCompleted again")
   try queue.close()
 }
 

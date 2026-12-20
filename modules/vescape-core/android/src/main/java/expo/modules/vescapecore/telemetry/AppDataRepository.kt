@@ -4,16 +4,16 @@ import expo.modules.vescapecore.navigation.DEFAULT_REROUTE_DISTANCE_METERS
 import expo.modules.vescapecore.navigation.REROUTE_DISTANCE_RANGE
 import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_DEFAULT
 import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_SETTINGS
-import expo.modules.vescapecore.config.BoardConfigValues
-import expo.modules.vescapecore.config.MotorConfigValues
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
-import expo.modules.vescapecore.config.RefloatConfigSchema
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.MotorConfigValues
+import app.vescape.core.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.RefloatConfigSchema
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.alerts.MySounds
@@ -389,7 +389,7 @@ class AppDataRepository private constructor(private val context: Context) {
 
   suspend fun dismissBoardConfigChangeNotice(boardId: String) = withContext(Dispatchers.IO) {
     dao.deleteBoardConfigChangeNotice(boardId)
-    CoreForegroundService.emitEvent?.invoke("onBoardConfigChangeNotice", mapOf("notice" to null))
+    BoardSessionHost.emitEvent?.invoke("onBoardConfigChangeNotice", mapOf("notice" to null))
   }
 
   suspend fun setBoardConfigChangeFieldIgnored(boardId: String, fieldId: String, ignored: Boolean) = withContext(Dispatchers.IO) {
@@ -996,7 +996,7 @@ class AppDataRepository private constructor(private val context: Context) {
     private var instance: AppDataRepository? = null
 
     internal fun notifyDataChanged(scope: AppDataScope, triggerSync: Boolean = true) {
-      CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
+      BoardSessionHost.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
       if (triggerSync) {
         instance?.let { SyncCoordinator.get(it.context).notifyDataChanged() }
       }

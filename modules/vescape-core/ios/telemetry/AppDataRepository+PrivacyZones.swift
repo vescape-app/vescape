@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 extension AppDataRepository {
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `reloadPrivacyZonesIntoRecorder`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `upsertPlace`
   func getEnabledPrivacyZoneEntities() throws -> [PrivacyZoneEntity] {
     let pool = try VescapeDatabase.requirePool()
     return try pool.read { db in

@@ -6,7 +6,7 @@ import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import expo.modules.vescapecore.recording.RecordingStorageFailure
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import kotlinx.coroutines.launch
@@ -21,7 +21,7 @@ internal object WatchLastBatteryPusher {
 
     fun push(context: Context) {
         val appCtx = context.applicationContext
-        CoreForegroundService.appDataScope.launch { writes.withLock { write(appCtx) } }
+        BoardSessionHost.appDataScope.launch { writes.withLock { write(appCtx) } }
     }
 
     private suspend fun write(context: Context) {

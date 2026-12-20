@@ -5,7 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import expo.modules.vescapecore.recording.RecordingStorageFailure
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.database.AccessoryBrakeLightEntity
 import expo.modules.vescapecore.database.AccessoryCapabilitySettingsEntity
 import expo.modules.vescapecore.database.AccessoryGroundClearanceEntity
@@ -157,7 +157,7 @@ object AccessorySessionManager {
                     publish()
                     onResult(mapOf("accessoryId" to accessoryId, "error" to null))
                 }
-                CoreForegroundService.autoConnectAccessories(app)
+                BoardSessionHost.autoConnectAccessories(app)
             }
         }
     }

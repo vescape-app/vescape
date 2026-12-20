@@ -455,7 +455,10 @@ internal class RideTogetherObserver(
             }
             "error" -> {
                 val message = json.optString("message")
-                if (message.isNotEmpty() && !publicRide.handleError(message)) Log.w(TAG, "relay error: $message")
+                if (message.isNotEmpty()) {
+                    if (!publicRide.handleError(message)) Log.w(TAG, "relay error: $message")
+                    emit("onRideTogetherError", mapOf("message" to message))
+                }
             }
             else -> if (publicRide.handle(type, json) && publicRide.riding) startHeartbeat()
         }

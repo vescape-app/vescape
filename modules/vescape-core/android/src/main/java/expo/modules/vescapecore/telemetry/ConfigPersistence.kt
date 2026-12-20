@@ -1,18 +1,19 @@
 package expo.modules.vescapecore.telemetry
 
-import expo.modules.vescapecore.config.BoardConfigChangeDiff
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
-import expo.modules.vescapecore.config.BoardConfigFreshness
-import expo.modules.vescapecore.config.BoardConfigRevertPlan
-import expo.modules.vescapecore.config.BoardConfigRevertPlanner
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
-import expo.modules.vescapecore.config.BoardConfigValues
-import expo.modules.vescapecore.config.RefloatConfigEncodeException
-import expo.modules.vescapecore.config.RefloatConfigErrorCode
-import expo.modules.vescapecore.config.RefloatConfigFieldDecoder
-import expo.modules.vescapecore.config.RefloatConfigSchema
-import expo.modules.vescapecore.config.RefloatConfigSchemaParser
-import expo.modules.vescapecore.config.RefloatFieldOverlay
+import app.vescape.core.config.BoardConfigChangeDiff
+import app.vescape.core.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigFreshness
+import app.vescape.core.config.BoardConfigRevertPlan
+import app.vescape.core.config.BoardConfigRevertPlanner
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.RefloatConfigEncodeException
+import app.vescape.core.config.RefloatConfigEncoder
+import app.vescape.core.config.RefloatConfigErrorCode
+import app.vescape.core.config.RefloatConfigFieldDecoder
+import app.vescape.core.config.RefloatConfigSchema
+import app.vescape.core.config.RefloatConfigSchemaParser
+import app.vescape.core.config.RefloatFieldOverlay
 import org.json.JSONArray
 import org.json.JSONObject
 import expo.modules.vescapecore.database.BoardConfigChangeNoticeEntity
@@ -332,8 +333,8 @@ internal class ConfigPersistence(
     }
     if (latest.schemaHash == validSchema.hash &&
       latest.packageSignature == signature &&
-      normalizeRevisionRawBytes(validSchema, latest.rawConfig)
-        .contentEquals(normalizeRevisionRawBytes(validSchema, bytes))
+      RefloatConfigFieldDecoder.normalizeRevisionRawBytes(validSchema, latest.rawConfig)
+        .contentEquals(RefloatConfigFieldDecoder.normalizeRevisionRawBytes(validSchema, bytes))
     ) {
       return null
     }
@@ -341,8 +342,8 @@ internal class ConfigPersistence(
     val diffs = if (previousSchema != null) {
       val previousValues = RefloatConfigFieldDecoder.decodeFieldMap(previousSchema, latest.rawConfig)
       val ignoredFields = BoardConfigChangeNotice.VOLATILE_FIELDS +
-        internalFieldIds(validSchema) +
-        internalFieldIds(previousSchema)
+        RefloatConfigEncoder.internalFieldIds(validSchema) +
+        RefloatConfigEncoder.internalFieldIds(previousSchema)
       BoardConfigChangeNotice.diff(
         previousValues,
         values,
@@ -364,17 +365,6 @@ internal class ConfigPersistence(
       tuneProfileId = tuneProfileId,
       createdAt = createdAt,
     )
-  }
-
-  private fun normalizeRevisionRawBytes(schema: RefloatConfigSchema, rawConfig: ByteArray): ByteArray {
-    val normalized = rawConfig.copyOf()
-    for (field in schema.fields) {
-      if (field.id != "meta.is_default" && field.id !in BoardConfigChangeNotice.VOLATILE_FIELDS) continue
-      val end = field.offset + field.type.byteSize
-      if (field.offset < 0 || rawConfig.size < end) continue
-      normalized.fill(0, field.offset, end)
-    }
-    return normalized
   }
 
   suspend fun saveFreshMotor(
@@ -467,13 +457,6 @@ internal class ConfigPersistence(
       BoardConfigSchemaEntity(schemaHash = schema.hash, rawXml = schema.rawXml, createdAt = createdAt),
     )
   }
-
-  private fun internalFieldIds(schema: RefloatConfigSchema): Set<String> =
-    schema.fields
-      .asSequence()
-      .map { it.id }
-      .filter { it.startsWith("meta.") || RefloatFieldOverlay.shared.isInternal(it) }
-      .toSet()
 
   companion object {
     const val DEFAULT_REVISIONS_LIMIT = BOARD_CONFIG_REVISION_RETENTION_PER_BOARD

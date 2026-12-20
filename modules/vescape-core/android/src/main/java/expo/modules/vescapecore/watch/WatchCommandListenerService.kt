@@ -3,7 +3,7 @@ package expo.modules.vescapecore.watch
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import expo.modules.vescapecore.notices.RideNotices
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import androidx.annotation.WorkerThread
 
 class WatchCommandListenerService : WearableListenerService() {
@@ -22,11 +22,11 @@ internal fun routeWatchCommand(
     dismissNotice: (id: Int, rev: Int) -> Unit = RideNotices::dismiss,
 ) {
     when (val command = WatchCommandDecoder.decode(bytes)) {
-        is WatchCommand.Move -> CoreForegroundService.watchMove(command.direction)
-        is WatchCommand.MirrorAwake -> CoreForegroundService.watchMirrorWakeLevel(command.level)
-        is WatchCommand.Lights -> CoreForegroundService.watchLights(command.switch, command.on)
-        is WatchCommand.TiltLock -> CoreForegroundService.watchTiltLock(command.value)
-        WatchCommand.TiltCancel -> CoreForegroundService.watchTiltCancel()
+        is WatchCommand.Move -> BoardSessionHost.watchMove(command.direction)
+        is WatchCommand.MirrorAwake -> BoardSessionHost.watchMirrorWakeLevel(command.level)
+        is WatchCommand.Lights -> BoardSessionHost.watchLights(command.switch, command.on)
+        is WatchCommand.TiltLock -> BoardSessionHost.watchTiltLock(command.value)
+        WatchCommand.TiltCancel -> BoardSessionHost.watchTiltCancel()
         is WatchCommand.DismissNotice -> dismissNotice(command.id, command.rev)
         null -> Unit
     }

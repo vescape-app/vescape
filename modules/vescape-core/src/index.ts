@@ -554,8 +554,8 @@ export interface AlertSound {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `alertTestRule`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `toAlertTestRule`
+ * @parity /modules/vescape-core/ios/alerts/AlertTestSession.swift `alertTestRule`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertTestSession.kt `toAlertTestRule`
  */
 export interface AlertTestRule {
   id: string
@@ -887,7 +887,7 @@ export interface RemoteTiltState {
 
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/LiveStateMapper.kt `buildLiveState`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `liveState`
+ * @parity /modules/vescape-core/ios/LiveStateMapper.swift `buildLiveState`
  */
 export interface LiveStateEvent {
   board: {
@@ -1238,8 +1238,8 @@ export interface ImportFavoriteMediaOptions {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigModels.kt `RefloatConfigErrorCode`
- * @parity /modules/vescape-core/ios/config/RefloatConfigErrorCode.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigModels.kt `RefloatConfigErrorCode`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigErrorCode.swift
  */
 export type RefloatConfigErrorCode =
   | 'BOARD_NOT_CONNECTED'
@@ -1282,8 +1282,8 @@ export interface TuneProfile {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `BoardConfigRevisionSource`
- * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigRevisionSource`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigChangeNotice.kt `BoardConfigRevisionSource`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigChangeNotice.swift `BoardConfigRevisionSource`
  */
 export type BoardConfigRevisionSource = 'app' | 'external' | 'revert' | 'import'
 
@@ -1304,8 +1304,8 @@ export interface BoardConfigRevision {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigRevertPlanner.kt `BoardConfigRevertSkippedField`
- * @parity /modules/vescape-core/ios/config/BoardConfigRevertPlanner.swift `BoardConfigRevertSkippedField`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigRevertPlanner.kt `BoardConfigRevertSkippedField`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigRevertPlanner.swift `BoardConfigRevertSkippedField`
  */
 export interface BoardConfigRevertSkippedField {
   fieldId: string
@@ -1314,8 +1314,8 @@ export interface BoardConfigRevertSkippedField {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigRevertPlanner.kt `BoardConfigRevertPlan`
- * @parity /modules/vescape-core/ios/config/BoardConfigRevertPlanner.swift `BoardConfigRevertPlan`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigRevertPlanner.kt `BoardConfigRevertPlan`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigRevertPlanner.swift `BoardConfigRevertPlan`
  */
 export interface BoardConfigRevertPlan {
   boardId: string
@@ -1330,8 +1330,8 @@ export interface BoardConfigRevertPlan {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigXmlCodec.kt `BoardConfigXmlImportPlan`
- * @parity /modules/vescape-core/ios/config/BoardConfigXmlCodec.swift `BoardConfigXmlImportPlan`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigXmlCodec.kt `BoardConfigXmlImportPlan`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigXmlCodec.swift `BoardConfigXmlImportPlan`
  */
 export interface BoardConfigXmlImportPlan {
   boardId: string
@@ -1983,8 +1983,8 @@ export interface BoardWarning {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendBoardWarnings`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onBoardWarnings`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `sendBoardWarnings`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `onBoardWarnings`
  */
 export interface BoardWarningsEvent {
   boardId: string
@@ -2006,8 +2006,8 @@ export interface VescFaultOccurrence {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendVescFaults`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onVescFaults`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `sendVescFaults`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `onVescFaults`
  */
 export interface VescFaultsEvent {
   boardId: string
@@ -2049,26 +2049,26 @@ export interface VescFaultCapture {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getVescFaultCapture`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getVescFaultCapture`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `getVescFaultCapture`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `getVescFaultCapture`
  */
 export interface VescFaultCaptureDetail extends VescFaultCapture {
   samples: VescFaultCaptureSample[]
 }
 
 /**
- * @parity /modules/vescape-core/ios/config/BoardConfigValues.swift `BoardConfigFreshness`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigValues.kt `BoardConfigFreshness`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigValues.swift `BoardConfigFreshness`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigValues.kt `BoardConfigFreshness`
  */
 export type BoardConfigFreshness = 'fresh' | 'last-known'
 
 /**
- * @parity /modules/vescape-core/ios/config/BoardConfigValues.swift `BoardConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigValues.kt `BoardConfigValues`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigValues.swift `BoardConfigValues`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigValues.kt `BoardConfigValues`
  */
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigFields.kt
- * @parity /modules/vescape-core/ios/config/BoardConfigFields.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigFields.kt
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigFields.swift
  * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigNumberField.kt
  * @parity /modules/vescape-core/core/swift/config/BoardConfigNumberField.swift
  */
@@ -2152,16 +2152,16 @@ export type BoardConfigFieldId =
   | 'turntilt_yaw_aggregate'
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigValues.kt `BoardConfigValues`
- * @parity /modules/vescape-core/ios/config/BoardConfigValues.swift `BoardConfigValues`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigValues.kt `BoardConfigValues`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigValues.swift `BoardConfigValues`
  */
 export type BoardConfigFieldValues = {
   [K in BoardConfigFieldId]?: number | boolean
 } & Record<string, number | boolean | undefined>
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigValueType`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigValueType`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigValueType`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigValueType`
  */
 export type BoardConfigValueType =
   | 'float32'
@@ -2177,8 +2177,8 @@ export type BoardConfigValueType =
   | 'bool'
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaField`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaField`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaField`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaField`
  */
 export interface BoardConfigSchemaField {
   id: string
@@ -2204,15 +2204,15 @@ export interface BoardConfigSchemaField {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroupItem`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroupItem`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroupItem`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroupItem`
  */
 export type BoardConfigSchemaGroupItem =
   { kind: 'separator'; title: string } | { kind: 'field'; fieldId: string }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaSubgroup`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaSubgroup`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaSubgroup`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaSubgroup`
  */
 export interface BoardConfigSchemaSubgroup {
   name: string
@@ -2220,8 +2220,8 @@ export interface BoardConfigSchemaSubgroup {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroup`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroup`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroup`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroup`
  */
 export interface BoardConfigSchemaGroup {
   name: string
@@ -2229,8 +2229,8 @@ export interface BoardConfigSchemaGroup {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchema`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchema`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchema`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchema`
  */
 export interface BoardConfigSchema {
   hash: string
@@ -2249,16 +2249,16 @@ export interface BoardConfigValues {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getBoardConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getBoardConfigValues`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getBoardConfigValues`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getBoardConfigValues`
  */
 export interface BoardConfigValuesEvent {
   values: BoardConfigValues | null
 }
 
 /**
- * @parity /modules/vescape-core/ios/config/MotorConfigValues.swift `MotorConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/MotorConfigValues.kt `MotorConfigValues`
+ * @parity /modules/vescape-core/core/swift/config/MotorConfigValues.swift `MotorConfigValues`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/MotorConfigValues.kt `MotorConfigValues`
  */
 export interface MotorConfigValues {
   boardId: string | null
@@ -2270,16 +2270,16 @@ export interface MotorConfigValues {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getMotorConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getMotorConfigValues`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getMotorConfigValues`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getMotorConfigValues`
  */
 export interface MotorConfigValuesEvent {
   values: MotorConfigValues | null
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `BoardConfigChangeDiff`
- * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigChangeDiff`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigChangeNotice.kt `BoardConfigChangeDiff`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigChangeNotice.swift `BoardConfigChangeDiff`
  */
 export interface BoardConfigChangeDiff {
   fieldId: string
@@ -2358,8 +2358,8 @@ export interface AppStatus {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendAppStatus`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onAppStatus`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendAppStatus`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onAppStatus`
  */
 export interface AppStatusEvent {
   status: AppStatus | null
@@ -2375,8 +2375,8 @@ export interface ServiceConfig {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onServiceConfig`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendServiceConfig`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onServiceConfig`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendServiceConfig`
  */
 export interface ServiceConfigEvent {
   config: ServiceConfig
@@ -2428,8 +2428,8 @@ export interface Weather {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onWeather`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendWeather`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onWeather`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendWeather`
  */
 export interface WeatherEvent {
   weather: Weather | null
@@ -2470,8 +2470,8 @@ export type NavigationStatus = 'ready' | 'fetchFailed' | 'noPathFound'
 export type NavigationProfile = 'walking' | 'cycling' | 'driving'
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendNavigation`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onNavigation`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendNavigation`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onNavigation`
  */
 export interface NavigationEvent {
   navigation: Navigation | null
@@ -2495,8 +2495,8 @@ export interface RouteProgress {
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendRouteProgress`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `onRouteProgress`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `sendRouteProgress`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `onRouteProgress`
  */
 export interface RouteProgressEvent {
   progress: RouteProgress | null
@@ -2580,29 +2580,71 @@ type VescapeCoreEvents = {
   onBms: (event: BmsEvent) => void
   onBmsSeries: (event: NativeBmsSeriesEvent) => void
   onLocation: (event: LocationEvent) => void
-  onMaintenanceState: (event: MaintenanceState) => void
   onBoardProbeProgress: (event: BoardProbeProgressEvent) => void
+  onAppDataChanged: (event: AppDataChangedEvent) => void
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `Events`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `Events`
+ */
+type VescapeConfigEvents = {
+  onBoardConfigValues: (event: BoardConfigValuesEvent) => void
+  onMotorConfigValues: (event: MotorConfigValuesEvent) => void
+  onBoardConfigChangeNotice: (event: BoardConfigChangeNoticeEvent) => void
+  onBoardLights: (event: BoardLightsEvent) => void
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `Events`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `Events`
+ */
+type VescapeHistoryEvents = {
   onRideExportProgress: (event: RideExportProgressEvent) => void
+  onMaintenanceState: (event: MaintenanceState) => void
+  onBoardWarnings: (event: BoardWarningsEvent) => void
+  onVescFaults: (event: VescFaultsEvent) => void
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `Events`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `Events`
+ */
+type VescapeSettingsEvents = {
+  onAppStatus: (event: AppStatusEvent) => void
+  onServiceConfig: (event: ServiceConfigEvent) => void
+  onNavigation: (event: NavigationEvent) => void
+  onRouteProgress: (event: RouteProgressEvent) => void
+  onWeather: (event: WeatherEvent) => void
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeSocialModule.swift `Events`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSocialModule.kt `Events`
+ */
+type VescapeSocialEvents = {
   onRideTogetherConnection: (event: RideTogetherConnectionEvent) => void
   onRideTogetherError: (event: RideTogetherErrorEvent) => void
   onRideTogetherSignalAvailability: (event: RideTogetherSignalAvailability) => void
   onPublicRideStatus: (event: PublicRideStatus) => void
   onPublicRiders: (event: PublicRidersEvent) => void
   onPublicPins: (event: PublicPinsEvent) => void
-  onAppDataChanged: (event: AppDataChangedEvent) => void
-  onBoardWarnings: (event: BoardWarningsEvent) => void
-  onVescFaults: (event: VescFaultsEvent) => void
-  onBoardConfigValues: (event: BoardConfigValuesEvent) => void
-  onMotorConfigValues: (event: MotorConfigValuesEvent) => void
-  onBoardConfigChangeNotice: (event: BoardConfigChangeNoticeEvent) => void
-  onBoardLights: (event: BoardLightsEvent) => void
-  onAppStatus: (event: AppStatusEvent) => void
-  onServiceConfig: (event: ServiceConfigEvent) => void
-  onNavigation: (event: NavigationEvent) => void
-  onRouteProgress: (event: RouteProgressEvent) => void
-  onWeather: (event: WeatherEvent) => void
   onRideNotices: (event: RideNoticesEvent) => void
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `Events`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `Events`
+ */
+type VescapeSyncEvents = {
   onSyncStatusChange: (event: SyncStatusSnapshot) => void
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeAccessoriesModule.swift `Events`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeAccessoriesModule.kt `Events`
+ */
+type VescapeAccessoriesEvents = {
   onAccessoryDevice: (event: AccessoryDeviceEvent) => void
   onAccessoryScanError: (event: AccessoryScanErrorEvent) => void
   onAccessoryState: (event: AccessoryStateEvent) => void
@@ -2627,6 +2669,299 @@ interface NativeEventEmitter<TEvents extends Record<string, (...args: never[]) =
 type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   scan(): void
   stopScan(): void
+  exitApp(): void
+  hideLaunchSplash(): Promise<void>
+  refreshLocationDemand(): void
+  setTelemetryRecordingEnabled(enabled: boolean): void
+  setBmsSeriesFocused(focused: boolean): void
+  setFocusedSeriesMetrics(metrics: string[]): void
+  setLiveSeriesMetrics(metrics: string[]): void
+  reloadAlertRules(): void
+  getCriticalRideNotificationPermissionStatus(): Promise<CriticalRideNotificationPermissionStatus>
+  requestCriticalRideNotificationPermission(): Promise<CriticalRideNotificationPermissionStatus>
+  getAlertSounds(): AlertSound[]
+  previewAlertSound(spec: AlertSpec): void
+  previewWeatherAlert(
+    kind: WeatherAlertPreviewKind,
+    leadMinutes: number,
+    percent: number | null,
+  ): void
+  playPackSound(pack: string, slot: PackSoundSlot): void
+  mySounds(): Promise<MySoundsState>
+  importMySound(uri: string, name: string): Promise<MySoundsState>
+  renameMySound(id: string, name: string): Promise<MySoundsState>
+  deleteMySound(id: string): Promise<MySoundsState>
+  setSoundOverride(slot: SoundOverrideSlot, id: string | null): Promise<MySoundsState>
+  startGeigerSimulation(spec: string, rangeDepth: number): void
+  stopGeigerSimulation(): void
+  startAlertTest(rules: AlertTestRule[]): void
+  updateAlertTest(value: number): void
+  stopAlertTest(): void
+  selectBoard(boardId: string): Promise<void>
+  stopBoard(): Promise<void>
+  probeBoardLink(bleId: string, probeId: string): Promise<BoardProbeResult>
+  finalizeBoardLink(
+    probeId: string,
+    boardId: string,
+    bleId: string,
+    candidate: BoardCandidate,
+  ): Promise<BoardLink>
+  cancelBoardProbe(probeId: string): void
+  setDebugRecordingEnabled(enabled: boolean): void
+  listDebugRecordings(): Promise<DebugRecording[]>
+  listBundledDebugFixtures(): Promise<DebugFixture[]>
+  exportDebugRecording(name: string): Promise<DatabaseBackupResult>
+  deleteDebugRecording(name: string): Promise<void>
+  startDebugReplay(name: string, options: DebugReplayOptions | null): Promise<void>
+  getVirtualHubSettings(): VirtualHubSettings
+  setVirtualHubMetroHost(host: string | null): VirtualHubSettings
+  setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings
+  setWatchRouteSpanM(spanM: number | null): void
+  stopDebugReplay(): Promise<void>
+  getDebugReplayState(): DebugReplayState | null
+  setDebugReplayPaused(paused: boolean): DebugReplayState | null
+  setDebugReplayLoop(loop: boolean): DebugReplayState | null
+  dropDebugReplayLink(): DebugReplayState | null
+  getPhoneBatteryLevel(): Promise<number | null>
+  getLiveState(): LiveStateEvent
+  getGroundClearanceTilt(): Promise<GroundClearanceTiltState>
+  setSelectedBoard(boardId: string | null): void
+}
+
+type VescapeConfigNativeModule = NativeEventEmitter<VescapeConfigEvents> & {
+  getBoardConfigValues(): Promise<BoardConfigValues | null>
+  getLastKnownBoardConfigValues(boardId: string): Promise<BoardConfigValues | null>
+  getBoardConfigSchema(schemaHash: string): Promise<BoardConfigSchema | null>
+  getMotorConfigValues(): Promise<MotorConfigValues | null>
+  getLastKnownMotorConfigValues(boardId: string): Promise<MotorConfigValues | null>
+  getBoardConfigChangeNotice(boardId: string): Promise<BoardConfigChangeNotice | null>
+  dismissBoardConfigChangeNotice(boardId: string): Promise<void>
+  setBoardConfigChangeFieldIgnored(
+    boardId: string,
+    fieldId: string,
+    ignored: boolean,
+  ): Promise<void>
+  clearIgnoredBoardConfigChangeFields(boardId: string): Promise<void>
+  refreshBoardConfigValues(): Promise<BoardConfigValues>
+  getRemoteTiltState(): Promise<RemoteTiltState | null>
+  setRemoteTilt(value: number): Promise<boolean>
+  lockRemoteTilt(value: number): Promise<boolean>
+  releaseRemoteTilt(value: number, durationMs: number): Promise<boolean>
+  stopRemoteTilt(): Promise<boolean>
+  setBoardLights(enabled: boolean, headlightsEnabled: boolean): Promise<boolean>
+  startBoardMove(input: number): Promise<boolean>
+  stopBoardMove(): Promise<boolean>
+  getTuneProfiles(boardId: string, refloatBaseVersion?: string | null): Promise<TuneProfile[]>
+  ensureDefaultTuneProfile(boardId: string, refloatBaseVersion: string): Promise<TuneProfile | null>
+  getTuneProfile(profileId: string): Promise<TuneProfile | null>
+  createProfile(
+    boardId: string,
+    name: string,
+    icon: string,
+    color: string,
+    fields: Record<string, TuneProfileFieldValue>,
+    refloatBaseVersion: string,
+  ): Promise<TuneProfile>
+  renameProfile(profileId: string, name: string, icon: string, color: string): Promise<TuneProfile>
+  deleteProfile(profileId: string): Promise<void>
+  getBoardConfigRevisions(boardId: string, limit?: number | null): Promise<BoardConfigRevision[]>
+  planBoardConfigRevert(boardId: string, revisionId: number): Promise<BoardConfigRevertPlan>
+  exportBoardConfigXml(boardId: string): Promise<string>
+  planBoardConfigXmlImport(boardId: string, xml: string): Promise<BoardConfigXmlImportPlan>
+  copyProfileToBoard(
+    profileId: string,
+    targetBoardId: string,
+    newName: string,
+  ): Promise<TuneProfile>
+  saveProfile(
+    profileId: string,
+    fields: Record<string, TuneProfileFieldValue>,
+  ): Promise<TuneProfile>
+  applyBoardConfigChangeset(
+    boardId: string,
+    changes: Record<string, TuneProfileFieldValue>,
+    source?: Exclude<BoardConfigRevisionSource, 'external'> | null,
+    expectedSchemaHash?: string | null,
+  ): Promise<BoardConfigValues>
+  pushProfileToBoard(profileId: string): Promise<BoardConfigValues>
+}
+
+type VescapeHistoryNativeModule = NativeEventEmitter<VescapeHistoryEvents> & {
+  getTelemetryHistory(options: TelemetryHistoryOptions): Promise<TelemetryMinuteBucket[]>
+  getRideHistoryPage(options: RideHistoryPageOptions): Promise<RideHistoryPage>
+  countRideHistory(filter: RideHistoryFilter): Promise<number>
+  getRideSession(id: string): Promise<RideHistorySession | null>
+  getTelemetrySamples(options: {
+    fromMs: number
+    toMs: number
+    boardId?: string
+    limit?: number
+  }): Promise<TelemetrySample[]>
+  exportRideGpx(options: RideExportOptions): Promise<RideExportFile>
+  exportRideCsv(options: RideExportOptions): Promise<RideExportFile>
+  exportRideFloaty(options: RideExportOptions): Promise<RideExportFile>
+  exportLiveTelemetryCsv(): Promise<RideExportFile>
+  exportRides(options: {
+    selection: RideSelection
+    format: RideExportFormat
+  }): Promise<RideExportFile | null>
+  cancelRideExport(): void
+  deleteRides(selection: RideSelection): Promise<number>
+  getHistoryRange(options: {
+    fromMs: number
+    toMs: number
+    boardId?: string
+    limit?: number
+  }): Promise<NativeHistoryRange>
+  getTelemetrySummary(): Promise<TelemetrySummary>
+  getFavorites(): Promise<Favorite[]>
+  createFavorite(options: CreateFavoriteOptions): Promise<Favorite>
+  updateFavorite(id: string, options: UpdateFavoriteOptions): Promise<Favorite>
+  deleteFavorite(id: string): Promise<boolean>
+  getFavoriteMedia(favoriteId: string): Promise<FavoriteMedia[]>
+  importFavoriteMedia(options: ImportFavoriteMediaOptions): Promise<FavoriteMedia>
+  reportUiError(message: string, source?: string | null, stack?: string | null): void
+  reportDiagnosticTest(): DiagnosticStatus
+  getDiagnosticStatus(): DiagnosticStatus
+  getDiagnosticEvents(options: DiagnosticEventOptions): Promise<LocalDiagnosticEvent[]>
+  clearDiagnosticEvents(): Promise<void>
+  getBoardWarnings(): Promise<BoardWarning[]>
+  clearBoardWarning(boardId: string, kind: string): Promise<void>
+  clearAllBoardWarnings(boardId: string): Promise<void>
+  devInjectBoardWarning(
+    boardId: string,
+    kind: string,
+    severity: BoardWarningSeverity,
+    payloadJson: string,
+  ): Promise<void>
+  devReportCleanBoardWarning(boardId: string, kind: string): Promise<void>
+  getVescFaults(): Promise<VescFaultOccurrence[]>
+  setVescFaultDismissed(id: string, dismissed: boolean): Promise<void>
+  getVescFaultCapture(occurrenceId: string): Promise<VescFaultCaptureDetail | null>
+  readVescFaultLog(boardId: string): Promise<string>
+  getDatabaseSizeBytes(): Promise<number>
+  backupDatabase(): Promise<DatabaseBackupResult>
+  restoreDatabase(uri: string): Promise<void>
+  getProfileStatsSnapshot(options: ProfileStatsSnapshotOptions): Promise<ProfileStatsSnapshot>
+  getDayStats(day: RideDay): Promise<ProfileStats>
+  getRecentRideStats(sinceMs: number): Promise<ProfileStats>
+  getMaintenanceState(): MaintenanceState
+  getDiagnosticStats(): Promise<DiagnosticStats>
+  deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number>
+  clearTelemetryHistory(): Promise<void>
+}
+
+type VescapeSettingsNativeModule = NativeEventEmitter<VescapeSettingsEvents> & {
+  getBoards(): Promise<Board[]>
+  upsertBoard(board: BoardInput, initialAlerts: InitialBoardAlerts | null): Promise<void>
+  deleteBoard(id: string): Promise<void>
+  getAlertRules(boardId: string): Promise<AlertRule[]>
+  getAlertPresets(boardId: string): Promise<Record<AlertPresetMetric, string>>
+  previewAlertPreset(
+    metric: AlertPresetMetric,
+    spec: string,
+    topSpeedKmh: number,
+    hasBatteryConfig: boolean,
+    distanceUnit: DistanceUnit,
+  ): AlertTestRule[]
+  applyAlertPreset(
+    boardId: string,
+    metric: string,
+    level: string | null,
+    geiger: string | null,
+    match: boolean | null,
+  ): Promise<void>
+  upsertAlertRule(rule: AlertRule): Promise<void>
+  setAlertRuleEnabled(boardId: string, id: string, enabled: boolean): Promise<void>
+  deleteAlertRule(boardId: string, id: string): Promise<void>
+  getPlaces(): Promise<Place[]>
+  upsertPlace(place: Place): Promise<void>
+  deletePlace(id: string): Promise<void>
+  setDirectionPoint(latitude: number | null, longitude: number | null): Promise<void>
+  recomputeNavigation(): Promise<void>
+  setNavigationProfile(profile: NavigationProfile): Promise<void>
+  getSettings(): Promise<AppSettings>
+  refreshLegalPolicy(): Promise<void>
+  setLegalMode(boardId: string, enabled: boolean): Promise<void>
+  updateSetting(
+    key: string,
+    value: number | boolean | string | string[] | Record<string, unknown> | null,
+  ): Promise<void>
+  getAppStatus(): AppStatus | null
+  getServiceConfig(): ServiceConfig
+  getWeather(): Weather | null
+  refreshWeather(): void
+  getWeatherAlertThresholds(): WeatherAlertThresholds
+}
+
+type VescapeSocialNativeModule = NativeEventEmitter<VescapeSocialEvents> & {
+  startRideTogetherObserve(serverUrl: string): void
+  stopRideTogetherObserve(): void
+  sendRideTogetherSignal(kind: RiderSignalKind): void
+  clearRideTogetherSignal(): void
+  sendRideTogetherHazard(kind: RideHazardKind): void
+  clearRideTogetherHazard(): void
+  setPublicRide(on: boolean, until: number | null): void
+  setPublicRideVisibility(visibility: PublicRideVisibility): void
+  setManualPublicRideSharing(enabled: boolean): void
+  watchPublicRiders(): void
+  stopWatchingPublicRiders(): void
+  getRideNotices(): RideNotice[]
+  dismissRideNotice(id: number, rev: number): void
+  devPostRideNotice(notice: DevRideNoticeParams): void
+  devClearRideNotice(key: string): void
+  mapTile(z: number, x: number, y: number): Promise<string | null>
+  searchMap(query: string, limit: number, proximity: string | null): Promise<string>
+  reverseGeocodeMap(latitude: number, longitude: number): Promise<string>
+  getNearbyMapPoints(
+    latitude: number,
+    longitude: number,
+    radiusMeters: number,
+  ): Promise<NearbyMapPoints>
+  createMapPoint(values: MapPointValues): Promise<MapPoint>
+  updateMapPoint(id: string, patch: MapPointPatch): Promise<MapPoint>
+  deleteMapPoint(id: string): Promise<void>
+  setMapPointReaction(id: string, reaction: MapPointReaction | null): Promise<void>
+  getRiderProfile(): Promise<RiderProfile | null>
+  saveRiderProfile(nick: string, nationality: string | null): Promise<RiderProfile>
+  searchRiders(nick: string): Promise<RiderProfile[]>
+  getRider(accountId: string): Promise<RiderDetail | null>
+  getFriends(): Promise<Friends>
+  sendFriendRequest(accountId: string): Promise<FriendRequestStatus>
+  acceptFriendRequest(accountId: string): Promise<void>
+  deleteFriendRequest(accountId: string): Promise<void>
+  removeFriend(accountId: string): Promise<void>
+  getRodeWith(from: string, to: string): Promise<RodeWithCrewRide[]>
+  getFriendRides(
+    accountId: string,
+    limit: number | null,
+    before: string | null,
+  ): Promise<FriendRidesPage>
+  getFriendRideTrack(accountId: string, from: string, to: string): Promise<PublicTrackPoint[]>
+}
+
+type VescapeSyncNativeModule = NativeEventEmitter<VescapeSyncEvents> & {
+  provisionDeviceCredential(
+    serverUrl: string,
+    deviceToken: string,
+    accountId: string,
+  ): Promise<DeviceCredentialStatus>
+  getDeviceCredentialState(): DeviceCredentialStatus
+  revokeDeviceCredential(): Promise<void>
+  clearDeviceCredential(): void
+  teardownSyncForAccountDeletion(): Promise<void>
+  getSyncStatus(): Promise<SyncStatusSnapshot>
+  triggerSync(): Promise<void>
+  setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot>
+  requestAppleAuthorizationCode(): Promise<string | null>
+  openAppUpdate(): void
+}
+
+type VescapeAccessoriesNativeModule = NativeEventEmitter<VescapeAccessoriesEvents> & {
   setExternalBatteryScanning(scanning: boolean): void
   setWatchedExternalBatteries(batteryIds: string[]): void
   startExternalBatteryCandidate(deviceId: string, type: string): void
@@ -2673,290 +3008,19 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
     strengthPercent: number,
   ): Promise<GroundClearanceSaveResult>
   clearGroundClearanceCalibration(accessoryId: string, capabilityId: string): Promise<boolean>
-  exitApp(): void
-  hideLaunchSplash(): Promise<void>
-  refreshLocationDemand(): void
-  startRideTogetherObserve(serverUrl: string): void
-  stopRideTogetherObserve(): void
-  sendRideTogetherSignal(kind: RiderSignalKind): void
-  clearRideTogetherSignal(): void
-  sendRideTogetherHazard(kind: RideHazardKind): void
-  clearRideTogetherHazard(): void
-  setPublicRide(on: boolean, until: number | null): void
-  setPublicRideVisibility(visibility: PublicRideVisibility): void
-  setManualPublicRideSharing(enabled: boolean): void
-  watchPublicRiders(): void
-  stopWatchingPublicRiders(): void
-  setTelemetryRecordingEnabled(enabled: boolean): void
-  setBmsSeriesFocused(focused: boolean): void
-  setFocusedSeriesMetrics(metrics: string[]): void
-  setLiveSeriesMetrics(metrics: string[]): void
-  reloadAlertRules(): void
-  getCriticalRideNotificationPermissionStatus(): Promise<CriticalRideNotificationPermissionStatus>
-  requestCriticalRideNotificationPermission(): Promise<CriticalRideNotificationPermissionStatus>
-  getAlertSounds(): AlertSound[]
-  previewAlertSound(spec: AlertSpec): void
-  previewWeatherAlert(
-    kind: WeatherAlertPreviewKind,
-    leadMinutes: number,
-    percent: number | null,
-  ): void
-  playPackSound(pack: string, slot: PackSoundSlot): void
-  mapTile(z: number, x: number, y: number): Promise<string | null>
-  mySounds(): Promise<MySoundsState>
-  importMySound(uri: string, name: string): Promise<MySoundsState>
-  renameMySound(id: string, name: string): Promise<MySoundsState>
-  deleteMySound(id: string): Promise<MySoundsState>
-  setSoundOverride(slot: SoundOverrideSlot, id: string | null): Promise<MySoundsState>
-
-  startGeigerSimulation(spec: string, rangeDepth: number): void
-  stopGeigerSimulation(): void
-  startAlertTest(rules: AlertTestRule[]): void
-  updateAlertTest(value: number): void
-  stopAlertTest(): void
-  selectBoard(boardId: string): Promise<void>
-  stopBoard(): Promise<void>
-  probeBoardLink(bleId: string, probeId: string): Promise<BoardProbeResult>
-  finalizeBoardLink(
-    probeId: string,
-    boardId: string,
-    bleId: string,
-    candidate: BoardCandidate,
-  ): Promise<BoardLink>
-  cancelBoardProbe(probeId: string): void
-  setDebugRecordingEnabled(enabled: boolean): void
-  listDebugRecordings(): Promise<DebugRecording[]>
-  listBundledDebugFixtures(): Promise<DebugFixture[]>
-  exportDebugRecording(name: string): Promise<DatabaseBackupResult>
-  deleteDebugRecording(name: string): Promise<void>
-  startDebugReplay(name: string, options: DebugReplayOptions | null): Promise<void>
-  getVirtualHubSettings(): VirtualHubSettings
-  setVirtualHubMetroHost(host: string | null): VirtualHubSettings
-  setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings
-  setWatchRouteSpanM(spanM: number | null): void
-  stopDebugReplay(): Promise<void>
-  getDebugReplayState(): DebugReplayState | null
-  setDebugReplayPaused(paused: boolean): DebugReplayState | null
-  setDebugReplayLoop(loop: boolean): DebugReplayState | null
-  dropDebugReplayLink(): DebugReplayState | null
-  reportUiError(message: string, source?: string | null, stack?: string | null): void
-  reportDiagnosticTest(): DiagnosticStatus
-  getDiagnosticStatus(): DiagnosticStatus
-  getPhoneBatteryLevel(): Promise<number | null>
-  getLiveState(): LiveStateEvent
-  getAppStatus(): AppStatus | null
-  getServiceConfig(): ServiceConfig
-  getWeather(): Weather | null
-  refreshWeather(): void
-  getWeatherAlertThresholds(): WeatherAlertThresholds
-  provisionDeviceCredential(
-    serverUrl: string,
-    deviceToken: string,
-    accountId: string,
-  ): Promise<DeviceCredentialStatus>
-  getDeviceCredentialState(): DeviceCredentialStatus
-  revokeDeviceCredential(): Promise<void>
-  clearDeviceCredential(): void
-  teardownSyncForAccountDeletion(): Promise<void>
-  getSyncStatus(): Promise<SyncStatusSnapshot>
-  triggerSync(): Promise<void>
-  setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
-  setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
-  setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
-  setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
-  deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot>
-  requestAppleAuthorizationCode(): Promise<string | null>
-  openAppUpdate(): void
-  getRemoteTiltState(): Promise<RemoteTiltState | null>
-  getGroundClearanceTilt(): Promise<GroundClearanceTiltState>
-  setSelectedBoard(boardId: string | null): void
   setCompanionPresenceEnabled(enabled: boolean): Promise<void>
   getCompanionPresenceBoards(): Promise<CompanionPresenceBoard[]>
   addCompanionPresenceBoard(boardId: string): Promise<void>
   removeCompanionPresenceBoard(boardId: string): Promise<void>
-  getTelemetryHistory(options: TelemetryHistoryOptions): Promise<TelemetryMinuteBucket[]>
-  getRideHistoryPage(options: RideHistoryPageOptions): Promise<RideHistoryPage>
-  countRideHistory(filter: RideHistoryFilter): Promise<number>
-  getRideSession(id: string): Promise<RideHistorySession | null>
-  getTelemetrySamples(options: {
-    fromMs: number
-    toMs: number
-    boardId?: string
-    limit?: number
-  }): Promise<TelemetrySample[]>
-  exportRideGpx(options: RideExportOptions): Promise<RideExportFile>
-  exportRideCsv(options: RideExportOptions): Promise<RideExportFile>
-  exportRideFloaty(options: RideExportOptions): Promise<RideExportFile>
-  exportLiveTelemetryCsv(): Promise<RideExportFile>
-  exportRides(options: {
-    selection: RideSelection
-    format: RideExportFormat
-  }): Promise<RideExportFile | null>
-  cancelRideExport(): void
-  deleteRides(selection: RideSelection): Promise<number>
-  getHistoryRange(options: {
-    fromMs: number
-    toMs: number
-    boardId?: string
-    limit?: number
-  }): Promise<NativeHistoryRange>
-  getTelemetrySummary(): Promise<TelemetrySummary>
-  getFavorites(): Promise<Favorite[]>
-  createFavorite(options: CreateFavoriteOptions): Promise<Favorite>
-  updateFavorite(id: string, options: UpdateFavoriteOptions): Promise<Favorite>
-  deleteFavorite(id: string): Promise<boolean>
-  getFavoriteMedia(favoriteId: string): Promise<FavoriteMedia[]>
-  importFavoriteMedia(options: ImportFavoriteMediaOptions): Promise<FavoriteMedia>
-  getDiagnosticEvents(options: DiagnosticEventOptions): Promise<LocalDiagnosticEvent[]>
-  clearDiagnosticEvents(): Promise<void>
-  getBoardWarnings(): Promise<BoardWarning[]>
-  getRideNotices(): RideNotice[]
-  dismissRideNotice(id: number, rev: number): void
-  devPostRideNotice(notice: DevRideNoticeParams): void
-  devClearRideNotice(key: string): void
-  clearBoardWarning(boardId: string, kind: string): Promise<void>
-  clearAllBoardWarnings(boardId: string): Promise<void>
-  devInjectBoardWarning(
-    boardId: string,
-    kind: string,
-    severity: BoardWarningSeverity,
-    payloadJson: string,
-  ): Promise<void>
-  devReportCleanBoardWarning(boardId: string, kind: string): Promise<void>
-  getVescFaults(): Promise<VescFaultOccurrence[]>
-  setVescFaultDismissed(id: string, dismissed: boolean): Promise<void>
-  getVescFaultCapture(occurrenceId: string): Promise<VescFaultCaptureDetail | null>
-  readVescFaultLog(boardId: string): Promise<string>
-  getBoardConfigValues(): Promise<BoardConfigValues | null>
-  getLastKnownBoardConfigValues(boardId: string): Promise<BoardConfigValues | null>
-  getBoardConfigSchema(schemaHash: string): Promise<BoardConfigSchema | null>
-  getMotorConfigValues(): Promise<MotorConfigValues | null>
-  getLastKnownMotorConfigValues(boardId: string): Promise<MotorConfigValues | null>
-  getBoardConfigChangeNotice(boardId: string): Promise<BoardConfigChangeNotice | null>
-  dismissBoardConfigChangeNotice(boardId: string): Promise<void>
-  setBoardConfigChangeFieldIgnored(
-    boardId: string,
-    fieldId: string,
-    ignored: boolean,
-  ): Promise<void>
-  clearIgnoredBoardConfigChangeFields(boardId: string): Promise<void>
-  getDatabaseSizeBytes(): Promise<number>
-  backupDatabase(): Promise<DatabaseBackupResult>
-  restoreDatabase(uri: string): Promise<void>
-  refreshBoardConfigValues(): Promise<BoardConfigValues>
-  setRemoteTilt(value: number): Promise<boolean>
-  lockRemoteTilt(value: number): Promise<boolean>
-  releaseRemoteTilt(value: number, durationMs: number): Promise<boolean>
-  stopRemoteTilt(): Promise<boolean>
-  setBoardLights(enabled: boolean, headlightsEnabled: boolean): Promise<boolean>
-  startBoardMove(input: number): Promise<boolean>
-  stopBoardMove(): Promise<boolean>
-  getTuneProfiles(boardId: string, refloatBaseVersion?: string | null): Promise<TuneProfile[]>
-  ensureDefaultTuneProfile(boardId: string, refloatBaseVersion: string): Promise<TuneProfile | null>
-  getTuneProfile(profileId: string): Promise<TuneProfile | null>
-  createProfile(
-    boardId: string,
-    name: string,
-    icon: string,
-    color: string,
-    fields: Record<string, TuneProfileFieldValue>,
-    refloatBaseVersion: string,
-  ): Promise<TuneProfile>
-  renameProfile(profileId: string, name: string, icon: string, color: string): Promise<TuneProfile>
-  deleteProfile(profileId: string): Promise<void>
-  getBoardConfigRevisions(boardId: string, limit?: number | null): Promise<BoardConfigRevision[]>
-  planBoardConfigRevert(boardId: string, revisionId: number): Promise<BoardConfigRevertPlan>
-  exportBoardConfigXml(boardId: string): Promise<string>
-  planBoardConfigXmlImport(boardId: string, xml: string): Promise<BoardConfigXmlImportPlan>
-  copyProfileToBoard(
-    profileId: string,
-    targetBoardId: string,
-    newName: string,
-  ): Promise<TuneProfile>
-  saveProfile(
-    profileId: string,
-    fields: Record<string, TuneProfileFieldValue>,
-  ): Promise<TuneProfile>
-  applyBoardConfigChangeset(
-    boardId: string,
-    changes: Record<string, TuneProfileFieldValue>,
-    source?: Exclude<BoardConfigRevisionSource, 'external'> | null,
-    expectedSchemaHash?: string | null,
-  ): Promise<BoardConfigValues>
-  pushProfileToBoard(profileId: string): Promise<BoardConfigValues>
-  getProfileStatsSnapshot(options: ProfileStatsSnapshotOptions): Promise<ProfileStatsSnapshot>
-  getDayStats(day: RideDay): Promise<ProfileStats>
-  getRecentRideStats(sinceMs: number): Promise<ProfileStats>
-  getMaintenanceState(): MaintenanceState
-  getDiagnosticStats(): Promise<DiagnosticStats>
-  deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number>
-  clearTelemetryHistory(): Promise<void>
-  getBoards(): Promise<Board[]>
-  upsertBoard(board: BoardInput, initialAlerts: InitialBoardAlerts | null): Promise<void>
-  deleteBoard(id: string): Promise<void>
-  getAlertRules(boardId: string): Promise<AlertRule[]>
-  getAlertPresets(boardId: string): Promise<Record<AlertPresetMetric, string>>
-  previewAlertPreset(
-    metric: AlertPresetMetric,
-    spec: string,
-    topSpeedKmh: number,
-    hasBatteryConfig: boolean,
-    distanceUnit: DistanceUnit,
-  ): AlertTestRule[]
-  applyAlertPreset(
-    boardId: string,
-    metric: string,
-    level: string | null,
-    geiger: string | null,
-    match: boolean | null,
-  ): Promise<void>
-  upsertAlertRule(rule: AlertRule): Promise<void>
-  setAlertRuleEnabled(boardId: string, id: string, enabled: boolean): Promise<void>
-  deleteAlertRule(boardId: string, id: string): Promise<void>
-  getPlaces(): Promise<Place[]>
-  upsertPlace(place: Place): Promise<void>
-  deletePlace(id: string): Promise<void>
-  searchMap(query: string, limit: number, proximity: string | null): Promise<string>
-  reverseGeocodeMap(latitude: number, longitude: number): Promise<string>
-  getNearbyMapPoints(
-    latitude: number,
-    longitude: number,
-    radiusMeters: number,
-  ): Promise<NearbyMapPoints>
-  createMapPoint(values: MapPointValues): Promise<MapPoint>
-  updateMapPoint(id: string, patch: MapPointPatch): Promise<MapPoint>
-  deleteMapPoint(id: string): Promise<void>
-  setMapPointReaction(id: string, reaction: MapPointReaction | null): Promise<void>
-  getRiderProfile(): Promise<RiderProfile | null>
-  saveRiderProfile(nick: string, nationality: string | null): Promise<RiderProfile>
-  searchRiders(nick: string): Promise<RiderProfile[]>
-  getRider(accountId: string): Promise<RiderDetail | null>
-  getFriends(): Promise<Friends>
-  sendFriendRequest(accountId: string): Promise<FriendRequestStatus>
-  acceptFriendRequest(accountId: string): Promise<void>
-  deleteFriendRequest(accountId: string): Promise<void>
-  removeFriend(accountId: string): Promise<void>
-  getRodeWith(from: string, to: string): Promise<RodeWithCrewRide[]>
-  getFriendRides(
-    accountId: string,
-    limit: number | null,
-    before: string | null,
-  ): Promise<FriendRidesPage>
-  getFriendRideTrack(accountId: string, from: string, to: string): Promise<PublicTrackPoint[]>
-  setDirectionPoint(latitude: number | null, longitude: number | null): Promise<void>
-  recomputeNavigation(): Promise<void>
-  setNavigationProfile(profile: NavigationProfile): Promise<void>
-  getSettings(): Promise<AppSettings>
-  refreshLegalPolicy(): Promise<void>
-  setLegalMode(boardId: string, enabled: boolean): Promise<void>
-  updateSetting(
-    key: string,
-    value: number | boolean | string | string[] | Record<string, unknown> | null,
-  ): Promise<void>
 }
 
-const native = requireNativeModule<VescapeCoreNativeModule>('VescapeCore')
-const emitter = native
+const coreNative = requireNativeModule<VescapeCoreNativeModule>('VescapeCore')
+const configNative = requireNativeModule<VescapeConfigNativeModule>('VescapeConfig')
+const historyNative = requireNativeModule<VescapeHistoryNativeModule>('VescapeHistory')
+const settingsNative = requireNativeModule<VescapeSettingsNativeModule>('VescapeSettings')
+const socialNative = requireNativeModule<VescapeSocialNativeModule>('VescapeSocial')
+const syncNative = requireNativeModule<VescapeSyncNativeModule>('VescapeSync')
+const accessoriesNative = requireNativeModule<VescapeAccessoriesNativeModule>('VescapeAccessories')
 const SMOKE_FAKE_SCAN = process.env.EXPO_PUBLIC_SMOKE === '1'
 
 export function scan(): void {
@@ -2965,7 +3029,7 @@ export function scan(): void {
     return
   }
 
-  native.scan()
+  coreNative.scan()
 }
 
 export function stopScan(): void {
@@ -2974,38 +3038,38 @@ export function stopScan(): void {
     return
   }
 
-  native.stopScan()
+  coreNative.stopScan()
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setExternalBatteryScanning`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setExternalBatteryScanning`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeAccessoriesModule.kt `setExternalBatteryScanning`
+ * @parity /modules/vescape-core/ios/VescapeAccessoriesModule.swift `setExternalBatteryScanning`
  */
 export function setExternalBatteryScanning(scanning: boolean): void {
-  native.setExternalBatteryScanning(scanning)
+  accessoriesNative.setExternalBatteryScanning(scanning)
 }
 
 export function setWatchedExternalBatteries(batteryIds: string[]): void {
-  native.setWatchedExternalBatteries(batteryIds)
+  accessoriesNative.setWatchedExternalBatteries(batteryIds)
 }
 
 export function startExternalBatteryCandidate(deviceId: string, type: string): void {
-  native.startExternalBatteryCandidate(deviceId, type)
+  accessoriesNative.startExternalBatteryCandidate(deviceId, type)
 }
 
 export function stopExternalBatteryCandidate(): void {
-  native.stopExternalBatteryCandidate()
+  accessoriesNative.stopExternalBatteryCandidate()
 }
 
 export function saveExternalBatteryCandidate(
   name: string,
   boardId: string | null,
 ): Promise<string | null> {
-  return native.saveExternalBatteryCandidate(name, boardId)
+  return accessoriesNative.saveExternalBatteryCandidate(name, boardId)
 }
 
 export function linkExternalBatteryCandidate(batteryId: string): Promise<boolean> {
-  return native.linkExternalBatteryCandidate(batteryId)
+  return accessoriesNative.linkExternalBatteryCandidate(batteryId)
 }
 
 export function updateExternalBattery(
@@ -3013,35 +3077,35 @@ export function updateExternalBattery(
   name: string,
   boardId: string | null,
 ): Promise<boolean> {
-  return native.updateExternalBattery(batteryId, name, boardId)
+  return accessoriesNative.updateExternalBattery(batteryId, name, boardId)
 }
 
 export function deleteExternalBattery(batteryId: string): Promise<boolean> {
-  return native.deleteExternalBattery(batteryId)
+  return accessoriesNative.deleteExternalBattery(batteryId)
 }
 
 export function startAccessoryScan(): void {
-  native.startAccessoryScan()
+  accessoriesNative.startAccessoryScan()
 }
 
 export function stopAccessoryScan(): void {
-  native.stopAccessoryScan()
+  accessoriesNative.stopAccessoryScan()
 }
 
 export function inspectAccessory(deviceId: string): Promise<AccessoryInspection> {
-  return native.inspectAccessory(deviceId)
+  return accessoriesNative.inspectAccessory(deviceId)
 }
 
 export function cancelAccessoryInspection(): void {
-  native.cancelAccessoryInspection()
+  accessoriesNative.cancelAccessoryInspection()
 }
 
 export function enrollAccessory(deviceId: string): Promise<AccessoryEnrollment> {
-  return native.enrollAccessory(deviceId)
+  return accessoriesNative.enrollAccessory(deviceId)
 }
 
 export function forgetAccessory(accessoryId: string): Promise<boolean> {
-  return native.forgetAccessory(accessoryId)
+  return accessoriesNative.forgetAccessory(accessoryId)
 }
 
 export function setAccessoryPreview(
@@ -3049,7 +3113,7 @@ export function setAccessoryPreview(
   capabilityId: string,
   open: boolean,
 ): void {
-  native.setAccessoryPreview(accessoryId, capabilityId, open)
+  accessoriesNative.setAccessoryPreview(accessoryId, capabilityId, open)
 }
 
 export function saveGroundClearanceCalibration(
@@ -3062,7 +3126,7 @@ export function saveGroundClearanceCalibration(
     strengthPercent: number
   },
 ): Promise<GroundClearanceSaveResult> {
-  return native.saveGroundClearanceCalibration(
+  return accessoriesNative.saveGroundClearanceCalibration(
     accessoryId,
     capabilityId,
     calibration.nearCm,
@@ -3076,96 +3140,96 @@ export function clearGroundClearanceCalibration(
   accessoryId: string,
   capabilityId: string,
 ): Promise<boolean> {
-  return native.clearGroundClearanceCalibration(accessoryId, capabilityId)
+  return accessoriesNative.clearGroundClearanceCalibration(accessoryId, capabilityId)
 }
 
 export function getAccessories(): SavedAccessory[] {
-  return native.getAccessories()
+  return accessoriesNative.getAccessories()
 }
 
 export function refreshLocationDemand(): void {
-  native.refreshLocationDemand()
+  coreNative.refreshLocationDemand()
 }
 
 export function startRideTogetherObserve(serverUrl: string): void {
-  native.startRideTogetherObserve(serverUrl)
+  socialNative.startRideTogetherObserve(serverUrl)
 }
 
 export function stopRideTogetherObserve(): void {
-  native.stopRideTogetherObserve()
+  socialNative.stopRideTogetherObserve()
 }
 
 export function sendRideTogetherSignal(kind: RiderSignalKind): void {
-  native.sendRideTogetherSignal(kind)
+  socialNative.sendRideTogetherSignal(kind)
 }
 
 export function clearRideTogetherSignal(): void {
-  native.clearRideTogetherSignal()
+  socialNative.clearRideTogetherSignal()
 }
 
 export function sendRideTogetherHazard(kind: RideHazardKind): void {
-  native.sendRideTogetherHazard(kind)
+  socialNative.sendRideTogetherHazard(kind)
 }
 
 export function clearRideTogetherHazard(): void {
-  native.clearRideTogetherHazard()
+  socialNative.clearRideTogetherHazard()
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPublicRide`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPublicRide`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSocialModule.kt `setPublicRide`
+ * @parity /modules/vescape-core/ios/VescapeSocialModule.swift `setPublicRide`
  */
 export function setPublicRide(on: boolean, until: number | null): void {
-  native.setPublicRide(on, until)
+  socialNative.setPublicRide(on, until)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPublicRideVisibility`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPublicRideVisibility`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSocialModule.kt `setPublicRideVisibility`
+ * @parity /modules/vescape-core/ios/VescapeSocialModule.swift `setPublicRideVisibility`
  */
 export function setPublicRideVisibility(visibility: PublicRideVisibility): void {
-  native.setPublicRideVisibility(visibility)
+  socialNative.setPublicRideVisibility(visibility)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setManualPublicRideSharing`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setManualPublicRideSharing`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSocialModule.kt `setManualPublicRideSharing`
+ * @parity /modules/vescape-core/ios/VescapeSocialModule.swift `setManualPublicRideSharing`
  */
 export function setManualPublicRideSharing(enabled: boolean): void {
-  native.setManualPublicRideSharing(enabled)
+  socialNative.setManualPublicRideSharing(enabled)
 }
 
 export function watchPublicRiders(): void {
-  native.watchPublicRiders()
+  socialNative.watchPublicRiders()
 }
 
 export function stopWatchingPublicRiders(): void {
-  native.stopWatchingPublicRiders()
+  socialNative.stopWatchingPublicRiders()
 }
 
 export function setTelemetryRecordingEnabled(enabled: boolean): void {
-  native.setTelemetryRecordingEnabled(enabled)
+  coreNative.setTelemetryRecordingEnabled(enabled)
 }
 
 export function setBmsSeriesFocused(focused: boolean): void {
-  native.setBmsSeriesFocused(focused)
+  coreNative.setBmsSeriesFocused(focused)
 }
 
 export function setFocusedSeriesMetrics(metrics: string[]): void {
-  native.setFocusedSeriesMetrics(metrics)
+  coreNative.setFocusedSeriesMetrics(metrics)
 }
 
 export function setLiveSeriesMetrics(metrics: string[]): void {
-  native.setLiveSeriesMetrics(metrics)
+  coreNative.setLiveSeriesMetrics(metrics)
 }
 
 export function reloadAlertRules(): void {
-  native.reloadAlertRules()
+  coreNative.reloadAlertRules()
 }
 
 export async function getCriticalRideNotificationPermissionStatus(): Promise<CriticalRideNotificationPermissionStatus> {
   try {
-    return await native.getCriticalRideNotificationPermissionStatus()
+    return await coreNative.getCriticalRideNotificationPermissionStatus()
   } catch {
     return 'unknown'
   }
@@ -3173,7 +3237,7 @@ export async function getCriticalRideNotificationPermissionStatus(): Promise<Cri
 
 export async function requestCriticalRideNotificationPermission(): Promise<CriticalRideNotificationPermissionStatus> {
   try {
-    return await native.requestCriticalRideNotificationPermission()
+    return await coreNative.requestCriticalRideNotificationPermission()
   } catch {
     return 'unknown'
   }
@@ -3194,14 +3258,14 @@ const FALLBACK_SOUNDS: AlertSound[] = [
 
 export function getAlertSounds(): AlertSound[] {
   try {
-    return native.getAlertSounds()
+    return coreNative.getAlertSounds()
   } catch {
     return FALLBACK_SOUNDS
   }
 }
 
 export function previewAlertSound(spec: AlertSpec): void {
-  native.previewAlertSound(spec)
+  coreNative.previewAlertSound(spec)
 }
 
 /**
@@ -3219,7 +3283,7 @@ export function previewWeatherAlert(
   leadMinutes: number,
   percent: number | null,
 ): void {
-  native.previewWeatherAlert(kind, leadMinutes, percent)
+  coreNative.previewWeatherAlert(kind, leadMinutes, percent)
 }
 
 /**
@@ -3246,72 +3310,72 @@ export interface MySoundsState {
   sounds: { id: string; name: string }[]
   overrides: Partial<Record<SoundOverrideSlot, string>>
 }
-export const mySounds = (): Promise<MySoundsState> => native.mySounds()
+export const mySounds = (): Promise<MySoundsState> => coreNative.mySounds()
 export const importMySound = (uri: string, name: string): Promise<MySoundsState> =>
-  native.importMySound(uri, name)
+  coreNative.importMySound(uri, name)
 export const renameMySound = (id: string, name: string): Promise<MySoundsState> =>
-  native.renameMySound(id, name)
-export const deleteMySound = (id: string): Promise<MySoundsState> => native.deleteMySound(id)
+  coreNative.renameMySound(id, name)
+export const deleteMySound = (id: string): Promise<MySoundsState> => coreNative.deleteMySound(id)
 export const setSoundOverride = (
   slot: SoundOverrideSlot,
   id: string | null,
-): Promise<MySoundsState> => native.setSoundOverride(slot, id)
+): Promise<MySoundsState> => coreNative.setSoundOverride(slot, id)
 
 export const mapTile = (z: number, x: number, y: number): Promise<string | null> =>
-  native.mapTile(z, x, y)
+  socialNative.mapTile(z, x, y)
 
 export function playPackSound(pack: string, slot: PackSoundSlot): void {
-  native.playPackSound(pack, slot)
+  coreNative.playPackSound(pack, slot)
 }
 
 export function startGeigerSimulation(spec: string, rangeDepth: number): void {
   try {
-    native.startGeigerSimulation(spec, rangeDepth)
+    coreNative.startGeigerSimulation(spec, rangeDepth)
   } catch {}
 }
 
 export function stopGeigerSimulation(): void {
   try {
-    native.stopGeigerSimulation()
+    coreNative.stopGeigerSimulation()
   } catch {}
 }
 
 export function startAlertTest(rules: AlertTestRule[]): void {
   try {
-    native.startAlertTest(rules)
+    coreNative.startAlertTest(rules)
   } catch {}
 }
 
 export function updateAlertTest(value: number): void {
   try {
-    native.updateAlertTest(value)
+    coreNative.updateAlertTest(value)
   } catch {}
 }
 
 export function stopAlertTest(): void {
   try {
-    native.stopAlertTest()
+    coreNative.stopAlertTest()
   } catch {}
 }
 
 export async function selectBoard(boardId: string): Promise<void> {
-  return native.selectBoard(boardId)
+  return coreNative.selectBoard(boardId)
 }
 
 export async function stopBoard(): Promise<void> {
-  return native.stopBoard()
+  return coreNative.stopBoard()
 }
 
 export function hideLaunchSplash(): Promise<void> {
-  return native.hideLaunchSplash()
+  return coreNative.hideLaunchSplash()
 }
 
 export function exitApp(): void {
-  native.exitApp()
+  coreNative.exitApp()
 }
 
 export async function probeBoardLink(bleId: string, probeId: string): Promise<BoardProbeResult> {
-  return native.probeBoardLink(bleId, probeId)
+  return coreNative.probeBoardLink(bleId, probeId)
 }
 
 /**
@@ -3324,67 +3388,67 @@ export async function finalizeBoardLink(
   bleId: string,
   candidate: BoardCandidate,
 ): Promise<BoardLink> {
-  return native.finalizeBoardLink(probeId, boardId, bleId, candidate)
+  return coreNative.finalizeBoardLink(probeId, boardId, bleId, candidate)
 }
 
 export function cancelBoardProbe(probeId: string): void {
-  native.cancelBoardProbe(probeId)
+  coreNative.cancelBoardProbe(probeId)
 }
 
 export function setDebugRecordingEnabled(enabled: boolean): void {
-  native.setDebugRecordingEnabled(enabled)
+  coreNative.setDebugRecordingEnabled(enabled)
 }
 
 export async function listDebugRecordings(): Promise<DebugRecording[]> {
-  return native.listDebugRecordings()
+  return coreNative.listDebugRecordings()
 }
 
 export async function listBundledDebugFixtures(): Promise<DebugFixture[]> {
-  return native.listBundledDebugFixtures()
+  return coreNative.listBundledDebugFixtures()
 }
 
 export async function exportDebugRecording(name: string): Promise<DatabaseBackupResult> {
-  return native.exportDebugRecording(name)
+  return coreNative.exportDebugRecording(name)
 }
 
 export async function deleteDebugRecording(name: string): Promise<void> {
-  return native.deleteDebugRecording(name)
+  return coreNative.deleteDebugRecording(name)
 }
 
 export async function startDebugReplay(name: string, options?: DebugReplayOptions): Promise<void> {
-  return native.startDebugReplay(name, options ?? null)
+  return coreNative.startDebugReplay(name, options ?? null)
 }
 
 export function getVirtualHubSettings(): VirtualHubSettings {
-  return native.getVirtualHubSettings()
+  return coreNative.getVirtualHubSettings()
 }
 
 export function setVirtualHubMetroHost(host: string | null): VirtualHubSettings {
-  return native.setVirtualHubMetroHost(host)
+  return coreNative.setVirtualHubMetroHost(host)
 }
 
 export function setVirtualHubOverrideUrl(url: string | null): VirtualHubSettings {
-  return native.setVirtualHubOverrideUrl(url)
+  return coreNative.setVirtualHubOverrideUrl(url)
 }
 
 export async function stopDebugReplay(): Promise<void> {
-  return native.stopDebugReplay()
+  return coreNative.stopDebugReplay()
 }
 
 export function getDebugReplayState(): DebugReplayState | null {
-  return native.getDebugReplayState()
+  return coreNative.getDebugReplayState()
 }
 
 export function setDebugReplayPaused(paused: boolean): DebugReplayState | null {
-  return native.setDebugReplayPaused(paused)
+  return coreNative.setDebugReplayPaused(paused)
 }
 
 export function setDebugReplayLoop(loop: boolean): DebugReplayState | null {
-  return native.setDebugReplayLoop(loop)
+  return coreNative.setDebugReplayLoop(loop)
 }
 
 export function dropDebugReplayLink(): DebugReplayState | null {
-  return native.dropDebugReplayLink()
+  return coreNative.dropDebugReplayLink()
 }
 
 export function reportUiError(
@@ -3392,15 +3456,15 @@ export function reportUiError(
   source?: string | null,
   stack?: string | null,
 ): void {
-  native.reportUiError(message, source ?? null, stack ?? null)
+  historyNative.reportUiError(message, source ?? null, stack ?? null)
 }
 
 export function reportDiagnosticTest(): DiagnosticStatus {
-  return native.reportDiagnosticTest()
+  return historyNative.reportDiagnosticTest()
 }
 
 export function getDiagnosticStatus(): DiagnosticStatus {
-  return native.getDiagnosticStatus()
+  return historyNative.getDiagnosticStatus()
 }
 
 /**
@@ -3408,39 +3472,39 @@ export function getDiagnosticStatus(): DiagnosticStatus {
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getPhoneBatteryLevel`
  */
 export async function getPhoneBatteryLevel(): Promise<number | null> {
-  return native.getPhoneBatteryLevel()
+  return coreNative.getPhoneBatteryLevel()
 }
 
 export function getLiveState(): LiveStateEvent {
-  return native.getLiveState()
+  return coreNative.getLiveState()
 }
 
 export function getAppStatus(): AppStatus | null {
-  return native.getAppStatus()
+  return settingsNative.getAppStatus()
 }
 
 export function getServiceConfig(): ServiceConfig {
-  return native.getServiceConfig()
+  return settingsNative.getServiceConfig()
 }
 
 export function getWeather(): Weather | null {
-  return native.getWeather()
+  return settingsNative.getWeather()
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getWeatherAlertThresholds`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getWeatherAlertThresholds`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getWeatherAlertThresholds`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getWeatherAlertThresholds`
  */
 export type WeatherAlertThresholds = Partial<
   Record<WeatherAlertLevel, { gustKmh: number; rainPercent: number }>
 >
 
 export function getWeatherAlertThresholds(): WeatherAlertThresholds {
-  return native.getWeatherAlertThresholds()
+  return settingsNative.getWeatherAlertThresholds()
 }
 
 export function refreshWeather(): void {
-  native.refreshWeather()
+  settingsNative.refreshWeather()
 }
 
 export async function provisionDeviceCredential(
@@ -3448,105 +3512,105 @@ export async function provisionDeviceCredential(
   deviceToken: string,
   accountId: string,
 ): Promise<DeviceCredentialStatus> {
-  return native.provisionDeviceCredential(serverUrl, deviceToken, accountId)
+  return syncNative.provisionDeviceCredential(serverUrl, deviceToken, accountId)
 }
 
 export function getDeviceCredentialState(): DeviceCredentialStatus {
-  return native.getDeviceCredentialState()
+  return syncNative.getDeviceCredentialState()
 }
 
 export async function revokeDeviceCredential(): Promise<void> {
-  return native.revokeDeviceCredential()
+  return syncNative.revokeDeviceCredential()
 }
 
 export function clearDeviceCredential(): void {
-  native.clearDeviceCredential()
+  syncNative.clearDeviceCredential()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `teardownSyncForAccountDeletion`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `teardownSyncForAccountDeletion`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `teardownSyncForAccountDeletion`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `teardownSyncForAccountDeletion`
  */
 export async function teardownSyncForAccountDeletion(): Promise<void> {
-  return native.teardownSyncForAccountDeletion()
+  return syncNative.teardownSyncForAccountDeletion()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getSyncStatus`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getSyncStatus`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `getSyncStatus`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `getSyncStatus`
  */
 export async function getSyncStatus(): Promise<SyncStatusSnapshot> {
-  return native.getSyncStatus()
+  return syncNative.getSyncStatus()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `triggerSync`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `triggerSync`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `triggerSync`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `triggerSync`
  */
 export async function triggerSync(): Promise<void> {
-  return native.triggerSync()
+  return syncNative.triggerSync()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncWifiOnly`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncWifiOnly`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `setSyncWifiOnly`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `setSyncWifiOnly`
  */
 export async function setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot> {
-  return native.setSyncWifiOnly(enabled)
+  return syncNative.setSyncWifiOnly(enabled)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncEnabled`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncEnabled`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `setSyncEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `setSyncEnabled`
  */
 export async function setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
-  return native.setSyncEnabled(enabled)
+  return syncNative.setSyncEnabled(enabled)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncRidesEnabled`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncRidesEnabled`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `setSyncRidesEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `setSyncRidesEnabled`
  */
 export async function setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
-  return native.setSyncRidesEnabled(enabled)
+  return syncNative.setSyncRidesEnabled(enabled)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncPlacesEnabled`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncPlacesEnabled`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `setSyncPlacesEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `setSyncPlacesEnabled`
  */
 export async function setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
-  return native.setSyncPlacesEnabled(enabled)
+  return syncNative.setSyncPlacesEnabled(enabled)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deleteSyncServerCopy`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deleteSyncServerCopy`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `deleteSyncServerCopy`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `deleteSyncServerCopy`
  */
 export async function deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot> {
-  return native.deleteSyncServerCopy(scope)
+  return syncNative.deleteSyncServerCopy(scope)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `requestAppleAuthorizationCode`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `requestAppleAuthorizationCode`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `requestAppleAuthorizationCode`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `requestAppleAuthorizationCode`
  */
 export async function requestAppleAuthorizationCode(): Promise<string | null> {
-  return native.requestAppleAuthorizationCode()
+  return syncNative.requestAppleAuthorizationCode()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `openAppUpdate`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `openAppUpdate`
+ * @parity /modules/vescape-core/ios/VescapeSyncModule.swift `openAppUpdate`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSyncModule.kt `openAppUpdate`
  */
 export function openAppUpdate(): void {
-  native.openAppUpdate()
+  syncNative.openAppUpdate()
 }
 
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getRemoteTiltState`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getRemoteTiltState`
+// @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getRemoteTiltState`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getRemoteTiltState`
 export async function getRemoteTiltState(): Promise<RemoteTiltState | null> {
-  return native.getRemoteTiltState()
+  return configNative.getRemoteTiltState()
 }
 
 /**
@@ -3554,39 +3618,39 @@ export async function getRemoteTiltState(): Promise<RemoteTiltState | null> {
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getGroundClearanceTilt`
  */
 export async function getGroundClearanceTilt(): Promise<GroundClearanceTiltState> {
-  return native.getGroundClearanceTilt()
+  return coreNative.getGroundClearanceTilt()
 }
 
 export function setSelectedBoard(boardId: string | null): void {
-  native.setSelectedBoard(boardId)
+  coreNative.setSelectedBoard(boardId)
 }
 
 export async function getTelemetryHistory(
   options: TelemetryHistoryOptions = {},
 ): Promise<TelemetryMinuteBucket[]> {
-  return native.getTelemetryHistory(options)
+  return historyNative.getTelemetryHistory(options)
 }
 
 export async function getRideHistoryPage(
   options: RideHistoryPageOptions = {},
 ): Promise<RideHistoryPage> {
-  return native.getRideHistoryPage(options)
+  return historyNative.getRideHistoryPage(options)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `countRideHistory`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `countRideHistory`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `countRideHistory`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `countRideHistory`
  */
 export async function countRideHistory(filter: RideHistoryFilter = {}): Promise<number> {
-  return native.countRideHistory(filter)
+  return historyNative.countRideHistory(filter)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getRideSession`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getRideSession`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `getRideSession`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `getRideSession`
  */
 export async function getRideSession(id: string): Promise<RideHistorySession | null> {
-  return native.getRideSession(id)
+  return historyNative.getRideSession(id)
 }
 
 export async function getTelemetrySamples(options: {
@@ -3595,7 +3659,7 @@ export async function getTelemetrySamples(options: {
   boardId?: string
   limit?: number
 }): Promise<TelemetrySample[]> {
-  return native.getTelemetrySamples(options)
+  return historyNative.getTelemetrySamples(options)
 }
 
 /**
@@ -3620,35 +3684,35 @@ export interface RideExportFile {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `exportRideGpx`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `exportRideGpx`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `exportRideGpx`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `exportRideGpx`
  */
 export async function exportRideGpx(options: RideExportOptions): Promise<RideExportFile> {
-  return native.exportRideGpx(options)
+  return historyNative.exportRideGpx(options)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `exportRideCsv`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `exportRideCsv`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `exportRideCsv`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `exportRideCsv`
  */
 export async function exportRideCsv(options: RideExportOptions): Promise<RideExportFile> {
-  return native.exportRideCsv(options)
+  return historyNative.exportRideCsv(options)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `exportRideFloaty`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `exportRideFloaty`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `exportRideFloaty`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `exportRideFloaty`
  */
 export async function exportRideFloaty(options: RideExportOptions): Promise<RideExportFile> {
-  return native.exportRideFloaty(options)
+  return historyNative.exportRideFloaty(options)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `exportLiveTelemetryCsv`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `exportLiveTelemetryCsv`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `exportLiveTelemetryCsv`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `exportLiveTelemetryCsv`
  */
 export async function exportLiveTelemetryCsv(): Promise<RideExportFile> {
-  return native.exportLiveTelemetryCsv()
+  return historyNative.exportLiveTelemetryCsv()
 }
 
 /**
@@ -3670,32 +3734,32 @@ export interface RideExportProgressEvent {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `registerRideBatch`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `exportRides`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `exportRides`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `exportRides`
  */
 export async function exportRides(
   selection: RideSelection,
   format: RideExportFormat,
 ): Promise<RideExportFile | null> {
-  return native.exportRides({ selection, format })
+  return historyNative.exportRides({ selection, format })
 }
 
 export function cancelRideExport(): void {
-  native.cancelRideExport()
+  historyNative.cancelRideExport()
 }
 
 export function addRideExportProgressListener(
   cb: (event: RideExportProgressEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onRideExportProgress', cb)
+  return historyNative.addListener('onRideExportProgress', cb)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `registerRideBatch`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `exportRides`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `exportRides`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `exportRides`
  */
 export async function deleteRides(selection: RideSelection): Promise<number> {
-  return native.deleteRides(selection)
+  return historyNative.deleteRides(selection)
 }
 
 export async function getHistoryRange(options: {
@@ -3704,7 +3768,7 @@ export async function getHistoryRange(options: {
   boardId?: string
   limit?: number
 }): Promise<HistoryRange> {
-  const range: NativeHistoryRange = await native.getHistoryRange(options)
+  const range: NativeHistoryRange = await historyNative.getHistoryRange(options)
   return {
     boardSamples: decodeBoardSamples(range),
     chartSamples:
@@ -3718,46 +3782,46 @@ export async function getHistoryRange(options: {
 }
 
 export async function getTelemetrySummary(): Promise<TelemetrySummary> {
-  return native.getTelemetrySummary()
+  return historyNative.getTelemetrySummary()
 }
 
 export async function getFavorites(): Promise<Favorite[]> {
-  return native.getFavorites()
+  return historyNative.getFavorites()
 }
 
 export async function createFavorite(options: CreateFavoriteOptions): Promise<Favorite> {
-  return native.createFavorite(options)
+  return historyNative.createFavorite(options)
 }
 
 export async function updateFavorite(
   id: string,
   options: UpdateFavoriteOptions,
 ): Promise<Favorite> {
-  return native.updateFavorite(id, options)
+  return historyNative.updateFavorite(id, options)
 }
 
 export async function deleteFavorite(id: string): Promise<boolean> {
-  return native.deleteFavorite(id)
+  return historyNative.deleteFavorite(id)
 }
 
 export async function getFavoriteMedia(favoriteId: string): Promise<FavoriteMedia[]> {
-  return native.getFavoriteMedia(favoriteId)
+  return historyNative.getFavoriteMedia(favoriteId)
 }
 
 export async function importFavoriteMedia(
   options: ImportFavoriteMediaOptions,
 ): Promise<FavoriteMedia> {
-  return native.importFavoriteMedia(options)
+  return historyNative.importFavoriteMedia(options)
 }
 
 export async function getDiagnosticEvents(
   options: DiagnosticEventOptions = {},
 ): Promise<LocalDiagnosticEvent[]> {
-  return native.getDiagnosticEvents(options)
+  return historyNative.getDiagnosticEvents(options)
 }
 
 export async function clearDiagnosticEvents(): Promise<void> {
-  return native.clearDiagnosticEvents()
+  return historyNative.clearDiagnosticEvents()
 }
 
 /**
@@ -3777,16 +3841,16 @@ export interface RideNotice {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `emitRideNotices`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `emitRideNotices`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSocialModule.kt `emitRideNotices`
+ * @parity /modules/vescape-core/ios/VescapeSocialModule.swift `emitRideNotices`
  */
 export interface RideNoticesEvent {
   notices: RideNotice[]
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `devPostRideNotice`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `devPostRideNotice`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSocialModule.kt `devPostRideNotice`
+ * @parity /modules/vescape-core/ios/VescapeSocialModule.swift `devPostRideNotice`
  */
 export interface DevRideNoticeParams {
   key: string
@@ -3801,103 +3865,103 @@ export interface DevRideNoticeParams {
 }
 
 export function getRideNotices(): RideNotice[] {
-  return native.getRideNotices()
+  return socialNative.getRideNotices()
 }
 
 export function dismissRideNotice(id: number, rev: number): void {
-  native.dismissRideNotice(id, rev)
+  socialNative.dismissRideNotice(id, rev)
 }
 
 export function devPostRideNotice(notice: DevRideNoticeParams): void {
-  native.devPostRideNotice(notice)
+  socialNative.devPostRideNotice(notice)
 }
 
 export function devClearRideNotice(key: string): void {
-  native.devClearRideNotice(key)
+  socialNative.devClearRideNotice(key)
 }
 
 export function addRideNoticesListener(cb: (event: RideNoticesEvent) => void): EventSubscription {
-  return emitter.addListener('onRideNotices', cb)
+  return socialNative.addListener('onRideNotices', cb)
 }
 
 export async function getBoardWarnings(): Promise<BoardWarning[]> {
-  return native.getBoardWarnings()
+  return historyNative.getBoardWarnings()
 }
 
 export async function clearBoardWarning(boardId: string, kind: string): Promise<void> {
-  return native.clearBoardWarning(boardId, kind)
+  return historyNative.clearBoardWarning(boardId, kind)
 }
 
 export async function clearAllBoardWarnings(boardId: string): Promise<void> {
-  return native.clearAllBoardWarnings(boardId)
+  return historyNative.clearAllBoardWarnings(boardId)
 }
 
 export async function getBoardConfigValues(): Promise<BoardConfigValues | null> {
-  return native.getBoardConfigValues()
+  return configNative.getBoardConfigValues()
 }
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getLastKnownBoardConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getLastKnownBoardConfigValues`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getLastKnownBoardConfigValues`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getLastKnownBoardConfigValues`
  */
 export async function getLastKnownBoardConfigValues(
   boardId: string,
 ): Promise<BoardConfigValues | null> {
-  return native.getLastKnownBoardConfigValues(boardId)
+  return configNative.getLastKnownBoardConfigValues(boardId)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getBoardConfigSchema`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getBoardConfigSchema`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getBoardConfigSchema`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getBoardConfigSchema`
  */
 export async function getBoardConfigSchema(schemaHash: string): Promise<BoardConfigSchema | null> {
-  return native.getBoardConfigSchema(schemaHash)
+  return configNative.getBoardConfigSchema(schemaHash)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getMotorConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getMotorConfigValues`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getMotorConfigValues`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getMotorConfigValues`
  */
 export async function getMotorConfigValues(): Promise<MotorConfigValues | null> {
-  return native.getMotorConfigValues()
+  return configNative.getMotorConfigValues()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getLastKnownMotorConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getLastKnownMotorConfigValues`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getLastKnownMotorConfigValues`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getLastKnownMotorConfigValues`
  */
 export async function getLastKnownMotorConfigValues(
   boardId: string,
 ): Promise<MotorConfigValues | null> {
-  return native.getLastKnownMotorConfigValues(boardId)
+  return configNative.getLastKnownMotorConfigValues(boardId)
 }
 
 export async function getBoardConfigChangeNotice(
   boardId: string,
 ): Promise<BoardConfigChangeNotice | null> {
-  return native.getBoardConfigChangeNotice(boardId)
+  return configNative.getBoardConfigChangeNotice(boardId)
 }
 export async function dismissBoardConfigChangeNotice(boardId: string): Promise<void> {
-  return native.dismissBoardConfigChangeNotice(boardId)
+  return configNative.dismissBoardConfigChangeNotice(boardId)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setBoardConfigChangeFieldIgnored`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setBoardConfigChangeFieldIgnored`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `setBoardConfigChangeFieldIgnored`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `setBoardConfigChangeFieldIgnored`
  */
 export async function setBoardConfigChangeFieldIgnored(
   boardId: string,
   fieldId: string,
   ignored: boolean,
 ): Promise<void> {
-  return native.setBoardConfigChangeFieldIgnored(boardId, fieldId, ignored)
+  return configNative.setBoardConfigChangeFieldIgnored(boardId, fieldId, ignored)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `clearIgnoredBoardConfigChangeFields`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `clearIgnoredBoardConfigChangeFields`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `clearIgnoredBoardConfigChangeFields`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `clearIgnoredBoardConfigChangeFields`
  */
 export async function clearIgnoredBoardConfigChangeFields(boardId: string): Promise<void> {
-  return native.clearIgnoredBoardConfigChangeFields(boardId)
+  return configNative.clearIgnoredBoardConfigChangeFields(boardId)
 }
 
 export async function devInjectBoardWarning(
@@ -3906,83 +3970,83 @@ export async function devInjectBoardWarning(
   severity: BoardWarningSeverity,
   payloadJson: string,
 ): Promise<void> {
-  return native.devInjectBoardWarning(boardId, kind, severity, payloadJson)
+  return historyNative.devInjectBoardWarning(boardId, kind, severity, payloadJson)
 }
 
 export async function devReportCleanBoardWarning(boardId: string, kind: string): Promise<void> {
-  return native.devReportCleanBoardWarning(boardId, kind)
+  return historyNative.devReportCleanBoardWarning(boardId, kind)
 }
 
 export async function getVescFaults(): Promise<VescFaultOccurrence[]> {
-  return native.getVescFaults()
+  return historyNative.getVescFaults()
 }
 
 export async function setVescFaultDismissed(id: string, dismissed: boolean): Promise<void> {
-  return native.setVescFaultDismissed(id, dismissed)
+  return historyNative.setVescFaultDismissed(id, dismissed)
 }
 
 export async function getVescFaultCapture(
   occurrenceId: string,
 ): Promise<VescFaultCaptureDetail | null> {
-  return native.getVescFaultCapture(occurrenceId)
+  return historyNative.getVescFaultCapture(occurrenceId)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `readVescFaultLog`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `readVescFaultLog`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `readVescFaultLog`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `readVescFaultLog`
  */
 export async function readVescFaultLog(boardId: string): Promise<string> {
-  return native.readVescFaultLog(boardId)
+  return historyNative.readVescFaultLog(boardId)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getDiagnosticStats`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getDiagnosticStats`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `getDiagnosticStats`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `getDiagnosticStats`
  */
 export async function getDiagnosticStats(): Promise<DiagnosticStats> {
-  return native.getDiagnosticStats()
+  return historyNative.getDiagnosticStats()
 }
 
 export async function getDatabaseSizeBytes(): Promise<number> {
-  return native.getDatabaseSizeBytes()
+  return historyNative.getDatabaseSizeBytes()
 }
 
 export async function backupDatabase(): Promise<DatabaseBackupResult> {
-  return native.backupDatabase()
+  return historyNative.backupDatabase()
 }
 
 export async function restoreDatabase(uri: string): Promise<void> {
-  return native.restoreDatabase(uri)
+  return historyNative.restoreDatabase(uri)
 }
 
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `refreshBoardConfigValues`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `refreshBoardConfigValues`
+// @parity /modules/vescape-core/ios/VescapeConfigModule.swift `refreshBoardConfigValues`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `refreshBoardConfigValues`
 export async function refreshBoardConfigValues(): Promise<BoardConfigValues> {
-  return native.refreshBoardConfigValues()
+  return configNative.refreshBoardConfigValues()
 }
 
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setRemoteTilt`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setRemoteTilt`
+// @parity /modules/vescape-core/ios/VescapeConfigModule.swift `setRemoteTilt`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `setRemoteTilt`
 export async function setRemoteTilt(value: number): Promise<boolean> {
-  return native.setRemoteTilt(value)
+  return configNative.setRemoteTilt(value)
 }
 
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `lockRemoteTilt`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `lockRemoteTilt`
+// @parity /modules/vescape-core/ios/VescapeConfigModule.swift `lockRemoteTilt`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `lockRemoteTilt`
 export async function lockRemoteTilt(value: number): Promise<boolean> {
-  return native.lockRemoteTilt(value)
+  return configNative.lockRemoteTilt(value)
 }
 
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `releaseRemoteTilt`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `releaseRemoteTilt`
+// @parity /modules/vescape-core/ios/VescapeConfigModule.swift `releaseRemoteTilt`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `releaseRemoteTilt`
 export async function releaseRemoteTilt(value: number, durationMs: number): Promise<boolean> {
-  return native.releaseRemoteTilt(value, durationMs)
+  return configNative.releaseRemoteTilt(value, durationMs)
 }
 
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `stopRemoteTilt`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `stopRemoteTilt`
+// @parity /modules/vescape-core/ios/VescapeConfigModule.swift `stopRemoteTilt`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `stopRemoteTilt`
 export async function stopRemoteTilt(): Promise<boolean> {
-  return native.stopRemoteTilt()
+  return configNative.stopRemoteTilt()
 }
 
 /**
@@ -3998,7 +4062,7 @@ export async function setBoardLights(
   enabled: boolean,
   headlightsEnabled: boolean,
 ): Promise<boolean> {
-  return native.setBoardLights(enabled, headlightsEnabled)
+  return configNative.setBoardLights(enabled, headlightsEnabled)
 }
 
 /**
@@ -4006,33 +4070,33 @@ export async function setBoardLights(
  * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `buildBoardMoveCommand`
  */
 export async function startBoardMove(input: number): Promise<boolean> {
-  return native.startBoardMove(input)
+  return configNative.startBoardMove(input)
 }
 
 export async function stopBoardMove(): Promise<boolean> {
-  return native.stopBoardMove()
+  return configNative.stopBoardMove()
 }
 
 export async function getTuneProfiles(
   boardId: string,
   refloatBaseVersion?: string | null,
 ): Promise<TuneProfile[]> {
-  return native.getTuneProfiles(boardId, refloatBaseVersion)
+  return configNative.getTuneProfiles(boardId, refloatBaseVersion)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ensureDefaultTuneProfile`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `ensureDefaultTuneProfile`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `ensureDefaultTuneProfile`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `ensureDefaultTuneProfile`
  */
 export async function ensureDefaultTuneProfile(
   boardId: string,
   refloatBaseVersion: string,
 ): Promise<TuneProfile | null> {
-  return native.ensureDefaultTuneProfile(boardId, refloatBaseVersion)
+  return configNative.ensureDefaultTuneProfile(boardId, refloatBaseVersion)
 }
 
 export async function getTuneProfile(profileId: string): Promise<TuneProfile | null> {
-  return native.getTuneProfile(profileId)
+  return configNative.getTuneProfile(profileId)
 }
 
 export async function createProfile(
@@ -4043,7 +4107,7 @@ export async function createProfile(
   fields: Record<string, TuneProfileFieldValue>,
   refloatBaseVersion: string,
 ): Promise<TuneProfile> {
-  return native.createProfile(boardId, name, icon, color, fields, refloatBaseVersion)
+  return configNative.createProfile(boardId, name, icon, color, fields, refloatBaseVersion)
 }
 
 export async function renameProfile(
@@ -4052,52 +4116,52 @@ export async function renameProfile(
   icon: string,
   color: string,
 ): Promise<TuneProfile> {
-  return native.renameProfile(profileId, name, icon, color)
+  return configNative.renameProfile(profileId, name, icon, color)
 }
 
 export async function deleteProfile(profileId: string): Promise<void> {
-  return native.deleteProfile(profileId)
+  return configNative.deleteProfile(profileId)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getBoardConfigRevisions`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getBoardConfigRevisions`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `getBoardConfigRevisions`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `getBoardConfigRevisions`
  */
 export async function getBoardConfigRevisions(
   boardId: string,
   limit?: number,
 ): Promise<BoardConfigRevision[]> {
-  return native.getBoardConfigRevisions(boardId, limit ?? null)
+  return configNative.getBoardConfigRevisions(boardId, limit ?? null)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `planBoardConfigRevert`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `planBoardConfigRevert`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `planBoardConfigRevert`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `planBoardConfigRevert`
  */
 export async function planBoardConfigRevert(
   boardId: string,
   revisionId: number,
 ): Promise<BoardConfigRevertPlan> {
-  return native.planBoardConfigRevert(boardId, revisionId)
+  return configNative.planBoardConfigRevert(boardId, revisionId)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `exportBoardConfigXml`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `exportBoardConfigXml`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `exportBoardConfigXml`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `exportBoardConfigXml`
  */
 export async function exportBoardConfigXml(boardId: string): Promise<string> {
-  return native.exportBoardConfigXml(boardId)
+  return configNative.exportBoardConfigXml(boardId)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `planBoardConfigXmlImport`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `planBoardConfigXmlImport`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `planBoardConfigXmlImport`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `planBoardConfigXmlImport`
  */
 export async function planBoardConfigXmlImport(
   boardId: string,
   xml: string,
 ): Promise<BoardConfigXmlImportPlan> {
-  return native.planBoardConfigXmlImport(boardId, xml)
+  return configNative.planBoardConfigXmlImport(boardId, xml)
 }
 
 export async function copyProfileToBoard(
@@ -4105,19 +4169,19 @@ export async function copyProfileToBoard(
   targetBoardId: string,
   newName: string,
 ): Promise<TuneProfile> {
-  return native.copyProfileToBoard(profileId, targetBoardId, newName)
+  return configNative.copyProfileToBoard(profileId, targetBoardId, newName)
 }
 
 export async function saveProfile(
   profileId: string,
   fields: Record<string, TuneProfileFieldValue>,
 ): Promise<TuneProfile> {
-  return native.saveProfile(profileId, fields)
+  return configNative.saveProfile(profileId, fields)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `applyBoardConfigChangeset`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `applyBoardConfigChangeset`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `applyBoardConfigChangeset`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `applyBoardConfigChangeset`
  */
 export async function applyBoardConfigChangeset(
   boardId: string,
@@ -4125,7 +4189,7 @@ export async function applyBoardConfigChangeset(
   source?: Exclude<BoardConfigRevisionSource, 'external'>,
   expectedSchemaHash?: string | null,
 ): Promise<BoardConfigValues> {
-  return native.applyBoardConfigChangeset(
+  return configNative.applyBoardConfigChangeset(
     boardId,
     changes,
     source ?? null,
@@ -4134,17 +4198,17 @@ export async function applyBoardConfigChangeset(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `pushProfileToBoard`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `pushProfileToBoard`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `pushProfileToBoard`
+ * @parity /modules/vescape-core/ios/VescapeConfigModule.swift `pushProfileToBoard`
  */
 export async function pushProfileToBoard(profileId: string): Promise<BoardConfigValues> {
-  return native.pushProfileToBoard(profileId)
+  return configNative.pushProfileToBoard(profileId)
 }
 
 export async function getProfileStatsSnapshot(
   options?: ProfileStatsSnapshotOptions,
 ): Promise<ProfileStatsSnapshot> {
-  return native.getProfileStatsSnapshot(options ?? {})
+  return historyNative.getProfileStatsSnapshot(options ?? {})
 }
 
 /**
@@ -4152,7 +4216,7 @@ export async function getProfileStatsSnapshot(
  * @parity /modules/vescape-core/ios/telemetry/ProfileStatsRepository.swift `getDayStats`
  */
 export async function getDayStats(day: RideDay): Promise<ProfileStats> {
-  return native.getDayStats(day)
+  return historyNative.getDayStats(day)
 }
 
 /**
@@ -4160,34 +4224,34 @@ export async function getDayStats(day: RideDay): Promise<ProfileStats> {
  * @parity /modules/vescape-core/ios/telemetry/ProfileStatsRepository.swift `getRecentRideStats`
  */
 export async function getRecentRideStats(sinceMs: number): Promise<ProfileStats> {
-  return native.getRecentRideStats(sinceMs)
+  return historyNative.getRecentRideStats(sinceMs)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getMaintenanceState`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getMaintenanceState`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `getMaintenanceState`
+ * @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `getMaintenanceState`
  */
 export function getMaintenanceState(): MaintenanceState {
-  return native.getMaintenanceState()
+  return historyNative.getMaintenanceState()
 }
 
 export async function deleteTelemetryRange(options: TelemetryDeleteRangeOptions): Promise<number> {
-  return native.deleteTelemetryRange(options)
+  return historyNative.deleteTelemetryRange(options)
 }
 
 export async function clearTelemetryHistory(): Promise<void> {
-  return native.clearTelemetryHistory()
+  return historyNative.clearTelemetryHistory()
 }
 
 export async function getBoards(): Promise<Board[]> {
-  return native.getBoards()
+  return settingsNative.getBoards()
 }
 
 export async function upsertBoard(
   board: BoardInput,
   initialAlerts?: InitialBoardAlerts,
 ): Promise<void> {
-  return native.upsertBoard(
+  return settingsNative.upsertBoard(
     board,
     initialAlerts
       ? { presets: initialAlerts.presets, rules: initialAlerts.rules.map(bridgeableAlertRule) }
@@ -4196,12 +4260,12 @@ export async function upsertBoard(
 }
 
 export async function deleteBoard(id: string): Promise<void> {
-  return native.deleteBoard(id)
+  return settingsNative.deleteBoard(id)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `applyAlertPreset`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `applyAlertPreset`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `applyAlertPreset`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `applyAlertPreset`
  */
 export type AlertPresetMetric = 'battery' | 'speed' | 'duty' | 'motor-temp' | 'controller-temp'
 export type AlertPresetLevel = 'off' | 'safe' | 'normal' | 'minimal'
@@ -4210,8 +4274,8 @@ export type AlertPresetIntent =
   { level: AlertPresetLevel } | { geiger: 'soft' | 'mid' | 'hard' } | { match: boolean }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `previewAlertPreset`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `previewAlertPreset`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `previewAlertPreset`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `previewAlertPreset`
  */
 export function previewAlertPreset(
   metric: AlertPresetMetric,
@@ -4222,7 +4286,7 @@ export function previewAlertPreset(
     distanceUnit?: DistanceUnit
   },
 ): AlertTestRule[] {
-  return native.previewAlertPreset(
+  return settingsNative.previewAlertPreset(
     metric,
     spec,
     options.topSpeedKmh,
@@ -4236,7 +4300,7 @@ export async function applyAlertPreset(
   metric: AlertPresetMetric,
   intent: AlertPresetIntent,
 ): Promise<void> {
-  return native.applyAlertPreset(
+  return settingsNative.applyAlertPreset(
     boardId,
     metric,
     'level' in intent ? intent.level : null,
@@ -4246,15 +4310,15 @@ export async function applyAlertPreset(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getAlertPresets`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getAlertPresets`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getAlertPresets`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getAlertPresets`
  */
 export async function getAlertPresets(boardId: string): Promise<Record<AlertPresetMetric, string>> {
-  return native.getAlertPresets(boardId)
+  return settingsNative.getAlertPresets(boardId)
 }
 
 export async function getAlertRules(boardId: string): Promise<AlertRule[]> {
-  return native.getAlertRules(boardId)
+  return settingsNative.getAlertRules(boardId)
 }
 
 /**
@@ -4270,7 +4334,7 @@ function bridgeableAlertRule(rule: AlertRule): AlertRule {
 }
 
 export async function upsertAlertRule(rule: AlertRule): Promise<void> {
-  return native.upsertAlertRule(bridgeableAlertRule(rule))
+  return settingsNative.upsertAlertRule(bridgeableAlertRule(rule))
 }
 
 export async function setAlertRuleEnabled(
@@ -4278,29 +4342,29 @@ export async function setAlertRuleEnabled(
   id: string,
   enabled: boolean,
 ): Promise<void> {
-  return native.setAlertRuleEnabled(boardId, id, enabled)
+  return settingsNative.setAlertRuleEnabled(boardId, id, enabled)
 }
 
 export async function deleteAlertRule(boardId: string, id: string): Promise<void> {
-  return native.deleteAlertRule(boardId, id)
+  return settingsNative.deleteAlertRule(boardId, id)
 }
 
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getPlaces`
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getPlaces`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `getPlaces`
+// @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `getPlaces`
 export async function getPlaces(): Promise<Place[]> {
-  return native.getPlaces()
+  return settingsNative.getPlaces()
 }
 
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `upsertPlace`
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `upsertPlace`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `upsertPlace`
+// @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `upsertPlace`
 export async function upsertPlace(place: Place): Promise<void> {
-  return native.upsertPlace(place)
+  return settingsNative.upsertPlace(place)
 }
 
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deletePlace`
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deletePlace`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `deletePlace`
+// @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `deletePlace`
 export async function deletePlace(id: string): Promise<void> {
-  return native.deletePlace(id)
+  return settingsNative.deletePlace(id)
 }
 
 export async function searchMap(
@@ -4308,66 +4372,66 @@ export async function searchMap(
   limit: number,
   proximity: string | null,
 ): Promise<string> {
-  return native.searchMap(query, limit, proximity)
+  return socialNative.searchMap(query, limit, proximity)
 }
 
 export async function reverseGeocodeMap(latitude: number, longitude: number): Promise<string> {
-  return native.reverseGeocodeMap(latitude, longitude)
+  return socialNative.reverseGeocodeMap(latitude, longitude)
 }
 
 export async function getRiderProfile(): Promise<RiderProfile | null> {
-  return native.getRiderProfile()
+  return socialNative.getRiderProfile()
 }
 
 export async function saveRiderProfile(
   nick: string,
   nationality: string | null,
 ): Promise<RiderProfile> {
-  return native.saveRiderProfile(nick, nationality)
+  return socialNative.saveRiderProfile(nick, nationality)
 }
 
 export async function searchRiders(prefix: string): Promise<RiderProfile[]> {
-  return native.searchRiders(prefix)
+  return socialNative.searchRiders(prefix)
 }
 
 export async function getRider(accountId: string): Promise<RiderDetail | null> {
-  return native.getRider(accountId)
+  return socialNative.getRider(accountId)
 }
 
 export async function getFriends(): Promise<Friends> {
-  return native.getFriends()
+  return socialNative.getFriends()
 }
 
 export async function sendFriendRequest(accountId: string): Promise<FriendRequestStatus> {
-  return native.sendFriendRequest(accountId)
+  return socialNative.sendFriendRequest(accountId)
 }
 
 export async function acceptFriendRequest(accountId: string): Promise<void> {
-  return native.acceptFriendRequest(accountId)
+  return socialNative.acceptFriendRequest(accountId)
 }
 
 export async function deleteFriendRequest(accountId: string): Promise<void> {
-  return native.deleteFriendRequest(accountId)
+  return socialNative.deleteFriendRequest(accountId)
 }
 
 export async function removeFriend(accountId: string): Promise<void> {
-  return native.removeFriend(accountId)
+  return socialNative.removeFriend(accountId)
 }
 
 export async function getRodeWith(from: string, to: string): Promise<RodeWithCrewRide[]> {
-  return native.getRodeWith(from, to)
+  return socialNative.getRodeWith(from, to)
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getFriendRides`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getFriendRides`
+ * @parity /modules/vescape-core/ios/VescapeSocialModule.swift `getFriendRides`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSocialModule.kt `getFriendRides`
  */
 export async function getFriendRides(
   accountId: string,
   limit?: number,
   before?: string,
 ): Promise<FriendRidesPage> {
-  return native.getFriendRides(accountId, limit ?? null, before ?? null)
+  return socialNative.getFriendRides(accountId, limit ?? null, before ?? null)
 }
 
 export async function getFriendRideTrack(
@@ -4375,7 +4439,7 @@ export async function getFriendRideTrack(
   from: string,
   to: string,
 ): Promise<PublicTrackPoint[]> {
-  return native.getFriendRideTrack(accountId, from, to)
+  return socialNative.getFriendRideTrack(accountId, from, to)
 }
 
 export async function getNearbyMapPoints(
@@ -4383,92 +4447,92 @@ export async function getNearbyMapPoints(
   longitude: number,
   radiusMeters: number,
 ): Promise<NearbyMapPoints> {
-  return native.getNearbyMapPoints(latitude, longitude, radiusMeters)
+  return socialNative.getNearbyMapPoints(latitude, longitude, radiusMeters)
 }
 
 export async function createMapPoint(values: MapPointValues): Promise<MapPoint> {
-  return native.createMapPoint(values)
+  return socialNative.createMapPoint(values)
 }
 
 export async function updateMapPoint(id: string, patch: MapPointPatch): Promise<MapPoint> {
-  return native.updateMapPoint(id, patch)
+  return socialNative.updateMapPoint(id, patch)
 }
 
 export async function deleteMapPoint(id: string): Promise<void> {
-  return native.deleteMapPoint(id)
+  return socialNative.deleteMapPoint(id)
 }
 
 export async function setMapPointReaction(
   id: string,
   reaction: MapPointReaction | null,
 ): Promise<void> {
-  return native.setMapPointReaction(id, reaction)
+  return socialNative.setMapPointReaction(id, reaction)
 }
 
 export async function setDirectionPoint(
   latitude: number | null,
   longitude: number | null,
 ): Promise<void> {
-  return native.setDirectionPoint(latitude, longitude)
+  return settingsNative.setDirectionPoint(latitude, longitude)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `recomputeNavigation`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `recomputeNavigation`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `recomputeNavigation`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `recomputeNavigation`
  */
 export async function recomputeNavigation(): Promise<void> {
-  return native.recomputeNavigation()
+  return settingsNative.recomputeNavigation()
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setNavigationProfile`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setNavigationProfile`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `setNavigationProfile`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `setNavigationProfile`
  */
 export async function setNavigationProfile(profile: NavigationProfile): Promise<void> {
-  return native.setNavigationProfile(profile)
+  return settingsNative.setNavigationProfile(profile)
 }
 
 export async function getSettings(): Promise<AppSettings> {
-  return native.getSettings()
+  return settingsNative.getSettings()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `refreshLegalPolicy`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `refreshLegalPolicy`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `refreshLegalPolicy`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `refreshLegalPolicy`
  */
 export async function refreshLegalPolicy(): Promise<void> {
-  return native.refreshLegalPolicy()
+  return settingsNative.refreshLegalPolicy()
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setLegalMode`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setLegalMode`
+ * @parity /modules/vescape-core/ios/VescapeSettingsModule.swift `setLegalMode`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeSettingsModule.kt `setLegalMode`
  */
 export async function setLegalMode(boardId: string, enabled: boolean): Promise<void> {
-  return native.setLegalMode(boardId, enabled)
+  return settingsNative.setLegalMode(boardId, enabled)
 }
 
 export async function updateSetting(
   key: string,
   value: number | boolean | string | string[] | Record<string, unknown> | null,
 ): Promise<void> {
-  return native.updateSetting(key, value)
+  return settingsNative.updateSetting(key, value)
 }
 
 export async function setCompanionPresenceEnabled(enabled: boolean): Promise<void> {
-  return native.setCompanionPresenceEnabled(enabled)
+  return accessoriesNative.setCompanionPresenceEnabled(enabled)
 }
 
 export async function getCompanionPresenceBoards(): Promise<CompanionPresenceBoard[]> {
-  return native.getCompanionPresenceBoards()
+  return accessoriesNative.getCompanionPresenceBoards()
 }
 
 export async function addCompanionPresenceBoard(boardId: string): Promise<void> {
-  return native.addCompanionPresenceBoard(boardId)
+  return accessoriesNative.addCompanionPresenceBoard(boardId)
 }
 
 export async function removeCompanionPresenceBoard(boardId: string): Promise<void> {
-  return native.removeCompanionPresenceBoard(boardId)
+  return accessoriesNative.removeCompanionPresenceBoard(boardId)
 }
 
 export function addDeviceListener(cb: (event: DeviceFoundEvent) => void): EventSubscription {
@@ -4476,144 +4540,144 @@ export function addDeviceListener(cb: (event: DeviceFoundEvent) => void): EventS
     return smokeFakeScan.addDeviceListener(cb)
   }
 
-  return emitter.addListener('onDevice', cb)
+  return coreNative.addListener('onDevice', cb)
 }
 
 export function addDeviceLostListener(cb: (event: DeviceLostEvent) => void): EventSubscription {
   if (SMOKE_FAKE_SCAN) return { remove() {} }
-  return emitter.addListener('onDeviceLost', cb)
+  return coreNative.addListener('onDeviceLost', cb)
 }
 
 export function addExternalBatteryDeviceListener(
   cb: (event: ExternalBatteryDeviceEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onExternalBatteryDevice', cb)
+  return accessoriesNative.addListener('onExternalBatteryDevice', cb)
 }
 
 export function addExternalBatteryScanErrorListener(
   cb: (event: ExternalBatteryScanErrorEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onExternalBatteryScanError', cb)
+  return accessoriesNative.addListener('onExternalBatteryScanError', cb)
 }
 
 export function addExternalBatteryStateListener(
   cb: (event: ExternalBatteryStateEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onExternalBatteryState', cb)
+  return accessoriesNative.addListener('onExternalBatteryState', cb)
 }
 
 export function addAccessoryDeviceListener(
   cb: (event: AccessoryDeviceEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onAccessoryDevice', cb)
+  return accessoriesNative.addListener('onAccessoryDevice', cb)
 }
 
 export function addAccessoryScanErrorListener(
   cb: (event: AccessoryScanErrorEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onAccessoryScanError', cb)
+  return accessoriesNative.addListener('onAccessoryScanError', cb)
 }
 
 export function addAccessoryStateListener(
   cb: (event: AccessoryStateEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onAccessoryState', cb)
+  return accessoriesNative.addListener('onAccessoryState', cb)
 }
 
 export function addAccessoryReadingListener(
   cb: (event: AccessoryReadingEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onAccessoryReading', cb)
+  return accessoriesNative.addListener('onAccessoryReading', cb)
 }
 
 export function addErrorListener(cb: (event: ErrorEvent) => void): EventSubscription {
-  return emitter.addListener('onError', cb)
+  return coreNative.addListener('onError', cb)
 }
 
 export function addAppDataChangedListener(
   cb: (event: AppDataChangedEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onAppDataChanged', cb)
+  return coreNative.addListener('onAppDataChanged', cb)
 }
 
 export function addVescFaultsListener(cb: (event: VescFaultsEvent) => void): EventSubscription {
-  return emitter.addListener('onVescFaults', cb)
+  return historyNative.addListener('onVescFaults', cb)
 }
 
 export function addBoardWarningsListener(
   cb: (event: BoardWarningsEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onBoardWarnings', cb)
+  return historyNative.addListener('onBoardWarnings', cb)
 }
 
 export function addBoardConfigValuesListener(
   cb: (event: BoardConfigValuesEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onBoardConfigValues', cb)
+  return configNative.addListener('onBoardConfigValues', cb)
 }
 export function addMotorConfigValuesListener(
   cb: (event: MotorConfigValuesEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onMotorConfigValues', cb)
+  return configNative.addListener('onMotorConfigValues', cb)
 }
 export function addBoardConfigChangeNoticeListener(
   cb: (event: BoardConfigChangeNoticeEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onBoardConfigChangeNotice', cb)
+  return configNative.addListener('onBoardConfigChangeNotice', cb)
 }
 
 export function addBoardLightsListener(cb: (event: BoardLightsEvent) => void): EventSubscription {
-  return emitter.addListener('onBoardLights', cb)
+  return configNative.addListener('onBoardLights', cb)
 }
 
 export function addAppStatusListener(cb: (event: AppStatusEvent) => void): EventSubscription {
-  return emitter.addListener('onAppStatus', cb)
+  return settingsNative.addListener('onAppStatus', cb)
 }
 
 export function addServiceConfigListener(
   cb: (event: ServiceConfigEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onServiceConfig', cb)
+  return settingsNative.addListener('onServiceConfig', cb)
 }
 
 export function addWeatherListener(cb: (event: WeatherEvent) => void): EventSubscription {
-  return emitter.addListener('onWeather', cb)
+  return settingsNative.addListener('onWeather', cb)
 }
 
 export function addNavigationListener(cb: (event: NavigationEvent) => void): EventSubscription {
-  return emitter.addListener('onNavigation', cb)
+  return settingsNative.addListener('onNavigation', cb)
 }
 
 export function addRouteProgressListener(
   cb: (event: RouteProgressEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onRouteProgress', cb)
+  return settingsNative.addListener('onRouteProgress', cb)
 }
 
 export function addLiveStateListener(cb: (event: LiveStateEvent) => void): EventSubscription {
-  return emitter.addListener('onLiveState', cb)
+  return coreNative.addListener('onLiveState', cb)
 }
 
 export function addLiveTickListener(cb: (event: TelemetryEvent) => void): EventSubscription {
-  return emitter.addListener('onLiveTick', cb)
+  return coreNative.addListener('onLiveTick', cb)
 }
 
 export function addLiveSeriesListener(cb: (event: LiveSeriesEvent) => void): EventSubscription {
-  return emitter.addListener('onLiveSeries', cb)
+  return coreNative.addListener('onLiveSeries', cb)
 }
 
 export function addFocusedSeriesListener(
   cb: (event: FocusedSeriesEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onFocusedSeries', cb)
+  return coreNative.addListener('onFocusedSeries', cb)
 }
 
 export function addBmsListener(cb: (event: BmsEvent) => void): EventSubscription {
-  return emitter.addListener('onBms', cb)
+  return coreNative.addListener('onBms', cb)
 }
 
 export function addBmsSeriesListener(cb: (event: BmsSeriesUpdate) => void): EventSubscription {
-  return emitter.addListener('onBmsSeries', (event) => {
+  return coreNative.addListener('onBmsSeries', (event) => {
     cb({
       mode: event.mode,
       generation: event.generation,
@@ -4624,7 +4688,7 @@ export function addBmsSeriesListener(cb: (event: BmsSeriesUpdate) => void): Even
 }
 
 export function addLocationListener(cb: (event: LocationEvent) => void): EventSubscription {
-  return emitter.addListener('onLocation', cb)
+  return coreNative.addListener('onLocation', cb)
 }
 
 /**
@@ -4632,67 +4696,67 @@ export function addLocationListener(cb: (event: LocationEvent) => void): EventSu
  * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setWatchRouteSpanM`
  */
 export function setWatchRouteSpanM(spanM: number | null): void {
-  native.setWatchRouteSpanM(spanM)
+  coreNative.setWatchRouteSpanM(spanM)
 }
 
 export function addMaintenanceStateListener(
   cb: (event: MaintenanceState) => void,
 ): EventSubscription {
-  return emitter.addListener('onMaintenanceState', cb)
+  return historyNative.addListener('onMaintenanceState', cb)
 }
 
 export function addSyncStatusListener(cb: (event: SyncStatusSnapshot) => void): EventSubscription {
-  return emitter.addListener('onSyncStatusChange', cb)
+  return syncNative.addListener('onSyncStatusChange', cb)
 }
 
 export function addBoardProbeProgressListener(
   cb: (event: BoardProbeProgressEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onBoardProbeProgress', cb)
+  return coreNative.addListener('onBoardProbeProgress', cb)
 }
 
 export function addRideTogetherConnectionListener(
   cb: (event: RideTogetherConnectionEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onRideTogetherConnection', cb)
+  return socialNative.addListener('onRideTogetherConnection', cb)
 }
 
 export function addRideTogetherErrorListener(
   cb: (event: RideTogetherErrorEvent) => void,
 ): EventSubscription {
-  return emitter.addListener('onRideTogetherError', cb)
+  return socialNative.addListener('onRideTogetherError', cb)
 }
 
 export function addRideTogetherSignalAvailabilityListener(
   cb: (event: RideTogetherSignalAvailability) => void,
 ): EventSubscription {
-  return emitter.addListener('onRideTogetherSignalAvailability', cb)
+  return socialNative.addListener('onRideTogetherSignalAvailability', cb)
 }
 
 export function addPublicRideStatusListener(
   cb: (event: PublicRideStatus) => void,
 ): EventSubscription {
-  return emitter.addListener('onPublicRideStatus', cb)
+  return socialNative.addListener('onPublicRideStatus', cb)
 }
 
 export function addPublicRidersListener(cb: (event: PublicRidersEvent) => void): EventSubscription {
-  return emitter.addListener('onPublicRiders', cb)
+  return socialNative.addListener('onPublicRiders', cb)
 }
 
 export function addPublicPinsListener(cb: (event: PublicPinsEvent) => void): EventSubscription {
-  return emitter.addListener('onPublicPins', cb)
+  return socialNative.addListener('onPublicPins', cb)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `saveBrakeLightSettings`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `saveBrakeLightSettings`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeAccessoriesModule.kt `saveBrakeLightSettings`
+ * @parity /modules/vescape-core/ios/VescapeAccessoriesModule.swift `saveBrakeLightSettings`
  */
 export function saveBrakeLightSettings(
   accessoryId: string,
   capabilityId: string,
   settings: BrakeLightSettings,
 ): Promise<boolean> {
-  return native.saveBrakeLightSettings(
+  return accessoriesNative.saveBrakeLightSettings(
     accessoryId,
     capabilityId,
     settings.sensitivity,
@@ -4701,36 +4765,36 @@ export function saveBrakeLightSettings(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setAccessoryCapabilityEnabled`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setAccessoryCapabilityEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeAccessoriesModule.kt `setAccessoryCapabilityEnabled`
+ * @parity /modules/vescape-core/ios/VescapeAccessoriesModule.swift `setAccessoryCapabilityEnabled`
  */
 export function setAccessoryCapabilityEnabled(
   accessoryId: string,
   capabilityId: string,
   enabled: boolean,
 ): Promise<boolean> {
-  return native.setAccessoryCapabilityEnabled(accessoryId, capabilityId, enabled)
+  return accessoriesNative.setAccessoryCapabilityEnabled(accessoryId, capabilityId, enabled)
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setAccessorySamplingRate`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setAccessorySamplingRate`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeAccessoriesModule.kt `setAccessorySamplingRate`
+ * @parity /modules/vescape-core/ios/VescapeAccessoriesModule.swift `setAccessorySamplingRate`
  */
 export function setAccessorySamplingRate(
   accessoryId: string,
   capabilityId: string,
   rateHz: number,
 ): Promise<boolean> {
-  return native.setAccessorySamplingRate(accessoryId, capabilityId, rateHz)
+  return accessoriesNative.setAccessorySamplingRate(accessoryId, capabilityId, rateHz)
 }
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setBrakeLightPreview`
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setBrakeLightPreview`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeAccessoriesModule.kt `setBrakeLightPreview`
+ * @parity /modules/vescape-core/ios/VescapeAccessoriesModule.swift `setBrakeLightPreview`
  */
 export function setBrakeLightPreview(
   accessoryId: string,
   capabilityId: string,
   mode: BrakeLightMode | null,
 ): Promise<boolean> {
-  return native.setBrakeLightPreview(accessoryId, capabilityId, mode)
+  return accessoriesNative.setBrakeLightPreview(accessoryId, capabilityId, mode)
 }

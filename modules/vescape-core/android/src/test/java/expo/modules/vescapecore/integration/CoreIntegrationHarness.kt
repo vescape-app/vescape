@@ -13,6 +13,7 @@ import app.vescape.core.connection.BoardTransportDetector
 import app.vescape.core.connection.TransportDetection
 import expo.modules.vescapecore.connection.buildSessionConfig
 import app.vescape.core.runtime.LinkIdentity
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.service.CoreForegroundService
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository
@@ -237,7 +238,7 @@ internal class CoreSession private constructor(
     fun connect(config: SessionConfig) {
         var failure: CallFailure? = null
         val mark = events.mark
-        CoreForegroundService.startBoardSession(
+        BoardSessionHost.startBoardSession(
             context,
             config,
             onSuccess = {},
@@ -282,15 +283,15 @@ internal class CoreSession private constructor(
         try {
             requestStop()
         } finally {
-            CoreForegroundService.emitEvent = null
-            CoreForegroundService.liveStateChanged = null
+            BoardSessionHost.emitEvent = null
+            BoardSessionHost.liveStateChanged = null
             serviceController.destroy()
         }
     }
 
     private fun requestStop() {
         var stopped = false
-        CoreForegroundService.stopBoardSession(context) { stopped = true }
+        BoardSessionHost.stopBoardSession(context) { stopped = true }
         events.until("the session to stop") { stopped }
     }
 
@@ -299,14 +300,14 @@ internal class CoreSession private constructor(
         fun start(): CoreSession {
             val events = SessionEvents()
             var started: CoreSession? = null
-            CoreForegroundService.emitEvent = { name, body ->
+            BoardSessionHost.emitEvent = { name, body ->
                 events.record(name, body)
                 started?.recordRecording()
             }
             val serviceController = Robolectric.buildService(CoreForegroundService::class.java).create()
             return CoreSession(serviceController, events).also { session ->
                 started = session
-                CoreForegroundService.liveStateChanged = session::recordLiveState
+                BoardSessionHost.liveStateChanged = session::recordLiveState
             }
         }
     }

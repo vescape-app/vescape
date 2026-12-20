@@ -41,94 +41,85 @@ final class ConfigRWControllerRoutingTests: XCTestCase {
   ]
 
   func testTelemetryAndLightsCustomAppDataReachHandlersDuringReadAndWrite() {
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController()
-    let conn = connection(transport: .direct, sent: sent)
+    let port = RoutingTestPort(transport: .direct)
+    let controller = ConfigRWController(port: port)
 
     var readDone = false
     controller.consumeRead(
-      connection: conn,
       onSuccess: { _ in readDone = true },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
     XCTAssertTrue(controller.isInFlight)
-    XCTAssertFalse(controller.onPayload(telemetryPayload, connection: conn))
+    XCTAssertFalse(controller.onPayload(telemetryPayload))
     XCTAssertNotNil(parseRefloatGetAllData(payload: telemetryPayload, avgLatency: nil, packetAt: 1, pullRateHz: nil))
-    XCTAssertFalse(controller.onPayload(lightsEchoPayload, connection: conn))
+    XCTAssertFalse(controller.onPayload(lightsEchoPayload))
     XCTAssertEqual(BoardLightsState(enabled: true, headlightsEnabled: true), parseLightsControlResponse(lightsEchoPayload))
-    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
+    XCTAssertTrue(controller.onPayload(infoPayload))
 
-    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml)))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes)))
     XCTAssertTrue(readDone)
 
     var writeDone = false
     controller.consumeWrite(
       profileId: "profile-1",
-      connection: conn,
       onSuccess: { _ in writeDone = true },
       onError: { code, message in XCTFail("write should not fail: \(code) \(message)") }
     )
     XCTAssertTrue(controller.isInFlight)
-    XCTAssertFalse(controller.onPayload(telemetryPayload, connection: conn))
-    XCTAssertFalse(controller.onPayload(lightsEchoPayload, connection: conn))
-    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
+    XCTAssertFalse(controller.onPayload(telemetryPayload))
+    XCTAssertFalse(controller.onPayload(lightsEchoPayload))
+    XCTAssertTrue(controller.onPayload(infoPayload))
 
-    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
-    controller.onRideState(BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)), connection: conn)
-    XCTAssertTrue(controller.onPayload([UInt8(COMM_SET_CUSTOM_CONFIG)], connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: patchedBytes), connection: conn))
+    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml)))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes)))
+    controller.onRideState(BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)))
+    XCTAssertTrue(controller.onPayload([UInt8(COMM_SET_CUSTOM_CONFIG)]))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: patchedBytes)))
     XCTAssertTrue(writeDone)
   }
 
   func testWrappedReplyForDifferentCanIdIsNotConsumedAndUnwrappedRepliesOnCanWork() {
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController()
-    let conn = connection(transport: .can(7), sent: sent)
+    let port = RoutingTestPort(transport: .can(7))
+    let controller = ConfigRWController(port: port)
 
     var readDone = false
     controller.consumeRead(
-      connection: conn,
       onSuccess: { _ in readDone = true },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
-    XCTAssertFalse(controller.onPayload(xmlChunkPayload(canId: 9, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
-    XCTAssertFalse(controller.onPayload(configPayload(canId: 9, bytes: configBytes), connection: conn))
-    XCTAssertFalse(controller.onPayload([UInt8(COMM_FORWARD_CAN), 9] + infoPayload, connection: conn))
+    XCTAssertFalse(controller.onPayload(xmlChunkPayload(canId: 9, totalLength: schemaXml.count, offset: 0, chunk: schemaXml)))
+    XCTAssertFalse(controller.onPayload(configPayload(canId: 9, bytes: configBytes)))
+    XCTAssertFalse(controller.onPayload([UInt8(COMM_FORWARD_CAN), 9] + infoPayload))
     XCTAssertTrue(controller.isInFlight)
 
-    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml)))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes)))
     XCTAssertTrue(readDone)
   }
 
   func testWrappedReplyOnDirectTransportIsNotConsumed() {
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController()
-    let conn = connection(transport: .direct, sent: sent)
+    let port = RoutingTestPort(transport: .direct)
+    let controller = ConfigRWController(port: port)
 
     controller.consumeRead(
-      connection: conn,
       onSuccess: { _ in XCTFail("read should not complete from wrapped reply") },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
-    XCTAssertFalse(controller.onPayload(xmlChunkPayload(canId: 7, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
-    XCTAssertFalse(controller.onPayload(configPayload(canId: 7, bytes: configBytes), connection: conn))
-    XCTAssertFalse(controller.onPayload([UInt8(COMM_FORWARD_CAN), 7] + infoPayload, connection: conn))
+    XCTAssertFalse(controller.onPayload(xmlChunkPayload(canId: 7, totalLength: schemaXml.count, offset: 0, chunk: schemaXml)))
+    XCTAssertFalse(controller.onPayload(configPayload(canId: 7, bytes: configBytes)))
+    XCTAssertFalse(controller.onPayload([UInt8(COMM_FORWARD_CAN), 7] + infoPayload))
     XCTAssertTrue(controller.isInFlight)
   }
 
   func testWriteDetectsOutOfOrderAndDuplicateXmlChunksAndRetries() {
     let scheduler = TestScheduler()
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController(scheduler: scheduler)
-    let conn = connection(transport: .direct, sent: sent)
+    let port = RoutingTestPort(transport: .direct)
+    let controller = ConfigRWController(scheduler: scheduler, port: port)
 
     var writeDone = false
     controller.consumeWrite(
       profileId: "profile-1",
-      connection: conn,
       onSuccess: { _ in writeDone = true },
       onError: { code, message in XCTFail("write should not fail: \(code) \(message)") }
     )
@@ -136,34 +127,32 @@ final class ConfigRWControllerRoutingTests: XCTestCase {
     let outOfOrderChunk = xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 20, chunk: Array(schemaXml[20...]))
     let secondChunk = xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 10, chunk: Array(schemaXml[10...]))
 
-    XCTAssertTrue(controller.onPayload(firstChunk, connection: conn))
-    let sentAfterFirst = sent.frames.count
-    XCTAssertTrue(controller.onPayload(firstChunk, connection: conn))
-    XCTAssertTrue(controller.onPayload(outOfOrderChunk, connection: conn))
-    XCTAssertEqual(sentAfterFirst, sent.frames.count)
+    XCTAssertTrue(controller.onPayload(firstChunk))
+    let sentAfterFirst = port.frames.count
+    XCTAssertTrue(controller.onPayload(firstChunk))
+    XCTAssertTrue(controller.onPayload(outOfOrderChunk))
+    XCTAssertEqual(sentAfterFirst, port.frames.count)
 
     scheduler.advance(10_000)
-    XCTAssertEqual(sentAfterFirst + 1, sent.frames.count)
+    XCTAssertEqual(sentAfterFirst + 1, port.frames.count)
     XCTAssertTrue(controller.isInFlight)
 
-    XCTAssertTrue(controller.onPayload(secondChunk, connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
-    controller.onRideState(BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)), connection: conn)
-    XCTAssertTrue(controller.onPayload([UInt8(COMM_SET_CUSTOM_CONFIG)], connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: patchedBytes), connection: conn))
+    XCTAssertTrue(controller.onPayload(secondChunk))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes)))
+    controller.onRideState(BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)))
+    XCTAssertTrue(controller.onPayload([UInt8(COMM_SET_CUSTOM_CONFIG)]))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: patchedBytes)))
     XCTAssertTrue(writeDone)
   }
 
   func testWriteSchemaTimeoutRetriesOnceThenFails() {
     let scheduler = TestScheduler()
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController(scheduler: scheduler)
-    let conn = connection(transport: .direct, sent: sent)
+    let port = RoutingTestPort(transport: .direct)
+    let controller = ConfigRWController(scheduler: scheduler, port: port)
 
     var errors: [String] = []
     controller.consumeWrite(
       profileId: "profile-1",
-      connection: conn,
       onSuccess: { _ in XCTFail("write should not succeed") },
       onError: { code, _ in errors.append(code) }
     )
@@ -177,118 +166,87 @@ final class ConfigRWControllerRoutingTests: XCTestCase {
   }
 
   func testRepeatReadUsesTheCachedSchemaWhileVersionAndSignatureMatch() {
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController()
-    let conn = connection(transport: .direct, sent: sent)
-    fullRead(controller, conn)
+    let port = RoutingTestPort(transport: .direct)
+    let controller = ConfigRWController(port: port)
+    fullRead(controller)
 
-    sent.frames.removeAll()
+    port.frames.removeAll()
     var values: [String: Any?]?
     controller.consumeRead(
-      connection: conn,
       onSuccess: { values = $0 },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
-    XCTAssertEqual(sent.frames.map { Int($0[0]) }, [COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG])
-    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+    XCTAssertEqual(port.frames.map { Int($0[0]) }, [COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG])
+    XCTAssertTrue(controller.onPayload(infoPayload))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes)))
 
     XCTAssertNotNil(values)
     XCTAssertFalse(controller.isInFlight)
   }
 
   func testCachedSchemaFallsBackToFullXmlReadWhenThePackageSignatureChanged() {
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController()
-    let conn = connection(transport: .direct, sent: sent)
-    fullRead(controller, conn)
+    let port = RoutingTestPort(transport: .direct)
+    let controller = ConfigRWController(port: port)
+    fullRead(controller)
 
-    sent.frames.removeAll()
+    port.frames.removeAll()
     var done = false
     controller.consumeRead(
-      connection: conn,
       onSuccess: { _ in done = true },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
-    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
+    XCTAssertTrue(controller.onPayload(infoPayload))
     var changed = configPayload(canId: nil, bytes: configBytes)
     changed[2] = 0x99
-    XCTAssertTrue(controller.onPayload(changed, connection: conn))
+    XCTAssertTrue(controller.onPayload(changed))
     XCTAssertFalse(done)
-    XCTAssertEqual(sent.frames.last.map { Int($0[0]) }, COMM_GET_CUSTOM_CONFIG_XML)
+    XCTAssertEqual(port.frames.last.map { Int($0[0]) }, COMM_GET_CUSTOM_CONFIG_XML)
 
-    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
-    XCTAssertTrue(controller.onPayload(changed, connection: conn))
+    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml)))
+    XCTAssertTrue(controller.onPayload(changed))
     XCTAssertTrue(done)
   }
 
   func testCachedSchemaFallsBackToFullXmlReadWhenInfoNeverAnswered() {
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController()
-    let conn = connection(transport: .direct, sent: sent)
-    fullRead(controller, conn)
+    let port = RoutingTestPort(transport: .direct)
+    let controller = ConfigRWController(port: port)
+    fullRead(controller)
 
-    sent.frames.removeAll()
+    port.frames.removeAll()
     var done = false
     controller.consumeRead(
-      connection: conn,
       onSuccess: { _ in done = true },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes)))
     XCTAssertFalse(done)
-    XCTAssertEqual(sent.frames.last.map { Int($0[0]) }, COMM_GET_CUSTOM_CONFIG_XML)
+    XCTAssertEqual(port.frames.last.map { Int($0[0]) }, COMM_GET_CUSTOM_CONFIG_XML)
   }
 
   func testCachedSchemaForAnotherBoardIsIgnored() {
-    let sent = RoutingSentFrames()
-    let controller = ConfigRWController()
-    fullRead(controller, connection(transport: .direct, sent: sent))
+    let port = RoutingTestPort(transport: .direct, appBoardId: "board-1")
+    let controller = ConfigRWController(port: port)
+    fullRead(controller)
 
-    sent.frames.removeAll()
+    port.frames.removeAll()
+    port.appBoardId = "board-2"
     controller.consumeRead(
-      connection: connection(transport: .direct, sent: sent, appBoardId: "board-2"),
       onSuccess: { _ in },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
-    XCTAssertEqual(sent.frames.map { Int($0[0]) }, [COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG_XML])
+    XCTAssertEqual(port.frames.map { Int($0[0]) }, [COMM_CUSTOM_APP_DATA, COMM_GET_CUSTOM_CONFIG_XML])
   }
 
-  private func fullRead(_ controller: ConfigRWController, _ conn: ConfigRWConnection) {
+  private func fullRead(_ controller: ConfigRWController) {
     var done = false
     controller.consumeRead(
-      connection: conn,
       onSuccess: { _ in done = true },
       onError: { code, message in XCTFail("read should not fail: \(code) \(message)") }
     )
-    XCTAssertTrue(controller.onPayload(infoPayload, connection: conn))
-    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml), connection: conn))
-    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes), connection: conn))
+    XCTAssertTrue(controller.onPayload(infoPayload))
+    XCTAssertTrue(controller.onPayload(xmlChunkPayload(canId: nil, totalLength: schemaXml.count, offset: 0, chunk: schemaXml)))
+    XCTAssertTrue(controller.onPayload(configPayload(canId: nil, bytes: configBytes)))
     XCTAssertTrue(done)
-  }
-
-  private func connection(transport: BoardTransport, sent: RoutingSentFrames, appBoardId: String = "board-1") -> ConfigRWConnection {
-    ConfigRWConnection(
-      phase: .connected,
-      appBoardId: appBoardId,
-      transport: transport,
-      fwVersion: "FW 6.05",
-      refloatVersion: "Refloat 3.0.7",
-      refloatBaseVersion: "3.0.7",
-      linkIntegrity: .trusted,
-      boardConfigValues: nil,
-      isPollingActive: { false },
-      stopPolling: {},
-      startPolling: {},
-      sendPayload: { payload in sent.frames.append(payload); return true },
-      captureDiagnostic: { _, _ in },
-      loadProfile: { _ in
-        ["boardId": "board-1", "refloatBaseVersion": "3.0.7", "fields": ["kp": 33.0] as [String: Any]]
-      },
-      onBoardConfigValues: { _, _ in },
-      demoteWriteBase: {},
-      rideState: { BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000)) }
-    )
   }
 
   private func xmlChunkPayload(canId: Int?, totalLength: Int, offset: Int, chunk: [UInt8]) -> [UInt8] {
@@ -315,6 +273,47 @@ final class ConfigRWControllerRoutingTests: XCTestCase {
   }
 }
 
-private final class RoutingSentFrames {
+private final class RoutingTestPort: ConfigRWControllerPort {
+  let transport: BoardTransport
+  var appBoardId: String
   var frames: [[UInt8]] = []
+
+  init(transport: BoardTransport, appBoardId: String = "board-1") {
+    self.transport = transport
+    self.appBoardId = appBoardId
+  }
+
+  func connection() -> ConfigConnectionSnapshot {
+    ConfigConnectionSnapshot(
+      phase: .connected,
+      appBoardId: appBoardId,
+      transport: transport,
+      fwVersion: "FW 6.05",
+      refloatVersion: "Refloat 3.0.7",
+      refloatBaseVersion: "3.0.7",
+      linkIntegrity: .trusted,
+      boardConfigValues: nil,
+      rideState: BoardRideState(state: 0, switchState: 0, receivedAtMs: Int64(Date().timeIntervalSince1970 * 1000))
+    )
+  }
+
+  func isPollingActive() -> Bool { false }
+  func stopPolling() {}
+  func startPolling() {}
+  func sendPayload(_ payload: [UInt8], tag: String?) -> Bool {
+    frames.append(payload)
+    return true
+  }
+  func captureDiagnostic(_ name: String, properties: [String: Any?]) {}
+  func loadProfile(_ profileId: String) throws -> [String: Any?]? {
+    ["boardId": "board-1", "refloatBaseVersion": "3.0.7", "fields": ["kp": 33.0] as [String: Any]]
+  }
+  func onBoardConfigValues(
+    _ values: BoardConfigValues,
+    origin: BoardConfigOperationOrigin,
+    onPersisted: (() -> Void)?
+  ) {
+    onPersisted?()
+  }
+  func demoteWriteBase() {}
 }

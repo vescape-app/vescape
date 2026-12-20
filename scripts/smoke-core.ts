@@ -259,7 +259,7 @@ async function linkBoard(
       await ctx.inspector.eval(
         `
         const now = Date.now();
-        await globalThis.expo.modules.VescapeCore.upsertBoard({
+        await globalThis.expo.modules.VescapeSettings.upsertBoard({
           id: ${JSON.stringify(boardId)},
           name: ${JSON.stringify(name)},
           createdAt: now,
@@ -410,9 +410,10 @@ const CASES: SmokeCase[] = [
         phase: string
       }>(`
         const core = globalThis.expo.modules.VescapeCore;
+        const settings = globalThis.expo.modules.VescapeSettings;
         await core.stopBoard();
         const now = Date.now();
-        await core.upsertBoard({
+        await settings.upsertBoard({
           id: ${JSON.stringify(legacyId)},
           name: "Smoke Legacy Link",
           createdAt: now,
@@ -445,13 +446,14 @@ const CASES: SmokeCase[] = [
       try {
         await ctx.inspector.eval(`
           const core = globalThis.expo.modules.VescapeCore;
+          const settings = globalThis.expo.modules.VescapeSettings;
           await core.stopBoard();
-          await core.updateSetting("autoRecording", true);
+          await settings.updateSetting("autoRecording", true);
           return true;
         `)
         await linkBoard(ctx, ctx.boardA.id, freshId, 'Smoke AutoRec Board')
         const found = await ctx.inspector.eval<boolean>(`
-          const boards = await globalThis.expo.modules.VescapeCore.getBoards();
+          const boards = await globalThis.expo.modules.VescapeSettings.getBoards();
           return boards.some((b) => b.id === ${JSON.stringify(freshId)});
         `)
         assert(found, 'Newly linked board disappeared (tombstoned by auto-recording)')
@@ -460,8 +462,9 @@ const CASES: SmokeCase[] = [
       } finally {
         await ctx.inspector.eval(`
           const core = globalThis.expo.modules.VescapeCore;
+          const settings = globalThis.expo.modules.VescapeSettings;
           await core.stopBoard();
-          await core.updateSetting("autoRecording", false);
+          await settings.updateSetting("autoRecording", false);
           return true;
         `)
       }
@@ -519,7 +522,7 @@ const CASES: SmokeCase[] = [
     async run(ctx) {
       await ensureConnected(ctx.inspector, ctx.boardAId)
       const before = await ctx.inspector.eval<{ sessions: Array<unknown> }>(`
-        return await globalThis.expo.modules.VescapeCore.getRideHistoryPage({
+        return await globalThis.expo.modules.VescapeHistory.getRideHistoryPage({
           boardId: ${JSON.stringify(ctx.boardAId)},
           limit: 10,
         });
@@ -542,7 +545,7 @@ const CASES: SmokeCase[] = [
       const after = await ctx.inspector.eval<{
         sessions: Array<{ sampleCount?: number; endAtMs?: number | null }>
       }>(`
-        return await globalThis.expo.modules.VescapeCore.getRideHistoryPage({
+        return await globalThis.expo.modules.VescapeHistory.getRideHistoryPage({
           boardId: ${JSON.stringify(ctx.boardAId)},
           limit: 10,
         });
@@ -636,7 +639,8 @@ const CASES: SmokeCase[] = [
       const now = Date.now()
       await ctx.inspector.eval(`
         const core = globalThis.expo.modules.VescapeCore;
-        await core.upsertAlertRule({
+        const settings = globalThis.expo.modules.VescapeSettings;
+        await settings.upsertAlertRule({
           id: ${JSON.stringify(speedRuleId)},
           boardId: ${JSON.stringify(ctx.boardAId)},
           controlId: "speed",
@@ -692,7 +696,7 @@ const CASES: SmokeCase[] = [
     async run(ctx) {
       await ensureConnected(ctx.inspector, ctx.boardAId)
       await ctx.inspector.eval(`
-        await globalThis.expo.modules.VescapeCore.clearAllBoardWarnings(${JSON.stringify(ctx.boardAId)});
+        await globalThis.expo.modules.VescapeHistory.clearAllBoardWarnings(${JSON.stringify(ctx.boardAId)});
         return true;
       `)
       applyControl(
@@ -707,7 +711,7 @@ const CASES: SmokeCase[] = [
         while (Date.now() < deadline) {
           const warnings = await ctx.inspector.eval<
             Array<{ boardId: string; kind: string; payloadJson: string }>
-          >(`return await globalThis.expo.modules.VescapeCore.getBoardWarnings()`)
+          >(`return await globalThis.expo.modules.VescapeHistory.getBoardWarnings()`)
           cellSpread =
             warnings.find((w) => w.boardId === ctx.boardAId && w.kind === 'cell-spread') ?? null
           if (cellSpread) break
@@ -722,11 +726,11 @@ const CASES: SmokeCase[] = [
           `Expected sorted payloadJson keys, got ${keys.join(',')}`,
         )
         await ctx.inspector.eval(`
-          await globalThis.expo.modules.VescapeCore.clearAllBoardWarnings(${JSON.stringify(ctx.boardAId)});
+          await globalThis.expo.modules.VescapeHistory.clearAllBoardWarnings(${JSON.stringify(ctx.boardAId)});
           return true;
         `)
         const remaining = await ctx.inspector.eval<Array<{ boardId: string }>>(
-          `return await globalThis.expo.modules.VescapeCore.getBoardWarnings()`,
+          `return await globalThis.expo.modules.VescapeHistory.getBoardWarnings()`,
         )
         assert(
           !remaining.some((w) => w.boardId === ctx.boardAId),
@@ -753,12 +757,12 @@ const CASES: SmokeCase[] = [
         lockPhase: string | null
         releaseOk: boolean
       }>(`
-        const core = globalThis.expo.modules.VescapeCore;
-        const holdOk = await core.setRemoteTilt(0.4);
-        const holdState = await core.getRemoteTiltState();
-        const lockOk = await core.lockRemoteTilt(0.4);
-        const lockState = await core.getRemoteTiltState();
-        const releaseOk = await core.releaseRemoteTilt(0.4, 200);
+        const config = globalThis.expo.modules.VescapeConfig;
+        const holdOk = await config.setRemoteTilt(0.4);
+        const holdState = await config.getRemoteTiltState();
+        const lockOk = await config.lockRemoteTilt(0.4);
+        const lockState = await config.getRemoteTiltState();
+        const releaseOk = await config.releaseRemoteTilt(0.4, 200);
         return {
           holdOk,
           holdPhase: holdState?.phase ?? null,
@@ -772,12 +776,12 @@ const CASES: SmokeCase[] = [
         afterRelease: string | null
         afterMovePhase: string | null
       }>(`
-        const core = globalThis.expo.modules.VescapeCore;
-        const afterReleaseState = await core.getRemoteTiltState();
-        await core.setRemoteTilt(0.4);
-        await core.startBoardMove(0.5).catch(() => false);
-        const afterMoveState = await core.getRemoteTiltState();
-        await core.stopRemoteTilt().catch(() => {});
+        const config = globalThis.expo.modules.VescapeConfig;
+        const afterReleaseState = await config.getRemoteTiltState();
+        await config.setRemoteTilt(0.4);
+        await config.startBoardMove(0.5).catch(() => false);
+        const afterMoveState = await config.getRemoteTiltState();
+        await config.stopRemoteTilt().catch(() => {});
         return {
           afterRelease: afterReleaseState?.phase ?? null,
           afterMovePhase: afterMoveState?.phase ?? null,
@@ -816,15 +820,17 @@ const CASES: SmokeCase[] = [
         replayAfterStop: unknown
       }>(`
         const core = globalThis.expo.modules.VescapeCore;
+        const config = globalThis.expo.modules.VescapeConfig;
+        const history = globalThis.expo.modules.VescapeHistory;
         const t0 = Date.now();
         const [live, boardCfg, motorCfg, warnings, tunes, diagStatus, events] = await Promise.all([
           core.getLiveState(),
-          core.getBoardConfigValues(),
-          core.getMotorConfigValues(),
-          core.getBoardWarnings(),
-          core.getTuneProfiles(${JSON.stringify(ctx.boardAId)}, null),
-          core.getDiagnosticStatus(),
-          core.getDiagnosticEvents({ limit: 20 }),
+          config.getBoardConfigValues(),
+          config.getMotorConfigValues(),
+          history.getBoardWarnings(),
+          config.getTuneProfiles(${JSON.stringify(ctx.boardAId)}, null),
+          history.getDiagnosticStatus(),
+          history.getDiagnosticEvents({ limit: 20 }),
         ]);
         const burstMs = Date.now() - t0;
         if (!live?.board || !diagStatus || !Array.isArray(warnings) || !Array.isArray(tunes)) {
@@ -955,12 +961,13 @@ async function main(): Promise<void> {
     savedSettings = await startupStep('apply smoke settings', () =>
       app.eval<NonNullable<typeof savedSettings>>(`
         const core = globalThis.expo.modules.VescapeCore;
+        const settingsModule = globalThis.expo.modules.VescapeSettings;
         const hub = await core.getVirtualHubSettings();
-        const settings = await core.getSettings();
+        const settings = await settingsModule.getSettings();
         await core.stopBoard();
         await core.setVirtualHubOverrideUrl(${JSON.stringify(`http://127.0.0.1:${hubPort}`)});
-        await core.updateSetting("autoConnect", false);
-        await core.updateSetting("autoRecording", false);
+        await settingsModule.updateSetting("autoConnect", false);
+        await settingsModule.updateSetting("autoRecording", false);
         return {
           overrideUrl: hub?.overrideUrl ?? null,
           autoConnect: Boolean(settings?.autoConnect),
@@ -1030,18 +1037,19 @@ async function main(): Promise<void> {
         .eval(
           `
           const core = globalThis.expo.modules.VescapeCore;
+          const settingsModule = globalThis.expo.modules.VescapeSettings;
           await core.stopDebugReplay().catch(() => {});
           await core.stopBoard().catch(() => {});
           for (const rule of ${JSON.stringify(createdAlertRules)}) {
-            await core.deleteAlertRule(rule.boardId, rule.id).catch(() => {});
+            await settingsModule.deleteAlertRule(rule.boardId, rule.id).catch(() => {});
           }
           for (const boardId of ${JSON.stringify([...createdBoardIds])}) {
-            await core.deleteBoard(boardId).catch(() => {});
+            await settingsModule.deleteBoard(boardId).catch(() => {});
           }
           const saved = ${JSON.stringify(savedSettings)};
           if (saved) {
-            await core.updateSetting("autoConnect", saved.autoConnect).catch(() => {});
-            await core.updateSetting("autoRecording", saved.autoRecording).catch(() => {});
+            await settingsModule.updateSetting("autoConnect", saved.autoConnect).catch(() => {});
+            await settingsModule.updateSetting("autoRecording", saved.autoRecording).catch(() => {});
             try {
               core.setVirtualHubOverrideUrl(saved.overrideUrl);
             } catch {}

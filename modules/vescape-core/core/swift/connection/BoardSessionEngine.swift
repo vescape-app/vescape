@@ -46,7 +46,7 @@ public final class BoardSessionEngine {
   public static let odometerFallbackPollMs: Int64 = 2_000
   public static let linkIntegrityBmsTimeoutMs: Int64 = 12_000
   public static let linkIntegrityCheckTimeoutMs: Int64 = 20_000
-  public static let telemetryStaleMs: Int64 = 4_000
+  public nonisolated static let telemetryStaleMs: Int64 = 4_000
   private static let linkStartPhases: Set<BoardPhase> = [.connecting, .reconnecting, .rescanning]
   private static let handshakePhases: Set<BoardPhase> = [.connecting, .discovering, .subscribing]
   private static let readyFromPhases: Set<BoardPhase> = [.waitingForTelemetry, .stale]

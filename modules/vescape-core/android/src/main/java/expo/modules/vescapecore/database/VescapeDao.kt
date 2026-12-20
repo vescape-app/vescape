@@ -9,7 +9,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
 import org.json.JSONObject
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigChangeNotice
 import expo.modules.vescapecore.telemetry.AlertPresetPersistence
 import expo.modules.vescapecore.telemetry.BucketRoutePreview
 import expo.modules.vescapecore.telemetry.METRIC_EXCLUSION_RANGE_MERGE_GAP_MS

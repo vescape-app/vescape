@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.replay
 
-import expo.modules.vescapecore.config.BoardConfigFreshness
+import app.vescape.core.config.BoardConfigFreshness
 import app.vescape.core.protocol.BoardLightsState
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
 import app.vescape.core.protocol.REFLOAT_LIGHTS_CONTROL

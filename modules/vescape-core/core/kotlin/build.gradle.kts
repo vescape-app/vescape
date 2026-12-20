@@ -16,8 +16,16 @@ kotlin { compilerOptions { jvmTarget.set(JvmTarget.JVM_17) } }
 
 dependencies {
   implementation("androidx.annotation:annotation:1.9.1")
+  compileOnly("org.json:json:20231013")
   testImplementation("junit:junit:4.13.2")
   testImplementation("org.json:json:20231013")
+}
+
+sourceSets.main {
+  resources {
+    srcDirs("../../shared")
+    include("refloat-field-overlay.json")
+  }
 }
 
 lint {
