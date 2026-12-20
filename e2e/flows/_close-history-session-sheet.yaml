@@ -1,0 +1,20 @@
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: history-session-sheet-backdrop
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # iOS reports the whole backdrop, including the portion above the viewport.
+      - tapOn:
+          id: history-session-sheet-backdrop
+          point: 50%, 95%
+- extendedWaitUntil:
+    notVisible:
+      id: history-session-sheet-backdrop
+    timeout: 10000

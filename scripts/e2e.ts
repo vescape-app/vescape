@@ -3,7 +3,7 @@ import { resolve } from 'path'
 import { acquireE2eLock } from './lib/e2eLock.ts'
 import { e2eDevices } from './lib/e2eDevices.ts'
 import { listSuiteFlows, resolvePhoneFlow } from './lib/e2eFlows.ts'
-import { withE2eSession } from './lib/e2eSession.ts'
+import { hostOnlySessionIO, withE2eSession } from './lib/e2eSession.ts'
 import {
   readE2eArgs,
   runWorkflowPlan,
@@ -34,9 +34,10 @@ async function ensureMaestro() {
 async function main() {
   const args = readE2eArgs(Bun.argv.slice(2))
   if (args.help || args.list) {
-    console.log(`bun run e2e [--suite all|smoke|phone|ui|watch|public-ride|sync] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
+    console.log(`bun run e2e [--platform android|ios] [--suite all|smoke|phone|ui|watch|public-ride|sync] [--device <phone name|serial>] [--watch <Wear AVD>] [--flow <name>]
 
-All suites run by default. In a terminal, press Enter for all or choose one suite.
+Android runs all suites by default. In a terminal, press Enter for all or choose one suite.
+iOS runs the shared phone suite on a simulator.
 --flow selects one phone, ui, or smoke flow.
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
@@ -48,6 +49,7 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
       console.log(`  ${workflow.id}: ${workflow.label}, ${workflow.hint}`)
     return
   }
+  if (args.platform === 'ios' && (args.suite === null || args.suite === 'all')) args.suite = 'phone'
   let suite =
     args.suite ??
     (process.stdin.isTTY
@@ -79,6 +81,25 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
   const release = acquireE2eLock()
   try {
     if (plan.some((item) => item !== 'watch')) await ensureMaestro()
+    if (args.platform === 'ios') {
+      if (suite !== 'phone' || args.watch)
+        throw new Error('iOS E2E supports the shared phone suite on an iOS simulator')
+      await withE2eSession(
+        (session) =>
+          session.run([
+            'bun',
+            'run',
+            'scripts/phone-e2e.ts',
+            '--platform',
+            'ios',
+            ...(args.device ? ['--device', args.device] : []),
+            ...(args.flow ? ['--flow', args.flow] : []),
+          ]),
+        { ...process.env, EXPO_PUBLIC_VESCAPE_APP_VARIANT: 'development' },
+        hostOnlySessionIO,
+      )
+      return
+    }
     if (plan.includes('public-ride')) {
       const server = resolve(
         process.env.PUBLIC_RIDE_SERVER_DIR ?? resolve(import.meta.dir, '../../vescape-server'),

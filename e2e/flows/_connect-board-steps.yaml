@@ -1,7 +1,7 @@
 appId: ${APP_ID}
 ---
 - extendedWaitUntil:
-    visible: E2E Board
+    visible: 'E2E Board(, board selector)?'
     timeout: 15000
 - tapOn:
     id: floating-bar-connect
@@ -22,15 +22,19 @@ appId: ${APP_ID}
     id: board-selector-trigger
 - tapOn:
     id: board-edit-button
-- assertVisible: 21s2p.*
+- assertVisible: '.*21s2p.*'
 - tapOn:
     id: edit-board-name-edit
 # The field mounts focused with its text selected; tapping it again would drop the cursor
 # mid-word and leave a tail behind the erase.
 - eraseText: 50
 - inputText: E2E Renamed Board
+- assertVisible:
+    id: edit-board-name-input
+    text: E2E Renamed Board
 - pressKey: Enter
-- assertVisible: E2E Renamed Board
+- assertVisible:
+    id: edit-board-name-edit
 
 - tapOn:
     id: edit-board-battery-row
@@ -40,17 +44,18 @@ appId: ${APP_ID}
     id: edit-board-battery-manual-min-input
 - eraseText
 - inputText: 70
-- hideKeyboard
+- tapOn: 'Min voltage.*'
 - tapOn:
     id: edit-board-battery-manual-max-input
 - eraseText
 - inputText: 84
-- hideKeyboard
-- back
-- assertVisible: Manual voltage range
+- tapOn: 'Max voltage.*'
+- tapOn: Close Battery
+- assertVisible: Manual voltage range.*
 
-- back
-- assertVisible: E2E Renamed Board
+- tapOn:
+    id: header-back
+- assertVisible: 'E2E Renamed Board(, board selector)?'
 - tapOn:
     id: board-disconnect-button
 - extendedWaitUntil:
@@ -63,6 +68,6 @@ appId: ${APP_ID}
     visible:
       id: board-disconnect-button
     timeout: 20000
-- assertVisible: E2E Renamed Board
+- assertVisible: 'E2E Renamed Board(, board selector)?'
 - assertVisible:
     id: telemetry-motor-temp-cell

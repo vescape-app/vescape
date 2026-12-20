@@ -3,7 +3,7 @@ appId: ${APP_ID}
 - runFlow: _launch.yaml
 - openLink: 'vescape://e2e-seed?flow=history'
 - extendedWaitUntil:
-    notVisible: No board
+    notVisible: 'No board(, board selector)?'
     timeout: 20000
 
 - runFlow: fixture/_history.yaml
@@ -84,13 +84,7 @@ appId: ${APP_ID}
       id: history-session-sheet
     timeout: 20000
 
-# Close the sheet by tapping the backdrop.
-- tapOn:
-    id: history-session-sheet-backdrop
-- extendedWaitUntil:
-    notVisible:
-      id: history-session-sheet-backdrop
-    timeout: 10000
+- runFlow: _close-history-session-sheet.yaml
 
 # Favorites is a filtered History tab: newest Favorite opens immediately and keeps the same nav.
 - tapOn:
@@ -110,7 +104,7 @@ appId: ${APP_ID}
     visible:
       id: favorite-edit
     timeout: 20000
-- assertVisible: Evening ride
+- assertVisible: Evening ride.*
 - tapOn:
     id: favorite-edit
 - assertVisible:
@@ -125,19 +119,14 @@ appId: ${APP_ID}
     visible:
       id: favorite-edit
     timeout: 20000
-- assertVisible: Edited ride
+- assertVisible: Edited ride.*
 - tapOn:
     id: history-ride-list-button
 - extendedWaitUntil:
     visible:
       id: history-session-sheet
     timeout: 20000
-- tapOn:
-    id: history-session-sheet-backdrop
-- extendedWaitUntil:
-    notVisible:
-      id: history-session-sheet-backdrop
-    timeout: 10000
+- runFlow: _close-history-session-sheet.yaml
 - tapOn:
     id: history-tab-history
 - assertVisible:

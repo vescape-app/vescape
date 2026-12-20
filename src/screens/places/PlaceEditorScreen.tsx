@@ -284,6 +284,7 @@ export function PlaceEditorScreen() {
 
         <GlassSurface onLayout={handleSheetLayout} style={[styles.sheet, { bottom: sheetBottom }]}>
           <ScrollView
+            testID="place-icon-picker"
             horizontal
             keyboardShouldPersistTaps="handled"
             showsHorizontalScrollIndicator={false}

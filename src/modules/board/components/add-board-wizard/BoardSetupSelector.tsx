@@ -52,6 +52,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
       </View>
 
       <Pressable
+        accessible={false}
         style={[styles.nameLine, { borderBottomColor: neutral.border }]}
         onLayout={(event) => setLineWidth(event.nativeEvent.layout.width)}
         onPress={() => nameInputRef.current?.focus()}

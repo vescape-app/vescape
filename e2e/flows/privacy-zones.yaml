@@ -3,7 +3,7 @@ appId: ${APP_ID}
 - runFlow: _launch.yaml
 - openLink: 'vescape://e2e-seed?flow=privacy-zones'
 - extendedWaitUntil:
-    visible: E2E Privacy Board
+    visible: 'E2E Privacy Board(, board selector)?'
     timeout: 15000
 
 - openLink: 'vescape://settings/places'
@@ -29,11 +29,11 @@ appId: ${APP_ID}
     id: place-editor-name-input
 - eraseText: 10
 - inputText: 'HQ'
-- hideKeyboard
+- pressKey: Enter
 - tapOn:
     id: place-editor-save
 - extendedWaitUntil:
-    visible: HQ
+    visible: HQ.*
     timeout: 5000
 
 # Re-open and delete the place.
@@ -46,7 +46,7 @@ appId: ${APP_ID}
 - tapOn:
     id: place-editor-delete
 - extendedWaitUntil:
-    visible: Delete HQ?
+    visible: 'Delete HQ\?'
     timeout: 5000
 - tapOn: Delete
 - extendedWaitUntil:
@@ -64,13 +64,29 @@ appId: ${APP_ID}
 - tapOn:
     id: place-editor-name-input
 - inputText: 'Gym'
-- hideKeyboard
+- pressKey: Enter
+- repeat:
+    times: 3
+    commands:
+      - runFlow:
+          when:
+            notVisible:
+              id: place-icon-gym
+          commands:
+            - swipe:
+                from:
+                  id: place-icon-picker
+                  point: 85%, 50%
+                direction: LEFT
 - tapOn:
     id: place-icon-gym
+- assertVisible:
+    id: place-icon-gym
+    selected: true
 - tapOn:
     id: place-editor-privacy-toggle
 - tapOn:
     id: place-editor-save
 - extendedWaitUntil:
-    visible: Gym
+    visible: Gym.*
     timeout: 5000

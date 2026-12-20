@@ -18,6 +18,11 @@ appId: ${APP_ID}
       id: add-board-link-save
     direction: DOWN
     timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: add-board-link-save
+      enabled: true
+    timeout: 20000
 - tapOn:
     id: add-board-link-save
 - extendedWaitUntil:
@@ -33,7 +38,7 @@ appId: ${APP_ID}
 - assertVisible:
     id: add-board-name-input
     text: E2E Board
-- hideKeyboard
+- pressKey: Enter
 - tapOn:
     id: add-board-name-next
 
@@ -51,12 +56,12 @@ appId: ${APP_ID}
     id: add-board-skip-alerts
 
 - assertVisible: Review & save
-- assertVisible: E2E Board
+- assertVisible: 'E2E Board(, board selector)?'
 - assertVisible: 'E2E VESC Board · Direct.*'
 - tapOn:
     id: add-board-save
 
-- assertVisible: E2E Board
+- assertVisible: 'E2E Board(, board selector)?'
 # Saving a board triggers real native auto-connect; tap connect only if it stayed idle.
 - runFlow:
     when:

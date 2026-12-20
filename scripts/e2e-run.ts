@@ -13,6 +13,7 @@ import { maestroCommand } from './lib/maestro.ts'
 const ROOT = join(import.meta.dir, '..')
 
 type Args = {
+  platform: 'ios' | 'android'
   suite: PhoneSuite
   suiteExplicit: boolean
   flow: string | null
@@ -20,10 +21,23 @@ type Args = {
 }
 
 function readArgs(argv: string[]): Args {
-  const args: Args = { suite: 'phone', suiteExplicit: false, flow: null, device: null }
+  const args: Args = {
+    platform: 'android',
+    suite: 'phone',
+    suiteExplicit: false,
+    flow: null,
+    device: null,
+  }
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index]
+    if (arg === '--platform') {
+      const platform = argv[++index]
+      if (platform !== 'ios' && platform !== 'android')
+        throw new Error('--platform requires android or ios')
+      args.platform = platform
+      continue
+    }
     if (arg === '--suite') {
       args.suite = parsePhoneSuite(argv[++index])
       args.suiteExplicit = true
@@ -51,19 +65,18 @@ function readArgs(argv: string[]): Args {
   return args
 }
 
-async function runFlow(filePath: string, flowName: string): Promise<void> {
+async function runFlows(filePaths: string[], flowName?: string): Promise<void> {
   const proc = Bun.spawn(
     await maestroCommand(
       '--device',
-      device.serial,
+      serial,
       'test',
       '-e',
       `APP_ID=${applicationId}`,
-      '-e',
-      `E2E_FLOW=${flowName}`,
+      ...(flowName ? ['-e', `E2E_FLOW=${flowName}`] : []),
       '-e',
       `METRO_PORT=${process.env.E2E_METRO_PORT ?? '8081'}`,
-      filePath,
+      ...filePaths,
     ),
     {
       cwd: ROOT,
@@ -84,16 +97,24 @@ try {
   process.exit(1)
 }
 
-const device = await pickDevice({
-  title: 'E2E phone',
-  items: listAdbDevices().filter((item) => !item.isWatch),
-  id: (item) => item.hardware,
-  label: (item) => item.name,
-  aliases: (item) => [item.serial, item.expoName],
-  requested: args.device,
-  cacheKey: 'e2e-phone',
-  emptyMessage: 'No Android phone connected',
-})
+if (args.platform === 'ios' && !args.device)
+  throw new Error('iOS reruns require --device <simulator UDID>')
+
+const serial =
+  args.platform === 'ios'
+    ? args.device!
+    : (
+        await pickDevice({
+          title: 'E2E phone',
+          items: listAdbDevices().filter((item) => !item.isWatch),
+          id: (item) => item.hardware,
+          label: (item) => item.name,
+          aliases: (item) => [item.serial, item.expoName],
+          requested: args.device,
+          cacheKey: 'e2e-phone',
+          emptyMessage: 'No Android phone connected',
+        })
+      ).serial
 
 if (args.flow) {
   let resolved: { suite: PhoneSuite; path: string }
@@ -103,10 +124,13 @@ if (args.flow) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)
   }
-  await runFlow(resolved.path, args.flow.replace(/\.yaml$/, ''))
+  await runFlows([resolved.path], args.flow.replace(/\.yaml$/, ''))
 } else {
   const dir = flowSuiteDir(args.suite)
-  for (const name of listSuiteFlows(args.suite)) {
-    await runFlow(join(dir, `${name}.yaml`), name)
+  const flows = listSuiteFlows(args.suite)
+  if (args.platform === 'ios') {
+    await runFlows(flows.map((name) => join(dir, `${name}.yaml`)))
+  } else {
+    for (const name of flows) await runFlows([join(dir, `${name}.yaml`)], name)
   }
 }

@@ -32,6 +32,7 @@ export const WORKFLOWS = [
 ] as const
 export type Workflow = (typeof WORKFLOWS)[number]['id']
 export interface E2eArgs {
+  platform: 'android' | 'ios'
   suite: Workflow | 'all' | null
   device: string | null
   watch: string | null
@@ -42,6 +43,7 @@ export interface E2eArgs {
 
 export function readE2eArgs(argv: string[]): E2eArgs {
   const args: E2eArgs = {
+    platform: 'android',
     suite: null,
     device: null,
     watch: null,
@@ -64,6 +66,11 @@ export function readE2eArgs(argv: string[]): E2eArgs {
           `Unknown suite "${suite}". Choose all, ${WORKFLOWS.map((item) => item.id).join(', ')}`,
         )
       args.suite = suite as E2eArgs['suite']
+    } else if (arg === '--platform') {
+      const platform = value()
+      if (platform !== 'ios' && platform !== 'android')
+        throw new Error('--platform requires android or ios')
+      args.platform = platform
     } else if (arg === '--device') args.device = value()
     else if (arg === '--watch') args.watch = value()
     else if (arg === '--flow') args.flow = value()

@@ -8,6 +8,7 @@ export interface SessionIO {
   adb: typeof adb
 }
 const defaultIO: SessionIO = { devices: listAdbDevices, adb }
+export const hostOnlySessionIO: SessionIO = { devices: () => [], adb }
 
 const ROOT = join(import.meta.dir, '../..')
 

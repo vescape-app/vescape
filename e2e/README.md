@@ -68,6 +68,20 @@ The setup-board flow clears app state, discovers `E2E VESC Board` through Virtua
 
 Because this repo currently installs an Expo development build, the launch helper waits for the Expo dev-client launcher, then opens this run's Metro URL directly. The dev-client config hides the tools button, skips onboarding, and prevents the dev menu from opening at launch. Those settings are native config plugin values, so rebuild the Android app after changing them.
 
+## Phone E2E on iOS
+
+On a Mac with Xcode and an installed iOS simulator, run the five shared phone flows with:
+
+```sh
+bun run e2e --platform ios --device 'iPhone 17'
+bun run e2e --platform ios --device 'iPhone 17' --flow setup-board
+```
+
+The iOS runner covers the shared phone suite. It boots the selected simulator, builds the
+development app from this checkout, and starts Metro, Virtual Hub, and the fixture server. The flows reset development app data on the selected
+simulator. Device names and simulator UDIDs are accepted. To rerun against an existing session, use
+`bun run e2e:run --platform ios --device <simulator-udid>` with `E2E_METRO_PORT` and `EXPO_PUBLIC_VESCAPE_APP_VARIANT=development`.
+
 ## Watch E2E (Wear OS)
 
 ```sh

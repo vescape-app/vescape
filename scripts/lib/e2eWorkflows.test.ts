@@ -19,6 +19,12 @@ test('default plan covers every suite once and pins the same selected phone to s
     if (suite === 'public-ride') expect(command[2]).toBe('e2e:public-ride')
     if (suite === 'sync') expect(command[2]).toBe('e2e:sync')
   }
+  expect(readE2eArgs(['--platform', 'ios', '--flow', 'history'])).toMatchObject({
+    platform: 'ios',
+    suite: 'phone',
+    flow: 'history',
+  })
+  expect(() => readE2eArgs(['--platform', 'macos'])).toThrow('--platform requires')
   expect(readE2eArgs(['--suite', 'public-ride']).suite).toBe('public-ride')
   expect(readE2eArgs(['--suite', 'sync']).suite).toBe('sync')
   expect(readE2eArgs(['--flow', 'history']).suite).toBe('phone')
