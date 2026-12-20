@@ -451,7 +451,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
             ioScope = BoardSessionHost.appDataScope,
             isLive = { boardStatus == BoardPhase.Connected },
             speakAdvisory = { announcement -> alertFeedback.speakAdvisory(announcement) },
-            emitEvent = ::emitEvent,
         )
     }
     private var rideNoticeUnsubscribe: (() -> Unit)? = null
@@ -2652,7 +2651,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     suspend fun loadRideTogetherTarget(context: Context) = rideTogether.loadTarget(context)
 
     /**
-     * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `liveState`
+     * @parity /modules/vescape-core/ios/LiveStateMapper.swift `buildLiveState`
      */
     fun liveStateMap(settings: AppSettings, includeRecent: Boolean = false): Map<String, Any?> =
         liveStateMapWithoutStorage(settings, includeRecent)

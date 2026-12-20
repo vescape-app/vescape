@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { inflateSync } from 'node:zlib'
 
 /**
- * @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/config/BoardConfigFieldsTest.kt
+ * @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/config/BoardConfigFieldsTest.kt
  * @parity /modules/vescape-core/core/swift/config/BoardConfigFieldsTests.swift
  */
 const VERSIONS = ['1.0.0', '1.1.x', '1.2.x', '1.3.0-beta1']

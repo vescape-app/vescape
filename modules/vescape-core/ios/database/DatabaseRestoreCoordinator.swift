@@ -1,0 +1,28 @@
+import Foundation
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseRestoreCoordinator.kt
+enum DatabaseRestoreCoordinator {
+  static func restore(uri: String, coordinator: BoardSessionController = .shared) async throws {
+    onMainSync {
+      coordinator.stopScan()
+      coordinator.stopBoard()
+      coordinator.stopLocationUpdates()
+    }
+    do {
+      try await Task.detached(priority: .userInitiated) {
+        try DatabaseBackupManager.restoreBackup(uriString: uri)
+      }.value
+      await resetPostRestoreState()
+      onMain { coordinator.pushWatchLastBattery() }
+    } catch {
+      await resetPostRestoreState()
+      throw error
+    }
+  }
+
+  private static func resetPostRestoreState() async {
+    MaintenanceRunner.shared.onDatabaseReplaced()
+    await SyncCoordinator.shared.onDatabaseReplaced()
+    ExternalBatterySessionController.shared.load()
+  }
+}

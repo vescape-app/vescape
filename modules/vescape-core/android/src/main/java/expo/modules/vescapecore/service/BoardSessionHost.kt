@@ -113,7 +113,7 @@ object BoardSessionHost {
     }
 
     /**
-     * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `onMainSync`
+     * @parity /modules/vescape-core/ios/runtime/MainThread.swift `onMainSync`
      */
     internal fun <T> onMainSync(block: () -> T): T {
         if (Looper.myLooper() == Looper.getMainLooper()) return block()

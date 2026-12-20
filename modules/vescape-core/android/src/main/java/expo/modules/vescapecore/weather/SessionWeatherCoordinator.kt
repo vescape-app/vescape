@@ -18,7 +18,6 @@ internal class SessionWeatherCoordinator(
     private val ioScope: CoroutineScope,
     private val isLive: () -> Boolean,
     private val speakAdvisory: (VoiceAnnouncement) -> Unit,
-    private val emitEvent: (String, Map<String, Any?>) -> Unit,
     private val weatherCoordinator: WeatherCoordinator = WeatherCoordinator.get(),
 ) {
     private val alerts = WeatherAlertMonitor(
@@ -59,7 +58,6 @@ internal class SessionWeatherCoordinator(
 
     private fun onWeatherChanged(weather: Weather?) {
         if (weather == null) return
-        emitEvent("onWeather", mapOf("weather" to weather.toMap()))
         alerts.evaluate(weather)
     }
 

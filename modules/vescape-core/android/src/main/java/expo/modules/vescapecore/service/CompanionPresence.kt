@@ -88,6 +88,12 @@ internal class CompanionPresence(
         }
     }
 
+    companion object {
+        fun refreshForSelectedBoard(context: Context) {
+            CompanionPresence(context.applicationContext, activityProvider = { null }).refreshForSelectedBoard()
+        }
+    }
+
     private fun enable(promise: Promise) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             promise.reject("COMPANION_PRESENCE_UNSUPPORTED", "Companion presence requires Android 12+", null)

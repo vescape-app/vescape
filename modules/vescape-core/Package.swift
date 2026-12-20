@@ -6,7 +6,14 @@ import PackageDescription
 let packageRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
 
 let expoOwnedSources: Set<String> = [
+  "VescapeBridgeSupport.swift",
   "VescapeCoreModule.swift",
+  "VescapeConfigModule.swift",
+  "VescapeHistoryModule.swift",
+  "VescapeSettingsModule.swift",
+  "VescapeSocialModule.swift",
+  "VescapeSyncModule.swift",
+  "VescapeAccessoriesModule.swift",
   "connection/VescapeLaunchSubscriber.swift",
   "splash/LaunchSplash.swift",
   "splash/LaunchSplashView.swift",

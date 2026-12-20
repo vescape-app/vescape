@@ -228,8 +228,8 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 
 ## Native ↔ JS Bridge Contract
 
-Exposed on `VescapeCore` (`modules/vescape-core/src/index.ts`, `VescapeCoreModule.kt`,
-`VescapeCoreModule.swift`):
+Exposed on `VescapeSync` (`modules/vescape-core/src/index.ts`, `VescapeSyncModule.kt`,
+`VescapeSyncModule.swift`):
 
 - `getSyncStatus(): Promise<SyncStatusSnapshot>` — refreshes and returns current snapshot.
 - `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, requests a pull, and

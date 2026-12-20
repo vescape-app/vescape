@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * @parity /modules/vescape-core/core/swift/config/ConfigRWControllerWriteBaseTests.swift
+ * @parity /modules/vescape-core/ios/config/ConfigRWControllerWriteBaseTests.swift
  */
 class ConfigRWFsmWriteBaseTest {
     private val schema = RefloatConfigSchema(
