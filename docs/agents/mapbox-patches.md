@@ -113,7 +113,7 @@ let bounds = mapView.mapboxMap.coordinateBounds(for: cameraOptions)
 ```
 
 No consumer in this app reads `bounds` off that event — both handlers
-(`src/screens/main/map/useMainMapCameraEvents.ts`, `src/screens/privacyZones/usePrivacyZoneEditor.ts`)
+(`src/screens/main/map/useMainMapCameraEvents.ts`, `src/screens/places/usePlaceEditor.ts`)
 take `center`, `zoom`, `heading`, `pitch`, and `gestures.isGestureActive`. The patch takes an
 `includeBounds` flag on the payload builder and passes `false` for `cameraChanged`, `true` for
 `mapIdle`, so a settled map still reports its bounds once per rest.

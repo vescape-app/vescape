@@ -6,130 +6,69 @@ appId: ${APP_ID}
     visible: E2E Privacy Board
     timeout: 15000
 
-- openLink: 'vescape://settings/privacy-zones'
+- openLink: 'vescape://settings/places'
 - extendedWaitUntil:
     visible:
-      id: privacy-zone-pill-e2e-office
+      id: place-row-e2e-office
     timeout: 15000
 
-# Toggle the seeded zone on and off.
+# Open seeded place, toggle privacy zone on, rename, and save.
 - tapOn:
-    id: privacy-zone-pill-e2e-office
+    id: place-row-e2e-office
 - extendedWaitUntil:
     visible:
-      id: privacy-zone-toggle-button
-      text: Enable
+      id: place-editor-name-input
     timeout: 5000
 - tapOn:
-    id: privacy-zone-toggle-button
+    id: place-editor-privacy-toggle
 - extendedWaitUntil:
     visible:
-      id: privacy-zone-toggle-button
-      text: Disable
+      id: place-editor-radius-value
     timeout: 5000
 - tapOn:
-    id: privacy-zone-toggle-button
-- extendedWaitUntil:
-    visible:
-      id: privacy-zone-toggle-button
-      text: Enable
-    timeout: 5000
-
-# Rename the zone via the long-press menu.
-- longPressOn:
-    id: privacy-zone-pill-e2e-office
-- extendedWaitUntil:
-    visible:
-      id: privacy-zone-menu-rename-e2e-office
-    timeout: 5000
-- tapOn:
-    id: privacy-zone-menu-rename-e2e-office
-- extendedWaitUntil:
-    visible:
-      id: privacy-zone-rename-input
-    timeout: 5000
-- tapOn:
-    id: privacy-zone-rename-input
+    id: place-editor-name-input
 - eraseText: 10
 - inputText: 'HQ'
 - tapOn:
-    id: privacy-zone-rename-save-button
+    id: place-editor-save
 - extendedWaitUntil:
-    visible:
-      id: privacy-zone-pill-e2e-office
-      text: HQ
+    visible: HQ
     timeout: 5000
 
-# Delete the zone via the long-press menu.
-- longPressOn:
-    id: privacy-zone-pill-e2e-office
+# Re-open and delete the place.
+- tapOn:
+    id: place-row-e2e-office
 - extendedWaitUntil:
     visible:
-      id: privacy-zone-menu-delete-e2e-office
+      id: place-editor-delete
     timeout: 5000
 - tapOn:
-    id: privacy-zone-menu-delete-e2e-office
+    id: place-editor-delete
 - extendedWaitUntil:
-    visible: Delete zone
+    visible: Delete place
     timeout: 5000
 - tapOn: Delete
 - extendedWaitUntil:
     notVisible:
-      id: privacy-zone-pill-e2e-office
+      id: place-row-e2e-office
     timeout: 5000
 
-# Add a new custom zone from scratch.
+# Add a new custom place from the header action.
 - tapOn:
-    id: privacy-zone-add-button
+    id: places-add-button
 - extendedWaitUntil:
     visible:
-      id: privacy-zone-name-input
+      id: place-editor-name-input
     timeout: 5000
 - tapOn:
-    id: privacy-zone-name-input
+    id: place-editor-name-input
 - inputText: 'Gym'
 - tapOn:
-    id: privacy-zone-name-add-button
+    id: place-icon-gym
+- tapOn:
+    id: place-editor-privacy-toggle
+- tapOn:
+    id: place-editor-save
 - extendedWaitUntil:
     visible: Gym
     timeout: 5000
-- longPressOn:
-    id: privacy-zone-pill-pending-custom
-- extendedWaitUntil:
-    visible:
-      id: privacy-zone-menu-delete-pending-custom
-    timeout: 5000
-- tapOn:
-    id: privacy-zone-menu-delete-pending-custom
-- extendedWaitUntil:
-    visible: Delete zone
-    timeout: 5000
-- tapOn: Delete
-- extendedWaitUntil:
-    notVisible: Gym
-    timeout: 5000
-
-# Add again and save the custom zone.
-- tapOn:
-    id: privacy-zone-add-button
-- extendedWaitUntil:
-    visible:
-      id: privacy-zone-name-input
-    timeout: 5000
-- tapOn:
-    id: privacy-zone-name-input
-- inputText: 'Gym'
-- tapOn:
-    id: privacy-zone-name-add-button
-- extendedWaitUntil:
-    visible: Gym
-    timeout: 5000
-- tapOn:
-    id: privacy-zone-save-button
-- extendedWaitUntil:
-    notVisible:
-      id: privacy-zone-save-button
-    timeout: 5000
-- assertVisible:
-    id: privacy-zone-toggle-button
-    text: Disable

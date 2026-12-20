@@ -19,7 +19,7 @@ export type SettingsSectionId =
   | 'watch'
   | 'accessories'
   | 'externalBatteries'
-  | 'privacyZones'
+  | 'places'
   | 'history'
   | 'sync'
   | 'graphs'
@@ -390,11 +390,11 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
     title: 'Recording',
     sections: [
       {
-        id: 'privacyZones',
-        label: 'Privacy zones',
-        hint: 'Skip recording near saved places',
-        route: '/settings/privacy-zones',
-        keywords: kw('home, hide, location, gps, geofence, places'),
+        id: 'places',
+        label: 'Places',
+        hint: 'Home, Work, and privacy zones',
+        route: '/settings/places',
+        keywords: kw('home, work, privacy, zones, hide, location, gps, geofence, places, saved'),
         items: [],
       },
       {

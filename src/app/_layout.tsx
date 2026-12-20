@@ -236,9 +236,10 @@ function RootContent() {
                   name={stackScreens.settingsRawSettings}
                   options={{ title: 'Raw settings' }}
                 />
+                <Stack.Screen name={stackScreens.settingsPlaces} options={{ title: 'Places' }} />
                 <Stack.Screen
-                  name={stackScreens.settingsPrivacyZones}
-                  options={{ title: 'Privacy Zones' }}
+                  name={stackScreens.settingsPlaceEdit}
+                  options={{ headerShown: false }}
                 />
                 <Stack.Screen
                   name={stackScreens.settingsAutomation}
