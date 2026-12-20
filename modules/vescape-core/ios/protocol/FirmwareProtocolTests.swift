@@ -1,7 +1,6 @@
 import VescapeCore
 import Foundation
 import XCTest
-@testable import VescapeNative
 
 private struct FirmwareProtocolCase: Decodable {
   let label: String

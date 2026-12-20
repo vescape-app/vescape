@@ -1,6 +1,5 @@
 import VescapeCore
 import Foundation
-@testable import VescapeNative
 
 struct TestFailure: LocalizedError {
   let errorDescription: String?

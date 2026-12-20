@@ -4,11 +4,11 @@ import expo.modules.vescapecore.navigation.DEFAULT_REROUTE_DISTANCE_METERS
 import expo.modules.vescapecore.navigation.REROUTE_DISTANCE_RANGE
 import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_DEFAULT
 import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_SETTINGS
-import expo.modules.vescapecore.config.BoardConfigValues
-import expo.modules.vescapecore.config.MotorConfigValues
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
-import expo.modules.vescapecore.config.RefloatConfigSchema
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.MotorConfigValues
+import app.vescape.core.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.RefloatConfigSchema
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter

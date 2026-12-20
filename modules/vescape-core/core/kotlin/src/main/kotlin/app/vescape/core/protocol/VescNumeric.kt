@@ -1,20 +1,20 @@
 package app.vescape.core.protocol
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-
 /**
  * @parity /modules/vescape-core/core/swift/protocol/VescNumeric.swift
  */
 object VescNumeric {
     fun uint16(bytes: ByteArray, offset: Int): Int =
-        ByteBuffer.wrap(bytes, offset, 2).order(ByteOrder.BIG_ENDIAN).short.toInt() and 0xffff
+        ((bytes[offset].toInt() and 0xff) shl 8) or (bytes[offset + 1].toInt() and 0xff)
 
     fun int16(bytes: ByteArray, offset: Int): Int =
-        ByteBuffer.wrap(bytes, offset, 2).order(ByteOrder.BIG_ENDIAN).short.toInt()
+        uint16(bytes, offset).toShort().toInt()
 
     fun int32(bytes: ByteArray, offset: Int): Int =
-        ByteBuffer.wrap(bytes, offset, 4).order(ByteOrder.BIG_ENDIAN).int
+        ((bytes[offset].toInt() and 0xff) shl 24) or
+            ((bytes[offset + 1].toInt() and 0xff) shl 16) or
+            ((bytes[offset + 2].toInt() and 0xff) shl 8) or
+            (bytes[offset + 3].toInt() and 0xff)
 
     fun uint32(bytes: ByteArray, offset: Int): Long = int32(bytes, offset).toLong() and 0xffffffffL
 

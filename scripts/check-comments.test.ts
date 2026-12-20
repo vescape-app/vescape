@@ -195,7 +195,7 @@ describe('check-comments: hash scripts & exclusions', () => {
     expect(isExcludedPath('src/modules/release/generated/releaseNotes.ts')).toBe(true)
     expect(
       isExcludedPath(
-        'modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/McconfLayouts.kt',
+        'modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/McconfLayouts.kt',
       ),
     ).toBe(true)
     expect(isExcludedPath('src/app/_layout.tsx')).toBe(false)

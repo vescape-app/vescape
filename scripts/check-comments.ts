@@ -26,8 +26,8 @@ const RUBY_EXTENSIONS = new Set(['.rb'])
 
 const EXCLUDED_EXACT_PATHS = new Set([
   'src/modules/release/generated/releaseNotes.ts',
-  'modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/McconfLayouts.kt',
-  'modules/vescape-core/ios/config/McconfLayouts.swift',
+  'modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/McconfLayouts.kt',
+  'modules/vescape-core/core/swift/config/McconfLayouts.swift',
   'watch/watchos/PhosphorIcons.swift',
 ])
 

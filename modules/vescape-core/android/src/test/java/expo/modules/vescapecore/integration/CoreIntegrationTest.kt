@@ -4,11 +4,11 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import app.vescape.core.connection.BoardLinkFlow
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
+import app.vescape.core.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.connection.PendingLinkConnect
 import expo.modules.vescapecore.connection.createBoardLinkFlow
-import expo.modules.vescapecore.config.RefloatConfigEncoder
-import expo.modules.vescapecore.config.RefloatFieldOverlay
+import app.vescape.core.config.RefloatConfigEncoder
+import app.vescape.core.config.RefloatFieldOverlay
 import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.faults.VescFaultOccurrence
 import expo.modules.vescapecore.protocol.HubBoardLink

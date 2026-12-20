@@ -15,11 +15,11 @@ import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.ModuleDefinitionBuilder
 
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
-import expo.modules.vescapecore.config.BoardConfigFreshness
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
-import expo.modules.vescapecore.config.BoardConfigXmlCodec
-import expo.modules.vescapecore.config.RefloatConfigEncodeException
-import expo.modules.vescapecore.config.RefloatConfigErrorCode
+import app.vescape.core.config.BoardConfigFreshness
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.BoardConfigXmlCodec
+import app.vescape.core.config.RefloatConfigEncodeException
+import app.vescape.core.config.RefloatConfigErrorCode
 import expo.modules.vescapecore.telemetry.ConfigPersistence
 import expo.modules.vescapecore.telemetry.FavoriteMediaCleanupException
 

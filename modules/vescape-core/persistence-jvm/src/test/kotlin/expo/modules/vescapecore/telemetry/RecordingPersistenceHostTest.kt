@@ -4,8 +4,8 @@ import androidx.room.Room
 import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import expo.modules.vescapecore.config.BoardConfigChangeDiff
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigChangeDiff
+import app.vescape.core.config.BoardConfigChangeNotice
 import app.vescape.core.warnings.BoardWarningSeverity
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking

@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 private struct TuneProfileRecord: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "tune_profiles"

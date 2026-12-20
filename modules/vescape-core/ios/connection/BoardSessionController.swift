@@ -223,7 +223,22 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }()
 
   func recordingFailure() -> RecordingStorageFailureKind? { RecordingStorageFailure.value() }
-  private lazy var configController = ConfigRWController(scheduler: scheduler)
+  private let configPersistenceQueue = DispatchQueue(label: "app.vescape.config.persistence", qos: .userInitiated)
+  private let boardConfigStore = BoardConfigStore(
+    onInvalidIgnoredFields: { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
+    },
+    onInvalidSchemaXml: { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_schema_parse", error: error)
+    }
+  ) { VescapeDatabase.pool }
+  private let motorConfigStore = MotorConfigStore(
+    onInvalidIgnoredFields: { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
+    }
+  ) { VescapeDatabase.pool }
+  private lazy var configPort = SessionConfigRWPort(controller: self)
+  private lazy var configController = ConfigRWController(scheduler: scheduler, port: configPort)
   private lazy var locationTracker = LocationTracker(
     recentWindowMs: { [weak self] in Int64(max(1, self?.config?.liveHistoryLimitMinutes ?? 5)) * 60_000 },
     recordLocation: { [weak self] in self?.recordingCoordinator.recordLocation($0) },
@@ -488,15 +503,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onSuccess: @escaping ([String: Any?]) -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    guard let config else {
-      onError(
-        RefloatConfigErrorCode.BOARD_NOT_CONNECTED.rawValue,
-        "Board must be connected before reading Refloat config"
-      )
-      return
-    }
     configController.consumeRead(
-      connection: configConnection(config),
       onSuccess: onSuccess,
       onError: onError
     )
@@ -511,19 +518,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onSuccess: @escaping ([String: Any?]) -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    guard let config else {
-      onError(
-        RefloatConfigErrorCode.BOARD_NOT_CONNECTED.rawValue,
-        "Board must be connected before pushing config"
-      )
-      return
-    }
     configController.consumeChangeset(
       boardId: boardId,
       changes: changes,
       source: source,
       expectedSchemaHash: expectedSchemaHash,
-      connection: configConnection(config),
       onSuccess: onSuccess,
       onError: onError
     )
@@ -535,16 +534,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onSuccess: @escaping ([String: Any?]) -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    guard let config else {
-      onError(
-        RefloatConfigErrorCode.BOARD_NOT_CONNECTED.rawValue,
-        "Board must be connected before pushing config"
-      )
-      return
-    }
     configController.consumeWrite(
       profileId: profileId,
-      connection: configConnection(config),
       onSuccess: onSuccess,
       onError: onError
     )
@@ -687,8 +678,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     let patch = rebased.values.filter {
       $0.key == BoardConfigFlagField.ledsOn.id || $0.key == BoardConfigFlagField.headlightsOn.id
     }
-    do { try BoardConfigStore.shared.patch(boardId: boardId, refloatBaseVersion: baseVersion, values: patch) }
-    catch { RecordingStorageFailure.report(operation: "board_config_patch", category: "write_failed", error: error) }
+    let store = boardConfigStore
+    configPersistenceQueue.async {
+      do { try store.patch(boardId: boardId, refloatBaseVersion: baseVersion, values: patch) }
+      catch { RecordingStorageFailure.report(operation: "board_config_patch", category: "write_failed", error: error) }
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `syncBoardLightsFromConfig`
@@ -1188,22 +1182,20 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     faultSession.cancelRead()
     stopPolling()
     lightsCoordinator.resetGate()
-    configController.onSessionTerminated("Board session replaced", connection: fallbackConfigRWConnection())
+    configController.onSessionTerminated("Board session replaced")
     engine.beginSession(spec: config.sessionSpec(transport: sessionTransport), transport: transport)
     socWindow.reset()
     bmsSeriesRing.clear()
     warningSession.beginSession()
     boardConfigReadScheduled = false
     motorConfigRequested = false
+    boardConfigValues = nil
     motorConfigValues = nil
     vescLiveFirmware = nil
     self.config = config
-    boardConfigValues = restoredBoardConfigValues(config)
-    if let restored = boardConfigValues { syncBoardLightsFromConfig(restored) }
-    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `restoreMotorConfigValues`
-    do { motorConfigValues = try MotorConfigStore.shared.loadLatest(boardId: config.appBoardId) }
-    catch { RecordingStorageFailure.reportRead(operation: "motor_config_restore", error: error); motorConfigValues = nil }
-    alertCoordinator.updateBoardConfigValues(boardConfigValues?.values ?? [:])
+    alertCoordinator.updateBoardConfigValues([:])
+    restoreBoardConfigValues(config)
+    restoreMotorConfigValues(config)
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `connectSelectedBoard`
     if !devBoardActive {
       ManualBoardStop.clearAutoStartSuppression()
@@ -1341,7 +1333,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     )
     stopPolling()
     reconnectCoordinator.stop()
-    configController.onSessionTerminated(error ?? "Board session ended", connection: fallbackConfigRWConnection())
+    configController.onSessionTerminated(error ?? "Board session ended")
     alertCoordinator.stopAllGeiger()
     boardLinkCues.reset()
     alertAudioPlayer.goIdle()
@@ -1421,7 +1413,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     if wasConnected { boardLinkCues.lost() }
     stopPolling()
     faultSession.cancelRead()
-    configController.onSessionTerminated("Board connection lost", connection: fallbackConfigRWConnection())
+    configController.onSessionTerminated("Board connection lost")
     resetIdlePause()
     socWindow.reset()
     bmsSeriesRing.clear()
@@ -1569,12 +1561,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   private func handleTelemetryFrame(_ frame: RefloatTelemetry, session: BoardSession) {
     onRefloatNormalFrame()
     emitTelemetry(frame)
-    if let config {
-      configController.onRideState(
-        BoardRideState(state: frame.state, switchState: frame.switchState, receivedAtMs: frame.lastPacketAt),
-        connection: configConnection(config)
-      )
-    }
+    configController.onRideState(
+      BoardRideState(state: frame.state, switchState: frame.switchState, receivedAtMs: frame.lastPacketAt)
+    )
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleBms`
@@ -1594,29 +1583,93 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `onBoardConfigValues`
-  private func onBoardConfigValues(_ values: BoardConfigValues, origin: BoardConfigOperationOrigin) {
-    guard values.boardId == config?.appBoardId, linkIntegrity == .trusted else { return }
+  private func onBoardConfigValues(
+    _ values: BoardConfigValues,
+    origin: BoardConfigOperationOrigin,
+    onPersisted: (() -> Void)? = nil
+  ) {
+    guard values.boardId == config?.appBoardId, linkIntegrity == .trusted else {
+      onPersisted?()
+      return
+    }
     boardConfigValues = values
     syncBoardLightsFromConfig(values)
     alertCoordinator.updateBoardConfigValues(values.values)
-    do {
-      switch origin {
-      case .freshRead:
-        try BoardConfigStore.shared.saveFresh(values)
-        if let boardId = values.boardId, let attemptId = config?.linkAttemptId {
-          onFreshConfigPersisted?(boardId, .board, attemptId)
+    let linkAttemptId = config?.linkAttemptId
+    let store = boardConfigStore
+    let scheduler = self.scheduler
+    configPersistenceQueue.async { [weak self] in
+      var freshSave: FreshBoardConfigSave?
+      var freshSavedOk = false
+      do {
+        switch origin {
+        case .freshRead:
+          freshSave = try store.saveFresh(values)
+          freshSavedOk = true
+        case .vescapeWrite(let source, let tuneProfileId):
+          try store.saveWrite(values, source: source, tuneProfileId: tuneProfileId)
         }
-      case .vescapeWrite(let source, let tuneProfileId):
-        try BoardConfigStore.shared.saveWrite(values, source: source, tuneProfileId: tuneProfileId)
+      } catch {
+        RecordingStorageFailure.report(operation: "board_config_save", category: "write_failed", error: error)
       }
-    } catch { RecordingStorageFailure.report(operation: "board_config_save", category: "write_failed", error: error) }
+      scheduler.post {
+        if let freshSave {
+          if let notice = freshSave.notice {
+            self?.emit?("onBoardConfigChangeNotice", ["notice": notice.toMap()])
+          }
+          if freshSave.tuneProfilesCompleted {
+            AppDataRepository.onDataChanged?(AppDataScope.tuneProfiles.rawValue)
+          }
+        }
+        if freshSavedOk, let boardId = values.boardId, let attemptId = linkAttemptId {
+          self?.onFreshConfigPersisted?(boardId, .board, attemptId)
+        }
+        onPersisted?()
+      }
+    }
     evaluateConfigSafety(values)
   }
 
-  private func restoredBoardConfigValues(_ config: BoardConnectConfig) -> BoardConfigValues? {
-    guard let base = config.refloatBaseVersion else { return nil }
-    do { return try BoardConfigStore.shared.load(boardId: config.appBoardId, refloatBaseVersion: base) }
-    catch { RecordingStorageFailure.reportRead(operation: "board_config_restore", error: error); return nil }
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `restoreBoardConfigValues`
+  private func restoreBoardConfigValues(_ config: BoardConnectConfig) {
+    guard let base = config.refloatBaseVersion else { return }
+    let boardId = config.appBoardId
+    let expectedSession = session
+    let store = boardConfigStore
+    let scheduler = self.scheduler
+    configPersistenceQueue.async { [weak self] in
+      let restored: BoardConfigValues?
+      do { restored = try store.load(boardId: boardId, refloatBaseVersion: base) }
+      catch { RecordingStorageFailure.reportRead(operation: "board_config_restore", error: error); return }
+      guard let restored else { return }
+      scheduler.post {
+        guard let self, let expectedSession, expectedSession === self.session, expectedSession.isActive else { return }
+        guard self.config?.appBoardId == boardId, self.config?.refloatBaseVersion == base else { return }
+        guard self.linkIntegrity != .mismatched, self.boardConfigValues == nil else { return }
+        self.boardConfigValues = restored
+        self.syncBoardLightsFromConfig(restored)
+        self.alertCoordinator.updateBoardConfigValues(restored.values)
+      }
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `restoreMotorConfigValues`
+  private func restoreMotorConfigValues(_ config: BoardConnectConfig) {
+    let boardId = config.appBoardId
+    let expectedSession = session
+    let store = motorConfigStore
+    let scheduler = self.scheduler
+    configPersistenceQueue.async { [weak self] in
+      let restored: MotorConfigValues?
+      do { restored = try store.loadLatest(boardId: boardId) }
+      catch { RecordingStorageFailure.reportRead(operation: "motor_config_restore", error: error); return }
+      guard let restored else { return }
+      scheduler.post {
+        guard let self, let expectedSession, expectedSession === self.session, expectedSession.isActive else { return }
+        guard self.config?.appBoardId == boardId, self.linkIntegrity != .mismatched, self.motorConfigValues == nil else { return }
+        self.motorConfigValues = restored
+      }
+    }
   }
 
   private func clearBoardConfigValues() {
@@ -1625,10 +1678,14 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     motorConfigValues = nil
     alertCoordinator.updateBoardConfigValues([:])
     guard let boardId = config?.appBoardId else { return }
-    do { try BoardConfigStore.shared.clear(boardId: boardId) }
-    catch { RecordingStorageFailure.report(operation: "board_config_clear", category: "write_failed", error: error) }
-    do { try MotorConfigStore.shared.clear(boardId: boardId) }
-    catch { RecordingStorageFailure.report(operation: "motor_config_clear", category: "write_failed", error: error) }
+    let bStore = boardConfigStore
+    let mStore = motorConfigStore
+    configPersistenceQueue.async {
+      do { try bStore.clear(boardId: boardId) }
+      catch { RecordingStorageFailure.report(operation: "board_config_clear", category: "write_failed", error: error) }
+      do { try mStore.clear(boardId: boardId) }
+      catch { RecordingStorageFailure.report(operation: "motor_config_clear", category: "write_failed", error: error) }
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `evaluateConfigSafety`
@@ -1649,9 +1706,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `triggerBoardConfigRead`
   private func triggerBoardConfigRead(_ session: BoardSession) {
-    guard session === self.session, session.isActive, let config else { return }
+    guard session === self.session, session.isActive else { return }
     configController.consumeRead(
-      connection: configConnection(config),
       onSuccess: { [weak self, weak session] _ in
         guard let self, let session else { return }
         self.requestMotorConfig(session)
@@ -1699,13 +1755,24 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         values: values
       )
       motorConfigValues = decoded
-      do {
-        try MotorConfigStore.shared.saveFresh(decoded)
-        if let boardId = decoded.boardId, let attemptId = config?.linkAttemptId {
-          onFreshConfigPersisted?(boardId, .motor, attemptId)
+      let linkAttemptId = config?.linkAttemptId
+      let store = motorConfigStore
+      let scheduler = self.scheduler
+      configPersistenceQueue.async { [weak self] in
+        do {
+          let notice = try store.saveFresh(decoded)
+          scheduler.post {
+            if let notice {
+              self?.emit?("onBoardConfigChangeNotice", ["notice": notice.toMap()])
+            }
+            if let boardId = decoded.boardId, let attemptId = linkAttemptId {
+              self?.onFreshConfigPersisted?(boardId, .motor, attemptId)
+            }
+          }
+        } catch {
+          RecordingStorageFailure.report(operation: "motor_config_save", category: "write_failed", error: error)
         }
       }
-      catch { RecordingStorageFailure.report(operation: "motor_config_save", category: "write_failed", error: error) }
       NSLog("MCCONF decoded: \(firmware) signature=\(signature) fields=\(values.count)")
     case .unknownSignature(let signature, let byteCount):
       motorConfigValues = nil
@@ -2411,47 +2478,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     startPolling(session: session)
   }
 
-  private func configConnection(_ config: BoardConnectConfig) -> ConfigRWConnection {
-    ConfigRWConnection(
-      phase: phase,
-      appBoardId: config.appBoardId,
-      transport: config.transport,
-      fwVersion: vescLiveFirmware,
-      refloatVersion: config.refloatVersion,
-      refloatBaseVersion: config.refloatBaseVersion,
-      linkIntegrity: linkIntegrity,
-      boardConfigValues: lightsCoordinator.isEchoPending ? boardConfigValues?.demotedToProvisional() : boardConfigValues,
-      isPollingActive: { [weak self] in self?.engine.isPolling ?? false },
-      stopPolling: { [weak self] in self?.stopPolling() },
-      startPolling: { [weak self] in self?.restartPollingForConfigRead() },
-      sendPayload: { [weak self] payload in self?.engine.sendPayload(payload) ?? false },
-      captureDiagnostic: { [weak self] name, properties in
-        self?.recordConnectionDiagnostic(name, operation: "config_rw", message: properties["message"] as? String ?? name, extra: properties)
-      },
-      loadProfile: { profileId in
-        do { return try TuneProfileStore.shared.getTuneProfile(profileId) }
-        catch { RecordingStorageFailure.reportRead(operation: "board_tune_profile_read", error: error); throw error }
-      },
-      onBoardConfigValues: { [weak self] values, origin in self?.onBoardConfigValues(values, origin: origin) },
-      demoteWriteBase: { [weak self] in self?.boardConfigValues = self?.boardConfigValues?.demotedToProvisional() },
-      rideState: { [weak self] in
-        self?.latestTelemetry.map { BoardRideState(state: $0.state, switchState: $0.switchState, receivedAtMs: $0.lastPacketAt) }
-      },
-      isSessionActive: { [weak self] in
-        self?.phase == .connected && self?.session?.isActive == true && self?.config != nil
-      },
-      liveLinkIntegrity: { [weak self] in self?.linkIntegrity ?? .unknown },
-      liveBoardConfigValues: { [weak self] in
-        guard let self else { return nil }
-        return self.lightsCoordinator.isEchoPending ? self.boardConfigValues?.demotedToProvisional() : self.boardConfigValues
-      },
-      sendTaggedPayload: { [weak self] payload, tag in self?.engine.sendPayload(payload, tag: tag) ?? false },
-      cancelQueuedPayloads: { [weak self] tag in self?.transport.cancelQueuedPayloads(tag: tag) }
-    )
-  }
-
-  private func fallbackConfigRWConnection() -> ConfigRWConnection {
-    ConfigRWConnection(
+  fileprivate func configSnapshot() -> ConfigConnectionSnapshot {
+    ConfigConnectionSnapshot(
       phase: phase,
       appBoardId: config?.appBoardId,
       transport: config?.transport,
@@ -2459,18 +2487,25 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       refloatVersion: config?.refloatVersion,
       refloatBaseVersion: config?.refloatBaseVersion,
       linkIntegrity: linkIntegrity,
-      boardConfigValues: nil,
-      isPollingActive: { false },
-      stopPolling: {},
-      startPolling: {},
-      sendPayload: { _ in false },
-      captureDiagnostic: { _, _ in },
-      loadProfile: { _ in nil },
-      onBoardConfigValues: { _, _ in },
-      demoteWriteBase: { [weak self] in self?.boardConfigValues = self?.boardConfigValues?.demotedToProvisional() },
-      rideState: { nil },
-      cancelQueuedPayloads: { [weak self] tag in self?.transport.cancelQueuedPayloads(tag: tag) }
+      boardConfigValues: lightsCoordinator.isEchoPending ? boardConfigValues?.demotedToProvisional() : boardConfigValues,
+      rideState: latestTelemetry.map { BoardRideState(state: $0.state, switchState: $0.switchState, receivedAtMs: $0.lastPacketAt) },
+      isSessionActive: phase == .connected && session?.isActive == true && config != nil
     )
+  }
+
+  fileprivate func isConfigPollingActive() -> Bool { engine.isPolling }
+  fileprivate func stopConfigPolling() { stopPolling() }
+  fileprivate func startConfigPolling() { restartPollingForConfigRead() }
+  fileprivate func sendConfigPayload(_ payload: [UInt8], tag: String?) -> Bool { engine.sendPayload(payload, tag: tag) }
+  fileprivate func cancelQueuedConfigPayloads(tag: String) { transport.cancelQueuedPayloads(tag: tag) }
+  fileprivate func captureConfigDiagnostic(_ name: String, properties: [String: Any?]) {
+    recordConnectionDiagnostic(name, operation: "config_rw", message: properties["message"] as? String ?? name, extra: properties)
+  }
+  fileprivate func handleBoardConfigValues(_ values: BoardConfigValues, origin: BoardConfigOperationOrigin, onPersisted: (() -> Void)?) {
+    onBoardConfigValues(values, origin: origin, onPersisted: onPersisted)
+  }
+  fileprivate func demoteBoardConfigWriteBase() {
+    boardConfigValues = boardConfigValues?.demotedToProvisional()
   }
 
   private func nowMs() -> Int64 { Self.wallMs() }
@@ -2598,8 +2633,7 @@ extension BoardSessionController: BoardSessionEngineListener {
   }
 
   func onConfigPayload(_ payload: [UInt8]) {
-    guard let config else { return }
-    _ = configController.onPayload(payload, connection: configConnection(config))
+    _ = configController.onPayload(payload)
   }
 
   func onMcconfPayload(_ body: [UInt8]) {
@@ -2651,5 +2685,74 @@ extension BoardSessionController: BoardSessionEngineListener {
       return
     }
     beginReconnect(reason: "telemetry stale", restartTransport: true)
+  }
+}
+
+private final class SessionConfigRWPort: ConfigRWControllerPort {
+  private weak var controller: BoardSessionController?
+
+  init(controller: BoardSessionController) {
+    self.controller = controller
+  }
+
+  func connection() -> ConfigConnectionSnapshot {
+    MainActor.assumeIsolated {
+      controller?.configSnapshot() ?? ConfigConnectionSnapshot(
+        phase: .idle,
+        appBoardId: nil,
+        transport: nil,
+        fwVersion: nil,
+        refloatVersion: nil,
+        refloatBaseVersion: nil,
+        linkIntegrity: .unknown,
+        isSessionActive: false
+      )
+    }
+  }
+
+  func isPollingActive() -> Bool {
+    MainActor.assumeIsolated { controller?.isConfigPollingActive() ?? false }
+  }
+
+  func stopPolling() {
+    MainActor.assumeIsolated { controller?.stopConfigPolling() }
+  }
+
+  func startPolling() {
+    MainActor.assumeIsolated { controller?.startConfigPolling() }
+  }
+
+  func sendPayload(_ payload: [UInt8], tag: String?) -> Bool {
+    MainActor.assumeIsolated { controller?.sendConfigPayload(payload, tag: tag) ?? false }
+  }
+
+  func cancelQueuedPayloads(tag: String) {
+    MainActor.assumeIsolated { controller?.cancelQueuedConfigPayloads(tag: tag) }
+  }
+
+  func captureDiagnostic(_ name: String, properties: [String: Any?]) {
+    MainActor.assumeIsolated { controller?.captureConfigDiagnostic(name, properties: properties) }
+  }
+
+  func loadProfile(_ profileId: String) throws -> [String: Any?]? {
+    do { return try TuneProfileStore.shared.getTuneProfile(profileId) }
+    catch {
+      RecordingStorageFailure.reportRead(operation: "board_tune_profile_read", error: error)
+      throw error
+    }
+  }
+
+  func onBoardConfigValues(
+    _ values: BoardConfigValues,
+    origin: BoardConfigOperationOrigin,
+    onPersisted: (() -> Void)?
+  ) {
+    MainActor.assumeIsolated {
+      controller?.handleBoardConfigValues(values, origin: origin, onPersisted: onPersisted)
+    }
+  }
+
+  func demoteWriteBase() {
+    MainActor.assumeIsolated { controller?.demoteBoardConfigWriteBase() }
   }
 }

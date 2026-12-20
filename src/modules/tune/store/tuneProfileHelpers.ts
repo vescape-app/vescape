@@ -101,8 +101,8 @@ export function dirtyFields(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `tuneFields`
- * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift `tuneFields`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatFieldOverlay.kt `tuneFields`
+ * @parity /modules/vescape-core/core/swift/config/RefloatFieldOverlay.swift `tuneFields`
  */
 export function fieldsFromBoardConfig(
   boardConfig: BoardConfigValues | null,

@@ -10,11 +10,11 @@ import app.vescape.core.location.LocationSnapshot
 import app.vescape.core.runtime.LinkIntegrity
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.alerts.alertSoundMaps
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
-import expo.modules.vescapecore.config.BoardConfigValues
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.BoardConfigValues
 import expo.modules.vescapecore.config.PendingConfigRead
 import expo.modules.vescapecore.config.PendingConfigWrite
-import expo.modules.vescapecore.config.RefloatConfigErrorCode
+import app.vescape.core.config.RefloatConfigErrorCode
 import expo.modules.vescapecore.connection.BoardSessionController
 import expo.modules.vescapecore.connection.SESSION_ENDED_ERROR_CODE
 import expo.modules.vescapecore.connection.SESSION_ENDED_ERROR_MESSAGE

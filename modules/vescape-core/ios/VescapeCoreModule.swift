@@ -43,6 +43,19 @@ public class VescapeCoreModule: Module {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt
   private let coordinator = BoardSessionController.shared
+  private let boardConfigStore = BoardConfigStore(
+    onInvalidIgnoredFields: { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
+    },
+    onInvalidSchemaXml: { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_schema_parse", error: error)
+    }
+  ) { VescapeDatabase.pool }
+  private let motorConfigStore = MotorConfigStore(
+    onInvalidIgnoredFields: { error in
+      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
+    }
+  ) { VescapeDatabase.pool }
 
   private let appData = AppDataRepository.shared
   private let legalPolicyResolver = LegalPolicyResolver()
@@ -255,8 +268,6 @@ public class VescapeCoreModule: Module {
         MaintenanceRunner.shared.onChange = nil
         BoardWarningRegistry.shared.onChange = nil
         VescFaultCoordinator.shared.onChange = nil
-        BoardConfigStore.onNoticeChanged = nil
-        BoardConfigStore.onTuneProfilesCompleted = nil
         WeatherCoordinator.shared.onChange = nil
         NavigationController.shared.onChange = nil
         NavigationController.shared.onProgressChange = nil
@@ -1106,14 +1117,14 @@ public class VescapeCoreModule: Module {
     /// @parity /modules/vescape-core/src/index.ts `BoardConfigValues`
     AsyncFunction("getLastKnownBoardConfigValues") { (boardId: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { promise.resolve(try BoardConfigStore.shared.loadLatest(boardId: boardId)?.toBridgeMap()) }
+      do { promise.resolve(try self.boardConfigStore.loadLatest(boardId: boardId)?.toBridgeMap()) }
       catch { RecordingStorageFailure.reportRead(operation: "board_config_latest_read", error: error); promise.reject("APP_STORAGE_READ_FAILED", "Could not read cached Board Config", cause: error) }
     }
     /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getBoardConfigSchema`
     /// @parity /modules/vescape-core/src/index.ts `BoardConfigSchema`
     AsyncFunction("getBoardConfigSchema") { (schemaHash: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { promise.resolve(try BoardConfigStore.shared.loadSchema(schemaHash: schemaHash)?.toBridgeMap()) }
+      do { promise.resolve(try self.boardConfigStore.loadSchema(schemaHash: schemaHash)?.toBridgeMap()) }
       catch { RecordingStorageFailure.reportRead(operation: "board_config_schema_read", error: error); promise.reject("APP_STORAGE_READ_FAILED", "Could not read cached Board Config Schema", cause: error) }
     }
     /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getMotorConfigValues`
@@ -1125,17 +1136,21 @@ public class VescapeCoreModule: Module {
     /// @parity /modules/vescape-core/src/index.ts `MotorConfigValues`
     AsyncFunction("getLastKnownMotorConfigValues") { (boardId: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { promise.resolve(try MotorConfigStore.shared.loadLatest(boardId: boardId)?.toBridgeMap()) }
+      do { promise.resolve(try self.motorConfigStore.loadLatest(boardId: boardId)?.toBridgeMap()) }
       catch { RecordingStorageFailure.reportRead(operation: "motor_config_latest_read", error: error); promise.reject("APP_STORAGE_READ_FAILED", "Could not read cached Motor Config", cause: error) }
     }
     AsyncFunction("getBoardConfigChangeNotice") { (boardId: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { promise.resolve(try BoardConfigStore.shared.loadNotice(boardId: boardId)?.toMap()) }
+      do { promise.resolve(try self.boardConfigStore.loadNotice(boardId: boardId)?.toMap()) }
       catch { RecordingStorageFailure.reportRead(operation: "board_config_notice_read", error: error); promise.reject("APP_STORAGE_READ_FAILED", "Could not read Board Config Change Notice", cause: error) }
     }
     AsyncFunction("dismissBoardConfigChangeNotice") { (boardId: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { try BoardConfigStore.shared.dismissNotice(boardId: boardId); promise.resolve(nil) }
+      do {
+        try self.boardConfigStore.dismissNotice(boardId: boardId)
+        self.sendEvent("onBoardConfigChangeNotice", ["notice": nil])
+        promise.resolve(nil)
+      }
       catch { RecordingStorageFailure.report(operation: "board_config_notice_delete", category: "write_failed", error: error); promise.reject("APP_STORAGE_WRITE_FAILED", "Could not dismiss Board Config Change Notice", cause: error) }
     }
     /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setBoardConfigChangeFieldIgnored`
@@ -1143,7 +1158,7 @@ public class VescapeCoreModule: Module {
     AsyncFunction("setBoardConfigChangeFieldIgnored") { (boardId: String, fieldId: String, ignored: Bool, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
       do {
-        try BoardConfigStore.shared.setFieldIgnored(boardId: boardId, fieldId: fieldId, ignored: ignored)
+        try self.boardConfigStore.setFieldIgnored(boardId: boardId, fieldId: fieldId, ignored: ignored)
         AppDataRepository.onDataChanged?(AppDataScope.boards.rawValue)
         promise.resolve(nil)
       }
@@ -1157,7 +1172,7 @@ public class VescapeCoreModule: Module {
     AsyncFunction("clearIgnoredBoardConfigChangeFields") { (boardId: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
       do {
-        try BoardConfigStore.shared.clearIgnoredFields(boardId: boardId)
+        try self.boardConfigStore.clearIgnoredFields(boardId: boardId)
         AppDataRepository.onDataChanged?(AppDataScope.boards.rawValue)
         promise.resolve(nil)
       }
@@ -1346,7 +1361,7 @@ public class VescapeCoreModule: Module {
     AsyncFunction("getBoardConfigRevisions") { (boardId: String, limit: Int?, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
       do {
-        let revisions = try BoardConfigStore.shared.loadRevisions(
+        let revisions = try self.boardConfigStore.loadRevisions(
           boardId: boardId,
           limit: limit ?? BoardConfigStore.defaultRevisionsLimit
         )
@@ -1365,7 +1380,7 @@ public class VescapeCoreModule: Module {
         let current = self.coordinator.currentBoardConfigValues()
         DispatchQueue.global(qos: .userInitiated).async {
           do {
-            let plan = try BoardConfigStore.shared.planRevert(
+            let plan = try self.boardConfigStore.planRevert(
               boardId: boardId,
               current: current,
               revisionId: Int64(revisionId)
@@ -2227,14 +2242,6 @@ public class VescapeCoreModule: Module {
     }
     BoardWarningRegistry.shared.onChange = { [weak self] boardId, warnings in
       self?.sendBoardWarnings(boardId, warnings)
-    }
-    BoardConfigStore.onNoticeChanged = { [weak self] notice in self?.sendEvent("onBoardConfigChangeNotice", ["notice": notice?.toMap()]) }
-    BoardConfigStore.onTuneProfilesCompleted = { AppDataRepository.onDataChanged?(AppDataScope.tuneProfiles.rawValue) }
-    BoardConfigStore.onInvalidIgnoredFields = { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_ignored_fields_read", error: error)
-    }
-    BoardConfigStore.onInvalidSchemaXml = { error in
-      RecordingStorageFailure.reportRead(operation: "board_config_schema_parse", error: error)
     }
     MaintenanceRunner.shared.onChange = { [weak self] state in self?.emitMaintenanceState(state) }
   }

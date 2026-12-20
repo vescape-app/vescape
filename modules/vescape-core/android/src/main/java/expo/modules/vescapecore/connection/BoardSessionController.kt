@@ -19,6 +19,17 @@ import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import app.vescape.core.alerts.withLegalModeOverlay
+import app.vescape.core.config.BoardConfigFlagField
+import app.vescape.core.config.BoardConfigFreshness
+import app.vescape.core.config.BoardConfigOperationOrigin
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.BoardRideState
+import app.vescape.core.config.McconfDecodeResult
+import app.vescape.core.config.McconfDecoder
+import app.vescape.core.config.MotorConfigValues
+import app.vescape.core.config.RefloatConfigEncodeException
+import app.vescape.core.config.RefloatConfigErrorCode
+import app.vescape.core.config.RefloatConfigSchemaParser
 import app.vescape.core.connection.BoardLinkConfigKind
 import app.vescape.core.connection.BoardLinkCueController
 import app.vescape.core.connection.BoardPhase
@@ -72,22 +83,11 @@ import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
 import expo.modules.vescapecore.alerts.AlertCoordinator
 import expo.modules.vescapecore.alerts.AlertFeedback
 import expo.modules.vescapecore.buildLiveState
-import expo.modules.vescapecore.config.BoardConfigFlagField
-import expo.modules.vescapecore.config.BoardConfigFreshness
-import expo.modules.vescapecore.config.BoardConfigOperationOrigin
-import expo.modules.vescapecore.config.BoardConfigValues
-import expo.modules.vescapecore.config.BoardRideState
 import expo.modules.vescapecore.config.ConfigConnectionSnapshot
 import expo.modules.vescapecore.config.ConfigRWController
 import expo.modules.vescapecore.config.ConfigRWControllerPort
-import expo.modules.vescapecore.config.McconfDecodeResult
-import expo.modules.vescapecore.config.McconfDecoder
-import expo.modules.vescapecore.config.MotorConfigValues
 import expo.modules.vescapecore.config.PendingConfigRead
 import expo.modules.vescapecore.config.PendingConfigWrite
-import expo.modules.vescapecore.config.RefloatConfigEncodeException
-import expo.modules.vescapecore.config.RefloatConfigErrorCode
-import expo.modules.vescapecore.config.RefloatConfigSchemaParser
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.diagnostics.DiagnosticContext
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
@@ -171,12 +171,12 @@ import expo.modules.vescapecore.watch.toWatchSettings
 import expo.modules.vescapecore.weather.SessionWeatherCoordinator
 import expo.modules.vescapecore.weather.WeatherAlertLine
 import expo.modules.vescapecore.weather.WeatherAlertSettings
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 private const val CHANNEL_ID = "vesc_monitoring_v5"
 private const val NOTIFICATION_ID = 1001

@@ -15,8 +15,8 @@ const REFS: Partial<Record<(typeof BRANCHES)[number], string>> = {
 const RAW = 'https://raw.githubusercontent.com/vedderb/bldc'
 
 const KOTLIN_OUT =
-  'modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/McconfLayouts.kt'
-const SWIFT_OUT = 'modules/vescape-core/ios/config/McconfLayouts.swift'
+  'modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/McconfLayouts.kt'
+const SWIFT_OUT = 'modules/vescape-core/core/swift/config/McconfLayouts.swift'
 
 type Field = { offset: number; size: number; name: string; kind: string; scale: number | null }
 
@@ -81,10 +81,10 @@ ${l.fields
     .join('\n')
 
   return `${headerComment('//')}
-package expo.modules.vescapecore.config
+package app.vescape.core.config
 
-/** @parity /modules/vescape-core/ios/config/McconfLayouts.swift */
-internal enum class McconfValueType(val byteSize: Int) {
+/** @parity /modules/vescape-core/core/swift/config/McconfLayouts.swift */
+enum class McconfValueType(val byteSize: Int) {
     U8(1),
     U16(2),
     I16(2),
@@ -94,21 +94,21 @@ internal enum class McconfValueType(val byteSize: Int) {
     F32Auto(4),
 }
 
-internal data class McconfField(
+data class McconfField(
     val id: String,
     val offset: Int,
     val type: McconfValueType,
     val scale: Double = 1.0,
 )
 
-internal data class McconfLayout(
+data class McconfLayout(
     val signature: Long,
     val firmware: String,
     val totalBytes: Int,
     val fields: List<McconfField>,
 )
 
-internal object McconfLayouts {
+object McconfLayouts {
     val bySignature: Map<Long, McconfLayout> = mapOf(
 ${entries}
     )
@@ -148,11 +148,11 @@ ${l.fields
   return `${headerComment('//')}
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/McconfLayouts.kt
-enum McconfValueType {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/McconfLayouts.kt
+public enum McconfValueType {
   case u8, u16, i16, u32, i32, f16, f32Auto
 
-  var byteSize: Int {
+  public var byteSize: Int {
     switch self {
     case .u8: return 1
     case .u16, .i16, .f16: return 2
@@ -161,13 +161,13 @@ enum McconfValueType {
   }
 }
 
-struct McconfField {
-  let id: String
-  let offset: Int
-  let type: McconfValueType
-  let scale: Double
+public struct McconfField {
+  public let id: String
+  public let offset: Int
+  public let type: McconfValueType
+  public let scale: Double
 
-  init(_ id: String, _ offset: Int, _ type: McconfValueType, _ scale: Double = 1.0) {
+  public init(_ id: String, _ offset: Int, _ type: McconfValueType, _ scale: Double = 1.0) {
     self.id = id
     self.offset = offset
     self.type = type
@@ -175,15 +175,22 @@ struct McconfField {
   }
 }
 
-struct McconfLayout {
-  let signature: UInt32
-  let firmware: String
-  let totalBytes: Int
-  let fields: [McconfField]
+public struct McconfLayout {
+  public let signature: UInt32
+  public let firmware: String
+  public let totalBytes: Int
+  public let fields: [McconfField]
+
+  public init(signature: UInt32, firmware: String, totalBytes: Int, fields: [McconfField]) {
+    self.signature = signature
+    self.firmware = firmware
+    self.totalBytes = totalBytes
+    self.fields = fields
+  }
 }
 
-enum McconfLayouts {
-  static let bySignature: [UInt32: McconfLayout] = [
+public enum McconfLayouts {
+  public static let bySignature: [UInt32: McconfLayout] = [
 ${entries}
   ]
 }

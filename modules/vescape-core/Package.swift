@@ -20,8 +20,12 @@ let testSupportSources: Set<String> = [
   "protocol/HubBoardLink.swift",
 ]
 
-let bundledResources: Set<String> = [
-  "cell-presets.json", "alert-preset-definitions.json", "refloat-field-overlay.json"
+let nativeBundledResources: Set<String> = [
+  "cell-presets.json", "alert-preset-definitions.json"
+]
+
+let coreBundledResources: Set<String> = [
+  "refloat-field-overlay.json"
 ]
 
 struct SourceTree {
@@ -30,7 +34,7 @@ struct SourceTree {
   var ignored: [String] = []
 }
 
-func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
+func scan(_ directory: URL, prefix: String, bundledResources: Set<String>, into tree: inout SourceTree) {
   let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
   let entries = (try? FileManager.default.contentsOfDirectory(
     at: directory,
@@ -48,7 +52,7 @@ func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
     }
 
     if values?.isDirectory == true {
-      scan(entry, prefix: relativePath + "/", into: &tree)
+      scan(entry, prefix: relativePath + "/", bundledResources: bundledResources, into: &tree)
       continue
     }
 
@@ -66,82 +70,72 @@ func scan(_ directory: URL, prefix: String, into tree: inout SourceTree) {
 }
 
 var tree = SourceTree()
-scan(packageRoot.appendingPathComponent("ios"), prefix: "", into: &tree)
+scan(packageRoot.appendingPathComponent("ios"), prefix: "", bundledResources: nativeBundledResources, into: &tree)
 var core = SourceTree()
-scan(packageRoot.appendingPathComponent("core/swift"), prefix: "", into: &core)
+scan(packageRoot.appendingPathComponent("core/swift"), prefix: "", bundledResources: coreBundledResources, into: &core)
 
 let firmwareProtocolOnly = ProcessInfo.processInfo.environment["VESCAPE_FW_PROTOCOL_CASES"] != nil
-let firmwareProtocolSources = tree.library.filter {
-  ($0.hasPrefix("config/Refloat") && $0 != "config/RefloatConfigDecoder.swift") || $0.hasPrefix("config/Mcconf")
-}
-let librarySources = firmwareProtocolOnly ? firmwareProtocolSources : tree.library
 let testSources = firmwareProtocolOnly
   ? tree.tests.filter { $0 == "protocol/FirmwareProtocolTests.swift" || $0 == "protocol/HubBoardLink.swift" }
   : tree.tests
-let nonBundledFiles = tree.ignored + bundledResources.sorted()
+let nonBundledNativeFiles = tree.ignored + nativeBundledResources.sorted()
+let nonBundledCoreFiles = core.ignored + coreBundledResources.sorted()
 
 let grdb = Target.Dependency.product(name: "GRDB", package: "GRDB.swift")
-let libraryDependencies: [Target.Dependency] = firmwareProtocolOnly
-  ? [.product(name: "GRDB", package: "GRDB.swift", condition: .when(platforms: [.iOS]))]
-  : [grdb]
 let persistenceHost = Target.executableTarget(
   name: "RecordingPersistenceHost",
   dependencies: ["VescapeCore", grdb],
   path: "persistence-macos",
-  exclude: bundledResources.sorted(),
+  exclude: nativeBundledResources.sorted(),
   plugins: ["SharedResourcesPlugin"]
 )
 
-let libraryProducts: [Product] = [
-  .library(name: "VescapeCore", targets: ["VescapeCore"]),
-  .library(name: "VescapeNative", targets: ["VescapeNative"]),
-]
 let products: [Product] = firmwareProtocolOnly
-  ? libraryProducts
-  : libraryProducts + [.executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"])]
-let firmwareProtocolExcludedLibrary: [String] = tree.library.filter { !firmwareProtocolSources.contains($0) }
-let libraryExclude: [String] = firmwareProtocolOnly
-  ? nonBundledFiles + tree.tests + firmwareProtocolExcludedLibrary
-  : nonBundledFiles + tree.tests
+  ? [.library(name: "VescapeCore", targets: ["VescapeCore"])]
+  : [
+      .library(name: "VescapeCore", targets: ["VescapeCore"]),
+      .library(name: "VescapeNative", targets: ["VescapeNative"]),
+      .executable(name: "RecordingPersistenceHost", targets: ["RecordingPersistenceHost"]),
+    ]
+
 let firmwareProtocolExcludedTests: [String] = tree.tests.filter { !testSources.contains($0) }
 let testExclude: [String] = firmwareProtocolOnly
-  ? nonBundledFiles + tree.library + firmwareProtocolExcludedTests
+  ? nonBundledNativeFiles + tree.library + firmwareProtocolExcludedTests
   : []
-let testDependencies: [Target.Dependency] = firmwareProtocolOnly
-  ? ["VescapeNative", "VescapeCore"]
-  : ["VescapeNative", "VescapeCore", grdb]
-let packageTargets: [Target] = [
-  .target(
-    name: "VescapeCore",
-    path: "core/swift",
-    exclude: core.ignored + core.tests,
-    sources: core.library
-  ),
-  .testTarget(
-    name: "VescapeCoreTests",
-    dependencies: ["VescapeCore"],
-    path: "core/swift",
-    exclude: core.ignored + core.library,
-    sources: core.tests
-  ),
-  .target(
-    name: "VescapeNative",
-    dependencies: ["VescapeCore"] + libraryDependencies,
-    path: "ios",
-    exclude: libraryExclude,
-    sources: librarySources,
-    plugins: ["SharedResourcesPlugin"]
-  ),
-  .testTarget(
-    name: "VescapeNativeTests",
-    dependencies: testDependencies,
-    path: "ios",
-    exclude: testExclude,
-    sources: testSources
-  ),
-  .plugin(name: "SharedResourcesPlugin", capability: .buildTool()),
-]
-let targets: [Target] = firmwareProtocolOnly ? packageTargets : packageTargets + [persistenceHost]
+let coreTarget: Target = .target(
+  name: "VescapeCore",
+  path: "core/swift",
+  exclude: nonBundledCoreFiles + core.tests,
+  sources: core.library,
+  plugins: ["SharedResourcesPlugin"]
+)
+let coreTestTarget: Target = .testTarget(
+  name: "VescapeCoreTests",
+  dependencies: ["VescapeCore"],
+  path: "core/swift",
+  exclude: nonBundledCoreFiles + core.library,
+  sources: core.tests
+)
+let nativeTarget: Target = .target(
+  name: "VescapeNative",
+  dependencies: ["VescapeCore", grdb],
+  path: "ios",
+  exclude: nonBundledNativeFiles + tree.tests,
+  sources: tree.library,
+  plugins: ["SharedResourcesPlugin"]
+)
+let nativeTestTarget: Target = .testTarget(
+  name: "VescapeNativeTests",
+  dependencies: firmwareProtocolOnly ? ["VescapeCore"] : ["VescapeNative", "VescapeCore", grdb],
+  path: "ios",
+  exclude: testExclude,
+  sources: testSources
+)
+let resourcesPlugin: Target = .plugin(name: "SharedResourcesPlugin", capability: .buildTool())
+
+let targets: [Target] = firmwareProtocolOnly
+  ? [coreTarget, coreTestTarget, nativeTestTarget, resourcesPlugin]
+  : [coreTarget, coreTestTarget, nativeTarget, nativeTestTarget, persistenceHost, resourcesPlugin]
 
 let package = Package(
   name: "VescapeCore",

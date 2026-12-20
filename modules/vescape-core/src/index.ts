@@ -1233,8 +1233,8 @@ export interface ImportFavoriteMediaOptions {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigModels.kt `RefloatConfigErrorCode`
- * @parity /modules/vescape-core/ios/config/RefloatConfigErrorCode.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigModels.kt `RefloatConfigErrorCode`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigErrorCode.swift
  */
 export type RefloatConfigErrorCode =
   | 'BOARD_NOT_CONNECTED'
@@ -1277,8 +1277,8 @@ export interface TuneProfile {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `BoardConfigRevisionSource`
- * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigRevisionSource`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigChangeNotice.kt `BoardConfigRevisionSource`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigChangeNotice.swift `BoardConfigRevisionSource`
  */
 export type BoardConfigRevisionSource = 'app' | 'external' | 'revert' | 'import'
 
@@ -1299,8 +1299,8 @@ export interface BoardConfigRevision {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigRevertPlanner.kt `BoardConfigRevertSkippedField`
- * @parity /modules/vescape-core/ios/config/BoardConfigRevertPlanner.swift `BoardConfigRevertSkippedField`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigRevertPlanner.kt `BoardConfigRevertSkippedField`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigRevertPlanner.swift `BoardConfigRevertSkippedField`
  */
 export interface BoardConfigRevertSkippedField {
   fieldId: string
@@ -1309,8 +1309,8 @@ export interface BoardConfigRevertSkippedField {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigRevertPlanner.kt `BoardConfigRevertPlan`
- * @parity /modules/vescape-core/ios/config/BoardConfigRevertPlanner.swift `BoardConfigRevertPlan`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigRevertPlanner.kt `BoardConfigRevertPlan`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigRevertPlanner.swift `BoardConfigRevertPlan`
  */
 export interface BoardConfigRevertPlan {
   boardId: string
@@ -1325,8 +1325,8 @@ export interface BoardConfigRevertPlan {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigXmlCodec.kt `BoardConfigXmlImportPlan`
- * @parity /modules/vescape-core/ios/config/BoardConfigXmlCodec.swift `BoardConfigXmlImportPlan`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigXmlCodec.kt `BoardConfigXmlImportPlan`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigXmlCodec.swift `BoardConfigXmlImportPlan`
  */
 export interface BoardConfigXmlImportPlan {
   boardId: string
@@ -2051,18 +2051,18 @@ export interface VescFaultCaptureDetail extends VescFaultCapture {
 }
 
 /**
- * @parity /modules/vescape-core/ios/config/BoardConfigValues.swift `BoardConfigFreshness`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigValues.kt `BoardConfigFreshness`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigValues.swift `BoardConfigFreshness`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigValues.kt `BoardConfigFreshness`
  */
 export type BoardConfigFreshness = 'fresh' | 'last-known'
 
 /**
- * @parity /modules/vescape-core/ios/config/BoardConfigValues.swift `BoardConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigValues.kt `BoardConfigValues`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigValues.swift `BoardConfigValues`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigValues.kt `BoardConfigValues`
  */
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigFields.kt
- * @parity /modules/vescape-core/ios/config/BoardConfigFields.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigFields.kt
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigFields.swift
  * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigNumberField.kt
  * @parity /modules/vescape-core/core/swift/config/BoardConfigNumberField.swift
  */
@@ -2146,16 +2146,16 @@ export type BoardConfigFieldId =
   | 'turntilt_yaw_aggregate'
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigValues.kt `BoardConfigValues`
- * @parity /modules/vescape-core/ios/config/BoardConfigValues.swift `BoardConfigValues`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigValues.kt `BoardConfigValues`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigValues.swift `BoardConfigValues`
  */
 export type BoardConfigFieldValues = {
   [K in BoardConfigFieldId]?: number | boolean
 } & Record<string, number | boolean | undefined>
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigValueType`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigValueType`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigValueType`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigValueType`
  */
 export type BoardConfigValueType =
   | 'float32'
@@ -2171,8 +2171,8 @@ export type BoardConfigValueType =
   | 'bool'
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaField`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaField`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaField`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaField`
  */
 export interface BoardConfigSchemaField {
   id: string
@@ -2198,15 +2198,15 @@ export interface BoardConfigSchemaField {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroupItem`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroupItem`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroupItem`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroupItem`
  */
 export type BoardConfigSchemaGroupItem =
   { kind: 'separator'; title: string } | { kind: 'field'; fieldId: string }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaSubgroup`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaSubgroup`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaSubgroup`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaSubgroup`
  */
 export interface BoardConfigSchemaSubgroup {
   name: string
@@ -2214,8 +2214,8 @@ export interface BoardConfigSchemaSubgroup {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroup`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroup`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchemaGroup`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchemaGroup`
  */
 export interface BoardConfigSchemaGroup {
   name: string
@@ -2223,8 +2223,8 @@ export interface BoardConfigSchemaGroup {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigSchema.kt `RefloatConfigSchema`
- * @parity /modules/vescape-core/ios/config/RefloatConfigSchema.swift `RefloatConfigSchema`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigSchema.kt `RefloatConfigSchema`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigSchema.swift `RefloatConfigSchema`
  */
 export interface BoardConfigSchema {
   hash: string
@@ -2251,8 +2251,8 @@ export interface BoardConfigValuesEvent {
 }
 
 /**
- * @parity /modules/vescape-core/ios/config/MotorConfigValues.swift `MotorConfigValues`
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/MotorConfigValues.kt `MotorConfigValues`
+ * @parity /modules/vescape-core/core/swift/config/MotorConfigValues.swift `MotorConfigValues`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/MotorConfigValues.kt `MotorConfigValues`
  */
 export interface MotorConfigValues {
   boardId: string | null
@@ -2272,8 +2272,8 @@ export interface MotorConfigValuesEvent {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `BoardConfigChangeDiff`
- * @parity /modules/vescape-core/ios/config/BoardConfigStore.swift `BoardConfigChangeDiff`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/BoardConfigChangeNotice.kt `BoardConfigChangeDiff`
+ * @parity /modules/vescape-core/core/swift/config/BoardConfigChangeNotice.swift `BoardConfigChangeDiff`
  */
 export interface BoardConfigChangeDiff {
   fieldId: string
