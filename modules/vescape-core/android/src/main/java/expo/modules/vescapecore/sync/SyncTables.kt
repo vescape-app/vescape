@@ -53,7 +53,7 @@ enum class SyncTable(val wire: String, val cursorName: String, val tier: SyncTie
   BOARD_WARNINGS("boardWarnings", "board_warnings", SyncTier.CORE),
   ALERTS("alerts", "alerts", SyncTier.CORE),
   TUNE_PROFILES("tuneProfiles", "tune_profiles", SyncTier.CORE),
-  PRIVACY_ZONES("privacyZones", "privacy_zones", SyncTier.RIDES),
+  PRIVACY_ZONES("privacyZones", "places", SyncTier.RIDES),
   FAVORITES("favorites", "favorites", SyncTier.RIDES),
   BOARD_CONFIG_SCHEMAS("boardConfigSchemas", "board_config_schemas", SyncTier.CORE),
   BOARD_CONFIG_REVISIONS("boardConfigRevisions", "board_config_revisions", SyncTier.CORE),

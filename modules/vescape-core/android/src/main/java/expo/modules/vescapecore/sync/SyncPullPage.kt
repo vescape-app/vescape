@@ -266,8 +266,12 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
   SyncPullTableSpec(
     SyncTable.PRIVACY_ZONES, SyncPullWrite.UPSERT, listOf("id"),
     listOf(
-      col("id", T), col("preset", T), col("name", T), col("enabled", B), col("centerLatitudeE7", L),
-      col("centerLongitudeE7", L), col("radiusMeters", L), col("createdAt", L), col("updatedAt", L),
+      col("id", T), col("preset", T), col("name", T),
+      col("enabled", B, column = "privacy_zone_enabled"),
+      col("centerLatitudeE7", L),
+      col("centerLongitudeE7", L),
+      col("radiusMeters", L, column = "privacy_radius_meters"),
+      col("createdAt", L), col("updatedAt", L),
     ),
   ),
   SyncPullTableSpec(

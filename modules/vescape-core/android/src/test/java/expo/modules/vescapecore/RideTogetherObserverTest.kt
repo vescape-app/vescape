@@ -17,7 +17,7 @@ import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.mock
 import org.junit.Assert.assertFalse
 import expo.modules.vescapecore.connection.PrivacyZoneReadState
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import app.vescape.core.location.LocationSnapshot
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -37,7 +37,7 @@ class RideTogetherObserverTest {
         assertNull(zones.presenceFix(fix))
         assertNotNull(RiderSignals.sendIntent(RiderSignalKind.DOWN, zones.signalContext(fix, nowMs = 2_000)))
 
-        runBlocking { zones.reload { listOf(PrivacyZoneEntity("home", "custom", "Home", true, 520_000_000, 210_000_000, 200, 1, 1)) } }
+        runBlocking { zones.reload { listOf(PlaceEntity("home", "custom", "Home", "home", 520_000_000, 210_000_000, true, 200, 1, 1)) } }
         assertNull(zones.presenceFix(fix))
         val context = zones.signalContext(fix, nowMs = 2_000)
         assertTrue(context.insidePrivacyZone)

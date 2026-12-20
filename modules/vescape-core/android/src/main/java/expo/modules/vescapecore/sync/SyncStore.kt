@@ -19,7 +19,7 @@ import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
@@ -468,7 +468,7 @@ internal class SyncStore(
       SyncTable.TUNE_PROFILES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(board_id) + LENGTH(fields_json) + 160), 0) FROM tune_profiles WHERE sync_seq > ?"
       SyncTable.PRIVACY_ZONES ->
-        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + 160), 0) FROM privacy_zones WHERE sync_seq > ?"
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + 160), 0) FROM places WHERE sync_seq > ?"
       SyncTable.FAVORITES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + COALESCE(LENGTH(name), 0) + 256), 0) FROM favorites WHERE sync_seq > ?"
       SyncTable.BOARD_CONFIG_SCHEMAS ->
@@ -627,21 +627,22 @@ internal class SyncStore(
     }
     SyncTable.PRIVACY_ZONES -> queryRows(
       conn,
-      "SELECT sync_seq, id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at " +
-        "FROM privacy_zones WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      "SELECT sync_seq, id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at " +
+        "FROM places WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
-      val entity = PrivacyZoneEntity(
+      val entity = PlaceEntity(
         id = stmt.getText(1),
         preset = stmt.getText(2),
         name = stmt.getText(3),
-        enabled = stmt.getLong(4) != 0L,
+        icon = stmt.getText(4),
         centerLatitudeE7 = stmt.getInt(5),
         centerLongitudeE7 = stmt.getInt(6),
-        radiusMeters = stmt.getInt(7),
-        createdAt = stmt.getLong(8),
-        updatedAt = stmt.getLong(9),
+        privacyZoneEnabled = stmt.getLong(7) != 0L,
+        privacyRadiusMeters = stmt.getInt(8),
+        createdAt = stmt.getLong(9),
+        updatedAt = stmt.getLong(10),
       )
       SyncPendingRow(stmt.getLong(0), SyncWire.privacyZone(entity))
     }

@@ -131,6 +131,10 @@ final class SyncPullApplier {
         }
       }
       var arguments = spec.columns.indices.filter { spec.columns[$0].pulled }.map { values[$0] }
+      if spec.table == .privacyZones {
+        let preset = String.fromDatabaseValue(values[1]) ?? "custom"
+        arguments.append(SyncPullApplier.defaultPlaceIcon(for: preset).databaseValue)
+      }
       if spec.write == .dedupe {
         arguments += spec.keys.compactMap { key in spec.columns.firstIndex { $0.column == key }.map { values[$0] } }
       }
@@ -257,8 +261,10 @@ final class SyncPullApplier {
   private static func sql(for spec: SyncPullTableSpec) -> String {
     let table = spec.sqlTable
     let stamp = SyncSchema.pulledFlagTables.contains(table) ? ("pulled", "1") : ("sync_seq", "0")
-    let columns = spec.columns.map(\.column).joined(separator: ", ") + ", \(stamp.0)"
-    let values = spec.columns.map { $0.pulled ? "?" : "NULL" }.joined(separator: ", ") + ", \(stamp.1)"
+    let extraColumns = spec.table == .privacyZones ? ", icon" : ""
+    let extraValues = spec.table == .privacyZones ? ", ?" : ""
+    let columns = spec.columns.map(\.column).joined(separator: ", ") + extraColumns + ", \(stamp.0)"
+    let values = spec.columns.map { $0.pulled ? "?" : "NULL" }.joined(separator: ", ") + extraValues + ", \(stamp.1)"
     switch spec.write {
     case .upsert:
       let updates = spec.columns.filter { $0.pulled && !spec.keys.contains($0.column) }
@@ -271,6 +277,14 @@ final class SyncPullApplier {
     case .dedupe:
       return "INSERT INTO \(table) (\(columns)) SELECT \(values) WHERE NOT EXISTS "
         + "(SELECT 1 FROM \(table) WHERE \(spec.keys.map { "\($0) IS ?" }.joined(separator: " AND ")))"
+    }
+  }
+
+  private static func defaultPlaceIcon(for preset: String) -> String {
+    switch preset {
+    case "home": return "home"
+    case "work": return "work"
+    default: return "pin"
     }
   }
 }

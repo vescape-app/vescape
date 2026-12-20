@@ -602,16 +602,21 @@ export const ALERT_BEEP_COUNT_RANGE = { min: 1, max: 5 } as const
 
 export const ALERT_BEEP_COUNT_DEFAULT = 1
 
-export type PrivacyZonePreset = 'home' | 'work' | 'custom'
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `PlaceEntity`
+// @parity /modules/vescape-core/ios/telemetry/PrivacyZonePersistence.swift `PersistedPlace`
+export type PlacePreset = 'home' | 'work' | 'custom'
 
-export interface PrivacyZone {
+export type PlaceIcon = 'home' | 'work' | 'pin' | 'charging' | 'coffee' | 'park' | 'gym' | 'star'
+
+export interface Place {
   id: string
-  preset: PrivacyZonePreset
+  preset: PlacePreset
   name: string
-  enabled: boolean
+  icon: PlaceIcon
   centerLatitude: number
   centerLongitude: number
-  radiusMeters: number
+  privacyZoneEnabled: boolean
+  privacyRadiusMeters: number
   createdAt: number
   updatedAt: number
 }
@@ -1938,7 +1943,7 @@ export interface AppDataChangedEvent {
     | 'settings'
     | 'alerts'
     | 'tuneProfiles'
-    | 'privacyZones'
+    | 'places'
     | 'accessories'
     | 'boardWarnings'
     | 'vescFaults'
@@ -2905,10 +2910,10 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   upsertAlertRule(rule: AlertRule): Promise<void>
   setAlertRuleEnabled(boardId: string, id: string, enabled: boolean): Promise<void>
   deleteAlertRule(boardId: string, id: string): Promise<void>
-  getPrivacyZones(): Promise<PrivacyZone[]>
-  upsertPrivacyZone(zone: PrivacyZone): Promise<void>
-  setPrivacyZoneEnabled(id: string, enabled: boolean): Promise<void>
-  deletePrivacyZone(id: string): Promise<void>
+  getPlaces(): Promise<Place[]>
+  upsertPlace(place: Place): Promise<void>
+  setPlacePrivacyZone(id: string, enabled: boolean, radiusMeters: number): Promise<void>
+  deletePlace(id: string): Promise<void>
   searchMap(query: string, limit: number, proximity: string | null): Promise<string>
   reverseGeocodeMap(latitude: number, longitude: number): Promise<string>
   getNearbyMapPoints(
@@ -4270,20 +4275,32 @@ export async function deleteAlertRule(boardId: string, id: string): Promise<void
   return native.deleteAlertRule(boardId, id)
 }
 
-export async function getPrivacyZones(): Promise<PrivacyZone[]> {
-  return native.getPrivacyZones()
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getPlaces`
+// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getPlaces`
+export async function getPlaces(): Promise<Place[]> {
+  return native.getPlaces()
 }
 
-export async function upsertPrivacyZone(zone: PrivacyZone): Promise<void> {
-  return native.upsertPrivacyZone(zone)
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `upsertPlace`
+// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `upsertPlace`
+export async function upsertPlace(place: Place): Promise<void> {
+  return native.upsertPlace(place)
 }
 
-export async function setPrivacyZoneEnabled(id: string, enabled: boolean): Promise<void> {
-  return native.setPrivacyZoneEnabled(id, enabled)
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPlacePrivacyZone`
+// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPlacePrivacyZone`
+export async function setPlacePrivacyZone(
+  id: string,
+  enabled: boolean,
+  radiusMeters: number,
+): Promise<void> {
+  return native.setPlacePrivacyZone(id, enabled, radiusMeters)
 }
 
-export async function deletePrivacyZone(id: string): Promise<void> {
-  return native.deletePrivacyZone(id)
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deletePlace`
+// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deletePlace`
+export async function deletePlace(id: string): Promise<void> {
+  return native.deletePlace(id)
 }
 
 export async function searchMap(

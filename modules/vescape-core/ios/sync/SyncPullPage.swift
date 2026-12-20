@@ -298,8 +298,12 @@ let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
   SyncPullTableSpec(
     table: .privacyZones, write: .upsert, keys: ["id"],
     columns: [
-      col("id", .text), col("preset", .text), col("name", .text), col("enabled", .bool), col("centerLatitudeE7", .long),
-      col("centerLongitudeE7", .long), col("radiusMeters", .long), col("createdAt", .long), col("updatedAt", .long),
+      col("id", .text), col("preset", .text), col("name", .text),
+      col("enabled", .bool, column: "privacy_zone_enabled"),
+      col("centerLatitudeE7", .long),
+      col("centerLongitudeE7", .long),
+      col("radiusMeters", .long, column: "privacy_radius_meters"),
+      col("createdAt", .long), col("updatedAt", .long),
     ]
   ),
   SyncPullTableSpec(

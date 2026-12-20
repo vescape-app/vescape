@@ -1,7 +1,7 @@
 import { BriefcaseIcon, HouseIcon } from 'phosphor-react-native'
 import type { Icon } from 'phosphor-react-native'
 
-import type { PrivacyZone } from '@/modules/history/store/privacyZoneStore'
+import type { Place } from '@/modules/map/store/placeStore'
 
 export interface ZonePill {
   id: string
@@ -18,7 +18,7 @@ export interface PendingCustomZone {
 }
 
 export function buildZonePills(
-  zones: PrivacyZone[],
+  zones: Place[],
   pendingCustom?: PendingCustomZone | null,
 ): ZonePill[] {
   const homeZone = zones.find((z) => z.preset === 'home')
@@ -30,7 +30,7 @@ export function buildZonePills(
       name: 'Home',
       isBuiltIn: true,
       isSaved: !!homeZone,
-      enabled: homeZone?.enabled ?? false,
+      enabled: homeZone?.privacyZoneEnabled ?? false,
       icon: HouseIcon,
     },
     {
@@ -38,14 +38,20 @@ export function buildZonePills(
       name: 'Work',
       isBuiltIn: true,
       isSaved: !!workZone,
-      enabled: workZone?.enabled ?? false,
+      enabled: workZone?.privacyZoneEnabled ?? false,
       icon: BriefcaseIcon,
     },
   ]
 
   for (const z of zones) {
     if (z.preset === 'custom') {
-      pills.push({ id: z.id, name: z.name, isBuiltIn: false, isSaved: true, enabled: z.enabled })
+      pills.push({
+        id: z.id,
+        name: z.name,
+        isBuiltIn: false,
+        isSaved: true,
+        enabled: z.privacyZoneEnabled,
+      })
     }
   }
 

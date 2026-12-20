@@ -94,7 +94,12 @@ internal class SyncPullApplier(
       val values = spec.columns.mapIndexed { index, column ->
         if (column.kind == SyncPullKind.BOARD_KEY) boardKey(row[index] as String) else row[index]
       }
-      val bound = spec.columns.indices.filter { spec.columns[it].pulled }.map { values[it] }
+      val baseBound = spec.columns.indices.filter { spec.columns[it].pulled }.map { values[it] }
+      val bound = if (spec.table == SyncTable.PRIVACY_ZONES) {
+        baseBound + defaultPlaceIcon(values[1] as String)
+      } else {
+        baseBound
+      }
       val keyValues = spec.keys.map { key -> values[spec.columns.indexOfFirst { it.column == key }] }
       val changed = execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
       if (spec.table == SyncTable.APP_SETTINGS && changed > 0) mutatedSettingKeys += row[0] as String
@@ -259,8 +264,10 @@ internal class SyncPullApplier(
     fun pullSql(spec: SyncPullTableSpec): String {
       val table = spec.sqlTable
       val stamp = if (table in SyncSchema.PULLED_FLAG_TABLES) "pulled" to "1" else "sync_seq" to "0"
-      val columns = spec.columns.joinToString(", ") { it.column } + ", ${stamp.first}"
-      val values = spec.columns.joinToString(", ") { if (it.pulled) "?" else "NULL" } + ", ${stamp.second}"
+      val extraColumns = if (spec.table == SyncTable.PRIVACY_ZONES) ", icon" else ""
+      val extraValues = if (spec.table == SyncTable.PRIVACY_ZONES) ", ?" else ""
+      val columns = spec.columns.joinToString(", ") { it.column } + extraColumns + ", ${stamp.first}"
+      val values = spec.columns.joinToString(", ") { if (it.pulled) "?" else "NULL" } + extraValues + ", ${stamp.second}"
       return when (spec.write) {
         SyncPullWrite.UPSERT -> {
           val updates = spec.columns.filter { it.pulled && it.column !in spec.keys }
@@ -273,6 +280,12 @@ internal class SyncPullApplier(
           "INSERT INTO $table ($columns) SELECT $values WHERE NOT EXISTS " +
             "(SELECT 1 FROM $table WHERE ${spec.keys.joinToString(" AND ") { "$it IS ?" }})"
       }
+    }
+
+    private fun defaultPlaceIcon(preset: String): String = when (preset) {
+      "home" -> "home"
+      "work" -> "work"
+      else -> "pin"
     }
   }
 }

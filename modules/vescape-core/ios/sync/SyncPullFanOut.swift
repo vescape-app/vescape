@@ -28,7 +28,7 @@ enum SyncPullFanOut {
     case .boards, .boardSettings: return .boards
     case .alerts: return .alerts
     case .tuneProfiles: return .tuneProfiles
-    case .privacyZones: return .privacyZones
+    case .privacyZones: return .places
     case .accessories, .accessoryBrakeLight, .accessoryCapabilitySettings, .accessoryGroundClearance: return .accessories
     case .boardWarnings: return .boardWarnings
     case .vescFaultOccurrences, .vescFaultCaptures, .vescFaultCaptureSamples: return .vescFaults

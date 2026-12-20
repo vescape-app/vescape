@@ -1739,34 +1739,42 @@ public class VescapeCoreModule: Module {
       catch { RecordingStorageFailure.report(operation: "alert_rule_delete", category: "write_failed", error: error); promise.reject("ERR_ALERT_RULE_WRITE", "Alert Rule could not be deleted", cause: error) }
     }
 
-    AsyncFunction("getPrivacyZones") { (promise: Promise) in
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `getPlaces`
+    // @parity /modules/vescape-core/src/index.ts `getPlaces`
+    AsyncFunction("getPlaces") { (promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { promise.resolve(try self.appData.getPrivacyZones()) }
-      catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_read", error: error); promise.reject("ERR_PRIVACY_ZONE_READ", "Could not load Privacy Zones", cause: error) }
+      do { promise.resolve(try self.appData.getPlaces()) }
+      catch { RecordingStorageFailure.reportRead(operation: "places_read", error: error); promise.reject("ERR_PLACE_READ", "Could not load Places", cause: error) }
     }
 
-    AsyncFunction("upsertPrivacyZone") { (zone: [String: Any], promise: Promise) in
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `upsertPlace`
+    // @parity /modules/vescape-core/src/index.ts `upsertPlace`
+    AsyncFunction("upsertPlace") { (place: [String: Any], promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { try self.appData.upsertPrivacyZone(zone) }
-      catch { RecordingStorageFailure.report(operation: "privacy_zone_save", category: "write_failed", error: error); promise.reject("ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be stored", cause: error); return }
+      do { try self.appData.upsertPlace(place) }
+      catch { RecordingStorageFailure.report(operation: "place_save", category: "write_failed", error: error); promise.reject("ERR_PLACE_WRITE", "Place could not be stored", cause: error); return }
       do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
       promise.resolve(nil)
     }
 
-    AsyncFunction("setPrivacyZoneEnabled") { (id: String, enabled: Bool, promise: Promise) in
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setPlacePrivacyZone`
+    // @parity /modules/vescape-core/src/index.ts `setPlacePrivacyZone`
+    AsyncFunction("setPlacePrivacyZone") { (id: String, enabled: Bool, radiusMeters: Int, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { try self.appData.setPrivacyZoneEnabled(id, enabled) }
-      catch { RecordingStorageFailure.report(operation: "privacy_zone_enable", category: "write_failed", error: error); promise.reject("ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be updated", cause: error); return }
+      do { try self.appData.setPlacePrivacyZone(id, enabled: enabled, radiusMeters: Int64(radiusMeters)) }
+      catch { RecordingStorageFailure.report(operation: "place_privacy_update", category: "write_failed", error: error); promise.reject("ERR_PLACE_WRITE", "Place could not be updated", cause: error); return }
       do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
       promise.resolve(nil)
     }
 
-    AsyncFunction("deletePrivacyZone") { (id: String, promise: Promise) in
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deletePlace`
+    // @parity /modules/vescape-core/src/index.ts `deletePlace`
+    AsyncFunction("deletePlace") { (id: String, promise: Promise) in
       try RecordingStorageFailure.requireAvailable()
-      do { try self.appData.deletePrivacyZone(id) }
-      catch { RecordingStorageFailure.report(operation: "privacy_zone_delete", category: "write_failed", error: error); promise.reject("ERR_PRIVACY_ZONE_WRITE", "Privacy Zone could not be deleted", cause: error); return }
+      do { try self.appData.deletePlace(id) }
+      catch { RecordingStorageFailure.report(operation: "place_delete", category: "write_failed", error: error); promise.reject("ERR_PLACE_WRITE", "Place could not be deleted", cause: error); return }
       do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
       promise.resolve(nil)

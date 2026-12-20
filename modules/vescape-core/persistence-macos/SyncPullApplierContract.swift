@@ -84,6 +84,12 @@ func runSyncPullApplierContract() throws {
     }
     try require(try h.long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'") == 1000, "exact updated_at")
     try require(try h.long("SELECT updated_at FROM telemetry_chunks") == 90000, "exact chunk updated_at")
+    try require(try h.text("SELECT icon FROM places WHERE id = 'zone-1'") == "home", "legacy pull defaults icon from preset")
+
+    try h.sql("UPDATE places SET icon = 'coffee' WHERE id = 'zone-1'")
+    try h.apply(try page("rides", 38, ["privacyZones": [row("rides", "privacyZones", 0, ["name": "Home Updated", "updatedAt": 2000])]]), nowMs)
+    try require(try h.text("SELECT name FROM places WHERE id = 'zone-1'") == "Home Updated", "legacy pull updates name")
+    try require(try h.text("SELECT icon FROM places WHERE id = 'zone-1'") == "coffee", "legacy pull preserves local icon on update")
   }
 
   do {
@@ -94,8 +100,8 @@ func runSyncPullApplierContract() throws {
     try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 2000)")
     try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesBannerDismissed', 'true', 2000)")
     try h.sql(
-      "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
-        "VALUES ('zone-a', 'home', 'Home A', 1, 100, 200, 150, 2000, 2000)"
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-a', 'custom', 'Custom A', 'coffee', 100, 200, 1, 150, 2000, 2000)"
     )
     let boardKey = try h.long("SELECT key FROM boards WHERE id = '\(boardId)'")!
     try h.sql(
@@ -109,7 +115,7 @@ func runSyncPullApplierContract() throws {
     try require(try !h.store.readSyncRidesEnabled(), "account switch clears rides consent")
     try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'syncRidesEnabled'") == nil, "rides flag removed")
     try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'syncRidesBannerDismissed'") == nil, "banner flag removed")
-    try require(try h.text("SELECT id FROM privacy_zones WHERE id = 'zone-a'") != nil, "offline local data stays on phone")
+    try require(try h.text("SELECT id FROM places WHERE id = 'zone-a'") != nil, "offline local data stays on phone")
 
     try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 3000)")
     try require(try h.store.pendingCount() == 1, "post-switch writes upload to new account")

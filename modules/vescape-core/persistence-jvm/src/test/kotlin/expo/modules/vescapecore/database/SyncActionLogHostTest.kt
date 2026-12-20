@@ -40,7 +40,7 @@ class SyncActionLogHostTest {
       dao.deleteBoardWarning("board-a", "fault")
       dao.deleteAlertRule("board-a", "rule-1")
       dao.deleteTuneProfileSafe("tune-2")
-      dao.deletePrivacyZone("zone-1")
+      dao.deletePlace("zone-1")
       dao.deleteFavorite("fav-1")
       dao.deleteFavorite("fav-1")
       dao.forgetAccessory("acc-1")

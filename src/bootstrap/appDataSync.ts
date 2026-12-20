@@ -7,7 +7,7 @@ import { useBoardConfigRevisionsStore } from '@/modules/board/store/boardConfigR
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { refreshBoardWarnings } from '@/modules/board/store/boardWarningsStore'
 import { refreshVescFaults } from '@/modules/board/store/vescFaultsStore'
-import { usePrivacyZoneStore } from '@/modules/history/store/privacyZoneStore'
+import { usePlaceStore } from '@/modules/map/store/placeStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 
@@ -29,9 +29,9 @@ const RELOADERS: Record<AppDataChangedEvent['scope'], () => void> = {
       () => undefined,
     )
   },
-  privacyZones: () => {
-    // intentional-suppression: Privacy zone list keeps its last loaded zones until the next reload
-    void usePrivacyZoneStore
+  places: () => {
+    // intentional-suppression: Places list keeps its last loaded places until the next reload
+    void usePlaceStore
       .getState()
       .load()
       .catch(() => undefined)

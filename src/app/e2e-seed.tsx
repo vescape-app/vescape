@@ -8,16 +8,16 @@ import {
   createFavorite,
   createProfile,
   deleteBoard,
-  deletePrivacyZone,
+  deletePlace,
   deleteRides,
-  getPrivacyZones,
+  getPlaces,
   provisionDeviceCredential,
   restoreDatabase,
   stopBoard,
   triggerSync,
   updateSetting,
   upsertBoard,
-  upsertPrivacyZone,
+  upsertPlace,
 } from 'vescape-core'
 
 import { SERVER_URL } from '@/config/server'
@@ -52,14 +52,15 @@ const upsertE2eBoard = (id: string, name: string) =>
 
 const upsertDisabledZone = (id: string, name: string) => {
   const now = Date.now()
-  return upsertPrivacyZone({
+  return upsertPlace({
     id,
     preset: 'custom',
     name,
-    enabled: false,
+    icon: 'pin',
     centerLatitude: 54.0,
     centerLongitude: 15.0,
-    radiusMeters: 500,
+    privacyZoneEnabled: false,
+    privacyRadiusMeters: 500,
     createdAt: now,
     updatedAt: now,
   })
@@ -135,8 +136,8 @@ async function seedFlow(flow: string, params: SeedParams): Promise<void> {
     await upsertE2eBoard(boardId, 'E2E Privacy Board')
     await updateSetting('selectedBoardId', boardId)
     await updateSetting('autoConnect', false)
-    for (const existing of await getPrivacyZones()) {
-      await deletePrivacyZone(existing.id)
+    for (const existing of await getPlaces()) {
+      await deletePlace(existing.id)
     }
     await upsertDisabledZone('e2e-office', 'Office')
   } else if (flow === 'history') {

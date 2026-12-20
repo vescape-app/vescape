@@ -596,12 +596,12 @@ async function twoDeviceReplica() {
       const missing = [
         (await phoneHasId('boards', REPLICA_BOARD_ID)) || 'board',
         (await phoneSetting('distanceUnit')) === '"km"' || 'distanceUnit',
-        (await phoneHasId('privacy_zones', REPLICA_ZONE_ID)) || 'privacy zone',
+        (await phoneHasId('places', REPLICA_ZONE_ID)) || 'privacy zone',
         (await phoneHasId('favorites', REPLICA_FAVORITE_ID)) || 'favorite',
         (await phoneBoardRows('telemetry_chunks', REPLICA_BOARD_ID)) > 0 || 'telemetry chunk',
         (await phoneBoardRows('ride_track_points', REPLICA_BOARD_ID)) > 0 || 'track point',
         (await phoneChunklessBuckets()) > 0 || 'chunkless minute bucket',
-        !(await phoneHasId('privacy_zones', DOOMED_ZONE_ID)) || 'remote delete',
+        !(await phoneHasId('places', DOOMED_ZONE_ID)) || 'remote delete',
       ].filter((item) => item !== true)
       if (missing.length) throw new Error(`missing ${missing.join(', ')}`)
       return true

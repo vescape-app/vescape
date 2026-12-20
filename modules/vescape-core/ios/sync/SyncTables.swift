@@ -114,7 +114,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
     case .boardWarnings: return "board_warnings"
     case .alerts: return "alerts"
     case .tuneProfiles: return "tune_profiles"
-    case .privacyZones: return "privacy_zones"
+    case .privacyZones: return "places"
     case .favorites: return "favorites"
     case .boardConfigSchemas: return "board_config_schemas"
     case .boardConfigRevisions: return "board_config_revisions"

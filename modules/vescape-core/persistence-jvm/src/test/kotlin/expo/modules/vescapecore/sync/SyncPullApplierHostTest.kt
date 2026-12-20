@@ -118,6 +118,12 @@ class SyncPullApplierHostTest {
     }
     assertEquals(1000L, long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'"))
     assertEquals(90000L, long("SELECT updated_at FROM telemetry_chunks"))
+    assertEquals("home", text("SELECT icon FROM places WHERE id = 'zone-1'"))
+
+    sql("UPDATE places SET icon = 'coffee' WHERE id = 'zone-1'")
+    apply(page("rides", 38, "privacyZones" to listOf(row("rides", "privacyZones", 0, "name" to "Home Updated", "updatedAt" to 2000))), nowMs)
+    assertEquals("Home Updated", text("SELECT name FROM places WHERE id = 'zone-1'"))
+    assertEquals("coffee", text("SELECT icon FROM places WHERE id = 'zone-1'"))
   }
 
   @Test fun accountSwitchSuppressesPriorRowsAndClearsRidesConsent() = harness {
@@ -128,8 +134,8 @@ class SyncPullApplierHostTest {
     dao.upsertAppSetting(AppSettingEntity("syncRidesEnabled", "true", 2000))
     dao.upsertAppSetting(AppSettingEntity("syncRidesBannerDismissed", "true", 2000))
     sql(
-      "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
-        "VALUES ('zone-a', 'home', 'Home A', 1, 100, 200, 150, 2000, 2000)",
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-a', 'custom', 'Custom A', 'coffee', 100, 200, 1, 150, 2000, 2000)",
     )
     val boardKey = long("SELECT key FROM boards WHERE id = '$boardId'")!!
     sql(
@@ -144,7 +150,7 @@ class SyncPullApplierHostTest {
     assertFalse(store.readSyncRidesEnabled())
     assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesEnabled'"))
     assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesBannerDismissed'"))
-    assertNotNull(text("SELECT id FROM privacy_zones WHERE id = 'zone-a'"))
+    assertNotNull(text("SELECT id FROM places WHERE id = 'zone-a'"))
 
     dao.upsertAppSetting(AppSettingEntity("units", "\"metric\"", 3000))
     assertEquals(1, store.pendingCount())

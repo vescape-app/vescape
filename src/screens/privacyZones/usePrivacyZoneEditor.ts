@@ -3,10 +3,11 @@ import { useWindowDimensions } from 'react-native'
 import type { Camera } from '@rnmapbox/maps'
 
 import {
-  generateZoneId,
-  usePrivacyZoneStore,
-  type PrivacyZone,
-} from '@/modules/history/store/privacyZoneStore'
+  defaultPlaceIcon,
+  generatePlaceId,
+  usePlaceStore,
+  type Place,
+} from '@/modules/map/store/placeStore'
 import {
   CIRCLE_DIAMETER_RATIO,
   DEFAULT_ZONE_ZOOM,
@@ -28,14 +29,12 @@ export function usePrivacyZoneEditor() {
   const { width: screenWidth } = useWindowDimensions()
   const circleRadiusPx = (screenWidth * CIRCLE_DIAMETER_RATIO) / 2
 
-  const zones = usePrivacyZoneStore((s) => s.zones)
-  const loaded = usePrivacyZoneStore((s) => s.loaded)
-  const storeLoad = usePrivacyZoneStore((s) => s.load)
-  const storeSave = usePrivacyZoneStore((s) => s.save)
-  const storeUpdate = usePrivacyZoneStore((s) => s.update)
-  const storeRename = usePrivacyZoneStore((s) => s.rename)
-  const storeToggle = usePrivacyZoneStore((s) => s.toggle)
-  const storeRemove = usePrivacyZoneStore((s) => s.remove)
+  const zones = usePlaceStore((s) => s.places)
+  const loaded = usePlaceStore((s) => s.loaded)
+  const storeLoad = usePlaceStore((s) => s.load)
+  const storeSave = usePlaceStore((s) => s.save)
+  const storeSetPrivacyZone = usePlaceStore((s) => s.setPrivacyZone)
+  const storeRemove = usePlaceStore((s) => s.remove)
 
   const [selectedId, setSelectedId] = useState<string>('home')
   const [pendingCustom, setPendingCustom] = useState<PendingCustomZone | null>(null)
@@ -60,7 +59,7 @@ export function usePrivacyZoneEditor() {
   }, [storeLoad])
 
   const savedZoneForId = useCallback(
-    (id: string): PrivacyZone | undefined => {
+    (id: string): Place | undefined => {
       if (id === 'home') return zones.find((z) => z.preset === 'home')
       if (id === 'work') return zones.find((z) => z.preset === 'work')
       return zones.find((z) => z.id === id)
@@ -72,7 +71,7 @@ export function usePrivacyZoneEditor() {
     (id: string, animationDuration: number) => {
       const saved = savedZoneForId(id)
       if (saved) {
-        const zoom = zoomFromRadius(saved.radiusMeters, circleRadiusPx, saved.centerLatitude)
+        const zoom = zoomFromRadius(saved.privacyRadiusMeters, circleRadiusPx, saved.centerLatitude)
         const center: [number, number] = [saved.centerLongitude, saved.centerLatitude]
         const zoomLevel = Math.max(10, Math.min(19, zoom))
         setCameraCenter(center)
@@ -127,7 +126,7 @@ export function usePrivacyZoneEditor() {
   const handleAddConfirm = useCallback(() => {
     const name = addNameText.trim()
     if (!name) return
-    const id = generateZoneId()
+    const id = generatePlaceId()
     setPendingCustom({ id, name })
     setSelectedId(id)
     setAddNameVisible(false)
@@ -144,12 +143,12 @@ export function usePrivacyZoneEditor() {
     if (!newName) return
     const saved = savedZoneForId(renameTarget.id)
     if (saved) {
-      await storeRename(renameTarget.id, newName)
+      await storeSave({ ...saved, name: newName })
     } else if (pendingCustom?.id === renameTarget.id) {
       setPendingCustom((p) => (p ? { ...p, name: newName } : null))
     }
     setRenameTarget(null)
-  }, [renameTarget, renameText, savedZoneForId, storeRename, pendingCustom])
+  }, [renameTarget, renameText, savedZoneForId, storeSave, pendingCustom])
 
   const handleDeletePress = useCallback((id: string) => {
     setConfirmDeleteId(id)
@@ -173,13 +172,40 @@ export function usePrivacyZoneEditor() {
       const [lon, lat] = cameraCenter
       const radius = Math.round(radiusFromZoom(cameraZoom, circleRadiusPx, lat))
       if (selectedId === 'home') {
-        await storeSave('home', 'home', 'Home', lat, lon, radius)
+        await storeSave({
+          id: 'home',
+          preset: 'home',
+          name: 'Home',
+          icon: defaultPlaceIcon('home'),
+          centerLatitude: lat,
+          centerLongitude: lon,
+          privacyZoneEnabled: true,
+          privacyRadiusMeters: radius,
+        })
       } else if (selectedId === 'work') {
-        await storeSave('work', 'work', 'Work', lat, lon, radius)
+        await storeSave({
+          id: 'work',
+          preset: 'work',
+          name: 'Work',
+          icon: defaultPlaceIcon('work'),
+          centerLatitude: lat,
+          centerLongitude: lon,
+          privacyZoneEnabled: true,
+          privacyRadiusMeters: radius,
+        })
       } else if (pendingCustom?.id === selectedId) {
         const { id, name } = pendingCustom
         setPendingCustom(null)
-        await storeSave(id, 'custom', name, lat, lon, radius)
+        await storeSave({
+          id,
+          preset: 'custom',
+          name,
+          icon: defaultPlaceIcon('custom'),
+          centerLatitude: lat,
+          centerLongitude: lon,
+          privacyZoneEnabled: true,
+          privacyRadiusMeters: radius,
+        })
       }
       setIsEditing(false)
     } finally {
@@ -188,22 +214,29 @@ export function usePrivacyZoneEditor() {
   }, [cameraCenter, cameraZoom, circleRadiusPx, selectedId, pendingCustom, storeSave])
 
   const handleUpdate = useCallback(async () => {
+    const existing = savedZoneForId(selectedId)
+    if (!existing) return
     setSaving(true)
     try {
       const [lon, lat] = cameraCenter
       const radius = Math.round(radiusFromZoom(cameraZoom, circleRadiusPx, lat))
-      await storeUpdate(selectedId, lat, lon, radius)
+      await storeSave({
+        ...existing,
+        centerLatitude: lat,
+        centerLongitude: lon,
+        privacyRadiusMeters: radius,
+      })
       setIsEditing(false)
     } finally {
       setSaving(false)
     }
-  }, [cameraCenter, cameraZoom, circleRadiusPx, selectedId, storeUpdate])
+  }, [cameraCenter, cameraZoom, circleRadiusPx, selectedId, savedZoneForId, storeSave])
 
   const handleToggle = useCallback(async () => {
     const zone = savedZoneForId(selectedId)
     if (!zone) return
-    await storeToggle(zone.id)
-  }, [selectedId, savedZoneForId, storeToggle])
+    await storeSetPrivacyZone(zone.id, !zone.privacyZoneEnabled)
+  }, [selectedId, savedZoneForId, storeSetPrivacyZone])
 
   const handleStartEdit = useCallback(() => {
     editStartRef.current = { center: cameraCenter, zoom: cameraZoom }
@@ -240,7 +273,7 @@ export function usePrivacyZoneEditor() {
     isUnsaved,
     pills,
     selectedId,
-    zoneEnabled: savedZone?.enabled ?? false,
+    zoneEnabled: savedZone?.privacyZoneEnabled ?? false,
     addNameVisible,
     addNameText,
     renameTarget,

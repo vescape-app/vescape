@@ -1,6 +1,6 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `PrivacyZoneEntity`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `PlaceEntity`
 internal struct PrivacyZoneEntity {
   let id: String
   let enabled: Bool

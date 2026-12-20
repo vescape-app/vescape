@@ -12,7 +12,7 @@ import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
@@ -92,14 +92,14 @@ internal object SyncWire {
     long("updatedAt", requireTimestamp(SyncTable.TUNE_PROFILES, "updatedAt", row.updatedAt))
   }
 
-  fun privacyZone(row: PrivacyZoneEntity): String = encode(SyncTable.PRIVACY_ZONES) {
+  fun privacyZone(row: PlaceEntity): String = encode(SyncTable.PRIVACY_ZONES) {
     string("id", requireKey(SyncTable.PRIVACY_ZONES, "id", row.id))
     string("preset", row.preset)
     string("name", row.name)
-    bool("enabled", row.enabled)
+    bool("enabled", row.privacyZoneEnabled)
     int("centerLatitudeE7", row.centerLatitudeE7)
     int("centerLongitudeE7", row.centerLongitudeE7)
-    int("radiusMeters", row.radiusMeters)
+    int("radiusMeters", row.privacyRadiusMeters)
     long("createdAt", requireTimestamp(SyncTable.PRIVACY_ZONES, "createdAt", row.createdAt))
     long("updatedAt", requireTimestamp(SyncTable.PRIVACY_ZONES, "updatedAt", row.updatedAt))
   }

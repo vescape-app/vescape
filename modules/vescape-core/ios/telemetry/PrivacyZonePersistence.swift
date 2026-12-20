@@ -1,22 +1,24 @@
 import GRDB
 
-struct PersistedPrivacyZone: Codable, FetchableRecord, PersistableRecord {
-  static let databaseTableName = "privacy_zones"
+struct PersistedPlace: Codable, FetchableRecord, PersistableRecord {
+  static let databaseTableName = "places"
   let id: String
   let preset: String
   let name: String
-  let enabled: Bool
+  let icon: String
   let centerLatitudeE7: Int64
   let centerLongitudeE7: Int64
-  let radiusMeters: Int64
+  let privacyZoneEnabled: Bool
+  let privacyRadiusMeters: Int64
   let createdAt: Int64
   let updatedAt: Int64
 
   enum CodingKeys: String, CodingKey {
-    case id, preset, name, enabled
+    case id, preset, name, icon
     case centerLatitudeE7 = "center_latitude_e7"
     case centerLongitudeE7 = "center_longitude_e7"
-    case radiusMeters = "radius_meters"
+    case privacyZoneEnabled = "privacy_zone_enabled"
+    case privacyRadiusMeters = "privacy_radius_meters"
     case createdAt = "created_at"
     case updatedAt = "updated_at"
   }
@@ -26,27 +28,30 @@ struct PersistedPrivacyZone: Codable, FetchableRecord, PersistableRecord {
 struct PrivacyZonePersistence {
   let writer: any DatabaseWriter
 
-  func zones(enabledOnly: Bool = false) throws -> [PersistedPrivacyZone] {
+  func places(privacyEnabledOnly: Bool = false) throws -> [PersistedPlace] {
     try writer.read { db in
-      var request = PersistedPrivacyZone.order(Column("created_at").asc)
-      if enabledOnly { request = request.filter(Column("enabled") == true) }
+      var request = PersistedPlace.order(Column("created_at").asc)
+      if privacyEnabledOnly { request = request.filter(Column("privacy_zone_enabled") == true) }
       return try request.fetchAll(db)
     }
   }
 
-  func save(_ zone: PersistedPrivacyZone) throws {
-    try writer.write { db in try zone.save(db) }
+  func save(_ place: PersistedPlace) throws {
+    try writer.write { db in try place.save(db) }
   }
 
-  func setEnabled(id: String, enabled: Bool, updatedAt: Int64) throws {
+  func setPrivacyZone(id: String, enabled: Bool, radiusMeters: Int64, updatedAt: Int64) throws {
     try writer.write { db in
-      try db.execute(sql: "UPDATE privacy_zones SET enabled = ?, updated_at = ? WHERE id = ?", arguments: [enabled, updatedAt, id])
+      try db.execute(
+        sql: "UPDATE places SET privacy_zone_enabled = ?, privacy_radius_meters = ?, updated_at = ? WHERE id = ?",
+        arguments: [enabled, radiusMeters, updatedAt, id]
+      )
     }
   }
 
   func delete(id: String) throws {
     try writer.write { db in
-      if try PersistedPrivacyZone.deleteOne(db, key: id) { try SyncActionLog.record(db, .privacyZone(id: id)) }
+      if try PersistedPlace.deleteOne(db, key: id) { try SyncActionLog.record(db, .privacyZone(id: id)) }
     }
   }
 }

@@ -41,7 +41,7 @@ import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.BoardConfigValuesEntity
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.BoardSettingEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.sync.SyncCoordinator
@@ -53,7 +53,7 @@ internal enum class AppDataScope(val wire: String) {
   ALERTS("alerts"),
   SETTINGS("settings"),
   TUNE_PROFILES("tuneProfiles"),
-  PRIVACY_ZONES("privacyZones"),
+  PLACES("places"),
   ACCESSORIES("accessories"),
   BOARD_WARNINGS("boardWarnings"),
   VESC_FAULTS("vescFaults"),
@@ -908,27 +908,27 @@ class AppDataRepository private constructor(private val context: Context) {
       ).toMap()
     }
 
-  suspend fun getPrivacyZones(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
-    dao.getPrivacyZones().map { it.toMap() }
+  suspend fun getPlaces(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
+    dao.getPlaces().map { it.toMap() }
   }
 
-  suspend fun getEnabledPrivacyZoneEntities(): List<PrivacyZoneEntity> = withContext(Dispatchers.IO) {
-    dao.getEnabledPrivacyZones()
+  suspend fun getEnabledPrivacyZoneEntities(): List<PlaceEntity> = withContext(Dispatchers.IO) {
+    dao.getEnabledPrivacyPlaces()
   }
 
-  suspend fun upsertPrivacyZone(zone: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
-    dao.upsertPrivacyZone(zone.toPrivacyZoneEntity())
-    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
+  suspend fun upsertPlace(place: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
+    dao.upsertPlace(place.toPlaceEntity())
+    notifyDataChanged(AppDataScope.PLACES)
   }
 
-  suspend fun setPrivacyZoneEnabled(id: String, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
-    dao.setPrivacyZoneEnabled(id, enabled, System.currentTimeMillis())
-    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
+  suspend fun setPlacePrivacyZone(id: String, enabled: Boolean, radiusMeters: Int): Unit = withContext(Dispatchers.IO) {
+    dao.setPlacePrivacyZone(id, enabled, radiusMeters, System.currentTimeMillis())
+    notifyDataChanged(AppDataScope.PLACES)
   }
 
-  suspend fun deletePrivacyZone(id: String): Unit = withContext(Dispatchers.IO) {
-    dao.deletePrivacyZone(id)
-    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
+  suspend fun deletePlace(id: String): Unit = withContext(Dispatchers.IO) {
+    dao.deletePlace(id)
+    notifyDataChanged(AppDataScope.PLACES)
   }
 
   /**
@@ -1209,14 +1209,15 @@ private fun String.toJsonMap(): Map<String, Any?> {
   return result
 }
 
-fun PrivacyZoneEntity.toMap(): Map<String, Any?> = mapOf(
+fun PlaceEntity.toMap(): Map<String, Any?> = mapOf(
   "id" to id,
   "preset" to preset,
   "name" to name,
-  "enabled" to enabled,
+  "icon" to icon,
   "centerLatitude" to centerLatitudeE7 / 10_000_000.0,
   "centerLongitude" to centerLongitudeE7 / 10_000_000.0,
-  "radiusMeters" to radiusMeters,
+  "privacyZoneEnabled" to privacyZoneEnabled,
+  "privacyRadiusMeters" to privacyRadiusMeters,
   "createdAt" to createdAt,
   "updatedAt" to updatedAt,
 )
@@ -1238,17 +1239,24 @@ internal const val NAVIGATION_PATH = "navigationPath"
  */
 internal const val NAVIGATION_PROFILE = "navigationProfile"
 
-private fun Map<String, Any?>.toPrivacyZoneEntity(): PrivacyZoneEntity {
+internal fun defaultPlaceIcon(preset: String): String = when (preset) {
+  "home" -> "home"
+  "work" -> "work"
+  else -> "pin"
+}
+
+private fun Map<String, Any?>.toPlaceEntity(): PlaceEntity {
   val now = System.currentTimeMillis()
-  return PrivacyZoneEntity(
+  val preset = get("preset") as? String ?: "custom"
+  return PlaceEntity(
     id = getString("id"),
-    preset = get("preset") as? String ?: "custom",
+    preset = preset,
     name = getString("name"),
-    enabled = getBoolean("enabled"),
+    icon = (get("icon") as? String)?.takeIf { it.isNotBlank() } ?: defaultPlaceIcon(preset),
     centerLatitudeE7 = ((getDouble("centerLatitude")) * 10_000_000.0).toInt(),
     centerLongitudeE7 = ((getDouble("centerLongitude")) * 10_000_000.0).toInt(),
-    radiusMeters = (get("radiusMeters") as? Number)?.toInt()
-      ?: throw IllegalArgumentException("Missing number field: radiusMeters"),
+    privacyZoneEnabled = getBoolean("privacyZoneEnabled"),
+    privacyRadiusMeters = (get("privacyRadiusMeters") as? Number)?.toInt() ?: 200,
     createdAt = (get("createdAt") as? Number)?.toLong() ?: now,
     updatedAt = (get("updatedAt") as? Number)?.toLong() ?: now,
   )

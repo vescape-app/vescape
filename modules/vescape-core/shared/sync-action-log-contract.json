@@ -13,7 +13,7 @@
     "INSERT INTO alerts (board_id, id, control_id, threshold, enabled, spec, created_at) VALUES ('board-b', 'rule-1', 'speed', 30, 1, '{}', 1)",
     "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('tune-1', 'board-a', '1.2', 'One', '{}', 1, 1)",
     "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('tune-2', 'board-a', '1.2', 'Two', '{}', 1, 1)",
-    "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 1, 0, 0, 100, 1, 1)",
+    "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 'home', 0, 0, 1, 100, 1, 1)",
     "INSERT INTO favorites (id, board_id, name, start_ms, end_ms, created_at, updated_at, sample_count, gps_point_count, distance_cm, moving_duration_ms, avg_speed_centi_kmh, max_speed_centi_kmh, battery_used_wh_milli) VALUES ('fav-1', 'board-a', NULL, 1, 2, 1, 1, 0, 0, NULL, 0, 0, 0, 0)",
     "INSERT INTO accessories (accessory_id, name, firmware_version, capabilities_json, enrolled_at) VALUES ('acc-1', 'Light', '1.0', '[]', 1)",
     "INSERT INTO accessories (accessory_id, name, firmware_version, capabilities_json, enrolled_at) VALUES ('acc-2', 'Light', '1.0', '[]', 1)",

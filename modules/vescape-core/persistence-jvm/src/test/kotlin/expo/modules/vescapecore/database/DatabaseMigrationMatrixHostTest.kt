@@ -88,7 +88,12 @@ class DatabaseMigrationMatrixHostTest {
     val path = Files.createTempFile("vescape-v$start-", ".db").also(Files::delete)
     val helper = MigrationTestHelper(schemas, path, BundledSQLiteDriver(), VescapeRoomDatabase::class)
     helper.createDatabase(start).use {
-      if (start == VESCAPE_DATABASE_VERSION) SyncSchema.onCreate.onCreate(it)
+      if (start == 59) {
+        it.exec(SyncSchema.SEED_SQL)
+        SyncSchema.V59_TRIGGERS_SQL.forEach { sql -> it.exec(sql) }
+      } else if (start == VESCAPE_DATABASE_VERSION) {
+        SyncSchema.onCreate.onCreate(it)
+      }
       it.seed()
     }
     helper.runMigrationsAndValidate(VESCAPE_DATABASE_VERSION, productionMigrations(reached)).use { it.check() }
@@ -358,6 +363,20 @@ class DatabaseMigrationMatrixHostTest {
         DatabaseBackupArchive.write(database, DatabaseBackupArchive.manifest("android", version, kind, database.length(), 1), output)
       }
     }
+    val v59Db = exchange.resolve("android-v59.sqlite")
+    MigrationTestHelper(schemas, v59Db.toPath(), BundledSQLiteDriver(), VescapeRoomDatabase::class)
+      .createDatabase(59).use { db ->
+        db.exec("INSERT INTO sync_sequences (name, value) VALUES ('global', 40)")
+        db.exec("INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('privacy_zones', 25)")
+        db.exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('home-old', 'home', 'Old Home', 1, 510000000, 170000000, 200, 1000, 1500, 10)")
+        db.exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('home-new', 'home', 'New Home', 1, 520000000, 210000000, 5000, 1000, 2500, 20)")
+        db.exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('work-1', 'work', 'Office', 0, 521000000, 211000000, 350, 1100, 2600, 22)")
+        db.exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('custom-1', 'custom', 'Park', 1, 522000000, 212000000, 4500, 1200, 2700, 25)")
+        SyncSchema.V59_TRIGGERS_SQL.forEach { sql -> db.exec(sql) }
+      }
+    exchange.resolve("android-v59.zip").outputStream().use { output ->
+      DatabaseBackupArchive.write(v59Db, DatabaseBackupArchive.manifest("android", 59, "historical-export", v59Db.length(), 1), output)
+    }
   }
 
   /**
@@ -480,6 +499,50 @@ class DatabaseMigrationMatrixHostTest {
       assertEquals("sliders-horizontal", db.text("SELECT icon FROM tune_profiles WHERE id='tune-v22'"))
       assertEquals("purple", db.text("SELECT color FROM tune_profiles WHERE id='tune-v22'"))
     }
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun placesMigrationCopiesRowsPreservesSyncSeqDeduplicatesPresetsAndRenamesCursor() {
+    val path = migrateFromExport(
+      59,
+      seed = {
+        exec("UPDATE sync_sequences SET value = 40 WHERE name = 'global'")
+        exec("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 1)")
+        exec("INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('privacy_zones', 25)")
+        exec("INSERT INTO sync_pull_cursors (tier, after_seq) VALUES ('rides', 99)")
+        exec("INSERT INTO sync_actions (target, entity_id, deleted_at) VALUES ('privacyZone', 'gone-1', 3000)")
+        exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('home-old', 'home', 'Old Home', 1, 510000000, 170000000, 200, 1000, 1500, 10)")
+        exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('home-new', 'home', 'New Home', 1, 520000000, 210000000, 5000, 1000, 2500, 20)")
+        exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('work-1', 'work', 'Office', 0, 521000000, 211000000, 350, 1100, 2600, 22)")
+        exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('custom-1', 'custom', 'Park', 1, 522000000, 212000000, 4500, 1200, 2700, 25)")
+        exec("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 0)")
+      },
+      check = {
+        assertFalse(prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='privacy_zones'").use { it.step() })
+        assertEquals(3L, long("SELECT COUNT(*) FROM places"))
+        assertEquals(null, text("SELECT id FROM places WHERE id='home-old'"))
+        assertEquals("home", text("SELECT icon FROM places WHERE id='home-new'"))
+        assertEquals(5000L, long("SELECT privacy_radius_meters FROM places WHERE id='home-new'"))
+        assertEquals(20L, long("SELECT sync_seq FROM places WHERE id='home-new'"))
+        assertEquals("work", text("SELECT icon FROM places WHERE id='work-1'"))
+        assertEquals(0L, long("SELECT privacy_zone_enabled FROM places WHERE id='work-1'"))
+        assertEquals(22L, long("SELECT sync_seq FROM places WHERE id='work-1'"))
+        assertEquals("pin", text("SELECT icon FROM places WHERE id='custom-1'"))
+        assertEquals(4500L, long("SELECT privacy_radius_meters FROM places WHERE id='custom-1'"))
+        assertEquals(25L, long("SELECT sync_seq FROM places WHERE id='custom-1'"))
+        assertEquals(40L, long("SELECT value FROM sync_sequences WHERE name='global'"))
+        assertEquals(25L, long("SELECT uploaded_seq FROM sync_cursors WHERE table_name='places'"))
+        assertEquals(null, long("SELECT uploaded_seq FROM sync_cursors WHERE table_name='privacy_zones'"))
+        assertEquals(99L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier='rides'"))
+        assertEquals(1L, long("SELECT COUNT(*) FROM sync_actions WHERE target='privacyZone'"))
+        val duplicateHome = runCatching {
+          exec("INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) VALUES ('home-dup', 'home', 'Dup', 'home', 0, 0, 1, 200, 1, 1)")
+        }.isFailure
+        assertTrue("partial unique index must reject duplicate home preset", duplicateHome)
+      },
+    )
+    openWithProductionGraph(path.toString())
+    assertMatchesSharedSchema("migrated-v59-places", path)
     Files.deleteIfExists(path)
   }
 }

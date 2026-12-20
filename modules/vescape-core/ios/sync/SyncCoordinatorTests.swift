@@ -230,7 +230,7 @@ final class SyncCoordinatorTests: XCTestCase {
         arguments: [boardId]
       )
       try db.execute(
-        sql: "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 1, 511236615, 170112050, 200, 1000, 1000)"
+        sql: "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 'home', 511236615, 170112050, 1, 200, 1000, 1000)"
       )
     }
   }
@@ -876,7 +876,7 @@ final class SyncCoordinatorTests: XCTestCase {
   func testSetWifiOnlyAndSetRidesSyncEnabledPersistLocallyUpdateSnapshotAndNotifyListeners() async throws {
     try await queue.write { db in
       try db.execute(
-        sql: "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 1, 511236615, 170112050, 200, 1000, 1000)"
+        sql: "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 'home', 511236615, 170112050, 1, 200, 1000, 1000)"
       )
     }
     setNetwork(onWifi: false)
@@ -1454,7 +1454,7 @@ final class SyncCoordinatorTests: XCTestCase {
     ]
     XCTAssertEqual(
       SyncPullFanOut.scopes(tables),
-      [.settings, .boards, .accessories, .vescFaults, .boardConfigRevisions, .privacyZones]
+      [.settings, .boards, .accessories, .vescFaults, .boardConfigRevisions, .places]
     )
     XCTAssertTrue(SyncPullFanOut.historyChanged(tables))
     XCTAssertFalse(SyncPullFanOut.historyChanged([.boards, .diagnosticEvents]))

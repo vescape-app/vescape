@@ -17,7 +17,7 @@ Synced tables split into two tiers (`SyncTier` in `SyncTables`):
   `accessory_brake_light`, `accessory_capability_settings`, `accessory_ground_clearance`, and
   core-target `sync_actions`. Core syncs once signed in, on any network, unless the Rider turned
   sync off (`syncOff`); `syncWifiOnly` does not gate it.
-- **Rides** (opt-in, off by default) — `privacy_zones`, `favorites`, `telemetry_chunks`,
+- **Rides** (opt-in, off by default) — `places`, `favorites`, `telemetry_chunks`,
   `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
   `vesc_fault_occurrences`, `vesc_fault_captures`, `vesc_fault_capture_samples`, and the
   `privacyZone`, `favorite` and `telemetryRange` `sync_actions`. Rides sync only while
@@ -157,7 +157,7 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
   - `app_settings` reloads telemetry, watch, and alert settings and the reroute distance, and calls
     `MaintenanceRunner.onSettingChanged` for each pulled key.
   - Boards, Board settings and alerts reload alert rules and the active Board's data.
-  - `privacy_zones` reloads the recorder's Privacy Zones.
+  - `places` reloads the recorder's active Privacy Zones.
   - `telemetry_chunks` calls `MaintenanceRunner.invalidateRideSummaries`, which clears the job's
     done state right away but holds the rebuild until the drain ends (`onSyncDrained`), so a long
     pull rebuilds once.

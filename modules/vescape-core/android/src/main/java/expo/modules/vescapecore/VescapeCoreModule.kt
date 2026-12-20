@@ -1414,26 +1414,34 @@ class VescapeCoreModule : Module() {
       catch (error: CancellationException) { throw error }
       catch (error: Throwable) { RecordingStorageFailure.report("alert_rule_delete", "write_failed", error); throw error }
     }
-    AsyncFunction("getPrivacyZones") {
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `getPlaces`
+    // @parity /modules/vescape-core/src/index.ts `getPlaces`
+    AsyncFunction("getPlaces") {
       RecordingStorageFailure.requireAvailable()
-      runBlocking { AppDataRepository.get(context.applicationContext).getPrivacyZones() }
+      runBlocking { AppDataRepository.get(context.applicationContext).getPlaces() }
     }
-    AsyncFunction("upsertPrivacyZone") Coroutine { zone: Map<String, Any?> ->
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `upsertPlace`
+    // @parity /modules/vescape-core/src/index.ts `upsertPlace`
+    AsyncFunction("upsertPlace") Coroutine { place: Map<String, Any?> ->
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
-      AppDataRepository.get(appCtx).upsertPrivacyZone(zone)
+      AppDataRepository.get(appCtx).upsertPlace(place)
       CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
-    AsyncFunction("setPrivacyZoneEnabled") Coroutine { id: String, enabled: Boolean ->
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setPlacePrivacyZone`
+    // @parity /modules/vescape-core/src/index.ts `setPlacePrivacyZone`
+    AsyncFunction("setPlacePrivacyZone") Coroutine { id: String, enabled: Boolean, radiusMeters: Int ->
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
-      AppDataRepository.get(appCtx).setPrivacyZoneEnabled(id, enabled)
+      AppDataRepository.get(appCtx).setPlacePrivacyZone(id, enabled, radiusMeters)
       CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
-    AsyncFunction("deletePrivacyZone") Coroutine { id: String ->
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `deletePlace`
+    // @parity /modules/vescape-core/src/index.ts `deletePlace`
+    AsyncFunction("deletePlace") Coroutine { id: String ->
       RecordingStorageFailure.requireAvailable()
       val appCtx = context.applicationContext
-      AppDataRepository.get(appCtx).deletePrivacyZone(id)
+      AppDataRepository.get(appCtx).deletePlace(id)
       CoreForegroundService.reloadPrivacyZonesIntoRecorder(appCtx)
     }
     registerMapServices()

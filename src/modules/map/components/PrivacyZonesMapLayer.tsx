@@ -5,16 +5,16 @@ import { processColor } from 'react-native'
 import { theme } from '@/constants/theme'
 import { makeCircleFeature } from '@/helpers/mapGeometry'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
-import { usePrivacyZoneStore } from '@/modules/history/store/privacyZoneStore'
+import { usePlaceStore } from '@/modules/map/store/placeStore'
 
 const ZONE_LINE_WIDTH = 1.5
 const ZONE_DASH: [number, number] = [3, 3]
 
 export function PrivacyZonesMapLayer() {
   const neutral = useResolvedNeutralColors()
-  const zones = usePrivacyZoneStore((s) => s.zones)
-  const loaded = usePrivacyZoneStore((s) => s.loaded)
-  const load = usePrivacyZoneStore((s) => s.load)
+  const places = usePlaceStore((s) => s.places)
+  const loaded = usePlaceStore((s) => s.loaded)
+  const load = usePlaceStore((s) => s.load)
 
   useEffect(() => {
     if (!loaded) void load()
@@ -23,13 +23,13 @@ export function PrivacyZonesMapLayer() {
   const shape = useMemo<GeoJSON.FeatureCollection>(
     () => ({
       type: 'FeatureCollection',
-      features: zones
-        .filter((zone) => zone.enabled)
-        .map((zone) =>
-          makeCircleFeature(zone.centerLongitude, zone.centerLatitude, zone.radiusMeters),
+      features: places
+        .filter((place) => place.privacyZoneEnabled)
+        .map((place) =>
+          makeCircleFeature(place.centerLongitude, place.centerLatitude, place.privacyRadiusMeters),
         ),
     }),
-    [zones],
+    [places],
   )
 
   if (shape.features.length === 0) return null

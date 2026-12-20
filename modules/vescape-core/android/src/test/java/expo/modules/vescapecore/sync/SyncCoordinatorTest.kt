@@ -239,8 +239,8 @@ class SyncCoordinatorTest {
           "VALUES ('fav-1', '$boardId', 'Loop', 60000, 90000, 1000, 1000, 3, 1, 1200, 30000, 1500, 2500, 100)",
       )
       w.execSQL(
-        "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
-          "VALUES ('zone-1', 'home', 'Home', 1, 511236615, 170112050, 200, 1000, 1000)",
+        "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+          "VALUES ('zone-1', 'home', 'Home', 'home', 511236615, 170112050, 1, 200, 1000, 1000)",
       )
     }
   }
@@ -872,8 +872,8 @@ class SyncCoordinatorTest {
   fun `setWifiOnly and setRidesSyncEnabled persist phone-locally, update snapshot, and notify listeners`() = runBlocking {
     db.useWriterConnection { w ->
       w.execSQL(
-        "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
-          "VALUES ('zone-1', 'home', 'Home', 1, 511236615, 170112050, 200, 1000, 1000)",
+        "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+          "VALUES ('zone-1', 'home', 'Home', 'home', 511236615, 170112050, 1, 200, 1000, 1000)",
       )
     }
     env = env.copy(onWifi = false)
@@ -1456,7 +1456,7 @@ class SyncCoordinatorTest {
         AppDataScope.ACCESSORIES,
         AppDataScope.VESC_FAULTS,
         AppDataScope.BOARD_CONFIG_REVISIONS,
-        AppDataScope.PRIVACY_ZONES,
+        AppDataScope.PLACES,
       ),
       SyncPullFanOut.scopes(tables),
     )

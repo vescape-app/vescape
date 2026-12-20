@@ -139,8 +139,12 @@ _Avoid_: Session recording, raw recording
 The durable sequence of **GPS Fixes** recorded during one **Ride Recording**, stored on its own and not attached to **Telemetry Samples**. Every fix the phone produced while the ride is recording, outside **Idle Pause** and enabled **Privacy Zones** is kept with the accuracy it was reported at, including poor ones; how good a fix must be to draw a route or derive a value is a read-side decision, never a discard-on-write one. A Ride Track survives spans where the **Board Link** dropped and no telemetry existed, up to the **Ride Dropout Grace**; past that the phone stops producing fixes and the track ends where the riding did.
 _Avoid_: Route, GPS trace, location history, breadcrumb
 
+**Place**:
+A rider's private, saved location (such as Home, Work, or a custom spot with a curated icon) stored on the phone in `places`, distinct from a public **Map Point** and an ephemeral **Direction Point**. A Place can optionally carry an enabled **Privacy Zone** with a configurable radius.
+_Avoid_: Saved point, personal Map Point, private Map Point
+
 **Privacy Zone**:
-A user-defined geographic area where Ride Recording data is not retained.
+An optional geographic suppression area attached to a **Place** (`privacy_zone_enabled = 1`) where **Ride Recording** data is dropped on write and **Rider Presence** is suppressed.
 _Avoid_: Save area, safe area, hidden zone
 
 **Ride History**:
@@ -512,7 +516,7 @@ A manual local `.zip` export of the phone's database from Settings → Database,
 _Avoid_: Sync, cloud backup
 
 **Sync Tier**:
-One of the two groups of synced data. **Core** (app settings, Boards, Board settings and warnings, alerts, tune profiles, Board config, Accessories, and their deletions) always syncs once signed in, on any network. **Rides** (Privacy Zones, Favorites, telemetry, track points, ride markers, Diagnostic Events, VESC fault records, and their deletions) is opt-in per phone, off by default, and is the only tier held by Wi-Fi only. Turning Rides off stops future uploads without deleting server data.
+One of the two groups of synced data. **Core** (app settings, Boards, Board settings and warnings, alerts, tune profiles, Board config, Accessories, and their deletions) always syncs once signed in, on any network. **Rides** (Places, Favorites, telemetry, track points, ride markers, Diagnostic Events, VESC fault records, and their deletions) is opt-in per phone, off by default, and is the only tier held by Wi-Fi only. Turning Rides off stops future uploads without deleting server data.
 _Avoid_: Sync level, premium sync, partial backup
 
 **Sync Batch**:

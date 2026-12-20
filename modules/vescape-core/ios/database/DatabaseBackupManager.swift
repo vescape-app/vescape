@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeRoomDatabase.kt `VESCAPE_DATABASE_VERSION`
-internal let VESCAPE_DATABASE_VERSION = 59
+internal let VESCAPE_DATABASE_VERSION = 60
 
 internal let supportedAndroidDatabaseVersions: Set<Int> =
   Set(3...36).union(40...VESCAPE_DATABASE_VERSION)
@@ -31,7 +31,7 @@ internal let sharedDatabaseTables: Set<String> = [
   "favorites",
   "metric_exclusion_ranges",
   "motor_config_values",
-  "privacy_zones",
+  "places",
   "ride_track_points",
   "sync_actions",
   "sync_binding",
