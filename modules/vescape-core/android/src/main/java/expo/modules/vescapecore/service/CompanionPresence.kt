@@ -88,6 +88,12 @@ internal class CompanionPresence(
         }
     }
 
+    companion object {
+        fun refreshForSelectedBoard(context: Context) {
+            CompanionPresence(context.applicationContext, activityProvider = { null }).refreshForSelectedBoard()
+        }
+    }
+
     private fun enable(promise: Promise) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
             promise.reject("COMPANION_PRESENCE_UNSUPPORTED", "Companion presence requires Android 12+", null)
@@ -147,7 +153,7 @@ internal class CompanionPresence(
                 return@launch
             }
             if (isSelectedBoardConnected(bleId)) {
-                CoreForegroundService.stopBoardSession(context.applicationContext) {
+                BoardSessionHost.stopBoardSession(context.applicationContext) {
                     mainHandler.post { associateOrObserveSafely(bleId, promise) }
                 }
                 return@launch
@@ -335,8 +341,8 @@ internal class CompanionPresence(
             manager.associations.toSet()
         }
 
-    private fun isSelectedBoardConnected(bleId: String): Boolean {
-        val board = CoreForegroundService.currentLiveState(context)["board"] as? Map<*, *> ?: return false
+    private suspend fun isSelectedBoardConnected(bleId: String): Boolean {
+        val board = BoardSessionHost.currentLiveStateSuspend(context)["board"] as? Map<*, *> ?: return false
         if (!(board["bleId"] as? String).equals(bleId, ignoreCase = true)) return false
         return board["phase"] in setOf(
             BoardPhase.Connecting.wireValue,

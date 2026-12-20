@@ -16,12 +16,12 @@ import org.robolectric.annotation.Config
 class GpsServiceStartTest {
     @After
     fun tearDown() {
-        CoreForegroundService.pendingGpsStart = false
+        BoardSessionHost.pending.setPendingGpsStart(false)
     }
 
     @Test
     fun `a start whose GPS demand is gone goes foreground before stopping`() {
-        CoreForegroundService.pendingGpsStart = true
+        BoardSessionHost.pending.setPendingGpsStart(true)
         assertForegroundThenStopped()
     }
 

@@ -1,8 +1,20 @@
 package expo.modules.vescapecore.config
 
+import androidx.annotation.MainThread
+import app.vescape.core.config.BoardConfigOperationOrigin
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.BoardIdleGate
+import app.vescape.core.config.BoardRideState
+import app.vescape.core.config.CachedRefloatSchema
+import app.vescape.core.config.ConfigRWEffect
+import app.vescape.core.config.ConfigRWEvent
+import app.vescape.core.config.ConfigRWFsm
+import app.vescape.core.config.ConfigRWState
+import app.vescape.core.config.ConfigWriteIntent
+import app.vescape.core.config.RefloatConfigErrorCode
 import app.vescape.core.config.RefloatConfigProtocol
 import app.vescape.core.config.RefloatConfigProtocolResult
-import androidx.annotation.MainThread
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
@@ -132,6 +144,7 @@ internal class ConfigRWController(
                 connection.fwVersion,
                 connection.config?.refloatBaseVersion,
                 cachedSchema,
+                connection.config?.refloatVersion,
             ),
         )
     }
@@ -359,17 +372,10 @@ internal class ConfigRWController(
     private fun completeRead(effect: ConfigRWEffect.EmitReadComplete) {
         val callbacks = readCallbacks.toList().also { readCallbacks.clear() }
         resumePolling(effect.resumePolling)
-        cacheSchema(effect.boardConfigValues)
+        effect.cachedSchema?.let { cachedSchema = it }
         port.onBoardConfigValues(effect.boardConfigValues, BoardConfigOperationOrigin.FreshRead)
         val map = effect.boardConfigValues.toBridgeMap()
         for (pending in callbacks) pending.onSuccess(map)
-    }
-
-    private fun cacheSchema(values: BoardConfigValues) {
-        val boardId = values.boardId ?: return
-        val refloatVersion = values.refloatVersion ?: return
-        val writeBase = values.writeBase ?: return
-        cachedSchema = CachedRefloatSchema(boardId, refloatVersion, writeBase.packageSignature, writeBase.schema)
     }
 
     private fun failRead(effect: ConfigRWEffect.EmitReadFailure) {
@@ -434,16 +440,4 @@ internal class ConfigRWController(
     private fun PendingConfigWrite.linkNotTrusted() = onError(RefloatConfigErrorCode.LINK_NOT_TRUSTED.name, "Trusted board link required before pushing config")
     private fun PendingConfigRead.noCanId(operation: String) = onError(RefloatConfigErrorCode.CAN_ID_UNAVAILABLE.name, "Cannot $operation Refloat config before CAN id discovery")
     private fun PendingConfigWrite.noCanId(operation: String) = onError(RefloatConfigErrorCode.CAN_ID_UNAVAILABLE.name, "Cannot $operation config before CAN id discovery")
-}
-
-/**
- * @parity /modules/vescape-core/ios/config/ConfigRWController.swift `BoardConfigOperationOrigin`
- */
-internal sealed class BoardConfigOperationOrigin {
-    data object FreshRead : BoardConfigOperationOrigin()
-
-    data class VescapeWrite(
-        val source: BoardConfigRevisionSource = BoardConfigRevisionSource.APP,
-        val tuneProfileId: String? = null,
-    ) : BoardConfigOperationOrigin()
 }

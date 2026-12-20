@@ -8,8 +8,8 @@ export interface ConfigFormatOptions {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/McconfLayouts.kt
- * @parity /modules/vescape-core/ios/config/McconfLayouts.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/McconfLayouts.kt
+ * @parity /modules/vescape-core/core/swift/config/McconfLayouts.swift
  */
 export type MotorConfigFieldId =
   | 'l_abs_current_max'

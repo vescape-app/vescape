@@ -15,9 +15,9 @@ class AutoConnectProvider : ContentProvider() {
         context?.applicationContext?.let { app ->
             try {
                 RiderStatsSender.get(app).foreground()
-                CoreForegroundService.reloadTelemetrySettings(app)
-                CoreForegroundService.autoConnectSelectedBoard(app)
-                CoreForegroundService.autoConnectAccessories(app)
+                BoardSessionHost.reloadTelemetrySettings(app)
+                BoardSessionHost.autoConnectSelectedBoard(app)
+                BoardSessionHost.autoConnectAccessories(app)
             } catch (error: Exception) {
                 UnexpectedNativeError.report("auto_connect_provider_create", "startup", error)
             }

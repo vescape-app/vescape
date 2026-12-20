@@ -2,8 +2,8 @@ import overlayJson from '@/../modules/vescape-core/shared/refloat-field-overlay.
 import type { BoardConfigSchema, BoardConfigSchemaField, BoardConfigValueType } from 'vescape-core'
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `RefloatFieldRisk`
- * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift `RefloatFieldRisk`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatFieldOverlay.kt `RefloatFieldRisk`
+ * @parity /modules/vescape-core/core/swift/config/RefloatFieldOverlay.swift `RefloatFieldRisk`
  */
 export type RefloatFieldRisk = 'risky' | 'internal'
 
@@ -15,8 +15,8 @@ export interface RefloatFieldRange {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt
- * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatFieldOverlay.kt
+ * @parity /modules/vescape-core/core/swift/config/RefloatFieldOverlay.swift
  */
 export interface RefloatFieldOverlayEntry {
   label?: string
@@ -70,8 +70,8 @@ export interface ResolvedBoardConfigGroup {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `TUNE_SUBGROUP_NAMES`
- * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift `tuneSubgroupNames`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatFieldOverlay.kt `TUNE_SUBGROUP_NAMES`
+ * @parity /modules/vescape-core/core/swift/config/RefloatFieldOverlay.swift `tuneSubgroupNames`
  */
 export const TUNE_SUBGROUP_NAMES = ['Tune', 'Tune Modifiers', 'ATR'] as const
 
@@ -131,8 +131,8 @@ export function getFieldDisplayScale(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigEncoder.kt `effectiveRange`
- * @parity /modules/vescape-core/ios/config/RefloatConfigEncoder.swift `effectiveRange`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigEncoder.kt `effectiveRange`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigEncoder.swift `effectiveRange`
  */
 export function wireRangeForSchemaField(
   field: Pick<BoardConfigSchemaField, 'type' | 'scale'>,
@@ -169,8 +169,8 @@ export function wireRangeForSchemaField(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatConfigEncoder.kt `effectiveRange`
- * @parity /modules/vescape-core/ios/config/RefloatConfigEncoder.swift `effectiveRange`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatConfigEncoder.kt `effectiveRange`
+ * @parity /modules/vescape-core/core/swift/config/RefloatConfigEncoder.swift `effectiveRange`
  */
 export function effectiveHardRange(
   field: Pick<BoardConfigSchemaField, 'id' | 'type' | 'scale' | 'min' | 'max'>,
@@ -385,8 +385,8 @@ export function deriveTuneGroupsFromSchema(
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/RefloatFieldOverlay.kt `tuneFieldIds`
- * @parity /modules/vescape-core/ios/config/RefloatFieldOverlay.swift `tuneFieldIds`
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/RefloatFieldOverlay.kt `tuneFieldIds`
+ * @parity /modules/vescape-core/core/swift/config/RefloatFieldOverlay.swift `tuneFieldIds`
  */
 export function tuneFieldIdsFromSchema(
   schema: BoardConfigSchema | null | undefined,
