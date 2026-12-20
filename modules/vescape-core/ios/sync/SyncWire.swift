@@ -63,14 +63,15 @@ enum SyncWire {
     let updatedAt: Int64
   }
 
-  struct PrivacyZoneRow {
+  struct PlaceRow {
     let id: String
     let preset: String
     let name: String
-    let enabled: Bool
+    let icon: String
     let centerLatitudeE7: Int
     let centerLongitudeE7: Int
-    let radiusMeters: Int
+    let privacyZoneEnabled: Bool
+    let privacyRadiusMeters: Int
     let createdAt: Int64
     let updatedAt: Int64
   }
@@ -348,17 +349,18 @@ enum SyncWire {
     }
   }
 
-  static func privacyZone(_ row: PrivacyZoneRow) throws -> String {
-    try encode(.privacyZones) { w in
-      w.string("id", try requireKey(.privacyZones, "id", row.id))
+  static func place(_ row: PlaceRow) throws -> String {
+    try encode(.places) { w in
+      w.string("id", try requireKey(.places, "id", row.id))
       w.string("preset", row.preset)
       w.string("name", row.name)
-      w.bool("enabled", row.enabled)
+      w.string("icon", row.icon)
       w.int("centerLatitudeE7", row.centerLatitudeE7)
       w.int("centerLongitudeE7", row.centerLongitudeE7)
-      w.int("radiusMeters", row.radiusMeters)
-      w.int64("createdAt", try requireTimestamp(.privacyZones, "createdAt", row.createdAt))
-      w.int64("updatedAt", try requireTimestamp(.privacyZones, "updatedAt", row.updatedAt))
+      w.bool("privacyZoneEnabled", row.privacyZoneEnabled)
+      w.int("privacyRadiusMeters", row.privacyRadiusMeters)
+      w.int64("createdAt", try requireTimestamp(.places, "createdAt", row.createdAt))
+      w.int64("updatedAt", try requireTimestamp(.places, "updatedAt", row.updatedAt))
     }
   }
 
@@ -645,8 +647,8 @@ enum SyncWire {
         w.string("target", "tuneProfile")
         w.string("id", try requireKey(.deleteActions, "id", row.entityId))
         w.int64("deletedAt", deletedAt)
-      case "privacyZone":
-        w.string("target", "privacyZone")
+      case "place":
+        w.string("target", "place")
         w.string("id", try requireKey(.deleteActions, "id", row.entityId))
         w.int64("deletedAt", deletedAt)
       case "favorite":

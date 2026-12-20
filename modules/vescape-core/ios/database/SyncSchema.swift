@@ -64,7 +64,7 @@ enum SyncSchema {
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
-    "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncRidesBannerDismissed')",
+    "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncPlacesEnabled', 'syncRidesBannerDismissed')",
   ] + (mutableTables + insertOnlySeqTables).map { table in
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(sync_seq) FROM \(table)), 0))"
   } + (pulledFlagTables + ["diagnostic_events"]).map { table in

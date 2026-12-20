@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { DatabaseIcon, PathIcon, TrashIcon, type Icon } from 'phosphor-react-native'
+import { DatabaseIcon, MapPinIcon, PathIcon, TrashIcon, type Icon } from 'phosphor-react-native'
 import type { SyncDeleteScope } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
@@ -22,20 +22,27 @@ const SCOPES: Record<SyncDeleteScope, ScopeOption> = {
   rides: {
     icon: PathIcon,
     label: 'Rides and favorites',
-    hint: 'Everything with a location',
-    consequence: 'Ride sync turns off first. Boards and settings keep syncing.',
+    hint: 'Routes, recordings and favorites',
+    consequence: 'Ride sync turns off first. Places, boards and settings keep syncing.',
     action: 'Delete rides from server',
+  },
+  places: {
+    icon: MapPinIcon,
+    label: 'Places',
+    hint: 'Saved locations and privacy zones',
+    consequence: 'Places sync turns off first. Rides, boards and settings keep syncing.',
+    action: 'Delete Places from server',
   },
   all: {
     icon: DatabaseIcon,
     label: 'Everything',
-    hint: 'Rides, boards and settings',
+    hint: 'Rides, Places, boards and settings',
     consequence: 'Sync turns off first.',
     action: 'Delete everything from server',
   },
 }
 
-const SCOPE_ORDER: SyncDeleteScope[] = ['rides', 'all']
+const SCOPE_ORDER: SyncDeleteScope[] = ['rides', 'places', 'all']
 
 interface SyncDeleteFormProps {
   onDelete: (scope: SyncDeleteScope) => void

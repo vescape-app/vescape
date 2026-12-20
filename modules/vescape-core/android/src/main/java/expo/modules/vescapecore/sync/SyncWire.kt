@@ -92,16 +92,17 @@ internal object SyncWire {
     long("updatedAt", requireTimestamp(SyncTable.TUNE_PROFILES, "updatedAt", row.updatedAt))
   }
 
-  fun privacyZone(row: PlaceEntity): String = encode(SyncTable.PRIVACY_ZONES) {
-    string("id", requireKey(SyncTable.PRIVACY_ZONES, "id", row.id))
+  fun place(row: PlaceEntity): String = encode(SyncTable.PLACES) {
+    string("id", requireKey(SyncTable.PLACES, "id", row.id))
     string("preset", row.preset)
     string("name", row.name)
-    bool("enabled", row.privacyZoneEnabled)
+    string("icon", row.icon)
     int("centerLatitudeE7", row.centerLatitudeE7)
     int("centerLongitudeE7", row.centerLongitudeE7)
-    int("radiusMeters", row.privacyRadiusMeters)
-    long("createdAt", requireTimestamp(SyncTable.PRIVACY_ZONES, "createdAt", row.createdAt))
-    long("updatedAt", requireTimestamp(SyncTable.PRIVACY_ZONES, "updatedAt", row.updatedAt))
+    bool("privacyZoneEnabled", row.privacyZoneEnabled)
+    int("privacyRadiusMeters", row.privacyRadiusMeters)
+    long("createdAt", requireTimestamp(SyncTable.PLACES, "createdAt", row.createdAt))
+    long("updatedAt", requireTimestamp(SyncTable.PLACES, "updatedAt", row.updatedAt))
   }
 
   fun favorite(row: FavoriteEntity): String = encode(SyncTable.FAVORITES) {
@@ -369,8 +370,8 @@ internal object SyncWire {
         string("id", requireKey(SyncTable.DELETE_ACTIONS, "id", row.entityId))
         long("deletedAt", deletedAt)
       }
-      "privacyZone" -> {
-        string("target", "privacyZone")
+      "place" -> {
+        string("target", "place")
         string("id", requireKey(SyncTable.DELETE_ACTIONS, "id", row.entityId))
         long("deletedAt", deletedAt)
       }

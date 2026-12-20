@@ -143,11 +143,11 @@ class SyncWireContractTest {
         ),
       ),
       SyncPendingTable(
-        SyncTable.PRIVACY_ZONES,
+        SyncTable.PLACES,
         listOf(
           SyncPendingRow(
             7,
-            SyncWire.privacyZone(
+            SyncWire.place(
               PlaceEntity("zone-1", "home", "Home", "home", 521234567, 210987654, true, 250, 900, 1000),
             ),
           ),

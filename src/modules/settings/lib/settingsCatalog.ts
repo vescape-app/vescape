@@ -444,6 +444,12 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
             'rides, favorites, routes, locations, gps, cloud, sync, upload',
           ),
           item(
+            'sync-places-enabled',
+            'Sync Places',
+            'Upload saved locations from this phone',
+            'saved locations, home, work, cloud, sync, upload',
+          ),
+          item(
             'sync-wifi-only',
             'Sync over Wi-Fi only',
             'Wait for Wi-Fi before uploading rides and favorites on this phone',

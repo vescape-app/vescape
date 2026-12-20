@@ -28,7 +28,7 @@ enum SyncPullFanOut {
     case .boards, .boardSettings: return .boards
     case .alerts: return .alerts
     case .tuneProfiles: return .tuneProfiles
-    case .privacyZones: return .places
+    case .places: return .places
     case .accessories, .accessoryBrakeLight, .accessoryCapabilitySettings, .accessoryGroundClearance: return .accessories
     case .boardWarnings: return .boardWarnings
     case .vescFaultOccurrences, .vescFaultCaptures, .vescFaultCaptureSamples: return .vescFaults
@@ -63,7 +63,7 @@ enum SyncPullFanOut {
       }
       for key in result.mutatedSettingKeys { MaintenanceRunner.shared.onSettingChanged(key) }
     }
-    if tables.contains(.privacyZones) {
+    if tables.contains(.places) {
       do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
     }

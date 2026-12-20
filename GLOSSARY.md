@@ -516,7 +516,7 @@ A manual local `.zip` export of the phone's database from Settings → Database,
 _Avoid_: Sync, cloud backup
 
 **Sync Tier**:
-One of the two groups of synced data. **Core** (app settings, Boards, Board settings and warnings, alerts, tune profiles, Board config, Accessories, and their deletions) always syncs once signed in, on any network. **Rides** (Places, Favorites, telemetry, track points, ride markers, Diagnostic Events, VESC fault records, and their deletions) is opt-in per phone, off by default, and is the only tier held by Wi-Fi only. Turning Rides off stops future uploads without deleting server data.
+One of the three groups of synced data. **Core** (app settings, Boards, Board settings and warnings, alerts, tune profiles, Board config, Accessories, and their deletions) always syncs once signed in, on any network. **Places** (Places and their deletions) and **Rides** (Favorites, telemetry, track points, ride markers, Diagnostic Events, VESC fault records, and their deletions) are each opt-in per phone and off by default; Rides is the only tier held by Wi-Fi only. Turning Places or Rides off stops future uploads without deleting server data.
 _Avoid_: Sync level, premium sync, partial backup
 
 **Sync Batch**:

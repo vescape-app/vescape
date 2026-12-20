@@ -92,15 +92,18 @@ class SyncPullApplierHostTest {
   private fun json(vararg fields: Pair<String, Any?>) =
     JSONObject().apply { fields.forEach { (key, value) -> put(key, value ?: JSONObject.NULL) } }
 
-  @Test fun fullCoreAndRidesPagesApplyAdvanceCursorsAndLeaveNothingPending() = harness {
+  @Test fun fullCoreRidesAndPlacesPagesApplyAdvanceCursorsAndLeaveNothingPending() = harness {
     val core = apply(page(section("core")), nowMs)
     val rides = apply(page(section("rides")), nowMs)
-    assertTrue(core.applied && rides.applied)
+    val places = apply(page(section("places")), nowMs)
+    assertTrue(core.applied && rides.applied && places.applied)
+    assertEquals(setOf(SyncTable.PLACES), places.mutatedTables)
     assertTrue(core.appliedRows > 0 && rides.appliedRows > 0)
     assertTrue(SyncTable.BOARDS in core.mutatedTables)
     assertTrue(rides.mutatedTables.containsAll(listOf(SyncTable.TELEMETRY_CHUNKS, SyncTable.TELEMETRY_MINUTE_BUCKETS)))
     assertEquals(22L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'core'"))
     assertEquals(37L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'"))
+    assertEquals(41L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'"))
     assertEquals(0, store.pendingCount())
     assertEquals(0L, count("sync_actions"))
     assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'"))
@@ -119,11 +122,46 @@ class SyncPullApplierHostTest {
     assertEquals(1000L, long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'"))
     assertEquals(90000L, long("SELECT updated_at FROM telemetry_chunks"))
     assertEquals("home", text("SELECT icon FROM places WHERE id = 'zone-1'"))
+    assertEquals("coffee", text("SELECT icon FROM places WHERE id = 'place-cafe'"))
+    assertEquals(250L, long("SELECT privacy_radius_meters FROM places WHERE id = 'zone-1'"))
+  }
 
-    sql("UPDATE places SET icon = 'coffee' WHERE id = 'zone-1'")
-    apply(page("rides", 38, "privacyZones" to listOf(row("rides", "privacyZones", 0, "name" to "Home Updated", "updatedAt" to 2000))), nowMs)
-    assertEquals("Home Updated", text("SELECT name FROM places WHERE id = 'zone-1'"))
-    assertEquals("coffee", text("SELECT icon FROM places WHERE id = 'zone-1'"))
+  @Test fun ridesPagesIgnoreLegacyPrivacyZonesServedToOlderApps() = harness {
+    apply(page(section("places")), nowMs)
+    val legacy = apply(
+      page(
+        "rides", 38,
+        "privacyZones" to listOf(row("rides", "privacyZones", 0, "name" to "Legacy Name", "updatedAt" to 5000)),
+        "deleteActions" to listOf(json("target" to "privacyZone", "id" to "place-cafe", "deletedAt" to 5000)),
+      ),
+      nowMs,
+    )
+    assertTrue(legacy.applied)
+    assertEquals(0, legacy.appliedRows)
+    assertEquals("Home", text("SELECT name FROM places WHERE id = 'zone-1'"))
+    assertNotNull(text("SELECT id FROM places WHERE id = 'place-cafe'"))
+    assertEquals(38L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'"))
+  }
+
+  @Test fun pulledHomeWithAnotherIdReplacesAnOlderLocalHomeAndYieldsToANewerOne() = harness {
+    sql(
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 500)",
+    )
+    apply(page("places", 1, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertNull(text("SELECT id FROM places WHERE id = 'home-local'"))
+    assertEquals("zone-1", text("SELECT id FROM places WHERE preset = 'home'"))
+
+    sql("DELETE FROM places")
+    sql(
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 5000)",
+    )
+    val stale = apply(page("places", 2, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertTrue(stale.applied)
+    assertEquals("home-local", text("SELECT id FROM places WHERE preset = 'home'"))
+    assertEquals(2L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'"))
+    assertEquals(0L, count("sync_actions"))
   }
 
   @Test fun accountSwitchSuppressesPriorRowsAndClearsRidesConsent() = harness {
@@ -132,6 +170,7 @@ class SyncPullApplierHostTest {
     val dao = room.vescapeDao()
     dao.upsertAppSetting(AppSettingEntity("units", "\"imperial\"", 2000))
     dao.upsertAppSetting(AppSettingEntity("syncRidesEnabled", "true", 2000))
+    dao.upsertAppSetting(AppSettingEntity("syncPlacesEnabled", "true", 2000))
     dao.upsertAppSetting(AppSettingEntity("syncRidesBannerDismissed", "true", 2000))
     sql(
       "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
@@ -148,6 +187,7 @@ class SyncPullApplierHostTest {
 
     assertEquals(0, store.pendingCount())
     assertFalse(store.readSyncRidesEnabled())
+    assertFalse(store.readSyncPlacesEnabled())
     assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesEnabled'"))
     assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesBannerDismissed'"))
     assertNotNull(text("SELECT id FROM places WHERE id = 'zone-a'"))

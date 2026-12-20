@@ -934,6 +934,9 @@ enum VescapeDatabase {
     "DROP TABLE IF EXISTS privacy_zones",
   ] + SyncSchema.triggersSql(for: "places") + [
     "UPDATE sync_cursors SET table_name = 'places' WHERE table_name = 'privacy_zones'",
+    "UPDATE sync_actions SET target = 'place' WHERE target = 'privacyZone'",
+    "INSERT OR IGNORE INTO app_settings (key, value_json, updated_at) "
+      + "SELECT 'syncPlacesEnabled', value_json, updated_at FROM app_settings WHERE key = 'syncRidesEnabled'",
   ]
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `BOARD_CONFIG_REVISIONS_V58_SQL`

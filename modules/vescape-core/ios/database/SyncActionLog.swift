@@ -41,7 +41,7 @@ enum SyncAction: Equatable {
   case boardWarning(boardId: String, kind: String)
   case alert(boardId: String, id: String)
   case tuneProfile(id: String)
-  case privacyZone(id: String)
+  case place(id: String)
   case favorite(id: String)
   case accessory(accessoryId: String)
   case accessoryGroundClearance(accessoryId: String, capabilityId: String)
@@ -69,6 +69,7 @@ enum SyncActionLog {
     "selectedBoardId",
     SyncSchema.lastSyncedAtKey,
     "syncOff",
+    "syncPlacesEnabled",
     "syncRidesBannerDismissed",
     "syncRidesEnabled",
     "syncWifiOnly",
@@ -97,7 +98,7 @@ enum SyncActionLog {
     case .boardWarning(let board, let kind): (target, boardId, entityId) = ("boardWarning", board, kind)
     case .alert(let board, let id): (target, boardId, entityId) = ("alert", board, id)
     case .tuneProfile(let id): (target, entityId) = ("tuneProfile", id)
-    case .privacyZone(let id): (target, entityId) = ("privacyZone", id)
+    case .place(let id): (target, entityId) = ("place", id)
     case .favorite(let id): (target, entityId) = ("favorite", id)
     case .accessory(let id): (target, entityId) = ("accessory", id)
     case .accessoryGroundClearance(let accessoryId, let capabilityId):

@@ -1302,6 +1302,22 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try imported.close()
   }
 
+  do {
+    let v59 = try DatabaseQueue()
+    try VescapeDatabase.migrator.migrate(v59, upTo: "v59_sync")
+    try v59.write { db in
+      try db.execute(sql: "INSERT INTO sync_actions (target, entity_id, deleted_at) VALUES ('privacyZone', 'gone-1', 3000)")
+      try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 1234)")
+    }
+    try VescapeDatabase.migrator.migrate(v59)
+    try v59.read { db in
+      let target = try String.fetchOne(db, sql: "SELECT target FROM sync_actions WHERE entity_id='gone-1'")
+      try require(target == "place", "v60 migrates pending privacyZone sync actions to place")
+      let placesSync = try String.fetchOne(db, sql: "SELECT value_json FROM app_settings WHERE key='syncPlacesEnabled'")
+      try require(placesSync == "true", "v60 seeds syncPlacesEnabled from syncRidesEnabled")
+    }
+  }
+
   let iosDatabaseURL = exchange.appendingPathComponent("ios.sqlite")
   let iosDatabase = try DatabaseQueue(path: iosDatabaseURL.path)
   try VescapeDatabase.migrator.migrate(iosDatabase)

@@ -77,10 +77,13 @@ internal class SyncPullPage(
       val rows = LinkedHashMap<SyncTable, List<List<Any?>>>()
       var deletes = emptyList<SyncPullDelete>()
       for (key in rowsObj.keys()) {
+        if (key == LEGACY_PRIVACY_ZONES_WIRE && tier == SyncTier.RIDES) continue
         val table = SyncTable.byWire[key] ?: return null
         val items = rowsObj.optJSONArray(key) ?: return null
         if (table == SyncTable.DELETE_ACTIONS) {
-          deletes = objects(items)?.map { decodeDelete(tier, it) ?: return null } ?: return null
+          deletes = objects(items)
+            ?.filterNot { tier == SyncTier.RIDES && it.opt("target") == LEGACY_PRIVACY_ZONE_TARGET }
+            ?.map { decodeDelete(tier, it) ?: return null } ?: return null
           continue
         }
         if (table.tier != tier) return null
@@ -124,7 +127,7 @@ internal class SyncPullPage(
 
     private fun decodeDelete(tier: SyncTier, obj: JSONObject): SyncPullDelete? {
       val target = obj.opt("target") as? String ?: return null
-      if ((target in RIDES_SYNC_ACTION_TARGETS) != (tier == SyncTier.RIDES)) return null
+      if (syncActionTier(target) != tier) return null
       val deletedAt = long(obj.opt("deletedAt"))?.takeIf { it >= 0L } ?: return null
       fun entity(boardField: String?, entityField: String?): SyncPullDelete? = SyncPullDelete(
         target = target,
@@ -141,7 +144,7 @@ internal class SyncPullPage(
         "boardSetting" -> entity("boardId", "key")
         "boardWarning" -> entity("boardId", "kind")
         "alert" -> entity("boardId", "id")
-        "tuneProfile", "privacyZone", "favorite" -> entity(null, "id")
+        "tuneProfile", "place", "favorite" -> entity(null, "id")
         "accessory" -> entity(null, "accessoryId")
         "accessoryGroundClearance" -> entity("accessoryId", "capabilityId")
         "telemetryRange" -> {
@@ -264,13 +267,11 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
     ),
   ),
   SyncPullTableSpec(
-    SyncTable.PRIVACY_ZONES, SyncPullWrite.UPSERT, listOf("id"),
+    SyncTable.PLACES, SyncPullWrite.UPSERT, listOf("id"),
     listOf(
-      col("id", T), col("preset", T), col("name", T),
-      col("enabled", B, column = "privacy_zone_enabled"),
-      col("centerLatitudeE7", L),
-      col("centerLongitudeE7", L),
-      col("radiusMeters", L, column = "privacy_radius_meters"),
+      col("id", T), col("preset", T), col("name", T), col("icon", T),
+      col("centerLatitudeE7", L), col("centerLongitudeE7", L),
+      col("privacyZoneEnabled", B), col("privacyRadiusMeters", L),
       col("createdAt", L), col("updatedAt", L),
     ),
   ),

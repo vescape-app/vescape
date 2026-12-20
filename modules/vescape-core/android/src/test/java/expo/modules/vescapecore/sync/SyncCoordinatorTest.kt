@@ -162,6 +162,7 @@ class SyncCoordinatorTest {
         wifiOnly = store.readSyncWifiOnly(),
         syncEnabled = store.readSyncEnabled(),
         ridesSyncEnabled = store.readSyncRidesEnabled(),
+        placesSyncEnabled = store.readSyncPlacesEnabled(),
       )
     },
     clock = { nowMs },
@@ -350,30 +351,31 @@ class SyncCoordinatorTest {
   }
 
   @Test
-  fun `core tables sync on cellular with wifiOnly while rides and favorites wait for wifi`() = runBlocking {
+  fun `core tables and places sync on cellular with wifiOnly while rides and favorites wait for wifi`() = runBlocking {
     val boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     insertRideRows(boardId)
     enableRidesSync()
+    store.writeSyncPlacesEnabled(true, 1000L)
     store.writeSyncWifiOnly(true, 1000L)
     env = env.copy(onWifi = false)
 
     val coord = coordinator()
-    assertEquals(SyncPass.Sent(3, morePending = false), coord.drainOnce())
+    assertEquals(SyncPass.Sent(4, morePending = false), coord.drainOnce())
     val coreBatch = server.receivedBatches.single()
-    assertEquals(setOf("appSettings", "boards", "boardSettings"), coreBatch.keys().asSequence().toSet())
+    assertEquals(setOf("appSettings", "boards", "boardSettings", "places"), coreBatch.keys().asSequence().toSet())
 
     assertTrue(coord.drainOnce() is SyncPass.Waiting)
     assertEquals(1, server.receivedBatches.size)
     val waiting = coord.statusSnapshot()
     assertEquals(SyncActivity.WAITING_FOR_WIFI, waiting.activity)
-    assertEquals(4, waiting.pendingRows)
+    assertEquals(3, waiting.pendingRows)
     assertEquals(store.pendingSummary(setOf(SyncTier.RIDES)).pendingBytes, waiting.pendingBytes)
 
     env = env.copy(onWifi = true)
-    assertEquals(SyncPass.Sent(4, morePending = false), coord.drainOnce())
+    assertEquals(SyncPass.Sent(3, morePending = false), coord.drainOnce())
     val ridesBatch = server.receivedBatches.last()
     assertEquals(
-      setOf("privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"),
+      setOf("favorites", "telemetryChunks", "rideTrackPoints"),
       ridesBatch.keys().asSequence().toSet(),
     )
     assertEquals(0, store.pendingCount())
@@ -420,19 +422,20 @@ class SyncCoordinatorTest {
     assertEquals(SyncActivity.UP_TO_DATE, upToDate.activity)
     assertEquals(0, upToDate.pendingRows)
     assertEquals(0L, store.readCursor(SyncTable.FAVORITES))
-    assertEquals(0L, store.readCursor(SyncTable.PRIVACY_ZONES))
+    assertEquals(0L, store.readCursor(SyncTable.PLACES))
     assertEquals(0L, store.readCursor(SyncTable.TELEMETRY_CHUNKS))
     assertEquals(0L, store.readCursor(SyncTable.RIDE_TRACK_POINTS))
-    assertEquals(4, store.pendingCount(setOf(SyncTier.RIDES)))
+    assertEquals(3, store.pendingCount(setOf(SyncTier.RIDES)))
 
     val enabled = coord.setRidesSyncEnabled(true)
     assertTrue(enabled.ridesSyncEnabled)
     assertTrue(store.readSyncRidesEnabled())
-    assertEquals(4, enabled.pendingRows)
+    assertEquals(3, enabled.pendingRows)
     assertEquals(SyncActivity.SYNCING, enabled.activity)
     assertEquals(nowMs + SyncPolicy.IDLE_INTERVAL_MS, coord.drainBurst())
-    assertEquals(4, server.receivedBatches.last().keys().asSequence().sumOf { server.receivedBatches.last().getJSONArray(it).length() })
-    assertEquals(setOf("privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"), server.receivedBatches.last().keys().asSequence().toSet())
+    assertEquals(3, server.receivedBatches.last().keys().asSequence().sumOf { server.receivedBatches.last().getJSONArray(it).length() })
+    assertEquals(setOf("favorites", "telemetryChunks", "rideTrackPoints"), server.receivedBatches.last().keys().asSequence().toSet())
+    assertEquals(0L, store.readCursor(SyncTable.PLACES))
 
     db.useWriterConnection { w ->
       w.execSQL("UPDATE favorites SET name = 'Renamed', updated_at = 2000 WHERE id = 'fav-1'")
@@ -449,12 +452,14 @@ class SyncCoordinatorTest {
   private suspend fun syncedCoordinator(): SyncCoordinator {
     insertRideRows("6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f")
     enableRidesSync()
+    store.writeSyncPlacesEnabled(true, 1000L)
     val coord = coordinator()
     coord.drainBurst()
     assertEquals(0, store.pendingCount())
     db.useWriterConnection { w ->
       w.execSQL("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 1)")
       w.execSQL("UPDATE favorites SET sync_seq = 0")
+      w.execSQL("UPDATE places SET sync_seq = 0")
       w.execSQL("UPDATE ride_track_points SET pulled = 1")
       w.execSQL("UPDATE sync_sequences SET value = 0 WHERE name = 'pull_active'")
     }
@@ -483,6 +488,7 @@ class SyncCoordinatorTest {
     assertEquals(listOf("delete:rides"), server.calls)
     assertTrue(SyncActivity.DELETING in seen)
     assertFalse(after.ridesSyncEnabled)
+    assertTrue(after.placesSyncEnabled)
     assertTrue(after.syncEnabled)
     assertEquals(0, after.pendingRows)
     coord.drainBurst()
@@ -490,7 +496,27 @@ class SyncCoordinatorTest {
 
     coord.setRidesSyncEnabled(true)
     coord.drainBurst()
-    assertEquals(setOf("privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"), sentTables())
+    assertEquals(setOf("favorites", "telemetryChunks", "rideTrackPoints"), sentTables())
+  }
+
+  @Test
+  fun `deleting places from the server turns places off, keeps rides syncing, and lets them upload again`() = runBlocking {
+    val coord = syncedCoordinator()
+
+    val after = coord.deleteServerCopy(SyncDeleteScope.PLACES)
+
+    assertEquals(listOf("delete:places"), server.calls)
+    assertFalse(after.placesSyncEnabled)
+    assertFalse(store.readSyncPlacesEnabled())
+    assertTrue(after.ridesSyncEnabled)
+    assertTrue(after.syncEnabled)
+    assertEquals(0, after.pendingRows)
+    coord.drainBurst()
+    assertTrue(server.receivedBatches.isEmpty())
+
+    coord.setPlacesSyncEnabled(true)
+    coord.drainBurst()
+    assertEquals(setOf("places"), sentTables())
   }
 
   @Test
@@ -503,6 +529,7 @@ class SyncCoordinatorTest {
     assertEquals(SyncActivity.OFF, after.activity)
     assertFalse(after.syncEnabled)
     assertFalse(after.ridesSyncEnabled)
+    assertFalse(after.placesSyncEnabled)
     assertEquals(null, after.lastSyncedAtMs)
     assertEquals(null, store.readLastSyncedAtMs())
     coord.drainBurst()
@@ -553,16 +580,16 @@ class SyncCoordinatorTest {
     assertTrue(remainingActionTargets().isEmpty())
 
     coord.setRidesSyncEnabled(false)
-    insertAction("privacyZone")
+    insertAction("place")
     insertAction("tuneProfile")
     assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
     assertEquals("tuneProfile", sentActionTargets().last())
-    assertEquals(listOf("privacyZone"), remainingActionTargets())
+    assertEquals(listOf("place"), remainingActionTargets())
 
-    coord.setRidesSyncEnabled(true)
+    coord.setPlacesSyncEnabled(true)
     insertAction("accessory")
     assertEquals(SyncPass.Sent(2, morePending = false), coord.drainOnce())
-    assertEquals(listOf("privacyZone", "accessory"), sentActionTargets().takeLast(2))
+    assertEquals(listOf("place", "accessory"), sentActionTargets().takeLast(2))
     assertTrue(remainingActionTargets().isEmpty())
     assertEquals(0, store.pendingCount())
   }
@@ -872,8 +899,9 @@ class SyncCoordinatorTest {
   fun `setWifiOnly and setRidesSyncEnabled persist phone-locally, update snapshot, and notify listeners`() = runBlocking {
     db.useWriterConnection { w ->
       w.execSQL(
-        "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
-          "VALUES ('zone-1', 'home', 'Home', 'home', 511236615, 170112050, 1, 200, 1000, 1000)",
+        "INSERT INTO favorites (id, board_id, name, start_ms, end_ms, created_at, updated_at, sample_count, gps_point_count, " +
+          "distance_cm, moving_duration_ms, avg_speed_centi_kmh, max_speed_centi_kmh, battery_used_wh_milli) " +
+          "VALUES ('fav-1', 'board-1', 'Loop', 60000, 90000, 1000, 1000, 3, 1, 1200, 30000, 1500, 2500, 100)",
       )
     }
     env = env.copy(onWifi = false)
@@ -1294,6 +1322,7 @@ class SyncCoordinatorTest {
         wifiOnly = store.readSyncWifiOnly(),
         syncEnabled = store.readSyncEnabled(),
         ridesSyncEnabled = store.readSyncRidesEnabled(),
+        placesSyncEnabled = store.readSyncPlacesEnabled(),
       )
       },
       clock = { nowMs },
@@ -1446,7 +1475,7 @@ class SyncCoordinatorTest {
       SyncTable.ACCESSORY_BRAKE_LIGHT,
       SyncTable.VESC_FAULT_CAPTURES,
       SyncTable.BOARD_CONFIG_SCHEMAS,
-      SyncTable.PRIVACY_ZONES,
+      SyncTable.PLACES,
       SyncTable.TELEMETRY_MARKERS,
     )
     assertEquals(

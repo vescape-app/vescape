@@ -35,7 +35,7 @@
     { "target": "boardWarning", "boardId": "board-a", "entityId": "fault" },
     { "target": "alert", "boardId": "board-a", "entityId": "rule-1" },
     { "target": "tuneProfile", "boardId": null, "entityId": "tune-2" },
-    { "target": "privacyZone", "boardId": null, "entityId": "zone-1" },
+    { "target": "place", "boardId": null, "entityId": "zone-1" },
     { "target": "favorite", "boardId": null, "entityId": "fav-1" },
     { "target": "accessory", "boardId": null, "entityId": "acc-1" },
     { "target": "board", "boardId": "board-b", "entityId": null, "deletedAt": 5 },

@@ -42,6 +42,7 @@ export function syncE2eDatabaseUrl(url: string | undefined): string {
 const PHONE_LOCAL_SETTINGS = new Set([
   'syncWifiOnly',
   'syncRidesEnabled',
+  'syncPlacesEnabled',
   'syncRidesBannerDismissed',
   'syncLastSyncedAtMs',
 ])
@@ -100,7 +101,7 @@ export const syncTablePath = (table: string) =>
 
 export type SyncRow = Record<string, unknown>
 export type SyncBatch = Record<string, SyncRow[]>
-export type SyncTier = 'core' | 'rides'
+export type SyncTier = 'core' | 'rides' | 'places'
 
 export interface SyncPullPage {
   nextSeq: number

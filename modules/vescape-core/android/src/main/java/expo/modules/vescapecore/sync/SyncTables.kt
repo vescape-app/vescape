@@ -18,6 +18,7 @@ internal const val MAX_SYNC_WIRE_MS = 9_007_199_254_740_991L
 enum class SyncTier(val wire: String, val actionCursorName: String) {
   CORE("core", "sync_actions"),
   RIDES("rides", "sync_actions_rides"),
+  PLACES("places", "sync_actions_places"),
   ;
 
   companion object {
@@ -32,6 +33,7 @@ enum class SyncTier(val wire: String, val actionCursorName: String) {
  */
 enum class SyncDeleteScope(val wire: String, val tiers: Set<SyncTier>) {
   RIDES("rides", setOf(SyncTier.RIDES)),
+  PLACES("places", setOf(SyncTier.PLACES)),
   ALL("all", SyncTier.ALL),
   ;
 
@@ -41,7 +43,23 @@ enum class SyncDeleteScope(val wire: String, val tiers: Set<SyncTier>) {
 }
 
 // @parity /modules/vescape-core/ios/sync/SyncTables.swift `RIDES_SYNC_ACTION_TARGETS`
-internal val RIDES_SYNC_ACTION_TARGETS = listOf("privacyZone", "favorite", "telemetryRange")
+internal val RIDES_SYNC_ACTION_TARGETS = listOf("favorite", "telemetryRange")
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `PLACES_SYNC_ACTION_TARGETS`
+internal val PLACES_SYNC_ACTION_TARGETS = listOf("place")
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `syncActionTier`
+internal fun syncActionTier(target: String): SyncTier = when (target) {
+  in RIDES_SYNC_ACTION_TARGETS -> SyncTier.RIDES
+  in PLACES_SYNC_ACTION_TARGETS -> SyncTier.PLACES
+  else -> SyncTier.CORE
+}
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `LEGACY_PRIVACY_ZONES_WIRE`
+internal const val LEGACY_PRIVACY_ZONES_WIRE = "privacyZones"
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `LEGACY_PRIVACY_ZONE_TARGET`
+internal const val LEGACY_PRIVACY_ZONE_TARGET = "privacyZone"
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncTable`
@@ -53,7 +71,7 @@ enum class SyncTable(val wire: String, val cursorName: String, val tier: SyncTie
   BOARD_WARNINGS("boardWarnings", "board_warnings", SyncTier.CORE),
   ALERTS("alerts", "alerts", SyncTier.CORE),
   TUNE_PROFILES("tuneProfiles", "tune_profiles", SyncTier.CORE),
-  PRIVACY_ZONES("privacyZones", "places", SyncTier.RIDES),
+  PLACES("places", "places", SyncTier.PLACES),
   FAVORITES("favorites", "favorites", SyncTier.RIDES),
   BOARD_CONFIG_SCHEMAS("boardConfigSchemas", "board_config_schemas", SyncTier.CORE),
   BOARD_CONFIG_REVISIONS("boardConfigRevisions", "board_config_revisions", SyncTier.CORE),

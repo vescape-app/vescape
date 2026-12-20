@@ -677,6 +677,11 @@ public class VescapeCoreModule: Module {
     AsyncFunction("setSyncRidesEnabled") { (enabled: Bool) async throws -> [String: Any?] in
       try await SyncCoordinator.shared.setRidesSyncEnabled(enabled).toMap()
     }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncPlacesEnabled`
+    // @parity /modules/vescape-core/src/index.ts `setSyncPlacesEnabled`
+    AsyncFunction("setSyncPlacesEnabled") { (enabled: Bool) async throws -> [String: Any?] in
+      try await SyncCoordinator.shared.setPlacesSyncEnabled(enabled).toMap()
+    }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `deleteSyncServerCopy`
     // @parity /modules/vescape-core/src/index.ts `deleteSyncServerCopy`
     AsyncFunction("deleteSyncServerCopy") { (scope: String) async throws -> [String: Any?] in

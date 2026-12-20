@@ -383,5 +383,45 @@
         }
       ]
     }
+  },
+  "places": {
+    "tier": "places",
+    "nextSeq": 41,
+    "hasMore": false,
+    "rows": {
+      "places": [
+        {
+          "id": "zone-1",
+          "preset": "home",
+          "name": "Home",
+          "icon": "home",
+          "centerLatitudeE7": 521234567,
+          "centerLongitudeE7": 210987654,
+          "privacyZoneEnabled": true,
+          "privacyRadiusMeters": 250,
+          "createdAt": 900,
+          "updatedAt": 1000
+        },
+        {
+          "id": "place-cafe",
+          "preset": "custom",
+          "name": "Cafe",
+          "icon": "coffee",
+          "centerLatitudeE7": 521300000,
+          "centerLongitudeE7": 211000000,
+          "privacyZoneEnabled": false,
+          "privacyRadiusMeters": 200,
+          "createdAt": 900,
+          "updatedAt": 1100
+        }
+      ],
+      "deleteActions": [
+        {
+          "target": "place",
+          "id": "place-removed",
+          "deletedAt": 1300
+        }
+      ]
+    }
   }
 }

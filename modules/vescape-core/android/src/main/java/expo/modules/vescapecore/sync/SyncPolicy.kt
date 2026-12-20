@@ -116,19 +116,28 @@ object SyncPolicy {
     return if (state.pullBehind) SyncActivity.SYNCING else SyncActivity.PENDING
   }
 
-  fun uploadTiers(env: SyncEnvironment): Set<SyncTier> =
-    if (ridesAllowed(env)) SyncTier.ALL else setOf(SyncTier.CORE)
+  fun uploadTiers(env: SyncEnvironment): Set<SyncTier> = buildSet {
+    add(SyncTier.CORE)
+    if (env.placesSyncEnabled) add(SyncTier.PLACES)
+    if (ridesAllowed(env)) add(SyncTier.RIDES)
+  }
 
-  fun pullTiers(env: SyncEnvironment): List<SyncTier> =
-    if (ridesAllowed(env) && !env.ridingSamples) listOf(SyncTier.CORE, SyncTier.RIDES) else listOf(SyncTier.CORE)
+  fun pullTiers(env: SyncEnvironment): List<SyncTier> = buildList {
+    add(SyncTier.CORE)
+    if (env.placesSyncEnabled) add(SyncTier.PLACES)
+    if (ridesAllowed(env) && !env.ridingSamples) add(SyncTier.RIDES)
+  }
 
   fun ridesPullDeferredForWifi(env: SyncEnvironment): Boolean =
     env.ridesSyncEnabled && env.wifiOnly && !env.onWifi
 
   private fun ridesAllowed(env: SyncEnvironment): Boolean = env.ridesSyncEnabled && (!env.wifiOnly || env.onWifi)
 
-  fun countedTiers(env: SyncEnvironment): Set<SyncTier> =
-    if (env.ridesSyncEnabled) SyncTier.ALL else setOf(SyncTier.CORE)
+  fun countedTiers(env: SyncEnvironment): Set<SyncTier> = buildSet {
+    add(SyncTier.CORE)
+    if (env.placesSyncEnabled) add(SyncTier.PLACES)
+    if (env.ridesSyncEnabled) add(SyncTier.RIDES)
+  }
 
   fun nextBackoffMs(currentMs: Long): Long =
     if (currentMs <= 0L) BACKOFF_START_MS else minOf(currentMs * 2L, BACKOFF_MAX_MS)

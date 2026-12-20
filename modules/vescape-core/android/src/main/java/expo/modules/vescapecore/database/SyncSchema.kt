@@ -72,7 +72,7 @@ internal object SyncSchema {
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
-    "DELETE FROM app_settings WHERE key IN ('$LAST_SYNCED_AT_KEY', 'syncRidesEnabled', 'syncRidesBannerDismissed')",
+    "DELETE FROM app_settings WHERE key IN ('$LAST_SYNCED_AT_KEY', 'syncRidesEnabled', 'syncPlacesEnabled', 'syncRidesBannerDismissed')",
   ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).map { table ->
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(sync_seq) FROM $table), 0))"
   } + (PULLED_FLAG_TABLES + "diagnostic_events").map { table ->

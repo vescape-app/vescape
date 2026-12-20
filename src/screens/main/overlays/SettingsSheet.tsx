@@ -16,7 +16,7 @@ import {
   WrenchIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { openAppUpdate, setSyncRidesEnabled } from 'vescape-core'
+import { openAppUpdate, setSyncPlacesEnabled, setSyncRidesEnabled } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
@@ -95,7 +95,8 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
     backup.kind !== 'unavailable' &&
     backup.kind !== 'off' &&
     backup.kind !== 'deleting' &&
-    syncStatus?.ridesSyncEnabled === false &&
+    syncStatus != null &&
+    !(syncStatus.ridesSyncEnabled && syncStatus.placesSyncEnabled) &&
     !ridesBannerDismissed
 
   const enableRidesSync = async () => {
@@ -104,8 +105,9 @@ export function SettingsSheet({ backup, onNavigate }: SettingsSheetProps) {
     setRidesError(null)
     try {
       setSyncStatus(await setSyncRidesEnabled(true))
+      setSyncStatus(await setSyncPlacesEnabled(true))
     } catch {
-      setRidesError('Could not turn on ride sync. Try again in Settings → Sync.')
+      setRidesError('Could not turn on sync. Try again in Settings → Sync.')
     } finally {
       setEnablingRides(false)
     }

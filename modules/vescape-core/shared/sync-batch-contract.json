@@ -66,15 +66,16 @@
       "updatedAt": 1000
     }
   ],
-  "privacyZones": [
+  "places": [
     {
       "id": "zone-1",
       "preset": "home",
       "name": "Home",
-      "enabled": true,
+      "icon": "home",
       "centerLatitudeE7": 521234567,
       "centerLongitudeE7": 210987654,
-      "radiusMeters": 250,
+      "privacyZoneEnabled": true,
+      "privacyRadiusMeters": 250,
       "createdAt": 900,
       "updatedAt": 1000
     }

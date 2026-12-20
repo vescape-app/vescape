@@ -11,6 +11,9 @@ appId: ${APP_ID}
     id: sync-rides-enabled-switch
     checked: true
 - assertVisible:
+    id: sync-places-enabled-switch
+    checked: true
+- assertVisible:
     id: sync-wifi-only-switch
     checked: true
 - back

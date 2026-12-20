@@ -127,6 +127,7 @@ final class SyncCoordinatorTests: XCTestCase {
           onlineBlocked: self.env.onlineBlocked,
           syncEnabled: (try? self.store.readSyncEnabled()) ?? true,
           ridesSyncEnabled: (try? self.store.readSyncRidesEnabled()) ?? false,
+          placesSyncEnabled: (try? self.store.readSyncPlacesEnabled()) ?? false,
           accountId: self.env.accountId,
           serverBaseUrl: self.env.serverBaseUrl
         )
@@ -335,31 +336,32 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(recordedFailures[0].1, "400:invalid-request")
   }
 
-  func testCoreTablesSyncOnCellularWithWifiOnlyWhileRidesAndFavoritesWaitForWifi() async throws {
+  func testCoreTablesAndPlacesSyncOnCellularWithWifiOnlyWhileRidesAndFavoritesWaitForWifi() async throws {
     let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
     try await insertRideRows(boardId: boardId)
     try enableRidesSync()
+    try store.writeSyncPlacesEnabled(true, nowMs: 1000)
     try store.writeSyncWifiOnly(true, nowMs: 1000)
     setNetwork(onWifi: false)
 
     let coord = coordinator()
     let corePass = await coord.drainOnce()
-    XCTAssertEqual(corePass, .sent(rowCount: 3, morePending: false))
+    XCTAssertEqual(corePass, .sent(rowCount: 4, morePending: false))
     XCTAssertEqual(server.receivedBatches.count, 1)
-    XCTAssertEqual(batchKeys(server.receivedBatches.first), ["appSettings", "boards", "boardSettings"])
+    XCTAssertEqual(batchKeys(server.receivedBatches.first), ["appSettings", "boards", "boardSettings", "places"])
 
     let gated = await coord.drainOnce()
     guard case .waiting = gated else { return XCTFail("Expected waiting for wifi") }
     XCTAssertEqual(server.receivedBatches.count, 1)
     let waiting = coord.statusSnapshot()
     XCTAssertEqual(waiting.activity, .waitingForWifi)
-    XCTAssertEqual(waiting.pendingRows, 4)
+    XCTAssertEqual(waiting.pendingRows, 3)
     XCTAssertEqual(waiting.pendingBytes, try store.pendingSummary([.rides]).pendingBytes)
 
     setNetwork(onWifi: true)
     let ridesPass = await coord.drainOnce()
-    XCTAssertEqual(ridesPass, .sent(rowCount: 4, morePending: false))
-    XCTAssertEqual(batchKeys(server.receivedBatches.last), ["privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"])
+    XCTAssertEqual(ridesPass, .sent(rowCount: 3, morePending: false))
+    XCTAssertEqual(batchKeys(server.receivedBatches.last), ["favorites", "telemetryChunks", "rideTrackPoints"])
     XCTAssertEqual(try store.pendingCount(), 0)
     XCTAssertEqual(coord.statusSnapshot().activity, .upToDate)
   }
@@ -406,19 +408,20 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(upToDate.activity, .upToDate)
     XCTAssertEqual(upToDate.pendingRows, 0)
     XCTAssertEqual(try store.readCursor(.favorites), 0)
-    XCTAssertEqual(try store.readCursor(.privacyZones), 0)
+    XCTAssertEqual(try store.readCursor(.places), 0)
     XCTAssertEqual(try store.readCursor(.telemetryChunks), 0)
     XCTAssertEqual(try store.readCursor(.rideTrackPoints), 0)
-    XCTAssertEqual(try store.pendingCount([.rides]), 4)
+    XCTAssertEqual(try store.pendingCount([.rides]), 3)
 
     let enabled = try await coord.setRidesSyncEnabled(true)
     XCTAssertTrue(enabled.ridesSyncEnabled)
     XCTAssertTrue(try store.readSyncRidesEnabled())
-    XCTAssertEqual(enabled.pendingRows, 4)
+    XCTAssertEqual(enabled.pendingRows, 3)
     XCTAssertEqual(enabled.activity, .syncing)
     let ridesWakeAtMs = await coord.drainBurst()
     XCTAssertEqual(ridesWakeAtMs, nowMs + SyncPolicy.idleIntervalMs)
-    XCTAssertEqual(batchKeys(server.receivedBatches.last), ["privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"])
+    XCTAssertEqual(batchKeys(server.receivedBatches.last), ["favorites", "telemetryChunks", "rideTrackPoints"])
+    XCTAssertEqual(try store.readCursor(.places), 0)
 
     try await queue.write { db in
       try db.execute(sql: "UPDATE favorites SET name = 'Renamed', updated_at = 2000 WHERE id = 'fav-1'")
@@ -436,12 +439,14 @@ final class SyncCoordinatorTests: XCTestCase {
   private func syncedCoordinator() async throws -> SyncCoordinator {
     try await insertRideRows(boardId: "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f")
     try store.writeSyncRidesEnabled(true, nowMs: 1_000)
+    try store.writeSyncPlacesEnabled(true, nowMs: 1_000)
     let coord = coordinator()
     _ = await coord.drainBurst()
     XCTAssertEqual(try store.pendingCount(), 0)
     try await queue.write { db in
       try db.execute(sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('pull_active', 1)")
       try db.execute(sql: "UPDATE favorites SET sync_seq = 0")
+      try db.execute(sql: "UPDATE places SET sync_seq = 0")
       try db.execute(sql: "UPDATE ride_track_points SET pulled = 1")
       try db.execute(sql: "UPDATE sync_sequences SET value = 0 WHERE name = 'pull_active'")
     }
@@ -479,6 +484,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(activityDuringDelete, .deleting)
     XCTAssertEqual(server.calls, ["delete:rides"])
     XCTAssertFalse(after.ridesSyncEnabled)
+    XCTAssertTrue(after.placesSyncEnabled)
     XCTAssertTrue(after.syncEnabled)
     XCTAssertEqual(after.pendingRows, 0)
     _ = await coord.drainBurst()
@@ -486,7 +492,26 @@ final class SyncCoordinatorTests: XCTestCase {
 
     try await coord.setRidesSyncEnabled(true)
     _ = await coord.drainBurst()
-    XCTAssertEqual(sentTables(), ["privacyZones", "favorites", "telemetryChunks", "rideTrackPoints"])
+    XCTAssertEqual(sentTables(), ["favorites", "telemetryChunks", "rideTrackPoints"])
+  }
+
+  func testDeletingPlacesFromTheServerTurnsPlacesOffKeepsRidesSyncingAndLetsThemUploadAgain() async throws {
+    let coord = try await syncedCoordinator()
+
+    let after = try await coord.deleteServerCopy(.places)
+
+    XCTAssertEqual(server.calls, ["delete:places"])
+    XCTAssertFalse(after.placesSyncEnabled)
+    XCTAssertFalse(try store.readSyncPlacesEnabled())
+    XCTAssertTrue(after.ridesSyncEnabled)
+    XCTAssertTrue(after.syncEnabled)
+    XCTAssertEqual(after.pendingRows, 0)
+    _ = await coord.drainBurst()
+    XCTAssertTrue(server.receivedBatches.isEmpty)
+
+    try await coord.setPlacesSyncEnabled(true)
+    _ = await coord.drainBurst()
+    XCTAssertEqual(sentTables(), ["places"])
   }
 
   func testDeletingEverythingFromTheServerTurnsSyncOffAndTurningItOnUploadsCoreWithoutRides() async throws {
@@ -498,6 +523,7 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertEqual(after.activity, .off)
     XCTAssertFalse(after.syncEnabled)
     XCTAssertFalse(after.ridesSyncEnabled)
+    XCTAssertFalse(after.placesSyncEnabled)
     XCTAssertNil(after.lastSyncedAtMs)
     XCTAssertNil(try store.readLastSyncedAtMs())
     _ = await coord.drainBurst()
@@ -550,19 +576,19 @@ final class SyncCoordinatorTests: XCTestCase {
     XCTAssertTrue(remainingAfterRides.isEmpty)
 
     _ = try await coord.setRidesSyncEnabled(false)
-    try await insertAction("privacyZone")
+    try await insertAction("place")
     try await insertAction("tuneProfile")
     let offPass = await coord.drainOnce()
     XCTAssertEqual(offPass, .sent(rowCount: 1, morePending: false))
     XCTAssertEqual(sentActionTargets().last, "tuneProfile")
     let remainingWhileOff = try await remainingActionTargets()
-    XCTAssertEqual(remainingWhileOff, ["privacyZone"])
+    XCTAssertEqual(remainingWhileOff, ["place"])
 
-    _ = try await coord.setRidesSyncEnabled(true)
+    _ = try await coord.setPlacesSyncEnabled(true)
     try await insertAction("accessory")
     let onPass = await coord.drainOnce()
     XCTAssertEqual(onPass, .sent(rowCount: 2, morePending: false))
-    XCTAssertEqual(Array(sentActionTargets().suffix(2)), ["privacyZone", "accessory"])
+    XCTAssertEqual(Array(sentActionTargets().suffix(2)), ["place", "accessory"])
     let remainingAtEnd = try await remainingActionTargets()
     XCTAssertTrue(remainingAtEnd.isEmpty)
     XCTAssertEqual(try store.pendingCount(), 0)
@@ -876,7 +902,11 @@ final class SyncCoordinatorTests: XCTestCase {
   func testSetWifiOnlyAndSetRidesSyncEnabledPersistLocallyUpdateSnapshotAndNotifyListeners() async throws {
     try await queue.write { db in
       try db.execute(
-        sql: "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) VALUES ('zone-1', 'home', 'Home', 'home', 511236615, 170112050, 1, 200, 1000, 1000)"
+        sql: """
+          INSERT INTO favorites (id, board_id, name, start_ms, end_ms, created_at, updated_at, sample_count, gps_point_count,
+            distance_cm, moving_duration_ms, avg_speed_centi_kmh, max_speed_centi_kmh, battery_used_wh_milli)
+          VALUES ('fav-1', 'board-1', 'Loop', 60000, 90000, 1000, 1000, 3, 1, 1200, 30000, 1500, 2500, 100)
+          """
       )
     }
     setNetwork(onWifi: false)
@@ -1450,7 +1480,7 @@ final class SyncCoordinatorTests: XCTestCase {
 
   func testPullFanOutMapsMutatedTablesToAppDataChangedScopesAndHistoryRefreshes() {
     let tables: Set<SyncTable> = [
-      .appSettings, .boardSettings, .accessoryBrakeLight, .vescFaultCaptures, .boardConfigSchemas, .privacyZones, .telemetryMarkers,
+      .appSettings, .boardSettings, .accessoryBrakeLight, .vescFaultCaptures, .boardConfigSchemas, .places, .telemetryMarkers,
     ]
     XCTAssertEqual(
       SyncPullFanOut.scopes(tables),

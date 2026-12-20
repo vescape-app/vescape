@@ -34,7 +34,7 @@ internal object SyncPullFanOut {
     SyncTable.BOARDS, SyncTable.BOARD_SETTINGS -> AppDataScope.BOARDS
     SyncTable.ALERTS -> AppDataScope.ALERTS
     SyncTable.TUNE_PROFILES -> AppDataScope.TUNE_PROFILES
-    SyncTable.PRIVACY_ZONES -> AppDataScope.PLACES
+    SyncTable.PLACES -> AppDataScope.PLACES
     SyncTable.ACCESSORIES,
     SyncTable.ACCESSORY_BRAKE_LIGHT,
     SyncTable.ACCESSORY_CAPABILITY_SETTINGS,
@@ -71,7 +71,7 @@ internal object SyncPullFanOut {
       CoreForegroundService.reloadAlertRules(appContext)
       CoreForegroundService.reloadBoardData()
     }
-    if (SyncTable.PRIVACY_ZONES in tables) {
+    if (SyncTable.PLACES in tables) {
       CoreForegroundService.reloadPrivacyZonesIntoRecorder(appContext)
     }
     if (SyncTable.TELEMETRY_CHUNKS in tables) {

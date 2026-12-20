@@ -1696,6 +1696,9 @@ internal object DatabaseMigrations {
       "DROP TABLE IF EXISTS privacy_zones",
     ) + SyncSchema.triggersSqlFor("places") + listOf(
       "UPDATE sync_cursors SET table_name = 'places' WHERE table_name = 'privacy_zones'",
+      "UPDATE sync_actions SET target = 'place' WHERE target = 'privacyZone'",
+      "INSERT OR IGNORE INTO app_settings (key, value_json, updated_at) " +
+        "SELECT 'syncPlacesEnabled', value_json, updated_at FROM app_settings WHERE key = 'syncRidesEnabled'",
     )
 
     /** @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `boardConfigRevisionsV58Sql` */

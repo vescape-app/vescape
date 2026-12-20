@@ -6,6 +6,7 @@ import { useUser } from '@clerk/expo'
 import {
   CloudArrowUpIcon,
   DotsThreeIcon,
+  MapPinIcon,
   PathIcon,
   TrashIcon,
   WifiHighIcon,
@@ -14,6 +15,7 @@ import {
   deleteSyncServerCopy,
   openAppUpdate,
   setSyncEnabled,
+  setSyncPlacesEnabled,
   setSyncRidesEnabled,
   setSyncWifiOnly,
   triggerSync,
@@ -50,6 +52,7 @@ export default function SyncSettingsScreen() {
   const setStatus = useSyncStatusStore((s) => s.setStatus)
   const [wifiPending, setWifiPending] = useState(false)
   const [ridesPending, setRidesPending] = useState(false)
+  const [placesPending, setPlacesPending] = useState(false)
   const [syncPending, setSyncPending] = useState(false)
   const [runningAction, setRunningAction] = useState<SyncProblemAction | null>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -64,6 +67,7 @@ export default function SyncSettingsScreen() {
   const syncLocked = isSignedOut || deleting
   const ridesLocked = syncLocked || !syncOn
   const ridesOn = status?.ridesSyncEnabled ?? false
+  const placesOn = status?.placesSyncEnabled ?? false
   const wifiLocked = ridesLocked || !ridesOn
   const wifiOnly = status?.wifiOnly ?? false
 
@@ -132,6 +136,19 @@ export default function SyncSettingsScreen() {
       setError('Could not update ride sync preference.')
     } finally {
       setRidesPending(false)
+    }
+  }
+
+  const setPlaces = async (next: boolean) => {
+    if (placesPending) return
+    setPlacesPending(true)
+    setError(null)
+    try {
+      setStatus(await setSyncPlacesEnabled(next))
+    } catch {
+      setError('Could not update Places sync preference.')
+    } finally {
+      setPlacesPending(false)
     }
   }
 
@@ -243,6 +260,28 @@ export default function SyncSettingsScreen() {
                     onValueChange={(next) => void setRides(next)}
                     accessibilityLabel="Sync rides and favorites"
                     testID="sync-rides-enabled-switch"
+                  />
+                </View>
+              }
+            />
+          </View>
+          <View style={ridesLocked && styles.dim}>
+            <SettingsRow
+              focusId="sync-places-enabled"
+              icon={MapPinIcon}
+              iconColor={theme.palette.violet.color}
+              label="Places"
+              hint="Saved locations and privacy zones"
+              onPress={ridesLocked ? undefined : () => void setPlaces(!placesOn)}
+              right={
+                <View pointerEvents="none">
+                  <Switch
+                    value={placesOn}
+                    pending={placesPending}
+                    disabled={ridesLocked}
+                    onValueChange={(next) => void setPlaces(next)}
+                    accessibilityLabel="Sync Places"
+                    testID="sync-places-enabled-switch"
                   />
                 </View>
               }

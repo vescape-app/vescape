@@ -2534,7 +2534,7 @@ export type SyncActivity =
  * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncDeleteScope`
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncDeleteScope`
  */
-export type SyncDeleteScope = 'rides' | 'all'
+export type SyncDeleteScope = 'rides' | 'places' | 'all'
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPolicy.swift `SyncPauseReason`
@@ -2558,6 +2558,7 @@ export interface SyncStatusSnapshot {
   wifiOnly: boolean
   syncEnabled: boolean
   ridesSyncEnabled: boolean
+  placesSyncEnabled: boolean
   syncing: boolean
 }
 
@@ -2762,6 +2763,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>
   setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
+  setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>
   deleteSyncServerCopy(scope: SyncDeleteScope): Promise<SyncStatusSnapshot>
   requestAppleAuthorizationCode(): Promise<string | null>
   openAppUpdate(): void
@@ -3508,6 +3510,14 @@ export async function setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapsh
  */
 export async function setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
   return native.setSyncRidesEnabled(enabled)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setSyncPlacesEnabled`
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setSyncPlacesEnabled`
+ */
+export async function setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot> {
+  return native.setSyncPlacesEnabled(enabled)
 }
 
 /**

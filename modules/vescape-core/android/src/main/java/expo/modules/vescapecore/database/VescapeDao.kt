@@ -125,7 +125,7 @@ interface VescapeDao {
 
   @Transaction
   suspend fun deletePlace(id: String) {
-    if (deletePlaceRow(id) > 0) recordSyncAction(SyncAction.PrivacyZone(id))
+    if (deletePlaceRow(id) > 0) recordSyncAction(SyncAction.Place(id))
   }
 
   @Insert

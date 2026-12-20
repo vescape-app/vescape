@@ -94,12 +94,8 @@ internal class SyncPullApplier(
       val values = spec.columns.mapIndexed { index, column ->
         if (column.kind == SyncPullKind.BOARD_KEY) boardKey(row[index] as String) else row[index]
       }
-      val baseBound = spec.columns.indices.filter { spec.columns[it].pulled }.map { values[it] }
-      val bound = if (spec.table == SyncTable.PRIVACY_ZONES) {
-        baseBound + defaultPlaceIcon(values[1] as String)
-      } else {
-        baseBound
-      }
+      if (spec.table == SyncTable.PLACES && !yieldPresetTo(row)) return
+      val bound = spec.columns.indices.filter { spec.columns[it].pulled }.map { values[it] }
       val keyValues = spec.keys.map { key -> values[spec.columns.indexOfFirst { it.column == key }] }
       val changed = execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
       if (spec.table == SyncTable.APP_SETTINGS && changed > 0) mutatedSettingKeys += row[0] as String
@@ -109,6 +105,22 @@ internal class SyncPullApplier(
           execute(emptyList(), "DELETE FROM $table WHERE board_id = ?", listOf(boardId))
         }
       }
+    }
+
+    private suspend fun yieldPresetTo(row: List<Any?>): Boolean {
+      val id = row[PLACE_ID_INDEX] as String
+      val preset = row[PLACE_PRESET_INDEX] as String
+      val updatedAt = row[PLACE_UPDATED_AT_INDEX] as Long
+      if (preset !in UNIQUE_PLACE_PRESETS) return true
+      val newerHolder = conn.usePrepared("SELECT 1 FROM places WHERE preset = ? AND id != ? AND updated_at > ?") { stmt ->
+        stmt.bindText(1, preset)
+        stmt.bindText(2, id)
+        stmt.bindLong(3, updatedAt)
+        stmt.step()
+      }
+      if (newerHolder) return false
+      execute(listOf(SyncTable.PLACES), "DELETE FROM places WHERE preset = ? AND id != ?", listOf(preset, id))
+      return true
     }
 
     suspend fun applyDelete(delete: SyncPullDelete) {
@@ -237,6 +249,12 @@ internal class SyncPullApplier(
       SyncTable.ACCESSORY_CAPABILITY_SETTINGS,
     )
 
+    val UNIQUE_PLACE_PRESETS = setOf("home", "work")
+    val PLACE_COLUMNS = SYNC_PULL_SPECS_BY_TABLE.getValue(SyncTable.PLACES).columns
+    val PLACE_ID_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "id" }
+    val PLACE_PRESET_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "preset" }
+    val PLACE_UPDATED_AT_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "updatedAt" }
+
     val BOARD_CHILD_TABLES = listOf(SyncTable.BOARD_SETTINGS, SyncTable.BOARD_WARNINGS, SyncTable.ALERTS)
 
     val BOARD_LOCAL_TABLES = listOf("board_config_values", "board_config_change_notices")
@@ -254,7 +272,7 @@ internal class SyncPullApplier(
       "boardWarning" to DeleteTarget(SyncTable.BOARD_WARNINGS, "board_id", "kind"),
       "alert" to DeleteTarget(SyncTable.ALERTS, "board_id", "id"),
       "tuneProfile" to DeleteTarget(SyncTable.TUNE_PROFILES, null, "id"),
-      "privacyZone" to DeleteTarget(SyncTable.PRIVACY_ZONES, null, "id"),
+      "place" to DeleteTarget(SyncTable.PLACES, null, "id"),
       "favorite" to DeleteTarget(SyncTable.FAVORITES, null, "id"),
       "accessoryGroundClearance" to DeleteTarget(SyncTable.ACCESSORY_GROUND_CLEARANCE, "accessory_id", "capability_id"),
     )
@@ -264,10 +282,8 @@ internal class SyncPullApplier(
     fun pullSql(spec: SyncPullTableSpec): String {
       val table = spec.sqlTable
       val stamp = if (table in SyncSchema.PULLED_FLAG_TABLES) "pulled" to "1" else "sync_seq" to "0"
-      val extraColumns = if (spec.table == SyncTable.PRIVACY_ZONES) ", icon" else ""
-      val extraValues = if (spec.table == SyncTable.PRIVACY_ZONES) ", ?" else ""
-      val columns = spec.columns.joinToString(", ") { it.column } + extraColumns + ", ${stamp.first}"
-      val values = spec.columns.joinToString(", ") { if (it.pulled) "?" else "NULL" } + extraValues + ", ${stamp.second}"
+      val columns = spec.columns.joinToString(", ") { it.column } + ", ${stamp.first}"
+      val values = spec.columns.joinToString(", ") { if (it.pulled) "?" else "NULL" } + ", ${stamp.second}"
       return when (spec.write) {
         SyncPullWrite.UPSERT -> {
           val updates = spec.columns.filter { it.pulled && it.column !in spec.keys }
@@ -280,12 +296,6 @@ internal class SyncPullApplier(
           "INSERT INTO $table ($columns) SELECT $values WHERE NOT EXISTS " +
             "(SELECT 1 FROM $table WHERE ${spec.keys.joinToString(" AND ") { "$it IS ?" }})"
       }
-    }
-
-    private fun defaultPlaceIcon(preset: String): String = when (preset) {
-      "home" -> "home"
-      "work" -> "work"
-      else -> "pin"
     }
   }
 }

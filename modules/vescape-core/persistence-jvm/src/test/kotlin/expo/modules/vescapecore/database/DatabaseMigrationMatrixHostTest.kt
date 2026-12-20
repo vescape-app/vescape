@@ -511,6 +511,7 @@ class DatabaseMigrationMatrixHostTest {
         exec("INSERT INTO sync_cursors (table_name, uploaded_seq) VALUES ('privacy_zones', 25)")
         exec("INSERT INTO sync_pull_cursors (tier, after_seq) VALUES ('rides', 99)")
         exec("INSERT INTO sync_actions (target, entity_id, deleted_at) VALUES ('privacyZone', 'gone-1', 3000)")
+        exec("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 1234)")
         exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('home-old', 'home', 'Old Home', 1, 510000000, 170000000, 200, 1000, 1500, 10)")
         exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('home-new', 'home', 'New Home', 1, 520000000, 210000000, 5000, 1000, 2500, 20)")
         exec("INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at, sync_seq) VALUES ('work-1', 'work', 'Office', 0, 521000000, 211000000, 350, 1100, 2600, 22)")
@@ -530,11 +531,13 @@ class DatabaseMigrationMatrixHostTest {
         assertEquals("pin", text("SELECT icon FROM places WHERE id='custom-1'"))
         assertEquals(4500L, long("SELECT privacy_radius_meters FROM places WHERE id='custom-1'"))
         assertEquals(25L, long("SELECT sync_seq FROM places WHERE id='custom-1'"))
-        assertEquals(40L, long("SELECT value FROM sync_sequences WHERE name='global'"))
+        assertEquals(41L, long("SELECT value FROM sync_sequences WHERE name='global'"))
         assertEquals(25L, long("SELECT uploaded_seq FROM sync_cursors WHERE table_name='places'"))
         assertEquals(null, long("SELECT uploaded_seq FROM sync_cursors WHERE table_name='privacy_zones'"))
         assertEquals(99L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier='rides'"))
-        assertEquals(1L, long("SELECT COUNT(*) FROM sync_actions WHERE target='privacyZone'"))
+        assertEquals(0L, long("SELECT COUNT(*) FROM sync_actions WHERE target='privacyZone'"))
+        assertEquals("gone-1", text("SELECT entity_id FROM sync_actions WHERE target='place'"))
+        assertEquals("true", text("SELECT value_json FROM app_settings WHERE key='syncPlacesEnabled'"))
         val duplicateHome = runCatching {
           exec("INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) VALUES ('home-dup', 'home', 'Dup', 'home', 0, 0, 1, 200, 1, 1)")
         }.isFailure
