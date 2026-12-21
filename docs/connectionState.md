@@ -183,10 +183,11 @@ on its own, with or without a JS runtime.
 
 Native owns the connection throughout. On Android the foreground service keeps BLE work
 alive while JS is backgrounded or frozen.
-A GPS start always calls `startForeground()` first and only then decides whether GPS is still
-needed, stopping the service if not. Android kills the app when a service started with
-`startForegroundService()` never makes that call, and GPS demand can be gone by the time the start
-arrives, for example when the app is backgrounded right after launch.
+Every service start command calls `startForeground()` first and only then decides what to do,
+stopping the service if nothing needs it. Android kills the app when a service started with
+`startForegroundService()` stops before making that call, and that start is not tied to the command
+that stops it: a sticky restart, notification Exit, or a launch whose GPS or auto-connect demand
+is already gone can each arrive while another start's promotion is still pending.
 Companion auto-start starts that service from the background, and Android withholds while-in-use
 location from a background-started foreground service, so hands-off rides record GPS only with
 "Allow all the time" location access.

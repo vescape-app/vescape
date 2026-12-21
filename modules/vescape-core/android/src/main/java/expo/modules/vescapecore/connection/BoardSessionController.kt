@@ -1002,7 +1002,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun consumePendingGpsStart() {
-        promoteConnectedDeviceForeground()
         if (BoardSessionHost.pending.claimPendingGpsStart()) refreshGpsDemand()
         reassertForeground()
     }

@@ -26,6 +26,7 @@ class CoreForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        controller.promoteConnectedDeviceForeground()
         when (intent?.action) {
             ACTION_START_SESSION -> controller.consumePendingStart()
             ACTION_STOP_SESSION -> controller.consumePendingStop()
@@ -35,19 +36,11 @@ class CoreForegroundService : Service() {
             ACTION_START_GPS_MONITORING -> controller.consumePendingGpsStart()
             ACTION_STOP_GPS_MONITORING -> controller.stopGpsMonitoring()
             ACTION_START_RIDE_TOGETHER_OBSERVE -> controller.consumePendingRideTogetherObserve()
-            ACTION_AUTO_CONNECT_SELECTED_BOARD -> {
-                controller.promoteConnectedDeviceForeground()
-                controller.autoConnectSelectedBoard()
-            }
-            ACTION_AUTO_CONNECT_ACCESSORIES -> {
-                controller.promoteConnectedDeviceForeground()
-                AccessorySessionManager.start(applicationContext)
-            }
-            ACTION_COMPANION_DEVICE_APPEARED -> {
-                controller.promoteConnectedDeviceForeground()
+            ACTION_AUTO_CONNECT_SELECTED_BOARD -> controller.autoConnectSelectedBoard()
+            ACTION_AUTO_CONNECT_ACCESSORIES -> AccessorySessionManager.start(applicationContext)
+            ACTION_COMPANION_DEVICE_APPEARED ->
                 intent.getStringExtra(EXTRA_COMPANION_ADDRESS)?.let(controller::connectCompanionDevice)
                     ?: controller.stopIfIdle()
-            }
             else -> controller.stopIfIdle()
         }
         return if (controller.isStopping) START_NOT_STICKY else START_STICKY

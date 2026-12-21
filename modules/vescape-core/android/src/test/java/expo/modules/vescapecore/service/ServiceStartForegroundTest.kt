@@ -1,0 +1,58 @@
+package expo.modules.vescapecore.service
+
+import android.content.Intent
+import expo.modules.vescapecore.connection.BoardSessionController
+import org.junit.After
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class ServiceStartForegroundTest {
+    @After
+    fun tearDown() {
+        BoardSessionHost.pending.setPendingGpsStart(false)
+    }
+
+    @Test
+    fun `a start whose GPS demand is gone goes foreground before stopping`() {
+        BoardSessionHost.pending.setPendingGpsStart(true)
+        assertForegroundThenStopped(Intent(ACTION_START_GPS_MONITORING))
+    }
+
+    @Test
+    fun `a GPS start cancelled before it arrives still goes foreground before stopping`() {
+        assertForegroundThenStopped(Intent(ACTION_START_GPS_MONITORING))
+    }
+
+    @Test
+    fun `a sticky restart goes foreground before stopping`() {
+        assertForegroundThenStopped(null)
+    }
+
+    @Test
+    fun `notification Exit goes foreground before stopping`() {
+        assertForegroundThenStopped(Intent(ACTION_EXIT_FROM_NOTIFICATION))
+    }
+
+    @Test
+    fun `a companion appearance without an address goes foreground before stopping`() {
+        assertForegroundThenStopped(Intent(ACTION_COMPANION_DEVICE_APPEARED))
+    }
+
+    private fun assertForegroundThenStopped(intent: Intent?) {
+        val service = Robolectric.buildService(CoreForegroundService::class.java).get()
+        CoreForegroundService::class.java.getDeclaredField("controller").apply { isAccessible = true }
+            .set(service, BoardSessionController(service))
+        service.onStartCommand(intent, 0, 1)
+        val shadow = shadowOf(service)
+        assertNotEquals(0, shadow.lastForegroundNotificationId)
+        assertTrue(shadow.isStoppedBySelf)
+    }
+}
