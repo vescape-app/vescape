@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type RefObject } from 'react'
+import { useWindowDimensions } from 'react-native'
 import { useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { MapPoint, MapPointPatch } from 'vescape-core'
@@ -22,10 +23,13 @@ import type { MainViewState } from '@/screens/main/mainViewState'
 import { RideNoticeOverlay } from '@/screens/main/overlays/RideNoticeOverlay'
 import { MapPointStatusBanner } from '@/modules/map-points/components/MapPointStatusBanner'
 import { TelemetryOverlay } from '@/screens/main/overlays/TelemetryOverlay'
-import { WEATHER_BOARD_CLEARANCE, WeatherSidePill } from '@/screens/main/overlays/WeatherSidePill'
+import { useLiveGaugeBottom } from '@/screens/main/overlays/LiveHud'
+import { WEATHER_PILL_HEIGHT, WeatherSidePill } from '@/screens/main/overlays/WeatherSidePill'
 import { useTelemetryPanel } from '@/screens/main/overlays/TelemetryPanel'
 
 const TELEMETRY_FADE_TIMING = { duration: 260 } as const
+const WEATHER_PANEL_GAP = 12
+const GAUGE_CLEARANCE = 11
 
 interface MainBoardOverlayProps {
   boards: Board[]
@@ -91,6 +95,8 @@ export function MainOverlays({
   history,
 }: MainOverlaysProps) {
   const insets = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
+  const gaugeBottom = useLiveGaugeBottom()
   const weather = useWeatherStore((s) => s.weather)
   const [boardTop, setBoardTop] = useState<number | null>(null)
   const panelHeight = useMainScreenStore((s) => s.historyPanelHeight)
@@ -111,6 +117,15 @@ export function MainOverlays({
   const rideNoticeTop = mode === 'telemetry' ? belowMapModeTabsTop : belowMapModeTabsTop + 48
   const mapTargetBottom = Math.max(insets.bottom, 16) + 16
   const isMapMode = mode === 'map' || mode === 'weather' || mode === 'legalLimits'
+  const belowGaugeTop = gaugeBottom + GAUGE_CLEARANCE
+  const pinnedPanelTopLimit = weather
+    ? belowGaugeTop + WEATHER_PILL_HEIGHT + WEATHER_PANEL_GAP
+    : belowGaugeTop
+  const centeredWeatherTop = (height - WEATHER_PILL_HEIGHT) / 2
+  const weatherTop =
+    mode === 'telemetry'
+      ? Math.min(centeredWeatherTop, (boardTop ?? height) - WEATHER_PANEL_GAP - WEATHER_PILL_HEIGHT)
+      : centeredWeatherTop
 
   return (
     <>
@@ -128,7 +143,7 @@ export function MainOverlays({
         dragOpacity={dragOpacity}
         telemetryPanel={telemetryPanel}
         onBoardTopChange={setBoardTop}
-        weatherClearance={weather && mode === 'telemetry' ? WEATHER_BOARD_CLEARANCE : 0}
+        pinnedPanelTopLimit={pinnedPanelTopLimit}
         boards={board.boards}
         activeBoardId={board.activeBoardId}
         activeBoard={board.activeBoard}
@@ -153,7 +168,7 @@ export function MainOverlays({
           icon={weather.icon}
           temperatureC={weather.temperatureC}
           precipProbability={weather.precipitationProbability}
-          boardTop={mode === 'telemetry' ? boardTop : null}
+          top={weatherTop}
           onPress={map.enterWeather}
         />
       ) : null}

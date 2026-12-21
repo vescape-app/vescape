@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { createContext, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { Gesture, GestureDetector } from 'react-native-gesture-handler'
+import { Gesture, GestureDetector, type PanGesture } from 'react-native-gesture-handler'
 import { withSpring, withTiming, type SharedValue } from 'react-native-reanimated'
 
 import { theme } from '@/constants/theme'
+
+export const MapRevealPanContext = createContext<PanGesture | null>(null)
 
 interface MapRevealGestureProps {
   progress: SharedValue<number>
@@ -161,7 +163,7 @@ function createMapRevealGesture({
       if (pendingSettle) flushSettle(false)
     })
 
-  return Gesture.Simultaneous(pan, pinch)
+  return { pan, gesture: Gesture.Simultaneous(pan, pinch) }
 }
 
 function useLatestCallback<Args extends unknown[]>(callback: (...args: Args) => void) {
@@ -202,7 +204,7 @@ export function MapRevealGesture({
   const handleRevealCancel = useLatestCallback(onRevealCancel)
   const handleFinish = useLatestCallback(onFinish)
 
-  const gesture = useMemo(
+  const { pan, gesture } = useMemo(
     () =>
       createMapRevealGesture({
         progress,
@@ -237,7 +239,7 @@ export function MapRevealGesture({
   return (
     <GestureDetector gesture={gesture}>
       <View pointerEvents={enabled ? 'auto' : 'none'} style={styles.hitArea}>
-        {children}
+        <MapRevealPanContext value={pan}>{children}</MapRevealPanContext>
       </View>
     </GestureDetector>
   )

@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, View } from 'react-native'
-import { ScrollView } from 'react-native-gesture-handler'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Gesture, GestureDetector, type GestureType } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
   Easing,
@@ -24,6 +24,7 @@ interface IconButtonExtensionProps {
   horizontalPadding?: number
   edgePadding?: number
   scrollEnabled?: boolean
+  overflowBlocksGesture?: GestureType | null
   testID?: string
   accessibilityLabel?: string
 }
@@ -39,10 +40,24 @@ export function IconButtonExtension({
   horizontalPadding = 4,
   edgePadding = 14,
   scrollEnabled = true,
+  overflowBlocksGesture,
   testID,
   accessibilityLabel,
 }: IconButtonExtensionProps) {
   const [width, setWidth] = useState<number>()
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const [contentHeight, setContentHeight] = useState(0)
+  const overflowing = maxHeight != null && contentHeight > viewportHeight + 1
+  const blockedGesture = overflowing ? overflowBlocksGesture : null
+  const scrollGesture = useMemo(
+    () =>
+      blockedGesture
+        ? Gesture.Native()
+            .blocksExternalGesture(blockedGesture)
+            .simultaneousWithExternalGesture(blockedGesture)
+        : Gesture.Native(),
+    [blockedGesture],
+  )
   const fade = useSharedValue(0)
   useEffect(() => {
     if (!blink) {
@@ -86,27 +101,31 @@ export function IconButtonExtension({
       {contentNode}
     </Pressable>
   ) : maxHeight != null ? (
-    <ScrollView
-      testID={testID}
-      accessibilityLabel={accessibilityLabel}
-      style={[
-        styles.scrollExtension,
-        { maxHeight },
-        width != null &&
-          (direction === 'down'
-            ? { borderBottomLeftRadius: width / 2, borderBottomRightRadius: width / 2 }
-            : { borderTopLeftRadius: width / 2, borderTopRightRadius: width / 2 }),
-        disabled && styles.disabled,
-      ]}
-      contentContainerStyle={extensionStyle}
-      showsVerticalScrollIndicator={false}
-      bounces={false}
-      overScrollMode="never"
-      nestedScrollEnabled
-      scrollEnabled={scrollEnabled && !disabled}
-    >
-      {contentNode}
-    </ScrollView>
+    <GestureDetector gesture={scrollGesture}>
+      <ScrollView
+        testID={testID}
+        accessibilityLabel={accessibilityLabel}
+        style={[
+          styles.scrollExtension,
+          { maxHeight },
+          width != null &&
+            (direction === 'down'
+              ? { borderBottomLeftRadius: width / 2, borderBottomRightRadius: width / 2 }
+              : { borderTopLeftRadius: width / 2, borderTopRightRadius: width / 2 }),
+          disabled && styles.disabled,
+        ]}
+        contentContainerStyle={extensionStyle}
+        showsVerticalScrollIndicator={false}
+        bounces={false}
+        overScrollMode="never"
+        nestedScrollEnabled
+        scrollEnabled={scrollEnabled && !disabled}
+        onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
+        onContentSizeChange={(_, height) => setContentHeight(height)}
+      >
+        {contentNode}
+      </ScrollView>
+    </GestureDetector>
   ) : (
     <View
       testID={testID}

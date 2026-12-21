@@ -1,7 +1,7 @@
 import * as Haptics from 'expo-haptics'
 import { PushPinIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { Platform, StyleSheet, View } from 'react-native'
+import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native'
 import Animated, {
   useAnimatedStyle,
   useDerivedValue,
@@ -37,6 +37,7 @@ import { BoardButton } from '@/screens/main/overlays/BoardButton'
 import { BoardDrawer } from '@/screens/main/overlays/BoardDrawer'
 import { HistoryButton } from '@/screens/main/overlays/HistoryButton'
 import { HistoryDrawer } from '@/screens/main/overlays/HistoryDrawer'
+import { DASHBOARD_CONTROL_WIDTH } from '@/screens/main/overlays/dashboardControlLayout'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 
 const RECORD_BUTTON_HEIGHT = 48
@@ -50,7 +51,7 @@ interface TelemetryOverlayProps {
   dragOpacity: SharedValue<number>
   telemetryPanel: TelemetryPanelState
   onBoardTopChange: (top: number) => void
-  weatherClearance: number
+  pinnedPanelTopLimit: number
   boards: Board[]
   activeBoardId: string | null
   activeBoard: Board | undefined
@@ -77,7 +78,7 @@ export function TelemetryOverlay({
   dragOpacity,
   telemetryPanel,
   onBoardTopChange,
-  weatherClearance,
+  pinnedPanelTopLimit,
   boards,
   activeBoardId,
   activeBoard,
@@ -109,7 +110,12 @@ export function TelemetryOverlay({
   )
 
   const aboveStripBottom = useAboveStripBottom()
+  const { height: windowHeight } = useWindowDimensions()
   const buttonBottom = aboveStripBottom - (HISTORY_BUTTON_SIZE - RECORD_BUTTON_HEIGHT) / 2
+  const pinnedPanelMaxHeight = Math.max(
+    0,
+    windowHeight - pinnedPanelTopLimit - buttonBottom - DASHBOARD_CONTROL_WIDTH,
+  )
   const interactive = mode === 'telemetry' && !revealGestureActive
 
   const closeBoardDrawer = useCallback(() => {
@@ -250,8 +256,7 @@ export function TelemetryOverlay({
               style={[styles.tuneButton, { bottom: buttonBottom }]}
             >
               <BoardButton
-                buttonBottom={buttonBottom}
-                weatherClearance={weatherClearance}
+                maxHeight={pinnedPanelMaxHeight}
                 onPress={() => setTuneDrawerOpen(true)}
                 onControlGestureChange={setBoardControlActive}
               />

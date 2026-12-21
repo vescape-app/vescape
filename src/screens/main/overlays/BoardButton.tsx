@@ -1,8 +1,7 @@
 import { SirenIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { BoardQuickControl } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
@@ -22,33 +21,25 @@ import { useReloadEmptyProfilesOnConfig } from '@/modules/tune/hooks/useTuneScre
 import { tuneCompatibilityVersion } from '@/modules/tune/lib/tuneCompatibility'
 import { isCompatibleProfile } from '@/modules/tune/store/tuneProfileHelpers'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
+import { MapRevealPanContext } from '@/screens/main/map/MapRevealGesture'
 import { PinnedLegalControl, PinnedMoveControl } from '@/screens/main/overlays/BoardButtonControls'
 import { PinnedTiltControl } from '@/screens/main/overlays/PinnedTiltControl'
 import { DASHBOARD_CONTROL_WIDTH } from './dashboardControlLayout'
 
-const TOP_BAR_CLEARANCE = 84
-const MIN_EXTENSION_HEIGHT = 140
 const RESET_HINT_HEIGHT = 34
 
 interface BoardButtonProps {
-  buttonBottom: number
-  weatherClearance: number
+  maxHeight: number
   onPress: () => void
   onControlGestureChange?: (active: boolean) => void
 }
 
-export function BoardButton({
-  buttonBottom,
-  weatherClearance,
-  onPress,
-  onControlGestureChange,
-}: BoardButtonProps) {
-  const { height: windowHeight } = useWindowDimensions()
-  const insets = useSafeAreaInsets()
+export function BoardButton({ maxHeight, onPress, onControlGestureChange }: BoardButtonProps) {
   const neutral = useResolvedNeutralColors()
   const [gestureLocked, setGestureLocked] = useState(false)
   const [resetHintY, setResetHintY] = useState<number | null>(null)
   const hintAnchor = useRef<View>(null)
+  const mapRevealPan = use(MapRevealPanContext)
 
   const pinnedBoardControls = useSettingsStore((state) => state.pinnedBoardControls)
   const activeBoardId = useBoardStore((state) => state.activeBoardId)
@@ -133,15 +124,6 @@ export function BoardButton({
   const legalModeActive = activeBoard?.legalMode?.enabled ?? false
   const legalPinned = orderedControls.includes('legal')
   const showSirenOnButton = legalModeActive && !legalPinned
-  const maxHeight = Math.max(
-    weatherClearance > 0 ? DASHBOARD_CONTROL_WIDTH : MIN_EXTENSION_HEIGHT,
-    windowHeight -
-      insets.top -
-      TOP_BAR_CLEARANCE -
-      buttonBottom -
-      DASHBOARD_CONTROL_WIDTH -
-      weatherClearance,
-  )
   const dividerColor = theme.alpha(neutral.border, 0.6)
 
   const renderControl = (control: BoardQuickControl) => {
@@ -187,6 +169,7 @@ export function BoardButton({
         horizontalPadding={fullWidth ? 0 : undefined}
         edgePadding={0}
         scrollEnabled={!gestureLocked}
+        overflowBlocksGesture={mapRevealPan}
         extension={
           sections.length > 0 ? (
             <>

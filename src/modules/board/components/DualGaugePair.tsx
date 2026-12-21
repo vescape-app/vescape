@@ -53,6 +53,10 @@ const ARC_BOTTOM_RATIO = (LEFT_ARC.cy - CROP_TOP) / VB_CROP_H
 
 const ARC_GAP = 32
 
+export function gaugeArcBottomForWidth(width: number): number {
+  return (Math.max(0, width - ARC_GAP) / 2) * ((LEFT_ARC.cy - CROP_TOP) / VB_CROP_W)
+}
+
 const PEAK_TICK_INSET = 3.5
 const PEAK_TICK_OUTSET = 2
 const PEAK_LABEL_SIZE = 6
@@ -306,7 +310,7 @@ export function GaugePair({
     ],
     [cellWidth, scale],
   )
-  const arcBottom = gaugeHeight * ARC_BOTTOM_RATIO
+  const arcBottom = gaugeArcBottomForWidth(size.w)
   const bowlTop = gaugeHeight * 0.1
   const bowl = {
     y: bowlTop,
