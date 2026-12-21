@@ -18,6 +18,7 @@ class AutoConnectProvider : ContentProvider() {
                 BoardSessionHost.reloadTelemetrySettings(app)
                 BoardSessionHost.autoConnectSelectedBoard(app)
                 BoardSessionHost.autoConnectAccessories(app)
+                CompanionPresence.refreshForSelectedBoard(app)
             } catch (error: Exception) {
                 UnexpectedNativeError.report("auto_connect_provider_create", "startup", error)
             }

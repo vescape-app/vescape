@@ -192,6 +192,28 @@ Companion auto-start starts that service from the background, and Android withho
 location from a background-started foreground service, so hands-off rides record GPS only with
 "Allow all the time" location access.
 
+### Android Auto start
+
+Auto start launches the app when an associated Board appears nearby, and it has two independent
+triggers that both end in `BoardSessionHost.onCompanionDeviceAppeared`:
+
+- CompanionDeviceManager presence: `BoardCompanionDeviceService.onDeviceAppeared`, from
+  `startObservingDevicePresence` on each associated Board.
+- An app-owned background scan, `CompanionPresenceScan`, which delivers through
+  `CompanionPresenceScanReceiver`. It is a `PendingIntent` BLE scan with one MAC filter per
+  associated Board, low-power mode and first-match callbacks. Some vendor ROMs never run the system
+  presence scan (OnePlus 9 Pro on OxygenOS 14 keeps the association but scans for nothing, even
+  after a reboot), and this scan covers them. It is armed only where the controller offloads
+  filtering, so it never costs a CPU-side scan.
+
+The scan is re-armed on every process start (`AutoConnectProvider`), on boot and on app update
+(`CompanionPresenceRearmReceiver`), and whenever the association set or the Auto start setting
+changes. It is removed when Auto start is turned off. The background service start is allowed
+because of the companion association. A second trigger for the same appearance is dropped while a
+companion connect is resolving or a Board Session already exists. Exit honours the "Don't restart
+for" window through `CompanionRestartGate`. With the window at zero, the scan relaunches the app
+as soon as the Board advertises again.
+
 ### Accessories
 
 Enrolled Accessories ride the same two launch triggers and are otherwise independent of the Board:

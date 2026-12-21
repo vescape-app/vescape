@@ -42,6 +42,7 @@ internal class CompanionPresence(
             val bleId = boardBleId(AppDataRepository.get(context), boardId)
             if (bleId != null) forget(bleId)
             pruneOrphanAssociations()
+            syncPresenceScan()
             promise.resolve(null)
         }
     }
@@ -75,17 +76,22 @@ internal class CompanionPresence(
     }
 
     fun refreshForSelectedBoard() {
-        CoroutineScope(Dispatchers.IO).launch {
-            val repo = AppDataRepository.get(context)
-            if (!repo.getTypedSettings().companionPresenceEnabled) return@launch
-            for (board in getBoards()) {
-                try {
-                    observe(board.getValue("bleId"))
-                } catch (e: Exception) {
-                    Log.w(VESC_SESSION_TAG, "Companion presence refresh failed: ${e.message}")
-                }
+        CoroutineScope(Dispatchers.IO).launch { refreshForSelectedBoardNow() }
+    }
+
+    suspend fun refreshForSelectedBoardNow() {
+        for (board in getBoards()) {
+            try {
+                observe(board.getValue("bleId"))
+            } catch (e: Exception) {
+                Log.w(VESC_SESSION_TAG, "Companion presence refresh failed: ${e.message}")
             }
         }
+        syncPresenceScan()
+    }
+
+    private suspend fun syncPresenceScan() {
+        CompanionPresenceScan.arm(context, getBoards().map { it.getValue("bleId") })
     }
 
     companion object {
@@ -121,6 +127,7 @@ internal class CompanionPresence(
                 for (board in getBoards()) {
                     observe(board.getValue("bleId"))
                 }
+                syncPresenceScan()
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPANION_OBSERVE_FAILED", e.message, e)
@@ -167,6 +174,7 @@ internal class CompanionPresence(
             val repo = AppDataRepository.get(context)
             for (board in getBoards()) stopObserving(board.getValue("bleId"))
             repo.updateSetting("companionPresenceEnabled", false)
+            CompanionPresenceScan.disarm(context)
             promise.resolve(null)
         }
     }
@@ -261,6 +269,7 @@ internal class CompanionPresence(
                 val repo = AppDataRepository.get(context)
                 repo.updateSetting("autoConnect", true)
                 repo.updateSetting("companionPresenceEnabled", true)
+                syncPresenceScan()
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPANION_OBSERVE_FAILED", e.message, e)

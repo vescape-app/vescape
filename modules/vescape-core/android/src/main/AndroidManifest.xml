@@ -23,6 +23,7 @@
   <uses-permission android:name="android.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE"/>
   <uses-permission android:name="android.permission.REQUEST_COMPANION_START_FOREGROUND_SERVICES_FROM_BACKGROUND"/>
   <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
   <!-- Maintenance Jobs that need the network wait for it instead of failing. -->
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
   <uses-feature android:name="android.software.companion_device_setup" android:required="false"/>
@@ -42,6 +43,17 @@
         <action android:name="android.companion.CompanionDeviceService"/>
       </intent-filter>
     </service>
+    <receiver
+      android:name=".service.CompanionPresenceScanReceiver"
+      android:exported="false"/>
+    <receiver
+      android:name=".service.CompanionPresenceRearmReceiver"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED"/>
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+      </intent-filter>
+    </receiver>
     <!-- Wrist -> phone commands (ADR-0033). Manifest-declared so a wrist press reaches the Board
          Session with no phone UI running. The path filter keeps every other Wear message out. -->
     <service

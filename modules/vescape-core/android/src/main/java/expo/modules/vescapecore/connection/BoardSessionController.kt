@@ -771,6 +771,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `gpsError`
      */
     private val gpsError: String? get() = gpsMonitor.error
+    private var companionConnectPending = false
     private var isStoppingService: Boolean
         get() = engine.halted
         set(value) {
@@ -856,50 +857,59 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun connectCompanionDevice(address: String) {
-        if (boardConfig != null) return
+        if (boardConfig != null || companionConnectPending) return
         isStoppingService = false
+        companionConnectPending = true
         val appCtx = service.applicationContext
         BoardSessionHost.appDataScope.launch {
-            if (BoardProbeAutoStartGate.active) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start skipped: Board Probe active")
-                scheduler.post { stopIfIdle() }
-                return@launch
+            try {
+                resolveCompanionConnect(appCtx, address)
+            } finally {
+                scheduler.post { companionConnectPending = false }
             }
-            if (CompanionRestartGate.isSuppressed(appCtx)) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual exit")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            val boardId = companionBoardId(AppDataRepository.get(appCtx), address)
-            if (boardId == null) {
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            if (ManualDisconnectAutoStartGate.isSuppressed(appCtx, boardId)) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual disconnect")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
-            val config = try {
-                buildSessionConfig(appCtx, boardId, recordingEnabled = false)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(VESC_SESSION_TAG, "Companion connect config failed: ${e.message}")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            scheduler.post {
-                if (boardConfig == null) {
-                    beginSession(
-                        PendingStart(
-                            config,
-                            onSuccess = {},
-                            onError = { _, message -> Log.w(VESC_SESSION_TAG, "Companion connect failed: $message") },
-                        ),
-                    )
-                }
+        }
+    }
+
+    private suspend fun resolveCompanionConnect(appCtx: Context, address: String) {
+        if (BoardProbeAutoStartGate.active) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start skipped: Board Probe active")
+            scheduler.post { stopIfIdle() }
+            return
+        }
+        if (CompanionRestartGate.isSuppressed(appCtx)) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual exit")
+            scheduler.post { stopIfIdle() }
+            return
+        }
+        val boardId = companionBoardId(AppDataRepository.get(appCtx), address)
+        if (boardId == null) {
+            scheduler.post { stopIfIdle() }
+            return
+        }
+        if (ManualDisconnectAutoStartGate.isSuppressed(appCtx, boardId)) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual disconnect")
+            scheduler.post { stopIfIdle() }
+            return
+        }
+        AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
+        val config = try {
+            buildSessionConfig(appCtx, boardId, recordingEnabled = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(VESC_SESSION_TAG, "Companion connect config failed: ${e.message}")
+            scheduler.post { stopIfIdle() }
+            return
+        }
+        scheduler.post {
+            if (boardConfig == null) {
+                beginSession(
+                    PendingStart(
+                        config,
+                        onSuccess = {},
+                        onError = { _, message -> Log.w(VESC_SESSION_TAG, "Companion connect failed: $message") },
+                    ),
+                )
             }
         }
     }
