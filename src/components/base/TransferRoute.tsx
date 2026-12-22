@@ -26,6 +26,7 @@ export type TransferLink = 'connected' | 'broken' | 'forward' | 'backward' | 'er
 interface TransferRouteProps {
   from: Icon
   to: Icon
+  toSize?: number
   icon: Icon
   tone: TransferTone
   link: TransferLink
@@ -48,6 +49,7 @@ const DASH_GAP = 5
 export function TransferRoute({
   from: FromIcon,
   to: ToIcon,
+  toSize,
   icon: MiddleIcon,
   tone,
   link,
@@ -88,15 +90,25 @@ export function TransferRoute({
           {detail ?? ' '}
         </Text>
       </View>
-      <Node icon={ToIcon} tone={tone} lit={toLit} />
+      <Node icon={ToIcon} size={toSize} tone={tone} lit={toLit} />
     </View>
   )
 }
 
-function Node({ icon: NodeIcon, tone, lit }: { icon: Icon; tone: TransferTone; lit: boolean }) {
+function Node({
+  icon: NodeIcon,
+  tone,
+  lit,
+  size = 28,
+}: {
+  icon: Icon
+  size?: number
+  tone: TransferTone
+  lit: boolean
+}) {
   return (
     <View style={[styles.node, { borderColor: lit ? tone.color : theme.neutral.border }]}>
-      <NodeIcon size={28} color={lit ? tone.color : theme.neutral.textMuted} weight="duotone" />
+      <NodeIcon size={size} color={lit ? tone.color : theme.neutral.textMuted} weight="duotone" />
     </View>
   )
 }

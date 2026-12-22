@@ -58,7 +58,7 @@ When creating or significantly changing a reusable UI component, add or update i
 
 ## Icons
 
-Use **`phosphor-react-native`** for all icons. Do **not** use emoji or unicode characters as icon substitutes.
+Use **`phosphor-react-native`** for stock icons. For a missing glyph, use the `create-icon` skill and keep its Phosphor-compatible component in `src/components/icons/`. Do **not** use emoji or unicode characters as icon substitutes.
 
 - Always use the **`Icon`-suffixed** export, for example `LightningIcon`, not `Lightning`. The un-suffixed names are deprecated and will produce warnings.
 - The `type Icon` export for typing icon props is **not** suffixed; import it as `type Icon` as-is.

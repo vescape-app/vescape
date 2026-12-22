@@ -9,6 +9,7 @@ import {
 export type ShowcaseSectionId =
   | 'theme'
   | 'typography'
+  | 'icons'
   | 'base'
   | 'markdown'
   | 'buttons'
@@ -65,6 +66,19 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('Font weights', ['bold', 'medium', 'semibold']),
           item('Tabular nums', ['numbers', 'digits', 'alignment']),
           item('Monospace', ['code', 'mono']),
+        ],
+      },
+      {
+        id: 'icons',
+        label: 'Icons',
+        hint: 'Custom icons, sizes, and Phosphor weights',
+        route: '/settings/components/icons',
+        keywords: ['svg', 'phosphor', 'glyphs'],
+        items: [
+          item('OnewheelIcon', ['onewheel', 'board', 'wheel', 'duotone']),
+          item('EucIcon', ['euc', 'electric unicycle']),
+          item('MiniBikeIcon', ['mini bike', 'minibike', 'electric motorcycle']),
+          item('ElectricSkateboardIcon', ['electric skateboard', 'esk8', 'e-skate', 'longboard']),
         ],
       },
       {

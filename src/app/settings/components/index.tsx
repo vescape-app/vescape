@@ -30,6 +30,7 @@ import {
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { SearchInput } from '@/components/forms/SearchInput'
+import { OnewheelIcon } from '@/components/icons/OnewheelIcon'
 import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
@@ -45,6 +46,7 @@ import {
 const SECTION_VISUALS: Record<ShowcaseSectionId, { icon: Icon; color: ThemeColor }> = {
   theme: { icon: SwatchesIcon, color: theme.palette.violet.color },
   typography: { icon: TextAaIcon, color: theme.neutral.textSecondary },
+  icons: { icon: OnewheelIcon, color: theme.palette.sky.color },
   base: { icon: CubeIcon, color: theme.palette.cyan.color },
   markdown: { icon: MarkdownLogoIcon, color: theme.palette.teal.color },
   buttons: { icon: CursorClickIcon, color: theme.palette.pink.color },
