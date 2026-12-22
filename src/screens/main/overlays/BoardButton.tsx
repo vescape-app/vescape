@@ -1,5 +1,5 @@
 import { SirenIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
-import { Fragment, use, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, use, useCallback, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import type { BoardQuickControl } from 'vescape-core'
@@ -13,14 +13,10 @@ import { BoardLightsControl } from '@/modules/board/components/BoardLightsContro
 import { canRunFirmwareCommand } from '@/modules/board/lib/boardLinkIntegrity'
 import { orderPinnedBoardControls } from '@/modules/board/lib/pinnedBoardControls'
 import { useBleStore } from '@/modules/board/store/bleStore'
-import { useBoardConfigFields } from '@/modules/board/store/boardConfigValuesStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { PinnedTuneControl } from '@/modules/tune/components/PinnedTuneControl'
-import { useReloadEmptyProfilesOnConfig } from '@/modules/tune/hooks/useTuneScreenData'
-import { tuneCompatibilityVersion } from '@/modules/tune/lib/tuneCompatibility'
-import { isCompatibleProfile } from '@/modules/tune/store/tuneProfileHelpers'
-import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
+import { useBoardTuneProfiles } from '@/modules/tune/hooks/useBoardTuneProfiles'
 import { MapRevealPanContext } from '@/screens/main/map/MapRevealGesture'
 import { PinnedLegalControl, PinnedMoveControl } from '@/screens/main/overlays/BoardButtonControls'
 import { PinnedTiltControl } from '@/screens/main/overlays/PinnedTiltControl'
@@ -42,64 +38,15 @@ export function BoardButton({ maxHeight, onPress, onControlGestureChange }: Boar
   const mapRevealPan = use(MapRevealPanContext)
 
   const pinnedBoardControls = useSettingsStore((state) => state.pinnedBoardControls)
-  const activeBoardId = useBoardStore((state) => state.activeBoardId)
   const activeBoard = useBoardStore((state) =>
     state.boards.find((board) => board.id === state.activeBoardId),
   )
-  const storedBoardConfig = useBoardConfigFields(activeBoardId ?? undefined)
-  const tuneCompatibility =
-    storedBoardConfig?.refloatBaseVersion ?? activeBoard?.link?.refloatBaseVersion ?? null
-
-  const activeProfile = useTuneProfileStore((state) => state.activeProfile)
-  const profiles = useTuneProfileStore((state) => state.profiles)
-  const profileBoardId = useTuneProfileStore((state) => state.activeBoardId)
-  const profileCompatibility = useTuneProfileStore((state) => state.refloatBaseVersion)
-  const loadProfiles = useTuneProfileStore((state) => state.loadProfiles)
-  const setActiveProfile = useTuneProfileStore((state) => state.setActiveProfile)
-
   const boardConnected = useBleStore((state) => state.status === 'connected')
   const linkIntegrity = useBleStore((state) => state.linkIntegrity)
   const quickControlsEnabled = boardConnected && canRunFirmwareCommand(linkIntegrity)
 
   const tunePinned = pinnedBoardControls.includes('tune')
-  const profilesLoadedForBoard =
-    activeBoardId != null &&
-    profileBoardId === activeBoardId &&
-    tuneCompatibilityVersion(profileCompatibility) === tuneCompatibilityVersion(tuneCompatibility)
-  const profilesForBoard = useMemo(
-    () =>
-      profilesLoadedForBoard
-        ? profiles.filter((profile) =>
-            isCompatibleProfile(profile, activeBoardId, tuneCompatibility),
-          )
-        : [],
-    [activeBoardId, profiles, profilesLoadedForBoard, tuneCompatibility],
-  )
-  const activeProfileForBoard =
-    profilesLoadedForBoard &&
-    activeProfile != null &&
-    isCompatibleProfile(activeProfile, activeBoardId, tuneCompatibility)
-      ? activeProfile
-      : null
-
-  const reloadBoardProfiles = useCallback(
-    (boardId: string) => {
-      // intentional-suppression: board profile load failure is handled by tune store
-      void loadProfiles(boardId, tuneCompatibility).catch(() => undefined)
-    },
-    [loadProfiles, tuneCompatibility],
-  )
-
-  useEffect(() => {
-    if (tunePinned && activeBoardId) reloadBoardProfiles(activeBoardId)
-  }, [activeBoardId, reloadBoardProfiles, tunePinned])
-
-  useReloadEmptyProfilesOnConfig(
-    tunePinned ? activeBoardId : null,
-    storedBoardConfig?.capturedAtMs ?? null,
-    profilesForBoard.length > 0,
-    reloadBoardProfiles,
-  )
+  const { profiles, activeProfile, selectProfile } = useBoardTuneProfiles({ enabled: tunePinned })
 
   const handleGestureActiveChange = useCallback(
     (active: boolean) => {
@@ -132,9 +79,9 @@ export function BoardButton({ maxHeight, onPress, onControlGestureChange }: Boar
         return (
           <PinnedTuneControl
             size={DASHBOARD_CONTROL_WIDTH}
-            profiles={profilesForBoard}
-            activeProfileId={activeProfileForBoard?.id ?? null}
-            onSelectProfile={setActiveProfile}
+            profiles={profiles}
+            activeProfileId={activeProfile?.id ?? null}
+            onSelectProfile={selectProfile}
           />
         )
       case 'main-lights':

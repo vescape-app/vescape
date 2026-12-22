@@ -70,19 +70,10 @@ class AppSettingsMapPreferencesTest {
   }
 
   @Test
-  fun pinnedBoardControlsExpandsLegacyLightsWithoutCombiningNewPins() {
-    assertEquals(
-      listOf("main-lights", "headlight", "move"),
-      validPinnedBoardControls(listOf("lights", "headlight", "move")),
-    )
-    assertEquals(listOf("headlight"), validPinnedBoardControls(listOf("headlight")))
-  }
-
-  @Test
   fun pinnedBoardControlsDefaultsToEmptyForValidListsAndRejectsNonLists() {
     assertEquals(emptyList<String>(), validPinnedBoardControls(emptyList<Any?>()))
     assertEquals(emptyList<String>(), validPinnedBoardControls(listOf("unknown", 1)))
-    assertNull(validPinnedBoardControls("lights"))
+    assertNull(validPinnedBoardControls("tune"))
     assertNull(validPinnedBoardControls(42))
   }
 }

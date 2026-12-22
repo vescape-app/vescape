@@ -143,7 +143,6 @@ internal val BOARD_QUICK_CONTROLS = setOf("tune", "main-lights", "headlight", "t
 internal fun validPinnedBoardControls(value: Any?): List<String>? {
   val list = value as? List<*> ?: return null
   return list.filterIsInstance<String>()
-    .flatMap { if (it == "lights") listOf("main-lights", "headlight") else listOf(it) }
     .filter { it in BOARD_QUICK_CONTROLS }
     .distinct()
 }

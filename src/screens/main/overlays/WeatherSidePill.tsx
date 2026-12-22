@@ -21,12 +21,11 @@ import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 
 const PILL_WIDTH = 38
 export const WEATHER_PILL_HEIGHT = 64
-const PILL_HEIGHT = WEATHER_PILL_HEIGHT
 const WAVE_LENGTH = 32
 const WAVE_AMPLITUDE = 2
 const WAVE_PERIOD_MS = Math.round((2 / 1.4) * 1000)
 const FULL_WATER_SURFACE_Y = 4
-const EMPTY_WATER_SURFACE_Y = PILL_HEIGHT - 4
+const EMPTY_WATER_SURFACE_Y = WEATHER_PILL_HEIGHT - 4
 
 const SNOWFLAKES = [
   { x: 7, phase: 0.05, speed: 7, drift: 1.5, radius: 0.8 },
@@ -49,13 +48,16 @@ function Snowflake({
   const snowColor = useResolvedColor(theme.weather.snow)
   const y = useDerivedValue(
     () =>
-      ((((clock.value / 1000) * flake.speed) % PILL_HEIGHT) + flake.phase * PILL_HEIGHT) %
-      PILL_HEIGHT,
+      ((((clock.value / 1000) * flake.speed) % WEATHER_PILL_HEIGHT) +
+        flake.phase * WEATHER_PILL_HEIGHT) %
+      WEATHER_PILL_HEIGHT,
   )
   const x = useDerivedValue(
     () => flake.x + Math.sin((clock.value / 1000) * 0.8 + flake.phase * Math.PI * 2) * flake.drift,
   )
-  const opacity = useDerivedValue(() => Math.min(y.value / 5, (PILL_HEIGHT - y.value) / 5, 0.75))
+  const opacity = useDerivedValue(() =>
+    Math.min(y.value / 5, (WEATHER_PILL_HEIGHT - y.value) / 5, 0.75),
+  )
 
   return <Circle cx={x} cy={y} r={flake.radius} color={snowColor} opacity={opacity} />
 }
@@ -91,8 +93,8 @@ function RainWaterFill({ probability }: { probability: number }) {
     }
     const builtWave = strokeBuilder.build()
     const fillBuilder = Skia.PathBuilder.Make().addPath(builtWave)
-    fillBuilder.lineTo(span, PILL_HEIGHT)
-    fillBuilder.lineTo(0, PILL_HEIGHT)
+    fillBuilder.lineTo(span, WEATHER_PILL_HEIGHT)
+    fillBuilder.lineTo(0, WEATHER_PILL_HEIGHT)
     fillBuilder.close()
     return { wavePath: builtWave, waterPath: fillBuilder.build() }
   }, [surfaceY])
@@ -164,7 +166,7 @@ const styles = StyleSheet.create({
     zIndex: 43,
     right: 12,
     width: PILL_WIDTH,
-    height: PILL_HEIGHT,
+    height: WEATHER_PILL_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 3,

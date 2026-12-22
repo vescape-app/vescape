@@ -8,13 +8,16 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { IconButtonExtensionStat } from '@/components/controls/IconButtonExtension'
 import { Switch } from '@/components/controls/Switch'
 import { useInsetControlHighlight } from '@/components/controls/useInsetControlHighlight'
+import { InfoModal } from '@/components/modals/InfoModal'
 import { interaction, theme } from '@/constants/theme'
-import { formatSpeedValue, speedUnit } from '@/helpers/units'
+import { DASH } from '@/helpers/format'
+import { speedUnit } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useBoardMoveControl } from '@/modules/board/hooks/useBoardMoveControl'
 import { useBoardStore } from '@/modules/board/store/boardStore'
+import { useLegalModeToggle } from '@/modules/legal/hooks/useLegalModeToggle'
+import { legalReferenceSpeedValue } from '@/modules/legal/lib/legalLimits'
 import { legalPolicyFromReference } from '@/modules/legal/lib/legalMode'
-import { useLegalModeStore } from '@/modules/legal/store/legalModeStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { DASHBOARD_CONTROL_WIDTH, DASHBOARD_EXTENSION_HEIGHT } from './dashboardControlLayout'
 
@@ -147,62 +150,59 @@ export function PinnedLegalControl() {
       state.boards.find((board) => board.id === state.activeBoardId)?.legalMode?.enabled ?? false,
   )
   const legalPolicyReference = useSettingsStore((state) => state.legalPolicy)
-  const setLegalModeEnabled = useLegalModeStore((state) => state.setEnabled)
+  const { setLegalMode, errorModal } = useLegalModeToggle(activeBoardId)
   const { distanceUnit } = useUserPreferences()
   const legalPolicy = useMemo(
     () => legalPolicyFromReference(legalPolicyReference),
     [legalPolicyReference],
   )
 
-  const speedText =
-    legalPolicy?.referenceSpeedKmh != null
-      ? formatSpeedValue(legalPolicy.referenceSpeedKmh, distanceUnit, distanceUnit === 'mi' ? 1 : 0)
-      : '--'
-  const unitText = legalPolicy?.referenceSpeedKmh != null ? speedUnit(distanceUnit) : undefined
+  const speedValue = legalReferenceSpeedValue(legalPolicy?.referenceSpeedKmh ?? null, distanceUnit)
   const disabled = activeBoardId == null
 
   const handleToggle = useCallback(() => {
-    if (!activeBoardId) return
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-    // intentional-suppression: legal mode error is surfaced by native/store state
-    void setLegalModeEnabled(activeBoardId, !legalModeEnabled).catch(() => undefined)
-  }, [activeBoardId, legalModeEnabled, setLegalModeEnabled])
+    setLegalMode(!legalModeEnabled)
+  }, [legalModeEnabled, setLegalMode])
 
   return (
-    <Pressable
-      testID="pinned-legal-control"
-      accessibilityRole="switch"
-      accessibilityLabel="Legal Mode"
-      accessibilityState={{ checked: legalModeEnabled, disabled }}
-      disabled={disabled}
-      onPress={handleToggle}
-      style={({ pressed }) => [
-        styles.legalBlock,
-        disabled && styles.disabled,
-        pressed && !disabled && { opacity: interaction.pressedOpacity },
-      ]}
-    >
-      <SirenIcon
-        size={18}
-        color={legalModeEnabled ? theme.status.error.color : theme.control.textMuted}
-        weight={legalModeEnabled ? 'fill' : 'regular'}
-      />
-      <IconButtonExtensionStat
-        value={speedText}
-        unit={unitText}
-        color={legalModeEnabled ? theme.status.error.color : undefined}
-      />
-      <View pointerEvents="none" style={styles.compactSwitchWrap}>
-        <View style={styles.compactSwitchScale}>
-          <Switch
-            value={legalModeEnabled}
-            onValueChange={handleToggle}
-            disabled={disabled}
-            accent={theme.status.error.color}
-          />
+    <>
+      <Pressable
+        testID="pinned-legal-control"
+        accessibilityRole="switch"
+        accessibilityLabel="Legal Mode"
+        accessibilityState={{ checked: legalModeEnabled, disabled }}
+        disabled={disabled}
+        onPress={handleToggle}
+        style={({ pressed }) => [
+          styles.legalBlock,
+          disabled && styles.disabled,
+          pressed && !disabled && { opacity: interaction.pressedOpacity },
+        ]}
+      >
+        <SirenIcon
+          size={18}
+          color={legalModeEnabled ? theme.status.error.color : theme.control.textMuted}
+          weight={legalModeEnabled ? 'fill' : 'regular'}
+        />
+        <IconButtonExtensionStat
+          value={speedValue ?? DASH}
+          unit={speedValue == null ? undefined : speedUnit(distanceUnit)}
+          color={legalModeEnabled ? theme.status.error.color : undefined}
+        />
+        <View pointerEvents="none" style={styles.compactSwitchWrap}>
+          <View style={styles.compactSwitchScale}>
+            <Switch
+              value={legalModeEnabled}
+              onValueChange={handleToggle}
+              disabled={disabled}
+              accent={theme.status.error.color}
+            />
+          </View>
         </View>
-      </View>
-    </Pressable>
+      </Pressable>
+      <InfoModal {...errorModal} />
+    </>
   )
 }
 

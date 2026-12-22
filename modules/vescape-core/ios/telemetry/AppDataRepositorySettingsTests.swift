@@ -59,19 +59,11 @@ final class AppDataRepositorySettingsTests: XCTestCase {
     )
   }
 
-  func testPinnedBoardControlsExpandsLegacyLightsWithoutCombiningNewPins() {
-    XCTAssertEqual(
-      AppDataRepository.pinnedBoardControls(["lights", "headlight", "move"]),
-      ["main-lights", "headlight", "move"]
-    )
-    XCTAssertEqual(AppDataRepository.pinnedBoardControls(["headlight"]), ["headlight"])
-  }
-
   func testPinnedBoardControlsNormalizesEmptyAndRejectsNonLists() {
     XCTAssertEqual(AppDataRepository.pinnedBoardControls([Any]()), [])
     XCTAssertEqual(AppDataRepository.pinnedBoardControls(["unknown", 1]), [])
-    XCTAssertNil(AppDataRepository.pinnedBoardControls("lights"))
-    let normalized = AppDataRepository.normalizeSettings(["pinnedBoardControls": "lights"])
+    XCTAssertNil(AppDataRepository.pinnedBoardControls("tune"))
+    let normalized = AppDataRepository.normalizeSettings(["pinnedBoardControls": "tune"])
     XCTAssertEqual(normalized["pinnedBoardControls"] as? [String], [])
   }
 }

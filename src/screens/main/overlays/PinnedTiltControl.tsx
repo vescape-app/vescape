@@ -66,32 +66,27 @@ export function PinnedTiltControl({
   const neutral = useResolvedNeutralColors()
   const controlColors = useResolvedControlColors()
 
-  const canDrive = canCommand
-  const canReset = canCommand && !sensorTilt.bound
-
   const [shownPercent, setShownPercent] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [armed, setArmed] = useState(false)
   const tiltRef = useRef<View>(null)
 
-  if (armed && !canReset) setArmed(false)
+  if (armed && !canCommand) setArmed(false)
   if (!boardConnected && !dragging && shownPercent !== 0) setShownPercent(0)
 
   const deflectionSv = useSharedValue(0)
   const draggingSv = useSharedValue(0)
 
-  const canDriveRef = useRef(canDrive)
-  const canResetRef = useRef(canReset)
+  const canCommandRef = useRef(canCommand)
   const tiltRateRef = useRef(tiltRatePercent)
   const lockTiltRef = useRef(lockRemoteTilt)
   const stopTiltRef = useRef(stopRemoteTilt)
   useLayoutEffect(() => {
-    canDriveRef.current = canDrive
-    canResetRef.current = canReset
+    canCommandRef.current = canCommand
     tiltRateRef.current = tiltRatePercent
     lockTiltRef.current = lockRemoteTilt
     stopTiltRef.current = stopRemoteTilt
-  }, [canDrive, canReset, lockRemoteTilt, stopRemoteTilt, tiltRatePercent])
+  }, [canCommand, lockRemoteTilt, stopRemoteTilt, tiltRatePercent])
   const nativePercentRef = useRef(0)
 
   const targetRef = useRef(0)
@@ -120,8 +115,8 @@ export function PinnedTiltControl({
   }, [cancelArmedTimer])
 
   useEffect(() => {
-    if (!canReset) cancelArmedTimer()
-  }, [canReset, cancelArmedTimer])
+    if (!canCommand) cancelArmedTimer()
+  }, [canCommand, cancelArmedTimer])
 
   useEffect(() => cancelArmedTimer, [cancelArmedTimer])
 
@@ -215,7 +210,7 @@ export function PinnedTiltControl({
     return () => {
       cancelAnimationFrame(rafId)
       const value = tiltValue(targetRef.current)
-      if (movedRef.current && canDriveRef.current && value !== sentValueRef.current) {
+      if (movedRef.current && canCommandRef.current && value !== sentValueRef.current) {
         void lockTiltRef.current(value)
         sentValueRef.current = value
         localHoldUntilRef.current = Date.now() + LOCAL_HOLD_MS
@@ -225,7 +220,7 @@ export function PinnedTiltControl({
 
   const handleTap = useCallback(
     (nowMs: number) => {
-      if (!canResetRef.current) return
+      if (!canCommandRef.current) return
       const armedAt = armedAtRef.current
       if (armedAt != null && nowMs - armedAt <= RESET_WINDOW_MS) {
         clearArmed()
@@ -269,7 +264,7 @@ export function PinnedTiltControl({
 
   const moveTouch = useCallback(
     (y: number) => {
-      if (!canDriveRef.current || touchStartMsRef.current == null) return
+      if (!canCommandRef.current || touchStartMsRef.current == null) return
       const dy = touchStartYRef.current - y
       if (!gestureDraggedRef.current && Math.abs(dy) >= STICK_TOUCH_SLOP_PX) {
         gestureDraggedRef.current = true
@@ -312,7 +307,7 @@ export function PinnedTiltControl({
   const stickGesture = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(canDrive || canReset)
+        .enabled(canCommand)
         .maxPointers(1)
         .manualActivation(true)
         .onTouchesDown((event, manager) => {
@@ -332,7 +327,7 @@ export function PinnedTiltControl({
           'worklet'
           scheduleOnRN(finishTouch, completed)
         }),
-    [canDrive, canReset, finishTouch, moveTouch, startTouch],
+    [canCommand, finishTouch, moveTouch, startTouch],
   )
 
   const knobStyle = useAnimatedStyle(() => ({
@@ -353,12 +348,12 @@ export function PinnedTiltControl({
   const tilted = Math.round(shownPercent) !== 0
   const readoutColor: ThemeColor = armed
     ? theme.palette.amber.color
-    : !canDrive
+    : !canCommand
       ? theme.control.textMuted
       : tilted
         ? theme.palette.sky.color
         : theme.control.text
-  const stickAccent = armed ? accent.amber.color : canDrive ? accent.sky.color : neutral.textDim
+  const stickAccent = armed ? accent.amber.color : canCommand ? accent.sky.color : neutral.textDim
 
   return (
     <GestureDetector gesture={stickGesture}>
@@ -367,8 +362,8 @@ export function PinnedTiltControl({
         collapsable={false}
         testID="pinned-tilt-control"
         accessibilityLabel={`Tilt ${formatTilt(shownPercent)}`}
-        accessibilityState={{ disabled: !canDrive && !canReset }}
-        style={[styles.tiltContainer, !canDrive && !sensorTilt.bound && styles.disabled]}
+        accessibilityState={{ disabled: !canCommand }}
+        style={[styles.tiltContainer, !canCommand && !sensorTilt.bound && styles.disabled]}
       >
         {armed && (
           <Animated.View

@@ -878,7 +878,6 @@ final class AppDataRepository {
     guard let array = value as? [Any] else { return nil }
     var seen = Set<String>()
     return array.compactMap { $0 as? String }
-      .flatMap { $0 == "lights" ? ["main-lights", "headlight"] : [$0] }
       .filter { boardQuickControls.contains($0) && seen.insert($0).inserted }
   }
 

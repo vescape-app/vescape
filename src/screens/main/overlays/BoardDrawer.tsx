@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { router } from 'expo-router'
@@ -23,16 +23,11 @@ import { TuneProfileSelectCard } from '@/modules/tune/components/TuneProfileSele
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { PinnableBoardSection } from '@/screens/main/overlays/PinnableBoardSection'
 import { LegalMapWidget, LegalModeWidget } from '@/screens/main/overlays/TuneDrawerLegalWidgets'
-import { errorMessage } from '@/helpers/error'
 import { useBleStore } from '@/modules/board/store/bleStore'
-import { useBoardConfigFields } from '@/modules/board/store/boardConfigValuesStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
-import { useLegalModeStore } from '@/modules/legal/store/legalModeStore'
+import { useLegalModeToggle } from '@/modules/legal/hooks/useLegalModeToggle'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
-import { useReloadEmptyProfilesOnConfig } from '@/modules/tune/hooks/useTuneScreenData'
-import { tuneCompatibilityVersion } from '@/modules/tune/lib/tuneCompatibility'
-import { isCompatibleProfile } from '@/modules/tune/store/tuneProfileHelpers'
-import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
+import { useBoardTuneProfiles } from '@/modules/tune/hooks/useBoardTuneProfiles'
 
 interface TuneDrawerProps {
   pinEditMode?: boolean
@@ -70,100 +65,38 @@ export function BoardDrawer({
 }: TuneDrawerProps) {
   const formatReferenceSpeed = useLegalReferenceSpeedFormat()
   const [legalWarningOpen, setLegalWarningOpen] = useState(false)
-  const [legalModeError, setLegalModeError] = useState({ message: '', visible: false })
   const motionRowRef = useRef<View>(null)
   const pinnedBoardControls = useSettingsStore((state) => state.pinnedBoardControls)
   const pinnedSet = useMemo(() => new Set(pinnedBoardControls), [pinnedBoardControls])
   const activeBoardId = useBoardStore((state) => state.activeBoardId)
-  const storedBoardConfig = useBoardConfigFields(activeBoardId ?? undefined)
-  const linkRefloatBaseVersion = useBoardStore(
-    (state) =>
-      state.boards.find((board) => board.id === state.activeBoardId)?.link?.refloatBaseVersion ??
-      null,
-  )
-  const tuneCompatibility = storedBoardConfig?.refloatBaseVersion ?? linkRefloatBaseVersion
-  const activeProfile = useTuneProfileStore((state) => state.activeProfile)
-  const profiles = useTuneProfileStore((state) => state.profiles)
-  const profileLoading = useTuneProfileStore((state) => state.loading)
-  const profileBoardId = useTuneProfileStore((state) => state.activeBoardId)
-  const profileCompatibility = useTuneProfileStore((state) => state.refloatBaseVersion)
-  const loadProfiles = useTuneProfileStore((state) => state.loadProfiles)
-  const setActiveProfile = useTuneProfileStore((state) => state.setActiveProfile)
+  const { profiles, activeProfile, loadedForBoard, loading, selectProfile } = useBoardTuneProfiles()
   const legalModeEnabled = useBoardStore(
     (state) =>
       state.boards.find((board) => board.id === state.activeBoardId)?.legalMode?.enabled ?? false,
   )
   const legalPolicyReference = useSettingsStore((state) => state.legalPolicy)
-  const setLegalModeEnabled = useLegalModeStore((state) => state.setEnabled)
+  const { setLegalMode, errorModal } = useLegalModeToggle(activeBoardId)
   const legalPolicy = useMemo(
     () => legalPolicyFromReference(legalPolicyReference),
     [legalPolicyReference],
   )
   const showLegalWarning =
     legalPolicy?.status === 'restricted' || legalPolicy?.status === 'notRoadLegal'
-  const profilesLoadedForBoard =
-    activeBoardId != null &&
-    profileBoardId === activeBoardId &&
-    tuneCompatibilityVersion(profileCompatibility) === tuneCompatibilityVersion(tuneCompatibility)
   const boardConnected = useBleStore((state) => state.status === 'connected')
   const linkIntegrity = useBleStore((state) => state.linkIntegrity)
   const quickControlsEnabled = boardConnected && canRunFirmwareCommand(linkIntegrity)
   const waitingForTrustedLink = boardConnected && !quickControlsEnabled
-  const profilesForBoard = profilesLoadedForBoard
-    ? profiles.filter((profile) => isCompatibleProfile(profile, activeBoardId, tuneCompatibility))
-    : []
-  const activeProfileForBoard =
-    profilesLoadedForBoard &&
-    activeProfile != null &&
-    isCompatibleProfile(activeProfile, activeBoardId, tuneCompatibility)
-      ? activeProfile
-      : null
-  const hasProfiles = profilesForBoard.length > 0
-
-  const reloadBoardProfiles = useCallback(
-    (boardId: string) => {
-      // intentional-suppression: board config store error is rendered by the drawer
-      void loadProfiles(boardId, tuneCompatibility).catch(() => undefined)
-    },
-    [loadProfiles, tuneCompatibility],
-  )
-
-  useEffect(() => {
-    if (activeBoardId) reloadBoardProfiles(activeBoardId)
-  }, [activeBoardId, reloadBoardProfiles])
-
-  useReloadEmptyProfilesOnConfig(
-    activeBoardId,
-    storedBoardConfig?.capturedAtMs ?? null,
-    hasProfiles,
-    reloadBoardProfiles,
-  )
-
   const openTune = () => {
     onNavigate()
     router.push(routes.tune)
   }
 
-  const openProfile = (profileId: string) => {
-    setActiveProfile(profileId)
-  }
-
-  const toggleLegalMode = (enabled: boolean) => {
-    if (!activeBoardId) return
-    void setLegalModeEnabled(activeBoardId, enabled).catch((error: unknown) => {
-      setLegalModeError({
-        message: errorMessage(error, 'Could not change Legal Mode.'),
-        visible: true,
-      })
-    })
-  }
-
   const surface = useResolvedSecondaryWidgetSurface()
   const activeName = resolveActiveProfileLabel(
     activeBoardId,
-    profilesLoadedForBoard,
-    activeProfileForBoard?.name,
-    profileLoading,
+    loadedForBoard,
+    activeProfile?.name,
+    loading,
   )
   const legalModeDescription = legalPolicy
     ? `${legalPolicy.name} · max ${formatReferenceSpeed(legalPolicy.referenceSpeedKmh)}`
@@ -171,7 +104,11 @@ export function BoardDrawer({
 
   return (
     <View style={styles.content}>
-      <Text style={styles.pinHint}>Tap and hold a control to pin it to the dashboard.</Text>
+      <Text style={styles.pinHint}>
+        {pinEditMode
+          ? 'Tap a control to pin or unpin it.'
+          : 'Tap and hold a control to pin it to the dashboard.'}
+      </Text>
       <PinnableBoardSection
         control="tune"
         label="Tune"
@@ -181,27 +118,27 @@ export function BoardDrawer({
       >
         <TuneProfileSelectCard
           title
-          activeProfile={activeProfileForBoard}
+          activeProfile={activeProfile}
           emptyLabel={activeName}
           onEdit={openTune}
         >
-          {hasProfiles ? (
+          {profiles.length > 0 ? (
             <PillSelector
               size="lg"
-              activeId={activeProfileForBoard?.id ?? ''}
+              activeId={activeProfile?.id ?? ''}
               contained
               fitContent
               variant="lightTabs"
               style={styles.profilePills}
             >
-              {profilesForBoard.map((profile) => (
+              {profiles.map((profile) => (
                 <PillSelectorItem
                   key={profile.id}
                   id={profile.id}
                   label={profile.name}
                   icon={tuneProfileIconComponent(profile.icon)}
                   color={tuneProfileColorTheme(profile.color)}
-                  onPress={() => openProfile(profile.id)}
+                  onPress={() => selectProfile(profile.id)}
                 />
               ))}
             </PillSelector>
@@ -269,7 +206,7 @@ export function BoardDrawer({
             value={legalModeEnabled}
             description={legalModeDescription}
             warning={showLegalWarning}
-            onValueChange={toggleLegalMode}
+            onValueChange={setLegalMode}
             onWarningPress={() => setLegalWarningOpen(true)}
           />
         </PinnableBoardSection>
@@ -284,14 +221,7 @@ export function BoardDrawer({
         dismissLabel="Close"
         onDismiss={() => setLegalWarningOpen(false)}
       />
-      <InfoModal
-        visible={legalModeError.visible}
-        title="Legal Mode unavailable"
-        message={legalModeError.message}
-        variant="danger"
-        dismissLabel="Close"
-        onDismiss={() => setLegalModeError((current) => ({ ...current, visible: false }))}
-      />
+      <InfoModal {...errorModal} />
     </View>
   )
 }

@@ -26,7 +26,7 @@ export function stickRatePercentPerSecond(
   ratePercent: number,
 ): number {
   const magnitude = Math.abs(deflectionPx)
-  if (magnitude <= deadzonePx || fullPx <= deadzonePx) return 0
+  if (magnitude <= deadzonePx) return 0
   const fraction = Math.max(0, Math.min(1, (magnitude - deadzonePx) / (fullPx - deadzonePx)))
   return Math.sign(deflectionPx) * ratePercent * fraction * fraction
 }

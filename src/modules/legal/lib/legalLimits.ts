@@ -1,6 +1,6 @@
 import legalPolicies from '../../../../shared/data/legal-policies.json'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { formatSpeedKmh, formatSpeedValue, speedUnit, type DistanceUnit } from '@/helpers/units'
+import { formatSpeedValue, speedUnit, type DistanceUnit } from '@/helpers/units'
 import type { LegalRoadStatus } from '@/modules/legal/lib/types'
 
 export interface LegalLimitCountry {
@@ -421,8 +421,16 @@ export function legalCountryFilterExpression() {
   ]
 }
 
+export function legalReferenceSpeedValue(
+  kmh: number | null,
+  distanceUnit: DistanceUnit,
+): string | null {
+  return kmh == null ? null : formatSpeedValue(kmh, distanceUnit, distanceUnit === 'mi' ? 1 : 0)
+}
+
 export function legalReferenceSpeedLabel(kmh: number | null, distanceUnit: DistanceUnit): string {
-  return kmh == null ? 'N/A' : formatSpeedKmh(kmh, distanceUnit, distanceUnit === 'mi' ? 1 : 0)
+  const value = legalReferenceSpeedValue(kmh, distanceUnit)
+  return value == null ? 'N/A' : `${value} ${speedUnit(distanceUnit)}`
 }
 
 export function legalLimitLabelShape(
