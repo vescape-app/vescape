@@ -39,7 +39,11 @@ cd ../vescape-home && bun run sync -- --target vescape-server,vescape-web
 cd ../vescape-home && bun run sync:check
 ```
 
-## 4. Commit & report
+## 4. Commit, push & report
 
-- Always commit after syncing: commit in `vescape-home` first, then commit the synced `.agents/skills/` changes in each updated sibling repo (skip committing a sibling only if it has unrelated dirty/staged work or an in-progress feature branch, and report it).
+- Always commit and push after syncing, without asking: `vescape-home` first, then the synced `.agents/skills/` changes in each updated sibling repo. A sync is not done while any repo has an unpushed sync commit.
+- Stage only the synced `.agents/skills/` paths. Unrelated unstaged changes in a sibling are not a reason to skip it.
+- Skip a sibling only if it has unrelated staged work, is on a feature branch, or has unpushed commits that are not yours (pushing would publish them). Report it as not synced.
+- Push rejected because the remote moved: `git pull --rebase`, then push once more. If that fails (conflict or dirty tree), stop and report. Never force or stash.
+- Report the pushed commit per repo, and every repo skipped or not pushed with the reason.
 - If `../vescape-home` is not present on disk, stop and tell the user rather than silently editing a shared skill locally.
