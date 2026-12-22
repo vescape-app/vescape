@@ -314,8 +314,9 @@ export function IncludeStep({ report }: { report: ProblemReport }) {
       <View style={[styles.privacy, { backgroundColor: neutral.surface }]}>
         <ShieldCheckIcon size={18} color={theme.palette.green.color} weight="duotone" />
         <Text style={styles.privacyText}>
-          Your report goes privately to the Vescape team and is only used to fix problems. Rides and
-          Debug Recordings are sent only if you turn them on.{' '}
+          Your files, diagnostics and contact details stay private with the Vescape team. Your
+          description and basic app details may go into a public ticket so we can track the fix.
+          Rides and Debug Recordings are sent only if you turn them on.{' '}
           <Text
             style={[styles.privacyLink, { color: theme.palette.sky.color }]}
             onPress={() => openExternalUrl(PRIVACY_POLICY_URL, 'report_problem_privacy_link')}

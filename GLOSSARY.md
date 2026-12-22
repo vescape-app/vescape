@@ -491,7 +491,7 @@ An app-observed abnormal condition that helps explain board connection, telemetr
 _Avoid_: Error log, debug session, crash report
 
 **Problem Report**:
-A rider-submitted bug, performance, or support report sent from the app or `vescape.app/report` carrying a description, optional contact, an optional structured diagnostic bundle (device/storage stats, **Diagnostic Events**, **App Settings** without saved GPS coordinates, **Board** and **Board Config Values** snapshots), and optional arbitrary attachments (files, **Debug Recordings**, or ride exports). Stored privately on the server for operator review in the Admin Panel and never published publicly.
+A rider-submitted bug, performance, or support report sent from the app or `vescape.app/report` carrying a description, optional contact, an optional structured diagnostic bundle (device/storage stats, **Diagnostic Events**, **App Settings** without saved GPS coordinates, **Board** and **Board Config Values** snapshots), and optional arbitrary attachments (files, **Debug Recordings**, or ride exports). Stored privately on the server for operator review in the Admin Panel. The contact, bundle and attachments are never published; the description and basic device and app details may become a public GitHub issue.
 _Avoid_: Support ticket, feedback form, crash dump
 
 **Public Ride**:
