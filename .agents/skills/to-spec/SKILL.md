@@ -47,7 +47,7 @@ Use this, or another prefix? Fallback suggestion: [Backup] with `area:backup`.
 
 Check with the user that these seams match their expectations. In the same approval step, ask the user to confirm the spec title prefix using the rules above.
 
-3. Write the spec using the template below, then publish it to the project issue tracker. Apply the `ready-for-agent` triage label and the matching area label - no need for additional triage. If the confirmed prefix uses a new area label, update `docs/agents/issue-tracker.md` before or alongside publishing.
+3. Write the spec using the template below, then publish it to the project issue tracker. Apply `--type Spec` (when the repo uses GitHub Issue Types), the `ready-for-agent` triage label, and the matching area label - no need for additional triage. If the confirmed prefix uses a new area label, update `docs/agents/issue-tracker.md` before or alongside publishing.
 
 <spec-template>
 

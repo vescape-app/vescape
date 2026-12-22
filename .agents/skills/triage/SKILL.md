@@ -34,7 +34,7 @@ Every triaged issue should carry exactly one category role and one state role. I
 
 Every implementation-ready issue must also carry exactly one complexity label: `complexity:low`, `complexity:medium`, or `complexity:high`. Use the project's issue-tracker definitions; complexity reflects risk and precision needed, not estimated size.
 
-These are canonical role names. Map them to the actual label strings in `docs/agents/issue-tracker.md`.
+These are canonical role names. Map state roles to label strings and category roles to GitHub Issue Types (or labels, per repo) in `docs/agents/issue-tracker.md`.
 
 State transitions: an unlabeled issue normally goes to `needs-triage` first; from there it moves to `needs-info`, `ready-for-agent`, `ready-for-human`, or `wontfix`. `needs-info` returns to `needs-triage` once the reporter replies. The maintainer can override at any time; flag transitions that look unusual and ask before proceeding.
 
@@ -59,7 +59,7 @@ Show counts and a one-line summary per issue. Let the maintainer pick.
 
 ## Triage a specific issue
 
-1. **Gather context.** Read the full issue (body, comments, labels, reporter, dates). Parse any prior triage notes so you don't re-ask resolved questions. Explore the codebase using `GLOSSARY.md` (and `../vescape/GLOSSARY.md` for shared terms) and respecting ADRs in the area. Run two checks against the codebase: (a) **redundancy**: search for an existing implementation of the requested behavior by domain concept (not just the request's wording), and report where you looked. If found, it's an already-implemented `wontfix` (step 5). (b) **prior rejection**: read `.out-of-scope/*.md` and surface any that resembles this request. While exploring, identify 3-8 likely starting-point files for implementation: existing behavior, nearby tests, domain docs, feature modules, routes/views, persistence/migrations (if applicable), and shared utilities. Keep paths evidence-backed and useful rather than exhaustive.
+1. **Gather context.** Read the full issue (body, comments, issue type, labels, reporter, dates). Parse any prior triage notes so you don't re-ask resolved questions. Explore the codebase using `GLOSSARY.md` (and `../vescape/GLOSSARY.md` for shared terms) and respecting ADRs in the area. Run two checks against the codebase: (a) **redundancy**: search for an existing implementation of the requested behavior by domain concept (not just the request's wording), and report where you looked. If found, it's an already-implemented `wontfix` (step 5). (b) **prior rejection**: read `.out-of-scope/*.md` and surface any that resembles this request. While exploring, identify 3-8 likely starting-point files for implementation: existing behavior, nearby tests, domain docs, feature modules, routes/views, persistence/migrations (if applicable), and shared utilities. Keep paths evidence-backed and useful rather than exhaustive.
 
 2. **Recommend.** Tell the maintainer your category and state recommendation with reasoning, plus a brief codebase summary relevant to the issue (including whether it's already implemented). Wait for direction.
 
