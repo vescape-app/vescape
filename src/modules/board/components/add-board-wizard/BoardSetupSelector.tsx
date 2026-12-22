@@ -5,7 +5,7 @@ import { ArrowLeftIcon, CaretRightIcon, CheckIcon, SquaresFourIcon } from 'phosp
 import { Text } from '@/components/base/Text'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { font, theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
 import { CustomRailPickerContent } from '@/modules/board/components/CustomRailPickerContent'
 import { AnimatedBoardPreview } from '@/modules/board/components/add-board-wizard/AnimatedBoardPreview'
@@ -34,6 +34,8 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
   const railTriggerRef = useRef<View>(null)
   const selectedPreset = getBoardPreset(wizard.boardPresetId)
   const selectedRail = getCustomRailOption(wizard.customRailOptionId)
+  const selectedCard = { borderColor: useResolvedColor(theme.palette.cyan.color) }
+  const cardColors = { borderColor: neutral.border, backgroundColor: neutral.surfaceDeep }
 
   const openRails = () => {
     wizard.enterCustomBuild()
@@ -101,7 +103,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
             onPress={openRails}
             accessibilityRole="button"
             accessibilityLabel={selectedRail ? `Rail shape, ${selectedRail.name}` : 'Rail shape'}
-            style={[styles.choice, selectedRail && styles.choiceSelected]}
+            style={[styles.choice, cardColors, selectedRail && selectedCard]}
           >
             {selectedRail ? <Text style={styles.choiceEyebrow}>Rail shape</Text> : null}
             <View style={styles.choiceValueRow}>
@@ -122,7 +124,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
             accessibilityLabel={
               selectedPreset ? `Board presets, ${selectedPreset.name}` : 'Board presets'
             }
-            style={[styles.choice, selectedPreset && styles.choiceSelected]}
+            style={[styles.choice, cardColors, selectedPreset && selectedCard]}
           >
             {selectedPreset ? <Text style={styles.choiceEyebrow}>Board preset</Text> : null}
             <View style={styles.choiceValueRow}>
@@ -176,7 +178,7 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
                     wizard.selectBoardPreset(preset.id)
                     setSheet(null)
                   }}
-                  style={styles.sheetRow}
+                  style={[styles.sheetRow, cardColors]}
                 >
                   <BoardModelPreview
                     railId={preset.railId}
@@ -201,8 +203,15 @@ export function BoardSetupSelector({ wizard }: { wizard: UseAddBoardWizard }) {
 }
 
 function CategoryRow({ name, onPress }: { name: string; onPress: () => void }) {
+  const neutral = useResolvedNeutralColors()
   return (
-    <Pressable onPress={onPress} style={styles.sheetRow}>
+    <Pressable
+      onPress={onPress}
+      style={[
+        styles.sheetRow,
+        { borderColor: neutral.border, backgroundColor: neutral.surfaceDeep },
+      ]}
+    >
       <Text style={styles.sheetName}>{name}</Text>
       <CaretRightIcon size={17} color={theme.neutral.textMuted} />
     </Pressable>
@@ -232,7 +241,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderBottomWidth: 1,
-    borderBottomColor: theme.neutral.border,
   },
   nameMeasure: { position: 'absolute', opacity: 0, fontSize: 28, fontWeight: '700' },
   nameInput: {
@@ -262,11 +270,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
     borderRadius: 12,
-    backgroundColor: theme.neutral.surfaceDeep,
   },
-  choiceSelected: { borderColor: theme.palette.cyan.color },
   choiceEyebrow: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '600' },
   choiceValueRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   choiceValue: { flex: 1, fontSize: 14, fontWeight: '700', color: theme.neutral.textPrimary },
@@ -279,9 +284,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
     borderRadius: 12,
-    backgroundColor: theme.neutral.surfaceDeep,
   },
   sheetName: { flex: 1, fontSize: 15, fontWeight: '700', color: theme.neutral.textPrimary },
   sheetBack: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },
