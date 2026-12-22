@@ -35,6 +35,19 @@ export function ModelStep({
   const [query, setQuery] = useState('')
   const [brand, setBrand] = useState<BoardPresetBrand | null>(null)
   const presets = useMemo(() => findBoardPresets(query, brand), [query, brand])
+  const filtering = query.trim() !== '' || brand !== null
+  const customBuild = (
+    <SettingsCard>
+      <SettingsRow
+        icon={WrenchIcon}
+        iconColor={ACCENT.color}
+        label="Custom build"
+        hint="Not in the list? Choose rails and battery yourself"
+        onPress={onCustomBuild}
+        testID="add-board-model-custom"
+      />
+    </SettingsCard>
+  )
 
   return (
     <View style={styles.fill}>
@@ -61,25 +74,22 @@ export function ModelStep({
           keyboardDismissMode="on-drag"
           automaticallyAdjustKeyboardInsets
         >
-          {presets.length === 0 ? <NoMatch /> : null}
-          <SettingsCard>
-            {presets.map((preset) => (
-              <ModelRow
-                key={preset.id}
-                preset={preset}
-                selected={preset.id === selectedId}
-                onPress={() => onSelect(preset.id)}
-              />
-            ))}
-            <SettingsRow
-              icon={WrenchIcon}
-              iconColor={ACCENT.color}
-              label="Custom build"
-              hint="Choose rails and battery yourself"
-              onPress={onCustomBuild}
-              testID="add-board-model-custom"
-            />
-          </SettingsCard>
+          {filtering ? null : customBuild}
+          {presets.length === 0 ? (
+            <NoMatch />
+          ) : (
+            <SettingsCard>
+              {presets.map((preset) => (
+                <ModelRow
+                  key={preset.id}
+                  preset={preset}
+                  selected={preset.id === selectedId}
+                  onPress={() => onSelect(preset.id)}
+                />
+              ))}
+            </SettingsCard>
+          )}
+          {filtering ? customBuild : null}
         </ScrollView>
       </View>
     </View>
@@ -138,7 +148,7 @@ function NoMatch() {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   filters: { gap: 12, paddingHorizontal: 16, paddingTop: 16 },
-  list: { paddingHorizontal: 16, paddingTop: SCROLL_TOP_FADE_HEIGHT },
+  list: { gap: 12, paddingHorizontal: 16, paddingTop: SCROLL_TOP_FADE_HEIGHT },
   row: {
     minHeight: 64,
     flexDirection: 'row',
@@ -151,7 +161,7 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, gap: 2 },
   name: { color: theme.neutral.textPrimary, fontSize: 15, fontWeight: '600' },
   specs: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '500' },
-  empty: { alignItems: 'center', gap: 4, paddingTop: 20, paddingBottom: 24 },
+  empty: { alignItems: 'center', gap: 4, paddingTop: 20, paddingBottom: 12 },
   emptyTitle: {
     color: theme.neutral.textPrimary,
     fontSize: 16,
