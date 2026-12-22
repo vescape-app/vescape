@@ -39,7 +39,7 @@ appId: ${APP_ID}
 - tapOn:
     id: edit-board-battery-row
 - tapOn:
-    id: edit-board-battery-tab-voltage
+    id: edit-board-battery-by-voltage
 - tapOn:
     id: edit-board-battery-manual-min-input
 - eraseText

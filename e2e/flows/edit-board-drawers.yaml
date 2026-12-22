@@ -21,7 +21,7 @@ appId: ${APP_ID}
 - tapOn:
     id: edit-board-battery-row
 - tapOn:
-    id: edit-board-battery-tab-voltage
+    id: edit-board-battery-by-voltage
 - tapOn:
     id: edit-board-battery-manual-min-input
 - eraseText
@@ -51,7 +51,7 @@ appId: ${APP_ID}
     id: edit-board-battery-manual-max-input
     text: '84'
 - tapOn:
-    id: edit-board-battery-tab-21700
+    id: edit-board-battery-by-cells
 - tapOn: Close Battery
 - assertVisible: Manual voltage range.*
 - scrollUntilVisible:

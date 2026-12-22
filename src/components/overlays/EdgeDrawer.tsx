@@ -59,6 +59,7 @@ interface EdgeDrawerProps {
   icon?: Icon
   iconColor?: ThemeColor
   autoScrollOnContentExpand?: boolean
+  openFully?: boolean
   contentPageKey?: string
   initialFocusRef?: React.RefObject<View | null>
   onReachContentEnd?: () => void
@@ -85,6 +86,7 @@ export function EdgeDrawer({
   icon: IconComponent,
   iconColor = theme.neutral.textSecondary,
   autoScrollOnContentExpand = false,
+  openFully,
   contentPageKey,
   initialFocusRef,
   onReachContentEnd,
@@ -125,6 +127,7 @@ export function EdgeDrawer({
     virtualized: virtualizedContent != null,
     initialFocusLayout: listFocusLayout(listHeaderHeight, virtualizedContent),
     autoScrollOnContentExpand,
+    openFully,
     contentPageKey,
     beforeClose,
     onClose,

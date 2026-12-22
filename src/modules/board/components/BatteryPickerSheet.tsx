@@ -1,16 +1,14 @@
-import { useMemo, useRef, useState, type RefObject } from 'react'
-import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { useMemo, useState, type RefObject } from 'react'
+import { Pressable, StyleSheet, View } from 'react-native'
 import { BatteryChargingIcon, CheckIcon } from 'phosphor-react-native'
 import type { BatteryConfig } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { AccentProvider } from '@/components/controls/accent'
-import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { Input } from '@/components/forms/Input'
 import { Stepper } from '@/components/forms/Stepper'
 import { EDGE_DRAWER_HORIZONTAL_PADDING, EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { SettingsCard } from '@/components/settings/SettingsCard'
 import { UnderlineTabs } from '@/components/widgets/UnderlineTabs'
 import { theme } from '@/constants/theme'
 import { fmtVoltageRange } from '@/helpers/format'
@@ -26,15 +24,21 @@ import { ResetLink } from '@/modules/board/components/ResetLink'
 import { fmtPackSize, manualBatteryConfig, sameBatteryConfig } from '@/modules/board/lib/boardSetup'
 
 const ACCENT = theme.palette.green.color
-const VOLTAGE_TAB = 'voltage'
 const FORM_FACTORS = [...new Set(BATTERY_CELL_PRESETS.map((cell) => cell.formFactor))]
 const CELLS = [...BATTERY_CELL_PRESETS].sort(
   (a, b) => a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model),
 )
-const MIN_LIST_SCREEN_FRACTION = 0.4
+const CELL_HEIGHT = 52
+const CELL_GAP = 8
+const GRID_ROWS = Math.max(
+  ...FORM_FACTORS.map((formFactor) =>
+    Math.ceil(CELLS.filter((cell) => cell.formFactor === formFactor).length / 2),
+  ),
+)
 
 interface PackDraft {
-  tab: string
+  byVoltage: boolean
+  formFactor: string
   cellPresetId: string | null
   seriesCount: number
   parallelCount: number
@@ -59,17 +63,15 @@ export function BatteryPickerSheet({
   onClose,
   testIDPrefix,
 }: BatteryPickerSheetProps) {
-  const { height } = useWindowDimensions()
   const [visible, setVisible] = useState(true)
   const [draft, setDraft] = useState(() => draftFromConfig(current))
   const [saving, setSaving] = useState(false)
   const [failed, setFailed] = useState(false)
-  const selectedCellRef = useRef<View>(null)
   const change = (patch: Partial<PackDraft>) => {
     setFailed(false)
     setDraft((previous) => ({ ...previous, ...patch }))
   }
-  const byVoltage = draft.tab === VOLTAGE_TAB
+  const { byVoltage } = draft
   const config = useMemo(() => configFromDraft(draft), [draft])
 
   const submit = async () => {
@@ -94,66 +96,8 @@ export function BatteryPickerSheet({
         title="Battery"
         icon={BatteryChargingIcon}
         iconColor={theme.settingsIcon.battery}
-        contentPageKey={draft.tab}
-        initialFocusRef={current?.mode === 'preset' ? selectedCellRef : undefined}
+        openFully
         keyboardShouldPersistTaps="handled"
-        stickyHeader={
-          <View style={styles.header}>
-            <PackSummary
-              draft={draft}
-              config={config}
-              suggested={suggested}
-              onReset={() => setDraft(draftFromConfig(suggested))}
-              testIDPrefix={testIDPrefix}
-            />
-            <UnderlineTabs
-              bleed={EDGE_DRAWER_HORIZONTAL_PADDING}
-              style={styles.tabs}
-              value={draft.tab}
-              onChange={(tab) => change({ tab })}
-              tabs={[
-                ...FORM_FACTORS.map((formFactor) => ({
-                  value: formFactor,
-                  label: `${formFactor} cells`,
-                  color: ACCENT,
-                  testID: `${testIDPrefix}-tab-${formFactor}`,
-                })),
-                {
-                  value: VOLTAGE_TAB,
-                  label: 'Voltage only',
-                  color: ACCENT,
-                  testID: `${testIDPrefix}-tab-voltage`,
-                },
-              ]}
-            />
-            {byVoltage ? null : (
-              <View style={styles.pair}>
-                <View style={styles.field}>
-                  <Text style={styles.label}>In series</Text>
-                  <Stepper
-                    value={draft.seriesCount}
-                    min={1}
-                    max={40}
-                    onChange={(seriesCount) => change({ seriesCount })}
-                    fullWidth
-                    testIDPrefix={`${testIDPrefix}-series`}
-                  />
-                </View>
-                <View style={styles.field}>
-                  <Text style={styles.label}>In parallel</Text>
-                  <Stepper
-                    value={draft.parallelCount}
-                    min={1}
-                    max={20}
-                    onChange={(parallelCount) => change({ parallelCount })}
-                    fullWidth
-                    testIDPrefix={`${testIDPrefix}-parallel`}
-                  />
-                </View>
-              </View>
-            )}
-          </View>
-        }
         stickyFooter={
           <View style={styles.footer}>
             {failed ? (
@@ -169,32 +113,56 @@ export function BatteryPickerSheet({
               onPress={submit}
               testID={`${testIDPrefix}-use`}
             />
+            <Button
+              label={byVoltage ? 'Pick cells instead' : 'I only know the voltage'}
+              variant="secondary"
+              size="sm"
+              disabled={saving}
+              onPress={() => change({ byVoltage: !byVoltage })}
+              testID={`${testIDPrefix}-${byVoltage ? 'by-cells' : 'by-voltage'}`}
+            />
           </View>
         }
       >
-        <View
-          style={{ minHeight: height * MIN_LIST_SCREEN_FRACTION }}
-          pointerEvents={saving ? 'none' : 'auto'}
-        >
+        <View style={styles.content} pointerEvents={saving ? 'none' : 'auto'}>
+          {byVoltage ? null : (
+            <PackSteppers draft={draft} onChange={change} testIDPrefix={testIDPrefix} />
+          )}
+          <PackSummary
+            draft={draft}
+            config={config}
+            suggested={suggested}
+            onReset={() => setDraft(draftFromConfig(suggested))}
+            testIDPrefix={testIDPrefix}
+          />
+          {byVoltage ? null : (
+            <UnderlineTabs
+              bleed={EDGE_DRAWER_HORIZONTAL_PADDING}
+              style={styles.tabs}
+              value={draft.formFactor}
+              onChange={(formFactor) => change({ formFactor })}
+              tabs={FORM_FACTORS.map((formFactor) => ({
+                value: formFactor,
+                label: `${formFactor} cells`,
+                color: ACCENT,
+                testID: `${testIDPrefix}-tab-${formFactor}`,
+              }))}
+            />
+          )}
           {byVoltage ? (
             <VoltageFields draft={draft} onChange={change} testIDPrefix={testIDPrefix} />
           ) : (
-            <SettingsCard>
-              {CELLS.filter((cell) => cell.formFactor === draft.tab).map((cell) => (
-                <CellRow
+            <View style={styles.grid} accessibilityRole="radiogroup">
+              {CELLS.filter((cell) => cell.formFactor === draft.formFactor).map((cell) => (
+                <CellTile
                   key={cell.id}
                   cell={cell}
                   selected={cell.id === draft.cellPresetId}
-                  rowRef={
-                    current?.mode === 'preset' && cell.id === current.cellPresetId
-                      ? selectedCellRef
-                      : undefined
-                  }
                   onPress={() => change({ cellPresetId: cell.id })}
                   testID={`${testIDPrefix}-cell-${cell.id}`}
                 />
               ))}
-            </SettingsCard>
+            </View>
           )}
         </View>
       </EdgeDrawer>
@@ -205,6 +173,45 @@ export function BatteryPickerSheet({
 function submitLabel(valid: boolean, byVoltage: boolean): string {
   if (valid) return 'Use this battery'
   return byVoltage ? 'Check the voltages' : 'Pick your cell'
+}
+
+function PackSteppers({
+  draft,
+  onChange,
+  testIDPrefix,
+}: {
+  draft: PackDraft
+  onChange: (patch: Partial<PackDraft>) => void
+  testIDPrefix: string
+}) {
+  return (
+    <View style={styles.pair}>
+      <View style={styles.field}>
+        <Text style={styles.label}>In series</Text>
+        <Stepper
+          value={draft.seriesCount}
+          formatValue={(count) => `${count}S`}
+          min={1}
+          max={40}
+          onChange={(seriesCount) => onChange({ seriesCount })}
+          fullWidth
+          testIDPrefix={`${testIDPrefix}-series`}
+        />
+      </View>
+      <View style={styles.field}>
+        <Text style={styles.label}>In parallel</Text>
+        <Stepper
+          value={draft.parallelCount}
+          formatValue={(count) => `${count}P`}
+          min={1}
+          max={20}
+          onChange={(parallelCount) => onChange({ parallelCount })}
+          fullWidth
+          testIDPrefix={`${testIDPrefix}-parallel`}
+        />
+      </View>
+    </View>
+  )
 }
 
 function PackSummary({
@@ -224,34 +231,21 @@ function PackSummary({
   const derived = config ? deriveBatteryConfig(config) : null
   const cell = derived?.preset
   const range = derived ? fmtVoltageRange(derived.minVoltage, derived.maxVoltage) : null
-  const byVoltage = draft.tab === VOLTAGE_TAB
-  const details = [
-    range,
-    cell ? `${formatNumber(cell.capacityAh * draft.parallelCount)} Ah` : null,
-    derived?.nominalWh != null ? `${Math.round(derived.nominalWh)} Wh` : null,
-  ].filter(Boolean)
+  const title = draft.byVoltage ? range : cell ? `${cell.brand} ${cell.model}` : null
+  const details =
+    cell && derived?.nominalWh != null
+      ? `${range}, ${formatNumber(cell.capacityAh * draft.parallelCount)} Ah, ${Math.round(derived.nominalWh)} Wh`
+      : null
+  const hint = draft.byVoltage
+    ? range
+      ? 'Empty to full'
+      : 'Full must be above empty'
+    : 'Pick your cell below'
 
   return (
     <View style={styles.summary}>
-      <Text style={[styles.pack, { color: accent }]}>
-        {byVoltage
-          ? (range ?? 'Voltage only')
-          : fmtPackSize(draft.seriesCount, draft.parallelCount)}
-      </Text>
-      {cell ? (
-        <Text style={styles.cellName}>
-          {cell.brand} {cell.model}
-        </Text>
-      ) : null}
-      <Text style={styles.details}>
-        {byVoltage
-          ? range
-            ? 'Empty to full'
-            : 'Full must be above empty'
-          : cell
-            ? details.join(', ')
-            : 'Pick your cell below'}
-      </Text>
+      {title ? <Text style={[styles.pack, { color: accent }]}>{title}</Text> : null}
+      <Text style={styles.details}>{details ?? hint}</Text>
       {suggested ? (
         <View style={styles.resetSlot}>
           {sameBatteryConfig(config, suggested) ? null : (
@@ -267,16 +261,14 @@ function PackSummary({
   )
 }
 
-function CellRow({
+function CellTile({
   cell,
   selected,
-  rowRef,
   onPress,
   testID,
 }: {
   cell: BatteryCellPreset
   selected: boolean
-  rowRef?: RefObject<View | null>
   onPress: () => void
   testID: string
 }) {
@@ -287,24 +279,36 @@ function CellRow({
     `${formatNumber(cell.capacityAh)} Ah`,
     cell.maxContinuousDischargeA ? `${formatNumber(cell.maxContinuousDischargeA)} A` : null,
     cell.verified ? null : 'unverified',
-  ].filter(Boolean)
+  ]
+    .filter(Boolean)
+    .join(', ')
   return (
-    <View ref={rowRef} collapsable={false}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="radio"
-        accessibilityLabel={`${name}, ${specs.join(', ')}`}
-        accessibilityState={{ selected }}
-        testID={testID}
-        style={({ pressed }) => [styles.cell, pressed && { backgroundColor: neutral.surface }]}
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={`${name}, ${specs}`}
+      accessibilityState={{ selected }}
+      testID={testID}
+      style={({ pressed }) => [
+        styles.cell,
+        {
+          borderColor: selected ? accent : neutral.border,
+          backgroundColor: pressed ? neutral.surface : neutral.surfaceDeep,
+        },
+      ]}
+    >
+      <Text
+        style={[styles.cellLabel, selected && { color: accent }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}
       >
-        <View style={styles.cellText}>
-          <Text style={[styles.cellLabel, selected && { color: accent }]}>{name}</Text>
-          <Text style={styles.cellSpecs}>{specs.join(', ')}</Text>
-        </View>
-        <RadioIndicator selected={selected} />
-      </Pressable>
-    </View>
+        {name}
+      </Text>
+      <Text style={styles.cellSpecs} numberOfLines={1}>
+        {specs}
+      </Text>
+    </Pressable>
   )
 }
 
@@ -358,7 +362,8 @@ function draftFromConfig(config: BatteryConfig | null): PackDraft {
   const pack = preset ?? DEFAULT_BATTERY_CONFIG
   const derived = deriveBatteryConfig(config ?? DEFAULT_BATTERY_CONFIG)
   return {
-    tab: config?.mode === 'manual' ? VOLTAGE_TAB : (cell?.formFactor ?? FORM_FACTORS[0]!),
+    byVoltage: config?.mode === 'manual',
+    formFactor: cell?.formFactor ?? FORM_FACTORS[0]!,
     cellPresetId: cell?.id ?? null,
     seriesCount: pack.seriesCount,
     parallelCount: pack.parallelCount,
@@ -368,7 +373,7 @@ function draftFromConfig(config: BatteryConfig | null): PackDraft {
 }
 
 function configFromDraft(draft: PackDraft): BatteryConfig | null {
-  if (draft.tab === VOLTAGE_TAB) return manualBatteryConfig(draft.minVoltage, draft.maxVoltage)
+  if (draft.byVoltage) return manualBatteryConfig(draft.minVoltage, draft.maxVoltage)
   if (!draft.cellPresetId) return null
   return {
     mode: 'preset',
@@ -390,10 +395,9 @@ function formatNumber(value: number): string {
 }
 
 const styles = StyleSheet.create({
-  header: { gap: 12, paddingBottom: 12 },
+  content: { gap: 12 },
   summary: { alignItems: 'center', gap: 2 },
-  pack: { fontSize: 32, lineHeight: 40, fontWeight: '800' },
-  cellName: { color: theme.neutral.textPrimary, fontSize: 15, fontWeight: '700' },
+  pack: { fontSize: 20, lineHeight: 26, fontWeight: '800' },
   details: {
     color: theme.neutral.textSecondary,
     fontSize: 13,
@@ -412,16 +416,24 @@ const styles = StyleSheet.create({
   },
   voltage: { gap: 14 },
   voltageInput: { width: '100%', textAlign: 'center', fontFamily: theme.mono('600') },
-  cell: {
-    minHeight: 58,
+  grid: {
+    minHeight: GRID_ROWS * (CELL_HEIGHT + CELL_GAP) - CELL_GAP,
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    flexWrap: 'wrap',
+    alignContent: 'flex-start',
+    justifyContent: 'space-between',
+    rowGap: CELL_GAP,
   },
-  cellText: { flex: 1, gap: 2 },
-  cellLabel: { color: theme.neutral.textPrimary, fontSize: 15, fontWeight: '600' },
+  cell: {
+    width: '48.8%',
+    height: CELL_HEIGHT,
+    justifyContent: 'center',
+    gap: 1,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderRadius: 12,
+  },
+  cellLabel: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '700' },
   cellSpecs: { color: theme.neutral.textSecondary, fontSize: 12, fontWeight: '500' },
   footer: { alignItems: 'center', gap: 8, paddingTop: 10 },
   error: { color: theme.status.error.text, fontSize: 13, fontWeight: '600' },
