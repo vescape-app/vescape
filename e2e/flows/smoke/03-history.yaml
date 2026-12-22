@@ -1,7 +1,7 @@
 # Ride History off the restored fixture database.
 #
-# The rides here were written by a real board and restored by native `restoreDatabase` — Room on
-# Android, GRDB on iOS — so this covers the durable read path, the sample decode and the chart
+# The rides here were written by a real board and restored by native `restoreDatabase`: Room on
+# Android, GRDB on iOS, so this covers the durable read path, the sample decode and the chart
 # derivations in one pass. It asserts structure (the metric tabs, the stats a ride computes) rather
 # than specific distances, because the fixture is regenerated from real backups and its numbers move.
 appId: ${APP_ID}
@@ -27,7 +27,7 @@ appId: ${APP_ID}
 - assertVisible:
     id: history-stat-topSpeed
 
-# Expanding the stats panel is what computes the secondary stats — a ride that loads but cannot
+# Expanding the stats panel is what computes the secondary stats: a ride that loads but cannot
 # derive them fails here and nowhere earlier.
 - tapOn:
     id: history-stats-bar
@@ -43,7 +43,7 @@ appId: ${APP_ID}
 
 # Optional charts: each tab re-derives a trace from the same samples. The chart's own title is
 # drawn into the Skia canvas and never reaches the view hierarchy, so the row wrapper is the only
-# thing a flow can assert — and it only mounts for a metric whose trace derived.
+# thing a flow can assert, and it only mounts for a metric whose trace derived.
 - tapOn:
     id: history-metric-tab-duty
     waitToSettleTimeoutMs: 1000
@@ -81,7 +81,7 @@ appId: ${APP_ID}
 - tapOn:
     point: 50%,15%
 # Wait for the sheet to be *gone*, not just tapped. It slides out over several frames, and while any
-# of it is still on screen it covers the header — so `history-back` is not visible, every branch in
+# of it is still on screen it covers the header, so `history-back` is not visible: every branch in
 # `_home.yaml` skips, and the run dies on `battery-bar` with History still underneath. Asserting the
 # sheet's absence is the only thing that makes the handover deterministic.
 - extendedWaitUntil:
@@ -89,7 +89,7 @@ appId: ${APP_ID}
       id: history-session-sheet
     timeout: 15000
 # And then wait for the header to come back before handing over. Every branch in `_home.yaml` is an
-# instantaneous `when: visible:` probe — nothing there waits — so a `history-back` that is one frame
+# instantaneous `when: visible:` probe (nothing there waits), so a `history-back` that is one frame
 # from mounting reads as absent, every branch skips, and the run dies on `battery-bar` with History
 # still on screen. The caller owes the helper a settled screen.
 - extendedWaitUntil:

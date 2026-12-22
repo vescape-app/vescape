@@ -37,9 +37,9 @@ CRC: CRC-16/XMODEM, poly=0x1021, init=0x0000, big-endian. Native reassemblers in
 
 | Name                   | ID   | Notes                                                                                                                       |
 | ---------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------- |
-| `COMM_FW_VERSION`      | 0x00 | Handled by ESP32 locally. Use as connectivity ping — it generates a response.                                               |
+| `COMM_FW_VERSION`      | 0x00 | Handled by ESP32 locally. Use as connectivity ping. It generates a response.                                                |
 | `COMM_GET_VALUES`      | 0x04 | Standard motor telemetry. Must be CAN-forwarded on ADV2.                                                                    |
-| `COMM_ALIVE`           | 0x1E | Keepalive. **No response** — useless as a connectivity test.                                                                |
+| `COMM_ALIVE`           | 0x1E | Keepalive. **No response**: useless as a connectivity test.                                                                 |
 | `COMM_FORWARD_CAN`     | 0x22 | Prefix wrapper: `[0x22, canId, <actual command>]`                                                                           |
 | `COMM_CUSTOM_APP_DATA` | 0x24 | Refloat package commands. Must be CAN-forwarded.                                                                            |
 | `COMM_PING_CAN`        | 0x3E | ESP32 discovers CAN bus devices. Response: `[0x3E, id0, id1, ...]`                                                          |
@@ -60,7 +60,7 @@ CRC: CRC-16/XMODEM, poly=0x1021, init=0x0000, big-endian. Native reassemblers in
 // Setup only: BoardTransportDetector pings to discover responders.
 sendPayload(byteArrayOf(COMM_PING_CAN.toByte()))
 
-// Runtime: the stored Board Transport frames each poll — no discovery.
+// Runtime: the stored Board Transport frames each poll, no discovery.
 // BoardTransport.Can(canId).frame(cmd) prepends [FORWARD_CAN, canId].
 sendPayload(byteArrayOf(
   COMM_FORWARD_CAN.toByte(),
@@ -83,7 +83,7 @@ Board Probe (setup, once):
   → confirm a transport on first valid telemetry sample → store Board Transport
 
 Runtime connect (every session, dumb):
-1. nativeConnect(deviceId)                  — GATT connect, MTU 517, CCCD writes
+1. nativeConnect(deviceId): GATT connect, MTU 517, CCCD writes
 2. seed direct/CAN mode from stored Board Transport
 3. start polling immediately (response-paced with configurable SessionConfig.pollIntervalMs floor, no discovery probes):
    direct: send [CUSTOM_APP_DATA, 101, GET_ALLDATA, 2]
@@ -102,12 +102,12 @@ transport queues every framed packet and sends the next only after the previous
 write callback. This prevents remote-control repeats and telemetry polling from
 causing `writeCharacteristic` busy failures and silently losing commands.
 
-Note: `COMM_ALIVE` (0x1E) was tried as the first ping — it generates no response, so it cannot confirm the notification path. `COMM_FW_VERSION` must be used instead.
+Note: `COMM_ALIVE` (0x1E) was tried as the first ping. It generates no response, so it cannot confirm the notification path. `COMM_FW_VERSION` must be used instead.
 
 ## BMS cell-group values
 
 A smart BMS (e.g. Smart BMS / ANT / JBD over CAN) reports per-cell-group voltages. We read
-them with `COMM_BMS_GET_VALUES` (0x60) — the standard VESC BMS command, **not** anything from
+them with `COMM_BMS_GET_VALUES` (0x60): the standard VESC BMS command, **not** anything from
 the Refloat `GET_ALLDATA` stream (that only carries pack-level voltage).
 
 ### Capability detection (at probe and verified at runtime)
@@ -142,7 +142,7 @@ arrives unwrapped at the top level as `[0x60, ...]` (the ESP32 strips the CAN-fo
 on responses), with a nested `[0x22, ?, 0x60, ...]` form also handled defensively.
 
 The loop sends the BMS poll **only** when `link.hasBms === true`; otherwise it is skipped
-entirely — no wasted frames, and `BmsCellVoltages` shows a definitive "No smart-BMS detected"
+entirely: no wasted frames, and `BmsCellVoltages` shows a definitive "No smart-BMS detected"
 instead of an open-ended "waiting".
 
 ### Payload layout (`parseBmsValues` in `VescProtocol.kt`)

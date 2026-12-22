@@ -22,7 +22,7 @@ globally and cause `Formatter mismatch caught: Prettier rewrote style globally`.
 ## Verification Budget
 
 Lefthook `pre-commit` already runs fmt, `ts`, lint, knip, and tests on staged files. Don't
-re-run `bun run check` after every edit — wasteful.
+re-run `bun run check` after every edit. It is wasteful.
 
 - Big refactor, rename, move, deletion → `bun run ts` (+ `bun knip` after deletions).
 - Real logic change with tests → `bun test <path>`, that path only.
@@ -80,6 +80,14 @@ Keep the architecture sharp:
 - Schema migrations stay SQL (set-based copies are fine). Converting existing data row by row (decode, recompute, verify, fetch) is a Maintenance Job in `MAINTENANCE_JOBS` (`docs/history.md` § Maintenance Jobs), never migration code or a new `MaintenanceRunner` path; readers must accept both storage shapes until the job finishes so an incomplete job never hides data.
 - All other background database work (rebuilds, backfills, retention clean-up) is a Maintenance Job too, so it shows on the Maintenance list; clean-up is a step in the `cleanup` job.
 
+## Writing Style
+
+Never write em dashes: not in UI text, errors, logs, comments, docs, skills, release notes, commits,
+PRs, or issues. Use a comma, colon, period, or parentheses.
+The one exception is the empty-value placeholder. Reuse the existing constant (`DASH` in
+`src/helpers/format.ts`, `UnitPresentation` in native code), never a new literal. `bun run lint`
+enforces this for TS.
+
 ## Code Comments
 
 Source carries no ordinary comments. Rationale that outlives the change goes in `docs/` or an ADR;
@@ -109,7 +117,7 @@ link is narrower than the whole file:
 
 ### Native ↔ native (iOS ↔ Android)
 
-When both platforms implement the same capability, tag both sides — the pair is bidirectional.
+When both platforms implement the same capability, tag both sides: the pair is bidirectional.
 
 - Tag near the module/class/function entry point on both platform implementations.
 - Keep native API, event names, payload shapes, errors, lifecycle, threading, persistence, and unsupported-platform behavior aligned.
@@ -131,28 +139,28 @@ Tag TS when it duplicates a native definition:
 
 Rules:
 
-- A TS node mirroring both platforms carries two `@parity` lines — one per platform.
+- A TS node mirroring both platforms carries two `@parity` lines: one per platform.
 - Back-pointers to TS belong only on the native nodes the TS actually mirrors. Do not tag native implementation internals with a TS pointer; they have no TS peer.
 - No tag when there is only one definition: values passed to native at runtime, or JS-only presentation (titles, colors, formatting) native never defines. Tag the shape/keys of what crosses the bridge, not the values.
-- Shared key constants (settings keys, payload keys) are covered by the container-level tag on the type/interface/file that defines them — do not tag individual string literals.
+- Shared key constants (settings keys, payload keys) are covered by the container-level tag on the type/interface/file that defines them. Do not tag individual string literals.
 - `@platform-diff` and `TODO(<platform> parity)` apply here identically.
 
 ## Dir layout
 
-- `modules/vescape-core/` — the core of the app: ~50% of all code (Swift + Kotlin, roughly equal to all of `src/`). Durable native source, owns BLE transport, board session, telemetry, recording, alerts, and Refloat config. `ios/` and `android/` subtrees are peer implementations linked by `@parity`. Device-free board logic lives in `core/swift/` (`VescapeCore`) and `core/kotlin/` (`:vescape-core-jvm`, package `app.vescape.core`); `ios/` (`VescapeNative`) and `android/` are the phone host. The core must not import phone frameworks, persistence engines, Expo, or `android.*` (ADR 0064). Treat it as a first-class part of the codebase, not a native detail hanging off the JS app.
-- `android/`, `ios/` — Expo-generated native folders. They are gitignored and not durable source; do not make lasting changes there. Update Expo config, modules, plugins, or source inputs instead.
-- `src/modules/<feature>/` — domain code, one folder per bounded context (`board`, `battery`, `tune`, `map`, `history`, `alerts`, `weather`, `ride-together`, `ride-notices`, `settings`, `diagnostics`, `profile`, `legal`). Each module colocates its own `lib/` (pure logic), `store/` (Zustand), `hooks/`, `components/`, `constants/`, and optionally `screens/`. If code names a domain concept, it lives here. Cross-module imports are restricted to the allowlist ratchet in `src/modules/moduleBoundaries.test.ts` — do not add edges without strong reason; multi-module cooperation belongs in `src/screens/` or `src/app/` composition.
-- `src/components/` — domain-less UI kit only (`base`, `forms`, `modals`, `charts`, `controls`, `gestures`, `overlays`, `settings` primitives, `dev`, `widgets`). If a component imports domain code, it belongs in a module.
-- `src/helpers/` — Single-source pure utilities (finite, id, error, format).
-- `src/hooks/` — Generic React hooks only (no domain imports).
-- `src/screens/` — Multi-module screen composition. No single-domain screens, no pure domain logic.
-- `src/bootstrap/` — App-root wiring run once at startup (native→JS data sync).
-- `src/app/` — Expo Router routes only. Thin re-exports from modules/screens.
-- `src/constants/` — `theme.ts` only. `src/config/`, `src/navigation/` — static defs.
+- `modules/vescape-core/`: the core of the app: ~50% of all code (Swift + Kotlin, roughly equal to all of `src/`). Durable native source, owns BLE transport, board session, telemetry, recording, alerts, and Refloat config. `ios/` and `android/` subtrees are peer implementations linked by `@parity`. Device-free board logic lives in `core/swift/` (`VescapeCore`) and `core/kotlin/` (`:vescape-core-jvm`, package `app.vescape.core`); `ios/` (`VescapeNative`) and `android/` are the phone host. The core must not import phone frameworks, persistence engines, Expo, or `android.*` (ADR 0064). Treat it as a first-class part of the codebase, not a native detail hanging off the JS app.
+- `android/`, `ios/`: Expo-generated native folders. They are gitignored and not durable source; do not make lasting changes there. Update Expo config, modules, plugins, or source inputs instead.
+- `src/modules/<feature>/`: domain code, one folder per bounded context (`board`, `battery`, `tune`, `map`, `history`, `alerts`, `weather`, `ride-together`, `ride-notices`, `settings`, `diagnostics`, `profile`, `legal`). Each module colocates its own `lib/` (pure logic), `store/` (Zustand), `hooks/`, `components/`, `constants/`, and optionally `screens/`. If code names a domain concept, it lives here. Cross-module imports are restricted to the allowlist ratchet in `src/modules/moduleBoundaries.test.ts`. Do not add edges without strong reason; multi-module cooperation belongs in `src/screens/` or `src/app/` composition.
+- `src/components/`: domain-less UI kit only (`base`, `forms`, `modals`, `charts`, `controls`, `gestures`, `overlays`, `settings` primitives, `dev`, `widgets`). If a component imports domain code, it belongs in a module.
+- `src/helpers/`: Single-source pure utilities (finite, id, error, format).
+- `src/hooks/`: Generic React hooks only (no domain imports).
+- `src/screens/`: Multi-module screen composition. No single-domain screens, no pure domain logic.
+- `src/bootstrap/`: App-root wiring run once at startup (native→JS data sync).
+- `src/app/`: Expo Router routes only. Thin re-exports from modules/screens.
+- `src/constants/`: `theme.ts` only. `src/config/`, `src/navigation/`: static defs.
 
 ## Docs
 
-`docs/index.md` maps every document in `docs/` — platform, protocol, features, performance, and the
+`docs/index.md` maps every document in `docs/`: platform, protocol, features, performance, and the
 agent guides. Read it before assuming something is undocumented; the rules that always apply are in
 this file, the depth is there.
 
@@ -172,7 +180,7 @@ this task is finished? Update the existing authoritative page instead of appendi
 ## React Native
 
 React Native UI conventions, including adaptive color selection, resolution, and icon usage, live in `docs/agents/react.md`. Read its Colors section before changing UI colors or appearance behavior.
-Skia canvas rules — gesture frame cost, transform-only animation, worklet and repaint traps — live in `docs/agents/skia.md`.
+Skia canvas rules (gesture frame cost, transform-only animation, worklet and repaint traps) live in `docs/agents/skia.md`.
 Visual design language (colors, layout, typography) lives in `docs/design.md`.
 Clerk production authentication setup and Android email-link debugging live in `docs/agents/clerk-auth.md`.
 Mapbox dependency patches and their native camera semantics live in `docs/agents/mapbox-patches.md`.

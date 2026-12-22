@@ -1,3 +1,4 @@
+import { DASH } from '@/helpers/format'
 import {
   onOff,
   percent,
@@ -7,7 +8,7 @@ import {
 } from '@/modules/board/lib/boardConfigReadout'
 
 const choice = (labels: string[]) => (value: number | boolean | undefined) =>
-  typeof value === 'number' ? (labels[value] ?? `Unknown (${value})`) : '—'
+  typeof value === 'number' ? (labels[value] ?? `Unknown (${value})`) : DASH
 const row = (
   id: string,
   label: string,

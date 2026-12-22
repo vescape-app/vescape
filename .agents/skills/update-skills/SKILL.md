@@ -7,7 +7,7 @@ description: Edit, add, remove, or sync agent skills under `.agents/skills/` acr
 
 Shared workflow skills across `vescape`, `vescape-server`, and `vescape-web` have a single source of truth: `../vescape-home/skills/`. Repo-specific skills live only in their own repository's `.agents/skills/`.
 
-Never edit a shared skill's local copy directly — edits there will drift or get overwritten on the next sync.
+Never edit a shared skill's local copy directly: edits there will drift or get overwritten on the next sync.
 
 ## 1. Classify the skill
 

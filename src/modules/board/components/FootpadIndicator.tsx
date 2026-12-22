@@ -20,6 +20,7 @@ import {
 
 import { MonoText } from '@/components/base/MonoValue'
 import { theme } from '@/constants/theme'
+import { DASH } from '@/helpers/format'
 import { useResolvedColor } from '@/hooks/useTheme'
 import { HUD_IDLE_GLYPH_COLOR } from '@/modules/board/constants/telemetry'
 import { FOOTPAD_FALLBACK_THRESHOLD_V } from '@/modules/board/store/boardConfigValuesStore'
@@ -138,7 +139,7 @@ function useVoltsText(value: SharedValue<number | null>) {
   'use no memo'
   return useDerivedValue(() => {
     const adc = value.value
-    return adc == null ? '—' : `${adc.toFixed(2)}V`
+    return adc == null ? DASH : `${adc.toFixed(2)}V`
   })
 }
 

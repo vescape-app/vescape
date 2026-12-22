@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test'
+import { DASH } from '../../src/helpers/format.ts'
 import { WatchTelemetryCheck } from './watchTelemetryE2e'
 
 const packageName = 'app.vescape.dev'

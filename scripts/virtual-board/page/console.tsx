@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react'
 
+import { DASH } from '../../../src/helpers/format.ts'
 import type { TrafficEntry } from '../board.ts'
 import {
   BOARD_COMMANDS,
@@ -266,7 +267,7 @@ function complete(
   if (!command) return { suggestions: [], hint: `unknown command "${tokens[0]}"` }
   const arg = command.args[Math.min(tokens.length - 2, command.args.length - 1)]
   if (!arg) return { suggestions: [], hint: `${command.name} takes no arguments` }
-  const hint = `${command.name} ${arg.hint} — ${command.help}${command.now ? ` · now ${command.now(state)}` : ''}`
+  const hint = `${command.name} ${arg.hint}: ${command.help}${command.now ? ` · now ${command.now(state)}` : ''}`
   const values = arg.values?.(state) ?? []
   const scenarioDetail = command.name === 'scenario' ? state.scenarios : null
   const suggestions = values
@@ -1028,13 +1029,13 @@ function Card({ name, state }: { name: CardName; state: VirtualBoardState }) {
             ['source', describeBackend(board.backend)],
             ['topology', board.topology],
             ['device', `${hardware.deviceName} (${hardware.deviceId})`],
-            ['firmware', hardware.firmware ?? '—'],
-            ['refloat', hardware.refloatVersion ?? '—'],
+            ['firmware', hardware.firmware ?? DASH],
+            ['refloat', hardware.refloatVersion ?? DASH],
             ['transport', String(hardware.transport)],
             ['BMS in fixture', hardware.hasBms ? 'yes' : 'no'],
             [
               'poll interval',
-              hardware.pollIntervalMs == null ? '—' : `${hardware.pollIntervalMs} ms`,
+              hardware.pollIntervalMs == null ? DASH : `${hardware.pollIntervalMs} ms`,
             ],
             ['app', board.attached ? (board.platform ?? 'attached') : 'not attached'],
             ['links', `${state.links.local}${state.links.lan ? ` · ${state.links.lan}` : ''}`],

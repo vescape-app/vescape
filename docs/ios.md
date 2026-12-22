@@ -3,13 +3,13 @@
 ## Ride Status Live Activity
 
 The ride-status surface (connected / reconnecting / battery / fault) is a **Live Activity**
-(ActivityKit) — the iOS peer of Android's persistent foreground-service notification. It replaced an
+(ActivityKit): the iOS peer of Android's persistent foreground-service notification. It replaced an
 earlier approach that posted discrete one-shot local notifications per event, which stacked into a
 messy pile. A Live Activity is a single card that lives for the whole Board Session and mutates in
 place on the Lock Screen and Dynamic Island.
 
 It is driven **entirely from native** (`ConnectionCoordinator` → `RideLiveActivityController`), so it
-keeps updating while the screen is off and the JS runtime is dead — same ownership model as the
+keeps updating while the screen is off and the JS runtime is dead, same ownership model as the
 Android foreground notification. JS never touches it.
 
 ### Lifecycle & Ride Notice constraints
@@ -17,7 +17,7 @@ Android foreground notification. JS never touches it.
 Driven in `BoardSessionController` (`modules/vescape-core/ios/notification/` + `targets/ride-activity/` widget extension):
 
 - **Start vs resume in `beginSession`:** `Activity.request` is foreground-only on iOS, while `update` is background-safe. A foreground session calls `liveActivity.start(...)`; a headless restoration or background auto-connect calls `liveActivity.resume(...)` to adopt any surviving Live Activity rather than ending one it cannot replace.
-- **Throttled background updates:** pushed on phase changes, integer battery-percent steps, edge-triggered faults (folded into the card — no separate banner), and when the top Ride Notice's `(id, rev, title, severity)` changes (never per telemetry/engine tick, to preserve ActivityKit's update budget). `noticeTitle` / `noticeSeverity` are optional `ContentState` fields so activities started by an older build still decode.
+- **Throttled background updates:** pushed on phase changes, integer battery-percent steps, edge-triggered faults (folded into the card, no separate banner), and when the top Ride Notice's `(id, rev, title, severity)` changes (never per telemetry/engine tick, to preserve ActivityKit's update budget). `noticeTitle` / `noticeSeverity` are optional `ContentState` fields so activities started by an older build still decode.
 - **Session-scoped lifetime:** `endSession` / `fail` ends the card; mid-ride dropouts refresh the same card to `.reconnecting`. A Ride Notice never starts a Live Activity or posts a notification (no board-less Lock Screen card; Android mirrors this by only leading its existing foreground-service status line).
 
 ### Cross-target type sharing
@@ -28,17 +28,17 @@ separately-compiled copies by unqualified type name.
 
 There is one canonical `RideActivityAttributes.swift` in the module (globbed into the pod by the
 podspec). `targets/ride-activity/RideActivityAttributes.swift` is a **symlink** to it, so the widget
-extension compiles the same source — no duplicated struct. This reuses the repo's existing symlink
+extension compiles the same source: no duplicated struct. This reuses the repo's existing symlink
 pattern (see `cell-presets.json`). Xcode's file-system-synchronized group for the target follows the
 symlink; this is verified to compile on device.
 
 ### Build / config requirements
 
 - Widget target is created by `@bacons/apple-targets` (`targets/ride-activity/expo-target.config.js`,
-  `type: 'widget'` — which links WidgetKit/SwiftUI/ActivityKit/AppIntents by default). No hand-rolled
+  `type: 'widget'`, which links WidgetKit/SwiftUI/ActivityKit/AppIntents by default). No hand-rolled
   pbxproj plugin.
 - `app.config.ts`: `ios.infoPlist.NSSupportsLiveActivities = true`.
-- `ios.appleTeamId` (via `APPLE_TEAM_ID` env) is **required** — apple-targets needs it to sign the
+- `ios.appleTeamId` (via `APPLE_TEAM_ID` env) is **required**: apple-targets needs it to sign the
   extension. Set it in `.env`, EAS secrets, or the build environment; otherwise prebuild warns and
   device builds fail to sign.
 - App, widget, `VescapeNative.podspec`, and the iOS platform of `VescapeCore.podspec` deployment
@@ -99,7 +99,7 @@ iOS has no Android `ForegroundService` equivalent. A locked-screen ride relies o
 
 - `UIBackgroundModes` enables `bluetooth-central` and `location`.
 - Native `CLLocationManager` (`GpsMonitor`) runs with `allowsBackgroundLocationUpdates = true` and `pausesLocationUpdatesAutomatically = false` in `ride` GPS Power Mode (see [connectionState.md](./connectionState.md#gps-demand)).
-- BLE polling, alerts, and telemetry persistence run in native Swift (`BoardSessionController.shared`, owned below Expo module lifetime — `VescapeCoreModule.OnDestroy` detaches event sinks only and never calls `stopBoard()`).
+- BLE polling, alerts, and telemetry persistence run in native Swift (`BoardSessionController.shared`, owned below Expo module lifetime: `VescapeCoreModule.OnDestroy` detaches event sinks only and never calls `stopBoard()`).
 - **Background modes keep JS and the sensors running.** `bluetooth-central` and `location` keep the JS thread, CoreMotion, and CoreLocation active with the screen off; only `requestAnimationFrame` pauses. Gate visual-only loops (map camera writes, heading sensors, animations) on `AppState`, or writes queue against a dark screen and trigger FrontBoard's 10 s watchdog kill on unlock (see [agents/mapbox-patches.md](./agents/mapbox-patches.md#camera-loop--shapesource-traps)).
 - CoreBluetooth state preservation/restoration ([ADR-0034](./adr/0034-ios-background-lifetime-anchor-and-restoration.md)):
   - the Board Session central carries `CBCentralManagerOptionRestoreIdentifierKey`; the Board Probe central stays bare; Accessories use their own restoration central;

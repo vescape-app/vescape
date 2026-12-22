@@ -1,3 +1,4 @@
+import { DASH } from '../../src/helpers/format.ts'
 import { sendToOpenTesting } from './flows/open'
 import React, { useEffect, useRef, useState } from 'react'
 import { Box, render, Text, useApp, useInput } from 'ink'
@@ -824,15 +825,15 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
       {phase === 'technical' && (
         <Box flexDirection="column">
           <Text bold>Technical details</Text>
-          <Text>Repository: {releaseState.repo ?? '—'}</Text>
-          <Text>Dev version: {releaseState.devVersion ?? '—'}</Text>
+          <Text>Repository: {releaseState.repo ?? DASH}</Text>
+          <Text>Dev version: {releaseState.devVersion ?? DASH}</Text>
           <Text>
-            Internal codes: {releaseState.internal?.phone ?? '—'} /{' '}
-            {releaseState.internal?.wear ?? '—'}
+            Internal codes: {releaseState.internal?.phone ?? DASH} /{' '}
+            {releaseState.internal?.wear ?? DASH}
           </Text>
-          <Text>Internal run: {releaseState.internal?.runId ?? '—'}</Text>
-          <Text>Open run: {releaseState.open?.runId ?? '—'}</Text>
-          <Text>Production run: {releaseState.production?.runId ?? '—'}</Text>
+          <Text>Internal run: {releaseState.internal?.runId ?? DASH}</Text>
+          <Text>Open run: {releaseState.open?.runId ?? DASH}</Text>
+          <Text>Production run: {releaseState.production?.runId ?? DASH}</Text>
           <Hint>Enter or Esc goes back</Hint>
         </Box>
       )}

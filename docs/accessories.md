@@ -8,12 +8,12 @@ and calibration path, and the Remote Tilt binding that acts on it.
 Scanning matches the Vescape Accessory service UUID rather than a name; connecting reads the
 manifest and reports identity, firmware version, protocol compatibility and capability types.
 Adding an accessory saves that identity durably, and from then on native connects to it on its own
-at process launch — with the app backgrounded, the screen locked, or the JS runtime never started.
+at process launch, with the app backgrounded, the screen locked, or the JS runtime never started.
 The Board selector's Accessories section lists saved accessories with the link phase native is
 actually in, and each row opens that accessory's configuration.
 
 Every reconnect is a fresh protocol session: a new session ID, request IDs from the start, and the
-current desired state re-sent from scratch. Commands are acknowledged and leased — the app renews
+current desired state re-sent from scratch. Commands are acknowledged and leased: the app renews
 while it is alive and willing, and the accessory falls back to its own behavior when the renewals
 stop. Identity is always the manifest's accessory ID, so a renamed or re-flashed unit on a new BLE
 handle stays one accessory, and a different unit answering on a remembered handle is refused.
@@ -28,13 +28,13 @@ A calibrated sensor commands Remote Tilt on its own, natively, with no arming st
 loop. Correction is linear between the calibrated far and near distances, clamped at both ends, and
 signed by the mounting direction. While a configured sensor is connected the tilt pad becomes a
 read-only indicator of the commanded tilt. Everything that can go wrong releases the input through
-the pad's existing smooth return — a missing, stale, out-of-range or erroring reading, a dropped
+the pad's existing smooth return: a missing, stale, out-of-range or erroring reading, a dropped
 accessory session, and equally an untrusted or silent Board. See
 [remote-tilt.md](./remote-tilt.md#command-ownership) for who owns the Board's one remote-input slot.
 
 Brake-light behavior is implemented as a PoC: braking is derived natively from Board speed and sent
 as semantic states, with sensitivity, a parked preference and a parked preview. The thresholds below
-are starting values, not validated ones, and no physical LED hardware has been chosen — see
+are starting values, not validated ones, and no physical LED hardware has been chosen. See
 [Brake-light PoC implementation](#brake-light-poc-implementation).
 
 ## Initial scope
@@ -100,7 +100,7 @@ no percentage. This preview never sends a command or bypasses the riding and con
 - A preview dies with the JS runtime: native releases every preview when the bridge module is destroyed, so a reload or crash with the screen open cannot leave the sensor measuring indefinitely. Riding demand is unaffected, because it comes from the Board Session.
 - A board in Refloat fault mode is not riding. Fault frames carry zeroed metrics and no engagement, so they release measurement demand rather than leaving the last engaged sample standing.
 - Measurement demand is the union of an open sensor screen and riding a board this capability is calibrated for. Leaving the screen while not riding drops the demand and the accessory stops measuring; the BLE session is untouched. Backgrounding the app drops it too.
-- Riding is decided natively from the Board Session's own engagement predicate — the same one Idle Pause uses — not from anything JS sends.
+- Riding is decided natively from the Board Session's own engagement predicate, the same one Idle Pause uses, not from anything JS sends.
 - Riding without a complete calibration measures nothing: there would be no binding to consume the samples.
 - Saving a calibration that fits the accessory's current manifest is also how the rider accepts declared limits that moved since enrollment. It is the only thing that rewrites the saved capability baseline, and therefore the only thing that clears the "limits changed" warning.
 - The rider supplies Board-specific calibration during initial setup; firmware does not supply an assumed mounting calibration. Once configured, the binding operates automatically during riding with no separate arming step.

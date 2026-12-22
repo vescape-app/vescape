@@ -1,4 +1,4 @@
-# Boot a fixture run (helper — shared by scripts/screenshots.ts and scripts/smoke.ts).
+# Boot a fixture run (helper: shared by scripts/screenshots.ts and scripts/smoke.ts).
 #
 # Assumes a Release build with EXPO_PUBLIC_SCREENSHOTS=1 or EXPO_PUBLIC_SMOKE=1, app data cleared
 # and fixtures pushed by the runner. The app's own bootstrap restores the backup zip and starts the

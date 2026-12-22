@@ -66,7 +66,7 @@ owner cannot outlive the stream that claimed the slot.
 
 - **Sensor over manual.** While a configured ground-clearance Accessory is connected, manual tilt is
   refused natively and the pad renders as a read-only indicator of commanded tilt. Arming also
-  cancels a tilt the rider was already holding — a lock never ends on its own and would hold the slot
+  cancels a tilt the rider was already holding: a lock never ends on its own and would hold the slot
   against the binding for the rest of the session.
 - **Board Move over a pending release, never over a live correction.** Starting a Board Move drops
   any tilt stream still easing down to neutral in one write, because a pending decay interleaving its
@@ -77,8 +77,8 @@ owner cannot outlive the stream that claimed the slot.
   link trust is. It is not an off switch for the binding: a sensor still holding valid readings takes
   the slot back on its next tick, ramped from where the cancel left it.
 - **Sensor input never steps.** Sensor-driven commands ease toward their target at the same bounded
-  rate a cancel eases at, so neither arming mid-ride nor a discontinuous reading — a pothole under the
-  sensor is a full-range swing in one 20 Hz sample — can hand the firmware an instant angle error.
+  rate a cancel eases at, so neither arming mid-ride nor a discontinuous reading (a pothole under the
+  sensor is a full-range swing in one 20 Hz sample) can hand the firmware an instant angle error.
   Steady state still follows the readings exactly; only the rate of change is bounded.
 
 The binding's own release conditions (`GroundClearanceRelease` in `modules/vescape-core/src/index.ts`)

@@ -13,44 +13,44 @@ Source: [`lukash/refloat`](https://github.com/lukash/refloat) `src/main.c` → `
 Modes: `1` = RT data only, `2` += trip distance since boot + temps, `3` += persistent board odometer + energy counters, `4` += charging.
 We use mode 3. Mode 4 (`charging.current` / `charging.voltage` at bytes 55–58) and `state_compat = 14` (`CHARGING`) were tested and reverted: on boards whose wall charger wires directly to the battery pack bypassing the VESC (such as ADV2), both mode 4 fields always read `0.0` and stationary plugged-in boards report `FAULT_STARTUP` (11). Reliable charging detection needs either BMS CAN charging telemetry or a dedicated charge-detect pin wired to the VESC.
 
-## Response payload layout (mode = 3, normal — no fault)
+## Response payload layout (mode = 3, normal: no fault)
 
 Outer VESC frame is stripped by the time the payload reaches the JS handler.
 
-| Offset | Size | Encoding       | Field                                                                           |
-| ------ | ---- | -------------- | ------------------------------------------------------------------------------- |
-| 0      | 1    | —              | `0x24` (CUSTOM_APP_DATA cmd byte)                                               |
-| 1      | 1    | —              | `101` (Refloat magic)                                                           |
-| 2      | 1    | —              | `10` (GET_ALLDATA)                                                              |
-| 3      | 1    | uint8          | mode (=2), **or `69`** if fault active                                          |
-| 4–5    | 2    | int16 ÷ 10     | balance_current (A)                                                             |
-| 6–7    | 2    | int16 ÷ 10     | balance_pitch (°)                                                               |
-| 8–9    | 2    | int16 ÷ 10     | roll (°)                                                                        |
-| 10     | 1    | uint8          | state: `bits[3:0]` = state_compat, `bits[7:4]` = sat_compat                     |
-| 11     | 1    | uint8          | switch state (footpad + handtest + beep flags)                                  |
-| 12     | 1    | uint8 ÷ 50     | adc1 (~0..1)                                                                    |
-| 13     | 1    | uint8 ÷ 50     | adc2 (~0..1)                                                                    |
-| 14     | 1    | (x−128) ÷ 5    | setpoint (°)                                                                    |
-| 15     | 1    | (x−128) ÷ 5    | atr.setpoint                                                                    |
-| 16     | 1    | (x−128) ÷ 5    | brake_tilt.setpoint                                                             |
-| 17     | 1    | (x−128) ÷ 5    | torque_tilt.setpoint                                                            |
-| 18     | 1    | (x−128) ÷ 5    | turn_tilt.setpoint                                                              |
-| 19     | 1    | (x−128) ÷ 5    | remote.setpoint                                                                 |
-| 20–21  | 2    | int16 ÷ 10     | pitch (°)                                                                       |
-| 22     | 1    | (x−128)        | booster current (A)                                                             |
-| 23–24  | 2    | int16 ÷ 10     | battery_voltage (V)                                                             |
-| 25–26  | 2    | int16          | erpm                                                                            |
-| 27–28  | 2    | int16 ÷ 10     | speed in m/s → multiply × 3.6 for km/h                                          |
-| 29–30  | 2    | int16 ÷ 10     | motor_current (A)                                                               |
-| 31–32  | 2    | int16 ÷ 10     | battery_current (A)                                                             |
-| 33     | 1    | (x−128) ÷ 100  | duty_cycle (−1..1)                                                              |
-| 34     | 1    | uint8 ÷ 3      | foc_id (A); `222` = unavailable                                                 |
-| 35–38  | 4    | float32_auto   | trip distance since boot (`mc_get_distance_abs()`, metres) — **mode ≥ 2**       |
-| 39     | 1    | uint8 ÷ 2      | mosfet_temp (°C) — mode ≥ 2                                                     |
-| 40     | 1    | uint8 ÷ 2      | motor_temp (°C) — mode ≥ 2                                                      |
-| 41     | 1    | —              | reserved (0) — mode ≥ 2                                                         |
-| 42–45  | 4    | uint32         | persistent lifetime board odometer (`mc_get_odometer()`, metres) — **mode ≥ 3** |
-| 46–54  | 9    | float16×4 + u8 | energy counters (Ah, Ah charged, Wh, Wh charged) + battery level — mode ≥ 3     |
+| Offset | Size | Encoding       | Field                                                                          |
+| ------ | ---- | -------------- | ------------------------------------------------------------------------------ |
+| 0      | 1    | -              | `0x24` (CUSTOM_APP_DATA cmd byte)                                              |
+| 1      | 1    | -              | `101` (Refloat magic)                                                          |
+| 2      | 1    | -              | `10` (GET_ALLDATA)                                                             |
+| 3      | 1    | uint8          | mode (=2), **or `69`** if fault active                                         |
+| 4–5    | 2    | int16 ÷ 10     | balance_current (A)                                                            |
+| 6–7    | 2    | int16 ÷ 10     | balance_pitch (°)                                                              |
+| 8–9    | 2    | int16 ÷ 10     | roll (°)                                                                       |
+| 10     | 1    | uint8          | state: `bits[3:0]` = state_compat, `bits[7:4]` = sat_compat                    |
+| 11     | 1    | uint8          | switch state (footpad + handtest + beep flags)                                 |
+| 12     | 1    | uint8 ÷ 50     | adc1 (~0..1)                                                                   |
+| 13     | 1    | uint8 ÷ 50     | adc2 (~0..1)                                                                   |
+| 14     | 1    | (x−128) ÷ 5    | setpoint (°)                                                                   |
+| 15     | 1    | (x−128) ÷ 5    | atr.setpoint                                                                   |
+| 16     | 1    | (x−128) ÷ 5    | brake_tilt.setpoint                                                            |
+| 17     | 1    | (x−128) ÷ 5    | torque_tilt.setpoint                                                           |
+| 18     | 1    | (x−128) ÷ 5    | turn_tilt.setpoint                                                             |
+| 19     | 1    | (x−128) ÷ 5    | remote.setpoint                                                                |
+| 20–21  | 2    | int16 ÷ 10     | pitch (°)                                                                      |
+| 22     | 1    | (x−128)        | booster current (A)                                                            |
+| 23–24  | 2    | int16 ÷ 10     | battery_voltage (V)                                                            |
+| 25–26  | 2    | int16          | erpm                                                                           |
+| 27–28  | 2    | int16 ÷ 10     | speed in m/s → multiply × 3.6 for km/h                                         |
+| 29–30  | 2    | int16 ÷ 10     | motor_current (A)                                                              |
+| 31–32  | 2    | int16 ÷ 10     | battery_current (A)                                                            |
+| 33     | 1    | (x−128) ÷ 100  | duty_cycle (−1..1)                                                             |
+| 34     | 1    | uint8 ÷ 3      | foc_id (A); `222` = unavailable                                                |
+| 35–38  | 4    | float32_auto   | trip distance since boot (`mc_get_distance_abs()`, metres): **mode ≥ 2**       |
+| 39     | 1    | uint8 ÷ 2      | mosfet_temp (°C): mode ≥ 2                                                     |
+| 40     | 1    | uint8 ÷ 2      | motor_temp (°C): mode ≥ 2                                                      |
+| 41     | 1    | -              | reserved (0): mode ≥ 2                                                         |
+| 42–45  | 4    | uint32         | persistent lifetime board odometer (`mc_get_odometer()`, metres): **mode ≥ 3** |
+| 46–54  | 9    | float16×4 + u8 | energy counters (Ah, Ah charged, Wh, Wh charged) + battery level: mode ≥ 3     |
 
 If a controller/package does not return `mode ≥ 3` bytes, native falls back to standard VESC `COMM_GET_VALUES_SETUP_SELECTIVE` (`0x33`, mask `1 << 20`) to read `mc_interface_get_odometer()`.
 
@@ -114,7 +114,7 @@ Source: `buffer_get_float32_auto()` in `lukash/refloat/src/conf/buffer.c`.
 
 All Refloat read commands share the same outer frame: `[CUSTOM_APP_DATA=0x24] [magic=101] [command]`.
 
-### GET_INFO (0) — Board identity + capabilities
+### GET_INFO (0): Board identity + capabilities
 
 Request: `[101] [0] [version]`
 
@@ -140,9 +140,9 @@ Response version 2:
 - Capabilities bitmask (uint32): bit 0 = LED present, bit 1 = external LED, bit 31 = data recorder
 - Extra flags (uint8)
 
-Useful for connection handshake — check board capabilities before enabling UI features.
+Useful for connection handshake: check board capabilities before enabling UI features.
 
-### GET_RTDATA (1) — Full-precision runtime data
+### GET_RTDATA (1): Full-precision runtime data
 
 Same fields as `GET_ALLDATA` but encoded as **float32_auto** instead of packed float16/uint8.
 Additional fields not in `GET_ALLDATA`:
@@ -156,7 +156,7 @@ Additional fields not in `GET_ALLDATA`:
 
 ~48 bytes, float32 precision. Better for debugging/diagnostics than production polling.
 
-### REALTIME_DATA (31) + REALTIME_DATA_IDS (32) — High-resolution telemetry
+### REALTIME_DATA (31) + REALTIME_DATA_IDS (32): High-resolution telemetry
 
 The richest data channel. Header:
 
@@ -195,12 +195,12 @@ Footer:
 
 `REALTIME_DATA_IDS` returns the string field names for all items so clients can discover the schema dynamically without hardcoding the field order.
 
-### LIGHTS_CONTROL — Refloat's own lights
+### LIGHTS_CONTROL: Refloat's own lights
 
 **The command id and payload changed in Refloat 1.2.0.** It started life in the range the firmware
 enum itself marks as _"commands above 200 are unstable and can change protocol at any time"_, and
 1.2.0 promoted it. Firmware drops an unknown command id in silence, so sending the wrong generation
-gets no reply at all — indistinguishable from a dead link. Verified on hardware: a 1.1 board ignores
+gets no reply at all: indistinguishable from a dead link. Verified on hardware: a 1.1 board ignores
 id 20 completely and answers id 202 immediately.
 
 |                    | Refloat ≤ 1.1                                       | Refloat 1.2.0 – 1.2.1                               | Refloat ≥ 1.2.2                      |
@@ -213,8 +213,8 @@ id 20 completely and answers id 202 immediately.
 The wire format changed in 1.2.0 but where the state lives only in 1.2.2, when `lights_control_request`
 moved from assigning `float_conf.leds` to `leds_set_enabled` / `leds_set_headlights_enabled`.
 
-Request: `[CUSTOM_APP_DATA=0x24] [101] [id] [mask] [value]`. `mask` names which switches to apply —
-bit 0 the lights as a whole, bit 1 the headlights — and `value` carries their new state in the same
+Request: `[CUSTOM_APP_DATA=0x24] [101] [id] [mask] [value]`. `mask` names which switches to apply
+(bit 0 the lights as a whole, bit 1 the headlights) and `value` carries their new state in the same
 bit positions. Firmware touches only the switches the mask names, so writing `mask = 3, value = 3`
 turns both on and `value = 0` turns both off.
 
@@ -228,7 +228,7 @@ write, under their own command id.
 **Where the state lives differs, and it matters for clients.** On 1.2.2+ nothing is persisted, but the
 write is sticky for the rest of the power cycle: firmware flags the runtime value as overriding the
 configured one, and from then on stops re-applying the configured lights setting, so a later config
-write of that setting appears to do nothing until reboot. Up to 1.2.1 there is no runtime layer —
+write of that setting appears to do nothing until reboot. Up to 1.2.1 there is no runtime layer:
 the command assigns the config fields in RAM without storing them. A config read reports the new
 lights, any later full config write stores them, and a restart without one brings back the stored
 lights. Vescape patches the echoed bits into both its last-known values and its fresh write base, so a
@@ -236,11 +236,11 @@ later tune push cannot restore the old lights. A differing `leds.on` / `leds.hea
 versions therefore does not prove an external edit. The Board Config Change Notice and Board Config
 Revisions leave both fields out on every Refloat version, whoever changed them.
 
-A board with its LEDs configured off still accepts the command and echoes back `enabled` — the flag
+A board with its LEDs configured off still accepts the command and echoes back `enabled`: the flag
 flips, there is just nothing to light up. `GET_INFO` capabilities bit 0 is how a client knows not to
 offer the switch at all.
 
-### LCM reads — Lighting controller
+### LCM reads: Lighting controller
 
 | Command         |  ID | Returns                                                                                                                                                                          |
 | --------------- | --: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

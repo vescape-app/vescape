@@ -12,7 +12,7 @@ Inspect **Problem Reports** submitted by riders from the Vescape app (**Settings
 ## What lives there
 
 - **Human UI (Admin Panel)**: `/problem-reports` lists finalized reports; `/problem-reports/<id>` shows metadata, `deviceSummary`, the `bundle.json` tree, signed attachment downloads, and manual deletion.
-- **Agent read-only API**: `GET /api/internal/problem-reports*` on `$VESCAPE_API_URL` (default `https://api.vescape.app`, or `http://localhost:3000` for a local server). Read-only by design — deleting a report stays Admin Panel only.
+- **Agent read-only API**: `GET /api/internal/problem-reports*` on `$VESCAPE_API_URL` (default `https://api.vescape.app`, or `http://localhost:3000` for a local server). Read-only by design, deleting a report stays Admin Panel only.
 - **What each report contains**:
   - **Metadata**: `id`, short reference `code` (`RPT-XXXX`), `source` (`app` | `web`), `category` (`connection`, `ride_history`, `tune_refloat`, `watch`, `performance`, `app_crash`, `other`), `message`, optional `contact`, `appVersion`, `platform`, `accountId`, `deviceSummary` (OS/model/Sentry event id), timestamps, and `attachments`.
   - **Diagnostic bundle (`bundle.json`, optional)**: `stats` (SQLite row counts & DB/WAL/freelist sizes, app directory totals, free disk, RAM, Android battery optimization), **Diagnostic Events**, GPS-stripped **App Settings**, and **Boards** (cached Board/Motor configs, revisions, Tune Profiles, Board Warnings, recent VESC faults).

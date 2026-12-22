@@ -117,7 +117,7 @@ not VESC Tool `cDefine` defaults (e.g. `atr_strength_up` / `atr_strength_down`).
 
 There are two separate Refloat tuning channels:
 
-- **Custom config read/write (`COMM_GET_CUSTOM_CONFIG_XML` / `GET` / `SET`):** full persisted binary controller struct (the path Vescape uses for Tune Profiles — see [ADR-0035](./adr/0035-board-config-is-exclusively-owned-while-connected.md)).
+- **Custom config read/write (`COMM_GET_CUSTOM_CONFIG_XML` / `GET` / `SET`):** full persisted binary controller struct (the path Vescape uses for Tune Profiles, see [ADR-0035](./adr/0035-board-config-is-exclusively-owned-while-connected.md)).
 - **Runtime tune commands (`COMM_CUSTOM_APP_DATA`):** temporary live commands that do not persist without `SAVE_TUNE`. Do not mix these casually with full-config writes.
 
 ### Custom Config Read Flow
@@ -388,7 +388,7 @@ the chuck Y axis, inverted to `255 - value`. The board maps this to a tilt
 target via `throttle_val * inputtilt_angle_limit` (see `float.c`), so the input
 sets dynamic nose tilt while riding. `inputtilt_invert_throttle` flips the
 direction. The board drops the remote input after roughly one second of silence,
-so the app repeats the active value on a fixed 100 ms tick (`REMOTE_TILT_REPEAT_MS` —
+so the app repeats the active value on a fixed 100 ms tick (`REMOTE_TILT_REPEAT_MS`:
 matching Board Move's remote cadence without starving telemetry polling). This is runtime
 input only; it never writes configuration.
 
@@ -404,7 +404,7 @@ tick-based, so JS only sends the intent (`value`, `durationMs`). A duration
 shorter than one tick snaps straight to neutral.
 
 Do not confuse this with **Board Move**. Board Move drives motor output while
-the board is disengaged/ready and has nothing to do with tilt — it is not used
+the board is disengaged/ready and has nothing to do with tilt. It is not used
 for Remote Tilt.
 
 There are two observed Refloat protocol generations:
@@ -413,7 +413,7 @@ There are two observed Refloat protocol generations:
   `[direction, current, time, current + time]` after the package id and command.
   `direction = 1` moves one way and `0` flips current negative. `current` is
   tenths of amps and is clamped by firmware; `time` is `time * 100` control-loop
-  steps, and that loop ticks at ~832 Hz, so one unit is only ~120 ms — not the
+  steps, and that loop ticks at ~832 Hz, so one unit is only ~120 ms, not the
   second it reads like. Firmware also zeroes its move current and ramps back to
   the target on every request, so a re-send costs a short dip. A stop-ish command
   is `[1, 0, 1, 1]`.
@@ -449,9 +449,9 @@ The Board Settings drawer wires Board Move as a collapsible row: tapping it open
 two hold buttons plus a strength stepper. Holding a direction button streams
 `±(127 × strength%)` and releasing sends a neutral stop. Strength is the
 persisted `boardMoveStrengthPercent` setting (10–100%, default 60). `BoardMoveController` (both platforms) owns the
-repeat tick — 100 ms for 1.3+ `REMOTE`, and 700 ms for 1.0–1.2 `RC_MOVE` (because `RC_MOVE` zeroes and
+repeat tick (100 ms for 1.3+ `REMOTE`, and 700 ms for 1.0–1.2 `RC_MOVE`, because `RC_MOVE` zeroes and
 re-ramps current on every packet, so repeating inside its ~1 s duration avoids ten-times-per-second
-stutter) — and the wire format is picked from the linked
+stutter) and the wire format is picked from the linked
 `refloatBaseVersion` (`RC_MOVE` below 1.3, `REMOTE` from 1.3 up; unknown
 versions assume `REMOTE`). The commands need a trusted link and stop with the
 Board Session.
@@ -512,7 +512,7 @@ to new Refloat versions.
 ### Basic and Detailed Asymmetry
 
 Basic sliders recompute their displayed positions from underlying fields (`src/modules/tune/lib/sliderDefinitions.ts`).
-Because **ATR intensity** displays `max(atr_strength_up, atr_strength_down)` and overwrites both fields on edit — and **Aggressiveness** overwrites five fields — moving a compound basic slider collapses custom detailed asymmetry back onto the basic formula. Treat basic sliders as compound controls, not harmless field aliases.
+Because **ATR intensity** displays `max(atr_strength_up, atr_strength_down)` and overwrites both fields on edit, and **Aggressiveness** overwrites five fields, moving a compound basic slider collapses custom detailed asymmetry back onto the basic formula. Treat basic sliders as compound controls, not harmless field aliases.
 
 ## Profile selector summary
 

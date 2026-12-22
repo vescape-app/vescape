@@ -21,7 +21,7 @@ One thing an Accessory declares it can do, identified by a stable local id and a
 _Avoid_: Sensor, feature, channel
 
 **Accessory Compatibility**:
-The app's verdict on a read Accessory Manifest: supported, no common protocol version, or no capability the app can drive. Distinct from reachability — an Accessory can answer perfectly and still be unusable.
+The app's verdict on a read Accessory Manifest: supported, no common protocol version, or no capability the app can drive. Distinct from reachability: an Accessory can answer perfectly and still be unusable.
 _Avoid_: Accessory status, supported flag
 
 **Sensor Tilt Calibration**:
@@ -65,7 +65,7 @@ The probe-confirmed firmware identity of a Board controller, including Refloat p
 _Avoid_: Refloat version, firmware string, fw version, tune version
 
 **Board Probe**:
-A pre-save check that a scanned BLE peripheral can produce telemetry over at least one Board Transport and produce a Board Link. The rider-facing UI calls running a Board Probe "linking" (and re-running it "re-linking") — the screen, buttons, and progress timeline say "link", while the domain and code keep "Board Probe" for the act and "Board Link" for the saved result.
+A pre-save check that a scanned BLE peripheral can produce telemetry over at least one Board Transport and produce a Board Link. The rider-facing UI calls running a Board Probe "linking" (and re-running it "re-linking"): the screen, buttons, and progress timeline say "link", while the domain and code keep "Board Probe" for the act and "Board Link" for the saved result.
 _Avoid_: Validation, test connection, scan
 
 **App Storage Failure**:
@@ -101,11 +101,11 @@ A durable annotation that explains why a metric value from a Telemetry Sample wa
 _Avoid_: Deleted value, hidden sample, rejected packet
 
 **Battery SoC Estimate**:
-The processed battery charge percentage — IR-compensated then median-windowed over a configurable interval — that the app displays and evaluates battery **Alert Rules** against, while raw pack voltage stays the **Telemetry Sample**.
+The processed battery charge percentage, IR-compensated then median-windowed over a configurable interval, that the app displays and evaluates battery **Alert Rules** against, while raw pack voltage stays the **Telemetry Sample**.
 _Avoid_: Battery level, voltage percent, smoothed battery (in raw-telemetry contexts)
 
 **Live BMS Series**:
-The native-retained, in-memory series of smart-BMS per-cell-group voltages and balancing state, held within the recent live-telemetry window (`liveHistoryLimit`, default 5 min) and never persisted. Native retains it continuously during a **Board Session** — the BMS is already polled, so retention is free — but it crosses the bridge to JS only on demand, while the battery-detail view is focused, so that view can scrub cells at any past moment in the window. The always-on cell **spread** (delta) is not part of the 30Hz telemetry frame nor persisted with telemetry history; it is derived from the latest smart-BMS frame on the BMS event pipe (`onBms`, ~4Hz), which flows continuously and independently of the battery-detail view. Used to watch battery sag and spot a cell group breaking away from the pack in real time, not to track battery health over the pack's life. Dies with the **Board Session** or as it rolls off the window.
+The native-retained, in-memory series of smart-BMS per-cell-group voltages and balancing state, held within the recent live-telemetry window (`liveHistoryLimit`, default 5 min) and never persisted. Native retains it continuously during a **Board Session** (the BMS is already polled, so retention is free) but it crosses the bridge to JS only on demand, while the battery-detail view is focused, so that view can scrub cells at any past moment in the window. The always-on cell **spread** (delta) is not part of the 30Hz telemetry frame nor persisted with telemetry history; it is derived from the latest smart-BMS frame on the BMS event pipe (`onBms`, ~4Hz), which flows continuously and independently of the battery-detail view. Used to watch battery sag and spot a cell group breaking away from the pack in real time, not to track battery health over the pack's life. Dies with the **Board Session** or as it rolls off the window.
 _Avoid_: Battery Diagnostic Snapshot, BMS telemetry sample, cell voltage log, battery ride sample, BMS history
 
 **External Battery**:
@@ -127,8 +127,8 @@ _Avoid_: GPS accuracy setting, location mode, tracking level
 **Ride Dropout Grace**:
 The bounded window after a **Board Link** is lost during which a **Board Session** still counts as a
 ride for **GPS Power Mode**. Inside it the drop is a dropout and fixes keep flowing at `ride` strength
-so the **Ride Track** survives; past it the board is treated as powered off — the ordinary way a ride
-ends — and GPS stands down even though the Ride Recording and the reconnect loop both continue.
+so the **Ride Track** survives; past it the board is treated as powered off, the ordinary way a ride
+ends, and GPS stands down even though the Ride Recording and the reconnect loop both continue.
 _Avoid_: Reconnect timeout, GPS grace period, disconnect window
 
 **Ride Recording**:
@@ -172,7 +172,7 @@ A temporary state of a Ride Recording in which both **Telemetry Sample** and **R
 _Avoid_: Stop recording, auto-stop, sleep, parked mode
 
 **Favorite**:
-A user-created, optionally named durable time range over Ride History, created by trimming a past ride to the span the rider wants to keep. A ride may produce multiple Favorites. Its name can be changed or cleared later, and re-trimming updates its range and recomputed summary while preserving its identity and Favorite Media. A Favorite pins its telemetry range: history deletion skips favorited ranges, and removing a Favorite only unpins — it never deletes telemetry. Owns its Favorite Media.
+A user-created, optionally named durable time range over Ride History, created by trimming a past ride to the span the rider wants to keep. A ride may produce multiple Favorites. Its name can be changed or cleared later, and re-trimming updates its range and recomputed summary while preserving its identity and Favorite Media. A Favorite pins its telemetry range: history deletion skips favorited ranges, and removing a Favorite only unpins. It never deletes telemetry. Owns its Favorite Media.
 _Avoid_: Favorite ride, segment, bookmark, saved ride
 
 **Favorite Media**:
@@ -299,7 +299,7 @@ The jurisdiction-defined target maximum riding speed in the current Legal Policy
 _Avoid_: Max board speed, engine limit
 
 **Board Top Speed**:
-The rider-entered maximum speed the rider rides a specific **Board** at, held per-Board as a **Board Setting**. Drives that Board's speed gauge full-scale and the km/h thresholds a speed **Alert Preset** level resolves to (a level is a percentage of this value). Not a legal or firmware limit — a personal figure for this Board. Distinct from **Legal Speed Limit** (a legal target) and from any controller top-speed setting.
+The rider-entered maximum speed the rider rides a specific **Board** at, held per-Board as a **Board Setting**. Drives that Board's speed gauge full-scale and the km/h thresholds a speed **Alert Preset** level resolves to (a level is a percentage of this value). Not a legal or firmware limit: a personal figure for this Board. Distinct from **Legal Speed Limit** (a legal target) and from any controller top-speed setting.
 _Avoid_: Rider Top Speed (former profile-level name), Legal Speed Limit, max board speed, speed cap
 
 **Legal Warning Speed**:
@@ -347,7 +347,7 @@ A bundled audio asset used for alert feedback, belonging to exactly one category
 _Avoid_: Alert Preset (now the rider's intensity concept), sound effect, ringtone, tone
 
 **Announcement Queue**:
-The native, phone-only line every non-critical cue and voice line waits in — connection cues, ride end, Public Ride cues, **Weather Alert** lines, later battery lines. Plays one item at a time by priority (connection › advisory › social), drops items that waited past their expiry, holds non-connection items for a settle window after connect, and yields to telemetry **Alert Rule** sounds and speech, resuming after a quiet gap. **Geiger Alert Rule** ticks never hold it.
+The native, phone-only line every non-critical cue and voice line waits in: connection cues, ride end, Public Ride cues, **Weather Alert** lines, later battery lines. Plays one item at a time by priority (connection › advisory › social), drops items that waited past their expiry, holds non-connection items for a settle window after connect, and yields to telemetry **Alert Rule** sounds and speech, resuming after a quiet gap. **Geiger Alert Rule** ticks never hold it.
 _Avoid_: audio queue, sound queue, TTS queue
 
 **Weather Alert**:
@@ -355,7 +355,7 @@ An app-authored, forecast-driven voice line about one kind of weather (storm, ra
 _Avoid_: weather warning, weather notification, rain alert rule
 
 **Alert Preset**:
-A rider-selected intensity level for one telemetry metric (battery, speed, duty, motor temperature, controller temperature), stored as one **Alert Rule** row whose sound string is `preset(<level>):<key>=<value>,…` — the level plus the rider's options (e.g. `geiger=mid`), nothing else. Native expands it at load into one rule per point of the shipped preset definition, which owns every point's threshold and sound, so changing the definition updates every rider without a migration. Each Board has at most one preset row per metric, stored only when it differs from the app default `preset(normal)` with no options; a missing row means that default (picking Normal with no options removes the row), and Off is `preset(off)` with its options kept. The rider's own **Alert Rules** for the same metric sit beside it and fire together. Motor and controller temperature are independent presets.
+A rider-selected intensity level for one telemetry metric (battery, speed, duty, motor temperature, controller temperature), stored as one **Alert Rule** row whose sound string is `preset(<level>):<key>=<value>,…`, the level plus the rider's options (e.g. `geiger=mid`), nothing else. Native expands it at load into one rule per point of the shipped preset definition, which owns every point's threshold and sound, so changing the definition updates every rider without a migration. Each Board has at most one preset row per metric, stored only when it differs from the app default `preset(normal)` with no options; a missing row means that default (picking Normal with no options removes the row), and Off is `preset(off)` with its options kept. The rider's own **Alert Rules** for the same metric sit beside it and fire together. Motor and controller temperature are independent presets.
 _Avoid_: Alert Sound (the audio asset), Alert Level as a rules concept, warning pack
 
 **Alert Message Template**:
@@ -391,7 +391,7 @@ The compact snapshot of nearby public riders the phone pushes to a **Watch Mirro
 _Avoid_: Group watch payload, roster push, rider feed
 
 **Board Warning**:
-An app-detected abnormal Board condition worth the rider's attention — such as excessive cell-voltage spread, unstable telemetry readings, or a dangerous VESC/Refloat setting. Detected natively, keyed one-per-problem-kind per Board (re-detection updates the same warning rather than duplicating it), and carries a severity of warn or critical. Stored durably like automotive fault codes: it clears automatically when its detector re-evaluates with real data and the condition is gone, and the rider may clear it manually — but a still-true condition simply re-fires it. Detection logic is app-authored (unlike a rider-authored **Alert Rule**) and the finding is rider-facing (unlike a debug-facing **Diagnostic Event**).
+An app-detected abnormal Board condition worth the rider's attention, such as excessive cell-voltage spread, unstable telemetry readings, or a dangerous VESC/Refloat setting. Detected natively, keyed one-per-problem-kind per Board (re-detection updates the same warning rather than duplicating it), and carries a severity of warn or critical. Stored durably like automotive fault codes: it clears automatically when its detector re-evaluates with real data and the condition is gone, and the rider may clear it manually, but a still-true condition simply re-fires it. Detection logic is app-authored (unlike a rider-authored **Alert Rule**) and the finding is rider-facing (unlike a debug-facing **Diagnostic Event**).
 _Avoid_: Board alert (collides with Alert Rule), fault (reserved for VESC firmware fault codes), board issue, health event
 
 **VESC Fault Occurrence**:
@@ -411,7 +411,7 @@ A default-on App Setting that acts as a fault-specific kill switch. Turning it o
 _Avoid_: Board Warnings switch, fault dismissal, clear fault register
 
 **Debug Recording**:
-A developer-facing `.jsonl` capture of one Board Session — raw BLE traffic, session-state transitions and GPS fixes — plus a `meta` header describing the board it was recorded from. Recorded on-device and exportable for offline analysis or detector replay. Replaying one runs an ordinary **Board Session** of a **Board** the rider picks, with a **Simulated Board** standing in for the hardware; the recording owns that session's position for its whole duration. Not a **Ride Recording** (no telemetry-sample persistence, not rider-facing) and not part of **Ride History**, though a replayed session records rides like any other.
+A developer-facing `.jsonl` capture of one Board Session (raw BLE traffic, session-state transitions and GPS fixes) plus a `meta` header describing the board it was recorded from. Recorded on-device and exportable for offline analysis or detector replay. Replaying one runs an ordinary **Board Session** of a **Board** the rider picks, with a **Simulated Board** standing in for the hardware; the recording owns that session's position for its whole duration. Not a **Ride Recording** (no telemetry-sample persistence, not rider-facing) and not part of **Ride History**, though a replayed session records rides like any other.
 _Avoid_: session log, BLE dump, trace
 
 **Simulated Board**:
@@ -443,7 +443,7 @@ An app-wide preference for the units used to show, enter, and announce speed and
 _Avoid_: Board units, telemetry units
 
 **Settings Drawer**:
-The edge drawer behind the top-right button on the main screen: the **Vescape Account**, the app's live self-status (sync, version, storage), the few settings worth one tap, and one link to All settings for everything else. Its button wears whatever inside it needs attention — a required update, or a running sync with its progress — the way the Social button wears an active **Public Ride**.
+The edge drawer behind the top-right button on the main screen: the **Vescape Account**, the app's live self-status (sync, version, storage), the few settings worth one tap, and one link to All settings for everything else. Its button wears whatever inside it needs attention (a required update, or a running sync with its progress) the way the Social button wears an active **Public Ride**.
 _Avoid_: settings menu, settings popover, quick settings
 
 **Board Setting**:
@@ -504,7 +504,7 @@ An optional online identity that never gates the app's local, offline-first capa
 _Avoid_: Rider profile, User, Profile
 
 **Device Token**:
-A server-issued, phone-local bearer credential provisioned from a signed-in **Vescape Account** and stored in native secure storage (Android Keystore / iOS Keychain). Native online work — including **Sync**, **Public Ride**, and **Rider Month Stats** — authenticates with the Device Token directly without going through JS or Clerk on every request.
+A server-issued, phone-local bearer credential provisioned from a signed-in **Vescape Account** and stored in native secure storage (Android Keystore / iOS Keychain). Native online work (including **Sync**, **Public Ride**, and **Rider Month Stats**) authenticates with the Device Token directly without going through JS or Clerk on every request.
 _Avoid_: Session token, Clerk JWT, API key
 
 **Sync**:
@@ -637,14 +637,14 @@ _Avoid_: Hazard signal, warning, POI, map point
 - **Board Move**, light controls, tune writes, and quick tune controls are **Firmware-Dependent Commands**.
 - A **Board Warning** belongs to one **Board** and one problem kind; re-detection updates the existing warning instead of creating another.
 - A **Board Warning** is detected natively: config-scoped detectors run once per **Board Session** after a passing **Link Integrity Check** (and after tune writes), telemetry-scoped detectors run continuously on live BMS/telemetry data.
-- A **Board Warning** outlives the **Board Session** and app restarts; it clears automatically only when its detector re-evaluated with real data and the condition was gone, or when the rider clears it manually — a still-true condition re-fires it.
+- A **Board Warning** outlives the **Board Session** and app restarts; it clears automatically only when its detector re-evaluated with real data and the condition was gone, or when the rider clears it manually: a still-true condition re-fires it.
 - A **Board Warning** firing for the first time in a **Board Session** also records one **Diagnostic Event**.
 - A **Board Warning** is not an **Alert Rule** (app-authored, not rider-authored) and produces no riding feedback; it is passive display only.
 - A **Board Warning** detector can be replayed offline against a **Debug Recording**'s BLE frames; a committed clean Debug Recording guards against false positives.
 - A **Board** may have zero or more **VESC Fault Occurrences** whether or not Ride Recording is enabled.
 - A **VESC Fault Occurrence** belongs to its **Board**, never to Ride History, and is not deleted or aggregated as part of telemetry history; removing that Board from active use does not delete its occurrences or captures.
 - A **VESC Fault Occurrence** is firmware-authored; a **Board Warning** is app-detected, and a **Diagnostic Event** describes app-observed failures.
-- Undismissed **VESC Fault Occurrences** drive their own indicator and their own sheet, separate from **Board Warnings** — separate feature, separate read model, separate persistence model.
+- Undismissed **VESC Fault Occurrences** drive their own indicator and their own sheet, separate from **Board Warnings**: separate feature, separate read model, separate persistence model.
 - Dismissing a **VESC Fault Occurrence** only removes that individual occurrence from the fault indicator. Its occurrence and capture remain durable, and a later activation of the same code begins undismissed.
 - Disabling **VESC Fault Collection** leaves existing occurrences and captures readable and dismissible. Re-enabling it resumes live collection. Manual Controller Fault Log reads remain available either way.
 - A live **VESC Fault Occurrence** begins when the active VESC fault changes from none or from another code; repeated observations of the same active code remain one occurrence until the code clears or changes.
@@ -678,7 +678,7 @@ _Avoid_: Hazard signal, warning, POI, map point
 - A **Vescape Account** is independent of a **Rider** and may enable optional online services such as sync or paid entitlements, but is not required to use local Boards, Ride Recording, Ride History, or tuning.
 - A **Device Token** belongs to one phone installation and one **Vescape Account**; revoking or clearing it stops native sync without deleting local data.
 - Each synced table has at most one **Sync Cursor**, except `sync_actions`, which has one per **Sync Tier**; cursors and **Sync Actions** belong to the active **Sync Binding** and reset together when the binding changes or the database is replaced.
-- Deleting a **Vescape Account** permanently removes server-owned account data — including Clerk identity, **Rider Profile** (freeing the nick), Friends, **Rider Month Stats**, synced ride data, stored **Public Rides**, **Crew Ride** participation (recomputing affected Crew Rides for surviving riders), and authored **Map Points** and **Map Point Reactions** — while leaving phone-owned local data untouched.
+- Deleting a **Vescape Account** permanently removes server-owned account data (including Clerk identity, **Rider Profile** (freeing the nick), Friends, **Rider Month Stats**, synced ride data, stored **Public Rides**, **Crew Ride** participation (recomputing affected Crew Rides for surviving riders), and authored **Map Points** and **Map Point Reactions**) while leaving phone-owned local data untouched.
 - A **Rider Presence** belongs to one **Rider** during a **Public Ride**, derives location from a **GPS Fix** and optional speed, **Battery SoC Estimate** and temperatures from a live **Board Session**, and is not produced while the Rider is inside a **Privacy Zone**.
 
 ## Example Dialogue
@@ -690,7 +690,7 @@ _Avoid_: Hazard signal, warning, POI, map point
 > **Domain expert:** "The app reads a Tune Snapshot and compares it against the Tune Profile. Changed fields show old and new values with per-field revert. User decides: accept board values into the profile, or push the profile to the board."
 
 > **Dev:** "Can I edit a Tune Profile without a connected board?"
-> **Domain expert:** "Yes. Editing and saving is local. Pushing to a board requires a live connection — the app must read the full config blob first to preserve unknown fields."
+> **Domain expert:** "Yes. Editing and saving is local. Pushing to a board requires a live connection: the app must read the full config blob first to preserve unknown fields."
 
 > **Dev:** "Does someone need to sign in before connecting a Board or recording a ride?"
 > **Domain expert:** "No. A Vescape Account is optional; local board and ride features remain available offline."
@@ -724,9 +724,9 @@ _Avoid_: Hazard signal, warning, POI, map point
 - "filter" may mean dropping samples, smoothing charts, or excluding implausible values from metrics; resolved term: use **Metric Sanitizer** for metric exclusion that preserves original samples.
 - "save area" or "safe area" may mean a privacy boundary around home or work; resolved term: use **Privacy Zone**.
 - "navigation mode" may mean how the map camera is oriented or guidance toward a destination; resolved term: use **Map Orientation Mode** for camera orientation and reserve "navigation" for destination guidance.
-- "smoother" is avoided in the raw-telemetry layer (see **Metric Sanitizer**) but is legitimate for the **Battery SoC Estimate**, a processed derived value that smooths the percentage only — never the raw voltage **Telemetry Sample**.
+- "smoother" is avoided in the raw-telemetry layer (see **Metric Sanitizer**) but is legitimate for the **Battery SoC Estimate**, a processed derived value that smooths the percentage only, never the raw voltage **Telemetry Sample**.
 - "BMS telemetry" may mean live smart-BMS cell values or a durable battery-health archive; resolved: use **Live BMS Series** for the ephemeral in-memory cell-voltage window (retained by `liveHistoryLimit`, never persisted), distinct from scalar **Telemetry Samples**. No durable BMS/battery-health store exists; if one is ever added it needs its own term and a rest-normalized capture trigger.
-- "pause" may mean stopping the **Board Session** versus temporarily halting sample persistence; resolved: **Idle Pause** halts both **Telemetry Sample** and **Ride Track** persistence — the **Board Session** stays connected and live at a reduced poll rate.
+- "pause" may mean stopping the **Board Session** versus temporarily halting sample persistence; resolved: **Idle Pause** halts both **Telemetry Sample** and **Ride Track** persistence: the **Board Session** stays connected and live at a reduced poll rate.
 - Use **Ride Recording** for private local captures, **Public Ride** for live account sharing, and **Crew Ride** for the server-derived together result.
 - "presence" / "location share" may mean a one-off map dot or the live group feed; resolved term: use **Rider Presence** for what a **Rider** shares into a **Public Ride**.
 - A **Rider** is a **Vescape Account** with a nick; device credentials authenticate its current phone.

@@ -1,6 +1,6 @@
 # Ride History
 
-Ride History is the persisted view of board riding after live operation ends or moves out of the current live window. It combines two independent durable streams — Telemetry Samples and the Ride Track — plus history markers and derived summaries.
+Ride History is the persisted view of board riding after live operation ends or moves out of the current live window. It combines two independent durable streams, Telemetry Samples and the Ride Track, plus history markers and derived summaries.
 
 ## Two streams, one timeline
 
@@ -9,11 +9,11 @@ Position is not a column on a Telemetry Sample. The **Ride Track** is its own st
 - **Route** draws the whole Ride Track, including spans with no telemetry at all.
 - **Graphs** stay telemetry-bound. A telemetry-less stretch is a gap, never an interpolated or carried-forward Board reading.
 - **Distance** is board-odometer-based and stays that way. A longer track never grows Distance, and GPS distance is never blended into a telemetry gap. Average and top speed likewise stay board-telemetry-based, with their existing aggregation and sanitizer rules.
-- **Scrubber / seek** spans the combined **Moving Window**: GPS movement extends it through GPS-only stretches, so the timeline covers the whole ride. Scrubbing into a telemetry-less stretch keeps moving the route pin and shows the graphs' gap — Board values are unavailable there, not zero.
+- **Scrubber / seek** spans the combined **Moving Window**: GPS movement extends it through GPS-only stretches, so the timeline covers the whole ride. Scrubbing into a telemetry-less stretch keeps moving the route pin and shows the graphs' gap: Board values are unavailable there, not zero.
 - **Precision** is one shared read-side rule: reported horizontal accuracy of at most 20 m, identical on both platforms and independent of the Android provider. Poorer or unreported accuracy stays stored but never draws a route or evidences movement. Migrated fixes without a stored accuracy count as precise, because the old write-time gate is why they exist at all. Live GPS classification is separate and unchanged.
 - **GPS movement** is the fix's own reported speed at or above the rider's movement threshold (default 3 km/h), checked after the accuracy rule. A fix with no reported speed is not movement evidence but is still a route point; movement is never derived from coordinate displacement.
 
-All of this is precomputed natively — minute buckets carry the combined Moving Window, and a minute holding only Ride Track fixes produces its own bucket. Reads never reconstruct it.
+All of this is precomputed natively: minute buckets carry the combined Moving Window, and a minute holding only Ride Track fixes produces its own bucket. Reads never reconstruct it.
 
 ## Ownership
 
@@ -325,7 +325,7 @@ Markers and as `boundaryBefore`, but never split.
 
 GPS-only buckets (Ride Track fixes, no Telemetry Sample) never start a ride and never move the
 split baseline. They attach to the preceding ride of their Board when inside the split window and
-before any Stop Recording — in practice the Ride Dropout Grace tail after the last frame — and
+before any Stop Recording, in practice the Ride Dropout Grace tail after the last frame, and
 otherwise belong to no ride. Inside a ride they still widen the Moving Window and the route.
 
 Boundaries have minute-bucket resolution: a Stop Recording and restart inside the same minute
@@ -334,7 +334,7 @@ connected stays one ride for them.
 
 ## Map Rendering
 
-History route comes from `sessionGpsSamples`, which is the Ride Track — the route can extend past the last telemetry sample.
+History route comes from `sessionGpsSamples`, which is the Ride Track: the route can extend past the last telemetry sample.
 
 - Route line: all selected GPS samples as one `LineString`.
 - Start pin: first GPS sample, green.
@@ -346,7 +346,7 @@ History route comes from `sessionGpsSamples`, which is the Ride Track — the ro
 
 GPX, CSV, and Floaty JSON exports are implemented on Android and iOS, plus multi-ride `.zip` bulk export.
 
-- Export reads a history entry's full stored range (scoped to its Board) or a Favorite's exact saved range — independently of chart zoom, playback position, or the chart reader's 20,000-sample cap.
+- Export reads a history entry's full stored range (scoped to its Board) or a Favorite's exact saved range: independently of chart zoom, playback position, or the chart reader's 20,000-sample cap.
 - Native streams the temporary file in batches inside one database snapshot; JS opens the system share sheet. Both menu items stay enabled without preflight queries (empty input produces a valid empty export).
 - CSV is for debugging: includes all retained telemetry (including spikes and sanitizer-excluded samples) without smoothing or interpolation, while applying the standard 20 m GPS precision rule. External-app importer compatibility is rider-led and not verified as a guarantee.
 

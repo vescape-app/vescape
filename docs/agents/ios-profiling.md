@@ -12,8 +12,8 @@ xcrun devicectl device info details --device <identifier> | grep udid
 
 Two different ids exist and they are not interchangeable:
 
-- **CoreDevice identifier** (`47F2B82C-…`) — for `devicectl` and `xctrace`.
-- **hardware UDID** (`00008110-…`) — for `expo run:ios --device`. Passing the CoreDevice id here
+- **CoreDevice identifier** (`47F2B82C-…`): for `devicectl` and `xctrace`.
+- **hardware UDID** (`00008110-…`): for `expo run:ios --device`. Passing the CoreDevice id here
   fails with `No device UDID or name matching …`.
 
 ## 2. Build Release to the phone
@@ -25,7 +25,7 @@ bunx expo run:ios --device <hardware-udid> --configuration Release
 Release matters: Hermes bytecode is optimized and the dev-tools overhead is gone. Debug numbers are
 worthless (React DevTools adds 40–50% JS thread overhead).
 
-The dev variant installs as `app.vescape.dev` and can run side by side with the store build — check
+The dev variant installs as `app.vescape.dev` and can run side by side with the store build: check
 you are profiling the right one.
 
 ## 3. Warm the tunnel, then record
@@ -42,7 +42,7 @@ xcrun xctrace record --device <identifier> --template "Time Profiler" \
 - **`--attach` by name fails.** It does not match the display name; get the pid from
   `xcrun devicectl device info processes --device <identifier> | grep <app>`.
 - A failed run leaves a stub directory, and the next attempt aborts with `Trace file already
-exists` — `rm -rf run.trace` first.
+exists`: `rm -rf run.trace` first.
 
 ## 4. Export
 
@@ -71,7 +71,7 @@ Frames are leaf-first: `names[0]` is self time, the set is inclusive time.
 
 Export `life-cycle-period` rather than timing the phases with a stopwatch. It reports exact
 `Background` / `Foreground - Active` intervals. Guessing them misattributes hangs to the wrong
-transition — in #420 a microhang sat on the _lock_, not the unlock it superficially resembled.
+transition. In #420 a microhang sat on the _lock_, not the unlock it superficially resembled.
 
 ## Notes
 

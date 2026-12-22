@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { DASH } from '../../../src/helpers/format.ts'
 import type { BackendStatus, ConfigWriteMode, Faults } from '../board.ts'
 import type { AndroidPhone, ScenarioName, VirtualBoardState } from '../control.ts'
 import type { RideOverrides, RideSettings } from '../ride.ts'
@@ -12,7 +13,7 @@ import {
   type Send,
 } from './session.ts'
 
-function cleanText(value: string | null | undefined, fallback = '—'): string {
+function cleanText(value: string | null | undefined, fallback = DASH): string {
   if (!value) return fallback
   const cleaned = value
     // oxlint-disable-next-line no-control-regex

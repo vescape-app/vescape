@@ -7,7 +7,7 @@ Nothing in `modules/vescape-core/` or `src/` speaks these commands today.
 
 A write-lock on the VESC: with a PIN set, the controller answers reads normally but ignores every
 configuration write until unlocked. Intended to stop other people (or yourself, on the wrong board)
-from changing your tune — not theft protection.
+from changing your tune, not theft protection.
 
 Not in mainline `vedderb/bldc`. Lives in surfdado's fork:
 
@@ -19,7 +19,7 @@ Not in mainline `vedderb/bldc`. Lives in surfdado's fork:
 
 `app_conf.pairing_done` is **not enforced by firmware**. `COMM_FW_VERSION` ships it as one byte
 (`bldc/comm/commands.c`), and the check lives entirely in VESC Tool
-(`vescinterface.cpp`, `if (params.isPaired && !hasPairedUuid(mUuidStr))` — a local QSettings list).
+(`vescinterface.cpp`, `if (params.isPaired && !hasPairedUuid(mUuidStr))`: a local QSettings list).
 Any third-party client, Vescape included, ignores the byte and connects. It also keys on UUID, so
 you cannot grant a friend access from memory.
 
@@ -31,10 +31,10 @@ completely, so a friend borrowing the board cannot even read speed.
 - 4 digits, `1`–`9999`. `0` means no lock.
 - Stored in EEPROM, like the odometer.
 - Not in AppCFG XML, not in backup/restore.
-- **Cleared by a firmware upgrade** — must be set again.
+- **Cleared by a firmware upgrade**: must be set again.
 - Survives loading a new Float/Refloat package (loading a package requires unlocking first).
 - Write-only over the wire; tools cannot read it back (see dev-build caveat below).
-- USB is always writable by design — physical access implies ST-Link access anyway.
+- USB is always writable by design: physical access implies ST-Link access anyway.
 
 `lock_on_boot` makes the board come up locked after every power cycle. So lock _state_ is per
 session; lock _capability_ is per firmware.
@@ -64,7 +64,7 @@ Reply:
 [155][169][writelock][pin_matches][pin_is_set][lock_on_boot][pin_hi][pin_lo]
 ```
 
-Detection is a **probe plus timeout** — there is no capability flag in `COMM_FW_VERSION`, and stock
+Detection is a **probe plus timeout**. There is no capability flag in `COMM_FW_VERSION`, and stock
 firmware silently drops unknown packet ids. A reply carrying magic `169` means pinlock firmware.
 
 ⚠️ The last two reply bytes are the stored PIN in cleartext, marked in-source as development-only
@@ -79,7 +79,7 @@ Pass-thru envelope: unlocks for exactly one inner packet, then re-locks.
 ```
 
 The inner command's reply comes back through the same `reply_func` unchanged, so response decoding
-needs no changes — only the encoder wraps. Preferred over "unlock, write, re-lock": no window where
+needs no changes, only the encoder wraps. Preferred over "unlock, write, re-lock": no window where
 a second BLE link (internal + external BLE boards) can slip a write in.
 
 **Failure is silence.** A wrong PIN produces no reply at all. A wrapped write therefore needs a
@@ -91,7 +91,7 @@ Each failed PIN attempt doubles `writelock_pin_attempt_cooldown` and stamps
 `writelock_last_failed_pin_attempt`. During cooldown `pin_matches` returns `0` even for the correct
 PIN. The cooldown only resets on success. Consequences:
 
-- Blind retry of a failed write keeps doubling the cooldown — never retry a `157` blindly.
+- Blind retry of a failed write keeps doubling the cooldown. Never retry a `157` blindly.
 - A capability probe with PIN `0` against a board that has a PIN counts as a failed attempt.
   `pin_is_set` and the magic byte are returned regardless of cooldown, so a probe can read those
   and ignore `pin_matches`.

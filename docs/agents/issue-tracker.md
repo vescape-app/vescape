@@ -83,8 +83,8 @@ Use one or more app-area labels for filtering. Pick by what the work touches, no
 | `area:tech`          | `[Tech]`         | internal refactor, tech upgrades, no user-visible behavior change                                                           |
 | `area:design`        | `[Design]`       | design system, theme, color tokens, and visual conventions                                                                  |
 | `area:ios`           | `[iOS]`          | iOS-only work: the iOS platform port and iOS-specific native code. Not for cross-platform work that merely also touches iOS |
-| `area:watch`         | `[Watch]`        | Watch Mirror — live telemetry on the wrist and alert playback, Wear OS / watchOS companions                                 |
-| `area:ride-together` | `[RideTogether]` | Ride Together — live shared rides, Rider presence, nearby discovery, relay server, social panel                             |
+| `area:watch`         | `[Watch]`        | Watch Mirror, live telemetry on the wrist and alert playback, Wear OS / watchOS companions                                  |
+| `area:ride-together` | `[RideTogether]` | Ride Together, live shared rides, Rider presence, nearby discovery, relay server, social panel                              |
 | `area:legal-mode`    | `[Legal Mode]`   | Legal Mode UI, jurisdiction speed defaults, speed-warning alerts, and legal board constraints                               |
 | `area:warnings`      | `[Warnings]`     | Board Warnings: app-authored condition detection, warning registry, rider-facing warnings                                   |
 | `area:diagnostics`   | `[Diagnostics]`  | Debug Recordings, replay tooling, Diagnostic Events, dev-mode debugging surfaces                                            |
@@ -92,7 +92,7 @@ Use one or more app-area labels for filtering. Pick by what the work touches, no
 | `area:release`       | `[Release]`      | release automation, Play tracks, versioning, release notes, and GitHub Releases                                             |
 | `area:assets`        | `[Assets]`       | hosted media, image normalization, upload state, and remote Asset references                                                |
 | `area:e2e`           | `[E2E]`          | Maestro E2E flows, screenshot capture tooling, device fixtures and presets                                                  |
-| `area:navigation`    | `[Navigation]`   | Navigation — path to a Direction Point, Navigation Profile, and the rider-facing route line                                 |
+| `area:navigation`    | `[Navigation]`   | Navigation, path to a Direction Point, Navigation Profile, and the rider-facing route line                                  |
 | `area:board-config`  | `[Board Config]` | Board Config Values: full board config decode, per-session cache, and its consumers                                         |
 | `area:pin-lock`      | `[PIN Lock]`     | VESC PIN write-lock: capability probe, PIN on Board Link, unlock-wrapped firmware commands                                  |
 | `area:gps`           | `[GPS]`          | GPS Fixes, Ride Track, location lifetime, precision and phase reporting                                                     |
@@ -113,7 +113,7 @@ Area-label color communicates implementation hazard, not product identity:
 | Purple | `5319E7` | `area:server`, `area:sync`                         |
 | Gray   | `6E7781` | Every other `area:*` label                         |
 
-When creating a new `area:*` label, use gray unless it belongs to an explicitly approved hazard or server grouping. Do not introduce a new area color ad hoc. If a label changes category, update both GitHub and this policy in the same turn. When an issue carries `area:native` or `area:db`, expect native rebuilds and/or storage migrations — factor that into the agent brief and complexity rating.
+When creating a new `area:*` label, use gray unless it belongs to an explicitly approved hazard or server grouping. Do not introduce a new area color ad hoc. If a label changes category, update both GitHub and this policy in the same turn. When an issue carries `area:native` or `area:db`, expect native rebuilds and/or storage migrations, factor that into the agent brief and complexity rating.
 
 ## Triage labels
 
@@ -132,7 +132,7 @@ Every implementation issue must have exactly one complexity label. Complexity re
 ## Kind labels
 
 Optional, alongside the area and complexity labels. These are not mutually exclusive with
-`area:*` — an issue carries both. Do not create or apply an `enhancement` label.
+`area:*`, an issue carries both. Do not create or apply an `enhancement` label.
 
 | Label               | Use for                                                             |
 | ------------------- | ------------------------------------------------------------------- |
@@ -148,5 +148,5 @@ gh issue list --label "🐛🐞🐜🐝🪲 BUG!!!" --state open
 ```
 
 Do not create a plain `bug` label. A `gh label list | grep -i "^bug"` will miss the real one
-because of the emoji prefix — check the full `gh label list` output before concluding a label is
+because of the emoji prefix: check the full `gh label list` output before concluding a label is
 absent.

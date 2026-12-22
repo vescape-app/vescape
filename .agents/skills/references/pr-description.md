@@ -8,7 +8,7 @@ Use this shape for new PR bodies. Describe outcome and problem, not changed-file
 > [!NOTE]
 > **Risk:** <Low | Medium | High> <1–10>/10 - <short reason>
 > **Complexity:** <Low | Medium | High> <1–10>/10 - <short reason>
-> **DB:** None | Read-only | Data change | Migration | Schema + data — <short impact>
+> **DB:** None | Read-only | Data change | Migration | Schema + data, <short impact>
 
 ## Tasks
 
@@ -28,7 +28,7 @@ Use this shape for new PR bodies. Describe outcome and problem, not changed-file
 
 - Start with a plain-language TL;DR of one to three short sentences. No heading.
 - Always include Risk, Complexity, and DB. Pick one level/category, then give one short concrete reason.
-- Use `DB: None — no persistence changes` when the PR does not touch a database or durable data model.
+- Use `DB: None, no persistence changes` when the PR does not touch a database or durable data model.
 - Score Risk and Complexity independently from 1–10: Low = 1–3, Medium = 4–6, High = 7–10. Risk describes potential harm or regressions; Complexity describes implementation difficulty and precision needed. Explain each score briefly, e.g. `**Risk:** High 7/10 - migration rewrites sync cursors`.
 - Keep the existing DB categories and impact explanation. When a migration is included, append `⚠️ Includes migration` to the DB line.
 - Use `[!WARNING]` instead of `[!NOTE]` when Risk is High or a migration is included. Keep all three fields in the same admonition.

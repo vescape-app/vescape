@@ -1,4 +1,4 @@
-# Perf harness setup flow (not a standalone e2e test — prefixed with _).
+# Perf harness setup flow (not a standalone e2e test: prefixed with _).
 # Lands on the connected home telemetry view (map + gauges + strip),
 # with the Virtual Hub feed streaming. scripts/perf-telemetry.ts then measures
 # rendering while the app sits here.

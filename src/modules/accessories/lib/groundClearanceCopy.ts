@@ -3,6 +3,7 @@ import type {
   GroundClearanceDirection,
   GroundClearanceProblem,
 } from 'vescape-core'
+import { DASH } from '@/helpers/format'
 
 export interface ReadingCopy {
   value: string
@@ -16,13 +17,13 @@ export function readingCopy(status: AccessoryReadingStatus, valueCm: number | nu
   }
   if (status === 'out_of_range') {
     return {
-      value: '—',
+      value: DASH,
       detail: 'Nothing in range. Point the sensor at the ground from a mounted position.',
       tone: 'caution',
     }
   }
   return {
-    value: '—',
+    value: DASH,
     detail: 'The sensor could not measure. Check that it is connected and unobstructed.',
     tone: 'caution',
   }

@@ -328,10 +328,10 @@ platform :ios do
 
     # Wire the profiles match installed into the Xcode project so both the
     # archive and export phases can find them. expo prebuild generates manual
-    # signing but leaves PROVISIONING_PROFILE_SPECIFIER empty — set it here.
+    # signing but leaves PROVISIONING_PROFILE_SPECIFIER empty: set it here.
     profiles = lane_context[SharedValues::MATCH_PROVISIONING_PROFILE_MAPPING]
 
-    # CI runs match read-only, so a missing profile is not created — it silently yields a nil
+    # CI runs match read-only, so a missing profile is not created. It silently yields a nil
     # profile_name and an unsigned target. Fail here instead of at export.
     [
       { target: "vescape",      bundle: "app.vescape" },
@@ -382,7 +382,7 @@ platform :ios do
     )
 
     # Step 2: Create an App Store draft at the same version so you can review
-    # and manually submit for review in App Store Connect — mirrors the Android
+    # and manually submit for review in App Store Connect: mirrors the Android
     # production-draft step in the Play Console.
     upload_to_app_store(
       api_key:              api_key,

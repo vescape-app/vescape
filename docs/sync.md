@@ -12,12 +12,12 @@ Backup.
 
 Synced tables split into three tiers (`SyncTier` in `SyncTables`):
 
-- **Core** — `app_settings`, `boards`, `board_settings`, `board_warnings`, `alerts`,
+- **Core**: `app_settings`, `boards`, `board_settings`, `board_warnings`, `alerts`,
   `tune_profiles`, `board_config_schemas`, `board_config_revisions`, `accessories`,
   `accessory_brake_light`, `accessory_capability_settings`, `accessory_ground_clearance`, and
   core-target `sync_actions`. Core syncs once signed in, on any network, unless the Rider turned
   sync off (`syncOff`); `syncWifiOnly` does not gate it.
-- **Places** (opt-in, off by default) — `places` and the `place` `sync_actions`. Places sync only
+- **Places** (opt-in, off by default): `places` and the `place` `sync_actions`. Places sync only
   while `syncPlacesEnabled` is on. They are small, so `syncWifiOnly` does not gate them, and they
   pull while a ride is being recorded.
 - **Rides** (opt-in, off by default) — `favorites`, `telemetry_chunks`,
@@ -81,19 +81,19 @@ The shared wire fixture tested by both repositories is
 Native owns the full sync pipeline on both platforms (`@parity` paired under
 `modules/vescape-core/android/.../sync/` and `modules/vescape-core/ios/sync/`):
 
-- **`SyncCoordinator`** — singleton lifecycle owner. Runs the serialized drain loop, watches
+- **`SyncCoordinator`**: singleton lifecycle owner. Runs the serialized drain loop, watches
   network transitions, responds to credential/database lifecycle hooks (`onCredentialProvisioned`,
   `onCredentialCleared`, `teardownForAccountDeletion`, `onDatabaseReplaced`), persists phone-local
   sync preferences, and publishes `SyncStatusSnapshot` to listeners.
-- **`SyncEngine`** — pure pass state machine. Reads pending rows via `SyncSource`, packs a
+- **`SyncEngine`**: pure pass state machine. Reads pending rows via `SyncSource`, packs a
   byte-budgeted **Sync Batch** (`SyncBatchBuilder`), posts to `POST /api/sync`, classifies HTTP
   outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance. Its pull pass
   fetches one `GET /api/sync/pull` page, validates it, and hands it to `SyncPullApplier`.
-- **`SyncPullFanOut`** — turns a pull's `mutatedTables` into native reloads and `AppDataChanged`
+- **`SyncPullFanOut`**: turns a pull's `mutatedTables` into native reloads and `AppDataChanged`
   events; see [Pull Loop](#pull-loop).
-- **`SyncStore`** — SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
+- **`SyncStore`**: SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
   `sync_cursors`, `sync_actions`, pending counts/byte estimates, and dependency-ordered row reads.
-- **`SyncPullApplier`** — writes one decoded **Sync Pull** page (`SyncPullPage`, contract in
+- **`SyncPullApplier`**: writes one decoded **Sync Pull** page (`SyncPullPage`, contract in
   [`modules/vescape-core/shared/sync-pull-contract.json`](../modules/vescape-core/shared/sync-pull-contract.json))
   into the local database; see [Pull Applier](#pull-applier).
 
@@ -228,22 +228,22 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 `directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
 `selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:
 
-- `syncOff` (boolean, default `false`) — when `true`, native neither uploads nor pulls on this
+- `syncOff` (boolean, default `false`): when `true`, native neither uploads nor pulls on this
   phone and activity reports `off`. Stored inverted so phones without the key keep syncing. Kept
   across Account switch.
-- `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Cleared
+- `syncRidesEnabled` (boolean, default `false`): turns on the rides tier on this phone. Cleared
   on Account switch (along with `syncRidesBannerDismissed`) so a newly signed-in Account always
   gives explicit rides opt-in consent.
-- `syncPlacesEnabled` (boolean, default `false`) — turns on the Places tier on this phone. The v60
+- `syncPlacesEnabled` (boolean, default `false`): turns on the Places tier on this phone. The v60
   migration copies it from `syncRidesEnabled`, so phones that already synced rides (which then
   carried Privacy Zones) keep syncing Places. Cleared on Account switch.
-- `syncWifiOnly` (boolean, default `false`) — when `true`, native waits for Wi-Fi before uploading
+- `syncWifiOnly` (boolean, default `false`): when `true`, native waits for Wi-Fi before uploading
   or pulling the rides tier. Core and Places are never gated. When rides are enabled and held for Wi-Fi,
   activity reports `waitingForWifi` and `syncLastSyncedAtMs` is not stamped until rides also sync.
-- `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider deletes the server copy or
+- `syncRidesBannerDismissed` (boolean, default `false`): set when the rider deletes the server copy or
   dismisses the Settings Drawer's "Never lose a ride or place" banner, which shows while signed in
   with rides or Places off and turns both on. Cleared on Account switch.
-- `syncLastSyncedAtMs` (epoch ms) — when this phone last finished a full drain (push drained and
+- `syncLastSyncedAtMs` (epoch ms): when this phone last finished a full drain (push drained and
   every enabled tier pulled, including rides when enabled). Cleared on Account switch and local
   restore.
 
@@ -252,22 +252,22 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 Exposed on `VescapeSync` (`modules/vescape-core/src/index.ts`, `VescapeSyncModule.kt`,
 `VescapeSyncModule.swift`):
 
-- `getSyncStatus(): Promise<SyncStatusSnapshot>` — refreshes and returns current snapshot.
-- `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, requests a pull, and
+- `getSyncStatus(): Promise<SyncStatusSnapshot>`: refreshes and returns current snapshot.
+- `triggerSync(): Promise<void>`: clears backoff, resumes non-auth pauses, requests a pull, and
   wakes the loop.
-- `setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncOff` as the
+- `setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>`: persists `syncOff` as the
   inverse, requests a pull when turned on, refreshes status, notifies listeners, and wakes the loop.
-- `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncWifiOnly`,
+- `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>`: persists `syncWifiOnly`,
   refreshes status, notifies listeners, and wakes the loop.
-- `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
+- `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>`: persists
   `syncRidesEnabled`, refreshes status, notifies listeners, and wakes the loop.
-- `setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
+- `setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>`: persists
   `syncPlacesEnabled`, requests a pull when turned on, refreshes status, notifies listeners, and
   wakes the loop.
-- `deleteSyncServerCopy(scope: 'rides' | 'places' | 'all'): Promise<SyncStatusSnapshot>` — turns the matching
+- `deleteSyncServerCopy(scope: 'rides' | 'places' | 'all'): Promise<SyncStatusSnapshot>`: turns the matching
   sync off, then deletes that scope from the server; rejects when signed out, offline, or the
   request fails (§ Deleting the server copy).
-- `onSyncStatusChange` — emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
+- `onSyncStatusChange`: emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
   `pendingBytes`, `uploadedRows`, `totalRows`, `downloadedRows`, `lastSyncedAtMs`, `wifiOnly`,
   `syncEnabled`, `ridesSyncEnabled`, `placesSyncEnabled`, `syncing`). `downloadedRows` counts rows pulled this session;
   `lastSyncedAtMs` reads `syncLastSyncedAtMs`. `syncing` stays `true` for a whole drain, push and

@@ -62,7 +62,7 @@ adb shell screencap -p /sdcard/screen.png && adb pull /sdcard/screen.png /tmp/sc
 bun run scripts/gh-upload-screenshot.ts /tmp/screen.png --pr <number>
 ```
 
-Script outputs `![screenshot](url)` — embed directly in PR body.
+Script outputs `![screenshot](url)`: embed directly in PR body.
 
 ## Cleanup
 

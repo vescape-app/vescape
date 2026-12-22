@@ -18,7 +18,7 @@
     <true/>
     <!--
       Ambient (Always On) rendering. Displaying a dimmed snapshot is not the same as continuing to
-      execute — see docs/watchos.md. This key buys the former; whether frames keep arriving with the
+      execute, see docs/watchos.md. This key buys the former; whether frames keep arriving with the
       wrist down is the open question this slice exists to measure, not something it asserts.
     -->
     <key>WKSupportsAlwaysOnDisplay</key>

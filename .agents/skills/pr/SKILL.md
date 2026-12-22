@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Create a branch, commit, push, and open/update a PR on GitHub from the current working tree. Works with or without a ticket — just needs changes and a prompt. Use when user invokes `/pr`, `/pr "title"`, says "open a PR", "push and create PR", or wants to ship current work to GitHub.
+description: Open or update a GitHub PR (branch, commit, push, title, body, labels). Use before running `gh pr create` / `gh pr edit`, when opening or updating a pull request, or for `/pr`.
 ---
 
 # PR
@@ -30,7 +30,7 @@ No args -> infer title from changes. Quoted string -> use as PR title.
    - No PR and nothing ahead of `dev` -> stop, nothing to ship.
 3. `gh pr list --head <branch>` returns >1 -> stop, ask which.
 
-## Step 1 — Assess changes
+## Step 1: Assess changes
 
 ```bash
 git diff --stat
@@ -40,7 +40,7 @@ git status --porcelain
 
 Understand what changed. Use this to infer commit message and PR title/body if not provided.
 
-## Step 2 — Branch
+## Step 2: Branch
 
 - Already on feature branch (not `main`/`dev`) -> reuse.
 - On `main` or `dev` -> create new branch. Derive name from title or changes: `<area-slug>-<short-desc>` (kebab, 2-4 words).
@@ -56,7 +56,7 @@ Uncommitted work carries over the `checkout` untouched, so run this before Step 
 
 If user passed `--branch`, use that exact name.
 
-## Step 3 — Commit
+## Step 3: Commit
 
 Stage and commit all relevant changes. One commit.
 
@@ -67,11 +67,11 @@ git commit -m "<concise summary>"
 
 Commit message: 1 line, imperative mood, focused on what changed. If a ticket id is known (passed by caller), append `#<id>`.
 
-## Step 4 — Push
+## Step 4: Push
 
 First push: `git push -u origin <branch>`. Later: `git push`. No rebase. No force.
 
-## Step 5 — PR
+## Step 5: PR
 
 Before writing a new PR body or applying PR labels, read `../references/pr-description.md` and follow its shared description and label contracts.
 
@@ -92,7 +92,7 @@ gh pr create --base dev --title "<title>" --body "$(cat <<'EOF'
 > [!NOTE]
 > **Risk:** <Low | Medium | High> <1–10>/10 - <short reason>
 > **Complexity:** <Low | Medium | High> <1–10>/10 - <short reason>
-> **DB:** <category> — <short impact>
+> **DB:** <category>, <short impact>
 
 ## Problem
 
@@ -118,7 +118,7 @@ Keep under 70 chars.
 
 ### PR exists -> update
 
-Push new commits. Report the URL. **Leave the body alone** — auto-maintained PR descriptions are noise.
+Push new commits. Report the URL. **Leave the body alone**: auto-maintained PR descriptions are noise.
 
 Refresh applicable `area:*` labels and ensure exactly one `complexity:*` label per the shared contract. Never copy issue triage/workflow labels.
 
@@ -130,7 +130,7 @@ gh pr edit <number> --body-file <path>
 
 Never add generated sections, changelogs, or per-commit notes. Never remove existing entries.
 
-## Step 6 — Report
+## Step 6: Report
 
 - PR url + number.
 - Branch name.

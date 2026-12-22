@@ -239,11 +239,11 @@ Project-local coding-agent workflows live in [.agents/skills/](.agents/skills/).
 
 Most features follow a short plan → slice → test → review loop:
 
-1. **Grill** — `/grill-with-docs` (or `/grill-me` without doc updates) walks the design tree round by round and updates [GLOSSARY.md](GLOSSARY.md) and `docs/adr/` inline.
-2. **Spec** — `/to-spec` turns the settled context and test seams into a `[PRD]` issue on GitHub.
-3. **Tickets** — `/to-tickets` breaks the spec into vertical slices with native blocking edges and complexity labels, then optionally runs `/judge-plan` against the real code.
-4. **Implement & test** — `/prep-pr` opens a draft feature PR, then `/burndown` (or `/burn` / `/to-code` per ticket) builds each slice with focused tests (`bun test`, `test:android`, `test:ios`, `test:persistence`, or `/e2e`). `lefthook` pre-commit hooks and CI handle formatting, typecheck, lint, and knip.
-5. **Review** — `/code-review` for a read-only diff pass, or `/judge-pr` for a stricter pre-merge audit.
+1. **Grill**: `/grill-with-docs` (or `/grill-me` without doc updates) walks the design tree round by round and updates [GLOSSARY.md](GLOSSARY.md) and `docs/adr/` inline.
+2. **Spec**: `/to-spec` turns the settled context and test seams into a `[PRD]` issue on GitHub.
+3. **Tickets**: `/to-tickets` breaks the spec into vertical slices with native blocking edges and complexity labels, then optionally runs `/judge-plan` against the real code.
+4. **Implement & test**: `/prep-pr` opens a draft feature PR, then `/burndown` (or `/burn` / `/to-code` per ticket) builds each slice with focused tests (`bun test`, `test:android`, `test:ios`, `test:persistence`, or `/e2e`). `lefthook` pre-commit hooks and CI handle formatting, typecheck, lint, and knip.
+5. **Review**: `/code-review` for a read-only diff pass, or `/judge-pr` for a stricter pre-merge audit.
 
 For hard bugs, `/diagnosing-bugs` builds a fast red repro loop, minimises it, and locks down a regression test before fixing.
 
