@@ -203,7 +203,7 @@ Specs and tickets are tracked in GitHub Issues for `vescape-app/vescape`. See `d
 
 ### Triage labels
 
-Use the default five-label triage vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. Mapping, kind labels (`🐛🐞🐜🐝🪲 BUG!!!`), and hazard area labels (`area:native`, `area:db`) live in `docs/agents/issue-tracker.md`.
+Use the default five-label triage vocabulary: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. Issue types (`Bug`, `Feature`, `Task`, `Spec`) and hazard area labels (`area:native`, `area:db`) live in `docs/agents/issue-tracker.md`.
 
 ### Domain docs
 
