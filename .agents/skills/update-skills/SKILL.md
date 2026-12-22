@@ -26,10 +26,13 @@ Check whether the skill exists in `../vescape-home/skills/`:
 
 ## 3. Sync from `vescape-home`
 
-Before syncing, check sibling repo branches/working trees (`git -C ../<repo> status -sb`) so you don't unexpectedly dirty an in-progress feature branch.
+Pushing changes under `skills/` to `vescape-home` `main` automatically runs `.github/workflows/sync-skills.yml` (`vescape-bot[bot]`), which syncs `.agents/skills/` to `dev` in `vescape`, `vescape-server`, and `vescape-web` without touching local checkouts.
+
+- **Default path (preferred)**: edit in `../vescape-home/skills/`, commit, and push `vescape-home` `main`. Let GitHub Actions sync the three sibling repos (no need to touch local sibling checkouts).
+- **Local sync (only if you need a new symlink in `vescape-home` or immediate local copies)**: check `git -C ../<repo> status -sb` first so you do not dirty an in-progress feature branch, then run `bun run sync`.
 
 ```bash
-# Sync all 3 sibling repos + vescape-home/.agents/skills symlinks
+# Sync all 3 sibling repos + vescape-home/.agents/skills symlinks locally
 cd ../vescape-home && bun run sync
 
 # Or sync specific repos only when another sibling is mid-branch
@@ -41,9 +44,7 @@ cd ../vescape-home && bun run sync:check
 
 ## 4. Commit, push & report
 
-- Always commit and push after syncing, without asking: `vescape-home` first, then the synced `.agents/skills/` changes in each updated sibling repo. A sync is not done while any repo has an unpushed sync commit.
-- Stage only the synced `.agents/skills/` paths. Unrelated unstaged changes in a sibling are not a reason to skip it.
-- Skip a sibling only if it has unrelated staged work, is on a feature branch, or has unpushed commits that are not yours (pushing would publish them). Report it as not synced.
-- Push rejected because the remote moved: `git pull --rebase`, then push once more. If that fails (conflict or dirty tree), stop and report. Never force or stash.
-- Report the pushed commit per repo, and every repo skipped or not pushed with the reason.
+- Commit and push `vescape-home` first. Pushing `skills/` changes to `main` triggers `.github/workflows/sync-skills.yml` to sync and push `dev` across `vescape`, `vescape-server`, and `vescape-web`.
+- If you used the default CI auto-sync path, stop after pushing `vescape-home` and report the pushed commit (and workflow run if checked).
+- If you also ran `bun run sync` locally, stage only `.agents/skills/` and push each updated sibling (skip a sibling if it has unrelated staged work, is on a feature branch, or has unpushed commits that are not yours; let CI handle it). If a push is rejected because the remote moved, run `git pull --rebase` and push once more (never force or stash).
 - If `../vescape-home` is not present on disk, stop and tell the user rather than silently editing a shared skill locally.
