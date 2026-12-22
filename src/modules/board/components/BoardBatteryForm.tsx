@@ -7,6 +7,7 @@ import { Select, type SelectOption } from '@/components/forms/Select'
 import { Stepper } from '@/components/forms/Stepper'
 import { Input } from '@/components/forms/Input'
 import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   BATTERY_CELL_PRESETS,
   DEFAULT_BATTERY_CONFIG,
@@ -48,6 +49,7 @@ export function BoardBatteryForm({
   onChangeManualMaxVoltage,
   testIDPrefix,
 }: BoardBatteryFormProps) {
+  const neutral = useResolvedNeutralColors()
   const selectedPreset =
     getBatteryPreset(cellPresetId) ?? getBatteryPreset(DEFAULT_BATTERY_CONFIG.cellPresetId)
   const formFactors = useMemo(
@@ -116,7 +118,12 @@ export function BoardBatteryForm({
 
   return (
     <View style={styles.form}>
-      <View style={styles.segmented}>
+      <View
+        style={[
+          styles.segmented,
+          { borderColor: neutral.border, backgroundColor: neutral.surfaceDeep },
+        ]}
+      >
         <Pressable
           style={[styles.segment, batteryMode === 'preset' && styles.segmentActive]}
           onPress={() => onChangeBatteryMode('preset')}
@@ -238,10 +245,8 @@ const styles = StyleSheet.create({
   },
   segmented: {
     flexDirection: 'row',
-    backgroundColor: theme.neutral.surfaceDeep,
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
     padding: 3,
   },
   segment: {
