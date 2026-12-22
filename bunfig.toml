@@ -38,25 +38,28 @@ no-unreachable = "error"
 no-unsafe-negation = "error"
 no-unused-expressions = "error"
 no-unused-labels = "error"
-no-shadow = ["error", { allow = [
-  "BasicSliderCell",
-  "BoardConfigFieldEditor",
-  "BoardConfigSchemaTabBody",
-  "BoardConfigTabBar",
-  "BoardPill",
-  "ConnectedBoardPill",
-  "DeviceRow",
-  "HistoryRideRow",
-  "HistoryTelemetryPanel",
-  "Input",
-  "MainMap",
-  "MapBaseStyleLayers",
-  "MarkerLook",
-  "SatelliteImageryLayer",
-  "SwipeTabPagerContent",
-  "SwipeTabPagerPage",
-  "TuneConfigCell",
-] }]
+no-shadow = [
+  "error",
+  { allow = [
+    "BasicSliderCell",
+    "BoardConfigFieldEditor",
+    "BoardConfigSchemaTabBody",
+    "BoardConfigTabBar",
+    "BoardPill",
+    "ConnectedBoardPill",
+    "DeviceRow",
+    "HistoryRideRow",
+    "HistoryTelemetryPanel",
+    "Input",
+    "MainMap",
+    "MapBaseStyleLayers",
+    "MarkerLook",
+    "SatelliteImageryLayer",
+    "SwipeTabPagerContent",
+    "SwipeTabPagerPage",
+    "TuneConfigCell",
+  ] },
+]
 no-var = "error"
 no-with = "error"
 unicode-bom = "error"
@@ -88,8 +91,16 @@ valid-typeof = "error"
 "@typescript-eslint/unbound-method" = "off"
 "@typescript-eslint/no-empty-object-type" = "error"
 "@typescript-eslint/no-extra-non-null-assertion" = "error"
-"@typescript-eslint/no-require-imports" = ["warn", { allow = ['\.(aac|aiff|avif|bmp|caf|db|gif|heic|html|jpeg|jpg|json|m4a|m4v|mov|mp3|mp4|mpeg|mpg|otf|pdf|png|psd|svg|ttf|wav|webm|webp|xml|yaml|yml|zip)$'] }]
-"@typescript-eslint/no-unused-vars" = ["warn", { vars = "all", args = "none", ignoreRestSiblings = true, caughtErrors = "all" }]
+"@typescript-eslint/no-require-imports" = [
+  "warn",
+  { allow = [
+    '\.(aac|aiff|avif|bmp|caf|db|gif|heic|html|jpeg|jpg|json|m4a|m4v|mov|mp3|mp4|mpeg|mpg|otf|pdf|png|psd|svg|ttf|wav|webm|webp|xml|yaml|yml|zip)$',
+  ] },
+]
+"@typescript-eslint/no-unused-vars" = [
+  "warn",
+  { vars = "all", args = "none", ignoreRestSiblings = true, caughtErrors = "all" },
+]
 "@typescript-eslint/no-wrapper-object-types" = "error"
 "react/no-this-in-sfc" = "error"
 "react/no-unstable-nested-components" = ["error", { allowAsProps = true }]
@@ -98,7 +109,10 @@ valid-typeof = "error"
 "react-hooks/exhaustive-deps" = "warn"
 complexity = ["error", 28]
 max-lines = ["error", { max = 560, skipBlankLines = true, skipComments = true }]
-max-lines-per-function = ["error", { max = 390, skipBlankLines = true, skipComments = true, IIFEs = true }]
+max-lines-per-function = [
+  "error",
+  { max = 390, skipBlankLines = true, skipComments = true, IIFEs = true },
+]
 no-caller = "warn"
 no-eval = "warn"
 no-iterator = "warn"
