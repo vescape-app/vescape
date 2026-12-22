@@ -62,12 +62,12 @@ export const FIRMWARE: readonly FirmwareEntry[] = [
 
 export const PACKAGES: readonly PackageEntry[] = [
   stockRefloat('1.2.3'),
-  stockRefloat('1.2.4-beta1'),
+  stockRefloat('1.2.4'),
   stockRefloat('1.3.1'),
-  stockRefloat('1.3.2-beta1'),
+  stockRefloat('1.3.2'),
 ]
 
-export const DEFAULT_PACKAGE_ID = 'refloat-1.3.1'
+export const DEFAULT_PACKAGE_ID = 'refloat-1.3.2'
 
 export function firmwareEntry(id: string): FirmwareEntry {
   const entry = FIRMWARE.find((candidate) => candidate.id === id)
