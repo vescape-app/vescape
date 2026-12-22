@@ -55,7 +55,7 @@ export async function bootSimulator(sim: Simulator): Promise<Simulator> {
 
 const LAST_SIMULATOR_KEY = 'capture-ios'
 
-async function chooseSimulator(simulators: Simulator[]): Promise<Simulator> {
+export async function chooseSimulator(simulators: Simulator[]): Promise<Simulator> {
   const booted = simulators.filter((sim) => sim.state === 'Booted')
   if (booted.length === 1) return booted[0]
   const preferred = simulators.find((sim) => sim.name === PREFERRED_DEVICE)

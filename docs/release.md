@@ -24,6 +24,27 @@ The app lists every version at or below the installed one, newest first.
 - Production promote validates the version's notes file exists at the exact source SHA, then flips the existing Release to full + latest. It creates nothing new.
 - A version that fails the internal build gets no tag: the number is burned, nothing is visible.
 
+## Checks before release
+
+Preparing a version starts with a checklist, all on by default:
+
+| Check         | Runs                                             | Unchecked                |
+| ------------- | ------------------------------------------------ | ------------------------ |
+| Storage tests | `bun run test:persistence`                       | GitHub runs them instead |
+| Android E2E   | `bun run e2e:smoke --platform android`, emulator | Skipped                  |
+| iOS E2E       | `bun run e2e:smoke --platform ios`, simulator    | Skipped                  |
+
+- They run on the releaser's Mac, after the version and notes are written and before the release
+  commit exists. A failure commits and pushes nothing, so no version is burned. The version bump and
+  notes stay in the working tree: commit a fix, then prepare the same version again to resume.
+- E2E wipes the production app's data on the chosen device, so only emulators and simulators are offered.
+- Files, the staged source, or HEAD changing during the checks stops the release. Do not work in the
+  same checkout meanwhile.
+- The release commit records each result as a trailer (`Storage-Contracts`, `Android-E2E`, `iOS-E2E`):
+  `passed <tree>` or `skipped`. Both release workflows accept the storage trailer only when it names
+  the commit's own tree, so amending or rebasing invalidates it and the macOS job runs again. They
+  also accept a successful iOS release of the same commit.
+
 ## Lifecycle example
 
 ```text
@@ -113,6 +134,7 @@ precheck cannot inspect in-app purchases with an API key, and a draft is not sub
 ## Pieces
 
 - `scripts/release/`: release CLI (`prepare`, internal dispatch, promote, production status).
+- `scripts/release/checks.ts`: the checks that run before a release commit.
 - `scripts/release/releasedVersion.ts`: records a version on the server as pending.
 - `scripts/release-notes/`: codex authoring, validation, and the bundler that compiles `release-notes/*.md` into `src/modules/release/generated/releaseNotes.ts`.
 - `.github/workflows/release-android.yml`: internal build + Play upload from an immutable commit.

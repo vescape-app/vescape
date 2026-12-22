@@ -38,27 +38,23 @@ describe('native storage release gate', () => {
       expect(job(workflow, 'persistence-contracts')).toContain(
         'source_sha: ${{ inputs.source_sha }}',
       )
+      const build = job(workflow, 'build')
+      expect(build).toContain('needs: [gates, persistence-contracts]')
+      expect(build).toContain("needs.gates.result == 'success'")
+      expect(build).toContain("needs.persistence-contracts.result == 'success'")
     }
-    expect(job(ios, 'build')).toContain('needs: [gates, persistence-contracts]')
-    expect(job(android, 'build')).toContain(
-      'needs: [gates, storage-evidence, persistence-contracts]',
-    )
   })
 
-  test('skips the Android host gate only on a recorded pass for the same commit', () => {
-    const evidence = job(android, 'storage-evidence')
-    expect(evidence).toContain('--workflow release-ios.yml')
-    expect(evidence).toContain('--status success')
-    expect(evidence).toContain('.sourceSha == $sha and .storageContracts == {sourceSha:$sha')
-    expect(job(android, 'persistence-contracts')).toContain(
-      "needs.storage-evidence.outputs.passed != 'true'",
+  test('skips the macOS run only for a pass recorded against the same source', () => {
+    const recorded = job(reusable, 'recorded-pass')
+    expect(recorded).toContain('"passed $(git rev-parse \'HEAD^{tree}\')"')
+    expect(recorded).toContain('--workflow release-ios.yml')
+    expect(recorded).toContain('--status success')
+    expect(recorded).toContain('.sourceSha == $sha and .storageContracts == {sourceSha:$sha')
+    expect(job(reusable, 'persistence-contracts')).toContain(
+      "needs.recorded-pass.outputs.passed != 'true'",
     )
-    const build = job(android, 'build')
-    expect(build).toContain("needs.gates.result == 'success'")
-    expect(build).toContain(
-      "needs.persistence-contracts.result == 'skipped' && needs.storage-evidence.outputs.passed == 'true'",
-    )
-    expect(build).not.toContain("'cancelled'")
+    expect(ci).not.toContain('reuse_recorded_pass')
   })
 
   test('validates recorded attestations without retroactively requiring them on old builds', () => {

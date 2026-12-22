@@ -1,0 +1,42 @@
+import { describe, expect, test } from 'bun:test'
+import { releaseCheckTrailers, runReleaseChecks, type ReleaseCheckRun } from './checks'
+
+const runs: ReleaseCheckRun[] = [
+  { id: 'storage', command: ['storage'] },
+  { id: 'ios-e2e', command: ['ios'] },
+]
+
+function dependencies(codes: number[], choice: 'retry' | 'stop') {
+  const calls: string[] = []
+  return {
+    calls,
+    deps: {
+      run: async (command: readonly string[]) => {
+        calls.push(command[0])
+        return codes.shift() ?? 0
+      },
+      afterFailure: async () => choice,
+      log: () => {},
+    },
+  }
+}
+
+describe('release checks', () => {
+  test('stops at the first failure without running later checks', async () => {
+    const { calls, deps } = dependencies([1], 'stop')
+    await expect(runReleaseChecks(runs, deps)).rejects.toThrow('Storage tests failed')
+    expect(calls).toEqual(['storage'])
+  })
+
+  test('requires a retried check to pass before continuing', async () => {
+    const { calls, deps } = dependencies([1, 1, 0, 0], 'retry')
+    await runReleaseChecks(runs, deps)
+    expect(calls).toEqual(['storage', 'storage', 'storage', 'ios'])
+  })
+
+  test('records skipped checks and binds passes to the tested tree', () => {
+    expect(releaseCheckTrailers(['storage', 'ios-e2e'], 'abc')).toBe(
+      'Storage-Contracts: passed abc\nAndroid-E2E: skipped\niOS-E2E: passed abc',
+    )
+  })
+})

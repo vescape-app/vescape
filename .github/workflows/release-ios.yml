@@ -23,9 +23,13 @@ concurrency:
 
 jobs:
   persistence-contracts:
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/persistence-contracts.yml
     with:
       source_sha: ${{ inputs.source_sha }}
+      reuse_recorded_pass: true
 
   gates:
     name: Release gates
@@ -68,6 +72,7 @@ jobs:
   build:
     name: Build signed IPA and upload to TestFlight
     needs: [gates, persistence-contracts]
+    if: ${{ !cancelled() && needs.gates.result == 'success' && needs.persistence-contracts.result == 'success' }}
     runs-on: macos-26
     outputs:
       marketing_version: ${{ steps.release.outputs.marketing_version }}

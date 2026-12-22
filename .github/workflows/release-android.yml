@@ -26,39 +26,14 @@ env:
   WEAR_INTERNAL_TRACK: ${{ vars.PLAY_WEAR_INTERNAL_TRACK || 'wear:internal' }}
 
 jobs:
-  # The contracts need a scarce macOS runner. A successful iOS release of the same commit already ran them.
-  storage-evidence:
-    name: Find storage contracts already passed
-    runs-on: ubuntu-24.04
+  persistence-contracts:
     permissions:
       actions: read
-    outputs:
-      passed: ${{ steps.lookup.outputs.passed }}
-    steps:
-      - id: lookup
-        run: |
-          PASSED=false
-          RUNS=$(gh run list --workflow release-ios.yml --event workflow_dispatch --status success --limit 10 --json databaseId --jq '.[].databaseId') || RUNS=
-          for RUN in $RUNS; do
-            gh run download "$RUN" --name release-manifest-ios --dir "evidence/$RUN" || continue
-            if jq -e --arg sha "$SOURCE_SHA" '.sourceSha == $sha and .storageContracts == {sourceSha:$sha,androidRoom:"passed",iosGrdb:"passed",crossPlatformArchives:"passed"}' "evidence/$RUN/release-manifest-ios.json" > /dev/null; then
-              echo "Storage contracts passed for $SOURCE_SHA in run $RUN" >> "$GITHUB_STEP_SUMMARY"
-              PASSED=true
-              break
-            fi
-          done
-          echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
-
-  persistence-contracts:
-    needs: storage-evidence
-    if: ${{ !cancelled() && needs.storage-evidence.outputs.passed != 'true' }}
+      contents: read
     uses: ./.github/workflows/persistence-contracts.yml
     with:
       source_sha: ${{ inputs.source_sha }}
+      reuse_recorded_pass: true
 
   gates:
     name: Release gates
@@ -108,11 +83,8 @@ jobs:
 
   build:
     name: Build signed artifacts once
-    needs: [gates, storage-evidence, persistence-contracts]
-    if: >-
-      ${{ !cancelled() && needs.gates.result == 'success' &&
-      (needs.persistence-contracts.result == 'success' ||
-      (needs.persistence-contracts.result == 'skipped' && needs.storage-evidence.outputs.passed == 'true')) }}
+    needs: [gates, persistence-contracts]
+    if: ${{ !cancelled() && needs.gates.result == 'success' && needs.persistence-contracts.result == 'success' }}
     runs-on: ubuntu-24.04
     outputs:
       marketing_version: ${{ steps.release.outputs.marketing_version }}
