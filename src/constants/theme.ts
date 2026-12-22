@@ -243,6 +243,8 @@ const boardBrand = {
   floatwheel: palette.mono.white,
   lenco: '#f6c848',
   gosmilo: '#bd4a41',
+  futureMotion: '#3b8fbd',
+  theFloatLife: '#69d2df',
 } as const
 
 export const neutralColors = {

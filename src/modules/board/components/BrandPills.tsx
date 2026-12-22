@@ -10,8 +10,8 @@ const BRAND_COLORS: Record<BoardPresetBrand | RailBrand, ActiveTheme> = {
   Floatwheel: brandTheme(theme.boardBrand.floatwheel),
   'Lenco Solutions': brandTheme(theme.boardBrand.lenco),
   GoSmilo: brandTheme(theme.boardBrand.gosmilo),
-  'Future Motion': brandTheme(theme.control.textMuted),
-  'The Float Life': brandTheme(theme.control.textMuted),
+  'Future Motion': brandTheme(theme.boardBrand.futureMotion),
+  'The Float Life': brandTheme(theme.boardBrand.theFloatLife),
   Floatboxx: brandTheme(theme.control.textMuted),
 }
 
