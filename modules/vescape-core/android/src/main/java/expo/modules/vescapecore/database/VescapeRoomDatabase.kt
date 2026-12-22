@@ -4,13 +4,13 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 
 // @parity /modules/vescape-core/ios/database/DatabaseBackupManager.swift `VESCAPE_DATABASE_VERSION`
-internal const val VESCAPE_DATABASE_VERSION = 60
+internal const val VESCAPE_DATABASE_VERSION = 61
 
 @Database(
   entities = [
     RideTrackPointEntity::class,
     TelemetryFrameEntity::class, TelemetryMinuteBucketEntity::class, TelemetryMarkerEntity::class,
-    TelemetryChunkEntity::class,
+    TelemetryChunkEntity::class, RideTrackChunkEntity::class,
     MetricExclusionRangeEntity::class, BoardEntity::class, BoardSettingEntity::class, AlertRuleEntity::class,
     AppSettingEntity::class, TuneProfileEntity::class, DiagnosticEventEntity::class,
     PlaceEntity::class, BoardWarningEntity::class, VescFaultOccurrenceEntity::class,

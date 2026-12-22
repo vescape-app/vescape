@@ -48,6 +48,7 @@ const SERVER_TABLES = [
   'places',
   'favorites',
   'telemetryChunks',
+  'rideTrackChunks',
   'rideTrackPoints',
   'telemetryMinuteBuckets',
   'telemetryMarkers',
@@ -132,11 +133,11 @@ const phoneCursorTotal = () =>
         .query<{ total: number | null }, []>('SELECT SUM(uploaded_seq) AS total FROM sync_cursors')
         .get()?.total ?? 0,
   )
-const phoneChunks = () =>
+const phoneChunks = (table: 'telemetry_chunks' | 'ride_track_chunks' = 'telemetry_chunks') =>
   phone((db) =>
     db
       .query<ChunkSpan, []>(
-        'SELECT minute_start_ms AS minuteStartMs, first_at_ms AS firstAtMs, last_at_ms AS lastAtMs FROM telemetry_chunks ORDER BY minute_start_ms',
+        `SELECT minute_start_ms AS minuteStartMs, first_at_ms AS firstAtMs, last_at_ms AS lastAtMs FROM ${table} ORDER BY minute_start_ms`,
       )
       .all(),
   )
@@ -163,8 +164,8 @@ const phoneHasId = (table: string, id: string) =>
 
 const rows = (table: string, account: E2eAccount = SYNC_PRIMARY_ACCOUNT) =>
   syncServer.rows(account, table)
-const serverChunks = async () =>
-  (await rows('telemetryChunks')).map((row) => ({
+const serverChunks = async (table: 'telemetryChunks' | 'rideTrackChunks' = 'telemetryChunks') =>
+  (await rows(table)).map((row) => ({
     minuteStartMs: Number(row.minuteStartMs),
     firstAtMs: Number(row.firstAtMs),
     lastAtMs: Number(row.lastAtMs),
@@ -345,18 +346,32 @@ async function rideTelemetry() {
     180_000,
     5000,
   )
+  await waitFor(
+    'the packed Ride Track in Postgres in place of its live points',
+    async () => {
+      const unpacked = await phoneCount('ride_track_points')
+      if (unpacked > 0) throw new Error(`${unpacked} ride_track_points still unpacked`)
+      const remote = (await serverChunks('rideTrackChunks')).map((chunk) => chunk.minuteStartMs)
+      const missing = (await phoneChunks('ride_track_chunks')).filter(
+        (chunk) => !remote.includes(chunk.minuteStartMs),
+      )
+      if (!remote.length || missing.length)
+        throw new Error(`${remote.length} track chunks on the server, ${missing.length} missing`)
+      const points = await rows('rideTrackPoints')
+      if (points.length) throw new Error(`${points.length} live track points not replaced`)
+      return true
+    },
+    signal,
+    180_000,
+    5000,
+  )
   const chunks = await rows('telemetryChunks')
   for (const chunk of chunks) {
     if (chunk.boardId !== BOARD_ID) fail(`telemetry chunk belongs to ${String(chunk.boardId)}`)
     if (typeof chunk.payload !== 'string' || Buffer.from(chunk.payload, 'base64').length === 0)
       fail(`telemetry chunk ${String(chunk.minuteStartMs)} has an empty payload`)
   }
-  for (const table of [
-    'rideTrackPoints',
-    'telemetryMinuteBuckets',
-    'telemetryMarkers',
-    'diagnosticEvents',
-  ])
+  for (const table of ['telemetryMinuteBuckets', 'telemetryMarkers', 'diagnosticEvents'])
     await waitFor(`${table} rows in Postgres`, async () => (await rows(table)).length > 0, signal)
   if ((await phoneCursorTotal()) <= cursorsBefore) fail('sync_cursors did not advance during ride')
   await flow('_synced')
@@ -385,11 +400,15 @@ async function rangeDeletion() {
   )
   const phoneViolations = favoriteDeletionViolations(await phoneChunks(), plan)
   if (phoneViolations.length) fail(`Phone telemetry after deletion: ${phoneViolations.join('; ')}`)
-  const points = (await rows('rideTrackPoints')).map((row) => Number(row.fixAtMs))
-  const insideRide = points.filter((at) => at >= plan.fromMs && at <= plan.toMs)
-  if (insideRide.some((at) => at < plan.favoriteStartMs || at > plan.favoriteEndMs))
-    fail('ride_track_points outside the Favorite survived the range deletion')
-  if (!insideRide.length) fail('ride_track_points inside the Favorite were deleted')
+  await waitFor(
+    'the packed Ride Track trimmed around the Favorite',
+    async () => {
+      const violations = favoriteDeletionViolations(await serverChunks('rideTrackChunks'), plan)
+      if (violations.length) throw new Error(violations.join('; '))
+      return true
+    },
+    signal,
+  )
   await flow('_synced')
 }
 
@@ -545,7 +564,7 @@ function echoedReplicaRows(
   check('boards', (row) => row.id === REPLICA_BOARD_ID)
   check('places', (row) => row.id === REPLICA_ZONE_ID)
   check('favorites', (row) => row.id === REPLICA_FAVORITE_ID)
-  for (const table of ['telemetryChunks', 'rideTrackPoints'])
+  for (const table of ['telemetryChunks', 'rideTrackChunks', 'rideTrackPoints'])
     check(table, (row) => row.boardId === REPLICA_BOARD_ID)
   check(
     'telemetryMinuteBuckets',
@@ -603,7 +622,9 @@ async function twoDeviceReplica() {
         (await phoneHasId('places', REPLICA_ZONE_ID)) || 'privacy zone',
         (await phoneHasId('favorites', REPLICA_FAVORITE_ID)) || 'favorite',
         (await phoneBoardRows('telemetry_chunks', REPLICA_BOARD_ID)) > 0 || 'telemetry chunk',
-        (await phoneBoardRows('ride_track_points', REPLICA_BOARD_ID)) > 0 || 'track point',
+        (await phoneBoardRows('ride_track_points', REPLICA_BOARD_ID)) +
+          (await phoneBoardRows('ride_track_chunks', REPLICA_BOARD_ID)) >
+          0 || 'track point',
         (await phoneChunklessBuckets()) > 0 || 'chunkless minute bucket',
         !(await phoneHasId('places', DOOMED_ZONE_ID)) || 'remote delete',
       ].filter((item) => item !== true)

@@ -49,6 +49,8 @@ class DatabaseRestoreHostTest {
         RecordingPersistence(dao).commit(emptyList(), buildTelemetryBuckets(emptyList(), previewFixes.toBucketLocationPoints()), emptyList(), trackPoints = previewFixes)
         dao.insertFrames(crossChunkFrames())
         assertEquals(2, dao.sealTelemetryMinute("cross-board", 60_000))
+        dao.insertRideTrackPoints(crossTrackPoints())
+        assertEquals(2, dao.packRideTrackMinute("cross-board", 60_000))
         room.close()
         val connection = BundledSQLiteDriver().open(database.path)
         connection.execSQL("INSERT INTO telemetry_frames (captured_at_ms,elapsed_realtime_ms,board_id,flags,changed_mask_1,changed_mask_2,speed_centi_kmh) VALUES (1000,10,'cross-board',1,1,0,2468)")
@@ -96,6 +98,8 @@ class DatabaseRestoreHostTest {
         assertEquals(1000L, frame.capturedAtMs)
         assertEquals(2468, frame.speedCentiKmh)
         assertCrossChunkSpeeds(dao)
+        assertEquals(1, dao.getRideTrackChunkHeaders(60_000, 60_000, "cross-board", false).size)
+        assertEquals(crossTrackPoints(), dao.getRideTrackPoints(60_000, 121_000, "cross-board", 10).map { it.copy(id = 0) })
         val track = dao.getRideTrackPoints(0, 2000, "cross-board", 10).single()
         assertEquals(1200L, track.fixAtMs)
         assertEquals(3500, track.accuracyCm)
@@ -116,7 +120,8 @@ class DatabaseRestoreHostTest {
           DatabaseMigrations.MIGRATION_57_58.migrate(connection)
           DatabaseMigrations.MIGRATION_58_59.migrate(connection)
           DatabaseMigrations.MIGRATION_59_60.migrate(connection)
-          connection.execSQL("PRAGMA user_version = 60")
+          DatabaseMigrations.MIGRATION_60_61.migrate(connection)
+          connection.execSQL("PRAGMA user_version = 61")
           connection.execSQL("PRAGMA foreign_keys = ON")
           prepareRestoredDatabase(connection)
         }
@@ -130,6 +135,15 @@ class DatabaseRestoreHostTest {
       }
     }
   }
+
+  private fun crossTrackPoints() = listOf(
+    RideTrackPoint(boardId = "cross-board", fixAtMs = 60_000, latitudeE7 = 10_000_000, longitudeE7 = -20_000_000,
+      accuracyCm = 400, gpsSpeedCentiMps = null, bearingCentiDeg = 9_000, altitudeCm = -150),
+    RideTrackPoint(boardId = "cross-board", fixAtMs = 61_000, latitudeE7 = 10_000_311, longitudeE7 = -20_000_097,
+      accuracyCm = null, gpsSpeedCentiMps = 512, bearingCentiDeg = null, altitudeCm = null),
+    RideTrackPoint(boardId = "cross-board", fixAtMs = 120_500, latitudeE7 = 10_000_622, longitudeE7 = -20_000_194,
+      accuracyCm = 450, gpsSpeedCentiMps = 530, bearingCentiDeg = 9_100, altitudeCm = -140),
+  )
 
   private fun crossChunkFrames() = listOf(60_000L to 1, 60_500L to 0, 120_500L to 0).mapIndexed { i, (at, flags) ->
     TelemetryFrameEntity(capturedAtMs = at, elapsedRealtimeMs = at, boardId = "cross-board", canId = null, flags = flags,

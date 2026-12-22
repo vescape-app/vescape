@@ -175,7 +175,7 @@ internal object MaintenanceRunner {
       ticket = ticket,
       progress = { done, total -> progress(job.id, done, total) },
       committed = { chunkCommitted(job.id) },
-      sealFailure = { key, error -> TelemetryRepository.get(appContext).recordSealFailure(key, error) },
+      sealFailure = { TelemetryRepository.get(appContext).recordSealFailure(it) },
       diagnostic = { name, properties -> TelemetryRepository.get(appContext).recordDiagnosticEvent(name, properties) },
       http = http,
     )

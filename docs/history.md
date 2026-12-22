@@ -37,7 +37,7 @@ Main files:
 
 `telemetry_chunks` holds sealed minutes of board telemetry ([ADR-0045](./adr/0045-telemetry-chunks-replace-sealed-frames.md)), while `telemetry_frames` is the delta-encoded write buffer for unsealed minutes (no position columns). Queries merge both inside one transaction and reconstruct full samples from the nearest keyframe before the requested range.
 
-`ride_track_points` stores the Ride Track: every admitted GPS fix on its own clock, with the accuracy the platform reported. It references its Board by `board_key` (the local `boards.key`), not the UUID ([ADR-0028](./adr/0028-telemetry-is-keyed-on-board-id.md)). There is no recording identity table; ride boundaries are derived from the data.
+The Ride Track is every admitted GPS fix on its own clock, with the accuracy the platform reported. `ride_track_chunks` holds its packed minutes and `ride_track_points` is the write buffer, one row per fix ([ADR-0065](./adr/0065-ride-tracks-are-packed-into-minute-chunks.md)). Queries, exports and range deletes cover both. Each references its Board by `board_key` (the local `boards.key`), not the UUID ([ADR-0028](./adr/0028-telemetry-is-keyed-on-board-id.md)). There is no recording identity table; ride boundaries are derived from the data.
 
 `telemetry_minute_buckets` stores minute-level summaries used by history lists, keyed on `(bucket_start_ms, board_id)`. Buckets include sample counts, GPS counts, distance, speed, battery/current summaries and the combined Moving Window. A minute with Ride Track fixes and no frame still gets a bucket. VESC faults live in separate Board-owned storage and are never counted or retained by Ride History.
 
@@ -167,13 +167,14 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   every job.
 
 **Telemetry storage** (`telemetryStorage`) runs first, once per launch and database generation,
-including after Restore or Clear all. It alone seals closed buffer minutes, oldest first, 30 minutes
-per fenced transaction. Recording only appends frames, so rides recorded since the last launch
-stay buffered until the next launch or database replacement. Progress counts minutes
-in the run snapshot. Open minutes stay buffered; a possibly recording ride defers the job. Failed
-minutes stay readable and the run completes, so later triggers do not loop over them. A new launch
-or database replacement retries them and any later leftovers. The job clears the obsolete backlog
-marker, and Restore and Clear all clear its completion state.
+including after Restore or Clear all. It alone seals closed buffer minutes, first telemetry, then
+the Ride Track, each oldest first and 30 minutes per fenced transaction. Recording only appends
+frames and fixes, so rides recorded since the last launch stay buffered until the next launch or
+database replacement. Progress counts minutes in the run snapshot. Open minutes stay buffered; a
+possibly recording ride defers the job. Failed minutes stay readable and the run completes, so later
+triggers do not loop over them. A new launch or database replacement retries them and any later
+leftovers. The job clears the obsolete backlog marker, and Restore and Clear all clear its
+completion state.
 
 **Cleanup** (`cleanup`) runs last, once per launch and database generation, including after
 Restore or Clear all. Its ordered cleanup steps currently retain 30 days of Diagnostic Events
@@ -202,10 +203,11 @@ A bucket is only rebuilt from telemetry this phone holds. The rebuild deletes or
 samples and no local telemetry, such as one pulled from another phone before its chunks arrive,
 stays exactly as stored even when local Ride Track covers the minute. A bucket is written only when
 its values change, so an unchanged rebuild leaves `sync_seq` and `updated_at` alone. Ride summaries
-does not watch the chunk table: whoever writes Telemetry Chunks outside recording, such as a rides
-pull, calls `MaintenanceRunner.invalidateRideSummaries`. It clears the fingerprint, restarts a
-running Ride summaries run, and triggers a pass that rebuilds the pulled minutes from their chunks.
-`MaintenanceRunner.notifyHistoryChanged` bumps `historyRevision` for other pulled history rows.
+does not watch the chunk table: whoever writes Telemetry Chunks or Ride Track Chunks outside
+recording, such as a rides pull, calls `MaintenanceRunner.invalidateRideSummaries`. It clears the
+fingerprint, restarts a running Ride summaries run, and triggers a pass that rebuilds the pulled
+minutes from their chunks. `MaintenanceRunner.notifyHistoryChanged` bumps `historyRevision` for
+other pulled history rows.
 
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before

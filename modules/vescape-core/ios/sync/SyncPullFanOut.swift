@@ -8,6 +8,7 @@ enum SyncPullFanOut {
 
   private static let historyTables: Set<SyncTable> = [
     .telemetryChunks,
+    .rideTrackChunks,
     .rideTrackPoints,
     .telemetryMinuteBuckets,
     .telemetryMarkers,
@@ -33,7 +34,7 @@ enum SyncPullFanOut {
     case .boardWarnings: return .boardWarnings
     case .vescFaultOccurrences, .vescFaultCaptures, .vescFaultCaptureSamples: return .vescFaults
     case .boardConfigSchemas, .boardConfigRevisions: return .boardConfigRevisions
-    case .favorites, .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
+    case .favorites, .telemetryChunks, .rideTrackChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
          .diagnosticEvents, .deleteActions:
       return nil
     }
@@ -67,7 +68,7 @@ enum SyncPullFanOut {
       do { try BoardSessionController.reloadPrivacyZonesIntoRecorder() }
       catch { RecordingStorageFailure.reportRead(operation: "privacy_zones_reload", error: error) }
     }
-    if tables.contains(.telemetryChunks) {
+    if tables.contains(.telemetryChunks) || tables.contains(.rideTrackChunks) {
       do { try MaintenanceRunner.shared.invalidateRideSummaries() }
       catch { RecordingStorageFailure.reportRead(operation: "ride_summaries_invalidate", error: error) }
     }

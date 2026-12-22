@@ -204,7 +204,7 @@ final class MaintenanceRunner {
       isCancelled: { [unowned self] in onQueue { runGeneration != generation } },
       progress: { [unowned self] done, total in progress(job.id, done: done, total: total) },
       committed: { [unowned self] in chunkCommitted(job.id) },
-      sealFailure: { key, error in TelemetryRepository.shared.recordSealFailure(key, error) },
+      sealFailure: { TelemetryRepository.shared.recordSealFailure($0) },
       diagnostic: { name, properties in TelemetryRepository.shared.recordDiagnosticEvent(eventName: name, properties: properties) },
       http: http
     )

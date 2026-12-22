@@ -15,14 +15,6 @@ internal struct RideTrackPoint {
   let altitudeCm: Int?
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `RIDE_TRACK_SELECT`
-internal let RIDE_TRACK_SELECT = """
-  SELECT t.id, b.id AS board_id, t.fix_at_ms, t.latitude_e7, t.longitude_e7, t.accuracy_cm,
-    t.gps_speed_centi_mps, t.bearing_centi_deg, t.altitude_cm
-  FROM ride_track_points t LEFT JOIN boards b ON b.key = t.board_key
-
-  """
-
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `BOARD_KEY_OF_BOARD_ID`
 internal let BOARD_KEY_OF_BOARD_ID = "(CASE WHEN ? IS NULL THEN NULL ELSE IFNULL((SELECT key FROM boards WHERE id = ?), -1) END)"
 
@@ -61,7 +53,7 @@ internal func fetchRideTrack(
   boardId: String?,
   limit: Int = MAX_SAMPLE_LIMIT
 ) throws -> [Row] {
-  try fetchRideTrackRows(db, fromMs: fromMs, toMs: toMs, boardId: boardId, limit: limit)
+  try rideTrackPage(db, fromMs: fromMs, toMs: toMs, boardId: boardId, allBoards: boardId == nil, limit: limit)
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `getRideTrackForAggregation`
@@ -71,24 +63,5 @@ internal func fetchRideTrackForAggregation(
   toMs: Int64,
   boardId: String?
 ) throws -> [Row] {
-  try fetchRideTrackRows(db, fromMs: fromMs, toMs: toMs, boardId: boardId, limit: nil)
-}
-
-private func fetchRideTrackRows(
-  _ db: Database,
-  fromMs: Int64,
-  toMs: Int64,
-  boardId: String?,
-  limit: Int?
-) throws -> [Row] {
-  var sql = RIDE_TRACK_SELECT + """
-    WHERE t.fix_at_ms >= ? AND t.fix_at_ms <= ? AND (? IS NULL OR t.board_key = \(BOARD_KEY_OF_BOARD_ID))
-    ORDER BY t.fix_at_ms ASC
-    """
-  var arguments: StatementArguments = [fromMs, toMs, boardId, boardId, boardId]
-  if let limit {
-    sql += " LIMIT ?"
-    arguments += [limit]
-  }
-  return try Row.fetchAll(db, sql: sql, arguments: arguments)
+  try rideTrackPage(db, fromMs: fromMs, toMs: toMs, boardId: boardId, allBoards: boardId == nil)
 }

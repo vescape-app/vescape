@@ -167,7 +167,7 @@ func runTelemetryChunkContract() throws {
   let drainReference = try leftovers(sealFirst: false)
   let drained = try leftovers(sealFirst: true)
   var failures: [TelemetryMinuteKey] = []
-  let drainResult = try drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), gapMs: drainGapMs, batch: 3) { key, _ in failures.append(key) }
+  let drainResult = try drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), gapMs: drainGapMs, batch: 3) { failures.append($0.key) }
   try require(drainResult == TelemetryDrainResult(minutes: 7, sealedMinutes: 7, failures: 0, yielded: false), "drain result \(drainResult)")
   try require(failures.isEmpty, "drain failures")
   try require(try bufferCount(drained, Int64.min, t0 + 3 * minute - 1) == 0, "no closed minute left in the buffer")
@@ -176,23 +176,23 @@ func runTelemetryChunkContract() throws {
   try require(lateChunk == [121], "late sample merged, no second chunk")
   try assertSameReads(drainReference, drained, "drain")
   try require(try canonical(drainReference, 0, t0, board) == canonical(drained, 0, t0, board), "drained backlog reads")
-  try require(try drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), gapMs: drainGapMs) { _, _ in }
+  try require(try drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), gapMs: drainGapMs) { _ in }
     == TelemetryDrainResult(minutes: 0, sealedMinutes: 0, failures: 0, yielded: false), "second drain is a no-op")
 
   let recordingPool = try fresh()
   try seed(recordingPool)
-  let yielded = try drainTelemetryBuffer(drainScope(recordingPool, DatabaseReplacementFence()), gapMs: 10 * minute) { _, _ in }
+  let yielded = try drainTelemetryBuffer(drainScope(recordingPool, DatabaseReplacementFence()), gapMs: 10 * minute) { _ in }
   try require(yielded == TelemetryDrainResult(minutes: 6, sealedMinutes: 0, failures: 0, yielded: true), "drain yields to recording")
   try require(try bufferCount(recordingPool, Int64.min, Int64.max) == 4 * 2 * 120, "yielded drain wrote nothing")
 
   let interruptedPool = try leftovers(sealFirst: false)
   let fence = DatabaseReplacementFence()
   let interrupted = drainScope(interruptedPool, fence) { done, _ in if done == 2 { fence.fence {} } }
-  do { _ = try drainTelemetryBuffer(interrupted, gapMs: drainGapMs, batch: 2) { _, _ in }; throw Failure(description: "fenced drain reported success") } catch is MaintenanceRunFenced {}
+  do { _ = try drainTelemetryBuffer(interrupted, gapMs: drainGapMs, batch: 2) { _ in }; throw Failure(description: "fenced drain reported success") } catch is MaintenanceRunFenced {}
   let chunksAfterFence = try interruptedPool.read { try Int.fetchOne($0, sql: "SELECT COUNT(*) FROM telemetry_chunks") }
   try require(chunksAfterFence == 2, "only the first batch committed")
   try assertSameReads(drainReference, interruptedPool, "fenced drain")
-  let resumed = try drainTelemetryBuffer(drainScope(interruptedPool, fence), gapMs: drainGapMs, batch: 2) { _, _ in }
+  let resumed = try drainTelemetryBuffer(drainScope(interruptedPool, fence), gapMs: drainGapMs, batch: 2) { _ in }
   try require(resumed == TelemetryDrainResult(minutes: 6, sealedMinutes: 6, failures: 0, yielded: false), "resumed drain \(resumed)")
   try assertSameReads(drainReference, interruptedPool, "resumed drain")
   try require(try canonical(drainReference, 0, t0, board) == canonical(interruptedPool, 0, t0, board), "resumed backlog reads")
@@ -207,7 +207,7 @@ func runTelemetryChunkContract() throws {
     try insert(db, [recording(nil, from: t0 - 20 * minute + 250, minutes: 1)[20]])
   }
   var codecFailures: [TelemetryMinuteKey] = []
-  let codecResult = try drainTelemetryBuffer(drainScope(codecPool, DatabaseReplacementFence()), gapMs: drainGapMs) { key, _ in codecFailures.append(key) }
+  let codecResult = try drainTelemetryBuffer(drainScope(codecPool, DatabaseReplacementFence()), gapMs: drainGapMs) { codecFailures.append($0.key) }
   try require(codecResult == TelemetryDrainResult(minutes: 3, sealedMinutes: 2, failures: 1, yielded: false), "codec failure drain \(codecResult)")
   try require(codecFailures == [TelemetryMinuteKey(boardId: nil, minuteStartMs: t0 - 20 * minute)], "codec failure reported")
   let codecLeft = try codecPool.read { try Int64.fetchAll($0, sql: "SELECT captured_at_ms FROM telemetry_frames") }
@@ -254,14 +254,14 @@ func runTelemetryChunkContract() throws {
   let advancingFence = DatabaseReplacementFence()
   let advancingScope = MaintenanceJobScope(writer: { advancing }, fence: advancingFence, ticket: advancingFence.ticket(),
     nowMs: { advancingNow }, progress: { done, _ in if done == 2 { advancingNow += minute } })
-  let advanced = try drainTelemetryBuffer(advancingScope, gapMs: drainGapMs, batch: 2) { _, _ in }
+  let advanced = try drainTelemetryBuffer(advancingScope, gapMs: drainGapMs, batch: 2) { _ in }
   try require(advanced == TelemetryDrainResult(minutes: 6, sealedMinutes: 6, failures: 0, yielded: false), "advancing drain \(advanced)")
-  let caughtUp = try drainTelemetryBuffer(advancingScope, gapMs: drainGapMs) { _, _ in }
+  let caughtUp = try drainTelemetryBuffer(advancingScope, gapMs: drainGapMs) { _ in }
   try require(caughtUp == TelemetryDrainResult(minutes: 2, sealedMinutes: 2, failures: 0, yielded: false), "catch-up drain \(caughtUp)")
 
   let futurePool = try fresh()
   try futurePool.write { try insert($0, recording(board, from: t0 - 30 * minute, minutes: 2) + [recording(board, from: drainNow + 60 * minute, minutes: 1)[7]]) }
-  let future = try drainTelemetryBuffer(drainScope(futurePool, DatabaseReplacementFence()), gapMs: 10 * minute) { _, _ in }
+  let future = try drainTelemetryBuffer(drainScope(futurePool, DatabaseReplacementFence()), gapMs: 10 * minute) { _ in }
   try require(future == TelemetryDrainResult(minutes: 2, sealedMinutes: 2, failures: 0, yielded: false), "future-dated drain \(future)")
   try require(try futurePool.read { try activeRideStartMs($0, nowMs: drainNow, gapMs: 10 * minute) } == nil, "future sample is not a ride")
 

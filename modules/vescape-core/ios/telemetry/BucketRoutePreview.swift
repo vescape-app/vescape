@@ -110,10 +110,10 @@ internal enum BucketRoutePreview {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `refreshBucketRoutePreview`
 internal func refreshBucketRoutePreview(_ db: Database, bucketStartMs: Int64, boardId: String) throws {
   let trackBoardId = boardId == UNKNOWN_TELEMETRY_BOARD_ID ? nil : boardId
-  let rows = try Row.fetchAll(db, sql: RIDE_TRACK_SELECT + """
-    WHERE t.fix_at_ms >= ? AND t.fix_at_ms < ?
-      AND t.board_key IS \(BOARD_KEY_OF_BOARD_ID) ORDER BY t.fix_at_ms, t.id
-    """, arguments: [bucketStartMs, bucketStartMs + TELEMETRY_BUCKET_SIZE_MS, trackBoardId, trackBoardId])
+  var unreadable = false
+  let rows = try rideTrackPage(db, fromMs: bucketStartMs, toMs: bucketStartMs + TELEMETRY_BUCKET_SIZE_MS - 1,
+                               boardId: trackBoardId, allBoards: false, onUnreadable: { _ in unreadable = true })
+  if unreadable { return }
   let points = rows.map(rideTrackPoint)
   try db.execute(sql: """
     UPDATE telemetry_minute_buckets SET route_preview = :preview
@@ -136,10 +136,8 @@ internal func favoriteRoutePreview(_ db: Database, startMs: Int64, endMs: Int64,
     let preview: String? = bucket["route_preview"]
     let segments: [BucketRoutePreview.Segment]
     if startMs > minuteStart || endMs < minuteEnd - 1 {
-      let rows = try Row.fetchAll(db, sql: RIDE_TRACK_SELECT + """
-        WHERE t.fix_at_ms >= ? AND t.fix_at_ms < ?
-          AND t.board_key IS \(BOARD_KEY_OF_BOARD_ID) ORDER BY t.fix_at_ms, t.id
-        """, arguments: [max(startMs, minuteStart), min(endMs, minuteEnd - 1) + 1, boardId, boardId])
+      let rows = try rideTrackPage(db, fromMs: max(startMs, minuteStart), toMs: min(endMs, minuteEnd - 1),
+                                   boardId: boardId, allBoards: false)
       segments = try BucketRoutePreview.decode(BucketRoutePreview.build(rows.map(rideTrackPoint)))
     } else if let preview { segments = try BucketRoutePreview.decode(preview) }
     else if let latitude: Int64 = bucket["first_latitude_e7"], let longitude: Int64 = bucket["first_longitude_e7"] {

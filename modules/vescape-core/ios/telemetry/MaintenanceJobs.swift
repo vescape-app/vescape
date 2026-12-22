@@ -72,7 +72,7 @@ final class MaintenanceJobScope {
   let nowMs: () -> Int64
   let progress: (Int, Int) -> Void
   let committed: () -> Void
-  let sealFailure: (TelemetryMinuteKey, Error) -> Void
+  let sealFailure: (ChunkSealFailure) -> Void
   let diagnostic: (String, [String: Any?]) -> Void
   let http: MaintenanceHttp
 
@@ -84,7 +84,7 @@ final class MaintenanceJobScope {
     nowMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
     progress: @escaping (Int, Int) -> Void = { _, _ in },
     committed: @escaping () -> Void = {},
-    sealFailure: @escaping (TelemetryMinuteKey, Error) -> Void = { _, _ in },
+    sealFailure: @escaping (ChunkSealFailure) -> Void = { _ in },
     diagnostic: @escaping (String, [String: Any?]) -> Void = { _, _ in },
     http: MaintenanceHttp = NoMaintenanceHttp()
   ) {
@@ -197,8 +197,7 @@ struct TelemetryStorageJob: MaintenanceJob {
     try scope.chunk { db in
       try db.execute(sql: "DELETE FROM app_settings WHERE key = 'maintenanceJob.telemetryBacklogDrain'")
       return try storedMaintenanceFingerprint(db, id: id) != completion(scope) &&
-        Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM telemetry_frames WHERE captured_at_ms < ? LIMIT 1)",
-                      arguments: [telemetryDrainCutoffMs(scope.nowMs())]) == true
+        minuteDrains.contains { try $0.hasClosed(db, telemetryDrainCutoffMs(scope.nowMs())) }
     }
   }
 

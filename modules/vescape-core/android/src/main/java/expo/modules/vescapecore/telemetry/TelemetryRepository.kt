@@ -929,12 +929,12 @@ class TelemetryRepository private constructor(context: Context) {
   /**
    * @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `recordSealFailure`
    */
-  internal fun recordSealFailure(key: TelemetryMinuteKey, error: Exception) {
+  internal fun recordSealFailure(failure: ChunkSealFailure) {
     recordDiagnosticEvent("telemetry_seal_failed", mapOf(
-      "operation" to "telemetry_seal",
-      "board_id" to key.boardId,
-      "minute_start_ms" to key.minuteStartMs,
-      "message" to (error.message ?: error.javaClass.simpleName),
+      "operation" to failure.operation,
+      "board_id" to failure.key.boardId,
+      "minute_start_ms" to failure.key.minuteStartMs,
+      "message" to (failure.error.message ?: failure.error.javaClass.simpleName),
     ))
   }
 

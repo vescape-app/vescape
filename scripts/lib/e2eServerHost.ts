@@ -10,6 +10,11 @@ export async function e2eServerApp(root: string, accounts: readonly E2eAccount[]
   const { enforceOnlineCapability } = await source('src/appStatus/gate.ts')
   const { appStatusConfig } = await source('src/appStatus/config.ts')
 
+  const workingTreePolicy = {
+    ...appStatusConfig,
+    version: { ...appStatusConfig.version, syncBlock: null },
+  }
+
   const accountOf = (request: Request) => {
     const token = bearerToken(request)
     return accounts.find((account) => account.token === token) ?? null
@@ -23,7 +28,7 @@ export async function e2eServerApp(root: string, accounts: readonly E2eAccount[]
 
   const app = new Elysia()
     .onBeforeHandle(({ request }: { request: Request }) =>
-      enforceOnlineCapability(request, appStatusConfig),
+      enforceOnlineCapability(request, workingTreePolicy),
     )
     .get('/health', () => 'ok')
     .use(appStatusRoutes())

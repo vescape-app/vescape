@@ -25,7 +25,6 @@ import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
 import expo.modules.vescapecore.database.SyncActionLog
 import expo.modules.vescapecore.database.SyncSchema
-import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
@@ -491,9 +490,9 @@ internal class SyncStore(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 112), 0) FROM accessory_capability_settings WHERE sync_seq > ?"
       SyncTable.ACCESSORY_GROUND_CLEARANCE ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 144), 0) FROM accessory_ground_clearance WHERE sync_seq > ?"
-      SyncTable.TELEMETRY_CHUNKS ->
+      SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + ((LENGTH(c.payload) * 4) / 3) + 192), 0) " +
-          "FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
+          "FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
       SyncTable.RIDE_TRACK_POINTS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + 160), 0) " +
           "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ? AND p.pulled = 0"
@@ -779,24 +778,25 @@ internal class SyncStore(
       )
       SyncPendingRow(stmt.getLong(0), SyncWire.accessoryGroundClearance(entity))
     }
-    SyncTable.TELEMETRY_CHUNKS -> queryRows(
+    SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS -> queryRows(
       conn,
       "SELECT c.sync_seq, b.id, c.minute_start_ms, c.codec_version, c.sample_count, c.first_at_ms, c.last_at_ms, " +
-        "c.payload, c.updated_at FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key " +
+        "c.payload, c.updated_at FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key " +
         "WHERE c.sync_seq > ? ORDER BY c.sync_seq ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
-      val entity = TelemetryChunkEntity(
-        boardKey = null,
+      val chunk = SyncMinuteChunk(
+        boardId = stmt.getText(1),
         minuteStartMs = stmt.getLong(2),
         codecVersion = stmt.getInt(3),
         sampleCount = stmt.getInt(4),
         firstAtMs = stmt.getLong(5),
         lastAtMs = stmt.getLong(6),
         payload = stmt.getBlob(7),
-      ).also { it.updatedAt = stmt.getLong(8) }
-      SyncPendingRow(stmt.getLong(0), SyncWire.telemetryChunk(stmt.getText(1), entity))
+        updatedAt = stmt.getLong(8),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.minuteChunk(table, chunk))
     }
     SyncTable.RIDE_TRACK_POINTS -> queryRows(
       conn,
@@ -974,7 +974,7 @@ internal class SyncStore(
   ): Long? {
     val sql = when (table) {
       SyncTable.APP_SETTINGS -> "SELECT MAX(sync_seq) FROM app_settings WHERE sync_seq > ?"
-      SyncTable.TELEMETRY_CHUNKS -> "SELECT MAX(sync_seq) FROM telemetry_chunks WHERE sync_seq > ?"
+      SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS -> "SELECT MAX(sync_seq) FROM ${table.cursorName} WHERE sync_seq > ?"
       SyncTable.RIDE_TRACK_POINTS -> "SELECT MAX(id) FROM ride_track_points WHERE id > ?"
       SyncTable.BOARD_CONFIG_REVISIONS -> "SELECT MAX(id) FROM board_config_revisions WHERE id > ?"
       SyncTable.TELEMETRY_MARKERS -> "SELECT MAX(id) FROM telemetry_markers WHERE id > ?"

@@ -881,9 +881,20 @@ enum VescapeDatabase {
     migrator.registerMigration("v60_places") { db in
       for sql in placesV60Sql { try db.execute(sql: sql) }
     }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_60_61`
+    migrator.registerMigration("v61_ride_track_chunks") { db in
+      for sql in rideTrackChunksV61Sql { try db.execute(sql: sql) }
+    }
 
     return migrator
   }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `RIDE_TRACK_CHUNKS_V61_SQL`
+  private static let rideTrackChunksV61Sql = [
+    "CREATE TABLE IF NOT EXISTS ride_track_chunks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, board_key INTEGER, minute_start_ms INTEGER NOT NULL, codec_version INTEGER NOT NULL, sample_count INTEGER NOT NULL, first_at_ms INTEGER NOT NULL, last_at_ms INTEGER NOT NULL, payload BLOB NOT NULL, sync_seq INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(board_key) REFERENCES boards(key) ON UPDATE NO ACTION ON DELETE NO ACTION)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS index_ride_track_chunks_board_key_minute_start_ms ON ride_track_chunks(board_key, minute_start_ms)",
+    "CREATE INDEX IF NOT EXISTS index_ride_track_chunks_minute_start_ms ON ride_track_chunks(minute_start_ms)",
+  ] + SyncSchema.triggersSql(for: "ride_track_chunks")
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `PLACES_V60_SQL`
   private static let placesV60Sql: [String] = [
