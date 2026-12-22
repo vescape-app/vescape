@@ -7,7 +7,7 @@ import { router, useLocalSearchParams, useNavigation } from 'expo-router'
 import { BracketsCurlyIcon, EngineIcon, WarningDiamondIcon } from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
-import { BoardBatteryEditorModal } from '@/modules/board/components/BoardBatteryEditorModal'
+import { BatteryPickerSheet } from '@/modules/board/components/BatteryPickerSheet'
 import { BoardAppearanceEditorSheet } from '@/modules/board/components/BoardAppearanceEditorSheet'
 import { IconButton } from '@/components/base/IconButton'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
@@ -52,7 +52,7 @@ export default function EditBoardScreen() {
   const [warningsOpen, setWarningsOpen] = useState(false)
   const faultsAnchorRef = useRef<View>(null)
   const [faultsOpen, setFaultsOpen] = useState(false)
-  const [batteryModalVisible, setBatteryModalVisible] = useState(false)
+  const [batterySheetOpen, setBatterySheetOpen] = useState(false)
   const batteryAnchorRef = useRef<View>(null)
   const appearanceAnchorRef = useRef<View>(null)
   const [appearanceOpen, setAppearanceOpen] = useState(false)
@@ -133,7 +133,6 @@ export default function EditBoardScreen() {
             bleStatus={bleStatus}
             link={editingBoard.link}
             linkSaving={form.saving === 'link'}
-            keepMissingBatteryConfig={form.keepMissingBatteryConfig}
             batterySummary={form.batterySummary}
             topSpeedRow={
               <BoardTopSpeedRow
@@ -153,7 +152,7 @@ export default function EditBoardScreen() {
             faultsAnchorRef={faultsAnchorRef}
             onOpenFaults={() => setFaultsOpen(true)}
             onOpenConfig={() => router.push({ pathname: routes.boardConfig, params: { boardId } })}
-            onOpenBattery={() => setBatteryModalVisible(true)}
+            onOpenBattery={() => setBatterySheetOpen(true)}
             batteryAnchorRef={batteryAnchorRef}
             appearanceAnchorRef={appearanceAnchorRef}
             onOpenAppearance={() => setAppearanceOpen(true)}
@@ -208,14 +207,13 @@ export default function EditBoardScreen() {
         ) : null}
       </EdgeDrawer>
 
-      {batteryModalVisible && (
-        <BoardBatteryEditorModal
+      {batterySheetOpen && (
+        <BatteryPickerSheet
           triggerRef={batteryAnchorRef}
-          initial={form.battery}
-          unconfigured={form.keepMissingBatteryConfig}
-          saving={form.saving === 'battery'}
-          onSave={form.saveBattery}
-          onClose={() => setBatteryModalVisible(false)}
+          current={editingBoard.batteryConfig ?? null}
+          onSubmit={form.saveBattery}
+          onClose={() => setBatterySheetOpen(false)}
+          testIDPrefix="edit-board-battery"
         />
       )}
       <BoardAppearanceEditorSheet

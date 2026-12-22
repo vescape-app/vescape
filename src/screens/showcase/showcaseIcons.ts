@@ -143,6 +143,11 @@ export const SHOWCASE_ICONS: Record<ShowcaseSectionId, TrioIcons> = {
     { icon: BluetoothIcon, accent: 'blue' },
     { icon: LinkIcon, accent: 'green' },
   ],
+  'board-setup': [
+    { icon: PathIcon, accent: 'orange' },
+    { icon: OnewheelIcon, accent: 'sky' },
+    { icon: BatteryMediumIcon, accent: 'green' },
+  ],
   'board-telemetry': [
     { icon: LightningIcon, accent: 'yellow' },
     { icon: GaugeIcon, accent: 'cyan' },

@@ -12,22 +12,17 @@ import type { DraftAlertSetup } from '@/modules/alerts/hooks/useMetricAlerts'
 import { formatAlertPresetSpec } from '@/modules/alerts/lib/alertSoundString'
 import { DEFAULT_BOARD_TOP_SPEED_KMH } from '@/modules/alerts/lib/boardAlertSettings'
 import { useAlertsStore } from '@/modules/alerts/store/alertsStore'
-import { DEFAULT_BATTERY_CONFIG, deriveBatteryConfig } from '@/modules/battery/lib'
+import { deriveBatteryConfig } from '@/modules/battery/lib'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
-import {
-  type BatteryMode,
-  type BatterySummary,
-  buildBatteryConfig,
-  getBatterySummary,
-  parseVoltage,
-} from '@/modules/board/lib/boardSetup'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { reportUnexpectedError } from '@/config/sentry'
 import { errorMessage } from '@/helpers/error'
 import { generateId } from '@/helpers/id'
 import { DEFAULT_RAIL_COLOR_ID, type RailColorId } from '@/modules/board/lib/railColor'
 import type { RailId } from '@/modules/board/lib/railPresets'
-import { getBoardPreset, getCustomRailOption } from '@/modules/board/lib/boardPresets'
+import { getBoardPreset } from '@/modules/board/lib/boardPresets'
+
+const DEFAULT_RAIL_ID: RailId = 'xr'
 
 export type DraftAlertSetupBag = Record<AlertPresetMetric, DraftAlertSetup>
 
@@ -38,7 +33,7 @@ const DEFAULT_DRAFT_ALERT_SETUP = Object.fromEntries(
   ]),
 ) as DraftAlertSetupBag
 
-export const WIZARD_STEPS = ['scan', 'name', 'battery', 'presets', 'confirm'] as const
+export const WIZARD_STEPS = ['scan', 'model', 'setup', 'presets', 'confirm'] as const
 export type WizardStepId = (typeof WIZARD_STEPS)[number]
 
 type PairPhase = 'select' | 'probing'
@@ -57,15 +52,7 @@ interface AddBoardWizardState {
   railId: RailId
   railColorId: RailColorId
   boardPresetId: string | null
-  customRailOptionId: string | null
-  batteryMode: BatteryMode
-  cellPresetId: string
-  seriesCount: number
-  parallelCount: number
-  manualMinVoltage: string
-  manualMaxVoltage: string
-  batteryWarning: string | null
-  batterySummary: BatterySummary
+  battery: BatteryConfig | null
   topSpeedKmh: number
   alertSetup: DraftAlertSetupBag
   hasBatteryConfig: boolean
@@ -88,14 +75,8 @@ interface AddBoardWizardActions {
   setRailId: (v: RailId) => void
   setRailColorId: (v: RailColorId) => void
   selectBoardPreset: (id: string) => void
-  selectCustomRail: (id: string) => void
-  enterCustomBuild: () => void
-  setBatteryMode: (v: BatteryMode) => void
-  setCellPresetId: (v: string) => void
-  setSeriesCount: (v: number) => void
-  setParallelCount: (v: number) => void
-  setManualMinVoltage: (v: string) => void
-  setManualMaxVoltage: (v: string) => void
+  selectCustomBuild: () => void
+  setBattery: (v: BatteryConfig) => void
   setTopSpeedKmh: (v: number) => void
   setAlertSetup: (metric: AlertPresetMetric, setup: DraftAlertSetup) => void
   save: () => Promise<void>
@@ -118,16 +99,10 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   const [draftLink, setDraftLink] = useState<BoardLink | null>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
-  const [railId, setRailId] = useState<RailId>('xr')
+  const [railId, setRailId] = useState<RailId>(DEFAULT_RAIL_ID)
   const [railColorId, setRailColorId] = useState<RailColorId>(DEFAULT_RAIL_COLOR_ID)
   const [boardPresetId, setBoardPresetId] = useState<string | null>(null)
-  const [customRailOptionId, setCustomRailOptionId] = useState<string | null>(null)
-  const [batteryMode, setBatteryMode] = useState<BatteryMode>(DEFAULT_BATTERY_CONFIG.mode)
-  const [cellPresetId, setCellPresetId] = useState(DEFAULT_BATTERY_CONFIG.cellPresetId)
-  const [seriesCount, setSeriesCount] = useState(DEFAULT_BATTERY_CONFIG.seriesCount)
-  const [parallelCount, setParallelCount] = useState(DEFAULT_BATTERY_CONFIG.parallelCount)
-  const [manualMinVoltage, setManualMinVoltage] = useState('60')
-  const [manualMaxVoltage, setManualMaxVoltage] = useState('84')
+  const [battery, setBattery] = useState<BatteryConfig | null>(null)
   const [topSpeedKmh, setTopSpeedKmh] = useState(DEFAULT_BOARD_TOP_SPEED_KMH)
   const [alertSetup, setAlertSetup] = useState<DraftAlertSetupBag>(DEFAULT_DRAFT_ALERT_SETUP)
   const [saving, setSaving] = useState(false)
@@ -137,69 +112,34 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   const setMetricAlertSetup = (metric: AlertPresetMetric, setup: DraftAlertSetup) =>
     setAlertSetup((prev) => ({ ...prev, [metric]: setup }))
 
-  const selectBoardPreset = (id: string) => {
-    const preset = getBoardPreset(id)
-    if (!preset) return
-    setBoardPresetId(id)
-    setCustomRailOptionId(null)
-    setRailId(preset.railId)
-    const battery = preset.batteryConfig
-    const derived = deriveBatteryConfig(battery)
-    setBatteryMode('preset')
-    setCellPresetId(battery.cellPresetId)
-    setSeriesCount(battery.seriesCount)
-    setParallelCount(battery.parallelCount)
-    setManualMinVoltage(String(derived.minVoltage))
-    setManualMaxVoltage(String(derived.maxVoltage))
-  }
-
-  const enterCustomBuild = () => {
-    if (boardPresetId !== null) {
-      setBatteryMode(DEFAULT_BATTERY_CONFIG.mode)
-      setCellPresetId(DEFAULT_BATTERY_CONFIG.cellPresetId)
-      setSeriesCount(DEFAULT_BATTERY_CONFIG.seriesCount)
-      setParallelCount(DEFAULT_BATTERY_CONFIG.parallelCount)
-    }
-    setBoardPresetId(null)
-    setRailId(getCustomRailOption(customRailOptionId)?.railId ?? 'xr')
-  }
-
-  const selectCustomRail = (id: string) => {
-    const option = getCustomRailOption(id)
-    if (!option) return
-    setCustomRailOptionId(id)
-    setBoardPresetId(null)
-    setRailId(option.railId)
-  }
-
-  const derivedBattery = useMemo(() => {
-    const previewConfig: BatteryConfig =
-      batteryMode === 'preset'
-        ? { mode: 'preset', cellPresetId, seriesCount, parallelCount }
-        : {
-            mode: 'manual',
-            minVoltage: parseVoltage(manualMinVoltage) ?? 0,
-            maxVoltage: parseVoltage(manualMaxVoltage) ?? 0,
-          }
-    return deriveBatteryConfig(previewConfig)
-  }, [batteryMode, cellPresetId, seriesCount, parallelCount, manualMinVoltage, manualMaxVoltage])
-  const batteryWarning = derivedBattery.warning
-  const hasBatteryConfig = batteryWarning == null
-  const draftBatteryConfig = hasBatteryConfig ? derivedBattery : null
-  const canSave = Boolean(name.trim()) && batteryWarning == null
-  const batterySummary = getBatterySummary(
-    false,
-    derivedBattery,
-    batteryMode,
-    cellPresetId,
-    seriesCount,
-    parallelCount,
-  )
+  const derivedBattery = useMemo(() => deriveBatteryConfig(battery), [battery])
+  const hasBatteryConfig = derivedBattery.warning == null
+  const canSave = Boolean(name.trim()) && hasBatteryConfig
 
   const next = () => setStep((s) => Math.min(s + 1, steps.length - 1))
   const back = () => {
     setSaveError(null)
     setStep((s) => Math.max(s - 1, 0))
+  }
+
+  const selectBoardPreset = (id: string) => {
+    const preset = getBoardPreset(id)
+    if (!preset) return
+    if (id !== boardPresetId) {
+      setBoardPresetId(id)
+      setRailId(preset.railId)
+      setBattery(preset.batteryConfig)
+    }
+    next()
+  }
+
+  const selectCustomBuild = () => {
+    if (boardPresetId !== null) {
+      setBoardPresetId(null)
+      setRailId(DEFAULT_RAIL_ID)
+      setBattery(null)
+    }
+    next()
   }
 
   const selectDevice = (id: string, deviceName: string) => {
@@ -245,14 +185,6 @@ export function useAddBoardWizard(): UseAddBoardWizard {
   }
 
   const persistBoard = async () => {
-    const batteryConfig = buildBatteryConfig(
-      batteryMode,
-      cellPresetId,
-      seriesCount,
-      parallelCount,
-      manualMinVoltage,
-      manualMaxVoltage,
-    )
     const presets = Object.fromEntries(
       ALERT_PRESET_METRICS.map((metric) => {
         const { level } = alertSetup[metric]
@@ -268,7 +200,7 @@ export function useAddBoardWizard(): UseAddBoardWizard {
       description: description.trim() || undefined,
       personalization: { railId, railColorId },
       link: draftLink,
-      batteryConfig,
+      batteryConfig: battery,
       topSpeedKmh,
       alertPresetsOnboarded: true,
       alerts: { presets, rules },
@@ -292,19 +224,11 @@ export function useAddBoardWizard(): UseAddBoardWizard {
     railId,
     railColorId,
     boardPresetId,
-    customRailOptionId,
-    batteryMode,
-    cellPresetId,
-    seriesCount,
-    parallelCount,
-    manualMinVoltage,
-    manualMaxVoltage,
-    batteryWarning,
-    batterySummary,
+    battery,
     topSpeedKmh,
     alertSetup,
     hasBatteryConfig,
-    batteryConfig: draftBatteryConfig,
+    batteryConfig: hasBatteryConfig ? derivedBattery : null,
     canSave,
     saving,
     saveError,
@@ -320,14 +244,8 @@ export function useAddBoardWizard(): UseAddBoardWizard {
     setRailId,
     setRailColorId,
     selectBoardPreset,
-    selectCustomRail,
-    enterCustomBuild,
-    setBatteryMode,
-    setCellPresetId,
-    setSeriesCount,
-    setParallelCount,
-    setManualMinVoltage,
-    setManualMaxVoltage,
+    selectCustomBuild,
+    setBattery,
     setTopSpeedKmh,
     setAlertSetup: setMetricAlertSetup,
     save,

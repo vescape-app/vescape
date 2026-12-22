@@ -12,7 +12,6 @@ interface WizardStepLayoutProps {
   description?: ReactNode
   footer?: ReactNode
   revealBottomOnKeyboard?: boolean
-  alignContentTop?: boolean
   children: ReactNode
 }
 
@@ -20,7 +19,6 @@ export function WizardStepLayout({
   description,
   footer,
   revealBottomOnKeyboard = false,
-  alignContentTop = false,
   children,
 }: WizardStepLayoutProps) {
   const scrollRef = useRef<ScrollView>(null)
@@ -48,7 +46,7 @@ export function WizardStepLayout({
         keyboardShouldPersistTaps="handled"
       >
         {description ? <Text style={styles.description}>{description}</Text> : null}
-        <View style={[styles.mainContent, alignContentTop && styles.mainContentTop]}>
+        <View style={styles.mainContent}>
           <View style={styles.contentStack}>{children}</View>
         </View>
       </ScrollView>
@@ -115,9 +113,6 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     justifyContent: 'center',
-  },
-  mainContentTop: {
-    justifyContent: 'flex-start',
   },
   contentStack: {
     gap: 14,

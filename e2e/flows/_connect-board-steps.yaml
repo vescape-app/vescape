@@ -39,18 +39,19 @@ appId: ${APP_ID}
 - tapOn:
     id: edit-board-battery-row
 - tapOn:
-    id: edit-board-battery-manual-mode
+    id: edit-board-battery-tab-voltage
 - tapOn:
     id: edit-board-battery-manual-min-input
 - eraseText
 - inputText: 70
-- tapOn: 'Min voltage.*'
+- tapOn: Empty \(0%\)
 - tapOn:
     id: edit-board-battery-manual-max-input
 - eraseText
 - inputText: 84
-- tapOn: 'Max voltage.*'
-- tapOn: Close Battery
+- tapOn: Full \(100%\)
+- tapOn:
+    id: edit-board-battery-use
 - assertVisible: Manual voltage range.*
 
 - tapOn:

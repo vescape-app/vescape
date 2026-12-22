@@ -7,7 +7,7 @@ import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
 import { AnimatedBoardPreview } from '@/modules/board/components/add-board-wizard/AnimatedBoardPreview'
 import { BoardColorPicker } from '@/modules/board/components/add-board-wizard/BoardColorPicker'
-import { CustomRailPickerContent } from '@/modules/board/components/CustomRailPickerContent'
+import { RailBrandPills, RailGrid } from '@/modules/board/components/RailPicker'
 import type { RailBrand } from '@/modules/board/lib/boardPresets'
 import { railColorOption, type RailColorId } from '@/modules/board/lib/railColor'
 import { railPreset, type RailId } from '@/modules/board/lib/railPresets'
@@ -54,22 +54,21 @@ export function BoardAppearanceEditorSheet({
     <EdgeDrawer
       visible={visible}
       triggerRef={triggerRef}
+      onBack={railPage ? () => setRailPage(false) : undefined}
       onClose={() => {
         setRailPage(false)
         onClose()
       }}
-      title={railPage ? (brand ?? 'Change rail model') : 'Board appearance'}
+      title={railPage ? 'Rails' : 'Board appearance'}
       icon={PencilSimpleIcon}
       iconColor={theme.palette.cyan.color}
       contentPageKey={railPage ? `rails:${brand ?? ''}` : 'appearance'}
+      stickyHeader={railPage ? <RailBrandPills brand={brand} onChange={setBrand} /> : undefined}
     >
       {railPage ? (
-        <CustomRailPickerContent
+        <RailGrid
           brand={brand}
-          onBrandChange={setBrand}
           railId={selectedRail}
-          railColorId={selectedColor}
-          onBack={() => setRailPage(false)}
           onSelect={(rail) => void select(rail, selectedColor)}
         />
       ) : (

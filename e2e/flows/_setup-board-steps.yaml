@@ -21,6 +21,14 @@ appId: ${APP_ID}
 - tapOn:
     id: add-board-link-save
 - extendedWaitUntil:
+    visible: Which board is it.*
+    timeout: 15000
+- tapOn:
+    id: add-board-model-search
+- inputText: adv2
+- tapOn:
+    id: add-board-model-adv2
+- extendedWaitUntil:
     visible:
       id: add-board-name-input
     timeout: 15000
@@ -34,14 +42,19 @@ appId: ${APP_ID}
     id: add-board-name-input
     text: E2E Board
 - pressKey: Enter
+- scrollUntilVisible:
+    element:
+      id: add-board-battery-row
+    direction: DOWN
 - tapOn:
-    id: add-board-name-next
-
-- assertVisible: Battery config
+    id: add-board-battery-row
 - tapOn:
     id: add-board-battery-series-increment
 - tapOn:
-    id: add-board-battery-next
+    id: add-board-battery-use
+- assertVisible: '.*21s2p.*changed'
+- tapOn:
+    id: add-board-setup-next
 
 - extendedWaitUntil:
     visible:

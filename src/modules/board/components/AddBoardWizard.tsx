@@ -1,9 +1,10 @@
-import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
-import { Stack } from 'expo-router'
+import { useCallback, useState } from 'react'
+import { BackHandler, StyleSheet, View } from 'react-native'
+import { Stack, useFocusEffect } from 'expo-router'
 import { ArrowRightIcon } from 'phosphor-react-native'
 
 import { Button } from '@/components/base/Button'
+import { HeaderBackButton } from '@/components/base/HeaderBackButton'
 import { ScrollTopFade } from '@/components/base/ScrollTopFade'
 import { Text } from '@/components/base/Text'
 import { WizardProgress } from '@/components/base/WizardProgress'
@@ -12,16 +13,16 @@ import {
   ALERT_SUBSTEP_TITLES,
   AlertsStep,
 } from '@/modules/board/components/add-board-wizard/AlertsStep'
-import { BatteryStep } from '@/modules/board/components/add-board-wizard/BatteryStep'
 import { ConfirmStep } from '@/modules/board/components/add-board-wizard/ConfirmStep'
-import { NameStep } from '@/modules/board/components/add-board-wizard/NameStep'
+import { ModelStep } from '@/modules/board/components/add-board-wizard/ModelStep'
 import { ScanStep } from '@/modules/board/components/add-board-wizard/ScanStep'
+import { SetupStep } from '@/modules/board/components/add-board-wizard/SetupStep'
 import type { UseAddBoardWizard, WizardStepId } from '@/modules/board/hooks/useAddBoardWizard'
 
 const STEP_META: Record<WizardStepId, { title: string; color: ThemeColor }> = {
   scan: { title: 'Link your board', color: theme.palette.sky.color },
-  name: { title: 'Personalize your board', color: theme.palette.orange.color },
-  battery: { title: 'Battery config', color: theme.palette.green.color },
+  model: { title: 'Which board is it?', color: theme.palette.orange.color },
+  setup: { title: 'Make it yours', color: theme.palette.orange.color },
   presets: { title: 'Alerts', color: theme.palette.amber.color },
   confirm: { title: 'Review & save', color: theme.palette.purple.color },
 }
@@ -33,10 +34,33 @@ export function AddBoardWizard({ wizard }: { wizard: UseAddBoardWizard }) {
   const { color } = STEP_META[stepId]
   const title = onAlerts ? ALERT_SUBSTEP_TITLES[alertSubstepIndex]! : STEP_META[stepId].title
 
+  const { back, saving } = wizard
+  const canStepBack = step > 0
+  const inAlertSubstep = onAlerts && alertSubstepIndex > 0
+
+  const stepBack = useCallback(() => {
+    if (saving) return
+    if (inAlertSubstep) setAlertSubstepIndex((current) => current - 1)
+    else back()
+  }, [back, inAlertSubstep, saving])
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!canStepBack) return
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        stepBack()
+        return true
+      })
+      return () => subscription.remove()
+    }, [canStepBack, stepBack]),
+  )
+
   return (
     <>
       <Stack.Screen
         options={{
+          gestureEnabled: !canStepBack,
+          headerLeft: () => <HeaderBackButton onPress={canStepBack ? stepBack : undefined} />,
           headerTitle: () => (
             <WizardTitle title={title} caption={`Step ${step + 1} of ${steps.length}`} />
           ),
@@ -56,8 +80,14 @@ export function AddBoardWizard({ wizard }: { wizard: UseAddBoardWizard }) {
       <View style={styles.steps}>
         <ScrollTopFade />
         {stepId === 'scan' && <ScanStep wizard={wizard} />}
-        {stepId === 'name' && <NameStep wizard={wizard} />}
-        {stepId === 'battery' && <BatteryStep wizard={wizard} />}
+        {stepId === 'model' && (
+          <ModelStep
+            selectedId={wizard.boardPresetId}
+            onSelect={wizard.selectBoardPreset}
+            onCustomBuild={wizard.selectCustomBuild}
+          />
+        )}
+        {stepId === 'setup' && <SetupStep wizard={wizard} />}
         {onAlerts && (
           <AlertsStep
             wizard={wizard}

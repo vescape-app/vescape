@@ -22,6 +22,7 @@ export type ShowcaseSectionId =
   | 'settings'
   | 'board'
   | 'board-linking'
+  | 'board-setup'
   | 'board-telemetry'
   | 'board-health'
   | 'board-config'
@@ -286,6 +287,18 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('BoardLinkTimeline', ['link', 'connecting', 'diagram', 'pair']),
           item('StepTimeline', ['progress', 'steps', 'connection']),
           item('DeviceRow', ['bluetooth', 'scan', 'pair']),
+        ],
+      },
+      {
+        id: 'board-setup',
+        label: 'Board setup',
+        hint: 'Model list, rails, and battery picker',
+        route: '/settings/components/board-setup',
+        keywords: ['add board', 'wizard', 'preset'],
+        items: [
+          item('ModelStep', ['model', 'preset', 'search', 'brand', 'custom build']),
+          item('BatteryPickerSheet', ['battery', 'cells', 'series', 'parallel', 'voltage']),
+          item('RailPicker', ['rails', 'shape', 'appearance']),
         ],
       },
       {

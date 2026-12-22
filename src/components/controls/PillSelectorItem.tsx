@@ -196,8 +196,7 @@ function usePillItemColors(color: ActiveTheme | undefined, useLightTabs: boolean
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
   const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
   const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
-  const onDarkAccent = useColoredActionForeground(color?.color ?? theme.palette.green.color)
-  const accentColor = useLightTabs ? onDarkAccent : resolvedAccent
+  const accentColor = useColoredActionForeground(color?.color ?? theme.palette.green.color)
   const inactiveAccent = useLightTabs ? resolvedAccent : theme.alpha(accentColor, 0.6)
   return { accentBorder, coloredBackground, accentColor, inactiveAccent }
 }

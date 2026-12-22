@@ -66,7 +66,18 @@ appId: ${APP_ID}
 - tapOn:
     id: add-board-link-offline
 
-- assertVisible: Personalize your board
+# A custom build starts without a battery, so this pass also covers the required battery.
+- extendedWaitUntil:
+    visible: Which board is it.*
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: add-board-model-custom
+    direction: DOWN
+- tapOn:
+    id: add-board-model-custom
+
+- assertVisible: Make it yours
 - tapOn:
     # iOS exposes the pressable name row as "<value>, Name your board" without the input's id.
     text: '.*Name your board'
@@ -78,20 +89,23 @@ appId: ${APP_ID}
 # The single-line input's Done key blurs on both platforms. Android Back may pop the wizard,
 # and tapping the heading can hit the keyboard while iOS adjusts the scroll position.
 - pressKey: Enter
+- assertVisible: Set the battery first
 - scrollUntilVisible:
     element:
-      id: add-board-name-next
+      id: add-board-battery-row
     direction: DOWN
 - tapOn:
-    id: add-board-name-next
-
-- assertVisible: Battery config
+    id: add-board-battery-row
 - tapOn:
-    id: add-board-battery-series-increment
+    id: add-board-battery-tab-18650
 - tapOn:
-    id: add-board-battery-next
+    id: add-board-battery-cell-molicel:18650:p28a
+- tapOn:
+    id: add-board-battery-use
+- tapOn:
+    id: add-board-setup-next
 
-# Alerts is its own wizard step (LINK · NAME · BATTERY · ALERTS · CONFIRM). Skipping it is a real
+# Alerts is its own wizard step (LINK · MODEL · SETUP · ALERTS · CONFIRM). Skipping it is a real
 # choice a rider makes, and it keeps this flow about the wizard rather than about alert defaults.
 - extendedWaitUntil:
     visible:

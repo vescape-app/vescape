@@ -46,7 +46,6 @@ interface EditBoardSettingsProps {
   bleStatus?: string
   link: BoardLink | null
   linkSaving?: boolean
-  keepMissingBatteryConfig: boolean
   batterySummary: BatterySummary
   topSpeedRow?: ReactNode
   alertSummaries: BoardAlertRowSummary[]
@@ -80,7 +79,6 @@ export function EditBoardSettings({
   bleStatus = 'idle',
   link,
   linkSaving = false,
-  keepMissingBatteryConfig,
   batterySummary,
   topSpeedRow,
   alertSummaries,
@@ -271,7 +269,7 @@ export function EditBoardSettings({
           <SettingsRow
             icon={BatteryChargingIcon}
             iconColor={theme.settingsIcon.battery}
-            label={keepMissingBatteryConfig ? 'Not configured' : batterySummary.title}
+            label={batterySummary.title}
             hint={batteryHint}
             onPress={onOpenBattery}
             testID="edit-board-battery-row"
