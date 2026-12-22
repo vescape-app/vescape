@@ -125,6 +125,21 @@ describe('prebuildFingerprint', () => {
     }
   })
 
+  it('regenerates both platforms when the app variant changes', () => {
+    const original = process.env.EXPO_PUBLIC_VESCAPE_APP_VARIANT
+    try {
+      process.env.EXPO_PUBLIC_VESCAPE_APP_VARIANT = 'development'
+      const android = prebuildFingerprint('android', root)
+      const ios = prebuildFingerprint('ios', root)
+      process.env.EXPO_PUBLIC_VESCAPE_APP_VARIANT = 'production'
+      expect(prebuildFingerprint('android', root)).not.toEqual(android)
+      expect(prebuildFingerprint('ios', root)).not.toEqual(ios)
+    } finally {
+      if (original === undefined) delete process.env.EXPO_PUBLIC_VESCAPE_APP_VARIANT
+      else process.env.EXPO_PUBLIC_VESCAPE_APP_VARIANT = original
+    }
+  })
+
   it('regenerates Android when entering and leaving smoke mode', () => {
     const original = process.env.EXPO_PUBLIC_SMOKE
     try {
