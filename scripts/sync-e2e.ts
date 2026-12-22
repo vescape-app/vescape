@@ -2,7 +2,7 @@ import { mkdirSync } from 'fs'
 import { join, resolve } from 'path'
 import { version } from '../package.json'
 import { applicationId } from '../src/config/appVariant.ts'
-import { adb } from './lib/androidUiE2e.ts'
+import { adb, isAppRunning } from './lib/androidUiE2e.ts'
 import { listAdbDevices, pickDevice } from './lib/devices.ts'
 import { E2eSession } from './lib/e2eSession.ts'
 import { maestroCommand } from './lib/maestro.ts'
@@ -758,6 +758,7 @@ try {
     `server ${revision} on :${serverPort}, Postgres ${new URL(databaseUrl).pathname.slice(1)}, Virtual Hub :${hubPort}, Metro :${metroPort}`,
   )
   await wifi(true)
+  await adb(serial, 'shell', 'am', 'force-stop', applicationId)
   const setup = session.start([
     'bun',
     'run',
@@ -767,7 +768,7 @@ try {
     '--port',
     String(metroPort),
   ])
-  await waitForApp(metroPort, setup, signal)
+  await waitForApp(metroPort, setup, signal, () => isAppRunning(serial, applicationId))
 
   await twoTierOptIn()
   await wifiGate()

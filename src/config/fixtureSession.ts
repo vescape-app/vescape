@@ -1,7 +1,9 @@
-import { Paths } from 'expo-file-system'
+import { File, Paths } from 'expo-file-system'
 import { Platform } from 'react-native'
 
 import { applicationId } from '@/config/appVariant'
+import { smokeMode } from '@/config/env'
+import { fixtureMapOffFile } from '@/config/fixtureMapOffFile'
 
 export const fixtureReplayName = process.env.EXPO_PUBLIC_FIXTURE_REPLAY ?? ''
 
@@ -20,3 +22,5 @@ export function fixtureUri(name: string): string {
   const base = fixtureDir
   return base.startsWith('file://') ? `${base}/${name}` : `file://${base}/${name}`
 }
+
+export const fixtureMapOff = smokeMode && new File(fixtureUri(fixtureMapOffFile)).exists

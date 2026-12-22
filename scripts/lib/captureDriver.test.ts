@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { CommandFailed, runOrDie } from './captureDriver.ts'
+import { capture, CommandFailed, runOrDie } from './captureDriver.ts'
 
 test('a stuck capture command is terminated and fails within its timeout', async () => {
   const started = Date.now()
@@ -25,4 +25,10 @@ test('cancelling a capture command unwinds instead of exiting its runner', async
   } finally {
     clearTimeout(timer)
   }
+})
+
+test('a device command that never answers fails instead of blocking the run', async () => {
+  await expect(
+    capture([process.execPath, '-e', 'setInterval(() => {}, 1000)'], 100),
+  ).rejects.toThrow('No answer within')
 })

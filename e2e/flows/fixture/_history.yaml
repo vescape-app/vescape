@@ -1,17 +1,23 @@
 # Open History from the live dashboard. A tap can be swallowed while telemetry is rendering.
 # Retry only this navigation and require the drawer before continuing to either history flow.
+# An open drawer is a modal that takes over the view tree, so only tap while the button is visible.
 appId: ${APP_ID}
 ---
+- extendedWaitUntil:
+    visible:
+      id: history-button
+    timeout: 15000
 - retry:
     maxRetries: 3
     commands:
-      - extendedWaitUntil:
-          visible:
-            id: history-button
-          timeout: 15000
-      - tapOn:
-          id: history-button
-          waitToSettleTimeoutMs: 1000
+      - runFlow:
+          when:
+            visible:
+              id: history-button
+          commands:
+            - tapOn:
+                id: history-button
+                waitToSettleTimeoutMs: 1000
       - extendedWaitUntil:
           visible:
             id: history-drawer

@@ -13,6 +13,7 @@ import type { DirectionPoint } from '@/modules/map/store/mapStore'
 import type { Place } from '@/modules/map/store/placeStore'
 
 import { captureMode } from '@/config/env'
+import { fixtureMapOff } from '@/config/fixtureSession'
 import {
   MAP_DEFAULTS,
   type MapOrientationMode,
@@ -426,7 +427,7 @@ export const MainMap = memo(
       setCameraZoom,
     })
 
-    const mapUnavailable = !mapboxToken || settingsLoadError != null
+    const mapUnavailable = fixtureMapOff || !mapboxToken || settingsLoadError != null
     const mapLifecycle = useMainMapLifecycle({
       document: mapStyle,
       mapUnavailable,
@@ -459,7 +460,8 @@ export const MainMap = memo(
     }, [mode, offscreenMapIndicators, onOffscreenMapIndicatorsChange])
 
     if (mapUnavailable) {
-      return <MapUnavailable message={settingsLoadError ?? undefined} />
+      const fixtureMessage = fixtureMapOff ? 'Turned off for this smoke flow.' : undefined
+      return <MapUnavailable message={settingsLoadError ?? fixtureMessage} />
     }
 
     return (

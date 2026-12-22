@@ -60,14 +60,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/cache@v5
+      # Restore only: releases are too rare to keep a cache alive, and saving one here would push
+      # dev's Gradle caches out of the 10 GB repository limit. The key prefix matches the newest entry.
+      - uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+          key: gradle-ci-android-lint-v2-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
@@ -103,15 +103,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-release-build-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
+          key: gradle-smoke-v2-${{ runner.os }}-
           restore-keys: |
-            gradle-release-build-${{ runner.os }}-
-            gradle-${{ runner.os }}-
+            gradle-ci-android-lint-v2-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:
           packages: ''

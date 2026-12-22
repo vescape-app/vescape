@@ -35,7 +35,7 @@ appId: ${APP_ID}
     timeout: 30000
 - assertVisible: 'Show legal limits list'
 - tapOn:
-    text: 'Show legal limits list'
+    id: legal-limits-list-toggle
     waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible: 'Austria legal limits'

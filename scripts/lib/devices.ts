@@ -48,7 +48,7 @@ function prop(props: string, key: string): string {
 }
 
 function capture(command: string[]): string {
-  const result = Bun.spawnSync(command, { env: process.env })
+  const result = Bun.spawnSync(command, { env: process.env, timeout: 20_000 })
   return result.exitCode === 0 ? new TextDecoder().decode(result.stdout).trim() : ''
 }
 

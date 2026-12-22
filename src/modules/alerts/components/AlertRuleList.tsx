@@ -82,6 +82,7 @@ export function AlertRuleList({
       <View style={styles.addButtonRow} ref={addButtonRef} collapsable={false}>
         <Button
           label="Add custom alert"
+          testID="alert-add-custom"
           icon={PlusIcon}
           variant="secondary"
           size="sm"

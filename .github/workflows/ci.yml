@@ -124,8 +124,10 @@ jobs:
         if: always()
         run: cd android && ./gradlew --stop || true
       # Save only after tests and lint pass so an immutable key never freezes a partial download.
+      # Only dev saves Gradle caches. A pull request's copy is 2.5 GiB nobody else can restore, and it
+      # pushes dev's own caches out of the 10 GB repository limit.
       - uses: actions/cache/save@v5
-        if: success() && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: success() && github.ref == 'refs/heads/dev' && steps.gradle-cache.outputs.cache-hit != 'true'
         with:
           path: |
             ~/.gradle/caches
@@ -193,15 +195,13 @@ jobs:
           key: virtual-fw-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/virtual-board/firmware/**') }}
           restore-keys: |
             virtual-fw-${{ runner.os }}-${{ runner.arch }}-
-      - uses: actions/cache@v5
+      # Reuses the android job's cache; the key prefix matches its newest entry.
+      - uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
-          restore-keys: |
-            core-integration-gradle-${{ runner.os }}-${{ runner.arch }}-
-            gradle-ci-android-lint-v2-${{ runner.os }}-
+          key: gradle-ci-android-lint-v2-${{ runner.os }}-
       - run: bun install --frozen-lockfile
       - run: bun run copy:shared
       - run: bun x expo prebuild --platform android --no-install

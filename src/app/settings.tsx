@@ -196,6 +196,7 @@ export default function SettingsScreen() {
                   return (
                     <SettingsRow
                       key={section.id}
+                      testID={`settings-row-${section.id}`}
                       icon={visual.icon}
                       iconColor={visual.color}
                       label={section.label}

@@ -129,6 +129,7 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
             await session.run(workflowCommand(workflow, devices.phone, args.flow), 90 * 60_000)
           },
           (workflow, status) => results.push(`${workflow}: ${status}`),
+          session.abort.signal,
         )
       })
     } finally {

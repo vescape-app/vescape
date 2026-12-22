@@ -443,7 +443,7 @@ An app-wide preference for the units used to show, enter, and announce speed and
 _Avoid_: Board units, telemetry units
 
 **Settings Drawer**:
-The edge drawer behind the top-right button on the main screen: the **Vescape Account**, the app's live self-status (sync, version, storage), the few settings worth one tap, and one link to More settings for everything else. Its button wears whatever inside it needs attention — a required update, or a running sync with its progress — the way the Social button wears an active **Public Ride**.
+The edge drawer behind the top-right button on the main screen: the **Vescape Account**, the app's live self-status (sync, version, storage), the few settings worth one tap, and one link to All settings for everything else. Its button wears whatever inside it needs attention — a required update, or a running sync with its progress — the way the Social button wears an active **Public Ride**.
 _Avoid_: settings menu, settings popover, quick settings
 
 **Board Setting**:

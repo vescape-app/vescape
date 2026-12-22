@@ -86,8 +86,10 @@ jobs:
       - name: Release Gradle file handles
         if: always()
         run: cd android && ./gradlew --stop || true
+      # Only dev saves Gradle caches. A pull request's copy is 2.5 GiB nobody else can restore, and it
+      # pushes dev's own caches out of the 10 GB repository limit.
       - name: Save Gradle cache
-        if: success() && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: success() && github.ref == 'refs/heads/dev' && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: |

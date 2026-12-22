@@ -39,3 +39,9 @@ test('setup failure and cancellation stop waiting instead of starting tests', as
   abort.abort(new Error('cancelled'))
   await expect(waitForApp(1, { exitCode: null }, abort.signal)).rejects.toThrow('cancelled')
 })
+
+test('an app that starts but never reaches Metro fails without waiting out the build limit', async () => {
+  await expect(
+    waitForApp(1, { exitCode: null }, new AbortController().signal, async () => true, 100),
+  ).rejects.toThrow('did not connect to Metro')
+})

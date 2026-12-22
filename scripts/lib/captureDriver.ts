@@ -18,16 +18,23 @@ export interface CaptureDriver {
   buildAndInstall(): Promise<void>
   installArtifact(path: string): Promise<void>
   requireInstalled(): Promise<void>
-  stageFixtures(): Promise<void>
+  stageFixtures(options?: { mapOff: boolean }): Promise<void>
   pinLocation(): Promise<void>
   requireAwakeDisplay(): Promise<void>
   setChrome(clean: boolean): Promise<void>
 }
 
-export async function capture(cmd: string[]): Promise<string> {
-  const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe' })
+export async function capture(cmd: string[], timeoutMs = 60_000): Promise<string> {
+  const proc = Bun.spawn(cmd, {
+    stdout: 'pipe',
+    stderr: 'pipe',
+    timeout: timeoutMs,
+    killSignal: 'SIGKILL',
+  })
   const out = await new Response(proc.stdout).text()
   await proc.exited
+  if (proc.signalCode === 'SIGKILL')
+    throw new Error(`No answer within ${Math.round(timeoutMs / 1000)}s: ${cmd.join(' ')}`)
   return out
 }
 

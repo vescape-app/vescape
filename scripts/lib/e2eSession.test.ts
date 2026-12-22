@@ -74,3 +74,21 @@ test('cleanup stops descendants even after their launcher has exited', async () 
   )
   expect(() => process.kill(-child!.pid, 0)).toThrow()
 })
+
+test('a timed-out command is stopped before the session moves on', async () => {
+  const io: SessionIO = { devices: () => [], adb: async () => new Uint8Array() }
+  await withE2eSession(
+    async (session) => {
+      const start = session.start.bind(session)
+      let child: Bun.Subprocess | undefined
+      session.start = (command) => (child = start(command))
+      await expect(
+        session.run([process.execPath, '-e', 'setInterval(()=>{},1000)'], 100),
+      ).rejects.toThrow('timed out')
+      expect(() => process.kill(-child!.pid, 0)).toThrow()
+      await session.run([process.execPath, '-e', ''])
+    },
+    process.env,
+    io,
+  )
+})

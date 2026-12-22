@@ -120,6 +120,7 @@ export function SettingsShortcutGrid({ onSelect }: SettingsShortcutGridProps) {
       ))}
       <View style={[styles.rowDivider, { backgroundColor: neutral.border }]} />
       <Pressable
+        testID="settings-all"
         style={({ pressed }) => [styles.footer, pressed && pressedSurface]}
         onPress={() => onSelect(routes.settings)}
         accessibilityRole="button"

@@ -121,15 +121,22 @@ export async function runWorkflowPlan(
   plan: Workflow[],
   run: (suite: Workflow) => Promise<void>,
   report: (suite: Workflow, status: 'passed' | 'failed' | 'not run') => void,
+  signal: AbortSignal,
 ): Promise<void> {
-  for (let i = 0; i < plan.length; i++) {
+  const failures: string[] = []
+  for (const suite of plan) {
+    if (signal.aborted) {
+      report(suite, 'not run')
+      continue
+    }
     try {
-      await run(plan[i])
-      report(plan[i], 'passed')
+      await run(suite)
+      report(suite, 'passed')
     } catch (error) {
-      report(plan[i], 'failed')
-      for (const remaining of plan.slice(i + 1)) report(remaining, 'not run')
-      throw error
+      report(suite, 'failed')
+      failures.push(`${suite}: ${error instanceof Error ? error.message : String(error)}`)
     }
   }
+  signal.throwIfAborted()
+  if (failures.length) throw new Error(`E2E suites failed\n${failures.join('\n')}`)
 }

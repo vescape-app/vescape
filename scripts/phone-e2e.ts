@@ -1,5 +1,5 @@
 import { applicationId } from '../src/config/appVariant.ts'
-import { adb } from './lib/androidUiE2e.ts'
+import { adb, isAppRunning } from './lib/androidUiE2e.ts'
 import { FIXTURE_ZIP } from './lib/captureDriver.ts'
 import { listAdbDevices, pickDevice } from './lib/devices.ts'
 import { parsePhoneSuite } from './lib/e2eFlows.ts'
@@ -12,9 +12,11 @@ export async function waitForApp(
   port: number,
   setup: { exitCode: number | null },
   signal: AbortSignal,
-  timeoutMs = 15 * 60_000,
+  launched: () => Promise<boolean> = async () => false,
+  connectTimeoutMs = 2 * 60_000,
 ): Promise<void> {
-  const deadline = Date.now() + timeoutMs
+  const deadline = Date.now() + 15 * 60_000
+  let launchedAtMs: number | undefined
   while (Date.now() < deadline) {
     signal.throwIfAborted()
     if (setup.exitCode !== null) {
@@ -27,6 +29,11 @@ export async function waitForApp(
       const targets = (await response.json()) as { appId?: string }[]
       if (targets.some((target) => target.appId === applicationId)) return
     } catch {}
+    if (launchedAtMs === undefined && (await launched())) launchedAtMs = Date.now()
+    if (launchedAtMs !== undefined && Date.now() - launchedAtMs > connectTimeoutMs)
+      throw new Error(
+        `The app started but did not connect to Metro on port ${port} within ${Math.round(connectTimeoutMs / 1000)}s. Check the device screen for an error or the dev launcher.`,
+      )
     await Bun.sleep(500)
   }
   throw new Error('Timed out waiting for the E2E app to connect to Metro.')
@@ -113,6 +120,7 @@ async function main(): Promise<void> {
 
         session.env.E2E_METRO_PORT = String(port)
 
+        if (!simulator) await adb(serial, 'shell', 'am', 'force-stop', applicationId)
         const setup = session.start([
           'bun',
           'run',
@@ -122,7 +130,12 @@ async function main(): Promise<void> {
           '--port',
           String(port),
         ])
-        await waitForApp(port, setup, session.abort.signal)
+        await waitForApp(
+          port,
+          setup,
+          session.abort.signal,
+          simulator ? undefined : () => isAppRunning(serial, applicationId),
+        )
         console.log('› App connected. Running E2E flows…')
         await session.run([
           'bun',

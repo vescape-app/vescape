@@ -1,7 +1,5 @@
-import { readFileSync, readdirSync } from 'fs'
-import { join } from 'path'
-import { homedir } from 'os'
-import { CommandFailed } from './captureDriver.ts'
+import { readFileSync } from 'fs'
+import { maestroDebugDir, maestroLimits, runMaestro, type MaestroLimits } from './maestroRun.ts'
 
 export function completedSmokeCommands(value: unknown, expected: number): boolean {
   if (!Array.isArray(value)) return false
@@ -16,63 +14,21 @@ export function completedSmokeCommands(value: unknown, expected: number): boolea
 export async function runSmokeMaestro(
   command: string[],
   flow: string,
-  shutdownGraceMs = 60_000,
+  limits?: MaestroLimits,
 ): Promise<void> {
   const expected = JSON.parse(readFileSync(flow, 'utf8').split('\n---\n')[1]).length
-  const debug = join(homedir(), '.maestro', 'tests', `smoke-${Date.now()}`)
-  const proc = Bun.spawn([...command.slice(0, -1), '--debug-output', debug, command.at(-1)!], {
-    stdout: 'inherit',
-    stderr: 'inherit',
-    detached: true,
-  })
-  const stop = () => {
-    try {
-      process.kill(-proc.pid, 'SIGKILL')
-    } catch {
-      proc.kill('SIGKILL')
-    }
-  }
-  process.once('SIGINT', stop)
-  process.once('SIGTERM', stop)
-  let completedAt: number | undefined
-  let stoppedAfterCompletion = false
-  const started = Date.now()
-  const timer = setInterval(() => {
-    try {
-      const files = readdirSync(debug, { recursive: true }).filter((file) =>
-        String(file).endsWith('commands.json'),
-      )
-      if (
-        files.some((file) =>
-          completedSmokeCommands(
-            JSON.parse(readFileSync(join(debug, String(file)), 'utf8')),
-            expected,
-          ),
-        )
-      ) {
-        completedAt ??= Date.now()
+  const debug = maestroDebugDir('smoke')
+  await runMaestro(
+    [...command.slice(0, -1), '--debug-output', debug, command.at(-1)!],
+    debug,
+    limits ?? maestroLimits(expected - 1),
+    (path) => {
+      try {
+        return completedSmokeCommands(JSON.parse(readFileSync(path, 'utf8')), expected)
+      } catch (error) {
+        if (error instanceof SyntaxError) return false
+        throw error
       }
-    } catch {}
-    if (
-      (completedAt && Date.now() - completedAt > shutdownGraceMs) ||
-      Date.now() - started > 25 * 60_000
-    ) {
-      stoppedAfterCompletion = completedAt !== undefined
-      console.warn(
-        stoppedAfterCompletion
-          ? '› All smoke commands passed; stopping stalled Maestro shutdown.'
-          : '› Maestro execution deadline exceeded.',
-      )
-      stop()
-    }
-  }, 1000)
-  try {
-    const code = await proc.exited
-    if (code !== 0 && !stoppedAfterCompletion) throw new CommandFailed(code || 1, command)
-  } finally {
-    clearInterval(timer)
-    process.removeListener('SIGINT', stop)
-    process.removeListener('SIGTERM', stop)
-    stop()
-  }
+    },
+  )
 }
