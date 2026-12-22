@@ -47,6 +47,7 @@ export interface PillSelectorItemProps {
   hintVisibility?: PillSelectorSlotVisibility
   hintGap?: number
   color?: ActiveTheme
+  inactiveTone?: 'dim' | 'full'
   activeWidth?: number
   inactiveWidth?: number
   testID?: string
@@ -192,12 +193,17 @@ function resolveFrameColors({
   }
 }
 
-function usePillItemColors(color: ActiveTheme | undefined, useLightTabs: boolean) {
+function usePillItemColors(
+  color: ActiveTheme | undefined,
+  inactiveTone: 'dim' | 'full',
+  useLightTabs: boolean,
+) {
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
   const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
   const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
   const accentColor = useColoredActionForeground(color?.color ?? theme.palette.green.color)
-  const inactiveAccent = useLightTabs ? resolvedAccent : theme.alpha(accentColor, 0.6)
+  const dimmedAccent = inactiveTone === 'full' ? accentColor : theme.alpha(accentColor, 0.6)
+  const inactiveAccent = useLightTabs ? resolvedAccent : dimmedAccent
   return { accentBorder, coloredBackground, accentColor, inactiveAccent }
 }
 
@@ -211,6 +217,7 @@ export function PillSelectorItem({
   hintVisibility = 'inactive',
   hintGap = 2,
   color,
+  inactiveTone = 'dim',
   activeWidth: requestedActiveWidth,
   inactiveWidth: requestedInactiveWidth,
   testID,
@@ -243,6 +250,7 @@ export function PillSelectorItem({
   })
   const { accentBorder, coloredBackground, accentColor, inactiveAccent } = usePillItemColors(
     color,
+    inactiveTone,
     useLightTabs,
   )
   const activeProgress = useSharedValue(active ? 1 : 0)
