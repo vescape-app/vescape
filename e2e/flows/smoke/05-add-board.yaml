@@ -43,8 +43,10 @@ appId: ${APP_ID}
 
 - tapOn:
     id: board-selector-trigger
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: board-selector-add-board
+    waitToSettleTimeoutMs: 1000
 
 - extendedWaitUntil:
     visible: Link your board
@@ -52,7 +54,9 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'E2E VESC Board.*'
     timeout: 15000
-- tapOn: 'E2E VESC Board.*'
+- tapOn:
+    text: 'E2E VESC Board.*'
+    waitToSettleTimeoutMs: 1000
 
 # Selecting a device runs a Board Probe, which opens a real BLE connection to the advertised MAC,
 # and the advertisement is a fake standing in for hardware that is not there, so the link fails.
@@ -65,6 +69,7 @@ appId: ${APP_ID}
     timeout: 60000
 - tapOn:
     id: add-board-link-offline
+    waitToSettleTimeoutMs: 1000
 
 # A custom build starts without a battery, so this pass also covers the required battery.
 - extendedWaitUntil:
@@ -76,6 +81,7 @@ appId: ${APP_ID}
     direction: DOWN
 - tapOn:
     id: add-board-model-custom
+    waitToSettleTimeoutMs: 1000
 
 - assertVisible: Make it yours
 - tapOn:
@@ -83,6 +89,7 @@ appId: ${APP_ID}
     text: '.*Name your board'
     # Match the phone setup flow: backspace starts at the end of the suggested name.
     point: '95%,50%'
+    waitToSettleTimeoutMs: 1000
 - eraseText
 - inputText: Smoke Board
 - assertVisible: 'Smoke Board(, Name your board)?'
@@ -96,14 +103,19 @@ appId: ${APP_ID}
     direction: DOWN
 - tapOn:
     id: add-board-battery-row
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: add-board-battery-tab-18650
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: add-board-battery-cell-molicel:18650:p28a
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: add-board-battery-use
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: add-board-setup-next
+    waitToSettleTimeoutMs: 1000
 
 # Alerts is its own wizard step (LINK · MODEL · SETUP · ALERTS · CONFIRM). Skipping it is a real
 # choice a rider makes, and it keeps this flow about the wizard rather than about alert defaults.
@@ -113,6 +125,7 @@ appId: ${APP_ID}
     timeout: 15000
 - tapOn:
     id: add-board-skip-alerts
+    waitToSettleTimeoutMs: 1000
 
 - assertVisible: Review & save
 - assertVisible: Smoke Board
@@ -120,6 +133,7 @@ appId: ${APP_ID}
 # nothing linked to name. The E2E suite's setup-board flow is what covers the linked variant.
 - tapOn:
     id: add-board-save
+    waitToSettleTimeoutMs: 1000
 
 # The wizard's whole point is that the board is durable afterwards. Asserting the name on the main
 # screen covers the write and the read back, which is all this flow can claim without a connection.

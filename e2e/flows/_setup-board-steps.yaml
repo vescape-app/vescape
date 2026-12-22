@@ -2,8 +2,10 @@ appId: ${APP_ID}
 ---
 - tapOn:
     id: board-selector-trigger
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: board-selector-add-board
+    waitToSettleTimeoutMs: 1000
 
 - extendedWaitUntil:
     visible: Link your board
@@ -11,7 +13,9 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: 'E2E VESC Board.*'
     timeout: 15000
-- tapOn: 'E2E VESC Board.*'
+- tapOn:
+    text: 'E2E VESC Board.*'
+    waitToSettleTimeoutMs: 1000
 
 # The button appears only once the link is complete.
 - extendedWaitUntil:
@@ -20,14 +24,17 @@ appId: ${APP_ID}
     timeout: 35000
 - tapOn:
     id: add-board-link-save
+    waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible: Which board is it.*
     timeout: 15000
 - tapOn:
     id: add-board-model-search
+    waitToSettleTimeoutMs: 1000
 - inputText: adv2
 - tapOn:
     id: add-board-model-adv2
+    waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible:
       id: add-board-name-input
@@ -36,6 +43,7 @@ appId: ${APP_ID}
     id: add-board-name-input
     # The suggested name is editable in place. Put the cursor at its end before erasing.
     point: '95%,50%'
+    waitToSettleTimeoutMs: 1000
 - eraseText: 50
 - inputText: E2E Board
 - assertVisible:
@@ -48,13 +56,33 @@ appId: ${APP_ID}
     direction: DOWN
 - tapOn:
     id: add-board-battery-row
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: add-board-battery-series-increment
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: add-board-battery-use
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    notVisible:
+      id: add-board-battery-use
+    timeout: 10000
 - assertVisible: '.*21s2p.*changed'
 - tapOn:
+    id: add-board-rails-row
+    waitToSettleTimeoutMs: 1000
+- tapOn:
+    id: rail-brand-Fungineers
+    waitToSettleTimeoutMs: 1000
+- tapOn:
+    text: X10
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible: '.*Changed from ADV rails.*'
+    timeout: 10000
+- tapOn:
     id: add-board-setup-next
+    waitToSettleTimeoutMs: 1000
 
 - extendedWaitUntil:
     visible:
@@ -62,12 +90,15 @@ appId: ${APP_ID}
     timeout: 15000
 - tapOn:
     id: add-board-skip-alerts
+    waitToSettleTimeoutMs: 1000
 
 - assertVisible: Review & save
+- assertVisible: '.*21s2p.*'
 - assertVisible: 'E2E Board(, board selector)?'
 - assertVisible: 'E2E VESC Board · Direct.*'
 - tapOn:
     id: add-board-save
+    waitToSettleTimeoutMs: 1000
 
 - assertVisible: 'E2E Board(, board selector)?'
 # Saving a board triggers real native auto-connect; tap connect only if it stayed idle.
@@ -78,6 +109,7 @@ appId: ${APP_ID}
     commands:
       - tapOn:
           id: floating-bar-connect
+          waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible:
       id: board-disconnect-button
