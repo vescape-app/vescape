@@ -355,6 +355,10 @@ export async function prepareReleaseCandidate(
   }
 
   const notesPath = releaseNotesPath(marketingVersion)
+  if (await Bun.file(join(ROOT, notesPath)).exists()) {
+    await checked('bun', ['fmt', notesPath], 'Cannot format release notes')
+    await buildReleaseNotes()
+  }
 
   const status = await checked('git', ['status', '--porcelain'], 'Cannot inspect release changes')
   const changedPaths = parsePorcelainPaths(status)
