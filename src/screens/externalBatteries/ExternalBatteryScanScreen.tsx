@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from 'expo-router'
-import { BatteryPlusVerticalIcon } from 'phosphor-react-native'
 import {
   startExternalBatteryCandidate,
   stopExternalBatteryCandidate,
@@ -20,6 +19,7 @@ import {
 } from '@/modules/battery/store/externalBatteryStore'
 import { usePermissions } from '@/modules/settings/hooks/usePermissions'
 import { ExternalBatterySetup } from '@/screens/externalBatteries/ExternalBatterySetup'
+import { BATTERY_ICONS } from '@/screens/externalBatteries/batteryIcons'
 
 export function ExternalBatteryScanScreen({
   boardId,
@@ -69,7 +69,7 @@ export function ExternalBatteryScanScreen({
         ) : (
           <>
             <IconHero
-              icon={BatteryPlusVerticalIcon}
+              icons={BATTERY_ICONS}
               description="Keep the battery close and awake. If another app is connected to it, close that app first."
             />
             <View style={styles.status}>

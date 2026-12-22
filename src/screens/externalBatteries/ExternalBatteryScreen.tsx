@@ -1,13 +1,7 @@
 import { useState } from 'react'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import {
-  BatteryVerticalHighIcon,
-  BluetoothIcon,
-  ExportIcon,
-  PencilSimpleIcon,
-  TrashIcon,
-} from 'phosphor-react-native'
+import { BluetoothIcon, ExportIcon, PencilSimpleIcon, TrashIcon } from 'phosphor-react-native'
 import { deleteExternalBattery, updateExternalBattery } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
@@ -28,6 +22,8 @@ import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useShareEventLog } from '@/modules/diagnostics/hooks/useShareEventLog'
 import { installedAppVersion } from '@/modules/profile/lib/installedAppVersion'
 import { BoardChoice } from '@/screens/externalBatteries/BoardChoice'
+import { BATTERY_ICONS } from '@/screens/externalBatteries/batteryIcons'
+import { EmptyState } from '@/components/base/EmptyState'
 
 const SAVE_FAILED = 'The change could not be saved. Try again.'
 
@@ -52,8 +48,8 @@ export function ExternalBatteryScreen({
   if (!battery) {
     return deleting ? null : (
       <SafeAreaView style={styles.container} edges={[]}>
-        <IconHero
-          icon={BatteryVerticalHighIcon}
+        <EmptyState
+          icons={BATTERY_ICONS}
           title="Battery not found"
           description="This battery was deleted, possibly on another phone."
         />
@@ -82,8 +78,7 @@ export function ExternalBatteryScreen({
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={BatteryVerticalHighIcon}
-          iconColor={battery.phase === 'live' ? theme.settingsIcon.battery : undefined}
+          icons={BATTERY_ICONS}
           title={battery.name}
           description={[battery.typeLabel ?? battery.type, status.label].join(' · ')}
         />

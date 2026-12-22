@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { CompassIcon } from 'phosphor-react-native'
+import { CompassIcon, MapPinIcon, NavigationArrowIcon } from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
 import { Switch } from '@/components/controls/Switch'
@@ -17,6 +17,13 @@ import {
 } from '@/modules/map/lib/navigationDiagnostics'
 import { useNavigationDiagnosticsStore } from '@/modules/map/store/navigationDiagnosticsStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+import type { TrioIcons } from '@/components/base/IconTrio'
+
+const NAVIGATION_ICONS: TrioIcons = [
+  { icon: MapPinIcon, accent: 'green' },
+  { icon: CompassIcon, accent: 'sky' },
+  { icon: NavigationArrowIcon, accent: 'purple' },
+]
 
 export default function NavigationDiagnosticScreen() {
   const progress = useMapStore((s) => s.routeProgress)
@@ -57,7 +64,10 @@ export default function NavigationDiagnosticScreen() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero icon={CompassIcon} description="Live map heading, GPS, and fallback evidence." />
+        <IconHero
+          icons={NAVIGATION_ICONS}
+          description="Live map heading, GPS, and fallback evidence."
+        />
         <Text style={styles.sectionTitle}>Navigation</Text>
         <View style={styles.card}>
           <DiagnosticRowView label="Selected mode" value={vm.selectedMode} />

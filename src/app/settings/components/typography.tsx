@@ -1,12 +1,12 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { TextAaIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const ROLES = [
   {
@@ -68,7 +68,7 @@ export default function TypographyComponentsPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={TextAaIcon}
+          icons={SHOWCASE_ICONS.typography}
           description="Raleway across every UI text role. Weights, tokens, and tabular-nums sanity check."
         />
 

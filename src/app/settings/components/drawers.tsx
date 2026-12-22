@@ -1,7 +1,6 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { RowsIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
@@ -14,13 +13,14 @@ import {
   EdgeDrawerVirtualizedShowcase,
   FloatingSheetShowcase,
 } from '@/screens/showcase/modals/DrawerShowcases'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function DrawersPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={RowsIcon}
+          icons={SHOWCASE_ICONS.drawers}
           description="Edge drawers blur the screen behind them on iOS and Android 12+. Drag to dismiss to see the blur fade with the drawer. Older Android versions keep the tinted backdrop. Floating sheets use a dimmed backdrop."
         />
         <EdgeDrawerResizeShowcase edge="bottom" />

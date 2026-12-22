@@ -8,7 +8,7 @@ appId: ${APP_ID}
     env:
       SETTINGS_SECTION: sounds
 - extendedWaitUntil:
-    visible: 'Sound effects'
+    visible: 'App sounds'
     timeout: 15000
 - scrollUntilVisible:
     element:

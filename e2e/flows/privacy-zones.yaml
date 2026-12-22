@@ -54,7 +54,7 @@ appId: ${APP_ID}
       id: place-row-e2e-office
     timeout: 5000
 
-# Add a new custom place from the header action.
+# Add a new custom place from the floating action.
 - tapOn:
     id: places-add-button
 - extendedWaitUntil:

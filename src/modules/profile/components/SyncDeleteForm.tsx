@@ -70,7 +70,7 @@ export function SyncDeleteForm({ onDelete }: SyncDeleteFormProps) {
             label={SCOPES[option].label}
             hint={SCOPES[option].hint}
             onPress={() => setScope(option)}
-            right={<RadioIndicator selected={scope === option} accent={theme.status.error.color} />}
+            right={<RadioIndicator selected={scope === option} />}
           />
         ))}
       </SettingsCard>

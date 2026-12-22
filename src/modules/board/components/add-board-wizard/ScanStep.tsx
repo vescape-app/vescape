@@ -13,6 +13,7 @@ import {
 } from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
+import { SCROLL_TOP_FADE_HEIGHT } from '@/components/base/ScrollTopFade'
 import { Button } from '@/components/base/Button'
 import { DeviceRow } from '@/components/base/DeviceRow'
 import { theme } from '@/constants/theme'
@@ -266,6 +267,7 @@ const styles = StyleSheet.create({
   },
   step: {
     flexGrow: 1,
+    paddingTop: SCROLL_TOP_FADE_HEIGHT,
     gap: 14,
   },
   footer: {

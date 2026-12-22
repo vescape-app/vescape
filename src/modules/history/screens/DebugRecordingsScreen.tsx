@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
-import { PackageIcon, RecordIcon, TrashIcon } from 'phosphor-react-native'
+import { BluetoothIcon, PackageIcon, RecordIcon, TrashIcon } from 'phosphor-react-native'
 import { router } from 'expo-router'
 
 import { Button } from '@/components/base/Button'
@@ -18,6 +18,13 @@ import { theme } from '@/constants/theme'
 import { formatBytes } from '@/helpers/format'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useDebugRecordings } from '@/modules/history/hooks/useDebugRecordings'
+import type { TrioIcons } from '@/components/base/IconTrio'
+
+const DEBUG_RECORDINGS_ICONS: TrioIcons = [
+  { icon: BluetoothIcon, accent: 'sky' },
+  { icon: RecordIcon, accent: 'orange' },
+  { icon: PackageIcon, accent: 'purple' },
+]
 
 export function DebugRecordingsScreen() {
   const { timeFormat, dateFormat } = useUserPreferences()
@@ -56,7 +63,7 @@ export function DebugRecordingsScreen() {
     <>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={RecordIcon}
+          icons={DEBUG_RECORDINGS_ICONS}
           description="Capture raw BLE packets, connection states, and location for diagnosis."
         />
 
@@ -141,7 +148,7 @@ export function DebugRecordingsScreen() {
                 <SettingsRow
                   key={fixture.name}
                   icon={PackageIcon}
-                  iconColor={theme.neutral.textSecondary}
+                  iconColor={theme.palette.purple.color}
                   label={fixture.name}
                   hint={`bundled · ${formatBytes(fixture.sizeBytes)}`}
                   right={replayButton(fixture.name)}

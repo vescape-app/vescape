@@ -58,7 +58,7 @@ When creating or significantly changing a reusable UI component, add or update i
 
 ## Icons
 
-Use **`phosphor-react-native`** for all icons. Do **not** use emoji or unicode characters as icon substitutes.
+Use **`phosphor-react-native`** for stock icons. For a missing glyph, use the `create-icon` skill and keep its Phosphor-compatible component in `src/components/icons/`. Do **not** use emoji or unicode characters as icon substitutes.
 
 - Always use the **`Icon`-suffixed** export, for example `LightningIcon`, not `Lightning`. The un-suffixed names are deprecated and will produce warnings.
 - The `type Icon` export for typing icon props is **not** suffixed; import it as `type Icon` as-is.
@@ -74,8 +74,9 @@ Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read eac
   - `value: boolean | null` (`null` rests the thumb in the centre when state is unknown).
   - Prefer `pending` over `disabled` for an in-flight write: `disabled` means "you may not", `pending` means "wait" (centres and spins the thumb until the owner answers).
   - Inside a pressable row, wrap `Switch` in `<View pointerEvents="none">` so the row owns the tap.
-  - Inherits `SettingsRow`'s `iconColor` (or `SwitchAccentProvider`) automatically.
 - **`RadioIndicator`** (`@/components/controls/RadioIndicator`): one-of-several choices on a pressable row.
+- **`AccentProvider`** (`@/components/controls/accent`): sets the hue of every control inside it (`Switch`, `Slider`, `RangeSlider`, `Stepper`, `SegmentedToggle`, `RadioIndicator`, `PillChoiceRow`, `DateField`, `Select` options). `SettingsRow` provides its `iconColor` this way. An explicit `accent` prop wins; `Button` and `IconButton` stay neutral unless given one. Read it in a new control with `useAccent(accent)`.
+- **`PageScrollView`** / **`PageFlatList`** (`@/components/base`): the scroll container of every screen with a stack header. They make the header transparent, fade content out under it, and add the header and bottom insets. Do not use a bare `ScrollView` or `FlatList` as a screen's main scroll. When something fixed sits between the header and the scroll, put `ScrollTopFade` over the scroll's top edge.
 - **`SwipeTabPager`** (`@/components/controls/SwipeTabPager`): UI-thread horizontal swipe pager for tabbed views inside `PageScrollView` (or standalone with `clipOverflow`):
   - Share one `progress = useSharedValue(0)` with `PillSelector`'s `progress` prop (`showFullLabel`) so the tab pill highlight and auto-centering scroll track the finger 1:1.
   - Lazily mounts visited tabs (deferred inside the pager so tab highlight animations start immediately) and pre-mounts immediate neighbors (`activeIndex ± 1`) in a transition on the next frame; use React's `key` prop if the tab dataset can swap.

@@ -1,13 +1,5 @@
 /* eslint-disable react-hooks/immutability */
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { StyleSheet, View } from 'react-native'
 import * as Haptics from 'expo-haptics'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -24,6 +16,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 
+import { useAccent } from '@/components/controls/accent'
 import {
   CONTROL_INK as INK,
   useColoredControlSurface,
@@ -38,18 +31,6 @@ const THUMB = 18
 const TRAVEL = WIDTH - 2 * (BORDER + PAD) - THUMB
 const SPRING = { damping: 17, stiffness: 260, mass: 0.7 } as const
 const SPIN_DURATION_MS = 850
-
-const SwitchAccentContext = createContext<ThemeColor | undefined>(undefined)
-
-export function SwitchAccentProvider({
-  accent,
-  children,
-}: {
-  accent: ThemeColor
-  children: ReactNode
-}) {
-  return <SwitchAccentContext.Provider value={accent}>{children}</SwitchAccentContext.Provider>
-}
 
 export interface SwitchProps {
   value: boolean | null
@@ -70,14 +51,13 @@ export function Switch({
   accessibilityLabel,
   testID,
 }: SwitchProps) {
-  const inheritedAccent = useContext(SwitchAccentContext)
   const {
     onNavy,
     tint,
     tintSoft,
     selected: trackOn,
     unselected: trackOff,
-  } = useColoredControlSurface(accent ?? inheritedAccent ?? theme.palette.sky.color)
+  } = useColoredControlSurface(useAccent(accent))
 
   const target = pending || value == null ? 0.5 : value ? 1 : 0
   const progress = useSharedValue(target)

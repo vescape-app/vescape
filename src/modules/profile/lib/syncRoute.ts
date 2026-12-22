@@ -19,7 +19,7 @@ export type SyncRouteIcon =
   | 'phoneOnly'
   | 'trash'
 
-export type SyncRouteLink = 'connected' | 'broken' | 'forward' | 'backward' | 'erasing'
+export type SyncRouteLink = 'connected' | 'broken' | 'forward' | 'backward' | 'checking' | 'erasing'
 
 export type SyncProblemAction = 'signIn' | 'retry' | 'update' | 'mobileData'
 
@@ -38,6 +38,7 @@ export interface SyncRouteView {
   status: string
   detail: string
   phoneLit: boolean
+  phoneTone?: SyncTone
   serverLit: boolean
   problem: SyncProblem | null
 }
@@ -77,6 +78,8 @@ function view(
   }
 }
 
+const CHECKING = { link: 'checking', phoneLit: true, serverLit: true } as const
+const SAFE_ON_PHONE = { phoneLit: true, phoneTone: 'ok' } as const
 const CONNECTED = { link: 'connected', phoneLit: true, serverLit: true } as const
 
 export function syncRouteView(
@@ -85,7 +88,8 @@ export function syncRouteView(
   nowMs = Date.now(),
 ): SyncRouteView {
   if (!signedIn || status?.activity === 'signedOut') {
-    return view('off', 'phoneOnly', 'Signed out', 'Only on this phone', {
+    return view('busy', 'phoneOnly', 'Signed out', 'Only on this phone', {
+      ...SAFE_ON_PHONE,
       problem: {
         tone: 'busy',
         icon: 'safe',
@@ -95,14 +99,14 @@ export function syncRouteView(
       },
     })
   }
-  if (!status) return view('busy', 'checking', 'Checking', '', { link: 'forward' })
+  if (!status) return view('busy', 'checking', 'Checking', '', CHECKING)
 
   const lastSynced =
     status.lastSyncedAtMs != null ? `Synced ${fmtTimeAgo(status.lastSyncedAtMs, nowMs)}` : ''
 
   switch (status.activity) {
     case 'off':
-      return view('off', 'phoneOnly', 'Sync is off', 'Only on this phone')
+      return view('busy', 'phoneOnly', 'Sync is off', 'Only on this phone', SAFE_ON_PHONE)
     case 'deleting':
       return view('danger', 'trash', 'Deleting', 'From the server', {
         link: 'erasing',
@@ -142,11 +146,7 @@ export function syncRouteView(
           { link: 'backward', phoneLit: true, serverLit: true },
         )
       }
-      return view('busy', 'checking', 'Checking', '', {
-        link: 'backward',
-        phoneLit: true,
-        serverLit: true,
-      })
+      return view('busy', 'checking', 'Checking', '', CHECKING)
     }
     case 'waitingForWifi':
       return view(
@@ -171,7 +171,8 @@ export function syncRouteView(
         },
       )
     case 'offline':
-      return view('off', 'offline', 'Offline', waiting(status.pendingRows), {
+      return view('wait', 'offline', 'Offline', waiting(status.pendingRows), {
+        ...SAFE_ON_PHONE,
         problem:
           status.pendingRows > 0
             ? {
@@ -194,7 +195,8 @@ export function syncRouteView(
               action: 'retry',
             },
           })
-        : view('off', 'server', 'Can’t reach server', lastSynced, {
+        : view('wait', 'server', 'Can’t reach server', lastSynced, {
+            ...SAFE_ON_PHONE,
             problem: {
               tone: 'off',
               icon: 'server',

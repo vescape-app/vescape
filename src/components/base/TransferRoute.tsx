@@ -21,13 +21,15 @@ export interface TransferTone {
   text: ThemeColor
 }
 
-export type TransferLink = 'connected' | 'broken' | 'forward' | 'backward' | 'erasing'
+export type TransferLink = 'connected' | 'broken' | 'forward' | 'backward' | 'checking' | 'erasing'
 
 interface TransferRouteProps {
   from: Icon
   to: Icon
+  toSize?: number
   icon: Icon
   tone: TransferTone
+  fromTone?: TransferTone
   link: TransferLink
   status: string
   detail?: string
@@ -42,14 +44,18 @@ const MIDDLE = 40
 const DOT = 8
 const DOTS = [0, 1 / 3, 2 / 3]
 const TRIP_MS = 1500
+const PING_LEG_MS = 1100
+const SPIN_MS = 2200
 const DASH = 6
 const DASH_GAP = 5
 
 export function TransferRoute({
   from: FromIcon,
   to: ToIcon,
+  toSize,
   icon: MiddleIcon,
   tone,
+  fromTone = tone,
   link,
   status,
   detail,
@@ -62,7 +68,7 @@ export function TransferRoute({
 
   return (
     <View testID={testID} accessible accessibilityLabel={label} style={styles.row}>
-      <Node icon={FromIcon} tone={tone} lit={fromLit} />
+      <Node icon={FromIcon} tone={fromTone} lit={fromLit} />
       <View style={styles.middle}>
         <Text numberOfLines={1} style={[styles.status, { color: tone.text }]}>
           {status}
@@ -70,6 +76,8 @@ export function TransferRoute({
         <View style={styles.wire}>
           {moving ? (
             <MovingDots tone={tone} backward={link === 'backward'} />
+          ) : link === 'checking' ? (
+            <CheckingWire tone={tone} icon={MiddleIcon} />
           ) : (
             <>
               <Line tone={tone} broken={link !== 'connected'} />
@@ -88,15 +96,81 @@ export function TransferRoute({
           {detail ?? ' '}
         </Text>
       </View>
-      <Node icon={ToIcon} tone={tone} lit={toLit} />
+      <Node icon={ToIcon} size={toSize} tone={tone} lit={toLit} />
     </View>
   )
 }
 
-function Node({ icon: NodeIcon, tone, lit }: { icon: Icon; tone: TransferTone; lit: boolean }) {
+function CheckingWire({ tone, icon: MiddleIcon }: { tone: TransferTone; icon: Icon }) {
+  const [width, setWidth] = useState(0)
+  const reducedMotion = useReducedMotion()
+  const spin = useSharedValue(0)
+  const ping = useSharedValue(0.5)
+
+  useEffect(() => {
+    if (reducedMotion) return
+    spin.set(0)
+    spin.set(withRepeat(withTiming(1, { duration: SPIN_MS, easing: Easing.linear }), -1))
+    ping.set(0)
+    ping.set(
+      withRepeat(
+        withTiming(1, { duration: PING_LEG_MS, easing: Easing.inOut(Easing.quad) }),
+        -1,
+        true,
+      ),
+    )
+    return () => {
+      cancelAnimation(spin)
+      cancelAnimation(ping)
+    }
+  }, [spin, ping, reducedMotion])
+
+  const spinStyle = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${spin.value * 360}deg` }],
+  }))
+  const dotStyle = useAnimatedStyle(() => {
+    const x = ping.value * (width - DOT)
+    const fromCenter = Math.abs(x + DOT / 2 - width / 2)
+    const clear = MIDDLE / 2 + DOT / 2
+    return {
+      opacity: width > 0 ? Math.min(1, Math.max(0, (fromCenter - clear) / DOT)) : 0,
+      transform: [{ translateX: x }],
+    }
+  })
+
+  return (
+    <View
+      style={styles.checkingWire}
+      onLayout={(event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width)}
+    >
+      <View style={[styles.line, styles.mutedLine]} />
+      <View style={[styles.middleIcon, { borderColor: tone.color }]}>
+        <Animated.View style={spinStyle}>
+          <MiddleIcon size={20} color={tone.color} weight="bold" />
+        </Animated.View>
+      </View>
+      <View style={[styles.line, styles.mutedLine]} />
+      <Animated.View
+        style={[styles.dot, styles.pingDot, { backgroundColor: tone.color }, dotStyle]}
+      />
+    </View>
+  )
+}
+
+function Node({
+  icon: NodeIcon,
+  tone,
+  lit,
+  size = 28,
+}: {
+  icon: Icon
+  size?: number
+  tone: TransferTone
+  lit: boolean
+}) {
   return (
     <View style={[styles.node, { borderColor: lit ? tone.color : theme.neutral.border }]}>
-      <NodeIcon size={28} color={lit ? tone.color : theme.neutral.textMuted} weight="duotone" />
+      <NodeIcon size={size} color={lit ? tone.color : theme.neutral.textMuted} weight="duotone" />
     </View>
   )
 }
@@ -125,8 +199,8 @@ function MovingDots({ tone, backward }: { tone: TransferTone; backward: boolean 
 
   useEffect(() => {
     if (reducedMotion) return
-    phase.value = 0
-    phase.value = withRepeat(withTiming(1, { duration: TRIP_MS, easing: Easing.linear }), -1)
+    phase.set(0)
+    phase.set(withRepeat(withTiming(1, { duration: TRIP_MS, easing: Easing.linear }), -1))
     return () => cancelAnimation(phase)
   }, [phase, reducedMotion])
 
@@ -226,6 +300,17 @@ const styles = StyleSheet.create({
     height: 2,
     borderRadius: 1,
     backgroundColor: theme.neutral.border,
+  },
+  mutedLine: {
+    backgroundColor: theme.neutral.border,
+  },
+  checkingWire: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  pingDot: {
+    top: (MIDDLE - DOT) / 2,
   },
   middleIcon: {
     width: MIDDLE,

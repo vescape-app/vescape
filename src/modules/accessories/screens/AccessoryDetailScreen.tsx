@@ -12,11 +12,12 @@ import { IconHero } from '@/components/settings/IconHero'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { AccessoryCapabilityRow } from '@/modules/accessories/components/AccessoryCapabilityRow'
 import { AccessoryCompatibilityNotice } from '@/modules/accessories/components/AccessoryCompatibilityNotice'
-import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 import { accessoryStatusCopy, linkErrorCopy } from '@/modules/accessories/lib/accessoryStatus'
 import { useAccessoryStore, useSavedAccessory } from '@/modules/accessories/store/accessoryStore'
 import { fmtTimeAgo } from '@/helpers/format'
 import { theme } from '@/constants/theme'
+import { ACCESSORY_ICONS } from '@/modules/accessories/constants/accessoryIcon'
+import { EmptyState } from '@/components/base/EmptyState'
 
 export function AccessoryDetailScreen({
   accessoryId,
@@ -51,8 +52,8 @@ export function AccessoryDetailScreen({
   if (!accessory) {
     return (
       <SafeAreaView style={styles.container} edges={[]}>
-        <IconHero
-          icon={AccessoryIcon}
+        <EmptyState
+          icons={ACCESSORY_ICONS}
           title="Accessory not found"
           description="This accessory is not saved on this phone. Add it again from the Board selector."
         />
@@ -65,7 +66,7 @@ export function AccessoryDetailScreen({
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero icon={AccessoryIcon} title={accessory.name} />
+        <IconHero icons={ACCESSORY_ICONS} title={accessory.name} />
 
         {accessory.compatibility ? (
           <AccessoryCompatibilityNotice

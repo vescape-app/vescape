@@ -9,6 +9,7 @@ import {
 export type ShowcaseSectionId =
   | 'theme'
   | 'typography'
+  | 'icons'
   | 'base'
   | 'markdown'
   | 'buttons'
@@ -68,12 +69,26 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         ],
       },
       {
+        id: 'icons',
+        label: 'Icons',
+        hint: 'Custom icons, sizes, and Phosphor weights',
+        route: '/settings/components/icons',
+        keywords: ['svg', 'phosphor', 'glyphs'],
+        items: [
+          item('OnewheelIcon', ['onewheel', 'board', 'wheel', 'duotone']),
+          item('EucIcon', ['euc', 'electric unicycle']),
+          item('MiniBikeIcon', ['mini bike', 'minibike', 'electric motorcycle']),
+          item('ElectricSkateboardIcon', ['electric skateboard', 'esk8', 'e-skate', 'longboard']),
+        ],
+      },
+      {
         id: 'base',
         label: 'Base',
         hint: 'Banners, action cards, transfer routes, placeholders, and everyday building blocks',
         route: '/settings/components/base',
         keywords: ['primitives', 'loading'],
         items: [
+          item('EmptyState', ['first use', 'empty screen', 'add']),
           item('Placeholder', ['empty state', 'ghost']),
           item('Banner', ['alert', 'warning', 'info', 'error', 'notice']),
           item('ActionCard', ['banner', 'problem', 'call to action', 'prompt']),
@@ -230,6 +245,8 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
         keywords: ['rows', 'cards', 'preferences'],
         items: [
           item('StorageCell', ['database', 'disk', 'size']),
+          item('IconTrio + FloatingAction', ['header', 'add button', 'collection']),
+          item('AccentProvider', ['color', 'hue', 'accent']),
           item('Settings components', ['SettingsCard', 'SettingsRow', 'SettingsSectionTitle']),
           item('BoardTopSpeedCard', ['top speed', 'record']),
           item('AutoStartCard', ['automation', 'recording']),
@@ -255,6 +272,8 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('VescFaultCaptureSection', ['fault', 'capture']),
           item('RimTempArc', ['temperature', 'motor', 'mosfet']),
           item('LiveMetricCard', ['telemetry', 'speed', 'duty']),
+          item('BoardConfigPendingBar', ['config', 'review', 'discard', 'floating']),
+          item('BoardConfigRoute', ['config', 'connection', 'reading', 'saving', 'diagram']),
           item('BoardConfigSection', ['config', 'refloat', 'motor']),
           item('BoardConfigFieldEditor', ['config', 'editor', 'refloat', 'settings']),
           item('BoardConfigReviewModal', ['config', 'review', 'changeset', 'revert', 'import']),
@@ -299,6 +318,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('BasicSliderCell + automatic-edge tune editor', ['slider', 'editor']),
           item('Tune Preview', ['curve', 'simulation']),
           item('Tune Preview: unsupported', ['fallback']),
+          item('TuneSyncBar', ['save', 'discard', 'sync', 'floating']),
           item('TuneProfileMetadataModal', ['profile', 'modal']),
           item('Tune editor modes', ['editor', 'modes']),
         ],

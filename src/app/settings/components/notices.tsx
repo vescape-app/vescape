@@ -11,6 +11,8 @@ import { UserPreferencesContext, useUserPreferences } from '@/hooks/useUserPrefe
 import { RIDER_SIGNAL_KIND_INFO } from '@/modules/ride-together/constants/riderSignalKinds'
 import { RideNoticeCard } from '@/modules/ride-notices/components/RideNoticeCard'
 import { riderSignalNoticeLook } from '@/screens/main/overlays/RideNoticeOverlay'
+import { IconHero } from '@/components/settings/IconHero'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const OWN_LOCATION = { latitude: 52.2297, longitude: 21.0122 }
 
@@ -46,6 +48,10 @@ export default function NoticesShowcase() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
+        <IconHero
+          icons={SHOWCASE_ICONS.notices}
+          description="Notices shown while riding, in every severity."
+        />
         <UserPreferencesContext value={previewPreferences}>
           <ShowcaseCard
             name="RideNoticeCard"

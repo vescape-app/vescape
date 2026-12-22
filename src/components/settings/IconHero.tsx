@@ -1,37 +1,22 @@
 import { View, StyleSheet } from 'react-native'
+import { IconTrio, type TrioIcons } from '@/components/base/IconTrio'
 import { Text } from '@/components/base/Text'
-import type { Icon } from 'phosphor-react-native'
 import type { ReactNode } from 'react'
 
-import { theme, type ThemeColor } from '@/constants/theme'
+import { theme } from '@/constants/theme'
 
 interface IconHeroProps {
-  icon?: Icon
+  icons?: TrioIcons
   media?: ReactNode
   title?: string
   description?: string
   children?: ReactNode
-  iconSize?: number
-  iconColor?: ThemeColor
-  iconWeight?: 'thin' | 'light' | 'regular' | 'bold' | 'fill' | 'duotone'
 }
 
-export function IconHero({
-  icon: IconComponent,
-  media,
-  title,
-  description,
-  children,
-  iconSize = 64,
-  iconColor = theme.neutral.textMuted,
-  iconWeight = 'thin',
-}: IconHeroProps) {
+export function IconHero({ icons, media, title, description, children }: IconHeroProps) {
   return (
     <View style={styles.container}>
-      {media ??
-        (IconComponent ? (
-          <IconComponent size={iconSize} color={iconColor} weight={iconWeight} />
-        ) : null)}
+      {media ?? (icons ? <IconTrio icons={icons} /> : null)}
       {title ? <Text style={styles.title}>{title}</Text> : null}
       {description ? <Text style={styles.description}>{description}</Text> : null}
       {children}

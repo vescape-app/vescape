@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
+import { PageFlatList } from '@/components/base/PageFlatList'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
-import { ClockCounterClockwiseIcon } from 'phosphor-react-native'
+import {
+  ArrowCounterClockwiseIcon,
+  ClockCounterClockwiseIcon,
+  WrenchIcon,
+} from 'phosphor-react-native'
 import {
   getBoardConfigRevisions,
   planBoardConfigRevert,
@@ -45,6 +50,13 @@ import {
 } from '@/modules/board/store/boardConfigValuesStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
+import type { TrioIcons } from '@/components/base/IconTrio'
+
+const CONFIG_HISTORY_ICONS: TrioIcons = [
+  { icon: WrenchIcon, accent: 'sky' },
+  { icon: ClockCounterClockwiseIcon, accent: 'purple' },
+  { icon: ArrowCounterClockwiseIcon, accent: 'green' },
+]
 
 function buildResolvedFieldsById(
   boardConfig: ReturnType<typeof useBoardConfigFields>,
@@ -174,7 +186,7 @@ function HistoryList({
   onRevert: (revisionId: number) => void
 }) {
   return (
-    <FlatList
+    <PageFlatList
       data={entries}
       keyExtractor={(item) => item.id}
       contentContainerStyle={styles.list}
@@ -459,8 +471,7 @@ export default function BoardConfigHistoryScreen() {
     <View style={styles.header}>
       {entries.length > 0 ? (
         <IconHero
-          icon={ClockCounterClockwiseIcon}
-          iconSize={48}
+          icons={CONFIG_HISTORY_ICONS}
           description="Saved Refloat config snapshots and edits you can inspect or restore."
         />
       ) : null}
@@ -474,7 +485,7 @@ export default function BoardConfigHistoryScreen() {
   )
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={[]}>
       <HistoryList
         entries={entries}
         header={listHeader}

@@ -65,7 +65,7 @@ const SECTION_VISUALS: Record<SettingsSectionId, { icon: Icon; color: ThemeColor
   liveTelemetry: { icon: GaugeIcon, color: theme.settingsIcon.liveTelemetry },
   diagnostics: { icon: EngineIcon, color: theme.settingsIcon.diagnostics },
   units: { icon: GaugeIcon, color: theme.palette.amber.color },
-  map: { icon: MapTrifoldIcon, color: theme.palette.green.color },
+  map: { icon: MapTrifoldIcon, color: theme.settingsIcon.map },
   sounds: { icon: SpeakerHighIcon, color: theme.settingsIcon.sounds },
   watch: { icon: WatchIcon, color: theme.settingsIcon.watch },
   accessories: { icon: AccessoryIcon, color: theme.palette.teal.color },
@@ -77,7 +77,7 @@ const SECTION_VISUALS: Record<SettingsSectionId, { icon: Icon; color: ThemeColor
   dev: { icon: CodeIcon, color: theme.settingsIcon.dev },
   about: { icon: InfoIcon, color: theme.settingsIcon.about },
   database: { icon: DatabaseIcon, color: theme.settingsIcon.database },
-  rawSettings: { icon: BracketsCurlyIcon, color: theme.neutral.textSecondary },
+  rawSettings: { icon: BracketsCurlyIcon, color: theme.palette.violet.color },
   releaseNotes: { icon: NewspaperIcon, color: theme.settingsIcon.update },
 }
 

@@ -21,7 +21,6 @@ import {
   type SharedValue,
 } from 'react-native-reanimated'
 
-import { ChartLineUpIcon } from 'phosphor-react-native'
 import { LinearGauge } from '@/components/charts/LinearGauge'
 import { IconHero } from '@/components/settings/IconHero'
 import { ChartGestureHint } from '@/components/charts/ChartGestureHint'
@@ -48,6 +47,7 @@ import {
   getHistoryMetricHotRange,
   type HistoryMetricKey,
 } from '@/modules/history/lib/metricColorScale'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const EMPTY_SERIES: ChartSeriesData = { ts: [], vs: [] }
 
@@ -471,7 +471,7 @@ export default function ChartsPage() {
       <SafeAreaView style={styles.container} edges={[]}>
         <PageScrollView contentContainerStyle={styles.content}>
           <IconHero
-            icon={ChartLineUpIcon}
+            icons={SHOWCASE_ICONS.charts}
             description="ChartStack, Sparkline, LinearGauge, SingleGauge, DualGauge, ChartLoadingOverlay, ChartGestureHint, BmsCellVoltages."
           />
           <ChipRow

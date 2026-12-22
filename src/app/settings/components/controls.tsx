@@ -1,7 +1,6 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { SwatchesIcon } from 'phosphor-react-native'
 
 import { AlertPresetControlShowcase } from '@/screens/showcase/controls/AlertPresetControlShowcase'
 import { BoardLightsShowcase } from '@/screens/showcase/controls/BoardLightsShowcase'
@@ -20,13 +19,14 @@ import { SwitchShowcase } from '@/screens/showcase/controls/SwitchShowcase'
 import { ZonePillsShowcase } from '@/screens/showcase/controls/ZonePillsShowcase'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function ControlsPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={SwatchesIcon}
+          icons={SHOWCASE_ICONS.controls}
           description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, SegmentedToggle, PillSelector, AlertPresetControl, MetricAlerts."
         />
         <SwitchShowcase />

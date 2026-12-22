@@ -4,7 +4,6 @@ import { Text } from '@/components/base/Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 
-import { CloudMoonIcon } from 'phosphor-react-native'
 import type { WeatherAlertLevelSetting, WeatherHour, WeatherIconSlug } from 'vescape-core'
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 import { WeatherStat } from '@/modules/weather/components/WeatherStat'
@@ -17,6 +16,7 @@ import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { weatherIconColor } from '@/modules/weather/lib/weather'
 import { theme } from '@/constants/theme'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const ICONS: WeatherIconSlug[] = [
   'sun',
@@ -123,7 +123,7 @@ export default function WeatherPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={CloudMoonIcon}
+          icons={SHOWCASE_ICONS.weather}
           description="Weather icons, stat, pill, hourly strip, and alert settings."
         />
 

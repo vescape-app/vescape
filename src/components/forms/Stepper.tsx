@@ -1,9 +1,10 @@
 import { MinusIcon, PlusIcon } from 'phosphor-react-native'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { Text } from '@/components/base/Text'
+import { useInheritedAccent } from '@/components/controls/accent'
 import { theme } from '@/constants/theme'
 import { inputBase } from '@/components/forms/Input'
-import { useResolvedControlColors } from '@/hooks/useTheme'
+import { useColoredActionForeground, useResolvedControlColors } from '@/hooks/useTheme'
 
 interface StepperProps {
   value: number
@@ -31,6 +32,7 @@ export function Stepper({
   testIDPrefix,
 }: StepperProps) {
   const control = useResolvedControlColors()
+  const iconColor = useColoredActionForeground(useInheritedAccent() ?? control.icon)
   const stepFor = (direction: 1 | -1) =>
     typeof step === 'function' ? step(value, direction) : step
   const decrementValue = min == null ? value - stepFor(-1) : Math.max(min, value - stepFor(-1))
@@ -52,7 +54,7 @@ export function Stepper({
         disabled={!canDecrement}
         testID={testIDPrefix ? `${testIDPrefix}-decrement` : undefined}
       >
-        <MinusIcon size={14} color={control.icon} weight="bold" />
+        <MinusIcon size={14} color={iconColor} weight="bold" />
       </Pressable>
       <View style={[styles.valueWrap, fullWidth && styles.fullWidthValueWrap]}>
         <Text style={styles.stepperValue}>{formatValue ? formatValue(value) : value}</Text>
@@ -64,7 +66,7 @@ export function Stepper({
         disabled={!canIncrement}
         testID={testIDPrefix ? `${testIDPrefix}-increment` : undefined}
       >
-        <PlusIcon size={14} color={control.icon} weight="bold" />
+        <PlusIcon size={14} color={iconColor} weight="bold" />
       </Pressable>
     </View>
   )

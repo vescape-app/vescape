@@ -4,8 +4,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import {
   CameraRotateIcon,
-  PathIcon,
   CodeIcon,
+  PathIcon,
   RecordIcon,
   SpeakerHighIcon,
   SwatchesIcon,
@@ -18,6 +18,13 @@ import { SettingsRow } from '@/components/settings/SettingsRow'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
 import { VirtualHubCard } from '@/modules/diagnostics/components/VirtualHubCard'
+import type { TrioIcons } from '@/components/base/IconTrio'
+
+const DEV_ICONS: TrioIcons = [
+  { icon: SwatchesIcon, accent: 'purple' },
+  { icon: CodeIcon, accent: 'yellow' },
+  { icon: RecordIcon, accent: 'orange' },
+]
 
 // @parity /src/modules/diagnostics/components/DevBadge.tsx `DEV_PAGE_SHORTCUTS`
 const DEV_PAGE_SHORTCUTS = [
@@ -70,7 +77,7 @@ export default function DevSettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={CodeIcon}
+          icons={DEV_ICONS}
           description="Diagnostics, local verification, and component previews."
         />
         <SettingsCard>

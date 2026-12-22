@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -19,6 +20,12 @@ const DATE_FORMAT_OPTIONS: SelectOption<DateFormat>[] = (
   ['dmy', 'mdy', 'dmy-slash', 'mdy-slash', 'dmy-dot', 'ymd'] as const
 ).map((value) => ({ value, label: formatDate(EXAMPLE_DATE, value) }))
 
+const UNITS_ICONS: TrioIcons = [
+  { icon: ThermometerIcon, accent: 'red' },
+  { icon: GaugeIcon, accent: 'amber' },
+  { icon: ClockIcon, accent: 'sky' },
+]
+
 export default function UnitsSettingsScreen() {
   const distanceUnit = useSettingsStore((state) => state.distanceUnit)
   const temperatureUnit = useSettingsStore((state) => state.temperatureUnit)
@@ -30,7 +37,7 @@ export default function UnitsSettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={GaugeIcon}
+          icons={UNITS_ICONS}
           description="Pick how speed, distance, temperature, time and dates read."
         />
         <SettingsCard>

@@ -218,6 +218,16 @@ export function SegmentedToggleShowcase() {
           onChange={setValue}
           variant={variant}
         />
+        <SegmentedToggle
+          fullWidth
+          options={[
+            { value: 'total', label: 'All time' },
+            { value: 'month', label: 'Today' },
+          ]}
+          value={value}
+          onChange={setValue}
+          variant={variant}
+        />
       </View>
     </ShowcaseCard>
   )

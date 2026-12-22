@@ -31,7 +31,7 @@ export function SpeedScaledVolumeRow() {
     <SettingsRow
       focusId="speed-scaled-volume"
       icon={GaugeIcon}
-      iconColor={theme.settingsIcon.sounds}
+      iconColor={theme.telemetry.speed}
       label="Scale volume with speed"
       right={
         <Switch
@@ -48,7 +48,6 @@ export function SpeedScaledVolumeRow() {
             minSpeedKmh={draftMinSpeedKmh}
             maxSpeedKmh={draftMaxSpeedKmh}
             distanceUnit={distanceUnit}
-            accent={theme.settingsIcon.sounds}
           />
           <View style={styles.sliderGroup}>
             <View style={styles.sliderHeader}>
@@ -60,7 +59,6 @@ export function SpeedScaledVolumeRow() {
               min={10}
               max={90}
               step={5}
-              accent={theme.settingsIcon.sounds}
               accessibilityLabel="Minimum volume"
               testID="speed-scaled-volume-min-slider"
               onChange={setDraftMinPercent}
@@ -85,7 +83,6 @@ export function SpeedScaledVolumeRow() {
               max={50}
               step={1}
               minGap={2}
-              accent={theme.settingsIcon.sounds}
               accessibilityLabel="Speed range"
               testID="speed-scaled-volume-range-slider"
               onChange={(lo, hi) => {

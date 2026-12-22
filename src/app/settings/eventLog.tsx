@@ -3,12 +3,12 @@ import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
   StyleSheet,
   View,
   type ListRenderItemInfo,
 } from 'react-native'
+import { PageFlatList } from '@/components/base/PageFlatList'
 import { Text } from '@/components/base/Text'
 import { useNavigation } from 'expo-router'
 import { ExportIcon, ListIcon, TrashIcon } from 'phosphor-react-native'
@@ -21,6 +21,13 @@ import { theme, type ThemeColor } from '@/constants/theme'
 import { useShareEventLog } from '@/modules/diagnostics/hooks/useShareEventLog'
 import { olderEvents } from '@/modules/diagnostics/lib/eventLog'
 import { installedAppVersion } from '@/modules/profile/lib/installedAppVersion'
+import type { TrioIcons } from '@/components/base/IconTrio'
+
+const EVENT_LOG_ICONS: TrioIcons = [
+  { icon: ExportIcon, accent: 'sky' },
+  { icon: ListIcon, accent: 'cyan' },
+  { icon: TrashIcon, accent: 'red' },
+]
 
 const PAGE_SIZE = 50
 
@@ -261,12 +268,15 @@ export default function DiagnosticEventsScreen() {
 
   return (
     <>
-      <FlatList
+      <PageFlatList
         style={styles.list}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
           <>
-            <IconHero icon={ListIcon} description="Browse locally persisted diagnostic events." />
+            <IconHero
+              icons={EVENT_LOG_ICONS}
+              description="Browse locally persisted diagnostic events."
+            />
             {shareError ? <Text style={styles.shareError}>{shareError}</Text> : null}
           </>
         }

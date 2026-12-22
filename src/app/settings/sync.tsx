@@ -27,7 +27,6 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { Switch } from '@/components/controls/Switch'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -205,17 +204,14 @@ export default function SyncSettingsScreen() {
           )
         }
       >
-        <IconHero
-          icon={CloudArrowUpIcon}
-          description="Keep a copy of your boards, settings, rides and places on the server."
-        />
-
-        <SyncStatusPanel
-          signedIn={signedIn}
-          status={status}
-          runningAction={runningAction}
-          onAction={(action) => void runAction(action)}
-        />
+        <View style={styles.status}>
+          <SyncStatusPanel
+            signedIn={signedIn}
+            status={status}
+            runningAction={runningAction}
+            onAction={(action) => void runAction(action)}
+          />
+        </View>
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
@@ -269,7 +265,7 @@ export default function SyncSettingsScreen() {
             <SettingsRow
               focusId="sync-places-enabled"
               icon={BookmarkSimpleIcon}
-              iconColor={theme.palette.violet.color}
+              iconColor={theme.settingsIcon.places}
               label="Places"
               hint="Home, Work and privacy zones"
               onPress={ridesLocked ? undefined : () => void setPlaces(!placesOn)}
@@ -327,6 +323,10 @@ export default function SyncSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
+  status: {
+    paddingTop: 24,
+    paddingBottom: 16,
+  },
   container: {
     flex: 1,
   },

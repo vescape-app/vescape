@@ -28,7 +28,7 @@ export function RepeatField({
         ]}
         value={value}
         onChange={onChange}
-        accent={theme.palette.green}
+        accent={theme.palette.green.color}
       />
       <Text style={styles.fieldHint}>
         {value == null
@@ -56,7 +56,7 @@ export function SeverityField({
         }))}
         value={value}
         onChange={onChange}
-        accent={theme.palette.green}
+        accent={theme.palette.green.color}
       />
       <Text style={styles.fieldHint}>Plays the {value} sound, then speaks the message</Text>
     </View>

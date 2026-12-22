@@ -1,7 +1,6 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { StackIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
@@ -20,13 +19,14 @@ import {
 import { RideTogetherRosterShowcase } from '@/screens/showcase/rideTogether/RideTogetherRosterShowcase'
 import { PublicRideSelectorShowcase } from '@/screens/showcase/rideTogether/PublicRideSelectorShowcase'
 import { UnderlineTabsShowcase } from '@/screens/showcase/widgets/UnderlineTabsShowcase'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function WidgetsPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={StackIcon}
+          icons={SHOWCASE_ICONS.widgets}
           description="Reusable dashboard widgets with full, half and square footprints where each control supports them."
         />
         <InputWidgetShowcase />

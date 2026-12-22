@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useFocusTarget } from '@/components/base/focusScroll'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
@@ -15,16 +16,27 @@ import { stepDelta } from '@/helpers/numberStep'
 import { View, StyleSheet } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { GaugeIcon, ChartLineUpIcon } from 'phosphor-react-native'
+import {
+  BatteryChargingIcon,
+  ChartLineUpIcon,
+  CpuIcon,
+  EngineIcon,
+  GaugeIcon,
+  GradientIcon,
+  LightningIcon,
+  ThermometerIcon,
+  type Icon,
+} from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
-import { theme } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 import {
   DEFAULT_HISTORY_METRIC_HOT_RANGES,
   type HistoryMetricHotRanges,
   type HistoryMetricKey,
 } from '@/modules/history/lib/metricColorScale'
+import { AccentProvider } from '@/components/controls/accent'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { Switch } from '@/components/controls/Switch'
@@ -34,19 +46,83 @@ import { IconHero } from '@/components/settings/IconHero'
 const HOT_RANGE_METRICS: {
   key: Exclude<HistoryMetricKey, 'battery'>
   label: string
+  icon: Icon
+  color: ThemeColor
   unit: string
   min: number
   max: number
 }[] = [
-  { key: 'speed', label: 'Speed', unit: 'km/h', min: 0, max: 120 },
-  { key: 'duty', label: 'Duty', unit: '%', min: 0, max: 100 },
-  { key: 'tempMotor', label: 'Motor temp', unit: '°C', min: 0, max: 140 },
-  { key: 'tempController', label: 'Controller temp', unit: '°C', min: 0, max: 140 },
-  { key: 'motorCurrent', label: 'Motor current', unit: 'A', min: 0, max: 200 },
-  { key: 'batteryCurrent', label: 'Battery current', unit: 'A', min: 0, max: 200 },
+  {
+    key: 'speed',
+    label: 'Speed',
+    icon: GaugeIcon,
+    color: theme.telemetry.speed,
+    unit: 'km/h',
+    min: 0,
+    max: 120,
+  },
+  {
+    key: 'duty',
+    label: 'Duty',
+    icon: LightningIcon,
+    color: theme.telemetry.duty,
+    unit: '%',
+    min: 0,
+    max: 100,
+  },
+  {
+    key: 'tempMotor',
+    label: 'Motor temp',
+    icon: ThermometerIcon,
+    color: theme.telemetry.motorTemp,
+    unit: '°C',
+    min: 0,
+    max: 140,
+  },
+  {
+    key: 'tempController',
+    label: 'Controller temp',
+    icon: CpuIcon,
+    color: theme.telemetry.controllerTemp,
+    unit: '°C',
+    min: 0,
+    max: 140,
+  },
+  {
+    key: 'motorCurrent',
+    label: 'Motor current',
+    icon: EngineIcon,
+    color: theme.telemetry.motorCurrent,
+    unit: 'A',
+    min: 0,
+    max: 200,
+  },
+  {
+    key: 'batteryCurrent',
+    label: 'Battery current',
+    icon: BatteryChargingIcon,
+    color: theme.telemetry.battCurrent,
+    unit: 'A',
+    min: 0,
+    max: 200,
+  },
 ]
 
-function HotRangeRow({ focusId, children }: { focusId: string; children: ReactNode }) {
+const GRAPHS_ICONS: TrioIcons = [
+  { icon: GaugeIcon, accent: 'sky' },
+  { icon: ChartLineUpIcon, accent: 'cyan' },
+  { icon: ThermometerIcon, accent: 'red' },
+]
+
+function HotRangeRow({
+  focusId,
+  accent,
+  children,
+}: {
+  focusId: string
+  accent: ThemeColor
+  children: ReactNode
+}) {
   const neutral = useResolvedNeutralColors()
   const { targetRef, onLayout, highlighted } = useFocusTarget(focusId)
   return (
@@ -56,7 +132,7 @@ function HotRangeRow({ focusId, children }: { focusId: string; children: ReactNo
       collapsable={false}
       style={[styles.hotRangeRow, highlighted && { backgroundColor: neutral.surface }]}
     >
-      {children}
+      <AccentProvider accent={accent}>{children}</AccentProvider>
     </View>
   )
 }
@@ -89,14 +165,14 @@ export default function GraphsSettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={ChartLineUpIcon}
+          icons={GRAPHS_ICONS}
           description="Hot graph ramps start at Start and reach full warning color at End."
         />
         <SettingsCard>
           <SettingsRow
             focusId="graph-hot-gradients"
-            icon={GaugeIcon}
-            iconColor={theme.status.warning.color}
+            icon={GradientIcon}
+            iconColor={theme.settingsIcon.graphs}
             label="Graph hot gradients"
             hint="Color live, history, and map graphs by metric value"
             right={
@@ -132,8 +208,13 @@ export default function GraphsSettingsScreen() {
                   : Math.min(metric.max, Math.max(metric.min, nextValue))
 
             return (
-              <HotRangeRow key={metric.key} focusId={`hot-range-${metric.key}`}>
+              <HotRangeRow
+                key={metric.key}
+                focusId={`hot-range-${metric.key}`}
+                accent={metric.color}
+              >
                 <View style={styles.hotRangeBody}>
+                  <metric.icon size={20} color={metric.color} weight="duotone" />
                   <Text style={styles.hotRangeName}>{metric.label}</Text>
                   <Text style={styles.hotRangeHint}>
                     Default: {formatValue(display(fallback.start))}-

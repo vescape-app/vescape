@@ -14,6 +14,8 @@ import {
   useResolvedTelemetryColors,
   useThemeStore,
 } from '@/hooks/useTheme'
+import { IconHero } from '@/components/settings/IconHero'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 function Swatch({ name, color }: { name: string; color: string }) {
   return (
@@ -42,9 +44,10 @@ export default function ThemeShowcase() {
 
   return (
     <PageScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <Text style={styles.intro}>
-        Active appearance: {appearance}. White is the content canvas; navy identifies interaction.
-      </Text>
+      <IconHero
+        icons={SHOWCASE_ICONS.theme}
+        description={`Active appearance: ${appearance}. White is the content canvas; navy identifies interaction.`}
+      />
 
       <ThemePicker />
 
@@ -116,7 +119,6 @@ export default function ThemeShowcase() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 12, paddingBottom: 40 },
-  intro: { color: theme.neutral.textSecondary, fontSize: 13, lineHeight: 19 },
   section: {
     gap: 10,
     paddingHorizontal: 2,

@@ -108,7 +108,7 @@ Speech comes from a second app-wide choice next to Sound effects:
   names (HEV → Radio; Arc, Pulse → Nova); Settings shows that voice as selected, with no
   separate Matching option. Picking an effects pack resets Voice to `matching`, so it always
   switches to that pack's voice. Picking a voice or voice detail previews it.
-- - **Voice detail** (`voiceLevel`: `off`, `minimal`, `standard`, `full`; default `standard`) sets
+- - **Voice detail** (the selector under Voice; `voiceLevel`: `off`, `minimal`, `standard`, `full`; default `standard`) sets
     what speaks and how much. Off plays effects only for presets. Minimal and Standard speak preset
     alerts: Minimal the shortest wording ("Motor… 95 degrees"), Standard with severity ("Motor
     overheating… 95 degrees"). Full speaks Standard's lines with more variety and an occasional

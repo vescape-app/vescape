@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -20,6 +21,12 @@ import { DiscordPill } from '@/modules/settings/components/DiscordPill'
 
 const PRIVACY_POLICY_URL = 'https://vescape.app/privacy'
 
+const ABOUT_ICONS: TrioIcons = [
+  { icon: CrownIcon, accent: 'sky' },
+  { icon: UsersIcon, accent: 'cyan' },
+  { icon: PaletteIcon, accent: 'yellow' },
+]
+
 export default function AboutScreen() {
   const neutral = useResolvedNeutralColors()
 
@@ -27,7 +34,7 @@ export default function AboutScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: neutral.bg }]} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={UsersIcon}
+          icons={ABOUT_ICONS}
           title="About us"
           description="The people who built this app, with a little less seriousness."
         >

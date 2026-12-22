@@ -95,6 +95,22 @@ For screen headers showing metadata (version, OS, DB size), use centered text wi
 - Stats in a horizontal row with colored icons + small muted text
 - No background, no border: sits directly on screen background
 
+## Empty States
+
+- **`EmptyState`** (`src/components/base/EmptyState.tsx`): the first-use state of a whole screen or tab. Pass `icons` (left, center, right), a `title` that says what the rider gets, a one or two sentence `description`, and one `action`. It fills and centers in a parent with `flexGrow: 1`.
+- **`Placeholder`** (`src/components/base/Placeholder.tsx`): a quiet gray note inside a panel or list that has no data right now ("No faults", "No signal").
+
+`IconTrio` is the shared icon group. Its center icon and hue are the feature's own from Settings; the side icons are taken from the screen's own rows, with the same icon and hue they have there. Its circles use hairline borders because they are decoration, not buttons. Never repeat the section icon in a second placeholder.
+
+## Settings Screens
+
+- Head the screen with `<IconHero icons={...} description="..." />`.
+- When a screen has a live status diagram (`TransferRoute` on Sync, `BoardConfigRoute` on Board Config and Tune), that diagram is the header. Leave out `IconHero`, so decoration never competes with real state.
+- Cards keep a 1 px outline; dividers inside them are `StyleSheet.hairlineWidth` and run edge to edge (`SettingsCard` draws them).
+- One hue per row: a row's icon and everything it controls (switch, slider, stepper, chart, selector) share it. `SettingsRow` passes its `iconColor` down through `AccentProvider` (`src/components/controls/accent.tsx`), so controls inside it need no `accent`. Wrap custom rows, or a whole section with one hue, in `AccentProvider` yourself; new controls read it with `useAccent`. Give the main rows the feature's hue and other rows their own, so a screen neither mixes colors inside a row nor turns into one color.
+- Screens that list things the rider adds use `CollectionPage` (`src/components/settings/CollectionPage.tsx`). It shows one Add button at a time, tinted with the feature's hue (never a solid fill): inside `EmptyState` when empty, as a `FloatingAction` at the bottom center with items. The header's right side stays free for a menu.
+- Unsaved changes use the same `FloatingAction` with two buttons: a neutral one to step back (Discard) and a tinted one to go on (Review, Save & sync). Unsaved is the warning hue. Do not build a docked bottom bar. Board Config keeps it to one row with the count in the button, because riders change several options in a row and the list must stay visible. Tune adds a `status` line above only when there is something the diagram does not say, such as which fields differ from the board. States without an action belong in the diagram, not the bar. The scroll view under it reserves `FLOATING_ACTION_CLEARANCE`, or `FLOATING_ACTION_STATUS_CLEARANCE` with a status line.
+
 ## Typography
 
 The app's UI font is **Raleway**, shipped as official static per-weight files (`assets/fonts/Raleway-300.ttf` … `Raleway-900.ttf`) and loaded in `src/app/_layout.tsx` via `expo-font`'s `useFonts` before the `Stack` mounts. The splash stays visible until the fonts are ready on cold start. Static files with correct embedded family, style, and PostScript names are required: Android does not move a custom variable font's `wght` axis, while iOS relies on the embedded names to distinguish registered faces. Raleway defaults to old-style figures, so the shared `Text` wrapper enforces the OpenType `lining-nums` variant.

@@ -84,6 +84,7 @@ export function SyncStatusPanel({
         to={HardDrivesIcon}
         icon={ICONS[route.icon]}
         tone={TONES[route.tone]}
+        fromTone={TONES[route.phoneTone ?? route.tone]}
         link={route.link}
         status={route.status}
         detail={route.detail || undefined}

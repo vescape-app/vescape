@@ -3,6 +3,7 @@ import { Keyboard, ScrollView, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { ArrowLeftIcon, ArrowRightIcon, type Icon } from 'phosphor-react-native'
 
+import { SCROLL_TOP_FADE_HEIGHT } from '@/components/base/ScrollTopFade'
 import { Button } from '@/components/base/Button'
 import { theme, type ThemeColor } from '@/constants/theme'
 
@@ -123,6 +124,7 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'space-between',
     gap: 14,
+    paddingTop: SCROLL_TOP_FADE_HEIGHT,
     paddingBottom: 4,
   },
   headerRow: {

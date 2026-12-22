@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, StyleSheet, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, View } from 'react-native'
+import { PageFlatList } from '@/components/base/PageFlatList'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useShallow } from 'zustand/react/shallow'
 
@@ -8,7 +9,6 @@ import { DeviceRow } from '@/components/base/DeviceRow'
 import { IconHero } from '@/components/settings/IconHero'
 import { AccessoryCompatibilityNotice } from '@/modules/accessories/components/AccessoryCompatibilityNotice'
 import { AccessoryCapabilityRow } from '@/modules/accessories/components/AccessoryCapabilityRow'
-import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 import { inspectionErrorCopy } from '@/modules/accessories/lib/accessoryStatus'
 import { useAccessoryDiscoveryStore } from '@/modules/accessories/store/accessoryDiscoveryStore'
 import { useAccessoryStore } from '@/modules/accessories/store/accessoryStore'
@@ -16,6 +16,7 @@ import { Button } from '@/components/base/Button'
 import { usePermissions } from '@/modules/settings/hooks/usePermissions'
 import { theme } from '@/constants/theme'
 import type { AccessoryInspection } from 'vescape-core'
+import { ACCESSORY_ICONS } from '@/modules/accessories/constants/accessoryIcon'
 
 export function AccessoryScanScreen({
   onOpenAccessory,
@@ -105,8 +106,8 @@ export function AccessoryScanScreen({
                 : 'Scan stopped'
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <FlatList
+    <SafeAreaView style={styles.container} edges={[]}>
+      <PageFlatList
         data={devices}
         keyExtractor={(device) => device.id}
         contentContainerStyle={styles.list}
@@ -123,7 +124,7 @@ export function AccessoryScanScreen({
         ListHeaderComponent={
           <View style={styles.header}>
             <IconHero
-              icon={AccessoryIcon}
+              icons={ACCESSORY_ICONS}
               description="Accessories are found by the service they advertise, not by their name."
             />
             <View style={styles.statusLine}>

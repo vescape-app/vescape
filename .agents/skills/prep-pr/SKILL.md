@@ -63,6 +63,16 @@ git fetch origin <base> && git checkout -b <feature-name> origin/<base>
 
 Only proceed on the current branch once it passes this check or the user explicitly approves it.
 
+## ADR and domain-doc check
+
+Before creating an empty placeholder commit, check whether the settled spec or tickets:
+
+- Introduce a new architectural decision that belongs in `docs/adr/`
+- Amend or contradict an existing ADR in `docs/adr/`
+- Introduce or sharpen canonical domain terms in `GLOSSARY.md`
+
+If any of these apply, follow the `domain-modeling` skill to write or update the ADR/glossary directly on the feature branch and commit those changes instead of an empty commit. That gives every follow-up ticket branch the authoritative decision from commit one. Leave reference docs (`docs/*.md`) that describe shipped behavior for the implementation tickets unless a contract is explicitly settled upfront and clearly marked as unimplemented.
+
 ## Empty branch handling
 
 If the user wants a PR prepared but there are no file changes and no commits ahead of base:

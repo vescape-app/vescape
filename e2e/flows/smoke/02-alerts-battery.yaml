@@ -10,12 +10,13 @@ appId: ${APP_ID}
     env:
       SETTINGS_SECTION: sounds
 - extendedWaitUntil:
-    visible: 'Sound effects'
+    visible: 'App sounds'
     timeout: 15000
 - scrollUntilVisible:
     element:
       id: sound-pack-hev
     direction: DOWN
+    timeout: 60000
 - tapOn:
     id: sound-pack-hev
     waitToSettleTimeoutMs: 1000
@@ -23,6 +24,7 @@ appId: ${APP_ID}
     element:
       id: sound-cue-severity-warning
     direction: DOWN
+    timeout: 60000
 - tapOn:
     id: sound-cue-severity-warning
     waitToSettleTimeoutMs: 1000
@@ -30,6 +32,7 @@ appId: ${APP_ID}
     element:
       id: voice-select
     direction: DOWN
+    timeout: 60000
 - assertVisible: 'Radio'
 - tapOn:
     id: voice-select

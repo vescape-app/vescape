@@ -2,30 +2,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, type Href } from 'expo-router'
-import {
-  ChartLineUpIcon,
-  ClockCounterClockwiseIcon,
-  CloudArrowUpIcon,
-  CloudMoonIcon,
-  CubeIcon,
-  CursorClickIcon,
-  GearSixIcon,
-  LightningIcon,
-  ListIcon,
-  MapTrifoldIcon,
-  MarkdownLogoIcon,
-  MegaphoneIcon,
-  RowsIcon,
-  SlidersHorizontalIcon,
-  SquaresFourIcon,
-  StackIcon,
-  SwatchesIcon,
-  TextAaIcon,
-  ToolboxIcon,
-  UsersThreeIcon,
-  WrenchIcon,
-  type Icon,
-} from 'phosphor-react-native'
+import { CubeIcon, CursorClickIcon, SwatchesIcon } from 'phosphor-react-native'
 
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
@@ -34,37 +11,24 @@ import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
-import { theme, type ThemeColor } from '@/constants/theme'
-import { AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
+import { theme } from '@/constants/theme'
 import {
   SHOWCASE_GROUPS,
   searchShowcase,
   type ShowcaseSectionId,
 } from '@/screens/showcase/showcaseCatalog'
+import type { TrioIcons } from '@/components/base/IconTrio'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
-const SECTION_VISUALS: Record<ShowcaseSectionId, { icon: Icon; color: ThemeColor }> = {
-  theme: { icon: SwatchesIcon, color: theme.palette.violet.color },
-  typography: { icon: TextAaIcon, color: theme.neutral.textSecondary },
-  base: { icon: CubeIcon, color: theme.palette.cyan.color },
-  markdown: { icon: MarkdownLogoIcon, color: theme.palette.teal.color },
-  buttons: { icon: CursorClickIcon, color: theme.palette.pink.color },
-  controls: { icon: SlidersHorizontalIcon, color: theme.palette.orange.color },
-  forms: { icon: ListIcon, color: theme.palette.blue.color },
-  modals: { icon: SquaresFourIcon, color: theme.status.upgrade.color },
-  drawers: { icon: RowsIcon, color: theme.status.upgrade.color },
-  charts: { icon: ChartLineUpIcon, color: theme.palette.green.color },
-  widgets: { icon: StackIcon, color: theme.palette.yellow.color },
-  settings: { icon: GearSixIcon, color: theme.neutral.textSecondary },
-  board: { icon: LightningIcon, color: theme.palette.sky.color },
-  accessories: { icon: AccessoryIcon, color: theme.palette.teal.color },
-  tune: { icon: ToolboxIcon, color: theme.palette.amber.color },
-  history: { icon: ClockCounterClockwiseIcon, color: theme.palette.purple.color },
-  map: { icon: MapTrifoldIcon, color: theme.palette.green.light },
-  weather: { icon: CloudMoonIcon, color: theme.palette.blue.light },
-  social: { icon: UsersThreeIcon, color: theme.palette.rideTogether.color },
-  notices: { icon: MegaphoneIcon, color: theme.status.warning.color },
-  sync: { icon: CloudArrowUpIcon, color: theme.settingsIcon.sync },
-  dev: { icon: WrenchIcon, color: theme.palette.amber.color },
+const COMPONENTS_ICONS: TrioIcons = [
+  { icon: CubeIcon, accent: 'cyan' },
+  { icon: SwatchesIcon, accent: 'purple' },
+  { icon: CursorClickIcon, accent: 'pink' },
+]
+
+function sectionVisual(id: ShowcaseSectionId) {
+  const { icon, accent } = SHOWCASE_ICONS[id][1]
+  return { icon, color: theme.palette[accent].color }
 }
 
 export default function ComponentsIndex() {
@@ -76,7 +40,7 @@ export default function ComponentsIndex() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <IconHero
-          icon={SwatchesIcon}
+          icons={COMPONENTS_ICONS}
           description="Browse and preview all UI components with live controls."
         />
         <SearchInput
@@ -91,7 +55,7 @@ export default function ComponentsIndex() {
           results.length > 0 ? (
             <SettingsCard>
               {results.map((hit) => {
-                const visual = SECTION_VISUALS[hit.section.id]
+                const visual = sectionVisual(hit.section.id)
                 return (
                   <SettingsRow
                     key={hit.id}
@@ -122,7 +86,7 @@ export default function ComponentsIndex() {
               <SettingsSectionTitle>{group.title}</SettingsSectionTitle>
               <SettingsCard>
                 {group.sections.map((section) => {
-                  const visual = SECTION_VISUALS[section.id]
+                  const visual = sectionVisual(section.id)
                   return (
                     <SettingsRow
                       key={section.id}

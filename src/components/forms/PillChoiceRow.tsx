@@ -4,8 +4,9 @@ import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-na
 import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { useAccent } from '@/components/controls/accent'
 import { theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 
 const CHOICE_ANIMATION = { duration: 180 } as const
 
@@ -15,17 +16,11 @@ interface PillChoiceOption<T> {
   icon?: Icon
 }
 
-interface PillChoiceAccent {
-  bg: ThemeColor
-  border: ThemeColor
-  color: ThemeColor
-}
-
 interface PillChoiceRowProps<T extends string | number | null> {
   options: readonly PillChoiceOption<T>[]
   value: T
   onChange: (value: T) => void
-  accent?: PillChoiceAccent
+  accent?: ThemeColor
   disabled?: boolean
 }
 
@@ -33,10 +28,11 @@ export function PillChoiceRow<T extends string | number | null>({
   options,
   value,
   onChange,
-  accent = theme.palette.sky,
+  accent,
   disabled,
 }: PillChoiceRowProps<T>) {
   const neutral = useResolvedNeutralColors()
+  const accentColor = useResolvedColor(useAccent(accent))
   const activeIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
@@ -60,12 +56,18 @@ export function PillChoiceRow<T extends string | number | null>({
         style={[styles.highlightSlot, { width: `${100 / options.length}%` }, highlightStyle]}
       >
         <Animated.View
-          style={[styles.highlight, { backgroundColor: accent.bg, borderColor: accent.border }]}
+          style={[
+            styles.highlight,
+            {
+              backgroundColor: theme.alpha(accentColor, 0.12),
+              borderColor: theme.alpha(accentColor, 0.6),
+            },
+          ]}
         />
       </Animated.View>
       {options.map((option) => {
         const active = option.value === value
-        const tone = active ? accent.color : neutral.textMuted
+        const tone = active ? accentColor : neutral.textMuted
         return (
           <Pressable
             key={String(option.value)}
