@@ -38,8 +38,27 @@ describe('native storage release gate', () => {
       expect(job(workflow, 'persistence-contracts')).toContain(
         'source_sha: ${{ inputs.source_sha }}',
       )
-      expect(job(workflow, 'build')).toContain('needs: [gates, persistence-contracts]')
     }
+    expect(job(ios, 'build')).toContain('needs: [gates, persistence-contracts]')
+    expect(job(android, 'build')).toContain(
+      'needs: [gates, storage-evidence, persistence-contracts]',
+    )
+  })
+
+  test('skips the Android host gate only on a recorded pass for the same commit', () => {
+    const evidence = job(android, 'storage-evidence')
+    expect(evidence).toContain('--workflow release-ios.yml')
+    expect(evidence).toContain('--status success')
+    expect(evidence).toContain('.sourceSha == $sha and .storageContracts == {sourceSha:$sha')
+    expect(job(android, 'persistence-contracts')).toContain(
+      "needs.storage-evidence.outputs.passed != 'true'",
+    )
+    const build = job(android, 'build')
+    expect(build).toContain("needs.gates.result == 'success'")
+    expect(build).toContain(
+      "needs.persistence-contracts.result == 'skipped' && needs.storage-evidence.outputs.passed == 'true'",
+    )
+    expect(build).not.toContain("'cancelled'")
   })
 
   test('validates recorded attestations without retroactively requiring them on old builds', () => {
