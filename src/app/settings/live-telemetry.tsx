@@ -1,7 +1,8 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { ClockCountdownIcon, GaugeIcon } from 'phosphor-react-native'
+import { ClockCountdownIcon, GaugeIcon, PulseIcon } from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
 import { theme } from '@/constants/theme'
@@ -10,6 +11,12 @@ import { SettingsRow } from '@/components/settings/SettingsRow'
 import { Stepper } from '@/components/forms/Stepper'
 import { IconHero } from '@/components/settings/IconHero'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
+
+const LIVE_TELEMETRY_ICONS: TrioIcons = [
+  { icon: ClockCountdownIcon, accent: 'purple' },
+  { icon: GaugeIcon, accent: 'sky' },
+  { icon: PulseIcon, accent: 'green' },
+]
 
 export default function LiveTelemetrySettingsScreen() {
   const { liveHistoryLimit, telemetryPollRateHz, set } = useSettingsStore(
@@ -24,14 +31,14 @@ export default function LiveTelemetrySettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={GaugeIcon}
+          icons={LIVE_TELEMETRY_ICONS}
           description="How much full-rate board data the live charts keep, and how often it is requested."
         />
         <SettingsCard>
           <SettingsRow
             focusId="live-history-limit"
             icon={ClockCountdownIcon}
-            iconColor={theme.palette.sky.color}
+            iconColor={theme.palette.purple.color}
             label="Live telemetry length"
             hint={
               'Minutes of full-rate board data the live charts keep; older data rolls off.\nLonger can slow the app down. Recommended: 5–15 min.'
@@ -53,7 +60,7 @@ export default function LiveTelemetrySettingsScreen() {
           />
           <SettingsRow
             focusId="telemetry-poll-rate"
-            icon={GaugeIcon}
+            icon={PulseIcon}
             iconColor={theme.palette.green.color}
             label="Telemetry rate limit"
             hint="Caps telemetry requests per second. 0 = unlimited"

@@ -17,6 +17,8 @@ import {
   FIXTURE_ROSTER_ROWS,
 } from '@/screens/showcase/mapShowcaseFixtures'
 import { PublicRideRow } from '@/modules/ride-together/components/FriendRides'
+import { IconHero } from '@/components/settings/IconHero'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const STATUSES = {
   riding: 'Riding now',
@@ -37,6 +39,10 @@ export default function SocialShowcase() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
+        <IconHero
+          icons={SHOWCASE_ICONS.social}
+          description="Rider readings, friends, and Public Ride building blocks."
+        />
         <ShowcaseCard
           name="RiderLiveRide"
           controls={

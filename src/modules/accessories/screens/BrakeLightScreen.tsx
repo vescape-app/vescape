@@ -1,8 +1,13 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useEffect, useRef, useState } from 'react'
 import { AppState, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { LightbulbFilamentIcon } from 'phosphor-react-native'
+import {
+  LetterCirclePIcon,
+  LightbulbFilamentIcon,
+  SlidersHorizontalIcon,
+} from 'phosphor-react-native'
 import {
   saveBrakeLightSettings,
   setBrakeLightPreview,
@@ -23,6 +28,12 @@ import { useSavedAccessory } from '@/modules/accessories/store/accessoryStore'
 import { theme } from '@/constants/theme'
 
 const PREVIEW_SECONDS = 10
+
+const BRAKE_LIGHT_ICONS: TrioIcons = [
+  { icon: SlidersHorizontalIcon, accent: 'orange' },
+  { icon: LightbulbFilamentIcon, accent: 'red' },
+  { icon: LetterCirclePIcon, accent: 'blue' },
+]
 
 export function BrakeLightScreen({
   accessoryId,
@@ -106,8 +117,7 @@ export function BrakeLightScreen({
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={LightbulbFilamentIcon}
-          iconColor={theme.palette.red.color}
+          icons={BRAKE_LIGHT_ICONS}
           title="Brake light"
           description="Drives the light from the Board’s own telemetry, on whichever Board you are riding."
         />
@@ -134,8 +144,8 @@ export function BrakeLightScreen({
             <SettingsSectionTitle>Behaviour</SettingsSectionTitle>
             <SettingsCard>
               <SettingsRow
-                icon={LightbulbFilamentIcon}
-                iconColor={theme.palette.red.color}
+                icon={SlidersHorizontalIcon}
+                iconColor={theme.palette.orange.color}
                 label="Sensitivity"
                 hint="Higher reacts to gentler slowing, in either direction."
                 right={
@@ -151,9 +161,8 @@ export function BrakeLightScreen({
                 }
               />
               <SettingsRow
-                icon={LightbulbFilamentIcon}
-                iconColor={theme.neutral.textSecondary}
-                iconWeight="regular"
+                icon={LetterCirclePIcon}
+                iconColor={theme.palette.blue.color}
                 label="While parked"
                 hint="What the light does once the Board stops."
                 right={
@@ -164,7 +173,6 @@ export function BrakeLightScreen({
                     ]}
                     value={draft.parked}
                     onChange={(parked) => edit({ parked })}
-                    accent={theme.palette.red.color}
                     variant="secondary"
                     testID="brake-light-parked"
                   />

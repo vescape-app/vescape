@@ -8,7 +8,6 @@ import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelect
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { ToolboxIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
@@ -25,6 +24,8 @@ import {
   TunePreviewShowcase,
   UnsupportedTunePreviewShowcase,
 } from '@/screens/showcase/tune/TunePreviewShowcases'
+import { TuneSyncBarShowcase } from '@/screens/showcase/tune/TuneSyncBarShowcase'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function TunePage() {
   const [selected, setSelected] = useState('Main')
@@ -34,7 +35,7 @@ export default function TunePage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={ToolboxIcon}
+          icons={SHOWCASE_ICONS.tune}
           description="TuneDial, BasicSliderCell, Tune Preview, Movement Board Test, TuneSyncBar, TuneGroupGrid."
         />
         <ChipRow
@@ -107,6 +108,7 @@ export default function TunePage() {
         <AlertPercentageTuneDialShowcase />
         <GeigerAlertTuneDialShowcase />
         <BasicSliderCellShowcase />
+        <TuneSyncBarShowcase />
         <TuneProfileMetadataModalShowcase />
         <TunePreviewShowcase />
         <UnsupportedTunePreviewShowcase />

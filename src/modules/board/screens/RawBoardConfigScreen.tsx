@@ -3,7 +3,6 @@ import { useMemo } from 'react'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
-import { BracketsCurlyIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { RawSection } from '@/components/settings/RawSection'
@@ -17,6 +16,7 @@ import {
   useMotorConfigFields,
   useMotorConfigValuesStore,
 } from '@/modules/board/store/motorConfigValuesStore'
+import { RAW_BOARD_CONFIG_ICONS } from '@/modules/board/constants/boardHeaderIcons'
 
 export default function RawBoardConfigScreen() {
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
@@ -49,7 +49,7 @@ export default function RawBoardConfigScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={BracketsCurlyIcon}
+          icons={RAW_BOARD_CONFIG_ICONS}
           description="Raw decoded Refloat and VESC motor configuration, from the current session or its last saved read."
         />
         {configError ? <Text style={styles.error}>{configError}</Text> : null}

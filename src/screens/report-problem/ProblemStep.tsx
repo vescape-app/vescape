@@ -19,7 +19,7 @@ export function ProblemStep({ report }: { report: ProblemReport }) {
             label={meta.label}
             hint={meta.hint}
             onPress={() => report.setCategory(category)}
-            right={<RadioIndicator selected={report.category === category} accent={meta.color} />}
+            right={<RadioIndicator selected={report.category === category} />}
           />
         )
       })}

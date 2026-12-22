@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -18,6 +19,12 @@ import { Switch } from '@/components/controls/Switch'
 import { IconHero } from '@/components/settings/IconHero'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 
+const DIAGNOSTICS_ICONS: TrioIcons = [
+  { icon: WarningDiamondIcon, accent: 'yellow' },
+  { icon: EngineIcon, accent: 'orange' },
+  { icon: MapPinIcon, accent: 'green' },
+]
+
 export default function DiagnosticsSettingsScreen() {
   const boardWarningsEnabled = useSettingsStore((s) => s.boardWarningsEnabled)
   const vescFaultCollectionEnabled = useSettingsStore((s) => s.vescFaultCollectionEnabled)
@@ -28,7 +35,7 @@ export default function DiagnosticsSettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={EngineIcon}
+          icons={DIAGNOSTICS_ICONS}
           description="Board health checks that watch telemetry and flag problems while you ride, plus live GPS and heading evidence."
         />
 
@@ -62,7 +69,7 @@ export default function DiagnosticsSettingsScreen() {
           <SettingsRow
             focusId="ride-markers-on-map"
             icon={MapPinIcon}
-            iconColor={theme.palette.yellow.color}
+            iconColor={theme.palette.green.color}
             label="Ride markers on map"
             hint="Show pause, connection, error, and gap markers on history routes"
             right={

@@ -2,10 +2,12 @@ import { memo, useCallback, useMemo, type ReactNode, type RefObject } from 'reac
 import { StyleSheet, View } from 'react-native'
 import type { SharedValue } from 'react-native-reanimated'
 import {
+  ArrowCounterClockwiseIcon,
   ClockCounterClockwiseIcon,
   ClockIcon,
   DotsThreeIcon,
-  InfoIcon,
+  ListChecksIcon,
+  WarningIcon,
   type Icon,
 } from 'phosphor-react-native'
 
@@ -14,13 +16,13 @@ import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { Placeholder } from '@/components/base/Placeholder'
 import { Text } from '@/components/base/Text'
+import { FloatingAction } from '@/components/controls/FloatingAction'
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { SwipeTabPager } from '@/components/controls/SwipeTabPager'
 import { InfoModal } from '@/components/modals/InfoModal'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
 import { theme } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardConfigFieldEditor } from '@/modules/board/components/BoardConfigFieldEditor'
 import {
   boardConfigTabColor,
@@ -63,35 +65,6 @@ export function BoardConfigHeaderActions({
           testID="board-config-options-button"
         />
       </View>
-    </View>
-  )
-}
-
-export function BoardConfigReadInfo({
-  refloatReadTime,
-  motorReadTime,
-  showOfflineHint = false,
-}: {
-  refloatReadTime: string | null
-  motorReadTime: string | null
-  showOfflineHint?: boolean
-}) {
-  const summary =
-    refloatReadTime && refloatReadTime === motorReadTime
-      ? `Config read ${refloatReadTime}`
-      : [
-          refloatReadTime ? `Refloat ${refloatReadTime}` : 'No Refloat config',
-          motorReadTime ? `Motor ${motorReadTime}` : 'No motor config',
-        ].join(' · ')
-  return (
-    <View style={styles.readInfo}>
-      <Text style={styles.readTime}>{summary}</Text>
-      {showOfflineHint ? (
-        <View style={styles.offlineHintRow}>
-          <InfoIcon size={13} color={theme.palette.orange.color} weight="fill" />
-          <Text style={styles.offlineHint}>Connect to board to edit config</Text>
-        </View>
-      ) : null}
     </View>
   )
 }
@@ -212,7 +185,7 @@ export function BoardConfigSchemaSectionCard({
   return (
     <View style={styles.schemaSection}>
       <SettingsSectionTitle icon={titleIcon}>{section.title}</SettingsSectionTitle>
-      <SettingsCard separatorInset={14}>
+      <SettingsCard>
         {section.fields.map((field) => {
           const isModified = field.id in pendingChanges
           const effectiveValue = isModified ? pendingChanges[field.id]! : field.value
@@ -241,7 +214,6 @@ export function BoardConfigPendingBar({
   riskyPendingCount,
   saving,
   reviewDisabled = false,
-  bottomInset,
   onDiscard,
   onReview,
 }: {
@@ -249,48 +221,28 @@ export function BoardConfigPendingBar({
   riskyPendingCount: number
   saving: boolean
   reviewDisabled?: boolean
-  bottomInset: number
   onDiscard: () => void
   onReview: () => void
 }) {
-  const neutral = useResolvedNeutralColors()
   return (
-    <View
-      style={[
-        styles.pendingBar,
-        {
-          backgroundColor: neutral.surfaceDeep,
-          borderTopColor: neutral.border,
-          paddingBottom: Math.max(12, bottomInset + 8),
-        },
-      ]}
-      testID="board-config-pending-bar"
-    >
-      <View style={styles.pendingMeta}>
-        <Text style={styles.pendingCount}>
-          {`${pendingCount} pending ${pendingCount === 1 ? 'change' : 'changes'}`}
-        </Text>
-        {riskyPendingCount > 0 ? (
-          <Text style={styles.pendingRisky}>{`${riskyPendingCount} safety-sensitive`}</Text>
-        ) : null}
-      </View>
-      <View style={styles.pendingActions}>
-        <Button
-          label="Discard"
-          variant="secondary"
-          disabled={saving}
-          onPress={onDiscard}
-          testID="board-config-discard"
-        />
-        <Button
-          label="Review"
-          variant="primary"
-          disabled={saving || reviewDisabled}
-          onPress={onReview}
-          testID="board-config-review"
-        />
-      </View>
-    </View>
+    <FloatingAction testID="board-config-pending-bar">
+      <Button
+        label="Discard"
+        icon={ArrowCounterClockwiseIcon}
+        variant="secondary"
+        disabled={saving}
+        onPress={onDiscard}
+        testID="board-config-discard"
+      />
+      <Button
+        label={`Review ${pendingCount} ${pendingCount === 1 ? 'change' : 'changes'}`}
+        icon={riskyPendingCount > 0 ? WarningIcon : ListChecksIcon}
+        accent={theme.status.warning.color}
+        disabled={saving || reviewDisabled}
+        onPress={onReview}
+        testID="board-config-review"
+      />
+    </FloatingAction>
   )
 }
 
@@ -478,41 +430,9 @@ export function BoardConfigActiveTabBody({
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   tabs: { backgroundColor: theme.neutral.bg, paddingVertical: 2 },
   noResults: { color: theme.neutral.textSecondary, fontSize: 14, textAlign: 'center' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   schemaSections: { gap: 18 },
   schemaSection: { gap: 6 },
-  pendingBar: {
-    borderTopWidth: 1,
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  pendingMeta: {
-    flex: 1,
-    gap: 2,
-  },
-  pendingCount: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  pendingRisky: {
-    color: theme.status.warning.text,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  pendingActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  readInfo: { alignItems: 'center', gap: 6 },
-  readTime: { color: theme.neutral.textMuted, fontSize: 12, textAlign: 'center' },
-  offlineHintRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  offlineHint: { color: theme.palette.orange.text, fontSize: 12, fontWeight: '500' },
 })

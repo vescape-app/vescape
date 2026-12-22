@@ -2,7 +2,6 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
-import { WrenchIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { IconHero } from '@/components/settings/IconHero'
@@ -10,6 +9,7 @@ import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow, ValueRow } from '@/components/dev/ShowcaseControls'
 import { DevBadge } from '@/modules/diagnostics/components/DevBadge'
 import { theme } from '@/constants/theme'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 function DevBadgeShowcase() {
   return (
@@ -54,7 +54,7 @@ export default function DevComponentsPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={WrenchIcon}
+          icons={SHOWCASE_ICONS.dev}
           description="DevBadge, ShowcaseCard, ShowcaseControls: dev-only surfaces and the scaffolding this browser is built from."
         />
         <DevBadgeShowcase />

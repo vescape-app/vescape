@@ -1,14 +1,21 @@
-import { Children, type ReactNode } from 'react'
+import { Children, Fragment, isValidElement, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 export interface SettingsCardProps {
   children: ReactNode
-  separatorInset?: number
 }
 
-export function SettingsCard({ children, separatorInset = 58 }: SettingsCardProps) {
-  const items = Children.toArray(children)
+function cardItems(children: ReactNode): ReactNode[] {
+  return Children.toArray(children).flatMap((child) =>
+    isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
+      ? cardItems(child.props.children)
+      : [child],
+  )
+}
+
+export function SettingsCard({ children }: SettingsCardProps) {
+  const items = cardItems(children)
   const neutral = useResolvedNeutralColors()
 
   return (
@@ -18,12 +25,7 @@ export function SettingsCard({ children, separatorInset = 58 }: SettingsCardProp
       {items.map((child, index) => (
         <View key={index}>
           {index > 0 ? (
-            <View
-              style={[
-                styles.separator,
-                { marginLeft: separatorInset, backgroundColor: neutral.border },
-              ]}
-            />
+            <View style={[styles.separator, { backgroundColor: neutral.border }]} />
           ) : null}
           {child}
         </View>
@@ -39,6 +41,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   separator: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
   },
 })

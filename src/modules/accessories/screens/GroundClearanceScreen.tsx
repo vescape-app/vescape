@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
@@ -31,6 +32,7 @@ import {
 } from '@/modules/accessories/lib/groundClearanceCopy'
 import { useSavedAccessory } from '@/modules/accessories/store/accessoryStore'
 import { theme } from '@/constants/theme'
+import { EmptyState } from '@/components/base/EmptyState'
 
 const DEFAULT_NEAR_CM = 5
 const DEFAULT_FAR_CM = 20
@@ -44,6 +46,12 @@ interface Draft {
   direction: GroundClearanceDirection
   strengthPercent: number
 }
+
+const GROUND_CLEARANCE_ICONS: TrioIcons = [
+  { icon: PulseIcon, accent: 'teal' },
+  { icon: ArrowsVerticalIcon, accent: 'sky' },
+  { icon: CompassIcon, accent: 'purple' },
+]
 
 export function GroundClearanceScreen({
   accessoryId,
@@ -132,8 +140,8 @@ export function GroundClearanceScreen({
   if (!accessory || !capability) {
     return (
       <SafeAreaView style={styles.container} edges={[]}>
-        <IconHero
-          icon={ArrowsVerticalIcon}
+        <EmptyState
+          icons={GROUND_CLEARANCE_ICONS}
           title="Sensor not found"
           description="This accessory no longer offers a ground-clearance sensor on this phone. Open it from the Board selector to see what it does offer."
         />
@@ -148,8 +156,7 @@ export function GroundClearanceScreen({
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <IconHero
-          icon={ArrowsVerticalIcon}
-          iconColor={theme.palette.sky.color}
+          icons={GROUND_CLEARANCE_ICONS}
           title="Ground clearance"
           description="Measures how far the board sits above the ground and turns that into Remote Tilt while you ride."
         />
@@ -162,7 +169,7 @@ export function GroundClearanceScreen({
         <SettingsCard>
           <SettingsRow
             icon={PulseIcon}
-            iconColor={theme.palette.sky.color}
+            iconColor={theme.palette.teal.color}
             label="Rate"
             hint="How often the sensor reports a distance."
             right={
@@ -251,7 +258,7 @@ export function GroundClearanceScreen({
             <SettingsCard>
               <SettingsRow
                 icon={CompassIcon}
-                iconColor={theme.neutral.textSecondary}
+                iconColor={theme.palette.purple.color}
                 label="Mounted at"
                 hint={directionCopy(draft.direction)}
                 right={
@@ -268,7 +275,7 @@ export function GroundClearanceScreen({
               />
               <SettingsRow
                 icon={SlidersIcon}
-                iconColor={theme.neutral.textSecondary}
+                iconColor={theme.palette.orange.color}
                 label="Strength"
                 hint="The most Remote Tilt this sensor may command."
                 right={

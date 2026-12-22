@@ -1,7 +1,9 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
+  SignpostIcon,
   ImageSquareIcon,
   MapPinIcon,
   MapTrifoldIcon,
@@ -22,6 +24,12 @@ import { theme } from '@/constants/theme'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 
 const { minMeters, maxMeters } = NAVIGATION_REROUTE_DISTANCE
+
+const MAP_ICONS: TrioIcons = [
+  { icon: MapPinIcon, accent: 'amber' },
+  { icon: MapTrifoldIcon, accent: 'green' },
+  { icon: ImageSquareIcon, accent: 'sky' },
+]
 
 export default function MapSettingsScreen() {
   const {
@@ -53,8 +61,8 @@ export default function MapSettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={ImageSquareIcon}
-          description="Set the satellite baseline. Active theme and daylight adapt it without changing routes or pins."
+          icons={MAP_ICONS}
+          description="Choose what the map shows, when routes recalculate, and how satellite imagery looks."
         />
 
         <SettingsSectionTitle>General</SettingsSectionTitle>
@@ -62,7 +70,7 @@ export default function MapSettingsScreen() {
           <SettingsRow
             focusId="hide-telemetry-map-details"
             icon={MapPinIcon}
-            iconColor={theme.palette.sky.color}
+            iconColor={theme.palette.amber.color}
             label="Hide telemetry map details"
             hint="Hides POIs, transit stops, and district/town labels on the home map while keeping cities and roads visible. Explore always shows full detail."
             right={
@@ -78,7 +86,8 @@ export default function MapSettingsScreen() {
         <SettingsCard>
           <SettingsRow
             focusId="recalculate-beyond"
-            icon={MapTrifoldIcon}
+            icon={SignpostIcon}
+            iconColor={theme.palette.blue.color}
             label="Recalculate beyond"
             hint="Distance from the path before finding a new way to your Direction Point"
             right={
@@ -124,7 +133,7 @@ export default function MapSettingsScreen() {
               <SettingsRow
                 focusId="home-image-opacity"
                 icon={SlidersHorizontalIcon}
-                iconColor={theme.palette.cyan.color}
+                iconColor={theme.palette.sky.color}
                 label="Home image opacity"
                 hint="Maximum for the home map; theme and daylight may dim it"
                 right={
@@ -144,7 +153,7 @@ export default function MapSettingsScreen() {
               <SettingsRow
                 focusId="explore-image-opacity"
                 icon={MapTrifoldIcon}
-                iconColor={theme.palette.violet.color}
+                iconColor={theme.palette.sky.color}
                 label="Explore image opacity"
                 hint="Maximum in Explore; theme and daylight may dim it"
                 right={
@@ -164,7 +173,7 @@ export default function MapSettingsScreen() {
               <SettingsRow
                 focusId="satellite-desaturation"
                 icon={PaletteIcon}
-                iconColor={theme.palette.purple.color}
+                iconColor={theme.palette.sky.color}
                 label="Satellite desaturation"
                 hint="Base home-map value; night adaptation can desaturate further"
                 right={

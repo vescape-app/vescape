@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { CloudArrowUpIcon } from 'phosphor-react-native'
 
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
@@ -14,6 +13,7 @@ import { SyncDeleteForm } from '@/modules/profile/components/SyncDeleteForm'
 import { SyncStatusPanel } from '@/modules/profile/components/SyncStatusPanel'
 import { syncStatusSamples } from '@/modules/profile/lib/syncStatusSamples'
 import type { SyncProblemAction } from '@/modules/profile/lib/syncRoute'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function SyncShowcase() {
   const [nowMs] = useState(Date.now)
@@ -31,7 +31,7 @@ export default function SyncShowcase() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={CloudArrowUpIcon}
+          icons={SHOWCASE_ICONS.sync}
           description="Every state native sync reports, drawn by the Sync page's route and problem card."
         />
         {current ? (

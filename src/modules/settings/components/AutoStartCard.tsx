@@ -79,7 +79,7 @@ export function AutoStartCard({
   return (
     <>
       <SettingsSectionTitle>Wake up</SettingsSectionTitle>
-      <SettingsCard separatorInset={0}>
+      <SettingsCard>
         <SettingsRow
           focusId="auto-start"
           icon={RocketLaunchIcon}

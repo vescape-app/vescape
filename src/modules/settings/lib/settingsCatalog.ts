@@ -283,14 +283,8 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
           item(
             'voice',
             'Voice',
-            'Choose the spoken voice pack for alerts',
-            'tts, speech, spoken, announcer, narrator',
-          ),
-          item(
-            'voice-level',
-            'Voice detail',
-            'How much detail spoken alerts read out',
-            'verbosity, speech, tts, chattiness, spoken, voice level',
+            'Choose the voice for spoken alerts and how much it says',
+            'tts, speech, spoken, announcer, narrator, voice detail, voice level, verbosity, chattiness',
           ),
           item(
             'my-sounds',

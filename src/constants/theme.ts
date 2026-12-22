@@ -177,7 +177,7 @@ export const accentColors = {
 
 export type ResolvedAccentColors = (typeof accentColors)[ResolvedTheme]
 
-type AccentName = keyof (typeof accentColors)['dark']
+export type AccentName = keyof (typeof accentColors)['dark']
 
 function adaptiveHue(name: AccentName): Hue<ThemeColor> {
   const dark = accentColors.dark[name]
@@ -487,7 +487,7 @@ export const settingsIcon = {
   automation: palette.sky.color,
   liveTelemetry: telemetry.speed,
   diagnostics: status.warning.color,
-  map: palette.sky.color,
+  map: palette.green.color,
   sounds: palette.pink.color,
   watch: palette.amber.color,
   places: palette.green.color,

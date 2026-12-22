@@ -1,7 +1,6 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { CursorClickIcon } from 'phosphor-react-native'
 
 import {
   ButtonShowcase,
@@ -10,12 +9,16 @@ import {
 } from '@/screens/showcase/buttons/ButtonShowcases'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function ButtonsPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero icon={CursorClickIcon} description="Button, IconButton, IconButtonExtension." />
+        <IconHero
+          icons={SHOWCASE_ICONS.buttons}
+          description="Button, IconButton, IconButtonExtension."
+        />
         <ButtonShowcase />
         <IconButtonShowcase />
         <IconButtonExtensionShowcase />

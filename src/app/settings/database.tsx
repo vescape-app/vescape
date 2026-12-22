@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useFocusTarget } from '@/components/base/focusScroll'
 import { View, StyleSheet } from 'react-native'
@@ -5,9 +6,9 @@ import { Text } from '@/components/base/Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   ClockCounterClockwiseIcon,
+  DatabaseIcon,
   DownloadSimpleIcon,
   UploadSimpleIcon,
-  DatabaseIcon,
   WarningCircleIcon,
 } from 'phosphor-react-native'
 
@@ -26,6 +27,12 @@ import {
 } from '@/modules/settings/lib/maintenance'
 import { useMaintenanceStore } from '@/modules/settings/store/maintenanceStore'
 
+const DATABASE_ICONS: TrioIcons = [
+  { icon: DownloadSimpleIcon, accent: 'green' },
+  { icon: DatabaseIcon, accent: 'orange' },
+  { icon: UploadSimpleIcon, accent: 'red' },
+]
+
 export default function DatabaseSettingsScreen() {
   const db = useSettingsDatabaseOps()
   const maintenance = useMaintenanceStore((s) => s.state)
@@ -36,7 +43,7 @@ export default function DatabaseSettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={DatabaseIcon}
+          icons={DATABASE_ICONS}
           description="Back up and restore your ride history database."
         />
         {db.dbSizeError ? <Text style={styles.error}>{db.dbSizeError}</Text> : null}
@@ -61,7 +68,7 @@ export default function DatabaseSettingsScreen() {
           <SettingsRow
             focusId="restore-database"
             icon={UploadSimpleIcon}
-            iconColor={theme.status.warning.color}
+            iconColor={theme.status.error.color}
             label="Restore database"
             hint={db.restoreHint}
             right={

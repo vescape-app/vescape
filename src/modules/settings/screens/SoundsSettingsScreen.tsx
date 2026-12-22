@@ -6,13 +6,13 @@ import { Alert, Platform, Pressable, StyleSheet, TextInput, View } from 'react-n
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   ChatTextIcon,
+  GaugeIcon,
   PencilSimpleIcon,
   PlusIcon,
   SpeakerHighIcon,
   SpeakerSimpleHighIcon,
   TrashSimpleIcon,
   VibrateIcon,
-  WaveformIcon,
 } from 'phosphor-react-native'
 import {
   deleteMySound,
@@ -24,11 +24,13 @@ import {
   setSoundOverride,
 } from 'vescape-core'
 
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { Text } from '@/components/base/Text'
 import { Button } from '@/components/base/Button'
 import { IconButton } from '@/components/base/IconButton'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { Select } from '@/components/forms/Select'
+import { IconHero } from '@/components/settings/IconHero'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
@@ -36,6 +38,7 @@ import { RadioIndicator } from '@/components/controls/RadioIndicator'
 import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
 import { Switch } from '@/components/controls/Switch'
 import { interaction, theme } from '@/constants/theme'
+import { SOUND_CUE_VISUALS } from '@/modules/settings/constants/soundCueVisuals'
 import { SpeedScaledVolumeRow } from '@/modules/settings/components/SpeedScaledVolumeRow'
 import {
   EFFECTS_PACKS,
@@ -62,6 +65,12 @@ function soundName(fileName: string | undefined): string {
 const previewMySound = (id: string) => previewAlertSound(formatSlotAlertSound(1, mySoundRef(id)))
 
 const PACK_OPTION = ''
+
+const SOUNDS_ICONS: TrioIcons = [
+  { icon: GaugeIcon, accent: 'sky' },
+  { icon: SpeakerHighIcon, accent: 'pink' },
+  { icon: ChatTextIcon, accent: 'teal' },
+]
 
 export default function SoundsSettingsScreen() {
   const soundPack = useSettingsStore((state) => state.soundPack)
@@ -127,6 +136,10 @@ export default function SoundsSettingsScreen() {
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
       >
+        <IconHero
+          icons={SOUNDS_ICONS}
+          description="Hear what your board is doing without looking at the screen."
+        />
         <SettingsSectionTitle>Playback</SettingsSectionTitle>
         <SettingsCard>
           <SettingsRow
@@ -145,7 +158,7 @@ export default function SoundsSettingsScreen() {
             <SettingsRow
               focusId="audio-output"
               icon={SpeakerSimpleHighIcon}
-              iconColor={theme.settingsIcon.sounds}
+              iconColor={theme.palette.orange.color}
               label="Audio output"
               right={
                 <Select
@@ -176,6 +189,7 @@ export default function SoundsSettingsScreen() {
         >
           <SettingsSectionTitle>Sound effects</SettingsSectionTitle>
         </View>
+        <Text style={styles.sectionNote}>Tap a sound to hear it.</Text>
         <View
           style={[styles.packList, !enabled && styles.disabledPacks]}
           pointerEvents={enabled ? 'auto' : 'none'}
@@ -214,27 +228,26 @@ export default function SoundsSettingsScreen() {
                         key={rowIndex}
                         style={[styles.previewRow, rowIndex > 0 && styles.previewRowDivider]}
                       >
-                        {row.map((cue, index) => (
-                          <Pressable
-                            key={cue.label}
-                            testID={`sound-cue-${cue.slot.replaceAll('.', '-')}`}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Play ${cue.label}`}
-                            onPress={() => playPackSound(pack.id, cue.slot)}
-                            style={({ pressed }) => [
-                              styles.preview,
-                              index > 0 && styles.previewDivider,
-                              pressed && styles.pressed,
-                            ]}
-                          >
-                            <SpeakerHighIcon
-                              size={18}
-                              color={theme.settingsIcon.sounds}
-                              weight="duotone"
-                            />
-                            <Text style={styles.previewLabel}>{cue.label}</Text>
-                          </Pressable>
-                        ))}
+                        {row.map((cue, index) => {
+                          const { icon: CueIcon, color } = SOUND_CUE_VISUALS[cue.slot]
+                          return (
+                            <Pressable
+                              key={cue.label}
+                              testID={`sound-cue-${cue.slot.replaceAll('.', '-')}`}
+                              accessibilityRole="button"
+                              accessibilityLabel={`Play ${cue.label}`}
+                              onPress={() => playPackSound(pack.id, cue.slot)}
+                              style={({ pressed }) => [
+                                styles.preview,
+                                index > 0 && styles.previewDivider,
+                                pressed && styles.pressed,
+                              ]}
+                            >
+                              <CueIcon size={20} color={color} weight="duotone" />
+                              <Text style={styles.previewLabel}>{cue.label}</Text>
+                            </Pressable>
+                          )
+                        })}
                       </View>
                     ))}
                   </View>
@@ -249,7 +262,7 @@ export default function SoundsSettingsScreen() {
           <SettingsRow
             focusId="voice"
             icon={ChatTextIcon}
-            iconColor={theme.settingsIcon.sounds}
+            iconColor={theme.palette.teal.color}
             label="Voice"
             right={
               <Select
@@ -265,15 +278,10 @@ export default function SoundsSettingsScreen() {
                 testID="voice-select"
               />
             }
-          />
-          <SettingsRow
-            focusId="voice-level"
-            icon={WaveformIcon}
-            iconColor={theme.settingsIcon.sounds}
-            label="Voice detail"
           >
             <View style={styles.voiceLevel}>
               <SegmentedToggle
+                fullWidth
                 options={[...VOICE_LEVELS]}
                 value={voiceLevel}
                 onChange={(next) =>
@@ -282,7 +290,6 @@ export default function SoundsSettingsScreen() {
                     () => undefined,
                   )
                 }
-                accent={theme.settingsIcon.sounds}
               />
               <Text style={styles.voiceDescription}>
                 {VOICE_LEVEL_INFO[voiceLevel].description}
@@ -428,8 +435,13 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   voiceSelect: { width: 170 },
-  voiceLevel: { gap: 8, marginLeft: 58, marginRight: 14, marginBottom: 14 },
-  voiceDescription: { color: theme.neutral.textMuted, fontSize: 12, fontWeight: '500' },
+  voiceLevel: { gap: 10, marginHorizontal: 14, marginBottom: 14 },
+  voiceDescription: {
+    color: theme.neutral.textMuted,
+    fontSize: 12,
+    fontWeight: '500',
+    textAlign: 'center',
+  },
   disabledPacks: { opacity: 0.5 },
   pack: {
     borderRadius: 14,
@@ -465,9 +477,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     color: theme.neutral.textPrimary,
   },
-  previewStrip: { borderTopWidth: 1, borderTopColor: theme.neutral.border },
+  previewStrip: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: theme.neutral.border },
   previewRow: { flexDirection: 'row' },
-  previewRowDivider: { borderTopWidth: 1, borderTopColor: theme.neutral.border },
+  previewRowDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: theme.neutral.border,
+  },
   preview: {
     flex: 1,
     minHeight: 68,
@@ -476,7 +491,10 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 4,
   },
-  previewDivider: { borderLeftWidth: 1, borderLeftColor: theme.neutral.border },
+  previewDivider: {
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderLeftColor: theme.neutral.border,
+  },
   previewLabel: { fontSize: 11, color: theme.neutral.textMuted, textAlign: 'center' },
   addRow: {
     minHeight: 56,
@@ -501,7 +519,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    borderBottomWidth: 1,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: theme.neutral.border,
   },
   soundName: { flex: 1, color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '600' },

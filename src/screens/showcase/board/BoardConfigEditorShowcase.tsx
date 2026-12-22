@@ -247,7 +247,7 @@ export function BoardConfigEditorShowcase() {
           </>
         }
       >
-        <SettingsCard separatorInset={14}>
+        <SettingsCard>
           {DEMO_FIELDS.map((field) => (
             <BoardConfigFieldEditor
               key={field.id}

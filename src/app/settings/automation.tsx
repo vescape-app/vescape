@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useState } from 'react'
 import { Alert, Linking, Platform, StyleSheet } from 'react-native'
@@ -32,6 +33,12 @@ const alertCompanionError = (error: unknown, fallback: string) => {
   const message = companionErrorMessage(error, fallback)
   if (message) Alert.alert('Auto start app', message)
 }
+
+const AUTOMATION_ICONS: TrioIcons = [
+  { icon: RecordIcon, accent: 'red' },
+  { icon: BluetoothConnectedIcon, accent: 'sky' },
+  { icon: PowerIcon, accent: 'orange' },
+]
 
 export default function AutomationSettingsScreen() {
   const {
@@ -143,7 +150,7 @@ export default function AutomationSettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={BluetoothConnectedIcon}
+          icons={AUTOMATION_ICONS}
           description="Choose how the app wakes up, connects to your board, and reacts when the board connects."
         />
 
@@ -171,7 +178,7 @@ export default function AutomationSettingsScreen() {
           <SettingsRow
             focusId="auto-connect"
             icon={BluetoothConnectedIcon}
-            iconColor={theme.palette.cyan.color}
+            iconColor={theme.settingsIcon.automation}
             label="Auto connect"
             hint={
               companionPresenceEnabled

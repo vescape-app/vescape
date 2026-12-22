@@ -4,7 +4,7 @@ import { useFocusTarget } from '@/components/base/focusScroll'
 import { Text } from '@/components/base/Text'
 import { CaretRightIcon } from 'phosphor-react-native'
 import type { Icon, IconWeight } from 'phosphor-react-native'
-import { SwitchAccentProvider } from '@/components/controls/Switch'
+import { AccentProvider, useInheritedAccent } from '@/components/controls/accent'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
@@ -35,7 +35,8 @@ export function SettingsRow({
 }: SettingsRowProps) {
   const showChevron = onPress && !right
   const neutral = useResolvedNeutralColors()
-  const resolvedIconColor = iconColor ?? neutral.textSecondary
+  const inheritedAccent = useInheritedAccent()
+  const resolvedIconColor = iconColor ?? inheritedAccent ?? neutral.textSecondary
   const { targetRef, onLayout, highlighted } = useFocusTarget(focusId)
   const highlightBg = highlighted ? { backgroundColor: neutral.surface } : null
 
@@ -48,11 +49,7 @@ export function SettingsRow({
         <Text style={styles.label}>{label}</Text>
         {hint ? <Text style={styles.hint}>{hint}</Text> : null}
       </View>
-      {right && iconColor ? (
-        <SwitchAccentProvider accent={iconColor}>{right}</SwitchAccentProvider>
-      ) : (
-        right
-      )}
+      {right}
       {showChevron ? <CaretRightIcon size={18} color={neutral.textMuted} weight="bold" /> : null}
     </View>
   )
@@ -69,8 +66,10 @@ export function SettingsRow({
           onPress={onPress}
           testID={testID}
         >
-          {content}
-          {children}
+          <AccentProvider accent={iconColor}>
+            {content}
+            {children}
+          </AccentProvider>
         </Pressable>
       </View>
     )
@@ -84,8 +83,10 @@ export function SettingsRow({
       style={[styles.container, highlightBg]}
       testID={testID}
     >
-      {content}
-      {children}
+      <AccentProvider accent={iconColor}>
+        {content}
+        {children}
+      </AccentProvider>
     </View>
   )
 }

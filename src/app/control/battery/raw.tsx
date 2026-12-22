@@ -2,7 +2,7 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { useMemo } from 'react'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { BatteryChargingIcon } from 'phosphor-react-native'
+import { BatteryChargingIcon, BracketsCurlyIcon, CpuIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { RawSection } from '@/components/settings/RawSection'
@@ -10,6 +10,13 @@ import { summarizeBms } from '@/modules/battery/lib'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { theme } from '@/constants/theme'
+import type { TrioIcons } from '@/components/base/IconTrio'
+
+const RAW_BATTERY_ICONS: TrioIcons = [
+  { icon: CpuIcon, accent: 'purple' },
+  { icon: BatteryChargingIcon, accent: 'green' },
+  { icon: BracketsCurlyIcon, accent: 'sky' },
+]
 
 export default function BatteryRawScreen() {
   const bms = useBleStore((s) => s.latestBms)
@@ -31,7 +38,7 @@ export default function BatteryRawScreen() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero icon={BatteryChargingIcon} description={description} />
+        <IconHero icons={RAW_BATTERY_ICONS} description={description} />
 
         <RawSection
           title="BMS snapshot"

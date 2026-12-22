@@ -2,16 +2,10 @@ import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { Stack } from 'expo-router'
-import {
-  BluetoothSlashIcon,
-  DeviceMobileIcon,
-  type Icon,
-  type IconWeight,
-} from 'phosphor-react-native'
+import type { Icon, IconWeight } from 'phosphor-react-native'
 
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
-import { TransferRoute } from '@/components/base/TransferRoute'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { ElectricSkateboardIcon } from '@/components/icons/ElectricSkateboardIcon'
@@ -20,6 +14,8 @@ import { MiniBikeIcon } from '@/components/icons/MiniBikeIcon'
 import { OnewheelIcon } from '@/components/icons/OnewheelIcon'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
+import { BoardConfigRouteShowcase } from '@/screens/showcase/board/BoardConfigRouteShowcase'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const WEIGHTS: IconWeight[] = ['thin', 'light', 'regular', 'bold', 'fill', 'duotone']
 
@@ -55,24 +51,11 @@ export default function IconsPage() {
       <Stack.Screen options={{ title: 'Icons' }} />
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={OnewheelIcon}
-          iconColor={theme.palette.sky.color}
-          iconWeight="duotone"
+          icons={SHOWCASE_ICONS.icons}
           description="Custom Vescape icons in all six Phosphor weights."
         />
         <ShowcaseCard name="OnewheelIcon">
           <IconSamples icon={OnewheelIcon} />
-          <TransferRoute
-            from={DeviceMobileIcon}
-            to={OnewheelIcon}
-            toSize={40}
-            icon={BluetoothSlashIcon}
-            tone={theme.palette.sky}
-            link="broken"
-            status="Not connected"
-            detail="Connect to edit"
-            toLit={false}
-          />
         </ShowcaseCard>
         <ShowcaseCard name="EucIcon">
           <IconSamples icon={EucIcon} />
@@ -83,6 +66,7 @@ export default function IconsPage() {
         <ShowcaseCard name="ElectricSkateboardIcon">
           <IconSamples icon={ElectricSkateboardIcon} />
         </ShowcaseCard>
+        <BoardConfigRouteShowcase />
       </PageScrollView>
     </SafeAreaView>
   )

@@ -10,7 +10,8 @@ import * as Haptics from 'expo-haptics'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import { theme, type ThemeColor } from '@/constants/theme'
+import { useAccent } from '@/components/controls/accent'
+import type { ThemeColor } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 
 const TRACK_HEIGHT = 6
@@ -48,7 +49,7 @@ export function Slider({
   min,
   max,
   step = 1,
-  accent = theme.palette.sky.color,
+  accent,
   disabled = false,
   onChange,
   onCommit,
@@ -57,7 +58,7 @@ export function Slider({
   style,
 }: SliderProps) {
   const neutral = useResolvedNeutralColors()
-  const accentColor = useResolvedColor(accent)
+  const accentColor = useResolvedColor(useAccent(accent))
   const [trackWidth, setTrackWidth] = useState(0)
   const widthRef = useRef(0)
   const lastValueRef = useRef(value)
@@ -89,7 +90,6 @@ export function Slider({
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .enabled(!disabled)
-      .minDistance(0)
       .activeOffsetX([-4, 4])
       .failOffsetY([-14, 14])
       .onStart((event) => {
@@ -202,7 +202,7 @@ export function RangeSlider({
   max,
   step = 1,
   minGap = 1,
-  accent = theme.palette.sky.color,
+  accent,
   disabled = false,
   onChange,
   onCommit,
@@ -211,7 +211,7 @@ export function RangeSlider({
   style,
 }: RangeSliderProps) {
   const neutral = useResolvedNeutralColors()
-  const accentColor = useResolvedColor(accent)
+  const accentColor = useResolvedColor(useAccent(accent))
   const [trackWidth, setTrackWidth] = useState(0)
   const widthRef = useRef(0)
   const activeThumbRef = useRef<'low' | 'high' | null>(null)
@@ -282,7 +282,6 @@ export function RangeSlider({
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .enabled(!disabled)
-      .minDistance(0)
       .activeOffsetX([-4, 4])
       .failOffsetY([-14, 14])
       .onStart((event) => {

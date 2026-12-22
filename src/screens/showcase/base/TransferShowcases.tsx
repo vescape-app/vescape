@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import {
+  ArrowsClockwiseIcon,
   ArrowUpIcon,
   CheckIcon,
   CloudWarningIcon,
@@ -35,6 +36,7 @@ const TONE_NAMES = Object.keys(TONES) as ToneName[]
 
 const MIDDLE_ICONS: Record<string, Icon> = {
   check: CheckIcon,
+  arrows: ArrowsClockwiseIcon,
   up: ArrowUpIcon,
   warning: CloudWarningIcon,
   trash: TrashIcon,
@@ -45,15 +47,17 @@ const LINK_STATUS: Record<TransferLink, string> = {
   broken: 'Offline',
   forward: 'Sending',
   backward: 'Getting changes',
+  checking: 'Checking',
   erasing: 'Deleting',
 }
 
-const LINKS: TransferLink[] = ['connected', 'broken', 'forward', 'backward', 'erasing']
+const LINKS: TransferLink[] = ['connected', 'broken', 'forward', 'backward', 'checking', 'erasing']
 
 export function TransferRouteShowcase() {
   const [link, setLink] = useState<TransferLink>('connected')
   const [tone, setTone] = useState<ToneName>('success')
   const [middle, setMiddle] = useState('check')
+  const [safeFrom, setSafeFrom] = useState(false)
   const [fromLit, setFromLit] = useState(true)
   const [toLit, setToLit] = useState(true)
   const [detail, setDetail] = useState(true)
@@ -83,6 +87,7 @@ export function TransferRouteShowcase() {
             onSelect={setMiddle}
           />
           <ToggleRow label="from lit" value={fromLit} onToggle={setFromLit} />
+          <ToggleRow label="from success" value={safeFrom} onToggle={setSafeFrom} />
           <ToggleRow label="to lit" value={toLit} onToggle={setToLit} />
           <ToggleRow label="detail" value={detail} onToggle={setDetail} />
           <ToggleRow label="phone → watch" value={watch} onToggle={setWatch} />
@@ -94,6 +99,7 @@ export function TransferRouteShowcase() {
         to={watch ? WatchIcon : HardDrivesIcon}
         icon={MIDDLE_ICONS[middle] ?? CheckIcon}
         tone={TONES[tone]}
+        fromTone={safeFrom ? TONES.success : undefined}
         link={link}
         status={LINK_STATUS[link]}
         detail={detail ? '1,253 of 3,480' : undefined}

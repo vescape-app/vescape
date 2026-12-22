@@ -3,13 +3,7 @@ import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useEffect, useState } from 'react'
 import { useSharedValue } from 'react-native-reanimated'
-import {
-  CloudCheckIcon,
-  DownloadSimpleIcon,
-  LightningIcon,
-  PackageIcon,
-  PlugIcon,
-} from 'phosphor-react-native'
+import { CloudCheckIcon, DownloadSimpleIcon, PackageIcon, PlugIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { IconHero } from '@/components/settings/IconHero'
@@ -32,11 +26,14 @@ import { BoardSelectorSheetShowcase } from '@/screens/showcase/board/BoardSelect
 import { OdometerCounterShowcase } from '@/screens/showcase/board/OdometerCounterShowcase'
 import { BoardAttitudeIndicatorShowcase } from '@/screens/showcase/board/BoardAttitudeIndicatorShowcase'
 import { BoardConfigChangeNoticeShowcase } from '@/screens/showcase/board/BoardConfigChangeNoticeShowcase'
+import { BoardConfigPendingBarShowcase } from '@/screens/showcase/board/BoardConfigPendingBarShowcase'
+import { BoardConfigRouteShowcase } from '@/screens/showcase/board/BoardConfigRouteShowcase'
 import { BoardConfigEditorShowcase } from '@/screens/showcase/board/BoardConfigEditorShowcase'
 import { ImuAttitudeDialShowcase } from '@/screens/showcase/board/ImuAttitudeDialShowcase'
 import { FootpadIndicatorShowcase } from '@/screens/showcase/board/FootpadIndicatorShowcase'
 import { GpsStatusPillShowcase } from '@/screens/showcase/board/GpsStatusPillShowcase'
 import { theme } from '@/constants/theme'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 function DeviceRowShowcase() {
   const [rssi, setRssi] = useState('-65')
@@ -507,7 +504,7 @@ export default function BoardComponentsPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={LightningIcon}
+          icons={SHOWCASE_ICONS.board}
           description="Board pill states, warning and fault rows, telemetry captures, and connection components."
         />
         <BoardAttitudeIndicatorShowcase />
@@ -526,6 +523,8 @@ export default function BoardComponentsPage() {
         <RimTempArcShowcase />
         <LiveMetricCardShowcase />
         <BoardConfigChangeNoticeShowcase />
+        <BoardConfigRouteShowcase />
+        <BoardConfigPendingBarShowcase />
         <BoardConfigEditorShowcase />
         <BoardConfigSectionShowcase />
       </PageScrollView>

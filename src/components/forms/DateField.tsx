@@ -3,8 +3,9 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 
 import { Text } from '@/components/base/Text'
+import { useAccent } from '@/components/controls/accent'
 import { inputBase } from '@/components/forms/Input'
-import { theme, type ThemeColor } from '@/constants/theme'
+import type { ThemeColor } from '@/constants/theme'
 import { formatDate } from '@/helpers/time'
 import { useResolvedColor, useResolvedControlColors } from '@/hooks/useTheme'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
@@ -25,11 +26,11 @@ export function DateField({
   onChange,
   minimumDate,
   maximumDate,
-  accent = theme.palette.sky.color,
+  accent,
   testID,
 }: DateFieldProps) {
   const control = useResolvedControlColors()
-  const accentColor = useResolvedColor(accent)
+  const accentColor = useResolvedColor(useAccent(accent))
   const { dateFormat } = useUserPreferences()
   const [dialogOpen, setDialogOpen] = useState(false)
   const formattedValue = formatDate(value, dateFormat)

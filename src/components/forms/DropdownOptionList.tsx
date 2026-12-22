@@ -2,6 +2,7 @@ import { Pressable, ScrollView, StyleSheet } from 'react-native'
 import { CheckIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
+import { useAccent } from '@/components/controls/accent'
 import { useColoredControlSurface } from '@/components/controls/coloredControlSurface'
 import type { SelectOption } from '@/components/forms/Select'
 import { theme } from '@/constants/theme'
@@ -19,7 +20,7 @@ export function DropdownOptionList<T extends string>({
   onSelect,
   testID,
 }: DropdownOptionListProps<T>) {
-  const surface = useColoredControlSurface(theme.palette.sky.color)
+  const surface = useColoredControlSurface(useAccent())
 
   return (
     <ScrollView bounces={false} showsVerticalScrollIndicator={false}>

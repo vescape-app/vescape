@@ -1,7 +1,7 @@
 # The runner prepares the current workspace's development build and Metro.
 appId: ${APP_ID}
 ---
-- runFlow: _launch.yaml
+- runFlow: ../_launch.yaml
 - openLink: 'vescape://settings/components/drawers'
 - extendedWaitUntil:
     visible: Open bottom controls

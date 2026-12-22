@@ -1,14 +1,16 @@
 import { type ReactNode, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Canvas, LinearGradient, Rect, vec } from '@shopify/react-native-skia'
 import { EyeIcon, QuestionIcon } from 'phosphor-react-native'
 import { useSharedValue } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { useHeaderHeight } from 'expo-router/build/react-navigation/elements'
 import type { TuneProfileFieldValue } from 'vescape-core'
 
+import { PageScrollView } from '@/components/base/PageScrollView'
 import { Switch } from '@/components/controls/Switch'
 import { Text } from '@/components/base/Text'
 import { InfoModal } from '@/components/modals/InfoModal'
+import { FLOATING_ACTION_STATUS_CLEARANCE } from '@/components/controls/FloatingAction'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { TunePreview, TUNE_PREVIEW_DESCRIPTION } from '@/modules/tune/components/TunePreview'
@@ -23,6 +25,7 @@ interface TunePreviewSectionProps {
   fields: Record<string, TuneProfileFieldValue>
   active: boolean
   visible: boolean
+  header: ReactNode
   children: ReactNode
   railId?: string
   railColorId?: string
@@ -32,12 +35,13 @@ export function TunePreviewSection({
   fields,
   active,
   visible,
+  header,
   children,
   railId,
   railColorId,
 }: TunePreviewSectionProps) {
   const neutral = useResolvedNeutralColors()
-  const insets = useSafeAreaInsets()
+  const headerHeight = useHeaderHeight()
   const { width } = useWindowDimensions()
   const pitchInputDegrees = useSharedValue(0)
   const pitchInputActive = useSharedValue(false)
@@ -61,12 +65,12 @@ export function TunePreviewSection({
 
   return (
     <View style={[styles.tuneView, { backgroundColor: neutral.bg }]}>
-      <ScrollView
+      <PageScrollView
         style={[styles.formScroll, { backgroundColor: neutral.bg }]}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
-        contentInsetAdjustmentBehavior="automatic"
-        stickyHeaderIndices={previewEnabled ? [0] : undefined}
+        contentContainerStyle={styles.scrollContent}
+        stickyHeaderIndices={previewEnabled ? [1] : undefined}
       >
+        <View style={styles.header}>{header}</View>
         {!previewEnabled ? (
           <View style={styles.previewToggleWrap}>
             <View style={styles.previewToggleCard}>
@@ -100,34 +104,39 @@ export function TunePreviewSection({
         ) : null}
         {previewEnabled ? (
           <View
-            style={styles.previewPinned}
-            onLayout={(event) => setPreviewPinnedHeight(event.nativeEvent.layout.height)}
+            pointerEvents="box-none"
+            style={{ marginTop: -headerHeight, paddingTop: headerHeight, zIndex: 1 }}
           >
-            <Canvas style={styles.previewGradient} pointerEvents="none">
-              <Rect x={0} y={0} width={width} height={previewPinnedHeight}>
-                <LinearGradient
-                  start={vec(0, 0)}
-                  end={vec(0, previewPinnedHeight)}
-                  colors={previewGradientColors}
-                  positions={[0, 0.7, 1]}
-                />
-              </Rect>
-            </Canvas>
-            <TunePreview
-              fields={fields}
-              pitchInputDegrees={pitchInputDegrees}
-              pitchInputActive={pitchInputActive}
-              hillsEnabled={hillsEnabled}
-              hillHeightMeters={hillHeightMeters}
-              hillSpacingMeters={hillSpacingMeters}
-              active={active}
-              onDisable={() => setPreviewEnabled(false)}
-              onHelp={() => setPreviewHelpVisible(true)}
-              speedKmh={previewSpeedKmh}
-              groundToBoardAngleDegrees={groundToBoardAngleDegrees}
-              railId={railId}
-              railColorId={railColorId}
-            />
+            <View
+              style={styles.previewPinned}
+              onLayout={(event) => setPreviewPinnedHeight(event.nativeEvent.layout.height)}
+            >
+              <Canvas style={styles.previewGradient} pointerEvents="none">
+                <Rect x={0} y={0} width={width} height={previewPinnedHeight}>
+                  <LinearGradient
+                    start={vec(0, 0)}
+                    end={vec(0, previewPinnedHeight)}
+                    colors={previewGradientColors}
+                    positions={[0, 0.7, 1]}
+                  />
+                </Rect>
+              </Canvas>
+              <TunePreview
+                fields={fields}
+                pitchInputDegrees={pitchInputDegrees}
+                pitchInputActive={pitchInputActive}
+                hillsEnabled={hillsEnabled}
+                hillHeightMeters={hillHeightMeters}
+                hillSpacingMeters={hillSpacingMeters}
+                active={active}
+                onDisable={() => setPreviewEnabled(false)}
+                onHelp={() => setPreviewHelpVisible(true)}
+                speedKmh={previewSpeedKmh}
+                groundToBoardAngleDegrees={groundToBoardAngleDegrees}
+                railId={railId}
+                railColorId={railColorId}
+              />
+            </View>
           </View>
         ) : null}
         <View
@@ -153,7 +162,7 @@ export function TunePreviewSection({
           ) : null}
           {children}
         </View>
-      </ScrollView>
+      </PageScrollView>
 
       <InfoModal
         visible={previewHelpVisible}
@@ -169,6 +178,8 @@ export function TunePreviewSection({
 const styles = StyleSheet.create({
   tuneView: { flex: 1 },
   formScroll: { flex: 1 },
+  scrollContent: { paddingBottom: FLOATING_ACTION_STATUS_CLEARANCE },
+  header: { zIndex: 11 },
   previewToggleWrap: {
     paddingHorizontal: 16,
     paddingTop: 16,

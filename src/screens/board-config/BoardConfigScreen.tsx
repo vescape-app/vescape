@@ -1,22 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { useSharedValue } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams, useNavigation } from 'expo-router'
-import {
-  CaretDownIcon,
-  CaretUpIcon,
-  GearSixIcon,
-  WrenchIcon,
-  type Icon,
-} from 'phosphor-react-native'
+import { CaretDownIcon, CaretUpIcon, GearSixIcon, type Icon } from 'phosphor-react-native'
 import { getBoardConfigRevisions, type BoardConfigRevision } from 'vescape-core'
 
 import { Button } from '@/components/base/Button'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { SearchInput } from '@/components/forms/SearchInput'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
-import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
 import { fmtTimeAgo } from '@/helpers/format'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
@@ -57,7 +49,6 @@ import {
   BoardConfigFieldInfoModal,
   BoardConfigHeaderActions,
   BoardConfigPendingBar,
-  BoardConfigReadInfo,
   BoardConfigSearchBody,
   BoardConfigStatusBanners,
   BoardConfigTabBar,
@@ -67,6 +58,14 @@ import {
   resolveReviewModalState,
   useBoardConfigXmlTransfer,
 } from '@/screens/board-config/useBoardConfigXmlTransfer'
+import { useBoardConfigReadFailed } from '@/screens/board-config/useBoardConfigReadFailed'
+import { BoardConfigRoute } from '@/modules/board/components/BoardConfigRoute'
+import {
+  boardConfigRouteView,
+  type BoardConfigRouteState,
+} from '@/modules/board/lib/boardConfigRouteView'
+import { FLOATING_ACTION_CLEARANCE } from '@/components/controls/FloatingAction'
+import { useBleStore } from '@/modules/board/store/bleStore'
 
 type FallbackTab = ReturnType<typeof boardConfigTabs>[number]
 
@@ -125,10 +124,9 @@ function deriveBoardConfigMeta(
   refloat: ReturnType<typeof useBoardConfigFields>,
   motor: ReturnType<typeof useMotorConfigFields>,
 ) {
-  const now = Date.now()
+  const saved = refloat ?? motor
   return {
-    refloatReadTime: refloat ? fmtTimeAgo(refloat.capturedAtMs, now) : null,
-    motorReadTime: motor ? fmtTimeAgo(motor.capturedAtMs, now) : null,
+    savedAgo: saved ? fmtTimeAgo(saved.capturedAtMs, Date.now()) : null,
     schema: refloat?.schema ?? null,
     schemaHash: refloat?.schemaHash ?? null,
     canEdit: refloat?.freshness === 'fresh',
@@ -170,10 +168,13 @@ function useRecentBoardConfigRevisions(
   return { revisions, loading }
 }
 
+function BoardConfigStatus({ state }: { state: BoardConfigRouteState }) {
+  return <BoardConfigRoute view={boardConfigRouteView(state)} />
+}
+
 export default function BoardConfigScreen() {
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
   const navigation = useNavigation()
-  const insets = useSafeAreaInsets()
   const { temperatureUnit } = useUserPreferences()
 
   const [activeTab, setActiveTab] = useState<string | null>(null)
@@ -192,8 +193,14 @@ export default function BoardConfigScreen() {
   const motor = useMotorConfigFields(boardId)
   const refloatError = useBoardConfigValuesStore((state) => state.error)
   const motorError = useMotorConfigValuesStore((state) => state.error)
-  const { refloatReadTime, motorReadTime, schema, schemaHash, canEdit, refloatCapturedAtMs } =
-    deriveBoardConfigMeta(refloat, motor)
+  const { savedAgo, schema, schemaHash, canEdit, refloatCapturedAtMs } = deriveBoardConfigMeta(
+    refloat,
+    motor,
+  )
+  const linkPhase = useBleStore((state) =>
+    state.selectedBoardId === boardId ? state.status : 'idle',
+  )
+  const readFailed = useBoardConfigReadFailed(linkPhase, canEdit)
   const { revisions: recentRevisions, loading: recentRevisionsLoading } =
     useRecentBoardConfigRevisions(boardId, refloatCapturedAtMs)
 
@@ -445,19 +452,16 @@ export default function BoardConfigScreen() {
         contentContainerStyle={[styles.content, pendingCount > 0 && styles.contentWithBar]}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.heroWrap}>
-          <IconHero
-            icon={WrenchIcon}
-            iconSize={48}
-            description="Your board's Refloat config and motor limits, grouped by topic."
-          >
-            <BoardConfigReadInfo
-              refloatReadTime={refloatReadTime}
-              motorReadTime={motorReadTime}
-              showOfflineHint={refloat !== null && !canEdit}
-            />
-          </IconHero>
-        </View>
+        <BoardConfigStatus
+          state={{
+            phase: linkPhase,
+            savedAgo,
+            canEdit,
+            readFailed,
+            saving,
+            pendingCount,
+          }}
+        />
 
         <SearchInput
           value={query}
@@ -522,7 +526,6 @@ export default function BoardConfigScreen() {
           riskyPendingCount={riskyPendingCount}
           saving={saving}
           reviewDisabled={!canEdit}
-          bottomInset={insets.bottom}
           onDiscard={handleDiscardAll}
           onReview={() => {
             setApplyError(null)
@@ -573,8 +576,7 @@ export default function BoardConfigScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24, gap: 12 },
-  contentWithBar: { paddingBottom: 112 },
-  heroWrap: { marginBottom: -18 },
+  contentWithBar: { paddingBottom: FLOATING_ACTION_CLEARANCE },
   groups: { gap: 18 },
   search: {
     alignSelf: 'center',

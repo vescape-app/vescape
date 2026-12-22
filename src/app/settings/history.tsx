@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useFormat } from '@/hooks/useFormat'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
@@ -5,7 +6,7 @@ import { speedFromKmh, speedInputToKmh, speedUnit } from '@/helpers/units'
 import { stepDelta } from '@/helpers/numberStep'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { GaugeIcon, ClockCounterClockwiseIcon, PathIcon, WaveformIcon } from 'phosphor-react-native'
+import { ClockCounterClockwiseIcon, GaugeIcon, PathIcon, WaveformIcon } from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
 import { Text } from '@/components/base/Text'
@@ -22,6 +23,12 @@ import { IconHero } from '@/components/settings/IconHero'
 
 const MIN_RIDE_SPLIT_GAP_MINUTES = 1
 const MAX_RIDE_SPLIT_GAP_MINUTES = 240
+
+const HISTORY_ICONS: TrioIcons = [
+  { icon: PathIcon, accent: 'orange' },
+  { icon: ClockCounterClockwiseIcon, accent: 'purple' },
+  { icon: GaugeIcon, accent: 'sky' },
+]
 
 export default function HistorySettingsScreen() {
   const { distanceUnit } = useUserPreferences()
@@ -41,7 +48,7 @@ export default function HistorySettingsScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={ClockCounterClockwiseIcon}
+          icons={HISTORY_ICONS}
           description="How recorded telemetry becomes rides in your history."
         />
 
@@ -49,6 +56,7 @@ export default function HistorySettingsScreen() {
           <SettingsRow
             focusId="split-rides-after"
             icon={PathIcon}
+            iconColor={theme.palette.orange.color}
             label="Split rides after"
             hint={`A stop longer than this starts a new ride. Disconnects and app restarts in between do not.\nDefault: ${DEFAULT_RIDE_SPLIT_GAP_MINUTES} min.`}
             right={
@@ -80,6 +88,7 @@ export default function HistorySettingsScreen() {
           <SettingsRow
             focusId="moving-speed-threshold"
             icon={GaugeIcon}
+            iconColor={theme.telemetry.speed}
             label="Moving speed threshold"
             hint={`Speeds below this are ignored for avg speed.\nDefault: ${formatSpeedWithUnit(3, distanceUnit === 'mi' ? 1 : 0)}.`}
             right={
@@ -108,6 +117,7 @@ export default function HistorySettingsScreen() {
           <SettingsRow
             focusId="battery-smoothing"
             icon={WaveformIcon}
+            iconColor={theme.settingsIcon.battery}
             label="Battery smoothing"
             hint="Median window steadies battery % for display and alerts. 0 = off"
             right={

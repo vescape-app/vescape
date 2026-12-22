@@ -52,7 +52,9 @@ describe('syncRouteView', () => {
     )
     expect([getting.status, getting.link]).toEqual(['Getting changes', 'backward'])
 
-    expect(syncRouteView(true, syncStatusSample(NOW, syncing), NOW).status).toBe('Checking')
+    const checking = syncRouteView(true, syncStatusSample(NOW, syncing), NOW)
+    expect([checking.status, checking.link]).toEqual(['Checking', 'checking'])
+    expect(syncRouteView(true, null, NOW)).toEqual(checking)
   })
 
   test('only offers mobile data when rides are actually waiting for Wi-Fi', () => {
@@ -73,8 +75,9 @@ describe('syncRouteView', () => {
       syncStatusSample(NOW, { activity: 'serverUnreachable', lastSyncedAtMs: NOW - 17 * 60_000 }),
       NOW,
     )
-    expect([idle.tone, idle.detail, idle.problem?.title]).toEqual([
-      'off',
+    expect([idle.tone, idle.phoneTone, idle.detail, idle.problem?.title]).toEqual([
+      'wait',
+      'ok',
       'Synced 17m ago',
       'Nothing is waiting',
     ])

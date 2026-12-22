@@ -1,19 +1,18 @@
-import { useNavigation, useRouter } from 'expo-router'
+import { useRouter } from 'expo-router'
 import {
   BookmarkSimpleIcon,
+  BriefcaseIcon,
   CaretRightIcon,
-  PlusIcon,
+  HouseIcon,
   ShieldCheckIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { useCallback, useEffect, useLayoutEffect } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useCallback, useEffect } from 'react'
+import { Pressable, StyleSheet, View } from 'react-native'
 
-import { IconButton } from '@/components/base/IconButton'
-import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
-import { IconHero } from '@/components/settings/IconHero'
+import { CollectionPage } from '@/components/settings/CollectionPage'
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { theme, type ThemeColor } from '@/constants/theme'
 import type { DistanceUnit } from '@/helpers/units'
@@ -23,6 +22,12 @@ import { formatPrivacyRadius } from '@/modules/map/lib/placeRadius'
 import { usePlaceStore, type Place } from '@/modules/map/store/placeStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { placeEditorHref, type PlaceEditorParams } from '@/navigation/routes'
+
+const PLACES_ICONS: TrioIcons = [
+  { icon: HouseIcon, accent: 'purple' },
+  { icon: BookmarkSimpleIcon, accent: 'green' },
+  { icon: BriefcaseIcon, accent: 'sky' },
+]
 
 interface PlaceRowProps {
   icon: Icon
@@ -86,8 +91,6 @@ function savedPlaceSubtitle(place: Place, distanceUnit: DistanceUnit): string | 
 
 export function PlacesListScreen() {
   const router = useRouter()
-  const navigation = useNavigation()
-  const neutral = useResolvedNeutralColors()
   const places = usePlaceStore((s) => s.places)
   const loaded = usePlaceStore((s) => s.loaded)
   const load = usePlaceStore((s) => s.load)
@@ -102,72 +105,41 @@ export function PlacesListScreen() {
     [router],
   )
 
-  useLayoutEffect(() => {
-    navigation.setOptions({
-      headerRight: () => (
-        <IconButton
-          icon={PlusIcon}
-          testID="places-add-button"
-          accessibilityLabel="Add place"
-          onPress={() => openEditor()}
-        />
-      ),
-    })
-  }, [navigation, openEditor])
-
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: neutral.bg }]} edges={[]}>
-      <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero
-          icon={BookmarkSimpleIcon}
-          description="Shortcuts for map search, plus privacy zones that skip recording and hide you on Public Ride."
-        />
-
-        {!loaded ? (
-          <View style={styles.loading}>
-            <ActivityIndicator color={theme.palette.green.color} />
-          </View>
-        ) : places.length > 0 ? (
-          <SettingsCard separatorInset={66}>
-            {places.map((place) => {
-              const iconMeta = getPlaceIconMeta(place.icon)
-              return (
-                <PlaceRow
-                  key={place.id}
-                  icon={iconMeta.icon}
-                  iconColor={iconMeta.color}
-                  ringColor={iconMeta.color}
-                  title={place.name}
-                  subtitle={savedPlaceSubtitle(place, distanceUnit)}
-                  privacyActive={place.privacyZoneEnabled}
-                  testID={`place-row-${place.id}`}
-                  onPress={() => openEditor({ placeId: place.id })}
-                />
-              )
-            })}
-          </SettingsCard>
-        ) : (
-          <Text style={[styles.emptyHint, { color: neutral.textMuted }]}>
-            Save home, work, chargers, or meetups. Tap + to add your first place.
-          </Text>
-        )}
-      </PageScrollView>
-    </SafeAreaView>
+    <CollectionPage
+      icons={PLACES_ICONS}
+      emptyTitle="Save the spots you ride to"
+      emptyDescription="Find them fast in map search. A privacy zone skips recording and hides you on Public Ride."
+      description="Shown on the map and in map search."
+      addLabel="Add place"
+      addTestID="places-add-button"
+      onAdd={() => openEditor()}
+      empty={places.length === 0}
+      loading={!loaded}
+    >
+      <SettingsCard>
+        {places.map((place) => {
+          const iconMeta = getPlaceIconMeta(place.icon)
+          return (
+            <PlaceRow
+              key={place.id}
+              icon={iconMeta.icon}
+              iconColor={iconMeta.color}
+              ringColor={iconMeta.color}
+              title={place.name}
+              subtitle={savedPlaceSubtitle(place, distanceUnit)}
+              privacyActive={place.privacyZoneEnabled}
+              testID={`place-row-${place.id}`}
+              onPress={() => openEditor({ placeId: place.id })}
+            />
+          )
+        })}
+      </SettingsCard>
+    </CollectionPage>
   )
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  content: {
-    padding: 16,
-    gap: 8,
-  },
-  loading: {
-    paddingVertical: 40,
-    alignItems: 'center',
-  },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -200,11 +172,5 @@ const styles = StyleSheet.create({
   rowSubtitle: {
     fontSize: 12,
     fontWeight: '500',
-  },
-  emptyHint: {
-    fontSize: 13,
-    lineHeight: 19,
-    paddingHorizontal: 4,
-    paddingVertical: 8,
   },
 })

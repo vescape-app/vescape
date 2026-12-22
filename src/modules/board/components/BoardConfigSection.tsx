@@ -99,7 +99,7 @@ export function BoardConfigSection({
     return (
       <View style={styles.cardSection}>
         <SettingsSectionTitle icon={titleIcon}>{title}</SettingsSectionTitle>
-        <SettingsCard separatorInset={14}>{renderRows()}</SettingsCard>
+        <SettingsCard>{renderRows()}</SettingsCard>
       </View>
     )
   }

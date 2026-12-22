@@ -10,7 +10,7 @@ import Svg, {
   Text as SvgText,
 } from 'react-native-svg'
 
-import { theme, type ThemeColor } from '@/constants/theme'
+import { useAccent } from '@/components/controls/accent'
 import { formatSpeedValue, speedUnit, type DistanceUnit } from '@/helpers/units'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 
@@ -28,7 +28,6 @@ export interface SpeedVolumeCurveChartProps {
   minSpeedKmh: number
   maxSpeedKmh: number
   distanceUnit: DistanceUnit
-  accent?: ThemeColor
 }
 
 export function SpeedVolumeCurveChart({
@@ -36,10 +35,9 @@ export function SpeedVolumeCurveChart({
   minSpeedKmh,
   maxSpeedKmh,
   distanceUnit,
-  accent = theme.settingsIcon.sounds,
 }: SpeedVolumeCurveChartProps) {
   const neutral = useResolvedNeutralColors()
-  const accentColor = useResolvedColor(accent)
+  const accentColor = useResolvedColor(useAccent())
   const [svgWidth, setSvgWidth] = useState(290)
 
   const handleLayout = (event: LayoutChangeEvent) => {

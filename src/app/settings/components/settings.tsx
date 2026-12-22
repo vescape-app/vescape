@@ -4,9 +4,13 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
 import {
   BellIcon,
+  BookmarkSimpleIcon,
+  BriefcaseIcon,
   GaugeIcon,
   GearSixIcon,
+  HouseIcon,
   MoonIcon,
+  PlusIcon,
   UserIcon,
   WifiHighIcon,
 } from 'phosphor-react-native'
@@ -15,12 +19,18 @@ import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { Switch } from '@/components/controls/Switch'
 import { SettingsSectionTitle } from '@/components/settings/SettingsSectionTitle'
+import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
+import { AccentProvider } from '@/components/controls/accent'
+import { Slider } from '@/components/forms/Slider'
 import { Stepper } from '@/components/forms/Stepper'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import type { MaintenanceJobState } from 'vescape-core'
 import { StorageCell } from '@/screens/main/overlays/SettingsSheet'
+import { Button } from '@/components/base/Button'
+import { FloatingAction } from '@/components/controls/FloatingAction'
 import { IconHero } from '@/components/settings/IconHero'
+import { IconTrio } from '@/components/base/IconTrio'
 import { theme } from '@/constants/theme'
 import { BoardTopSpeedCard } from '@/modules/alerts/components/BoardTopSpeedCard'
 import {
@@ -30,6 +40,13 @@ import {
 } from '@/modules/settings/components/AutoStartCard'
 import { ReleaseActionPill } from '@/modules/release/components/ReleaseActionPill'
 import { RidesSyncBanner } from '@/modules/profile/components/RidesSyncBanner'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
+
+const ACCENT_OPTIONS: { value: 'pink' | 'teal' | 'orange'; label: string }[] = [
+  { value: 'pink', label: 'Pink' },
+  { value: 'teal', label: 'Teal' },
+  { value: 'orange', label: 'Orange' },
+]
 
 const MOCK_BOARDS: AutoStartBoard[] = [
   { id: 'showcase-1', name: 'Blue Board', bleId: 'AA:BB:CC:11:22:33' },
@@ -123,6 +140,7 @@ export default function SettingsPage() {
   const [darkMode, setDarkMode] = useState(true)
   const [notifications, setNotifications] = useState(false)
   const [threshold, setThreshold] = useState(1.8641135767120018)
+  const [accentName, setAccentName] = useState(ACCENT_OPTIONS[0].value)
   const [boardTopSpeed, setBoardTopSpeed] = useState(50)
   const autoStart = useMockAutoStart()
 
@@ -131,10 +149,52 @@ export default function SettingsPage() {
       <PageScrollView contentContainerStyle={styles.content}>
         <StorageCellShowcase />
         <RidesSyncBannerShowcase />
+        <ShowcaseCard name="IconTrio + FloatingAction">
+          <View style={styles.collection}>
+            <IconTrio
+              icons={[
+                { icon: HouseIcon, accent: 'purple' },
+                { icon: BookmarkSimpleIcon, accent: 'green' },
+                { icon: BriefcaseIcon, accent: 'sky' },
+              ]}
+            />
+            <FloatingAction>
+              <Button
+                label="Add place"
+                icon={PlusIcon}
+                size="lg"
+                accent={theme.palette.green.color}
+                onPress={() => {}}
+              />
+            </FloatingAction>
+          </View>
+        </ShowcaseCard>
+        <ShowcaseCard name="AccentProvider">
+          <SegmentedToggle
+            fullWidth
+            options={ACCENT_OPTIONS}
+            value={accentName}
+            onChange={setAccentName}
+          />
+          <AccentProvider accent={theme.palette[accentName].color}>
+            <SettingsCard>
+              <SettingsRow
+                icon={GaugeIcon}
+                label="One hue for the whole row"
+                right={<Switch value={darkMode} onValueChange={setDarkMode} />}
+              >
+                <View style={styles.accentControls}>
+                  <Slider value={boardTopSpeed} min={0} max={100} onChange={setBoardTopSpeed} />
+                  <Stepper value={boardTopSpeed} min={0} max={100} onChange={setBoardTopSpeed} />
+                </View>
+              </SettingsRow>
+            </SettingsCard>
+          </AccentProvider>
+        </ShowcaseCard>
         <ShowcaseCard name="Settings components">
           <IconHero
-            icon={GearSixIcon}
-            description="IconHero with a large thin icon and centered description."
+            icons={SHOWCASE_ICONS.settings}
+            description="IconHero with an icon trio and centered description."
           >
             <ReleaseActionPill latestVersion="0.81.0" onPress={() => {}} />
             <ReleaseActionPill onPress={() => {}} />
@@ -217,6 +277,8 @@ export default function SettingsPage() {
 }
 
 const styles = StyleSheet.create({
+  accentControls: { paddingHorizontal: 14, paddingBottom: 14, gap: 12 },
+  collection: { height: 260, paddingTop: 16 },
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 12, paddingBottom: 40 },
 })

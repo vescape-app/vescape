@@ -1,19 +1,20 @@
 import { useState } from 'react'
-import { ScrollView, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams } from 'expo-router'
+import { useHeaderHeight } from 'expo-router/build/react-navigation/elements'
 import { useShallow } from 'zustand/react/shallow'
-
-import { LinkIcon } from 'phosphor-react-native'
 
 import { BoardLinkTimeline } from '@/modules/board/components/BoardLinkTimeline'
 import { IconHero } from '@/components/settings/IconHero'
+import { PageScrollView } from '@/components/base/PageScrollView'
 import { Button } from '@/components/base/Button'
 import { useBoardLink } from '@/modules/board/hooks/useBoardLink'
 import { useLinkTimelineAutoScroll } from '@/modules/board/hooks/useLinkTimelineAutoScroll'
 import { routes } from '@/navigation/routes'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { theme } from '@/constants/theme'
+import { BOARD_LINK_ICONS } from '@/modules/board/constants/boardHeaderIcons'
 
 export default function BoardLinkScreen() {
   const {
@@ -37,7 +38,8 @@ export default function BoardLinkScreen() {
 
   const link = useBoardLink(bleId, boardId)
   const [saving, setSaving] = useState(false)
-  const { scrollRef, onActiveStepIndexChange } = useLinkTimelineAutoScroll()
+  const { scrollRef, onTimelineLayout, onActiveStepIndexChange } =
+    useLinkTimelineAutoScroll(useHeaderHeight())
 
   const handleSave = async () => {
     if (!board || !link.selectedLink) return
@@ -60,28 +62,30 @@ export default function BoardLinkScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <IconHero
-        icon={LinkIcon}
-        title={deviceLabel}
-        description="Linking your board over Bluetooth"
-      />
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.content}>
-        {bleId != null ? (
-          <BoardLinkTimeline
-            phase={link.phase}
-            progress={link.progress}
-            candidates={link.candidates}
-            selected={link.selected}
-            onSelect={link.select}
-            deviceLabel={deviceLabel}
-            hideHeader
-            bleId={bleId}
-            testIDPrefix="board-link"
-            failureNote={existingLink ? 'Existing link kept. Your board still works' : undefined}
-            onActiveStepIndexChange={onActiveStepIndexChange}
-          />
-        ) : null}
-      </ScrollView>
+      <PageScrollView ref={scrollRef} contentContainerStyle={styles.content}>
+        <IconHero
+          icons={BOARD_LINK_ICONS}
+          title={deviceLabel}
+          description="Linking your board over Bluetooth"
+        />
+        <View style={styles.timeline} onLayout={onTimelineLayout}>
+          {bleId != null ? (
+            <BoardLinkTimeline
+              phase={link.phase}
+              progress={link.progress}
+              candidates={link.candidates}
+              selected={link.selected}
+              onSelect={link.select}
+              deviceLabel={deviceLabel}
+              hideHeader
+              bleId={bleId}
+              testIDPrefix="board-link"
+              failureNote={existingLink ? 'Existing link kept. Your board still works' : undefined}
+              onActiveStepIndexChange={onActiveStepIndexChange}
+            />
+          ) : null}
+        </View>
+      </PageScrollView>
 
       {link.phase === 'failed' ? (
         <View style={[styles.footer, styles.actionRow]}>
@@ -123,10 +127,11 @@ const styles = StyleSheet.create({
   },
   content: {
     flexGrow: 1,
-    justifyContent: 'center',
     padding: 16,
-    paddingBottom: 112,
-    gap: 14,
+  },
+  timeline: {
+    flex: 1,
+    justifyContent: 'center',
   },
   footer: {
     paddingHorizontal: 16,

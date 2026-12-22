@@ -253,7 +253,7 @@ export function AlertFormSheet({
       <View pointerEvents={saving ? 'none' : 'auto'} style={styles.fields}>
         <AlertTypeTabs tab={tab} onSelect={handleTabSwitch} />
 
-        <SettingsCard separatorInset={0}>
+        <SettingsCard>
           <View style={styles.cardField}>
             <Text style={styles.fieldLabel}>THRESHOLD</Text>
             <TuneDial

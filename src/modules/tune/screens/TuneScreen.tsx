@@ -2,7 +2,7 @@ import { useIsFocused, useNavigation, useRouter } from 'expo-router'
 import { CaretDownIcon, CaretUpIcon, WarningCircleIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
+import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
@@ -12,10 +12,12 @@ import { TunePreviewSection } from '@/modules/tune/components/TunePreviewSection
 import { TuneSyncBar } from '@/modules/tune/components/TuneSyncBar'
 import { useTuneModals } from '@/modules/tune/hooks/useTuneModals'
 import { useTuneScreenData } from '@/modules/tune/hooks/useTuneScreenData'
+import { tuneRouteView } from '@/modules/tune/lib/tuneRouteView'
 import { reportTuneCompatibilityIssue } from '@/modules/tune/lib/tuneCompatibilityReporting'
 import { BasicSliderItemCell, TuneFieldCell } from '@/modules/tune/screens/TuneFieldCells'
 import { TuneModalHost } from '@/modules/tune/screens/TuneModalHost'
-import { TuneScreenHeader } from '@/modules/tune/screens/TuneScreenHeader'
+import { TuneHeaderActions } from '@/modules/tune/screens/TuneHeaderActions'
+import { TuneProfileHero } from '@/modules/tune/screens/TuneProfileHero'
 import { TuneScreenStates } from '@/modules/tune/screens/TuneScreenStates'
 import { useTuneProfileStore } from '@/modules/tune/store/tuneProfileStore'
 import { routes } from '@/navigation/routes'
@@ -23,12 +25,12 @@ import { routes } from '@/navigation/routes'
 export function TuneScreen() {
   const navigation = useNavigation()
   const router = useRouter()
-  const insets = useSafeAreaInsets()
   const isFocused = useIsFocused()
   const {
     activeProfile,
     allBoards,
     basicSliders,
+    bleStatus,
     boardConnected,
     boardDiffByField,
     boardConfig,
@@ -94,35 +96,30 @@ export function TuneScreen() {
     )
   }, [router, selectedBoardId])
 
+  const hasTuneView = activeProfile != null
+  const readingBoard = boardSnapshotStatus === 'loading'
+
   useLayoutEffect(() => {
     navigation.setOptions({
-      header: () => (
-        <TuneScreenHeader
-          paddingTop={Math.max(insets.top, 8)}
-          profiles={profiles}
-          activeProfile={activeProfile}
-          boardConnected={boardConnected}
-          boardSnapshotStatus={boardSnapshotStatus}
-          firmwareCommandsTrusted={firmwareCommandsTrusted}
-          modals={modals}
-          onSelectProfile={setActiveProfile}
+      headerRight: () => (
+        <TuneHeaderActions
+          showHistory={hasTuneView}
+          showReadBoard={boardConnected}
+          readingBoard={readingBoard}
+          readBoardDisabled={!firmwareCommandsTrusted}
           onOpenHistory={openHistory}
           onReadBoard={() => void loadOnline()}
         />
       ),
     })
   }, [
-    activeProfile,
     boardConnected,
-    boardSnapshotStatus,
     firmwareCommandsTrusted,
-    insets.top,
-    openHistory,
+    hasTuneView,
     loadOnline,
     navigation,
-    profiles,
-    modals,
-    setActiveProfile,
+    openHistory,
+    readingBoard,
   ])
 
   const handleSave = () => {
@@ -148,10 +145,8 @@ export function TuneScreen() {
     void syncToBoard().catch(() => undefined)
   }
 
-  const hasTuneView = activeProfile != null
-
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={styles.container} edges={[]}>
       <TuneScreenStates
         hasTuneView={hasTuneView}
         boardsLoaded={boardsLoaded}
@@ -166,6 +161,21 @@ export function TuneScreen() {
         fields={profileFields ?? {}}
         active={isFocused}
         visible={hasTuneView}
+        header={
+          activeProfile && syncBarState ? (
+            <TuneProfileHero
+              route={tuneRouteView({
+                sync: syncBarState,
+                phase: bleStatus,
+                commandsBlocked: boardConnected && !firmwareCommandsTrusted,
+              })}
+              profiles={profiles}
+              activeProfile={activeProfile}
+              modals={modals}
+              onSelectProfile={setActiveProfile}
+            />
+          ) : null
+        }
         railId={allBoards.find((board) => board.id === selectedBoardId)?.personalization?.railId}
         railColorId={
           allBoards.find((board) => board.id === selectedBoardId)?.personalization?.railColorId
@@ -282,7 +292,6 @@ export function TuneScreen() {
           onUpdateTune={acceptAllBoardValues}
           onDiscard={discardAllEdits}
           onRetryConfig={() => void retryBoardSnapshot()}
-          bottomOffset={Math.max(insets.bottom, 24) + 16}
         />
       ) : null}
       <TuneModalHost modals={modals} />

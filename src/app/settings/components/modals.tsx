@@ -1,7 +1,6 @@
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { SquaresFourIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
@@ -17,13 +16,14 @@ import {
   TextPromptModalClearableShowcase,
   TextPromptModalShowcase,
 } from '@/screens/showcase/modals/PromptShowcases'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 export default function ModalsPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={SquaresFourIcon}
+          icons={SHOWCASE_ICONS.modals}
           description="FadeCardModal, ConfirmModal, InfoModal, VersionNoticeModal, CommunityMessageModal, AppBlockScreen, TextPromptModal."
         />
         <FadeCardModalShowcase />

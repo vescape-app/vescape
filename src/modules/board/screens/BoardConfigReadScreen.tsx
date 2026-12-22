@@ -3,7 +3,6 @@ import { useMemo } from 'react'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useLocalSearchParams } from 'expo-router'
-import { BracketsCurlyIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { RawSection } from '@/components/settings/RawSection'
@@ -13,6 +12,7 @@ import {
   useBoardConfigFields,
   useBoardConfigValuesStore,
 } from '@/modules/board/store/boardConfigValuesStore'
+import { RAW_BOARD_CONFIG_ICONS } from '@/modules/board/constants/boardHeaderIcons'
 
 export default function BoardConfigReadScreen() {
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
@@ -37,7 +37,7 @@ export default function BoardConfigReadScreen() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={BracketsCurlyIcon}
+          icons={RAW_BOARD_CONFIG_ICONS}
           description="Details of the current or last saved Refloat configuration read for this board."
         />
         {configError ? <Text style={styles.error}>{configError}</Text> : null}

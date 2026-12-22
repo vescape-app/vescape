@@ -1,5 +1,5 @@
 import { useState, type RefObject } from 'react'
-import type { ScrollView } from 'react-native'
+import { StyleSheet, View, type ScrollView } from 'react-native'
 import {
   BatteryFullIcon,
   BellRingingIcon,
@@ -8,6 +8,7 @@ import {
   TextTIcon,
 } from 'phosphor-react-native'
 
+import { ScrollTopFade } from '@/components/base/ScrollTopFade'
 import { WizardProgress, type WizardProgressStep } from '@/components/base/WizardProgress'
 import { theme } from '@/constants/theme'
 
@@ -51,23 +52,33 @@ export function AddBoardWizard({ wizard, onLinkActiveStepIndexChange, scrollRef 
         }))}
         step={wizard.step}
       />
-      {wizard.stepId === 'scan' && (
-        <ScanStep
-          wizard={wizard}
-          scrollRef={scrollRef}
-          onLinkActiveStepIndexChange={onLinkActiveStepIndexChange}
-        />
-      )}
-      {wizard.stepId === 'name' && <NameStep wizard={wizard} />}
-      {wizard.stepId === 'battery' && <BatteryStep wizard={wizard} />}
-      {wizard.stepId === 'presets' && (
-        <AlertsStep
-          wizard={wizard}
-          substepIndex={alertSubstepIndex}
-          onSubstepIndexChange={setAlertSubstepIndex}
-        />
-      )}
-      {wizard.stepId === 'confirm' && <ConfirmStep wizard={wizard} />}
+      <View style={styles.steps}>
+        <ScrollTopFade />
+        {wizard.stepId === 'scan' && (
+          <ScanStep
+            wizard={wizard}
+            scrollRef={scrollRef}
+            onLinkActiveStepIndexChange={onLinkActiveStepIndexChange}
+          />
+        )}
+        {wizard.stepId === 'name' && <NameStep wizard={wizard} />}
+        {wizard.stepId === 'battery' && <BatteryStep wizard={wizard} />}
+        {wizard.stepId === 'presets' && (
+          <AlertsStep
+            wizard={wizard}
+            substepIndex={alertSubstepIndex}
+            onSubstepIndexChange={setAlertSubstepIndex}
+          />
+        )}
+        {wizard.stepId === 'confirm' && <ConfirmStep wizard={wizard} />}
+      </View>
     </>
   )
 }
+
+const styles = StyleSheet.create({
+  steps: {
+    flex: 1,
+    marginTop: -10,
+  },
+})

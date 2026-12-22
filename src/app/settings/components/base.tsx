@@ -11,15 +11,18 @@ import {
 } from 'react-native-reanimated'
 import {
   ArrowRightIcon,
-  CubeIcon,
+  BellRingingIcon,
+  BookmarkSimpleIcon,
+  BriefcaseIcon,
+  GhostIcon,
+  HouseIcon,
   NotePencilIcon,
   PackageIcon,
-  WarningCircleIcon,
-  BellRingingIcon,
-  GhostIcon,
   ScalesIcon,
+  WarningCircleIcon,
 } from 'phosphor-react-native'
 
+import { EmptyState } from '@/components/base/EmptyState'
 import { Banner } from '@/components/base/Banner'
 import { TickText } from '@/components/base/TickText'
 import type { MonoValueAlign } from '@/components/base/MonoValue'
@@ -36,6 +39,7 @@ import {
   TransferRouteShowcase,
 } from '@/screens/showcase/base/TransferShowcases'
 import { theme, type MonoWeight } from '@/constants/theme'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 function PlaceholderShowcase() {
   const [showTitle, setShowTitle] = useState(true)
@@ -79,6 +83,28 @@ function PlaceholderShowcase() {
           }
         />
       </View>
+    </ShowcaseCard>
+  )
+}
+
+function EmptyStateShowcase() {
+  const [showAction, setShowAction] = useState(true)
+
+  return (
+    <ShowcaseCard
+      name="EmptyState"
+      controls={<ToggleRow label="action" value={showAction} onToggle={setShowAction} />}
+    >
+      <EmptyState
+        icons={[
+          { icon: HouseIcon, accent: 'purple' },
+          { icon: BookmarkSimpleIcon, accent: 'green' },
+          { icon: BriefcaseIcon, accent: 'sky' },
+        ]}
+        title="Save the spots you ride to"
+        description="Say what the rider gets, in one or two short sentences."
+        action={showAction ? { label: 'Add place', onPress: () => {} } : undefined}
+      />
     </ShowcaseCard>
   )
 }
@@ -257,11 +283,12 @@ export default function BaseComponentsPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={CubeIcon}
-          description="SectionHeader, Banner, ActionCard, TransferRoute, Placeholder, Skeleton, TickText."
+          icons={SHOWCASE_ICONS.base}
+          description="SectionHeader, Banner, ActionCard, TransferRoute, EmptyState, Placeholder, Skeleton, TickText."
         />
         <SectionHeaderShowcase />
         <WizardProgressShowcase />
+        <EmptyStateShowcase />
         <PlaceholderShowcase />
         <SkeletonShowcase />
         <BannerShowcase />

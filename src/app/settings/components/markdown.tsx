@@ -2,7 +2,6 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { MarkdownLogoIcon } from 'phosphor-react-native'
 
 import { Markdown } from '@/components/base/Markdown'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
@@ -10,6 +9,7 @@ import { ChipRow, ToggleRow, ValueRow } from '@/components/dev/ShowcaseControls'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const OK_IMAGE =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAICAMAAADUf89RAAAAA1BMVEUDaaGw0sATAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQI12NgGB4AAADIAAF8Y2l9AAAAAElFTkSuQmCC'
@@ -134,7 +134,7 @@ export default function MarkdownComponentsPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={MarkdownLogoIcon}
+          icons={SHOWCASE_ICONS.markdown}
           description="Native Markdown rendering, no WebView. Links, images, nesting, and scrolling tables."
         />
         <MarkdownShowcase />

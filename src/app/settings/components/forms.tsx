@@ -3,7 +3,6 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { useMemo, useState } from 'react'
 
-import { ListIcon } from 'phosphor-react-native'
 import { ColorPicker } from '@/components/forms/ColorPicker'
 import { DateField } from '@/components/forms/DateField'
 import { Dropdown, useTriggerRef } from '@/components/forms/Dropdown'
@@ -19,6 +18,7 @@ import { OpenButton } from '@/components/dev/ShowcaseControls'
 import { accentColors } from '@/constants/theme'
 import { theme } from '@/constants/theme'
 import type { AlertSound } from 'vescape-core'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 function SelectShowcase() {
   const options: SelectOption[] = useMemo(
@@ -206,7 +206,10 @@ function SliderShowcase() {
 export default function FormsPage() {
   return (
     <PageScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <IconHero icon={ListIcon} description="Select, Dropdown, Slider, ColorPicker, SoundPicker." />
+      <IconHero
+        icons={SHOWCASE_ICONS.forms}
+        description="Select, Dropdown, Slider, ColorPicker, SoundPicker."
+      />
       <InputShowcase />
       <SearchInputShowcase />
       <DateFieldShowcase />

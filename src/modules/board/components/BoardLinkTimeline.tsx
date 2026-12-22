@@ -5,15 +5,14 @@ import {
   BatteryChargingIcon,
   BluetoothIcon,
   CpuIcon,
-  HandshakeIcon,
-  type Icon,
   GearSixIcon,
+  HandshakeIcon,
   LightningIcon,
-  LinkIcon,
   MagnifyingGlassIcon,
   PathIcon,
   PlugsConnectedIcon,
   WarningCircleIcon,
+  type Icon,
 } from 'phosphor-react-native'
 import type { BoardCandidate, BoardProbeProgressEvent, BoardProbeStep } from 'vescape-core'
 
@@ -27,6 +26,7 @@ import {
   formatRefloatIdentity,
 } from '@/modules/board/lib/boardTransport'
 import { interaction, theme } from '@/constants/theme'
+import { BOARD_LINK_ICONS } from '@/modules/board/constants/boardHeaderIcons'
 
 type StepKey =
   | 'connect'
@@ -143,7 +143,7 @@ export function BoardLinkTimeline({
     <View style={styles.container} testID={testIDPrefix}>
       {hideHeader ? null : (
         <IconHero
-          icon={LinkIcon}
+          icons={BOARD_LINK_ICONS}
           title={deviceLabel}
           description="Linking your board over Bluetooth"
         />

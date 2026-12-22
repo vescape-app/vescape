@@ -2,7 +2,6 @@ import { PageScrollView } from '@/components/base/PageScrollView'
 import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useState } from 'react'
-import { ClockCounterClockwiseIcon } from 'phosphor-react-native'
 
 import { IconHero } from '@/components/settings/IconHero'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
@@ -18,6 +17,7 @@ import type { RoutePoint } from '@/modules/history/lib/routePreview'
 import { ProfileStatsDetails } from '@/modules/profile/components/ProfileStatsDetails'
 import { currentProfileMonth } from '@/modules/profile/lib/profileStats'
 import { HistoryRideRowShowcase } from '@/screens/showcase/history/HistoryRideRowShowcase'
+import { SHOWCASE_ICONS } from '@/screens/showcase/showcaseIcons'
 
 const PREVIEW_ROUTES: Record<string, RoutePoint[]> = {
   corners: [
@@ -178,7 +178,7 @@ export default function HistoryComponentsPage() {
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
-          icon={ClockCounterClockwiseIcon}
+          icons={SHOWCASE_ICONS.history}
           description="RouteSparkline, RidePreviewCard, RidePreviewStrip, HistoryRideRow."
         />
         <ProfileStatsDetailsShowcase />

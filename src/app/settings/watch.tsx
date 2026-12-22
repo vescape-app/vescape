@@ -1,3 +1,4 @@
+import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Platform, StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -46,6 +47,12 @@ function mapGaugesStep(value: number, direction: 1 | -1): number {
 const TILT_RATE_MIN = 5
 const TILT_RATE_MAX = 40
 
+const WATCH_ICONS: TrioIcons = [
+  { icon: PathIcon, accent: 'violet' },
+  { icon: WatchIcon, accent: 'amber' },
+  { icon: NavigationArrowIcon, accent: 'blue' },
+]
+
 export default function WatchSettingsScreen() {
   const {
     wearAutoLaunchOnConnect,
@@ -76,7 +83,7 @@ export default function WatchSettingsScreen() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
       <PageScrollView contentContainerStyle={styles.content}>
-        <IconHero icon={WatchIcon} description="Live telemetry on your watch while you ride." />
+        <IconHero icons={WATCH_ICONS} description="Live telemetry on your watch while you ride." />
 
         <SettingsSectionTitle>Connection</SettingsSectionTitle>
         <SettingsCard>

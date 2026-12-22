@@ -1,6 +1,6 @@
 appId: ${APP_ID}
 ---
-- runFlow: _launch.yaml
+- runFlow: ../_launch.yaml
 - openLink: 'vescape://settings/components/drawers'
 - scrollUntilVisible:
     element:

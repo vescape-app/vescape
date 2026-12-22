@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { View, FlatList, Pressable, ActivityIndicator, StyleSheet } from 'react-native'
+import { View, Pressable, ActivityIndicator, StyleSheet } from 'react-native'
+import { PageFlatList } from '@/components/base/PageFlatList'
 import { Text } from '@/components/base/Text'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -63,7 +64,7 @@ export default function AddBoardScanScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <FlatList
+      <PageFlatList
         data={devices}
         keyExtractor={(d) => d.id}
         contentContainerStyle={styles.list}
