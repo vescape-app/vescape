@@ -145,7 +145,7 @@ export function IconButtonShowcase() {
         <View style={{ gap: 8, alignItems: 'center' }}>
           <IconButton
             icon={UsersThreeIcon}
-            dot={dot ? theme.palette.groupRide.color : undefined}
+            dot={dot ? theme.palette.rideTogether.color : undefined}
             accessibilityLabel="Nearby ride"
             variant={variant}
             onPress={() => {}}
@@ -155,7 +155,7 @@ export function IconButtonShowcase() {
           <IconButton
             icon={UsersThreeIcon}
             size="lg"
-            dot={dot ? theme.palette.groupRide.color : undefined}
+            dot={dot ? theme.palette.rideTogether.color : undefined}
             accessibilityLabel="Nearby ride"
             variant={variant}
             onPress={() => {}}
@@ -247,6 +247,15 @@ export function ButtonShowcase() {
             disabled={disabled}
           />
           <Button
+            label="Icon color"
+            icon={FadersIcon}
+            iconColor={theme.palette.orange.color}
+            iconWeight="duotone"
+            onPress={() => {}}
+            loading={loading}
+            disabled={disabled}
+          />
+          <Button
             label="Dynamic accent"
             icon={FadersIcon}
             accent={theme.palette.pink.color}
@@ -303,7 +312,7 @@ export function ButtonShowcase() {
           <Button
             style={{ flex: 1 }}
             label="Ride"
-            variant="groupRide"
+            variant="rideTogether"
             size="sm"
             onPress={() => {}}
             loading={loading}

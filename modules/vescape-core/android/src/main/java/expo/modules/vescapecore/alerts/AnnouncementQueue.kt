@@ -25,7 +25,7 @@ internal fun appCuePriority(cue: String): AnnouncementPriority? = when {
  * @parity /modules/vescape-core/ios/alerts/AnnouncementQueue.swift `isSafetyCue`
  */
 internal fun isSafetyCue(cue: String): Boolean =
-    cue.startsWith("groupRide.signal.") || cue.startsWith(RideHazardCues.CUE_PREFIX)
+    cue.startsWith("rideTogether.signal.") || cue.startsWith(RideHazardCues.CUE_PREFIX)
 
 /**
  * @parity /modules/vescape-core/ios/alerts/AnnouncementQueue.swift `appCueSpeaks`

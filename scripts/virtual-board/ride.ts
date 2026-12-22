@@ -127,7 +127,7 @@ export interface RideSnapshot {
   longitude: number
 }
 
-const OCV_CURVE: Array<[number, number]> = [
+const OCV_CURVE: [number, number][] = [
   [0, 3.0],
   [0.05, 3.3],
   [0.1, 3.45],
@@ -561,7 +561,7 @@ export class RideModel {
     }
   }
 
-  private cellVoltages(): number[] {
+  cellVoltages(): number[] {
     const recorded = this.mode === 'replay' ? this.replayFrame() : null
     const packV = recorded ? view(recorded).getInt16(23) / 10 : this.voltage
     const load = Math.max(0, this.batteryCurrentA)

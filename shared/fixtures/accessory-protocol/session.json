@@ -1,5 +1,5 @@
 {
-  "$comment": "Vescape Accessory Protocol v1 operational session contract: the commands an enrolled Accessory's session sends, the acknowledgements it accepts back, and the request-id rules the accessory enforces. Kotlin, Swift and the ESP32 firmware all run these cases. `encode` pins the exact bytes the app writes for one desired command at one request id — a map-backed encoder does not promise key order, and three implementations comparing bytes is what keeps the wire from drifting. `decode` is the app-side parser: what an accessory line must produce, or that it must be ignored without disturbing the session. `peer` drives the firmware: a sequence of received lines and the exact lines it must answer with, which is where stale/reused request ids, duplicate-retry replay and rate resolution are pinned.",
+  "$comment": "Vescape Accessory Protocol v1 operational session contract: the commands an enrolled Accessory's session sends, the acknowledgements it accepts back, and the request-id rules the accessory enforces. Kotlin, Swift and the ESP32 firmware all run these cases. `encode` pins the exact bytes the app writes for one desired command at one request id: a map-backed encoder does not promise key order, and three implementations comparing bytes is what keeps the wire from drifting. `decode` is the app-side parser: what an accessory line must produce, or that it must be ignored without disturbing the session. `peer` drives the firmware: a sequence of received lines and the exact lines it must answer with, which is where stale/reused request ids, duplicate-retry replay and rate resolution are pinned.",
   "sessionId": "b06b9d76-6c73-4d70-a763-d933b294c45b",
   "otherSessionId": "1a2b3c4d-0000-4000-8000-000000000000",
   "helloRequestId": 1,
@@ -260,7 +260,7 @@
     }
   ],
   "readings": {
-    "$comment": "Ground-clearance readings: the unacknowledged sample stream, and the single rule the whole feature rests on — a sample that is not a measurement never becomes a distance. `ok` is the only status that carries a value, and the decode cases below pin what happens to every way a line can fail to be one: a missing value, a non-numeric value, a status this app does not know. All of them resolve to `error`, never to the top of the declared range. The firmware answers to `encode`; the app answers to `decode`, `rangeCheck`, `acceptance` and `staleAfterMs`.",
+    "$comment": "Ground-clearance readings: the unacknowledged sample stream, and the single rule the whole feature rests on: a sample that is not a measurement never becomes a distance. `ok` is the only status that carries a value, and the decode cases below pin what happens to every way a line can fail to be one: a missing value, a non-numeric value, a status this app does not know. All of them resolve to `error`, never to the top of the declared range. The firmware answers to `encode`; the app answers to `decode`, `rangeCheck`, `acceptance` and `staleAfterMs`.",
     "capabilityId": "clearance",
     "declaredRange": {
       "min": 3,
@@ -540,7 +540,7 @@
     ]
   },
   "groundClearance": {
-    "$comment": "Saved ground-clearance calibration, and what it turns a reading into. Validity is checked against the capability's own declared window, so a firmware that narrowed its range invalidates a calibration that no longer fits instead of driving the board to numbers the hardware refuses. `problem` is the named reason a calibration is not one — a boolean would leave the rider's screen with nothing to say, and the rules live natively so a screen cannot grow a second definition of valid. `tiltInput` is signed: positive lifts the nose. Less ground clearance always means more correction; the mounting direction only decides which way.",
+    "$comment": "Saved ground-clearance calibration, and what it turns a reading into. Validity is checked against the capability's own declared window, so a firmware that narrowed its range invalidates a calibration that no longer fits instead of driving the board to numbers the hardware refuses. `problem` is the named reason a calibration is not one: a boolean would leave the rider's screen with nothing to say, and the rules live natively so a screen cannot grow a second definition of valid. `tiltInput` is signed: positive lifts the nose. Less ground clearance always means more correction; the mounting direction only decides which way.",
     "declaredRange": {
       "min": 3,
       "max": 100

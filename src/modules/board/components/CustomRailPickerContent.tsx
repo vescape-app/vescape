@@ -3,6 +3,7 @@ import { ArrowLeftIcon, CaretRightIcon, CheckIcon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
 import {
   CUSTOM_RAIL_BRANDS,
@@ -26,6 +27,9 @@ export function CustomRailPickerContent({
   onSelect: (railId: RailId) => void
   onBack?: () => void
 }) {
+  const neutral = useResolvedNeutralColors()
+  const rowColors = { borderColor: neutral.border, backgroundColor: neutral.surfaceDeep }
+
   return (
     <View style={styles.body}>
       {onBack && brand === null ? (
@@ -38,7 +42,11 @@ export function CustomRailPickerContent({
         <>
           <Text style={styles.hint}>Choose the rails for your custom build.</Text>
           {CUSTOM_RAIL_BRANDS.map((item) => (
-            <Pressable key={item} onPress={() => onBrandChange(item)} style={styles.row}>
+            <Pressable
+              key={item}
+              onPress={() => onBrandChange(item)}
+              style={[styles.row, rowColors]}
+            >
               <Text style={styles.name}>{item}</Text>
               <CaretRightIcon size={17} color={theme.neutral.textMuted} />
             </Pressable>
@@ -51,7 +59,11 @@ export function CustomRailPickerContent({
             <Text style={styles.backText}>All rails</Text>
           </Pressable>
           {CUSTOM_RAIL_OPTIONS.filter((option) => option.brand === brand).map((option) => (
-            <Pressable key={option.id} onPress={() => onSelect(option.railId)} style={styles.row}>
+            <Pressable
+              key={option.id}
+              onPress={() => onSelect(option.railId)}
+              style={[styles.row, rowColors]}
+            >
               <BoardModelPreview
                 railId={option.railId}
                 railColorId={railColorId}
@@ -80,9 +92,7 @@ const styles = StyleSheet.create({
     gap: 12,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
     borderRadius: 12,
-    backgroundColor: theme.neutral.surfaceDeep,
   },
   name: { flex: 1, fontSize: 15, fontWeight: '700', color: theme.neutral.textPrimary },
   back: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8 },

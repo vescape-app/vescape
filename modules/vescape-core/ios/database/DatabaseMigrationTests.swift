@@ -657,7 +657,11 @@ final class DatabaseMigrationTests: XCTestCase {
 
   private func trackRows() throws -> [Row] {
     try queue.read { db in
-      try Row.fetchAll(db, sql: RIDE_TRACK_SELECT + "ORDER BY t.fix_at_ms ASC")
+      try Row.fetchAll(db, sql: """
+        SELECT t.id, b.id AS board_id, t.fix_at_ms, t.latitude_e7, t.longitude_e7, t.accuracy_cm,
+          t.gps_speed_centi_mps, t.bearing_centi_deg, t.altitude_cm
+        FROM ride_track_points t LEFT JOIN boards b ON b.key = t.board_key ORDER BY t.fix_at_ms
+        """)
     }
   }
 

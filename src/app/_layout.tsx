@@ -19,6 +19,7 @@ import { DiagnosticErrorBoundary } from '@/modules/diagnostics/DiagnosticErrorBo
 import { HeaderBackButton } from '@/components/base/HeaderBackButton'
 import { initSentry } from '@/config/sentry'
 import { routes, stackScreens } from '@/navigation/routes'
+import { startExternalBatteryMirror } from '@/modules/battery/store/externalBatteryStore'
 import { startAccessoryStateMirror } from '@/modules/accessories/store/accessoryStore'
 import { startAlertsBoardSync } from '@/bootstrap/alertsBoardSync'
 import { startLiveStateSync } from '@/bootstrap/liveStateSync'
@@ -36,7 +37,7 @@ import { startTuneSnapshotSessionSync } from '@/modules/tune/store/tuneSnapshotS
 import { startBoardWarningsSync } from '@/modules/board/store/boardWarningsStore'
 import { startRideNoticesSync } from '@/modules/ride-notices/store/rideNoticesStore'
 import { startVescFaultsSync } from '@/modules/board/store/vescFaultsStore'
-import { useGroupRideStore } from '@/modules/group-ride/store/groupRideStore'
+import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import { ReleaseSurfaces } from '@/modules/release/components/ReleaseSurfaces'
 import { startNavigationSync } from '@/modules/map/store/mapStore'
 import { startAppStatusSync } from '@/modules/release/store/appStatusStore'
@@ -109,7 +110,7 @@ function RootContent() {
     if (!fixturesReady) return
     startVirtualHubSync()
     void useSettingsStore.getState().load()
-    useGroupRideStore.getState().startObserving()
+    useRideTogetherStore.getState().startObserving()
     const stopLiveStateSync = startLiveStateSync()
     const stopAppDataSync = startAppDataSync()
     const stopMaintenanceSync = startMaintenanceSync()
@@ -127,8 +128,9 @@ function RootContent() {
     const stopNavigationSync = startNavigationSync()
     const stopWeatherSync = startWeatherSync()
     const stopAccessoryStateMirror = startAccessoryStateMirror()
+    const stopExternalBatteryMirror = startExternalBatteryMirror()
     return () => {
-      useGroupRideStore.getState().stopObserving()
+      useRideTogetherStore.getState().stopObserving()
       stopLiveStateSync()
       stopAppDataSync()
       stopMaintenanceSync()
@@ -146,6 +148,7 @@ function RootContent() {
       stopNavigationSync()
       stopWeatherSync()
       stopAccessoryStateMirror()
+      stopExternalBatteryMirror()
     }
   }, [fixturesReady])
 
@@ -198,6 +201,10 @@ function RootContent() {
                 />
                 <Stack.Screen name={stackScreens.account} options={{ title: 'Account' }} />
                 <Stack.Screen name={stackScreens.accountLogin} options={{ headerShown: false }} />
+                <Stack.Screen
+                  name={stackScreens.reportProblem}
+                  options={{ title: 'Report a problem' }}
+                />
                 <Stack.Screen name={stackScreens.settings} options={{ title: 'Settings' }} />
                 <Stack.Screen name={stackScreens.settingsDev} options={{ title: 'Dev' }} />
                 <Stack.Screen
@@ -229,9 +236,10 @@ function RootContent() {
                   name={stackScreens.settingsRawSettings}
                   options={{ title: 'Raw settings' }}
                 />
+                <Stack.Screen name={stackScreens.settingsPlaces} options={{ title: 'Places' }} />
                 <Stack.Screen
-                  name={stackScreens.settingsPrivacyZones}
-                  options={{ title: 'Privacy Zones' }}
+                  name={stackScreens.settingsPlaceEdit}
+                  options={{ headerShown: false }}
                 />
                 <Stack.Screen
                   name={stackScreens.settingsAutomation}
@@ -306,6 +314,15 @@ function RootContent() {
                   name={stackScreens.accessoryGroundClearance}
                   options={{ title: 'Ground clearance' }}
                 />
+                <Stack.Screen
+                  name={stackScreens.externalBatteries}
+                  options={{ title: 'External batteries' }}
+                />
+                <Stack.Screen
+                  name={stackScreens.externalBatteryScan}
+                  options={{ title: 'Add battery' }}
+                />
+                <Stack.Screen name={stackScreens.externalBattery} options={{ title: 'Battery' }} />
               </Stack>
             </ThemeController>
             <ReleaseSurfaces />

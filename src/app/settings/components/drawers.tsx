@@ -27,17 +27,17 @@ export default function DrawersPage() {
         <EdgeDrawerResizeShowcase edge="top" />
         <EdgeDrawerPositionShowcase
           edge="auto"
-          name="EdgeDrawer — automatic edge"
+          name="EdgeDrawer: automatic edge"
           description="Chooses top or bottom from the trigger's current screen position."
         />
         <EdgeDrawerPositionShowcase
           edge="top"
-          name="EdgeDrawer — top edge"
+          name="EdgeDrawer: top edge"
           description="Always opens from the top. The complete drawer follows an upward drag."
         />
         <EdgeDrawerPositionShowcase
           edge="bottom"
-          name="EdgeDrawer — bottom edge"
+          name="EdgeDrawer: bottom edge"
           description="Always opens from the bottom. The complete drawer follows a downward drag."
         />
         <EdgeDrawerLongContentShowcase />

@@ -1,10 +1,12 @@
+import GRDB
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `SyncSchema`
 enum SyncSchema {
   static let globalSequence = "global"
   static let pullActive = "pull_active"
   static let lastSyncedAtKey = "syncLastSyncedAtMs"
 
-  static let triggerStampedTables = [
+  private static let v59TriggerStampedTables = [
     "accessories",
     "accessory_brake_light",
     "accessory_capability_settings",
@@ -17,7 +19,18 @@ enum SyncSchema {
     "vesc_fault_occurrences",
   ]
 
+  static let triggerStampedTables = (v59TriggerStampedTables + ["ride_track_chunks"]).sorted()
+
   static let writerStampedTables = [
+    "accessory_ground_clearance",
+    "app_settings",
+    "board_settings",
+    "favorites",
+    "places",
+    "tune_profiles",
+  ]
+
+  private static let v59WriterStampedTables = [
     "accessory_ground_clearance",
     "app_settings",
     "board_settings",
@@ -25,6 +38,8 @@ enum SyncSchema {
     "privacy_zones",
     "tune_profiles",
   ]
+
+  private static let v59MutableTables = (v59TriggerStampedTables + v59WriterStampedTables).sorted()
 
   static let mutableTables = (triggerStampedTables + writerStampedTables).sorted()
 
@@ -53,12 +68,12 @@ enum SyncSchema {
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
-    "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncRidesBannerDismissed')",
+    "DELETE FROM app_settings WHERE key IN ('\(lastSyncedAtKey)', 'syncRidesEnabled', 'syncPlacesEnabled', 'syncRidesBannerDismissed')",
   ] + (mutableTables + insertOnlySeqTables).map { table in
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(sync_seq) FROM \(table)), 0))"
   } + (pulledFlagTables + ["diagnostic_events"]).map { table in
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('\(table)', COALESCE((SELECT MAX(id) FROM \(table)), 0))"
-  }
+  } + ["UPDATE ride_track_points SET pulled = 1 WHERE pulled = 0"]
 
   static let forgetLastSyncedSql = "DELETE FROM app_settings WHERE key = '\(lastSyncedAtKey)'"
 
@@ -100,7 +115,14 @@ enum SyncSchema {
     return sql
   }
 
-  static let triggersSql: [String] = mutableTables.flatMap { table -> [String] in
+  static let placesPresetIndexSql =
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_places_preset ON places(preset) WHERE preset IN ('home', 'work')"
+
+  static func setPullActive(_ db: Database, _ value: Int64) throws {
+    try db.execute(sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES (?, ?)", arguments: [pullActive, value])
+  }
+
+  static func triggersSql(for table: String) -> [String] {
     let insertStamp = "sync_seq = \(currentSeq)" + (triggerStampedTables.contains(table) ? ", updated_at = \(nowMs)" : "")
     let updateStamp = "sync_seq = \(currentSeq)" +
       (triggerStampedTables.contains(table) ? ", updated_at = MAX(\(nowMs), OLD.updated_at + 1)" : "")
@@ -115,14 +137,20 @@ enum SyncSchema {
       "CREATE TRIGGER sync_seq_update_\(table) AFTER UPDATE ON \(table) " +
         "WHEN \(notPulling) AND (NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < \(currentSeq)) \(updateBody)",
     ]
-  } + insertOnlySeqTables.flatMap { table -> [String] in
-    let body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
-      "UPDATE \(table) SET sync_seq = \(currentSeq) WHERE rowid = NEW.rowid; END"
-    return [
-      "DROP TRIGGER IF EXISTS sync_seq_insert_\(table)",
-      "CREATE TRIGGER sync_seq_insert_\(table) AFTER INSERT ON \(table) WHEN \(notPulling) \(body)",
-    ]
   }
+
+  private static func insertOnlyTriggersSql(for tables: [String]) -> [String] {
+    tables.flatMap { table -> [String] in
+      let body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '\(globalSequence)'; " +
+        "UPDATE \(table) SET sync_seq = \(currentSeq) WHERE rowid = NEW.rowid; END"
+      return [
+        "DROP TRIGGER IF EXISTS sync_seq_insert_\(table)",
+        "CREATE TRIGGER sync_seq_insert_\(table) AFTER INSERT ON \(table) WHEN \(notPulling) \(body)",
+      ]
+    }
+  }
+
+  static let triggersSql: [String] = mutableTables.flatMap(triggersSql(for:)) + insertOnlyTriggersSql(for: insertOnlySeqTables)
 
   static let v59Sql: [String] = {
     var sql = [
@@ -133,9 +161,9 @@ enum SyncSchema {
       "CREATE TABLE IF NOT EXISTS sync_actions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, target TEXT NOT NULL, board_id TEXT, entity_id TEXT, scope TEXT, start_ms INTEGER, end_ms INTEGER, deleted_at INTEGER NOT NULL)",
       seedSql,
     ]
-    for table in mutableTables {
+    for table in v59MutableTables {
       sql.append("ALTER TABLE \(table) ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0")
-      let stamped = triggerStampedTables.contains(table)
+      let stamped = v59TriggerStampedTables.contains(table)
       if stamped { sql.append("ALTER TABLE \(table) ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0") }
       sql.append("UPDATE \(table) SET sync_seq = \(currentSeq) + rowid" + (stamped ? ", updated_at = \(nowMs)" : ""))
       sql.append("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM \(table)), 0) WHERE name = '\(globalSequence)'")
@@ -151,6 +179,6 @@ enum SyncSchema {
     for table in pulledFlagTables {
       sql.append("ALTER TABLE \(table) ADD COLUMN pulled INTEGER NOT NULL DEFAULT 0")
     }
-    return sql + triggersSql
+    return sql + v59MutableTables.flatMap(triggersSql(for:)) + insertOnlyTriggersSql(for: insertOnlySeqTables)
   }()
 }

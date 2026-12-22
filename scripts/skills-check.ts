@@ -22,7 +22,7 @@ if (claudeStat?.isSymbolicLink()) {
   }
 }
 
-type Problem = {
+interface Problem {
   path: string
   message: string
 }

@@ -66,6 +66,8 @@ function scenario(name: ScenarioName, board: VirtualBoard): void {
   ride.settings.chargerA = 0
   board.setInRange(name !== 'out-of-range')
   switch (name) {
+    case 'out-of-range':
+      return
     case 'reset':
       ride.reset()
       return

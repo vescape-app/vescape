@@ -192,7 +192,7 @@ export default function SettingsPage() {
               icon={BellIcon}
               iconColor={theme.palette.amber.color}
               label="Push notifications"
-              hint="Tinted row — the switch inherits the icon colour"
+              hint="Tinted row: the switch inherits the icon colour"
               right={<Switch value={notifications} onValueChange={setNotifications} />}
             />
             <SettingsRow

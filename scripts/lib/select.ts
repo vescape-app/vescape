@@ -66,9 +66,7 @@ export function select<T>(
 ): Promise<T> {
   if (options.length === 0) throw new Error('select() needs at least one option')
   if (!process.stdin.isTTY) {
-    throw new Error(
-      'No TTY available for an interactive prompt — pass the value as a flag instead.',
-    )
+    throw new Error('No TTY available for an interactive prompt, pass the value as a flag instead.')
   }
 
   return new Promise<T>((resolve, reject) => {

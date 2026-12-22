@@ -19,12 +19,12 @@ const BROKEN_IMAGE = 'https://vescape.app/this-image-does-not-exist.png'
 const SAMPLES = {
   overview: `# Release 1.4.0
 
-Firmware compatibility changed, so **update soon** — *balance tuning* stays local either way.
+Firmware compatibility changed, so **update soon**. *Balance tuning* stays local either way.
 
 ## What changed
 
 - Refloat config reads the new \`float_conf\` layout
-- Group Ride rejects ~~stale~~ incompatible clients
+- Ride Together rejects ~~stale~~ incompatible clients
 - Board Session and Ride Recording are untouched
 
 > An Update Warning never removes a local capability.
@@ -71,15 +71,15 @@ Unsafe links degrade to plain label text:
 
 Raw HTML stays inert: <b onclick="steal()">not bold</b> <script>alert(1)</script>`,
 
-  images: `Loaded image — fills the width, keeps its 3:1 ratio:
+  images: `Loaded image fills the width and keeps its 3:1 ratio:
 
 ![Vescape board](${OK_IMAGE})
 
-Broken image — falls back to alt text:
+Broken image falls back to alt text:
 
 ![Board photo unavailable](${BROKEN_IMAGE})
 
-Unsafe source — never requested, alt text only:
+Unsafe source is never requested, alt text only:
 
 ![Blocked image](javascript:alert(1))`,
 
@@ -94,7 +94,7 @@ Cells keep inline formatting:
 
 | Field | Note |
 | :--- | :--- |
-| \`appBlock\` | **Emergency** only — see [ADR 0025](https://vescape.app/adr/0025) |`,
+| \`appBlock\` | **Emergency** only, see [ADR 0025](https://vescape.app/adr/0025) |`,
 } satisfies Record<string, string>
 
 type Sample = keyof typeof SAMPLES
@@ -135,7 +135,7 @@ export default function MarkdownComponentsPage() {
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icon={MarkdownLogoIcon}
-          description="Native Markdown rendering — no WebView. Links, images, nesting, and scrolling tables."
+          description="Native Markdown rendering, no WebView. Links, images, nesting, and scrolling tables."
         />
         <MarkdownShowcase />
       </PageScrollView>

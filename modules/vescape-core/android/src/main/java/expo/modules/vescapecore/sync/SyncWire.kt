@@ -12,17 +12,28 @@ import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
-import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescFaultCaptureEntity
 import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
 import expo.modules.vescapecore.database.VescFaultOccurrenceEntity
+
+/** @parity /modules/vescape-core/ios/sync/SyncWire.swift `SyncMinuteChunk` */
+internal class SyncMinuteChunk(
+  val boardId: String,
+  val minuteStartMs: Long,
+  val codecVersion: Int,
+  val sampleCount: Int,
+  val firstAtMs: Long,
+  val lastAtMs: Long,
+  val payload: ByteArray,
+  val updatedAt: Long,
+)
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncWire.swift `SyncWire`
@@ -92,16 +103,17 @@ internal object SyncWire {
     long("updatedAt", requireTimestamp(SyncTable.TUNE_PROFILES, "updatedAt", row.updatedAt))
   }
 
-  fun privacyZone(row: PrivacyZoneEntity): String = encode(SyncTable.PRIVACY_ZONES) {
-    string("id", requireKey(SyncTable.PRIVACY_ZONES, "id", row.id))
+  fun place(row: PlaceEntity): String = encode(SyncTable.PLACES) {
+    string("id", requireKey(SyncTable.PLACES, "id", row.id))
     string("preset", row.preset)
     string("name", row.name)
-    bool("enabled", row.enabled)
+    string("icon", row.icon)
     int("centerLatitudeE7", row.centerLatitudeE7)
     int("centerLongitudeE7", row.centerLongitudeE7)
-    int("radiusMeters", row.radiusMeters)
-    long("createdAt", requireTimestamp(SyncTable.PRIVACY_ZONES, "createdAt", row.createdAt))
-    long("updatedAt", requireTimestamp(SyncTable.PRIVACY_ZONES, "updatedAt", row.updatedAt))
+    bool("privacyZoneEnabled", row.privacyZoneEnabled)
+    int("privacyRadiusMeters", row.privacyRadiusMeters)
+    long("createdAt", requireTimestamp(SyncTable.PLACES, "createdAt", row.createdAt))
+    long("updatedAt", requireTimestamp(SyncTable.PLACES, "updatedAt", row.updatedAt))
   }
 
   fun favorite(row: FavoriteEntity): String = encode(SyncTable.FAVORITES) {
@@ -186,15 +198,15 @@ internal object SyncWire {
       long("updatedAt", requireTimestamp(SyncTable.ACCESSORY_GROUND_CLEARANCE, "updatedAt", row.updatedAt))
     }
 
-  fun telemetryChunk(boardId: String, row: TelemetryChunkEntity): String = encode(SyncTable.TELEMETRY_CHUNKS) {
-    string("boardId", requireKey(SyncTable.TELEMETRY_CHUNKS, "boardId", boardId))
-    long("minuteStartMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "minuteStartMs", row.minuteStartMs))
+  fun minuteChunk(table: SyncTable, row: SyncMinuteChunk): String = encode(table) {
+    string("boardId", requireKey(table, "boardId", row.boardId))
+    long("minuteStartMs", requireTimestamp(table, "minuteStartMs", row.minuteStartMs))
     int("codecVersion", row.codecVersion)
-    int("sampleCount", requireCount(SyncTable.TELEMETRY_CHUNKS, "sampleCount", row.sampleCount))
-    long("firstAtMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "firstAtMs", row.firstAtMs))
-    long("lastAtMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "lastAtMs", row.lastAtMs))
+    int("sampleCount", requireCount(table, "sampleCount", row.sampleCount))
+    long("firstAtMs", requireTimestamp(table, "firstAtMs", row.firstAtMs))
+    long("lastAtMs", requireTimestamp(table, "lastAtMs", row.lastAtMs))
     base64("payload", row.payload)
-    long("updatedAt", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "updatedAt", row.updatedAt))
+    long("updatedAt", requireTimestamp(table, "updatedAt", row.updatedAt))
   }
 
   fun rideTrackPoint(row: RideTrackPoint): String = encode(SyncTable.RIDE_TRACK_POINTS) {
@@ -369,8 +381,8 @@ internal object SyncWire {
         string("id", requireKey(SyncTable.DELETE_ACTIONS, "id", row.entityId))
         long("deletedAt", deletedAt)
       }
-      "privacyZone" -> {
-        string("target", "privacyZone")
+      "place" -> {
+        string("target", "place")
         string("id", requireKey(SyncTable.DELETE_ACTIONS, "id", row.entityId))
         long("deletedAt", deletedAt)
       }

@@ -5,14 +5,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Proxy
-import expo.modules.vescapecore.config.RefloatConfigSchema
-import expo.modules.vescapecore.config.RefloatConfigSchemaField
-import expo.modules.vescapecore.config.RefloatConfigSchemaGroup
-import expo.modules.vescapecore.config.RefloatConfigSchemaGroupItem
-import expo.modules.vescapecore.config.RefloatConfigSchemaSubgroup
-import expo.modules.vescapecore.config.RefloatConfigValueType
-import expo.modules.vescapecore.config.RefloatFieldOverlay
-import expo.modules.vescapecore.config.RefloatFieldOverlayEntry
+import app.vescape.core.config.RefloatConfigSchema
+import app.vescape.core.config.RefloatConfigSchemaField
+import app.vescape.core.config.RefloatConfigSchemaGroup
+import app.vescape.core.config.RefloatConfigSchemaGroupItem
+import app.vescape.core.config.RefloatConfigSchemaSubgroup
+import app.vescape.core.config.RefloatConfigValueType
+import app.vescape.core.config.RefloatFieldOverlay
+import app.vescape.core.config.RefloatFieldOverlayEntry
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeDatabase
 

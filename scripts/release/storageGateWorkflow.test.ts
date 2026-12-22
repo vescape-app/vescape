@@ -8,7 +8,7 @@ const readWorkflow = (name: string) => readFileSync(join(root, '.github/workflow
 const job = (workflow: string, name: string) => {
   const start = workflow.indexOf(`\n  ${name}:`)
   if (start < 0) throw new Error(`Missing job ${name}`)
-  const next = workflow.slice(start + 1).search(/\n  [a-z][a-z0-9_-]*:/)
+  const next = workflow.slice(start + 1).search(/\n {2}[a-z][a-z0-9_-]*:/)
   return next < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + next)
 }
 
@@ -38,8 +38,23 @@ describe('native storage release gate', () => {
       expect(job(workflow, 'persistence-contracts')).toContain(
         'source_sha: ${{ inputs.source_sha }}',
       )
-      expect(job(workflow, 'build')).toContain('needs: [gates, persistence-contracts]')
+      const build = job(workflow, 'build')
+      expect(build).toContain('needs: [gates, persistence-contracts]')
+      expect(build).toContain("needs.gates.result == 'success'")
+      expect(build).toContain("needs.persistence-contracts.result == 'success'")
     }
+  })
+
+  test('skips the macOS run only for a pass recorded against the same source', () => {
+    const recorded = job(reusable, 'recorded-pass')
+    expect(recorded).toContain('"passed $(git rev-parse \'HEAD^{tree}\')"')
+    expect(recorded).toContain('--workflow release-ios.yml')
+    expect(recorded).toContain('--status success')
+    expect(recorded).toContain('.sourceSha == $sha and .storageContracts == {sourceSha:$sha')
+    expect(job(reusable, 'persistence-contracts')).toContain(
+      "needs.recorded-pass.outputs.passed != 'true'",
+    )
+    expect(ci).not.toContain('reuse_recorded_pass')
   })
 
   test('validates recorded attestations without retroactively requiring them on old builds', () => {

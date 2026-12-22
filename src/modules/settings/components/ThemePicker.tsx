@@ -1,7 +1,4 @@
-import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
-import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { PaletteIcon } from 'phosphor-react-native'
 
 import { PillSelector, PillSelectorItem } from '@/components/controls/PillSelector'
 import { Text } from '@/components/base/Text'
@@ -33,43 +30,32 @@ export function ThemePicker() {
   const { timeFormat } = useUserPreferences()
   const mode = useSettingsStore((s) => s.themeMode)
   const setSetting = useSettingsStore((s) => s.set)
-  const [headerWidth, setHeaderWidth] = useState(0)
-  const surface = useResolvedSecondaryWidgetSurface()
   const { coordinate, now } = useSunThemeClock()
   const switches = mode === 'sun' ? upcomingSunSwitches(now, coordinate) : []
 
   return (
-    <View style={[styles.card, surface]}>
-      <View
-        style={styles.topRow}
-        onLayout={(event) => setHeaderWidth(event.nativeEvent.layout.width)}
+    <View style={styles.container}>
+      <PillSelector
+        size="lg"
+        activeId={mode}
+        contained
+        fitContent
+        variant="lightTabs"
+        style={styles.tabs}
       >
-        <View style={styles.heading}>
-          <PaletteIcon size={22} color={theme.palette.purple.color} weight="duotone" />
-          <Text style={styles.title}>Theme</Text>
-        </View>
-        <PillSelector
-          size="lg"
-          activeId={mode}
-          contained
-          fitContent
-          variant="lightTabs"
-          style={[styles.tabs, headerWidth > 0 && { maxWidth: headerWidth }]}
-        >
-          {THEME_OPTIONS.map((option) => (
-            <PillSelectorItem
-              activeWidth={104}
-              inactiveWidth={44}
-              key={option.mode}
-              id={option.mode}
-              label={option.mode === 'sun' ? 'Sun' : option.label}
-              icon={option.Icon}
-              color={option.hue}
-              onPress={() => void setSetting('themeMode', option.mode)}
-            />
-          ))}
-        </PillSelector>
-      </View>
+        {THEME_OPTIONS.map((option) => (
+          <PillSelectorItem
+            activeWidth={104}
+            inactiveWidth={44}
+            key={option.mode}
+            id={option.mode}
+            label={option.mode === 'sun' ? 'Sun' : option.label}
+            icon={option.Icon}
+            color={option.hue}
+            onPress={() => void setSetting('themeMode', option.mode)}
+          />
+        ))}
+      </PillSelector>
       {switches.length > 0 ? (
         <View style={styles.switches}>
           {switches.map(({ at, to }) => {
@@ -91,20 +77,10 @@ export function ThemePicker() {
 }
 
 const styles = StyleSheet.create({
-  card: { padding: 16, gap: 12 },
-  heading: {
-    flexDirection: 'row',
+  container: {
     alignItems: 'center',
-    gap: 14,
+    gap: 8,
   },
-  topRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  title: { color: theme.neutral.textPrimary, fontSize: 15, fontWeight: '700' },
   tabs: { maxWidth: '100%' },
   switches: {
     flexDirection: 'row',

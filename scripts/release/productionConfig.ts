@@ -45,7 +45,7 @@ export const sentryAppDelegateInitProblems = (appDelegate: string): SentryNative
     problems.push('SentrySDK.start is missing')
   }
   if (reactNative < 0) {
-    problems.push('startReactNative is missing — cannot verify Sentry starts first')
+    problems.push('startReactNative is missing, cannot verify Sentry starts first')
   } else if (start >= 0 && start > reactNative) {
     problems.push(`SentrySDK.start runs after ${bootMarker}`)
   }

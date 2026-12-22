@@ -7,6 +7,8 @@ import {
   type BoardConfigChangeNotice,
 } from 'vescape-core'
 
+import { useBoardStore } from '@/modules/board/store/boardStore'
+
 interface State {
   notice: BoardConfigChangeNotice | null
   load: (boardId: string | null) => Promise<void>
@@ -61,5 +63,3 @@ export function startBoardConfigChangeNoticeSync(): () => void {
     appSub.remove()
   }
 }
-
-import { useBoardStore } from '@/modules/board/store/boardStore'

@@ -189,7 +189,7 @@ export function planSync(input: {
   cached: NativeState | null
   next: NativeState
 }): SyncStep[] {
-  const { platform, nativeDirExists, podsDirExists, missingSharedOutputs, cached, next } = input
+  const { platform, nativeDirExists, podsDirExists, cached, next } = input
   const steps: SyncStep[] = []
 
   {
@@ -197,7 +197,7 @@ export function planSync(input: {
     const shared = isEmpty(cachedShared)
       ? ['no cached shared-asset fingerprint']
       : [
-          ...missingSharedOutputs.map((path) => `! ${path} is missing`),
+          ...input.missingSharedOutputs.map((path) => `! ${path} is missing`),
           ...describe(diffFingerprints(cachedShared, next.shared)),
         ]
 

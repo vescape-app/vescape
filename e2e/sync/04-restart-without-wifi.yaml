@@ -1,0 +1,4 @@
+appId: ${APP_ID}
+---
+- runFlow: _seed.yaml
+- runFlow: _relaunch.yaml

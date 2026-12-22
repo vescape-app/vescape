@@ -150,7 +150,7 @@ export function AccessoryDetailScreen({
       <ConfirmModal
         visible={confirming}
         title="Forget accessory"
-        message={`Vescape stops connecting to ${accessory.name} and everything saved about it — calibration, behaviour, capability switches — is removed from this phone.`}
+        message={`Vescape stops connecting to ${accessory.name} and removes everything saved about it from this phone, including calibration, behaviour and capability switches.`}
         confirmLabel="Forget"
         destructive
         loading={forgetting}

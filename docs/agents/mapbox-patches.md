@@ -40,7 +40,7 @@ animators, a user fling started before an app-driven move keeps writing the came
 overwrites the spring engine (symptom: recenter lands, then drifts in the direction of the throw).
 
 `src/screens/main/map/useCameraControls.ts` wires it to the camera engine's `cancelNativeMotion`,
-which fires once when an app-issued target claims the camera — never per frame, and not for
+which fires once when an app-issued target claims the camera, never per frame, and not for
 retargets inside a move the engine already owns.
 
 ## Drawing marker views inside the map frame
@@ -112,14 +112,14 @@ camera engine writes. Upstream builds its payload with a viewport unprojection:
 let bounds = mapView.mapboxMap.coordinateBounds(for: cameraOptions)
 ```
 
-No consumer in this app reads `bounds` off that event — both handlers
-(`src/screens/main/map/useMainMapCameraEvents.ts`, `src/screens/privacyZones/usePrivacyZoneEditor.ts`)
+No consumer in this app reads `bounds` off that event: both handlers
+(`src/screens/main/map/useMainMapCameraEvents.ts`, `src/screens/places/usePlaceEditor.ts`)
 take `center`, `zoom`, `heading`, `pitch`, and `gestures.isGestureActive`. The patch takes an
 `includeBounds` flag on the payload builder and passes `false` for `cameraChanged`, `true` for
 `mapIdle`, so a settled map still reports its bounds once per rest.
 
 `MapState['properties']['bounds']` is optional in the patched types to match. Both platforms are
-patched identically — the payload shape crosses the bridge, so it cannot diverge by platform.
+patched identically: the payload shape crosses the bridge, so it cannot diverge by platform.
 
 Do not edit `node_modules` directly and leave it uncommitted. Update the durable Bun patch instead.
 
@@ -155,5 +155,5 @@ the changing zoom. Also verify normal recentering and navigation-mode camera ani
 - **`setCamera` fires `onCameraChanged` synchronously**, and Mapbox's hidden compass ornament still commits a `UIView.animate` per bearing change even with `compassEnabled={false}`. Keep perceptual frame skipping in `src/modules/map/lib/cameraEngine/engine.ts` (`emit(..., { force: true })` is only for the landing frame / post-landing hold that must overwrite a native fling animator).
 - **Use native gesture samples to track the camera while the rider drives it.** The Spring Camera Engine tracks position and velocity without writing over the gesture. It ignores echoes of its own writes so the inferred velocity does not include a jump the engine just made.
 - **Rescale EMA smoothing when changing sample rate.** Halving sensor rate requires `alpha' = 1 - (1 - alpha)²` and a matching dead-band rescale to keep the same time constant and jitter rejection.
-- **Do not treat `setNativeProps` on a `ShapeSource` as a cheap property poke** — it performs a full JSON → parse → `setGeoJSON` → re-tile pass.
+- **Do not treat `setNativeProps` on a `ShapeSource` as a cheap property poke**: it performs a full JSON → parse → `setGeoJSON` → re-tile pass.
 - **Keep the per-frame camera echo to JS** unless replacing what depends on it: it is the single writer for off-screen indicators.

@@ -10,20 +10,18 @@ appId: ${APP_ID}
 - assertNotVisible: '35 km/h – 45 km/h'
 - scrollUntilVisible:
     element:
-      text: 'Add custom alert'
+      id: alert-add-custom
     direction: DOWN
 - tapOn:
-    text: 'Add custom alert'
+    id: alert-add-custom
     waitToSettleTimeoutMs: 1000
 - assertVisible: 'Add Alert'
-# Maestro text matching ignores case by default; distinguish the save button
-# from the drawer title "Add Alert".
 - scrollUntilVisible:
     element:
-      text: '(?-i:Add alert)'
+      id: alert-form-add
     direction: DOWN
 - tapOn:
-    text: '(?-i:Add alert)'
+    id: alert-form-add
     waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible: '35 km/h – 45 km/h'

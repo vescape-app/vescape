@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.config
 
+import app.vescape.core.config.*
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.BoardLightsState

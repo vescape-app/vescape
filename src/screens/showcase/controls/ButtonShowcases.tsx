@@ -1,25 +1,18 @@
 import { StyleSheet, View } from 'react-native'
 import { useEffect, useState } from 'react'
 import {
-  ArrowUpIcon,
   ArrowsClockwiseIcon,
   BluetoothSlashIcon,
   BluetoothXIcon,
-  CameraIcon,
-  ClockCounterClockwiseIcon,
-  HeartIcon,
   NavigationArrowIcon,
   PauseIcon,
-  PencilSimpleIcon,
   PlusCircleIcon,
   RecordIcon,
   StopIcon,
-  TrashIcon,
   WarningCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
 
-import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import {
   FloatingActionPill,
@@ -100,7 +93,7 @@ export function NavigationTopBarShowcase() {
   const accents = useResolvedAccentColors()
 
   return (
-    <ShowcaseCard name="Navigation top bar — reference">
+    <ShowcaseCard name="Navigation top bar: reference">
       <View style={styles.navigationBarPreview}>
         <ActiveNavigationTopBar
           boardPill={
@@ -219,7 +212,7 @@ export function SegmentedToggleShowcase() {
         <SegmentedToggle
           options={[
             { value: 'total', label: 'All time' },
-            { value: 'month', label: 'Today', dot: theme.palette.green.color },
+            { value: 'month', label: 'Today' },
           ]}
           value={value}
           onChange={setValue}

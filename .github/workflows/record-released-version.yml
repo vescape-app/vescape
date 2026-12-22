@@ -3,8 +3,8 @@
 # then does App Status advertise it.
 #
 # Android is recorded automatically at the end of promote-production.yml. iOS has no automated
-# production moment — `fastlane ios release` ships to TestFlight and stages an App Store draft,
-# and a human releases it in App Store Connect — so iOS is recorded here by hand. This workflow
+# production moment: `fastlane ios release` ships to TestFlight and stages an App Store draft,
+# and a human releases it in App Store Connect, so iOS is recorded here by hand. This workflow
 # is also the retry path when the automatic Android push fails.
 name: Record Released App Version
 

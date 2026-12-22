@@ -147,7 +147,7 @@ async function capturePlatform(driver: CaptureDriver, args: Args): Promise<void>
 
   if (args.noBuild) {
     await driver.requireInstalled()
-    console.log('› Reusing the installed build (--no-build) — it must be a screenshot build.')
+    console.log('› Reusing the installed build (--no-build), it must be a screenshot build.')
   } else {
     await driver.buildAndInstall()
   }

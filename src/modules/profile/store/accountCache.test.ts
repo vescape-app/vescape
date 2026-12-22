@@ -30,8 +30,8 @@ mock.module('vescape-core', () => ({
   sendFriendRequest: async () => undefined,
 }))
 const { useRiderProfileStore: profile } = await import('./riderProfileStore')
-const { useFriendRidesStore: friends } = await import('../../group-ride/store/friendRidesStore')
-const { useRodeWithStore: rode } = await import('../../group-ride/store/rodeWithStore')
+const { useFriendRidesStore: friends } = await import('../../ride-together/store/friendRidesStore')
+const { useRodeWithStore: rode } = await import('../../ride-together/store/rodeWithStore')
 const { useDeviceAuthStore: deviceAuth } = await import('./deviceAuthStore')
 await import('../../../bootstrap/accountCacheSync')
 

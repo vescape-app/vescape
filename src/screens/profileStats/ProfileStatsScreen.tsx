@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native'
 
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { theme } from '@/constants/theme'
-import { FriendRides } from '@/modules/group-ride/components/FriendRides'
+import { FriendRides } from '@/modules/ride-together/components/FriendRides'
 import { RideStatsSection } from '@/modules/profile/screens/RideStatsSection'
 import { useRiderProfileStore } from '@/modules/profile/store/riderProfileStore'
 import { openRecordRide } from '@/screens/profileStats/openRecordRide'

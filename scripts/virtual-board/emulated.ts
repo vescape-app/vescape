@@ -68,7 +68,7 @@ export function firmwareLauncher(
       built = null
       throw error
     })
-    return built.then((pair) => FirmwareWorker.start({ ...pair, onLog }))
+    return built.then((firmware) => FirmwareWorker.start({ ...firmware, onLog }))
   }
 }
 
@@ -209,7 +209,7 @@ export interface CatalogEntry {
   vendor: string
   repo: string
   ref: string
-  builds: Array<{ commit: string; dir: string }>
+  builds: { commit: string; dir: string }[]
 }
 
 export interface FirmwareCatalog {

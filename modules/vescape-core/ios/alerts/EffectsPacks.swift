@@ -17,8 +17,8 @@ internal let optionalSlotFallback = [
   "cue.on": "severity.positive",
   "cue.off": "severity.warning",
   "cue.ride.end": "severity.info",
-  "cue.groupRide.created": "severity.positive",
-  "cue.groupRide.joined": "severity.positive",
+  "cue.rideTogether.created": "severity.positive",
+  "cue.rideTogether.joined": "severity.positive",
 ]
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/EffectsPacks.kt `lookupSlot`
@@ -27,31 +27,31 @@ internal func lookupSlot(_ slot: String, hasOverride: (String) -> Bool, packHas:
   return optionalSlotFallback[slot].map { lookupSlot($0, hasOverride: hasOverride, packHas: packHas) } ?? slot
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/EffectsPacks.kt `GROUP_RIDE_CUES`
-internal let groupRideCues = [
-  "groupRide.created",
-  "groupRide.joined",
-  "groupRide.riderJoined",
-  "groupRide.riderLeft",
-  "groupRide.lost",
-  "groupRide.restored",
-  "groupRide.signal.down",
-  "groupRide.signal.minor",
-  "groupRide.signal.serious",
-  "groupRide.signal.battery",
-  "groupRide.signal.tire",
-  "groupRide.signal.overheat",
-  "groupRide.signal.board",
-  "groupRide.signal.wait",
-  "groupRide.signal.break",
-  "groupRide.signal.ok",
-  "groupRide.signal.sent",
-  "groupRide.signal.cleared",
-  "groupRide.hazard.water",
-  "groupRide.hazard.terrain",
-  "groupRide.hazard.obstacle",
-  "groupRide.hazard.police",
-  "groupRide.hazard.sent",
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/EffectsPacks.kt `RIDE_TOGETHER_CUES`
+internal let rideTogetherCues = [
+  "rideTogether.created",
+  "rideTogether.joined",
+  "rideTogether.riderJoined",
+  "rideTogether.riderLeft",
+  "rideTogether.lost",
+  "rideTogether.restored",
+  "rideTogether.signal.down",
+  "rideTogether.signal.minor",
+  "rideTogether.signal.serious",
+  "rideTogether.signal.battery",
+  "rideTogether.signal.tire",
+  "rideTogether.signal.overheat",
+  "rideTogether.signal.board",
+  "rideTogether.signal.wait",
+  "rideTogether.signal.break",
+  "rideTogether.signal.ok",
+  "rideTogether.signal.sent",
+  "rideTogether.signal.cleared",
+  "rideTogether.hazard.water",
+  "rideTogether.hazard.terrain",
+  "rideTogether.hazard.obstacle",
+  "rideTogether.hazard.police",
+  "rideTogether.hazard.sent",
 ]
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/EffectsPacks.kt `appCueSlot`
@@ -62,16 +62,16 @@ internal func appCueSlot(_ cue: String) -> String? {
   case "ready": return "severity.positive"
   case "error": return "severity.critical"
   case "ride.end": return "cue.ride.end"
-  case "groupRide.created", "groupRide.joined": return "cue.\(cue)"
-  case "groupRide.riderJoined", "groupRide.signal.sent", "groupRide.hazard.sent", "groupRide.signal.down",
-    "groupRide.signal.wait", "groupRide.signal.break":
+  case "rideTogether.created", "rideTogether.joined": return "cue.\(cue)"
+  case "rideTogether.riderJoined", "rideTogether.signal.sent", "rideTogether.hazard.sent", "rideTogether.signal.down",
+    "rideTogether.signal.wait", "rideTogether.signal.break":
     return "severity.info"
-  case "groupRide.riderLeft", "groupRide.lost": return "severity.warning"
-  case "groupRide.restored", "groupRide.signal.ok", "groupRide.signal.cleared": return "severity.positive"
-  case "groupRide.signal.serious": return "severity.critical"
-  case "groupRide.signal.minor", "groupRide.signal.battery", "groupRide.signal.tire", "groupRide.signal.overheat", "groupRide.signal.board":
+  case "rideTogether.riderLeft", "rideTogether.lost": return "severity.warning"
+  case "rideTogether.restored", "rideTogether.signal.ok", "rideTogether.signal.cleared": return "severity.positive"
+  case "rideTogether.signal.serious": return "severity.critical"
+  case "rideTogether.signal.minor", "rideTogether.signal.battery", "rideTogether.signal.tire", "rideTogether.signal.overheat", "rideTogether.signal.board":
     return "severity.warning"
-  case "groupRide.hazard.water", "groupRide.hazard.terrain", "groupRide.hazard.obstacle", "groupRide.hazard.police":
+  case "rideTogether.hazard.water", "rideTogether.hazard.terrain", "rideTogether.hazard.obstacle", "rideTogether.hazard.police":
     return "severity.warning"
   default: return nil
   }
@@ -85,7 +85,7 @@ internal func appCueVoiceKey(_ cue: String) -> String? {
   case "ready": return "boardConnection.ready"
   case "error": return "system.error"
   case "ride.end": return "ride.end"
-  default: return groupRideCues.contains(cue) ? cue : nil
+  default: return rideTogetherCues.contains(cue) ? cue : nil
   }
 }
 

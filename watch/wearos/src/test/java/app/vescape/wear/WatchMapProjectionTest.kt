@@ -3,7 +3,7 @@ package app.vescape.wear
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
-import expo.modules.vescapecore.watch.GroupRideFrameRider
+import expo.modules.vescapecore.watch.RideTogetherFrameRider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -69,7 +69,7 @@ class WatchMapProjectionTest {
         assertEquals(180.0, relativeBearingDeg(-10.0, 0.0, 90.0), 1e-9)
     }
 
-    private val sizes = WatchGroupRideMarkSizes(
+    private val sizes = WatchRideTogetherMarkSizes(
         inRangeMarginPx = margin,
         edgeInsetPx = 1f,
         dotRadiusPx = 3f,
@@ -78,16 +78,16 @@ class WatchMapProjectionTest {
     )
 
     private fun rider(eastM: Double, northM: Double, stale: Boolean = false) =
-        GroupRideFrameRider("id", "R", 0xFF00FF00.toInt(), eastM, northM, stale = stale)
+        RideTogetherFrameRider("id", "R", 0xFF00FF00.toInt(), eastM, northM, stale = stale)
 
     @Test
     fun `a rider on the map is a dot, one beyond it a triangle on the face edge`() {
         val dot = map().mark(rider(0.0, 100.0), sizes)
-        assertEquals(WatchGroupRideMarkKind.Dot, dot.kind)
+        assertEquals(WatchRideTogetherMarkKind.Dot, dot.kind)
         assertEquals(3f, dot.sizePx, 0f)
 
         val far = map().mark(rider(0.0, 1_000.0), sizes)
-        assertEquals(WatchGroupRideMarkKind.Triangle, far.kind)
+        assertEquals(WatchRideTogetherMarkKind.Triangle, far.kind)
         assertEquals(200f, far.x, 0.01f)
         assertEquals(1f, far.y, 0.01f)
         assertEquals(0f, far.outX, 1e-4f)
@@ -128,8 +128,8 @@ class WatchMapProjectionTest {
     @Test
     fun `zooming the phone map out brings a far rider onto the map`() {
         val r = rider(0.0, 400.0)
-        assertEquals(WatchGroupRideMarkKind.Triangle, map(spanM = 600.0).mark(r, sizes).kind)
-        assertEquals(WatchGroupRideMarkKind.Dot, map(spanM = 1_200.0).mark(r, sizes).kind)
+        assertEquals(WatchRideTogetherMarkKind.Triangle, map(spanM = 600.0).mark(r, sizes).kind)
+        assertEquals(WatchRideTogetherMarkKind.Dot, map(spanM = 1_200.0).mark(r, sizes).kind)
     }
 
     @Test
@@ -138,14 +138,14 @@ class WatchMapProjectionTest {
         assertEquals(listOf(2_000.0, 200.0, 50.0), marks.map { it.rider.northM })
     }
 
-    private fun labels(vararg marks: WatchGroupRideMark, width: Float = 30f, height: Float = 10f, focus: Float = 1f) =
+    private fun labels(vararg marks: WatchRideTogetherMark, width: Float = 30f, height: Float = 10f, focus: Float = 1f) =
         map().placeLabels(marks.toList(), marks.map { Size(width, height) }, gapPx = 3f, navFocus = focus)
 
-    private fun label(mark: WatchGroupRideMark, width: Float = 30f, height: Float = 10f, focus: Float = 1f) =
+    private fun label(mark: WatchRideTogetherMark, width: Float = 30f, height: Float = 10f, focus: Float = 1f) =
         labels(mark, width = width, height = height, focus = focus).single()!!
 
     private fun riderAt(id: String, eastM: Double, northM: Double) =
-        GroupRideFrameRider(id, id, 0xFF00FF00.toInt(), eastM, northM, stale = false)
+        RideTogetherFrameRider(id, id, 0xFF00FF00.toInt(), eastM, northM, stale = false)
 
     @Test
     fun `a dot's label sits beside it, on the side away from the rider`() {
@@ -185,7 +185,7 @@ class WatchMapProjectionTest {
     @Test
     fun `a triangle's label deep in the nav readout is dropped, not dragged off its mark`() {
         val behind = map().mark(rider(0.0, -2_000.0), sizes)
-        assertEquals(WatchGroupRideMarkKind.Triangle, behind.kind)
+        assertEquals(WatchRideTogetherMarkKind.Triangle, behind.kind)
         assertNull(labels(behind, height = 20f).single())
     }
 
@@ -237,7 +237,7 @@ class WatchMapProjectionTest {
             for ((i, at) in placed.withIndex()) {
                 val box = Rect(at ?: continue, size)
                 for (mark in marks) {
-                    val hit = if (mark.kind == WatchGroupRideMarkKind.Triangle) {
+                    val hit = if (mark.kind == WatchRideTogetherMarkKind.Triangle) {
                         polygonsOverlap(mark.triangleCorners(), listOf(box.topLeft, box.topRight, box.bottomRight, box.bottomLeft))
                     } else {
                         box.overlaps(Rect(Offset(mark.x, mark.y), mark.sizePx))

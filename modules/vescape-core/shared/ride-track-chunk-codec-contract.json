@@ -1,0 +1,263 @@
+{
+  "scenario": "ride-track-chunk-codec-v1",
+  "note": "Golden blobs are each platform's encoder output for the named chain; every platform must decode every blob to that chain's fixes. Coordinates are synthetic.",
+  "chains": [
+    {
+      "name": "ride-with-repeated-fix-time",
+      "fixes": [
+        {
+          "fixAtMs": 1700000000000,
+          "latitudeE7": 10000000,
+          "longitudeE7": 20000000,
+          "accuracyCm": 350,
+          "gpsSpeedCentiMps": null,
+          "bearingCentiDeg": null,
+          "altitudeCm": 1200
+        },
+        {
+          "fixAtMs": 1700000001007,
+          "latitudeE7": 10000265,
+          "longitudeE7": 19999755,
+          "accuracyCm": 370,
+          "gpsSpeedCentiMps": 512,
+          "bearingCentiDeg": null,
+          "altitudeCm": 1197
+        },
+        {
+          "fixAtMs": 1700000002014,
+          "latitudeE7": 10000530,
+          "longitudeE7": 19999510,
+          "accuracyCm": 390,
+          "gpsSpeedCentiMps": 524,
+          "bearingCentiDeg": 35960,
+          "altitudeCm": 1194
+        },
+        {
+          "fixAtMs": 1700000003000,
+          "latitudeE7": 10000795,
+          "longitudeE7": 19999265,
+          "accuracyCm": 410,
+          "gpsSpeedCentiMps": 536,
+          "bearingCentiDeg": 35990,
+          "altitudeCm": 1191
+        },
+        {
+          "fixAtMs": 1700000004007,
+          "latitudeE7": 10001240,
+          "longitudeE7": 19999020,
+          "accuracyCm": 430,
+          "gpsSpeedCentiMps": 548,
+          "bearingCentiDeg": 20,
+          "altitudeCm": 1188
+        },
+        {
+          "fixAtMs": 1700000005014,
+          "latitudeE7": 10001505,
+          "longitudeE7": 19998625,
+          "accuracyCm": 450,
+          "gpsSpeedCentiMps": 560,
+          "bearingCentiDeg": 50,
+          "altitudeCm": 1185
+        },
+        {
+          "fixAtMs": 1700000005014,
+          "latitudeE7": 10001506,
+          "longitudeE7": 19998625,
+          "accuracyCm": 450,
+          "gpsSpeedCentiMps": 560,
+          "bearingCentiDeg": 50,
+          "altitudeCm": 1185
+        },
+        {
+          "fixAtMs": 1700000006000,
+          "latitudeE7": 10001770,
+          "longitudeE7": 19998380,
+          "accuracyCm": 350,
+          "gpsSpeedCentiMps": 572,
+          "bearingCentiDeg": 80,
+          "altitudeCm": 1182
+        },
+        {
+          "fixAtMs": 1700000007007,
+          "latitudeE7": 10002035,
+          "longitudeE7": 19998135,
+          "accuracyCm": 370,
+          "gpsSpeedCentiMps": 584,
+          "bearingCentiDeg": 110,
+          "altitudeCm": 1179
+        },
+        {
+          "fixAtMs": 1700000008014,
+          "latitudeE7": 10002480,
+          "longitudeE7": 19997890,
+          "accuracyCm": 390,
+          "gpsSpeedCentiMps": 596,
+          "bearingCentiDeg": 140,
+          "altitudeCm": 1176
+        },
+        {
+          "fixAtMs": 1700000009000,
+          "latitudeE7": 10002745,
+          "longitudeE7": 19997645,
+          "accuracyCm": 410,
+          "gpsSpeedCentiMps": 608,
+          "bearingCentiDeg": 170,
+          "altitudeCm": 1173
+        },
+        {
+          "fixAtMs": 1700000010007,
+          "latitudeE7": 10003010,
+          "longitudeE7": 19997250,
+          "accuracyCm": 430,
+          "gpsSpeedCentiMps": 620,
+          "bearingCentiDeg": 200,
+          "altitudeCm": 1170
+        },
+        {
+          "fixAtMs": 1700000011014,
+          "latitudeE7": 10003275,
+          "longitudeE7": 19997005,
+          "accuracyCm": 450,
+          "gpsSpeedCentiMps": 632,
+          "bearingCentiDeg": 230,
+          "altitudeCm": 1167
+        }
+      ]
+    },
+    {
+      "name": "null-everywhere",
+      "fixes": [
+        {
+          "fixAtMs": 1700000000000,
+          "latitudeE7": 1,
+          "longitudeE7": 2,
+          "accuracyCm": null,
+          "gpsSpeedCentiMps": null,
+          "bearingCentiDeg": null,
+          "altitudeCm": null
+        },
+        {
+          "fixAtMs": 1700000001000,
+          "latitudeE7": 1,
+          "longitudeE7": 2,
+          "accuracyCm": null,
+          "gpsSpeedCentiMps": null,
+          "bearingCentiDeg": null,
+          "altitudeCm": null
+        },
+        {
+          "fixAtMs": 1700000002000,
+          "latitudeE7": 1,
+          "longitudeE7": 2,
+          "accuracyCm": null,
+          "gpsSpeedCentiMps": null,
+          "bearingCentiDeg": null,
+          "altitudeCm": null
+        }
+      ]
+    },
+    {
+      "name": "width-extremes",
+      "fixes": [
+        {
+          "fixAtMs": -5,
+          "latitudeE7": -2147483648,
+          "longitudeE7": 2147483647,
+          "accuracyCm": 2147483647,
+          "gpsSpeedCentiMps": -2147483648,
+          "bearingCentiDeg": 0,
+          "altitudeCm": -2147483648
+        },
+        {
+          "fixAtMs": 253402300799999,
+          "latitudeE7": 2147483647,
+          "longitudeE7": -2147483648,
+          "accuracyCm": 0,
+          "gpsSpeedCentiMps": 2147483647,
+          "bearingCentiDeg": 2147483647,
+          "altitudeCm": 2147483647
+        }
+      ]
+    },
+    {
+      "name": "empty",
+      "fixes": []
+    }
+  ],
+  "goldenBlobs": [
+    {
+      "chain": "ride-with-repeated-fix-time",
+      "producer": "android",
+      "base64": "AQ2AoKv++WJjuMd/j38LP4hkgFAQsuHWEc5JLCD4i20SC9MEKAMEG7Z0Cr9khsCpbAwI5kvm//J7WDVAgOE4I5j+J9/AIQEEDBJg8Ef+w0YWm+ZNLDYMNmDwX/6BECsIMIBJVgA="
+    },
+    {
+      "chain": "null-everywhere",
+      "producer": "android",
+      "base64": "AQOAoKv++WJjuMB/gZ+JgYGFAQwA"
+    },
+    {
+      "chain": "width-extremes",
+      "producer": "android",
+      "base64": "AQIJY+j48G/hr7nF/4GA/x+QkAcR/H9BLGY4k58ZIc/M8A9NBAA="
+    },
+    {
+      "chain": "empty",
+      "producer": "android",
+      "base64": "AQAAAwA="
+    },
+    {
+      "chain": "ride-with-repeated-fix-time",
+      "producer": "ios",
+      "base64": "AQ2AoKv++WJjuMd/j38LP4hkgFAQsuHWEc5JLCD4i20SC9MEKAMEG7Z0Cr9khsCpbAwI5kvm//J7WDVAgOE4I5j+J9/AIQEEDBJg8Ef+w0YWm+ZNLDYMNmDwX/6BECsIMIBJVgA="
+    },
+    {
+      "chain": "null-everywhere",
+      "producer": "ios",
+      "base64": "AQOAoKv++WJjuMB/gZ+JgYGFAQwA"
+    },
+    {
+      "chain": "width-extremes",
+      "producer": "ios",
+      "base64": "AQIJY+j48G/hr7nF/4GA/x+QkAcR/H9BLGY4k58ZIc/M8A9NBAA="
+    },
+    {
+      "chain": "empty",
+      "producer": "ios",
+      "base64": "AQAAAwA="
+    }
+  ],
+  "rejectedBlobs": [
+    {
+      "name": "empty-blob",
+      "base64": ""
+    },
+    {
+      "name": "unknown-version",
+      "base64": "AgAAAwA="
+    },
+    {
+      "name": "count-over-limit",
+      "base64": "AYGABAADAA=="
+    },
+    {
+      "name": "latitude-over-32-bits",
+      "base64": "AQEAY2gAAgEGEAAA"
+    },
+    {
+      "name": "oversized-body",
+      "base64": "AQEA7cExAQAAAMKg9U9tDQ+gAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgFcD"
+    },
+    {
+      "name": "trailing-body-bytes",
+      "base64": "AQAAYwAA"
+    },
+    {
+      "name": "corrupt-deflate",
+      "base64": "AQAA////"
+    },
+    {
+      "name": "truncated-body",
+      "base64": "AQIAY2AAAA=="
+    }
+  ]
+}

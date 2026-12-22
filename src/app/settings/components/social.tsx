@@ -9,14 +9,14 @@ import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
 import { FriendRow } from '@/modules/profile/components/FriendRow'
-import { RiderLiveRide } from '@/modules/group-ride/components/RiderLiveRide'
-import { RosterList } from '@/modules/group-ride/components/GroupRideRoster'
+import { RiderLiveRide } from '@/modules/ride-together/components/RiderLiveRide'
+import { RosterList } from '@/modules/ride-together/components/RideTogetherRoster'
 import {
   FIXTURE_OWN_LOCATION,
   FIXTURE_RIDERS,
   FIXTURE_ROSTER_ROWS,
 } from '@/screens/showcase/mapShowcaseFixtures'
-import { PublicRideRow } from '@/modules/group-ride/components/FriendRides'
+import { PublicRideRow } from '@/modules/ride-together/components/FriendRides'
 
 const STATUSES = {
   riding: 'Riding now',

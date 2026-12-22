@@ -14,6 +14,7 @@ public final class VescapeLaunchSubscriber: ExpoAppDelegateSubscriber {
     BoardSessionController.shared.prepareForLaunch()
     BoardSessionController.shared.autoConnectSelectedBoard()
     AccessorySessionController.shared.prepareForLaunch()
+    ExternalBatterySessionController.shared.load()
     BoardSessionController.shared.startWatchMirror()
     return false
   }

@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 private struct MotorConfigRecord: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "motor_config_values"
@@ -10,15 +11,22 @@ private struct MotorConfigRecord: Codable, FetchableRecord, PersistableRecord {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getLatestMotorConfigValues`
 struct MotorConfigStore {
   private let resolveWriter: () -> DatabaseWriter?
+  private let onInvalidIgnoredFields: ((Error) -> Void)?
 
-  static let shared = MotorConfigStore { VescapeDatabase.pool }
-
-  init(_ resolveWriter: @escaping () -> DatabaseWriter?) {
+  init(
+    onInvalidIgnoredFields: ((Error) -> Void)? = nil,
+    _ resolveWriter: @escaping () -> DatabaseWriter?
+  ) {
     self.resolveWriter = resolveWriter
+    self.onInvalidIgnoredFields = onInvalidIgnoredFields
   }
 
-  init(dbWriter: DatabaseWriter) {
+  init(
+    dbWriter: DatabaseWriter,
+    onInvalidIgnoredFields: ((Error) -> Void)? = nil
+  ) {
     self.resolveWriter = { dbWriter }
+    self.onInvalidIgnoredFields = onInvalidIgnoredFields
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt
@@ -37,10 +45,11 @@ struct MotorConfigStore {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `saveFreshMotorConfigValues`
-  func saveFresh(_ values: MotorConfigValues) throws {
-    guard let boardId = values.boardId, !boardId.isEmpty else { return }; guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
+  @discardableResult
+  func saveFresh(_ values: MotorConfigValues) throws -> BoardConfigChangeNotice? {
+    guard let boardId = values.boardId, !boardId.isEmpty else { return nil }
+    guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     var notice: BoardConfigChangeNotice?
-    var committed = false
     try writer.write { db in
       let oldRow = try MotorConfigRecord.filter(Column("board_id") == boardId).order(Column("captured_at").desc).fetchOne(db)
       if let oldRow, oldRow.mcconfSignature == Int64(values.signature) {
@@ -51,7 +60,7 @@ struct MotorConfigStore {
           capturedAtMs: 0,
           valuesJson: oldRow.valuesJson
         )
-        let ignored = Set(try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: BoardConfigStore.onInvalidIgnoredFields))
+        let ignored = Set(try BoardConfigStore.loadIgnoredFields(db, boardId: boardId, onInvalid: onInvalidIgnoredFields))
           .union(BoardConfigChangeNotice.volatileFields)
         let diffs = BoardConfigChangeNotice.diff(old: old.values, new: values.values, schema: nil, ignoredFields: ignored)
         if !diffs.isEmpty {
@@ -73,9 +82,8 @@ struct MotorConfigStore {
         }
       }
       try MotorConfigRecord(boardId: boardId, mcconfSignature: Int64(values.signature), firmware: values.firmware, valuesJson: try values.valuesJson(), capturedAt: values.capturedAtMs).save(db)
-      committed = true
     }
-    if committed, let notice { BoardConfigStore.onNoticeChanged?(notice) }
+    return notice
   }
 
   func clear(boardId: String) throws {

@@ -12,7 +12,7 @@ import app.vescape.core.runtime.LinkIdentity
 import expo.modules.vescapecore.protocol.VescGattClient
 import expo.modules.vescapecore.runtime.HandlerScheduler
 import expo.modules.vescapecore.service.BoardProbeAutoStartGate
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.virtualboard.VirtualBoards
@@ -28,7 +28,7 @@ private class ServiceBoardLinkHost(
   private val onProgress: (Map<String, Any?>) -> Unit,
 ) : BoardLinkHost {
   override fun stopBoardSession(onStopped: () -> Unit) {
-    CoreForegroundService.stopBoardSession(context) { handler.post(onStopped) }
+    BoardSessionHost.stopBoardSession(context) { handler.post(onStopped) }
   }
 
   override fun startLinkSession(
@@ -37,7 +37,7 @@ private class ServiceBoardLinkHost(
     onFailed: (String, String) -> Unit,
   ) {
     val candidate = request.candidate
-    CoreForegroundService.startBoardSession(
+    BoardSessionHost.startBoardSession(
       context,
       SessionConfig(
         appBoardId = request.boardId,
@@ -100,13 +100,13 @@ internal fun createBoardLinkFlow(
     ),
     diagnostics = diagnostics,
   )
-  CoreForegroundService.freshConfigPersisted = { boardId, kind, attemptId ->
+  BoardSessionHost.freshConfigPersisted = { boardId, kind, attemptId ->
     handler.post { flow.onFreshConfigPersisted(boardId, kind, attemptId) }
   }
-  CoreForegroundService.linkConfigUnavailable = { boardId, kind, attemptId, code, message ->
+  BoardSessionHost.linkConfigUnavailable = { boardId, kind, attemptId, code, message ->
     handler.post { flow.onLinkConfigUnavailable(boardId, kind, attemptId, code, message) }
   }
-  CoreForegroundService.linkSessionEnded = { attemptId, code, message ->
+  BoardSessionHost.linkSessionEnded = { attemptId, code, message ->
     if (Looper.myLooper() == handler.looper) {
       flow.onLinkSessionEnded(attemptId, code, message)
     } else {

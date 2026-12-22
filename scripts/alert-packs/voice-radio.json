@@ -159,115 +159,115 @@
         ]
       }
     },
-    "groupRide.created": {
+    "rideTogether.created": {
       "start": ["Public ride initiated."],
       "full": {
         "start": ["Public ride initiated. Awaiting riders.", "Squad channel open. Awaiting riders."]
       }
     },
-    "groupRide.joined": {
+    "rideTogether.joined": {
       "start": ["Squad link established."],
       "full": {
         "start": ["Squad link established.", "Joined squad channel."]
       }
     },
-    "groupRide.riderJoined": {
+    "rideTogether.riderJoined": {
       "start": ["Rider joined."],
       "full": {
         "start": ["Rider joined. Squad link active.", "New rider on squad channel."]
       }
     },
-    "groupRide.riderLeft": {
+    "rideTogether.riderLeft": {
       "start": ["Rider left."],
       "full": {
         "start": ["Rider left squad channel.", "Squad member disconnected."]
       }
     },
-    "groupRide.lost": {
+    "rideTogether.lost": {
       "start": ["Warning. Squad link lost."],
       "full": {
         "start": ["Warning. Squad link lost.", "Warning. Squad channel offline."]
       }
     },
-    "groupRide.restored": {
+    "rideTogether.restored": {
       "start": ["Squad link restored."],
       "full": {
         "start": ["Squad link restored.", "Squad channel back online."]
       }
     },
-    "groupRide.signal.down": {
+    "rideTogether.signal.down": {
       "start": ["Rider down."],
       "full": {
         "start": ["Rider down. Check in on them.", "Rider took a spill."]
       }
     },
-    "groupRide.signal.minor": {
+    "rideTogether.signal.minor": {
       "start": ["Minor injury."],
       "full": {
         "start": ["Minor injury. Rider hurt.", "Rider hurt, not critical."]
       }
     },
-    "groupRide.signal.serious": {
+    "rideTogether.signal.serious": {
       "start": ["Mayday. Serious injury."],
       "full": {
         "start": ["Mayday. Serious injury.", "Medic needed. Rider badly hurt."]
       }
     },
-    "groupRide.signal.battery": {
+    "rideTogether.signal.battery": {
       "start": ["Rider out of battery."],
       "full": {
         "start": ["Squad member out of battery.", "Squad member power depleted."]
       }
     },
-    "groupRide.signal.tire": {
+    "rideTogether.signal.tire": {
       "start": ["Rider reports flat tire."],
       "full": {
         "start": ["Squad member reports flat tire.", "Flat tire in the squad."]
       }
     },
-    "groupRide.signal.overheat": {
+    "rideTogether.signal.overheat": {
       "start": ["Rider reports overheating."],
       "full": {
         "start": ["Squad member reports overheating.", "Rider holding to cool down."]
       }
     },
-    "groupRide.signal.board": {
+    "rideTogether.signal.board": {
       "start": ["Rider reports board fault."],
       "full": {
         "start": ["Squad member reports board fault.", "Board fault in the squad."]
       }
     },
-    "groupRide.signal.wait": {
+    "rideTogether.signal.wait": {
       "start": ["Rider requests hold."],
       "full": {
         "start": ["Squad member requests hold.", "Hold position. Rider requests wait."]
       }
     },
-    "groupRide.signal.break": {
+    "rideTogether.signal.break": {
       "start": ["Rider on break."],
       "full": {
         "start": ["Squad member on break.", "Rider stopped. Taking a break."]
       }
     },
-    "groupRide.signal.ok": {
+    "rideTogether.signal.ok": {
       "start": ["Rider status OK."],
       "full": {
         "start": ["Squad member status OK.", "All clear. Rider is OK."]
       }
     },
-    "groupRide.signal.sent": {
+    "rideTogether.signal.sent": {
       "start": ["Signal transmitted."],
       "full": {
         "start": ["Signal transmitted to the squad.", "Your signal is on the net."]
       }
     },
-    "groupRide.signal.cleared": {
+    "rideTogether.signal.cleared": {
       "start": ["Signal cleared."],
       "full": {
         "start": ["Signal cleared. Squad informed.", "Stand down. Your signal is cleared."]
       }
     },
-    "groupRide.hazard.water": {
+    "rideTogether.hazard.water": {
       "start": ["Water ahead."],
       "full": {
         "start": [
@@ -277,7 +277,7 @@
         ]
       }
     },
-    "groupRide.hazard.terrain": {
+    "rideTogether.hazard.terrain": {
       "start": ["Rough terrain ahead."],
       "full": {
         "start": [
@@ -287,13 +287,13 @@
         ]
       }
     },
-    "groupRide.hazard.obstacle": {
+    "rideTogether.hazard.obstacle": {
       "start": ["Obstacle ahead."],
       "full": {
         "start": ["Caution. Obstacle ahead.", "Obstacle on the route ahead."]
       }
     },
-    "groupRide.hazard.police": {
+    "rideTogether.hazard.police": {
       "start": ["Police ahead."],
       "full": {
         "start": [
@@ -303,7 +303,7 @@
         ]
       }
     },
-    "groupRide.hazard.sent": {
+    "rideTogether.hazard.sent": {
       "start": ["Hazard marked."],
       "full": {
         "start": ["Hazard marked for the squad.", "Your hazard is on the net."]

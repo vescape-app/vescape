@@ -11,7 +11,7 @@ import { StyleSheet, View } from 'react-native'
 import { Button } from '@/components/base/Button'
 import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
-import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
+import { EdgeDrawer, EDGE_DRAWER_HORIZONTAL_PADDING } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { FavoriteRideCard } from '@/modules/history/components/FavoriteRideCard'
@@ -33,8 +33,6 @@ import { openRecordRide } from '@/screens/profileStats/openRecordRide'
 import type { ProfileRecordKey } from '@/modules/profile/hooks/useProfileStatItems'
 
 type ListMode = 'rides' | 'favorites' | null
-
-const CARD_BLEED = 24
 
 interface HistoryDrawerProps {
   visible: boolean
@@ -187,7 +185,7 @@ export function HistoryDrawer({
           />
           {sessions.length === 0 && (!ridesLoaded || historyLoading) ? (
             <RidePreviewStripSkeleton
-              bleed={CARD_BLEED}
+              bleed={EDGE_DRAWER_HORIZONTAL_PADDING}
               accessibilityLabel="Loading recent rides"
             />
           ) : sessions.length === 0 && historyError ? (
@@ -210,7 +208,7 @@ export function HistoryDrawer({
               sessions={sessions.slice(0, 8)}
               onOpenRide={openRide}
               firstTestID="history-latest-ride"
-              bleed={CARD_BLEED}
+              bleed={EDGE_DRAWER_HORIZONTAL_PADDING}
             />
           )}
 
@@ -231,7 +229,10 @@ export function HistoryDrawer({
             }
           />
           {favorites.length === 0 && (!favoritesLoaded || favoritesLoading) ? (
-            <RidePreviewStripSkeleton bleed={CARD_BLEED} accessibilityLabel="Loading favorites" />
+            <RidePreviewStripSkeleton
+              bleed={EDGE_DRAWER_HORIZONTAL_PADDING}
+              accessibilityLabel="Loading favorites"
+            />
           ) : favorites.length === 0 && favoritesError ? (
             <Placeholder
               icon={WarningCircleIcon}
@@ -250,7 +251,7 @@ export function HistoryDrawer({
               style={styles.placeholder}
             />
           ) : (
-            <RidePreviewStrip bleed={CARD_BLEED}>
+            <RidePreviewStrip bleed={EDGE_DRAWER_HORIZONTAL_PADDING}>
               {favorites.slice(0, 8).map((favorite, index) => (
                 <FavoriteRideCard
                   key={favorite.id}
@@ -292,7 +293,6 @@ export function HistoryDrawer({
 
 const styles = StyleSheet.create({
   content: {
-    padding: 12,
     gap: 12,
   },
   placeholder: {

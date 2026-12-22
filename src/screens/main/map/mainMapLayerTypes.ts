@@ -2,7 +2,7 @@ import type { SharedValue } from 'react-native-reanimated'
 import type { MapPoint, MapPointCategory } from 'vescape-core'
 
 import type { makeCircleFeature, makeTrailLineString } from '@/helpers/mapGeometry'
-import type { RosterRider } from '@/modules/group-ride/lib/roster'
+import type { RosterRider } from '@/modules/ride-together/lib/roster'
 import type { MapPose } from '@/modules/map/components/GpsPuck'
 import type { MediaHistoryAsset } from '@/modules/history/lib/mediaHistory'
 import type {
@@ -18,6 +18,7 @@ import type {
 import type { LegalLimitCountry } from '@/modules/legal/lib/legalLimits'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
+import type { Place } from '@/modules/map/store/placeStore'
 
 export interface MainMapLayersProps {
   historyActive: boolean
@@ -54,6 +55,7 @@ export interface MainMapLayersProps {
   mapPoints: MapPoint[]
   hiddenMapPointCategories: MapPointCategory[]
   onToggleMapPointSelection: (id: string) => void
+  onSelectPlace: (place: Place) => void
   onSuppressNextMapPress: () => void
   onSelectMarker: (selection: SelectedHistoryMarker) => void
   onOpenMedia: (asset: MediaHistoryAsset) => void

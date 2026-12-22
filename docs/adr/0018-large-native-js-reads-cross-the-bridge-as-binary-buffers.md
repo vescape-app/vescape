@@ -8,4 +8,4 @@ Why the obvious alternatives fail in Expo JSI:
 - **`DoubleArray`** is still converted element-by-element via `pushDouble` into a `WritableArray`, not bulk-copied.
 - **`ByteArray` / base64** routes through folly-dynamic strings instead of a zero-copy buffer.
 
-Keep small bounded reads as normal maps. Native encoder and JS decoder share lane order and count by convention only — changing either side without the other silently misreads data. Values packed in `f64` lose integer precision above `2^53`.
+Keep small bounded reads as normal maps. Native encoder and JS decoder share lane order and count by convention only: changing either side without the other silently misreads data. Values packed in `f64` lose integer precision above `2^53`.

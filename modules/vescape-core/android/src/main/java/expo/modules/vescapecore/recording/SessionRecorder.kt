@@ -123,8 +123,13 @@ internal class SessionRecorder(
 
 // @parity /modules/vescape-core/ios/recording/SessionRecorder.swift `DebugRecordingStore`
 internal class DebugRecordingStore(private val context: Context) {
+    companion object {
+        fun directory(context: Context) = File(context.filesDir, "vesc-recordings")
+        fun exportDirectory(context: Context) = File(context.cacheDir, "debug-recording-exports")
+    }
+
     private val dir: File
-        get() = File(context.filesDir, "vesc-recordings").also {
+        get() = directory(context).also {
             if (!it.isDirectory && !it.mkdirs()) throw IOException("Could not create debug recording directory")
         }
 
@@ -164,7 +169,7 @@ internal class DebugRecordingStore(private val context: Context) {
     fun export(name: String): Map<String, Any> {
         val source = resolve(name)
 
-        val exportDir = File(context.cacheDir, "debug-recording-exports").also {
+        val exportDir = exportDirectory(context).also {
             if (!it.isDirectory && !it.mkdirs()) throw IOException("Could not create debug export directory")
         }
         val export = File(exportDir, name)

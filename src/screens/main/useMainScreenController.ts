@@ -11,7 +11,6 @@ import { useMainScreenHistoryNavigation } from '@/screens/main/useMainScreenHist
 import { useMainScreenStore } from '@/screens/main/mainScreenStore'
 import { CLEARED_RIDE_LINK_PARAMS, parseRideLink } from '@/navigation/links'
 import { getNextRideSession, getPreviousRideSession } from '@/screens/main/mainState'
-import { useBleStore } from '@/modules/board/store/bleStore'
 import { useHistoryStore } from '@/modules/history/store/historyStore'
 import { useHistoryFavorites } from '@/screens/main/history/useHistoryFavorites'
 import { useMapStore } from '@/modules/map/store/mapStore'

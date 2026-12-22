@@ -1,0 +1,31 @@
+# Open the settings page named by SETTINGS_SECTION from the live telemetry home. The caller waits for
+# something on that page. `header-back` returns to the settings list.
+appId: ${APP_ID}
+---
+- tapOn:
+    id: settings-drawer-trigger
+    waitToSettleTimeoutMs: 1000
+# Scrolling without the drawer swipes the dashboard into map mode, so require it first.
+- extendedWaitUntil:
+    visible:
+      id: settings-sheet
+    timeout: 25000
+- scrollUntilVisible:
+    element:
+      id: settings-all
+    direction: DOWN
+- tapOn:
+    id: settings-all
+    waitToSettleTimeoutMs: 1000
+# The drawer has its own shortcuts to some sections; wait until it is gone before matching the row.
+- extendedWaitUntil:
+    notVisible:
+      id: settings-sheet
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: settings-row-${SETTINGS_SECTION}
+    direction: DOWN
+- tapOn:
+    id: settings-row-${SETTINGS_SECTION}
+    waitToSettleTimeoutMs: 1000

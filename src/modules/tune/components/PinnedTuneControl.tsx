@@ -30,7 +30,7 @@ function ActiveProfilePill({ index, color, size }: { index: number; color: strin
   const offset = useSharedValue(y)
 
   useEffect(() => {
-    offset.value = withTiming(y, TUNE_ANIMATION)
+    offset.set(withTiming(y, TUNE_ANIMATION))
   }, [offset, y])
 
   const motionStyle = useAnimatedStyle(() => ({ transform: [{ translateY: offset.value }] }))

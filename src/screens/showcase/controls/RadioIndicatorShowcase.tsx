@@ -13,7 +13,7 @@ export function RadioIndicatorShowcase() {
 
   return (
     <ShowcaseCard name="RadioIndicator">
-      <Text style={styles.group}>sm — list rows</Text>
+      <Text style={styles.group}>sm: list rows</Text>
       {OPTIONS.map((option) => (
         <Pressable
           key={option}
@@ -27,7 +27,7 @@ export function RadioIndicatorShowcase() {
         </Pressable>
       ))}
 
-      <Text style={styles.group}>lg — card trailing edge, accents</Text>
+      <Text style={styles.group}>lg: card trailing edge, accents</Text>
       <View style={styles.cells}>
         <RadioIndicator selected={false} size="lg" />
         <RadioIndicator selected size="lg" />

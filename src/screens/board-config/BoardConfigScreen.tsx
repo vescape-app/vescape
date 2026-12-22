@@ -110,10 +110,7 @@ function collectFieldLabels(
   return labels
 }
 
-function resolveActiveTabId(
-  activeTab: string | null,
-  pillTabs: ReadonlyArray<{ id: string }>,
-): string {
+function resolveActiveTabId(activeTab: string | null, pillTabs: readonly { id: string }[]): string {
   if (activeTab && pillTabs.some((tab) => tab.id === activeTab)) return activeTab
   return pillTabs[0]?.id ?? 'quick'
 }

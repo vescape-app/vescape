@@ -78,7 +78,7 @@ export function SwitchShowcase() {
   return (
     <ShowcaseCard name="Switch">
       <Text style={styles.note}>
-        Tap or drag. Three rest positions — off, on, and centre for &quot;not known yet&quot;; a
+        Tap or drag. Three rest positions: off, on, and centre for &quot;not known yet&quot;; a
         write in flight spins at centre.
       </Text>
 

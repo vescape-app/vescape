@@ -8,7 +8,7 @@ struct WatchMirrorIntake {
   private(set) var settings: WatchSettings = .wristDefaults
   private(set) var weather: WatchWeather?
   private(set) var board = WatchBoardLights()
-  private(set) var groupRide: WatchGroupRide?
+  private(set) var rideTogether: WatchRideTogether?
   /// @platform-diff Wear OS has no list: its held tiles are its `/map-tile` Data Layer items.
   private(set) var mapTiles: WatchMapTileList?
   private(set) var lastFrameAtMs: Int64?
@@ -17,7 +17,7 @@ struct WatchMirrorIntake {
   var wallClockMs: () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
   private var latestFrame: WatchFrame?
   private var recentGapsMs: [Int64] = []
-  private var lastGroupRideAtMs: Int64?
+  private var lastRideTogetherAtMs: Int64?
 
   @discardableResult
   mutating func acceptTelemetry(_ bytes: Data, receivedAtMs: Int64, appliedAtMs: Int64) -> Bool {
@@ -32,10 +32,10 @@ struct WatchMirrorIntake {
     return true
   }
 
-  mutating func acceptGroupRide(_ bytes: Data, receivedAtMs: Int64) {
-    guard let frame = GroupRideFrameCodec.decode(bytes) else { return }
-    groupRide = WatchGroupRide.accepting(frame, previous: groupRide)
-    lastGroupRideAtMs = receivedAtMs
+  mutating func acceptRideTogether(_ bytes: Data, receivedAtMs: Int64) {
+    guard let frame = RideTogetherFrameCodec.decode(bytes) else { return }
+    rideTogether = WatchRideTogether.accepting(frame, previous: rideTogether)
+    lastRideTogetherAtMs = receivedAtMs
   }
 
   mutating func acceptRouteStatus(_ bytes: Data?) {
@@ -79,9 +79,9 @@ struct WatchMirrorIntake {
     )
     if mirror.status == .disconnected { routeStatus = nil }
     rideNotices.prune(nowMs: wallClockMs())
-    if let at = lastGroupRideAtMs, nowMs - at > WatchGroupRide.timeoutMs {
-      groupRide = nil
-      lastGroupRideAtMs = nil
+    if let at = lastRideTogetherAtMs, nowMs - at > WatchRideTogether.timeoutMs {
+      rideTogether = nil
+      lastRideTogetherAtMs = nil
     }
   }
 }

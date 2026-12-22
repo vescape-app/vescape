@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { CaretDownIcon, CaretUpIcon, SirenIcon } from 'phosphor-react-native'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
@@ -70,11 +70,13 @@ function CompactMoveHoldButton({
   const holdingRef = useRef(false)
   const highlight = useInsetControlHighlight(theme.palette.cyan.color)
   const disabledRef = useRef(disabled)
-  disabledRef.current = disabled
   const startRef = useRef(onHoldStart)
-  startRef.current = onHoldStart
   const stopRef = useRef(onHoldStop)
-  stopRef.current = onHoldStop
+  useLayoutEffect(() => {
+    disabledRef.current = disabled
+    startRef.current = onHoldStart
+    stopRef.current = onHoldStop
+  }, [disabled, onHoldStart, onHoldStop])
 
   const endHold = useCallback(() => {
     if (holdingRef.current) {

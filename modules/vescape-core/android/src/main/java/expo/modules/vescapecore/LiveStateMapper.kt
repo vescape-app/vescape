@@ -57,7 +57,7 @@ internal fun remoteTiltWire(
 }
 
 /**
- * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `liveState`
+ * @parity /modules/vescape-core/ios/LiveStateMapper.swift `buildLiveState`
  * @parity /modules/vescape-core/src/index.ts `LiveStateEvent`
  */
 internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> =

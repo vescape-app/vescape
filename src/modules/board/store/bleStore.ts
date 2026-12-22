@@ -369,7 +369,7 @@ export function acquireBmsSeriesStream(): void {
   try {
     applyBoardLiveState(nativeGetLiveState(), 'snapshot')
   } catch {
-    // intentional-suppression: No live state yet (not connected) — focus intent still attaches for future samples.
+    // intentional-suppression: No live state yet (not connected), focus intent still attaches for future samples.
   }
   ensureBmsSeriesStream()
 }

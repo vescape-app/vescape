@@ -8,6 +8,7 @@ export interface SessionIO {
   adb: typeof adb
 }
 const defaultIO: SessionIO = { devices: listAdbDevices, adb }
+export const hostOnlySessionIO: SessionIO = { devices: () => [], adb }
 
 const ROOT = join(import.meta.dir, '../..')
 
@@ -20,6 +21,7 @@ export async function withE2eSession<T>(
   const interrupt = () => session.abort.abort(new Error('E2E interrupted'))
   process.on('SIGINT', interrupt)
   process.on('SIGTERM', interrupt)
+  process.on('SIGHUP', interrupt)
   try {
     return await action(session)
   } finally {
@@ -28,6 +30,7 @@ export async function withE2eSession<T>(
     } finally {
       process.off('SIGINT', interrupt)
       process.off('SIGTERM', interrupt)
+      process.off('SIGHUP', interrupt)
     }
   }
 }
@@ -115,7 +118,7 @@ export class E2eSession {
       const code = await Promise.race([
         child.exited,
         new Promise<never>((_, reject) => {
-          onAbort = () => reject(signal.reason)
+          onAbort = () => reject(signal.reason as Error)
           signal.addEventListener('abort', onAbort, { once: true })
           if (signal.aborted) onAbort()
         }),
@@ -123,31 +126,34 @@ export class E2eSession {
       if (code !== 0) throw new Error(`Command exited ${code}: ${command.join(' ')}`)
     } finally {
       signal.removeEventListener('abort', onAbort)
+      if (signal.aborted) await this.stop(child)
+    }
+  }
+
+  private async stop(child: Bun.Subprocess): Promise<void> {
+    const signalGroup = (signal: NodeJS.Signals | 0) => {
+      try {
+        process.kill(-child.pid, signal)
+        return true
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
+        throw error
+      }
+    }
+    try {
+      if (!signalGroup('SIGTERM')) return
+      const deadline = Date.now() + 5000
+      await Promise.race([child.exited, Bun.sleep(5000)])
+      while (signalGroup(0) && Date.now() < deadline) await Bun.sleep(100)
+      signalGroup('SIGKILL')
+      await child.exited
+    } catch (error) {
+      console.warn('E2E process cleanup failed:', error)
     }
   }
 
   async close(): Promise<void> {
-    for (const child of this.children.slice().reverse()) {
-      const signalGroup = (signal: NodeJS.Signals | 0) => {
-        try {
-          process.kill(-child.pid, signal)
-          return true
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false
-          throw error
-        }
-      }
-      try {
-        if (!signalGroup('SIGTERM')) continue
-        const deadline = Date.now() + 5000
-        await Promise.race([child.exited, Bun.sleep(5000)])
-        while (signalGroup(0) && Date.now() < deadline) await Bun.sleep(100)
-        signalGroup('SIGKILL')
-        await child.exited
-      } catch (error) {
-        console.warn('E2E process cleanup failed:', error)
-      }
-    }
+    for (const child of this.children.slice().reverse()) await this.stop(child)
     const results = await Promise.allSettled(
       this.io.devices().map((device) => removeReversePorts(device.serial, this.ports, this.io.adb)),
     )

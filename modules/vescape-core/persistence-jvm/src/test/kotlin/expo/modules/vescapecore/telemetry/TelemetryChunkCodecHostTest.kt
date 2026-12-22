@@ -48,14 +48,14 @@ class TelemetryChunkCodecHostTest {
       try {
         TelemetryChunkCodec.decode(Base64.getDecoder().decode(blob.getString("base64")))
         fail("accepted ${blob.getString("name")}")
-      } catch (_: TelemetryChunkFormatException) {}
+      } catch (_: ChunkFormatException) {}
     }
   }
 
   @Test fun encoderRejectsValuesOutsideDeclaredWidth() {
     val values = MutableList<Long?>(TELEMETRY_CHUNK_VALUE_COLUMNS) { null }.apply { this[0] = Int.MAX_VALUE + 1L }
     val thrown = runCatching { TelemetryChunkCodec.encode(listOf(TelemetrySample(0, 0, null, 0, values))) }.exceptionOrNull()
-    assertTrue(thrown is TelemetryChunkFormatException)
+    assertTrue(thrown is ChunkFormatException)
   }
 
   private fun samples(chain: JSONObject) = chain.getJSONArray("samples").objects().map { s ->

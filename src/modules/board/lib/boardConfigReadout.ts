@@ -1,4 +1,5 @@
 import type { BoardConfigFieldId } from 'vescape-core'
+import { DASH } from '@/helpers/format'
 import { temperatureFromC, temperatureSymbol, type TemperatureUnit } from '@/helpers/units'
 
 export type BoardConfigValue = number | boolean | undefined
@@ -8,8 +9,8 @@ export interface ConfigFormatOptions {
 }
 
 /**
- * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/McconfLayouts.kt
- * @parity /modules/vescape-core/ios/config/McconfLayouts.swift
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/McconfLayouts.kt
+ * @parity /modules/vescape-core/core/swift/config/McconfLayouts.swift
  */
 export type MotorConfigFieldId =
   | 'l_abs_current_max'
@@ -42,34 +43,32 @@ export interface ConfigRow<Id extends string> {
 export type BoardConfigRow = ConfigRow<BoardConfigFieldId>
 export type MotorConfigRow = ConfigRow<MotorConfigFieldId>
 
-const MISSING = '—'
-
 export function volts(value: BoardConfigValue, zeroLabel?: string): string {
-  if (typeof value !== 'number') return MISSING
+  if (typeof value !== 'number') return DASH
   if (value === 0 && zeroLabel) return zeroLabel
   return `${value.toFixed(2)} V`
 }
 
 export function millis(value: BoardConfigValue): string {
-  if (typeof value !== 'number') return MISSING
+  if (typeof value !== 'number') return DASH
   return value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value)} ms`
 }
 
 export function erpm(value: BoardConfigValue): string {
-  return typeof value === 'number' ? `${Math.round(value)} ERPM` : MISSING
+  return typeof value === 'number' ? `${Math.round(value)} ERPM` : DASH
 }
 
 export function unit(suffix: string, decimals = 1): (value: BoardConfigValue) => string {
   const separator = suffix.startsWith('°') && suffix.length === 1 ? '' : ' '
   return (value) =>
-    typeof value === 'number' ? `${value.toFixed(decimals)}${separator}${suffix}` : MISSING
+    typeof value === 'number' ? `${value.toFixed(decimals)}${separator}${suffix}` : DASH
 }
 
 export function temperature(
   decimals = 0,
 ): (value: BoardConfigValue, options?: ConfigFormatOptions) => string {
   return (value, options) => {
-    if (typeof value !== 'number') return MISSING
+    if (typeof value !== 'number') return DASH
     const temperatureUnit = options?.temperatureUnit ?? 'celsius'
     const display = temperatureFromC(value, temperatureUnit)
     return `${display.toFixed(decimals)} ${temperatureSymbol(temperatureUnit)}`
@@ -77,7 +76,7 @@ export function temperature(
 }
 
 export function percent(value: BoardConfigValue): string {
-  return typeof value === 'number' ? `${Math.round(value * 100)}%` : MISSING
+  return typeof value === 'number' ? `${Math.round(value * 100)}%` : DASH
 }
 
 export function isEnabled(value: BoardConfigValue): boolean | null {
@@ -88,5 +87,5 @@ export function isEnabled(value: BoardConfigValue): boolean | null {
 
 export function onOff(value: BoardConfigValue): string {
   const enabled = isEnabled(value)
-  return enabled == null ? MISSING : enabled ? 'On' : 'Off'
+  return enabled == null ? DASH : enabled ? 'On' : 'Off'
 }

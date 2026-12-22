@@ -5,7 +5,7 @@ import Foundation
 /// @platform-diff The Android relay owns the hop onto its scheduler because Wear commands arrive on
 ///   a binder thread. `WCSession` hands commands to its delegate on its own queue and the caller
 ///   already posts to the controller's scheduler before this is touched, so `accept` is synchronous
-///   here — and therefore testable without racing the scheduler it schedules the dead-man on.
+///   here, and therefore testable without racing the scheduler it schedules the dead-man on.
 final class WatchMoveRelay {
   private let scheduler: Scheduler
   private let strengthPercent: () -> Int

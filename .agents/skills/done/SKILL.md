@@ -61,7 +61,7 @@ working notes. Ask only when inference fails or several plausible ids exist.
 
 3. **Commit**
    - Stage only this ticket's files.
-   - Ticket id in the message, matching `to-code`'s format — `<summary> #<id>`:
+   - Ticket id in the message, matching `to-code`'s format: `<summary> #<id>`:
 
 ```text
 Add Account Role column #36
@@ -82,14 +82,14 @@ gh issue close <id> --comment "Implemented in <commit-sha> on <branch>."
 
 - One line. Commit sha and branch, nothing else.
 - Never restate what was verified. No test counts, no typecheck status, no summary of the
-  work — the commit and diff already say it.
+  work: the commit and diff already say it.
 - Add lines only when something went wrong or is unfinished: an acceptance criterion not
   met, a skipped or failing test, a workaround, a follow-up needed. One line each, plain.
 
 ```text
 Implemented in aed1980 on dev.
 
-Left out: the CHECK constraint rejects legacy rows written before 0011 — needs a backfill ticket.
+Left out: the CHECK constraint rejects legacy rows written before 0011, needs a backfill ticket.
 ```
 
 5. **Report**

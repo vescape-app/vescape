@@ -74,8 +74,8 @@ const SLOT_LABELS: Record<PackSoundSlot, string> = {
   'cue.on': 'Connect',
   'cue.off': 'Disconnect',
   'cue.ride.end': 'Ride end',
-  'cue.groupRide.created': 'New Public Ride',
-  'cue.groupRide.joined': 'Joined Public Ride',
+  'cue.rideTogether.created': 'New Public Ride',
+  'cue.rideTogether.joined': 'Joined Public Ride',
 }
 
 const labeled = <T extends PackSoundSlot>(slot: T) => ({ slot, label: SLOT_LABELS[slot] })
@@ -92,14 +92,14 @@ export const SOUND_OVERRIDE_SLOTS: { slot: SoundOverrideSlot; label: string }[] 
     'severity.critical',
     'cue.on',
     'cue.off',
-    'cue.groupRide.created',
-    'cue.groupRide.joined',
+    'cue.rideTogether.created',
+    'cue.rideTogether.joined',
   ] as const
 ).map(labeled)
 
 export const PACK_PREVIEW_ROWS: { slot: PackSoundSlot; label: string }[][] = [
   (['cue.on', 'cue.off', 'cue.ride.end'] as const).map(labeled),
-  (['cue.groupRide.created', 'cue.groupRide.joined'] as const).map(labeled),
+  (['cue.rideTogether.created', 'cue.rideTogether.joined'] as const).map(labeled),
   (['severity.positive', 'severity.info', 'severity.warning', 'severity.critical'] as const).map(
     labeled,
   ),

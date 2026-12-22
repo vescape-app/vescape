@@ -1,0 +1,87 @@
+# Speed-scaled alert volume: both sliders respond to taps and drags, and the values survive leaving
+# the screen. Expects the default 40% and 10 – 35 km/h, which the fixture does not override.
+# Run before add-board, which changes the selected board and ends the replay.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../fixture/_settings.yaml
+    env:
+      SETTINGS_SECTION: sounds
+- extendedWaitUntil:
+    visible: 'Sound effects'
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: speed-scaled-volume-range-slider
+    direction: DOWN
+- assertVisible: '40%'
+- assertVisible: '10 – 35 km/h'
+
+# The track runs from 10% to 90%, so three quarters along is 70%.
+- tapOn:
+    id: speed-scaled-volume-min-slider
+    point: '75%,50%'
+    waitToSettleTimeoutMs: 1000
+- assertVisible: '70%'
+
+# The track runs from 0 to 50 km/h. A tap moves whichever thumb is closer.
+- tapOn:
+    id: speed-scaled-volume-range-slider
+    point: '10%,50%'
+    waitToSettleTimeoutMs: 1000
+- assertVisible: '5 – 35 km/h'
+- tapOn:
+    id: speed-scaled-volume-range-slider
+    point: '90%,50%'
+    waitToSettleTimeoutMs: 1000
+- assertVisible: '5 – 45 km/h'
+
+# Drag the upper thumb past the lower one. It must stop 2 km/h above it, wherever the swipe ends.
+- swipe:
+    from:
+      id: speed-scaled-volume-range-slider
+      point: '90%,50%'
+    direction: LEFT
+    duration: 1000
+- assertVisible: '5 – 7 km/h'
+
+# Turning the feature off hides the sliders and keeps their values.
+- tapOn:
+    id: speed-scaled-volume-switch
+    waitToSettleTimeoutMs: 1000
+- assertNotVisible:
+    id: speed-scaled-volume-min-slider
+- tapOn:
+    id: speed-scaled-volume-switch
+    waitToSettleTimeoutMs: 1000
+- assertVisible:
+    id: speed-scaled-volume-min-slider
+
+- tapOn:
+    id: header-back
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: settings-row-sounds
+    timeout: 15000
+- tapOn:
+    id: settings-row-sounds
+    waitToSettleTimeoutMs: 1000
+- scrollUntilVisible:
+    element:
+      id: speed-scaled-volume-range-slider
+    direction: DOWN
+- assertVisible: '70%'
+- assertVisible: '5 – 7 km/h'
+
+- tapOn:
+    id: header-back
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: settings-row-sounds
+    timeout: 15000
+- runFlow:
+    file: ../fixture/_home.yaml
+    env:
+      HOME_EXIT_ID: header-back

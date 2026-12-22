@@ -107,7 +107,7 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
       sentryAppDelegateInitProblems(
         sceneDelegate().replace(', ExpoReactNativeFactoryProvider', ''),
       ),
-    ).toEqual(['startReactNative is missing — cannot verify Sentry starts first'])
+    ).toEqual(['startReactNative is missing, cannot verify Sentry starts first'])
   })
 
   it('accepts an AppDelegate that starts Sentry before React Native', () => {
@@ -131,7 +131,7 @@ class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {
   it('rejects an AppDelegate with no recognisable boot call', () => {
     const source = appDelegate().replace('factory.startReactNative', 'factory.bootSomethingElse')
     expect(sentryAppDelegateInitProblems(source)).toEqual([
-      'startReactNative is missing — cannot verify Sentry starts first',
+      'startReactNative is missing, cannot verify Sentry starts first',
     ])
   })
 

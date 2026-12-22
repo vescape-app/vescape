@@ -18,7 +18,7 @@ import java.util.UUID
  */
 internal val SOUND_OVERRIDE_SLOTS = listOf(
   "severity.positive", "severity.info", "severity.warning", "severity.critical",
-  "cue.on", "cue.off", "cue.groupRide.created", "cue.groupRide.joined",
+  "cue.on", "cue.off", "cue.rideTogether.created", "cue.rideTogether.joined",
 )
 
 /**
@@ -48,7 +48,7 @@ internal object MySounds {
     AUDIO_EXTENSIONS.map { "$id.$it" }.firstOrNull { mySoundFileName.matches(it) && File(dir, it).isFile }
   private val legacyCues = listOf<Pair<String, Pair<String?, String>>>(
     "on" to ("cue.on" to "Connect"), "off" to ("cue.off" to "Disconnect"), "error" to (null to "Error"),
-    "created" to ("cue.groupRide.created" to "New Group Ride"), "join" to (null to "Rider joined"),
+    "created" to ("cue.rideTogether.created" to "New Public Ride"), "join" to (null to "Rider joined"),
   )
 
   private data class Sound(val id: String, val name: String)
@@ -60,7 +60,9 @@ internal object MySounds {
 
   @Volatile private var cached: Pair<File, Store>? = null
 
-  private fun directory(context: Context) = File(context.filesDir, "custom-app-sounds").apply { mkdirs() }
+  internal fun storageDirectory(context: Context) = File(context.filesDir, "custom-app-sounds")
+
+  private fun directory(context: Context) = storageDirectory(context).apply { mkdirs() }
 
   private fun decode(text: String): Store {
     val json = JSONObject(text)
@@ -247,14 +249,19 @@ internal object MySounds {
     if (owned) onDone(failed)
   }
 
-  fun play(file: File, source: String, owner: Any? = null, onStart: () -> Unit = {}, onDone: (failed: Boolean) -> Unit) {
+  fun play(file: File, source: String, owner: Any? = null, volume: Float = 1f, onStart: () -> Unit = {}, onDone: (failed: Boolean) -> Unit) {
     val player = MediaPlayer()
     synchronized(activePlayers) { activePlayers[player] = owner }
     try {
       player.setAudioAttributes(audioAttributes(source, AudioAttributes.CONTENT_TYPE_SONIFICATION))
+      val gain = volume.coerceIn(0f, 1f)
       player.setDataSource(file.path)
       player.setOnPreparedListener {
-        try { it.start(); onStart() }
+        try {
+          it.setVolume(gain, gain)
+          it.start()
+          onStart()
+        }
         catch (_: Exception) { finish(it, true, onDone) }
       }
       player.setOnCompletionListener { finish(it, false, onDone) }

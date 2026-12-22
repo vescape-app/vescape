@@ -19,13 +19,12 @@ import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
 import expo.modules.vescapecore.database.SyncActionLog
 import expo.modules.vescapecore.database.SyncSchema
-import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
@@ -180,6 +179,12 @@ internal class SyncStore(
   @WorkerThread
   suspend fun writeSyncRidesEnabled(enabled: Boolean, nowMs: Long) = writeFlag(SYNC_RIDES_ENABLED_KEY, enabled, nowMs)
 
+  @WorkerThread
+  suspend fun readSyncPlacesEnabled(): Boolean = readFlag(SYNC_PLACES_ENABLED_KEY)
+
+  @WorkerThread
+  suspend fun writeSyncPlacesEnabled(enabled: Boolean, nowMs: Long) = writeFlag(SYNC_PLACES_ENABLED_KEY, enabled, nowMs)
+
   private suspend fun readFlag(key: String): Boolean =
     databaseProvider().useReaderConnection { reader ->
       reader.usePrepared("SELECT value_json FROM app_settings WHERE key = ?") { stmt ->
@@ -211,7 +216,8 @@ internal class SyncStore(
       .toSet()
     databaseProvider().useWriterConnection { writer ->
       writer.immediateTransaction {
-        putFlag(this, SYNC_RIDES_ENABLED_KEY, false, nowMs)
+        if (SyncTier.RIDES in scope.tiers) putFlag(this, SYNC_RIDES_ENABLED_KEY, false, nowMs)
+        if (SyncTier.PLACES in scope.tiers) putFlag(this, SYNC_PLACES_ENABLED_KEY, false, nowMs)
         if (scope == SyncDeleteScope.ALL) {
           putFlag(this, SYNC_OFF_KEY, true, nowMs)
           execSQL(SyncSchema.FORGET_LAST_SYNCED_SQL)
@@ -247,9 +253,9 @@ internal class SyncStore(
   @WorkerThread
   suspend fun readPullCursor(tier: SyncTier): Long =
     databaseProvider().useReaderConnection { reader ->
-      reader.usePrepared("SELECT after_seq FROM sync_pull_cursors WHERE tier = ?") { stmt ->
+      reader.usePrepared("SELECT after_seq, readable FROM sync_pull_cursors WHERE tier = ?") { stmt ->
         stmt.bindText(1, tier.wire)
-        if (!stmt.step()) 0L else stmt.getLong(0)
+        if (stmt.step() && stmt.getText(1).split(",").containsAll(syncPullReadable(tier))) stmt.getLong(0) else 0L
       }
     }
 
@@ -382,8 +388,9 @@ internal class SyncStore(
   }
 
   private fun actionTierFilter(tier: SyncTier): String = when (tier) {
-    SyncTier.CORE -> "target NOT IN ($RIDES_ACTION_TARGETS_SQL)"
+    SyncTier.CORE -> "target NOT IN ($RIDES_ACTION_TARGETS_SQL, $PLACES_ACTION_TARGETS_SQL)"
     SyncTier.RIDES -> "target IN ($RIDES_ACTION_TARGETS_SQL)"
+    SyncTier.PLACES -> "target IN ($PLACES_ACTION_TARGETS_SQL)"
   }
 
   private fun actionLanes(tiers: Set<SyncTier>): String =
@@ -467,8 +474,8 @@ internal class SyncStore(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(board_id) + LENGTH(id) + LENGTH(spec) + 192), 0) FROM alerts WHERE sync_seq > ?"
       SyncTable.TUNE_PROFILES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(board_id) + LENGTH(fields_json) + 160), 0) FROM tune_profiles WHERE sync_seq > ?"
-      SyncTable.PRIVACY_ZONES ->
-        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + 160), 0) FROM privacy_zones WHERE sync_seq > ?"
+      SyncTable.PLACES ->
+        "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + LENGTH(name) + LENGTH(icon) + 160), 0) FROM places WHERE sync_seq > ?"
       SyncTable.FAVORITES ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(id) + COALESCE(LENGTH(name), 0) + 256), 0) FROM favorites WHERE sync_seq > ?"
       SyncTable.BOARD_CONFIG_SCHEMAS ->
@@ -483,9 +490,9 @@ internal class SyncStore(
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 112), 0) FROM accessory_capability_settings WHERE sync_seq > ?"
       SyncTable.ACCESSORY_GROUND_CLEARANCE ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 144), 0) FROM accessory_ground_clearance WHERE sync_seq > ?"
-      SyncTable.TELEMETRY_CHUNKS ->
+      SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + ((LENGTH(c.payload) * 4) / 3) + 192), 0) " +
-          "FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
+          "FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
       SyncTable.RIDE_TRACK_POINTS ->
         "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + 160), 0) " +
           "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ? AND p.pulled = 0"
@@ -625,25 +632,26 @@ internal class SyncStore(
       )
       SyncPendingRow(stmt.getLong(0), SyncWire.tuneProfile(entity))
     }
-    SyncTable.PRIVACY_ZONES -> queryRows(
+    SyncTable.PLACES -> queryRows(
       conn,
-      "SELECT sync_seq, id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at " +
-        "FROM privacy_zones WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
+      "SELECT sync_seq, id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at " +
+        "FROM places WHERE sync_seq > ? ORDER BY sync_seq ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
-      val entity = PrivacyZoneEntity(
+      val entity = PlaceEntity(
         id = stmt.getText(1),
         preset = stmt.getText(2),
         name = stmt.getText(3),
-        enabled = stmt.getLong(4) != 0L,
+        icon = stmt.getText(4),
         centerLatitudeE7 = stmt.getInt(5),
         centerLongitudeE7 = stmt.getInt(6),
-        radiusMeters = stmt.getInt(7),
-        createdAt = stmt.getLong(8),
-        updatedAt = stmt.getLong(9),
+        privacyZoneEnabled = stmt.getLong(7) != 0L,
+        privacyRadiusMeters = stmt.getInt(8),
+        createdAt = stmt.getLong(9),
+        updatedAt = stmt.getLong(10),
       )
-      SyncPendingRow(stmt.getLong(0), SyncWire.privacyZone(entity))
+      SyncPendingRow(stmt.getLong(0), SyncWire.place(entity))
     }
     SyncTable.FAVORITES -> queryRows(
       conn,
@@ -770,24 +778,25 @@ internal class SyncStore(
       )
       SyncPendingRow(stmt.getLong(0), SyncWire.accessoryGroundClearance(entity))
     }
-    SyncTable.TELEMETRY_CHUNKS -> queryRows(
+    SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS -> queryRows(
       conn,
       "SELECT c.sync_seq, b.id, c.minute_start_ms, c.codec_version, c.sample_count, c.first_at_ms, c.last_at_ms, " +
-        "c.payload, c.updated_at FROM telemetry_chunks c INNER JOIN boards b ON b.key = c.board_key " +
+        "c.payload, c.updated_at FROM ${table.cursorName} c INNER JOIN boards b ON b.key = c.board_key " +
         "WHERE c.sync_seq > ? ORDER BY c.sync_seq ASC LIMIT ?",
       cursor,
       limit,
     ) { stmt ->
-      val entity = TelemetryChunkEntity(
-        boardKey = null,
+      val chunk = SyncMinuteChunk(
+        boardId = stmt.getText(1),
         minuteStartMs = stmt.getLong(2),
         codecVersion = stmt.getInt(3),
         sampleCount = stmt.getInt(4),
         firstAtMs = stmt.getLong(5),
         lastAtMs = stmt.getLong(6),
         payload = stmt.getBlob(7),
-      ).also { it.updatedAt = stmt.getLong(8) }
-      SyncPendingRow(stmt.getLong(0), SyncWire.telemetryChunk(stmt.getText(1), entity))
+        updatedAt = stmt.getLong(8),
+      )
+      SyncPendingRow(stmt.getLong(0), SyncWire.minuteChunk(table, chunk))
     }
     SyncTable.RIDE_TRACK_POINTS -> queryRows(
       conn,
@@ -965,7 +974,7 @@ internal class SyncStore(
   ): Long? {
     val sql = when (table) {
       SyncTable.APP_SETTINGS -> "SELECT MAX(sync_seq) FROM app_settings WHERE sync_seq > ?"
-      SyncTable.TELEMETRY_CHUNKS -> "SELECT MAX(sync_seq) FROM telemetry_chunks WHERE sync_seq > ?"
+      SyncTable.TELEMETRY_CHUNKS, SyncTable.RIDE_TRACK_CHUNKS -> "SELECT MAX(sync_seq) FROM ${table.cursorName} WHERE sync_seq > ?"
       SyncTable.RIDE_TRACK_POINTS -> "SELECT MAX(id) FROM ride_track_points WHERE id > ?"
       SyncTable.BOARD_CONFIG_REVISIONS -> "SELECT MAX(id) FROM board_config_revisions WHERE id > ?"
       SyncTable.TELEMETRY_MARKERS -> "SELECT MAX(id) FROM telemetry_markers WHERE id > ?"
@@ -998,8 +1007,10 @@ internal class SyncStore(
   private companion object {
     const val SYNC_WIFI_ONLY_KEY = "syncWifiOnly"
     const val SYNC_RIDES_ENABLED_KEY = "syncRidesEnabled"
+    const val SYNC_PLACES_ENABLED_KEY = "syncPlacesEnabled"
     const val SYNC_OFF_KEY = "syncOff"
     val RIDES_ACTION_TARGETS_SQL = RIDES_SYNC_ACTION_TARGETS.joinToString(", ") { "'$it'" }
+    val PLACES_ACTION_TARGETS_SQL = PLACES_SYNC_ACTION_TARGETS.joinToString(", ") { "'$it'" }
     val LOCAL_APP_SETTINGS_FILTER_SQL =
       SyncActionLog.LOCAL_ONLY_APP_SETTING_PREFIXES.joinToString(" AND ") { "key NOT GLOB '$it*'" } +
         " AND key NOT IN (${SyncActionLog.LOCAL_ONLY_APP_SETTINGS.sorted().joinToString(", ") { "'$it'" }})"

@@ -19,20 +19,15 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/telemetry/AlertPresetGenerator.kt",
       "expo/modules/vescapecore/alerts/SoundPackFileSwap.kt",
       "expo/modules/vescapecore/alerts/SoundSampleQueue.kt",
-      "expo/modules/vescapecore/config/BoardConfigChangeNotice.kt",
-      "expo/modules/vescapecore/config/BoardConfigFields.kt",
-      "expo/modules/vescapecore/config/BoardConfigRevertPlanner.kt",
-      "expo/modules/vescapecore/config/BoardConfigValues.kt",
-      "expo/modules/vescapecore/config/RefloatConfigEncoder.kt",
-      "expo/modules/vescapecore/config/RefloatConfigModels.kt",
-      "expo/modules/vescapecore/config/RefloatConfigSchema.kt",
-      "expo/modules/vescapecore/config/RefloatConfigFieldDecoder.kt",
-      "expo/modules/vescapecore/config/RefloatFieldOverlay.kt",
       "expo/modules/vescapecore/database/DatabaseEntities.kt",
       "expo/modules/vescapecore/weather/WeatherAlertDefaults.kt",
       "expo/modules/vescapecore/navigation/RerouteDistance.kt",
       "expo/modules/vescapecore/telemetry/HistoryGpsProjection.kt",
       "expo/modules/vescapecore/telemetry/RideExport.kt",
+      "expo/modules/vescapecore/telemetry/MinuteChunkBlob.kt",
+      "expo/modules/vescapecore/telemetry/MinuteChunkStore.kt",
+      "expo/modules/vescapecore/telemetry/RideTrackChunkCodec.kt",
+      "expo/modules/vescapecore/telemetry/RideTrackChunkStore.kt",
       "expo/modules/vescapecore/telemetry/TelemetryChunkCodec.kt",
       "expo/modules/vescapecore/telemetry/TelemetryChunkStore.kt",
       "expo/modules/vescapecore/telemetry/RideBatch.kt",
@@ -42,6 +37,7 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/telemetry/TuneAlertPersistence.kt",
       "expo/modules/vescapecore/telemetry/BoardSettingsPersistence.kt",
       "expo/modules/vescapecore/telemetry/AccessoryPersistence.kt",
+      "expo/modules/vescapecore/externalbattery/ExternalBatteryStore.kt",
       "expo/modules/vescapecore/telemetry/RecordingPersistence.kt",
       "expo/modules/vescapecore/telemetry/BucketRoutePreview.kt",
       "expo/modules/vescapecore/database/VescapeRoomDatabase.kt",
@@ -104,4 +100,4 @@ tasks.withType<Test>().configureEach {
   outputs.cacheIf { false }
 }
 
-sourceSets.main { resources { srcDirs("../shared", "../../../shared/data"); include("alert-preset-definitions.json", "cell-presets.json", "refloat-field-overlay.json") } }
+sourceSets.main { resources { srcDirs("../shared", "../../../shared/data"); include("alert-preset-definitions.json", "cell-presets.json") } }

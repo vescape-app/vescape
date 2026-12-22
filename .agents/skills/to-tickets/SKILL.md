@@ -32,7 +32,7 @@ With no spec source, infer a feature tag instead and use the same shape.
 Number **only** when publishing two or more related slices from one coherent sequence. A single standalone ticket, or several unrelated tickets created in the same turn, drops the number:
 
 ```text
-[Group Ride] Fix roster stale flag
+[Ride Together] Fix roster stale flag
 [Core] Add migration runner
 ```
 
@@ -43,7 +43,7 @@ Rules:
 - Use the same prefix for every ticket from one spec unless a slice clearly belongs elsewhere.
 - Before publishing, ask the user to confirm the prefix. Say whether it comes from the parent spec, an existing area label, or a new feature tag.
 - If no existing area fits, propose a new prefix and its label slug (`[Rate Limits]` -> `area:rate-limits`) and ask whether to create it. If approved, add the row to the area-labels table in `docs/agents/issue-tracker.md` in the same turn.
-- If the user gives an explicit bracket tag, use it as written after fixing only clear typos. Normalize known typos in issue metadata (`grup-ride` -> `group-ride`).
+- If the user gives an explicit bracket tag, use it as written after fixing only clear typos. Normalize known typos in issue metadata (`ride-togther` -> `ride-together`).
 
 Keep the confirmation focused:
 
@@ -114,7 +114,7 @@ Publish one GitHub issue per approved ticket in dependency order (blockers first
 
 - Use GitHub's native sub-issue link when the source was an existing spec/parent issue (`docs/agents/issue-tracker.md`).
 - Use GitHub's native blocking edges (`--blocked-by` / `--add-blocked-by`) so blockers are UI-visible and queryable. Omit the `## Blocked by` body section when blockers were set as native edges.
-- Apply `ready-for-agent` (unless instructed otherwise, or `ready-for-human` for a HITL slice an agent genuinely cannot finish), the matching `area:*` label(s), and exactly one `complexity:low`, `complexity:medium`, or `complexity:high` label.
+- Apply `--type Task` (or `--type Bug` for a bugfix ticket, when the repo uses GitHub Issue Types), `ready-for-agent` (unless instructed otherwise, or `ready-for-human` for a HITL slice an agent genuinely cannot finish), the matching `area:*` label(s), and exactly one `complexity:low`, `complexity:medium`, or `complexity:high` label.
 - If the confirmed prefix uses a new area label, update `docs/agents/issue-tracker.md` before or alongside publishing.
 - After all tickets in the group are published, fill each ticket's `## Related` section with bare `#<id>` refs to every sibling ticket in the same `[Area]`/`[Feature Tag]` group (excluding self). GitHub auto-renders bare `#<id>` as live links with current title and state icon. Predict the next issue id after creating the first one to speed up creation with `## Related` already inside, then update the first issue (and patch any others if IDs drifted).
 - Before publishing, re-check each ticket has a `## Likely files` section. Paths are navigational hints, not ownership boundaries. Do not guess paths without codebase evidence; write "Unknown - inspect `<area>` first" only when the repo structure cannot be narrowed further.
@@ -179,6 +179,14 @@ Or "None" if this is a standalone ticket with no group siblings.
 
 Do NOT close or modify any parent issue.
 
-### 6. Offer a plan review
+### 6. Offer a UI prototype
+
+Any published ticket touches UI, even small → ask once: "Prototype <screen> before implementation? Which model designs it?" List available models (`orchestrator_capabilities`). Yes only:
+
+- Background `delegate_task` on chosen model, brief = ticket ids + `prototype` skill (+ repo prototype skill if any). No product code.
+- Child iterates with user in its own thread; posts approved prototype to ticket (PNG linked to hosted page); then messages origin thread.
+- Skip for logic/native-only tickets.
+
+### 7. Offer a plan review
 
 After publishing two or more related slices, ask once: "Run `/judge-plan <spec#>` (or `/judge-plan <ticket#,ticket#,…>` when there is no spec) to have a fresh reviewer check the plan against the code?" Run it only on yes. Skip the question for a single standalone ticket.

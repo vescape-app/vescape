@@ -18,7 +18,7 @@ class RideHazardCuesTest {
 
         assertNull(at(50.0))
         assertNull(at(35.0))
-        assertEquals("groupRide.hazard.terrain", at(28.0))
+        assertEquals("rideTogether.hazard.terrain", at(28.0))
         assertNull(at(20.0))
         assertNull(at(5.0))
     }
@@ -30,18 +30,18 @@ class RideHazardCuesTest {
         assertNull(at(10.0))
         assertNull(at(9.0))
         assertNull(at(11.0))
-        assertEquals("groupRide.hazard.water", at(6.0))
+        assertEquals("rideTogether.hazard.water", at(6.0))
     }
 
     @Test
     fun `a replaced hazard is a new pin and cues again`() {
         cues.roster(mapOf("ola" to hazard(RideHazardKind.TERRAIN)))
         at(40.0)
-        assertEquals("groupRide.hazard.terrain", at(25.0))
+        assertEquals("rideTogether.hazard.terrain", at(25.0))
 
         cues.roster(mapOf("ola" to hazard(RideHazardKind.OBSTACLE, startedAt = 9_000L)))
         at(40.0)
-        assertEquals("groupRide.hazard.obstacle", at(25.0))
+        assertEquals("rideTogether.hazard.obstacle", at(25.0))
     }
 
     @Test
@@ -54,8 +54,8 @@ class RideHazardCuesTest {
         )
         at(45.0)
 
-        assertEquals("groupRide.hazard.police", at(27.0))
-        assertEquals("groupRide.hazard.terrain", at(24.0))
+        assertEquals("rideTogether.hazard.police", at(27.0))
+        assertEquals("rideTogether.hazard.terrain", at(24.0))
     }
 
     @Test

@@ -6,8 +6,8 @@ import app.vescape.core.protocol.VescPacketReassembler
 import app.vescape.core.config.RefloatConfigBytes
 import app.vescape.core.config.RefloatConfigProtocol
 import app.vescape.core.config.RefloatConfigProtocolResult
-import expo.modules.vescapecore.config.RefloatConfigSchema
-import expo.modules.vescapecore.config.RefloatConfigSchemaParser
+import app.vescape.core.config.RefloatConfigSchema
+import app.vescape.core.config.RefloatConfigSchemaParser
 import app.vescape.core.protocol.BoardTransport
 import okhttp3.OkHttpClient
 import okhttp3.Request

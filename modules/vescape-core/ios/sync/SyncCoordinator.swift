@@ -15,6 +15,7 @@ struct SyncStatusSnapshot: Equatable, Sendable {
   let wifiOnly: Bool
   let syncEnabled: Bool
   let ridesSyncEnabled: Bool
+  let placesSyncEnabled: Bool
   let syncing: Bool
 
   func toMap() -> [String: Any?] {
@@ -30,6 +31,7 @@ struct SyncStatusSnapshot: Equatable, Sendable {
       "wifiOnly": wifiOnly,
       "syncEnabled": syncEnabled,
       "ridesSyncEnabled": ridesSyncEnabled,
+      "placesSyncEnabled": placesSyncEnabled,
       "syncing": syncing,
     ]
   }
@@ -204,7 +206,7 @@ final class SyncCoordinator: @unchecked Sendable {
   static let syncPullPath = "/api/sync/pull"
   static let syncReplicaHeader = "Vescape-Sync-Replica"
   private static let maxDrainSteps = 50
-  private static let pullOrder: [SyncTier] = [.core, .rides]
+  private static let pullOrder: [SyncTier] = [.core, .places, .rides]
 
   static let shared: SyncCoordinator = makeShared()
 
@@ -264,6 +266,7 @@ final class SyncCoordinator: @unchecked Sendable {
     wifiOnly: false,
     syncEnabled: true,
     ridesSyncEnabled: false,
+    placesSyncEnabled: false,
     syncing: false
   )
   private var listeners: [UUID: (SyncStatusSnapshot) -> Void] = [:]
@@ -452,6 +455,15 @@ final class SyncCoordinator: @unchecked Sendable {
   func setRidesSyncEnabled(_ enabled: Bool) async throws -> SyncStatusSnapshot {
     try store.writeSyncRidesEnabled(enabled, nowMs: clock())
     if enabled { await requestRidesPull() }
+    let snapshot = await refreshStatus()
+    kick()
+    return snapshot
+  }
+
+  @discardableResult
+  func setPlacesSyncEnabled(_ enabled: Bool) async throws -> SyncStatusSnapshot {
+    try store.writeSyncPlacesEnabled(enabled, nowMs: clock())
+    if enabled { incrementPullRequest() }
     let snapshot = await refreshStatus()
     kick()
     return snapshot
@@ -983,6 +995,7 @@ final class SyncCoordinator: @unchecked Sendable {
       onlineBlocked: rawEnv.onlineBlocked,
       syncEnabled: rawEnv.syncEnabled,
       ridesSyncEnabled: rawEnv.ridesSyncEnabled,
+      placesSyncEnabled: rawEnv.placesSyncEnabled,
       accountId: rawEnv.accountId,
       serverBaseUrl: rawEnv.serverBaseUrl
     )
@@ -1200,6 +1213,7 @@ final class SyncCoordinator: @unchecked Sendable {
       wifiOnly: env.wifiOnly,
       syncEnabled: env.syncEnabled,
       ridesSyncEnabled: env.ridesSyncEnabled,
+      placesSyncEnabled: env.placesSyncEnabled,
       syncing: activeSyncing
     )
     latestSnapshot = snapshot
@@ -1243,6 +1257,8 @@ final class SyncCoordinator: @unchecked Sendable {
         let wifiOnly = (try? store.readSyncWifiOnly()) ?? false
         // intentional-suppression: unreadable rides-sync preference defaults to off until DB is ready
         let ridesSyncEnabled = (try? store.readSyncRidesEnabled()) ?? false
+        // intentional-suppression: unreadable places-sync preference defaults to off until DB is ready
+        let placesSyncEnabled = (try? store.readSyncPlacesEnabled()) ?? false
         // intentional-suppression: unreadable sync preference keeps sync on until DB is ready
         let syncEnabled = (try? store.readSyncEnabled()) ?? true
         let blocked = await MainActor.run { AppStatusCoordinator.shared.onlineBlocked }
@@ -1255,6 +1271,7 @@ final class SyncCoordinator: @unchecked Sendable {
           onlineBlocked: blocked,
           syncEnabled: syncEnabled,
           ridesSyncEnabled: ridesSyncEnabled,
+          placesSyncEnabled: placesSyncEnabled,
           accountId: credentialReady ? credential?.accountId : nil,
           serverBaseUrl: credentialReady ? normalizedServer : nil
         )

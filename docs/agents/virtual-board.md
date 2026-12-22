@@ -41,6 +41,40 @@ The Hub adds a numeric suffix if the name's slug is already taken.
 
 Use a fixture name from `shared/fixtures` or the `recordings` list returned by `GET /api/firmware`.
 
+## Batteries
+
+The Hub also hosts **Virtual Batteries**: [External Batteries](../external-batteries.md) that answer
+the SSBMS protocol over a WebSocket in place of Bluetooth. With the Hub running, a debug app lists
+them in **Add battery**. The driver, retries, saving and screens are the production code. Scanning,
+GATT and MTU are not exercised; those need a real BMS or the ESP32 simulator in
+`vescape-accessories`.
+
+Add one with **+ new** under Batteries on the control page, or from a shell:
+
+```bash
+bun run virtual:cli battery add "SSBMS Test" --cells 20
+bun run virtual:cli battery add "SSBMS Ride" --follow vb:virtual-thor301
+bun run virtual:cli battery "weak 3 120; split 5"
+bun run virtual:cli battery power vbat:ssbms-test off
+bun run virtual:cli battery state --battery vbat:ssbms-test
+```
+
+A battery has its own cells, or follows a Virtual Board and reports that board's pack, so cells sag
+as it rides. Without `--battery`, commands go to the oldest battery.
+
+| Command                           | Effect                                                            |
+| --------------------------------- | ----------------------------------------------------------------- |
+| `cells <N>`, `volts <V>`          | Cell count (1–32) and the voltage of healthy cells                |
+| `weak <cell> [mV]`, `weak off`    | Pull one cell below the others                                    |
+| `follow <board id>`, `follow off` | Report a board's pack, or the battery's own cells                 |
+| `split <bytes>`                   | Split replies into notifications of that size; 0 keeps them whole |
+| `mute on\|off`, `corrupt on\|off` | Stay connected without answering, or break the CRC of every reply |
+| `drop`, `range in\|out`           | Disconnect once, or stop advertising and refuse connections       |
+
+`state` lists the latest requests. `counts.unsafe` is the number of requests that were not reads; it
+must stay 0, because the app may only read from a battery. The Hub answers no such request and logs
+`NOT A READ`.
+
 ## Connect from the debug app
 
 1. Start the Hub and open a debug app attached to Metro. With no override, the app uses the Metro
@@ -104,6 +138,15 @@ type HubMessage =
   | { type: 'boards'; boards: HubBoard[] } // after every add, remove or power change
   | { type: 'advertise'; board: HubBoard } // board became visible: added, powered on, back in range
   | { type: 'withdraw'; id: string; reason: 'power-off' | 'crashed' | 'out-of-range' | 'removed' }
+  | { type: 'batteries'; batteries: HubBattery[] } // same rules as boards
+  | { type: 'advertise'; battery: HubBattery }
+type HubBattery = {
+  id: string // "vbat:<slug>"
+  name: string
+  rssi: number
+  powered: boolean
+  follow: string | null // Virtual Board whose pack it reports
+}
 ```
 
 A board is visible when it is powered, its backend is ready and it is in range. The `boards`
@@ -116,19 +159,28 @@ the same board closes the previous one with code 4409. Client text frames are
 `lost{status, message}` (133 refused, 8 dropped), `found{rssi}` and `fix{fix}`. Binary frames both
 ways are VESC packets. Removing the board closes its sockets with code 4404.
 
-| Control endpoint                       | Input or result                                                                                                 |
-| -------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `GET /api/firmware`                    | Manifest entries, cached builds and fixture recordings                                                          |
-| `GET /api/boards`                      | Board registry                                                                                                  |
-| `POST /api/boards`                     | JSON with optional `name`, `topology`, `powered` and `rssi`, plus `recording` or `vesc` with optional `refloat` |
-| `DELETE /api/boards/:id`               | Remove a board                                                                                                  |
-| `POST /api/boards/:id/power`           | JSON `{ "on": true }` or `{ "on": false }`                                                                      |
-| `GET /api/boards/:id/state`            | Hardware, board and ride state, settings, and overrides                                                         |
-| `POST /api/boards/:id/command`         | JSON `{ "line": "mount; ride 20" }`                                                                             |
-| `GET /api/boards/:id/traffic?sinceMs=` | Traffic since the supplied epoch time in milliseconds                                                           |
-| `GET /api/android-phones`              | ADB phone list with installed Vescape package and debug status                                                  |
-| `POST /api/launch/:target`             | `android` with optional `?serial=`, or `ios`                                                                    |
-| `WS /ui?id=`                           | Control page state stream and JSON ride/control input                                                           |
+`WS /battery?id=<vbat:id>` is one battery's connection; an unknown id answers 404. The server sends
+`ready` once connected, and closes the socket without it when the battery is off, out of range or
+already connected to another app. The app reports a close before `ready` as a failed connection and a
+later one as a disconnect. Binary frames both ways are raw SSBMS bytes, one per notification. The
+text frame `{"type":"rssi"}` is answered with `{"type":"rssi","rssi":-60}`.
+
+| Control endpoint                                 | Input or result                                                                                                 |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `GET /api/firmware`                              | Manifest entries, cached builds and fixture recordings                                                          |
+| `GET /api/boards`                                | Board registry                                                                                                  |
+| `POST /api/boards`                               | JSON with optional `name`, `topology`, `powered` and `rssi`, plus `recording` or `vesc` with optional `refloat` |
+| `DELETE /api/boards/:id`                         | Remove a board                                                                                                  |
+| `POST /api/boards/:id/power`                     | JSON `{ "on": true }` or `{ "on": false }`                                                                      |
+| `GET /api/boards/:id/state`                      | Hardware, board and ride state, settings, and overrides                                                         |
+| `POST /api/boards/:id/command`                   | JSON `{ "line": "mount; ride 20" }`                                                                             |
+| `GET /api/boards/:id/traffic?sinceMs=`           | Traffic since the supplied epoch time in milliseconds                                                           |
+| `GET`, `POST /api/batteries`                     | Battery registry; add one with optional `name`, `follow` and `cells`                                            |
+| `DELETE /api/batteries/:id`                      | Remove a battery                                                                                                |
+| `/api/batteries/:id/power`, `/state`, `/command` | As for boards                                                                                                   |
+| `GET /api/android-phones`                        | ADB phone list with installed Vescape package and debug status                                                  |
+| `POST /api/launch/:target`                       | `android` with optional `?serial=`, or `ios`                                                                    |
+| `WS /ui?id=`                                     | Control page state stream and JSON ride/control input                                                           |
 
 `GET /api/hardware?id=` returns `deviceId`, `deviceName`, `transport`, `firmware`,
 `refloatVersion`, `hasBms` and `pollIntervalMs`. Use a `vb:` id or its slug for board selectors.
@@ -312,9 +364,9 @@ FW_VERSION and Refloat INFO v1/v2, the MCCONF signature and layout, ALLDATA mode
 chunked zlib config XML and schema parsing, and config write readback and bad-signature rejection.
 
 The summary shows each platform's result and timing for each pair. The current manifest covers
-VESC 6.02, 6.05, 6.06, 7.00 and 8.00 × Refloat 1.2.3, 1.2.4-beta1, 1.3.1 and 1.3.2-beta1. VESC 8.00
+VESC 6.02, 6.05, 6.06, 7.00 and 8.00 × Refloat 1.2.3, 1.2.4, 1.3.1 and 1.3.2. VESC 8.00
 has no release branch yet, so the manifest pins it to a `vedderb/bldc` master commit (FW 8.00 test
-1). Boards created without a Refloat version get the latest stable package, 1.3.1. The builder
+1). Boards created without a Refloat version get the latest stable package, 1.3.2. The builder
 fills the version template the way Refloat's `src/Makefile` does, so a stable release repeats its
 patch as the INFO v2 suffix (1.3.1 reports `Refloat 1.3.1-1`, 1.2.3 reports `Refloat 1.2.3-3`) as
 it does on real boards; the app compares the normalized base version and hides that suffix in the
@@ -348,7 +400,7 @@ is no JS, no UI and no simulator. It has the same host needs as the firmware pro
 `bun run test:core-integration ios` or `… android` runs one platform.
 
 The runner starts one local Virtual Hub on an ephemeral port. For each emulated board, VESC 6.05 ×
-Refloat 1.2.3 and 1.3.1 plus the prerelease VESC 8.00 × Refloat 1.3.2-beta1, it adds a spare
+Refloat 1.2.3 and 1.3.1 plus the prerelease VESC 8.00 × Refloat 1.3.2, it adds a spare
 board. It then runs the
 [Swift suite](../../modules/vescape-core/ios/integration/CoreIntegrationTests.swift) and the
 [Kotlin suite](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationTest.kt)

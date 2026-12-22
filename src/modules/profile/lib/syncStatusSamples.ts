@@ -24,6 +24,7 @@ export function syncStatusSample(
     wifiOnly: true,
     syncEnabled: true,
     ridesSyncEnabled: true,
+    placesSyncEnabled: true,
     syncing: false,
     ...patch,
   }
@@ -66,6 +67,7 @@ const ACTIVITY_SAMPLES: Record<
         activity: 'deleting',
         syncEnabled: false,
         ridesSyncEnabled: false,
+        placesSyncEnabled: false,
       }),
     },
   ],

@@ -29,7 +29,7 @@ sentry issue list --query "is:unresolved environment:production" --limit 30 --js
   --fields shortId,title,count,userCount,level,lastSeen
 ```
 
-2. For anything that survives, get the real distribution — not the latest event:
+2. For anything that survives, get the real distribution, not the latest event:
 
 ```sh
 id=$(sentry issue view VESCAPE-XX --json | jq -r .id)
@@ -51,7 +51,7 @@ sentry api "/api/0/projects/dxdev/vescape/events/<event-id>/" \
 
 ## Telling Real From Noise
 
-Two independent signals. Use both — either one alone will mislead.
+Two independent signals. Use both, either one alone will mislead.
 
 **Environment.** Set from `__DEV__` in `src/config/sentry.ts` and from the Android build type /
 iOS `#if DEBUG` in `plugins/withSentryNativeInit.ts`. So it tracks _build type_, not app flavor:
@@ -85,11 +85,11 @@ Android native symbol upload was enabled 2026-08-12 (`23f2594c`, `experimental_a
 with `SENTRY_AUTH_TOKEN`.
 
 Crashes from before that release have unnamed native frames (`?` inside `split_config.*.apk`) and
-cannot be diagnosed — say so instead of speculating about the frames. React Native's own prebuilt
+cannot be diagnosed: say so instead of speculating about the frames. React Native's own prebuilt
 `.so` files ship stripped, so frames inside RN/Hermes stay unresolved regardless; only
 `modules/vescape-core` code symbolicates.
 
-Check whether upload is actually working (`debug-files` has no `list` subcommand — use the API).
+Check whether upload is actually working (`debug-files` has no `list` subcommand, use the API).
 iOS dSYMs (`symbolType: macho`) have been uploading for a while; Android is `elf`:
 
 ```sh
@@ -99,12 +99,12 @@ sentry api "/api/0/projects/dxdev/vescape/files/dsyms/" \
 
 ## Known Recurring Shapes
 
-- `ForegroundServiceDidNotStartInTimeException` on `CoreForegroundService` — a stop intent reviving
+- `ForegroundServiceDidNotStartInTimeException` on `CoreForegroundService`: a stop intent reviving
   a dead service. Guarded in `CoreForegroundService.kt` (`stopGpsMonitoring` returns early with no
   instance). If it reappears, look for a new start/stop path that skips that guard.
-- `NoSuchMethodError` for an API-33 method on an API 30-32 device — D8 stripping `SDK_INT >= 33`
+- `NoSuchMethodError` for an API-33 method on an API 30-32 device: D8 stripping `SDK_INT >= 33`
   guards against minSdk. Fixed by pinning `minSdkVersion: 30` in `app.config.ts`; do not raise it.
-- `ApplicationNotResponding: Background ANR` via AppExitInfo — arrives with no stack. Breadcrumbs
+- `ApplicationNotResponding: Background ANR` via AppExitInfo, arrives with no stack. Breadcrumbs
   are the only evidence. Suspect main-thread work during activity teardown while the foreground
   service keeps the process alive.
 

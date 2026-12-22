@@ -111,7 +111,7 @@ export function LinkWidgetShowcase() {
         <Cell>
           <LinkWidget
             icon={BroadcastIcon}
-            accent={theme.palette.groupRide.color}
+            accent={theme.palette.rideTogether.color}
             label="Group"
             size="square"
             onPress={() => {}}

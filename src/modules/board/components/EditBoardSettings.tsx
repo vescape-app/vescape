@@ -226,7 +226,7 @@ export function EditBoardSettings({
           icon={BluetoothIcon}
           iconColor={theme.palette.sky.color}
           label="Board Link"
-          hint={link ? formatBoardLinkFacts(link) : 'Not linked — probe a device to ride'}
+          hint={link ? formatBoardLinkFacts(link) : 'Not linked. Probe a device to ride'}
         >
           <View style={styles.linkActions}>
             {link ? (

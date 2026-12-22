@@ -3,6 +3,6 @@ appId: ${APP_ID}
 - runFlow: _launch.yaml
 - openLink: 'vescape://e2e-seed?flow=connect-board'
 - extendedWaitUntil:
-    visible: E2E Board
+    visible: 'E2E Board(, board selector)?'
     timeout: 15000
 - runFlow: _connect-board-steps.yaml

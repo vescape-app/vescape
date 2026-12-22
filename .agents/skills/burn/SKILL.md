@@ -1,6 +1,6 @@
 ---
 name: burn
-description: Implement one tracked ticket and close it on the current branch — `/to-code` then `/done`, no PR ceremony. Use when the user invokes `/burn <ticket-id>`, says "implement and close #123", or wants a ticket finished on a branch that already exists.
+description: Implement one tracked ticket and close it on the current branch, `/to-code` then `/done`, no PR ceremony. Use when the user invokes `/burn <ticket-id>`, says "implement and close #123", or wants a ticket finished on a branch that already exists.
 ---
 
 # Burn
@@ -46,18 +46,18 @@ Ambiguous -> ask.
   - Feature branch whose name does not match the ticket's area -> `branch <name> vs ticket area <area>. Burn here?` Wait.
   - Match, or no area signal -> proceed silently.
 
-  Yes -> burn on that branch. **Never offer or create another branch** — that is `/pr`'s job.
+  Yes -> burn on that branch. **Never offer or create another branch**. That is `/pr`'s job.
 
 - Dirty tree with changes unrelated to this ticket -> show `git status --short`, ask: stash /
   commit first / proceed-and-leave-unstaged. Never sweep them into the ticket commit.
 - **Never create, switch, or rename a branch.** Burn works on what is checked out.
 
-## Step 1 — Implement
+## Step 1: Implement
 
 Follow `.agents/skills/to-code/SKILL.md`, **Workflow** steps 1-5 (Understand, Plan,
 Implement, Verify, Report).
 
-Skip step 6 (commit) — `/done` owns the commit.
+Skip step 6 (commit): `/done` owns the commit.
 
 That skill's refusal triggers stay in force: no concrete expected behavior, incompatible
 directions, or missing credentials -> stop and ask, one question at a time.
@@ -65,16 +65,16 @@ directions, or missing credentials -> stop and ask, one question at a time.
 Respect `AGENTS.md`, any ADRs the ticket names, and the repo's architecture docs (e.g.
 `docs/agents/architecture.md` if present).
 
-## Step 2 — Close
+## Step 2: Close
 
 Follow `.agents/skills/done/SKILL.md` with the resolved ticket id. It owns the verification
 gate, scoped staging, the commit message format, and the close comment.
 
-Do not re-run to-code's verification — `/done` verifies. One gate, not two.
+Do not re-run to-code's verification: `/done` verifies. One gate, not two.
 
 Tests fail -> `/done` stops. Do not close, do not push. Surface and stop.
 
-## Step 3 — Push (default on)
+## Step 3: Push (default on)
 
 `/done` deliberately does not push. Burn does, unless `--no-push`:
 
@@ -95,7 +95,7 @@ upstream yet.
 - Verification commands + results.
 - Commit SHA + message.
 - Pushed branch, or why not.
-- **Not verified** — any acceptance criterion nobody proved. Anything needing a physical device,
+- **Not verified**: any acceptance criterion nobody proved. Anything needing a physical device,
   deployed environment, production database, or external dashboard. Say it plainly; a closed
   ticket must not imply observed-working.
 

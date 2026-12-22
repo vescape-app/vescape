@@ -23,9 +23,16 @@ final class SyncPullApplier {
 
   private static let boardLocalTables = ["board_config_values", "board_config_change_notices"]
 
+  private static let rideTrackTables: Set<SyncTable> = [.rideTrackChunks, .rideTrackPoints]
+
   private static let telemetryRangeTables: [SyncTable] = [
-    .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
+    .telemetryChunks, .rideTrackChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
   ]
+
+  private struct TrackMinute: Hashable {
+    let boardKey: Int64
+    let minuteStartMs: Int64
+  }
 
   private struct DeleteTarget {
     let table: SyncTable
@@ -39,10 +46,17 @@ final class SyncPullApplier {
     "boardWarning": DeleteTarget(table: .boardWarnings, boardColumn: "board_id", entityColumn: "kind"),
     "alert": DeleteTarget(table: .alerts, boardColumn: "board_id", entityColumn: "id"),
     "tuneProfile": DeleteTarget(table: .tuneProfiles, boardColumn: nil, entityColumn: "id"),
-    "privacyZone": DeleteTarget(table: .privacyZones, boardColumn: nil, entityColumn: "id"),
+    "place": DeleteTarget(table: .places, boardColumn: nil, entityColumn: "id"),
     "favorite": DeleteTarget(table: .favorites, boardColumn: nil, entityColumn: "id"),
     "accessoryGroundClearance": DeleteTarget(table: .accessoryGroundClearance, boardColumn: "accessory_id", entityColumn: "capability_id"),
   ]
+
+  private static let uniquePlacePresets: Set<String> = ["home", "work"]
+  private static let customPlacePreset = "custom"
+  private static let placeColumns = SYNC_PULL_SPECS_BY_TABLE[.places]!.columns
+  private static let placeIdIndex = placeColumns.firstIndex { $0.wire == "id" }!
+  private static let placePresetIndex = placeColumns.firstIndex { $0.wire == "preset" }!
+  private static let placeUpdatedAtIndex = placeColumns.firstIndex { $0.wire == "updatedAt" }!
 
   private static let pullSql: [SyncTable: String] =
     Dictionary(uniqueKeysWithValues: SYNC_PULL_SPECS.map { ($0.table, sql(for: $0)) })
@@ -62,24 +76,25 @@ final class SyncPullApplier {
     let result = try fence.write(ticket: fenceTicket) { () throws -> SyncPullResult in
       try databaseProvider().write { db in
         guard try Self.bindingMatches(db, binding) else { return .fenced }
-        try Self.setPullActive(db, 1)
+        try SyncSchema.setPullActive(db, 1)
         let run = PullRun(db: db, nowMs: nowMs)
         for spec in SYNC_PULL_SPECS {
           for row in page.rows[spec.table] ?? [] {
             try run.writeRow(spec, row)
           }
         }
+        try run.dropPackedTrackPoints()
         for delete in page.deletes {
           try run.applyDelete(delete)
         }
         try db.execute(
           sql: """
-            INSERT INTO sync_pull_cursors (tier, after_seq) VALUES (?, ?)
-            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq
+            INSERT INTO sync_pull_cursors (tier, after_seq, readable) VALUES (?, ?, ?)
+            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq, readable = excluded.readable
             """,
-          arguments: [page.tier.wire, page.nextSeq]
+          arguments: [page.tier.wire, page.nextSeq, syncPullReadable(page.tier).joined(separator: ",")]
         )
-        try Self.setPullActive(db, 0)
+        try SyncSchema.setPullActive(db, 0)
         return SyncPullResult(
           applied: true,
           appliedRows: run.appliedRows,
@@ -98,17 +113,11 @@ final class SyncPullApplier {
     return row[0] as String == binding.accountId && row[1] as String == binding.serverBaseUrl
   }
 
-  private static func setPullActive(_ db: Database, _ value: Int64) throws {
-    try db.execute(
-      sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES (?, ?)",
-      arguments: [SyncSchema.pullActive, value]
-    )
-  }
-
   private final class PullRun {
     private let db: Database
     private let nowMs: Int64
     private var boardKeys: [String: Int64] = [:]
+    private var trackMinutes: Set<TrackMinute> = []
     private(set) var appliedRows = 0
     private(set) var mutatedTables: Set<SyncTable> = []
     private(set) var mutatedSettingKeys: Set<String> = []
@@ -118,7 +127,8 @@ final class SyncPullApplier {
       self.nowMs = nowMs
     }
 
-    func writeRow(_ spec: SyncPullTableSpec, _ row: [DatabaseValue]) throws {
+    func writeRow(_ spec: SyncPullTableSpec, _ pulledRow: [DatabaseValue]) throws {
+      let row = spec.table == .places ? try resolvePlacePreset(pulledRow) : pulledRow
       if spec.table == .appSettings, let key = String.fromDatabaseValue(row[0]), SyncActionLog.isLocalOnlyAppSetting(key) {
         return
       }
@@ -138,11 +148,53 @@ final class SyncPullApplier {
       if spec.table == .appSettings, changed > 0, let key = String.fromDatabaseValue(row[0]) {
         mutatedSettingKeys.insert(key)
       }
+      if SyncPullApplier.rideTrackTables.contains(spec.table), changed > 0,
+         let boardKey = Int64.fromDatabaseValue(values[0]), let atMs = Int64.fromDatabaseValue(values[1]) {
+        trackMinutes.insert(TrackMinute(boardKey: boardKey, minuteStartMs: telemetryMinuteStart(atMs)))
+      }
       if spec.table == .boards, changed > 0, !row[5].isNull, let boardId = String.fromDatabaseValue(row[0]) {
         for table in SyncPullApplier.boardLocalTables {
           try execute([], "DELETE FROM \(table) WHERE board_id = ?", [boardId.databaseValue])
         }
       }
+    }
+
+    func dropPackedTrackPoints() throws {
+      for minute in trackMinutes {
+        try counted([.rideTrackPoints]) {
+          try dropPackedRideTrackPoints(db, boardKey: minute.boardKey, minuteStartMs: minute.minuteStartMs)
+        }
+      }
+    }
+
+    private func resolvePlacePreset(_ row: [DatabaseValue]) throws -> [DatabaseValue] {
+      guard let id = String.fromDatabaseValue(row[SyncPullApplier.placeIdIndex]),
+            let preset = String.fromDatabaseValue(row[SyncPullApplier.placePresetIndex]),
+            let updatedAt = Int64.fromDatabaseValue(row[SyncPullApplier.placeUpdatedAtIndex]),
+            SyncPullApplier.uniquePlacePresets.contains(preset)
+      else { return row }
+      let localIsNewer = try Bool.fetchOne(
+        db,
+        sql: "SELECT 1 FROM places WHERE id = ? AND updated_at > ?",
+        arguments: [id, updatedAt]
+      ) ?? false
+      if localIsNewer { return row }
+      let newerHolder = try Bool.fetchOne(
+        db,
+        sql: "SELECT 1 FROM places WHERE preset = ? AND id != ? AND (updated_at > ? OR (updated_at = ? AND id > ?))",
+        arguments: [preset, id, updatedAt, updatedAt, id]
+      ) ?? false
+      if newerHolder {
+        var demoted = row
+        demoted[SyncPullApplier.placePresetIndex] = SyncPullApplier.customPlacePreset.databaseValue
+        return demoted
+      }
+      try execute(
+        [.places],
+        "UPDATE places SET preset = ? WHERE preset = ? AND id != ?",
+        [SyncPullApplier.customPlacePreset.databaseValue, preset.databaseValue, id.databaseValue]
+      )
+      return row
     }
 
     func applyDelete(_ delete: SyncPullDelete) throws {

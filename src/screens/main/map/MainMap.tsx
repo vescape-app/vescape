@@ -10,8 +10,10 @@ import {
 } from 'vescape-core'
 
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
+import type { Place } from '@/modules/map/store/placeStore'
 
 import { captureMode } from '@/config/env'
+import { fixtureLowGraphics } from '@/config/fixtureSession'
 import {
   MAP_DEFAULTS,
   type MapOrientationMode,
@@ -104,6 +106,7 @@ export interface MainMapPointsProps {
   selectedId: string | null
   hiddenCategories: MapPointCategory[]
   onToggleSelection: (id: string) => void
+  onSelectPlace: (place: Place) => void
   onCameraSettled: (latitude: number, longitude: number, zoom: number) => void
 }
 
@@ -424,7 +427,7 @@ export const MainMap = memo(
       setCameraZoom,
     })
 
-    const mapUnavailable = !mapboxToken || settingsLoadError != null
+    const mapUnavailable = fixtureLowGraphics || !mapboxToken || settingsLoadError != null
     const mapLifecycle = useMainMapLifecycle({
       document: mapStyle,
       mapUnavailable,
@@ -457,7 +460,8 @@ export const MainMap = memo(
     }, [mode, offscreenMapIndicators, onOffscreenMapIndicatorsChange])
 
     if (mapUnavailable) {
-      return <MapUnavailable message={settingsLoadError ?? undefined} />
+      const fixtureMessage = fixtureLowGraphics ? 'Turned off for this smoke flow.' : undefined
+      return <MapUnavailable message={settingsLoadError ?? fixtureMessage} />
     }
 
     return (

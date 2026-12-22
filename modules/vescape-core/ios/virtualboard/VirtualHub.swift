@@ -64,9 +64,20 @@ internal enum VirtualHubStore {
   }
 }
 
+/// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualHub.kt `VirtualHubDeviceKind`
+internal enum VirtualHubDeviceKind {
+  case board
+  case battery
+
+  var idPrefix: String { self == .board ? virtualBoardIdPrefix : virtualBatteryIdPrefix }
+  var item: String { self == .board ? "board" : "battery" }
+  var list: String { self == .board ? "boards" : "batteries" }
+}
+
 /// @parity /modules/vescape-core/android/src/debug/java/expo/modules/vescapecore/virtualboard/VirtualHub.kt `VirtualHubClient`
 internal final class VirtualHubClient: VirtualHubScan {
   private let scheduler: Scheduler
+  private let kind: VirtualHubDeviceKind
   private let onDevice: (VirtualHubDevice) -> Void
   private let onDeviceLost: (String) -> Void
   private let session = URLSession(configuration: .ephemeral)
@@ -77,8 +88,14 @@ internal final class VirtualHubClient: VirtualHubScan {
   private var reachable = false
   private var advertised = Set<String>()
 
-  init(scheduler: Scheduler, onDevice: @escaping (VirtualHubDevice) -> Void, onDeviceLost: @escaping (String) -> Void) {
+  init(
+    scheduler: Scheduler,
+    kind: VirtualHubDeviceKind,
+    onDevice: @escaping (VirtualHubDevice) -> Void,
+    onDeviceLost: @escaping (String) -> Void
+  ) {
     self.scheduler = scheduler
+    self.kind = kind
     self.onDevice = onDevice
     self.onDeviceLost = onDeviceLost
     open()
@@ -174,25 +191,25 @@ internal final class VirtualHubClient: VirtualHubScan {
     else { return }
     switch message["type"] as? String {
     case "advertise":
-      if let board = message["board"] as? [String: Any] { onAdvertise(board) }
+      if let device = message[kind.item] as? [String: Any] { onAdvertise(device) }
     case "withdraw":
       if let id = message["id"] as? String { withdraw(id) }
-    case "boards":
-      let boards = message["boards"] as? [[String: Any]] ?? []
-      withdrawAll(keeping: Set(boards.filter { $0["powered"] as? Bool ?? true }.compactMap { $0["id"] as? String }))
+    case kind.list:
+      let devices = message[kind.list] as? [[String: Any]] ?? []
+      withdrawAll(keeping: Set(devices.filter { $0["powered"] as? Bool ?? true }.compactMap { $0["id"] as? String }))
     default:
       break
     }
   }
 
-  private func onAdvertise(_ board: [String: Any]) {
-    guard let id = board["id"] as? String, isVirtualBoardId(id) else { return }
-    guard board["powered"] as? Bool ?? true else {
+  private func onAdvertise(_ device: [String: Any]) {
+    guard let id = device["id"] as? String, id.hasPrefix(kind.idPrefix) else { return }
+    guard device["powered"] as? Bool ?? true else {
       withdraw(id)
       return
     }
     advertised.insert(id)
-    onDevice(VirtualHubDevice(id: id, name: board["name"] as? String ?? id, rssi: (board["rssi"] as? NSNumber)?.intValue ?? -60))
+    onDevice(VirtualHubDevice(id: id, name: device["name"] as? String ?? id, rssi: (device["rssi"] as? NSNumber)?.intValue ?? -60))
   }
 
   private func withdraw(_ id: String) {

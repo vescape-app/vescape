@@ -12,6 +12,7 @@ import expo.modules.vescapecore.database.VescapeRoomDatabase
 import expo.modules.vescapecore.telemetry.TelemetryTimeRange
 import expo.modules.vescapecore.telemetry.expandTelemetryRangeToBuckets
 import expo.modules.vescapecore.telemetry.subtractProtectedTelemetryRanges
+import expo.modules.vescapecore.telemetry.telemetryMinuteStart
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPullApplier.swift `SyncPullResult`
@@ -46,13 +47,15 @@ internal class SyncPullApplier(
           for (spec in SYNC_PULL_SPECS) {
             page.rows[spec.table]?.forEach { run.writeRow(spec, it) }
           }
+          run.dropPackedTrackPoints()
           page.deletes.forEach { run.applyDelete(it) }
           usePrepared(
-            "INSERT INTO sync_pull_cursors (tier, after_seq) VALUES (?, ?) " +
-              "ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq",
+            "INSERT INTO sync_pull_cursors (tier, after_seq, readable) VALUES (?, ?, ?) " +
+              "ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq, readable = excluded.readable",
           ) { stmt ->
             stmt.bindText(1, page.tier.wire)
             stmt.bindLong(2, page.nextSeq)
+            stmt.bindText(3, syncPullReadable(page.tier).joinToString(","))
             stmt.step()
           }
           setPullActive(this, 0L)
@@ -88,9 +91,11 @@ internal class SyncPullApplier(
     val mutatedTables = LinkedHashSet<SyncTable>()
     val mutatedSettingKeys = LinkedHashSet<String>()
     private val boardKeys = HashMap<String, Long>()
+    private val trackMinutes = LinkedHashSet<Pair<Long, Long>>()
 
-    suspend fun writeRow(spec: SyncPullTableSpec, row: List<Any?>) {
-      if (spec.table == SyncTable.APP_SETTINGS && SyncActionLog.isLocalOnlyAppSetting(row[0] as String)) return
+    suspend fun writeRow(spec: SyncPullTableSpec, pulledRow: List<Any?>) {
+      if (spec.table == SyncTable.APP_SETTINGS && SyncActionLog.isLocalOnlyAppSetting(pulledRow[0] as String)) return
+      val row = if (spec.table == SyncTable.PLACES) resolvePlacePreset(pulledRow) else pulledRow
       val values = spec.columns.mapIndexed { index, column ->
         if (column.kind == SyncPullKind.BOARD_KEY) boardKey(row[index] as String) else row[index]
       }
@@ -98,12 +103,51 @@ internal class SyncPullApplier(
       val keyValues = spec.keys.map { key -> values[spec.columns.indexOfFirst { it.column == key }] }
       val changed = execute(listOf(spec.table), SYNC_PULL_SQL.getValue(spec.table), bound + keyValues.takeIf { spec.write == SyncPullWrite.DEDUPE }.orEmpty())
       if (spec.table == SyncTable.APP_SETTINGS && changed > 0) mutatedSettingKeys += row[0] as String
+      if (spec.table in RIDE_TRACK_TABLES && changed > 0) {
+        trackMinutes += values[0] as Long to telemetryMinuteStart(values[1] as Long)
+      }
       if (spec.table == SyncTable.BOARDS && changed > 0 && row[5] != null) {
         val boardId = row[0] as String
         for (table in BOARD_LOCAL_TABLES) {
           execute(emptyList(), "DELETE FROM $table WHERE board_id = ?", listOf(boardId))
         }
       }
+    }
+
+    suspend fun dropPackedTrackPoints() {
+      for ((boardKey, minuteStartMs) in trackMinutes) {
+        counted(listOf(SyncTable.RIDE_TRACK_POINTS)) { db.vescapeDao().dropPackedRideTrackPoints(boardKey, minuteStartMs) }
+      }
+    }
+
+    private suspend fun resolvePlacePreset(row: List<Any?>): List<Any?> {
+      val id = row[PLACE_ID_INDEX] as String
+      val preset = row[PLACE_PRESET_INDEX] as String
+      val updatedAt = row[PLACE_UPDATED_AT_INDEX] as Long
+      if (preset !in UNIQUE_PLACE_PRESETS) return row
+      val localIsNewer = conn.usePrepared("SELECT 1 FROM places WHERE id = ? AND updated_at > ?") { stmt ->
+        stmt.bindText(1, id)
+        stmt.bindLong(2, updatedAt)
+        stmt.step()
+      }
+      if (localIsNewer) return row
+      val newerHolder = conn.usePrepared(
+        "SELECT 1 FROM places WHERE preset = ? AND id != ? AND (updated_at > ? OR (updated_at = ? AND id > ?))",
+      ) { stmt ->
+        stmt.bindText(1, preset)
+        stmt.bindText(2, id)
+        stmt.bindLong(3, updatedAt)
+        stmt.bindLong(4, updatedAt)
+        stmt.bindText(5, id)
+        stmt.step()
+      }
+      if (newerHolder) return row.toMutableList().apply { this[PLACE_PRESET_INDEX] = CUSTOM_PLACE_PRESET }
+      execute(
+        listOf(SyncTable.PLACES),
+        "UPDATE places SET preset = ? WHERE preset = ? AND id != ?",
+        listOf(CUSTOM_PLACE_PRESET, preset, id),
+      )
+      return row
     }
 
     suspend fun applyDelete(delete: SyncPullDelete) {
@@ -232,12 +276,22 @@ internal class SyncPullApplier(
       SyncTable.ACCESSORY_CAPABILITY_SETTINGS,
     )
 
+    val UNIQUE_PLACE_PRESETS = setOf("home", "work")
+    const val CUSTOM_PLACE_PRESET = "custom"
+    val PLACE_COLUMNS = SYNC_PULL_SPECS_BY_TABLE.getValue(SyncTable.PLACES).columns
+    val PLACE_ID_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "id" }
+    val PLACE_PRESET_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "preset" }
+    val PLACE_UPDATED_AT_INDEX = PLACE_COLUMNS.indexOfFirst { it.wire == "updatedAt" }
+
     val BOARD_CHILD_TABLES = listOf(SyncTable.BOARD_SETTINGS, SyncTable.BOARD_WARNINGS, SyncTable.ALERTS)
 
     val BOARD_LOCAL_TABLES = listOf("board_config_values", "board_config_change_notices")
 
+    val RIDE_TRACK_TABLES = setOf(SyncTable.RIDE_TRACK_CHUNKS, SyncTable.RIDE_TRACK_POINTS)
+
     val TELEMETRY_RANGE_TABLES = listOf(
       SyncTable.TELEMETRY_CHUNKS,
+      SyncTable.RIDE_TRACK_CHUNKS,
       SyncTable.RIDE_TRACK_POINTS,
       SyncTable.TELEMETRY_MINUTE_BUCKETS,
       SyncTable.TELEMETRY_MARKERS,
@@ -249,7 +303,7 @@ internal class SyncPullApplier(
       "boardWarning" to DeleteTarget(SyncTable.BOARD_WARNINGS, "board_id", "kind"),
       "alert" to DeleteTarget(SyncTable.ALERTS, "board_id", "id"),
       "tuneProfile" to DeleteTarget(SyncTable.TUNE_PROFILES, null, "id"),
-      "privacyZone" to DeleteTarget(SyncTable.PRIVACY_ZONES, null, "id"),
+      "place" to DeleteTarget(SyncTable.PLACES, null, "id"),
       "favorite" to DeleteTarget(SyncTable.FAVORITES, null, "id"),
       "accessoryGroundClearance" to DeleteTarget(SyncTable.ACCESSORY_GROUND_CLEARANCE, "accessory_id", "capability_id"),
     )

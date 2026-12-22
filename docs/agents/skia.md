@@ -1,6 +1,6 @@
 # Skia
 
-Rules for writing `@shopify/react-native-skia` code in this repo — charts, gauges, overlays,
+Rules for writing `@shopify/react-native-skia` code in this repo: charts, gauges, overlays,
 anything drawn on a canvas and driven by touch.
 
 They come out of building `src/components/charts/line/` (the zoomable telemetry chart) and
@@ -8,7 +8,7 @@ replacing the chart before it. Most of them are not guessable from the Skia docs
 cost a visible bug or a dropped frame first.
 
 For React Native conventions and why high-frequency telemetry never drives React state, see
-[`react.md`](./react.md#high-frequency-live-streams) — the UI thread owns anything that moves at touch or sensor rate.
+[`react.md`](./react.md#high-frequency-live-streams): the UI thread owns anything that moves at touch or sensor rate.
 
 ## What a frame costs
 
@@ -39,7 +39,7 @@ const value = useDerivedValue(() => sample(paths, scrubTimeMs.value))
 ```
 
 The second reason to collapse is correctness: Reanimated schedules each derived value
-independently, so separate mappers can disagree for a frame — a dot next to a number from the
+independently, so separate mappers can disagree for a frame: a dot next to a number from the
 moment before. Anything that must be decided once for the whole screen (which side the tooltips
 flip to, where a shared cursor sits) can only be decided in a mapper that sees everything.
 
@@ -81,8 +81,8 @@ lastX.value = clamped
 
 ### One path per group, not a node per item
 
-Hundreds of annotations are a handful of `Path` nodes when they are grouped by what they share —
-colour and placement — and each group builds one path in one worklet. Skip anything outside the
+Hundreds of annotations are a handful of `Path` nodes when they are grouped by what they share,
+colour and placement, and each group builds one path in one worklet. Skip anything outside the
 viewport while building it.
 
 ### Colour by value belongs in a gradient
@@ -97,7 +97,7 @@ per sample on every frame, which made the speed line the expensive series to dra
 ### A Group applies its own transform to its own clip
 
 `clip` and `transform` on one node means the clip window is evaluated in the transformed space.
-Nest them instead — clip on the outer node in canvas coordinates, transform on the inner one.
+Nest them instead: clip on the outer node in canvas coordinates, transform on the inner one.
 
 ```tsx
 // ✅
@@ -112,8 +112,8 @@ Nest them instead — clip on the outer node in canvas coordinates, transform on
 ### A repaint paints the tree as it stands
 
 Skia repaints when a shared value changes, and paints the element tree at that moment. If a
-change touches both a shared value and an ordinary React prop — new data means a new path _and_ a
-new gradient — the repaint the path schedules can land before React has committed the prop, and
+change touches both a shared value and an ordinary React prop (new data means a new path _and_ a
+new gradient), the repaint the path schedules can land before React has committed the prop, and
 the new line is drawn with the old shader until something else repaints it.
 
 Ask for one more frame after the commit:
@@ -144,7 +144,7 @@ nested inside a worklet must **not** carry their own `'worklet'` directive.
 
 ### Skia objects cross by reference; arrays cross by copy
 
-`SkPath`, `SkImage` and friends are JSI host objects — passing one to the UI runtime costs
+`SkPath`, `SkImage` and friends are JSI host objects: passing one to the UI runtime costs
 nothing. A plain array is copied. So a chart keeps its samples on the JS side, bakes them into
 paths once, and reads values back out of the path when it needs them:
 
@@ -163,32 +163,32 @@ With a monospaced font, one glyph measured on the JS thread stands in for every 
 `width = text.length * glyphWidth`. Calling `font.getTextWidth` inside a mapper shapes text on
 every touch move.
 
-### A gesture must not reach React — including outside the canvas
+### A gesture must not reach React, including outside the canvas
 
 The expensive part of a scrub is rarely the canvas; it is whatever else the finger drives. A
 `setState` per touch sample re-runs the memos that build the chart spec and reconciles the whole
 tree, and a native consumer can be worse still: an rnmapbox `PointAnnotation` with child views
 re-snapshots those views to a bitmap on every coordinate change, which stalls the app outright.
 
-So the scrub head is a shared value — a module singleton when consumers live in different trees —
+So the scrub head is a shared value (a module singleton when consumers live in different trees)
 and consumers read it on the UI thread:
 
 - Inside the canvas: a `useDerivedValue`. Values printed beside a label are resolved from the
   series in a worklet, so formatting has to be carried as data (decimals, unit) rather than as a
-  formatter — a JS closure cannot be called from a worklet.
+  formatter: a JS closure cannot be called from a worklet.
 - Outside the canvas: `useAnimatedReaction` → `runOnJS` → one imperative native call. A Mapbox
   `ShapeSource` takes a new position through `setNativeProps` with no render at all; feed it a
   `CircleLayer`, not an annotation.
 
-Throttle only what genuinely renders — a preview that lands in a store. A consumer reached
+Throttle only what genuinely renders: a preview that lands in a store. A consumer reached
 imperatively needs no throttle.
 
 ## Where to look
 
-- `src/components/charts/line/ScrubLayer.tsx` — one mapper for a whole stack, banner layout
-- `src/components/charts/line/SelectionLayer.tsx` — transform-only animation, clip nesting
-- `src/components/charts/line/SeriesLayer.tsx` — matrix projection, the repaint nudge
-- `src/components/charts/line/seriesPaths.ts` — LOD tiles, sampling values back out of paths
-- `src/components/charts/line/colorRamp.ts` — value colour as a camera-invariant gradient
-- `src/components/charts/line/timeline.ts` — chart time vs real time, converted at the stack's edge
-- `src/screens/main/map/SeekPositionPin.tsx` — a native consumer driven from a shared value
+- `src/components/charts/line/ScrubLayer.tsx`: one mapper for a whole stack, banner layout
+- `src/components/charts/line/SelectionLayer.tsx`: transform-only animation, clip nesting
+- `src/components/charts/line/SeriesLayer.tsx`: matrix projection, the repaint nudge
+- `src/components/charts/line/seriesPaths.ts`: LOD tiles, sampling values back out of paths
+- `src/components/charts/line/colorRamp.ts`: value colour as a camera-invariant gradient
+- `src/components/charts/line/timeline.ts`: chart time vs real time, converted at the stack's edge
+- `src/screens/main/map/SeekPositionPin.tsx`: a native consumer driven from a shared value

@@ -1,5 +1,13 @@
 import * as Haptics from 'expo-haptics'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -61,27 +69,30 @@ export function PinnedTiltControl({
   const canDrive = canCommand
   const canReset = canCommand && !sensorTilt.bound
 
-  const [nativePercent, setNativePercent] = useState(0)
   const [shownPercent, setShownPercent] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [armed, setArmed] = useState(false)
   const tiltRef = useRef<View>(null)
 
+  if (armed && !canReset) setArmed(false)
+  if (!boardConnected && !dragging && shownPercent !== 0) setShownPercent(0)
+
   const deflectionSv = useSharedValue(0)
   const draggingSv = useSharedValue(0)
 
   const canDriveRef = useRef(canDrive)
-  canDriveRef.current = canDrive
   const canResetRef = useRef(canReset)
-  canResetRef.current = canReset
   const tiltRateRef = useRef(tiltRatePercent)
-  tiltRateRef.current = tiltRatePercent
   const lockTiltRef = useRef(lockRemoteTilt)
-  lockTiltRef.current = lockRemoteTilt
   const stopTiltRef = useRef(stopRemoteTilt)
-  stopTiltRef.current = stopRemoteTilt
-  const nativePercentRef = useRef(nativePercent)
-  nativePercentRef.current = nativePercent
+  useLayoutEffect(() => {
+    canDriveRef.current = canDrive
+    canResetRef.current = canReset
+    tiltRateRef.current = tiltRatePercent
+    lockTiltRef.current = lockRemoteTilt
+    stopTiltRef.current = stopRemoteTilt
+  }, [canDrive, canReset, lockRemoteTilt, stopRemoteTilt, tiltRatePercent])
+  const nativePercentRef = useRef(0)
 
   const targetRef = useRef(0)
   const deflectionRef = useRef(0)
@@ -94,9 +105,8 @@ export function PinnedTiltControl({
   const gestureDraggedRef = useRef(false)
   const movedRef = useRef(false)
 
-  const clearArmed = useCallback(() => {
+  const cancelArmedTimer = useCallback(() => {
     armedAtRef.current = null
-    setArmed(false)
     onResetHintChange(null)
     if (armedTimerRef.current != null) {
       clearTimeout(armedTimerRef.current)
@@ -104,19 +114,23 @@ export function PinnedTiltControl({
     }
   }, [onResetHintChange])
 
-  useEffect(() => {
-    if (!canReset) clearArmed()
-  }, [canReset, clearArmed])
+  const clearArmed = useCallback(() => {
+    cancelArmedTimer()
+    setArmed(false)
+  }, [cancelArmedTimer])
 
-  useEffect(() => clearArmed, [clearArmed])
+  useEffect(() => {
+    if (!canReset) cancelArmedTimer()
+  }, [canReset, cancelArmedTimer])
+
+  useEffect(() => cancelArmedTimer, [cancelArmedTimer])
 
   useEffect(() => {
     if (!boardConnected) {
-      setNativePercent(0)
+      nativePercentRef.current = 0
       if (!dragging) {
         targetRef.current = 0
         sentValueRef.current = null
-        setShownPercent(0)
       }
       return
     }
@@ -127,7 +141,7 @@ export function PinnedTiltControl({
         if (disposed) return
         const value = state?.value ?? TILT_CENTER
         const pct = tiltPercent(value)
-        setNativePercent(pct)
+        nativePercentRef.current = pct
         if (!dragging) {
           const now = Date.now()
           if (
@@ -156,11 +170,6 @@ export function PinnedTiltControl({
 
   useEffect(() => {
     if (!dragging) return
-    clearArmed()
-    if (sentValueRef.current == null) {
-      targetRef.current = nativePercentRef.current
-      setShownPercent(nativePercentRef.current)
-    }
     sentValueRef.current = null
     movedRef.current = false
 
@@ -212,7 +221,7 @@ export function PinnedTiltControl({
         localHoldUntilRef.current = Date.now() + LOCAL_HOLD_MS
       }
     }
-  }, [clearArmed, dragging])
+  }, [dragging])
 
   const handleTap = useCallback(
     (nowMs: number) => {
@@ -264,15 +273,20 @@ export function PinnedTiltControl({
       const dy = touchStartYRef.current - y
       if (!gestureDraggedRef.current && Math.abs(dy) >= STICK_TOUCH_SLOP_PX) {
         gestureDraggedRef.current = true
-        draggingSv.value = 1
+        clearArmed()
+        if (sentValueRef.current == null) {
+          targetRef.current = nativePercentRef.current
+          setShownPercent(nativePercentRef.current)
+        }
+        draggingSv.set(1)
         setDragging(true)
       }
       if (gestureDraggedRef.current) {
         deflectionRef.current = dy
-        deflectionSv.value = Math.max(-1, Math.min(1, dy / STICK_FULL_PX))
+        deflectionSv.set(Math.max(-1, Math.min(1, dy / STICK_FULL_PX)))
       }
     },
-    [deflectionSv, draggingSv],
+    [clearArmed, deflectionSv, draggingSv],
   )
 
   const finishTouch = useCallback(
@@ -284,8 +298,8 @@ export function PinnedTiltControl({
       if (gestureDraggedRef.current) {
         gestureDraggedRef.current = false
         deflectionRef.current = 0
-        deflectionSv.value = withSpring(0, { duration: 240, dampingRatio: 0.75 })
-        draggingSv.value = 0
+        deflectionSv.set(withSpring(0, { duration: 240, dampingRatio: 0.75 }))
+        draggingSv.set(0)
         setDragging(false)
         return
       }

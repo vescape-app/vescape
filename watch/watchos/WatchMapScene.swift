@@ -9,7 +9,7 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
   let awayFocus: Double
   let route: WatchRoute?
   let routeStatus: WatchRouteStatus?
-  let groupRide: WatchGroupRide?
+  let rideTogether: WatchRideTogether?
   let navArrowEnabled: Bool
   let telemetryTrailEnabled: Bool
   let telemetryGroupEnabled: Bool
@@ -24,7 +24,7 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
   @State private var mapMoving = false
 
   private var scene: WatchMapSceneState {
-    WatchMapSceneState(frame: frame, routeId: route?.routeId, routeStatus: routeStatus, group: groupRide,
+    WatchMapSceneState(frame: frame, routeId: route?.routeId, routeStatus: routeStatus, group: rideTogether,
       ambient: ambient.active, telemetryTrailEnabled: telemetryTrailEnabled, telemetryGroupEnabled: telemetryGroupEnabled,
       telemetryRouteEnabled: telemetryRouteEnabled, streetMapEnabled: streetMapEnabled, mapGaugesPercent: mapGaugesPercent)
   }
@@ -55,9 +55,9 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
           .opacity(navStackAlpha * scene.trailAlpha(navFocus: navFocus))
       }
 
-      if let groupRide, scene.drawMap {
-        GroupRideLayer(
-          group: groupRide,
+      if let rideTogether, scene.drawMap {
+        RideTogetherLayer(
+          group: rideTogether,
           mapView: mapView,
           mapMoving: mapMoving,
           focus: navFocus,
@@ -99,9 +99,9 @@ struct WatchMapScene<Gauges: View, Readouts: View>: View {
       }
 
       readouts()
-      if let groupRide, scene.drawMap {
-        GroupRideEdgeLayer(
-          group: groupRide, mapView: mapView, mapMoving: mapMoving, focus: navFocus, distanceUnit: distanceUnit
+      if let rideTogether, scene.drawMap {
+        RideTogetherEdgeLayer(
+          group: rideTogether, mapView: mapView, mapMoving: mapMoving, focus: navFocus, distanceUnit: distanceUnit
         )
           .opacity(navStackAlpha * scene.groupAlpha(navFocus: navFocus))
       }

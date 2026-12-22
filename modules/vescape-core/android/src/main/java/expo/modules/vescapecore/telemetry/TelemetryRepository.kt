@@ -28,7 +28,7 @@ import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
 import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
@@ -193,7 +193,7 @@ class TelemetryRepository private constructor(context: Context) {
   private val flushMutex = Mutex()
   private var metricSanitizerConfig = MetricSanitizerConfig()
   @Volatile
-  private var enabledPrivacyZones: List<PrivacyZoneEntity> = emptyList()
+  private var enabledPrivacyZones: List<PlaceEntity> = emptyList()
 
   @Volatile private var databaseSwapInProgress = false
 
@@ -207,7 +207,7 @@ class TelemetryRepository private constructor(context: Context) {
     metricSanitizerConfig = settings.toMetricSanitizerConfig()
   }
 
-  fun reloadPrivacyZones(zones: List<PrivacyZoneEntity>) {
+  fun reloadPrivacyZones(zones: List<PlaceEntity>) {
     enabledPrivacyZones = zones
   }
 
@@ -929,12 +929,12 @@ class TelemetryRepository private constructor(context: Context) {
   /**
    * @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `recordSealFailure`
    */
-  internal fun recordSealFailure(key: TelemetryMinuteKey, error: Exception) {
+  internal fun recordSealFailure(failure: ChunkSealFailure) {
     recordDiagnosticEvent("telemetry_seal_failed", mapOf(
-      "operation" to "telemetry_seal",
-      "board_id" to key.boardId,
-      "minute_start_ms" to key.minuteStartMs,
-      "message" to (error.message ?: error.javaClass.simpleName),
+      "operation" to failure.operation,
+      "board_id" to failure.key.boardId,
+      "minute_start_ms" to failure.key.minuteStartMs,
+      "message" to (failure.error.message ?: failure.error.javaClass.simpleName),
     ))
   }
 

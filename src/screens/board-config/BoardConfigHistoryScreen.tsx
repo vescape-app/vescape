@@ -406,7 +406,7 @@ export default function BoardConfigHistoryScreen() {
         setPlanningRevisionId(null)
       }
     },
-    [canRevert, currentCapturedAtMs, selectedBoardId],
+    [canRevert, currentCapturedAtMs, selectedBoardId, setError],
   )
 
   const handleConfirmRevert = useCallback(async () => {

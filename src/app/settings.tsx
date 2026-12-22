@@ -9,6 +9,7 @@ import { router, useNavigation, type Href } from 'expo-router'
 import Constants from 'expo-constants'
 import {
   CloudArrowUpIcon,
+  BatteryVerticalHighIcon,
   BluetoothConnectedIcon,
   BracketsCurlyIcon,
   CodeIcon,
@@ -17,7 +18,7 @@ import {
   TagIcon,
   AndroidLogoIcon,
   AppleLogoIcon,
-  HouseIcon,
+  BookmarkSimpleIcon,
   ClockCounterClockwiseIcon,
   ChartLineUpIcon,
   GaugeIcon,
@@ -68,7 +69,8 @@ const SECTION_VISUALS: Record<SettingsSectionId, { icon: Icon; color: ThemeColor
   sounds: { icon: SpeakerHighIcon, color: theme.settingsIcon.sounds },
   watch: { icon: WatchIcon, color: theme.settingsIcon.watch },
   accessories: { icon: AccessoryIcon, color: theme.palette.teal.color },
-  privacyZones: { icon: HouseIcon, color: theme.settingsIcon.privacyZones },
+  externalBatteries: { icon: BatteryVerticalHighIcon, color: theme.settingsIcon.battery },
+  places: { icon: BookmarkSimpleIcon, color: theme.settingsIcon.places },
   history: { icon: ClockCounterClockwiseIcon, color: theme.settingsIcon.filters },
   sync: { icon: CloudArrowUpIcon, color: theme.settingsIcon.sync },
   graphs: { icon: ChartLineUpIcon, color: theme.settingsIcon.graphs },
@@ -194,6 +196,7 @@ export default function SettingsScreen() {
                   return (
                     <SettingsRow
                       key={section.id}
+                      testID={`settings-row-${section.id}`}
                       icon={visual.icon}
                       iconColor={visual.color}
                       label={section.label}

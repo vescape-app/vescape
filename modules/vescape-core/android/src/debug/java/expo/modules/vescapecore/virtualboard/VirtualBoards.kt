@@ -5,17 +5,13 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import androidx.annotation.MainThread
-import androidx.annotation.WorkerThread
 import app.vescape.core.connection.SessionTransportListener
 import app.vescape.core.protocol.VescPacketCodec
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
 import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import okhttp3.Request
-import okhttp3.Response
 import okhttp3.WebSocket
-import okhttp3.WebSocketListener
-import okio.ByteString
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 
@@ -51,7 +47,8 @@ internal object VirtualBoards {
         handler: Handler,
         onDevice: (VirtualHubDevice) -> Unit,
         onDeviceLost: (String) -> Unit,
-    ): VirtualHubScan? = VirtualHubClient(context, handler, onDevice, onDeviceLost)
+    ): VirtualHubScan? =
+        VirtualHubClient(context, handler, VirtualHubDeviceKind.BOARD, onDevice, onDeviceLost)
 }
 
 /**
@@ -176,7 +173,7 @@ internal class RemoteVirtualBoard(
     }
 
     @MainThread
-    private fun onSocketLost(reason: String, code: Int? = null) {
+    private fun onSocketLost(reason: String, code: Int?) {
         if (socketOpen) Log.w(VESC_SESSION_TAG, "virtual board socket lost id=$deviceId reason=$reason")
         socketOpen = false
         socket = null
@@ -248,41 +245,14 @@ internal class RemoteVirtualBoard(
         if (Looper.myLooper() == handler.looper) block() else handler.post(block)
     }
 
-    private fun isCurrent(ws: WebSocket): Boolean = ws === socket
-
-    private val socketListener = object : WebSocketListener() {
-        @WorkerThread
-        override fun onOpen(webSocket: WebSocket, response: Response) {
-            handler.post { if (isCurrent(webSocket)) onSocketOpen() }
-        }
-
-        @WorkerThread
-        override fun onMessage(webSocket: WebSocket, text: String) {
-            handler.post { if (isCurrent(webSocket)) onText(text) }
-        }
-
-        @WorkerThread
-        override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-            val chunk = bytes.toByteArray()
-            handler.post { if (isCurrent(webSocket)) onBinary(chunk) }
-        }
-
-        @WorkerThread
-        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-            webSocket.close(NORMAL_CLOSURE, null)
-        }
-
-        @WorkerThread
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            handler.post { if (isCurrent(webSocket)) onSocketLost("closed $code", code) }
-        }
-
-        @WorkerThread
-        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val status = response?.code
-            handler.post { if (isCurrent(webSocket)) onSocketLost(t.message ?: "failure", status) }
-        }
-    }
+    private val socketListener = VirtualHubSocketListener(
+        handler,
+        isCurrent = { it === socket },
+        onOpen = ::onSocketOpen,
+        onText = ::onText,
+        onBinary = ::onBinary,
+        onLost = ::onSocketLost,
+    )
 
     init {
         onHandler { openSocket() }

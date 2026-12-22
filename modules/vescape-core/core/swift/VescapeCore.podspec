@@ -23,6 +23,10 @@ Pod::Spec.new do |s|
   s.source_files = '**/*.swift'
   s.exclude_files = '**/*Tests.swift'
 
+  s.resource_bundles = {
+    'VescapeCoreResources' => ['refloat-field-overlay.json']
+  }
+
   s.test_spec 'Tests' do |test_spec|
     test_spec.source_files = '**/*Tests.swift'
   end

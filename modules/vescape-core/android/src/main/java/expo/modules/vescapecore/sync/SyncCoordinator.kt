@@ -48,6 +48,7 @@ data class SyncStatusSnapshot(
   val wifiOnly: Boolean,
   val syncEnabled: Boolean,
   val ridesSyncEnabled: Boolean,
+  val placesSyncEnabled: Boolean,
   val syncing: Boolean,
 ) {
   fun toMap(): Map<String, Any?> = mapOf(
@@ -62,6 +63,7 @@ data class SyncStatusSnapshot(
     "wifiOnly" to wifiOnly,
     "syncEnabled" to syncEnabled,
     "ridesSyncEnabled" to ridesSyncEnabled,
+    "placesSyncEnabled" to placesSyncEnabled,
     "syncing" to syncing,
   )
 }
@@ -166,6 +168,7 @@ internal class SyncCoordinator internal constructor(
     wifiOnly = false,
     syncEnabled = true,
     ridesSyncEnabled = false,
+    placesSyncEnabled = false,
     syncing = false,
   )
 
@@ -296,6 +299,15 @@ internal class SyncCoordinator internal constructor(
   suspend fun setRidesSyncEnabled(enabled: Boolean): SyncStatusSnapshot {
     store.writeSyncRidesEnabled(enabled, clock())
     if (enabled) requestRidesPull()
+    val snapshot = refreshStatus()
+    kick()
+    return snapshot
+  }
+
+  @WorkerThread
+  suspend fun setPlacesSyncEnabled(enabled: Boolean): SyncStatusSnapshot {
+    store.writeSyncPlacesEnabled(enabled, clock())
+    if (enabled) pullRequestSeq.incrementAndGet()
     val snapshot = refreshStatus()
     kick()
     return snapshot
@@ -901,6 +913,7 @@ internal class SyncCoordinator internal constructor(
         wifiOnly = env.wifiOnly,
         syncEnabled = env.syncEnabled,
         ridesSyncEnabled = env.ridesSyncEnabled,
+        placesSyncEnabled = env.placesSyncEnabled,
         syncing = activeSyncing,
       )
     }
@@ -916,7 +929,7 @@ internal class SyncCoordinator internal constructor(
     internal const val SYNC_PULL_PATH = "/api/sync/pull"
     internal const val SYNC_REPLICA_HEADER = "Vescape-Sync-Replica"
     private const val MAX_DRAIN_STEPS = 50
-    private val PULL_ORDER = listOf(SyncTier.CORE, SyncTier.RIDES)
+    private val PULL_ORDER = listOf(SyncTier.CORE, SyncTier.PLACES, SyncTier.RIDES)
 
     @Volatile private var instance: SyncCoordinator? = null
 
@@ -943,6 +956,7 @@ internal class SyncCoordinator internal constructor(
           val (online, onWifi) = networkState(appContext)
           val wifiOnly = try { store.readSyncWifiOnly() } catch (_: Exception) { false }
           val ridesSyncEnabled = try { store.readSyncRidesEnabled() } catch (_: Exception) { false }
+          val placesSyncEnabled = try { store.readSyncPlacesEnabled() } catch (_: Exception) { false }
           val syncEnabled = try { store.readSyncEnabled() } catch (_: Exception) { true }
           SyncEnvironment(
             ridingSamples = coordinator.isRidingSamples(),
@@ -953,6 +967,7 @@ internal class SyncCoordinator internal constructor(
             onlineBlocked = AppStatusCoordinator.get(appContext).onlineBlocked,
             syncEnabled = syncEnabled,
             ridesSyncEnabled = ridesSyncEnabled,
+            placesSyncEnabled = placesSyncEnabled,
             accountId = if (credentialReady) credential.accountId else null,
             serverBaseUrl = if (credentialReady) serverBaseUrl else null,
           )

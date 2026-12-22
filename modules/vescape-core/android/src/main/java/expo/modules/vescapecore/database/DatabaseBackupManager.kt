@@ -24,11 +24,13 @@ import expo.modules.vescapecore.telemetry.TelemetryRepository
 
 // @parity /modules/vescape-core/ios/database/DatabaseBackupManager.swift
 object DatabaseBackupManager {
+  fun exportDirectory(context: Context) = File(context.cacheDir, "db-backups")
+
   suspend fun createBackup(context: Context): Map<String, Any?> {
     val appContext = context.applicationContext
     TelemetryRepository.get(appContext).flushPending()
 
-    val exportDir = File(appContext.cacheDir, "db-backups").apply { mkdirs() }
+    val exportDir = exportDirectory(appContext).apply { mkdirs() }
     val stamp = utcStamp()
     val sqliteExport = File(exportDir, "vescape-$stamp.sqlite")
     val zipExport = File(exportDir, "vesc-db-backup-$stamp.zip")

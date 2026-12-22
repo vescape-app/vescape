@@ -61,6 +61,7 @@ export function LegalLimitsMapOverlay({ visible, top, onExit }: LegalLimitsMapOv
         style={[styles.mapTopBackButton, { top }]}
       />
       <Pressable
+        testID="legal-limits-list-toggle"
         accessibilityRole="button"
         accessibilityLabel={listVisible ? 'Hide legal limits list' : 'Show legal limits list'}
         onPress={() => setListOpen((open) => !open)}

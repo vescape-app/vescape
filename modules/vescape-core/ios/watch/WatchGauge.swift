@@ -12,7 +12,7 @@ enum WatchGauge {
   /// @parity /watch/watchos/BatteryComplicationView.swift
   static let batteryWarningPercent = 20.0
 
-  static let dash = "—"
+  static let dash = UnitPresentation.dash
 
   static func speedFraction(_ value: Double?) -> Double { fraction(value ?? 0, of: speedMax) }
 

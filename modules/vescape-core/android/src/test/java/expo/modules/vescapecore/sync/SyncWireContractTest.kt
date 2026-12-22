@@ -12,11 +12,10 @@ import expo.modules.vescapecore.database.BoardSettingEntity
 import expo.modules.vescapecore.database.BoardWarningEntity
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
-import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
@@ -143,12 +142,12 @@ class SyncWireContractTest {
         ),
       ),
       SyncPendingTable(
-        SyncTable.PRIVACY_ZONES,
+        SyncTable.PLACES,
         listOf(
           SyncPendingRow(
             7,
-            SyncWire.privacyZone(
-              PrivacyZoneEntity("zone-1", "home", "Home", true, 521234567, 210987654, 250, 900, 1000),
+            SyncWire.place(
+              PlaceEntity("zone-1", "home", "Home", "home", 521234567, 210987654, true, 250, 900, 1000),
             ),
           ),
         ),
@@ -256,17 +255,39 @@ class SyncWireContractTest {
         listOf(
           SyncPendingRow(
             13,
-            SyncWire.telemetryChunk(
-              boardId,
-              TelemetryChunkEntity(
-                boardKey = 1L,
+            SyncWire.minuteChunk(
+              SyncTable.TELEMETRY_CHUNKS,
+              SyncMinuteChunk(
+                boardId = boardId,
                 minuteStartMs = 60000,
                 codecVersion = 1,
                 sampleCount = 3,
                 firstAtMs = 60100,
                 lastAtMs = 89900,
                 payload = "VESCAPE".toByteArray(Charsets.UTF_8),
-              ).also { it.updatedAt = 90000 },
+                updatedAt = 90000,
+              ),
+            ),
+          ),
+        ),
+      ),
+      SyncPendingTable(
+        SyncTable.RIDE_TRACK_CHUNKS,
+        listOf(
+          SyncPendingRow(
+            13,
+            SyncWire.minuteChunk(
+              SyncTable.RIDE_TRACK_CHUNKS,
+              SyncMinuteChunk(
+                boardId = boardId,
+                minuteStartMs = 0,
+                codecVersion = 1,
+                sampleCount = 3,
+                firstAtMs = 57500,
+                lastAtMs = 59500,
+                payload = "TRACK".toByteArray(Charsets.UTF_8),
+                updatedAt = 90000,
+              ),
             ),
           ),
         ),

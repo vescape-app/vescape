@@ -1,5 +1,6 @@
 import React from 'react'
 import { Pressable, View, StyleSheet } from 'react-native'
+import { SignalStrength } from '@/components/base/SignalStrength'
 import { Text } from '@/components/base/Text'
 import { theme, interaction } from '@/constants/theme'
 
@@ -11,13 +12,6 @@ interface Props {
 }
 
 export const DeviceRow = React.memo(function DeviceRow({ id, name, rssi, onPress }: Props) {
-  const signalColor =
-    rssi > -60
-      ? theme.palette.green.text
-      : rssi > -75
-        ? theme.palette.yellow.color
-        : theme.status.error.text
-
   return (
     <Pressable
       style={({ pressed }) => [styles.row, pressed && { opacity: interaction.pressedOpacity }]}
@@ -29,7 +23,7 @@ export const DeviceRow = React.memo(function DeviceRow({ id, name, rssi, onPress
       <View style={styles.info}>
         <Text style={styles.name}>{name}</Text>
         <Text style={styles.id}>{id}</Text>
-        <Text style={[styles.rssi, { color: signalColor }]}>{rssi} dBm</Text>
+        <SignalStrength rssi={rssi} />
       </View>
       <Text style={styles.chevron}>›</Text>
     </Pressable>
@@ -56,10 +50,6 @@ const styles = StyleSheet.create({
     color: theme.control.text,
     fontSize: 16,
     fontWeight: '600',
-  },
-  rssi: {
-    fontSize: 12,
-    fontFamily: 'monospace',
   },
   id: {
     color: theme.control.textMuted,

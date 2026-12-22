@@ -45,7 +45,7 @@ let step: string | null = null
 
 function begin(name: string) {
   step = name
-  console.log(`\nwear: — ${name}`)
+  console.log(`\nwear: ${name}`)
 }
 
 function fail(message: string): never {
@@ -120,14 +120,12 @@ function syncNative() {
 }
 
 function applicationId() {
-  if (!existsSync(WEAR_GRADLE)) fail(`missing ${WEAR_GRADLE} — run \`bun run android\` once`)
+  if (!existsSync(WEAR_GRADLE)) fail(`missing ${WEAR_GRADLE}, run \`bun run android\` once`)
 
-  const applicationId = readFileSync(WEAR_GRADLE, 'utf8').match(
-    /applicationId\s+['"]([^'"]+)['"]/,
-  )?.[1]
-  if (!applicationId) fail(`applicationId missing from ${WEAR_GRADLE}`)
+  const id = readFileSync(WEAR_GRADLE, 'utf8').match(/applicationId\s+['"]([^'"]+)['"]/)?.[1]
+  if (!id) fail(`applicationId missing from ${WEAR_GRADLE}`)
 
-  return applicationId
+  return id
 }
 
 function buildTools() {
@@ -144,7 +142,7 @@ function buildTools() {
 
 function signWithPhoneCert() {
   if (!existsSync(DEBUG_APK)) fail(`missing ${DEBUG_APK}`)
-  if (!existsSync(PHONE_KEYSTORE)) fail(`missing ${PHONE_KEYSTORE} — run \`bun run android\` once`)
+  if (!existsSync(PHONE_KEYSTORE)) fail(`missing ${PHONE_KEYSTORE}, run \`bun run android\` once`)
 
   const tools = buildTools()
   const aligned = join(tmpdir(), 'wearos-debug-aligned.apk')
@@ -343,7 +341,7 @@ async function pairEmulator(watch: AdbDevice, phone: AdbDevice) {
       COMPANION_PACKAGE,
     )
   ) {
-    fail(`no Wear OS companion on ${phone.name} — install "Wear OS" from Play, then re-run`)
+    fail(`no Wear OS companion on ${phone.name}, install "Wear OS" from Play, then re-run`)
   }
   run([
     'adb',
@@ -362,7 +360,7 @@ async function pairEmulator(watch: AdbDevice, phone: AdbDevice) {
   )
   if (!(await waitFor(PAIR_TIMEOUT_MS, () => isLinked(watch) || null))) {
     fail(
-      `${watch.name} never linked to ${phone.name} — pair once in the companion (menu > Pair with emulator), then re-run`,
+      `${watch.name} never linked to ${phone.name}, pair once in the companion (menu > Pair with emulator), then re-run`,
     )
   }
   console.log(`wear: ${watch.name} linked to ${phone.name}`)
@@ -396,7 +394,7 @@ async function ensureDataSync(watch: AdbDevice, phone: AdbDevice) {
   }
 
   console.log(
-    `wear: ${watch.name} holds ${phone.name}'s items up to seq ${watchSeq}, the phone is at ${phoneSeq} — resetting the watch's copy`,
+    `wear: ${watch.name} holds ${phone.name}'s items up to seq ${watchSeq}, the phone is at ${phoneSeq}, resetting the watch's copy`,
   )
   if (capture(['adb', '-s', watch.serial, 'shell', 'getprop', 'ro.debuggable']) !== '1') {
     fail(`${watch.name} has no root adb shell; wipe its data in the device manager and pair again`)
@@ -489,7 +487,7 @@ async function ensurePhoneApp(
     .then((response) => response.text())
     .catch(() => '')
   if (!metro.includes('packager-status:running')) {
-    fail(`Metro is not running on ${METRO_URL} — start it with \`bun run start\`, then re-run`)
+    fail(`Metro is not running on ${METRO_URL}, start it with \`bun run start\`, then re-run`)
   }
   run([
     'adb',
@@ -548,14 +546,14 @@ function launchForFrame(watch: AdbDevice, packageName: string, timeoutMs: number
 async function waitForFirstFrame(watch: AdbDevice, phone: AdbDevice, packageName: string) {
   if (await launchForFrame(watch, packageName, FRAME_TIMEOUT_MS)) return
 
-  console.log('\nwear: no frame on the wrist — restarting Play services on both emulators')
+  console.log('\nwear: no frame on the wrist, restarting Play services on both emulators')
   for (const device of [phone, watch]) {
     run(['adb', '-s', device.serial, 'shell', 'am', 'force-stop', PLAY_SERVICES])
   }
   if (await launchForFrame(watch, packageName, FRAME_RECOVERY_TIMEOUT_MS)) return
 
   fail(
-    `no frame reached ${watch.name}, even after restarting Play services — see docs/agents/watch-emulators.md`,
+    `no frame reached ${watch.name}, even after restarting Play services, see docs/agents/watch-emulators.md`,
   )
 }
 
@@ -626,7 +624,7 @@ async function startRide(
       RIDE_ATTEMPT_TIMEOUT_MS,
     )
   }
-  if (!received) fail('the phone never received the ride link — is this a dev build on Metro?')
+  if (!received) fail('the phone never received the ride link, is this a dev build on Metro?')
   const outcome = await waitForLog(
     phone.serial,
     'ReactNativeJS',
@@ -638,7 +636,7 @@ async function startRide(
   console.log(`\nwear: ${outcome.trim()}`)
   if (navigation)
     console.log(
-      `wear: route goes to the wrist once Directions answers — \`adb -s ${watch.serial} exec-out screencap -p > watch.png\``,
+      `wear: route goes to the wrist once Directions answers, \`adb -s ${watch.serial} exec-out screencap -p > watch.png\``,
     )
   return { watch, phone, packageName }
 }
@@ -654,7 +652,7 @@ async function startReplay(
 ) {
   const serial = (await findWatch(requested)).serial
   const packageName = applicationId()
-  console.log(`\nwear: replaying ${fixture}${group ? ' in a Group Ride' : ''} on ${serial}`)
+  console.log(`\nwear: replaying ${fixture}${group ? ' with Ride Together' : ''} on ${serial}`)
   run([
     'adb',
     '-s',
@@ -703,7 +701,7 @@ if (!command || !COMMANDS.includes(command)) {
 
 if (command === 'pair') {
   const watch = watches().find((it) => it.isEmulator)
-  if (!watch) fail('no watch emulator running — start one with `bun run wear:emulator`')
+  if (!watch) fail('no watch emulator running, start one with `bun run wear:emulator`')
   await pairEmulator(watch, await findPhone(requested))
   process.exit(0)
 }
@@ -751,7 +749,7 @@ if (command === 'replay') {
   if (noTelemetryTrailFlag !== -1) args.splice(noTelemetryTrailFlag, 1)
   const fixture = args[1] ?? 'ride'
   if (!REPLAY_FIXTURES.includes(fixture as (typeof REPLAY_FIXTURES)[number])) {
-    fail(`unknown fixture ${fixture} — expected ${REPLAY_FIXTURES.join(' | ')}`)
+    fail(`unknown fixture ${fixture}, expected ${REPLAY_FIXTURES.join(' | ')}`)
   }
   await startReplay(
     fixture,

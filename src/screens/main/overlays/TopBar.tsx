@@ -40,12 +40,13 @@ import type { MapSelection } from '@/modules/map/lib/mapSelection'
 import { DASH } from '@/helpers/format'
 import { useFormat } from '@/hooks/useFormat'
 import { useMapStore } from '@/modules/map/store/mapStore'
-import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
+import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
 import { ActiveNavigationTopBar } from '@/screens/main/overlays/ActiveNavigationTopBar'
 import {
   getMapPointKindIcon,
   getPlaceCategoryIcon,
 } from '@/modules/map-points/constants/mapPointIcons'
+import { getPlaceIconMeta } from '@/modules/map/lib/placeIcons'
 
 interface TopBarProps {
   boards: Board[]
@@ -122,7 +123,9 @@ export function TopBar({
       ? getMapPointKindIcon(activeNavigationTarget.point.category)
       : activeNavigationTarget?.type === 'place'
         ? getPlaceCategoryIcon(activeNavigationTarget.category)
-        : getMapPointKindIcon('direction')
+        : activeNavigationTarget?.type === 'savedPlace'
+          ? getPlaceIconMeta(activeNavigationTarget.icon).icon
+          : getMapPointKindIcon('direction')
   const navigationDistance =
     routeProgress && activeNavigationTarget ? formatDistance(routeProgress.remainingMeters) : DASH
 

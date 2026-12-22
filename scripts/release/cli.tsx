@@ -1,3 +1,4 @@
+import { DASH } from '../../src/helpers/format.ts'
 import { sendToOpenTesting } from './flows/open'
 import React, { useEffect, useRef, useState } from 'react'
 import { Box, render, Text, useApp, useInput } from 'ink'
@@ -83,7 +84,7 @@ const buildStepNames: Record<string, string> = {
 }
 const buildStepName = (name: string) => buildStepNames[name] ?? name
 
-const versionBumps: ReadonlyArray<{ bump: VersionBump; label: string }> = [
+const versionBumps: readonly { bump: VersionBump; label: string }[] = [
   { bump: 'patch', label: 'Patch: fixes and small changes' },
   { bump: 'minor', label: 'Minor: new features' },
   { bump: 'major', label: 'Major: a major release' },
@@ -277,12 +278,13 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
     }
   }
 
-  const sendOpenCandidate = async (plan: PromotionPlan) => {
+  const sendOpenCandidate = async (promotion: PromotionPlan) => {
     await sendToOpenTesting(
-      plan.candidate,
-      (candidate) => canonicalNotesPath(plan.repo, candidate.marketingVersion, candidate.sourceSha),
+      promotion.candidate,
+      (candidate) =>
+        canonicalNotesPath(promotion.repo, candidate.marketingVersion, candidate.sourceSha),
       async (candidate, notesPath) => {
-        const ready = { ...plan, candidate, notesPath }
+        const ready = { ...promotion, candidate, notesPath }
         setPromotionPlan(ready)
         await promote(ready)
       },
@@ -452,7 +454,7 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
 
   const watchInternalRun = async (repo: string, initialRun: WorkflowRun) => {
     setActivity('Android build')
-    retryContext.current = { repo, finish: (run) => finishInternalRun(repo, run) }
+    retryContext.current = { repo, finish: (finished) => finishInternalRun(repo, finished) }
     setStatus('Building and uploading for Internal testing…')
     const finished = await watchReleaseRun(repo, initialRun)
     await finishInternalRun(repo, finished)
@@ -823,15 +825,15 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
       {phase === 'technical' && (
         <Box flexDirection="column">
           <Text bold>Technical details</Text>
-          <Text>Repository: {releaseState.repo ?? '—'}</Text>
-          <Text>Dev version: {releaseState.devVersion ?? '—'}</Text>
+          <Text>Repository: {releaseState.repo ?? DASH}</Text>
+          <Text>Dev version: {releaseState.devVersion ?? DASH}</Text>
           <Text>
-            Internal codes: {releaseState.internal?.phone ?? '—'} /{' '}
-            {releaseState.internal?.wear ?? '—'}
+            Internal codes: {releaseState.internal?.phone ?? DASH} /{' '}
+            {releaseState.internal?.wear ?? DASH}
           </Text>
-          <Text>Internal run: {releaseState.internal?.runId ?? '—'}</Text>
-          <Text>Open run: {releaseState.open?.runId ?? '—'}</Text>
-          <Text>Production run: {releaseState.production?.runId ?? '—'}</Text>
+          <Text>Internal run: {releaseState.internal?.runId ?? DASH}</Text>
+          <Text>Open run: {releaseState.open?.runId ?? DASH}</Text>
+          <Text>Production run: {releaseState.production?.runId ?? DASH}</Text>
           <Hint>Enter or Esc goes back</Hint>
         </Box>
       )}

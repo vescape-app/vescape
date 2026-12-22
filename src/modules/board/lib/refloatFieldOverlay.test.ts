@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
 import type {
   BoardConfigSchema,
@@ -19,7 +20,7 @@ import {
 
 function parseFixtureXmlSchema(filename: string): BoardConfigSchema {
   const path = `${import.meta.dir}/../../../../shared/fixtures/refloat-schema/${filename}`
-  const xml = inflateSync(Buffer.from(require('node:fs').readFileSync(path))).toString('utf8')
+  const xml = inflateSync(Buffer.from(readFileSync(path))).toString('utf8')
 
   const paramsBlock = xml.slice(xml.indexOf('<Params>'), xml.indexOf('</Params>'))
   const params = new Map<string, string>()

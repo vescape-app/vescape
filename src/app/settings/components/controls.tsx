@@ -27,7 +27,7 @@ export default function ControlsPage() {
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icon={SwatchesIcon}
-          description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, PillSelector, AlertPresetControl, MetricAlerts."
+          description="Switch, RadioIndicator, ExpandableCircleMenu, FloatingBar, PrevNextSelector, SegmentedToggle, PillSelector, AlertPresetControl, MetricAlerts."
         />
         <SwitchShowcase />
         <BoardLightsShowcase />

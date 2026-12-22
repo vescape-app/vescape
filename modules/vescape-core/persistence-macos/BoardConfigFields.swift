@@ -1,1 +1,0 @@
-../ios/config/BoardConfigFields.swift

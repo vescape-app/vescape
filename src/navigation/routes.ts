@@ -1,5 +1,20 @@
 import type { Href } from 'expo-router'
 
+export interface PlaceEditorParams {
+  placeId?: string
+  lat?: string
+  lng?: string
+  name?: string
+}
+
+export function placeEditorHref(params: PlaceEditorParams = {}): Href {
+  const defined = Object.fromEntries(
+    Object.entries(params).filter(([, value]) => value !== undefined),
+  ) as Record<string, string>
+  if (Object.keys(defined).length === 0) return routes.settingsPlaceEdit
+  return { pathname: routes.settingsPlaceEdit as string, params: defined } as Href
+}
+
 export const routes = {
   home: '/',
   profileStats: '/profile-stats',
@@ -8,6 +23,7 @@ export const routes = {
   signIn: '/sign-in',
   account: '/account',
   accountLogin: '/account-login',
+  reportProblem: '/report-problem' as Href,
   settings: '/settings',
   settingsDev: '/settings/dev',
   settingsDebugRecordings: '/settings/debug-recordings' as Href,
@@ -30,6 +46,9 @@ export const routes = {
   accessory: '/accessories/[accessoryId]',
   accessoryGroundClearance: '/accessories/ground-clearance',
   accessoryBrakeLight: '/accessories/brake-light',
+  externalBatteries: '/batteries' as Href,
+  externalBatteryScan: '/batteries/scan',
+  externalBattery: '/batteries/[batteryId]',
   controlSpeed: '/control/speed',
   controlBattery: '/control/battery',
   controlBatteryRaw: '/control/battery/raw' as Href,
@@ -43,7 +62,8 @@ export const routes = {
   controlImu: '/control/imu',
   settingsRawSettings: '/settings/raw-settings' as Href,
   settingsDiagnosticEvents: '/settings/eventLog' as Href,
-  settingsPrivacyZones: '/settings/privacy-zones' as Href,
+  settingsPlaces: '/settings/places' as Href,
+  settingsPlaceEdit: '/settings/places/edit' as Href,
   settingsAutomation: '/settings/automation' as Href,
   settingsDiagnostics: '/settings/diagnostics' as Href,
   settingsLiveTelemetry: '/settings/live-telemetry' as Href,
@@ -69,6 +89,7 @@ export const stackScreens = {
   rideDay: 'ride-day',
   signIn: 'sign-in',
   account: 'account',
+  reportProblem: 'report-problem',
   accountLogin: 'account-login',
   settings: 'settings',
   settingsDev: 'settings/dev',
@@ -93,9 +114,13 @@ export const stackScreens = {
   accessory: 'accessories/[accessoryId]',
   accessoryGroundClearance: 'accessories/ground-clearance',
   accessoryBrakeLight: 'accessories/brake-light',
+  externalBatteries: 'batteries/index',
+  externalBatteryScan: 'batteries/scan',
+  externalBattery: 'batteries/[batteryId]',
   controlBatteryRaw: 'control/battery/raw',
   settingsRawSettings: 'settings/raw-settings',
-  settingsPrivacyZones: 'settings/privacy-zones',
+  settingsPlaces: 'settings/places/index',
+  settingsPlaceEdit: 'settings/places/edit',
   settingsAutomation: 'settings/automation',
   settingsDiagnostics: 'settings/diagnostics',
   settingsLiveTelemetry: 'settings/live-telemetry',

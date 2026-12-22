@@ -13,7 +13,7 @@ const fixedDarkUses: Record<string, number> = {
   'src/modules/board/constants/telemetry.ts': 1,
   'src/modules/board/constants/telemetryThresholds.ts': 1,
   'src/modules/diagnostics/components/DevBadge.tsx': 8,
-  'src/modules/group-ride/lib/riderColor.ts': 1,
+  'src/modules/ride-together/lib/riderColor.ts': 1,
   'src/modules/history/components/RouteSparkline.tsx': 1,
   'src/modules/history/hooks/useHistoryChartData.ts': 1,
   'src/modules/history/lib/metricColorScale.ts': 1,

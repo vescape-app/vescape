@@ -12,7 +12,7 @@ internal object SyncSchema {
   const val PULL_ACTIVE = "pull_active"
   const val LAST_SYNCED_AT_KEY = "syncLastSyncedAtMs"
 
-  val TRIGGER_STAMPED_TABLES = listOf(
+  private val V59_TRIGGER_STAMPED_TABLES = listOf(
     "accessories",
     "accessory_brake_light",
     "accessory_capability_settings",
@@ -25,7 +25,18 @@ internal object SyncSchema {
     "vesc_fault_occurrences",
   )
 
+  val TRIGGER_STAMPED_TABLES = (V59_TRIGGER_STAMPED_TABLES + "ride_track_chunks").sorted()
+
   val WRITER_STAMPED_TABLES = listOf(
+    "accessory_ground_clearance",
+    "app_settings",
+    "board_settings",
+    "favorites",
+    "places",
+    "tune_profiles",
+  )
+
+  private val V59_WRITER_STAMPED_TABLES = listOf(
     "accessory_ground_clearance",
     "app_settings",
     "board_settings",
@@ -33,6 +44,8 @@ internal object SyncSchema {
     "privacy_zones",
     "tune_profiles",
   )
+
+  private val V59_MUTABLE_TABLES = (V59_TRIGGER_STAMPED_TABLES + V59_WRITER_STAMPED_TABLES).sorted()
 
   val MUTABLE_TABLES = (TRIGGER_STAMPED_TABLES + WRITER_STAMPED_TABLES).sorted()
 
@@ -61,12 +74,12 @@ internal object SyncSchema {
     "DELETE FROM sync_cursors",
     "DELETE FROM sync_pull_cursors",
     "DELETE FROM sync_actions",
-    "DELETE FROM app_settings WHERE key IN ('$LAST_SYNCED_AT_KEY', 'syncRidesEnabled', 'syncRidesBannerDismissed')",
+    "DELETE FROM app_settings WHERE key IN ('$LAST_SYNCED_AT_KEY', 'syncRidesEnabled', 'syncPlacesEnabled', 'syncRidesBannerDismissed')",
   ) + (MUTABLE_TABLES + INSERT_ONLY_SEQ_TABLES).map { table ->
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(sync_seq) FROM $table), 0))"
   } + (PULLED_FLAG_TABLES + "diagnostic_events").map { table ->
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(id) FROM $table), 0))"
-  }
+  } + "UPDATE ride_track_points SET pulled = 1 WHERE pulled = 0"
 
   const val FORGET_LAST_SYNCED_SQL = "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'"
 
@@ -102,7 +115,10 @@ internal object SyncSchema {
     "UPDATE $table SET pulled = 0 WHERE pulled = 1"
   } + "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$PULL_ACTIVE', 0)"
 
-  val TRIGGERS_SQL: List<String> = MUTABLE_TABLES.flatMap { table ->
+  const val PLACES_PRESET_INDEX_SQL =
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_places_preset ON places(preset) WHERE preset IN ('home', 'work')"
+
+  fun triggersSqlFor(table: String): List<String> {
     val insertStamp = "sync_seq = $CURRENT_SEQ" + if (table in TRIGGER_STAMPED_TABLES) ", updated_at = $NOW_MS" else ""
     val updateStamp = "sync_seq = $CURRENT_SEQ" +
       if (table in TRIGGER_STAMPED_TABLES) ", updated_at = MAX($NOW_MS, OLD.updated_at + 1)" else ""
@@ -110,14 +126,16 @@ internal object SyncSchema {
       "UPDATE $table SET $insertStamp WHERE rowid = NEW.rowid; END"
     val updateBody = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '$GLOBAL_SEQUENCE'; " +
       "UPDATE $table SET $updateStamp WHERE rowid = NEW.rowid; END"
-    listOf(
+    return listOf(
       "DROP TRIGGER IF EXISTS sync_seq_insert_$table",
       "CREATE TRIGGER sync_seq_insert_$table AFTER INSERT ON $table WHEN $NOT_PULLING $insertBody",
       "DROP TRIGGER IF EXISTS sync_seq_update_$table",
       "CREATE TRIGGER sync_seq_update_$table AFTER UPDATE ON $table " +
         "WHEN $NOT_PULLING AND (NEW.sync_seq IS OLD.sync_seq OR NEW.sync_seq < $CURRENT_SEQ) $updateBody",
     )
-  } + INSERT_ONLY_SEQ_TABLES.flatMap { table ->
+  }
+
+  private fun insertOnlyTriggersSql(tables: List<String>): List<String> = tables.flatMap { table ->
     val body = "BEGIN UPDATE sync_sequences SET value = value + 1 WHERE name = '$GLOBAL_SEQUENCE'; " +
       "UPDATE $table SET sync_seq = $CURRENT_SEQ WHERE rowid = NEW.rowid; END"
     listOf(
@@ -126,6 +144,10 @@ internal object SyncSchema {
     )
   }
 
+  val TRIGGERS_SQL: List<String> = MUTABLE_TABLES.flatMap(::triggersSqlFor) + insertOnlyTriggersSql(INSERT_ONLY_SEQ_TABLES)
+
+  val V59_TRIGGERS_SQL: List<String> = V59_MUTABLE_TABLES.flatMap(::triggersSqlFor) + insertOnlyTriggersSql(INSERT_ONLY_SEQ_TABLES)
+
   val V59_SQL: List<String> = buildList {
     add("CREATE TABLE IF NOT EXISTS sync_sequences (name TEXT NOT NULL PRIMARY KEY, value INTEGER NOT NULL)")
     add("CREATE TABLE IF NOT EXISTS sync_cursors (table_name TEXT NOT NULL PRIMARY KEY, uploaded_seq INTEGER NOT NULL)")
@@ -133,9 +155,9 @@ internal object SyncSchema {
     add("CREATE TABLE IF NOT EXISTS sync_pull_cursors (tier TEXT NOT NULL PRIMARY KEY, after_seq INTEGER NOT NULL)")
     add("CREATE TABLE IF NOT EXISTS sync_actions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, target TEXT NOT NULL, board_id TEXT, entity_id TEXT, scope TEXT, start_ms INTEGER, end_ms INTEGER, deleted_at INTEGER NOT NULL)")
     add(SEED_SQL)
-    for (table in MUTABLE_TABLES) {
+    for (table in V59_MUTABLE_TABLES) {
       add("ALTER TABLE $table ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0")
-      val stamped = table in TRIGGER_STAMPED_TABLES
+      val stamped = table in V59_TRIGGER_STAMPED_TABLES
       if (stamped) add("ALTER TABLE $table ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
       add("UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid" + if (stamped) ", updated_at = $NOW_MS" else "")
       add("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'")
@@ -151,11 +173,13 @@ internal object SyncSchema {
     for (table in PULLED_FLAG_TABLES) {
       add("ALTER TABLE $table ADD COLUMN pulled INTEGER NOT NULL DEFAULT 0")
     }
-    addAll(TRIGGERS_SQL)
+    addAll(V59_TRIGGERS_SQL)
   }
 
   val onCreate = object : RoomDatabase.Callback() {
     override fun onCreate(connection: SQLiteConnection) {
+      connection.execSQL("DROP INDEX IF EXISTS idx_places_preset")
+      connection.execSQL(PLACES_PRESET_INDEX_SQL)
       connection.execSQL(SEED_SQL)
       TRIGGERS_SQL.forEach(connection::execSQL)
     }

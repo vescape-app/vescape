@@ -15,10 +15,10 @@ class WatchMapSceneStateTest {
         navBearingDeg = 30.0, navDistanceM = 500.0, riderEastM = 10.0, riderNorthM = 20.0,
         courseDeg = 90.0, routeSpanM = 800.0,
         trail = listOf(WatchTrailPoint(-20.0, 0.0), WatchTrailPoint(0.0, 0.0)), mapPosition = position)
-    private val group = WatchGroupRide(180.0, 1200.0, emptyList())
+    private val group = WatchRideTogether(180.0, 1200.0, emptyList())
     private val ready = WatchRouteStatus(WatchRoutePhase.READY, 7)
     private fun scene(frame: WatchFrame = this.frame, status: WatchRouteStatus? = ready,
-        group: WatchGroupRide? = this.group, ambient: Boolean = false, trail: Boolean = true, groupOnTelemetry: Boolean = true,
+        group: WatchRideTogether? = this.group, ambient: Boolean = false, trail: Boolean = true, groupOnTelemetry: Boolean = true,
         routeOnTelemetry: Boolean = true, streetMap: Boolean = true, mapGauges: Int = 60) =
         WatchMapSceneState(frame, 7, status, group, ambient, trail, groupOnTelemetry, routeOnTelemetry, streetMap, mapGauges)
 

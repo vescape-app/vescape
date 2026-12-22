@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.location
 
+import app.vescape.core.connection.RIDE_DROPOUT_GRACE_MS
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

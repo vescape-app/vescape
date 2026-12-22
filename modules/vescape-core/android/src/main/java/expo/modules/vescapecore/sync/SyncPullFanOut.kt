@@ -1,8 +1,10 @@
 package expo.modules.vescapecore.sync
 
 import android.content.Context
+import expo.modules.vescapecore.externalbattery.EXTERNAL_BATTERY_KEY_PREFIX
+import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
 import expo.modules.vescapecore.navigation.NavigationController
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.AppDataScope
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
@@ -17,6 +19,7 @@ internal object SyncPullFanOut {
 
   private val HISTORY_TABLES = setOf(
     SyncTable.TELEMETRY_CHUNKS,
+    SyncTable.RIDE_TRACK_CHUNKS,
     SyncTable.RIDE_TRACK_POINTS,
     SyncTable.TELEMETRY_MINUTE_BUCKETS,
     SyncTable.TELEMETRY_MARKERS,
@@ -32,7 +35,7 @@ internal object SyncPullFanOut {
     SyncTable.BOARDS, SyncTable.BOARD_SETTINGS -> AppDataScope.BOARDS
     SyncTable.ALERTS -> AppDataScope.ALERTS
     SyncTable.TUNE_PROFILES -> AppDataScope.TUNE_PROFILES
-    SyncTable.PRIVACY_ZONES -> AppDataScope.PRIVACY_ZONES
+    SyncTable.PLACES -> AppDataScope.PLACES
     SyncTable.ACCESSORIES,
     SyncTable.ACCESSORY_BRAKE_LIGHT,
     SyncTable.ACCESSORY_CAPABILITY_SETTINGS,
@@ -44,6 +47,7 @@ internal object SyncPullFanOut {
     SyncTable.BOARD_CONFIG_SCHEMAS, SyncTable.BOARD_CONFIG_REVISIONS -> AppDataScope.BOARD_CONFIG_REVISIONS
     SyncTable.FAVORITES,
     SyncTable.TELEMETRY_CHUNKS,
+    SyncTable.RIDE_TRACK_CHUNKS,
     SyncTable.RIDE_TRACK_POINTS,
     SyncTable.TELEMETRY_MINUTE_BUCKETS,
     SyncTable.TELEMETRY_MARKERS,
@@ -55,21 +59,24 @@ internal object SyncPullFanOut {
     val appContext = context.applicationContext
     val tables = result.mutatedTables
     if (SyncTable.APP_SETTINGS in tables) {
-      CoreForegroundService.reloadTelemetrySettings(appContext)
-      CoreForegroundService.reloadAlertRules(appContext)
+      BoardSessionHost.reloadTelemetrySettings(appContext)
+      BoardSessionHost.reloadAlertRules(appContext)
       if (REROUTE_DISTANCE_KEY in result.mutatedSettingKeys) {
         NavigationController.get(appContext).reloadRerouteDistance()
+      }
+      if (result.mutatedSettingKeys.any { it.startsWith(EXTERNAL_BATTERY_KEY_PREFIX) }) {
+        ExternalBatterySessionManager.load(appContext)
       }
       result.mutatedSettingKeys.forEach { MaintenanceRunner.onSettingChanged(it) }
     }
     if (tables.any { it in BOARD_DATA_TABLES }) {
-      CoreForegroundService.reloadAlertRules(appContext)
-      CoreForegroundService.reloadBoardData()
+      BoardSessionHost.reloadAlertRules(appContext)
+      BoardSessionHost.reloadBoardData()
     }
-    if (SyncTable.PRIVACY_ZONES in tables) {
-      CoreForegroundService.reloadPrivacyZonesIntoRecorder(appContext)
+    if (SyncTable.PLACES in tables) {
+      BoardSessionHost.reloadPrivacyZonesIntoRecorder(appContext)
     }
-    if (SyncTable.TELEMETRY_CHUNKS in tables) {
+    if (SyncTable.TELEMETRY_CHUNKS in tables || SyncTable.RIDE_TRACK_CHUNKS in tables) {
       MaintenanceRunner.invalidateRideSummaries(appContext)
     }
     if (historyChanged(tables)) {

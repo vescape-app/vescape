@@ -198,6 +198,7 @@ export function MainMapScene({
                   mapPoints={mapPointProps.points}
                   hiddenMapPointCategories={mapPointProps.hiddenCategories}
                   onToggleMapPointSelection={mapPointProps.onToggleSelection}
+                  onSelectPlace={mapPointProps.onSelectPlace}
                   onSuppressNextMapPress={onSuppressNextMapPress}
                   onSelectMarker={onSelectMarker}
                   onOpenMedia={history.onOpenMedia}

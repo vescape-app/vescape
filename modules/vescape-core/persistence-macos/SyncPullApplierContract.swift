@@ -62,12 +62,15 @@ func runSyncPullApplierContract() throws {
     let h = try Harness()
     let core = try h.apply(try page(section("core")), nowMs)
     let rides = try h.apply(try page(section("rides")), nowMs)
-    try require(core.applied && rides.applied, "full pages apply")
+    let places = try h.apply(try page(section("places")), nowMs)
+    try require(core.applied && rides.applied && places.applied, "full pages apply")
+    try require(places.mutatedTables == [.places], "places page mutates places only")
     try require(core.appliedRows > 0 && rides.appliedRows > 0, "full pages write rows")
     try require(core.mutatedTables.contains(.boards), "core mutates boards")
     try require(rides.mutatedTables.isSuperset(of: [.telemetryChunks, .telemetryMinuteBuckets]), "rides mutates telemetry")
     try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'core'") == 22, "core cursor advances")
     try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'") == 37, "rides cursor advances")
+    try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'") == 41, "places cursor advances")
     try require(try h.store.pendingCount() == 0, "pulled rows are not pending")
     try require(try h.count("sync_actions") == 0, "pull writes no sync actions")
     try require(try h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") == 0, "pull_active resets")
@@ -84,6 +87,67 @@ func runSyncPullApplierContract() throws {
     }
     try require(try h.long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'") == 1000, "exact updated_at")
     try require(try h.long("SELECT updated_at FROM telemetry_chunks") == 90000, "exact chunk updated_at")
+    try require(try h.text("SELECT icon FROM places WHERE id = 'zone-1'") == "home", "places pull writes icon")
+    try require(try h.text("SELECT icon FROM places WHERE id = 'place-cafe'") == "coffee", "custom place icon")
+    try require(try h.long("SELECT privacy_radius_meters FROM places WHERE id = 'zone-1'") == 250, "place radius")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page(section("places")), nowMs)
+    let legacy = try h.apply(
+      try page("rides", 38, [
+        "privacyZones": [row("rides", "privacyZones", 0, ["name": "Legacy Name", "updatedAt": 5000])],
+        "deleteActions": [["target": "privacyZone", "id": "place-cafe", "deletedAt": 5000]],
+      ]),
+      nowMs
+    )
+    try require(legacy.applied && legacy.appliedRows == 0, "legacy privacy zones in rides pages are ignored")
+    try require(try h.text("SELECT name FROM places WHERE id = 'zone-1'") == "Home", "legacy row does not overwrite Place")
+    try require(try h.text("SELECT id FROM places WHERE id = 'place-cafe'") != nil, "legacy delete does not remove Place")
+    try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'") == 38, "rides cursor still advances")
+  }
+
+  do {
+    let h = try Harness()
+    let insertLocalHome: (String, Int) throws -> Void = { id, updatedAt in
+      try h.sql(
+        "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+          "VALUES ('\(id)', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, \(updatedAt))"
+      )
+    }
+    try insertLocalHome("home-local", 500)
+    try h.apply(try page("places", 1, ["places": [row("places", "places", 0)]]), nowMs)
+    try require(try h.text("SELECT preset FROM places WHERE id = 'home-local'") == "custom", "older local home is demoted")
+    try require(try h.long("SELECT privacy_zone_enabled FROM places WHERE id = 'home-local'") == 1, "demoted home keeps its privacy zone")
+    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "zone-1", "pulled home takes the preset")
+
+    try h.sql("DELETE FROM places")
+    try insertLocalHome("home-local", 5000)
+    let stale = try h.apply(try page("places", 2, ["places": [row("places", "places", 0)]]), nowMs)
+    try require(stale.applied, "stale home page applies")
+    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "home-local", "newer local home stays")
+    try require(try h.text("SELECT preset FROM places WHERE id = 'zone-1'") == "custom", "stale pulled home is stored as custom")
+    try require(try h.long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'") == 2, "places cursor advances")
+
+    try h.sql("DELETE FROM places")
+    try insertLocalHome("zzz-local", 1000)
+    try h.apply(try page("places", 3, ["places": [row("places", "places", 0)]]), nowMs)
+    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "zzz-local", "updated_at tie goes to the higher id")
+    try require(try h.text("SELECT preset FROM places WHERE id = 'zone-1'") == "custom", "tie loser is demoted")
+    try require(try h.count("sync_actions") == 0, "preset replacement records no sync action")
+  }
+
+  do {
+    let h = try Harness()
+    try h.sql(
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-1', 'custom', 'Renamed', 'pin', 100, 200, 1, 150, 500, 9000), " +
+        "('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 500)"
+    )
+    try h.apply(try page("places", 1, ["places": [row("places", "places", 0)]]), nowMs)
+    try require(try h.text("SELECT id FROM places WHERE preset = 'home'") == "home-local", "older pull of a newer local row leaves the home holder")
+    try require(try h.text("SELECT name FROM places WHERE id = 'zone-1'") == "Renamed", "newer local row is kept")
   }
 
   do {
@@ -92,10 +156,11 @@ func runSyncPullApplierContract() throws {
     try h.apply(try page(section("rides")), nowMs)
     try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"imperial\"', 2000)")
     try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 2000)")
+    try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncPlacesEnabled', 'true', 2000)")
     try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesBannerDismissed', 'true', 2000)")
     try h.sql(
-      "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
-        "VALUES ('zone-a', 'home', 'Home A', 1, 100, 200, 150, 2000, 2000)"
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-a', 'custom', 'Custom A', 'coffee', 100, 200, 1, 150, 2000, 2000)"
     )
     let boardKey = try h.long("SELECT key FROM boards WHERE id = '\(boardId)'")!
     try h.sql(
@@ -107,9 +172,10 @@ func runSyncPullApplierContract() throws {
     try require(try h.store.bindAccount(accountId: "acct-2", serverBaseUrl: "https://sync.example", nowMs: 2).resetOccurred, "rebind resets")
     try require(try h.store.pendingCount() == 0, "account switch suppresses prior account rows")
     try require(try !h.store.readSyncRidesEnabled(), "account switch clears rides consent")
+    try require(try !h.store.readSyncPlacesEnabled(), "account switch clears places consent")
     try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'syncRidesEnabled'") == nil, "rides flag removed")
     try require(try h.text("SELECT value_json FROM app_settings WHERE key = 'syncRidesBannerDismissed'") == nil, "banner flag removed")
-    try require(try h.text("SELECT id FROM privacy_zones WHERE id = 'zone-a'") != nil, "offline local data stays on phone")
+    try require(try h.text("SELECT id FROM places WHERE id = 'zone-a'") != nil, "offline local data stays on phone")
 
     try h.sql("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 3000)")
     try require(try h.store.pendingCount() == 1, "post-switch writes upload to new account")
@@ -303,6 +369,58 @@ func runSyncPullApplierContract() throws {
     try require(try h.count("sync_actions") == 0, "range delete writes no sync actions")
   }
 
+  func trackFix(_ atMs: Int64) -> RideTrackFix {
+    RideTrackFix(fixAtMs: atMs, latitudeE7: 10_000_000 + atMs, longitudeE7: 20_000_000, accuracyCm: 400,
+                 gpsSpeedCentiMps: nil, bearingCentiDeg: nil, altitudeCm: nil)
+  }
+  func trackChunk(_ atMs: [Int64], updatedAt: Int64) throws -> [String: Any] {
+    row("rides", "rideTrackChunks", 0, [
+      "sampleCount": atMs.count, "firstAtMs": atMs.first!, "lastAtMs": atMs.last!, "updatedAt": updatedAt,
+      "payload": try RideTrackChunkCodec.encode(atMs.map(trackFix)).base64EncodedString(),
+    ])
+  }
+  func trackPoint(_ atMs: Int64) -> [String: Any] {
+    row("rides", "rideTrackPoints", 0, ["fixAtMs": atMs, "latitudeE7": 10_000_000 + atMs, "longitudeE7": 20_000_000])
+  }
+
+  do {
+    let h = try Harness()
+    let fixes: [Int64] = [1_000, 2_000, 3_000]
+    try h.apply(try page("rides", 1, ["rideTrackPoints": (fixes + [2_500]).map(trackPoint)]), nowMs)
+    try require(try h.count("ride_track_points") == 4, "pulled points are stored")
+    let result = try h.apply(try page("rides", 2, ["rideTrackChunks": [try trackChunk(fixes, updatedAt: 90_000)]]), nowMs)
+    try require(result.mutatedTables.contains(.rideTrackChunks), "a pulled track chunk is reported")
+    try require(try h.text("SELECT group_concat(fix_at_ms) FROM ride_track_points") == "2500", "a track chunk replaces only its own points")
+    try h.apply(try page("rides", 3, ["rideTrackPoints": fixes.map(trackPoint)]), nowMs)
+    try require(try h.count("ride_track_points") == 1, "late points do not return")
+    try require(try h.queue.read(rideTrackPointCount) == 4, "every fix is counted once")
+    try h.apply(try page("rides", 4, ["rideTrackChunks": [try trackChunk([1_000], updatedAt: 80_000)]]), nowMs)
+    try require(try h.long("SELECT sample_count FROM ride_track_chunks") == 3, "an older track chunk loses")
+    try require(try h.store.pendingCount() == 0, "pulled tracks are not pending")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page("rides", 1, ["rideTrackPoints": [trackPoint(58_000)]]), nowMs)
+    let result = try h.apply(try page("rides", 2, ["rideTrackChunks": [row("rides", "rideTrackChunks")]]), nowMs)
+    try require(result.applied, "an undecodable track chunk still applies")
+    try require(try h.count("ride_track_points") == 1 && h.count("ride_track_chunks") == 1, "an undecodable track chunk keeps the points")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page("rides", 1, [
+      "rideTrackChunks": [try trackChunk([1_000, 2_000, 3_000], updatedAt: 90_000)],
+      "rideTrackPoints": [trackPoint(2_500), trackPoint(61_000)],
+    ]), nowMs)
+    try h.apply(try page("rides", 2, ["deleteActions": [
+      ["target": "telemetryRange", "scope": "board", "boardId": boardId, "startMs": 1_500, "endMs": 2_999, "deletedAt": 100_000],
+    ]]), nowMs)
+    let kept = try h.queue.read { try fetchRideTrack($0, fromMs: 0, toMs: 100_000, boardId: boardId).map { $0["fix_at_ms"] as Int64 } }
+    try require(kept == [1_000, 3_000, 61_000], "a pulled range delete reaches track chunks and points")
+    try require(try h.count("sync_actions") == 0, "a pulled range delete writes no sync actions")
+  }
+
   do {
     let h = try Harness()
     try h.apply(try page(section("core")), nowMs)
@@ -365,5 +483,41 @@ func runSyncPullApplierContract() throws {
     try require(try h.apply(try page(section("core")), nowMs) == .fenced, "missing binding is fenced")
     try require(try h.totalRows() == before, "fenced pulls write nothing")
     try require(try (h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?? 0) == 0, "fenced pulls never set pull_active")
+  }
+
+  do {
+    let h = try Harness()
+    let mixed = try h.apply(
+      try page("core", 15, [
+        "futureWidgets": [["id": "w-1", "name": "Widget"]],
+        "boards": [row("core", "boards", 0)],
+        "deleteActions": [["target": "futureWidget", "id": "w-1", "deletedAt": 5000]],
+      ]),
+      nowMs
+    )
+    try require(mixed.applied, "unknown tables and delete targets do not reject a pull page")
+    try require(try h.text("SELECT name FROM boards WHERE id = '\(boardId)'") == "Onewheel", "known rows alongside unknown tables still apply")
+    try require(try h.store.readPullCursor(.core) == 15, "readable cursor keeps after_seq")
+    let missingTarget = String(
+      data: try JSONSerialization.data(withJSONObject: [
+        "tier": "core",
+        "nextSeq": 16,
+        "hasMore": false,
+        "rows": ["deleteActions": [["deletedAt": 5000]]],
+      ]),
+      encoding: .utf8
+    )!
+    try require(SyncPullPage.parse(missingTarget) == nil, "delete action without a target still fails parsing")
+
+    try h.sql("UPDATE sync_pull_cursors SET readable = '' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 0, "empty readable resets pull cursor to 0")
+
+    let partial = syncPullReadable(.core).dropLast().joined(separator: ",")
+    try h.sql("UPDATE sync_pull_cursors SET readable = '\(partial)' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 0, "incomplete readable resets pull cursor to 0")
+
+    let superset = (syncPullReadable(.core) + ["futureWidgets"]).joined(separator: ",")
+    try h.sql("UPDATE sync_pull_cursors SET readable = '\(superset)' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 15, "superset readable keeps after_seq")
   }
 }

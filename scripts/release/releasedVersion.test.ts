@@ -46,7 +46,7 @@ describe('released version request', () => {
 })
 
 describe('recording a released version', () => {
-  function respondWith(...responses: Array<() => Response | Error>) {
+  function respondWith(...responses: (() => Response | Error)[]) {
     const calls: string[] = []
     const fetchImpl = ((url: string) => {
       calls.push(url)

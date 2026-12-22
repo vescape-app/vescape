@@ -199,7 +199,7 @@ class GroundClearanceTest {
         assertFalse("nothing wants it", runtime.measurementDemanded)
 
         runtime.previewOpen = true
-        assertTrue("a preview measures even uncalibrated — that is how a calibration is made", runtime.measurementDemanded)
+        assertTrue("a preview measures even uncalibrated, that is how a calibration is made", runtime.measurementDemanded)
 
         runtime.previewOpen = false
         runtime.riding = true

@@ -12,7 +12,7 @@ class BoardCompanionDeviceService : CompanionDeviceService() {
     @SuppressLint("MissingPermission")
     override fun onDeviceAppeared(address: String) {
         Log.d(VESC_SESSION_TAG, "Companion device appeared: $address")
-        CoreForegroundService.onCompanionDeviceAppeared(applicationContext, address)
+        BoardSessionHost.onCompanionDeviceAppeared(applicationContext, address)
     }
 
     override fun onDeviceDisappeared(address: String) {

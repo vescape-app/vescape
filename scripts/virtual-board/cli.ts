@@ -1,5 +1,7 @@
+import { DASH } from '../../src/helpers/format.ts'
+import { BATTERY_COMMANDS, type BatteryState, type HubBattery } from './battery.ts'
 import { defaultFaults, type TrafficEntry } from './board.ts'
-import { BOARD_COMMANDS, type CommandResult } from './commands.ts'
+import { BOARD_COMMANDS, type Command, type CommandResult } from './commands.ts'
 import { SCENARIOS, type VirtualBoardState } from './control.ts'
 import type { FirmwareCatalog } from './emulated.ts'
 import type { BoardSpec, HubBoard } from './hub.ts'
@@ -15,6 +17,9 @@ const FLAGS = new Set([
   'refloat',
   'recording',
   'topology',
+  'battery',
+  'follow',
+  'cells',
 ])
 const POLL_MS = 100
 
@@ -34,14 +39,26 @@ const USAGE = `Drive the running virtual hub (bun run virtual) from a shell.
   bun run virtual:cli traffic [--since 10s]    wire frames: counts plus every rare or noted frame
   bun run virtual:cli launch android|ios       open the app on a device pointed at this board
   bun run virtual:cli <command>[; <command>…]  run console commands, e.g. "mount; ride 20"
+
+  bun run virtual:cli battery                  every External Battery: id, power, whose cells
+  bun run virtual:cli battery add [name] [--follow <board>] [--cells 20]
+                                               add an SSBMS battery, on a board's pack or its own
+  bun run virtual:cli battery rm <id>          remove a battery
+  bun run virtual:cli battery power <id> on|off
+  bun run virtual:cli battery state            compact JSON of link, cells, faults and last requests
+  bun run virtual:cli battery wait <cond>…     e.g. linked=true counts.unsafe=0
+  bun run virtual:cli battery <command>[; …]   run battery commands, e.g. "cells 32; mute on"
+
   bun run virtual:cli help                     this text plus every command
 
   --url http://host:port or --port N           server address (default http://127.0.0.1:7878,
                                                or VIRTUAL_BOARD_URL)
   --board <id>                                 board for state, wait, traffic and commands
-                                               (vb:<slug> or <slug>; default: first board)`
+                                               (vb:<slug> or <slug>; default: first board)
+  --battery <id>                               battery for battery state, wait and commands
+                                               (default: first battery)`
 
-type Summary = ReturnType<typeof summary>
+type Call = <T>(path: string, init?: RequestInit) => Promise<T>
 
 function parse(argv: string[]): { flags: Record<string, string>; words: string[] } {
   const flags: Record<string, string> = {}
@@ -120,7 +137,7 @@ function statusLine(state: VirtualBoardState): string {
   return `link=${s.link} app=${s.app} state=${s.state} feet=${s.feet} speedKmh=${s.speedKmh}${cruise} socPct=${s.socPct}`
 }
 
-function lookup(source: Summary, path: string): unknown {
+function lookup(source: object, path: string): unknown {
   return path
     .split('.')
     .reduce<unknown>(
@@ -132,7 +149,12 @@ function lookup(source: Summary, path: string): unknown {
     )
 }
 
-type Condition = { path: string; op: string; expected: string; text: string }
+interface Condition {
+  path: string
+  op: string
+  expected: string
+  text: string
+}
 
 function parseCondition(text: string): Condition {
   const match = text.match(/^([\w.]+)(>=|<=|!=|=|>|<)(.+)$/)
@@ -182,20 +204,121 @@ function printTraffic(entries: TrafficEntry[], sinceMs: number): void {
     console.log(`  ${clock(entry.atMs)} ${trafficLabel(entry)} ${entry.bytes} B`)
 }
 
-function printHelp(): void {
-  console.log(USAGE)
-  const groups = [...new Set(BOARD_COMMANDS.map((command) => command.group))]
+function printCommands<C>(commands: Command<C>[], prefix = ''): void {
+  const groups = [...new Set(commands.map((command) => command.group))]
   for (const group of groups) {
-    console.log(`\n${group}:`)
-    for (const command of BOARD_COMMANDS.filter((candidate) => candidate.group === group)) {
+    console.log(`\n${prefix}${group}:`)
+    for (const command of commands.filter((candidate) => candidate.group === group)) {
       const usage = [command.name, ...command.args.map((arg) => arg.hint)].join(' ')
       const aliases = command.aliases?.length ? ` (also ${command.aliases.join(', ')})` : ''
       console.log(`  ${usage.padEnd(34)} ${command.help}${aliases}`)
     }
   }
+}
+
+function printHelp(): void {
+  console.log(USAGE)
+  printCommands(BOARD_COMMANDS)
+  printCommands(BATTERY_COMMANDS, 'battery ')
   console.log('\nscenarios (run by bare name):')
   for (const [name, description] of Object.entries(SCENARIOS))
     console.log(`  ${name.padEnd(34)} ${description}`)
+}
+
+async function waitFor(
+  words: string[],
+  timeout: string | undefined,
+  stateVerb: string,
+  fetchSummary: () => Promise<object>,
+): Promise<number> {
+  const conditions = words.map(parseCondition)
+  if (!conditions.length) throw new Error('wait: give at least one condition')
+  const timeoutMs = durationMs(timeout, 30_000)
+  const startMs = Date.now()
+  for (;;) {
+    const state = await fetchSummary()
+    for (const condition of conditions)
+      if (lookup(state, condition.path) === undefined)
+        throw new Error(`wait: no field "${condition.path}"; see bun run virtual:cli ${stateVerb}`)
+    if (conditions.every((condition) => holds(lookup(state, condition.path), condition))) {
+      console.log(`ok after ${round((Date.now() - startMs) / 1000, 1)} s`)
+      return 0
+    }
+    if (Date.now() - startMs >= timeoutMs) {
+      console.log(`timed out after ${round(timeoutMs / 1000, 1)} s; last state:`)
+      console.log(JSON.stringify(state, null, 2))
+      return 1
+    }
+    await Bun.sleep(POLL_MS)
+  }
+}
+
+function printResults(results: CommandResult[]): number {
+  for (const result of results)
+    console.log(
+      `${result.ok ? '✓' : '✗'} ${result.text}${result.message ? ` → ${result.message}` : ''}`,
+    )
+  return results.every((result) => result.ok) ? 0 : 1
+}
+
+const printBattery = (battery: HubBattery) =>
+  console.log(
+    `${battery.id.padEnd(28)} ${battery.powered ? 'on ' : 'off'} ${(battery.follow ?? 'own cells').padEnd(28)} ${battery.name}`,
+  )
+
+async function batteryVerb(words: string[], flags: Record<string, string>, call: Call) {
+  const [verb, ...rest] = words
+  const at = (id: string, path = '') => `/api/batteries/${encodeURIComponent(id)}${path}`
+  const post = <T>(path: string, body: unknown) =>
+    call<T>(path, { method: 'POST', body: JSON.stringify(body) })
+  const selected = async (path: string) => {
+    const id = flags.battery ?? (await call<HubBattery[]>('/api/batteries'))[0]?.id
+    if (!id) throw new Error('the hub has no batteries; add one with virtual:cli battery add')
+    return at(id, path)
+  }
+  switch (verb) {
+    case undefined:
+    case 'list':
+      for (const battery of await call<HubBattery[]>('/api/batteries')) printBattery(battery)
+      return 0
+    case 'add':
+      printBattery(
+        await post<HubBattery>('/api/batteries', {
+          name: rest.join(' ') || undefined,
+          follow: flags.follow,
+          cells: flags.cells == null ? undefined : Number(flags.cells),
+        }),
+      )
+      return 0
+    case 'rm':
+      if (!rest[0]) throw new Error('battery rm: give a battery id')
+      await call(at(rest[0]), { method: 'DELETE' })
+      console.log(`removed ${rest[0]}`)
+      return 0
+    case 'power': {
+      const [id, state] = rest
+      if (!id || (state !== 'on' && state !== 'off')) throw new Error('battery power: <id> on|off')
+      printBattery(await post<HubBattery>(at(id, '/power'), { on: state === 'on' }))
+      return 0
+    }
+    case 'state': {
+      const state = await call<BatteryState>(await selected('/state'))
+      console.log(JSON.stringify({ ...state, requests: state.requests.slice(-5) }, null, 2))
+      return 0
+    }
+    case 'wait':
+      return waitFor(rest, flags.timeout, 'battery state', async () =>
+        call<BatteryState>(await selected('/state')),
+      )
+    default:
+      return printResults(
+        (
+          await post<{ results: CommandResult[] }>(await selected('/command'), {
+            line: words.join(' '),
+          })
+        ).results,
+      )
+  }
 }
 
 async function main(): Promise<number> {
@@ -206,7 +329,7 @@ async function main(): Promise<number> {
     `http://127.0.0.1:${flags.port ?? '7878'}`
   ).replace(/\/+$/, '')
 
-  const call = async <T>(path: string, init?: RequestInit): Promise<T> => {
+  const call: Call = async <T>(path: string, init?: RequestInit): Promise<T> => {
     let response: Response
     try {
       response = await fetch(`${base}${path}`, init)
@@ -236,7 +359,7 @@ async function main(): Promise<number> {
   const fetchState = async () => call<VirtualBoardState>(await boardPath('/state'))
   const printBoard = (board: HubBoard) =>
     console.log(
-      `${board.id.padEnd(28)} ${board.powered ? 'on ' : 'off'} ${board.topology.padEnd(14)} ${board.backend.padEnd(8)} ${board.firmware ?? '—'} · ${board.refloatVersion ?? '—'}  ${board.name}`,
+      `${board.id.padEnd(28)} ${board.powered ? 'on ' : 'off'} ${board.topology.padEnd(14)} ${board.backend.padEnd(8)} ${board.firmware ?? DASH} · ${board.refloatVersion ?? DASH}  ${board.name}`,
     )
 
   const [verb, ...rest] = words
@@ -274,6 +397,8 @@ async function main(): Promise<number> {
       )
       return 0
     }
+    case 'battery':
+      return batteryVerb(rest, flags, call)
     case 'fw-list': {
       const catalog = await call<FirmwareCatalog>('/api/firmware')
       for (const [title, entries] of [
@@ -297,26 +422,7 @@ async function main(): Promise<number> {
       console.log(JSON.stringify(summary(await fetchState()), null, 2))
       return 0
     case 'wait': {
-      const conditions = rest.map(parseCondition)
-      if (!conditions.length) throw new Error('wait: give at least one condition')
-      const timeoutMs = durationMs(flags.timeout, 30_000)
-      const startMs = Date.now()
-      for (;;) {
-        const state = summary(await fetchState(), 'full')
-        for (const condition of conditions)
-          if (lookup(state, condition.path) === undefined)
-            throw new Error(`wait: no field "${condition.path}"; see bun run virtual:cli state`)
-        if (conditions.every((condition) => holds(lookup(state, condition.path), condition))) {
-          console.log(`ok after ${round((Date.now() - startMs) / 1000, 1)} s`)
-          return 0
-        }
-        if (Date.now() - startMs >= timeoutMs) {
-          console.log(`timed out after ${round(timeoutMs / 1000, 1)} s; last state:`)
-          console.log(JSON.stringify(state, null, 2))
-          return 1
-        }
-        await Bun.sleep(POLL_MS)
-      }
+      return waitFor(rest, flags.timeout, 'state', async () => summary(await fetchState(), 'full'))
     }
     case 'traffic': {
       const sinceMs = durationMs(flags.since, 10_000)
@@ -343,12 +449,9 @@ async function main(): Promise<number> {
         method: 'POST',
         body: JSON.stringify({ line: words.join(' ') }),
       })
-      for (const result of results)
-        console.log(
-          `${result.ok ? '✓' : '✗'} ${result.text}${result.message ? ` → ${result.message}` : ''}`,
-        )
+      const exitCode = printResults(results)
       console.log(statusLine(state))
-      return results.every((result) => result.ok) ? 0 : 1
+      return exitCode
     }
   }
 }

@@ -10,7 +10,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** @parity /modules/vescape-core/ios/groupride/PublicRideTests.swift */
+/** @parity /modules/vescape-core/ios/ridetogether/PublicRideTests.swift */
 class PublicRideTest {
     private var now = 1_000_000L
     private val persisted = mutableListOf<PublicRideSwitch>()
@@ -337,7 +337,7 @@ class PublicRideTest {
         receive(null, 12, cleared = 11)
         receive(null, 13, cleared = 11)
         receive(11, 21)
-        assertEquals(List(3) { "groupRide.signal.serious" } + "groupRide.signal.ok", cues)
+        assertEquals(List(3) { "rideTogether.signal.serious" } + "rideTogether.signal.ok", cues)
     }
 
     @Test
@@ -353,14 +353,14 @@ class PublicRideTest {
         receive(5, pin)
         receive(6, pin)
         ride.submitPin(RiderPinIntent.Clear(PinSlot.SIGNAL))
-        assertEquals(listOf("groupRide.signal.sent"), cues)
+        assertEquals(listOf("rideTogether.signal.sent"), cues)
         receive(7)
         receive(8)
-        assertEquals(listOf("groupRide.signal.sent", "groupRide.signal.cleared"), cues)
+        assertEquals(listOf("rideTogether.signal.sent", "rideTogether.signal.cleared"), cues)
         ride.submitPin(RiderPinIntent.Send(RiderSignalKind.WAIT, 52.0, 21.0))
         receive(9, pin.put("startedAt", 9))
         receive(20)
-        assertEquals(listOf("groupRide.signal.sent", "groupRide.signal.cleared", "groupRide.signal.sent"), cues)
+        assertEquals(listOf("rideTogether.signal.sent", "rideTogether.signal.cleared", "rideTogether.signal.sent"), cues)
         assertTrue(pinUpdates.isEmpty())
     }
 
@@ -612,6 +612,90 @@ class PublicRideTest {
             assertEquals(!changeAccount, "public-signal" in types())
             assertTrue((events.last { it.first == "onPublicPins" }.second["pins"] as List<*>).isEmpty())
         }
+    }
+
+    @Test
+    fun `visibility persists across off and expiry and resends public-on while live`() {
+        ride.load(PublicRideSwitch.off(PublicRideVisibility.FRIENDS), "acc")
+        assertEquals("friends", status()["visibility"])
+        ride.setBoardConnected(true)
+        ride.linkReady(setOf("public-ride", "public-visibility"), "acc")
+        val until = now + 60_000
+        assertTrue(ride.setActive(true, until))
+        assertEquals("friends", sent.last().optString("visibility"))
+        assertEquals(until, sent.last().optLong("until"))
+        ride.handle("public-status", JSONObject().put("on", true).put("visibility", "everyone"))
+        assertEquals(false, status()["live"])
+        ride.handle("public-status", JSONObject().put("on", true).put("visibility", "friends"))
+        assertEquals(true, status()["live"])
+
+        sent.clear()
+        assertTrue(ride.setVisibility(PublicRideVisibility.EVERYONE))
+        assertEquals(listOf("public-on"), types())
+        assertEquals("everyone", sent.last().optString("visibility"))
+        assertEquals(until, sent.last().optLong("until"))
+        assertEquals("everyone", status()["visibility"])
+
+        assertTrue(ride.setVisibility(PublicRideVisibility.FRIENDS))
+        assertTrue(ride.setActive(false, null))
+        assertEquals(PublicRideSwitch.off(PublicRideVisibility.FRIENDS), ride.switch)
+        assertEquals(PublicRideSwitch.off(PublicRideVisibility.FRIENDS), persisted.last())
+        assertEquals("friends", status()["visibility"])
+
+        ride.load(PublicRideSwitch(true, now - 1, PublicRideVisibility.FRIENDS), "acc")
+        assertEquals(PublicRideSwitch.off(PublicRideVisibility.FRIENDS), ride.switch)
+    }
+
+    @Test
+    fun `friends visibility never leaks to servers without public-visibility support`() {
+        ride.load(PublicRideSwitch.OFF, "acc")
+        ride.setBoardConnected(true)
+        ride.linkReady(setOf("public-ride", "missed-positions"), "acc")
+        assertEquals(false, status()["visibilitySupported"])
+        assertTrue(ride.setActive(true, null))
+        assertEquals(listOf("public-on"), types())
+        assertFalse(sent.last().has("visibility"))
+        ride.handle("public-status", JSONObject().put("on", true))
+        assertEquals(true, status()["live"])
+
+        sent.clear()
+        assertTrue(ride.setVisibility(PublicRideVisibility.FRIENDS))
+        assertEquals(listOf("public-off"), types())
+        assertEquals(false, status()["live"])
+        assertFalse(ride.canPin)
+
+        sent.clear()
+        ride.position(presence, now + 5_000)
+        assertTrue(ride.setActive(false, null))
+        assertFalse(ride.needsLink)
+
+        ride.linkLost()
+        assertTrue(ride.setActive(true, null))
+        ride.position(presence, now + 10_000)
+        assertTrue(ride.setVisibility(PublicRideVisibility.EVERYONE))
+        ride.position(presence, now + 15_000)
+        sent.clear()
+        ride.linkReady(setOf("public-ride", "missed-positions"), "acc")
+        val legacyMissed = sent.first { it.getString("type") == "missed-positions" }
+        val legacyPositions = legacyMissed.getJSONArray("positions")
+        assertEquals(1, legacyPositions.length())
+        assertEquals(now + 15_000, legacyPositions.getJSONObject(0).getLong("at"))
+        assertFalse(legacyPositions.getJSONObject(0).has("visibility"))
+        ride.handle("missed-stored", JSONObject())
+        assertTrue(ride.setActive(false, null))
+        assertFalse(ride.needsLink)
+
+        ride.linkLost()
+        assertTrue(ride.setVisibility(PublicRideVisibility.FRIENDS))
+        assertTrue(ride.setActive(true, null))
+        ride.position(presence, now + 20_000)
+        sent.clear()
+        ride.linkReady(setOf("public-ride", "missed-positions", "public-visibility"), "acc")
+        assertEquals(true, status()["visibilitySupported"])
+        val missedFrame = sent.first { it.getString("type") == "missed-positions" }
+        assertEquals("friends", missedFrame.getJSONArray("positions").getJSONObject(0).getString("visibility"))
+        val onFrame = sent.first { it.getString("type") == "public-on" }
+        assertEquals("friends", onFrame.getString("visibility"))
     }
 
 }

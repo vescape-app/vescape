@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 struct Failure: Error, CustomStringConvertible {
   let description: String
@@ -48,7 +49,7 @@ try settingsStore.saveSettings([
   return .init(key: keys[index], valueJson: setting.valueJson, updatedAt: setting.updatedAt)
 })
 var zoneStore = PrivacyZonePersistence(writer: remainingQueue!)
-try zoneStore.save(.init(id: remainingZone["id"] as! String, preset: remainingZone["preset"] as! String, name: remainingZone["name"] as! String, enabled: true, centerLatitudeE7: Int64(int(remainingZone["centerLatitudeE7"])), centerLongitudeE7: Int64(int(remainingZone["centerLongitudeE7"])), radiusMeters: Int64(int(remainingZone["radiusMeters"])), createdAt: Int64(int(remainingZone["createdAt"])), updatedAt: Int64(int(remainingZone["updatedAt"]))))
+try zoneStore.save(.init(id: remainingZone["id"] as! String, preset: remainingZone["preset"] as! String, name: remainingZone["name"] as! String, icon: "home", centerLatitudeE7: Int64(int(remainingZone["centerLatitudeE7"])), centerLongitudeE7: Int64(int(remainingZone["centerLongitudeE7"])), privacyZoneEnabled: true, privacyRadiusMeters: Int64(int(remainingZone["radiusMeters"])), createdAt: Int64(int(remainingZone["createdAt"])), updatedAt: Int64(int(remainingZone["updatedAt"]))))
 var diagnosticStore = DiagnosticEventPersistence(writer: remainingQueue!)
 try diagnosticStore.insert(.init(id: nil, occurredAtMs: Int64(int(remainingDiagnostic["occurredAtMs"])), elapsedRealtimeMs: 1, eventName: remainingDiagnostic["eventName"] as! String, operation: nil, phase: nil, boardId: nil, message: nil, propertiesJson: "{}"))
 try remainingQueue!.close()
@@ -61,7 +62,7 @@ let expectedNavigationProfile = try encodedSetting("profile").valueJson
 try require(reopenedNavigationPath == expectedNavigationPath, "Navigation path reopen")
 try require(reopenedNavigationProfile == expectedNavigationProfile, "Navigation profile reopen")
 zoneStore = PrivacyZonePersistence(writer: remainingQueue!)
-let reopenedZones = try zoneStore.zones()
+let reopenedZones = try zoneStore.places()
 try require(reopenedZones.first?.id == remainingZone["id"] as? String, "Privacy Zone reopen")
 diagnosticStore = DiagnosticEventPersistence(writer: remainingQueue!)
 let diagnosticName = try diagnosticStore.events(fromMs: 0, toMs: Int64.max, boardId: nil, limit: 10).first?.eventName
@@ -127,14 +128,15 @@ try remainingQueue!.write { db in try db.drop(table: "board_warnings") }
 do { _ = try warningStore.getAll(); throw Failure(description: "Board Warning query failure became empty") } catch is DatabaseError {}
 try remainingQueue!.write { db in try db.drop(table: "vesc_fault_occurrences") }
 do { _ = try faultStore.getAll(); throw Failure(description: "VESC Fault query failure became empty") } catch is DatabaseError {}
-try remainingQueue!.write { db in try db.execute(sql: "CREATE TRIGGER fail_zone_update BEFORE UPDATE ON privacy_zones BEGIN SELECT RAISE(FAIL, 'late zone failure'); END") }
-do { try zoneStore.setEnabled(id: remainingZone["id"] as! String, enabled: false, updatedAt: 4000); throw Failure(description: "failed Privacy Zone update reported success") } catch is DatabaseError {}
-let zonesAfterFailure = try zoneStore.zones()
-try require(zonesAfterFailure.first?.enabled == true, "failed Privacy Zone update changed row")
+try remainingQueue!.write { db in try db.execute(sql: "CREATE TRIGGER fail_zone_update BEFORE UPDATE ON places BEGIN SELECT RAISE(FAIL, 'late zone failure'); END") }
+let storedZone = try zoneStore.places().first!
+do { try zoneStore.save(.init(id: storedZone.id, preset: storedZone.preset, name: storedZone.name, icon: storedZone.icon, centerLatitudeE7: storedZone.centerLatitudeE7, centerLongitudeE7: storedZone.centerLongitudeE7, privacyZoneEnabled: false, privacyRadiusMeters: 200, createdAt: storedZone.createdAt, updatedAt: 4000)); throw Failure(description: "failed Place update reported success") } catch is DatabaseError {}
+let zonesAfterFailure = try zoneStore.places()
+try require(zonesAfterFailure.first?.privacyZoneEnabled == true, "failed Place update changed row")
 try remainingQueue!.write { db in try db.execute(sql: "DROP TRIGGER fail_zone_update") }
 try zoneStore.delete(id: remainingZone["id"] as! String)
-let zonesAfterDelete = try zoneStore.zones()
-try require(zonesAfterDelete.isEmpty, "Privacy Zone delete")
+let zonesAfterDelete = try zoneStore.places()
+try require(zonesAfterDelete.isEmpty, "Place delete")
 try diagnosticStore.clear()
 let diagnosticsAfterClear = try diagnosticStore.events(fromMs: 0, toMs: Int64.max, boardId: nil, limit: 10)
 try require(diagnosticsAfterClear.isEmpty, "Diagnostic Event clear")
@@ -196,7 +198,8 @@ let clearedMotorConfig = try motorConfigStore.loadLatest(boardId: configBoardId)
 try require(clearedBoardConfig == nil, "Board config clear")
 try require(clearedMotorConfig == nil, "Motor config clear")
 var invalidIgnoredCount = 0
-BoardConfigStore.onInvalidIgnoredFields = { _ in invalidIgnoredCount += 1 }
+boardConfigStore = BoardConfigStore(dbWriter: remainingQueue!, onInvalidIgnoredFields: { _ in invalidIgnoredCount += 1 })
+motorConfigStore = MotorConfigStore(dbWriter: remainingQueue!, onInvalidIgnoredFields: { _ in invalidIgnoredCount += 1 })
 try motorConfigStore.saveFresh(
   MotorConfigValues(
     boardId: configBoardId,
@@ -246,13 +249,12 @@ try require(try boardConfigStore.load(boardId: configBoardId, refloatBaseVersion
 try boardConfigStore.setFieldIgnored(boardId: configBoardId, fieldId: "ki", ignored: true)
 try require(try boardConfigStore.loadNotice(boardId: configBoardId) == nil, "ignored notice field still loaded")
 let ignoredSaved = try remainingQueue!.read { db in
-  try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: configBoardId)
+  try BoardConfigStore.loadIgnoredFields(db, boardId: configBoardId)
 }
 try require(ignoredSaved == ["kp", "ki"], "ignored fields setting not updated")
 try boardConfigStore.setFieldIgnored(boardId: configBoardId, fieldId: "ki", ignored: false)
 try require(try boardConfigStore.loadNotice(boardId: configBoardId)?.diffs.map(\.fieldId) == ["ki"], "unignored notice field did not restore")
 try boardConfigStore.clearIgnoredFields(boardId: configBoardId)
-BoardConfigStore.onInvalidIgnoredFields = nil
 try remainingQueue!.close()
 try FileManager.default.removeItem(at: remainingURL)
 
@@ -421,6 +423,25 @@ func crossChunkFrames() -> [RecordingPersistenceSQL.Frame] {
           rollCentiDeg: 0, balancePitchCentiDeg: 0, balanceCurrentMa: 0, erpm: 0, state: 0, switchState: 0,
           adc1Milli: 0, adc2Milli: 0, odometerCm: nil, tempMosfetDeciC: nil, tempMotorDeciC: nil)
   }
+}
+
+/// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/database/DatabaseRestoreHostTest.kt `crossTrackPoints`
+func crossTrackPoints() -> [RideTrackPoint] {
+  [
+    RideTrackPoint(boardId: "cross-board", fixAtMs: 60_000, latitudeE7: 10_000_000, longitudeE7: -20_000_000,
+                   accuracyCm: 400, gpsSpeedCentiMps: nil, bearingCentiDeg: 9_000, altitudeCm: -150),
+    RideTrackPoint(boardId: "cross-board", fixAtMs: 61_000, latitudeE7: 10_000_311, longitudeE7: -20_000_097,
+                   accuracyCm: nil, gpsSpeedCentiMps: 512, bearingCentiDeg: nil, altitudeCm: nil),
+    RideTrackPoint(boardId: "cross-board", fixAtMs: 120_500, latitudeE7: 10_000_622, longitudeE7: -20_000_194,
+                   accuracyCm: 450, gpsSpeedCentiMps: 530, bearingCentiDeg: 9_100, altitudeCm: -140),
+  ]
+}
+
+func requireCrossTrack(_ db: Database, _ label: String) throws {
+  let chunks = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ride_track_chunks WHERE minute_start_ms = 60000")
+  try require(chunks == 1, "\(label) lost its Ride Track Chunk")
+  let track = try fetchRideTrack(db, fromMs: 60_000, toMs: 121_000, boardId: "cross-board").map { "\(rideTrackPoint($0))" }
+  try require(track == crossTrackPoints().map { "\($0)" }, "\(label) track differs: \(track)")
 }
 
 func requireCrossChunkSpeeds(_ db: Database, _ label: String) throws {
@@ -1202,6 +1223,7 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try require(configRevision?["tune_profile_id"] as String? == "cross-tune", "Android archive lost revision tune_profile_id on iOS")
     try require(speed == 2468, "Android archive lost Ride Recording on iOS")
     try requireCrossChunkSpeeds(db, "Android archive")
+    try requireCrossTrack(db, "Android archive")
     let track = try fetchRideTrack(db, fromMs: 0, toMs: 2000, boardId: "cross-board")
     try require(track.count == 1, "Android archive lost independent GPS fix")
     try require(track.first?["accuracy_cm"] as Int? == 3500, "Android archive discarded poor GPS accuracy")
@@ -1232,7 +1254,7 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     let speed = try Int.fetchOne(db, sql: "SELECT speed_centi_kmh FROM telemetry_frames WHERE captured_at_ms=1000")
     let minVoltage = try Int.fetchOne(db, sql: "SELECT min_battery_voltage_mv FROM telemetry_minute_buckets WHERE bucket_start_ms=960")
     let gpsDistance = try Int.fetchOne(db, sql: "SELECT gps_distance_cm FROM telemetry_minute_buckets WHERE bucket_start_ms=960")
-    let privacyZonesExist = try db.tableExists("privacy_zones")
+    let placesExist = try db.tableExists("places")
     let ledger = try VescapeDatabase.migrator.appliedIdentifiers(db)
     try require(board == "Era Three", "v14 archive lost Board")
     try require(description == "\"kept\"", "v14 archive lost migrated Board setting")
@@ -1241,7 +1263,7 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try require(speed == 1234, "v14 archive lost Ride Recording")
     try require(minVoltage == 50000, "v14 archive lost bucket battery value")
     try require(gpsDistance == 20, "v14 archive lost bucket GPS value")
-    try require(privacyZonesExist, "v14 archive skipped privacy-zone migration")
+    try require(placesExist, "v14 archive skipped places migration")
     try require(ledger == Set(migrationIdentifiers), "v14 archive did not reach final GRDB ledger")
   }
   try importedV14.close()
@@ -1256,21 +1278,90 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
       schemaVersion: staged.roomVersion
     )
     try imported.read { db in
-      let zone = try Row.fetchOne(db, sql: "SELECT * FROM privacy_zones WHERE id='era-zone'")
+      let place = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='era-zone'")
       let battery = try String.fetchOne(db, sql: "SELECT value_json FROM board_settings WHERE board_id='board-era3' AND key='batteryConfig'")
       let ledger = try VescapeDatabase.migrator.appliedIdentifiers(db)
       try requireSharedSchema("restored-android-v\(version)", db, root: root)
-      try require(zone?["name"] as String? == "Era Zone", "v\(version) archive lost Privacy Zone name")
-      try require(zone?["enabled"] as Int? == 1, "v\(version) archive lost Privacy Zone state")
-      try require(zone?["center_latitude_e7"] as Int64? == 510_000_000, "v\(version) archive lost Privacy Zone latitude")
-      try require(zone?["center_longitude_e7"] as Int64? == 170_000_000, "v\(version) archive lost Privacy Zone longitude")
-      try require(zone?["radius_meters"] as Int64? == 250, "v\(version) archive lost Privacy Zone radius")
+      try require(place?["name"] as String? == "Era Zone", "v\(version) archive lost Place name")
+      try require(place?["icon"] as String? == "home", "v\(version) archive lost Place icon")
+      try require(place?["privacy_zone_enabled"] as Int? == 1, "v\(version) archive lost Place privacy state")
+      try require(place?["center_latitude_e7"] as Int64? == 510_000_000, "v\(version) archive lost Place latitude")
+      try require(place?["center_longitude_e7"] as Int64? == 170_000_000, "v\(version) archive lost Place longitude")
+      try require(place?["privacy_radius_meters"] as Int64? == 250, "v\(version) archive lost Place radius")
       if version >= 19 {
         try require(battery == "{\"cells\":20}", "v\(version) archive lost migrated battery config")
       }
       try require(ledger == Set(migrationIdentifiers), "v\(version) archive did not reach final GRDB ledger")
     }
     try imported.close()
+  }
+
+  do {
+    let archive = try Data(contentsOf: exchange.appendingPathComponent("android-v59.zip"))
+    let stage = exchange.appendingPathComponent("swift-v59-stage", isDirectory: true)
+    try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+    let staged = try DatabaseBackupManager.stageBackupArchive(archive, in: stage)
+    try require(staged.roomVersion == 59, "v59 archive generation resolved incorrectly")
+    let imported = try VescapeDatabase.openRestoredDatabase(
+      at: staged.database,
+      schemaVersion: staged.roomVersion
+    )
+    try imported.read { db in
+      try requireSharedSchema("restored-android-v59", db, root: root)
+      try require(try !db.tableExists("privacy_zones"), "v59 restore left privacy_zones table behind")
+      let count = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM places")
+      try require(count == 4, "v59 restore dropped a place (got \(count ?? -1))")
+      let oldHome = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='home-old'")
+      try require(oldHome?["preset"] as String? == "custom", "v59 duplicate home demoted to custom")
+      try require(oldHome?["privacy_zone_enabled"] as Int? == 1, "v59 demoted home keeps privacy zone")
+      try require(oldHome?["privacy_radius_meters"] as Int64? == 200, "v59 demoted home keeps radius")
+      let home = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='home-new'")
+      let work = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='work-1'")
+      let custom = try Row.fetchOne(db, sql: "SELECT * FROM places WHERE id='custom-1'")
+      try require(home?["preset"] as String? == "home", "v59 newest home keeps preset")
+      try require(home?["icon"] as String? == "home", "v59 home icon")
+      try require(home?["privacy_radius_meters"] as Int64? == 5000, "v59 home >3km radius preserved")
+      try require(work?["icon"] as String? == "work", "v59 work icon")
+      try require(work?["privacy_zone_enabled"] as Int? == 0, "v59 work disabled preserved")
+      try require(custom?["icon"] as String? == "pin", "v59 custom icon")
+      try require(custom?["privacy_radius_meters"] as Int64? == 4500, "v59 custom >3km radius preserved")
+    }
+    try imported.close()
+  }
+
+  do {
+    let v59 = try DatabaseQueue()
+    try VescapeDatabase.migrator.migrate(v59, upTo: "v59_sync")
+    try v59.write { db in
+      try db.execute(sql: "INSERT INTO sync_actions (target, entity_id, deleted_at) VALUES ('privacyZone', 'gone-1', 3000)")
+      try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncRidesEnabled', 'true', 1234)")
+    }
+    try VescapeDatabase.migrator.migrate(v59)
+    try v59.read { db in
+      let target = try String.fetchOne(db, sql: "SELECT target FROM sync_actions WHERE entity_id='gone-1'")
+      try require(target == "place", "v60 migrates pending privacyZone sync actions to place")
+      let placesSync = try String.fetchOne(db, sql: "SELECT value_json FROM app_settings WHERE key='syncPlacesEnabled'")
+      try require(placesSync == "true", "v60 seeds syncPlacesEnabled from syncRidesEnabled")
+    }
+  }
+
+  do {
+    let v60 = try DatabaseQueue()
+    try VescapeDatabase.migrator.migrate(v60, upTo: "v60_places")
+    try v60.write { db in
+      try db.execute(sql: "INSERT INTO boards (id,name,created_at) VALUES ('board-v60','V60',100)")
+      try db.execute(sql: "INSERT INTO ride_track_points (board_key,fix_at_ms,latitude_e7,longitude_e7,pulled) VALUES (1,6000,10,20,0),(1,7000,11,21,1),(NULL,8000,12,22,0)")
+      try db.execute(sql: "INSERT INTO sync_cursors (table_name,uploaded_seq) VALUES ('ride_track_points',1)")
+    }
+    try VescapeDatabase.migrator.migrate(v60)
+    try v60.write { db in
+      let points = try String.fetchOne(db, sql: "SELECT group_concat(fix_at_ms||':'||pulled, ',') FROM (SELECT * FROM ride_track_points ORDER BY id)")
+      try require(points == "6000:0,7000:1,8000:0", "v61 keeps ride track points and their pulled flag")
+      try require(try Int.fetchOne(db, sql: "SELECT uploaded_seq FROM sync_cursors WHERE table_name='ride_track_points'") == 1, "v61 keeps the upload cursor")
+      try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ride_track_chunks") == 0, "v61 adds an empty track chunk table")
+      try db.execute(sql: "INSERT INTO ride_track_chunks (board_key,minute_start_ms,codec_version,sample_count,first_at_ms,last_at_ms,payload) VALUES (1,0,1,1,6000,6000,X'01')")
+      try require(try Bool.fetchOne(db, sql: "SELECT sync_seq > 0 AND updated_at > 0 FROM ride_track_chunks") == true, "v61 stamps track chunks")
+    }
   }
 
   let iosDatabaseURL = exchange.appendingPathComponent("ios.sqlite")
@@ -1297,6 +1388,8 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
       try db.execute(sql: RecordingPersistenceSQL.insertFrame, arguments: RecordingPersistenceSQL.frameArguments(frame))
     }
     try require(try sealTelemetryMinute(db, TelemetryMinuteKey(boardId: "cross-board", minuteStartMs: 60_000)) == 2, "iOS seals the cross-platform minute")
+    for point in crossTrackPoints() { try insertRideTrackPoint(db, point) }
+    try require(try packRideTrackMinute(db, TelemetryMinuteKey(boardId: "cross-board", minuteStartMs: 60_000)) == 2, "iOS packs the cross-platform track minute")
     try db.execute(sql: "PRAGMA user_version = \(VESCAPE_DATABASE_VERSION)")
   }
   try iosDatabase.close()
@@ -1588,9 +1681,12 @@ try runBucketRoutePreviewContract()
 try runRecordingFlushTimerContract()
 try runWeatherObservationContract()
 try runMaintenanceJobsContract()
+try runExternalBatteryContract()
 try runRideWeatherBackfillContract()
 try runTelemetryChunkCodecContract()
 try runTelemetryChunkContract()
+try runRideTrackChunkCodecContract()
+try runRideTrackChunkStoreContract()
 try runBoardConfigSchemaContract()
 try runSyncSchemaContract()
 try runSyncActionLogContract()
@@ -1679,16 +1775,13 @@ func runBoardConfigSchemaContract() throws {
   try queue.close()
 
   queue = try DatabaseQueue(path: url.path)
-  let reopenedStore = BoardConfigStore(dbWriter: queue)
+  var corruptSchemaErrors = 0
+  let reopenedStore = BoardConfigStore(dbWriter: queue, onInvalidSchemaXml: { _ in corruptSchemaErrors += 1 })
   let loadedB = try reopenedStore.loadLatest(boardId: "board-b")
   try require(loadedB?.schemaHash == schema.hash, "last-known values carry schema_hash after reopen")
   try require(loadedB?.schema == schema, "last-known values carry parsed schema after reopen")
   try require(try reopenedStore.loadSchema(schemaHash: schema.hash) == schema, "loadSchema returns parsed schema")
 
-  var corruptSchemaErrors = 0
-  let previousSchemaErrorHandler = BoardConfigStore.onInvalidSchemaXml
-  BoardConfigStore.onInvalidSchemaXml = { _ in corruptSchemaErrors += 1 }
-  defer { BoardConfigStore.onInvalidSchemaXml = previousSchemaErrorHandler }
   try queue.write { db in
     try db.execute(
       sql: "INSERT INTO board_config_schemas (schema_hash, raw_xml, created_at) VALUES ('corrupt-hash', '<not-xml', 4000)"
@@ -1886,10 +1979,6 @@ func runBoardConfigSchemaContract() throws {
       sql: "INSERT INTO tune_profiles (id, board_id, refloat_base_version, name, fields_json, created_at, updated_at) VALUES ('legacy-tune', 'board-tune', '1.3', 'Main', '{\"kp\":18.0}', 500, 500)"
     )
   }
-  var tuneProfilesCompletedEvents = 0
-  let previousTuneProfilesCompleted = BoardConfigStore.onTuneProfilesCompleted
-  BoardConfigStore.onTuneProfilesCompleted = { tuneProfilesCompletedEvents += 1 }
-  defer { BoardConfigStore.onTuneProfilesCompleted = previousTuneProfilesCompleted }
   let tuneRead = BoardConfigValues(
     boardId: "board-tune",
     refloatBaseVersion: "1.3",
@@ -1898,7 +1987,7 @@ func runBoardConfigSchemaContract() throws {
     values: ["kp": 20.0, "startup_pushstart_enabled": true],
     writeBase: BoardConfigWriteBase(schema: schema, rawConfig: [0, 200, 1], packageSignature: 1)
   )
-  try reopenedStore.saveFresh(tuneRead)
+  let firstTuneSave = try reopenedStore.saveFresh(tuneRead)
   let filled = try queue.read { db in
     try Row.fetchOne(db, sql: "SELECT fields_json, updated_at FROM tune_profiles WHERE id = 'legacy-tune'")
   }
@@ -1906,9 +1995,9 @@ func runBoardConfigSchemaContract() throws {
   try require((filledFields?["kp"] as? NSNumber)?.doubleValue == 18.0, "fill-in keeps the profile's own Tune values")
   try require((filledFields?["startup_pushstart_enabled"] as? Bool) == true, "fill-in adds Tune fields missing from a saved profile")
   try require((filled?["updated_at"] as Int64?) == 500, "fill-in keeps the profile's updated_at")
-  try require(tuneProfilesCompletedEvents == 1, "fill-in reports tuneProfiles once after commit")
-  try reopenedStore.saveFresh(tuneRead)
-  try require(tuneProfilesCompletedEvents == 1, "complete profiles do not report tuneProfiles again")
+  try require(firstTuneSave.tuneProfilesCompleted, "fill-in reports tuneProfilesCompleted after commit")
+  let secondTuneSave = try reopenedStore.saveFresh(tuneRead)
+  try require(!secondTuneSave.tuneProfilesCompleted, "complete profiles do not report tuneProfilesCompleted again")
   try queue.close()
 }
 

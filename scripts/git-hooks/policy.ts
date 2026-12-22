@@ -34,7 +34,7 @@ switch (Bun.argv[2]) {
   }
   case 'pre-push': {
     const input = await Bun.stdin.text()
-    for (const line of input.split('\n').filter((line) => line.trim())) {
+    for (const line of input.split('\n').filter((row) => row.trim())) {
       const [localRef, localSha, remoteRef, remoteSha] = line.trim().split(/\s+/)
       if (!localRef || !localSha || !remoteRef || !remoteSha) {
         reject('Invalid pre-push input.')

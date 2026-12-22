@@ -38,6 +38,7 @@ internal class AlertCoordinator(
         batteryPercent: Double?,
         onDiagnostic: (String, Map<String, Any?>) -> Unit,
     ): List<Map<String, Any?>> {
+        feedback().updateSessionSpeed(telemetry.speed)
         val fired = engine.evaluate(rules, telemetry, batteryPercent)
         return deliver(
             fired = fired,

@@ -150,14 +150,15 @@ interface StripLink {
 }
 
 function LinksStrip({ links }: { links: StripLink[] }) {
+  const neutral = useResolvedNeutralColors()
   return (
-    <View style={styles.strip}>
+    <View style={[styles.strip, { borderTopColor: neutral.border }]}>
       {links.map(
         ({ key, icon: LinkIcon, label, color: activeColor, count, testID, onPress }, i) => {
           const color = count === 0 ? theme.neutral.textMuted : activeColor
           return (
             <View key={key} style={styles.stripCell}>
-              {i > 0 && <View style={styles.stripDivider} />}
+              {i > 0 && <View style={[styles.stripDivider, { backgroundColor: neutral.border }]} />}
               <Pressable
                 onPress={onPress}
                 style={({ pressed }) => [styles.segment, pressed && styles.rowPressed]}
@@ -446,7 +447,6 @@ const styles = StyleSheet.create({
   strip: {
     flexDirection: 'row',
     borderTopWidth: 1,
-    borderTopColor: theme.neutral.border,
   },
   stripCell: {
     flex: 1,
@@ -454,7 +454,6 @@ const styles = StyleSheet.create({
   },
   stripDivider: {
     width: StyleSheet.hairlineWidth * 2,
-    backgroundColor: theme.neutral.border,
   },
   segment: {
     flex: 1,

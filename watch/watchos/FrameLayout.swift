@@ -11,7 +11,7 @@ struct FrameLayout: View {
   var awayFocus: Double = 0
   var route: WatchRoute?
   var routeStatus: WatchRouteStatus?
-  var groupRide: WatchGroupRide?
+  var rideTogether: WatchRideTogether?
   var navArrowEnabled: Bool = false
   var telemetryTrailEnabled: Bool = true
   var telemetryGroupEnabled: Bool = true
@@ -28,7 +28,7 @@ struct FrameLayout: View {
     WatchMapScene(
       frame: frame, muted: muted, ambient: ambient,
       navFocus: navFocus, awayFocus: awayFocus,
-      route: route, routeStatus: routeStatus, groupRide: groupRide,
+      route: route, routeStatus: routeStatus, rideTogether: rideTogether,
       navArrowEnabled: navArrowEnabled,
       telemetryTrailEnabled: telemetryTrailEnabled, telemetryGroupEnabled: telemetryGroupEnabled,
       telemetryRouteEnabled: telemetryRouteEnabled, streetMapEnabled: streetMapEnabled,

@@ -4,12 +4,13 @@ import { parseArgs } from 'node:util'
 import { $ } from 'bun'
 
 import page from './page/index.html'
+import { BATTERY_COMMANDS, type BatteryPort, type VirtualBattery } from './battery.ts'
 import type { AppMessage, AppPort, VirtualBoard } from './board.ts'
-import { BOARD_COMMANDS, runLine } from './commands.ts'
+import { BOARD_COMMANDS, runBoardLine, runLine } from './commands.ts'
 import type { AndroidPhone, Control, VirtualBoardState } from './control.ts'
 import { SCENARIOS, applyControl } from './control.ts'
 import { firmwareCatalog, type FirmwareLauncher, type EmulatedPair } from './emulated.ts'
-import { BoardSpecError, VirtualHub, type BoardSpec } from './hub.ts'
+import { SpecError, VirtualHub, type BoardSpec } from './hub.ts'
 import { fixtureRecordings, type BoardProfile } from './profile.ts'
 
 const TICK_MS = 20
@@ -33,6 +34,7 @@ export interface ServerOptions {
 type Socket =
   | { role: 'app'; board: VirtualBoard; port?: AppPort }
   | { role: 'ui'; board: VirtualBoard }
+  | { role: 'battery'; battery: VirtualBattery; port?: BatteryPort }
   | { role: 'hub' }
 
 export interface VirtualHubServer {
@@ -161,6 +163,11 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
     return board ?? badRequest(id ? `no board ${decodeURIComponent(id)}` : 'no boards', 404)
   }
 
+  function batteryFor(id: string): VirtualBattery | Response {
+    const name = decodeURIComponent(id)
+    return hub.getBattery(name) ?? badRequest(`no battery ${name}`, 404)
+  }
+
   async function launchAndroid(serial: string | null): Promise<string[]> {
     const phones = (await listAndroidPhones()).filter(
       (phone) => serial == null || phone.serial === serial,
@@ -186,7 +193,7 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
 
   function closeBoardSockets(board: VirtualBoard): void {
     for (const ws of sockets)
-      if (ws.data.role !== 'hub' && ws.data.board === board)
+      if ((ws.data.role === 'app' || ws.data.role === 'ui') && ws.data.board === board)
         ws.close(BOARD_REMOVED_CLOSE, 'board removed')
   }
 
@@ -224,7 +231,7 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
             log(`added ${board.id} (${board.name})`)
             return Response.json(hub.describe(board), { status: 201 })
           } catch (error) {
-            return badRequest(errorMessage(error), error instanceof BoardSpecError ? 400 : 500)
+            return badRequest(errorMessage(error), error instanceof SpecError ? 400 : 500)
           }
         }),
       },
@@ -263,7 +270,7 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           if (board instanceof Response) return board
           const line = (await jsonBody(req))?.line
           if (typeof line !== 'string') return badRequest('send {"line": "<commands>"}')
-          const results = runLine(line, BOARD_COMMANDS, {
+          const results = runBoardLine(line, BOARD_COMMANDS, {
             state: () => state(board),
             send: (control) => applyControl(control, board),
           })
@@ -277,6 +284,61 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
         if (!Number.isFinite(sinceMs)) return badRequest('sinceMs must be a number')
         return Response.json(board.trafficSince(sinceMs))
       }),
+      '/api/batteries': {
+        GET: localOnly(() =>
+          Response.json(hub.listBatteries().map((battery) => battery.describe())),
+        ),
+        POST: localOnly(async (req) => {
+          const body = await jsonBody(req)
+          if (!body) return badRequest('send a JSON battery spec')
+          try {
+            const battery = hub.createBattery({
+              name: typeof body.name === 'string' ? body.name : undefined,
+              follow: typeof body.follow === 'string' ? body.follow : undefined,
+              cells: typeof body.cells === 'number' ? body.cells : undefined,
+            })
+            log(`added ${battery.id} (${battery.name})`)
+            return Response.json(battery.describe(), { status: 201 })
+          } catch (error) {
+            return badRequest(errorMessage(error), error instanceof SpecError ? 400 : 500)
+          }
+        }),
+      },
+      '/api/batteries/:id': {
+        DELETE: localOnly((req) => {
+          const battery = batteryFor(req.params.id)
+          if (battery instanceof Response) return battery
+          hub.removeBattery(battery)
+          log(`removed ${battery.id}`)
+          return new Response(null, { status: 204 })
+        }),
+      },
+      '/api/batteries/:id/power': {
+        POST: localOnly(async (req) => {
+          const battery = batteryFor(req.params.id)
+          if (battery instanceof Response) return battery
+          const on = (await jsonBody(req))?.on
+          if (typeof on !== 'boolean') return badRequest('send {"on": true|false}')
+          hub.changeBattery(battery, () => battery.setPowered(on))
+          return Response.json(battery.describe())
+        }),
+      },
+      '/api/batteries/:id/state': localOnly((req) => {
+        const battery = batteryFor(req.params.id)
+        return battery instanceof Response ? battery : Response.json(battery.state())
+      }),
+      '/api/batteries/:id/command': {
+        POST: localOnly(async (req) => {
+          const battery = batteryFor(req.params.id)
+          if (battery instanceof Response) return battery
+          const line = (await jsonBody(req))?.line
+          if (typeof line !== 'string') return badRequest('send {"line": "<commands>"}')
+          const results = hub.changeBattery(battery, () =>
+            runLine(line, BATTERY_COMMANDS, { battery, board: (id) => hub.followable(id) }),
+          )
+          return Response.json({ results, state: battery.state() })
+        }),
+      },
       '/api/android-phones': localOnly(async () => Response.json(await listAndroidPhones())),
       '/api/launch/:target': {
         POST: localOnly(async (req) => {
@@ -301,6 +363,13 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
         if (bun.upgrade(req, { data: { role: 'hub' } satisfies Socket })) return undefined
         return badRequest('expected a WebSocket upgrade')
       }
+      if (url.pathname === '/battery') {
+        const battery = batteryFor(url.searchParams.get('id') ?? '')
+        if (battery instanceof Response) return battery
+        if (bun.upgrade(req, { data: { role: 'battery', battery } satisfies Socket }))
+          return undefined
+        return badRequest('expected a WebSocket upgrade')
+      }
       if (url.pathname === '/board' || url.pathname === '/ui') {
         if (url.pathname === '/ui' && !local(req))
           return badRequest('control page is loopback only', 403)
@@ -323,6 +392,18 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
           for (const message of hub.snapshot()) ws.send(JSON.stringify(message))
           return
         }
+        if (data.role === 'battery') {
+          const { battery } = data
+          const port: BatteryPort = {
+            text: (message) => ws.send(JSON.stringify(message)),
+            binary: (bytes) => ws.send(bytes),
+            close: () => ws.close(),
+          }
+          if (hub.getBattery(battery.id) !== battery || !battery.attach(port)) return ws.close()
+          data.port = port
+          log(`app attached to ${battery.id}`)
+          return
+        }
         const { board } = data
         if (!live(board)) return ws.close(BOARD_REMOVED_CLOSE, 'board removed')
         if (data.role === 'ui') {
@@ -342,6 +423,13 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
       },
       message(ws, message) {
         const { data } = ws
+        if (data.role === 'battery') {
+          if (!data.port) return
+          if (typeof message === 'string')
+            data.battery.handleText(data.port, (JSON.parse(message) as { type?: unknown }).type)
+          else data.battery.handleBinary(data.port, new Uint8Array(message))
+          return
+        }
         if (data.role === 'hub' || !live(data.board)) return
         const { board } = data
         if (data.role === 'ui') {
@@ -360,6 +448,10 @@ export async function startServer(options: ServerOptions): Promise<VirtualHubSer
       close(ws) {
         sockets.delete(ws)
         const { data } = ws
+        if (data.role === 'battery') {
+          if (data.port) data.battery.detach(data.port)
+          return
+        }
         if (data.role !== 'app' || !data.port || !data.board.owns(data.port)) return
         data.board.detach(data.port)
         log(`app detached from ${data.board.id}`)

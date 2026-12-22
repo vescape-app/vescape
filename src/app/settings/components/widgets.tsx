@@ -17,8 +17,9 @@ import {
   SelectWidgetShowcase,
   StepperWidgetShowcase,
 } from '@/screens/showcase/widgets/InputWidgetShowcases'
-import { GroupRideRosterShowcase } from '@/screens/showcase/groupRide/GroupRideRosterShowcase'
-import { PublicRideSelectorShowcase } from '@/screens/showcase/groupRide/PublicRideSelectorShowcase'
+import { RideTogetherRosterShowcase } from '@/screens/showcase/rideTogether/RideTogetherRosterShowcase'
+import { PublicRideSelectorShowcase } from '@/screens/showcase/rideTogether/PublicRideSelectorShowcase'
+import { UnderlineTabsShowcase } from '@/screens/showcase/widgets/UnderlineTabsShowcase'
 
 export default function WidgetsPage() {
   return (
@@ -36,7 +37,8 @@ export default function WidgetsPage() {
         <SwitchWidgetShowcase />
         <DialWidgetShowcase />
         <CanvasWidgetShowcase />
-        <GroupRideRosterShowcase />
+        <UnderlineTabsShowcase />
+        <RideTogetherRosterShowcase />
         <PublicRideSelectorShowcase />
       </PageScrollView>
     </SafeAreaView>

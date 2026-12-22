@@ -18,6 +18,7 @@ internal const val MAX_SYNC_WIRE_MS = 9_007_199_254_740_991L
 enum class SyncTier(val wire: String, val actionCursorName: String) {
   CORE("core", "sync_actions"),
   RIDES("rides", "sync_actions_rides"),
+  PLACES("places", "sync_actions_places"),
   ;
 
   companion object {
@@ -32,6 +33,7 @@ enum class SyncTier(val wire: String, val actionCursorName: String) {
  */
 enum class SyncDeleteScope(val wire: String, val tiers: Set<SyncTier>) {
   RIDES("rides", setOf(SyncTier.RIDES)),
+  PLACES("places", setOf(SyncTier.PLACES)),
   ALL("all", SyncTier.ALL),
   ;
 
@@ -41,7 +43,25 @@ enum class SyncDeleteScope(val wire: String, val tiers: Set<SyncTier>) {
 }
 
 // @parity /modules/vescape-core/ios/sync/SyncTables.swift `RIDES_SYNC_ACTION_TARGETS`
-internal val RIDES_SYNC_ACTION_TARGETS = listOf("privacyZone", "favorite", "telemetryRange")
+internal val RIDES_SYNC_ACTION_TARGETS = listOf("favorite", "telemetryRange")
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `PLACES_SYNC_ACTION_TARGETS`
+internal val PLACES_SYNC_ACTION_TARGETS = listOf("place")
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `CORE_SYNC_ACTION_TARGETS`
+internal val CORE_SYNC_ACTION_TARGETS = listOf(
+  "appSetting", "board", "boardSetting", "boardWarning", "alert", "tuneProfile", "accessory", "accessoryGroundClearance",
+)
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `SYNC_ACTION_TARGETS`
+internal val SYNC_ACTION_TARGETS = CORE_SYNC_ACTION_TARGETS + RIDES_SYNC_ACTION_TARGETS + PLACES_SYNC_ACTION_TARGETS
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `syncActionTier`
+internal fun syncActionTier(target: String): SyncTier = when (target) {
+  in RIDES_SYNC_ACTION_TARGETS -> SyncTier.RIDES
+  in PLACES_SYNC_ACTION_TARGETS -> SyncTier.PLACES
+  else -> SyncTier.CORE
+}
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncTable`
@@ -53,7 +73,7 @@ enum class SyncTable(val wire: String, val cursorName: String, val tier: SyncTie
   BOARD_WARNINGS("boardWarnings", "board_warnings", SyncTier.CORE),
   ALERTS("alerts", "alerts", SyncTier.CORE),
   TUNE_PROFILES("tuneProfiles", "tune_profiles", SyncTier.CORE),
-  PRIVACY_ZONES("privacyZones", "privacy_zones", SyncTier.RIDES),
+  PLACES("places", "places", SyncTier.PLACES),
   FAVORITES("favorites", "favorites", SyncTier.RIDES),
   BOARD_CONFIG_SCHEMAS("boardConfigSchemas", "board_config_schemas", SyncTier.CORE),
   BOARD_CONFIG_REVISIONS("boardConfigRevisions", "board_config_revisions", SyncTier.CORE),
@@ -62,6 +82,7 @@ enum class SyncTable(val wire: String, val cursorName: String, val tier: SyncTie
   ACCESSORY_CAPABILITY_SETTINGS("accessoryCapabilitySettings", "accessory_capability_settings", SyncTier.CORE),
   ACCESSORY_GROUND_CLEARANCE("accessoryGroundClearance", "accessory_ground_clearance", SyncTier.CORE),
   TELEMETRY_CHUNKS("telemetryChunks", "telemetry_chunks", SyncTier.RIDES),
+  RIDE_TRACK_CHUNKS("rideTrackChunks", "ride_track_chunks", SyncTier.RIDES),
   RIDE_TRACK_POINTS("rideTrackPoints", "ride_track_points", SyncTier.RIDES),
   TELEMETRY_MINUTE_BUCKETS("telemetryMinuteBuckets", "telemetry_minute_buckets", SyncTier.RIDES),
   TELEMETRY_MARKERS("telemetryMarkers", "telemetry_markers", SyncTier.RIDES),

@@ -59,11 +59,11 @@ export interface SchemaBoardConfigSearchResult {
 
 const TUNE_SUBGROUP_SET = new Set<string>(TUNE_SUBGROUP_NAMES)
 
-const COMMON_TAB_SECTIONS: ReadonlyArray<{
+const COMMON_TAB_SECTIONS: readonly {
   id: string
   title: string
   fieldIds: readonly string[]
-}> = [
+}[] = [
   {
     id: 'quick:footpad-and-dismount',
     title: 'Footpad and dismount',

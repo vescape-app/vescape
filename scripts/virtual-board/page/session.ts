@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+import type { BatterySpec, BatteryState, HubBattery } from '../battery.ts'
+import type { CommandResult } from '../commands.ts'
 import type { AndroidPhone, Control, VirtualBoardState } from '../control.ts'
 import type { FirmwareCatalog } from '../emulated.ts'
 import type { BoardSpec, HubBoard, HubMessage } from '../hub.ts'
@@ -25,7 +27,7 @@ const RIDE_KEYS = new Set([
   'KeyR',
 ])
 
-export type RideControls = {
+export interface RideControls {
   gamepad: string | null
   hold: (code: string, down: boolean) => void
   toggleMount: () => void
@@ -81,13 +83,19 @@ function useSocket(
   return { online, socket }
 }
 
-export function useHub(): { boards: HubBoard[] | null; online: boolean } {
+export function useHub(): {
+  boards: HubBoard[] | null
+  batteries: HubBattery[]
+  online: boolean
+} {
   const [boards, setBoards] = useState<HubBoard[] | null>(null)
+  const [batteries, setBatteries] = useState<HubBattery[]>([])
   const { online } = useSocket('/hub', (data) => {
     const message = JSON.parse(data) as HubMessage
     if (message.type === 'boards') setBoards(message.boards)
+    if (message.type === 'batteries') setBatteries(message.batteries)
   })
-  return { boards, online }
+  return { boards, batteries, online }
 }
 
 export function useServer(boardId: string | null): {
@@ -237,7 +245,7 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
         return
       }
       const previous = last.current.input
-      const changed = (Object.keys(input) as Array<keyof RideInput>).filter(
+      const changed = (Object.keys(input) as (keyof RideInput)[]).filter(
         (key) => input[key] !== previous[key],
       )
       if (changed.length && now - last.current.atMs >= INPUT_SEND_MS) {
@@ -287,14 +295,27 @@ export type FirmwareList = FirmwareCatalog & { recordings: string[] }
 
 export const listFirmware = () => api<FirmwareList>('/api/firmware')
 
-export const createBoard = (spec: BoardSpec) =>
-  api<HubBoard>('/api/boards', { method: 'POST', body: JSON.stringify(spec) })
+export const createBoard = (spec: BoardSpec) => post<HubBoard>('/api/boards', spec)
 
 export const removeBoard = (id: string) =>
   api<void>(`/api/boards/${encodeURIComponent(id)}`, { method: 'DELETE' })
 
 export const powerBoard = (id: string, on: boolean) =>
-  api<HubBoard>(`/api/boards/${encodeURIComponent(id)}/power`, {
-    method: 'POST',
-    body: JSON.stringify({ on }),
-  })
+  post<HubBoard>(`/api/boards/${encodeURIComponent(id)}/power`, { on })
+
+const batteryPath = (id: string, path = '') => `/api/batteries/${encodeURIComponent(id)}${path}`
+
+const post = <T>(path: string, body: unknown) =>
+  api<T>(path, { method: 'POST', body: JSON.stringify(body) })
+
+export const createBattery = (spec: BatterySpec) => post<HubBattery>('/api/batteries', spec)
+
+export const removeBattery = (id: string) => api<void>(batteryPath(id), { method: 'DELETE' })
+
+export const powerBattery = (id: string, on: boolean) =>
+  post<HubBattery>(batteryPath(id, '/power'), { on })
+
+export const fetchBattery = (id: string) => api<BatteryState>(batteryPath(id, '/state'))
+
+export const commandBattery = (id: string, line: string) =>
+  post<{ results: CommandResult[]; state: BatteryState }>(batteryPath(id, '/command'), { line })

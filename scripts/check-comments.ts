@@ -26,8 +26,8 @@ const RUBY_EXTENSIONS = new Set(['.rb'])
 
 const EXCLUDED_EXACT_PATHS = new Set([
   'src/modules/release/generated/releaseNotes.ts',
-  'modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/McconfLayouts.kt',
-  'modules/vescape-core/ios/config/McconfLayouts.swift',
+  'modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/config/McconfLayouts.kt',
+  'modules/vescape-core/core/swift/config/McconfLayouts.swift',
   'watch/watchos/PhosphorIcons.swift',
 ])
 
@@ -123,7 +123,7 @@ export function scanJsComments(filePath: string, text: string): CommentToken[] {
           : ts.ScriptKind.JS
   const sourceFile = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, scriptKind)
   const lineStarts = buildLineStarts(text)
-  const jsxTextSpans: Array<[number, number]> = []
+  const jsxTextSpans: [number, number][] = []
   const collectJsxSpans = (node: ts.Node) => {
     if (node.kind === ts.SyntaxKind.JsxText || node.kind === ts.SyntaxKind.JsxTextAllWhiteSpaces) {
       jsxTextSpans.push([node.pos, node.end])
@@ -375,7 +375,7 @@ export function scanNativeComments(filePath: string, text: string): CommentToken
 
 function tokensFromExternalLexer(
   text: string,
-  entries: Array<[number, number, string]>,
+  entries: [number, number, string][],
 ): CommentToken[] {
   const lineStarts = buildLineStarts(text)
   const tokens: CommentToken[] = []
@@ -400,7 +400,7 @@ export function scanPythonComments(text: string): CommentToken[] {
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
   })
-  const entries = JSON.parse(stdout) as Array<[number, number, string]>
+  const entries = JSON.parse(stdout) as [number, number, string][]
   return tokensFromExternalLexer(text, entries)
 }
 
@@ -410,7 +410,7 @@ export function scanRubyComments(text: string): CommentToken[] {
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
   })
-  const entries = JSON.parse(stdout) as Array<[number, number, string]>
+  const entries = JSON.parse(stdout) as [number, number, string][]
   return tokensFromExternalLexer(text, entries)
 }
 
@@ -563,9 +563,9 @@ export function trackedRepoFiles(cwd = process.cwd()): string[] {
     .filter((line) => line.length > 0 && isSupportedPath(line) && !isExcludedPath(line))
 }
 
-export function parseStagedEntries(rawZOutput: string): Array<{ mode: string; path: string }> {
+export function parseStagedEntries(rawZOutput: string): { mode: string; path: string }[] {
   const parts = rawZOutput.split('\0')
-  const entries: Array<{ mode: string; path: string }> = []
+  const entries: { mode: string; path: string }[] = []
   let idx = 0
   while (idx < parts.length) {
     const header = parts[idx++]

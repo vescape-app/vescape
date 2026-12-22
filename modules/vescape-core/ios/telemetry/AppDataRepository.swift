@@ -9,7 +9,7 @@ enum AppDataScope: String {
   case alerts
   case settings
   case tuneProfiles
-  case privacyZones
+  case places
   case accessories
   case boardWarnings
   case vescFaults
@@ -27,7 +27,7 @@ final class AppDataRepository {
   private var writer: (any DatabaseWriter)? { dbWriter ?? VescapeDatabase.pool }
 
   private enum StorageUnavailable: Error { case databaseNotOpen }
-  private enum InvalidInput: Error { case alertRuleIdentity }
+  private enum InvalidInput: Error { case alertRuleIdentity, place }
 
   private func boardSettingsPersistence() throws -> BoardSettingsPersistence {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
@@ -360,47 +360,72 @@ final class AppDataRepository {
     try AlertRulePersistence(writer: writer).delete(boardId: boardId, id: id)
   }
 
-  func getPrivacyZones() throws -> [[String: Any?]] {
-    guard let writer else { throw StorageUnavailable.databaseNotOpen }
-    return try PrivacyZonePersistence(writer: writer).zones().map { row in
-        [
-          "id": row.id, "preset": row.preset, "name": row.name, "enabled": row.enabled,
-          "centerLatitude": row.centerLatitudeE7.asE7Degrees,
-          "centerLongitude": row.centerLongitudeE7.asE7Degrees,
-          "radiusMeters": row.radiusMeters, "createdAt": row.createdAt, "updatedAt": row.updatedAt,
-        ]
+  static func defaultPlaceIcon(for preset: String) -> String {
+    switch preset {
+    case "home": return "home"
+    case "work": return "work"
+    default: return "pin"
     }
   }
 
-  func upsertPrivacyZone(_ zone: [String: Any?]) throws {
+  func getPlaces() throws -> [[String: Any?]] {
+    guard let writer else { throw StorageUnavailable.databaseNotOpen }
+    return try PrivacyZonePersistence(writer: writer).places().map { row in
+      [
+        "id": row.id,
+        "preset": row.preset,
+        "name": row.name,
+        "icon": row.icon,
+        "centerLatitude": row.centerLatitudeE7.asE7Degrees,
+        "centerLongitude": row.centerLongitudeE7.asE7Degrees,
+        "privacyZoneEnabled": row.privacyZoneEnabled,
+        "privacyRadiusMeters": row.privacyRadiusMeters,
+        "createdAt": row.createdAt,
+        "updatedAt": row.updatedAt,
+      ]
+    }
+  }
+
+  func upsertPlace(_ place: [String: Any?]) throws {
     guard
-      let id = zone["id"] as? String,
-      let name = zone["name"] as? String,
-      let latitude = Self.doubleValue(zone["centerLatitude"] ?? nil),
-      let longitude = Self.doubleValue(zone["centerLongitude"] ?? nil),
-      let radius = Self.longValue(zone["radiusMeters"] ?? nil)
-    else { throw InvalidInput.alertRuleIdentity }
-    let preset = zone["preset"] as? String ?? "custom"
-    let enabled = (zone["enabled"] as? Bool) ?? false
+      let id = place["id"] as? String,
+      let name = place["name"] as? String,
+      let latitude = Self.doubleValue(place["centerLatitude"] ?? nil),
+      let longitude = Self.doubleValue(place["centerLongitude"] ?? nil),
+      (-90.0...90.0).contains(latitude),
+      (-180.0...180.0).contains(longitude)
+    else { throw InvalidInput.place }
+    let preset = place["preset"] as? String ?? "custom"
+    let rawIcon = (place["icon"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+    let icon = (rawIcon?.isEmpty == false ? rawIcon! : Self.defaultPlaceIcon(for: preset))
+    let privacyZoneEnabled = (place["privacyZoneEnabled"] as? Bool) ?? false
+    let privacyRadiusMeters = Self.longValue(place["privacyRadiusMeters"] ?? nil) ?? 200
+    guard privacyRadiusMeters > 0 else { throw InvalidInput.place }
     let now = nowMs()
-    let createdAt = Self.longValue(zone["createdAt"] ?? nil) ?? now
-    let updatedAt = Self.longValue(zone["updatedAt"] ?? nil) ?? now
+    let createdAt = Self.longValue(place["createdAt"] ?? nil) ?? now
+    let updatedAt = Self.longValue(place["updatedAt"] ?? nil) ?? now
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
-    try PrivacyZonePersistence(writer: writer).save(.init(id: id, preset: preset, name: name, enabled: enabled, centerLatitudeE7: latitude.toE7, centerLongitudeE7: longitude.toE7, radiusMeters: radius, createdAt: createdAt, updatedAt: updatedAt))
-    Self.notifyDataChanged(.privacyZones)
+    try PrivacyZonePersistence(writer: writer).save(
+      .init(
+        id: id,
+        preset: preset,
+        name: name,
+        icon: icon,
+        centerLatitudeE7: latitude.toE7,
+        centerLongitudeE7: longitude.toE7,
+        privacyZoneEnabled: privacyZoneEnabled,
+        privacyRadiusMeters: privacyRadiusMeters,
+        createdAt: createdAt,
+        updatedAt: updatedAt
+      )
+    )
+    Self.notifyDataChanged(.places)
   }
 
-  func setPrivacyZoneEnabled(_ id: String, _ enabled: Bool) throws {
-    let updatedAt = nowMs()
-    guard let writer else { throw StorageUnavailable.databaseNotOpen }
-    try PrivacyZonePersistence(writer: writer).setEnabled(id: id, enabled: enabled, updatedAt: updatedAt)
-    Self.notifyDataChanged(.privacyZones)
-  }
-
-  func deletePrivacyZone(_ id: String) throws {
+  func deletePlace(_ id: String) throws {
     guard let writer else { throw StorageUnavailable.databaseNotOpen }
     try PrivacyZonePersistence(writer: writer).delete(id: id)
-    Self.notifyDataChanged(.privacyZones)
+    Self.notifyDataChanged(.places)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getDirectionPoint`
@@ -463,6 +488,11 @@ final class AppDataRepository {
     return value
   }
 
+  private static func isFeatureOwnedKey(_ key: String) -> Bool {
+    [MAINTENANCE_JOB_KEY_PREFIX, externalBatteryKeyPrefix, externalBatteryDeviceKeyPrefix]
+      .contains(where: key.hasPrefix)
+  }
+
   func getSettings() throws -> [String: Any?] {
     // intentional-suppression: invalid unit JSON is deleted and reported as app_setting_invalid below.
     if let row = try boardSettingsPersistence().setting("distanceUnit"),
@@ -470,10 +500,10 @@ final class AppDataRepository {
       try boardSettingsPersistence().deleteSetting("distanceUnit")
       TelemetryRepository.shared.recordDiagnosticEvent(eventName: "app_setting_invalid", properties: ["key": "distanceUnit"])
     }
-    var merged = try boardSettingsPersistence().settings(defaults: Self.defaultSettings)
+    var merged = try boardSettingsPersistence().settings(
+      defaults: Self.defaultSettings, excluding: Self.isFeatureOwnedKey)
     merged.removeValue(forKey: Self.navigationPathKey)
     merged.removeValue(forKey: Self.navigationProfileKey)
-    for key in merged.keys where key.hasPrefix(MAINTENANCE_JOB_KEY_PREFIX) { merged.removeValue(forKey: key) }
     if merged["movingSpeedThresholdKmh"] == nil {
       if let legacy = merged["avgSpeedCutoffKmh"] ?? merged["movingAvgSpeedThresholdKmh"] {
         merged["movingSpeedThresholdKmh"] = legacy
@@ -498,7 +528,7 @@ final class AppDataRepository {
     guard
       key != "legalPolicy", key != "legalMode",
       key != Self.navigationPathKey, key != Self.navigationProfileKey,
-      !key.hasPrefix(MAINTENANCE_JOB_KEY_PREFIX)
+      !Self.isFeatureOwnedKey(key)
     else { return }
     if key == "distanceUnit" {
       let units = rawValue == nil || rawValue is NSNull ? "km" : validDistanceUnit(rawValue)
@@ -539,6 +569,15 @@ final class AppDataRepository {
     } else if key == "voiceLevel" {
       guard let level = Self.voiceLevel(rawValue) else { return }
       value = level
+    } else if key == "speedScaledVolumeEnabled" {
+      guard let flag = rawValue as? Bool else { return }
+      value = flag
+    } else if key == "speedScaledVolumeMinPercent" {
+      guard let percent = Self.speedScaledVolumeMinPercent(rawValue) else { return }
+      value = percent
+    } else if key == "speedScaledVolumeMinSpeedKmh" || key == "speedScaledVolumeMaxSpeedKmh" {
+      guard let speed = Self.speedScaledVolumeSpeedKmh(rawValue) else { return }
+      value = speed
     } else if key == "timeFormat" {
       guard let format = validTimeFormat(rawValue) else {
         throw CocoaError(.coderInvalidValue)
@@ -650,6 +689,7 @@ final class AppDataRepository {
     "navigationRerouteDistanceMeters": NavigationController.defaultRerouteDistanceMeters,
     "hideTelemetryMapDetails": true,
     "showHistoryMapMarkers": false,
+    "showPlacesOnMap": true,
     "telemetryPollRateHz": 20,
     "wearPushRateHz": defaultWearPushRateHz,
     // @platform-diff Opening the Mirror when a board connects is Android-only: watchOS has no
@@ -673,6 +713,12 @@ final class AppDataRepository {
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
     "voice": voiceMatching,
     "voiceLevel": voiceLevelDefault,
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
+    // @parity /modules/vescape-core/src/index.ts `AppSettings`
+    "speedScaledVolumeEnabled": true,
+    "speedScaledVolumeMinPercent": 40,
+    "speedScaledVolumeMinSpeedKmh": 10,
+    "speedScaledVolumeMaxSpeedKmh": 35,
     "weatherRainAlertLevel": weatherAlertLevelDefault,
     "weatherWindAlertLevel": weatherAlertLevelDefault,
     "historyMetricGradientsEnabled": true,
@@ -734,6 +780,14 @@ final class AppDataRepository {
     normalized["audioSource"] = audioSource(settings["audioSource"]) ?? "alarm"
     normalized["voice"] = voice(settings["voice"]) ?? voiceMatching
     normalized["voiceLevel"] = voiceLevel(settings["voiceLevel"]) ?? voiceLevelDefault
+    normalized["speedScaledVolumeEnabled"] =
+      (settings["speedScaledVolumeEnabled"] as? Bool) ?? defaultSettings["speedScaledVolumeEnabled"]
+    normalized["speedScaledVolumeMinPercent"] =
+      speedScaledVolumeMinPercent(settings["speedScaledVolumeMinPercent"]) ?? defaultSettings["speedScaledVolumeMinPercent"]
+    normalized["speedScaledVolumeMinSpeedKmh"] =
+      speedScaledVolumeSpeedKmh(settings["speedScaledVolumeMinSpeedKmh"]) ?? defaultSettings["speedScaledVolumeMinSpeedKmh"]
+    normalized["speedScaledVolumeMaxSpeedKmh"] =
+      speedScaledVolumeSpeedKmh(settings["speedScaledVolumeMaxSpeedKmh"]) ?? defaultSettings["speedScaledVolumeMaxSpeedKmh"]
     normalized["weatherRainAlertLevel"] = weatherAlertLevel(settings["weatherRainAlertLevel"]) ?? weatherAlertLevelDefault
     normalized["weatherWindAlertLevel"] = weatherAlertLevel(settings["weatherWindAlertLevel"]) ?? weatherAlertLevelDefault
     let saved = settings["soundPack"] as? String ?? effectsPackFallback
@@ -784,6 +838,18 @@ final class AppDataRepository {
   static func boardMoveStrengthPercent(_ value: Any?) -> Int? {
     guard let number = nonBooleanNumber(value) else { return nil }
     return min(100, max(10, number.intValue))
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validSpeedScaledVolumeMinPercent`
+  static func speedScaledVolumeMinPercent(_ value: Any?) -> Int? {
+    guard let number = nonBooleanNumber(value) else { return nil }
+    return min(90, max(10, number.intValue))
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validSpeedScaledVolumeSpeedKmh`
+  static func speedScaledVolumeSpeedKmh(_ value: Any?) -> Int? {
+    guard let number = nonBooleanNumber(value) else { return nil }
+    return min(50, max(0, number.intValue))
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validRideSplitGapMinutes`

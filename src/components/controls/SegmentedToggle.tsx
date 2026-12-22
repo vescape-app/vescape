@@ -4,10 +4,9 @@ import { Text } from '@/components/base/Text'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedControlColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 
-export interface SegmentedOption<T extends string> {
+interface SegmentedOption<T extends string> {
   value: T
   label: string
-  dot?: ThemeColor
 }
 
 interface SegmentedToggleProps<T extends string> {
@@ -54,7 +53,6 @@ export function SegmentedToggle<T extends string>({
             accessibilityState={{ selected }}
             accessibilityLabel={option.label}
           >
-            {option.dot ? <View style={[styles.dot, { backgroundColor: option.dot }]} /> : null}
             <Text
               style={[
                 styles.label,
@@ -86,15 +84,9 @@ const styles = StyleSheet.create({
     minHeight: 34,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
     justifyContent: 'center',
     paddingHorizontal: 14,
     borderRadius: 999,
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
   },
   pressed: {
     backgroundColor: interaction.pressedBg,

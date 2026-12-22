@@ -3,12 +3,13 @@ import { FillExtrusionLayer, RasterLayer, RasterSource } from '@rnmapbox/maps'
 import { useMapServicesStore } from '@/modules/map/store/mapServicesStore'
 import { theme } from '@/constants/theme'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
-import { riderMapColor } from '@/modules/group-ride/lib/riderColor'
-import { useSelectedBoardRailColor } from '@/modules/group-ride/lib/selectedBoardRailColor'
-import { PrivacyZonesMapLayer } from '@/modules/history/components/PrivacyZonesMapLayer'
+import { riderMapColor } from '@/modules/ride-together/lib/riderColor'
+import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
+import { PlacesMapLayer } from '@/modules/map/components/PlacesMapLayer'
 import { LegalLimitsMapLayer } from '@/modules/legal/components/LegalLimitsMapLayer'
 import { MapPin } from '@/modules/map/components/MapPin'
 import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
+import type { Place } from '@/modules/map/store/placeStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { getMapPointKindIcon } from '@/modules/map-points/constants/mapPointIcons'
 import { RadarRangeRings } from '@/modules/weather/components/RadarRangeRings'
@@ -110,6 +111,17 @@ export function MainMapLayers(props: MainMapLayersProps) {
         }
   const riderColor = useSelectedBoardRailColor()
   const showHistoryMapMarkers = useSettingsStore((state) => state.showHistoryMapMarkers)
+  const showPlacesOnMap = useSettingsStore((state) => state.showPlacesOnMap)
+  const hiddenPlaceIds = [props.selectedNavigationTarget, props.activeNavigationTarget].flatMap(
+    (target) => (target?.type === 'savedPlace' ? [target.placeId] : []),
+  )
+  const onSelectPlace =
+    historyActive || !onPressMapPoint
+      ? undefined
+      : (place: Place) => {
+          props.onSuppressNextMapPress()
+          props.onSelectPlace(place)
+        }
 
   return (
     <>
@@ -117,7 +129,9 @@ export function MainMapLayers(props: MainMapLayersProps) {
       <RainViewerOverlay visible={weatherActive} />
       <RadarRangeRings visible={weatherActive} fix={props.accuracyFix} />
       {legalLimitsActive ? <LegalLimitsMapLayer onSelectCountry={onSelectLegalCountry} /> : null}
-      <PrivacyZonesMapLayer />
+      {showPlacesOnMap ? (
+        <PlacesMapLayer hiddenPlaceIds={hiddenPlaceIds} onSelectPlace={onSelectPlace} />
+      ) : null}
       {historyActive ? (
         <HistoryMapLayers
           rideRouteShape={props.rideRouteShape}

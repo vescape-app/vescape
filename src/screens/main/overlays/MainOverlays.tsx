@@ -107,8 +107,8 @@ export function MainOverlays({
 
   useLayoutEffect(() => {
     if (mode !== 'telemetry') return
-    revealProgress.value = 0
-    dragOpacity.value = withTiming(0, TELEMETRY_FADE_TIMING)
+    revealProgress.set(0)
+    dragOpacity.set(withTiming(0, TELEMETRY_FADE_TIMING))
   }, [dragOpacity, mode, revealProgress])
 
   const mapControlsBottom = Math.max(insets.bottom, 12) + 12

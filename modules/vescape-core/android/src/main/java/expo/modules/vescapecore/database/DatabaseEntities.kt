@@ -125,7 +125,41 @@ data class TelemetryChunkEntity(
   var updatedAt: Long = 0
 }
 
-data class TelemetryChunkHeader(
+/**
+ * @parity /modules/vescape-core/ios/telemetry/RideTrackChunkStore.swift `rideTrackChunks`
+ */
+@Entity(
+  tableName = "ride_track_chunks",
+  indices = [
+    Index(value = ["board_key", "minute_start_ms"], unique = true),
+    Index(value = ["minute_start_ms"]),
+  ],
+  foreignKeys = [ForeignKey(entity = BoardEntity::class, parentColumns = ["key"], childColumns = ["board_key"])],
+)
+data class RideTrackChunkEntity(
+  @PrimaryKey(autoGenerate = true)
+  val id: Long = 0,
+  @ColumnInfo(name = "board_key")
+  val boardKey: Long?,
+  @ColumnInfo(name = "minute_start_ms")
+  val minuteStartMs: Long,
+  @ColumnInfo(name = "codec_version")
+  val codecVersion: Int,
+  @ColumnInfo(name = "sample_count")
+  val sampleCount: Int,
+  @ColumnInfo(name = "first_at_ms")
+  val firstAtMs: Long,
+  @ColumnInfo(name = "last_at_ms")
+  val lastAtMs: Long,
+  val payload: ByteArray,
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
+
+data class MinuteChunkHeader(
   val id: Long,
   @ColumnInfo(name = "board_id")
   val boardId: String?,
@@ -433,20 +467,23 @@ data class MetricExclusionRangeEntity(
 )
 
 @Entity(
-  tableName = "privacy_zones",
+  tableName = "places",
+  indices = [Index(value = ["preset"], name = "idx_places_preset", unique = true)],
 )
-data class PrivacyZoneEntity(
+data class PlaceEntity(
   @PrimaryKey
   val id: String,
   val preset: String,
   val name: String,
-  val enabled: Boolean,
+  val icon: String,
   @ColumnInfo(name = "center_latitude_e7")
   val centerLatitudeE7: Int,
   @ColumnInfo(name = "center_longitude_e7")
   val centerLongitudeE7: Int,
-  @ColumnInfo(name = "radius_meters")
-  val radiusMeters: Int,
+  @ColumnInfo(name = "privacy_zone_enabled")
+  val privacyZoneEnabled: Boolean,
+  @ColumnInfo(name = "privacy_radius_meters", defaultValue = "200")
+  val privacyRadiusMeters: Int,
   @ColumnInfo(name = "created_at")
   val createdAt: Long,
   @ColumnInfo(name = "updated_at")
@@ -496,6 +533,7 @@ data class AppSettings(
   val satelliteImagerySaturation: Double = -0.35,
   val hideTelemetryMapDetails: Boolean = true,
   val showHistoryMapMarkers: Boolean = false,
+  val showPlacesOnMap: Boolean = true,
   val navigationRerouteDistanceMeters: Double = DEFAULT_REROUTE_DISTANCE_METERS,
   val mapOrientationMode: String = "northUp",
   val historyMetricGradientsEnabled: Boolean = true,
@@ -511,6 +549,14 @@ data class AppSettings(
   val voice: String = "matching",
   /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
   val voiceLevel: String = "standard",
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
+   * @parity /modules/vescape-core/src/index.ts `AppSettings`
+   */
+  val speedScaledVolumeEnabled: Boolean = true,
+  val speedScaledVolumeMinPercent: Int = 40,
+  val speedScaledVolumeMinSpeedKmh: Int = 10,
+  val speedScaledVolumeMaxSpeedKmh: Int = 35,
   /** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings` */
   val weatherRainAlertLevel: String = WEATHER_ALERT_LEVEL_DEFAULT,
   val weatherWindAlertLevel: String = WEATHER_ALERT_LEVEL_DEFAULT,
@@ -1103,6 +1149,7 @@ data class SyncBindingEntity(
 data class SyncPullCursorEntity(
   @PrimaryKey val tier: String,
   @ColumnInfo(name = "after_seq") val afterSeq: Long,
+  @ColumnInfo(defaultValue = "''") val readable: String,
 )
 
 /**

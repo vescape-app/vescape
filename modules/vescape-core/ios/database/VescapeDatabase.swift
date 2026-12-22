@@ -877,9 +877,83 @@ enum VescapeDatabase {
     migrator.registerMigration("v59_sync") { db in
       for sql in SyncSchema.v59Sql { try db.execute(sql: sql) }
     }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_59_60`
+    migrator.registerMigration("v60_places") { db in
+      for sql in placesV60Sql { try db.execute(sql: sql) }
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_60_61`
+    migrator.registerMigration("v61_ride_track_chunks") { db in
+      for sql in rideTrackChunksV61Sql { try db.execute(sql: sql) }
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_61_62`
+    migrator.registerMigration("v62_sync_pull_readable") { db in
+      try db.execute(sql: "ALTER TABLE sync_pull_cursors ADD COLUMN readable TEXT NOT NULL DEFAULT ''")
+    }
 
     return migrator
   }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `RIDE_TRACK_CHUNKS_V61_SQL`
+  private static let rideTrackChunksV61Sql = [
+    "CREATE TABLE IF NOT EXISTS ride_track_chunks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, board_key INTEGER, minute_start_ms INTEGER NOT NULL, codec_version INTEGER NOT NULL, sample_count INTEGER NOT NULL, first_at_ms INTEGER NOT NULL, last_at_ms INTEGER NOT NULL, payload BLOB NOT NULL, sync_seq INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(board_key) REFERENCES boards(key) ON UPDATE NO ACTION ON DELETE NO ACTION)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS index_ride_track_chunks_board_key_minute_start_ms ON ride_track_chunks(board_key, minute_start_ms)",
+    "CREATE INDEX IF NOT EXISTS index_ride_track_chunks_minute_start_ms ON ride_track_chunks(minute_start_ms)",
+  ] + SyncSchema.triggersSql(for: "ride_track_chunks")
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `PLACES_V60_SQL`
+  private static let placesV60Sql: [String] = [
+    """
+    CREATE TABLE IF NOT EXISTS places (
+      id TEXT NOT NULL PRIMARY KEY,
+      preset TEXT NOT NULL,
+      name TEXT NOT NULL,
+      icon TEXT NOT NULL,
+      center_latitude_e7 INTEGER NOT NULL,
+      center_longitude_e7 INTEGER NOT NULL,
+      privacy_zone_enabled INTEGER NOT NULL,
+      privacy_radius_meters INTEGER NOT NULL DEFAULT 200,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      sync_seq INTEGER NOT NULL DEFAULT 0
+    )
+    """,
+    """
+    INSERT INTO places (
+      id, preset, name, icon, center_latitude_e7, center_longitude_e7,
+      privacy_zone_enabled, privacy_radius_meters, created_at, updated_at, sync_seq
+    )
+    SELECT
+      id,
+      CASE
+        WHEN preset IN ('home', 'work') AND id <> (
+          SELECT id FROM privacy_zones p2
+          WHERE p2.preset = pz.preset
+          ORDER BY p2.updated_at DESC, p2.id DESC
+          LIMIT 1
+        ) THEN 'custom'
+        ELSE preset
+      END,
+      name,
+      CASE preset WHEN 'home' THEN 'home' WHEN 'work' THEN 'work' ELSE 'pin' END,
+      center_latitude_e7,
+      center_longitude_e7,
+      enabled,
+      radius_meters,
+      created_at,
+      updated_at,
+      sync_seq
+    FROM privacy_zones pz
+    """,
+    SyncSchema.placesPresetIndexSql,
+    "DROP TRIGGER IF EXISTS sync_seq_insert_privacy_zones",
+    "DROP TRIGGER IF EXISTS sync_seq_update_privacy_zones",
+    "DROP TABLE IF EXISTS privacy_zones",
+  ] + SyncSchema.triggersSql(for: "places") + [
+    "UPDATE sync_cursors SET table_name = 'places' WHERE table_name = 'privacy_zones'",
+    "UPDATE sync_actions SET target = 'place' WHERE target = 'privacyZone'",
+    "INSERT OR IGNORE INTO app_settings (key, value_json, updated_at) "
+      + "SELECT 'syncPlacesEnabled', value_json, updated_at FROM app_settings WHERE key = 'syncRidesEnabled'",
+  ]
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `BOARD_CONFIG_REVISIONS_V58_SQL`
   private static let boardConfigRevisionsV58Sql = [

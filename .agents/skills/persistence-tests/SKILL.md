@@ -16,7 +16,7 @@ Paths below are relative to the repository root. Inspect the shared fixtures und
 `alert-preset-contract.json`, `bucket-route-preview-contract.json`, etc.) and both platform
 implementations linked by `@parity`.
 
-- Android contracts: `modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/` — `database/` for schema, migration, and backup tests; `telemetry/` for the stores.
+- Android contracts: `modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/`: `database/` for schema, migration, and backup tests; `telemetry/` for the stores.
 - Swift contracts: `modules/vescape-core/persistence-macos/main.swift`.
 - Orchestration: `scripts/test-persistence.ts`.
 
@@ -27,9 +27,9 @@ that can pass while the app's implementation breaks.
 ### Durable invariants & platform hazards
 
 - **Upgrade & archive cutoffs**: Room native upgrades are supported from v3 (versions 37–39 never shipped; Room jumps 36→40), Android backup archives from v14, and iOS archives from the original GRDB ledger generation. Keep `shared/migration-fixture-manifest.json` and both host matrices updated with every newly released generation.
-- **Android mixed-driver hazard**: Live Room uses `sqlite-bundled` 2.6.2 with WAL. Framework SQLite may open only legacy, staged, or closed restored files — never alongside the bundled engine on the live DB. Export holds a deferred reader transaction across keyset pages and shares a mutex with restore (recording writes never take this mutex); backup `VACUUM INTO` uses Room's writer outside a transaction.
+- **Android mixed-driver hazard**: Live Room uses `sqlite-bundled` 2.6.2 with WAL. Framework SQLite may open only legacy, staged, or closed restored files, never alongside the bundled engine on the live DB. Export holds a deferred reader transaction across keyset pages and shares a mutex with restore (recording writes never take this mutex); backup `VACUUM INTO` uses Room's writer outside a transaction.
 - **Swift host vs shipping pod**: The macOS host resolves GRDB 6.29.3 while the app ships CocoaPods GRDB 6.24.1; host tests prove SQL/schema contracts, not shipping-binary crash durability.
-- **Failure semantics**: Recording write failures fail fast — discard the uncommitted batch, stop accepting recording samples, keep BLE/live gauges/in-memory alerts running, and report once per episode to native Sentry without SQL, args, telemetry, or GPS. Storage unavailability (full disk, corruption, I/O, cannot-open, read-only) enters App Storage Failure until a startup transactional create/write/drop probe succeeds; ordinary query failures reject only that operation. Recovery guidance is app restart (free storage first if full disk), no retry loop.
+- **Failure semantics**: Recording write failures fail fast, discard the uncommitted batch, stop accepting recording samples, keep BLE/live gauges/in-memory alerts running, and report once per episode to native Sentry without SQL, args, telemetry, or GPS. Storage unavailability (full disk, corruption, I/O, cannot-open, read-only) enters App Storage Failure until a startup transactional create/write/drop probe succeeds; ordinary query failures reject only that operation. Recovery guidance is app restart (free storage first if full disk), no retry loop.
 
 ## Extend the changed behavior
 

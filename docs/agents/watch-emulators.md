@@ -17,15 +17,15 @@ machine-specific is in the repo.
 ## Preview footage
 
 `bun run preview --platform android` films the watch beside the phone without pairing: the watch
-replays `watch-preview.jsonl` from the phone's position. See the preview section of
-`e2e/README.md`.
+replays `watch-preview.jsonl` from the phone's position. See
+[store capture](./store-capture.md#watch-footage).
 
 ## Ride E2E
 
 `bun run e2e:watch` starts an isolated Metro, rebuilds the current phone and watch apps, starts a
 phone recording replay without navigation, and runs UI Automator assertions on the watch's speed and
 duty readouts. It also runs within `bun run e2e` when all tests or watch telemetry are selected. It requires a positive speed followed by a displayed speed change, so an idle frame
-or a cached screenshot cannot pass. See [E2E commands](../../e2e/README.md#watch-e2e-wear-os).
+or a cached screenshot cannot pass. See [E2E suites](../../e2e/README.md#watch-and-public-ride).
 
 ## Steps
 

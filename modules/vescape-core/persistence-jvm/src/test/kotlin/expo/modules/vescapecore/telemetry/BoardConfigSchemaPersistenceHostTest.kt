@@ -3,10 +3,10 @@ package expo.modules.vescapecore.telemetry
 import androidx.room.Room
 import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import expo.modules.vescapecore.config.BoardConfigChangeDiff
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
-import expo.modules.vescapecore.config.RefloatConfigSchemaParser
+import app.vescape.core.config.BoardConfigChangeDiff
+import app.vescape.core.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.RefloatConfigSchemaParser
 import expo.modules.vescapecore.database.BoardConfigChangeNoticeEntity
 import expo.modules.vescapecore.database.BoardConfigValuesEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
@@ -288,13 +288,13 @@ class BoardConfigSchemaPersistenceHostTest {
         assertEquals(true, afterExternal[0].changes[0].oldValue)
         assertEquals(false, afterExternal[0].changes[0].newValue)
 
-        val currentValues = expo.modules.vescapecore.config.BoardConfigValues(
+        val currentValues = app.vescape.core.config.BoardConfigValues(
           boardId = "board-rev",
           refloatBaseVersion = "1.3",
           capturedAtMs = 3000L,
-          freshness = expo.modules.vescapecore.config.BoardConfigFreshness.FRESH,
+          freshness = app.vescape.core.config.BoardConfigFreshness.FRESH,
           values = mapOf("kp" to 25.0, "startup_pushstart_enabled" to false),
-          writeBase = expo.modules.vescapecore.config.BoardConfigWriteBase(
+          writeBase = app.vescape.core.config.BoardConfigWriteBase(
             schema = schema,
             rawConfig = rawBytes(25.0, false),
             packageSignature = 99L,
@@ -305,7 +305,7 @@ class BoardConfigSchemaPersistenceHostTest {
         val revertPlan = persistence.planRevert("board-rev", currentValues, initialRevId)
         assertTrue(revertPlan.sameSchema)
         assertEquals(setOf("kp", "startup_pushstart_enabled"), revertPlan.changes.keys)
-        val revertedBytes = expo.modules.vescapecore.config.RefloatConfigEncoder.encodeChangeset(
+        val revertedBytes = app.vescape.core.config.RefloatConfigEncoder.encodeChangeset(
           schema,
           rawBytes(25.0, false),
           revertPlan.changes,

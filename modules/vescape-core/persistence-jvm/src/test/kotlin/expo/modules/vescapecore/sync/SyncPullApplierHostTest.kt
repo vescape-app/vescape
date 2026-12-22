@@ -9,7 +9,10 @@ import expo.modules.vescapecore.database.AppSettingEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
+import expo.modules.vescapecore.telemetry.RideTrackChunkCodec
+import expo.modules.vescapecore.telemetry.RideTrackFix
 import java.io.File
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -92,15 +95,18 @@ class SyncPullApplierHostTest {
   private fun json(vararg fields: Pair<String, Any?>) =
     JSONObject().apply { fields.forEach { (key, value) -> put(key, value ?: JSONObject.NULL) } }
 
-  @Test fun fullCoreAndRidesPagesApplyAdvanceCursorsAndLeaveNothingPending() = harness {
+  @Test fun fullCoreRidesAndPlacesPagesApplyAdvanceCursorsAndLeaveNothingPending() = harness {
     val core = apply(page(section("core")), nowMs)
     val rides = apply(page(section("rides")), nowMs)
-    assertTrue(core.applied && rides.applied)
+    val places = apply(page(section("places")), nowMs)
+    assertTrue(core.applied && rides.applied && places.applied)
+    assertEquals(setOf(SyncTable.PLACES), places.mutatedTables)
     assertTrue(core.appliedRows > 0 && rides.appliedRows > 0)
     assertTrue(SyncTable.BOARDS in core.mutatedTables)
     assertTrue(rides.mutatedTables.containsAll(listOf(SyncTable.TELEMETRY_CHUNKS, SyncTable.TELEMETRY_MINUTE_BUCKETS)))
     assertEquals(22L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'core'"))
     assertEquals(37L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'"))
+    assertEquals(41L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'"))
     assertEquals(0, store.pendingCount())
     assertEquals(0L, count("sync_actions"))
     assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'"))
@@ -118,6 +124,64 @@ class SyncPullApplierHostTest {
     }
     assertEquals(1000L, long("SELECT updated_at FROM tune_profiles WHERE id = 'tune-1'"))
     assertEquals(90000L, long("SELECT updated_at FROM telemetry_chunks"))
+    assertEquals("home", text("SELECT icon FROM places WHERE id = 'zone-1'"))
+    assertEquals("coffee", text("SELECT icon FROM places WHERE id = 'place-cafe'"))
+    assertEquals(250L, long("SELECT privacy_radius_meters FROM places WHERE id = 'zone-1'"))
+  }
+
+  @Test fun ridesPagesIgnoreLegacyPrivacyZonesServedToOlderApps() = harness {
+    apply(page(section("places")), nowMs)
+    val legacy = apply(
+      page(
+        "rides", 38,
+        "privacyZones" to listOf(row("rides", "privacyZones", 0, "name" to "Legacy Name", "updatedAt" to 5000)),
+        "deleteActions" to listOf(json("target" to "privacyZone", "id" to "place-cafe", "deletedAt" to 5000)),
+      ),
+      nowMs,
+    )
+    assertTrue(legacy.applied)
+    assertEquals(0, legacy.appliedRows)
+    assertEquals("Home", text("SELECT name FROM places WHERE id = 'zone-1'"))
+    assertNotNull(text("SELECT id FROM places WHERE id = 'place-cafe'"))
+    assertEquals(38L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'rides'"))
+  }
+
+  @Test fun pulledHomeWithAnotherIdDemotesTheLosingHomeToCustom() = harness {
+    suspend fun insertLocalHome(id: String, updatedAt: Long) = sql(
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('$id', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, $updatedAt)",
+    )
+    insertLocalHome("home-local", 500)
+    apply(page("places", 1, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertEquals("custom", text("SELECT preset FROM places WHERE id = 'home-local'"))
+    assertEquals(1L, long("SELECT privacy_zone_enabled FROM places WHERE id = 'home-local'"))
+    assertEquals("zone-1", text("SELECT id FROM places WHERE preset = 'home'"))
+
+    sql("DELETE FROM places")
+    insertLocalHome("home-local", 5000)
+    val stale = apply(page("places", 2, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertTrue(stale.applied)
+    assertEquals("home-local", text("SELECT id FROM places WHERE preset = 'home'"))
+    assertEquals("custom", text("SELECT preset FROM places WHERE id = 'zone-1'"))
+    assertEquals(2L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier = 'places'"))
+    assertEquals(0L, count("sync_actions"))
+
+    sql("DELETE FROM places")
+    insertLocalHome("zzz-local", 1000)
+    apply(page("places", 3, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertEquals("zzz-local", text("SELECT id FROM places WHERE preset = 'home'"))
+    assertEquals("custom", text("SELECT preset FROM places WHERE id = 'zone-1'"))
+  }
+
+  @Test fun pulledHomeOlderThanTheSameLocalRowLeavesOtherPlacesAlone() = harness {
+    sql(
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-1', 'custom', 'Renamed', 'pin', 100, 200, 1, 150, 500, 9000), " +
+        "('home-local', 'home', 'Local Home', 'home', 100, 200, 1, 150, 500, 500)",
+    )
+    apply(page("places", 1, "places" to listOf(row("places", "places", 0))), nowMs)
+    assertEquals("home-local", text("SELECT id FROM places WHERE preset = 'home'"))
+    assertEquals("Renamed", text("SELECT name FROM places WHERE id = 'zone-1'"))
   }
 
   @Test fun accountSwitchSuppressesPriorRowsAndClearsRidesConsent() = harness {
@@ -126,10 +190,11 @@ class SyncPullApplierHostTest {
     val dao = room.vescapeDao()
     dao.upsertAppSetting(AppSettingEntity("units", "\"imperial\"", 2000))
     dao.upsertAppSetting(AppSettingEntity("syncRidesEnabled", "true", 2000))
+    dao.upsertAppSetting(AppSettingEntity("syncPlacesEnabled", "true", 2000))
     dao.upsertAppSetting(AppSettingEntity("syncRidesBannerDismissed", "true", 2000))
     sql(
-      "INSERT INTO privacy_zones (id, preset, name, enabled, center_latitude_e7, center_longitude_e7, radius_meters, created_at, updated_at) " +
-        "VALUES ('zone-a', 'home', 'Home A', 1, 100, 200, 150, 2000, 2000)",
+      "INSERT INTO places (id, preset, name, icon, center_latitude_e7, center_longitude_e7, privacy_zone_enabled, privacy_radius_meters, created_at, updated_at) " +
+        "VALUES ('zone-a', 'custom', 'Custom A', 'coffee', 100, 200, 1, 150, 2000, 2000)",
     )
     val boardKey = long("SELECT key FROM boards WHERE id = '$boardId'")!!
     sql(
@@ -142,9 +207,10 @@ class SyncPullApplierHostTest {
 
     assertEquals(0, store.pendingCount())
     assertFalse(store.readSyncRidesEnabled())
+    assertFalse(store.readSyncPlacesEnabled())
     assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesEnabled'"))
     assertNull(text("SELECT value_json FROM app_settings WHERE key = 'syncRidesBannerDismissed'"))
-    assertNotNull(text("SELECT id FROM privacy_zones WHERE id = 'zone-a'"))
+    assertNotNull(text("SELECT id FROM places WHERE id = 'zone-a'"))
 
     dao.upsertAppSetting(AppSettingEntity("units", "\"metric\"", 3000))
     assertEquals(1, store.pendingCount())
@@ -334,6 +400,53 @@ class SyncPullApplierHostTest {
     assertEquals(0L, count("sync_actions"))
   }
 
+  private fun trackChunk(fixes: List<RideTrackFix>, updatedAt: Long): JSONObject = row(
+    "rides", "rideTrackChunks", 0,
+    "sampleCount" to fixes.size, "firstAtMs" to fixes.first().fixAtMs, "lastAtMs" to fixes.last().fixAtMs,
+    "payload" to Base64.getEncoder().encodeToString(RideTrackChunkCodec.encode(fixes)), "updatedAt" to updatedAt,
+  )
+
+  private fun trackFix(atMs: Long) = RideTrackFix(atMs, 10_000_000 + atMs.toInt(), 20_000_000, 400, null, null, null)
+
+  private fun trackPoint(atMs: Long) =
+    row("rides", "rideTrackPoints", 0, "fixAtMs" to atMs, "latitudeE7" to 10_000_000 + atMs, "longitudeE7" to 20_000_000)
+
+  @Test fun pulledTrackChunkReplacesItsPointsAndLatePointsDoNotReturn() = harness {
+    val fixes = listOf(1_000L, 2_000L, 3_000L)
+    apply(page("rides", 1, "rideTrackPoints" to (fixes + 2_500L).map(::trackPoint)), nowMs)
+    assertEquals(4L, count("ride_track_points"))
+
+    val chunk = trackChunk(fixes.map(::trackFix), 90_000)
+    val result = apply(page("rides", 2, "rideTrackChunks" to listOf(chunk)), nowMs)
+    assertTrue(SyncTable.RIDE_TRACK_CHUNKS in result.mutatedTables)
+    assertEquals("a point the chunk lacks stays", 2_500L, long("SELECT group_concat(fix_at_ms) FROM ride_track_points"))
+
+    apply(page("rides", 3, "rideTrackPoints" to fixes.map(::trackPoint)), nowMs)
+    assertEquals(1L, count("ride_track_points"))
+    assertEquals(4L, room.vescapeDao().countRideTrackPoints())
+
+    apply(page("rides", 4, "rideTrackChunks" to listOf(trackChunk(listOf(trackFix(1_000)), 80_000))), nowMs)
+    assertEquals("an older chunk loses", 3L, long("SELECT sample_count FROM ride_track_chunks"))
+    assertEquals(0, SyncStore({ room }, tables = listOf(SyncTable.RIDE_TRACK_CHUNKS, SyncTable.RIDE_TRACK_POINTS)).pendingCount())
+  }
+
+  @Test fun pulledTrackChunkThisAppCannotReadKeepsThePoints() = harness {
+    apply(page("rides", 1, "rideTrackPoints" to listOf(trackPoint(58_000))), nowMs)
+    assertTrue(apply(page("rides", 2, "rideTrackChunks" to listOf(row("rides", "rideTrackChunks"))), nowMs).applied)
+    assertEquals(1L, count("ride_track_points"))
+    assertEquals(1L, count("ride_track_chunks"))
+  }
+
+  @Test fun pulledRangeDeleteReachesTrackChunksAndPoints() = harness {
+    apply(page("rides", 1, "rideTrackChunks" to listOf(trackChunk(listOf(1_000L, 2_000L, 3_000L).map(::trackFix), 90_000)),
+      "rideTrackPoints" to listOf(trackPoint(2_500), trackPoint(61_000))), nowMs)
+    apply(page("rides", 2, "deleteActions" to listOf(
+      json("target" to "telemetryRange", "scope" to "board", "boardId" to boardId, "startMs" to 1_500, "endMs" to 2_999, "deletedAt" to 100_000),
+    )), nowMs)
+    assertEquals(listOf(1_000L, 3_000L, 61_000L), room.vescapeDao().getRideTrackPoints(0, 100_000, boardId, 10).map { it.fixAtMs })
+    assertEquals(0L, count("sync_actions"))
+  }
+
   @Test fun boardDeleteCascadesChildRowsAndBlocksStaleResurrection() = harness {
     apply(page(section("core")), nowMs)
     sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('$boardId', '1.0', '{}', 1, NULL)")
@@ -393,5 +506,41 @@ class SyncPullApplierHostTest {
     assertEquals(SyncPullResult.FENCED, apply(page(section("core")), nowMs))
     assertEquals(before, totalRows())
     assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?: 0L)
+  }
+
+  @Test fun unknownTablesAndDeleteTargetsAreSkippedAndReadableCursorResetsWhenIncomplete() = harness {
+    val mixed = apply(
+      page(
+        "core", 15,
+        "futureWidgets" to listOf(json("id" to "w-1", "name" to "Widget")),
+        "boards" to listOf(row("core", "boards", 0)),
+        "deleteActions" to listOf(json("target" to "futureWidget", "id" to "w-1", "deletedAt" to 5000)),
+      ),
+      nowMs,
+    )
+    assertTrue(mixed.applied)
+    assertEquals("Onewheel", text("SELECT name FROM boards WHERE id = '$boardId'"))
+    assertEquals(15L, store.readPullCursor(SyncTier.CORE))
+    assertNull(
+      SyncPullPage.parse(
+        json(
+          "tier" to "core",
+          "nextSeq" to 16,
+          "hasMore" to false,
+          "rows" to json("deleteActions" to JSONArray(listOf(json("deletedAt" to 5000)))),
+        ).toString(),
+      ),
+    )
+
+    sql("UPDATE sync_pull_cursors SET readable = '' WHERE tier = 'core'")
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+
+    val partial = syncPullReadable(SyncTier.CORE).dropLast(1).joinToString(",")
+    sql("UPDATE sync_pull_cursors SET readable = '$partial' WHERE tier = 'core'")
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+
+    val superset = (syncPullReadable(SyncTier.CORE) + "futureWidgets").joinToString(",")
+    sql("UPDATE sync_pull_cursors SET readable = '$superset' WHERE tier = 'core'")
+    assertEquals(15L, store.readPullCursor(SyncTier.CORE))
   }
 }

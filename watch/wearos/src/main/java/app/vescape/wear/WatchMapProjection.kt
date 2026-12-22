@@ -4,7 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
-import expo.modules.vescapecore.watch.GroupRideFrameRider
+import expo.modules.vescapecore.watch.RideTogetherFrameRider
 import expo.modules.vescapecore.watch.WatchMapSpan
 import kotlin.math.abs
 import kotlin.math.atan2
@@ -93,10 +93,10 @@ internal class WatchMapProjection(
         return WatchEdgePoint(x, y, outX = (x - centerX) / radius, outY = (y - centerY) / radius)
     }
 
-    fun mark(rider: GroupRideFrameRider, sizes: WatchGroupRideMarkSizes): WatchGroupRideMark {
+    fun mark(rider: RideTogetherFrameRider, sizes: WatchRideTogetherMarkSizes): WatchRideTogetherMark {
         val placed = place(rider.eastM, rider.northM, sizes.inRangeMarginPx)
         if (placed.inRange) {
-            return WatchGroupRideMark(rider, WatchGroupRideMarkKind.Dot, placed.x, placed.y, placed.dirX, placed.dirY, sizes.dotRadiusPx)
+            return WatchRideTogetherMark(rider, WatchRideTogetherMarkKind.Dot, placed.x, placed.y, placed.dirX, placed.dirY, sizes.dotRadiusPx)
         }
         val edge = edgePoint(placed.dirX, placed.dirY, sizes.edgeInsetPx)
         val length = if (rider.stale) {
@@ -105,10 +105,10 @@ internal class WatchMapProjection(
             val boundaryM = rayToCircle(placed.dirX, placed.dirY, faceRadius - sizes.inRangeMarginPx) / scale
             edgeTriangleLength(rider.distanceM, boundaryM.toDouble(), sizes.triangleMinPx, sizes.triangleMaxPx)
         }
-        return WatchGroupRideMark(rider, WatchGroupRideMarkKind.Triangle, edge.x, edge.y, edge.outX, edge.outY, length)
+        return WatchRideTogetherMark(rider, WatchRideTogetherMarkKind.Triangle, edge.x, edge.y, edge.outX, edge.outY, length)
     }
 
-    fun marks(riders: List<GroupRideFrameRider>, sizes: WatchGroupRideMarkSizes): List<WatchGroupRideMark> =
+    fun marks(riders: List<RideTogetherFrameRider>, sizes: WatchRideTogetherMarkSizes): List<WatchRideTogetherMark> =
         riders.sortedByDescending { it.distanceM }.map { mark(it, sizes) }
 }
 
@@ -117,15 +117,15 @@ internal class WatchMapProjection(
  */
 internal data class WatchEdgePoint(val x: Float, val y: Float, val outX: Float, val outY: Float)
 
-/** @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `WatchGroupRideMarkKind` */
-internal enum class WatchGroupRideMarkKind { Dot, Triangle }
+/** @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `WatchRideTogetherMarkKind` */
+internal enum class WatchRideTogetherMarkKind { Dot, Triangle }
 
 /**
- * @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `WatchGroupRideMark`
+ * @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `WatchRideTogetherMark`
  */
-internal data class WatchGroupRideMark(
-    val rider: GroupRideFrameRider,
-    val kind: WatchGroupRideMarkKind,
+internal data class WatchRideTogetherMark(
+    val rider: RideTogetherFrameRider,
+    val kind: WatchRideTogetherMarkKind,
     val x: Float,
     val y: Float,
     val outX: Float,
@@ -134,9 +134,9 @@ internal data class WatchGroupRideMark(
 )
 
 /**
- * @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `WatchGroupRideMarkSizes`
+ * @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `WatchRideTogetherMarkSizes`
  */
-internal data class WatchGroupRideMarkSizes(
+internal data class WatchRideTogetherMarkSizes(
     val inRangeMarginPx: Float,
     val edgeInsetPx: Float,
     val dotRadiusPx: Float,
@@ -171,7 +171,7 @@ internal fun relativeBearingDeg(eastM: Double, northM: Double, courseDeg: Double
  * @platform-diff "On the face" is the round face's circle here; watchOS uses its display's rectangle.
  */
 internal fun WatchMapProjection.placeLabels(
-    marks: List<WatchGroupRideMark>,
+    marks: List<WatchRideTogetherMark>,
     labels: List<Size?>,
     gapPx: Float,
     navFocus: Float,
@@ -194,7 +194,7 @@ internal fun WatchMapProjection.placeLabels(
 }
 
 private fun WatchMapProjection.labelSpots(
-    mark: WatchGroupRideMark,
+    mark: WatchRideTogetherMark,
     size: Size,
     gapPx: Float,
     readout: Rect,
@@ -203,7 +203,7 @@ private fun WatchMapProjection.labelSpots(
     val bases: List<Offset>
     val nudge: Offset
     when (mark.kind) {
-        WatchGroupRideMarkKind.Dot -> {
+        WatchRideTogetherMarkKind.Dot -> {
             val reach = mark.sizePx + gapPx
             val top = mark.y - height / 2f
             val right = Offset(mark.x + reach, top)
@@ -212,7 +212,7 @@ private fun WatchMapProjection.labelSpots(
                 .filter { onFace(Rect(it, size)) }
             nudge = Offset(0f, -1f)
         }
-        WatchGroupRideMarkKind.Triangle -> {
+        WatchRideTogetherMarkKind.Triangle -> {
             val inX = -mark.outX
             val inY = -mark.outY
             val extent = minOf(
@@ -238,15 +238,15 @@ private fun WatchMapProjection.labelSpots(
 /**
  * @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `overlaps`
  */
-private fun WatchGroupRideMark.overlaps(box: Rect): Boolean = when (kind) {
-    WatchGroupRideMarkKind.Dot -> Rect(Offset(x, y), sizePx).overlaps(box)
-    WatchGroupRideMarkKind.Triangle -> triangleOverlaps(triangleCorners(), box)
+private fun WatchRideTogetherMark.overlaps(box: Rect): Boolean = when (kind) {
+    WatchRideTogetherMarkKind.Dot -> Rect(Offset(x, y), sizePx).overlaps(box)
+    WatchRideTogetherMarkKind.Triangle -> triangleOverlaps(triangleCorners(), box)
 }
 
 /**
  * @parity /modules/vescape-core/ios/watch/WatchMapProjection.swift `triangleCorners`
  */
-internal fun WatchGroupRideMark.triangleCorners(): List<Offset> {
+internal fun WatchRideTogetherMark.triangleCorners(): List<Offset> {
     val sideX = -outY * sizePx * GROUP_TRIANGLE_BASE / 2f
     val sideY = outX * sizePx * GROUP_TRIANGLE_BASE / 2f
     return listOf(

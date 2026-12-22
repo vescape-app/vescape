@@ -25,37 +25,37 @@ internal val OPTIONAL_SLOT_FALLBACK = mapOf(
     "cue.on" to "severity.positive",
     "cue.off" to "severity.warning",
     "cue.ride.end" to "severity.info",
-    "cue.groupRide.created" to "severity.positive",
-    "cue.groupRide.joined" to "severity.positive",
+    "cue.rideTogether.created" to "severity.positive",
+    "cue.rideTogether.joined" to "severity.positive",
 )
 
 /**
- * @parity /modules/vescape-core/ios/alerts/EffectsPacks.swift `groupRideCues`
+ * @parity /modules/vescape-core/ios/alerts/EffectsPacks.swift `rideTogetherCues`
  */
-internal val GROUP_RIDE_CUES = listOf(
-    "groupRide.created",
-    "groupRide.joined",
-    "groupRide.riderJoined",
-    "groupRide.riderLeft",
-    "groupRide.lost",
-    "groupRide.restored",
-    "groupRide.signal.down",
-    "groupRide.signal.minor",
-    "groupRide.signal.serious",
-    "groupRide.signal.battery",
-    "groupRide.signal.tire",
-    "groupRide.signal.overheat",
-    "groupRide.signal.board",
-    "groupRide.signal.wait",
-    "groupRide.signal.break",
-    "groupRide.signal.ok",
-    "groupRide.signal.sent",
-    "groupRide.signal.cleared",
-    "groupRide.hazard.water",
-    "groupRide.hazard.terrain",
-    "groupRide.hazard.obstacle",
-    "groupRide.hazard.police",
-    "groupRide.hazard.sent",
+internal val RIDE_TOGETHER_CUES = listOf(
+    "rideTogether.created",
+    "rideTogether.joined",
+    "rideTogether.riderJoined",
+    "rideTogether.riderLeft",
+    "rideTogether.lost",
+    "rideTogether.restored",
+    "rideTogether.signal.down",
+    "rideTogether.signal.minor",
+    "rideTogether.signal.serious",
+    "rideTogether.signal.battery",
+    "rideTogether.signal.tire",
+    "rideTogether.signal.overheat",
+    "rideTogether.signal.board",
+    "rideTogether.signal.wait",
+    "rideTogether.signal.break",
+    "rideTogether.signal.ok",
+    "rideTogether.signal.sent",
+    "rideTogether.signal.cleared",
+    "rideTogether.hazard.water",
+    "rideTogether.hazard.terrain",
+    "rideTogether.hazard.obstacle",
+    "rideTogether.hazard.police",
+    "rideTogether.hazard.sent",
 )
 
 /**
@@ -67,15 +67,15 @@ internal fun appCueSlot(cue: String): String? = when (cue) {
     "ready" -> "severity.positive"
     "error" -> "severity.critical"
     "ride.end" -> "cue.ride.end"
-    "groupRide.created", "groupRide.joined" -> "cue.$cue"
-    "groupRide.riderJoined", "groupRide.signal.sent", "groupRide.hazard.sent", "groupRide.signal.down",
-    "groupRide.signal.wait", "groupRide.signal.break" -> "severity.info"
-    "groupRide.riderLeft", "groupRide.lost" -> "severity.warning"
-    "groupRide.restored", "groupRide.signal.ok", "groupRide.signal.cleared" -> "severity.positive"
-    "groupRide.signal.serious" -> "severity.critical"
-    "groupRide.signal.minor", "groupRide.signal.battery", "groupRide.signal.tire", "groupRide.signal.overheat", "groupRide.signal.board" ->
+    "rideTogether.created", "rideTogether.joined" -> "cue.$cue"
+    "rideTogether.riderJoined", "rideTogether.signal.sent", "rideTogether.hazard.sent", "rideTogether.signal.down",
+    "rideTogether.signal.wait", "rideTogether.signal.break" -> "severity.info"
+    "rideTogether.riderLeft", "rideTogether.lost" -> "severity.warning"
+    "rideTogether.restored", "rideTogether.signal.ok", "rideTogether.signal.cleared" -> "severity.positive"
+    "rideTogether.signal.serious" -> "severity.critical"
+    "rideTogether.signal.minor", "rideTogether.signal.battery", "rideTogether.signal.tire", "rideTogether.signal.overheat", "rideTogether.signal.board" ->
         "severity.warning"
-    "groupRide.hazard.water", "groupRide.hazard.terrain", "groupRide.hazard.obstacle", "groupRide.hazard.police" ->
+    "rideTogether.hazard.water", "rideTogether.hazard.terrain", "rideTogether.hazard.obstacle", "rideTogether.hazard.police" ->
         "severity.warning"
     else -> null
 }
@@ -89,7 +89,7 @@ internal fun appCueVoiceKey(cue: String): String? = when (cue) {
     "ready" -> "boardConnection.ready"
     "error" -> "system.error"
     "ride.end" -> "ride.end"
-    in GROUP_RIDE_CUES -> cue
+    in RIDE_TOGETHER_CUES -> cue
     else -> null
 }
 

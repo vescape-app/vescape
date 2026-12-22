@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { basename, dirname, join, relative, resolve } from 'path'
 
@@ -17,6 +17,7 @@ import { createIosDriver } from './lib/iosCapture.ts'
 import { buildAndroidFixture, buildIosFixture } from './lib/fixtureBuild.ts'
 
 const FLOWS_DIR = join(ROOT, 'e2e', 'flows', 'smoke')
+const MAP_MODE_FLOW = 'fixture/_map-mode.yaml'
 const BOOT_FLOW = join(ROOT, 'e2e', 'flows', 'fixture', '_boot.yaml')
 
 export const DEFAULT_REPLAY = 'replay-thor301-1hz.jsonl'
@@ -90,6 +91,10 @@ export function selectFlows(only: string | null): string[] {
     throw new Error(`No smoke flow named "${only}". Available:\n  ${all.join('\n  ')}`)
   }
   return [match]
+}
+
+function usesMap(flow: string): boolean {
+  return readFileSync(join(FLOWS_DIR, flow), 'utf8').includes(MAP_MODE_FLOW)
 }
 
 async function runFlow(path: string, driver: CaptureDriver): Promise<void> {
@@ -182,7 +187,7 @@ export async function main(args: Args, deps: SmokeDependencies = dependencies): 
   else await driver.requireInstalled()
 
   await driver.requireAwakeDisplay()
-  await driver.stageFixtures()
+  await driver.stageFixtures({ lowGraphics: !flows.some(usesMap) })
   await driver.pinLocation()
   if (args.platform === 'android') await deps.launchAndroidApp(driver.deviceId)
 

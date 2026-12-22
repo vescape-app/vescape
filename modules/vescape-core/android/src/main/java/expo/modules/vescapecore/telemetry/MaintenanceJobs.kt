@@ -61,7 +61,7 @@ internal class MaintenanceJobScope(
   val nowMs: () -> Long = System::currentTimeMillis,
   val progress: (done: Int, total: Int) -> Unit = { _, _ -> },
   val committed: () -> Unit = {},
-  val sealFailure: (TelemetryMinuteKey, Exception) -> Unit = { _, _ -> },
+  val sealFailure: (ChunkSealFailure) -> Unit = {},
   val diagnostic: (String, Map<String, Any?>) -> Unit = { _, _ -> },
   val http: MaintenanceHttp = MaintenanceHttp { throw java.io.IOException("No network transport") },
 ) {
@@ -145,8 +145,9 @@ internal class TelemetryStorageJob : MaintenanceJob {
 
   override suspend fun hasWork(scope: MaintenanceJobScope, settings: AppSettings): Boolean = scope.chunk {
     it.deleteAppSettingRow("maintenanceJob.telemetryBacklogDrain")
-    it.storedMaintenanceFingerprint(id) != completion(scope) &&
-      it.hasClosedTelemetryMinute(telemetryDrainCutoffMs(scope.nowMs()))
+    it.storedMaintenanceFingerprint(id) != completion(scope) && telemetryDrainCutoffMs(scope.nowMs()).let { cutoffMs ->
+      MINUTE_DRAINS.any { drain -> drain.hasClosed(it, cutoffMs) }
+    }
   }
 
   override suspend fun begin(scope: MaintenanceJobScope, settings: AppSettings) {

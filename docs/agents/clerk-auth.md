@@ -110,7 +110,7 @@ the `@clerk/expo` config plugin's `theme` option in `app.config.ts`. The file mi
 palette from `src/constants/theme.ts` (slate surfaces, cyan brand accent, semantic status colors,
 12dp corners) and sets `colors` and `darkColors` to the same values so the views are always dark.
 
-- The plugin consumes the JSON during prebuild — Android gets `assets/clerk_theme.json`, iOS gets a
+- The plugin consumes the JSON during prebuild: Android gets `assets/clerk_theme.json`, iOS gets a
   `ClerkTheme` Info.plist entry. Theme changes require a regenerated native build via
   `bun run android`; Metro reload alone is not enough.
 - Clerk's native views use the system font. Do not patch generated native code to force Raleway.

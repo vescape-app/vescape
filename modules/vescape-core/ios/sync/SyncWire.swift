@@ -1,5 +1,17 @@
 import Foundation
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncWire.kt `SyncMinuteChunk`
+struct SyncMinuteChunk {
+  let boardId: String
+  let minuteStartMs: Int64
+  let codecVersion: Int
+  let sampleCount: Int
+  let firstAtMs: Int64
+  let lastAtMs: Int64
+  let payload: Data
+  let updatedAt: Int64
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncWire.kt `SyncWire`
 enum SyncWire {
   struct AppSettingRow {
@@ -63,14 +75,15 @@ enum SyncWire {
     let updatedAt: Int64
   }
 
-  struct PrivacyZoneRow {
+  struct PlaceRow {
     let id: String
     let preset: String
     let name: String
-    let enabled: Bool
+    let icon: String
     let centerLatitudeE7: Int
     let centerLongitudeE7: Int
-    let radiusMeters: Int
+    let privacyZoneEnabled: Bool
+    let privacyRadiusMeters: Int
     let createdAt: Int64
     let updatedAt: Int64
   }
@@ -146,17 +159,6 @@ enum SyncWire {
     let farCm: Double
     let direction: String
     let strengthPercent: Int
-    let updatedAt: Int64
-  }
-
-  struct TelemetryChunkRow {
-    let boardId: String
-    let minuteStartMs: Int64
-    let codecVersion: Int
-    let sampleCount: Int
-    let firstAtMs: Int64
-    let lastAtMs: Int64
-    let payload: Data
     let updatedAt: Int64
   }
 
@@ -348,17 +350,18 @@ enum SyncWire {
     }
   }
 
-  static func privacyZone(_ row: PrivacyZoneRow) throws -> String {
-    try encode(.privacyZones) { w in
-      w.string("id", try requireKey(.privacyZones, "id", row.id))
+  static func place(_ row: PlaceRow) throws -> String {
+    try encode(.places) { w in
+      w.string("id", try requireKey(.places, "id", row.id))
       w.string("preset", row.preset)
       w.string("name", row.name)
-      w.bool("enabled", row.enabled)
+      w.string("icon", row.icon)
       w.int("centerLatitudeE7", row.centerLatitudeE7)
       w.int("centerLongitudeE7", row.centerLongitudeE7)
-      w.int("radiusMeters", row.radiusMeters)
-      w.int64("createdAt", try requireTimestamp(.privacyZones, "createdAt", row.createdAt))
-      w.int64("updatedAt", try requireTimestamp(.privacyZones, "updatedAt", row.updatedAt))
+      w.bool("privacyZoneEnabled", row.privacyZoneEnabled)
+      w.int("privacyRadiusMeters", row.privacyRadiusMeters)
+      w.int64("createdAt", try requireTimestamp(.places, "createdAt", row.createdAt))
+      w.int64("updatedAt", try requireTimestamp(.places, "updatedAt", row.updatedAt))
     }
   }
 
@@ -456,16 +459,16 @@ enum SyncWire {
     }
   }
 
-  static func telemetryChunk(_ row: TelemetryChunkRow) throws -> String {
-    try encode(.telemetryChunks) { w in
-      w.string("boardId", try requireKey(.telemetryChunks, "boardId", row.boardId))
-      w.int64("minuteStartMs", try requireTimestamp(.telemetryChunks, "minuteStartMs", row.minuteStartMs))
+  static func minuteChunk(_ table: SyncTable, _ row: SyncMinuteChunk) throws -> String {
+    try encode(table) { w in
+      w.string("boardId", try requireKey(table, "boardId", row.boardId))
+      w.int64("minuteStartMs", try requireTimestamp(table, "minuteStartMs", row.minuteStartMs))
       w.int("codecVersion", row.codecVersion)
-      w.int("sampleCount", try requireCount(.telemetryChunks, "sampleCount", row.sampleCount))
-      w.int64("firstAtMs", try requireTimestamp(.telemetryChunks, "firstAtMs", row.firstAtMs))
-      w.int64("lastAtMs", try requireTimestamp(.telemetryChunks, "lastAtMs", row.lastAtMs))
+      w.int("sampleCount", try requireCount(table, "sampleCount", row.sampleCount))
+      w.int64("firstAtMs", try requireTimestamp(table, "firstAtMs", row.firstAtMs))
+      w.int64("lastAtMs", try requireTimestamp(table, "lastAtMs", row.lastAtMs))
       w.base64("payload", row.payload)
-      w.int64("updatedAt", try requireTimestamp(.telemetryChunks, "updatedAt", row.updatedAt))
+      w.int64("updatedAt", try requireTimestamp(table, "updatedAt", row.updatedAt))
     }
   }
 
@@ -645,8 +648,8 @@ enum SyncWire {
         w.string("target", "tuneProfile")
         w.string("id", try requireKey(.deleteActions, "id", row.entityId))
         w.int64("deletedAt", deletedAt)
-      case "privacyZone":
-        w.string("target", "privacyZone")
+      case "place":
+        w.string("target", "place")
         w.string("id", try requireKey(.deleteActions, "id", row.entityId))
         w.int64("deletedAt", deletedAt)
       case "favorite":

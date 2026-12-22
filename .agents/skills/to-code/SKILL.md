@@ -28,7 +28,7 @@ Extract id. Missing -> ask.
    - `docs/agents/issue-tracker.md`
    - `docs/agents/domain.md`
 2. Domain:
-   - `../vescape/GLOSSARY.md` — shared domain source of truth
+   - `../vescape/GLOSSARY.md`: shared domain source of truth
    - `GLOSSARY.md` if present
    - `docs/<feature>/` for the area touched
    - `docs/adr/*.md` and `../vescape/docs/adr/*.md` if relevant
@@ -37,12 +37,12 @@ Extract id. Missing -> ask.
 
 ## Workflow
 
-1. **Understand** — Goal, AC, unknowns. Vague/blocked -> stop, ask 1 question. Conflicts `GLOSSARY.md`/ADR -> surface first.
-2. **Plan** — Smallest coherent impl. Name files. Start from ticket `## Likely files`, verify. Match existing conventions.
-3. **Implement** — Focused edits. `bun` for everything. Follow `AGENTS.md` and the repo's architecture docs. When touching shared wire contracts or mirrored schemas, inspect the sibling repos (`../vescape`, `../vescape-server`, `../vescape-web`) — don't drift. No scope creep.
-4. **Verify** — `bun run typecheck` + focused `bun test <file>` first. Broader if blast radius wide. Can't run -> say why.
-5. **Report** — Ticket id. Files + behavior. Verify cmds + results. Real risks/follow-ups only.
-6. **Commit on request** — Include id. Format: `<summary> #<id>`. Ex: `Expand delta chain in sanitizer #9`. Multi-ticket -> all ids first line.
+1. **Understand**: Goal, AC, unknowns. Vague/blocked -> stop, ask 1 question. Conflicts `GLOSSARY.md`/ADR -> surface first.
+2. **Plan**: Smallest coherent impl. Name files. Start from ticket `## Likely files`, verify. Match existing conventions.
+3. **Implement**: Focused edits. `bun` for everything. Follow `AGENTS.md` and the repo's architecture docs. When touching shared wire contracts or mirrored schemas, inspect the sibling repos (`../vescape`, `../vescape-server`, `../vescape-web`). Don't drift. No scope creep.
+4. **Verify**: `bun run typecheck` + focused `bun test <file>` first. Broader if blast radius wide. Can't run -> say why.
+5. **Report**: Ticket id. Files + behavior. Verify cmds + results. Real risks/follow-ups only.
+6. **Commit on request**: Include id. Format: `<summary> #<id>`. Ex: `Expand delta chain in sanitizer #9`. Multi-ticket -> all ids first line.
 
 ## GitHub Ticket Fetch
 

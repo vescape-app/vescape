@@ -13,7 +13,7 @@ export async function e2eDevices(
   const choices: Choice[] = attached
     .filter((device) => !device.isWatch && (!needsWatch || device.isEmulator))
     .map((device) => ({ kind: 'attached', device }))
-  for (const avd of avds.filter((avd) => !avd.isWatch)) {
+  for (const avd of avds.filter((candidate) => !candidate.isWatch)) {
     if (!attached.some((device) => device.name === avd.name)) choices.push({ kind: 'avd', avd })
   }
   const phoneChoice = await pickDevice({

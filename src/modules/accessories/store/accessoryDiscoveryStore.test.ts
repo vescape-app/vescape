@@ -56,7 +56,7 @@ beforeEach(async () => {
   })
 })
 
-test('inspecting a device remembers nothing — only enrollment does', async () => {
+test('inspecting a device remembers nothing, only enrollment does', async () => {
   const { useAccessoryDiscoveryStore } =
     await import('@/modules/accessories/store/accessoryDiscoveryStore')
 

@@ -23,8 +23,8 @@ import type { NativeState, Platform } from './native-sync.ts'
 
 let root: string
 
-function write(relativePath: string, contents: string) {
-  const path = join(root, relativePath)
+function write(file: string, contents: string) {
+  const path = join(root, file)
   mkdirSync(join(path, '..'), { recursive: true })
   writeFileSync(path, contents)
 }

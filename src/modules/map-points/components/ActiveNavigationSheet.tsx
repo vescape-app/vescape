@@ -14,7 +14,8 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { useFormat } from '@/hooks/useFormat'
 import { Text } from '@/components/base/Text'
-import { theme, type ThemeColor } from '@/constants/theme'
+import { GlassSurface } from '@/components/overlays/GlassSurface'
+import type { ThemeColor } from '@/constants/theme'
 import { DASH, fmtRideDuration } from '@/helpers/format'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { mapSheetStyles } from '@/modules/map-points/components/mapSheetStyles'
@@ -94,16 +95,7 @@ export function ActiveNavigationSheet({
     <GestureDetector gesture={expandGesture}>
       <Animated.View exiting={COMPACT_EXITING} style={[styles.wrap, { bottom }]}>
         <View style={[styles.grabber, { backgroundColor: neutral.textSecondary }]} />
-        <Animated.View
-          style={[
-            styles.sheet,
-            {
-              backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
-              borderColor: theme.alpha(neutral.textSecondary, 0.3),
-            },
-            animatedContainerStyle,
-          ]}
-        >
+        <GlassSurface style={[styles.sheet, animatedContainerStyle]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open active navigation"
@@ -148,7 +140,7 @@ export function ActiveNavigationSheet({
           >
             <XIcon size={20} color={cancelColor} weight="bold" />
           </Pressable>
-        </Animated.View>
+        </GlassSurface>
       </Animated.View>
     </GestureDetector>
   )
@@ -170,10 +162,6 @@ const styles = StyleSheet.create({
   },
   sheet: {
     width: '100%',
-    overflow: 'hidden',
-    borderRadius: 22,
-    borderCurve: 'continuous',
-    borderWidth: 1,
   },
   content: {
     height: 82,

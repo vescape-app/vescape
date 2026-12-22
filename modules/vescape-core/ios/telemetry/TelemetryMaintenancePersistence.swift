@@ -28,14 +28,16 @@ struct TelemetryMaintenancePersistence {
         count += try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ?", arguments: [range.startMs, range.endMs]) ?? 0
         try db.execute(sql: "DELETE FROM ride_track_points WHERE fix_at_ms >= ? AND fix_at_ms <= ?", arguments: [range.startMs, range.endMs])
         try db.execute(sql: "DELETE FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ?", arguments: [range.startMs, range.endMs])
-        count += try trimTelemetryChunks(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+        count += try telemetryChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+        try rideTrackChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
         try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE last_sample_at_ms >= ? AND first_sample_at_ms <= ?", arguments: [range.startMs, range.endMs])
         try db.execute(sql: "DELETE FROM telemetry_markers WHERE occurred_at_ms >= ? AND occurred_at_ms <= ?", arguments: [range.startMs, range.endMs])
       } else {
         count += try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ? AND ((? IS NOT NULL AND board_id = ?) OR (? IS NULL AND board_id IS NULL))", arguments: [range.startMs, range.endMs, boardId, boardId, boardId]) ?? 0
         try db.execute(sql: "DELETE FROM ride_track_points WHERE fix_at_ms >= ? AND fix_at_ms <= ? AND board_key IS \(BOARD_KEY_OF_BOARD_ID)", arguments: [range.startMs, range.endMs, boardId, boardId])
         try db.execute(sql: "DELETE FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ? AND ((? IS NOT NULL AND board_id = ?) OR (? IS NULL AND board_id IS NULL))", arguments: [range.startMs, range.endMs, boardId, boardId, boardId])
-        count += try trimTelemetryChunks(db, fromMs: range.startMs, toMs: range.endMs, boardId: boardId, allBoards: false)
+        count += try telemetryChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: boardId, allBoards: false)
+        try rideTrackChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: boardId, allBoards: false)
         try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE last_sample_at_ms >= ? AND first_sample_at_ms <= ? AND board_id = ?", arguments: [range.startMs, range.endMs, boardId ?? UNKNOWN_TELEMETRY_BOARD_ID])
         try db.execute(sql: "DELETE FROM telemetry_markers WHERE occurred_at_ms >= ? AND occurred_at_ms <= ? AND ((? IS NOT NULL AND board_id = ?) OR (? IS NULL AND board_id IS NULL))", arguments: [range.startMs, range.endMs, boardId, boardId, boardId])
       }
@@ -62,6 +64,7 @@ struct TelemetryMaintenancePersistence {
         try db.execute(sql: "DELETE FROM ride_track_points")
         try db.execute(sql: "DELETE FROM telemetry_frames")
         try db.execute(sql: "DELETE FROM telemetry_chunks")
+        try db.execute(sql: "DELETE FROM ride_track_chunks")
         try db.execute(sql: "DELETE FROM telemetry_minute_buckets")
         try db.execute(sql: "DELETE FROM telemetry_markers")
         try db.execute(sql: "DELETE FROM metric_exclusion_ranges")
@@ -77,7 +80,8 @@ struct TelemetryMaintenancePersistence {
         for range in ranges {
           try db.execute(sql: "DELETE FROM ride_track_points WHERE fix_at_ms >= ? AND fix_at_ms <= ?", arguments: [range.startMs, range.endMs])
           try db.execute(sql: "DELETE FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ?", arguments: [range.startMs, range.endMs])
-          try trimTelemetryChunks(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+          try telemetryChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+          try rideTrackChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
           try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE last_sample_at_ms >= ? AND first_sample_at_ms <= ?", arguments: [range.startMs, range.endMs])
           try db.execute(sql: "DELETE FROM telemetry_markers WHERE occurred_at_ms >= ? AND occurred_at_ms <= ?", arguments: [range.startMs, range.endMs])
           try db.execute(sql: "DELETE FROM metric_exclusion_ranges WHERE end_ms >= ? AND start_ms <= ?", arguments: [range.startMs, range.endMs])
@@ -219,13 +223,11 @@ private func floorMinute(_ ms: Int64) -> Int64 { floorTo(ms, TELEMETRY_BUCKET_SI
 private func floorChunk(_ ms: Int64) -> Int64 { floorTo(ms, RIDE_SUMMARIES_CHUNK_MS) }
 
 internal func lastSampleAt(_ db: Database) throws -> Int64? {
-  [try lastTelemetrySampleAt(db),
-   try Int64.fetchOne(db, sql: "SELECT MAX(fix_at_ms) FROM ride_track_points")].compactMap { $0 }.max()
+  [try lastTelemetrySampleAt(db), try lastRideTrackAt(db)].compactMap { $0 }.max()
 }
 
 internal func rideSummariesStartMs(_ db: Database) throws -> Int64? {
-  [try firstTelemetrySampleAt(db),
-   try Int64.fetchOne(db, sql: "SELECT MIN(fix_at_ms) FROM ride_track_points")].compactMap { $0 }.min().map(floorChunk)
+  [try firstTelemetrySampleAt(db), try firstRideTrackAt(db)].compactMap { $0 }.min().map(floorChunk)
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `lastSampleAtOrBefore`
@@ -235,6 +237,7 @@ internal func lastSampleAtOrBefore(_ db: Database, nowMs: Int64) throws -> Int64
       SELECT MAX(captured_at_ms) AS at FROM telemetry_frames WHERE captured_at_ms <= :nowMs
       UNION ALL SELECT MAX(MIN(last_at_ms, :nowMs)) FROM telemetry_chunks WHERE first_at_ms <= :nowMs
       UNION ALL SELECT MAX(fix_at_ms) FROM ride_track_points WHERE fix_at_ms <= :nowMs
+      UNION ALL SELECT MAX(MIN(last_at_ms, :nowMs)) FROM ride_track_chunks WHERE first_at_ms <= :nowMs
     )
     """, arguments: ["nowMs": nowMs])
 }
@@ -246,7 +249,7 @@ internal func activeRideStartMs(_ db: Database, nowMs: Int64, gapMs: Int64) thro
   while true {
     let earlier = [
       try firstTelemetrySampleAtOrAfter(db, start - gapMs),
-      try Int64.fetchOne(db, sql: "SELECT MIN(fix_at_ms) FROM ride_track_points WHERE fix_at_ms >= ?", arguments: [start - gapMs]),
+      try firstRideTrackAtOrAfter(db, start - gapMs),
     ].compactMap { $0 }.min()
     guard let earlier, earlier < start else { return start }
     start = earlier
@@ -270,7 +273,7 @@ internal func rebuildRideSummariesChunk(
   let toMs = min(floorChunk(fromMs) + RIDE_SUMMARIES_CHUNK_MS, end)
 
   if let previous = context.previousTrack,
-     try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM ride_track_points WHERE fix_at_ms = ? AND board_key IS \(BOARD_KEY_OF_BOARD_ID))", arguments: [previous.fixAtMs, previous.boardId, previous.boardId]) != true {
+     try !rideTrackPointExists(db, fixAtMs: previous.fixAtMs, boardId: previous.boardId) {
     context.previousTrack = nil
   }
   context.freeSpin.boards = try context.freeSpin.boards.filter { _, state in
@@ -285,7 +288,10 @@ internal func rebuildRideSummariesChunk(
     BucketKey(startMs: floorMinute($0["captured_at_ms"]), boardId: $0["board_id"] as String? ?? UNKNOWN_TELEMETRY_BOARD_ID)
   })
   var points = rows.compactMap(bucketPoint)
-  let track = try fetchRideTrackForAggregation(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil).map(rideTrackPoint)
+  var unreadableTrack: Set<BucketKey> = []
+  let track = try rideTrackPage(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true, onUnreadable: {
+    unreadableTrack.insert(BucketKey(startMs: $0.minuteStartMs, boardId: $0.boardId ?? UNKNOWN_TELEMETRY_BOARD_ID))
+  }).map(rideTrackPoint)
   let locations = rideTrackBucketPoints(track, previous: context.previousTrack, movingThresholdCentiKmh: config.movingSpeedThresholdCentiKmh)
   context.previousTrack = track.last(where: rideTrackFixIsPrecise) ?? context.previousTrack
   let sanitization = sanitizeTelemetrySamples(points, config: config, freeSpinCarry: context.freeSpin)
@@ -297,7 +303,8 @@ internal func rebuildRideSummariesChunk(
   }
   for range in sanitization.exclusions { try insertExclusion(db, range) }
   let buckets = buildTelemetryBuckets(points, locationPoints: locations)
-  for bucket in try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets, sampled: sampled) {
+  for bucket in try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets, sampled: sampled,
+                                         unreadableTrack: unreadableTrack) {
     try refreshBucketRoutePreview(db, bucketStartMs: bucket.bucketStartMs, boardId: bucket.boardId)
   }
   return .rebuilt(toMs: toMs, endMs: end)
@@ -310,21 +317,22 @@ private struct BucketKey: Hashable {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `replaceBucketsRange`
 private func replaceBucketsRange(
-  _ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket], sampled: Set<BucketKey>
+  _ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket], sampled: Set<BucketKey>,
+  unreadableTrack: Set<BucketKey>
 ) throws -> [TelemetryBucket] {
   let existing = Dictionary(uniqueKeysWithValues: try Row.fetchAll(
     db, sql: "SELECT bucket_start_ms, board_id, sample_count FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?",
     arguments: [fromMs, toMs]
   ).map { (BucketKey(startMs: $0["bucket_start_ms"], boardId: $0["board_id"]), $0["sample_count"] as Int) })
   let rebuilt = Set(buckets.map { BucketKey(startMs: $0.bucketStartMs, boardId: $0.boardId) })
-  for stale in existing.keys where !rebuilt.contains(stale) && sampled.contains(stale) {
+  for stale in existing.keys where !rebuilt.contains(stale) && sampled.contains(stale) && !unreadableTrack.contains(stale) {
     try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms = ? AND board_id = ?", arguments: [stale.startMs, stale.boardId])
   }
   var owned: [TelemetryBucket] = []
   for bucket in buckets {
     let key = BucketKey(startMs: bucket.bucketStartMs, boardId: bucket.boardId)
     let currentSampleCount = existing[key]
-    if let currentSampleCount, currentSampleCount > 0, !sampled.contains(key) { continue }
+    if let currentSampleCount, unreadableTrack.contains(key) || (currentSampleCount > 0 && !sampled.contains(key)) { continue }
     try db.execute(sql: currentSampleCount != nil ? RecordingPersistenceSQL.replaceBucket : RecordingPersistenceSQL.upsertBucket,
                    arguments: RecordingPersistenceSQL.bucketArguments(bucket))
     owned.append(bucket)

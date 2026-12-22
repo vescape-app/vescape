@@ -184,7 +184,7 @@ class TelemetryChunkStoreHostTest {
       reference.vescapeDao().seedLeftovers(backlog, late, sealFirst = false)
       drained.vescapeDao().seedLeftovers(backlog, late, sealFirst = true)
       val failures = mutableListOf<TelemetryMinuteKey>()
-      val result = drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), drainGapMs, batch = 3) { key, _ -> failures += key }
+      val result = drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), drainGapMs, batch = 3) { failures += it.key }
       assertEquals(TelemetryDrainResult(minutes = 7, sealedMinutes = 7, failures = 0, yielded = false), result)
       assertEquals(emptyList<TelemetryMinuteKey>(), failures)
       val dao = drained.vescapeDao()
@@ -194,7 +194,7 @@ class TelemetryChunkStoreHostTest {
       assertEquals("late sample merged, no second chunk", 121, dao.getTelemetryChunkHeaders(t0, t0, board, false).single().sampleCount)
       assertSameReads(reference.vescapeDao(), dao)
       assertEquals(reference.vescapeDao().canonical(0, t0, board), dao.canonical(0, t0, board))
-      assertEquals(TelemetryDrainResult(0, 0, 0, false), drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), drainGapMs) { _, _ -> })
+      assertEquals(TelemetryDrainResult(0, 0, 0, false), drainTelemetryBuffer(drainScope(drained, DatabaseReplacementFence()), drainGapMs) {})
     } finally { reference.close(); drained.close() }
   }
 
@@ -203,7 +203,7 @@ class TelemetryChunkStoreHostTest {
     try {
       val dao = db.vescapeDao()
       dao.seed()
-      val result = drainTelemetryBuffer(drainScope(db, DatabaseReplacementFence()), gapMs = 10 * minute) { _, _ -> }
+      val result = drainTelemetryBuffer(drainScope(db, DatabaseReplacementFence()), gapMs = 10 * minute) {}
       assertEquals(TelemetryDrainResult(minutes = 6, sealedMinutes = 0, failures = 0, yielded = true), result)
       assertEquals(4 * 2 * 120, dao.getBufferFramesPage(Long.MIN_VALUE, Long.MAX_VALUE, null, true, Long.MIN_VALUE, Long.MIN_VALUE, 10_000).size)
     } finally { db.close() }
@@ -219,11 +219,11 @@ class TelemetryChunkStoreHostTest {
       drained.vescapeDao().seedLeftovers(backlog, late, sealFirst = false)
       val fence = DatabaseReplacementFence()
       val interrupted = drainScope(drained, fence) { done, _ -> if (done == 2) runBlocking { fence.fence { } } }
-      assertThrows(MaintenanceRunFenced::class.java) { runBlocking { drainTelemetryBuffer(interrupted, drainGapMs, batch = 2) { _, _ -> } } }
+      assertThrows(MaintenanceRunFenced::class.java) { runBlocking { drainTelemetryBuffer(interrupted, drainGapMs, batch = 2) {} } }
       val dao = drained.vescapeDao()
       assertEquals("only the first batch committed", 2, dao.getTelemetryChunkHeaders(Long.MIN_VALUE, Long.MAX_VALUE, null, true).size)
       assertSameReads(reference.vescapeDao(), dao)
-      val resumed = drainTelemetryBuffer(drainScope(drained, fence), drainGapMs, batch = 2) { _, _ -> }
+      val resumed = drainTelemetryBuffer(drainScope(drained, fence), drainGapMs, batch = 2) {}
       assertEquals(TelemetryDrainResult(minutes = 6, sealedMinutes = 6, failures = 0, yielded = false), resumed)
       assertSameReads(reference.vescapeDao(), dao)
       assertEquals(reference.vescapeDao().canonical(0, t0, board), dao.canonical(0, t0, board))
@@ -241,7 +241,7 @@ class TelemetryChunkStoreHostTest {
       dao.updateTelemetryChunk(chunk.id, TelemetryChunkCodec.VERSION, chunk.sampleCount, chunk.firstAtMs, chunk.lastAtMs, byteArrayOf(0x7F))
       dao.insertFrames(listOf(recording(null, t0 - 20 * minute + 250, 1)[20]))
       val failures = mutableListOf<TelemetryMinuteKey>()
-      val result = drainTelemetryBuffer(drainScope(db, DatabaseReplacementFence()), drainGapMs) { key, _ -> failures += key }
+      val result = drainTelemetryBuffer(drainScope(db, DatabaseReplacementFence()), drainGapMs) { failures += it.key }
       assertEquals(TelemetryDrainResult(minutes = 3, sealedMinutes = 2, failures = 1, yielded = false), result)
       assertEquals(listOf(TelemetryMinuteKey(null, t0 - 20 * minute)), failures)
       assertEquals(listOf(t0 - 20 * minute + 250 + 20 * 500),
@@ -257,8 +257,8 @@ class TelemetryChunkStoreHostTest {
       var now = drainNow
       val fence = DatabaseReplacementFence()
       val scope = MaintenanceJobScope({ dao }, fence, fence.ticket(), { now }, { done, _ -> if (done == 2) now += minute })
-      assertEquals(TelemetryDrainResult(6, 6, 0, false), drainTelemetryBuffer(scope, drainGapMs, batch = 2) { _, _ -> })
-      assertEquals(TelemetryDrainResult(2, 2, 0, false), drainTelemetryBuffer(scope, drainGapMs) { _, _ -> })
+      assertEquals(TelemetryDrainResult(6, 6, 0, false), drainTelemetryBuffer(scope, drainGapMs, batch = 2) {})
+      assertEquals(TelemetryDrainResult(2, 2, 0, false), drainTelemetryBuffer(scope, drainGapMs) {})
     } finally { db.close() }
   }
 
@@ -267,7 +267,7 @@ class TelemetryChunkStoreHostTest {
     try {
       val dao = db.vescapeDao()
       dao.insertFrames(recording(board, t0 - 30 * minute, 2) + recording(board, drainNow + 60 * minute, 1)[7])
-      val result = drainTelemetryBuffer(drainScope(db, DatabaseReplacementFence()), gapMs = 10 * minute) { _, _ -> }
+      val result = drainTelemetryBuffer(drainScope(db, DatabaseReplacementFence()), gapMs = 10 * minute) {}
       assertEquals(TelemetryDrainResult(minutes = 2, sealedMinutes = 2, failures = 0, yielded = false), result)
       assertNull(dao.activeRideStartMs(drainNow, 10 * minute))
     } finally { db.close() }

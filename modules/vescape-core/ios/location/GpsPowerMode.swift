@@ -1,5 +1,5 @@
-import CoreLocation
 import Foundation
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/GpsPowerMode.kt
 /// @parity /modules/vescape-core/src/index.ts `GpsPowerMode`
@@ -11,9 +11,6 @@ internal enum GpsPowerMode: String {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/GpsPowerMode.kt `GPS_MAP_MIN_DISTANCE_M`
 internal let GPS_MAP_MIN_DISTANCE_M = 5.0
-
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/GpsPowerMode.kt `RIDE_DROPOUT_GRACE_MS`
-internal let RIDE_DROPOUT_GRACE_MS: Int64 = 120_000
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/location/GpsPowerMode.kt `GpsDemand`
 internal enum GpsDemand {

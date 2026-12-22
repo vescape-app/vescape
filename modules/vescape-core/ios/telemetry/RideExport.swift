@@ -5,11 +5,8 @@ import GRDB
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `getRideExportTrackPage`
 internal func rideExportTrackPage(_ db: Database, fromMs: Int64, toMs: Int64, boardId: String?,
   afterMs: Int64, afterId: Int64) throws -> [Row] {
-  try Row.fetchAll(db, sql: RIDE_TRACK_SELECT + """
-    WHERE t.fix_at_ms >= ? AND t.fix_at_ms <= ? AND t.board_key IS \(BOARD_KEY_OF_BOARD_ID)
-      AND (t.fix_at_ms > ? OR (t.fix_at_ms = ? AND t.id > ?))
-    ORDER BY t.fix_at_ms, t.id LIMIT ?
-    """, arguments: [fromMs, toMs, boardId, boardId, afterMs, afterMs, afterId, RideExport.batchSize])
+  try rideTrackPage(db, fromMs: fromMs, toMs: toMs, boardId: boardId, allBoards: false,
+                    afterMs: afterMs, afterId: afterId, limit: RideExport.batchSize)
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideExport.kt

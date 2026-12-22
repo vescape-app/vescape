@@ -1,8 +1,6 @@
-import type { RefloatConfigErrorCode } from 'vescape-core'
-
 import { errorMessage } from '@/helpers/error'
 
-const BOARD_CONFIG_ERROR_MESSAGES: Partial<Record<RefloatConfigErrorCode | string, string>> = {
+const BOARD_CONFIG_ERROR_MESSAGES: Partial<Record<string, string>> = {
   CONFIG_SCHEMA_MISMATCH:
     'Board firmware schema changed since these changes were prepared. Re-check the config and try again.',
   CONFIG_VALUE_INVALID: 'The board cannot store one of these values. Nothing was written.',
@@ -20,9 +18,6 @@ export function boardConfigErrorMessage(
   fallback = 'Board configuration could not be written.',
 ): string {
   const code = (error as { code?: unknown } | null)?.code
-  const message =
-    typeof code === 'string'
-      ? BOARD_CONFIG_ERROR_MESSAGES[code as RefloatConfigErrorCode]
-      : undefined
+  const message = typeof code === 'string' ? BOARD_CONFIG_ERROR_MESSAGES[code] : undefined
   return message ?? errorMessage(error, fallback)
 }

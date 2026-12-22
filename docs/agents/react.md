@@ -20,7 +20,7 @@ The adaptive neutral, control, accent, and telemetry tokens are native color obj
 
 Type native-facing color props as `ThemeColor`; keep renderer inputs and persisted colors typed as `string`. Resolve individual tokens with `useResolvedColor`, or `resolveAdaptiveColor(color, appearance)` outside React. Resolve before building color-based grouping keys, too. Casting a token to `string` bypasses this boundary without converting its runtime value.
 
-`theme.native.test.ts` exercises native-shaped Android/iOS colors in isolated processes, since the normal test preload uses strings. Its type assertions also prevent adaptive tokens from becoming string-compatible again. The Phosphor patch widens its native SVG color props to React Native's `ColorValue`; renderer props must retain their string-only contract. For Android rendering coverage, use the component-library smoke flow documented in `e2e/README.md`.
+`theme.native.test.ts` exercises native-shaped Android/iOS colors in isolated processes, since the normal test preload uses strings. Its type assertions also prevent adaptive tokens from becoming string-compatible again. The Phosphor patch widens its native SVG color props to React Native's `ColorValue`; renderer props must retain their string-only contract. For Android rendering coverage, run `bun run e2e --suite ui --flow components`.
 
 Filled actions use the resolved hue's `solid` background and `onSolid` content pair. Do not infer the foreground from `color`, `text`, or a fixed black/white value; the pair is contrast-checked separately for each appearance.
 
@@ -67,29 +67,29 @@ Use **`phosphor-react-native`** for all icons. Do **not** use emoji or unicode c
 
 Use the shared primitives rather than ad-hoc `Pressable` or OS dialogs (read each component's props directly):
 
-- **`Button`** (`@/components/Button`) — all tappable button actions; keep `style` to layout only.
-- **`IconButton`** (`@/components/IconButton`) — all circular icon-only pressables.
-- **`ConfirmModal`** (`@/components/ConfirmModal`) — all confirmation prompts; never use `Alert.alert`.
-- **`Switch`** (`@/components/controls/Switch`) — every boolean toggle (React Native's `Switch` is unused):
+- **`Button`** (`@/components/Button`): all tappable button actions; keep `style` to layout only.
+- **`IconButton`** (`@/components/IconButton`): all circular icon-only pressables.
+- **`ConfirmModal`** (`@/components/ConfirmModal`): all confirmation prompts; never use `Alert.alert`.
+- **`Switch`** (`@/components/controls/Switch`): every boolean toggle (React Native's `Switch` is unused):
   - `value: boolean | null` (`null` rests the thumb in the centre when state is unknown).
   - Prefer `pending` over `disabled` for an in-flight write: `disabled` means "you may not", `pending` means "wait" (centres and spins the thumb until the owner answers).
   - Inside a pressable row, wrap `Switch` in `<View pointerEvents="none">` so the row owns the tap.
   - Inherits `SettingsRow`'s `iconColor` (or `SwitchAccentProvider`) automatically.
-- **`RadioIndicator`** (`@/components/controls/RadioIndicator`) — one-of-several choices on a pressable row.
-- **`SwipeTabPager`** (`@/components/controls/SwipeTabPager`) — UI-thread horizontal swipe pager for tabbed views inside `PageScrollView` (or standalone with `clipOverflow`):
+- **`RadioIndicator`** (`@/components/controls/RadioIndicator`): one-of-several choices on a pressable row.
+- **`SwipeTabPager`** (`@/components/controls/SwipeTabPager`): UI-thread horizontal swipe pager for tabbed views inside `PageScrollView` (or standalone with `clipOverflow`):
   - Share one `progress = useSharedValue(0)` with `PillSelector`'s `progress` prop (`showFullLabel`) so the tab pill highlight and auto-centering scroll track the finger 1:1.
   - Lazily mounts visited tabs (deferred inside the pager so tab highlight animations start immediately) and pre-mounts immediate neighbors (`activeIndex ± 1`) in a transition on the next frame; use React's `key` prop if the tab dataset can swap.
   - Uses `flexGrow: 1` and defaults to `bleedHorizontal={16}` / `horizontalPadding={16}` so short tabs stay swipeable in empty space below and taller neighbor tabs aren't clipped vertically.
 
 ## High-frequency live streams
 
-Any source faster than a few Hz (telemetry, GPS, magnetometer/heading, Group Ride presence) **must not** call `setState` or bump a Zustand slice per sample:
+Any source faster than a few Hz (telemetry, GPS, magnetometer/heading, Ride Together presence) **must not** call `setState` or bump a Zustand slice per sample:
 
 - Route hot display values to Reanimated SharedValues (`src/modules/board/lib/liveTelemetryRuntime.ts`) and publish a coalesced cold snapshot at ~1 Hz (`LIVE_HISTORY_PUBLISH_MS = 1000`) for components that must re-render.
 - Read natively decimated (`onLiveSeries`) or focused (`onFocusedSeries`) series rather than projecting raw buffers or storing projected arrays in Zustand.
-- Never mix `useSyncExternalStore` with Zustand for the same publish cycle — it triggers synchronous double renders outside React batching.
-- Keep screen subtrees under ~5 renders/second. Wire the dev-only canary `useRenderRateWarning` (`src/hooks/useRenderRateWarning.ts`) at stream boundaries (`MainMap`, `BottomTelemetryStrip`, `GroupRideWidget`).
+- Never mix `useSyncExternalStore` with Zustand for the same publish cycle. It triggers synchronous double renders outside React batching.
+- Keep screen subtrees under ~5 renders/second. Wire the dev-only canary `useRenderRateWarning` (`src/hooks/useRenderRateWarning.ts`) at stream boundaries (`MainMap`, `BottomTelemetryStrip`, `RideTogetherWidget`).
 - Gate hidden-screen live work with `useIsFocused()` (`expo-router`): pushed screens leave the Main screen mounted underneath, so unpaused `DeviceMotion` heading, `MapboxMap.setCamera` follow updates, and offscreen indicator scans continue burning JS and UI thread time behind foreground screens.
-- Keep native functions read inside `useSyncExternalStore` snapshots (such as `getDeviceCredentialState()`) backed by an in-memory cache — `getSnapshot` runs synchronously on every render and must never hit Android KeyStore or iOS Keychain IPC per call.
+- Keep native functions read inside `useSyncExternalStore` snapshots (such as `getDeviceCredentialState()`) backed by an in-memory cache: `getSnapshot` runs synchronously on every render and must never hit Android KeyStore or iOS Keychain IPC per call.
 - For dense tabbed screens with many native-heavy rows (SVG icons, Reanimated `Switch`es, dropdowns), defer the tab body with `useDeferredValue`, lazy-mount closed overlays (`Dropdown`), and keep visited tabs mounted (`display: 'none'` with `accessibilityElementsHidden` / `importantForAccessibility="no-hide-descendants"`) rather than destroying and recreating views on every tab switch.
-- Never trust dev-mode JS profiling numbers — React DevTools adds 40–50% overhead; always verify perf issues in Release builds (`bun run android:release` or iOS Release).
+- Never trust dev-mode JS profiling numbers: React DevTools adds 40–50% overhead; always verify perf issues in Release builds (`bun run android:release` or iOS Release).

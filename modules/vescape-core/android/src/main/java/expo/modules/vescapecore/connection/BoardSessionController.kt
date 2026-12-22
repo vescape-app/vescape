@@ -1,146 +1,7 @@
 package expo.modules.vescapecore.connection
 
-import app.vescape.core.connection.BoardLinkConfigKind
-import app.vescape.core.connection.BoardPhase
-import app.vescape.core.connection.BoardSessionEngine
-import app.vescape.core.connection.BoardSessionEngineListener
-import app.vescape.core.connection.BoardSessionSpec
-import app.vescape.core.runtime.legalModeEnableError
-import app.vescape.core.connection.pollIntervalMsForHz
-import app.vescape.core.protocol.BoardTransport
-import expo.modules.vescapecore.accessory.AccessorySessionManager
-import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
-import expo.modules.vescapecore.service.foregroundServiceType
-import expo.modules.vescapecore.service.ACTION_CONNECT_FROM_NOTIFICATION
-import expo.modules.vescapecore.service.ACTION_DISCONNECT_FROM_NOTIFICATION
-import expo.modules.vescapecore.service.ACTION_EXIT_FROM_NOTIFICATION
-import expo.modules.vescapecore.alerts.BoardLinkCue
-import expo.modules.vescapecore.alerts.AlertCoordinator
-import expo.modules.vescapecore.alerts.AlertFeedback
-import app.vescape.core.alerts.withLegalModeOverlay
-import expo.modules.vescapecore.location.LegalPolicyCatalog
-import expo.modules.vescapecore.recording.RecordingStorageFailure
-import expo.modules.vescapecore.telemetry.BmsSeriesFrame
-import expo.modules.vescapecore.telemetry.BmsSeriesRing
-import app.vescape.core.protocol.BmsTelemetry
-import app.vescape.core.protocol.BoardLightsGeneration
-import app.vescape.core.protocol.BoardLightsState
-import app.vescape.core.protocol.BoardMoveGeneration
-import expo.modules.vescapecore.service.BoardProbeAutoStartGate
-import app.vescape.core.protocol.COMM_BMS_GET_VALUES
-import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
-import app.vescape.core.protocol.COMM_GET_MCCONF
-import app.vescape.core.protocol.buildFaultsTerminalCommand
-import app.vescape.core.protocol.buildLightsControlCommand
-import app.vescape.core.protocol.lightsCommandChangesBoardConfig
-import expo.modules.vescapecore.config.RefloatConfigEncodeException
-import expo.modules.vescapecore.config.RefloatConfigErrorCode
-import expo.modules.vescapecore.service.CompanionRestartGate
-import expo.modules.vescapecore.config.ConfigConnectionSnapshot
-import expo.modules.vescapecore.config.ConfigRWController
-import expo.modules.vescapecore.config.BoardRideState
-import expo.modules.vescapecore.config.ConfigRWControllerPort
-import expo.modules.vescapecore.config.LegacyLightsConfigGate
-import expo.modules.vescapecore.config.PendingConfigWrite
-import expo.modules.vescapecore.config.BoardConfigFlagField
-import expo.modules.vescapecore.config.BoardConfigOperationOrigin
-import expo.modules.vescapecore.service.CoreForegroundService
-import expo.modules.vescapecore.diagnostics.DiagnosticReporter
-import expo.modules.vescapecore.location.GpsDemand
-import expo.modules.vescapecore.location.GpsMonitor
-import expo.modules.vescapecore.location.GpsPhase
-import expo.modules.vescapecore.location.GpsPowerMode
-import expo.modules.vescapecore.location.RIDE_DROPOUT_GRACE_MS
-import expo.modules.vescapecore.location.isPreciseGpsFix
-import expo.modules.vescapecore.GroupRideObserver
-import expo.modules.vescapecore.GroupRideOnlineGate
-import expo.modules.vescapecore.PublicRideStore
-import expo.modules.vescapecore.PublicRideSwitch
-import expo.modules.vescapecore.auth.DeviceCredentialStore
-import expo.modules.vescapecore.RiderSignalContext
-import expo.modules.vescapecore.appstatus.AppStatusCoordinator
-import expo.modules.vescapecore.appstatus.watchNetwork
-import expo.modules.vescapecore.telemetry.LiveSeriesEmitter
-import expo.modules.vescapecore.telemetry.ProcessedTelemetry
-import app.vescape.core.location.LocationSnapshot
-import expo.modules.vescapecore.protocol.toCapture
-import expo.modules.vescapecore.location.LocationTracker
-import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
-import expo.modules.vescapecore.notification.NotificationController
-import expo.modules.vescapecore.config.McconfDecodeResult
-import expo.modules.vescapecore.config.MotorConfigValues
-import expo.modules.vescapecore.config.McconfDecoder
-import expo.modules.vescapecore.config.PendingConfigRead
-import expo.modules.vescapecore.service.PendingStart
-import expo.modules.vescapecore.reconnect.ReconnectBlePort
-import expo.modules.vescapecore.reconnect.ReconnectBleScanner
-import expo.modules.vescapecore.config.RefloatConfigSchemaParser
-import app.vescape.core.protocol.RefloatTelemetry
-import app.vescape.core.remote.BoardMoveController
-import app.vescape.core.remote.RemoteInputArbiter
-import app.vescape.core.remote.RemoteInputOwner
-import app.vescape.core.remote.RemoteTiltController
-import expo.modules.vescapecore.RiderPresence
-import expo.modules.vescapecore.service.SessionConfig
-import expo.modules.vescapecore.service.virtualBoardId
-import expo.modules.vescapecore.TargetPoint
-import expo.modules.vescapecore.service.VESC_SESSION_TAG
-import app.vescape.core.connection.SessionTransport
-import expo.modules.vescapecore.protocol.VescGattClient
-import app.vescape.core.connection.SessionTransportListener
-import expo.modules.vescapecore.replay.ReplayEvent
-import expo.modules.vescapecore.replay.ReplayLocation
-import expo.modules.vescapecore.replay.SimulatedBoard
-import expo.modules.vescapecore.virtualboard.VirtualBoardError
-import expo.modules.vescapecore.virtualboard.VirtualBoardLink
-import expo.modules.vescapecore.virtualboard.VirtualBoards
-import expo.modules.vescapecore.VescLiveStateSnapshot
-import expo.modules.vescapecore.navigation.NavigationController
-import expo.modules.vescapecore.watch.GeoPoint
-import expo.modules.vescapecore.watch.WatchBoard
-import expo.modules.vescapecore.watch.WatchLastBatteryPusher
-import expo.modules.vescapecore.watch.WatchRideNoticePusher
-import expo.modules.vescapecore.notices.RideNotice
-import expo.modules.vescapecore.notices.RideNotices
-import expo.modules.vescapecore.watch.androidWatchMirror
-import expo.modules.vescapecore.watch.WatchLightsRelay
-import expo.modules.vescapecore.watch.WatchLightsSwitch
-import expo.modules.vescapecore.watch.GroupRideFrame
-import expo.modules.vescapecore.watch.GroupRideFrameBuilder
-import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
-import expo.modules.vescapecore.watch.WatchMoveRelay
-import expo.modules.vescapecore.watch.WatchRouteMirror
-import expo.modules.vescapecore.watch.WatchSnapshot
-import expo.modules.vescapecore.watch.WatchTiltControl
-import expo.modules.vescapecore.weather.Weather
-import expo.modules.vescapecore.weather.WeatherAlertLine
-import expo.modules.vescapecore.weather.WeatherAlertMonitor
-import expo.modules.vescapecore.weather.WeatherAlertSettings
-import expo.modules.vescapecore.weather.WeatherCoordinator
-import expo.modules.vescapecore.watch.offsetMeters
-import expo.modules.vescapecore.watch.toWatchSettings
-import expo.modules.vescapecore.buildLiveState
-import expo.modules.vescapecore.telemetry.encodeBmsSeriesColumns
-import expo.modules.vescapecore.telemetry.weatherObservationRecorder
-import expo.modules.vescapecore.service.foregroundServiceTypeForConnectedDevicePromotion
-import app.vescape.core.protocol.parseBmsValues
-import app.vescape.core.protocol.parseRefloatGetAllData
-import expo.modules.vescapecore.remoteTiltWire
-import app.vescape.core.warnings.BatteryConfigMismatchDetector
-import app.vescape.core.warnings.BoardWarningKind
-import expo.modules.vescapecore.faults.VescFaultCaptureCoordinator
-import expo.modules.vescapecore.faults.VescFaultCoordinator
-import expo.modules.vescapecore.faults.VescFaultLogReader
-import expo.modules.vescapecore.warnings.BoardWarningRegistry
-import app.vescape.core.warnings.BoardWarningSeverity
-import expo.modules.vescapecore.warnings.BoardWarningStore
-import app.vescape.core.warnings.CellSpreadDetector
-import expo.modules.vescapecore.config.BoardConfigFreshness
-import expo.modules.vescapecore.config.BoardConfigValues
-import app.vescape.core.warnings.ConfigSafetyDetector
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.ActivityManager
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
@@ -154,59 +15,180 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.AnyThread
+import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
-import java.io.File
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import expo.modules.kotlin.jni.NativeArrayBuffer
-import expo.modules.vescapecore.diagnostics.DiagnosticContext
-import expo.modules.vescapecore.diagnostics.DiagnosticsRecorder
-import expo.modules.vescapecore.notification.NotificationPresenter
-import expo.modules.vescapecore.notification.NotificationUpdateGate
-import expo.modules.vescapecore.recording.RecordingCoordinator
-import expo.modules.vescapecore.reconnect.ReconnectListener
+import app.vescape.core.alerts.withLegalModeOverlay
+import app.vescape.core.config.BoardConfigFlagField
+import app.vescape.core.config.BoardConfigFreshness
+import app.vescape.core.config.BoardConfigOperationOrigin
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.BoardRideState
+import app.vescape.core.config.McconfDecodeResult
+import app.vescape.core.config.McconfDecoder
+import app.vescape.core.config.MotorConfigValues
+import app.vescape.core.config.RefloatConfigEncodeException
+import app.vescape.core.config.RefloatConfigErrorCode
+import app.vescape.core.config.RefloatConfigSchemaParser
+import app.vescape.core.connection.BoardLinkConfigKind
+import app.vescape.core.connection.BoardLinkCueController
+import app.vescape.core.connection.BoardPhase
+import app.vescape.core.connection.BoardSessionEngine
+import app.vescape.core.connection.BoardSessionEngineListener
+import app.vescape.core.connection.BoardSessionSpec
 import app.vescape.core.connection.ReconnectPolicy
-import expo.modules.vescapecore.reconnect.ReconnectScanMatch
-import expo.modules.vescapecore.reconnect.ReconnectScheduler
+import app.vescape.core.connection.RideDropoutGrace
+import app.vescape.core.connection.SessionTransport
+import app.vescape.core.connection.SessionTransportListener
+import app.vescape.core.connection.pollIntervalMsForHz
+import app.vescape.core.faults.VescFaultSessionCoordinator
+import app.vescape.core.lights.BoardLightsCoordinator
+import app.vescape.core.location.GpsSessionDiagnostics
+import app.vescape.core.location.LocationSnapshot
+import app.vescape.core.protocol.BmsTelemetry
+import app.vescape.core.protocol.BoardLightsState
+import app.vescape.core.protocol.BoardMoveGeneration
+import app.vescape.core.protocol.BoardTransport
+import app.vescape.core.protocol.COMM_BMS_GET_VALUES
+import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_GET_MCCONF
+import app.vescape.core.protocol.RefloatTelemetry
+import app.vescape.core.protocol.parseBmsValues
+import app.vescape.core.protocol.parseRefloatGetAllData
+import app.vescape.core.recording.IdlePauseDetector
+import app.vescape.core.recording.IdlePauseTransition
+import app.vescape.core.recording.effectivePollIntervalMs
+import app.vescape.core.recording.isRefloatEngaged
+import app.vescape.core.remote.BoardMoveController
+import app.vescape.core.remote.RemoteInputArbiter
+import app.vescape.core.remote.RemoteInputOwner
+import app.vescape.core.remote.RemoteTiltController
 import app.vescape.core.runtime.BoardSession
 import app.vescape.core.runtime.Cancellable
-import expo.modules.vescapecore.runtime.HandlerScheduler
 import app.vescape.core.runtime.LinkIdentity
 import app.vescape.core.runtime.LinkIntegrity
 import app.vescape.core.runtime.Scheduler
+import app.vescape.core.runtime.legalModeEnableError
 import app.vescape.core.runtime.postDelayedForSession
-import expo.modules.vescapecore.telemetry.AppDataRepository
+import app.vescape.core.warnings.BoardWarningKind
+import app.vescape.core.warnings.BoardWarningSessionCoordinator
+import app.vescape.core.warnings.BoardWarningSessionSink
+import app.vescape.core.warnings.BoardWarningSeverity
+import app.vescape.core.warnings.BoardWarningToggleAction
+import app.vescape.core.warnings.ConfigSafetyReport
+import expo.modules.kotlin.jni.NativeArrayBuffer
+import expo.modules.vescapecore.VescLiveStateSnapshot
+import expo.modules.vescapecore.accessory.AccessorySessionManager
+import expo.modules.vescapecore.accessory.BoardGroundClearanceBinding
+import expo.modules.vescapecore.alerts.AlertCoordinator
+import expo.modules.vescapecore.alerts.AlertFeedback
+import expo.modules.vescapecore.buildLiveState
+import expo.modules.vescapecore.config.ConfigConnectionSnapshot
+import expo.modules.vescapecore.config.ConfigRWController
+import expo.modules.vescapecore.config.ConfigRWControllerPort
+import expo.modules.vescapecore.config.PendingConfigRead
+import expo.modules.vescapecore.config.PendingConfigWrite
 import expo.modules.vescapecore.database.AppSettings
+import expo.modules.vescapecore.diagnostics.DiagnosticContext
+import expo.modules.vescapecore.diagnostics.DiagnosticReporter
+import expo.modules.vescapecore.diagnostics.DiagnosticsRecorder
+import expo.modules.vescapecore.externalbattery.ExternalBatterySessionManager
+import expo.modules.vescapecore.faults.VescFaultCaptureCoordinator
+import expo.modules.vescapecore.faults.VescFaultCoordinator
+import expo.modules.vescapecore.location.GpsDemand
+import expo.modules.vescapecore.location.GpsMonitor
+import expo.modules.vescapecore.location.GpsPhase
+import expo.modules.vescapecore.location.GpsPowerMode
+import expo.modules.vescapecore.location.LegalPolicyCatalog
+import expo.modules.vescapecore.location.LocationTracker
+import expo.modules.vescapecore.location.isPreciseGpsFix
+import expo.modules.vescapecore.navigation.NavigationController
+import expo.modules.vescapecore.notices.RideNotice
+import expo.modules.vescapecore.notices.RideNotices
+import expo.modules.vescapecore.notification.NotificationController
+import expo.modules.vescapecore.notification.NotificationPresenter
+import expo.modules.vescapecore.notification.NotificationUpdateGate
+import expo.modules.vescapecore.protocol.VescGattClient
+import expo.modules.vescapecore.protocol.toCapture
+import expo.modules.vescapecore.reconnect.ReconnectBlePort
+import expo.modules.vescapecore.reconnect.ReconnectBleScanner
+import expo.modules.vescapecore.reconnect.ReconnectListener
+import expo.modules.vescapecore.reconnect.ReconnectScanMatch
+import expo.modules.vescapecore.reconnect.ReconnectScheduler
+import expo.modules.vescapecore.recording.RecordingCoordinator
+import expo.modules.vescapecore.recording.RecordingStorageFailure
+import expo.modules.vescapecore.remoteTiltWire
+import expo.modules.vescapecore.replay.ReplayEvent
+import expo.modules.vescapecore.replay.ReplayLocation
+import expo.modules.vescapecore.replay.SimulatedBoard
+import expo.modules.vescapecore.runtime.HandlerScheduler
+import expo.modules.vescapecore.service.ACTION_CONNECT_FROM_NOTIFICATION
+import expo.modules.vescapecore.service.ACTION_DISCONNECT_FROM_NOTIFICATION
+import expo.modules.vescapecore.service.ACTION_EXIT_FROM_NOTIFICATION
+import expo.modules.vescapecore.service.BoardProbeAutoStartGate
+import expo.modules.vescapecore.service.BoardSessionHost
+import expo.modules.vescapecore.service.CompanionRestartGate
+import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
+import expo.modules.vescapecore.service.PendingStart
+import expo.modules.vescapecore.service.SessionConfig
+import expo.modules.vescapecore.service.VESC_SESSION_TAG
+import expo.modules.vescapecore.service.foregroundServiceType
+import expo.modules.vescapecore.service.foregroundServiceTypeForConnectedDevicePromotion
+import expo.modules.vescapecore.service.virtualBoardId
+import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.BatterySocEstimator
-import expo.modules.vescapecore.telemetry.IDLE_PAUSE_POLL_INTERVAL_MS
-import expo.modules.vescapecore.telemetry.IdlePauseDetector
-import expo.modules.vescapecore.telemetry.IdlePauseTransition
+import expo.modules.vescapecore.telemetry.BmsSeriesFrame
+import expo.modules.vescapecore.telemetry.BmsSeriesRing
+import expo.modules.vescapecore.telemetry.LiveSeriesEmitter
 import expo.modules.vescapecore.telemetry.METRIC_MAX_DUTY
+import expo.modules.vescapecore.telemetry.ProcessedTelemetry
 import expo.modules.vescapecore.telemetry.SocMedianWindow
 import expo.modules.vescapecore.telemetry.TelemetryCapture
-import expo.modules.vescapecore.telemetry.isRefloatEngaged
 import expo.modules.vescapecore.telemetry.TelemetryPipeline
 import expo.modules.vescapecore.telemetry.TelemetryRepository
+import expo.modules.vescapecore.telemetry.encodeBmsSeriesColumns
 import expo.modules.vescapecore.telemetry.toMetricSanitizerConfig
-import androidx.annotation.AnyThread
-import androidx.annotation.MainThread
+import expo.modules.vescapecore.virtualboard.VirtualBoardError
+import expo.modules.vescapecore.virtualboard.VirtualBoardLink
+import expo.modules.vescapecore.virtualboard.VirtualBoards
+import expo.modules.vescapecore.warnings.BoardWarningRegistry
+import expo.modules.vescapecore.watch.GeoPoint
+import expo.modules.vescapecore.watch.RideTogetherFrame
+import expo.modules.vescapecore.watch.WatchBoard
+import expo.modules.vescapecore.watch.WatchLastBatteryPusher
+import expo.modules.vescapecore.watch.WatchLightsRelay
+import expo.modules.vescapecore.watch.WatchLightsSwitch
+import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
+import expo.modules.vescapecore.watch.WatchMoveRelay
+import expo.modules.vescapecore.watch.WatchRideNoticePusher
+import expo.modules.vescapecore.watch.WatchRouteMirror
+import expo.modules.vescapecore.watch.WatchSnapshot
+import expo.modules.vescapecore.watch.WatchTiltControl
+import expo.modules.vescapecore.watch.androidWatchMirror
+import expo.modules.vescapecore.watch.offsetMeters
+import expo.modules.vescapecore.watch.toWatchSettings
+import expo.modules.vescapecore.weather.SessionWeatherCoordinator
+import expo.modules.vescapecore.weather.WeatherAlertLine
+import expo.modules.vescapecore.weather.WeatherAlertSettings
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val CHANNEL_ID = "vesc_monitoring_v5"
 private const val NOTIFICATION_ID = 1001
 private const val LIVE_SERIES_INTERVAL_MS = 1_000L
 private const val LIVE_SERIES_BUCKETS = 64
 private const val NOTIFICATION_TELEMETRY_INTERVAL_MS = 10_000L
-private const val FAULT_CODE_UNKNOWN = -1
-
-private const val FAULT_OBSERVATION_INTERVAL_MS = 1_000L
-private const val MANUAL_FAULT_LOG_MAX_SPEED_KMH = 1.0
-private const val MANUAL_FAULT_LOG_MAX_TELEMETRY_AGE_MS = 3_000L
+private const val CONFIG_SAFETY_READ_DELAY_MS = 400L
 private val UNDECODABLE_BOARD_CONFIG_CODES = setOf(
     RefloatConfigErrorCode.UNSUPPORTED_SCHEMA.name,
     RefloatConfigErrorCode.CONFIG_DECODE_FAILED.name,
 )
+
 // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `settleConnect`
 internal const val SESSION_ENDED_ERROR_CODE = "ERROR"
 internal const val SESSION_ENDED_ERROR_MESSAGE = "Board session ended"
@@ -215,23 +197,7 @@ internal const val SESSION_ENDED_ERROR_MESSAGE = "Board session ended"
 // `connect` never times out.
 private const val GATT_CONNECT_TIMEOUT_MS = 6_000L
 
-internal data class GroupRideTargetReload(val target: TargetPoint?, val loaded: Boolean)
-
-internal suspend fun reloadGroupRideTarget(
-    current: TargetPoint?,
-    read: suspend () -> TargetPoint?,
-    report: (Throwable) -> Unit = {
-        RecordingStorageFailure.reportRead("group_ride_target_read", it)
-    },
-): GroupRideTargetReload = try {
-    GroupRideTargetReload(read(), loaded = true)
-} catch (error: kotlinx.coroutines.CancellationException) {
-    throw error
-} catch (error: Throwable) {
-    report(error)
-    GroupRideTargetReload(current, loaded = false)
-}
-
+@MainThread
 @SuppressLint("MissingPermission")
 internal class BoardSessionController(private val service: CoreForegroundService) {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -255,7 +221,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 configController.onPayload(payload, System.currentTimeMillis())
             }
             override fun onMcconfPayload(body: ByteArray) = handleMcconfPayload(body)
-            override fun onPrintPayload(body: ByteArray) = handlePrintPayload(body)
+            override fun onPrintPayload(body: ByteArray) = faultSession.onPrintPayload(body)
             override fun onPhaseChanged(phase: BoardPhase) = publishPhase()
             override fun onBoardReady() = handleBoardReady()
             override fun onConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long) =
@@ -305,6 +271,88 @@ internal class BoardSessionController(private val service: CoreForegroundService
         AccessorySessionManager::groundClearanceBound,
         AccessorySessionManager::groundClearanceTilt,
     )
+    private val lightsCoordinator by lazy {
+        BoardLightsCoordinator(
+            scheduler = scheduler,
+            onEchoTimeout = ::onLegacyLightsEchoTimeout,
+            onLightsChanged = { publishBoardLights() },
+        )
+    }
+    private val faultSession by lazy {
+        VescFaultSessionCoordinator(scheduler = scheduler)
+    }
+    private val gpsDiagnostics = GpsSessionDiagnostics()
+    private val dropoutGrace by lazy {
+        RideDropoutGrace(
+            scheduler = scheduler,
+            onGraceExpired = {
+                sessionWeather.onRideEnded()
+                alertFeedback.goIdle()
+            },
+            onDemandChanged = ::refreshGpsDemand,
+        )
+    }
+    private val boardLinkCues by lazy {
+        BoardLinkCueController(
+            scheduler = scheduler,
+            elapsedMs = SystemClock::elapsedRealtime,
+            onCue = { cue -> alertFeedback.boardLinkCue(cue, playCue = connectionSoundsEnabled) },
+        )
+    }
+    private val warningFailuresReported = HashSet<String>()
+    private val warningWriteExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        scheduler.post { reportWarningFailure("registry_write", throwable) }
+    }
+    private val faultWriteExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        RecordingStorageFailure.report("vesc_fault_write", "write_failed", throwable)
+    }
+    private val warningSession by lazy {
+        BoardWarningSessionCoordinator(
+            sink = object : BoardWarningSessionSink {
+                override fun onFinding(
+                    boardId: String,
+                    kind: BoardWarningKind,
+                    severity: BoardWarningSeverity,
+                    payloadJson: String,
+                ) {
+                    val registry = BoardWarningRegistry.get(service.applicationContext)
+                    launchWarningWrite { registry.reportFinding(boardId, kind, severity, payloadJson) }
+                }
+
+                override fun onConfigSafetyReport(
+                    boardId: String,
+                    report: ConfigSafetyReport,
+                    retiredWire: List<String>,
+                ) {
+                    val registry = BoardWarningRegistry.get(service.applicationContext)
+                    launchWarningWrite {
+                        for (finding in report.findings) {
+                            registry.reportFinding(boardId, finding.kind, finding.severity, finding.payloadJson)
+                        }
+                        for (kind in report.cleanKinds) {
+                            registry.reportCleanEvaluation(boardId, kind)
+                        }
+                        for (wire in retiredWire) {
+                            registry.reportCleanEvaluation(boardId, wire)
+                        }
+                    }
+                }
+
+                override fun onSessionEndClean(boardId: String, cleanKinds: List<BoardWarningKind>) {
+                    val registry = BoardWarningRegistry.get(service.applicationContext)
+                    launchWarningWrite {
+                        for (kind in cleanKinds) {
+                            registry.reportCleanEvaluation(boardId, kind)
+                        }
+                    }
+                }
+
+                override fun onEvaluationFailure(site: String, error: Throwable) {
+                    reportWarningFailure(site, error)
+                }
+            },
+        )
+    }
     private val notificationController by lazy {
         NotificationController(
             service = service,
@@ -329,9 +377,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
     private val notificationGate = NotificationUpdateGate(NOTIFICATION_TELEMETRY_INTERVAL_MS)
-    private val alertAudioThread by lazy { android.os.HandlerThread("vescape-alert-audio", android.os.Process.THREAD_PRIORITY_URGENT_AUDIO).apply { start() } }
+    private val alertAudioThread by lazy {
+        android.os.HandlerThread("vescape-alert-audio", android.os.Process.THREAD_PRIORITY_URGENT_AUDIO).apply { start() }
+    }
     private val alertFeedback by lazy {
-        AlertFeedback(service, android.os.Handler(alertAudioThread.looper)) { name, props ->
+        AlertFeedback(service, Handler(alertAudioThread.looper)) { name, props ->
             mainHandler.post { recordLocalDiagnostic(name, boardConfig, "alert_audio", props) }
         }
     }
@@ -375,6 +425,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             emitState()
         }
     }
+
     private val liveSeriesEmitter by lazy {
         LiveSeriesEmitter(
             scheduler = scheduler,
@@ -389,23 +440,21 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
     private val watchMirror by lazy {
         androidWatchMirror(
-            service.applicationContext, CoreForegroundService.appDataScope, scheduler,
-            ::watchSnapshot, { telemetry != null && isTelemetryStale() }, ::groupRideFrame, ::recordWatchDiagnostic,
+            service.applicationContext, BoardSessionHost.appDataScope, scheduler,
+            ::watchSnapshot, { telemetry != null && isTelemetryStale() }, ::rideTogetherFrame, ::recordWatchDiagnostic,
             ::refreshGpsDemand,
         )
     }
-    private val weatherCoordinator = WeatherCoordinator.get()
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `weatherAlerts`
-     */
-    private val weatherAlerts = WeatherAlertMonitor(
-        isLive = { boardStatus == BoardPhase.Connected },
-        speak = { line -> alertFeedback.speakAdvisory(line.voiceAnnouncement()) },
-    )
-    private var weatherUnsubscribe: (() -> Unit)? = null
+    private val sessionWeather by lazy {
+        SessionWeatherCoordinator(
+            appContext = service.applicationContext,
+            ioScope = BoardSessionHost.appDataScope,
+            isLive = { boardStatus == BoardPhase.Connected },
+            speakAdvisory = { announcement -> alertFeedback.speakAdvisory(announcement) },
+        )
+    }
     private var rideNoticeUnsubscribe: (() -> Unit)? = null
     private var notificationNotice: RideNotice? = null
-    private var weatherObservationUnsubscribe: (() -> Unit)? = null
     private val watchMoveRelay by lazy {
         WatchMoveRelay(
             scheduler = scheduler,
@@ -418,7 +467,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private val watchLightsRelay by lazy {
         WatchLightsRelay(
             scheduler = scheduler,
-            currentLights = { boardLights },
+            currentLights = { lightsCoordinator.state },
             setLights = ::setBoardLights,
             record = ::recordWatchDiagnostic,
         )
@@ -426,19 +475,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private val locationTracker by lazy {
         LocationTracker(
             service.applicationContext,
-            CoreForegroundService.appDataScope,
+            BoardSessionHost.appDataScope,
             ::emitEvent,
             recordingCoordinator,
             telemetryPipeline,
         )
     }
-    private val legacyLightsConfigGate by lazy {
-        LegacyLightsConfigGate(scheduler, onEchoTimeout = ::onLegacyLightsEchoTimeout)
-    }
     private val configController by lazy {
         ConfigRWController(
             scheduler,
-            CoreForegroundService.appDataScope,
+            BoardSessionHost.appDataScope,
             { AppDataRepository.get(service.applicationContext).getTuneProfile(it) },
             object : ConfigRWControllerPort {
                 override fun connection() =
@@ -448,7 +494,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         currentBoardTransport(),
                         fwVersionString,
                         engine.linkIntegrity,
-                        if (legacyLightsConfigGate.isEchoPending) boardConfigValues?.demotedToProvisional() else boardConfigValues,
+                        if (lightsCoordinator.isEchoPending) boardConfigValues?.demotedToProvisional() else boardConfigValues,
                         telemetry?.let { BoardRideState(it.state, it.switchState, it.lastPacketAt) },
                     )
                 override fun isPollingActive() = engine.isPolling
@@ -484,38 +530,36 @@ internal class BoardSessionController(private val service: CoreForegroundService
             record = ::captureDiagnostic,
         )
     }
-    private val credentialStore by lazy { DeviceCredentialStore(service.applicationContext) }
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `groupRideObserver` */
-    private val groupRideObserver by lazy {
-        GroupRideObserver(
-            handler = mainHandler,
+    private val rideTogether by lazy {
+        RideTogetherSessionCoordinator(
+            appContext = service.applicationContext,
+            mainHandler = mainHandler,
+            ioScope = BoardSessionHost.appDataScope,
             emit = ::emitEvent,
-            online = AppStatusCoordinator.get(service.applicationContext),
             onCue = alertFeedback::playAppCue,
             ownLocation = { locationTracker.latestLocation?.let { it.latitude to it.longitude } },
-            signalContext = ::riderSignalContext,
-            deviceCredential = { credentialStore.readOrNull("group_ride_credential_read", "group_ride") },
-            onPublicRideDemandChanged = {
-                syncPublicRideLink()
-                mainHandler.post { if (!isStoppingService) refreshGpsDemand() }
+            latestLocation = { locationTracker.latestLocation },
+            presenceInput = {
+                val current = telemetry
+                PresenceSnapshotInput(
+                    latestLocation = locationTracker.latestLocation,
+                    latestPreciseLocation = locationTracker.latestPreciseLocation,
+                    telemetry = current,
+                    telemetryFresh = current != null && !isTelemetryStale(),
+                    batterySoc = latestBatterySoc,
+                    boardName = if (boardConfig != null) (boardConfig?.deviceName ?: selectedBoardName) else null,
+                )
             },
-            persistPublicRide = { PublicRideStore(service.applicationContext).write(it) },
             lastKnownLocation = {
                 val latitude = lastAppliedSettings.lastGpsLatitude
                 val longitude = lastAppliedSettings.lastGpsLongitude
                 if (latitude != null && longitude != null) latitude to longitude else null
             },
-            watchNetwork = { onNewNetwork -> watchNetwork(service.applicationContext, onNewNetwork) },
+            isStopping = { isStoppingService },
+            onGpsDemandChanged = ::refreshGpsDemand,
+            onBecameIdle = ::stopIfIdle,
         )
     }
-
-    private var jsObserving = false
-    private var credentialUnsubscribe: (() -> Unit)? = null
-
-    private val groupRidePrivacy = PrivacyZoneReadState()
-
-    @Volatile
-    private var groupRideTarget: TargetPoint? = null
     private val gattClient by lazy {
         VescGattClient(
             context = service,
@@ -525,24 +569,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
             listener = gattListener,
         )
     }
-    @Volatile
     private var simulatedBoard: SimulatedBoard? = null
-
-    @Volatile
     private var virtualBoard: VirtualBoardLink? = null
     private val transport: SessionTransport get() = simulatedBoard ?: virtualBoard ?: gattClient
     private val devBoardActive: Boolean get() = simulatedBoard != null || virtualBoard != null
 
     val replayPlayback: SimulatedBoard? get() = simulatedBoard
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `linkLostAtMs`
-     */
-    private var linkLostAtMs: Long? = null
-
-    private var dropoutGraceHandle: Cancellable? = null
-    private var boardLinkCues = BoardLinkCues()
-    private var parkedOffHandle: Cancellable? = null
 
     private var beginningSession = false
 
@@ -596,14 +628,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
             connectionCoordinator.clearPending()
             stopPolling()
-            cancelFaultLogRead()
+            faultSession.cancelRead()
             transport.disconnect(intentional = false)
             bmsSeriesRing.clear()
             telemetryPipeline.clearLiveTelemetry()
             boardConfigValues = boardConfigValues?.demotedToProvisional()
-            legacyLightsConfigGate.reset()
-            boardLights = null
-            publishBoardLights()
+            lightsCoordinator.clearState()
             boardConfigReadScheduled = false
             motorConfigValues = motorConfigValues?.demotedToLastKnown()
             motorConfigRequested = false
@@ -677,11 +707,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
         }
 
-        override fun onMissingTarget(session: BoardSession) {
-        }
+        override fun onMissingTarget(session: BoardSession) = Unit
 
-        override fun onScannerUnavailable(session: BoardSession) {
-        }
+        override fun onScannerUnavailable(session: BoardSession) = Unit
 
         override fun startDirectReconnect(session: BoardSession, reason: String) {
             val cfg = boardConfig ?: return
@@ -723,25 +751,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private var boardConfig: SessionConfig? = null
     private var notificationRepaintSuppressed = false
-    @Volatile
     private var selectedBoardName: String? = null
-    @Volatile
     private var batteryConfigCache: Map<String, Any?>? = null
     private val socWindow = SocMedianWindow()
     private val bmsSeriesRing = BmsSeriesRing()
-    private val cellSpreadDetector = CellSpreadDetector()
-    private val batteryConfigMismatchDetector = BatteryConfigMismatchDetector()
-    /**
-     * @parity /modules/vescape-core/ios/warnings/BoardWarningFailureReporter.swift `BoardWarningFailureReporter`
-     */
-    private val warningFailuresReported = java.util.Collections.synchronizedSet(HashSet<String>())
-    private val warningWriteExceptionHandler = CoroutineExceptionHandler { _, throwable ->
-        reportWarningFailure("registry_write", throwable)
-    }
-    private val faultWriteExceptionHandler = CoroutineExceptionHandler { _, throwable ->
-        RecordingStorageFailure.report("vesc_fault_write", "write_failed", throwable)
-    }
-    @Volatile
     private var imuSeriesFocused = false
     private var bmsSeriesFocused = false
     private var lastBatteryPersistedAt = 0L
@@ -753,29 +766,20 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var latestBatterySoc: Double? = null
     private var latestDutyExcluded = false
     private var fwVersionString: String? = null
+
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `gpsError`
      */
-    private val gpsError: String?
-        get() = gpsMonitor.error
-    private var gpsSessionStartedAt: Long? = null
-    private var gpsFixCount = 0
-    private var gpsPreciseFixCount = 0
-    private var gpsFirstFixAt: Long? = null
-    private var gpsFirstPreciseFixAt: Long? = null
-    private var gpsLastFixAt: Long? = null
+    private val gpsError: String? get() = gpsMonitor.error
+    private var companionConnectPending = false
     private var isStoppingService: Boolean
         get() = engine.halted
         set(value) {
             engine.halted = value
         }
     private var connectionSoundsEnabled = true
-    @Volatile
     private var lastAppliedSettings = AppSettings()
-    @Volatile
     private var boardMoveStrengthPercent = AppSettings().boardMoveStrengthPercent
-    @Volatile
-    private var boardWarningsEnabled = true
     private var autoCloseEnabled = false
     private var autoCloseDelayMinutes = 15
     private var autoCloseHandle: Cancellable? = null
@@ -791,22 +795,24 @@ internal class BoardSessionController(private val service: CoreForegroundService
         WatchLastBatteryPusher.push(service)
         watchMirror.start()
         WatchRideNoticePusher.start(service)
-        weatherUnsubscribe = weatherCoordinator.addChangeListener(::onWeatherChanged)
+        sessionWeather.start()
         notificationNotice = RideNotices.current.firstOrNull()
         rideNoticeUnsubscribe = RideNotices.addListener(::onRideNoticesChanged)
-        weatherObservationUnsubscribe = weatherCoordinator.addChangeListener(::storeWeatherObservation)
-        weatherCoordinator.current?.let(::onWeatherChanged)
-        loadPublicRide()
-        CoreForegroundService.appDataScope.launch { loadTelemetrySettings(service.applicationContext) }
+        rideTogether.loadPublicRide()
+        BoardSessionHost.appDataScope.launch { loadTelemetrySettings(service.applicationContext) }
     }
 
     private fun refreshSelectedBoardName() {
-        CoreForegroundService.appDataScope.launch {
-            val repo = AppDataRepository.get(service.applicationContext)
+        val appContext = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
+            val repo = AppDataRepository.get(appContext)
             val id = repo.getTypedSettings().selectedBoardId
-            selectedBoardName = id?.let { repo.getBoard(it)?.get("name") as? String }
-            if (boardConfig == null && !isStoppingService) {
-                scheduler.post { if (boardConfig == null) refreshNotification(force = true) }
+            val name = id?.let { repo.getBoard(it)?.get("name") as? String }
+            scheduler.post {
+                selectedBoardName = name
+                if (boardConfig == null && !isStoppingService) {
+                    refreshNotification(force = true)
+                }
             }
         }
     }
@@ -831,18 +837,24 @@ internal class BoardSessionController(private val service: CoreForegroundService
     fun autoConnectSelectedBoard() {
         if (BoardProbeAutoStartGate.active) {
             Log.i(VESC_SESSION_TAG, "Auto-connect skipped: Board Probe active")
-            scheduler.post { stopIfIdle() }
+            scheduler.post { reassertForeground() }
             return
         }
-        CoreForegroundService.appDataScope.launch {
-            val settings = AppDataRepository.get(service.applicationContext).getTypedSettings()
+        val appContext = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
+            val settings = AppDataRepository.get(appContext).getTypedSettings()
             if (!settings.autoConnect || settings.selectedBoardId == null) {
-                scheduler.post { stopIfIdle() }
+                scheduler.post { reassertForeground() }
                 return@launch
             }
-            if (ManualDisconnectAutoStartGate.isSuppressed(service.applicationContext, settings.selectedBoardId)) {
+            if (ManualDisconnectAutoStartGate.isSuppressed(appContext, settings.selectedBoardId)) {
                 Log.i(VESC_SESSION_TAG, "Auto-connect suppressed after manual disconnect")
-                scheduler.post { stopIfIdle() }
+                scheduler.post { reassertForeground() }
+                return@launch
+            }
+            if (CompanionRestartGate.isSuppressed(appContext)) {
+                Log.i(VESC_SESSION_TAG, "Auto-connect suppressed after manual exit")
+                scheduler.post { reassertForeground() }
                 return@launch
             }
             scheduler.post { connectSelectedBoard(recordingEnabled = false) }
@@ -850,50 +862,59 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun connectCompanionDevice(address: String) {
-        if (boardConfig != null) return
+        if (boardConfig != null || companionConnectPending) return
         isStoppingService = false
-        CoreForegroundService.appDataScope.launch {
-            val appCtx = service.applicationContext
-            if (BoardProbeAutoStartGate.active) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start skipped: Board Probe active")
-                scheduler.post { stopIfIdle() }
-                return@launch
+        companionConnectPending = true
+        val appCtx = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
+            try {
+                resolveCompanionConnect(appCtx, address)
+            } finally {
+                scheduler.post { companionConnectPending = false }
             }
-            if (CompanionRestartGate.isSuppressed(appCtx)) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual exit")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            val boardId = companionBoardId(AppDataRepository.get(appCtx), address)
-            if (boardId == null) {
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            if (ManualDisconnectAutoStartGate.isSuppressed(appCtx, boardId)) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual disconnect")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
-            val config = try {
-                buildSessionConfig(appCtx, boardId, recordingEnabled = false)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(VESC_SESSION_TAG, "Companion connect config failed: ${e.message}")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            scheduler.post {
-                if (boardConfig == null) {
-                    beginSession(
-                        PendingStart(
-                            config,
-                            onSuccess = {},
-                            onError = { _, message -> Log.w(VESC_SESSION_TAG, "Companion connect failed: $message") },
-                        ),
-                    )
-                }
+        }
+    }
+
+    private suspend fun resolveCompanionConnect(appCtx: Context, address: String) {
+        if (BoardProbeAutoStartGate.active) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start skipped: Board Probe active")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        if (CompanionRestartGate.isSuppressed(appCtx)) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual exit")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        val boardId = companionBoardId(AppDataRepository.get(appCtx), address)
+        if (boardId == null) {
+            scheduler.post { reassertForeground() }
+            return
+        }
+        if (ManualDisconnectAutoStartGate.isSuppressed(appCtx, boardId)) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual disconnect")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
+        val config = try {
+            buildSessionConfig(appCtx, boardId, recordingEnabled = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(VESC_SESSION_TAG, "Companion connect config failed: ${e.message}")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        scheduler.post {
+            if (boardConfig == null) {
+                beginSession(
+                    PendingStart(
+                        config,
+                        onSuccess = {},
+                        onError = { _, message -> Log.w(VESC_SESSION_TAG, "Companion connect failed: $message") },
+                    ),
+                )
             }
         }
     }
@@ -909,17 +930,21 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     private fun connectSelectedBoard(recordingEnabled: Boolean) {
         if (boardConfig != null) return
-        CoreForegroundService.appDataScope.launch {
-            val appCtx = service.applicationContext
-            val boardId = AppDataRepository.get(appCtx).getTypedSettings().selectedBoardId ?: return@launch
+        val appCtx = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
+            val boardId = AppDataRepository.get(appCtx).getTypedSettings().selectedBoardId
+            if (boardId == null) {
+                scheduler.post { reassertForeground() }
+                return@launch
+            }
             ManualDisconnectAutoStartGate.clear(appCtx)
             val config = try {
                 buildSessionConfig(appCtx, boardId, recordingEnabled = recordingEnabled)
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(VESC_SESSION_TAG, "Notification connect failed: ${e.message}")
-                scheduler.post { stopIfIdle() }
+                scheduler.post { reassertForeground() }
                 return@launch
             }
             scheduler.post {
@@ -929,19 +954,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun disconnectFromNotification() {
-        if (boardConfig == null) return
+        if (boardConfig == null) return reassertForeground()
         engine.beginDisconnecting()
         ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
         stopCurrentBoardSession(emitDisconnected = true)
     }
 
     fun onServiceDestroy() {
-        weatherUnsubscribe?.invoke()
-        weatherUnsubscribe = null
+        sessionWeather.stop()
         rideNoticeUnsubscribe?.invoke()
         rideNoticeUnsubscribe = null
-        weatherObservationUnsubscribe?.invoke()
-        weatherObservationUnsubscribe = null
         watchMirror.stop()
         watchMoveRelay.cancel()
         autoCloseHandle?.cancel()
@@ -952,16 +974,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
         alertFeedback.release()
         alertAudioThread.quitSafely()
         forceStopGps()
-        credentialUnsubscribe?.invoke()
-        credentialUnsubscribe = null
-        groupRideObserver.stop()
+        rideTogether.stop()
         service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
     }
 
     val isStopping: Boolean get() = isStoppingService
 
     fun stopIfIdle() {
-        if (boardConfig == null && !gpsMonitor.active && !groupRideObserver.active &&
+        if (boardConfig == null && !gpsMonitor.active && !rideTogether.active &&
             !AccessorySessionManager.hasSessions()
         ) {
             isStoppingService = true
@@ -971,12 +991,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun consumePendingStart() {
-        val start = CoreForegroundService.claimPendingStart() ?: return
+        val start = BoardSessionHost.pending.claimPendingStart() ?: return reassertForeground()
         beginSession(start)
     }
 
     fun consumePendingStop() {
-        val stop = CoreForegroundService.claimPendingStop() ?: return
+        val stop = BoardSessionHost.pending.claimPendingStop() ?: return reassertForeground()
         if (boardConfig != null) {
             engine.beginDisconnecting()
             ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
@@ -984,148 +1004,65 @@ internal class BoardSessionController(private val service: CoreForegroundService
             stop.onSuccess()
             return
         }
-        CoreForegroundService.claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
+        BoardSessionHost.pending.claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
         stop.onSuccess()
-        if (!gpsMonitor.active && !groupRideObserver.active && !AccessorySessionManager.hasSessions()) {
-            isStoppingService = true
-            service.stopSelf()
-        }
+        reassertForeground()
     }
 
-    @MainThread
     fun consumeConfigRead(pending: PendingConfigRead) {
         configController.consumeRead(pending)
     }
 
-    @MainThread
     fun consumeConfigWrite(pending: PendingConfigWrite) {
         configController.consumeWrite(pending)
     }
 
     fun consumePendingGpsStart() {
-        promoteConnectedDeviceForeground()
-        if (CoreForegroundService.claimPendingGpsStart()) refreshGpsDemand()
+        if (BoardSessionHost.pending.claimPendingGpsStart()) refreshGpsDemand()
         reassertForeground()
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startGroupRideObserve` */
-    fun consumePendingGroupRideObserve() {
-        val url = CoreForegroundService.claimPendingGroupRideUrl() ?: return
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startRideTogetherObserve` */
+    fun consumePendingRideTogetherObserve() {
+        val url = BoardSessionHost.pending.claimPendingRideTogetherUrl() ?: return reassertForeground()
         isStoppingService = false
-        CoreForegroundService.appDataScope.launch {
-            loadPrivacyZones(service.applicationContext)
-            loadGroupRideTarget(service.applicationContext)
-        }
-        jsObserving = true
-        groupRideObserver.start(url)
-        if (CoreForegroundService.lookAroundRequested) watchPublicRiders()
+        rideTogether.startObserve(url, lookAroundRequested = BoardSessionHost.pending.isLookAroundRequested())
         reassertForeground()
     }
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `stopGroupRideObserve` */
-    fun stopGroupRideObserve() {
-        jsObserving = false
-        if (groupRideObserver.publicRideNeedsLink) return
-        groupRideObserver.stop()
-        stopIfIdle()
-    }
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `stopRideTogetherObserve` */
+    fun stopRideTogetherObserve() = rideTogether.stopObserve()
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `resyncGroupRide` */
-    fun resyncGroupRide() {
-        groupRideObserver.resync()
-    }
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `resyncRideTogether` */
+    fun resyncRideTogether() = rideTogether.resync()
 
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `replayGroupRideEvent` */
-    fun replayGroupRideEvent(name: String) {
-        groupRideObserver.replayEvent(name)
-    }
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `replayRideTogetherEvent` */
+    fun replayRideTogetherEvent(name: String) = rideTogether.replayEvent(name)
 
-    fun sendGroupRideSignal(kind: String) {
-        groupRideObserver.sendSignal(kind)
-    }
+    fun sendRideTogetherSignal(kind: String) = rideTogether.sendSignal(kind)
 
-    fun clearGroupRideSignal() {
-        groupRideObserver.clearSignal()
-    }
+    fun clearRideTogetherSignal() = rideTogether.clearSignal()
 
-    fun sendGroupRideHazard(kind: String) {
-        groupRideObserver.sendHazard(kind)
-    }
+    fun sendRideTogetherHazard(kind: String) = rideTogether.sendHazard(kind)
 
-    fun clearGroupRideHazard() {
-        groupRideObserver.clearHazard()
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadPublicRide`
-     */
-    private fun loadPublicRide() {
-        val context = service.applicationContext
-        CoreForegroundService.appDataScope.launch {
-            val stored = PublicRideStore(context).read()
-            val accountId = credentialStore.readOrNull("public_ride_credential_read", "group_ride")?.accountId
-            mainHandler.post {
-                groupRideObserver.loadPublicRide(stored, accountId)
-                credentialUnsubscribe?.invoke()
-                credentialUnsubscribe = DeviceCredentialStore.addChangeListener {
-                    CoreForegroundService.appDataScope.launch {
-                        val account = credentialStore.readOrNull("public_ride_credential_read", "group_ride")?.accountId
-                        mainHandler.post { groupRideObserver.setAccount(account) }
-                    }
-                }
-            }
-        }
-    }
+    fun clearRideTogetherHazard() = rideTogether.clearHazard()
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setPublicRide`
      */
-    fun setPublicRide(on: Boolean, until: Long?) {
-        groupRideObserver.setPublicRide(if (on) PublicRideSwitch(true, until) else PublicRideSwitch.OFF)
-        syncPublicRideLink()
-    }
+    fun setPublicRide(on: Boolean, until: Long?) = rideTogether.setPublicRide(on, until)
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setPublicRideVisibility`
+     */
+    fun setPublicRideVisibility(visibility: String) = rideTogether.setPublicRideVisibility(visibility)
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setManualPublicRideSharing` */
-    fun setManualPublicRideSharing(enabled: Boolean) {
-        groupRideObserver.setManualPublicRideSharing(enabled)
-    }
+    fun setManualPublicRideSharing(enabled: Boolean) = rideTogether.setManualPublicRideSharing(enabled)
 
-    fun watchPublicRiders() {
-        groupRideObserver.watchPublicRiders()
-        syncPublicRideLink()
-    }
+    fun watchPublicRiders() = rideTogether.watchPublicRiders()
 
-    fun stopWatchingPublicRiders() {
-        groupRideObserver.stopWatchingPublicRiders()
-        syncPublicRideLink()
-    }
-
-    private fun publicRideBoardPhase(phase: BoardPhase) {
-        val connected = when (phase) {
-            BoardPhase.Connected -> true
-            BoardPhase.Idle, BoardPhase.Disconnecting, BoardPhase.Error -> false
-            else -> return
-        }
-        groupRideObserver.setBoardConnected(connected)
-        syncPublicRideLink()
-    }
-
-    private fun syncPublicRideLink() {
-        mainHandler.post {
-            if (isStoppingService) return@post
-            val needed = groupRideObserver.publicRideNeedsLink
-            if (needed && !groupRideObserver.active) {
-                CoreForegroundService.appDataScope.launch {
-                    loadPrivacyZones(service.applicationContext)
-                    loadGroupRideTarget(service.applicationContext)
-                }
-                groupRideObserver.start(GroupRideOnlineGate.webSocketUrl(AppStatusCoordinator.serverBaseUrl(service.applicationContext)))
-            } else if (!needed && !jsObserving && groupRideObserver.active) {
-                groupRideObserver.stop()
-                stopIfIdle()
-            }
-        }
-    }
+    fun stopWatchingPublicRiders() = rideTogether.stopWatchingPublicRiders()
 
     fun exitFromNotification() {
         armCompanionRestartGate()
@@ -1139,12 +1076,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun armCompanionRestartGate() {
-        val appCtx = service.applicationContext
-        CoreForegroundService.appDataScope.launch {
-            val settings = AppDataRepository.get(appCtx).getTypedSettings()
-            if (settings.companionPresenceEnabled) {
-                CompanionRestartGate.suppressFor(appCtx, settings.companionPresenceCooldownMinutes)
-            }
+        val settings = if (lastAppliedSettings != AppSettings()) lastAppliedSettings
+        else BoardSessionHost.cachedSettings ?: lastAppliedSettings
+        if (settings.companionPresenceEnabled) {
+            CompanionRestartGate.suppressFor(service.applicationContext, settings.companionPresenceCooldownMinutes)
         }
     }
 
@@ -1152,10 +1087,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `stopLocationUpdates`
      */
     fun stopGpsMonitoring() {
-        CoreForegroundService.pendingGpsStart = false
+        BoardSessionHost.pending.setPendingGpsStart(false)
         forceStopGps()
         emitState()
-        if (boardConfig == null && !groupRideObserver.active && !AccessorySessionManager.hasSessions()) {
+        if (boardConfig == null && !rideTogether.active && !AccessorySessionManager.hasSessions()) {
             isStoppingService = true
             service.stopSelf()
         } else {
@@ -1164,7 +1099,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun forceStopGps() {
-        clearDropoutGrace()
+        dropoutGrace.clear()
         gpsMonitor.stop()
     }
 
@@ -1176,13 +1111,19 @@ internal class BoardSessionController(private val service: CoreForegroundService
         } finally {
             beginningSession = false
         }
-        refreshLiveHistoryLimit()
+        val preloadedSettings = start.boardConfig.appSettings
+        if (preloadedSettings != null) {
+            applyTelemetrySettings(preloadedSettings)
+        } else {
+            val appCtx = service.applicationContext
+            BoardSessionHost.appDataScope.launch { loadTelemetrySettings(appCtx) }
+        }
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `connect`
         val virtualBoardId = start.boardConfig.virtualBoardId()
         if (start.boardConfig.replay != null || virtualBoardId != null) locationTracker.resetTrail()
         boardConfig = start.boardConfig
         configuredPollIntervalMs = start.boardConfig.pollIntervalMs
-        CoreForegroundService.reloadAlertRules(service.applicationContext)
+        BoardSessionHost.reloadAlertRules(service.applicationContext)
         alertFeedback.wake()
         simulatedBoard = start.boardConfig.replay?.let { spec ->
             SimulatedBoard(
@@ -1206,7 +1147,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 onLocation = { fix -> onLocationUpdated(replayedLocation(fix, System.currentTimeMillis())) },
             )
         }
-        clearDropoutGrace()
+        dropoutGrace.clear()
         selectedBoardName = start.boardConfig.deviceName
         val session = engine.beginSession(
             BoardSessionSpec(
@@ -1221,11 +1162,15 @@ internal class BoardSessionController(private val service: CoreForegroundService
         telemetry = null
         latestBatterySoc = null
         latestDutyExcluded = false
-        loadBatteryConfig(start.boardConfig)
+        if (start.boardConfig.batteryConfigLoaded) {
+            batteryConfigCache = start.boardConfig.batteryConfig
+        } else {
+            batteryConfigCache = null
+            loadBatteryConfigAsync(start.boardConfig, session)
+        }
         socWindow.reset()
         bmsSeriesRing.clear()
-        cellSpreadDetector.reset()
-        batteryConfigMismatchDetector.reset()
+        warningSession.beginSession()
         warningFailuresReported.clear()
         boardConfigReadScheduled = false
         motorConfigRequested = false
@@ -1240,9 +1185,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         connectionCoordinator.reset()
         reconnectScheduler.cancelAndReset()
         recordingCoordinator.beginBoardSession(start.boardConfig)
-        liveFaultCode = FAULT_CODE_UNKNOWN
-        lastFaultDispatchAtMs = 0L
-        beginGpsSessionDiagnostics()
+        faultSession.resetObservation()
+        gpsDiagnostics.begin(System.currentTimeMillis())
         start.boardConfig.appBoardId?.let {
             val registry = BoardWarningRegistry.get(service.applicationContext)
             registry.beginSession(it)
@@ -1257,6 +1201,27 @@ internal class BoardSessionController(private val service: CoreForegroundService
         startBleSession(start)
     }
 
+    private fun loadBatteryConfigAsync(config: SessionConfig, session: BoardSession) {
+        val appBoardId = config.appBoardId ?: return
+        val appCtx = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
+            val loaded = try {
+                @Suppress("UNCHECKED_CAST")
+                AppDataRepository.get(appCtx).getBoard(appBoardId)?.get("batteryConfig") as? Map<String, Any?>
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(VESC_SESSION_TAG, "Failed to load battery config: ${e.message}")
+                RecordingStorageFailure.reportRead("board_battery_config_read", e)
+                return@launch
+            }
+            scheduler.post {
+                if (!isCurrentBoardSession(session) || boardConfig?.appBoardId != appBoardId) return@post
+                batteryConfigCache = loaded
+            }
+        }
+    }
+
     private fun foregroundServiceType(): Int {
         return foregroundServiceType(
             boardActive = boardConfig != null,
@@ -1265,7 +1230,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
 
-    private fun reassertForeground() {
+    fun reassertForeground() {
         val type = foregroundServiceType()
         if (type == 0) {
             service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
@@ -1278,6 +1243,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun startForeground(type: Int) {
         val notification = presenter.build(reportedBoardPhase())
         try {
+            notificationController.createChannel()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 service.startForeground(NOTIFICATION_ID, notification, type)
             } else {
@@ -1303,7 +1269,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     "error_code" to "NEEDS_LINK",
                 ),
             )
-            failStartTerminal(start, "NEEDS_LINK", "Board Link has no detected transport — re-link this board")
+            failStartTerminal(start, "NEEDS_LINK", "Board Link has no detected transport. Re-link this board")
             return
         }
         if (start.boardConfig.virtualBoardId() != null && virtualBoard == null) {
@@ -1363,7 +1329,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     )
                     connectionCoordinator.clearPending()
                     scheduleAutoReconnect(wasConnecting.boardConfig, status, "connect failed")
-                    wasConnecting.onError("RECONNECTING", "Board unavailable — retrying")
+                    wasConnecting.onError("RECONNECTING", "Board unavailable, retrying")
                 } else {
                     failStart(wasConnecting, "DISCONNECTED", "Device disconnected during connect (status=$status)")
                 }
@@ -1409,8 +1375,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     @AnyThread
     private fun dispatchGattEvent(event: () -> Unit) {
-        val session = boardSession ?: return
         scheduler.post {
+            val session = boardSession ?: return@post
             if (isCurrentBoardSession(session)) event()
         }
     }
@@ -1457,7 +1423,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         liveSeriesEmitter.primeLiveSeriesIfNeeded()
         updateIdlePause(processed.capture)
         val engaged = isRefloatEngaged(processed.capture.state)
-        updateBoardLink { it.sample(engaged, SystemClock.elapsedRealtime()) }
+        boardLinkCues.sample(engaged)
         AccessorySessionManager.setRiding(engaged)
         AccessorySessionManager.setLightTelemetry(frame.speed, engaged)
         if (!idlePauseDetector.isPaused) {
@@ -1465,11 +1431,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
     }
 
-    // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift (handleBms)
+    // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `handleBms`
     private fun handleBms(bms: BmsTelemetry) {
         emitEvent("onBms", bms.toMap())
-        evaluateCellSpread(bms)
-        evaluateBatteryConfigMismatch(bms)
+        val seriesCount = (batteryConfigCache?.get("seriesCount") as? Number)?.toInt()
+        warningSession.onBms(boardConfig?.appBoardId, bms, seriesCount)
         val frame = bmsSeriesRing.append(
             capturedAtMs = bms.capturedAt,
             cellVoltages = bms.cellVoltages,
@@ -1479,23 +1445,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (frame != null && bmsSeriesFocused) emitBmsSeries("append", listOf(frame))
     }
 
-    private inline fun guardWarningEval(site: String, block: () -> Unit) {
-        try {
-            block()
-        } catch (throwable: Throwable) {
-            reportWarningFailure(site, throwable)
-        }
-    }
-
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onRefloatFaultFrame`
      */
     private fun onRefloatFaultFrame(code: Int) {
         val boardId = boardConfig?.appBoardId ?: return
-        val now = System.currentTimeMillis()
-        if (liveFaultCode == code && now - lastFaultDispatchAtMs < FAULT_OBSERVATION_INTERVAL_MS) return
-        liveFaultCode = code
-        lastFaultDispatchAtMs = now
+        if (!faultSession.shouldDispatchFault(code)) return
         val coordinator = VescFaultCoordinator.get(service.applicationContext)
         launchFaultWrite { coordinator.onActiveFault(boardId, code) }
     }
@@ -1504,10 +1459,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onRefloatNormalFrame`
      */
     private fun onRefloatNormalFrame() {
-        val now = System.currentTimeMillis()
-        if (liveFaultCode == null && now - lastFaultDispatchAtMs < FAULT_OBSERVATION_INTERVAL_MS) return
-        liveFaultCode = null
-        lastFaultDispatchAtMs = now
+        if (!faultSession.shouldDispatchNormal()) return
         val boardId = boardConfig?.appBoardId ?: return
         val coordinator = VescFaultCoordinator.get(service.applicationContext)
         launchFaultWrite { coordinator.onFaultCleared(boardId) }
@@ -1530,20 +1482,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `faultLogReader`
-     */
-    private var faultLogReader: VescFaultLogReader? = null
-    private var faultLogTickHandle: Cancellable? = null
-
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `cancelFaultLogRead` */
-    private fun cancelFaultLogRead() {
-        faultLogTickHandle?.cancel()
-        faultLogTickHandle = null
-        faultLogReader?.cancel()
-        faultLogReader = null
-    }
-
-    /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `readVescFaultLog`
      */
     fun readVescFaultLog(
@@ -1551,93 +1489,41 @@ internal class BoardSessionController(private val service: CoreForegroundService
         onSuccess: (String) -> Unit,
         onError: (String, String) -> Unit,
     ) {
-        if (boardStatus != BoardPhase.Connected || boardConfig?.appBoardId != boardId) {
-            onError("VESC_FAULT_LOG_BOARD_NOT_CONNECTED", "Matching Board must be connected")
-            return
-        }
-        if (engine.linkIntegrity != LinkIntegrity.Trusted) {
-            onError("VESC_FAULT_LOG_LINK_NOT_TRUSTED", "Trusted board link required before reading controller fault log")
-            return
-        }
-        val speed = telemetry?.speed
-        val telemetryAgeMs = engine.lastTelemetryAtMs?.let { System.currentTimeMillis() - it }
-        if (
-            telemetryAgeMs == null || telemetryAgeMs !in 0..MANUAL_FAULT_LOG_MAX_TELEMETRY_AGE_MS ||
-            speed == null || !speed.isFinite() || kotlin.math.abs(speed) > MANUAL_FAULT_LOG_MAX_SPEED_KMH
-        ) {
-            onError("VESC_FAULT_LOG_BOARD_MOVING", "Stop the Board before reading controller fault log")
-            return
-        }
-        if (faultLogReader != null) {
-            onError("VESC_FAULT_LOG_BUSY", "Controller fault log read already in progress")
-            return
-        }
-        val session = boardSession ?: return onError(
-            "VESC_FAULT_LOG_BOARD_NOT_CONNECTED",
-            "Matching Board must be connected",
+        faultSession.readFaultLog(
+            boardId = boardId,
+            phase = boardStatus,
+            activeBoardId = boardConfig?.appBoardId,
+            linkIntegrity = engine.linkIntegrity,
+            lastTelemetryAtMs = engine.lastTelemetryAtMs,
+            speedKmh = telemetry?.speed,
+            session = boardSession,
+            transport = currentBoardTransport(),
+            isCurrentSession = ::isCurrentBoardSession,
+            sendPayload = { payload, session -> sendPayloadWithRetry(payload, session) },
+            onSuccess = onSuccess,
+            onError = onError,
         )
-        val transport = currentBoardTransport() ?: return onError(
-            "VESC_FAULT_LOG_BOARD_NOT_CONNECTED",
-            "Matching Board must be connected",
-        )
-        val reader = VescFaultLogReader(System.currentTimeMillis(), onSuccess, onError)
-        faultLogReader = reader
-        sendPayloadWithRetry(buildFaultsTerminalCommand(transport), session)
-        scheduleFaultLogTick(session)
     }
-
-    private fun scheduleFaultLogTick(session: BoardSession) {
-        faultLogTickHandle?.cancel()
-        faultLogTickHandle = scheduler.postDelayedForSession(
-            session,
-            VescFaultLogReader.TICK_MS,
-            ::isCurrentBoardSession,
-        ) {
-            faultLogTickHandle = null
-            val reader = faultLogReader ?: return@postDelayedForSession
-            if (!reader.poll(System.currentTimeMillis())) {
-                scheduleFaultLogTick(session)
-                return@postDelayedForSession
-            }
-            faultLogReader = null
-        }
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `handlePrintPayload`
-     */
-    private fun handlePrintPayload(body: ByteArray) {
-        faultLogReader?.onPrintChunk(body, System.currentTimeMillis())
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `liveFaultCode`
-     */
-    private var liveFaultCode: Int? = FAULT_CODE_UNKNOWN
-    private var lastFaultDispatchAtMs = 0L
 
     private fun launchWarningWrite(block: suspend () -> Unit) {
-        CoreForegroundService.appDataScope.launch(
-            warningWriteExceptionHandler + CoreForegroundService.warningWriteDispatcher,
+        BoardSessionHost.appDataScope.launch(
+            warningWriteExceptionHandler + BoardSessionHost.warningWriteDispatcher,
         ) { block() }
     }
 
     private fun launchFaultWrite(block: suspend () -> Unit) {
-        CoreForegroundService.appDataScope.launch(
-            faultWriteExceptionHandler + CoreForegroundService.warningWriteDispatcher,
+        BoardSessionHost.appDataScope.launch(
+            faultWriteExceptionHandler + BoardSessionHost.warningWriteDispatcher,
         ) { block() }
     }
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onWarningManuallyCleared`
      */
+    @AnyThread
     private fun onWarningManuallyCleared(boardId: String, kind: String?) {
         scheduler.post {
-            if (boardConfig?.appBoardId != boardId) return@post
-            if (kind == null || kind == BoardWarningKind.CELL_SPREAD.wire) cellSpreadDetector.reset()
-            if (kind == null || kind == BoardWarningKind.BATTERY_CONFIG_MISMATCH.wire) {
-                batteryConfigMismatchDetector.reset()
-            }
+            warningSession.onManualClear(boardConfig?.appBoardId, boardId, kind)
         }
     }
 
@@ -1652,44 +1538,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 "error_type" to throwable.javaClass.name,
             ),
         )
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `evaluateCellSpread`
-     */
-    private fun evaluateCellSpread(bms: BmsTelemetry) = guardWarningEval("cell_spread") {
-        if (!boardWarningsEnabled) return@guardWarningEval
-        val boardId = boardConfig?.appBoardId ?: return@guardWarningEval
-        val finding = cellSpreadDetector.onFrame(
-            cellVoltages = bms.cellVoltages,
-            balancing = bms.balancing,
-            vCharge = bms.vCharge,
-            atMs = bms.capturedAt,
-        ) ?: return@guardWarningEval
-        val registry = BoardWarningRegistry.get(service.applicationContext)
-        launchWarningWrite {
-            registry.reportFinding(boardId, BoardWarningKind.CELL_SPREAD, finding.severity, finding.payloadJson)
-        }
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `evaluateBatteryConfigMismatch`
-     */
-    private fun evaluateBatteryConfigMismatch(bms: BmsTelemetry) = guardWarningEval("battery_config_mismatch") {
-        if (!boardWarningsEnabled) return@guardWarningEval
-        val boardId = boardConfig?.appBoardId ?: return@guardWarningEval
-        val seriesCount = (batteryConfigCache?.get("seriesCount") as? Number)?.toInt()
-        val payloadJson = batteryConfigMismatchDetector.onFrame(bms.cellVoltages.size, seriesCount)
-            ?: return@guardWarningEval
-        val registry = BoardWarningRegistry.get(service.applicationContext)
-        launchWarningWrite {
-            registry.reportFinding(
-                boardId,
-                BoardWarningKind.BATTERY_CONFIG_MISMATCH,
-                BoardWarningSeverity.WARN,
-                payloadJson,
-            )
-        }
     }
 
     /**
@@ -1709,23 +1557,25 @@ internal class BoardSessionController(private val service: CoreForegroundService
         alertCoordinator.updateBoardConfigValues(values.values)
         val linkAttemptId = boardConfig?.linkAttemptId
         val repo = AppDataRepository.get(service.applicationContext)
-        CoreForegroundService.appDataScope.launch(CoreForegroundService.configPersistenceDispatcher) {
+        BoardSessionHost.appDataScope.launch(BoardSessionHost.configPersistenceDispatcher) {
             try {
                 when (origin) {
                     BoardConfigOperationOrigin.FreshRead -> {
                         repo.saveFreshBoardConfigValues(values)?.let { emitEvent("onBoardConfigChangeNotice", mapOf("notice" to it.toMap())) }
                         val boardId = values.boardId
                         if (boardId != null && linkAttemptId != null) {
-                            CoreForegroundService.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Board, linkAttemptId)
+                            BoardSessionHost.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Board, linkAttemptId)
                         }
                     }
                     is BoardConfigOperationOrigin.VescapeWrite -> {
                         repo.saveBoardConfigValues(values, origin.source, origin.tuneProfileId)
                     }
                 }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Throwable) { RecordingStorageFailure.report("board_config_save", "write_failed", e) }
-            finally {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                RecordingStorageFailure.report("board_config_save", "write_failed", e)
+            } finally {
                 if (onPersisted != null) {
                     scheduler.post { onPersisted() }
                 }
@@ -1735,18 +1585,22 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `restoredBoardConfigValues`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `restoreBoardConfigValues`
      */
     private fun restoreBoardConfigValues(config: SessionConfig) {
         val boardId = config.appBoardId ?: return
         val refloatBaseVersion = config.refloatBaseVersion ?: return
         val repo = AppDataRepository.get(service.applicationContext)
         val session = boardSession
-        CoreForegroundService.appDataScope.launch(CoreForegroundService.configPersistenceDispatcher) {
-            val restored = try { repo.getBoardConfigValues(boardId, refloatBaseVersion) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Throwable) { RecordingStorageFailure.reportRead("board_config_restore", e); return@launch }
-                ?: return@launch
+        BoardSessionHost.appDataScope.launch(BoardSessionHost.configPersistenceDispatcher) {
+            val restored = try {
+                repo.getBoardConfigValues(boardId, refloatBaseVersion)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                RecordingStorageFailure.reportRead("board_config_restore", e)
+                return@launch
+            } ?: return@launch
             scheduler.post {
                 if (session == null || !isCurrentBoardSession(session)) return@post
                 if (boardConfig?.appBoardId != boardId) return@post
@@ -1767,11 +1621,15 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val boardId = config.appBoardId ?: return
         val repo = AppDataRepository.get(service.applicationContext)
         val session = boardSession
-        CoreForegroundService.appDataScope.launch {
-            val restored = try { repo.getLatestMotorConfigValues(boardId) }
-            catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Throwable) { RecordingStorageFailure.reportRead("motor_config_restore", e); return@launch }
-                ?: return@launch
+        BoardSessionHost.appDataScope.launch {
+            val restored = try {
+                repo.getLatestMotorConfigValues(boardId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                RecordingStorageFailure.reportRead("motor_config_restore", e)
+                return@launch
+            } ?: return@launch
             scheduler.post {
                 if (session == null || !isCurrentBoardSession(session)) return@post
                 if (boardConfig?.appBoardId != boardId) return@post
@@ -1787,12 +1645,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     private fun clearBoardConfigValues() {
         boardConfigValues = null
-        legacyLightsConfigGate.reset()
+        lightsCoordinator.resetGate()
         motorConfigValues = null
         alertCoordinator.updateBoardConfigValues(emptyMap())
         val boardId = boardConfig?.appBoardId ?: return
         val repo = AppDataRepository.get(service.applicationContext)
-        CoreForegroundService.appDataScope.launch(CoreForegroundService.configPersistenceDispatcher) {
+        BoardSessionHost.appDataScope.launch(BoardSessionHost.configPersistenceDispatcher) {
             repo.clearBoardConfigValues(boardId)
         }
     }
@@ -1800,24 +1658,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `evaluateConfigSafety`
      */
-    private fun evaluateConfigSafety(values: BoardConfigValues) = guardWarningEval("config_safety") {
-        if (!boardWarningsEnabled) return@guardWarningEval
-        val boardId = boardConfig?.appBoardId ?: return@guardWarningEval
+    private fun evaluateConfigSafety(values: BoardConfigValues) {
         val seriesCount = (batteryConfigCache?.get("seriesCount") as? Number)?.toInt()
-        val perCellSupported = ConfigSafetyDetector.supportsPerCellVoltage(fwVersionString)
-        val report = ConfigSafetyDetector.evaluate({ values.number(it) }, seriesCount, perCellSupported)
-        val registry = BoardWarningRegistry.get(service.applicationContext)
-        launchWarningWrite {
-            for (finding in report.findings) {
-                registry.reportFinding(boardId, finding.kind, finding.severity, finding.payloadJson)
-            }
-            for (kind in report.cleanKinds) {
-                registry.reportCleanEvaluation(boardId, kind)
-            }
-            for (wire in BoardWarningKind.RETIRED_WIRE) {
-                registry.reportCleanEvaluation(boardId, wire)
-            }
-        }
+        warningSession.evaluateConfigSafety(
+            boardId = boardConfig?.appBoardId,
+            readNumber = { values.number(it) },
+            seriesCount = seriesCount,
+            firmwareVersion = fwVersionString,
+        )
     }
 
     private fun triggerBoardConfigRead(session: BoardSession) {
@@ -1841,7 +1689,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun reportLinkConfigUnavailable(kind: BoardLinkConfigKind, code: String, message: String) {
         val boardId = boardConfig?.appBoardId ?: return
         val linkAttemptId = boardConfig?.linkAttemptId ?: return
-        CoreForegroundService.linkConfigUnavailable?.invoke(boardId, kind, linkAttemptId, code, message)
+        BoardSessionHost.linkConfigUnavailable?.invoke(boardId, kind, linkAttemptId, code, message)
     }
 
     /**
@@ -1875,17 +1723,20 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 motorConfigValues = values
                 val linkAttemptId = boardConfig?.linkAttemptId
                 val repo = AppDataRepository.get(service.applicationContext)
-                CoreForegroundService.appDataScope.launch {
+                BoardSessionHost.appDataScope.launch {
                     try {
                         repo.saveFreshMotorConfigValues(values)?.let {
                             emitEvent("onBoardConfigChangeNotice", mapOf("notice" to it.toMap()))
                         }
                         val boardId = values.boardId
                         if (boardId != null && linkAttemptId != null) {
-                            CoreForegroundService.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Motor, linkAttemptId)
+                            BoardSessionHost.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Motor, linkAttemptId)
                         }
-                    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                    catch (e: Throwable) { RecordingStorageFailure.report("motor_config_save", "write_failed", e) }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        RecordingStorageFailure.report("motor_config_save", "write_failed", e)
+                    }
                 }
                 Log.i(
                     VESC_SESSION_TAG,
@@ -1907,7 +1758,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift (setBmsSeriesFocused)
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setBmsSeriesFocused`
      */
     fun setBmsSeriesFocused(focused: Boolean) {
         bmsSeriesFocused = focused
@@ -1919,7 +1770,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift (setFocusedSeriesMetrics)
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setFocusedSeriesMetrics`
      */
     fun setFocusedSeriesMetrics(metrics: List<String>) {
         imuSeriesFocused = "roll" in metrics
@@ -1972,7 +1823,6 @@ internal class BoardSessionController(private val service: CoreForegroundService
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `boardConfigValues`
      */
-    @Volatile
     private var boardConfigValues: BoardConfigValues? = null
         set(value) {
             field = value
@@ -2085,19 +1935,14 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `groupRideFrame`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `rideTogetherFrame`
      */
-    private fun groupRideFrame(): GroupRideFrame? {
-        val roster = groupRideObserver.watchRoster ?: return null
-        val rider = locationTracker.riderPosition
-        return GroupRideFrameBuilder.build(
-            roster = roster,
-            own = rider?.let { GeoPoint(it.latitude, it.longitude) },
-            courseDeg = rider?.courseDeg,
-            spanM = WatchRouteMirror.viewportSpanM,
+    private fun rideTogetherFrame(): RideTogetherFrame? =
+        rideTogether.watchFrame(
+            rider = locationTracker.riderPosition,
+            viewportSpanM = WatchRouteMirror.viewportSpanM,
             nowMs = System.currentTimeMillis(),
         )
-    }
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `watchTiltControl`
@@ -2159,10 +2004,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
         boardError = null
         boardConfig?.let { recordingCoordinator.markBoardReady(it) }
         alertFeedback.wake()
-        updateBoardLink { it.ready() }
+        boardLinkCues.ready()
         watchMirror.boardConnected(currentSessionId)
-        setLinkLost(false)
-        weatherCoordinator.refresh()
+        dropoutGrace.setLinkLost(false)
+        sessionWeather.onBoardReady()
     }
 
     private fun sendPayload(payload: ByteArray, tag: String? = null): Boolean = engine.sendPayload(payload, tag)
@@ -2220,15 +2065,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
      */
     fun groundClearanceTiltState(): Map<String, Any?> = groundClearanceBinding.state()
 
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `boardLights`
-     */
-    private var boardLights: BoardLightsState? = null
-
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `lightsEventBody` */
     fun lightsEventBody(): Map<String, Any?> = mapOf(
-        "enabled" to boardLights?.enabled,
-        "headlightsEnabled" to boardLights?.headlightsEnabled,
+        "enabled" to lightsCoordinator.state?.enabled,
+        "headlightsEnabled" to lightsCoordinator.state?.headlightsEnabled,
     )
 
     private fun publishBoardLights() {
@@ -2239,8 +2079,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun pushWatchBoard() {
         watchMirror.pushBoard(
             WatchBoard(
-                lightsEnabled = boardLights?.enabled,
-                headlightsEnabled = boardLights?.headlightsEnabled,
+                lightsEnabled = lightsCoordinator.state?.enabled,
+                headlightsEnabled = lightsCoordinator.state?.headlightsEnabled,
                 lightsControllable = engine.firmwareCommandsTrusted && currentBoardTransport() != null,
             ),
         )
@@ -2249,18 +2089,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setBoardLights`
      */
-    @MainThread
-    fun setBoardLights(enabled: Boolean, headlightsEnabled: Boolean): Boolean {
-        if (!engine.firmwareCommandsTrusted) return false
-        val baseVersion = boardConfig?.refloatBaseVersion
-        if (!legacyLightsConfigGate.canSendLights(baseVersion, configController.isWriteInFlight)) return false
-        val transport = currentBoardTransport() ?: return false
-        val sent = sendPayloadWithRetry(
-            buildLightsControlCommand(transport, lightsGeneration(), enabled, headlightsEnabled),
+    fun setBoardLights(enabled: Boolean, headlightsEnabled: Boolean): Boolean =
+        lightsCoordinator.setLights(
+            enabled = enabled,
+            headlightsEnabled = headlightsEnabled,
+            commandsTrusted = engine.firmwareCommandsTrusted,
+            transport = currentBoardTransport(),
+            refloatBaseVersion = boardConfig?.refloatBaseVersion,
+            configWriteInFlight = configController.isWriteInFlight,
+            send = { payload -> sendPayloadWithRetry(payload) },
         )
-        if (sent) legacyLightsConfigGate.onLightsCommandSent(baseVersion)
-        return sent
-    }
 
     private fun onLegacyLightsEchoTimeout() {
         boardConfigValues = boardConfigValues?.demotedToProvisional()
@@ -2270,15 +2108,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
 
-    private fun lightsGeneration(): BoardLightsGeneration =
-        BoardLightsGeneration.forBaseVersion(boardConfig?.refloatBaseVersion)
-
     private fun onBoardLightsEcho(lights: BoardLightsState) {
-        legacyLightsConfigGate.onLightsEchoReceived()
-        boardLights = lights
-        publishBoardLights()
-        if (!lightsCommandChangesBoardConfig(boardConfig?.refloatBaseVersion)) return
-        if (configController.isWriteInFlight) return
+        val shouldRebase = lightsCoordinator.onLightsEcho(
+            lights = lights,
+            refloatBaseVersion = boardConfig?.refloatBaseVersion,
+            configWriteInFlight = configController.isWriteInFlight,
+        )
+        if (!shouldRebase) return
         val values = boardConfigValues ?: return
         val rebased = try {
             values.withLights(lights.enabled, lights.headlightsEnabled)
@@ -2296,18 +2132,23 @@ internal class BoardSessionController(private val service: CoreForegroundService
             it == BoardConfigFlagField.LEDS_ON.id || it == BoardConfigFlagField.HEADLIGHTS_ON.id
         }
         val repo = AppDataRepository.get(service.applicationContext)
-        CoreForegroundService.appDataScope.launch(CoreForegroundService.configPersistenceDispatcher) {
-            repo.patchBoardConfigValues(boardId, baseVersion, patch)
+        BoardSessionHost.appDataScope.launch(BoardSessionHost.configPersistenceDispatcher) {
+            try {
+                repo.patchBoardConfigValues(boardId, baseVersion, patch)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                RecordingStorageFailure.report("board_config_patch", "write_failed", e)
+            }
         }
     }
 
     private fun syncBoardLightsFromConfig(values: BoardConfigValues) {
-        if (lightsGeneration() == BoardLightsGeneration.Current && boardLights != null) return
-        val enabled = values.flag(BoardConfigFlagField.LEDS_ON) ?: return
-        val lights = BoardLightsState(enabled, values.flag(BoardConfigFlagField.HEADLIGHTS_ON) ?: false)
-        if (lights == boardLights) return
-        boardLights = lights
-        publishBoardLights()
+        lightsCoordinator.syncFromConfig(
+            refloatBaseVersion = boardConfig?.refloatBaseVersion,
+            ledsOn = values.flag(BoardConfigFlagField.LEDS_ON),
+            headlightsOn = values.flag(BoardConfigFlagField.HEADLIGHTS_ON),
+        )
     }
 
     fun startBoardMove(input: Int): Boolean = remoteInput.startMove(input)
@@ -2382,9 +2223,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         virtualBoard?.close()
         virtualBoard = null
         alertCoordinator.stopAllGeiger()
-        resetBoardLinkCues()
+        boardLinkCues.reset()
         alertFeedback.goIdle()
-        weatherAlerts.rideEnded()
+        sessionWeather.onRideEnded()
         recordGpsSessionSummary(stoppedConfig)
         recordingCoordinator.finishBoardSession(
             status = if (emitDisconnected) "disconnected" else "stopped",
@@ -2394,36 +2235,24 @@ internal class BoardSessionController(private val service: CoreForegroundService
         fwVersionString = null
         telemetry = null
         boardConfigValues = null
-        legacyLightsConfigGate.reset()
         motorConfigValues = null
         motorConfigRequested = false
-        boardLights = null
-        publishBoardLights()
+        lightsCoordinator.clearState()
         engine.endSession()
-        if (boardWarningsEnabled) stoppedConfig?.appBoardId?.let { boardId ->
-            val cellSpreadClean = cellSpreadDetector.sessionEndClean()
-            val mismatchClean = batteryConfigMismatchDetector.sessionEndClean()
-            if (cellSpreadClean || mismatchClean) {
-                val registry = BoardWarningRegistry.get(service.applicationContext)
-                launchWarningWrite {
-                    if (cellSpreadClean) registry.reportCleanEvaluation(boardId, BoardWarningKind.CELL_SPREAD)
-                    if (mismatchClean) registry.reportCleanEvaluation(boardId, BoardWarningKind.BATTERY_CONFIG_MISMATCH)
-                }
-            }
-        }
+        warningSession.endSession(stoppedConfig?.appBoardId)
         bmsSeriesRing.clear()
-        cancelFaultLogRead()
+        faultSession.cancelRead()
         telemetryPipeline.endSession()
         boardConfig = null
         boardError = null
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `releaseGpsFromSession`
         if (wasReplay) locationTracker.resetTrail()
-        clearDropoutGrace()
+        dropoutGrace.clear()
         publishPhase()
         refreshGpsDemand()
         if (notifyLinkEnded) {
             stoppedConfig?.linkAttemptId?.let {
-                CoreForegroundService.linkSessionEnded?.invoke(it, SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
+                BoardSessionHost.linkSessionEnded?.invoke(it, SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
             }
         }
         pending?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
@@ -2434,10 +2263,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val boardId = boardConfig?.appBoardId ?: return
         if (!force && now - lastBatteryPersistedAt < 30_000L) return
         lastBatteryPersistedAt = now
-        CoreForegroundService.appDataScope.launch {
+        val appCtx = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
             try {
-                AppDataRepository.get(service.applicationContext).updateLastBattery(boardId, percent, voltage, now)
-                WatchLastBatteryPusher.push(service)
+                AppDataRepository.get(appCtx).updateLastBattery(boardId, percent, voltage, now)
+                WatchLastBatteryPusher.push(appCtx)
             } catch (error: Exception) {
                 RecordingStorageFailure.report("last_battery_save", "write_failed", error)
             }
@@ -2450,9 +2280,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val boardId = boardConfig?.appBoardId ?: return
         if (!force && now - lastOdometerPersistedAt < 30_000L) return
         lastOdometerPersistedAt = now
-        CoreForegroundService.appDataScope.launch {
+        val appCtx = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
             try {
-                AppDataRepository.get(service.applicationContext).updateLastOdometer(boardId, meters, now)
+                AppDataRepository.get(appCtx).updateLastOdometer(boardId, meters, now)
             } catch (error: Exception) {
                 RecordingStorageFailure.report("last_odometer_save", "write_failed", error)
             }
@@ -2487,10 +2318,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
             "ble_connect_failed",
             diagnosticProperties(boardConfig, "connect") + mapOf("message" to message, "error_code" to code),
         )
-        updateBoardLink { it.failed() }
+        boardLinkCues.failed()
         stopCurrentBoardSession(emitDisconnected = true, notifyLinkEnded = false)
         setError(message)
-        endedLinkAttemptId?.let { CoreForegroundService.linkSessionEnded?.invoke(it, code, message) }
+        endedLinkAttemptId?.let { BoardSessionHost.linkSessionEnded?.invoke(it, code, message) }
         pending?.onError(code, message)
     }
 
@@ -2498,8 +2329,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
         connectionCoordinator.clearPending()
         stopPolling()
         transport.disconnect(intentional = true)
-        updateBoardLink { it.failed() }
-        resetBoardLinkCues()
+        boardLinkCues.failed()
+        boardLinkCues.reset()
         setError(message)
         recordingCoordinator.failSession()
         start.onError(code, message)
@@ -2509,7 +2340,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val next = boardStatus
         if (next == publishedPhase) return
         publishedPhase = next
-        publicRideBoardPhase(next)
+        rideTogether.onBoardPhaseChanged(next)
+        ExternalBatterySessionManager.setBoardLink(
+            deviceId = boardConfig?.deviceId,
+            connectedBoardId = boardConfig?.appBoardId?.takeIf { isBoardLinked() },
+        )
         pushWatchBoard()
         recordingCoordinator.recordState(next.wireValue)
         rescheduleAutoClose()
@@ -2533,15 +2368,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun isBoardLinked(): Boolean =
         boardStatus == BoardPhase.Connected || boardStatus == BoardPhase.Stale
 
-    private fun isAppVisible(): Boolean {
-        val state = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(state)
-        return state.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
-    }
-
     private fun onAutoCloseFired() {
         if (!autoCloseEnabled || isBoardLinked() || isStoppingService) return
-        if (isAppVisible() || groupRideObserver.publicRideNeedsGps) {
+        if (appVisible || rideTogether.publicRideNeedsGps) {
             rescheduleAutoClose()
             return
         }
@@ -2564,9 +2393,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val reconnectSession = boardSession ?: return
         resetIdlePause()
         if (boardStatus == BoardPhase.Connected || boardStatus == BoardPhase.Stale) {
-            updateBoardLink { it.lost(SystemClock.elapsedRealtime()) }
+            boardLinkCues.lost()
         }
-        setLinkLost(true)
+        dropoutGrace.setLinkLost(true)
         reconnectScheduler.schedule(
             session = reconnectSession,
             targetDeviceId = session.deviceId,
@@ -2635,11 +2464,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun emitState() {
-        CoreForegroundService.liveStateChanged?.invoke()
+        BoardSessionHost.liveStateChanged?.invoke()
     }
 
     private fun emitEvent(name: String, body: Map<String, Any?>) {
-        CoreForegroundService.emitEvent?.invoke(name, body)
+        BoardSessionHost.emitEvent?.invoke(name, body)
     }
 
     /**
@@ -2648,7 +2477,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private val riding: Boolean
         get() {
             if (boardConfig == null || idlePauseDetector.isPaused) return false
-            return GpsDemand.ridingThroughDropout(linkLostAtMs, System.currentTimeMillis())
+            return dropoutGrace.isRidingThroughDropout()
         }
 
     /**
@@ -2660,81 +2489,19 @@ internal class BoardSessionController(private val service: CoreForegroundService
             riding = riding,
             watchNavigating = watchMirror.navigating,
             replayOwnsPosition = devBoardActive,
-            manualPublicRide = groupRideObserver.publicRideNeedsGps,
+            manualPublicRide = rideTogether.publicRideNeedsGps,
         )
         val wasActive = gpsMonitor.active
         gpsMonitor.apply(mode)
         if (wasActive && mode == GpsPowerMode.Off) {
             val appContext = service.applicationContext
-            CoreForegroundService.appDataScope.launch {
+            BoardSessionHost.appDataScope.launch {
                 TelemetryRepository.get(appContext).flushBlocking()
             }
         }
         emitState()
         if (wasActive != gpsMonitor.active) reassertForeground()
         if (!beginningSession && wasActive && !gpsMonitor.active) stopIfIdle()
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `setLinkLost`
-     */
-    private fun setLinkLost(lost: Boolean) {
-        if (!lost) {
-            if (linkLostAtMs == null) return
-            dropoutGraceHandle?.cancel()
-            dropoutGraceHandle = null
-            linkLostAtMs = null
-            refreshGpsDemand()
-            return
-        }
-        if (linkLostAtMs != null) return
-        linkLostAtMs = System.currentTimeMillis()
-        dropoutGraceHandle?.cancel()
-        dropoutGraceHandle = scheduler.postDelayed(RIDE_DROPOUT_GRACE_MS) {
-            dropoutGraceHandle = null
-            weatherAlerts.rideEnded()
-            alertFeedback.goIdle()
-            refreshGpsDemand()
-        }
-        refreshGpsDemand()
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `updateBoardLink`
-     */
-    private fun updateBoardLink(decide: (BoardLinkCues) -> BoardLinkCue?) {
-        val dueAtMs = boardLinkCues.parkedOffDueAtMs
-        val cue = decide(boardLinkCues)
-        if (boardLinkCues.parkedOffDueAtMs != dueAtMs) scheduleParkedOff()
-        cue?.let { alertFeedback.boardLinkCue(it, playCue = connectionSoundsEnabled) }
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `scheduleParkedOff`
-     */
-    private fun scheduleParkedOff() {
-        parkedOffHandle?.cancel()
-        parkedOffHandle = null
-        val dueAtMs = boardLinkCues.parkedOffDueAtMs ?: return
-        parkedOffHandle = scheduler.postDelayed(maxOf(0L, dueAtMs - SystemClock.elapsedRealtime())) {
-            parkedOffHandle = null
-            updateBoardLink { it.parkedOffDue(SystemClock.elapsedRealtime()) }
-            if (parkedOffHandle == null) scheduleParkedOff()
-        }
-    }
-
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `resetBoardLinkCues`
-     */
-    private fun resetBoardLinkCues() {
-        boardLinkCues = BoardLinkCues()
-        scheduleParkedOff()
-    }
-
-    private fun clearDropoutGrace() {
-        linkLostAtMs = null
-        dropoutGraceHandle?.cancel()
-        dropoutGraceHandle = null
     }
 
     /**
@@ -2835,13 +2602,15 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun onLocationUpdated(location: Location) {
-        recordGpsFix(location)
+        val accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble() else null
+        gpsDiagnostics.recordFix(
+            precise = isPreciseGpsFix(location.provider, accuracyM),
+            atMs = System.currentTimeMillis(),
+        )
         val snapshot = locationTracker.onLocationUpdated(location)
         recordRideTrackFix(snapshot)
-        latestRiderPresence()?.let(groupRideObserver::pushPresence)
-        groupRideObserver.refreshSignalAvailability()
-        groupRideObserver.onFix(location.latitude, location.longitude)
-        weatherCoordinator.onPosition(location.latitude, location.longitude)
+        rideTogether.onLocationFix(location.latitude, location.longitude)
+        sessionWeather.onPosition(location.latitude, location.longitude)
     }
 
     private fun recordRideTrackFix(snapshot: LocationSnapshot) {
@@ -2852,31 +2621,8 @@ internal class BoardSessionController(private val service: CoreForegroundService
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `recordGpsSessionSummary`
      */
-    private fun beginGpsSessionDiagnostics() {
-        gpsSessionStartedAt = System.currentTimeMillis()
-        gpsFixCount = 0
-        gpsPreciseFixCount = 0
-        gpsFirstFixAt = null
-        gpsFirstPreciseFixAt = null
-        gpsLastFixAt = null
-    }
-
-    private fun recordGpsFix(location: Location) {
-        if (gpsSessionStartedAt == null) return
-        val at = System.currentTimeMillis()
-        gpsFixCount += 1
-        if (gpsFirstFixAt == null) gpsFirstFixAt = at
-        gpsLastFixAt = at
-        val accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble() else null
-        if (isPreciseGpsFix(location.provider, accuracyM)) {
-            gpsPreciseFixCount += 1
-            if (gpsFirstPreciseFixAt == null) gpsFirstPreciseFixAt = at
-        }
-    }
-
     private fun recordGpsSessionSummary(config: SessionConfig?) {
-        val startedAt = gpsSessionStartedAt ?: return
-        val endedAt = System.currentTimeMillis()
+        val summary = gpsDiagnostics.finish(System.currentTimeMillis()) ?: return
         val locationManager = service.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         val fineGranted = ContextCompat.checkSelfPermission(service, Manifest.permission.ACCESS_FINE_LOCATION) ==
             PackageManager.PERMISSION_GRANTED
@@ -2891,12 +2637,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 "message" to "GPS Board Session summary",
                 "recording_enabled" to recordingCoordinator.telemetryRecordingEnabled,
                 "updates_started" to gpsMonitor.updatesStarted,
-                "fix_count" to gpsFixCount,
-                "precise_fix_count" to gpsPreciseFixCount,
-                "first_fix_delay_ms" to gpsFirstFixAt?.minus(startedAt),
-                "first_precise_fix_delay_ms" to gpsFirstPreciseFixAt?.minus(startedAt),
-                "last_fix_age_ms" to gpsLastFixAt?.let { endedAt - it },
-                "duration_ms" to endedAt - startedAt,
+                "fix_count" to summary.fixCount,
+                "precise_fix_count" to summary.preciseFixCount,
+                "first_fix_delay_ms" to summary.firstFixDelayMs,
+                "first_precise_fix_delay_ms" to summary.firstPreciseFixDelayMs,
+                "last_fix_age_ms" to summary.lastFixAgeMs,
+                "duration_ms" to summary.durationMs,
                 "foreground_permission" to fineGranted,
                 "background_permission" to backgroundGranted,
                 "gps_provider_enabled" to (locationManager?.isProviderEnabled(LocationManager.GPS_PROVIDER) ?: false),
@@ -2904,101 +2650,25 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 "last_error" to gpsError,
             ),
         )
-        gpsSessionStartedAt = null
     }
-
-    /**
-     * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `sendWeather`
-     */
-    /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `storeWeatherObservation`
-     */
-    private fun storeWeatherObservation(weather: Weather?) {
-        val observation = weather?.observation() ?: return
-        val recorder = weatherObservationRecorder(service.applicationContext)
-        val ticket = recorder.ticket()
-        CoreForegroundService.appDataScope.launch {
-            try {
-                recorder.record(observation, ticket)
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                RecordingStorageFailure.report("weather_observations", "write_failed", error)
-            }
-        }
-    }
-
-    private fun onWeatherChanged(weather: Weather?) {
-        if (weather == null) return
-        emitEvent("onWeather", mapOf("weather" to weather.toMap()))
-        weatherAlerts.evaluate(weather)
-    }
-
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `latestRiderPresence` */
-    private fun latestRiderPresence(): RiderPresence? {
-        val location = groupRidePrivacy.presenceFix(locationTracker.latestPreciseLocation ?: locationTracker.latestLocation)
-            ?: return null
-        val currentTelemetry = telemetry
-        val telemetryFresh = currentTelemetry != null && !isTelemetryStale()
-        return RiderPresence(
-            lat = location.latitude,
-            lng = location.longitude,
-            heading = location.bearingDeg,
-            speed = if (telemetryFresh) currentTelemetry?.speed?.let { kotlin.math.abs(it) / 3.6 } else null,
-            soc = if (telemetryFresh) latestBatterySoc?.let { (it / 100.0).coerceIn(0.0, 1.0) } else null,
-            motorTemp = if (telemetryFresh) currentTelemetry?.tempMotor else null,
-            ctrlTemp = if (telemetryFresh) currentTelemetry?.tempMosfet else null,
-            phoneBattery = readPhoneBattery(service),
-            boardName = if (boardConfig != null) (boardConfig?.deviceName ?: selectedBoardName) else null,
-            target = groupRideTarget,
-            atMs = location.timestamp,
-        )
-    }
-
-    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `riderSignalContext` */
-    private fun riderSignalContext(): RiderSignalContext =
-        groupRidePrivacy.signalContext(locationTracker.latestLocation, System.currentTimeMillis())
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadPrivacyZones`
      */
-    suspend fun loadPrivacyZones(context: Context) {
-        try {
-            groupRidePrivacy.reload {
-                AppDataRepository.get(context).getEnabledPrivacyZoneEntities()
-            }
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(VESC_SESSION_TAG, "Failed to load privacy zones for presence gate: ${e.message}")
-            RecordingStorageFailure.reportRead("group_ride_privacy_zones_read", e)
-        }
-    }
+    @AnyThread
+    suspend fun loadPrivacyZones(context: Context) = rideTogether.loadPrivacyZones(context)
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadGroupRideTarget`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `loadRideTogetherTarget`
      */
-    suspend fun loadGroupRideTarget(context: Context) {
-        val current = withContext(Dispatchers.Main.immediate) { groupRideTarget }
-        val reload = reloadGroupRideTarget(current, read = {
-            AppDataRepository.get(context).getDirectionPoint()?.let { (latitude, longitude) ->
-                TargetPoint(lat = latitude, lng = longitude)
-            }
-        })
-        if (!reload.loaded) return
-        withContext(Dispatchers.Main.immediate) {
-            groupRideTarget = reload.target
-            latestRiderPresence()?.let(groupRideObserver::pushPresence)
-        }
-    }
+    @AnyThread
+    suspend fun loadRideTogetherTarget(context: Context) = rideTogether.loadTarget(context)
 
     /**
-     * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `liveState`
+     * @parity /modules/vescape-core/ios/LiveStateMapper.swift `buildLiveState`
      */
-    fun liveStateMap(settings: AppSettings, includeRecent: Boolean = false): Map<String, Any?> {
-        applyTelemetrySettings(settings)
-        return liveStateMapWithoutStorage(settings, includeRecent)
-    }
+    fun liveStateMap(settings: AppSettings, includeRecent: Boolean = false): Map<String, Any?> =
+        liveStateMapWithoutStorage(settings, includeRecent)
 
     fun liveStateMapWithoutStorage(includeRecent: Boolean = false): Map<String, Any?> =
         liveStateMapWithoutStorage(lastAppliedSettings, includeRecent)
@@ -3032,15 +2702,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 remoteTiltOwner = remoteInput.owner,
                 linkIntegrity = engine.linkIntegrity,
                 settings = settings,
-            )
+            ),
         )
     }
 
+    @AnyThread
     suspend fun loadAlertRules(context: Context, generation: Long) {
         val boardId = withContext(Dispatchers.Main.immediate) { boardConfig?.appBoardId }
         if (boardId == null) {
             withContext(Dispatchers.Main.immediate) {
-                if (CoreForegroundService.isLatestAlertRulesGeneration(generation)) {
+                if (BoardSessionHost.isLatestAlertRulesGeneration(generation)) {
                     alertCoordinator.replaceRules(emptyList())
                 }
             }
@@ -3060,11 +2731,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 speeds?.limitSpeedKmh,
             )
             withContext(Dispatchers.Main.immediate) {
-                if (!CoreForegroundService.isLatestAlertRulesGeneration(generation)) return@withContext
+                if (!BoardSessionHost.isLatestAlertRulesGeneration(generation)) return@withContext
                 alertCoordinator.replaceRules(rules)
                 Log.d(VESC_SESSION_TAG, "Loaded ${rules.size} alert rule(s)")
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Failed to load alert rules: ${e.message}")
@@ -3076,6 +2747,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `reloadBoardDataForActiveBoard`
      * @platform-diff Android also refreshes the selected-board idle notification title.
      */
+    @AnyThread
     suspend fun reloadBoardDataForActiveBoard() {
         val (current, sessionId) = withContext(Dispatchers.Main.immediate) { boardConfig to currentSessionId }
         val repo = AppDataRepository.get(service.applicationContext)
@@ -3086,7 +2758,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             selectedBoardId = repo.getTypedSettings().selectedBoardId
             val boardId = activeBoardId ?: selectedBoardId ?: return
             board = repo.getBoard(boardId)
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Failed to load board data: ${e.message}")
@@ -3105,6 +2777,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             if (live != null && activeBoardId == boardId && live.appBoardId == boardId && currentSessionId == sessionId) {
                 selectedBoardName = name
                 boardConfig = live.copy(deviceName = name)
+                @Suppress("UNCHECKED_CAST")
                 batteryConfigCache = board["batteryConfig"] as? Map<String, Any?>
             }
             refreshNotification(force = true)
@@ -3112,30 +2785,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
     }
 
-    private fun loadBatteryConfig(config: SessionConfig?) {
-        val appBoardId = config?.appBoardId
-        if (appBoardId == null) {
-            batteryConfigCache = null
-            return
-        }
-        batteryConfigCache = try {
-            val board = kotlinx.coroutines.runBlocking {
-                val repo = AppDataRepository.get(service.applicationContext)
-                repo.getBoard(appBoardId)
-            }
-            board?.get("batteryConfig") as? Map<String, Any?>
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w(VESC_SESSION_TAG, "Failed to load battery config: ${e.message}")
-            RecordingStorageFailure.reportRead("board_battery_config_read", e)
-            return
-        }
-    }
-
     private fun evaluateAlerts(t: RefloatTelemetry, batteryPercent: Double?): List<Map<String, Any?>> =
         alertCoordinator.evaluate(t, batteryPercent) { name, properties ->
-            val batteryProperties = if (name == "battery_alert_fired") properties + mapOf("battery_config_loaded" to (batteryConfigCache != null)) else properties
+            val batteryProperties = if (name == "battery_alert_fired") {
+                properties + mapOf("battery_config_loaded" to (batteryConfigCache != null))
+            } else {
+                properties
+            }
             recordLocalDiagnostic(name, boardConfig, "alert", batteryProperties)
         }
 
@@ -3144,20 +2800,16 @@ internal class BoardSessionController(private val service: CoreForegroundService
         locationTracker.pruneRecentLocations(System.currentTimeMillis())
     }
 
-    private fun refreshLiveHistoryLimit() {
-        val settings = kotlinx.coroutines.runBlocking {
-            AppDataRepository.get(service.applicationContext).getTypedSettings()
-        }
-        applyTelemetrySettings(settings)
-    }
-
+    @AnyThread
     suspend fun loadTelemetrySettings(context: Context) {
         val settings = AppDataRepository.get(context).getTypedSettings()
+        BoardSessionHost.cachedSettings = settings
         withContext(Dispatchers.Main.immediate) { applyTelemetrySettings(settings) }
     }
 
-    private fun applyTelemetrySettings(settings: AppSettings) {
+    internal fun applyTelemetrySettings(settings: AppSettings) {
         lastAppliedSettings = settings
+        BoardSessionHost.cachedSettings = settings
         applyTelemetryPipelineSettings(settings)
         recordingCoordinator.applySettings(settings)
         socWindow.windowMs = settings.socEstimateWindowSeconds * 1000L
@@ -3165,9 +2817,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
         alertCoordinator.distanceUnit = settings.distanceUnit
         alertCoordinator.temperatureUnit = settings.temperatureUnit
         alertFeedback.setSoundSettings(settings)
-        weatherAlerts.settings = WeatherAlertSettings.of(
-            settings.weatherRainAlertLevel,
-            settings.weatherWindAlertLevel,
+        sessionWeather.updateSettings(
+            WeatherAlertSettings.of(
+                settings.weatherRainAlertLevel,
+                settings.weatherWindAlertLevel,
+            ),
         )
         val coordinator = VescFaultCoordinator.get(service.applicationContext)
         val collectionWasEnabled = coordinator.collectionEnabled
@@ -3175,49 +2829,47 @@ internal class BoardSessionController(private val service: CoreForegroundService
         VescFaultCaptureCoordinator.get(service.applicationContext)
             .setCollectionEnabled(settings.vescFaultCollectionEnabled)
         if (!collectionWasEnabled && settings.vescFaultCollectionEnabled) {
-            liveFaultCode = FAULT_CODE_UNKNOWN
-            lastFaultDispatchAtMs = 0L
+            faultSession.resetObservation()
         }
-        val warningsWereEnabled = boardWarningsEnabled
-        boardWarningsEnabled = settings.boardWarningsEnabled
-        if (!warningsWereEnabled && boardWarningsEnabled) {
-            scheduler.post {
-                if (engine.linkIntegrity != LinkIntegrity.Trusted) return@post
-                val values = boardConfigValues
-                if (values != null && values.freshness == BoardConfigFreshness.FRESH) {
-                    evaluateConfigSafety(values)
-                } else {
-                    boardConfigReadScheduled = false
-                    scheduleBoardConfigRead()
-                }
+        val warningAction = warningSession.setEnabled(
+            nextEnabled = settings.boardWarningsEnabled,
+            linkTrusted = engine.linkIntegrity == LinkIntegrity.Trusted,
+            hasFreshBoardConfig = boardConfigValues?.freshness == BoardConfigFreshness.FRESH,
+        )
+        when (warningAction) {
+            BoardWarningToggleAction.EVALUATE_FRESH_CONFIG -> {
+                boardConfigValues?.let(::evaluateConfigSafety)
             }
+            BoardWarningToggleAction.SCHEDULE_CONFIG_READ -> {
+                boardConfigReadScheduled = false
+                scheduleBoardConfigRead()
+            }
+            BoardWarningToggleAction.NONE -> Unit
         }
         configuredPollIntervalMs = pollIntervalMsForHz(settings.telemetryPollRateHz)
         engine.setPollIntervalMs(effectivePollIntervalMs())
-        scheduler.post {
-            watchMirror.applySettings(
-                settings.toWatchSettings(),
-                pollIntervalMsForHz(settings.wearPushRateHz),
-                settings.wearAutoLaunchOnConnect,
-            )
-        }
+        watchMirror.applySettings(
+            settings.toWatchSettings(),
+            pollIntervalMsForHz(settings.wearPushRateHz),
+            settings.wearAutoLaunchOnConnect,
+        )
         boardMoveStrengthPercent = settings.boardMoveStrengthPercent
         val autoCloseDelayChanged = autoCloseDelayMinutes != settings.autoCloseDelayMinutes
         autoCloseEnabled = settings.autoCloseEnabled
         autoCloseDelayMinutes = settings.autoCloseDelayMinutes
-        scheduler.post {
-            if (autoCloseDelayChanged) {
-                autoCloseHandle?.cancel()
-                autoCloseHandle = null
-            }
-            rescheduleAutoClose()
+        if (autoCloseDelayChanged) {
+            autoCloseHandle?.cancel()
+            autoCloseHandle = null
         }
+        rescheduleAutoClose()
     }
 
-    private fun effectivePollIntervalMs(): Long =
-        if (idlePauseDetector.isPaused && !(appVisible && imuSeriesFocused)) {
-            maxOf(IDLE_PAUSE_POLL_INTERVAL_MS, configuredPollIntervalMs)
-        } else configuredPollIntervalMs
+    private fun effectivePollIntervalMs(): Long = effectivePollIntervalMs(
+        configuredPollIntervalMs = configuredPollIntervalMs,
+        idlePaused = idlePauseDetector.isPaused,
+        appVisible = appVisible,
+        imuSeriesFocused = imuSeriesFocused,
+    )
 
     private fun updateIdlePause(capture: TelemetryCapture) {
         if (!recordingCoordinator.telemetryRecordingEnabled) {
@@ -3227,9 +2879,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             }
             return
         }
-        val transition = idlePauseDetector.onSample(
-            state = capture.state,
-        ) ?: return
+        val transition = idlePauseDetector.onSample(state = capture.state) ?: return
         if (transition == IdlePauseTransition.Paused) {
             recordingCoordinator.recordIdlePauseMarker(boardConfig)
         }
@@ -3256,7 +2906,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `previewWeatherAlert` */
     internal fun previewWeatherAlert(line: WeatherAlertLine) {
-        alertFeedback.speakVoice(line.voiceAnnouncement())
+        alertFeedback.speakVoice(line.voiceAnnouncement(), ignoreSpeedScale = true)
     }
 
     private fun closeAppTask() {
@@ -3298,8 +2948,6 @@ internal fun companionBoardIdForAddress(
     val bleId = link["bleId"] as? String ?: return@firstNotNullOfOrNull null
     (board["id"] as? String)?.takeIf { bleId.equals(address, ignoreCase = true) }
 }
-
-private const val CONFIG_SAFETY_READ_DELAY_MS = 400L
 
 private fun SessionConfig.linkIdentity(): LinkIdentity =
     LinkIdentity(

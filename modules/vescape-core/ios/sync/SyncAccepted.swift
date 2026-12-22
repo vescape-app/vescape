@@ -11,7 +11,7 @@ enum SyncAccepted {
 
     var result: [SyncTable: Int] = [:]
     for (key, raw) in accepted {
-      guard let table = SyncTable.byWire[key] else { return nil }
+      guard let table = SyncTable.byWire[key] else { continue }
       guard let number = raw as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
       let doubleValue = number.doubleValue
       guard doubleValue.isFinite, doubleValue.truncatingRemainder(dividingBy: 1.0) == 0.0 else { return nil }

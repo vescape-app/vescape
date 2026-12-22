@@ -53,7 +53,7 @@ try {
   env.E2E_METRO_PORT = String(metroPort)
   const relay = start(['bun', 'run', 'scripts/lib/publicRideRelayHost.ts'], 'relay.log')
   await session.ready(`${env.EXPO_PUBLIC_SERVER_URL}/health`, relay)
-  peer = new PublicRidePeer(`ws://127.0.0.1:${relayPort}/ws/group-rides`, version)
+  peer = new PublicRidePeer(`ws://127.0.0.1:${relayPort}/ws/ride-together`, version)
   await peer.start()
   console.log('Public Ride E2E: real local relay and peer ready')
   const metro = start(
@@ -79,7 +79,7 @@ try {
     adb(phone.serial, 'emu', 'geo', 'fix', String(PHONE_FIX.lng), String(PHONE_FIX.lat))
   await gpsFix()
   gpsTimer = setInterval(() => {
-    void gpsFix().catch((error) => console.warn('Emulator GPS:', error))
+    void gpsFix().catch((error: unknown) => console.warn('Emulator GPS:', error))
   }, 3000)
   const flow = async (name: string) =>
     run(

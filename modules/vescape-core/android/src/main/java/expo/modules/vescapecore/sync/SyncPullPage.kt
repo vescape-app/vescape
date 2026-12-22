@@ -77,10 +77,12 @@ internal class SyncPullPage(
       val rows = LinkedHashMap<SyncTable, List<List<Any?>>>()
       var deletes = emptyList<SyncPullDelete>()
       for (key in rowsObj.keys()) {
-        val table = SyncTable.byWire[key] ?: return null
+        val table = SyncTable.byWire[key] ?: continue
         val items = rowsObj.optJSONArray(key) ?: return null
         if (table == SyncTable.DELETE_ACTIONS) {
-          deletes = objects(items)?.map { decodeDelete(tier, it) ?: return null } ?: return null
+          deletes = objects(items)
+            ?.filterNot { action -> (action.opt("target") as? String)?.let { it !in SYNC_ACTION_TARGETS } ?: false }
+            ?.map { decodeDelete(tier, it) ?: return null } ?: return null
           continue
         }
         if (table.tier != tier) return null
@@ -124,7 +126,7 @@ internal class SyncPullPage(
 
     private fun decodeDelete(tier: SyncTier, obj: JSONObject): SyncPullDelete? {
       val target = obj.opt("target") as? String ?: return null
-      if ((target in RIDES_SYNC_ACTION_TARGETS) != (tier == SyncTier.RIDES)) return null
+      if (syncActionTier(target) != tier) return null
       val deletedAt = long(obj.opt("deletedAt"))?.takeIf { it >= 0L } ?: return null
       fun entity(boardField: String?, entityField: String?): SyncPullDelete? = SyncPullDelete(
         target = target,
@@ -141,7 +143,7 @@ internal class SyncPullPage(
         "boardSetting" -> entity("boardId", "key")
         "boardWarning" -> entity("boardId", "kind")
         "alert" -> entity("boardId", "id")
-        "tuneProfile", "privacyZone", "favorite" -> entity(null, "id")
+        "tuneProfile", "place", "favorite" -> entity(null, "id")
         "accessory" -> entity(null, "accessoryId")
         "accessoryGroundClearance" -> entity("accessoryId", "capabilityId")
         "telemetryRange" -> {
@@ -178,6 +180,16 @@ private val T = SyncPullKind.TEXT
 private val L = SyncPullKind.LONG
 private val D = SyncPullKind.DOUBLE
 private val B = SyncPullKind.BOOL
+
+/** @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `minuteChunkSpec` */
+private fun minuteChunkSpec(table: SyncTable) = SyncPullTableSpec(
+  table, SyncPullWrite.UPSERT, listOf("board_key", "minute_start_ms"),
+  listOf(
+    col("boardId", SyncPullKind.BOARD_KEY, column = "board_key"), col("minuteStartMs", L), col("codecVersion", L),
+    col("sampleCount", L), col("firstAtMs", L), col("lastAtMs", L), col("payload", SyncPullKind.BASE64),
+    col("updatedAt", L),
+  ),
+)
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `SYNC_PULL_SPECS`
@@ -264,10 +276,12 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
     ),
   ),
   SyncPullTableSpec(
-    SyncTable.PRIVACY_ZONES, SyncPullWrite.UPSERT, listOf("id"),
+    SyncTable.PLACES, SyncPullWrite.UPSERT, listOf("id"),
     listOf(
-      col("id", T), col("preset", T), col("name", T), col("enabled", B), col("centerLatitudeE7", L),
-      col("centerLongitudeE7", L), col("radiusMeters", L), col("createdAt", L), col("updatedAt", L),
+      col("id", T), col("preset", T), col("name", T), col("icon", T),
+      col("centerLatitudeE7", L), col("centerLongitudeE7", L),
+      col("privacyZoneEnabled", B), col("privacyRadiusMeters", L),
+      col("createdAt", L), col("updatedAt", L),
     ),
   ),
   SyncPullTableSpec(
@@ -279,14 +293,8 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
       col("maxSpeedCentiKmh", L), col("batteryUsedWhMilli", L),
     ),
   ),
-  SyncPullTableSpec(
-    SyncTable.TELEMETRY_CHUNKS, SyncPullWrite.UPSERT, listOf("board_key", "minute_start_ms"),
-    listOf(
-      col("boardId", SyncPullKind.BOARD_KEY, column = "board_key"), col("minuteStartMs", L), col("codecVersion", L),
-      col("sampleCount", L), col("firstAtMs", L), col("lastAtMs", L), col("payload", SyncPullKind.BASE64),
-      col("updatedAt", L),
-    ),
-  ),
+  minuteChunkSpec(SyncTable.TELEMETRY_CHUNKS),
+  minuteChunkSpec(SyncTable.RIDE_TRACK_CHUNKS),
   SyncPullTableSpec(
     SyncTable.RIDE_TRACK_POINTS, SyncPullWrite.DEDUPE, listOf("board_key", "fix_at_ms"),
     listOf(
@@ -350,3 +358,10 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
  * @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `SYNC_PULL_SPECS_BY_TABLE`
  */
 internal val SYNC_PULL_SPECS_BY_TABLE: Map<SyncTable, SyncPullTableSpec> = SYNC_PULL_SPECS.associateBy { it.table }
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `syncPullReadable`
+ */
+internal fun syncPullReadable(tier: SyncTier): List<String> =
+  SYNC_PULL_SPECS.map { it.table }.filter { it.tier == tier }.map { it.wire } +
+    SYNC_ACTION_TARGETS.filter { syncActionTier(it) == tier }.map { "delete:$it" }

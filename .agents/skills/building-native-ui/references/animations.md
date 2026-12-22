@@ -60,9 +60,9 @@ function Page() {
 
 ### Layout Animations
 
-- `LinearTransition` — Smooth linear interpolation
-- `SequencedTransition` — Sequenced property changes
-- `FadingTransition` — Fade between states
+- `LinearTransition`: Smooth linear interpolation
+- `SequencedTransition`: Sequenced property changes
+- `FadingTransition`: Fade between states
 
 ## Customizing Animations
 
@@ -186,4 +186,4 @@ Animate list items with delays:
 - You can't pass PlatformColors to reanimated views or styles; use static colors instead
 - Keep animations under 300ms for responsive feel
 - Use spring animations for natural movement
-- Avoid animating layout properties (width, height) when possible — prefer transforms
+- Avoid animating layout properties (width, height) when possible: prefer transforms

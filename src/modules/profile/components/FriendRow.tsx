@@ -26,7 +26,7 @@ export function FriendRow({
   divided?: boolean
 }) {
   const neutral = useResolvedNeutralColors()
-  const dotColor = riding ? theme.palette.groupRide.color : neutral.textSecondary
+  const dotColor = riding ? theme.palette.rideTogether.color : neutral.textSecondary
   return (
     <View
       style={[

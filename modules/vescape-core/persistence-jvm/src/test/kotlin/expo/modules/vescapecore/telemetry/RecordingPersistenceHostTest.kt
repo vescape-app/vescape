@@ -4,8 +4,8 @@ import androidx.room.Room
 import expo.modules.vescapecore.database.SyncSchema
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
-import expo.modules.vescapecore.config.BoardConfigChangeDiff
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigChangeDiff
+import app.vescape.core.config.BoardConfigChangeNotice
 import app.vescape.core.warnings.BoardWarningSeverity
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
@@ -29,7 +29,7 @@ import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteMediaEntity
 import expo.modules.vescapecore.database.WeatherObservationEntity
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
@@ -148,7 +148,7 @@ class RecordingPersistenceHostTest {
       ),
       listOf("navigationPath", "navigationProfile", "directionPointLatitude", "directionPointLongitude"),
     )
-    db.vescapeDao().upsertPrivacyZone(PrivacyZoneEntity(zone.getString("id"), zone.getString("preset"), zone.getString("name"), true, zone.getInt("centerLatitudeE7"), zone.getInt("centerLongitudeE7"), zone.getInt("radiusMeters"), zone.getLong("createdAt"), zone.getLong("updatedAt")))
+    db.vescapeDao().upsertPlace(PlaceEntity(zone.getString("id"), zone.getString("preset"), zone.getString("name"), "home", zone.getInt("centerLatitudeE7"), zone.getInt("centerLongitudeE7"), true, zone.getInt("radiusMeters"), zone.getLong("createdAt"), zone.getLong("updatedAt")))
     db.vescapeDao().insertDiagnosticEvent(DiagnosticEventEntity(occurredAtMs = diagnostic.getLong("occurredAtMs"), elapsedRealtimeMs = 1, eventName = diagnostic.getString("eventName"), operation = null, phase = null, boardId = null, message = null, propertiesJson = "{}"))
     val warningBoardId = warning.getString("boardId")
     db.vescapeDao().upsertBoardWarning(BoardWarningEntity(warningBoardId, warning.getString("kind"), warning.getString("severity"), warning.getLong("firstDetectedAtMs"), warning.getLong("lastDetectedAtMs"), warning.getString("payloadJson")))
@@ -170,7 +170,7 @@ class RecordingPersistenceHostTest {
     db = open()
     assertEquals(JSONObject.quote(navigation.getString("path")), db.vescapeDao().getAppSetting("navigationPath")?.valueJson)
     assertEquals(JSONObject.quote(navigation.getString("profile")), db.vescapeDao().getAppSetting("navigationProfile")?.valueJson)
-    assertEquals(zone.getString("id"), db.vescapeDao().getPrivacyZones().single().id)
+    assertEquals(zone.getString("id"), db.vescapeDao().getPlaces().single().id)
     assertEquals(diagnostic.getString("eventName"), db.vescapeDao().getDiagnosticEvents(0, Long.MAX_VALUE, null, 10).single().eventName)
     db.vescapeDao().insertDiagnosticEvent(DiagnosticEventEntity(occurredAtMs = 13_000, elapsedRealtimeMs = 2, eventName = "retained", operation = null, phase = null, boardId = null, message = null, propertiesJson = "{}"))
     db.vescapeDao().deleteDiagnosticEventsBatchBefore(5_000, Int.MAX_VALUE)
@@ -206,15 +206,16 @@ class RecordingPersistenceHostTest {
     assertEquals(listOf("kp", "l_temp_fet_start"), BoardConfigChangeNotice.from(boardId, 4000, mergedNoticeJson).diffs.map { it.fieldId })
     db.close()
     var connection = BundledSQLiteDriver().open(path.toString())
-    connection.execSQL("CREATE TRIGGER fail_zone_update BEFORE UPDATE ON privacy_zones BEGIN SELECT RAISE(FAIL, 'late zone failure'); END")
+    connection.execSQL("CREATE TRIGGER fail_zone_update BEFORE UPDATE ON places BEGIN SELECT RAISE(FAIL, 'late zone failure'); END")
     connection.close()
     db = open()
     var failed = false
-    try { db.vescapeDao().setPrivacyZoneEnabled(zone.getString("id"), false, 4000) } catch (_: Exception) { failed = true }
+    val storedZone = db.vescapeDao().getPlaces().single()
+    try { db.vescapeDao().upsertPlace(storedZone.copy(privacyZoneEnabled = false, updatedAt = 4000)) } catch (_: Exception) { failed = true }
     assertTrue(failed)
-    assertTrue(db.vescapeDao().getPrivacyZones().single().enabled)
-    db.vescapeDao().deletePrivacyZone(zone.getString("id"))
-    assertTrue(db.vescapeDao().getPrivacyZones().isEmpty())
+    assertTrue(db.vescapeDao().getPlaces().single().privacyZoneEnabled)
+    db.vescapeDao().deletePlace(zone.getString("id"))
+    assertTrue(db.vescapeDao().getPlaces().isEmpty())
     db.vescapeDao().clearDiagnosticEvents()
     assertTrue(db.vescapeDao().getDiagnosticEvents(0, Long.MAX_VALUE, null, 10).isEmpty())
     db.close()

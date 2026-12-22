@@ -24,37 +24,37 @@ final class EffectsPacksTests: XCTestCase {
 
   func testRemovedCuesPlayFixedSeverities() {
     XCTAssertEqual(appCueSlot("error"), "severity.critical")
-    XCTAssertEqual(appCueSlot("groupRide.riderJoined"), "severity.info")
-    XCTAssertEqual(appCueSlot("groupRide.riderLeft"), "severity.warning")
-    XCTAssertEqual(appCueSlot("groupRide.lost"), "severity.warning")
-    XCTAssertEqual(appCueSlot("groupRide.restored"), "severity.positive")
+    XCTAssertEqual(appCueSlot("rideTogether.riderJoined"), "severity.info")
+    XCTAssertEqual(appCueSlot("rideTogether.riderLeft"), "severity.warning")
+    XCTAssertEqual(appCueSlot("rideTogether.lost"), "severity.warning")
+    XCTAssertEqual(appCueSlot("rideTogether.restored"), "severity.positive")
   }
 
   func testRiderSignalCuesPlayTheirSeverityAtAdvisoryPriority() {
-    XCTAssertEqual(appCueSlot("groupRide.signal.serious"), "severity.critical")
-    XCTAssertEqual(appCueSlot("groupRide.signal.minor"), "severity.warning")
-    XCTAssertEqual(appCueSlot("groupRide.signal.down"), "severity.info")
-    XCTAssertEqual(appCueSlot("groupRide.signal.wait"), "severity.info")
-    XCTAssertEqual(appCueSlot("groupRide.hazard.terrain"), "severity.warning")
-    XCTAssertEqual(appCueSlot("groupRide.hazard.sent"), "severity.info")
-    XCTAssertNil(appCueSlot("groupRide.hazard.lava"))
-    XCTAssertEqual(appCuePriority("groupRide.hazard.water"), .advisory)
-    XCTAssertEqual(appCueSlot("groupRide.signal.board"), "severity.warning")
-    XCTAssertEqual(appCueSlot("groupRide.signal.ok"), "severity.positive")
-    XCTAssertEqual(appCueVoiceKey("groupRide.signal.wait"), "groupRide.signal.wait")
-    XCTAssertEqual(appCuePriority("groupRide.signal.battery"), .advisory)
-    XCTAssertEqual(appCuePriority("groupRide.riderJoined"), .social)
+    XCTAssertEqual(appCueSlot("rideTogether.signal.serious"), "severity.critical")
+    XCTAssertEqual(appCueSlot("rideTogether.signal.minor"), "severity.warning")
+    XCTAssertEqual(appCueSlot("rideTogether.signal.down"), "severity.info")
+    XCTAssertEqual(appCueSlot("rideTogether.signal.wait"), "severity.info")
+    XCTAssertEqual(appCueSlot("rideTogether.hazard.terrain"), "severity.warning")
+    XCTAssertEqual(appCueSlot("rideTogether.hazard.sent"), "severity.info")
+    XCTAssertNil(appCueSlot("rideTogether.hazard.lava"))
+    XCTAssertEqual(appCuePriority("rideTogether.hazard.water"), .advisory)
+    XCTAssertEqual(appCueSlot("rideTogether.signal.board"), "severity.warning")
+    XCTAssertEqual(appCueSlot("rideTogether.signal.ok"), "severity.positive")
+    XCTAssertEqual(appCueVoiceKey("rideTogether.signal.wait"), "rideTogether.signal.wait")
+    XCTAssertEqual(appCuePriority("rideTogether.signal.battery"), .advisory)
+    XCTAssertEqual(appCuePriority("rideTogether.riderJoined"), .social)
   }
 
   func testEverySignalAndHazardKindHasACueWithItsSeverity() {
     for kind in RiderSignalKind.allCases {
-      let cue = "groupRide.signal.\(kind.rawValue)"
-      XCTAssertTrue(groupRideCues.contains(cue), cue)
+      let cue = "rideTogether.signal.\(kind.rawValue)"
+      XCTAssertTrue(rideTogetherCues.contains(cue), cue)
       XCTAssertEqual(appCueSlot(cue), "severity.\(kind.severity.rawValue)", cue)
     }
     for kind in RideHazardKind.allCases {
       let cue = RideHazardCues.cuePrefix + kind.rawValue
-      XCTAssertTrue(groupRideCues.contains(cue), cue)
+      XCTAssertTrue(rideTogetherCues.contains(cue), cue)
       XCTAssertEqual(appCueSlot(cue), "severity.warning", cue)
     }
   }

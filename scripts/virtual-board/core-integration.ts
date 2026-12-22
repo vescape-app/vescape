@@ -21,7 +21,7 @@ import {
 const BOARDS = [
   { vesc: '6.05', refloat: '1.2.3' },
   { vesc: '6.05', refloat: '1.3.1' },
-  { vesc: '8.00', refloat: '1.3.2-beta1' },
+  { vesc: '8.00', refloat: '1.3.2' },
 ] as const
 const SCENARIOS = [
   'session',
@@ -141,7 +141,7 @@ async function run(): Promise<void> {
             } catch (error) {
               if (error instanceof RunStopped) throw error
               failed = true
-              for (const row of results.filter((row) => row.Board === label)) {
+              for (const row of results.filter((result) => result.Board === label)) {
                 row[name] = 'FAIL (Hub setup)'
               }
               console.error(`${name} ${label}:`, error)
@@ -161,7 +161,9 @@ async function run(): Promise<void> {
             for (const { label, results: paths } of cases) {
               for (const scenario of SCENARIOS) {
                 const seconds = await resultSeconds(paths[scenario]!)
-                const row = results.find((row) => row.Board === label && row.Scenario === scenario)!
+                const row = results.find(
+                  (result) => result.Board === label && result.Scenario === scenario,
+                )!
                 row[name] = resultCell(seconds)
                 if (seconds == null) failed = true
               }

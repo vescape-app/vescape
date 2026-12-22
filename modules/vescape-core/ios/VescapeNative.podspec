@@ -22,7 +22,7 @@ Pod::Spec.new do |s|
   # Single on-device database (mirrors Android Room). App data + telemetry live in one GRDB file.
   # 6.24.1 is the newest GRDB published to CocoaPods trunk; the 6.25–6.29 tags are SPM-only. The
   # SPM test target in `../Package.swift` therefore pins 6.29.3, the first 6.x that compiles under
-  # SPM on current Xcode. Same major, same DatabaseMigrator semantics — see the note there.
+  # SPM on current Xcode. Same major, same DatabaseMigrator semantics, see the note there.
   s.dependency 'GRDB.swift', '~> 6.24.1'
   # Match @sentry/react-native 7.11.0. Recording persistence reports directly from native when JS
   # or the application database is unavailable.
@@ -58,7 +58,7 @@ Pod::Spec.new do |s|
   # as a folder so every `<pack>/pack.json` keeps its slot file names.
   s.resource_bundles = {
     'VescapeCoreAssets' => [
-      'cell-presets.json', 'alert-preset-definitions.json', 'refloat-field-overlay.json',
+      'cell-presets.json', 'alert-preset-definitions.json',
       'legal-policies.json',
       'alert-packs',
       'fixtures/*.jsonl'

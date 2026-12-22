@@ -1,7 +1,9 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 enum ConfigStorageError: Error { case databaseNotOpen, invalidCachedJSON }
+
 private struct BoardConfigRecord: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "board_config_values"
   let boardId: String; let refloatBaseVersion: String; let valuesJson: String; let capturedAt: Int64; let schemaHash: String?
@@ -13,6 +15,7 @@ private struct BoardConfigRecord: Codable, FetchableRecord, PersistableRecord {
     case schemaHash = "schema_hash"
   }
 }
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `BoardConfigSchemaEntity`
 struct BoardConfigSchemaRecord: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "board_config_schemas"
@@ -23,6 +26,7 @@ struct BoardConfigSchemaRecord: Codable, FetchableRecord, PersistableRecord {
     case createdAt = "created_at"
   }
 }
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `BoardConfigRevisionSummaryRow`
 private struct BoardConfigRevisionSummaryRow: FetchableRecord, Decodable {
   let id: Int64
@@ -75,19 +79,11 @@ struct BoardConfigRevisionRecord: Codable, FetchableRecord, PersistableRecord {
     case createdAt = "created_at"
   }
 }
+
 struct ConfigNoticeRecord: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "board_config_change_notices"
   let boardId: String; let detectedAt: Int64; let diffsJson: String
   enum CodingKeys: String, CodingKey { case boardId = "board_id"; case detectedAt = "detected_at"; case diffsJson = "diffs_json" }
-}
-
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `BoardConfigRevisionSource`
-/// @parity /modules/vescape-core/src/index.ts `BoardConfigRevisionSource`
-enum BoardConfigRevisionSource: String, Codable, Equatable {
-  case app
-  case external
-  case revert
-  case `import`
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `BoardConfigRevision`
@@ -126,138 +122,38 @@ struct BoardConfigRevision {
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `BoardConfigChangeDiff`
-/// @parity /modules/vescape-core/src/index.ts `BoardConfigChangeDiff`
-struct BoardConfigChangeDiff: Codable {
-  let fieldId: String; let label: String; let unit: String?
-  let oldValue: ConfigNoticeValue?; let newValue: ConfigNoticeValue?
-}
-enum ConfigNoticeValue: Codable, Equatable {
-  case number(Double), bool(Bool)
-  init?(_ value: Any?) { if let v = value as? Bool { self = .bool(v) } else if let v = value as? Double { self = .number(v) } else { return nil } }
-  func toBridge() -> Any { switch self { case .number(let v): v; case .bool(let v): v } }
-}
-struct BoardConfigChangeNotice {
-  let boardId: String; let detectedAtMs: Int64; let diffs: [BoardConfigChangeDiff]
-  func toMap() -> [String: Any] { ["boardId": boardId, "detectedAtMs": detectedAtMs, "diffs": diffs.map { ["fieldId": $0.fieldId, "label": $0.label, "unit": $0.unit, "oldValue": $0.oldValue?.toBridge(), "newValue": $0.newValue?.toBridge()] as [String: Any?] }] }
-  func diffsJson() -> String { String(data: try! JSONEncoder().encode(diffs), encoding: .utf8)! }
-  static func from(boardId: String, detectedAtMs: Int64, diffsJson: String) throws -> Self {
-    guard let data = diffsJson.data(using: .utf8) else { throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Notice is not UTF-8")) }
-    return .init(boardId: boardId, detectedAtMs: detectedAtMs, diffs: try JSONDecoder().decode([BoardConfigChangeDiff].self, from: data))
-  }
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `IGNORED_FIELDS_SETTING_KEY`
-  static let ignoredFieldsSettingKey = "ignoredConfigChangeFields"
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `VOLATILE_FIELDS`
-  static let volatileFields: Set<String> = [
-    "foc_offsets_current[0]",
-    "foc_offsets_current[1]",
-    "foc_offsets_current[2]",
-    "foc_offsets_voltage[0]",
-    "foc_offsets_voltage[1]",
-    "foc_offsets_voltage[2]",
-    "foc_offsets_voltage_undriven[0]",
-    "foc_offsets_voltage_undriven[1]",
-    "foc_offsets_voltage_undriven[2]",
-    BoardConfigFlagField.ledsOn.id,
-    BoardConfigFlagField.headlightsOn.id,
-  ]
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `NUMBER_TOLERANCE`
-  static let numberTolerance = 1e-6
-
-  private static func normalizeForField(_ value: ConfigNoticeValue?, _ field: RefloatConfigSchemaField?) -> ConfigNoticeValue? {
-    guard field?.type == .bool, let value else { return value }
-    switch value {
-    case .bool: return value
-    case .number(0): return .bool(false)
-    case .number(1): return .bool(true)
-    case .number: return value
-    }
-  }
-
-  static func changed(_ a: ConfigNoticeValue?, _ b: ConfigNoticeValue?) -> Bool {
-    if case .number(let x) = a, case .number(let y) = b { return abs(x - y) > numberTolerance * max(1, max(abs(x), abs(y))) }
-    return a != b
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `mergeDiffs`
-  static func mergeDiffs(previous: [BoardConfigChangeDiff], incoming: [BoardConfigChangeDiff]) -> [BoardConfigChangeDiff] {
-    var order: [String] = []
-    var byId: [String: BoardConfigChangeDiff] = [:]
-    for diff in previous + incoming {
-      if byId[diff.fieldId] == nil { order.append(diff.fieldId) }
-      byId[diff.fieldId] = diff
-    }
-    return order.compactMap { byId[$0] }
-  }
-
-  static func diff(old: [String: Any], new: [String: Any], schema: RefloatConfigSchema?, ignoredFields: Set<String> = []) -> [BoardConfigChangeDiff] {
-    let metadata = Dictionary(uniqueKeysWithValues: (schema?.fields ?? []).map { ($0.id, $0) })
-    return Set(old.keys).union(new.keys).sorted().compactMap { id in
-      guard !ignoredFields.contains(id) else { return nil }
-      let field = metadata[id]
-      let a = normalizeForField(ConfigNoticeValue(old[id]), field)
-      let b = normalizeForField(ConfigNoticeValue(new[id]), field)
-      guard changed(a, b) else { return nil }
-      return .init(fieldId: id, label: field?.label ?? id, unit: field?.unit, oldValue: a, newValue: b)
-    }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/BoardConfigChangeNotice.kt `decodeIgnoredFields`
-  static func decodeIgnoredFields(_ json: String?, onInvalid: ((Error) -> Void)? = nil) -> [String] {
-    guard let json, !json.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-    guard let data = json.data(using: .utf8) else {
-      onInvalid?(DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Ignored fields setting is not UTF-8")))
-      return []
-    }
-    let decoded: Any
-    do {
-      decoded = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
-    } catch {
-      onInvalid?(error)
-      return []
-    }
-    guard let raw = decoded as? [Any] else {
-      onInvalid?(DecodingError.typeMismatch([String].self, .init(codingPath: [], debugDescription: "Ignored fields setting is not a JSON array")))
-      return []
-    }
-    var seen = Set<String>()
-    return raw.compactMap { $0 as? String }.filter { !$0.isEmpty && seen.insert($0).inserted }
-  }
-
-  static func loadIgnoredFields(_ db: Database, boardId: String, onInvalid: ((Error) -> Void)? = nil) throws -> [String] {
-    let json = try String.fetchOne(
-      db,
-      sql: "SELECT value_json FROM board_settings WHERE board_id = ? AND key = ?",
-      arguments: [boardId, ignoredFieldsSettingKey]
-    )
-    return decodeIgnoredFields(json, onInvalid: onInvalid)
-  }
-
-  static func filterDiffs(_ diffs: [BoardConfigChangeDiff], excludedFields: Set<String>) -> [BoardConfigChangeDiff] {
-    diffs.filter { !excludedFields.contains($0.fieldId) }
-  }
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `FreshBoardConfigSave`
+struct FreshBoardConfigSave {
+  let notice: BoardConfigChangeNotice?
+  let tuneProfilesCompleted: Bool
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `getBoardConfigValues`
 struct BoardConfigStore {
-  static var onNoticeChanged: ((BoardConfigChangeNotice?) -> Void)?
-  static var onTuneProfilesCompleted: (() -> Void)?
-  static var onInvalidIgnoredFields: ((Error) -> Void)?
-  static var onInvalidSchemaXml: ((Error) -> Void)?
   private static let schemaCacheLock = NSLock()
   private static var parsedSchemaCache: [String: RefloatConfigSchema] = [:]
   private let resolveWriter: () -> DatabaseWriter?
+  private let onInvalidIgnoredFields: ((Error) -> Void)?
+  private let onInvalidSchemaXml: ((Error) -> Void)?
 
-  static let shared = BoardConfigStore { VescapeDatabase.pool }
-
-  init(_ resolveWriter: @escaping () -> DatabaseWriter?) {
+  init(
+    onInvalidIgnoredFields: ((Error) -> Void)? = nil,
+    onInvalidSchemaXml: ((Error) -> Void)? = nil,
+    _ resolveWriter: @escaping () -> DatabaseWriter?
+  ) {
     self.resolveWriter = resolveWriter
+    self.onInvalidIgnoredFields = onInvalidIgnoredFields
+    self.onInvalidSchemaXml = onInvalidSchemaXml
   }
 
-  init(dbWriter: DatabaseWriter) {
+  init(
+    dbWriter: DatabaseWriter,
+    onInvalidIgnoredFields: ((Error) -> Void)? = nil,
+    onInvalidSchemaXml: ((Error) -> Void)? = nil
+  ) {
     self.resolveWriter = { dbWriter }
+    self.onInvalidIgnoredFields = onInvalidIgnoredFields
+    self.onInvalidSchemaXml = onInvalidSchemaXml
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt
@@ -265,12 +161,21 @@ struct BoardConfigStore {
     try PersistenceSchema.createBoardConfig(db)
   }
 
+  static func loadIgnoredFields(_ db: Database, boardId: String, onInvalid: ((Error) -> Void)? = nil) throws -> [String] {
+    let json = try String.fetchOne(
+      db,
+      sql: "SELECT value_json FROM board_settings WHERE board_id = ? AND key = ?",
+      arguments: [boardId, BoardConfigChangeNotice.ignoredFieldsSettingKey]
+    )
+    return BoardConfigChangeNotice.decodeIgnoredFields(json, onInvalid: onInvalid)
+  }
+
   func load(boardId: String, refloatBaseVersion: String) throws -> BoardConfigValues? {
     guard !boardId.isEmpty, !refloatBaseVersion.isEmpty else { return nil }
     guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     return try writer.read { db in
       guard let row = try BoardConfigRecord.fetchOne(db, key: ["board_id": boardId, "refloat_base_version": refloatBaseVersion]) else { return nil }
-      let schema = try Self.loadSchema(db, schemaHash: row.schemaHash)
+      let schema = try Self.loadSchema(db, schemaHash: row.schemaHash, onInvalidSchemaXml: onInvalidSchemaXml)
       return try BoardConfigValues.lastKnown(
         boardId: boardId,
         refloatBaseVersion: refloatBaseVersion,
@@ -287,7 +192,7 @@ struct BoardConfigStore {
     guard !boardId.isEmpty else { return nil }; guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     return try writer.read { db in
       guard let row = try BoardConfigRecord.filter(Column("board_id") == boardId).order(Column("captured_at").desc).fetchOne(db) else { return nil }
-      let schema = try Self.loadSchema(db, schemaHash: row.schemaHash)
+      let schema = try Self.loadSchema(db, schemaHash: row.schemaHash, onInvalidSchemaXml: onInvalidSchemaXml)
       return try BoardConfigValues.lastKnown(
         boardId: boardId,
         refloatBaseVersion: row.refloatBaseVersion,
@@ -303,7 +208,9 @@ struct BoardConfigStore {
   func loadSchema(schemaHash: String) throws -> RefloatConfigSchema? {
     guard !schemaHash.isEmpty else { return nil }
     guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
-    return try writer.read { db in try Self.loadSchema(db, schemaHash: schemaHash) }
+    return try writer.read { db in
+      try Self.loadSchema(db, schemaHash: schemaHash, onInvalidSchemaXml: onInvalidSchemaXml)
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ConfigPersistence.kt `saveSchema`
@@ -313,7 +220,11 @@ struct BoardConfigStore {
     try writer.write { db in try Self.insertSchemaIfAbsent(db, schema: schema, createdAt: createdAt) }
   }
 
-  static func loadSchema(_ db: Database, schemaHash: String?) throws -> RefloatConfigSchema? {
+  static func loadSchema(
+    _ db: Database,
+    schemaHash: String?,
+    onInvalidSchemaXml: ((Error) -> Void)? = nil
+  ) throws -> RefloatConfigSchema? {
     guard let schemaHash, !schemaHash.isEmpty else { return nil }
     if let cached = cachedSchema(for: schemaHash) { return cached }
     guard let record = try BoardConfigSchemaRecord.fetchOne(db, key: schemaHash) else { return nil }
@@ -322,7 +233,7 @@ struct BoardConfigStore {
       cacheSchema(parsed, for: schemaHash)
       return parsed
     } catch {
-      Self.onInvalidSchemaXml?(error)
+      onInvalidSchemaXml?(error)
       return nil
     }
   }
@@ -375,7 +286,8 @@ struct BoardConfigStore {
         values: values.values,
         source: source,
         tuneProfileId: tuneProfileId,
-        createdAt: values.capturedAtMs
+        createdAt: values.capturedAtMs,
+        onInvalidSchemaXml: onInvalidSchemaXml
       )
     }
   }
@@ -454,7 +366,7 @@ struct BoardConfigStore {
       if record.schemaHash == writeBase.schema.hash {
         targetSchema = writeBase.schema
       } else {
-        guard let loaded = try Self.loadSchema(db, schemaHash: record.schemaHash) else {
+        guard let loaded = try Self.loadSchema(db, schemaHash: record.schemaHash, onInvalidSchemaXml: onInvalidSchemaXml) else {
           throw RefloatConfigEncodeException(
             .SCHEMA_NOT_FOUND,
             "Schema for revision \(revisionId) is unavailable"
@@ -485,7 +397,8 @@ struct BoardConfigStore {
     values: [String: Any],
     source: BoardConfigRevisionSource,
     tuneProfileId: String?,
-    createdAt: Int64
+    createdAt: Int64,
+    onInvalidSchemaXml: ((Error) -> Void)?
   ) throws {
     guard let schema, !schema.hash.isEmpty, !schema.rawXml.isEmpty, let writeBase else { return }
     let rawData = Data(writeBase.rawConfig)
@@ -498,15 +411,18 @@ struct BoardConfigStore {
     if let latest {
       if latest.schemaHash == schema.hash,
          latest.packageSignature == signature,
-         normalizeRevisionRawBytes(schema, Array(latest.rawConfig)) == normalizeRevisionRawBytes(schema, writeBase.rawConfig) {
+         RefloatConfigFieldDecoder.normalizeRevisionRawBytes(schema, Array(latest.rawConfig))
+          == RefloatConfigFieldDecoder.normalizeRevisionRawBytes(schema, writeBase.rawConfig) {
         return
       }
-      let previousSchema = latest.schemaHash == schema.hash ? schema : try Self.loadSchema(db, schemaHash: latest.schemaHash)
+      let previousSchema = latest.schemaHash == schema.hash
+        ? schema
+        : try Self.loadSchema(db, schemaHash: latest.schemaHash, onInvalidSchemaXml: onInvalidSchemaXml)
       if let previousSchema {
         let previousValues = RefloatConfigFieldDecoder.decodeFieldMap(schema: previousSchema, rawConfig: Array(latest.rawConfig))
         let ignoredFields = BoardConfigChangeNotice.volatileFields
-          .union(Self.internalFieldIds(schema))
-          .union(Self.internalFieldIds(previousSchema))
+          .union(RefloatConfigEncoder.internalFieldIds(schema))
+          .union(RefloatConfigEncoder.internalFieldIds(previousSchema))
         let diffs = BoardConfigChangeNotice.diff(
           old: previousValues,
           new: values,
@@ -533,20 +449,6 @@ struct BoardConfigStore {
       createdAt: createdAt
     )
     try record.insert(db)
-  }
-
-  private static func internalFieldIds(_ schema: RefloatConfigSchema) -> Set<String> {
-    Set(schema.fields.map(\.id).filter { $0.hasPrefix("meta.") || RefloatFieldOverlay.shared.isInternal($0) })
-  }
-
-  private static func normalizeRevisionRawBytes(_ schema: RefloatConfigSchema, _ rawConfig: [UInt8]) -> [UInt8] {
-    var normalized = rawConfig
-    for field in schema.fields where field.id == "meta.is_default" || BoardConfigChangeNotice.volatileFields.contains(field.id) {
-      let end = field.offset + field.type.byteSize
-      guard field.offset >= 0, rawConfig.count >= end else { continue }
-      for i in field.offset..<end { normalized[i] = 0 }
-    }
-    return normalized
   }
 
   func save(_ values: BoardConfigValues) throws {
@@ -588,10 +490,13 @@ struct BoardConfigStore {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `saveFreshBoardConfigValues`
-  func saveFresh(_ values: BoardConfigValues) throws {
-    guard let boardId = values.boardId, let base = values.refloatBaseVersion else { return }; guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
+  @discardableResult
+  func saveFresh(_ values: BoardConfigValues) throws -> FreshBoardConfigSave {
+    guard let boardId = values.boardId, let base = values.refloatBaseVersion else {
+      return FreshBoardConfigSave(notice: nil, tuneProfilesCompleted: false)
+    }
+    guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     var notice: BoardConfigChangeNotice?
-    var committed = false
     var tuneProfilesCompleted = false
     let schema = values.schema ?? values.writeBase?.schema
     let schemaHash = (values.schemaHash ?? schema?.hash).flatMap { $0.isEmpty ? nil : $0 }
@@ -600,7 +505,7 @@ struct BoardConfigStore {
       let oldRow = try Row.fetchOne(db, sql: "SELECT values_json FROM board_config_values WHERE board_id = ? AND refloat_base_version = ?", arguments: [boardId, base])
       if let oldJson: String = oldRow?["values_json"] {
         let old = try BoardConfigValues.lastKnown(boardId: boardId, refloatBaseVersion: base, capturedAtMs: 0, valuesJson: oldJson)
-        let ignored = Set(try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: Self.onInvalidIgnoredFields))
+        let ignored = Set(try Self.loadIgnoredFields(db, boardId: boardId, onInvalid: onInvalidIgnoredFields))
           .union(BoardConfigChangeNotice.volatileFields)
         let diffs = BoardConfigChangeNotice.diff(old: old.values, new: values.values, schema: schema, ignoredFields: ignored)
         if !diffs.isEmpty {
@@ -627,7 +532,8 @@ struct BoardConfigStore {
         values: values.values,
         source: .external,
         tuneProfileId: nil,
-        createdAt: values.capturedAtMs
+        createdAt: values.capturedAtMs,
+        onInvalidSchemaXml: onInvalidSchemaXml
       )
       let tuneFields = RefloatFieldOverlay.shared.tuneFields(values.values, schema: schema)
       try TuneProfileStore.seedMainIfMissing(
@@ -644,10 +550,8 @@ struct BoardConfigStore {
         refloatBaseVersion: base,
         boardTuneFields: values.values.filter { tuneFieldIds.contains($0.key) }
       )
-      committed = true
     }
-    if committed, let notice { Self.onNoticeChanged?(notice) }
-    if committed, tuneProfilesCompleted { Self.onTuneProfilesCompleted?() }
+    return FreshBoardConfigSave(notice: notice, tuneProfilesCompleted: tuneProfilesCompleted)
   }
 
   func loadNotice(boardId: String) throws -> BoardConfigChangeNotice? {
@@ -655,7 +559,7 @@ struct BoardConfigStore {
     return try writer.read { db in
       guard let row = try ConfigNoticeRecord.fetchOne(db, key: boardId) else { return nil }
       let loaded = try BoardConfigChangeNotice.from(boardId: boardId, detectedAtMs: row.detectedAt, diffsJson: row.diffsJson)
-      let ignored = Set(try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: Self.onInvalidIgnoredFields))
+      let ignored = Set(try Self.loadIgnoredFields(db, boardId: boardId, onInvalid: onInvalidIgnoredFields))
       let filtered = BoardConfigChangeNotice.filterDiffs(loaded.diffs, excludedFields: ignored.union(BoardConfigChangeNotice.volatileFields))
       guard !filtered.isEmpty else { return nil }
       return BoardConfigChangeNotice(boardId: loaded.boardId, detectedAtMs: loaded.detectedAtMs, diffs: filtered)
@@ -668,7 +572,7 @@ struct BoardConfigStore {
     guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     let now = Int64(Date().timeIntervalSince1970 * 1000)
     try writer.write { db in
-      var current = try BoardConfigChangeNotice.loadIgnoredFields(db, boardId: boardId, onInvalid: Self.onInvalidIgnoredFields)
+      var current = try Self.loadIgnoredFields(db, boardId: boardId, onInvalid: onInvalidIgnoredFields)
       if ignored {
         if !current.contains(fieldId) { current.append(fieldId) }
       } else {
@@ -706,7 +610,6 @@ struct BoardConfigStore {
   func dismissNotice(boardId: String) throws {
     guard let writer = resolveWriter() else { throw ConfigStorageError.databaseNotOpen }
     _ = try writer.write { db in try ConfigNoticeRecord.deleteOne(db, key: boardId) }
-    Self.onNoticeChanged?(nil)
   }
 
   func clear(boardId: String) throws {

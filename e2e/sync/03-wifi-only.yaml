@@ -7,6 +7,9 @@ appId: ${APP_ID}
 - assertVisible:
     id: sync-rides-enabled-switch
     checked: true
+- assertVisible:
+    id: sync-places-enabled-switch
+    checked: true
 - tapOn:
     id: sync-wifi-only-switch
 - extendedWaitUntil:

@@ -1640,6 +1640,87 @@ internal object DatabaseMigrations {
       SyncSchema.V59_SQL.forEach(db::execSQL)
     }
 
+    /**
+     * @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `v60_places`
+     */
+    internal val MIGRATION_59_60 = migration(59, 60) { db ->
+      PLACES_V60_SQL.forEach(db::execSQL)
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `v61_ride_track_chunks`
+     */
+    internal val MIGRATION_60_61 = migration(60, 61) { db -> RIDE_TRACK_CHUNKS_V61_SQL.forEach(db::execSQL) }
+
+    /**
+     * @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `v62_sync_pull_readable`
+     */
+    internal val MIGRATION_61_62 = migration(61, 62) { db ->
+      db.execSQL("ALTER TABLE sync_pull_cursors ADD COLUMN readable TEXT NOT NULL DEFAULT ''")
+    }
+
+    /** @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `rideTrackChunksV61Sql` */
+    private val RIDE_TRACK_CHUNKS_V61_SQL = listOf(
+      "CREATE TABLE IF NOT EXISTS ride_track_chunks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, board_key INTEGER, minute_start_ms INTEGER NOT NULL, codec_version INTEGER NOT NULL, sample_count INTEGER NOT NULL, first_at_ms INTEGER NOT NULL, last_at_ms INTEGER NOT NULL, payload BLOB NOT NULL, sync_seq INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(board_key) REFERENCES boards(key) ON UPDATE NO ACTION ON DELETE NO ACTION)",
+      "CREATE UNIQUE INDEX IF NOT EXISTS index_ride_track_chunks_board_key_minute_start_ms ON ride_track_chunks(board_key, minute_start_ms)",
+      "CREATE INDEX IF NOT EXISTS index_ride_track_chunks_minute_start_ms ON ride_track_chunks(minute_start_ms)",
+    ) + SyncSchema.triggersSqlFor("ride_track_chunks")
+
+    /** @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `placesV60Sql` */
+    private val PLACES_V60_SQL = listOf(
+      """
+      CREATE TABLE IF NOT EXISTS places (
+        id TEXT NOT NULL PRIMARY KEY,
+        preset TEXT NOT NULL,
+        name TEXT NOT NULL,
+        icon TEXT NOT NULL,
+        center_latitude_e7 INTEGER NOT NULL,
+        center_longitude_e7 INTEGER NOT NULL,
+        privacy_zone_enabled INTEGER NOT NULL,
+        privacy_radius_meters INTEGER NOT NULL DEFAULT 200,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        sync_seq INTEGER NOT NULL DEFAULT 0
+      )
+      """.trimIndent(),
+      """
+      INSERT INTO places (
+        id, preset, name, icon, center_latitude_e7, center_longitude_e7,
+        privacy_zone_enabled, privacy_radius_meters, created_at, updated_at, sync_seq
+      )
+      SELECT
+        id,
+        CASE
+          WHEN preset IN ('home', 'work') AND id <> (
+            SELECT id FROM privacy_zones p2
+            WHERE p2.preset = pz.preset
+            ORDER BY p2.updated_at DESC, p2.id DESC
+            LIMIT 1
+          ) THEN 'custom'
+          ELSE preset
+        END,
+        name,
+        CASE preset WHEN 'home' THEN 'home' WHEN 'work' THEN 'work' ELSE 'pin' END,
+        center_latitude_e7,
+        center_longitude_e7,
+        enabled,
+        radius_meters,
+        created_at,
+        updated_at,
+        sync_seq
+      FROM privacy_zones pz
+      """.trimIndent(),
+      SyncSchema.PLACES_PRESET_INDEX_SQL,
+      "DROP TRIGGER IF EXISTS sync_seq_insert_privacy_zones",
+      "DROP TRIGGER IF EXISTS sync_seq_update_privacy_zones",
+      "DROP TABLE IF EXISTS privacy_zones",
+    ) + SyncSchema.triggersSqlFor("places") + listOf(
+      "UPDATE sync_cursors SET table_name = 'places' WHERE table_name = 'privacy_zones'",
+      "UPDATE sync_actions SET target = 'place' WHERE target = 'privacyZone'",
+      "INSERT OR IGNORE INTO app_settings (key, value_json, updated_at) " +
+        "SELECT 'syncPlacesEnabled', value_json, updated_at FROM app_settings WHERE key = 'syncRidesEnabled'",
+    )
+
     /** @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `boardConfigRevisionsV58Sql` */
     private val BOARD_CONFIG_REVISIONS_V58_SQL = listOf(
       "CREATE TABLE IF NOT EXISTS board_config_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, board_id TEXT NOT NULL, refloat_version TEXT NOT NULL, schema_hash TEXT NOT NULL, package_signature INTEGER NOT NULL, raw_config BLOB NOT NULL, source TEXT NOT NULL, changes_json TEXT NOT NULL, tune_profile_id TEXT, created_at INTEGER NOT NULL, FOREIGN KEY(schema_hash) REFERENCES board_config_schemas(schema_hash) ON UPDATE NO ACTION ON DELETE NO ACTION)",
@@ -1900,6 +1981,9 @@ internal object DatabaseMigrations {
       MIGRATION_56_57,
       MIGRATION_57_58,
       MIGRATION_58_59,
+      MIGRATION_59_60,
+      MIGRATION_60_61,
+      MIGRATION_61_62,
     )
 
 }

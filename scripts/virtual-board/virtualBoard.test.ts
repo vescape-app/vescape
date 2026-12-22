@@ -10,7 +10,7 @@ import {
   profileTopology,
   seededRandom,
 } from './board.ts'
-import { BOARD_COMMANDS, runLine } from './commands.ts'
+import { BOARD_COMMANDS, runBoardLine } from './commands.ts'
 import { SCENARIOS, applyControl, type VirtualBoardState } from './control.ts'
 import type { BoardProfile } from './profile.ts'
 import { loadRecording } from './profile.ts'
@@ -242,7 +242,6 @@ describe('config writes', () => {
 
   async function write(mode: Parameters<typeof applyControl>[0] & { type: 'faults' }) {
     const board = await poweredBoard()
-    const ride = board.ride
     const app = new FakeApp()
     board.attach(app)
     board.handleText({ type: 'connect' })
@@ -394,7 +393,7 @@ describe('shell commands', () => {
     const state = () =>
       ({ input: ride.input, ride: ride.snapshot(), scenarios: SCENARIOS }) as VirtualBoardState
     const run = (line: string) =>
-      runLine(line, BOARD_COMMANDS, {
+      runBoardLine(line, BOARD_COMMANDS, {
         state,
         send: (control) => applyControl(control, board),
       })

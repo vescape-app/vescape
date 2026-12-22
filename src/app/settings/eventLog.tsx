@@ -11,18 +11,22 @@ import {
 } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { useNavigation } from 'expo-router'
-import { ListIcon, TrashIcon } from 'phosphor-react-native'
-import { clearDiagnosticEvents, getDiagnosticEvents, type LocalDiagnosticEvent } from 'vescape-core'
+import { ExportIcon, ListIcon, TrashIcon } from 'phosphor-react-native'
+import { clearDiagnosticEvents, type LocalDiagnosticEvent } from 'vescape-core'
 
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { IconButton } from '@/components/base/IconButton'
 import { IconHero } from '@/components/settings/IconHero'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { useShareEventLog } from '@/modules/diagnostics/hooks/useShareEventLog'
+import { olderEvents } from '@/modules/diagnostics/lib/eventLog'
+import { installedAppVersion } from '@/modules/profile/lib/installedAppVersion'
 
 const PAGE_SIZE = 50
 
 const GOOD_EVENTS = new Set([
   'board_ready',
+  'external_battery_live',
   'board_probe_ble_connected',
   'board_probe_bms_detected',
   'board_probe_completed',
@@ -44,6 +48,14 @@ const GOOD_EVENTS = new Set([
 
 const INFO_EVENTS = new Set([
   'ble_connect_started',
+  'external_battery_connecting',
+  'external_battery_frame',
+  'external_battery_gatt',
+  'external_battery_scan_device',
+  'external_battery_scan_started',
+  'external_battery_scan_stopped',
+  'external_battery_stopped',
+  'external_battery_store',
   'board_probe_can_responders_updated',
   'board_probe_progress',
   'board_probe_started',
@@ -57,6 +69,8 @@ const INFO_EVENTS = new Set([
 
 const WARNING_EVENTS = new Set([
   'board_probe_cancelled',
+  'external_battery_connect_refused',
+  'external_battery_reply_missed',
   'board_probe_connect_retry',
   'board_probe_disconnected_mid_detection',
   'gps_fix_stale',
@@ -69,6 +83,8 @@ const BAD_EVENTS = new Set([
   'ble_disconnected_unexpectedly',
   'board_probe_failed',
   'config_decode_failed',
+  'external_battery_failed',
+  'external_battery_scan_failed',
   'gps_provider_error',
   'gps_start_denied',
   'profile_push_failed',
@@ -158,6 +174,7 @@ export default function DiagnosticEventsScreen() {
   const [events, setEvents] = useState<LocalDiagnosticEvent[]>([])
   const [loading, setLoading] = useState(false)
   const [clearing, setClearing] = useState(false)
+  const { share, sharing, shareError } = useShareEventLog(installedAppVersion())
   const [clearConfirmVisible, setClearConfirmVisible] = useState(false)
   const [hasMore, setHasMore] = useState(true)
   const [expandedId, setExpandedId] = useState<number | null>(null)
@@ -166,29 +183,35 @@ export default function DiagnosticEventsScreen() {
   useLayoutEffect(() => {
     navigation.setOptions({
       headerRight: () => (
-        <IconButton
-          icon={TrashIcon}
-          destructive
-          disabled={events.length === 0}
-          loading={clearing}
-          onPress={() => setClearConfirmVisible(true)}
-          style={styles.headerAction}
-        />
+        <View style={styles.headerActions}>
+          <IconButton
+            icon={ExportIcon}
+            disabled={events.length === 0}
+            loading={sharing}
+            onPress={() => void share()}
+            accessibilityLabel="Share event log"
+            testID="event-log-share"
+          />
+          <IconButton
+            icon={TrashIcon}
+            destructive
+            disabled={events.length === 0}
+            loading={clearing}
+            onPress={() => setClearConfirmVisible(true)}
+          />
+        </View>
       ),
     })
-  }, [clearing, events.length, navigation])
+  }, [clearing, events.length, navigation, share, sharing])
 
-  const loadPage = useCallback(async (cursor?: number) => {
+  const loadPage = useCallback(async (loaded: readonly LocalDiagnosticEvent[]) => {
     if (loadingRef.current) return
     loadingRef.current = true
     setLoading(true)
     try {
-      const page = await getDiagnosticEvents({
-        toMs: cursor,
-        limit: PAGE_SIZE,
-      })
-      if (page.length < PAGE_SIZE) setHasMore(false)
-      setEvents((prev) => (cursor === undefined ? page : [...prev, ...page]))
+      const page = await olderEvents(loaded, PAGE_SIZE)
+      setHasMore(page.hasMore)
+      setEvents([...loaded, ...page.events])
     } finally {
       setLoading(false)
       loadingRef.current = false
@@ -196,20 +219,18 @@ export default function DiagnosticEventsScreen() {
   }, [])
 
   useEffect(() => {
-    void loadPage()
+    void loadPage([])
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only; loadPage is stable
   }, [])
 
   const loadMore = useCallback(() => {
     if (!hasMore || loadingRef.current || events.length === 0) return
-    const oldest = events[events.length - 1]
-    void loadPage(oldest.occurredAtMs - 1)
+    void loadPage(events)
   }, [hasMore, events, loadPage])
 
   const refresh = useCallback(() => {
-    setHasMore(true)
     setExpandedId(null)
-    void loadPage(undefined)
+    void loadPage([])
   }, [loadPage])
 
   const toggleExpand = useCallback((id: number) => {
@@ -244,7 +265,10 @@ export default function DiagnosticEventsScreen() {
         style={styles.list}
         contentContainerStyle={styles.content}
         ListHeaderComponent={
-          <IconHero icon={ListIcon} description="Browse locally persisted diagnostic events." />
+          <>
+            <IconHero icon={ListIcon} description="Browse locally persisted diagnostic events." />
+            {shareError ? <Text style={styles.shareError}>{shareError}</Text> : null}
+          </>
         }
         data={events}
         keyExtractor={keyExtractor}
@@ -265,7 +289,7 @@ export default function DiagnosticEventsScreen() {
           loading && events.length > 0 ? (
             <ActivityIndicator color={theme.neutral.textMuted} style={styles.footer} />
           ) : !hasMore && events.length > 0 ? (
-            <Text style={styles.footerText}>— end —</Text>
+            <Text style={styles.footerText}>End of log</Text>
           ) : null
         }
       />
@@ -283,8 +307,16 @@ export default function DiagnosticEventsScreen() {
 }
 
 const styles = StyleSheet.create({
-  headerAction: {
+  headerActions: {
+    flexDirection: 'row',
+    gap: 8,
     marginRight: 4,
+  },
+  shareError: {
+    color: theme.status.error.text,
+    fontSize: 13,
+    textAlign: 'center',
+    paddingBottom: 12,
   },
   list: {
     flex: 1,

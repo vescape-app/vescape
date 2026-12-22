@@ -109,7 +109,7 @@ enum AccessoryResponse: Equatable {
   case malformed
 
   static func parse(line: String, sessionId: String) -> AccessoryResponse {
-    // intentional-suppression: a line that will not decode *is* `.malformed` — the failure is the
+    // intentional-suppression: a line that will not decode *is* `.malformed`: the failure is the
     guard let data = line.data(using: .utf8),
       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     else { return .malformed }

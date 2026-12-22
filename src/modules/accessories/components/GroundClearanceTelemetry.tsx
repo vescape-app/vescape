@@ -7,6 +7,7 @@ import { ChartStack } from '@/components/charts/line/ChartStack'
 import type { ChartSpec } from '@/components/charts/line/types'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { theme } from '@/constants/theme'
+import { DASH } from '@/helpers/format'
 import { LiveNumber } from './LiveNumber'
 import { GroundClearanceTiltPreview } from './GroundClearanceTiltPreview'
 import { SensorBar } from './SensorBar'
@@ -73,7 +74,7 @@ export function GroundClearanceTelemetry({
       <SettingsSectionTitle>Link · last 20 seconds</SettingsSectionTitle>
       <View style={styles.row}>
         <Text>Delivered</Text>
-        <Text>{diagnostics?.deliveredHz.toFixed(1) ?? '—'} Hz</Text>
+        <Text>{diagnostics?.deliveredHz.toFixed(1) ?? DASH} Hz</Text>
       </View>
       <View style={styles.row}>
         <Text>Missing samples</Text>

@@ -9,8 +9,8 @@ import {
   type UpdateFavoriteOptions,
 } from 'vescape-core'
 
-// @parity /modules/vescape-core/ios/VescapeCoreModule.swift `ERR_DELETE_FAVORITE_MEDIA_CLEANUP`
-// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `ERR_DELETE_FAVORITE_MEDIA_CLEANUP`
+// @parity /modules/vescape-core/ios/VescapeHistoryModule.swift `ERR_DELETE_FAVORITE_MEDIA_CLEANUP`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeHistoryModule.kt `ERR_DELETE_FAVORITE_MEDIA_CLEANUP`
 const FAVORITE_MEDIA_CLEANUP_ERROR = 'ERR_DELETE_FAVORITE_MEDIA_CLEANUP'
 
 interface FavoriteState {

@@ -89,7 +89,7 @@ class MySoundsSnapshotTest {
     assertEquals(live.resolve("$onId.wav"), MySounds.overrideFile(context, "cue.on"))
 
     MySounds.adoptLegacyPack(context, "b")
-    assertNull(MySounds.overrideFile(context, "cue.groupRide.joined"))
+    assertNull(MySounds.overrideFile(context, "cue.rideTogether.joined"))
   }
 
   @Test fun deletingASoundClearsItsOverride() = withStore { context, live ->

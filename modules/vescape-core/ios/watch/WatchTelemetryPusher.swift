@@ -125,14 +125,14 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     )
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchTelemetryPusher.kt `pushGroupRideFrame`
-  func pushGroupRideFrame(_ frame: Data) {
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchTelemetryPusher.kt `pushRideTogetherFrame`
+  func pushRideTogetherFrame(_ frame: Data) {
     guard let session, canPush else { return }
     session.sendMessage(
-      [watchGroupRideMessageKey: frame],
+      [watchRideTogetherMessageKey: frame],
       replyHandler: nil,
       errorHandler: { [weak self] error in
-        self?.reportIssue("watch_frame_send_failed", ["path": watchGroupRideMessageKey, "error": error.localizedDescription])
+        self?.reportIssue("watch_frame_send_failed", ["path": watchRideTogetherMessageKey, "error": error.localizedDescription])
       }
     )
   }

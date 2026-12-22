@@ -15,15 +15,15 @@ import {
   RiderSignalPicker,
   useOthersSignalTakeover,
   useOwnSignalTakeover,
-} from '@/modules/group-ride/components/RiderSignalPicker'
-import { PulsingBroadcastIcon } from '@/modules/group-ride/components/BroadcastGlyph'
+} from '@/modules/ride-together/components/RiderSignalPicker'
+import { PulsingBroadcastIcon } from '@/modules/ride-together/components/BroadcastGlyph'
 import {
   INITIAL_SOCIAL_VIEW,
   type SocialView,
-} from '@/modules/group-ride/components/SocialRiderPanel'
+} from '@/modules/ride-together/components/SocialRiderPanel'
 import { riderProfileHref } from '@/navigation/links'
-import { SocialSheet } from '@/modules/group-ride/components/SocialSheet'
-import { useGroupRideStore } from '@/modules/group-ride/store/groupRideStore'
+import { SocialSheet } from '@/modules/ride-together/components/SocialSheet'
+import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import { useFriendsStore } from '@/modules/profile/store/friendsStore'
 
 export function SocialTrigger() {
@@ -45,8 +45,8 @@ export function SocialTrigger() {
   useEffect(() => {
     if (socialOpen) useFriendsStore.getState().acknowledgeRiding()
   }, [socialOpen, friendRiding])
-  const sharingOn = useGroupRideStore((s) => s.publicRide.activation !== 'off')
-  const rideActive = useGroupRideStore((s) => s.publicRide.live)
+  const sharingOn = useRideTogetherStore((s) => s.publicRide.activation !== 'off')
+  const rideActive = useRideTogetherStore((s) => s.publicRide.live)
   const requestColor = useColoredActionForeground(theme.palette.blue.color)
   const requestLabel = `${incomingRequests} friend ${incomingRequests === 1 ? 'request' : 'requests'}`
 
@@ -57,7 +57,7 @@ export function SocialTrigger() {
     })
     setSocialOpen(true)
   }
-  const signalsSupported = useGroupRideStore((s) => s.signalAvailability.supported)
+  const signalsSupported = useRideTogetherStore((s) => s.signalAvailability.supported)
   const othersSignal = useOthersSignalTakeover()
   const ownSignal = useOwnSignalTakeover()
   const OwnSignalIcon = ownSignal?.icon ?? MegaphoneIcon
@@ -117,7 +117,7 @@ export function SocialTrigger() {
                   ? theme.palette.green.color
                   : undefined
             }
-            accent={rideActive ? theme.palette.groupRide.color : undefined}
+            accent={rideActive ? theme.palette.rideTogether.color : undefined}
             takeover={othersSignal}
           />
         </IconButtonExtension>

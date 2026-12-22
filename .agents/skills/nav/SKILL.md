@@ -17,7 +17,7 @@ Navigate the running app on a connected Android device. Combines Maestro deep li
 
 ## Navigate to Screen
 
-Use Maestro deep link — fastest way to reach any screen:
+Use Maestro deep link: fastest way to reach any screen:
 
 ```sh
 maestro test <(cat <<EOF

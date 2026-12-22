@@ -1,6 +1,6 @@
+import type { IOSConfig } from 'expo/config-plugins'
 import {
   AndroidConfig,
-  IOSConfig,
   withAndroidManifest,
   withInfoPlist,
   type ConfigPlugin,

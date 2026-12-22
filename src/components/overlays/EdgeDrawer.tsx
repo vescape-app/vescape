@@ -19,6 +19,7 @@ import { Text } from '@/components/base/Text'
 import { NativeScrollGestureContext } from '@/components/gestures/NativeScrollGestureContext'
 import { GrabZone, StickyChrome, useEdgeDrawerChrome } from '@/components/overlays/EdgeDrawerChrome'
 import { useEdgeDrawerDismissal } from '@/components/overlays/useEdgeDrawerDismissal'
+import { ANDROID_BLUR_METHOD } from '@/components/overlays/blurSupport'
 import { useDrawerBlurTarget } from '@/components/overlays/DrawerBlurProvider'
 import {
   useWidgetFocusHost,
@@ -27,6 +28,8 @@ import {
 } from '@/components/overlays/widgetFocus'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
+
+export const EDGE_DRAWER_HORIZONTAL_PADDING = 12
 
 interface EdgeDrawerVirtualizedContent {
   getItemLayout?: FlatListProps<unknown>['getItemLayout']
@@ -229,7 +232,7 @@ export function EdgeDrawer({
                 pointerEvents="none"
                 style={StyleSheet.absoluteFill}
                 blurTarget={blurTarget}
-                blurMethod="dimezisBlurViewSdk31Plus"
+                blurMethod={ANDROID_BLUR_METHOD}
                 intensity={40}
                 tint={blurTint}
               />
@@ -459,15 +462,15 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   drawerBody: {
-    paddingHorizontal: 12,
+    paddingHorizontal: EDGE_DRAWER_HORIZONTAL_PADDING,
     gap: 10,
   },
   listChrome: {
-    paddingHorizontal: 12,
+    paddingHorizontal: EDGE_DRAWER_HORIZONTAL_PADDING,
     gap: 10,
   },
   virtualizedContent: {
-    paddingHorizontal: 12,
+    paddingHorizontal: EDGE_DRAWER_HORIZONTAL_PADDING,
   },
   drawerHeaderRow: {
     position: 'relative',

@@ -12,15 +12,12 @@ export const syncE2eServerRoot = () =>
   resolve(process.env.SYNC_E2E_SERVER_DIR ?? join(import.meta.dir, '../../../vescape-server'))
 
 export function checkSyncServerCheckout(serverRoot: string): string {
-  const missing = [
-    'node_modules',
-    'src/sync/routes.ts',
-    'src/sync/queries.ts',
-    'src/db/migrations/0030_realign_sync_schema.sql',
-  ].filter((path) => !existsSync(join(serverRoot, path)))
+  const missing = ['node_modules', 'src/sync/routes.ts', 'src/sync/queries.ts'].filter(
+    (path) => !existsSync(join(serverRoot, path)),
+  )
   if (missing.length)
     throw new Error(
-      `Cloud Sync E2E needs a vescape-server checkout with the realign-sync-schema work and installed dependencies at ${serverRoot} (missing: ${missing.join(', ')}). Set SYNC_E2E_SERVER_DIR or run bun install there.`,
+      `Cloud Sync E2E needs a vescape-server checkout with installed dependencies at ${serverRoot} (missing: ${missing.join(', ')}). Set SYNC_E2E_SERVER_DIR or run bun install there.`,
     )
   const git = (...command: string[]) =>
     Bun.spawnSync(['git', '-C', serverRoot, ...command])
@@ -42,6 +39,7 @@ export function syncE2eDatabaseUrl(url: string | undefined): string {
 const PHONE_LOCAL_SETTINGS = new Set([
   'syncWifiOnly',
   'syncRidesEnabled',
+  'syncPlacesEnabled',
   'syncRidesBannerDismissed',
   'syncLastSyncedAtMs',
 ])
@@ -100,7 +98,7 @@ export const syncTablePath = (table: string) =>
 
 export type SyncRow = Record<string, unknown>
 export type SyncBatch = Record<string, SyncRow[]>
-export type SyncTier = 'core' | 'rides'
+export type SyncTier = 'core' | 'rides' | 'places'
 
 export interface SyncPullPage {
   nextSeq: number

@@ -10,21 +10,14 @@ import {
   withTiming,
 } from 'react-native-reanimated'
 import {
-  ArrowFatLinesUpIcon,
-  ArrowLeftIcon,
   ArrowRightIcon,
-  ArrowsClockwiseIcon,
-  CheckIcon,
   CubeIcon,
-  DatabaseIcon,
-  FadersIcon,
-  GearSixIcon,
+  NotePencilIcon,
+  PackageIcon,
+  WarningCircleIcon,
   BellRingingIcon,
   GhostIcon,
   ScalesIcon,
-  SpeakerHighIcon,
-  TrashIcon,
-  UsersThreeIcon,
 } from 'phosphor-react-native'
 
 import { Banner } from '@/components/base/Banner'
@@ -32,12 +25,12 @@ import { TickText } from '@/components/base/TickText'
 import type { MonoValueAlign } from '@/components/base/MonoValue'
 import { IconHero } from '@/components/settings/IconHero'
 import { Button } from '@/components/base/Button'
-import { IconButton } from '@/components/base/IconButton'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { Placeholder } from '@/components/base/Placeholder'
 import { SkeletonLine, SkeletonPulse } from '@/components/base/Skeleton'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
+import { WizardProgress } from '@/components/base/WizardProgress'
 import {
   ActionCardShowcase,
   TransferRouteShowcase,
@@ -221,6 +214,44 @@ function SkeletonShowcase() {
   )
 }
 
+function WizardProgressShowcase() {
+  const [step, setStep] = useState('1')
+  const [substeps, setSubsteps] = useState(false)
+  const current = Number(step)
+
+  return (
+    <ShowcaseCard
+      name="WizardProgress"
+      controls={
+        <>
+          <ChipRow label="step" options={['0', '1', '2']} selected={step} onSelect={setStep} />
+          <ToggleRow label="substeps" value={substeps} onToggle={setSubsteps} />
+        </>
+      }
+    >
+      <WizardProgress
+        step={current}
+        steps={[
+          {
+            key: 'problem',
+            label: 'Problem',
+            icon: WarningCircleIcon,
+            color: theme.palette.orange.color,
+          },
+          {
+            key: 'details',
+            label: 'Details',
+            icon: NotePencilIcon,
+            color: theme.palette.sky.color,
+            substep: substeps && current === 1 ? { index: 1, total: 3 } : undefined,
+          },
+          { key: 'include', label: 'Include', icon: PackageIcon, color: theme.palette.green.color },
+        ]}
+      />
+    </ShowcaseCard>
+  )
+}
+
 export default function BaseComponentsPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
@@ -230,6 +261,7 @@ export default function BaseComponentsPage() {
           description="SectionHeader, Banner, ActionCard, TransferRoute, Placeholder, Skeleton, TickText."
         />
         <SectionHeaderShowcase />
+        <WizardProgressShowcase />
         <PlaceholderShowcase />
         <SkeletonShowcase />
         <BannerShowcase />

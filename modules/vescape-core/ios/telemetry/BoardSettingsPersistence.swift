@@ -129,9 +129,9 @@ final class BoardSettingsPersistence {
     try writer.read { db in try PersistedAppSetting.fetchOne(db, key: key) }
   }
 
-  func settings(defaults: [String: Any]) throws -> [String: Any] {
+  func settings(defaults: [String: Any], excluding isExcluded: (String) -> Bool = { _ in false }) throws -> [String: Any] {
     var merged = defaults
-    for setting in try settings() {
+    for setting in try settings() where !isExcluded(setting.key) {
       let value = try JSONSerialization.jsonObject(with: Data(setting.valueJson.utf8), options: [.fragmentsAllowed])
       merged[setting.key] = value
     }

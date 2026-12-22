@@ -3,10 +3,10 @@
 Status: implementation draft for the PoC. Product behavior is in [accessories.md](./accessories.md). Timing, rate, and size limits below are proposed PoC defaults, not measured reliability guarantees.
 
 **Implemented so far**: BLE transport, NDJSON framing with its bounds, the `hello`/`manifest`
-handshake, version negotiation, capability recognition, the operational command channel —
-`configure`, `state`, acknowledgements, request-id discipline and leases — and the `reading` stream
+handshake, version negotiation, capability recognition, the operational command channel
+(`configure`, `state`, acknowledgements, request-id discipline and leases) and the `reading` stream
 for `ground_clearance`, including its status discipline, sequence/sample-time progress rules and the
-missing-stream timeout. `brake_light` state is driven from Board speed: see the PoC defaults in
+missing-stream timeout. `brake_light` state is driven from Board speed, see the PoC defaults in
 [accessories.md](./accessories.md#brake-light-poc-implementation).
 
 The executable contract lives in `shared/fixtures/accessory-protocol/` (`session.json` + framing/handshake

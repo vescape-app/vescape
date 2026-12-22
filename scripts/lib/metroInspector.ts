@@ -219,7 +219,7 @@ export class MetroInspector {
       }
       throw new Error(`App eval timed out after ${timeoutMs} ms`)
     } finally {
-      await this.evaluateRaw(`delete globalThis.${tag}`, 8_000).catch((error) => {
+      await this.evaluateRaw(`delete globalThis.${tag}`, 8_000).catch((error: unknown) => {
         console.warn(`Failed to clean up ${tag}:`, error)
       })
     }

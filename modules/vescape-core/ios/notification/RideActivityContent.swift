@@ -55,11 +55,11 @@ enum RideActivityContent {
   ) -> String {
     if faultCode != nil { return "⚠" }
     switch phase {
-    case .idle: return "—"
+    case .idle: return UnitPresentation.dash
     case .connected:
       if let batteryPercent { return "\(batteryPercent)%" }
       if let batteryVoltage { return formatAlertValue(batteryVoltage, "battery") + alertControlUnit("battery") }
-      return "—"
+      return UnitPresentation.dash
     case .error: return "✕"
     case .stale: return "⚠"
     case .connecting, .discovering, .subscribing, .waitingForTelemetry, .reconnecting, .rescanning:

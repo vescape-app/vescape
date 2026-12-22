@@ -4,11 +4,18 @@ import { replayRefusal } from './control.ts'
 import type { RideOverrides, RideSettings } from './ride.ts'
 import { clamp } from './ride.ts'
 
-export type Arg = { name: string; hint: string; values?: (state: VirtualBoardState) => string[] }
+export interface Arg {
+  name: string
+  hint: string
+  values?: (state: VirtualBoardState) => string[]
+}
 
-export type BoardContext = { state: () => VirtualBoardState; send: (control: Control) => void }
+export interface BoardContext {
+  state: () => VirtualBoardState
+  send: (control: Control) => void
+}
 
-export type Command<C extends BoardContext = BoardContext> = {
+export interface Command<C = BoardContext> {
   name: string
   aliases?: string[]
   group: string
@@ -24,7 +31,12 @@ function sendMode(mode: 'live' | 'replay', ctx: BoardContext): void {
   ctx.send({ type: 'mode', mode })
 }
 
-export type CommandResult = { text: string; command: string | null; ok: boolean; message: string }
+export interface CommandResult {
+  text: string
+  command: string | null
+  ok: boolean
+  message: string
+}
 
 export const WRITE_MODES: ConfigWriteMode[] = [
   'ack',
@@ -36,7 +48,7 @@ export const WRITE_MODES: ConfigWriteMode[] = [
 
 const OFF = ['off', 'none', 'clear', 'null', '-']
 
-function num(token: string | undefined, what: string): number {
+export function num(token: string | undefined, what: string): number {
   if (token == null || token === '') throw new Error(`${what}: value missing`)
   const cleaned = token
     .toLowerCase()
@@ -451,18 +463,26 @@ export const BOARD_COMMANDS: Command[] = [
   },
 ]
 
-export function findCommand<C extends BoardContext>(
-  commands: Command<C>[],
-  name: string,
-): Command<C> | undefined {
+export function findCommand<C>(commands: Command<C>[], name: string): Command<C> | undefined {
   const lower = name.toLowerCase()
   return commands.find((command) => command.name === lower || command.aliases?.includes(lower))
 }
 
-export function runLine<C extends BoardContext>(
+export function runBoardLine<C extends BoardContext>(
   line: string,
   commands: Command<C>[],
   ctx: C,
+): CommandResult[] {
+  return runLine(line, commands, ctx, (head) =>
+    head in ctx.state().scenarios ? findCommand(commands, 'scenario') : undefined,
+  )
+}
+
+export function runLine<C>(
+  line: string,
+  commands: Command<C>[],
+  ctx: C,
+  byBareName: (head: string) => Command<C> | undefined = () => undefined,
 ): CommandResult[] {
   const results: CommandResult[] = []
   for (const segment of line.split(';')) {
@@ -470,8 +490,7 @@ export function runLine<C extends BoardContext>(
     if (!text) continue
     const [head, ...args] = text.split(/\s+/)
     const named = findCommand(commands, head)
-    const command =
-      named ?? (head in ctx.state().scenarios ? findCommand(commands, 'scenario') : undefined)
+    const command = named ?? byBareName(head)
     if (!command) {
       results.push({
         text,

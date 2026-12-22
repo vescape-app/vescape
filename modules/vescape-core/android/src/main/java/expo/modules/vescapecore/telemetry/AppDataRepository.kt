@@ -4,16 +4,16 @@ import expo.modules.vescapecore.navigation.DEFAULT_REROUTE_DISTANCE_METERS
 import expo.modules.vescapecore.navigation.REROUTE_DISTANCE_RANGE
 import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_DEFAULT
 import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_SETTINGS
-import expo.modules.vescapecore.config.BoardConfigValues
-import expo.modules.vescapecore.config.MotorConfigValues
-import expo.modules.vescapecore.config.BoardConfigChangeNotice
-import expo.modules.vescapecore.config.BoardConfigRevisionSource
-import expo.modules.vescapecore.config.RefloatConfigSchema
+import app.vescape.core.config.BoardConfigValues
+import app.vescape.core.config.MotorConfigValues
+import app.vescape.core.config.BoardConfigChangeNotice
+import app.vescape.core.config.BoardConfigRevisionSource
+import app.vescape.core.config.RefloatConfigSchema
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 
 import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 
-import expo.modules.vescapecore.service.CoreForegroundService
+import expo.modules.vescapecore.service.BoardSessionHost
 
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.alerts.MySounds
@@ -41,7 +41,7 @@ import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.BoardConfigValuesEntity
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.BoardSettingEntity
-import expo.modules.vescapecore.database.PrivacyZoneEntity
+import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.sync.SyncCoordinator
@@ -53,7 +53,7 @@ internal enum class AppDataScope(val wire: String) {
   ALERTS("alerts"),
   SETTINGS("settings"),
   TUNE_PROFILES("tuneProfiles"),
-  PRIVACY_ZONES("privacyZones"),
+  PLACES("places"),
   ACCESSORIES("accessories"),
   BOARD_WARNINGS("boardWarnings"),
   VESC_FAULTS("vescFaults"),
@@ -103,6 +103,18 @@ internal fun validBoardMoveStrengthPercent(value: Any?): Int? =
   (value as? Number)
     ?.toInt()
     ?.coerceIn(10, 100)
+
+/** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `speedScaledVolumeMinPercent` */
+internal fun validSpeedScaledVolumeMinPercent(value: Any?): Int? =
+  (value as? Number)
+    ?.toInt()
+    ?.coerceIn(10, 90)
+
+/** @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `speedScaledVolumeSpeedKmh` */
+internal fun validSpeedScaledVolumeSpeedKmh(value: Any?): Int? =
+  (value as? Number)
+    ?.toInt()
+    ?.coerceIn(0, 50)
 
 internal fun validTelemetryPollRateHz(value: Any?): Int? =
   (value as? Number)
@@ -394,7 +406,7 @@ class AppDataRepository private constructor(private val context: Context) {
 
   suspend fun dismissBoardConfigChangeNotice(boardId: String) = withContext(Dispatchers.IO) {
     dao.deleteBoardConfigChangeNotice(boardId)
-    CoreForegroundService.emitEvent?.invoke("onBoardConfigChangeNotice", mapOf("notice" to null))
+    BoardSessionHost.emitEvent?.invoke("onBoardConfigChangeNotice", mapOf("notice" to null))
   }
 
   suspend fun setBoardConfigChangeFieldIgnored(boardId: String, fieldId: String, ignored: Boolean) = withContext(Dispatchers.IO) {
@@ -526,6 +538,7 @@ class AppDataRepository private constructor(private val context: Context) {
       satelliteImagerySaturation = req("satelliteImagerySaturation", -0.35, ::validSatelliteImagerySaturation),
       hideTelemetryMapDetails = req("hideTelemetryMapDetails", true) { it as? Boolean },
       showHistoryMapMarkers = req("showHistoryMapMarkers", false) { it as? Boolean },
+      showPlacesOnMap = req("showPlacesOnMap", true) { it as? Boolean },
       navigationRerouteDistanceMeters = req("navigationRerouteDistanceMeters", DEFAULT_REROUTE_DISTANCE_METERS, ::validRerouteDistanceMeters),
       mapOrientationMode = req("mapOrientationMode", "northUp", ::validMapOrientationMode),
       historyMetricGradientsEnabled = req("historyMetricGradientsEnabled", true) { it as? Boolean },
@@ -541,6 +554,10 @@ class AppDataRepository private constructor(private val context: Context) {
       audioSource = req("audioSource", "alarm") { (it as? String)?.takeIf { source -> source == "alarm" || source == "media" } },
       voice = req("voice", VOICE_MATCHING, ::validVoice),
       voiceLevel = req("voiceLevel", VOICE_LEVEL_DEFAULT) { (it as? String)?.takeIf { level -> level in VOICE_LEVELS } },
+      speedScaledVolumeEnabled = req("speedScaledVolumeEnabled", true) { it as? Boolean },
+      speedScaledVolumeMinPercent = req("speedScaledVolumeMinPercent", 40, ::validSpeedScaledVolumeMinPercent),
+      speedScaledVolumeMinSpeedKmh = req("speedScaledVolumeMinSpeedKmh", 10, ::validSpeedScaledVolumeSpeedKmh),
+      speedScaledVolumeMaxSpeedKmh = req("speedScaledVolumeMaxSpeedKmh", 35, ::validSpeedScaledVolumeSpeedKmh),
       weatherRainAlertLevel = req("weatherRainAlertLevel", WEATHER_ALERT_LEVEL_DEFAULT, ::validWeatherAlertLevel),
       weatherWindAlertLevel = req("weatherWindAlertLevel", WEATHER_ALERT_LEVEL_DEFAULT, ::validWeatherAlertLevel),
       telemetryPollRateHz = req("telemetryPollRateHz", 20, ::validTelemetryPollRateHz),
@@ -626,6 +643,7 @@ class AppDataRepository private constructor(private val context: Context) {
         validSatelliteImagerySaturation(value) ?: return@withContext
       "hideTelemetryMapDetails" -> value as? Boolean ?: return@withContext
       "showHistoryMapMarkers" -> value as? Boolean ?: return@withContext
+      "showPlacesOnMap" -> value as? Boolean ?: return@withContext
       "navigationRerouteDistanceMeters" -> requireNotNull(validRerouteDistanceMeters(value)) { "Invalid navigationRerouteDistanceMeters" }
       "mapOrientationMode" ->
         validMapOrientationMode(value) ?: return@withContext
@@ -641,6 +659,10 @@ class AppDataRepository private constructor(private val context: Context) {
       "audioSource" -> (value as? String)?.takeIf { it == "alarm" || it == "media" } ?: return@withContext
       "voice" -> validVoice(value) ?: return@withContext
       "voiceLevel" -> (value as? String)?.takeIf { it in VOICE_LEVELS } ?: return@withContext
+      "speedScaledVolumeEnabled" -> value as? Boolean ?: return@withContext
+      "speedScaledVolumeMinPercent" -> validSpeedScaledVolumeMinPercent(value) ?: return@withContext
+      "speedScaledVolumeMinSpeedKmh" -> validSpeedScaledVolumeSpeedKmh(value) ?: return@withContext
+      "speedScaledVolumeMaxSpeedKmh" -> validSpeedScaledVolumeSpeedKmh(value) ?: return@withContext
       "weatherRainAlertLevel", "weatherWindAlertLevel" -> validWeatherAlertLevel(value) ?: return@withContext
       "telemetryPollRateHz" ->
         validTelemetryPollRateHz(value) ?: return@withContext
@@ -703,6 +725,7 @@ class AppDataRepository private constructor(private val context: Context) {
         "satelliteImagerySaturation" -> d.satelliteImagerySaturation
         "hideTelemetryMapDetails" -> d.hideTelemetryMapDetails
         "showHistoryMapMarkers" -> d.showHistoryMapMarkers
+        "showPlacesOnMap" -> d.showPlacesOnMap
         "navigationRerouteDistanceMeters" -> d.navigationRerouteDistanceMeters
         "mapOrientationMode" -> d.mapOrientationMode
         "historyMetricGradientsEnabled" -> d.historyMetricGradientsEnabled
@@ -714,6 +737,10 @@ class AppDataRepository private constructor(private val context: Context) {
         "audioSource" -> d.audioSource
         "voice" -> d.voice
         "voiceLevel" -> d.voiceLevel
+        "speedScaledVolumeEnabled" -> d.speedScaledVolumeEnabled
+        "speedScaledVolumeMinPercent" -> d.speedScaledVolumeMinPercent
+        "speedScaledVolumeMinSpeedKmh" -> d.speedScaledVolumeMinSpeedKmh
+        "speedScaledVolumeMaxSpeedKmh" -> d.speedScaledVolumeMaxSpeedKmh
         "weatherRainAlertLevel" -> d.weatherRainAlertLevel
         "weatherWindAlertLevel" -> d.weatherWindAlertLevel
         "telemetryPollRateHz" -> d.telemetryPollRateHz
@@ -907,27 +934,22 @@ class AppDataRepository private constructor(private val context: Context) {
       ).toMap()
     }
 
-  suspend fun getPrivacyZones(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
-    dao.getPrivacyZones().map { it.toMap() }
+  suspend fun getPlaces(): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
+    dao.getPlaces().map { it.toMap() }
   }
 
-  suspend fun getEnabledPrivacyZoneEntities(): List<PrivacyZoneEntity> = withContext(Dispatchers.IO) {
-    dao.getEnabledPrivacyZones()
+  suspend fun getEnabledPrivacyZoneEntities(): List<PlaceEntity> = withContext(Dispatchers.IO) {
+    dao.getEnabledPrivacyPlaces()
   }
 
-  suspend fun upsertPrivacyZone(zone: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
-    dao.upsertPrivacyZone(zone.toPrivacyZoneEntity())
-    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
+  suspend fun upsertPlace(place: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
+    dao.upsertPlace(place.toPlaceEntity())
+    notifyDataChanged(AppDataScope.PLACES)
   }
 
-  suspend fun setPrivacyZoneEnabled(id: String, enabled: Boolean): Unit = withContext(Dispatchers.IO) {
-    dao.setPrivacyZoneEnabled(id, enabled, System.currentTimeMillis())
-    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
-  }
-
-  suspend fun deletePrivacyZone(id: String): Unit = withContext(Dispatchers.IO) {
-    dao.deletePrivacyZone(id)
-    notifyDataChanged(AppDataScope.PRIVACY_ZONES)
+  suspend fun deletePlace(id: String): Unit = withContext(Dispatchers.IO) {
+    dao.deletePlace(id)
+    notifyDataChanged(AppDataScope.PLACES)
   }
 
   /**
@@ -997,7 +1019,7 @@ class AppDataRepository private constructor(private val context: Context) {
     private var instance: AppDataRepository? = null
 
     internal fun notifyDataChanged(scope: AppDataScope, triggerSync: Boolean = true) {
-      CoreForegroundService.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
+      BoardSessionHost.emitEvent?.invoke("onAppDataChanged", mapOf("scope" to scope.wire))
       if (triggerSync) {
         instance?.let { SyncCoordinator.get(it.context).notifyDataChanged() }
       }
@@ -1082,6 +1104,7 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "satelliteImagerySaturation" to satelliteImagerySaturation,
   "hideTelemetryMapDetails" to hideTelemetryMapDetails,
   "showHistoryMapMarkers" to showHistoryMapMarkers,
+  "showPlacesOnMap" to showPlacesOnMap,
   "navigationRerouteDistanceMeters" to navigationRerouteDistanceMeters,
   "mapOrientationMode" to mapOrientationMode,
   "historyMetricGradientsEnabled" to historyMetricGradientsEnabled,
@@ -1093,6 +1116,10 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "audioSource" to audioSource,
   "voice" to voice,
   "voiceLevel" to voiceLevel,
+  "speedScaledVolumeEnabled" to speedScaledVolumeEnabled,
+  "speedScaledVolumeMinPercent" to speedScaledVolumeMinPercent,
+  "speedScaledVolumeMinSpeedKmh" to speedScaledVolumeMinSpeedKmh,
+  "speedScaledVolumeMaxSpeedKmh" to speedScaledVolumeMaxSpeedKmh,
   "weatherRainAlertLevel" to weatherRainAlertLevel,
   "weatherWindAlertLevel" to weatherWindAlertLevel,
   "telemetryPollRateHz" to telemetryPollRateHz,
@@ -1205,14 +1232,15 @@ private fun String.toJsonMap(): Map<String, Any?> {
   return result
 }
 
-fun PrivacyZoneEntity.toMap(): Map<String, Any?> = mapOf(
+fun PlaceEntity.toMap(): Map<String, Any?> = mapOf(
   "id" to id,
   "preset" to preset,
   "name" to name,
-  "enabled" to enabled,
+  "icon" to icon,
   "centerLatitude" to centerLatitudeE7 / 10_000_000.0,
   "centerLongitude" to centerLongitudeE7 / 10_000_000.0,
-  "radiusMeters" to radiusMeters,
+  "privacyZoneEnabled" to privacyZoneEnabled,
+  "privacyRadiusMeters" to privacyRadiusMeters,
   "createdAt" to createdAt,
   "updatedAt" to updatedAt,
 )
@@ -1234,17 +1262,29 @@ internal const val NAVIGATION_PATH = "navigationPath"
  */
 internal const val NAVIGATION_PROFILE = "navigationProfile"
 
-private fun Map<String, Any?>.toPrivacyZoneEntity(): PrivacyZoneEntity {
+internal fun defaultPlaceIcon(preset: String): String = when (preset) {
+  "home" -> "home"
+  "work" -> "work"
+  else -> "pin"
+}
+
+private fun Map<String, Any?>.toPlaceEntity(): PlaceEntity {
   val now = System.currentTimeMillis()
-  return PrivacyZoneEntity(
+  val preset = get("preset") as? String ?: "custom"
+  val latitude = getDouble("centerLatitude")
+  val longitude = getDouble("centerLongitude")
+  val privacyRadiusMeters = (get("privacyRadiusMeters") as? Number)?.toInt() ?: 200
+  require(latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Invalid Place center" }
+  require(privacyRadiusMeters > 0) { "Invalid Place privacy radius" }
+  return PlaceEntity(
     id = getString("id"),
-    preset = get("preset") as? String ?: "custom",
+    preset = preset,
     name = getString("name"),
-    enabled = getBoolean("enabled"),
-    centerLatitudeE7 = ((getDouble("centerLatitude")) * 10_000_000.0).toInt(),
-    centerLongitudeE7 = ((getDouble("centerLongitude")) * 10_000_000.0).toInt(),
-    radiusMeters = (get("radiusMeters") as? Number)?.toInt()
-      ?: throw IllegalArgumentException("Missing number field: radiusMeters"),
+    icon = (get("icon") as? String)?.takeIf { it.isNotBlank() } ?: defaultPlaceIcon(preset),
+    centerLatitudeE7 = (latitude * 10_000_000.0).toInt(),
+    centerLongitudeE7 = (longitude * 10_000_000.0).toInt(),
+    privacyZoneEnabled = getBoolean("privacyZoneEnabled"),
+    privacyRadiusMeters = privacyRadiusMeters,
     createdAt = (get("createdAt") as? Number)?.toLong() ?: now,
     updatedAt = (get("updatedAt") as? Number)?.toLong() ?: now,
   )

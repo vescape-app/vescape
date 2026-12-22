@@ -27,9 +27,13 @@ env:
 
 jobs:
   persistence-contracts:
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/persistence-contracts.yml
     with:
       source_sha: ${{ inputs.source_sha }}
+      reuse_recorded_pass: true
 
   gates:
     name: Release gates
@@ -60,14 +64,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/cache@v5
+      # Restore only: releases are too rare to keep a cache alive, and saving one here would push
+      # dev's Gradle caches out of the 10 GB repository limit. The key prefix matches the newest entry.
+      - uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+          key: gradle-ci-android-lint-v2-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
@@ -80,6 +84,7 @@ jobs:
   build:
     name: Build signed artifacts once
     needs: [gates, persistence-contracts]
+    if: ${{ !cancelled() && needs.gates.result == 'success' && needs.persistence-contracts.result == 'success' }}
     runs-on: ubuntu-24.04
     outputs:
       marketing_version: ${{ steps.release.outputs.marketing_version }}
@@ -103,15 +108,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: actions/cache@v5
+      - uses: actions/cache/restore@v5
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-release-build-${{ runner.os }}-${{ hashFiles('bun.lock', 'app.config.ts', 'package.json', 'modules/vescape-core/android/build.gradle', 'modules/vescape-core/core/kotlin/*.gradle.kts', 'watch/wearos/build.gradle', 'plugins/**') }}
+          key: gradle-smoke-v2-${{ runner.os }}-
           restore-keys: |
-            gradle-release-build-${{ runner.os }}-
-            gradle-${{ runner.os }}-
+            gradle-ci-android-lint-v2-${{ runner.os }}-
       - uses: android-actions/setup-android@v3
         with:
           packages: ''
@@ -214,6 +218,7 @@ jobs:
   upload_phone:
     name: Upload phone internal
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
