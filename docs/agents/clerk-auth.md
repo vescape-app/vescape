@@ -117,8 +117,10 @@ palette from `src/constants/theme.ts` (slate surfaces, cyan brand accent, semant
 - `UserProfileView` paints its page with `muted` and its rows with `background`, so `muted` must stay the
   darker of the two or rows look sunken.
 - Clerk views apply the system bar insets themselves. Do not wrap them in a `SafeAreaView`.
-- `UserProfileView` runs without the Expo header (`src/app/_layout.tsx`); the Clerk views render their own
-  single back/dismiss control (`isDismissible`) and route dismissal back into Expo Router.
+- `UserProfileView`, and `AuthView` on iOS, run without the Expo header (`src/app/_layout.tsx`). Clerk's
+  dismiss control stays off (`isDismissible={false}`): iOS 26 and later put its muted X on a system glass
+  circle, where it is unreadable. The screens draw the app's own close button at the top right, and Clerk's
+  native bar keeps the step back at the top left. `AuthView` on Android uses the Expo header.
 
 ## Hosted Account Portal branding
 
