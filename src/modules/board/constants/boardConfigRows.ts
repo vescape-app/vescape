@@ -20,7 +20,7 @@ export const FOOTPAD_CONFIG_ROWS: BoardConfigRow[] = [
     label: 'Both zones as one (Posi)',
     format: onOff,
     note: (v) =>
-      isEnabled(v) ? 'Heel-lift dismount is off — either zone holds the board on.' : null,
+      isEnabled(v) ? 'Heel-lift dismount is off. Either zone holds the board on.' : null,
   },
   { id: 'fault_adc_half_erpm', label: 'One zone off is a fault below', format: erpm },
   {

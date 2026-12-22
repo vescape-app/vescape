@@ -42,7 +42,7 @@ iOS runs the shared phone suite on a simulator.
 --all bypasses the workflow menu. Explicit --suite also bypasses it.
 Devices are selected before builds. Watch suites need paired Google Play phone/Wear emulators.
 Public Ride E2E needs ../vescape-server with dependencies, or PUBLIC_RIDE_SERVER_DIR.
-Cloud Sync E2E needs ../vescape-server (realign-sync-schema) or SYNC_E2E_SERVER_DIR, local
+Cloud Sync E2E needs ../vescape-server or SYNC_E2E_SERVER_DIR, local
 Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_e2e) and an emulator.
 `)
     for (const workflow of WORKFLOWS)
@@ -129,6 +129,7 @@ Postgres (SYNC_E2E_DATABASE_URL, default postgres://localhost:5432/vescape_sync_
             await session.run(workflowCommand(workflow, devices.phone, args.flow), 90 * 60_000)
           },
           (workflow, status) => results.push(`${workflow}: ${status}`),
+          session.abort.signal,
         )
       })
     } finally {

@@ -67,12 +67,12 @@ struct SyncPullPage {
     var rows: [SyncTable: [[DatabaseValue]]] = [:]
     var deletes: [SyncPullDelete] = []
     for (key, value) in rowsObject {
-      if key == LEGACY_PRIVACY_ZONES_WIRE && tier == .rides { continue }
-      guard let table = SyncTable.byWire[key], let items = value as? [Any] else { return nil }
+      guard let table = SyncTable.byWire[key] else { continue }
+      guard let items = value as? [Any] else { return nil }
       let objects = items.compactMap { $0 as? [String: Any] }
       guard objects.count == items.count else { return nil }
       if table == .deleteActions {
-        let current = objects.filter { !(tier == .rides && $0["target"] as? String == LEGACY_PRIVACY_ZONE_TARGET) }
+        let current = objects.filter { ($0["target"] as? String).map(SYNC_ACTION_TARGETS.contains) ?? true }
         let decoded = current.compactMap { decodeDelete(tier, $0) }
         guard decoded.count == current.count else { return nil }
         deletes = decoded
@@ -212,6 +212,18 @@ private func col(
   SyncPullColumn(wire: wire, kind: kind, nullable: nullable, column: column ?? snakeCase(wire), pulled: pulled, update: update)
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullPage.kt `minuteChunkSpec`
+private func minuteChunkSpec(_ table: SyncTable) -> SyncPullTableSpec {
+  SyncPullTableSpec(
+    table: table, write: .upsert, keys: ["board_key", "minute_start_ms"],
+    columns: [
+      col("boardId", .boardKey, column: "board_key"), col("minuteStartMs", .long), col("codecVersion", .long),
+      col("sampleCount", .long), col("firstAtMs", .long), col("lastAtMs", .long), col("payload", .base64),
+      col("updatedAt", .long),
+    ]
+  )
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullPage.kt `SYNC_PULL_SPECS`
 let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
   SyncPullTableSpec(
@@ -315,14 +327,8 @@ let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
       col("avgSpeedCentiKmh", .long), col("maxSpeedCentiKmh", .long), col("batteryUsedWhMilli", .long),
     ]
   ),
-  SyncPullTableSpec(
-    table: .telemetryChunks, write: .upsert, keys: ["board_key", "minute_start_ms"],
-    columns: [
-      col("boardId", .boardKey, column: "board_key"), col("minuteStartMs", .long), col("codecVersion", .long),
-      col("sampleCount", .long), col("firstAtMs", .long), col("lastAtMs", .long), col("payload", .base64),
-      col("updatedAt", .long),
-    ]
-  ),
+  minuteChunkSpec(.telemetryChunks),
+  minuteChunkSpec(.rideTrackChunks),
   SyncPullTableSpec(
     table: .rideTrackPoints, write: .dedupe, keys: ["board_key", "fix_at_ms"],
     columns: [
@@ -385,3 +391,9 @@ let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullPage.kt `SYNC_PULL_SPECS_BY_TABLE`
 let SYNC_PULL_SPECS_BY_TABLE: [SyncTable: SyncPullTableSpec] =
   Dictionary(uniqueKeysWithValues: SYNC_PULL_SPECS.map { ($0.table, $0) })
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullPage.kt `syncPullReadable`
+func syncPullReadable(_ tier: SyncTier) -> [String] {
+  SYNC_PULL_SPECS.map(\.table).filter { $0.tier == tier }.map(\.wire)
+    + SYNC_ACTION_TARGETS.filter { syncActionTier($0) == tier }.map { "delete:\($0)" }
+}

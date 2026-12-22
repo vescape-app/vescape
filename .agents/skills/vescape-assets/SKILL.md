@@ -1,9 +1,9 @@
 ---
 name: vescape-assets
-description: Upload, link, and delete Hosted Assets (images, clickable HTML prototypes, and files such as APKs or zips up to 1 GB) on the Vescape server, and render HTML to PNG via the Internal API key. Use when the user wants to host an image, wants to send someone an APK, zip or other file, wants an HTML prototype in an issue or PR, needs a permanent public URL for a screenshot, logo, diagram, or changelog graphic, or asks to put a file "on the server" / "somewhere I can link it" — and when cleaning up an asset that is no longer needed.
+description: Upload, link, and delete Hosted Assets (images, clickable HTML prototypes, and files such as APKs or zips up to 1 GB) on the Vescape server, and render HTML to PNG via the Internal API key. Use when the user wants to host an image, wants to send someone an APK, zip or other file, wants an HTML prototype in an issue or PR, needs a permanent public URL for a screenshot, logo, diagram, or changelog graphic, or asks to put a file "on the server" / "somewhere I can link it", and when cleaning up an asset that is no longer needed.
 requires:
-  bins: ["curl"]
-  env: ["VESCAPE_INTERNAL_API_KEY"]
+  bins: ['curl']
+  env: ['VESCAPE_INTERNAL_API_KEY']
 ---
 
 # Vescape Hosted Assets
@@ -72,7 +72,21 @@ not pages from elsewhere: its scripts still run on this machine.
 
 ## HTML prototypes
 
-Upload one HTML file and get a URL that opens it as a clickable page:
+Render a screenshot and check it before publishing. The screenshot will be public and
+visible when the link is shared. Put the prototype’s name in its HTML `<title>`.
+
+```bash
+bun <this-skill>/scripts/html-to-png.ts page.html preview.png 1200 630
+bun <this-skill>/scripts/upload-prototype.ts page.html preview.png
+```
+
+The publisher returns `id`, `url` and `imageUrl`. Share `url` to open the interactive
+page and give chat apps the title and screenshot through Open Graph tags. The publisher
+embeds the tags during upload, so publish a new copy to add a preview to an older link.
+To retry a failed upload, pass the reported ID as the third argument.
+To remove both published assets, delete `/assets/prototypes/<id>` and `/assets/internal/<id>`.
+
+For HTML that already includes its own preview metadata, upload the file directly:
 
 ```bash
 curl -s -X POST "$VESCAPE_API_URL/assets/prototypes" \
@@ -88,8 +102,8 @@ request on `/assets/prototypes/<id>`.
   network, so remote files do not load.
 - The page runs sandboxed: cookies, `localStorage`, forms and popups are blocked, and
   `srcdoc` iframes can only talk through `postMessage`.
-- For an issue or PR, upload a PNG as well and link it to the page:
-  `[![Prototype](<image url>)](<prototype url>)`.
+- For an issue or PR, reuse the publisher’s `imageUrl` in a linked image:
+  `[![Prototype](<imageUrl>)](<url>)`.
 - A `404` with the body `Not found` on upload means this server version does not have
   prototypes yet. Tell the user; do not fall back to a third-party HTML host.
 
@@ -115,20 +129,20 @@ Characters other than letters, digits, `.`, `_` and `-` become `-` in the name.
 
 ## Read and resize
 
-The URL is a plain image — usable in `<img>`, Markdown, a README, a PR body.
+The URL is a plain image: usable in `<img>`, Markdown, a README, a PR body.
 Optional query parameters:
 
-| Parameter | Values | Default |
-| --- | --- | --- |
-| `format` | `webp`, `jpeg`, `png` | `webp` |
-| `width` | 64, 128, 256, 512, 1024, 1600, 2048, 4096 | full size |
+| Parameter | Values                                    | Default   |
+| --------- | ----------------------------------------- | --------- |
+| `format`  | `webp`, `jpeg`, `png`                     | `webp`    |
+| `width`   | 64, 128, 256, 512, 1024, 1600, 2048, 4096 | full size |
 
 ```text
 https://api.vescape.app/assets/internal/<id>?width=512
 https://api.vescape.app/assets/internal/<id>?format=png
 ```
 
-Aspect ratio is preserved and images are never enlarged — asking for a width above
+Aspect ratio is preserved and images are never enlarged: asking for a width above
 the original returns the original size. Any other value is a `400`. Variants are
 rendered on first request and cached, so the first hit for a size is slower.
 
@@ -143,7 +157,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -X DELETE \
 ```
 
 `204` deleted, `404` no such asset. Confirm with the user before deleting anything
-they did not just ask you to delete — a URL may already be pasted somewhere public.
+they did not just ask you to delete: a URL may already be pasted somewhere public.
 
 ## What the server does to an upload
 
@@ -152,36 +166,36 @@ Worth knowing so you can set expectations rather than re-checking:
 - Converted to **WebP**, quality 85. Already-conforming WebP is stored untouched.
 - **EXIF orientation applied**, then all metadata **including GPS** stripped.
 - Long edge capped at **4096 px**; smaller images are never upscaled.
-- Format is decided by decoding the bytes — the filename and `Content-Type` are
+- Format is decided by decoding the bytes: the filename and `Content-Type` are
   ignored. JPEG, PNG and WebP only.
 - Assets are **immutable**: uploading different bytes to an existing ID does not
   replace it. To change an image, upload a new one and use the new URL.
 
 ## Constraints
 
-| Limit | Value |
-| --- | --- |
-| Encoded upload size | 50 MiB |
-| Decoded pixels | 50 MP |
-| Formats in | JPEG, PNG, WebP |
+| Limit               | Value           |
+| ------------------- | --------------- |
+| Encoded upload size | 50 MiB          |
+| Decoded pixels      | 50 MP           |
+| Formats in          | JPEG, PNG, WebP |
 
-These limits are for images. As images: no HEIC, AVIF, SVG, GIF, or video. Convert first if the user hands you one —
+These limits are for images. As images: no HEIC, AVIF, SVG, GIF, or video. Convert first if the user hands you one:
 `sips -s format png in.heic --out out.png` on macOS.
 
 ## Errors
 
-| Status | Meaning | Do |
-| --- | --- | --- |
-| `400` | Bad ID, bad transform value, or undecodable bytes | Fix the request |
-| `401` | Key missing or wrong | Check the variable is exported; do not retry blindly |
-| `404` | No such asset, or deleted | Report it |
-| `413` | Over 50 MiB or over 50 MP | Downscale first |
-| `415` | Decodable, but not JPEG/PNG/WebP | Convert first |
-| `503` | Storage unreachable | Transient — retry |
+| Status | Meaning                                           | Do                                                   |
+| ------ | ------------------------------------------------- | ---------------------------------------------------- |
+| `400`  | Bad ID, bad transform value, or undecodable bytes | Fix the request                                      |
+| `401`  | Key missing or wrong                              | Check the variable is exported; do not retry blindly |
+| `404`  | No such asset, or deleted                         | Report it                                            |
+| `413`  | Over 50 MiB or over 50 MP                         | Downscale first                                      |
+| `415`  | Decodable, but not JPEG/PNG/WebP                  | Convert first                                        |
+| `503`  | Storage unreachable                               | Transient: retry                                     |
 
 ## Privacy
 
 Anyone with the URL can read the asset without authenticating, and URLs are
 guessable only by their UUID. There is no listing endpoint and no private mode.
-**Never upload anything confidential** — credentials, personal data, unreleased
-material — and say so if the user asks you to host something that looks sensitive.
+**Never upload anything confidential** (credentials, personal data, unreleased
+material), and say so if the user asks you to host something that looks sensitive.

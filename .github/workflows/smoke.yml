@@ -106,7 +106,7 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Save Gradle cache
-        if: success() && steps.gradle-cache.outputs.cache-hit != 'true'
+        if: success() && github.ref == 'refs/heads/dev' && steps.gradle-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v5
         with:
           path: |
@@ -275,7 +275,7 @@ jobs:
           name: maestro-debug-android-${{ matrix.flow }}
           path: ~/.maestro/tests/
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 14
 
   smoke-ios:
     name: iOS / ${{ matrix.flow }}
@@ -325,4 +325,4 @@ jobs:
           name: maestro-debug-ios-${{ matrix.flow }}
           path: ~/.maestro/tests/
           if-no-files-found: warn
-          retention-days: 3
+          retention-days: 14

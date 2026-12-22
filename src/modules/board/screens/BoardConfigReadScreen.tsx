@@ -46,7 +46,7 @@ export default function BoardConfigReadScreen() {
           title="Config read"
           data={meta}
           exportName="board-config-meta"
-          empty="No saved config — connect this board to read it"
+          empty="No saved config. Connect this board to read it"
         />
       </PageScrollView>
     </SafeAreaView>

@@ -22,7 +22,7 @@ const REFLOAT_FAULT_MODE = 69
 const FIXTURE_PACK = { cellPresetId: 'molicel:18650:p30b', seriesCount: 20, parallelCount: 2 }
 const SOC_MEDIAN_WINDOW_MS = 20_000
 
-type CellPresets = {
+interface CellPresets {
   curves: Record<string, { voltage: number; soc: number }[]>
   cells: { id: string; curveId: string; internalResistanceMilliOhm: number }[]
 }
@@ -33,7 +33,7 @@ const FIXTURE_CELL = CELL_PRESETS.cells.find((cell) => cell.id === FIXTURE_PACK.
 if (!FIXTURE_CELL) throw new Error(`cell preset ${FIXTURE_PACK.cellPresetId} is missing`)
 const FIXTURE_CURVE = CELL_PRESETS.curves[FIXTURE_CELL.curveId]
 
-type LaneSample = {
+interface LaneSample {
   t: number
   speed: number
   duty: number | null
@@ -49,9 +49,15 @@ type LaneSample = {
   routeSpanM?: number
 }
 
-type RoutePoint = { east: number; north: number }
+interface RoutePoint {
+  east: number
+  north: number
+}
 
-type GeoPoint = { latitude: number; longitude: number }
+interface GeoPoint {
+  latitude: number
+  longitude: number
+}
 
 function crc16(data: Uint8Array): number {
   let crc = 0
@@ -103,7 +109,7 @@ function int16(payload: Uint8Array, offset: number): number {
   return raw >= 0x8000 ? raw - 0x10000 : raw
 }
 
-type Telemetry = {
+interface Telemetry {
   speed: number
   dutyCycle: number
   batteryVoltage: number
@@ -161,7 +167,7 @@ function serialize(samples: LaneSample[]): string {
   return samples.map((sample) => JSON.stringify(sample)).join('\n') + '\n'
 }
 
-type CaptureRecord = {
+interface CaptureRecord {
   t?: number
   kind?: string
   direction?: string

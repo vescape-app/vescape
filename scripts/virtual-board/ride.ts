@@ -127,7 +127,7 @@ export interface RideSnapshot {
   longitude: number
 }
 
-const OCV_CURVE: Array<[number, number]> = [
+const OCV_CURVE: [number, number][] = [
   [0, 3.0],
   [0.05, 3.3],
   [0.1, 3.45],

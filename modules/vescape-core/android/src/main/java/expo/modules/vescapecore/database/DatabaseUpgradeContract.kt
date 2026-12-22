@@ -34,6 +34,7 @@ internal val SHARED_DATABASE_TABLES: Set<String> = setOf(
   "metric_exclusion_ranges",
   "motor_config_values",
   "places",
+  "ride_track_chunks",
   "ride_track_points",
   "sync_actions",
   "sync_binding",

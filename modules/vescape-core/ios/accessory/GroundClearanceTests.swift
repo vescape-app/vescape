@@ -180,7 +180,7 @@ final class GroundClearanceTests: XCTestCase {
     runtime.previewOpen = true
     XCTAssertTrue(
       runtime.measurementDemanded,
-      "a preview measures even uncalibrated — that is how a calibration is made")
+      "a preview measures even uncalibrated, that is how a calibration is made")
 
     runtime.previewOpen = false
     runtime.riding = true

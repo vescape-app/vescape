@@ -12,7 +12,7 @@ import { theme } from '@/constants/theme'
 const COMMUNITY_MESSAGE_BODY = [
   '## Weekend ride with friends',
   '',
-  'Join the **Sunday coastal loop** — casual pace, all boards welcome.',
+  'Join the **Sunday coastal loop**. Casual pace, all boards welcome.',
   '',
   '- Meet 10:00 at the pier',
   '- ~18 km, one charge stop',

@@ -1,7 +1,7 @@
 # Native build sync
 
 `ios/` and `android/` are generated state, not durable source. They drift from their durable inputs
-whenever a branch switch, a config plugin edit, or a new native source file lands — and the failure
+whenever a branch switch, a config plugin edit, or a new native source file lands, and the failure
 is confusing: Xcode cannot resolve a Swift type that is plainly sitting in `modules/vescape-core/ios/`.
 
 `scripts/native-sync.ts` fingerprints the durable inputs, compares them with the last successful
@@ -17,7 +17,7 @@ bun run native:sync ios   # sync only, no app run
 `bun run android:release` is the same Android flow at `--variant release`: the JS is Hermes-compiled
 and bundled into the APK instead of served by Metro, so the app runs at production speed. It still
 reads `.env.local`, so the application id keeps the `.dev` suffix and the server URL stays whatever
-local dev points at — it installs straight over the debug build (both sign with the debug keystore
+local dev points at. It installs straight over the debug build (both sign with the debug keystore
 locally; only Fastlane supplies the upload keystore). Use it whenever a debug build is too slow to
 judge, camera and map motion especially. Rebuilding is the only way to pick up a JS change.
 
@@ -30,11 +30,11 @@ native-sync ios: pod install refreshes the Pods project because:
 
 ## Three scopes
 
-**Shared assets** (Android only) — content hashes of everything `copy:shared` reads out of `shared/`
+**Shared assets** (Android only): content hashes of everything `copy:shared` reads out of `shared/`
 (alert audio, cell presets), plus a check that each expected copy is actually on disk. Drift or a
 deleted copy re-runs `copyShared()`. Steps run in order, so this lands before any prebuild.
 
-**Prebuild** (both platforms) — content hashes of `app.config.ts`, `clerk-theme.json`, `package.json`, `bun.lock`,
+**Prebuild** (both platforms): content hashes of `app.config.ts`, `clerk-theme.json`, `package.json`, `bun.lock`,
 `plugins/`, `patches/`, every `modules/*/expo-module.config.json` and `modules/*/package.json`, plus
 `targets/` on iOS (`@bacons/apple-targets` copies those into the Xcode project) and `watch/` on
 Android (`withWearMirror` copies the Wear OS Mirror into `android/wearos/`). Any change here means
@@ -44,11 +44,11 @@ Because `watch/` is a prebuild input, editing the Wear Mirror is enough: the nex
 or `bun run wear:*` re-runs prebuild, and the plugin re-copies the source. Nothing hand-copies
 `android/wearos/`.
 
-**Pods** (iOS only) — content hashes of `modules/*/ios/*.podspec`, plus a hash of the sorted **file
+**Pods** (iOS only): content hashes of `modules/*/ios/*.podspec`, plus a hash of the sorted **file
 path list** under each `modules/*/ios/`. CocoaPods compiles whatever the podspec globbed at
 `pod install` time, so a newly added Swift file stays invisible to Xcode until Pods are regenerated.
 Editing an already-compiled file needs no refresh, which is why this scope hashes paths, not
-contents — normal Swift work never pays for a `pod install`.
+contents: normal Swift work never pays for a `pod install`.
 
 On iOS the two scopes chain: a prebuild regenerates the Podfile, then the sync plan runs
 `pod install` once. Passing `--no-install` to Expo prevents a duplicate CocoaPods install.
@@ -57,7 +57,7 @@ On iOS the two scopes chain: a prebuild regenerates the Podfile, then the sync p
 
 `bun run test:ios` builds `modules/vescape-core/Package.swift`, which globs `ios/` instead of listing
 files, so a new test needs no manifest edit. SwiftPM memoizes the evaluated manifest keyed on
-`Package.swift`'s contents, though, and a new file leaves those contents identical — the stale memo
+`Package.swift`'s contents, though, and a new file leaves those contents identical: the stale memo
 would keep the old source list and the new test would silently never run. `scripts/test-ios.ts`
 therefore reuses `podsFingerprint()` (the same sorted-path-list signal Pods drift on) and drops the
 SwiftPM manifest memo when the layout moves. Its own fingerprint lives in `.expo/test-ios/`.
@@ -101,8 +101,8 @@ explicitly.
 
 The last successful fingerprint lives in `.expo/native-sync/<platform>.json` (gitignored, so it is
 per-machine and per-checkout). It is written only after the sync command exits 0, and it fingerprints
-the tree _after_ the sync, because prebuild can rewrite its own inputs. A missing cache — a fresh
-clone, or after `bun run clear` — is treated as unknown state and triggers a prebuild.
+the tree _after_ the sync, because prebuild can rewrite its own inputs. A missing cache (a fresh
+clone, or after `bun run clear`) is treated as unknown state and triggers a prebuild.
 
 To change what counts as a durable native input, edit the input lists at the top of
 `scripts/native-sync.ts`. Never hand-edit `ios/` or `android/` to fix drift.

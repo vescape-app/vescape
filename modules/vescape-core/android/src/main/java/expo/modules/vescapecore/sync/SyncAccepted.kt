@@ -13,7 +13,7 @@ internal object SyncAccepted {
     val keys = acceptedObj.keys()
     while (keys.hasNext()) {
       val key = keys.next()
-      val table = SyncTable.byWire[key] ?: return null
+      val table = SyncTable.byWire[key] ?: continue
       val raw = acceptedObj.opt(key)
       val count = when (raw) {
         is Int -> raw

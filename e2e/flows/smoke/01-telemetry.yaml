@@ -19,7 +19,7 @@ appId: ${APP_ID}
     id: battery-bar
 
 # Deliberately no assertion on a live number here. The gauge is drawn in Skia and the strip's values
-# go through `TickText`, which formats on the UI thread precisely so it does not re-render React —
+# go through `TickText`, which formats on the UI thread precisely so it does not re-render React,
 # neither reaches Maestro's view hierarchy, so an assert on "24 km/h" would fail on a perfectly
 # healthy screen. The assertions above check that the session is up and its telemetry surfaces
 # are visible.

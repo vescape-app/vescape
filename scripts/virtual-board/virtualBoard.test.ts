@@ -242,7 +242,6 @@ describe('config writes', () => {
 
   async function write(mode: Parameters<typeof applyControl>[0] & { type: 'faults' }) {
     const board = await poweredBoard()
-    const ride = board.ride
     const app = new FakeApp()
     board.attach(app)
     board.handleText({ type: 'connect' })

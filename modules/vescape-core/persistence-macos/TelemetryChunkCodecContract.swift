@@ -36,13 +36,13 @@ func runTelemetryChunkCodecContract() throws {
   }
   for blob in fixture["rejectedBlobs"] as! [[String: Any]] {
     var rejected = false
-    do { _ = try TelemetryChunkCodec.decode(Data(base64Encoded: blob["base64"] as! String)!) } catch is TelemetryChunkFormatError { rejected = true }
+    do { _ = try TelemetryChunkCodec.decode(Data(base64Encoded: blob["base64"] as! String)!) } catch is ChunkFormatError { rejected = true }
     try require(rejected, "rejects \(blob["name"]!)")
   }
   var wide = [Int64?](repeating: nil, count: TELEMETRY_CHUNK_VALUE_COLUMNS)
   wide[0] = Int64(Int32.max) + 1
   var overflowRejected = false
   do { _ = try TelemetryChunkCodec.encode([TelemetrySample(capturedAtMs: 0, elapsedRealtimeMs: 0, canId: nil, flags: 0, values: wide)]) }
-  catch is TelemetryChunkFormatError { overflowRejected = true }
+  catch is ChunkFormatError { overflowRejected = true }
   try require(overflowRejected, "encoder rejects values outside declared width")
 }

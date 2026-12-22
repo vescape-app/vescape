@@ -59,21 +59,21 @@ export default function RawBoardConfigScreen() {
           title="Refloat config"
           data={values ? values.values : null}
           exportName="refloat-config"
-          empty="No saved config — connect this board to read it"
+          empty="No saved config. Connect this board to read it"
         />
 
         <RawSection
           title="Motor config read"
           data={motorMeta}
           exportName="motor-config-meta"
-          empty="No saved motor config — connect this board to read it"
+          empty="No saved motor config. Connect this board to read it"
         />
 
         <RawSection
           title="Motor config (MCCONF)"
           data={motorValues}
           exportName="motor-config"
-          empty="No saved motor config — connect this board to read it"
+          empty="No saved motor config. Connect this board to read it"
         />
       </PageScrollView>
     </SafeAreaView>

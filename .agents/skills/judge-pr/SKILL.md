@@ -3,9 +3,9 @@ name: judge-pr
 description: Adversarial, zero-trust PR/branch audit and merge-readiness verdict. Use when you don't trust an implementation or want to judge or score a PR.
 ---
 
-Adversarial, zero-trust verdict on one PR or branch at its pinned head SHA (`git show "${sha}:path"` — never trust local checkout). Treat descriptions, commit messages, close comments, and replies as unverified claims until code at head proves them.
+Adversarial, zero-trust verdict on one PR or branch at its pinned head SHA (`git show "${sha}:path"`, never trust local checkout). Treat descriptions, commit messages, close comments, and replies as unverified claims until code at head proves them.
 
-Read-only. Never run local linters, typecheckers, builds, or tests — read CI check runs for `<sha>` instead.
+Read-only. Never run local linters, typecheckers, builds, or tests: read CI check runs for `<sha>` instead.
 
 ## Audit
 
@@ -44,7 +44,7 @@ Keep it readable in under a minute:
 
 **Findings:** <- omit if none
 
-- `file:line` (`symbol`) — effect. Fix: ...
+- `file:line` (`symbol`), effect. Fix: ...
 
 **To get it to about N/10:**
 

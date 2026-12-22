@@ -145,7 +145,7 @@ export function productionRow(
 const ageOf = (runs: readonly ArtifactRun[], runId: number | undefined): string | null =>
   relativeAge(runs.find((run) => run.runId === runId)?.createdAt ?? null)
 
-export function truncationAlerts(scans: ReadonlyArray<[string, boolean]>): string[] {
+export function truncationAlerts(scans: readonly [string, boolean][]): string[] {
   return scans
     .filter(([, truncated]) => truncated)
     .map(

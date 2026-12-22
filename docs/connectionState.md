@@ -48,7 +48,7 @@ derivation and the recent-fix window. `BoardSessionController` reads the tracker
 consumers. Replay teardown alone clears recorded fixes.
 
 App-level state is not the same as an always-on radio. Whether the monitor runs, and how hard, is
-resolved from demand — see below.
+resolved from demand. See below.
 
 ### GPS demand
 
@@ -68,23 +68,23 @@ gives `ride`; a visible app gives `map`; otherwise `off`.
 
 The modes differ only in what they cost:
 
-- `ride` — background delivery, best accuracy, no distance filter, OS auto-pause disabled. Nothing
+- `ride`: background delivery, best accuracy, no distance filter, OS auto-pause disabled. Nothing
   may cut a Ride Track short.
-- `map` — **foreground-only** delivery, best accuracy, a small distance filter, OS auto-pause
+- `map`: **foreground-only** delivery, best accuracy, a small distance filter, OS auto-pause
   enabled. The rider is looking at the screen, which already dominates the power draw; the saving is
   that this mode cannot outlive the app going to the background.
-- `off` — the location manager is torn down, not idled.
+- `off`: the location manager is torn down, not idled.
 
 Every input calls `refreshGpsDemand()` when it changes, so no call site has to know the whole rule.
 Two of them are easy to get wrong:
 
 - **Time** produces no event, so the dropout grace arms a one-shot timer. It belongs to the _first_
-  link loss — the reconnect entry point is re-entered on every failed attempt, and re-arming there
+  link loss: the reconnect entry point is re-entered on every failed attempt, and re-arming there
   would let an endless retry loop push the cutoff out forever.
 - **Ride Together participation** mostly ends in ways the rider never asked for (the host ends the ride,
   App Status blocks the socket, the relay reports the ride gone). The observer reports its own
   participation edge rather than the caller refreshing after calling `join`/`leave`, which also fixes
-  Android ordering — its observer mutates behind a `handler.post`.
+  Android ordering: its observer mutates behind a `handler.post`.
 
 Consequences worth naming:
 
@@ -104,12 +104,12 @@ Consequences worth naming:
 
 Native decides the phase; JS renders it and never derives one from a boolean.
 
-- `idle` — no location manager is held. The normal resting state whenever demand is `off`, not a
+- `idle`: no location manager is held. The normal resting state whenever demand is `off`, not a
   fault.
-- `starting` — a manager is held but updates are not running: the iOS permission dialog is open, or
+- `starting`: a manager is held but updates are not running: the iOS permission dialog is open, or
   the Android foreground service that arms the monitor is still starting.
-- `active` — location updates were actually requested and fixes can arrive.
-- `error` — the monitor refused or failed. Always carries the same string as `gps.error`.
+- `active`: location updates were actually requested and fixes can arrive.
+- `error`: the monitor refused or failed. Always carries the same string as `gps.error`.
 
 `gps.mode` sits alongside it and carries the **GPS Power Mode**. Phase says whether fixes flow; mode
 says what they cost, and therefore why they flow at all.
@@ -131,7 +131,7 @@ changes restore both mirrors from one `getLiveState()` snapshot.
   coordinates cannot join the real trail.
 - Board connect/disconnect and GPS permission refresh do not own the location subscription.
   Background collection and GPS power decisions stay native on both platforms. JS calls
-  `refreshLocationDemand()` once a location permission prompt is answered — a nudge, not a start
+  `refreshLocationDemand()` once a location permission prompt is answered: a nudge, not a start
   command, because permission grant is the one demand input native cannot observe for itself.
 
 Board Warning and VESC Fault pushes replace the Board's whole slice. If a push arrives during a
@@ -229,7 +229,7 @@ stop, because the rider enrolled the Accessory rather than the Board it happens 
 
 - Android: `AutoConnectProvider` → `CoreForegroundService.autoConnectAccessories` →
   `AccessorySessionManager`. The service is started only when something is actually enrolled, and
-  once started, live Accessory sessions keep it alive the way a Board Session or GPS does — a rider
+  once started, live Accessory sessions keep it alive the way a Board Session or GPS does: a rider
   with a light and no Board still has a link that must stay up.
 - iOS: `VescapeLaunchSubscriber` → `AccessorySessionController.prepareForLaunch`, after the Board's
   prepare. Its central carries **its own restore identifier**, so CoreBluetooth can relaunch the app
@@ -239,7 +239,7 @@ stop, because the rider enrolled the Accessory rather than the Board it happens 
 An Accessory link never optimistically reports connected. Each reconnect reads the manifest again
 and checks it against the enrolled identity before any saved setting is used; a different unit
 answering on a remembered handle is refused rather than driven. A drop reports `connecting`, not an
-error — Android's `autoConnect` GATT and CoreBluetooth's open-ended `connect` both keep trying — and
+error, Android's `autoConnect` GATT and CoreBluetooth's open-ended `connect` both keep trying, and
 `AccessorySessionManager` / `AccessorySessionController` push every change as `onAccessoryState`.
 
 ### Fast Connect Stability
@@ -276,7 +276,7 @@ writes during startup.
 Recording means real Ride Recording capture. A connected Board arms it; what becomes a ride in
 history is decided afterwards from the recorded data alone.
 
-- A connected Board must have armed it. Standalone GPS never starts one — GPS without a Board is
+- A connected Board must have armed it. Standalone GPS never starts one: GPS without a Board is
   map/status only, and creates no ride history.
 - It saves Board telemetry **and** a Ride Track of GPS fixes, on two separate clocks.
 - **It outlives the Board Link.** An unexpected drop does not disarm capture, and telemetry resumes
@@ -329,8 +329,8 @@ reconnection the detector takes over again from the next board-ready.
 
 ### Changing Boards
 
-An explicit Connect targeting the **same** Board — the rider tapping Connect to hurry a reconnect
-loop along — keeps capture armed from that connect, not from the board-ready after it, so no GPS Fix
+An explicit Connect targeting the **same** Board (the rider tapping Connect to hurry a reconnect
+loop along) keeps capture armed from that connect, not from the board-ready after it, so no GPS Fix
 is dropped in between.
 
 An explicit Connect targeting a different Board ends the previous Board Session. The Board change
@@ -338,8 +338,8 @@ alone starts a new ride in history. Writes already admitted are flushed under th
 GPS Fixes always carry the Board being recorded. Old reconnect work is cancelled and late callbacks
 for the old Board cannot contaminate the new one.
 
-Stopping a recording releases only its own GPS demand. An independent live GPS consumer — Ride Together,
-the map — keeps its own lifetime and stays armed.
+Stopping a recording releases only its own GPS demand. An independent live GPS consumer (Ride Together,
+the map) keeps its own lifetime and stays armed.
 
 Debug raw BLE recording is separate. Android Dev → Debug recordings can capture
 raw chunks, connection states, and location for diagnosis, then list and export

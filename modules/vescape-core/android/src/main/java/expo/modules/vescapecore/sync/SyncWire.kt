@@ -16,13 +16,24 @@ import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
-import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
 import expo.modules.vescapecore.database.VescFaultCaptureEntity
 import expo.modules.vescapecore.database.VescFaultCaptureSampleEntity
 import expo.modules.vescapecore.database.VescFaultOccurrenceEntity
+
+/** @parity /modules/vescape-core/ios/sync/SyncWire.swift `SyncMinuteChunk` */
+internal class SyncMinuteChunk(
+  val boardId: String,
+  val minuteStartMs: Long,
+  val codecVersion: Int,
+  val sampleCount: Int,
+  val firstAtMs: Long,
+  val lastAtMs: Long,
+  val payload: ByteArray,
+  val updatedAt: Long,
+)
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncWire.swift `SyncWire`
@@ -187,15 +198,15 @@ internal object SyncWire {
       long("updatedAt", requireTimestamp(SyncTable.ACCESSORY_GROUND_CLEARANCE, "updatedAt", row.updatedAt))
     }
 
-  fun telemetryChunk(boardId: String, row: TelemetryChunkEntity): String = encode(SyncTable.TELEMETRY_CHUNKS) {
-    string("boardId", requireKey(SyncTable.TELEMETRY_CHUNKS, "boardId", boardId))
-    long("minuteStartMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "minuteStartMs", row.minuteStartMs))
+  fun minuteChunk(table: SyncTable, row: SyncMinuteChunk): String = encode(table) {
+    string("boardId", requireKey(table, "boardId", row.boardId))
+    long("minuteStartMs", requireTimestamp(table, "minuteStartMs", row.minuteStartMs))
     int("codecVersion", row.codecVersion)
-    int("sampleCount", requireCount(SyncTable.TELEMETRY_CHUNKS, "sampleCount", row.sampleCount))
-    long("firstAtMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "firstAtMs", row.firstAtMs))
-    long("lastAtMs", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "lastAtMs", row.lastAtMs))
+    int("sampleCount", requireCount(table, "sampleCount", row.sampleCount))
+    long("firstAtMs", requireTimestamp(table, "firstAtMs", row.firstAtMs))
+    long("lastAtMs", requireTimestamp(table, "lastAtMs", row.lastAtMs))
     base64("payload", row.payload)
-    long("updatedAt", requireTimestamp(SyncTable.TELEMETRY_CHUNKS, "updatedAt", row.updatedAt))
+    long("updatedAt", requireTimestamp(table, "updatedAt", row.updatedAt))
   }
 
   fun rideTrackPoint(row: RideTrackPoint): String = encode(SyncTable.RIDE_TRACK_POINTS) {

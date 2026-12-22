@@ -12,7 +12,7 @@ internal object SyncSchema {
   const val PULL_ACTIVE = "pull_active"
   const val LAST_SYNCED_AT_KEY = "syncLastSyncedAtMs"
 
-  val TRIGGER_STAMPED_TABLES = listOf(
+  private val V59_TRIGGER_STAMPED_TABLES = listOf(
     "accessories",
     "accessory_brake_light",
     "accessory_capability_settings",
@@ -24,6 +24,8 @@ internal object SyncSchema {
     "vesc_fault_captures",
     "vesc_fault_occurrences",
   )
+
+  val TRIGGER_STAMPED_TABLES = (V59_TRIGGER_STAMPED_TABLES + "ride_track_chunks").sorted()
 
   val WRITER_STAMPED_TABLES = listOf(
     "accessory_ground_clearance",
@@ -43,7 +45,7 @@ internal object SyncSchema {
     "tune_profiles",
   )
 
-  private val V59_MUTABLE_TABLES = (TRIGGER_STAMPED_TABLES + V59_WRITER_STAMPED_TABLES).sorted()
+  private val V59_MUTABLE_TABLES = (V59_TRIGGER_STAMPED_TABLES + V59_WRITER_STAMPED_TABLES).sorted()
 
   val MUTABLE_TABLES = (TRIGGER_STAMPED_TABLES + WRITER_STAMPED_TABLES).sorted()
 
@@ -77,7 +79,7 @@ internal object SyncSchema {
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(sync_seq) FROM $table), 0))"
   } + (PULLED_FLAG_TABLES + "diagnostic_events").map { table ->
     "INSERT OR REPLACE INTO sync_cursors (table_name, uploaded_seq) VALUES ('$table', COALESCE((SELECT MAX(id) FROM $table), 0))"
-  }
+  } + "UPDATE ride_track_points SET pulled = 1 WHERE pulled = 0"
 
   const val FORGET_LAST_SYNCED_SQL = "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'"
 
@@ -155,7 +157,7 @@ internal object SyncSchema {
     add(SEED_SQL)
     for (table in V59_MUTABLE_TABLES) {
       add("ALTER TABLE $table ADD COLUMN sync_seq INTEGER NOT NULL DEFAULT 0")
-      val stamped = table in TRIGGER_STAMPED_TABLES
+      val stamped = table in V59_TRIGGER_STAMPED_TABLES
       if (stamped) add("ALTER TABLE $table ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0")
       add("UPDATE $table SET sync_seq = $CURRENT_SEQ + rowid" + if (stamped) ", updated_at = $NOW_MS" else "")
       add("UPDATE sync_sequences SET value = value + COALESCE((SELECT MAX(rowid) FROM $table), 0) WHERE name = '$GLOBAL_SEQUENCE'")

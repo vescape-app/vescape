@@ -9,7 +9,7 @@ Announce the release the Vescape community is about to get, in English, short en
 
 ## Source
 
-Read the highest version in `release-notes/` (`ls release-notes` and pick the largest `X.Y.Z.md`) unless the user names a version. That file is the only source of claims — do not read the diff, do not invent features, do not promise anything it does not state.
+Read the highest version in `release-notes/` (`ls release-notes` and pick the largest `X.Y.Z.md`) unless the user names a version. That file is the only source of claims. Do not read the diff, do not invent features, do not promise anything it does not state.
 
 ## Shape
 
@@ -20,7 +20,8 @@ Read the highest version in `release-notes/` (`ls release-notes` and pick the la
 ```
 
 - Three to five bullets total. If the notes hold more, keep the changes riders will notice first and drop the rest.
-- One line per bullet, one sentence, no sub-bullets and no section headings — the `## New` / `## Improved` / `## Fixed` split stays in the release notes.
+- Keep every bullet ultra-short: one punchy sentence, roughly 8-15 words, scannable in a glance on a phone. Lead with the change and drop secondary clauses, defaults, and extra sub-details.
+- No sub-bullets and no section headings: the `## New` / `## Improved` / `## Fixed` split stays in the release notes.
 - Prefix every wrist bullet with ⌚ so watch changes read as watch changes without a separate section.
 - Emojis carry the category (⌚ watch, 🌧️ weather, 🗺️ map, 🔋 battery, 💡 lights, 🛰️ GPS, 🍎 iOS, 🤖 Android, 🐛 fix). One per line, at the start, never mid-sentence.
 
@@ -31,4 +32,4 @@ Read the highest version in `release-notes/` (`ls release-notes` and pick the la
 - No em-dashes (`—`). Use commas, periods, or colons instead.
 - No marketing filler, no "we're excited to announce", no changelog jargon, no version-planning talk.
 
-Output the message in one code block so it can be copied straight into Discord. Do not post it anywhere — the user sends it.
+Output the message in one code block so it can be copied straight into Discord. Do not post it anywhere: the user sends it.

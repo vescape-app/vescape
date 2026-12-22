@@ -91,7 +91,12 @@ class DatabaseMigrationMatrixHostTest {
       if (start == 59) {
         it.exec(SyncSchema.SEED_SQL)
         SyncSchema.V59_TRIGGERS_SQL.forEach { sql -> it.exec(sql) }
-      } else if (start == VESCAPE_DATABASE_VERSION) {
+      } else if (start == 60) {
+        it.exec("DROP INDEX idx_places_preset")
+        it.exec(SyncSchema.PLACES_PRESET_INDEX_SQL)
+        it.exec(SyncSchema.SEED_SQL)
+        SyncSchema.TRIGGERS_SQL.filterNot { sql -> "ride_track_chunks" in sql }.forEach { sql -> it.exec(sql) }
+      } else if (start >= 61) {
         SyncSchema.onCreate.onCreate(it)
       }
       it.seed()
@@ -298,6 +303,22 @@ class DatabaseMigrationMatrixHostTest {
     }) {
       assertEquals("board-v53,alert-v53,speed,31.5,42.25,config,refloat.tiltback_speed,-2.5,3.75,0,tts:Slow down,5300,45", text("SELECT ${alert.replace(",", "||','||")} FROM alerts"))
       assertEquals("tune-v53,board-v53,1.2.1,Trail,mountain,#ff8800,[2.5],5301,5302", text("SELECT ${tune.replace(",", "||','||")} FROM tune_profiles"))
+    }
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun v60RideTrackPointsStayBesideAnEmptyTrackChunkTable() {
+    val path = migrateFromExport(60, seed = {
+      exec("INSERT INTO boards (id,name,created_at) VALUES ('board-v60','V60',100)")
+      exec("INSERT INTO ride_track_points (board_key,fix_at_ms,latitude_e7,longitude_e7,pulled) VALUES (1,6000,10,20,0),(1,7000,11,21,1),(NULL,8000,12,22,0)")
+      exec("INSERT INTO sync_cursors (table_name,uploaded_seq) VALUES ('ride_track_points',1)")
+    }) {
+      assertEquals("6000:0,7000:1,8000:0", text("SELECT group_concat(fix_at_ms||':'||pulled, ',') FROM (SELECT * FROM ride_track_points ORDER BY id)"))
+      assertEquals(1L, long("SELECT uploaded_seq FROM sync_cursors WHERE table_name='ride_track_points'"))
+      assertEquals(0L, long("SELECT COUNT(*) FROM ride_track_chunks"))
+      exec("INSERT INTO ride_track_chunks (board_key,minute_start_ms,codec_version,sample_count,first_at_ms,last_at_ms,payload) VALUES (1,0,1,1,6000,6000,X'01')")
+      assertTrue(long("SELECT sync_seq FROM ride_track_chunks")!! > 0)
+      assertTrue(long("SELECT updated_at FROM ride_track_chunks")!! > 0)
     }
     Files.deleteIfExists(path)
   }
@@ -551,6 +572,22 @@ class DatabaseMigrationMatrixHostTest {
     )
     openWithProductionGraph(path.toString())
     assertMatchesSharedSchema("migrated-v59-places", path)
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun syncPullReadableMigrationAddsEmptyReadableColumn() {
+    val path = migrateFromExport(
+      61,
+      seed = {
+        exec("INSERT INTO sync_pull_cursors (tier, after_seq) VALUES ('core', 42)")
+      },
+      check = {
+        assertEquals(42L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier='core'"))
+        assertEquals("", text("SELECT readable FROM sync_pull_cursors WHERE tier='core'"))
+      },
+    )
+    openWithProductionGraph(path.toString())
+    assertMatchesSharedSchema("migrated-v61-sync-pull-readable", path)
     Files.deleteIfExists(path)
   }
 }

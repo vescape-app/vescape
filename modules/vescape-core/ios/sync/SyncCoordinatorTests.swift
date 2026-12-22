@@ -1614,6 +1614,19 @@ final class SyncCoordinatorTests: XCTestCase {
     )
     return binding.replicaId
   }
+
+  func testAcceptedResponseIgnoresUnknownTableKeys() async throws {
+    let (coord, _) = try await boundCoordinator()
+    try await queue.write { db in
+      try db.execute(sql: "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 2000)")
+    }
+    server.handler = { _ in
+      .accepted(#"{"accepted":{"appSettings":1,"futureWidgets":0,"legacyZones":3}}"#)
+    }
+    let pass = await coord.drainOnce()
+    XCTAssertEqual(pass, .sent(rowCount: 1, morePending: false))
+    XCTAssertEqual(try store.pendingCount(), 0)
+  }
 }
 
 private final class Recorder<Value>: @unchecked Sendable {

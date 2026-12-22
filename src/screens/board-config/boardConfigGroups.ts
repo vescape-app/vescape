@@ -1,3 +1,4 @@
+import { DASH } from '@/helpers/format'
 import { BOARD_CONFIG_TABS, type BoardConfigGroup } from '@/modules/board/constants/boardConfigTabs'
 import { remainingConfigRows } from '@/modules/board/lib/remainingConfigRows'
 import { getFieldOverlay } from '@/modules/board/lib/refloatFieldOverlay'
@@ -117,7 +118,7 @@ const tuneGroups: BoardConfigGroup[] = TUNE_BROWSE_GROUPS.map((group) => ({
         label: getFieldOverlay(field.id)?.label ?? field.id,
         format: (value) =>
           value == null
-            ? '—'
+            ? DASH
             : `${formatTuneValue(tuneDisplayValue(field.id, value))}${field.unit ? ` ${field.unit}` : ''}`,
       },
   ),

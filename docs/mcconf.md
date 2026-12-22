@@ -3,7 +3,7 @@
 → [index](./index.md) | [vescProtocol](./vescProtocol.md) | [ADR 0035](./adr/0035-board-config-is-exclusively-owned-while-connected.md)
 
 `COMM_GET_MCCONF` (packet id 14) returns the motor configuration as a flat serialized blob.
-Unlike Refloat config, **the board serves no schema for it** — there is no XML to walk, so offsets
+Unlike Refloat config, **the board serves no schema for it**. There is no XML to walk, so offsets
 must come from a layout the app carries. This document records how that layout is obtained, what it
 looks like, and which parts of it are safe across firmware versions.
 
@@ -13,8 +13,8 @@ decodes through
 `McconfDecoder`, and caches per Board and signature in `motor_config_values`. Every decoded value
 matched VESC Tool on a Thor301 on 2026-08-24.
 
-Two limits stand: only `release_6_05` is confirmed against real hardware — the `release_6_06` and
-`release_7_00` tables pass structural tests but no board has answered with their signatures — and no
+Two limits stand: only `release_6_05` is confirmed against real hardware (the `release_6_06` and
+`release_7_00` tables pass structural tests but no board has answered with their signatures), and no
 board running Floatwheel firmware has been probed, which is the case most likely to report a
 signature no table carries. Such a board still links, but runs without motor config values until its
 table is generated.
@@ -32,7 +32,7 @@ if (signature != MCCONF_SIGNATURE) {
 }
 ```
 
-So the signature — **not** the `FW_VERSION` string — is the correct key for resolving a layout.
+So the signature, **not** the `FW_VERSION` string, is the correct key for resolving a layout.
 Firmware version is unreliable: the same `FW 6.05` string ships different layouts across hardware
 variants and vendor forks, while the signature tracks the actual wire format. Match the signature
 exactly or decode nothing; there is no useful fallback.
@@ -64,12 +64,12 @@ body      = 477 bytes                 -> matches release_6_05 total
 ```
 
 Decoding the version-invariant prefix against the 6.05 layout reproduced VESC Tool's Motor Cfg →
-Temperature page exactly — `l_temp_fet_start` 70 °C, `l_temp_fet_end` 80 °C, `l_temp_motor_start`
+Temperature page exactly: `l_temp_fet_start` 70 °C, `l_temp_fet_end` 80 °C, `l_temp_motor_start`
 80 °C, `l_temp_motor_end` 90 °C, `l_temp_accel_dec` 0. Surrounding fields decoded to plausible values
 too (160 A phase, 70 A battery, −45 A regen, 240 A abs max, ±18000 erpm, 38–97 V, 54/50 V cutoff),
 so the offsets are right across the whole prefix, not just at the fields we were checking.
 
-A second probe decoded the whole 477-byte blob — all 196 fields — and the tail holds up. The
+A second probe decoded the whole 477-byte blob, all 196 fields, and the tail holds up. The
 strongest evidence is internal rather than eyeballed: `si_battery_cells` (20) sits near byte 460 while
 `l_battery_cut_start` (54.0 V) and `l_battery_cut_end` (50.0 V) sit at bytes 54 and 56, and
 20 × 2.7 V and 20 × 2.5 V reproduce them exactly. A misaligned tail cannot manufacture that agreement.
@@ -80,13 +80,13 @@ The Thor301 answered directly rather than through `COMM_FORWARD_CAN`, unlike the
 documented in [vescProtocol](./vescProtocol.md) for bridged setups. The read path must handle both
 framings rather than assuming either.
 
-One vendor controller reporting a stock signature is weak evidence about vendor firmware generally —
-it narrows nothing. Treat an unknown signature as the expected case it always was.
+One vendor controller reporting a stock signature is weak evidence about vendor firmware generally.
+It narrows nothing. Treat an unknown signature as the expected case it always was.
 
 ## Two traps that make hand-derivation mandatory
 
 **1. VESC Tool's parameter XML does not describe the wire type.** For `l_temp_fet_start` the XML
-metadata says `type: 1, vTx: 7, vTxDoubleScale: 10` — a scaled `float16`. Firmware writes a single
+metadata says `type: 1, vTx: 7, vTxDoubleScale: 10`, a scaled `float16`. Firmware writes a single
 byte:
 
 ```c
@@ -94,8 +94,8 @@ buffer[ind++] = (uint8_t)conf->l_temp_fet_start;
 ```
 
 The XML fields are _editor_ metadata (decimals, min/max, suffix), not transmission format. A decoder
-built the way `RefloatConfigSchema.parseVescValueType` builds one — deriving wire type from
-`type`/`vTx` — would read these fields wrong. MCCONF layout must come from `confgenerator.c`, never
+built the way `RefloatConfigSchema.parseVescValueType` builds one, deriving wire type from
+`type`/`vTx`, would read these fields wrong. MCCONF layout must come from `confgenerator.c`, never
 from the XML.
 
 **2. A field can keep its offset while changing its type.** `l_temp_fet_start` sits at byte 63 in
@@ -105,7 +105,7 @@ forbids, and it is why the signature gate is not optional.
 
 ## Version-invariant prefix (6.05 → master)
 
-The first 36 fields — bytes 0–86 — are byte-identical in name, offset, and type across
+The first 36 fields, bytes 0–86, are byte-identical in name, offset, and type across
 `release_6_05`, `release_6_06`, `release_7_00`, and `master`. Everything from byte 87 onward
 diverges (6.05/6.06 continue with `sl_min_erpm`; 7.00/master insert `l_additional_faults` there).
 
@@ -148,9 +148,9 @@ diverges (6.05/6.06 continue with `sl_min_erpm`; 7.00/master insert `l_additiona
 | 83     | 2    | f16/10000 | `l_current_min_scale`       |
 | 85     | 2    | f16/10000 | `l_duty_start`              |
 
-This prefix is unusually well-stocked: every `l_*` limit the app would want to surface — phase and
+This prefix is unusually well-stocked: every `l_*` limit the app would want to surface (phase and
 battery current limits, erpm limits, voltage cutoffs, regen cutoffs, temperature cutoffs, duty
-limits, watt limits — lives inside it. Fields beyond it (`m_ntc_motor_beta`,
+limits, watt limits) lives inside it. Fields beyond it (`m_ntc_motor_beta`,
 `m_motor_temp_sens_type`, `si_*`, `bms.*`, all `foc_*`) are version-specific and need a per-signature
 layout.
 
@@ -159,9 +159,9 @@ extending this one.
 
 ### Value encodings
 
-- `u8` — raw byte. Temperature cutoffs are whole °C.
-- `f16/N` — `int16` big-endian divided by `N`.
-- `f32auto` — VESC's `buffer_append_float32_auto`, a packed sign/exponent/mantissa form, **not**
+- `u8`: raw byte. Temperature cutoffs are whole °C.
+- `f16/N`: `int16` big-endian divided by `N`.
+- `f32auto`: VESC's `buffer_append_float32_auto`, a packed sign/exponent/mantissa form, **not**
   IEEE-754. See `buffer.c` upstream. The Refloat decoder already implements this as `float32Auto`;
   reuse it.
 
@@ -177,7 +177,7 @@ bun run scripts/mcconf-layout.ts confgenerator.c
 See [`scripts/mcconf-layout.ts`](../scripts/mcconf-layout.ts). It walks
 `confgenerator_serialize_mcconf`, accumulating each `buffer_append_*` / `buffer[ind++]` into an
 `(offset, type, size, name)` row. Any line it cannot parse is reported to stderr rather than silently
-skipped — a silent skip would shift every subsequent offset.
+skipped: a silent skip would shift every subsequent offset.
 
 Do not hand-edit layouts. Regenerate them.
 

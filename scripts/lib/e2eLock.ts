@@ -29,12 +29,12 @@ export function acquireE2eLock(
         throw new Error(`Invalid E2E lock at ${path}. Check for an active run before removing it.`)
       try {
         process.kill(owner, 0)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+      } catch (killError) {
+        if ((killError as NodeJS.ErrnoException).code === 'ESRCH') {
           unlinkSync(path)
           continue
         }
-        throw error
+        throw killError
       }
       throw new Error(
         `E2E is already running (PID ${owner}). Wait for it to finish or stop it with Ctrl-C.`,

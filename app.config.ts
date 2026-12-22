@@ -7,7 +7,7 @@ import { SPLASH_SYGNET_WIDTH } from './src/config/splash.ts'
 const appleTeamId = process.env.APPLE_TEAM_ID
 if (!appleTeamId) {
   console.warn(
-    'APPLE_TEAM_ID is not set — the generated iOS project will not be signable. Add APPLE_TEAM_ID to .env.local before prebuilding for a device.',
+    'APPLE_TEAM_ID is not set. The generated iOS project will not be signable. Add APPLE_TEAM_ID to .env.local before prebuilding for a device.',
   )
 }
 

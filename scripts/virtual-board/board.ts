@@ -271,6 +271,8 @@ export class FixtureBackend implements BoardBackend {
           case REFLOAT_LIGHTS_CONTROL:
           case REFLOAT_LIGHTS_CONTROL_LEGACY:
             return this.lights(request)
+          case null:
+            return null
         }
     }
     return null

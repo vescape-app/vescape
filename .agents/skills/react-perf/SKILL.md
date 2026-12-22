@@ -28,7 +28,7 @@ Playbook for live-data / gesture-heavy RN screens. Learned the hard way on live 
 - **Do NOT push native event objects or large nested arrays into SharedValues.** Reanimated shareable conversion deep-clones on every write; large frame arrays = main-thread stalls; native-module event objects can come out mangled (garbage values).
 - **Reduce on JS, ship results.** Compute summaries from plain store data on JS (correct + cheap), write only the small result object to the SharedValue.
 - **History/scrub data crosses as flat number arrays** (`times: number[]`, `values: number[]`, `count`). Cheap to convert, impossible to mangle; worklet rebuilds the record it needs from lanes.
-- **Never compare against `sharedValue.value` for change detection.** Read-back returns a converted copy — `!==` always true → you re-serialize on every event. Keep the last-seen JS reference in a closure variable.
+- **Never compare against `sharedValue.value` for change detection.** Read-back returns a converted copy: `!==` always true → you re-serialize on every event. Keep the last-seen JS reference in a closure variable.
 - **Subscribe outside React** (`store.subscribe`) to feed SharedValues; guard each field with its own closure-ref check so unrelated store traffic is free.
 - **Zustand selectors:** return primitives or stable refs. A selector returning `array.length` re-renders only on change; cursor-aware selectors returning a stable historical object ref make live appends free.
 
@@ -41,5 +41,5 @@ Playbook for live-data / gesture-heavy RN screens. Learned the hard way on live 
 ## Project conventions (this repo family)
 
 - Worklet-shared pure functions live in `src/lib/`, marked with `'worklet'` (inert in plain JS/tests). Only mark what worklets actually call.
-- Gesture factories = module-level plain functions (`createXxxGesture({ sharedValues, callbacks })`) — keeps `react-hooks/refs` lint happy; component wraps the call in `useMemo`.
-- Formatter: `bun fmt` (`bun run format`). Never run bare `prettier` — no config, it mangles the file style.
+- Gesture factories = module-level plain functions (`createXxxGesture({ sharedValues, callbacks })`): keeps `react-hooks/refs` lint happy; component wraps the call in `useMemo`.
+- Formatter: `bun fmt` (`bun run format`). Never run bare `prettier`, no config, it mangles the file style.

@@ -47,7 +47,7 @@ both apps from Play on paired hardware to validate Play signing and Data Layer d
 
 Use `bun run android:up` for paired phone + Wear emulators (see [agents/watch-emulators.md](./agents/watch-emulators.md)) or the `/wear` skill for physical Wear OS installs. With multiple ADB devices connected, pass explicit `adb -s <serial> install` rather than `:app:installDebug`.
 
-**Signing must match:** Wear Data Layer requires identical package name (`app.vescape` / `app.vescape.dev`) and signing certificate on phone and watch. Phone debug builds sign with `android/app/debug.keystore`, while a standalone Wear debug build may sign with `~/.android/debug.keystore` — causing `WearableService: Mismatched certificate` and dropped `/telemetry` delivery. Re-sign the Wear APK with `android/app/debug.keystore` (or check `adb -s <serial> shell dumpsys package app.vescape | rg 'signatures='`) when local frames fail to land.
+**Signing must match:** Wear Data Layer requires identical package name (`app.vescape` / `app.vescape.dev`) and signing certificate on phone and watch. Phone debug builds sign with `android/app/debug.keystore`, while a standalone Wear debug build may sign with `~/.android/debug.keystore`: causing `WearableService: Mismatched certificate` and dropped `/telemetry` delivery. Re-sign the Wear APK with `android/app/debug.keystore` (or check `adb -s <serial> shell dumpsys package app.vescape | rg 'signatures='`) when local frames fail to land.
 
 **Wear build pins:** the Compose compiler plugin version in `watch/wearos/build.gradle` must equal the
 root `ext.kotlinVersion` (Expo version catalog `kotlin`), because that plugin is Kotlin-version-locked. The Wear
@@ -98,21 +98,21 @@ The watch switches to `DISCONNECTED` when no Watch Frame arrives for about three
 
 Ambient is not a separate screen. `FrameLayout` draws the same arcs in the same places with an
 `AmbientMode` (`watch/wearos/.../Ambient.kt`), so waking the wrist is a state change on a live tree
-rather than a swap between two layouts — the pagers stay mounted, parked on the gauges with their
+rather than a swap between two layouts: the pagers stay mounted, parked on the gauges with their
 gestures off, and the idle clock never restarts.
 
 Colour says how current a reading is:
 
-| Lane                      | Ambient                                        |
-| ------------------------- | ---------------------------------------------- |
-| Battery, motor/ctrl temps | `AmbientText` — exact at the tick              |
-| Speed, duty               | `DimText` — last reading, may be a tick behind |
-| Clock, forecast, nav      | shown, dimmed                                  |
-| Route lanes (`NavRoute`)  | skipped — it animates its zoom                 |
-| Any lane, stream stopped  | dash, empty arc                                |
+| Lane                      | Ambient                                       |
+| ------------------------- | --------------------------------------------- |
+| Battery, motor/ctrl temps | `AmbientText`: exact at the tick              |
+| Speed, duty               | `DimText`: last reading, may be a tick behind |
+| Clock, forecast, nav      | shown, dimmed                                 |
+| Route lanes (`NavRoute`)  | skipped. It animates its zoom                 |
+| Any lane, stream stopped  | dash, empty arc                               |
 
 Ambient draws flat strokes only: no gradient wedges, since the fills are lit pixels. The panel flags
-come from the ambient callback, never assumed — `deviceHasLowBitAmbient` switches readouts to pure
+come from the ambient callback, never assumed: `deviceHasLowBitAmbient` switches readouts to pure
 white, and `burnInProtectionRequired` walks the centre content around a small square once a minute.
 
 The wrist repaints every `AMBIENT_REFRESH_INTERVAL_MS` (10 s), matched to the phone's 5 s ambient
@@ -125,8 +125,8 @@ only ages what is on screen.
 the wrist logs a received frame, restarting Play services if the Data Layer is stuck. Steps, failure
 messages and wrist checks are in `docs/agents/watch-emulators.md`.
 
-The two dev modes below are gated by `DevGate` — a debuggable build on an emulator, never a real watch or a release
-build — and both are entered explicitly, so an ordinary emulator launch still mirrors its paired
+The two dev modes below are gated by `DevGate` (a debuggable build on an emulator, never a real watch or a release
+build) and both are entered explicitly, so an ordinary emulator launch still mirrors its paired
 phone like hardware.
 
 Fixture replay feeds a recorded ride into `TelemetryState` on the same path a phone push takes, so
@@ -349,7 +349,7 @@ Channels are split by how often the data changes:
 | `/ride-notices`  | Data Layer item      | per Ride Notice list change   | Ride Notice Frame: versioned binary           |
 
 `MessageClient` drops undelivered sends, which is right for a frame that is stale in 250 ms and wrong
-for cold state — hence the Data Layer for the other two, where the last value stays on the watch
+for cold state, hence the Data Layer for the other two, where the last value stays on the watch
 across a disconnect and is read again on every watch app start.
 
 Route actions immediately publish `/route-status`; live watch ticks repeat it after a dropped
@@ -391,11 +391,11 @@ every live Rider's mark with their distance ("680m"),
 followed by a thermometer when they run hot, else their battery % when it is low. Labels are
 placed nearest Rider first and never overlap the nav distance readout, each other or another Rider's
 mark: a crowded label flips to the dot's other side or moves up to one label height (along the edge
-for a triangle), and one with no clear spot is dropped — the list page has it. The gauges carry no
+for a triangle), and one with no clear spot is dropped: the list page has it. The gauges carry no
 Ride Together text. Settings → Watch → **Ride Together on telemetry screen**, on by default, travels to
 both wrists as `telemetryGroupEnabled`. Off, the telemetry screen draws no dots or edge triangles;
 they fade in with nav focus on the map page (`groupAlpha`, like the trail's `trailAlpha`), and the
-Ride Together page is unchanged. The phone keeps pushing the Ride Together Frame either way. The phone pushes it only while the Rider is joined and the wrist reports `ACTIVE` — never in
+Ride Together page is unchanged. The phone keeps pushing the Ride Together Frame either way. The phone pushes it only while the Rider is joined and the wrist reports `ACTIVE`, never in
 ambient, and never to a wrist too old to report its wake level. The wrist drops the group after
 3.5 s without a frame. The codec is one file, `watch/RideTogetherFrame.kt`, compiled by the phone and
 copied into the Wear module by `withWearMirror` along with the `TelemetryLevel` wire enum it carries (`telemetry/TelemetryLevel.kt`; watchOS symlinks
@@ -441,7 +441,7 @@ here: Wear OS applies it to its app clock, weather, radar, and diagnostic timest
 applies it to weather, radar, and diagnostic timestamps while its system clock follows watchOS
 settings.
 
-The watchOS Mirror carries the same bag on its own channel — see `docs/watchos.md` for how the two
+The watchOS Mirror carries the same bag on its own channel, see `docs/watchos.md` for how the two
 transports differ.
 
 ### Ride Notices

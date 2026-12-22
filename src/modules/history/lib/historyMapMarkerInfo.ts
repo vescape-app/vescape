@@ -20,7 +20,7 @@ export interface SelectedHistoryMarker {
 
 export const HISTORY_MARKER_LABELS: Record<HistoryMarker['type'], string> = {
   app_stop: 'Board session stopped',
-  auto_pause: 'Recording paused — idle',
+  auto_pause: 'Recording paused (idle)',
   connected: 'Board connected',
   connection_lost: 'Board connection lost',
   disconnected: 'Board disconnected',

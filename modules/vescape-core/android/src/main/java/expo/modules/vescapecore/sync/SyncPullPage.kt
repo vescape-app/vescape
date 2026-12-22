@@ -77,12 +77,11 @@ internal class SyncPullPage(
       val rows = LinkedHashMap<SyncTable, List<List<Any?>>>()
       var deletes = emptyList<SyncPullDelete>()
       for (key in rowsObj.keys()) {
-        if (key == LEGACY_PRIVACY_ZONES_WIRE && tier == SyncTier.RIDES) continue
-        val table = SyncTable.byWire[key] ?: return null
+        val table = SyncTable.byWire[key] ?: continue
         val items = rowsObj.optJSONArray(key) ?: return null
         if (table == SyncTable.DELETE_ACTIONS) {
           deletes = objects(items)
-            ?.filterNot { tier == SyncTier.RIDES && it.opt("target") == LEGACY_PRIVACY_ZONE_TARGET }
+            ?.filterNot { action -> (action.opt("target") as? String)?.let { it !in SYNC_ACTION_TARGETS } ?: false }
             ?.map { decodeDelete(tier, it) ?: return null } ?: return null
           continue
         }
@@ -181,6 +180,16 @@ private val T = SyncPullKind.TEXT
 private val L = SyncPullKind.LONG
 private val D = SyncPullKind.DOUBLE
 private val B = SyncPullKind.BOOL
+
+/** @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `minuteChunkSpec` */
+private fun minuteChunkSpec(table: SyncTable) = SyncPullTableSpec(
+  table, SyncPullWrite.UPSERT, listOf("board_key", "minute_start_ms"),
+  listOf(
+    col("boardId", SyncPullKind.BOARD_KEY, column = "board_key"), col("minuteStartMs", L), col("codecVersion", L),
+    col("sampleCount", L), col("firstAtMs", L), col("lastAtMs", L), col("payload", SyncPullKind.BASE64),
+    col("updatedAt", L),
+  ),
+)
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `SYNC_PULL_SPECS`
@@ -284,14 +293,8 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
       col("maxSpeedCentiKmh", L), col("batteryUsedWhMilli", L),
     ),
   ),
-  SyncPullTableSpec(
-    SyncTable.TELEMETRY_CHUNKS, SyncPullWrite.UPSERT, listOf("board_key", "minute_start_ms"),
-    listOf(
-      col("boardId", SyncPullKind.BOARD_KEY, column = "board_key"), col("minuteStartMs", L), col("codecVersion", L),
-      col("sampleCount", L), col("firstAtMs", L), col("lastAtMs", L), col("payload", SyncPullKind.BASE64),
-      col("updatedAt", L),
-    ),
-  ),
+  minuteChunkSpec(SyncTable.TELEMETRY_CHUNKS),
+  minuteChunkSpec(SyncTable.RIDE_TRACK_CHUNKS),
   SyncPullTableSpec(
     SyncTable.RIDE_TRACK_POINTS, SyncPullWrite.DEDUPE, listOf("board_key", "fix_at_ms"),
     listOf(
@@ -355,3 +358,10 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
  * @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `SYNC_PULL_SPECS_BY_TABLE`
  */
 internal val SYNC_PULL_SPECS_BY_TABLE: Map<SyncTable, SyncPullTableSpec> = SYNC_PULL_SPECS.associateBy { it.table }
+
+/**
+ * @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `syncPullReadable`
+ */
+internal fun syncPullReadable(tier: SyncTier): List<String> =
+  SYNC_PULL_SPECS.map { it.table }.filter { it.tier == tier }.map { it.wire } +
+    SYNC_ACTION_TARGETS.filter { syncActionTier(it) == tier }.map { "delete:$it" }

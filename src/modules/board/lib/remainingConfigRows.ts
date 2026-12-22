@@ -1,3 +1,4 @@
+import { DASH } from '@/helpers/format'
 import { onOff, type ConfigRow } from '@/modules/board/lib/boardConfigReadout'
 
 export function remainingConfigRows(
@@ -11,6 +12,6 @@ export function remainingConfigRows(
       id,
       label: id,
       format: (value) =>
-        typeof value === 'boolean' ? onOff(value) : value == null ? '—' : String(value),
+        typeof value === 'boolean' ? onOff(value) : value == null ? DASH : String(value),
     }))
 }

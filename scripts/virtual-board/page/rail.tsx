@@ -14,7 +14,7 @@ import type { Send } from './session.ts'
 
 export type TuneTab = 'terrain' | 'power' | 'thermal' | 'link'
 
-type Condition = {
+interface Condition {
   label: string
   hint: string
   kbd?: string
@@ -23,7 +23,11 @@ type Condition = {
   apply: (state: VirtualBoardState, send: Send, on: boolean) => void
 }
 
-type Group = { tab: TuneTab; title: string; conditions: Condition[] }
+interface Group {
+  tab: TuneTab
+  title: string
+  conditions: Condition[]
+}
 
 const FLAKY_LINK: Partial<Faults> = {
   latencyMs: 80,

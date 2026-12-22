@@ -7,6 +7,7 @@ import {
   formatShortDate,
   formatTimeOfDay,
 } from './time'
+import { DASH } from '@/helpers/format'
 
 describe('clock presentation', () => {
   test('distinguishes midnight, noon and afternoon in both formats', () => {
@@ -72,9 +73,9 @@ describe('date presentation', () => {
     expect(formatDateRange(dec31, jan1, 'mdy')).toBe('Dec 31, 2025 – Jan 1, 2026')
     expect(formatDateRange(dec31, jan1, 'ymd')).toBe('2025-12-31 – 2026-01-01')
 
-    expect(formatDate(Number.NaN, 'dmy')).toBe('—')
-    expect(formatShortDate('not-a-date', 'mdy')).toBe('—')
-    expect(formatDateRange(Number.NaN, jan1, 'dmy')).toBe('—')
-    expect(formatDateTime(Number.NaN, '24h', 'ymd')).toBe('—')
+    expect(formatDate(Number.NaN, 'dmy')).toBe(DASH)
+    expect(formatShortDate('not-a-date', 'mdy')).toBe(DASH)
+    expect(formatDateRange(Number.NaN, jan1, 'dmy')).toBe(DASH)
+    expect(formatDateTime(Number.NaN, '24h', 'ymd')).toBe(DASH)
   })
 })

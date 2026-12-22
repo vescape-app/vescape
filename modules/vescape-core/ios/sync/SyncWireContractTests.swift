@@ -143,7 +143,7 @@ final class SyncWireContractTests: XCTestCase {
       ),
       SyncPendingTable(
         table: .telemetryChunks,
-        rows: [SyncPendingRow(cursor: 13, json: try SyncWire.telemetryChunk(.init(
+        rows: [SyncPendingRow(cursor: 13, json: try SyncWire.minuteChunk(.telemetryChunks, SyncMinuteChunk(
           boardId: boardId,
           minuteStartMs: 60000,
           codecVersion: 1,
@@ -151,6 +151,19 @@ final class SyncWireContractTests: XCTestCase {
           firstAtMs: 60100,
           lastAtMs: 89900,
           payload: Data("VESCAPE".utf8),
+          updatedAt: 90000
+        )))]
+      ),
+      SyncPendingTable(
+        table: .rideTrackChunks,
+        rows: [SyncPendingRow(cursor: 13, json: try SyncWire.minuteChunk(.rideTrackChunks, SyncMinuteChunk(
+          boardId: boardId,
+          minuteStartMs: 0,
+          codecVersion: 1,
+          sampleCount: 3,
+          firstAtMs: 57500,
+          lastAtMs: 59500,
+          payload: Data("TRACK".utf8),
           updatedAt: 90000
         )))]
       ),

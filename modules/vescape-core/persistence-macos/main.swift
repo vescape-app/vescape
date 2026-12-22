@@ -425,6 +425,25 @@ func crossChunkFrames() -> [RecordingPersistenceSQL.Frame] {
   }
 }
 
+/// @parity /modules/vescape-core/persistence-jvm/src/test/kotlin/expo/modules/vescapecore/database/DatabaseRestoreHostTest.kt `crossTrackPoints`
+func crossTrackPoints() -> [RideTrackPoint] {
+  [
+    RideTrackPoint(boardId: "cross-board", fixAtMs: 60_000, latitudeE7: 10_000_000, longitudeE7: -20_000_000,
+                   accuracyCm: 400, gpsSpeedCentiMps: nil, bearingCentiDeg: 9_000, altitudeCm: -150),
+    RideTrackPoint(boardId: "cross-board", fixAtMs: 61_000, latitudeE7: 10_000_311, longitudeE7: -20_000_097,
+                   accuracyCm: nil, gpsSpeedCentiMps: 512, bearingCentiDeg: nil, altitudeCm: nil),
+    RideTrackPoint(boardId: "cross-board", fixAtMs: 120_500, latitudeE7: 10_000_622, longitudeE7: -20_000_194,
+                   accuracyCm: 450, gpsSpeedCentiMps: 530, bearingCentiDeg: 9_100, altitudeCm: -140),
+  ]
+}
+
+func requireCrossTrack(_ db: Database, _ label: String) throws {
+  let chunks = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ride_track_chunks WHERE minute_start_ms = 60000")
+  try require(chunks == 1, "\(label) lost its Ride Track Chunk")
+  let track = try fetchRideTrack(db, fromMs: 60_000, toMs: 121_000, boardId: "cross-board").map { "\(rideTrackPoint($0))" }
+  try require(track == crossTrackPoints().map { "\($0)" }, "\(label) track differs: \(track)")
+}
+
 func requireCrossChunkSpeeds(_ db: Database, _ label: String) throws {
   let chunks = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 60000")
   try require(chunks == 1, "\(label) lost its Telemetry Chunk")
@@ -1204,6 +1223,7 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     try require(configRevision?["tune_profile_id"] as String? == "cross-tune", "Android archive lost revision tune_profile_id on iOS")
     try require(speed == 2468, "Android archive lost Ride Recording on iOS")
     try requireCrossChunkSpeeds(db, "Android archive")
+    try requireCrossTrack(db, "Android archive")
     let track = try fetchRideTrack(db, fromMs: 0, toMs: 2000, boardId: "cross-board")
     try require(track.count == 1, "Android archive lost independent GPS fix")
     try require(track.first?["accuracy_cm"] as Int? == 3500, "Android archive discarded poor GPS accuracy")
@@ -1325,6 +1345,25 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
     }
   }
 
+  do {
+    let v60 = try DatabaseQueue()
+    try VescapeDatabase.migrator.migrate(v60, upTo: "v60_places")
+    try v60.write { db in
+      try db.execute(sql: "INSERT INTO boards (id,name,created_at) VALUES ('board-v60','V60',100)")
+      try db.execute(sql: "INSERT INTO ride_track_points (board_key,fix_at_ms,latitude_e7,longitude_e7,pulled) VALUES (1,6000,10,20,0),(1,7000,11,21,1),(NULL,8000,12,22,0)")
+      try db.execute(sql: "INSERT INTO sync_cursors (table_name,uploaded_seq) VALUES ('ride_track_points',1)")
+    }
+    try VescapeDatabase.migrator.migrate(v60)
+    try v60.write { db in
+      let points = try String.fetchOne(db, sql: "SELECT group_concat(fix_at_ms||':'||pulled, ',') FROM (SELECT * FROM ride_track_points ORDER BY id)")
+      try require(points == "6000:0,7000:1,8000:0", "v61 keeps ride track points and their pulled flag")
+      try require(try Int.fetchOne(db, sql: "SELECT uploaded_seq FROM sync_cursors WHERE table_name='ride_track_points'") == 1, "v61 keeps the upload cursor")
+      try require(try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ride_track_chunks") == 0, "v61 adds an empty track chunk table")
+      try db.execute(sql: "INSERT INTO ride_track_chunks (board_key,minute_start_ms,codec_version,sample_count,first_at_ms,last_at_ms,payload) VALUES (1,0,1,1,6000,6000,X'01')")
+      try require(try Bool.fetchOne(db, sql: "SELECT sync_seq > 0 AND updated_at > 0 FROM ride_track_chunks") == true, "v61 stamps track chunks")
+    }
+  }
+
   let iosDatabaseURL = exchange.appendingPathComponent("ios.sqlite")
   let iosDatabase = try DatabaseQueue(path: iosDatabaseURL.path)
   try VescapeDatabase.migrator.migrate(iosDatabase)
@@ -1349,6 +1388,8 @@ if let exchangePath = ProcessInfo.processInfo.environment["VESCAPE_BACKUP_EXCHAN
       try db.execute(sql: RecordingPersistenceSQL.insertFrame, arguments: RecordingPersistenceSQL.frameArguments(frame))
     }
     try require(try sealTelemetryMinute(db, TelemetryMinuteKey(boardId: "cross-board", minuteStartMs: 60_000)) == 2, "iOS seals the cross-platform minute")
+    for point in crossTrackPoints() { try insertRideTrackPoint(db, point) }
+    try require(try packRideTrackMinute(db, TelemetryMinuteKey(boardId: "cross-board", minuteStartMs: 60_000)) == 2, "iOS packs the cross-platform track minute")
     try db.execute(sql: "PRAGMA user_version = \(VESCAPE_DATABASE_VERSION)")
   }
   try iosDatabase.close()
@@ -1644,6 +1685,8 @@ try runExternalBatteryContract()
 try runRideWeatherBackfillContract()
 try runTelemetryChunkCodecContract()
 try runTelemetryChunkContract()
+try runRideTrackChunkCodecContract()
+try runRideTrackChunkStoreContract()
 try runBoardConfigSchemaContract()
 try runSyncSchemaContract()
 try runSyncActionLogContract()

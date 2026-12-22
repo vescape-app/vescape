@@ -27,7 +27,7 @@ export function TtsProbe() {
       <Text style={styles.sectionTitle}>Message Alert (TTS)</Text>
       <View style={styles.card}>
         <Text style={styles.ttsHint}>
-          Placeholders: {'{value}'} {'{threshold}'} {'{unit}'} — battery only: {'{voltage}'}{' '}
+          Placeholders: {'{value}'} {'{threshold}'} {'{unit}'}. Battery only: {'{voltage}'}{' '}
           {'{percent}'}
         </Text>
         <View style={styles.ttsExamples}>

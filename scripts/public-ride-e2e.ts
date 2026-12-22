@@ -79,7 +79,7 @@ try {
     adb(phone.serial, 'emu', 'geo', 'fix', String(PHONE_FIX.lng), String(PHONE_FIX.lat))
   await gpsFix()
   gpsTimer = setInterval(() => {
-    void gpsFix().catch((error) => console.warn('Emulator GPS:', error))
+    void gpsFix().catch((error: unknown) => console.warn('Emulator GPS:', error))
   }, 3000)
   const flow = async (name: string) =>
     run(

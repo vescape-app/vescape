@@ -35,31 +35,57 @@ test('default plan covers every suite once and pins the same selected phone to s
   expect(() => readE2eArgs(['--device', '--all'])).toThrow('Missing value')
 })
 
-test('suite execution is sequential and a failed suite stops later installs with an honest summary', async () => {
+test('suites run one at a time and a failed suite does not stop the rest, but fails the run', async () => {
   const events: string[] = []
   let active = false
   await expect(
     runWorkflowPlan(
-      workflowPlan('all'),
+      ['smoke', 'phone', 'ui', 'sync'],
       async (suite) => {
         expect(active).toBe(false)
         active = true
         events.push(`start ${suite}`)
         await Bun.sleep(1)
         active = false
-        if (suite === 'phone') throw new Error('phone assertion failed')
+        if (suite === 'phone' || suite === 'sync') throw new Error(`${suite} assertion failed`)
       },
       (suite, status) => events.push(`${suite} ${status}`),
+      new AbortController().signal,
     ),
-  ).rejects.toThrow('phone assertion failed')
+  ).rejects.toThrow('phone: phone assertion failed\nsync: sync assertion failed')
+  expect(events).toEqual([
+    'start smoke',
+    'smoke passed',
+    'start phone',
+    'phone failed',
+    'start ui',
+    'ui passed',
+    'start sync',
+    'sync failed',
+  ])
+})
+
+test('cancelling the run starts no further suites and reports them as not run', async () => {
+  const events: string[] = []
+  const cancellation = new AbortController()
+  await expect(
+    runWorkflowPlan(
+      ['smoke', 'phone', 'ui'],
+      async (suite) => {
+        events.push(`start ${suite}`)
+        if (suite !== 'phone') return
+        cancellation.abort(new Error('E2E interrupted'))
+        throw cancellation.signal.reason
+      },
+      (suite, status) => events.push(`${suite} ${status}`),
+      cancellation.signal,
+    ),
+  ).rejects.toThrow('E2E interrupted')
   expect(events).toEqual([
     'start smoke',
     'smoke passed',
     'start phone',
     'phone failed',
     'ui not run',
-    'watch not run',
-    'public-ride not run',
-    'sync not run',
   ])
 })

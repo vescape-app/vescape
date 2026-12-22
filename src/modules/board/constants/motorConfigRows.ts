@@ -1,3 +1,4 @@
+import { DASH } from '@/helpers/format'
 import {
   erpm,
   percent,
@@ -48,5 +49,5 @@ export const SPEED_MOTOR_CONFIG_ROWS: MotorConfigRow[] = [
 ]
 
 function voltage(value: number | boolean | undefined): string {
-  return typeof value === 'number' ? `${value.toFixed(1)} V` : '—'
+  return typeof value === 'number' ? `${value.toFixed(1)} V` : DASH
 }

@@ -10,6 +10,7 @@ import { selectPrompt } from '../release-notes/prompt'
 import { resolveReleaseNotePlan } from '../release-notes/plan'
 import { releaseNotesPrompt } from '../release-notes/draftPrompt'
 import { reviewReleaseNoteDraft } from '../release-notes/review'
+import { releaseCheckTrailers, runReleaseChecks, selectReleaseChecks } from './checks'
 import { clearReleaseDraft, loadReleaseDraft, saveReleaseDraft } from './draftCache'
 
 const ROOT = join(import.meta.dir, '../..')
@@ -218,6 +219,32 @@ export async function verifyReleasePreparationReady(): Promise<void> {
   })
 }
 
+async function assertReleaseBranchesUnchanged(sourceSha: string): Promise<void> {
+  await checked('git', ['fetch', 'origin', 'dev', 'main'], 'Cannot refresh release branches')
+  const remotes = await Promise.all(
+    ['origin/dev', 'origin/main'].map((ref) =>
+      checked('git', ['rev-parse', `${ref}^{commit}`], `Cannot read ${ref}`),
+    ),
+  )
+  for (const remote of remotes) {
+    const ancestor = await command('git', ['merge-base', '--is-ancestor', remote, sourceSha])
+    if (ancestor.exitCode !== 0) {
+      throw new Error(
+        'A release branch has commits this release lacks; pull them and prepare again',
+      )
+    }
+  }
+}
+
+async function stagedSource(): Promise<{ head: string; tree: string; status: string }> {
+  const [head, tree, status] = await Promise.all([
+    checked('git', ['rev-parse', 'HEAD^{commit}'], 'Cannot read HEAD'),
+    checked('git', ['write-tree'], 'Cannot read staged release source'),
+    checked('git', ['status', '--porcelain'], 'Cannot inspect working tree'),
+  ])
+  return { head, tree, status }
+}
+
 export async function prepareReleaseCandidate(
   bump: VersionBump,
 ): Promise<
@@ -226,6 +253,7 @@ export async function prepareReleaseCandidate(
   | { kind: 'paused' }
 > {
   await verifyReleasePreparationReady()
+  const checks = await selectReleaseChecks()
   const initialStatus = await checked(
     'git',
     ['status', '--porcelain'],
@@ -313,34 +341,7 @@ export async function prepareReleaseCandidate(
           'Working tree changed while reviewing release notes; no release files were written',
         )
       }
-      await checked('git', ['fetch', 'origin', 'dev', 'main'], 'Cannot refresh release branches')
-      const remoteDev = await checked(
-        'git',
-        ['rev-parse', 'origin/dev^{commit}'],
-        'Cannot read origin/dev',
-      )
-      const remoteMain = await checked(
-        'git',
-        ['rev-parse', 'origin/main^{commit}'],
-        'Cannot read origin/main',
-      )
-      const remoteDevAncestor = await command('git', [
-        'merge-base',
-        '--is-ancestor',
-        remoteDev,
-        pinnedSourceSha,
-      ])
-      const remoteMainAncestor = await command('git', [
-        'merge-base',
-        '--is-ancestor',
-        remoteMain,
-        pinnedSourceSha,
-      ])
-      if (remoteDevAncestor.exitCode !== 0 || remoteMainAncestor.exitCode !== 0) {
-        throw new Error(
-          'A release branch changed incompatibly while reviewing notes; generate a fresh draft',
-        )
-      }
+      await assertReleaseBranchesUnchanged(pinnedSourceSha)
       pkg.version = marketingVersion
       await writeFile(PACKAGE_PATH, `${JSON.stringify(pkg, null, 2)}\n`)
       await writeFile(join(ROOT, releaseNotesPath(marketingVersion)), review.markdown, {
@@ -354,6 +355,10 @@ export async function prepareReleaseCandidate(
   }
 
   const notesPath = releaseNotesPath(marketingVersion)
+  if (await Bun.file(join(ROOT, notesPath)).exists()) {
+    await checked('bun', ['fmt', notesPath], 'Cannot format release notes')
+    await buildReleaseNotes()
+  }
 
   const status = await checked('git', ['status', '--porcelain'], 'Cannot inspect release changes')
   const changedPaths = parsePorcelainPaths(status)
@@ -372,9 +377,25 @@ export async function prepareReleaseCandidate(
     pathsToStage.push(GENERATED_RELEASE_NOTES_PATH)
   }
   await checked('git', ['add', ...pathsToStage], 'Cannot stage release candidate')
+  const source = await stagedSource()
+  try {
+    await assertReleaseBranchesUnchanged(source.head)
+    await runReleaseChecks(checks)
+    if (!Bun.deepEquals(await stagedSource(), source)) {
+      throw new Error('Source changed while release checks ran; nothing was committed or pushed')
+    }
+    await assertReleaseBranchesUnchanged(source.head)
+  } catch (error) {
+    await checked('git', ['reset', '--quiet', '--', ...pathsToStage], 'Cannot unstage release')
+    throw error
+  }
+  const trailers = releaseCheckTrailers(
+    checks.map((check) => check.id),
+    source.tree,
+  )
   await checked(
     'git',
-    ['commit', '-m', `release: ${marketingVersion}`],
+    ['commit', '-m', `release: ${marketingVersion}`, '-m', trailers],
     'Cannot commit release candidate',
   )
   await clearReleaseDraft()

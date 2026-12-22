@@ -5,53 +5,43 @@ appId: ${APP_ID}
 ---
 # One non-default effects/voice pair, then the normal alert workflow. Picking
 # HEV also picks its matching Radio voice; explicitly override it with Nicole.
-- tapOn:
-    id: settings-drawer-trigger
-    waitToSettleTimeoutMs: 1000
-- scrollUntilVisible:
-    element:
-      text: 'More settings'
-    direction: DOWN
-- tapOn:
-    text: 'More settings'
-    waitToSettleTimeoutMs: 1000
-- scrollUntilVisible:
-    element:
-      # iOS combines the settings row's title and hint into one accessibility label.
-      text: 'Sounds.*'
-    direction: DOWN
-- tapOn:
-    text: 'Sounds.*'
-    waitToSettleTimeoutMs: 1000
+- runFlow:
+    file: ../fixture/_settings.yaml
+    env:
+      SETTINGS_SECTION: sounds
 - extendedWaitUntil:
     visible: 'Sound effects'
     timeout: 15000
 - scrollUntilVisible:
     element:
-      text: 'HEV'
+      id: sound-pack-hev
     direction: DOWN
 - tapOn:
-    text: 'HEV'
+    id: sound-pack-hev
     waitToSettleTimeoutMs: 1000
 - scrollUntilVisible:
     element:
-      text: 'Play Warning'
+      id: sound-cue-severity-warning
     direction: DOWN
 - tapOn:
-    text: 'Play Warning'
+    id: sound-cue-severity-warning
     waitToSettleTimeoutMs: 1000
 - scrollUntilVisible:
     element:
-      text: 'Radio'
+      id: voice-select
     direction: DOWN
-- tapOn: 'Radio'
-- tapOn: 'Nicole'
+- assertVisible: 'Radio'
+- tapOn:
+    id: voice-select
+- tapOn:
+    id: voice-select-option-nicole
 - assertVisible: 'Nicole'
 # Return through both settings routes using the same controls on Android/iOS.
 - tapOn:
     id: header-back
     waitToSettleTimeoutMs: 1000
-- assertVisible: 'Sounds.*'
+- assertVisible:
+    id: settings-row-sounds
 - runFlow:
     file: ../fixture/_home.yaml
     env:

@@ -220,8 +220,7 @@ async function measure(args: Args): Promise<void> {
       const dj = end.jiffies - start.jiffies
       if (dj <= 0) continue
       totalDeltaJiffies += dj
-      const pct = (dj / clkTck / args.seconds) * 100
-      threadDeltas.push({ comm: end.comm, pct })
+      threadDeltas.push({ comm: end.comm, pct: (dj / clkTck / args.seconds) * 100 })
     }
     threadDeltas.sort((a, b) => b.pct - a.pct)
     const haveCpu = startThreads.size > 0 && endThreads.size > 0 && totalDeltaJiffies > 0
@@ -269,7 +268,7 @@ function printResult(r: Result, haveCpu: boolean): void {
       console.log(`    ${t.comm.padEnd(18)} ${t.pct.toFixed(0)}%`)
     }
   } else {
-    console.log(`  process CPU:      (unavailable — /proc locked down on this device)`)
+    console.log(`  process CPU:      (unavailable, /proc locked down on this device)`)
   }
 }
 

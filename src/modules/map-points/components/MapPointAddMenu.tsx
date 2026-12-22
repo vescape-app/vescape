@@ -64,7 +64,13 @@ export function MapPointAddMenu({
     return (
       <View style={[styles.mapAddAction, { bottom }]}>
         <Animated.View>
-          <IconButton icon={PlusIcon} size="lg" onPress={onToggle} />
+          <IconButton
+            icon={PlusIcon}
+            size="lg"
+            testID="map-add-button"
+            accessibilityLabel="Add to map"
+            onPress={onToggle}
+          />
         </Animated.View>
       </View>
     )
@@ -168,6 +174,7 @@ export function MapPointAddMenu({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Save place at map center"
+              testID="map-add-save-place"
               onPress={onSavePlace}
               style={({ pressed }) => [
                 styles.mapTargetNavigate,

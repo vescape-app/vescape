@@ -55,7 +55,7 @@ export default function DevComponentsPage() {
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icon={WrenchIcon}
-          description="DevBadge, ShowcaseCard, ShowcaseControls — dev-only surfaces and the scaffolding this browser is built from."
+          description="DevBadge, ShowcaseCard, ShowcaseControls: dev-only surfaces and the scaffolding this browser is built from."
         />
         <DevBadgeShowcase />
         <ShowcaseControlsShowcase />

@@ -185,6 +185,7 @@ export default function SoundsSettingsScreen() {
             return (
               <View key={pack.id} style={[styles.pack, active && styles.activePack]}>
                 <Pressable
+                  testID={`sound-pack-${pack.id}`}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: active, disabled: !enabled }}
                   accessibilityLabel={pack.name}
@@ -216,6 +217,7 @@ export default function SoundsSettingsScreen() {
                         {row.map((cue, index) => (
                           <Pressable
                             key={cue.label}
+                            testID={`sound-cue-${cue.slot.replaceAll('.', '-')}`}
                             accessibilityRole="button"
                             accessibilityLabel={`Play ${cue.label}`}
                             onPress={() => playPackSound(pack.id, cue.slot)}
@@ -260,6 +262,7 @@ export default function SoundsSettingsScreen() {
                   )
                 }
                 style={styles.voiceSelect}
+                testID="voice-select"
               />
             }
           />

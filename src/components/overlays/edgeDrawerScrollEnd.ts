@@ -91,6 +91,7 @@ export function useDrawerScrollEnd({
       opensFromTop,
       restoreFullyVisible,
       restoreTargetRef,
+      scrollOffsetRef,
       userScrollRef,
     ],
   )
@@ -131,6 +132,8 @@ export function useDrawerScrollEnd({
       handleScrollEnd,
       height,
       opensFromTop,
+      pinContentStartRef,
+      scrollOffsetRef,
     ],
   )
 

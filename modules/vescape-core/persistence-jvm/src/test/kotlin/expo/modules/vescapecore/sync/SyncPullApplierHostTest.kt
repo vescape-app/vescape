@@ -9,7 +9,10 @@ import expo.modules.vescapecore.database.AppSettingEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
+import expo.modules.vescapecore.telemetry.RideTrackChunkCodec
+import expo.modules.vescapecore.telemetry.RideTrackFix
 import java.io.File
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -397,6 +400,53 @@ class SyncPullApplierHostTest {
     assertEquals(0L, count("sync_actions"))
   }
 
+  private fun trackChunk(fixes: List<RideTrackFix>, updatedAt: Long): JSONObject = row(
+    "rides", "rideTrackChunks", 0,
+    "sampleCount" to fixes.size, "firstAtMs" to fixes.first().fixAtMs, "lastAtMs" to fixes.last().fixAtMs,
+    "payload" to Base64.getEncoder().encodeToString(RideTrackChunkCodec.encode(fixes)), "updatedAt" to updatedAt,
+  )
+
+  private fun trackFix(atMs: Long) = RideTrackFix(atMs, 10_000_000 + atMs.toInt(), 20_000_000, 400, null, null, null)
+
+  private fun trackPoint(atMs: Long) =
+    row("rides", "rideTrackPoints", 0, "fixAtMs" to atMs, "latitudeE7" to 10_000_000 + atMs, "longitudeE7" to 20_000_000)
+
+  @Test fun pulledTrackChunkReplacesItsPointsAndLatePointsDoNotReturn() = harness {
+    val fixes = listOf(1_000L, 2_000L, 3_000L)
+    apply(page("rides", 1, "rideTrackPoints" to (fixes + 2_500L).map(::trackPoint)), nowMs)
+    assertEquals(4L, count("ride_track_points"))
+
+    val chunk = trackChunk(fixes.map(::trackFix), 90_000)
+    val result = apply(page("rides", 2, "rideTrackChunks" to listOf(chunk)), nowMs)
+    assertTrue(SyncTable.RIDE_TRACK_CHUNKS in result.mutatedTables)
+    assertEquals("a point the chunk lacks stays", 2_500L, long("SELECT group_concat(fix_at_ms) FROM ride_track_points"))
+
+    apply(page("rides", 3, "rideTrackPoints" to fixes.map(::trackPoint)), nowMs)
+    assertEquals(1L, count("ride_track_points"))
+    assertEquals(4L, room.vescapeDao().countRideTrackPoints())
+
+    apply(page("rides", 4, "rideTrackChunks" to listOf(trackChunk(listOf(trackFix(1_000)), 80_000))), nowMs)
+    assertEquals("an older chunk loses", 3L, long("SELECT sample_count FROM ride_track_chunks"))
+    assertEquals(0, SyncStore({ room }, tables = listOf(SyncTable.RIDE_TRACK_CHUNKS, SyncTable.RIDE_TRACK_POINTS)).pendingCount())
+  }
+
+  @Test fun pulledTrackChunkThisAppCannotReadKeepsThePoints() = harness {
+    apply(page("rides", 1, "rideTrackPoints" to listOf(trackPoint(58_000))), nowMs)
+    assertTrue(apply(page("rides", 2, "rideTrackChunks" to listOf(row("rides", "rideTrackChunks"))), nowMs).applied)
+    assertEquals(1L, count("ride_track_points"))
+    assertEquals(1L, count("ride_track_chunks"))
+  }
+
+  @Test fun pulledRangeDeleteReachesTrackChunksAndPoints() = harness {
+    apply(page("rides", 1, "rideTrackChunks" to listOf(trackChunk(listOf(1_000L, 2_000L, 3_000L).map(::trackFix), 90_000)),
+      "rideTrackPoints" to listOf(trackPoint(2_500), trackPoint(61_000))), nowMs)
+    apply(page("rides", 2, "deleteActions" to listOf(
+      json("target" to "telemetryRange", "scope" to "board", "boardId" to boardId, "startMs" to 1_500, "endMs" to 2_999, "deletedAt" to 100_000),
+    )), nowMs)
+    assertEquals(listOf(1_000L, 3_000L, 61_000L), room.vescapeDao().getRideTrackPoints(0, 100_000, boardId, 10).map { it.fixAtMs })
+    assertEquals(0L, count("sync_actions"))
+  }
+
   @Test fun boardDeleteCascadesChildRowsAndBlocksStaleResurrection() = harness {
     apply(page(section("core")), nowMs)
     sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('$boardId', '1.0', '{}', 1, NULL)")
@@ -456,5 +506,41 @@ class SyncPullApplierHostTest {
     assertEquals(SyncPullResult.FENCED, apply(page(section("core")), nowMs))
     assertEquals(before, totalRows())
     assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?: 0L)
+  }
+
+  @Test fun unknownTablesAndDeleteTargetsAreSkippedAndReadableCursorResetsWhenIncomplete() = harness {
+    val mixed = apply(
+      page(
+        "core", 15,
+        "futureWidgets" to listOf(json("id" to "w-1", "name" to "Widget")),
+        "boards" to listOf(row("core", "boards", 0)),
+        "deleteActions" to listOf(json("target" to "futureWidget", "id" to "w-1", "deletedAt" to 5000)),
+      ),
+      nowMs,
+    )
+    assertTrue(mixed.applied)
+    assertEquals("Onewheel", text("SELECT name FROM boards WHERE id = '$boardId'"))
+    assertEquals(15L, store.readPullCursor(SyncTier.CORE))
+    assertNull(
+      SyncPullPage.parse(
+        json(
+          "tier" to "core",
+          "nextSeq" to 16,
+          "hasMore" to false,
+          "rows" to json("deleteActions" to JSONArray(listOf(json("deletedAt" to 5000)))),
+        ).toString(),
+      ),
+    )
+
+    sql("UPDATE sync_pull_cursors SET readable = '' WHERE tier = 'core'")
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+
+    val partial = syncPullReadable(SyncTier.CORE).dropLast(1).joinToString(",")
+    sql("UPDATE sync_pull_cursors SET readable = '$partial' WHERE tier = 'core'")
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+
+    val superset = (syncPullReadable(SyncTier.CORE) + "futureWidgets").joinToString(",")
+    sql("UPDATE sync_pull_cursors SET readable = '$superset' WHERE tier = 'core'")
+    assertEquals(15L, store.readPullCursor(SyncTier.CORE))
   }
 }

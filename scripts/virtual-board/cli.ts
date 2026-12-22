@@ -1,3 +1,4 @@
+import { DASH } from '../../src/helpers/format.ts'
 import { BATTERY_COMMANDS, type BatteryState, type HubBattery } from './battery.ts'
 import { defaultFaults, type TrafficEntry } from './board.ts'
 import { BOARD_COMMANDS, type Command, type CommandResult } from './commands.ts'
@@ -148,7 +149,12 @@ function lookup(source: object, path: string): unknown {
     )
 }
 
-type Condition = { path: string; op: string; expected: string; text: string }
+interface Condition {
+  path: string
+  op: string
+  expected: string
+  text: string
+}
 
 function parseCondition(text: string): Condition {
   const match = text.match(/^([\w.]+)(>=|<=|!=|=|>|<)(.+)$/)
@@ -353,7 +359,7 @@ async function main(): Promise<number> {
   const fetchState = async () => call<VirtualBoardState>(await boardPath('/state'))
   const printBoard = (board: HubBoard) =>
     console.log(
-      `${board.id.padEnd(28)} ${board.powered ? 'on ' : 'off'} ${board.topology.padEnd(14)} ${board.backend.padEnd(8)} ${board.firmware ?? '—'} · ${board.refloatVersion ?? '—'}  ${board.name}`,
+      `${board.id.padEnd(28)} ${board.powered ? 'on ' : 'off'} ${board.topology.padEnd(14)} ${board.backend.padEnd(8)} ${board.firmware ?? DASH} · ${board.refloatVersion ?? DASH}  ${board.name}`,
     )
 
   const [verb, ...rest] = words

@@ -1,5 +1,5 @@
 {
-  "$comment": "Vescape Accessory Protocol v1 discovery handshake contract. Kotlin, Swift and the ESP32 firmware all run these cases. `hello.line` is the exact line the app writes after subscribing — the only write discovery is allowed to make. Each manifest case is one received line plus either the parsed accessory it must produce or the reason it must be rejected. `canonical: true` marks a line a conforming accessory emits byte for byte, so the firmware builder is asserted against it too; the rest exist only to exercise the app-side parser.",
+  "$comment": "Vescape Accessory Protocol v1 discovery handshake contract. Kotlin, Swift and the ESP32 firmware all run these cases. `hello.line` is the exact line the app writes after subscribing: the only write discovery is allowed to make. Each manifest case is one received line plus either the parsed accessory it must produce or the reason it must be rejected. `canonical: true` marks a line a conforming accessory emits byte for byte, so the firmware builder is asserted against it too; the rest exist only to exercise the app-side parser.",
   "recognizedCapabilityTypes": ["ground_clearance", "brake_light"],
   "compatibilities": ["supported", "unsupported-version", "unsupported-capabilities"],
   "errors": ["malformed", "invalid", "session-mismatch"],

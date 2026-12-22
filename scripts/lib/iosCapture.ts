@@ -1,10 +1,11 @@
 /**
  * @parity /scripts/lib/androidCapture.ts
  */
-import { existsSync, mkdirSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 
 import { applicationId } from '../../src/config/appVariant.ts'
+import { fixtureLowGraphicsFile } from '../../src/config/fixtureLowGraphicsFile.ts'
 import {
   capture,
   CAPTURE_LOCATION,
@@ -54,7 +55,7 @@ export async function bootSimulator(sim: Simulator): Promise<Simulator> {
 
 const LAST_SIMULATOR_KEY = 'capture-ios'
 
-async function chooseSimulator(simulators: Simulator[]): Promise<Simulator> {
+export async function chooseSimulator(simulators: Simulator[]): Promise<Simulator> {
   const booted = simulators.filter((sim) => sim.state === 'Booted')
   if (booted.length === 1) return booted[0]
   const preferred = simulators.find((sim) => sim.name === PREFERRED_DEVICE)
@@ -132,7 +133,7 @@ export async function createIosDriver(
       }
     },
 
-    async stageFixtures() {
+    async stageFixtures({ lowGraphics } = { lowGraphics: false }) {
       console.log('› Staging fixtures…')
       await simctl('terminate', sim.udid, applicationId)
 
@@ -147,6 +148,7 @@ export async function createIosDriver(
       }
       const documents = join(container, 'Documents')
       mkdirSync(documents, { recursive: true })
+      if (lowGraphics) writeFileSync(join(documents, fixtureLowGraphicsFile), '')
 
       if (existsSync(FIXTURE_ZIP)) {
         await capture(['cp', FIXTURE_ZIP, join(documents, basename(FIXTURE_ZIP))])

@@ -19,6 +19,7 @@ test('a completed report recovers a hung child without accepting a failed flow',
   const { join } = await import('path')
   const { runSmokeMaestro } = await import('./smokeMaestro.ts')
   const root = mkdtempSync(join(tmpdir(), 'smoke-process-'))
+  const limits = { stallMs: 5000, deadlineMs: 5000, shutdownGraceMs: 10 }
   try {
     const flow = join(root, 'flow.yaml')
     writeFileSync(flow, 'appId: test\n---\n[{"runFlow":"boot"}]')
@@ -33,9 +34,9 @@ test('a completed report recovers a hung child without accepting a failed flow',
       setInterval(() => {}, 1000)
     `,
     )
-    await runSmokeMaestro([process.execPath, script, flow], flow, 10)
+    await runSmokeMaestro([process.execPath, script, flow], flow, limits)
     writeFileSync(script, 'process.exit(7)')
-    await expect(runSmokeMaestro([process.execPath, script, flow], flow, 10)).rejects.toThrow(
+    await expect(runSmokeMaestro([process.execPath, script, flow], flow, limits)).rejects.toThrow(
       'Command failed (7)',
     )
   } finally {

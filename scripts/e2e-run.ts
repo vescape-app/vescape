@@ -1,5 +1,6 @@
 import { join } from 'path'
 import { applicationId } from '../src/config/appVariant.ts'
+import { CommandFailed } from './lib/captureDriver.ts'
 import { listAdbDevices, pickDevice } from './lib/devices.ts'
 import {
   flowSuiteDir,
@@ -9,10 +10,9 @@ import {
   type PhoneSuite,
 } from './lib/e2eFlows.ts'
 import { maestroCommand } from './lib/maestro.ts'
+import { maestroDebugDir, maestroLimits, runMaestro } from './lib/maestroRun.ts'
 
-const ROOT = join(import.meta.dir, '..')
-
-type Args = {
+interface Args {
   platform: 'ios' | 'android'
   suite: PhoneSuite
   suiteExplicit: boolean
@@ -66,11 +66,14 @@ function readArgs(argv: string[]): Args {
 }
 
 async function runFlows(filePaths: string[], flowName?: string): Promise<void> {
-  const proc = Bun.spawn(
+  const debug = maestroDebugDir('e2e')
+  await runMaestro(
     await maestroCommand(
       '--device',
       serial,
       'test',
+      '--debug-output',
+      debug,
       '-e',
       `APP_ID=${applicationId}`,
       ...(flowName ? ['-e', `E2E_FLOW=${flowName}`] : []),
@@ -78,15 +81,12 @@ async function runFlows(filePaths: string[], flowName?: string): Promise<void> {
       `METRO_PORT=${process.env.E2E_METRO_PORT ?? '8081'}`,
       ...filePaths,
     ),
-    {
-      cwd: ROOT,
-      stdout: 'inherit',
-      stderr: 'inherit',
-      stdin: 'inherit',
-    },
-  )
-  const code = await proc.exited
-  if (code !== 0) process.exit(code)
+    debug,
+    maestroLimits(filePaths.length),
+  ).catch((error: unknown) => {
+    if (!(error instanceof CommandFailed)) throw error
+    process.exit(error.code)
+  })
 }
 
 let args: Args

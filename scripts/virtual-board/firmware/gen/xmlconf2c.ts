@@ -2,7 +2,11 @@ import { deflateSync } from 'node:zlib'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-type Node = { name: string; children: Node[]; text: string }
+interface Node {
+  name: string
+  children: Node[]
+  text: string
+}
 
 const decode = (s: string) =>
   s
@@ -48,7 +52,7 @@ const TX = {
   D32_AUTO: 9,
 }
 
-type Param = {
+interface Param {
   name: string
   longName: string
   type: number

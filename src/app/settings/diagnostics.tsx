@@ -38,7 +38,7 @@ export default function DiagnosticsSettingsScreen() {
             icon={EngineIcon}
             iconColor={theme.status.warning.color}
             label="Board warnings"
-            hint="Master switch — off stops all detection and hides warnings"
+            hint="Master switch. Off stops all detection and hides warnings"
             right={
               <Switch
                 value={boardWarningsEnabled}

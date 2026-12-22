@@ -12,16 +12,16 @@ Backup.
 
 Synced tables split into three tiers (`SyncTier` in `SyncTables`):
 
-- **Core** — `app_settings`, `boards`, `board_settings`, `board_warnings`, `alerts`,
+- **Core**: `app_settings`, `boards`, `board_settings`, `board_warnings`, `alerts`,
   `tune_profiles`, `board_config_schemas`, `board_config_revisions`, `accessories`,
   `accessory_brake_light`, `accessory_capability_settings`, `accessory_ground_clearance`, and
   core-target `sync_actions`. Core syncs once signed in, on any network, unless the Rider turned
   sync off (`syncOff`); `syncWifiOnly` does not gate it.
-- **Places** (opt-in, off by default) — `places` and the `place` `sync_actions`. Places sync only
+- **Places** (opt-in, off by default): `places` and the `place` `sync_actions`. Places sync only
   while `syncPlacesEnabled` is on. They are small, so `syncWifiOnly` does not gate them, and they
   pull while a ride is being recorded.
-- **Rides** (opt-in, off by default) — `favorites`, `telemetry_chunks`,
-  `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
+- **Rides** (opt-in, off by default): `favorites`, `telemetry_chunks`,
+  `ride_track_chunks`, `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
   `vesc_fault_occurrences`, `vesc_fault_captures`, `vesc_fault_capture_samples`, and the
   `favorite` and `telemetryRange` `sync_actions`. Rides sync only while
   `syncRidesEnabled` is on, and wait for Wi-Fi on other networks when `syncWifiOnly` is on.
@@ -71,6 +71,10 @@ Pending volume and activity follow the tiers:
 - Diagnostic Events never count towards `pendingRows`/`pendingBytes`, activity or
   `lastSyncedAtMs`. They upload with the next drain, so waiting ones alone leave sync `upToDate`.
 
+The server sets a minimum app version for sync. An older app gets `426` on every upload and pull:
+sync pauses with a message to update, nothing local changes, and sync resumes from the same cursors
+after the update. The rest of the app keeps working, and deleting server data stays available.
+
 Server storage and ingest rules live in
 [`vescape-server/docs/adr/0021-backup-stores-sealed-telemetry-chunks.md`](../../vescape-server/docs/adr/0021-backup-stores-sealed-telemetry-chunks.md).
 The shared wire fixture tested by both repositories is
@@ -81,19 +85,21 @@ The shared wire fixture tested by both repositories is
 Native owns the full sync pipeline on both platforms (`@parity` paired under
 `modules/vescape-core/android/.../sync/` and `modules/vescape-core/ios/sync/`):
 
-- **`SyncCoordinator`** — singleton lifecycle owner. Runs the serialized drain loop, watches
+- **`SyncCoordinator`**: singleton lifecycle owner. Runs the serialized drain loop, watches
   network transitions, responds to credential/database lifecycle hooks (`onCredentialProvisioned`,
   `onCredentialCleared`, `teardownForAccountDeletion`, `onDatabaseReplaced`), persists phone-local
   sync preferences, and publishes `SyncStatusSnapshot` to listeners.
-- **`SyncEngine`** — pure pass state machine. Reads pending rows via `SyncSource`, packs a
+- **`SyncEngine`**: pure pass state machine. Reads pending rows via `SyncSource`, packs a
   byte-budgeted **Sync Batch** (`SyncBatchBuilder`), posts to `POST /api/sync`, classifies HTTP
-  outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance. Its pull pass
-  fetches one `GET /api/sync/pull` page, validates it, and hands it to `SyncPullApplier`.
-- **`SyncPullFanOut`** — turns a pull's `mutatedTables` into native reloads and `AppDataChanged`
+  outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance (unknown table
+  keys in `accepted` are ignored). Its pull pass
+  fetches one `GET /api/sync/pull` page, validates it (ignoring unknown table keys in `rows` and
+  unknown `target` values in `deleteActions`), and hands it to `SyncPullApplier`.
+- **`SyncPullFanOut`**: turns a pull's `mutatedTables` into native reloads and `AppDataChanged`
   events; see [Pull Loop](#pull-loop).
-- **`SyncStore`** — SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
+- **`SyncStore`**: SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
   `sync_cursors`, `sync_actions`, pending counts/byte estimates, and dependency-ordered row reads.
-- **`SyncPullApplier`** — writes one decoded **Sync Pull** page (`SyncPullPage`, contract in
+- **`SyncPullApplier`**: writes one decoded **Sync Pull** page (`SyncPullPage`, contract in
   [`modules/vescape-core/shared/sync-pull-contract.json`](../modules/vescape-core/shared/sync-pull-contract.json))
   into the local database; see [Pull Applier](#pull-applier).
 
@@ -116,7 +122,7 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   into the core lane. Cursors
   advance inside a `DatabaseReplacementFence` check so a mid-flight database restore discards any
   in-flight batch's cursor commit instead of corrupting the restored database. Unowned telemetry
-  chunks, track points, and minute buckets (`board_key IS NULL` / `board_id = ''`) are intentionally
+  and track chunks, track points, and minute buckets (`board_key IS NULL` / `board_id = ''`) are intentionally
   excluded from sync; their cursors advance past them.
 - **Sync Actions (`sync_actions`)**: Explicit Rider deletions (entities or Favorite-trimmed
   `telemetryRange` deletes) append typed actions in the same SQLite transaction as the local
@@ -128,8 +134,9 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `sync_actions`, `syncLastSyncedAtMs`, `syncRidesEnabled`, `syncPlacesEnabled`, and
   `syncRidesBannerDismissed`, and
   advances every push cursor in `sync_cursors` to the current local high-water mark without
-  re-arming existing or previously pulled rows — preventing Account A's local data from uploading to
-  Account B while requiring fresh rides and Places opt-in consent. Local `.zip` database restore clears
+  re-arming existing or previously pulled rows, preventing Account A's local data from uploading to
+  Account B while requiring fresh rides and Places opt-in consent. It also marks buffered
+  `ride_track_points` as `pulled`, so packing them later does not upload them. Local `.zip` database restore clears
   `sync_binding`, `sync_cursors`, `sync_pull_cursors`, `sync_actions`, and `syncLastSyncedAtMs`,
   and re-arms `sync_seq = 0` / `pulled = 1` rows (preserving `updated_at`) so the restored data
   uploads cleanly and pulls from the start.
@@ -138,13 +145,16 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
   [ADR-0045](adr/0045-telemetry-chunks-replace-sealed-frames.md), recording never seals chunks;
   `MaintenanceRunner` (`telemetryStorage`) seals closed minutes into `telemetry_chunks` after the
-  ride closes and notifies `SyncCoordinator` once, when the run stops. When idle,
+  ride closes, packs `ride_track_points` into `ride_track_chunks`
+  ([ADR-0065](adr/0065-ride-tracks-are-packed-into-minute-chunks.md)), and notifies
+  `SyncCoordinator` once, when the run stops. An uploaded track chunk replaces that minute's live
+  points on the server; points sent again after it are dropped. When idle,
   `SyncCoordinator` wakes on `IDLE_INTERVAL_MS` (5 min) or immediately on local writes.
 - **Pulled Ride summaries**: Because chunks arrive after a ride's live buckets, a phone can hold
   another phone's `telemetry_minute_buckets` without the telemetry behind them. Ride summaries
   never deletes or overwrites a bucket for a `(minute, Board)` without local frames or chunks, and
   writes buckets only on change, so it cannot re-stamp a pulled bucket and win last-writer-wins
-  with a degraded copy. A pull that writes `telemetry_chunks` calls
+  with a degraded copy. A pull that writes `telemetry_chunks` or `ride_track_chunks` calls
   `MaintenanceRunner.invalidateRideSummaries` so those minutes are rebuilt from the chunks; see
   [History § Maintenance Jobs](history.md#maintenance-jobs).
 
@@ -156,7 +166,11 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
 - **Drain order**: one drain pushes until nothing is pending, then pulls the core tier page by page
   until `hasMore` is `false`, then the Places tier, then the rides tier. Places are pulled while
   `syncPlacesEnabled` is on. Rides are pulled only while `syncRidesEnabled` is on, Wi-Fi is
-  available when `syncWifiOnly` is on, and no ride is being recorded.
+  available when `syncWifiOnly` is on, and no ride is being recorded. Each row in
+  `sync_pull_cursors` stores `readable`, the comma-separated list of table wire names and
+  `delete:<target>` entries the app understood when advancing `after_seq`. If an app update adds a
+  new readable table or delete target to a tier, `readPullCursor` returns `0` so that tier is
+  re-pulled from the start.
 - **When a pull is due**: credential provisioned, app foreground, network reconnect,
   `setSyncPlacesEnabled(true)`, `setSyncRidesEnabled(true)` and `setSyncWifiOnly(false)` (when
   rides become pullable),
@@ -172,7 +186,7 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
     `MaintenanceRunner.onSettingChanged` for each pulled key.
   - Boards, Board settings and alerts reload alert rules and the active Board's data.
   - `places` reloads the recorder's active Privacy Zones.
-  - `telemetry_chunks` calls `MaintenanceRunner.invalidateRideSummaries`, which clears the job's
+  - `telemetry_chunks` and `ride_track_chunks` call `MaintenanceRunner.invalidateRideSummaries`, which clears the job's
     done state right away but holds the rebuild until the drain ends (`onSyncDrained`), so a long
     pull rebuilds once.
   - History tables (chunks, track points, minute buckets, markers, Favorites) call
@@ -213,6 +227,9 @@ invalidate derived data such as Ride summaries.
 - **Append-only rows** (`ride_track_points`, `telemetry_markers`, `vesc_fault_capture_samples`)
   dedupe on their natural keys and are stored with `pulled = 1`; upload and pending counts read only
   `pulled = 0`, so they never echo. `diagnosticEvents` are never applied.
+- **Ride Track Chunks**: after a page's rows are written, local points whose exact fix time is in
+  their minute's chunk are deleted, whichever of the two arrived first. A chunk that cannot be
+  decoded removes nothing.
 - **Deletes**: entity deletes apply only when the local row's `updated_at <= deletedAt`.
   `telemetryRange` deletes reuse the local Favorite-trimmed range delete without writing
   `sync_actions`.
@@ -228,22 +245,22 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 `directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
 `selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:
 
-- `syncOff` (boolean, default `false`) — when `true`, native neither uploads nor pulls on this
+- `syncOff` (boolean, default `false`): when `true`, native neither uploads nor pulls on this
   phone and activity reports `off`. Stored inverted so phones without the key keep syncing. Kept
   across Account switch.
-- `syncRidesEnabled` (boolean, default `false`) — turns on the rides tier on this phone. Cleared
+- `syncRidesEnabled` (boolean, default `false`): turns on the rides tier on this phone. Cleared
   on Account switch (along with `syncRidesBannerDismissed`) so a newly signed-in Account always
   gives explicit rides opt-in consent.
-- `syncPlacesEnabled` (boolean, default `false`) — turns on the Places tier on this phone. The v60
+- `syncPlacesEnabled` (boolean, default `false`): turns on the Places tier on this phone. The v60
   migration copies it from `syncRidesEnabled`, so phones that already synced rides (which then
   carried Privacy Zones) keep syncing Places. Cleared on Account switch.
-- `syncWifiOnly` (boolean, default `false`) — when `true`, native waits for Wi-Fi before uploading
+- `syncWifiOnly` (boolean, default `false`): when `true`, native waits for Wi-Fi before uploading
   or pulling the rides tier. Core and Places are never gated. When rides are enabled and held for Wi-Fi,
   activity reports `waitingForWifi` and `syncLastSyncedAtMs` is not stamped until rides also sync.
-- `syncRidesBannerDismissed` (boolean, default `false`) — set when the rider deletes the server copy or
+- `syncRidesBannerDismissed` (boolean, default `false`): set when the rider deletes the server copy or
   dismisses the Settings Drawer's "Never lose a ride or place" banner, which shows while signed in
   with rides or Places off and turns both on. Cleared on Account switch.
-- `syncLastSyncedAtMs` (epoch ms) — when this phone last finished a full drain (push drained and
+- `syncLastSyncedAtMs` (epoch ms): when this phone last finished a full drain (push drained and
   every enabled tier pulled, including rides when enabled). Cleared on Account switch and local
   restore.
 
@@ -252,22 +269,22 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 Exposed on `VescapeSync` (`modules/vescape-core/src/index.ts`, `VescapeSyncModule.kt`,
 `VescapeSyncModule.swift`):
 
-- `getSyncStatus(): Promise<SyncStatusSnapshot>` — refreshes and returns current snapshot.
-- `triggerSync(): Promise<void>` — clears backoff, resumes non-auth pauses, requests a pull, and
+- `getSyncStatus(): Promise<SyncStatusSnapshot>`: refreshes and returns current snapshot.
+- `triggerSync(): Promise<void>`: clears backoff, resumes non-auth pauses, requests a pull, and
   wakes the loop.
-- `setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncOff` as the
+- `setSyncEnabled(enabled: boolean): Promise<SyncStatusSnapshot>`: persists `syncOff` as the
   inverse, requests a pull when turned on, refreshes status, notifies listeners, and wakes the loop.
-- `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>` — persists `syncWifiOnly`,
+- `setSyncWifiOnly(enabled: boolean): Promise<SyncStatusSnapshot>`: persists `syncWifiOnly`,
   refreshes status, notifies listeners, and wakes the loop.
-- `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
+- `setSyncRidesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>`: persists
   `syncRidesEnabled`, refreshes status, notifies listeners, and wakes the loop.
-- `setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>` — persists
+- `setSyncPlacesEnabled(enabled: boolean): Promise<SyncStatusSnapshot>`: persists
   `syncPlacesEnabled`, requests a pull when turned on, refreshes status, notifies listeners, and
   wakes the loop.
-- `deleteSyncServerCopy(scope: 'rides' | 'places' | 'all'): Promise<SyncStatusSnapshot>` — turns the matching
+- `deleteSyncServerCopy(scope: 'rides' | 'places' | 'all'): Promise<SyncStatusSnapshot>`: turns the matching
   sync off, then deletes that scope from the server; rejects when signed out, offline, or the
   request fails (§ Deleting the server copy).
-- `onSyncStatusChange` — emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
+- `onSyncStatusChange`: emits `SyncStatusSnapshot` (`activity`, `pauseReason`, `pendingRows`,
   `pendingBytes`, `uploadedRows`, `totalRows`, `downloadedRows`, `lastSyncedAtMs`, `wifiOnly`,
   `syncEnabled`, `ridesSyncEnabled`, `placesSyncEnabled`, `syncing`). `downloadedRows` counts rows pulled this session;
   `lastSyncedAtMs` reads `syncLastSyncedAtMs`. `syncing` stays `true` for a whole drain, push and

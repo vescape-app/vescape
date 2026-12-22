@@ -369,6 +369,58 @@ func runSyncPullApplierContract() throws {
     try require(try h.count("sync_actions") == 0, "range delete writes no sync actions")
   }
 
+  func trackFix(_ atMs: Int64) -> RideTrackFix {
+    RideTrackFix(fixAtMs: atMs, latitudeE7: 10_000_000 + atMs, longitudeE7: 20_000_000, accuracyCm: 400,
+                 gpsSpeedCentiMps: nil, bearingCentiDeg: nil, altitudeCm: nil)
+  }
+  func trackChunk(_ atMs: [Int64], updatedAt: Int64) throws -> [String: Any] {
+    row("rides", "rideTrackChunks", 0, [
+      "sampleCount": atMs.count, "firstAtMs": atMs.first!, "lastAtMs": atMs.last!, "updatedAt": updatedAt,
+      "payload": try RideTrackChunkCodec.encode(atMs.map(trackFix)).base64EncodedString(),
+    ])
+  }
+  func trackPoint(_ atMs: Int64) -> [String: Any] {
+    row("rides", "rideTrackPoints", 0, ["fixAtMs": atMs, "latitudeE7": 10_000_000 + atMs, "longitudeE7": 20_000_000])
+  }
+
+  do {
+    let h = try Harness()
+    let fixes: [Int64] = [1_000, 2_000, 3_000]
+    try h.apply(try page("rides", 1, ["rideTrackPoints": (fixes + [2_500]).map(trackPoint)]), nowMs)
+    try require(try h.count("ride_track_points") == 4, "pulled points are stored")
+    let result = try h.apply(try page("rides", 2, ["rideTrackChunks": [try trackChunk(fixes, updatedAt: 90_000)]]), nowMs)
+    try require(result.mutatedTables.contains(.rideTrackChunks), "a pulled track chunk is reported")
+    try require(try h.text("SELECT group_concat(fix_at_ms) FROM ride_track_points") == "2500", "a track chunk replaces only its own points")
+    try h.apply(try page("rides", 3, ["rideTrackPoints": fixes.map(trackPoint)]), nowMs)
+    try require(try h.count("ride_track_points") == 1, "late points do not return")
+    try require(try h.queue.read(rideTrackPointCount) == 4, "every fix is counted once")
+    try h.apply(try page("rides", 4, ["rideTrackChunks": [try trackChunk([1_000], updatedAt: 80_000)]]), nowMs)
+    try require(try h.long("SELECT sample_count FROM ride_track_chunks") == 3, "an older track chunk loses")
+    try require(try h.store.pendingCount() == 0, "pulled tracks are not pending")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page("rides", 1, ["rideTrackPoints": [trackPoint(58_000)]]), nowMs)
+    let result = try h.apply(try page("rides", 2, ["rideTrackChunks": [row("rides", "rideTrackChunks")]]), nowMs)
+    try require(result.applied, "an undecodable track chunk still applies")
+    try require(try h.count("ride_track_points") == 1 && h.count("ride_track_chunks") == 1, "an undecodable track chunk keeps the points")
+  }
+
+  do {
+    let h = try Harness()
+    try h.apply(try page("rides", 1, [
+      "rideTrackChunks": [try trackChunk([1_000, 2_000, 3_000], updatedAt: 90_000)],
+      "rideTrackPoints": [trackPoint(2_500), trackPoint(61_000)],
+    ]), nowMs)
+    try h.apply(try page("rides", 2, ["deleteActions": [
+      ["target": "telemetryRange", "scope": "board", "boardId": boardId, "startMs": 1_500, "endMs": 2_999, "deletedAt": 100_000],
+    ]]), nowMs)
+    let kept = try h.queue.read { try fetchRideTrack($0, fromMs: 0, toMs: 100_000, boardId: boardId).map { $0["fix_at_ms"] as Int64 } }
+    try require(kept == [1_000, 3_000, 61_000], "a pulled range delete reaches track chunks and points")
+    try require(try h.count("sync_actions") == 0, "a pulled range delete writes no sync actions")
+  }
+
   do {
     let h = try Harness()
     try h.apply(try page(section("core")), nowMs)
@@ -431,5 +483,41 @@ func runSyncPullApplierContract() throws {
     try require(try h.apply(try page(section("core")), nowMs) == .fenced, "missing binding is fenced")
     try require(try h.totalRows() == before, "fenced pulls write nothing")
     try require(try (h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?? 0) == 0, "fenced pulls never set pull_active")
+  }
+
+  do {
+    let h = try Harness()
+    let mixed = try h.apply(
+      try page("core", 15, [
+        "futureWidgets": [["id": "w-1", "name": "Widget"]],
+        "boards": [row("core", "boards", 0)],
+        "deleteActions": [["target": "futureWidget", "id": "w-1", "deletedAt": 5000]],
+      ]),
+      nowMs
+    )
+    try require(mixed.applied, "unknown tables and delete targets do not reject a pull page")
+    try require(try h.text("SELECT name FROM boards WHERE id = '\(boardId)'") == "Onewheel", "known rows alongside unknown tables still apply")
+    try require(try h.store.readPullCursor(.core) == 15, "readable cursor keeps after_seq")
+    let missingTarget = String(
+      data: try JSONSerialization.data(withJSONObject: [
+        "tier": "core",
+        "nextSeq": 16,
+        "hasMore": false,
+        "rows": ["deleteActions": [["deletedAt": 5000]]],
+      ]),
+      encoding: .utf8
+    )!
+    try require(SyncPullPage.parse(missingTarget) == nil, "delete action without a target still fails parsing")
+
+    try h.sql("UPDATE sync_pull_cursors SET readable = '' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 0, "empty readable resets pull cursor to 0")
+
+    let partial = syncPullReadable(.core).dropLast().joined(separator: ",")
+    try h.sql("UPDATE sync_pull_cursors SET readable = '\(partial)' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 0, "incomplete readable resets pull cursor to 0")
+
+    let superset = (syncPullReadable(.core) + ["futureWidgets"]).joined(separator: ",")
+    try h.sql("UPDATE sync_pull_cursors SET readable = '\(superset)' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 15, "superset readable keeps after_seq")
   }
 }

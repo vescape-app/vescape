@@ -48,7 +48,7 @@ function prop(props: string, key: string): string {
 }
 
 function capture(command: string[]): string {
-  const result = Bun.spawnSync(command, { env: process.env })
+  const result = Bun.spawnSync(command, { env: process.env, timeout: 20_000 })
   return result.exitCode === 0 ? new TextDecoder().decode(result.stdout).trim() : ''
 }
 
@@ -86,14 +86,14 @@ export async function pickDevice<T>({
         label(item) === requested ||
         (aliases?.(item) ?? []).includes(requested),
     )
-    if (!match) die(`no device matches "${requested}" — connected: ${describe()}`)
+    if (!match) die(`no device matches "${requested}", connected: ${describe()}`)
     return match
   }
 
   if (items.length === 1) return items[0]
 
   if (!process.stdin.isTTY) {
-    die(`several devices to choose from — pass --device <name|serial>: ${describe()}`)
+    die(`several devices to choose from: pass --device <name|serial>: ${describe()}`)
   }
 
   const last = cacheKey ? await readLastDevice(cacheKey) : null
@@ -108,7 +108,7 @@ export async function pickDevice<T>({
   const autoPick = last !== null && id(ordered[0]) === last
   const chosen = await select(title, options, {
     autoPickMs: autoPick ? AUTO_PICK_MS : undefined,
-  }).catch((error) => {
+  }).catch((error: unknown) => {
     if (error instanceof SelectCancelled) process.exit(1)
     throw error
   })

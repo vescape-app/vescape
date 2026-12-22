@@ -124,16 +124,16 @@ function seedAlertPresets(db: Database, boardId: string): void {
     .all()
     .some((column) => column.name === 'spec')
   const upsertSetting = (key: string, value: unknown) =>
-    db.exec(
+    db.run(
       'INSERT INTO board_settings (board_id, key, value_json, updated_at) VALUES (?, ?, ?, ?)' +
         ' ON CONFLICT(board_id, key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at',
       [boardId, key, JSON.stringify(value), now],
     )
 
-  db.exec("DELETE FROM alerts WHERE board_id = ? AND id LIKE 'preset:%'", [boardId])
+  db.run("DELETE FROM alerts WHERE board_id = ? AND id LIKE 'preset:%'", [boardId])
   if (hasSpec) {
     for (const metric of ALERT_PRESET_METRICS) {
-      db.exec(
+      db.run(
         'INSERT INTO alerts (board_id, id, control_id, threshold, enabled, spec, created_at) VALUES (?, ?, ?, 0, 1, ?, ?)',
         [boardId, `preset:${metric}`, metric, `preset(${FIXTURE_ALERT_PRESET_LEVEL})`, now],
       )
@@ -153,25 +153,25 @@ function seedAlertPresets(db: Database, boardId: string): void {
 
 function sanitize(dbPath: string, rides: number): void {
   const db = new Database(dbPath)
-  db.exec('PRAGMA foreign_keys = OFF')
+  db.run('PRAGMA foreign_keys = OFF')
 
   const windows = findRideWindows(db, rides)
   const kept = keepPredicate('captured_at_ms', windows)
 
-  db.exec('BEGIN')
+  db.run('BEGIN')
 
-  db.exec(`DELETE FROM telemetry_frames WHERE NOT (${kept})`)
-  db.exec(
+  db.run(`DELETE FROM telemetry_frames WHERE NOT (${kept})`)
+  db.run(
     `DELETE FROM telemetry_minute_buckets WHERE NOT (${keepPredicate('last_sample_at_ms', windows)})`,
   )
-  db.exec(`DELETE FROM telemetry_markers WHERE NOT (${keepPredicate('occurred_at_ms', windows)})`)
-  db.exec(`DELETE FROM metric_exclusion_ranges WHERE NOT (${keepPredicate('start_ms', windows)})`)
+  db.run(`DELETE FROM telemetry_markers WHERE NOT (${keepPredicate('occurred_at_ms', windows)})`)
+  db.run(`DELETE FROM metric_exclusion_ranges WHERE NOT (${keepPredicate('start_ms', windows)})`)
 
-  db.exec('DELETE FROM diagnostic_events')
-  db.exec('DELETE FROM places')
-  db.exec('DELETE FROM board_warnings')
-  db.exec('DELETE FROM favorite_media')
-  db.exec('DELETE FROM favorites')
+  db.run('DELETE FROM diagnostic_events')
+  db.run('DELETE FROM places')
+  db.run('DELETE FROM board_warnings')
+  db.run('DELETE FROM favorite_media')
+  db.run('DELETE FROM favorites')
 
   const boardId = db
     .query<{ id: string }, []>(
@@ -180,10 +180,10 @@ function sanitize(dbPath: string, rides: number): void {
     .get()?.id
   if (!boardId) throw new Error('Backup has no boards')
 
-  db.exec('DELETE FROM board_settings WHERE board_id <> ?', [boardId])
-  db.exec('DELETE FROM alerts WHERE board_id <> ?', [boardId])
-  db.exec('DELETE FROM boards WHERE id <> ?', [boardId])
-  db.exec('UPDATE boards SET name = ?, ble_id = ?', [FIXTURE_BOARD_NAME, FIXTURE_DEVICE_ID])
+  db.run('DELETE FROM board_settings WHERE board_id <> ?', [boardId])
+  db.run('DELETE FROM alerts WHERE board_id <> ?', [boardId])
+  db.run('DELETE FROM boards WHERE id <> ?', [boardId])
+  db.run('UPDATE boards SET name = ?, ble_id = ?', [FIXTURE_BOARD_NAME, FIXTURE_DEVICE_ID])
 
   seedAlertPresets(db, boardId)
 
@@ -192,10 +192,10 @@ function sanitize(dbPath: string, rides: number): void {
     .all()
     .map((row) => row.id)
   tuneIds.slice(FIXTURE_TUNE_NAMES.length).forEach((id) => {
-    db.exec('DELETE FROM tune_profiles WHERE id = ?', [id])
+    db.run('DELETE FROM tune_profiles WHERE id = ?', [id])
   })
   tuneIds.slice(0, FIXTURE_TUNE_NAMES.length).forEach((id, index) => {
-    db.exec('UPDATE tune_profiles SET board_id = ?, name = ? WHERE id = ?', [
+    db.run('UPDATE tune_profiles SET board_id = ?, name = ? WHERE id = ?', [
       boardId,
       FIXTURE_TUNE_NAMES[index],
       id,
@@ -203,17 +203,17 @@ function sanitize(dbPath: string, rides: number): void {
   })
 
   for (const table of ['telemetry_frames', 'telemetry_minute_buckets', 'telemetry_markers']) {
-    db.exec(`UPDATE ${table} SET device_id = ?, device_name = ? WHERE device_id IS NOT NULL`, [
+    db.run(`UPDATE ${table} SET device_id = ?, device_name = ? WHERE device_id IS NOT NULL`, [
       FIXTURE_DEVICE_ID,
       FIXTURE_DEVICE_NAME,
     ])
   }
-  db.exec('UPDATE metric_exclusion_ranges SET device_id = ?', [FIXTURE_DEVICE_ID])
+  db.run('UPDATE metric_exclusion_ranges SET device_id = ?', [FIXTURE_DEVICE_ID])
 
-  db.exec(
+  db.run(
     "DELETE FROM app_settings WHERE key IN ('lastGpsLatitude','lastGpsLongitude','directionPointLatitude','directionPointLongitude','riderId','riderName','dismissedCommunityMessageIds')",
   )
-  db.exec("UPDATE app_settings SET value_json = ? WHERE key = 'selectedBoardId'", [
+  db.run("UPDATE app_settings SET value_json = ? WHERE key = 'selectedBoardId'", [
     JSON.stringify(boardId),
   ])
 
@@ -223,12 +223,12 @@ function sanitize(dbPath: string, rides: number): void {
   for (const [table, columns] of Object.entries(TIMESTAMP_COLUMNS)) {
     const steps = table === 'telemetry_minute_buckets' ? [PARK, shift - PARK] : [shift]
     for (const step of steps) {
-      db.exec(`UPDATE ${table} SET ${columns.map((c) => `${c} = ${c} + ${step}`).join(', ')}`)
+      db.run(`UPDATE ${table} SET ${columns.map((c) => `${c} = ${c} + ${step}`).join(', ')}`)
     }
   }
 
-  db.exec('COMMIT')
-  db.exec('VACUUM')
+  db.run('COMMIT')
+  db.run('VACUUM')
 
   const frames = db.query<{ n: number }, []>('SELECT COUNT(*) AS n FROM telemetry_frames').get()!.n
   const rideList = windows

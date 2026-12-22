@@ -1,6 +1,6 @@
 # Ride History
 
-Ride History is the persisted view of board riding after live operation ends or moves out of the current live window. It combines two independent durable streams — Telemetry Samples and the Ride Track — plus history markers and derived summaries.
+Ride History is the persisted view of board riding after live operation ends or moves out of the current live window. It combines two independent durable streams, Telemetry Samples and the Ride Track, plus history markers and derived summaries.
 
 ## Two streams, one timeline
 
@@ -9,11 +9,11 @@ Position is not a column on a Telemetry Sample. The **Ride Track** is its own st
 - **Route** draws the whole Ride Track, including spans with no telemetry at all.
 - **Graphs** stay telemetry-bound. A telemetry-less stretch is a gap, never an interpolated or carried-forward Board reading.
 - **Distance** is board-odometer-based and stays that way. A longer track never grows Distance, and GPS distance is never blended into a telemetry gap. Average and top speed likewise stay board-telemetry-based, with their existing aggregation and sanitizer rules.
-- **Scrubber / seek** spans the combined **Moving Window**: GPS movement extends it through GPS-only stretches, so the timeline covers the whole ride. Scrubbing into a telemetry-less stretch keeps moving the route pin and shows the graphs' gap — Board values are unavailable there, not zero.
+- **Scrubber / seek** spans the combined **Moving Window**: GPS movement extends it through GPS-only stretches, so the timeline covers the whole ride. Scrubbing into a telemetry-less stretch keeps moving the route pin and shows the graphs' gap: Board values are unavailable there, not zero.
 - **Precision** is one shared read-side rule: reported horizontal accuracy of at most 20 m, identical on both platforms and independent of the Android provider. Poorer or unreported accuracy stays stored but never draws a route or evidences movement. Migrated fixes without a stored accuracy count as precise, because the old write-time gate is why they exist at all. Live GPS classification is separate and unchanged.
 - **GPS movement** is the fix's own reported speed at or above the rider's movement threshold (default 3 km/h), checked after the accuracy rule. A fix with no reported speed is not movement evidence but is still a route point; movement is never derived from coordinate displacement.
 
-All of this is precomputed natively — minute buckets carry the combined Moving Window, and a minute holding only Ride Track fixes produces its own bucket. Reads never reconstruct it.
+All of this is precomputed natively: minute buckets carry the combined Moving Window, and a minute holding only Ride Track fixes produces its own bucket. Reads never reconstruct it.
 
 ## Ownership
 
@@ -37,7 +37,7 @@ Main files:
 
 `telemetry_chunks` holds sealed minutes of board telemetry ([ADR-0045](./adr/0045-telemetry-chunks-replace-sealed-frames.md)), while `telemetry_frames` is the delta-encoded write buffer for unsealed minutes (no position columns). Queries merge both inside one transaction and reconstruct full samples from the nearest keyframe before the requested range.
 
-`ride_track_points` stores the Ride Track: every admitted GPS fix on its own clock, with the accuracy the platform reported. It references its Board by `board_key` (the local `boards.key`), not the UUID ([ADR-0028](./adr/0028-telemetry-is-keyed-on-board-id.md)). There is no recording identity table; ride boundaries are derived from the data.
+The Ride Track is every admitted GPS fix on its own clock, with the accuracy the platform reported. `ride_track_chunks` holds its packed minutes and `ride_track_points` is the write buffer, one row per fix ([ADR-0065](./adr/0065-ride-tracks-are-packed-into-minute-chunks.md)). Queries, exports and range deletes cover both. Each references its Board by `board_key` (the local `boards.key`), not the UUID ([ADR-0028](./adr/0028-telemetry-is-keyed-on-board-id.md)). There is no recording identity table; ride boundaries are derived from the data.
 
 `telemetry_minute_buckets` stores minute-level summaries used by history lists, keyed on `(bucket_start_ms, board_id)`. Buckets include sample counts, GPS counts, distance, speed, battery/current summaries and the combined Moving Window. A minute with Ride Track fixes and no frame still gets a bucket. VESC faults live in separate Board-owned storage and are never counted or retained by Ride History.
 
@@ -167,13 +167,14 @@ the job of **Maintenance Jobs**, which native runs by itself. There is no Rebuil
   every job.
 
 **Telemetry storage** (`telemetryStorage`) runs first, once per launch and database generation,
-including after Restore or Clear all. It alone seals closed buffer minutes, oldest first, 30 minutes
-per fenced transaction. Recording only appends frames, so rides recorded since the last launch
-stay buffered until the next launch or database replacement. Progress counts minutes
-in the run snapshot. Open minutes stay buffered; a possibly recording ride defers the job. Failed
-minutes stay readable and the run completes, so later triggers do not loop over them. A new launch
-or database replacement retries them and any later leftovers. The job clears the obsolete backlog
-marker, and Restore and Clear all clear its completion state.
+including after Restore or Clear all. It alone seals closed buffer minutes, first telemetry, then
+the Ride Track, each oldest first and 30 minutes per fenced transaction. Recording only appends
+frames and fixes, so rides recorded since the last launch stay buffered until the next launch or
+database replacement. Progress counts minutes in the run snapshot. Open minutes stay buffered; a
+possibly recording ride defers the job. Failed minutes stay readable and the run completes, so later
+triggers do not loop over them. A new launch or database replacement retries them and any later
+leftovers. The job clears the obsolete backlog marker, and Restore and Clear all clear its
+completion state.
 
 **Cleanup** (`cleanup`) runs last, once per launch and database generation, including after
 Restore or Clear all. Its ordered cleanup steps currently retain 30 days of Diagnostic Events
@@ -202,10 +203,11 @@ A bucket is only rebuilt from telemetry this phone holds. The rebuild deletes or
 samples and no local telemetry, such as one pulled from another phone before its chunks arrive,
 stays exactly as stored even when local Ride Track covers the minute. A bucket is written only when
 its values change, so an unchanged rebuild leaves `sync_seq` and `updated_at` alone. Ride summaries
-does not watch the chunk table: whoever writes Telemetry Chunks outside recording, such as a rides
-pull, calls `MaintenanceRunner.invalidateRideSummaries`. It clears the fingerprint, restarts a
-running Ride summaries run, and triggers a pass that rebuilds the pulled minutes from their chunks.
-`MaintenanceRunner.notifyHistoryChanged` bumps `historyRevision` for other pulled history rows.
+does not watch the chunk table: whoever writes Telemetry Chunks or Ride Track Chunks outside
+recording, such as a rides pull, calls `MaintenanceRunner.invalidateRideSummaries`. It clears the
+fingerprint, restarts a running Ride summaries run, and triggers a pass that rebuilds the pulled
+minutes from their chunks. `MaintenanceRunner.notifyHistoryChanged` bumps `historyRevision` for
+other pulled history rows.
 
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before
@@ -325,7 +327,7 @@ Markers and as `boundaryBefore`, but never split.
 
 GPS-only buckets (Ride Track fixes, no Telemetry Sample) never start a ride and never move the
 split baseline. They attach to the preceding ride of their Board when inside the split window and
-before any Stop Recording — in practice the Ride Dropout Grace tail after the last frame — and
+before any Stop Recording, in practice the Ride Dropout Grace tail after the last frame, and
 otherwise belong to no ride. Inside a ride they still widen the Moving Window and the route.
 
 Boundaries have minute-bucket resolution: a Stop Recording and restart inside the same minute
@@ -334,7 +336,7 @@ connected stays one ride for them.
 
 ## Map Rendering
 
-History route comes from `sessionGpsSamples`, which is the Ride Track — the route can extend past the last telemetry sample.
+History route comes from `sessionGpsSamples`, which is the Ride Track: the route can extend past the last telemetry sample.
 
 - Route line: all selected GPS samples as one `LineString`.
 - Start pin: first GPS sample, green.
@@ -346,7 +348,7 @@ History route comes from `sessionGpsSamples`, which is the Ride Track — the ro
 
 GPX, CSV, and Floaty JSON exports are implemented on Android and iOS, plus multi-ride `.zip` bulk export.
 
-- Export reads a history entry's full stored range (scoped to its Board) or a Favorite's exact saved range — independently of chart zoom, playback position, or the chart reader's 20,000-sample cap.
+- Export reads a history entry's full stored range (scoped to its Board) or a Favorite's exact saved range: independently of chart zoom, playback position, or the chart reader's 20,000-sample cap.
 - Native streams the temporary file in batches inside one database snapshot; JS opens the system share sheet. Both menu items stay enabled without preflight queries (empty input produces a valid empty export).
 - CSV is for debugging: includes all retained telemetry (including spikes and sanitizer-excluded samples) without smoothing or interpolation, while applying the standard 20 m GPS precision rule. External-app importer compatibility is rider-led and not verified as a guarantee.
 

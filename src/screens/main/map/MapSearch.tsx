@@ -91,6 +91,7 @@ function MapSearchSheet({
             placeholder={addressSearchAvailable ? 'Address or place' : 'Search your places'}
             placeholderTextColor={neutral.textMuted}
             returnKeyType="search"
+            testID="map-search-input"
             style={[styles.input, { color: neutral.textPrimary }]}
           />
           <Pressable
@@ -209,6 +210,8 @@ export function MapSearch({
       <IconButton
         icon={MagnifyingGlassIcon}
         size="sm"
+        testID="map-search-button"
+        accessibilityLabel="Search map"
         onPress={onOpen}
         style={[styles.button, { top }]}
       />

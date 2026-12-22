@@ -57,13 +57,17 @@ appId: ${APP_ID}
 - tapOn:
     id: edit-board-alert-speed
 - scrollUntilVisible:
-    element: Add custom alert
+    element:
+      id: alert-add-custom
     direction: DOWN
-- tapOn: Add custom alert
+- tapOn:
+    id: alert-add-custom
 - scrollUntilVisible:
-    element: '(?-i:Add alert)'
+    element:
+      id: alert-form-add
     direction: DOWN
-- tapOn: '(?-i:Add alert)'
+- tapOn:
+    id: alert-form-add
 - tapOn: '.*35 km/h – 45 km/h.*'
 - tapOn: '(?-i:Message)'
 - tapOn: Close Edit Alert

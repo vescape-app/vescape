@@ -29,7 +29,6 @@ import {
   type MovementPresetId,
 } from '@/modules/tune/lib/tunePreviewPresentation'
 import { useTunePreviewFormat } from '@/modules/tune/hooks/useTunePreviewFormat'
-export type { HillsPresetId } from '@/modules/tune/lib/tunePreviewPresentation'
 import { SelectCard } from '@/components/forms/SelectCard'
 import { PitchInputControl } from '@/modules/tune/components/PitchInputControl'
 import { TuneDial } from '@/modules/tune/components/TuneDial'
@@ -38,6 +37,8 @@ import {
   MAX_PITCH_INPUT_RATE_DEGREES_PER_SECOND,
   pitchInputRateToControlDegrees,
 } from '@/modules/tune/lib/tunePreview'
+
+export type { HillsPresetId } from '@/modules/tune/lib/tunePreviewPresentation'
 
 type MovementDirection = 'nose' | 'tail'
 

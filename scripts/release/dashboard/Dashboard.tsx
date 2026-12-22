@@ -1,5 +1,6 @@
 import React from 'react'
 import { Box, Text } from 'ink'
+import { DASH } from '../../../src/helpers/format.ts'
 import { Hint, Menu, Rule } from '../ui'
 import type { DashboardAction } from './actions'
 import type { ReleaseState, TrackRow } from './state'
@@ -11,7 +12,8 @@ function TrackLine({ name, row }: { name: string; row: TrackRow | null }) {
     return (
       <Text dimColor>
         {column(name, 18)}
-        {column('—', 12)}—
+        {column(DASH, 12)}
+        {DASH}
       </Text>
     )
   }
@@ -19,7 +21,7 @@ function TrackLine({ name, row }: { name: string; row: TrackRow | null }) {
     <Text>
       {column(name, 18)}
       <Text bold>{column(row.marketingVersion, 12)}</Text>
-      <Text dimColor>{row.age ?? '—'}</Text>
+      <Text dimColor>{row.age ?? DASH}</Text>
     </Text>
   )
 }

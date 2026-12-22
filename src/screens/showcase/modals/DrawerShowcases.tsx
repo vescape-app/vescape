@@ -106,7 +106,7 @@ export function EdgeDrawerLongContentShowcase() {
 
   return (
     <ShowcaseCard
-      name="EdgeDrawer — long scrolling content"
+      name="EdgeDrawer: long scrolling content"
       controls={
         <View ref={triggerRef} collapsable={false} style={styles.trigger}>
           <OpenButton label="Open long content" onPress={() => setVisible(true)} />
@@ -152,7 +152,7 @@ export function EdgeDrawerResizeShowcase({ edge }: { edge: 'top' | 'bottom' }) {
 
   return (
     <ShowcaseCard
-      name={`EdgeDrawer — ${edge} resize and dismissal`}
+      name={`EdgeDrawer: ${edge} resize and dismissal`}
       controls={
         <View ref={triggerRef} collapsable={false} style={styles.trigger}>
           <OpenButton
@@ -223,7 +223,7 @@ export function EdgeDrawerVirtualizedShowcase() {
 
   return (
     <ShowcaseCard
-      name="EdgeDrawer — virtualized list"
+      name="EdgeDrawer: virtualized list"
       controls={
         <>
           <ToggleRow label="tab header" value={customHeader} onToggle={setCustomHeader} />
@@ -288,7 +288,7 @@ export function EdgeDrawerLateRowsShowcase() {
 
   return (
     <ShowcaseCard
-      name="EdgeDrawer — late rows"
+      name="EdgeDrawer: late rows"
       controls={
         <View ref={triggerRef} collapsable={false} style={styles.trigger}>
           <OpenButton label="Open short list" onPress={() => setVisible(true)} />
@@ -332,7 +332,7 @@ export function EdgeDrawerInitialFocusShowcase() {
 
   return (
     <ShowcaseCard
-      name="EdgeDrawer — initial focus"
+      name="EdgeDrawer: initial focus"
       controls={
         <View
           ref={triggerRef}

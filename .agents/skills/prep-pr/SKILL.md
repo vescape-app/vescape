@@ -13,7 +13,7 @@ Prepare a feature PR as the stable landing place for a spec or ticket group. Thi
 - Never write copy like "this PR sets up docs" unless the feature really is only docs. Use final-feature language such as "This PR adds..." or "This PR implements...".
 - If the branch has no changes or no commits ahead of base, create an empty commit so GitHub can host the PR.
 - New initial feature PRs start as draft PRs. Use `gh pr create --draft` unless the user explicitly asks for a ready PR.
-- If a PR already exists for the current branch, update that PR instead of creating a duplicate — but only after the Branch safety check confirms the current branch belongs to this feature. Never overwrite an unrelated PR's title/body.
+- If a PR already exists for the current branch, update that PR instead of creating a duplicate, but only after the Branch safety check confirms the current branch belongs to this feature. Never overwrite an unrelated PR's title/body.
 - Keep the PR useful for navigation: link the spec, all implementation tickets, and any tracking parent ticket.
 - Label the PR with the union of linked tickets' `area:*` labels, with `area:db` included only for a migration in scope, and the highest linked `complexity:*` level. Never copy triage/workflow labels.
 - Do not close or modify the spec/tickets unless the user explicitly asks.
@@ -111,7 +111,7 @@ Use this shape by default:
 > [!NOTE]
 > **Risk:** <Low | Medium | High> <1–10>/10 - <short reason>
 > **Complexity:** <Low | Medium | High> <1–10>/10 - <short reason>
-> **DB:** <category> — <short impact>
+> **DB:** <category>, <short impact>
 
 ## Tasks
 

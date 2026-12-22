@@ -10,6 +10,11 @@ export async function adb(serial: string, ...args: string[]): Promise<Uint8Array
   return stdout
 }
 
+export async function isAppRunning(serial: string, packageName: string): Promise<boolean> {
+  const pid = await adb(serial, 'shell', `pidof ${packageName} || true`)
+  return new TextDecoder().decode(pid).trim() !== ''
+}
+
 export function appNodes(xml: string, packageName: string): Record<string, string>[] {
   const nodes: Record<string, string>[] = []
   for (const [node] of xml.matchAll(/<node\b[^>]*>/g)) {

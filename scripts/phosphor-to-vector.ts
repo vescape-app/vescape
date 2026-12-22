@@ -51,7 +51,7 @@ function assetPath(name: string, weight: Weight): string {
 
 function parsePaths(svg: string, name: string): SvgPath[] {
   if (/<(g|use|circle|rect|polygon|linearGradient)\b/.test(svg)) {
-    throw new Error(`${name}: unsupported SVG element — this converter only handles flat <path>s`)
+    throw new Error(`${name}: unsupported SVG element: this converter only handles flat <path>s`)
   }
   const paths = [...svg.matchAll(/<path\b([^>]*)\/>/g)].map((match) => {
     const attrs = match[1] ?? ''

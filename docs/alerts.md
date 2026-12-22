@@ -27,7 +27,7 @@ Bluetooth hardware volume:
   `maxSpeedKmh`. When not in an active session (`goIdle()` clears cached speed) or speed is
   unavailable, plays at the quiet `minPercent / 100` floor so connect/app cues stay quiet when not
   riding. Plays at `1.0` when disabled.
-- **Coverage**: Applies to all native audio — Alert Rules, Geiger Alert Rule ticks and live-updated
+- **Coverage**: Applies to all native audio, Alert Rules, Geiger Alert Rule ticks and live-updated
   sustained loops, Voice Pack speech, custom TTS, and Announcement Queue items (iOS per-node
   `AVAudioPlayerNode.volume` + `AVSpeechUtterance.volume`; Android `SoundPool`, `MediaPlayer`,
   `AudioTrack.setVolume`, and `TextToSpeech.Engine.KEY_PARAM_VOLUME`). Settings sound previews
@@ -276,7 +276,7 @@ hash changed are re-synthesized. Kokoro mispronounces "error"; Radio wording say
 
 Alert Rules are owned by one Board. The native alert engine loads **only the connected Board's**
 enabled rules at session start (and on any rule edit), so switching Boards switches the effective rule
-set — engine and UI both. Deleting a Board deletes its rules. Rules for a non-connected Board never
+set: engine and UI both. Deleting a Board deletes its rules. Rules for a non-connected Board never
 evaluate.
 
 Preset row ids (`preset:<metric>`) repeat across Boards; uniqueness is per Board via the
@@ -297,7 +297,7 @@ offset optionally, so an omitted key is the same value; top-level nulls are fine
 
 ## Control IDs & implicit direction
 
-Direction is hardcoded per control — not stored.
+Direction is hardcoded per control, not stored.
 
 | `control_id`      | direction | value used               |
 | ----------------- | --------- | ------------------------ |
@@ -330,7 +330,7 @@ soft). `preset(off)` keeps its options, so Off and back keeps the level. The int
 ## Single-threshold rules: arm, announce, re-arm
 
 A single-threshold rule announces when the metric crosses it, then latches. It says nothing more
-until it re-arms — the metric must travel back past the threshold by that metric's re-arm margin
+until it re-arms: the metric must travel back past the threshold by that metric's re-arm margin
 (`TelemetryMetricDef.alertRearmMargin`: 3 °C temperature, 5 pp duty, 3 km/h speed, 10 pp battery).
 A value hovering on the threshold therefore cannot re-announce, and there is no time-based debounce
 anywhere in the engine. Because no global cooldown safety net exists, any new alert rule flavor must
@@ -350,7 +350,7 @@ grammar still play: `preset:notify|beep|urgent` read as `info|warning|critical`,
 folded the former `beep_count` column into the string (`preset:beep` + 3 → `alert(3):warning`) and
 dropped it; `tts` and geiger strings were left unchanged.
 
-The latch and repeat clock are cleared only when a new Board Session starts — not on rule edits,
+The latch and repeat clock are cleared only when a new Board Session starts, not on rule edits,
 preset changes, idle pause, or backgrounding. Expanded preset rules get deterministic ids
 (`preset:<metric>:<index>`), so changing a preset level keeps a rule latched.
 
@@ -415,8 +415,8 @@ Everything that is not a telemetry alert plays through the native **Announcement
 thread). Platform TTS queues (`QUEUE_ADD` / `AVSpeechSynthesizer`) cannot coordinate SoundPool or
 voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
 
-- **Members today:** every app cue — `on`, `off`, `ready`, `error`, `ride.end`, every
-  `rideTogether.*` — and [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a
+- **Members today:** every app cue, `on`, `off`, `ready`, `error`, `ride.end`, every
+  `rideTogether.*`, and [Weather Alert](#weather-alerts) lines. Battery-at-connect lines are a
   planned producer. Phone only; the watch is unaffected.
 - **Priority** (`AnnouncementPriority`), then oldest first: `CONNECTION` (`on`, `off`, `ready`,
   `error`; expires after 10 s) › `ADVISORY` (`ride.end`, `rideTogether.signal.*`, weather lines; 30 s)
@@ -434,7 +434,7 @@ voice-pack clips, priority, expiry, or pre-emption, so native owns the queue.
   item playing at that moment is stopped (its speech cut; a short effect may tail out), then put back
   once unless it expired. The queue resumes 2 s (`ANNOUNCEMENT_QUIET_GAP_MS`) after the last critical
   item ends.
-- **Geiger ticks and sustained tones never hold the queue** — they run continuously, so holding on
+- **Geiger ticks and sustained tones never hold the queue**: they run continuously, so holding on
   them would starve it.
 - **Disconnect:** an announced `off` drops everything queued (the playing item included) before
   queuing itself; releasing the player drops it all. A silent link change
@@ -444,7 +444,7 @@ When multiple alerts fire on the same packet, SoundPool lets their clips or geig
 Within a single evaluation, the most urgent alert is sorted first for telemetry display
 (Geiger over simple; higher threshold for above-direction controls, lower threshold for below-direction).
 Single-threshold alerts then coalesce per control: only the most urgent announces, and the rest
-latch silently — they are past their thresholds, so they are spent rather than pending.
+latch silently. They are past their thresholds, so they are spent rather than pending.
 
 ### Weather Alerts
 
@@ -478,7 +478,7 @@ Forecast-driven voice lines about weather coming at the rider within 3 h. Native
   series. Freezing drizzle/rain (56/57/66/67) is not storm; it counts as rain only through the rain gate.
 - **Gate (wind):** `wind_gusts_10m` (peak over the slot) ≥40 / ≥55 / ≥70 km/h at Sensitive /
   Normal / Severe, no probability gate.
-- **Ladder:** the first line speaks the lead rounded down — to 30 min above 1 h (capped at 3 h), to
+- **Ladder:** the first line speaks the lead rounded down, to 30 min above 1 h (capped at 3 h), to
   15 min from 15 to 60 min, "now" under 15 or already raining. It consumes every rung at or above
   it. After that only a closer rung (2 h, 1 h, 30, 15 min, now) speaks, once; a jump closer speaks
   the new rung only.
@@ -592,8 +592,8 @@ reads/writes:
 | `motor-temp`      | `l_temp_motor_start` | MCCONF  | °C       |
 | `controller-temp` | `l_temp_fet_start`   | MCCONF  | °C       |
 
-What a field id means — which config it lives in, its scale, and the value at which the board's own
-protection is off (duty `1.0`) — is a property of the field, not of the rule, so it lives in one
+What a field id means (which config it lives in, its scale, and the value at which the board's own
+protection is off (duty `1.0`)) is a property of the field, not of the rule, so it lives in one
 table mirrored across TS and both platforms (`configRelativeFields`) rather than on every row. A
 field that is missing, unread, or disabled leaves the relationship inactive: no sound or gauge
 marker comes from it until the board supplies a value.
@@ -634,7 +634,7 @@ Both native expanders consume the single preset definition; edit that file to ch
 ### Board Top Speed & units
 
 `topSpeedKmh` (a **Board Settings** key, default 50 km/h when missing) scales the speed preset's
-thresholds and the speed gauge full-scale — it is the rider's self-assessed top speed for that
+thresholds and the speed gauge full-scale. It is the rider's self-assessed top speed for that
 Board, not a legal or firmware limit.
 
 All stored thresholds and telemetry stay metric (km/h); conversion happens at presentation and input

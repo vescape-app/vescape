@@ -23,9 +23,16 @@ final class SyncPullApplier {
 
   private static let boardLocalTables = ["board_config_values", "board_config_change_notices"]
 
+  private static let rideTrackTables: Set<SyncTable> = [.rideTrackChunks, .rideTrackPoints]
+
   private static let telemetryRangeTables: [SyncTable] = [
-    .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
+    .telemetryChunks, .rideTrackChunks, .rideTrackPoints, .telemetryMinuteBuckets, .telemetryMarkers,
   ]
+
+  private struct TrackMinute: Hashable {
+    let boardKey: Int64
+    let minuteStartMs: Int64
+  }
 
   private struct DeleteTarget {
     let table: SyncTable
@@ -69,24 +76,25 @@ final class SyncPullApplier {
     let result = try fence.write(ticket: fenceTicket) { () throws -> SyncPullResult in
       try databaseProvider().write { db in
         guard try Self.bindingMatches(db, binding) else { return .fenced }
-        try Self.setPullActive(db, 1)
+        try SyncSchema.setPullActive(db, 1)
         let run = PullRun(db: db, nowMs: nowMs)
         for spec in SYNC_PULL_SPECS {
           for row in page.rows[spec.table] ?? [] {
             try run.writeRow(spec, row)
           }
         }
+        try run.dropPackedTrackPoints()
         for delete in page.deletes {
           try run.applyDelete(delete)
         }
         try db.execute(
           sql: """
-            INSERT INTO sync_pull_cursors (tier, after_seq) VALUES (?, ?)
-            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq
+            INSERT INTO sync_pull_cursors (tier, after_seq, readable) VALUES (?, ?, ?)
+            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq, readable = excluded.readable
             """,
-          arguments: [page.tier.wire, page.nextSeq]
+          arguments: [page.tier.wire, page.nextSeq, syncPullReadable(page.tier).joined(separator: ",")]
         )
-        try Self.setPullActive(db, 0)
+        try SyncSchema.setPullActive(db, 0)
         return SyncPullResult(
           applied: true,
           appliedRows: run.appliedRows,
@@ -105,17 +113,11 @@ final class SyncPullApplier {
     return row[0] as String == binding.accountId && row[1] as String == binding.serverBaseUrl
   }
 
-  private static func setPullActive(_ db: Database, _ value: Int64) throws {
-    try db.execute(
-      sql: "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES (?, ?)",
-      arguments: [SyncSchema.pullActive, value]
-    )
-  }
-
   private final class PullRun {
     private let db: Database
     private let nowMs: Int64
     private var boardKeys: [String: Int64] = [:]
+    private var trackMinutes: Set<TrackMinute> = []
     private(set) var appliedRows = 0
     private(set) var mutatedTables: Set<SyncTable> = []
     private(set) var mutatedSettingKeys: Set<String> = []
@@ -146,9 +148,21 @@ final class SyncPullApplier {
       if spec.table == .appSettings, changed > 0, let key = String.fromDatabaseValue(row[0]) {
         mutatedSettingKeys.insert(key)
       }
+      if SyncPullApplier.rideTrackTables.contains(spec.table), changed > 0,
+         let boardKey = Int64.fromDatabaseValue(values[0]), let atMs = Int64.fromDatabaseValue(values[1]) {
+        trackMinutes.insert(TrackMinute(boardKey: boardKey, minuteStartMs: telemetryMinuteStart(atMs)))
+      }
       if spec.table == .boards, changed > 0, !row[5].isNull, let boardId = String.fromDatabaseValue(row[0]) {
         for table in SyncPullApplier.boardLocalTables {
           try execute([], "DELETE FROM \(table) WHERE board_id = ?", [boardId.databaseValue])
+        }
+      }
+    }
+
+    func dropPackedTrackPoints() throws {
+      for minute in trackMinutes {
+        try counted([.rideTrackPoints]) {
+          try dropPackedRideTrackPoints(db, boardKey: minute.boardKey, minuteStartMs: minute.minuteStartMs)
         }
       }
     }

@@ -354,6 +354,7 @@ export function AlertFormSheet({
           {!isEditing && (
             <Button
               label="Add alert"
+              testID="alert-form-add"
               icon={PlusIcon}
               variant="accent"
               onPress={async () => {

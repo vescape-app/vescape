@@ -136,7 +136,7 @@ async function film(driver: CaptureDriver): Promise<void> {
     watch ? () => startWatchReplay(watch, driver.deviceId) : undefined,
   )
   const watchAdb = (...args: string[]) => ['adb', '-s', watch!, ...args]
-  let failure: unknown = null
+  let failure: Error | null = null
   const token = crypto.randomUUID()
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -155,7 +155,7 @@ async function film(driver: CaptureDriver): Promise<void> {
         } else return new Response(null, { status: 404 })
         return new Response('ok')
       } catch (error) {
-        failure = error
+        failure = error instanceof Error ? error : new Error(String(error))
         return new Response(String(error), { status: 500 })
       }
     },
@@ -194,7 +194,7 @@ async function film(driver: CaptureDriver): Promise<void> {
         cancellation.signal,
       )
     }
-    if (failure) throw failure
+    if (failure !== null) throw failure as Error
   } finally {
     try {
       await recording.stop()

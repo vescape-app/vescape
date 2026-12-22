@@ -12,5 +12,5 @@ appId: ${APP_ID}
       id: board-selector-trigger
       text: 'No board(, board selector)?'
     # `clearState` drops the dev-client's cached bundle, so every flow pays a cold Metro fetch
-    # and a full JS evaluation before the first screen renders. On an emulator that outruns 60s.
-    timeout: 180000
+    # and a full JS evaluation before the first screen renders. The slowest local run took 37s.
+    timeout: 90000

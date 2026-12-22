@@ -11,6 +11,7 @@ import {
   samplesAroundIncident,
 } from '@/modules/board/lib/vescFaultCapture'
 import { theme } from '@/constants/theme'
+import { DASH } from '@/helpers/format'
 
 const VISIBLE_SAMPLES = 40
 
@@ -46,8 +47,8 @@ export function VescFaultCaptureSection({ capture, loading }: VescFaultCaptureSe
     <View style={styles.container}>
       <View style={styles.stats}>
         <Stat label="Samples" value={String(capture.sampleCount)} />
-        <Stat label="Span" value={span == null ? '—' : `${(span / 1000).toFixed(1)}s`} />
-        <Stat label="Rate" value={rate == null ? '—' : `${rate.toFixed(1)} Hz`} />
+        <Stat label="Span" value={span == null ? DASH : `${(span / 1000).toFixed(1)}s`} />
+        <Stat label="Rate" value={rate == null ? DASH : `${rate.toFixed(1)} Hz`} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
         <View>
@@ -67,7 +68,7 @@ export function VescFaultCaptureSection({ capture, loading }: VescFaultCaptureSe
                   {fmtCaptureOffset(captureOffsetMs(sample, capture))}
                 </Text>
                 <Text style={styles.cell}>
-                  {sample.speed == null ? '—' : formatSpeed(sample.speed, 1)}
+                  {sample.speed == null ? DASH : formatSpeed(sample.speed, 1)}
                 </Text>
                 <Text style={styles.cell}>{num(sample.dutyCycle, 2)}</Text>
                 <Text style={styles.cell}>{num(sample.motorCurrent, 1)}</Text>
@@ -99,7 +100,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function num(value: number | null, digits: number): string {
-  return value == null ? '—' : value.toFixed(digits)
+  return value == null ? DASH : value.toFixed(digits)
 }
 
 const styles = StyleSheet.create({

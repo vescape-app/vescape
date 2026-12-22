@@ -230,7 +230,7 @@ export function parseProductionManifest(value: unknown): ProductionManifest {
     !/^[0-9a-f]{40}$/i.test(manifest.sourceSha) ||
     typeof manifest.marketingVersion !== 'string' ||
     !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(manifest.marketingVersion) ||
-    !operations.includes(manifest.operation as ProductionOperation) ||
+    !operations.includes(manifest.operation!) ||
     !validArtifact(manifest.phone) ||
     !validArtifact(manifest.wear) ||
     !['released', 'already-released', 'skipped', 'failed'].includes(manifest.githubRelease ?? '')

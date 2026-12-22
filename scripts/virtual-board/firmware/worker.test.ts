@@ -309,7 +309,9 @@ describe.skipIf(!ENABLED)('firmware worker isolation', () => {
       join(scratch, 'obj'),
     )
     const doomed = await FirmwareWorker.start({ firmware, pkg: { library } })
-    const error = await doomed.request(Uint8Array.of(COMM_CUSTOM_APP_DATA, 1)).catch((e) => e)
+    const error = await doomed
+      .request(Uint8Array.of(COMM_CUSTOM_APP_DATA, 1))
+      .catch((e: unknown) => e)
     expect(error).toBeInstanceOf(FirmwareCrashedError)
     expect((error as FirmwareCrashedError).exit).toMatchObject({
       signal: 'SIGABRT',
@@ -331,7 +333,7 @@ describe.skipIf(!ENABLED)('firmware worker isolation', () => {
 
   test('a worker that misses its request deadline is killed', async () => {
     const stuck = await FirmwareWorker.start({ ...built, requestTimeoutMs: 50 })
-    const error = await stuck.step(4_000_000_000).catch((e) => e)
+    const error = await stuck.step(4_000_000_000).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(FirmwareCrashedError)
     expect((error as FirmwareCrashedError).exit).toMatchObject({
       signal: 'SIGKILL',

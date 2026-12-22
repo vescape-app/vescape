@@ -55,12 +55,6 @@ async function git(args: string[]): Promise<GhResult> {
   return { exitCode, stdout: stdout.trim(), stderr: stderr.trim() }
 }
 
-async function checkedGit(args: string[], label: string): Promise<string> {
-  const result = await git(args)
-  if (result.exitCode !== 0) throw new Error(`${label}: ${result.stderr || result.stdout}`)
-  return result.stdout
-}
-
 export interface DispatchPayload {
   ref: string
   inputs: {
@@ -606,8 +600,8 @@ export async function loadValidWorkflowArtifacts<T>(
   runIds: readonly number[],
   load: (runId: number) => Promise<T>,
   limit = Number.POSITIVE_INFINITY,
-): Promise<Array<{ runId: number; artifact: T }>> {
-  const artifacts: Array<{ runId: number; artifact: T }> = []
+): Promise<{ runId: number; artifact: T }[]> {
+  const artifacts: { runId: number; artifact: T }[] = []
   for (const runId of runIds) {
     if (artifacts.length >= limit) break
     try {
@@ -627,7 +621,7 @@ export interface WorkflowArtifact<T> {
 
 export interface NewestArtifactOutcome<T> {
   success: WorkflowArtifact<T> | null
-  failures: Array<WorkflowArtifact<T>>
+  failures: WorkflowArtifact<T>[]
   truncated: boolean
 }
 
@@ -637,7 +631,7 @@ export async function newestSuccessfulArtifact<T>(
   succeeded: (artifact: T) => boolean,
   maxScan = 5,
 ): Promise<NewestArtifactOutcome<T>> {
-  const failures: Array<WorkflowArtifact<T>> = []
+  const failures: WorkflowArtifact<T>[] = []
   let scanned = 0
   for (const runId of runIds) {
     if (scanned >= maxScan) return { success: null, failures, truncated: true }
@@ -666,7 +660,7 @@ export function parseArtifactRuns(value: unknown, artifactName: string): Artifac
       !artifact ||
       typeof artifact !== 'object' ||
       artifact.name !== artifactName ||
-      artifact.expired !== false ||
+      artifact.expired ||
       !Number.isSafeInteger(artifact.workflow_run?.id)
     )
       continue
@@ -755,7 +749,7 @@ export function parseTrackConfig(value: unknown): ReleaseTrackConfig {
     !Array.isArray((value as { variables?: unknown }).variables)
   )
     return defaults
-  const entries = (value as { variables: Array<{ name?: unknown; value?: unknown }> }).variables
+  const entries = (value as { variables: { name?: unknown; value?: unknown }[] }).variables
     .filter(
       (entry): entry is { name: string; value: string } =>
         typeof entry.name === 'string' && typeof entry.value === 'string' && entry.value.length > 0,
@@ -782,14 +776,14 @@ export async function releaseTrackConfig(repo: string): Promise<ReleaseTrackConf
 
 export async function canonicalNotesPath(
   repo: string,
-  marketingVersion: string,
+  version: string,
   ref = 'main',
 ): Promise<string> {
-  const path = releaseNotesPath(marketingVersion)
+  const path = releaseNotesPath(version)
   await checkedGh(
     [
       'api',
-      `repos/${repo}/contents/release-notes/${encodeURIComponent(marketingVersion)}.md?ref=${encodeURIComponent(ref)}`,
+      `repos/${repo}/contents/release-notes/${encodeURIComponent(version)}.md?ref=${encodeURIComponent(ref)}`,
       '--silent',
     ],
     `Canonical release notes missing at ${path} on ${ref}`,

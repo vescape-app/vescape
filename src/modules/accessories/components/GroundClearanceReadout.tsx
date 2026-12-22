@@ -4,6 +4,7 @@ import type { AccessoryReadingStatus } from 'vescape-core'
 import { Text } from '@/components/base/Text'
 import { readingCopy } from '@/modules/accessories/lib/groundClearanceCopy'
 import { theme } from '@/constants/theme'
+import { DASH } from '@/helpers/format'
 
 interface GroundClearanceReadoutProps {
   status: AccessoryReadingStatus | null
@@ -21,7 +22,7 @@ export function GroundClearanceReadout({
   if (!measuring) {
     return (
       <View style={styles.frame}>
-        <Text style={[styles.value, { color: theme.neutral.textDim }]}>—</Text>
+        <Text style={[styles.value, { color: theme.neutral.textDim }]}>{DASH}</Text>
         <Text style={styles.detail}>
           Not measuring. The sensor runs while this screen is open, and while you are riding a board
           this accessory is calibrated for.
@@ -39,7 +40,7 @@ export function GroundClearanceReadout({
             { color: stalled ? theme.status.caution.text : theme.neutral.textDim },
           ]}
         >
-          —
+          {DASH}
         </Text>
         <Text style={styles.detail}>
           {stalled

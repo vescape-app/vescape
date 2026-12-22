@@ -5,6 +5,7 @@ import { existsSync, readFileSync, statSync } from 'fs'
 import { basename, dirname, join } from 'path'
 
 import { applicationId } from '../../src/config/appVariant.ts'
+import { fixtureLowGraphicsFile } from '../../src/config/fixtureLowGraphicsFile.ts'
 import { avdHome, emulatorBinary, listAvds } from './avds.ts'
 import {
   capture,
@@ -120,7 +121,7 @@ export async function createAndroidDriver(
   const device = await resolveDevice(requestedDevice, mode)
   const adb = (...rest: string[]) => capture(['adb', '-s', device.serial, ...rest])
   const installArtifact = (path: string) =>
-    runOrDie(['adb', '-s', device.serial, 'install', '-r', path])
+    runOrDie(['adb', '-s', device.serial, 'install', '-r', path], undefined, 5 * 60_000)
 
   return {
     platform: 'android',
@@ -144,16 +145,26 @@ export async function createAndroidDriver(
       }
     },
 
-    async stageFixtures() {
+    async stageFixtures({ lowGraphics } = { lowGraphics: false }) {
       console.log('› Staging fixtures…')
       await adb('shell', 'pm', 'clear', applicationId)
+      await adb('shell', 'mkdir', '-p', DEVICE_FIXTURE_DIR)
+      await adb('shell', 'chmod', '777', DEVICE_FIXTURE_DIR, dirname(DEVICE_FIXTURE_DIR))
+
+      if (lowGraphics) {
+        const marker = `${DEVICE_FIXTURE_DIR}/${fixtureLowGraphicsFile}`
+        await adb('shell', 'touch', marker)
+        await adb('shell', 'chmod', '666', marker)
+      }
 
       if (existsSync(FIXTURE_ZIP)) {
         const remote = `${DEVICE_FIXTURE_DIR}/${basename(FIXTURE_ZIP)}`
-        await adb('shell', 'mkdir', '-p', DEVICE_FIXTURE_DIR)
-        await adb('shell', 'chmod', '777', DEVICE_FIXTURE_DIR, dirname(DEVICE_FIXTURE_DIR))
         const staging = `/data/local/tmp/${basename(FIXTURE_ZIP)}`
-        await runOrDie(['adb', '-s', device.serial, 'push', FIXTURE_ZIP, staging])
+        await runOrDie(
+          ['adb', '-s', device.serial, 'push', FIXTURE_ZIP, staging],
+          undefined,
+          60_000,
+        )
         await adb('shell', 'cp', staging, remote)
         await adb('shell', 'chmod', '666', remote)
         await adb('shell', 'rm', '-f', staging)

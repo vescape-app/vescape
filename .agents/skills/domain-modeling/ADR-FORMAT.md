@@ -57,6 +57,6 @@ If a decision is easy to reverse, skip it: you'll just reverse it. If it's not s
 
 When a decision qualifies, offer briefly:
 
-> "That's a hard-to-reverse decision with a real trade-off — want me to write an ADR for it?"
+> "That's a hard-to-reverse decision with a real trade-off: want me to write an ADR for it?"
 
 If the user says yes, write it inline right there. Don't wait until the end of the session.

@@ -1,5 +1,17 @@
 import Foundation
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncWire.kt `SyncMinuteChunk`
+struct SyncMinuteChunk {
+  let boardId: String
+  let minuteStartMs: Int64
+  let codecVersion: Int
+  let sampleCount: Int
+  let firstAtMs: Int64
+  let lastAtMs: Int64
+  let payload: Data
+  let updatedAt: Int64
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncWire.kt `SyncWire`
 enum SyncWire {
   struct AppSettingRow {
@@ -147,17 +159,6 @@ enum SyncWire {
     let farCm: Double
     let direction: String
     let strengthPercent: Int
-    let updatedAt: Int64
-  }
-
-  struct TelemetryChunkRow {
-    let boardId: String
-    let minuteStartMs: Int64
-    let codecVersion: Int
-    let sampleCount: Int
-    let firstAtMs: Int64
-    let lastAtMs: Int64
-    let payload: Data
     let updatedAt: Int64
   }
 
@@ -458,16 +459,16 @@ enum SyncWire {
     }
   }
 
-  static func telemetryChunk(_ row: TelemetryChunkRow) throws -> String {
-    try encode(.telemetryChunks) { w in
-      w.string("boardId", try requireKey(.telemetryChunks, "boardId", row.boardId))
-      w.int64("minuteStartMs", try requireTimestamp(.telemetryChunks, "minuteStartMs", row.minuteStartMs))
+  static func minuteChunk(_ table: SyncTable, _ row: SyncMinuteChunk) throws -> String {
+    try encode(table) { w in
+      w.string("boardId", try requireKey(table, "boardId", row.boardId))
+      w.int64("minuteStartMs", try requireTimestamp(table, "minuteStartMs", row.minuteStartMs))
       w.int("codecVersion", row.codecVersion)
-      w.int("sampleCount", try requireCount(.telemetryChunks, "sampleCount", row.sampleCount))
-      w.int64("firstAtMs", try requireTimestamp(.telemetryChunks, "firstAtMs", row.firstAtMs))
-      w.int64("lastAtMs", try requireTimestamp(.telemetryChunks, "lastAtMs", row.lastAtMs))
+      w.int("sampleCount", try requireCount(table, "sampleCount", row.sampleCount))
+      w.int64("firstAtMs", try requireTimestamp(table, "firstAtMs", row.firstAtMs))
+      w.int64("lastAtMs", try requireTimestamp(table, "lastAtMs", row.lastAtMs))
       w.base64("payload", row.payload)
-      w.int64("updatedAt", try requireTimestamp(.telemetryChunks, "updatedAt", row.updatedAt))
+      w.int64("updatedAt", try requireTimestamp(table, "updatedAt", row.updatedAt))
     }
   }
 

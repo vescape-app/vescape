@@ -115,8 +115,10 @@ Always show it in the thread with `html_render` (T3 Code), never only a path or 
 Frame 728 px wide (~360 phone): wider page, e.g. phones side by side → embed copy, main screen
 first full size, rest below (`zoom` ok), picker and tools `position: relative` on top.
 
-Always host the full page (not the embed copy) with `vescape-assets` (`/assets/prototypes`) and
-give the URL. Each revision = new upload; give newest only.
+Give the full page a specific HTML `<title>` and render a public preview screenshot with
+`vescape-assets`. Inspect the screenshot, then publish the full page and screenshot with
+`vescape-assets`’ `upload-prototype.ts`. Share the returned `url`. Upload each revision
+under a new ID and share the newest link.
 
 Then say, briefly:
 
@@ -133,7 +135,7 @@ the other one" means reuse that exact component, not something similar.
 Only when the user asks to put it in an issue or PR:
 
 1. Render a PNG and look at it: it becomes public.
-2. Upload the PNG and the HTML with the `vescape-assets` skill; link the PNG to the page. Never use a third-party HTML host or a gist without asking first and naming it.
+2. Link the preview image to the page using `imageUrl` and `url` from the `vescape-assets` publisher.
 3. Add the linked picture to the issue, and write the decision as text as well: placement,
    order, states kept or removed, components shared, files involved. An implementer must be
    able to work without opening the prototype.

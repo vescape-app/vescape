@@ -3,6 +3,7 @@ package expo.modules.vescapecore.notification
 import expo.modules.vescapecore.R
 
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
+import expo.modules.vescapecore.telemetry.UnitPresentation
 
 import android.app.ActivityManager
 import android.app.Notification
@@ -79,7 +80,7 @@ internal class NotificationController(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .setRequestPromotedOngoing(true)
-            .setShortCriticalText(shortCriticalText ?: "—")
+            .setShortCriticalText(shortCriticalText ?: UnitPresentation.DASH)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .apply {

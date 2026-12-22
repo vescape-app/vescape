@@ -12,6 +12,7 @@ import {
 } from 'phosphor-react-native'
 import { Text } from '@/components/base/Text'
 import { interaction, theme } from '@/constants/theme'
+import { DASH } from '@/helpers/format'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   tuneProfileColorTheme,
@@ -121,7 +122,7 @@ export function TuneProfileSelectCard({
                   </Text>
                 </View>
                 {value == null ? (
-                  <Text style={[styles.missing, { color: neutral.textMuted }]}>—</Text>
+                  <Text style={[styles.missing, { color: neutral.textMuted }]}>{DASH}</Text>
                 ) : (
                   <View style={styles.segments}>
                     {Array.from({ length: 5 }, (_, index) => (

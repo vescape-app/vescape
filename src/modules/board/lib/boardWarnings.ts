@@ -12,11 +12,11 @@ const WARNING_TITLES: Record<BoardWarningKind, string> = {
 
 const WARNING_DESCRIPTIONS: Record<BoardWarningKind, string> = {
   'cell-spread':
-    'Battery cell groups differ in voltage more than expected — a sign of a weak or unbalanced pack.',
+    'Battery cell groups differ in voltage more than expected, a sign of a weak or unbalanced pack.',
   'battery-config-mismatch':
     'The BMS reports a different cell count than the battery series count configured on the board.',
   'footpad-disabled':
-    'Both footpad sensor zones are disabled — the board cannot detect when you step off.',
+    'Both footpad sensor zones are disabled. The board cannot detect when you step off.',
   'lv-pushback-low':
     'Low-voltage pushback starts below the safe minimum, so the board may warn too late before the battery cuts out.',
   'hv-pushback-high':
