@@ -110,8 +110,10 @@ internal enum BucketRoutePreview {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `refreshBucketRoutePreview`
 internal func refreshBucketRoutePreview(_ db: Database, bucketStartMs: Int64, boardId: String) throws {
   let trackBoardId = boardId == UNKNOWN_TELEMETRY_BOARD_ID ? nil : boardId
+  var unreadable = false
   let rows = try rideTrackPage(db, fromMs: bucketStartMs, toMs: bucketStartMs + TELEMETRY_BUCKET_SIZE_MS - 1,
-                               boardId: trackBoardId, allBoards: false)
+                               boardId: trackBoardId, allBoards: false, onUnreadable: { _ in unreadable = true })
+  if unreadable { return }
   let points = rows.map(rideTrackPoint)
   try db.execute(sql: """
     UPDATE telemetry_minute_buckets SET route_preview = :preview

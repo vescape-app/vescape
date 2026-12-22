@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.telemetry
 
+import expo.modules.vescapecore.database.MinuteChunkHeader
 import expo.modules.vescapecore.database.RideTrackChunkEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.RideTrackPointEntity
@@ -36,9 +37,11 @@ private val trackOrder = compareBy<RideTrackPoint>({ it.fixAtMs }, { it.id })
  */
 internal suspend fun VescapeDao.rideTrackPageImpl(
   fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean, afterMs: Long, afterId: Long, limit: Int,
+  onUnreadable: (MinuteChunkHeader) -> Unit = {},
 ): List<RideTrackPoint> {
   val points = getBufferedRideTrackPage(fromMs, toMs, boardId, allBoards, afterMs, afterId, limit) +
-    RideTrackChunks.page(this, fromMs, toMs, boardId, allBoards, afterMs, afterId, limit) { id, owner, fix ->
+    RideTrackChunks.page(this, fromMs, toMs, boardId, allBoards, afterMs, afterId, limit,
+      onUnreadable = { header, _ -> onUnreadable(header) }) { id, owner, fix ->
       RideTrackPoint(id, owner, fix.fixAtMs, fix.latitudeE7, fix.longitudeE7, fix.accuracyCm,
         fix.gpsSpeedCentiMps, fix.bearingCentiDeg, fix.altitudeCm)
     }

@@ -288,7 +288,10 @@ internal func rebuildRideSummariesChunk(
     BucketKey(startMs: floorMinute($0["captured_at_ms"]), boardId: $0["board_id"] as String? ?? UNKNOWN_TELEMETRY_BOARD_ID)
   })
   var points = rows.compactMap(bucketPoint)
-  let track = try fetchRideTrackForAggregation(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil).map(rideTrackPoint)
+  var unreadableTrack: Set<BucketKey> = []
+  let track = try rideTrackPage(db, fromMs: fromMs, toMs: toMs - 1, boardId: nil, allBoards: true, onUnreadable: {
+    unreadableTrack.insert(BucketKey(startMs: $0.minuteStartMs, boardId: $0.boardId ?? UNKNOWN_TELEMETRY_BOARD_ID))
+  }).map(rideTrackPoint)
   let locations = rideTrackBucketPoints(track, previous: context.previousTrack, movingThresholdCentiKmh: config.movingSpeedThresholdCentiKmh)
   context.previousTrack = track.last(where: rideTrackFixIsPrecise) ?? context.previousTrack
   let sanitization = sanitizeTelemetrySamples(points, config: config, freeSpinCarry: context.freeSpin)
@@ -300,7 +303,8 @@ internal func rebuildRideSummariesChunk(
   }
   for range in sanitization.exclusions { try insertExclusion(db, range) }
   let buckets = buildTelemetryBuckets(points, locationPoints: locations)
-  for bucket in try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets, sampled: sampled) {
+  for bucket in try replaceBucketsRange(db, fromMs: fromMs, toMs: toMs, buckets: buckets, sampled: sampled,
+                                         unreadableTrack: unreadableTrack) {
     try refreshBucketRoutePreview(db, bucketStartMs: bucket.bucketStartMs, boardId: bucket.boardId)
   }
   return .rebuilt(toMs: toMs, endMs: end)
@@ -313,21 +317,22 @@ private struct BucketKey: Hashable {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryMaintenancePersistence.kt `replaceBucketsRange`
 private func replaceBucketsRange(
-  _ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket], sampled: Set<BucketKey>
+  _ db: Database, fromMs: Int64, toMs: Int64, buckets: [TelemetryBucket], sampled: Set<BucketKey>,
+  unreadableTrack: Set<BucketKey>
 ) throws -> [TelemetryBucket] {
   let existing = Dictionary(uniqueKeysWithValues: try Row.fetchAll(
     db, sql: "SELECT bucket_start_ms, board_id, sample_count FROM telemetry_minute_buckets WHERE bucket_start_ms >= ? AND bucket_start_ms < ?",
     arguments: [fromMs, toMs]
   ).map { (BucketKey(startMs: $0["bucket_start_ms"], boardId: $0["board_id"]), $0["sample_count"] as Int) })
   let rebuilt = Set(buckets.map { BucketKey(startMs: $0.bucketStartMs, boardId: $0.boardId) })
-  for stale in existing.keys where !rebuilt.contains(stale) && sampled.contains(stale) {
+  for stale in existing.keys where !rebuilt.contains(stale) && sampled.contains(stale) && !unreadableTrack.contains(stale) {
     try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE bucket_start_ms = ? AND board_id = ?", arguments: [stale.startMs, stale.boardId])
   }
   var owned: [TelemetryBucket] = []
   for bucket in buckets {
     let key = BucketKey(startMs: bucket.bucketStartMs, boardId: bucket.boardId)
     let currentSampleCount = existing[key]
-    if let currentSampleCount, currentSampleCount > 0, !sampled.contains(key) { continue }
+    if let currentSampleCount, unreadableTrack.contains(key) || (currentSampleCount > 0 && !sampled.contains(key)) { continue }
     try db.execute(sql: currentSampleCount != nil ? RecordingPersistenceSQL.replaceBucket : RecordingPersistenceSQL.upsertBucket,
                    arguments: RecordingPersistenceSQL.bucketArguments(bucket))
     owned.append(bucket)

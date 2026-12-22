@@ -62,6 +62,11 @@ internal struct MinuteChunkTable<Sample: Equatable> {
     return try decode(payload)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkStore.kt `readableSamples`
+  private func readableSamples(_ db: Database, id: Int64) throws -> [Sample]? {
+    do { return try samples(db, id: id) } catch is ChunkFormatError { return nil }
+  }
+
   func id(_ db: Database, boardKey: Int64?, minuteStartMs: Int64) throws -> Int64? {
     try Int64.fetchOne(db, sql: "SELECT id FROM \(name) WHERE board_key IS ? AND minute_start_ms = ?", arguments: [boardKey, minuteStartMs])
   }
@@ -99,14 +104,21 @@ internal struct MinuteChunkTable<Sample: Equatable> {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkStore.kt `page`
   func page<Element>(
     _ db: Database, fromMs: Int64, toMs: Int64, boardId: String?, allBoards: Bool, afterMs: Int64, afterId: Int64,
-    limit: Int, row: (_ id: Int64, _ boardId: String?, _ sample: Sample) -> Element
+    limit: Int, onUnreadable: (MinuteChunkHeader, ChunkFormatError) throws -> Void, row: (_ id: Int64, _ boardId: String?, _ sample: Sample) -> Element
   ) throws -> [Element] {
     var rows: [Element] = []
     var lastMinute: Int64?
     for header in try headers(db, fromMs: max(fromMs, afterMs), toMs: toMs, boardId: boardId, allBoards: allBoards) {
       if rows.count >= limit && header.minuteStartMs != lastMinute { break }
       lastMinute = header.minuteStartMs
-      for (index, sample) in try samples(db, id: header.id).enumerated() {
+      let chunk: [Sample]
+      do {
+        chunk = try samples(db, id: header.id)
+      } catch let failure as ChunkFormatError {
+        try onUnreadable(header, failure)
+        continue
+      }
+      for (index, sample) in chunk.enumerated() {
         let t = atMs(sample)
         let id = chunkSampleOrdinal(chunkId: header.id, index: index)
         if t < fromMs || t > toMs || t < afterMs || (t == afterMs && id <= afterId) { continue }
@@ -120,7 +132,11 @@ internal struct MinuteChunkTable<Sample: Equatable> {
   func firstAtOrAfter(_ db: Database, _ fromMs: Int64) throws -> Int64? {
     let minute = telemetryMinuteStart(fromMs)
     let straddling = try headers(db, fromMs: fromMs, toMs: minute + TELEMETRY_BUCKET_SIZE_MS - 1, boardId: nil, allBoards: true)
-      .compactMap { try samples(db, id: $0.id).map(atMs).first { $0 >= fromMs } }
+      .compactMap { header -> Int64? in
+        if header.firstAtMs >= fromMs { return header.firstAtMs }
+        guard let samples = try readableSamples(db, id: header.id) else { return header.lastAtMs }
+        return samples.map(atMs).first { $0 >= fromMs }
+      }
     let later = try Int64.fetchOne(db, sql: """
       SELECT MIN(first_at_ms) FROM \(name) WHERE minute_start_ms =
         (SELECT MIN(minute_start_ms) FROM \(name) WHERE minute_start_ms > ?)
@@ -131,7 +147,7 @@ internal struct MinuteChunkTable<Sample: Equatable> {
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkStore.kt `contains`
   func contains(_ db: Database, atMs: Int64, boardId: String?) throws -> Bool {
     try headers(db, fromMs: atMs, toMs: atMs, boardId: boardId, allBoards: false).contains { header in
-      try samples(db, id: header.id).contains { self.atMs($0) == atMs }
+      try (readableSamples(db, id: header.id) ?? []).contains { self.atMs($0) == atMs }
     }
   }
 
@@ -145,7 +161,7 @@ internal struct MinuteChunkTable<Sample: Equatable> {
         removed += header.sampleCount
         continue
       }
-      let samples = try samples(db, id: header.id)
+      guard let samples = try readableSamples(db, id: header.id) else { continue }
       let kept = samples.filter { atMs($0) < fromMs || atMs($0) > toMs }
       removed += samples.count - kept.count
       if kept.isEmpty {

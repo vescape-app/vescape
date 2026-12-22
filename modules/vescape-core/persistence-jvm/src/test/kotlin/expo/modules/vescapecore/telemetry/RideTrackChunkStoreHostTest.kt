@@ -134,6 +134,42 @@ class RideTrackChunkStoreHostTest {
     assertEquals(1L, points())
   }
 
+  @Test fun anUnreadableChunkHidesOnlyItself() = withDb { dao ->
+    dao.insertRideTrackPoints(recording(board))
+    for (at in listOf(t0, t0 + minute)) sql("""
+      INSERT INTO telemetry_frames (captured_at_ms, elapsed_realtime_ms, board_id, flags, changed_mask_1, changed_mask_2,
+        speed_centi_kmh, battery_voltage_mv, motor_current_ma, battery_current_ma, duty_permille, erpm, odometer_cm)
+      VALUES ($at, 0, '$board', 1, 2147483647, 0, 2000, 80000, 1000, 500, 100, 1000, 1)""")
+    drain(dao)
+    rebuildRideSummaries(dao)
+    suspend fun firstBucket() = dao.getBucketsRange(t0, t0 + minute).single()
+    val bucket = firstBucket()
+    val bucketSeq = long("SELECT sync_seq FROM telemetry_minute_buckets WHERE bucket_start_ms = $t0")
+    assertTrue(bucket.gpsPointCount > 0)
+
+    sql("UPDATE ride_track_chunks SET payload = X'7F' WHERE minute_start_ms = $t0")
+    val late = point(t0 + 500)
+    dao.insertRideTrackPoints(listOf(late))
+    val readable = listOf(late) + recording(board).drop(60)
+    suspend fun track() = dao.getRideTrackPoints(0, now, board, 1_000).map { it.copy(id = 0) }
+    assertEquals(readable, track())
+    assertEquals(readable.filter { it.fixAtMs in t0 + 5_500..t0 + 2 * minute + 30_000 }, dao.exported(board, 7))
+    assertEquals(t0 + 59_000, dao.firstRideTrackAtOrAfter(t0 + 1_000))
+    assertFalse(dao.rideTrackPointExists(t0 + 1_000, board))
+    assertNull(dao.firstPreciseRideTrackFix(t0 + 1_000, t0 + 59_000))
+
+    rebuildRideSummaries(dao)
+    dao.refreshBucketRoutePreview(t0, board)
+    assertEquals("its minute keeps the stored summary", bucket, firstBucket())
+    assertEquals(bucketSeq, long("SELECT sync_seq FROM telemetry_minute_buckets WHERE bucket_start_ms = $t0"))
+
+    dao.deleteRange(t0 + 30_000, t0 + minute + 29_999, board)
+    assertEquals("a partial delete reaches everything else", readable.filter { it.fixAtMs !in t0 + 30_000..t0 + minute + 29_999 }, track())
+    assertEquals(3L, chunks())
+    dao.deleteRange(t0, t0 + minute - 1, board)
+    assertEquals("a covering delete removes it", 2L, chunks())
+  }
+
   @Test fun rangeDeletesReachBothForms() = withDb { dao ->
     for (owner in listOf(board, other)) dao.insertRideTrackPoints(recording(owner))
     for (at in listOf(t0, t0 + minute)) dao.packRideTrackMinute(board, at)
@@ -146,10 +182,12 @@ class RideTrackChunkStoreHostTest {
     dao.packRideTrackMinute(other, t0)
     dao.deleteRangeAllDevices(0, now)
     assertEquals(0L, dao.countRideTrackPoints())
-    dao.insertRideTrackPoints(recording(board))
-    dao.packRideTrackMinute(board, t0)
-    dao.clearAll()
-    assertEquals(0L, points() + chunks())
+    for (protected in listOf(listOf(TelemetryTimeRange(t0 + 10_000, t0 + 19_999)), emptyList())) {
+      dao.insertRideTrackPoints(recording(board))
+      dao.packRideTrackMinute(board, t0)
+      dao.clearExcept(protected, now)
+      assertEquals("Clear History keeps only protected fixes", protected.size * 10L, dao.countRideTrackPoints())
+    }
   }
 
   @Test fun onlyChunksHoldingThisPhonesFixesUpload() = withDb { dao ->

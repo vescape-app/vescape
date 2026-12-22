@@ -214,8 +214,10 @@ interface VescapeDao {
    * @parity /modules/vescape-core/ios/telemetry/BucketRoutePreview.swift `refreshBucketRoutePreview`
    */
   suspend fun refreshBucketRoutePreview(bucketStartMs: Long, boardId: String) {
-    val track = getBucketRouteTrack(bucketStartMs, bucketStartMs + TELEMETRY_BUCKET_SIZE_MS,
-      boardId.takeUnless { it == UNKNOWN_TELEMETRY_BOARD_ID })
+    var unreadable = false
+    val track = rideTrackPageImpl(bucketStartMs, bucketStartMs + TELEMETRY_BUCKET_SIZE_MS - 1,
+      boardId.takeUnless { it == UNKNOWN_TELEMETRY_BOARD_ID }, false, Long.MIN_VALUE, Long.MIN_VALUE, Int.MAX_VALUE) { unreadable = true }
+    if (unreadable) return
     updateBucketRoutePreview(bucketStartMs, boardId, BucketRoutePreview.build(track))
   }
 
@@ -302,7 +304,7 @@ interface VescapeDao {
   suspend fun getRideTrackChunkHeaders(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean): List<MinuteChunkHeader>
 
   @Query("SELECT payload FROM ride_track_chunks WHERE id = :id")
-  suspend fun getRideTrackChunkPayload(id: Long): ByteArray
+  suspend fun getRideTrackChunkPayload(id: Long): ByteArray?
 
   @Query("SELECT id FROM ride_track_chunks WHERE board_key IS :boardKey AND minute_start_ms = :minuteStartMs")
   suspend fun getRideTrackChunkId(boardKey: Long?, minuteStartMs: Long): Long?
@@ -501,7 +503,7 @@ interface VescapeDao {
   suspend fun getTelemetryChunkHeaders(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean): List<MinuteChunkHeader>
 
   @Query("SELECT payload FROM telemetry_chunks WHERE id = :id")
-  suspend fun getTelemetryChunkPayload(id: Long): ByteArray
+  suspend fun getTelemetryChunkPayload(id: Long): ByteArray?
 
   @Query("SELECT id FROM telemetry_chunks WHERE board_key IS :boardKey AND minute_start_ms = :minuteStartMs")
   suspend fun getTelemetryChunkId(boardKey: Long?, minuteStartMs: Long): Long?

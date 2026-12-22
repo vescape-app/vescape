@@ -19,7 +19,8 @@ private func trackRow(_ fix: RideTrackFix, id: Int64, boardId: String?) -> Row {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideTrackChunkStore.kt `rideTrackPageImpl`
 internal func rideTrackPage(
   _ db: Database, fromMs: Int64, toMs: Int64, boardId: String?, allBoards: Bool,
-  afterMs: Int64 = Int64.min, afterId: Int64 = Int64.min, limit: Int = Int.max
+  afterMs: Int64 = Int64.min, afterId: Int64 = Int64.min, limit: Int = Int.max,
+  onUnreadable: (MinuteChunkHeader) -> Void = { _ in }
 ) throws -> [Row] {
   var rows = try Row.fetchAll(db, sql: """
     SELECT t.id, b.id AS board_id, t.fix_at_ms, t.latitude_e7, t.longitude_e7, t.accuracy_cm,
@@ -30,7 +31,8 @@ internal func rideTrackPage(
     ORDER BY t.fix_at_ms, t.id LIMIT ?
     """, arguments: [fromMs, toMs, allBoards, boardId, boardId, afterMs, afterMs, afterId, Int64(clamping: limit)])
   let packed = try rideTrackChunks.page(db, fromMs: fromMs, toMs: toMs, boardId: boardId, allBoards: allBoards,
-                                        afterMs: afterMs, afterId: afterId, limit: limit) { trackRow($2, id: $0, boardId: $1) }
+                                        afterMs: afterMs, afterId: afterId, limit: limit,
+                                        onUnreadable: { header, _ in onUnreadable(header) }) { trackRow($2, id: $0, boardId: $1) }
   guard !packed.isEmpty else { return rows }
   rows += packed
   rows.sort { ($0["fix_at_ms"] as Int64, $0["id"] as Int64) < ($1["fix_at_ms"] as Int64, $1["id"] as Int64) }

@@ -26,14 +26,18 @@ internal abstract class MinuteChunkTable<Sample>(
   val atMs: (Sample) -> Long,
 ) {
   abstract suspend fun VescapeDao.headers(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean): List<MinuteChunkHeader>
-  abstract suspend fun VescapeDao.payload(id: Long): ByteArray
+  abstract suspend fun VescapeDao.payload(id: Long): ByteArray?
   abstract suspend fun VescapeDao.idOf(boardKey: Long?, minuteStartMs: Long): Long?
   abstract suspend fun VescapeDao.firstStartAfterMinute(minuteStartMs: Long): Long?
   abstract suspend fun VescapeDao.insert(boardKey: Long?, minuteStartMs: Long, chunk: EncodedChunk)
   abstract suspend fun VescapeDao.update(id: Long, chunk: EncodedChunk)
   abstract suspend fun VescapeDao.delete(id: Long)
 
-  suspend fun samples(dao: VescapeDao, id: Long): List<Sample> = decode(dao.payload(id))
+  suspend fun samples(dao: VescapeDao, id: Long): List<Sample> = dao.payload(id)?.let(decode).orEmpty()
+
+  /** @parity /modules/vescape-core/ios/telemetry/MinuteChunkStore.swift `readableSamples` */
+  private suspend fun readableSamples(dao: VescapeDao, id: Long): List<Sample>? =
+    try { samples(dao, id) } catch (_: ChunkFormatException) { null }
 
   fun encoded(samples: List<Sample>) =
     EncodedChunk(codecVersion, samples.size, atMs(samples.first()), atMs(samples.last()), encode(samples))
@@ -60,14 +64,20 @@ internal abstract class MinuteChunkTable<Sample>(
    */
   suspend fun <Row> page(
     dao: VescapeDao, fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean, afterMs: Long, afterId: Long,
-    limit: Int, row: (id: Long, boardId: String?, sample: Sample) -> Row,
+    limit: Int, onUnreadable: (MinuteChunkHeader, ChunkFormatException) -> Unit, row: (id: Long, boardId: String?, sample: Sample) -> Row,
   ): List<Row> {
     val rows = ArrayList<Row>()
     var lastMinute: Long? = null
     for (header in dao.headers(maxOf(fromMs, afterMs), toMs, boardId, allBoards)) {
       if (rows.size >= limit && header.minuteStartMs != lastMinute) break
       lastMinute = header.minuteStartMs
-      samples(dao, header.id).forEachIndexed { index, sample ->
+      val samples = try {
+        samples(dao, header.id)
+      } catch (failure: ChunkFormatException) {
+        onUnreadable(header, failure)
+        continue
+      }
+      samples.forEachIndexed { index, sample ->
         val t = atMs(sample)
         val id = chunkSampleOrdinal(header.id, index)
         if (t < fromMs || t > toMs || t < afterMs || (t == afterMs && id <= afterId)) return@forEachIndexed
@@ -81,13 +91,16 @@ internal abstract class MinuteChunkTable<Sample>(
   suspend fun firstAtOrAfter(dao: VescapeDao, fromMs: Long): Long? {
     val minute = telemetryMinuteStart(fromMs)
     val straddling = dao.headers(fromMs, minute + TELEMETRY_BUCKET_SIZE_MS - 1, null, true)
-      .mapNotNull { header -> samples(dao, header.id).map(atMs).firstOrNull { it >= fromMs } }
+      .mapNotNull { header ->
+        if (header.firstAtMs >= fromMs) header.firstAtMs
+        else readableSamples(dao, header.id).let { samples -> if (samples == null) header.lastAtMs else samples.map(atMs).firstOrNull { it >= fromMs } }
+      }
     return (straddling + listOfNotNull(dao.firstStartAfterMinute(minute))).minOrNull()
   }
 
   /** @parity /modules/vescape-core/ios/telemetry/MinuteChunkStore.swift `contains` */
   suspend fun contains(dao: VescapeDao, atMs: Long, boardId: String?): Boolean =
-    dao.headers(atMs, atMs, boardId, false).any { header -> samples(dao, header.id).any { atMs(it) == atMs } }
+    dao.headers(atMs, atMs, boardId, false).any { header -> readableSamples(dao, header.id).orEmpty().any { atMs(it) == atMs } }
 
   /**
    * @parity /modules/vescape-core/ios/telemetry/MinuteChunkStore.swift `trim`
@@ -100,7 +113,7 @@ internal abstract class MinuteChunkTable<Sample>(
         removed += header.sampleCount
         continue
       }
-      val samples = samples(dao, header.id)
+      val samples = readableSamples(dao, header.id) ?: continue
       val kept = samples.filter { atMs(it) < fromMs || atMs(it) > toMs }
       removed += samples.size - kept.size
       when {

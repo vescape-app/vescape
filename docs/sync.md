@@ -20,7 +20,7 @@ Synced tables split into three tiers (`SyncTier` in `SyncTables`):
 - **Places** (opt-in, off by default): `places` and the `place` `sync_actions`. Places sync only
   while `syncPlacesEnabled` is on. They are small, so `syncWifiOnly` does not gate them, and they
   pull while a ride is being recorded.
-- **Rides** (opt-in, off by default) — `favorites`, `telemetry_chunks`,
+- **Rides** (opt-in, off by default): `favorites`, `telemetry_chunks`,
   `ride_track_chunks`, `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
   `vesc_fault_occurrences`, `vesc_fault_captures`, `vesc_fault_capture_samples`, and the
   `favorite` and `telemetryRange` `sync_actions`. Rides sync only while
@@ -132,7 +132,7 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `sync_actions`, `syncLastSyncedAtMs`, `syncRidesEnabled`, `syncPlacesEnabled`, and
   `syncRidesBannerDismissed`, and
   advances every push cursor in `sync_cursors` to the current local high-water mark without
-  re-arming existing or previously pulled rows — preventing Account A's local data from uploading to
+  re-arming existing or previously pulled rows, preventing Account A's local data from uploading to
   Account B while requiring fresh rides and Places opt-in consent. It also marks buffered
   `ride_track_points` as `pulled`, so packing them later does not upload them. Local `.zip` database restore clears
   `sync_binding`, `sync_cursors`, `sync_pull_cursors`, `sync_actions`, and `syncLastSyncedAtMs`,

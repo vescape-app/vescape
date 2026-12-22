@@ -8,7 +8,7 @@ Extends [ADR-0045](0045-telemetry-chunks-replace-sealed-frames.md) to the Ride T
 - **The `telemetryStorage` Maintenance Job does the packing**, after a ride and never during one. It decodes and compares each chunk before deleting the points in it. The first run after an update packs all existing history; readers merge both forms, so an unfinished run hides nothing.
 - **A fix is identified by its Board and exact fix time.** A late point joins its minute's chunk, and one whose time is already there is dropped. A pulled chunk removes the local points it contains and leaves the others.
 - **Packing pulled points must not upload them.** Packing discards the `pulled` flag. A minute that gains only pulled fixes is therefore written with sync triggers off: a new chunk gets no `sync_seq`, and an existing one keeps its stamps. One fix from this phone makes the minute upload. An Account switch marks every buffered point `pulled`, so the previous Account's track never reaches the next one.
-- **A chunk that cannot be decoded keeps its points.** They stay readable, and the job reports the minute as failed.
+- **A chunk that cannot be decoded hides only itself.** Reads and exports skip it, points in the same minute stay as points, and the job reports the minute as failed. A stored minute summary is not rebuilt without it, since the poorer copy would upload. A range delete removes it only when the range covers all of it.
 
 ## Considered Options
 

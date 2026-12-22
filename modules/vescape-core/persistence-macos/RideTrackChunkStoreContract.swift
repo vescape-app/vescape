@@ -137,6 +137,50 @@ func runRideTrackChunkStoreContract() throws {
 
   do {
     let queue = try fresh()
+    try insert(queue, recording(board))
+    for at in [t0, t0 + minute] {
+      try queue.write { try $0.execute(sql: """
+        INSERT INTO telemetry_frames (captured_at_ms, elapsed_realtime_ms, board_id, flags, changed_mask_1, changed_mask_2,
+          speed_centi_kmh, battery_voltage_mv, motor_current_ma, battery_current_ma, duty_permille, erpm, odometer_cm)
+        VALUES (?, 0, ?, 1, 2147483647, 0, 2000, 80000, 1000, 500, 100, 1000, 1)
+        """, arguments: [at, board]) }
+    }
+    try drain(queue)
+    try rebuildRideSummaries(queue)
+    func firstBucket() throws -> Row? {
+      try queue.read { try Row.fetchOne($0, sql: "SELECT * FROM telemetry_minute_buckets WHERE bucket_start_ms = ?", arguments: [t0]) }
+    }
+    let bucket = try firstBucket()
+    try require((bucket?["gps_point_count"] as Int? ?? 0) > 0, "the summary counts its fixes")
+
+    try queue.write { try $0.execute(sql: "UPDATE ride_track_chunks SET payload = X'7F' WHERE minute_start_ms = ?", arguments: [t0]) }
+    let late = point(t0 + 500)
+    try insert(queue, [late])
+    let readable = [late] + recording(board).dropFirst(60)
+    try require(try track(queue, board) == plain(readable), "an unreadable chunk hides only itself")
+    try queue.read { db in
+      let selected = readable.filter { $0.fixAtMs >= t0 + 5_500 && $0.fixAtMs <= t0 + 2 * minute + 30_000 }
+      try require(try exported(db, board, page: 7) == plain(selected), "an export skips the unreadable chunk")
+      try require(try firstRideTrackAtOrAfter(db, t0 + 1_000) == t0 + 59_000, "an unreadable chunk still marks its time")
+      try require(try !rideTrackPointExists(db, fixAtMs: t0 + 1_000, boardId: board), "an unreadable fix is not found")
+      try require(try firstPreciseRideTrackFix(db, fromMs: t0 + 1_000, toMs: t0 + 59_000) == nil, "an unreadable chunk has no precise fix")
+    }
+
+    try rebuildRideSummaries(queue)
+    try queue.write { try refreshBucketRoutePreview($0, bucketStartMs: t0, boardId: board) }
+    try require(try firstBucket() == bucket, "an unreadable minute keeps its stored summary")
+
+    let cut = TelemetryTimeRange(startMs: t0 + 30_000, endMs: t0 + minute + 29_999)
+    _ = try queue.write { try TelemetryMaintenancePersistence.deleteRangesUnlogged($0, [cut], boardId: board, allBoards: false) }
+    let kept = readable.filter { $0.fixAtMs < cut.startMs || $0.fixAtMs > cut.endMs }
+    try require(try track(queue, board) == plain(kept) && chunks(queue) == 3, "a partial delete reaches everything else")
+    let covering = TelemetryTimeRange(startMs: t0, endMs: t0 + minute - 1)
+    _ = try queue.write { try TelemetryMaintenancePersistence.deleteRangesUnlogged($0, [covering], boardId: board, allBoards: false) }
+    try require(try chunks(queue) == 2, "a covering delete removes an unreadable chunk")
+  }
+
+  do {
+    let queue = try fresh()
     try insert(queue, recording(board, minutes: 1))
     try queue.write { try $0.execute(sql: "UPDATE ride_track_points SET pulled = 1, accuracy_cm = 3000000000") }
     let result = try drain(queue)

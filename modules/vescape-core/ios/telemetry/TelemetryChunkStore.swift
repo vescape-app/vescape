@@ -46,7 +46,8 @@ private func telemetryStream(
     StreamItem(row: $0, capturedAtMs: $0["captured_at_ms"], ordinal: $0["id"], sample: nil)
   }
   items += try telemetryChunks.page(db, fromMs: fromMs, toMs: toMs, boardId: boardId, allBoards: allBoards,
-                                    afterMs: afterMs, afterId: afterId, limit: limit) { id, owner, sample in
+                                    afterMs: afterMs, afterId: afterId, limit: limit,
+                                    onUnreadable: { _, failure in throw failure }) { id, owner, sample in
     StreamItem(row: frameRow(sample, id: id, boardId: owner), capturedAtMs: sample.capturedAtMs, ordinal: id, sample: sample)
   }
   items.sort { ($0.capturedAtMs, $0.ordinal) < ($1.capturedAtMs, $1.ordinal) }

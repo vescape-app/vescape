@@ -59,9 +59,9 @@ private suspend fun VescapeDao.telemetryStream(
 ): List<StreamItem> {
   val items = getBufferFramesPage(fromMs, toMs, boardId, allBoards, afterMs, afterId, limit)
     .mapTo(ArrayList()) { StreamItem(it, null) }
-  items += TelemetryChunks.page(this, fromMs, toMs, boardId, allBoards, afterMs, afterId, limit) { id, owner, sample ->
-    StreamItem(sample.toFrame(id, owner), sample)
-  }
+  items += TelemetryChunks.page(
+    this, fromMs, toMs, boardId, allBoards, afterMs, afterId, limit, onUnreadable = { _, failure -> throw failure },
+  ) { id, owner, sample -> StreamItem(sample.toFrame(id, owner), sample) }
   items.sortWith(streamOrder)
   return if (items.size > limit) items.subList(0, limit) else items
 }

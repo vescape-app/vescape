@@ -199,7 +199,10 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
     states += current
   }
   states.sortBy { it.at }
-  val track = getRideTrackForAggregation(fromMs, toMs - 1, null)
+  val unreadableTrack = mutableSetOf<Pair<Long, String>>()
+  val track = rideTrackPageImpl(fromMs, toMs - 1, null, true, Long.MIN_VALUE, Long.MIN_VALUE, Int.MAX_VALUE) {
+    unreadableTrack += it.minuteStartMs to (it.boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
+  }
   val locations = track.toBucketLocationPoints(previous = context.previousTrack,
     movingThresholdCentiKmh = config.movingSpeedThresholdCentiKmh)
   context.previousTrack = track.lastOrNull { it.isPrecise() } ?: context.previousTrack
@@ -213,7 +216,7 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   ) }
   for (exclusion in sanitization.exclusions) insertExclusionRange(exclusion)
   val buckets = buildTelemetryBuckets(sanitized, locations)
-  for (bucket in replaceBucketsRange(fromMs, toMs, buckets, sampled)) {
+  for (bucket in replaceBucketsRange(fromMs, toMs, buckets, sampled, unreadableTrack)) {
     refreshBucketRoutePreview(bucket.bucketStartMs, bucket.boardId)
   }
   return RideSummariesChunkResult.Rebuilt(toMs, end)
@@ -227,14 +230,15 @@ private suspend fun VescapeDao.replaceBucketsRange(
   toMs: Long,
   buckets: Collection<TelemetryMinuteBucketEntity>,
   sampled: Set<Pair<Long, String>>,
+  unreadableTrack: Set<Pair<Long, String>>,
 ): List<TelemetryMinuteBucketEntity> {
   val existing = getBucketsRange(fromMs, toMs).associateBy { it.bucketStartMs to it.boardId }
   val rebuilt = buckets.associateBy { it.bucketStartMs to it.boardId }
-  deleteBuckets(existing.filterKeys { it !in rebuilt && it in sampled }.values.toList())
+  deleteBuckets(existing.filterKeys { it !in rebuilt && it in sampled && it !in unreadableTrack }.values.toList())
   val owned = mutableListOf<TelemetryMinuteBucketEntity>()
   for ((key, bucket) in rebuilt) {
     val current = existing[key]
-    if (current != null && current.sampleCount > 0 && key !in sampled) continue
+    if (current != null && (key in unreadableTrack || (current.sampleCount > 0 && key !in sampled))) continue
     val replacement = bucket.copy(routePreview = current?.routePreview)
     when {
       current == null -> upsertBuckets(listOf(bucket))
