@@ -37,7 +37,9 @@ class CoreForegroundService : Service() {
             ACTION_STOP_GPS_MONITORING -> controller.stopGpsMonitoring()
             ACTION_START_RIDE_TOGETHER_OBSERVE -> controller.consumePendingRideTogetherObserve()
             ACTION_AUTO_CONNECT_SELECTED_BOARD -> controller.autoConnectSelectedBoard()
-            ACTION_AUTO_CONNECT_ACCESSORIES -> AccessorySessionManager.start(applicationContext)
+            ACTION_AUTO_CONNECT_ACCESSORIES -> AccessorySessionManager.start(applicationContext) {
+                controller.reassertForeground()
+            }
             ACTION_COMPANION_DEVICE_APPEARED ->
                 intent.getStringExtra(EXTRA_COMPANION_ADDRESS)?.let(controller::connectCompanionDevice)
                     ?: controller.reassertForeground()

@@ -61,7 +61,7 @@ object AccessorySessionManager {
 
     private var appContext: Context? = null
 
-    fun start(context: Context) {
+    fun start(context: Context, onSettled: (() -> Unit)? = null) {
         val app = context.applicationContext
         appContext = app
         scope.launch {
@@ -70,6 +70,7 @@ object AccessorySessionManager {
                 store.getAccessories()
             } catch (error: Throwable) {
                 RecordingStorageFailure.reportRead("accessory_list", error)
+                if (onSettled != null) handler.post(onSettled)
                 return@launch
             }
             val calibrations = try {
@@ -82,6 +83,7 @@ object AccessorySessionManager {
                 store.getCapabilitySettings()
             } catch (error: Throwable) {
                 RecordingStorageFailure.reportRead("accessory_capability_settings", error)
+                if (onSettled != null) handler.post(onSettled)
                 return@launch
             }
             val lightSettings = try { store.getBrakeLights() } catch (error: Throwable) {
@@ -104,6 +106,7 @@ object AccessorySessionManager {
                 })
                 rows.forEach { link(it).start(it.deviceId) }
                 publish()
+                onSettled?.invoke()
             }
         }
     }

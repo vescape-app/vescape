@@ -36,12 +36,12 @@ internal object CompanionPresenceScan {
             return
         }
         val scanner = adapter.bluetoothLeScanner ?: return
-        val filters = addresses.map { ScanFilter.Builder().setDeviceAddress(it.uppercase()).build() }
-        val settings = ScanSettings.Builder()
-            .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
-            .setCallbackType(ScanSettings.CALLBACK_TYPE_FIRST_MATCH)
-            .build()
         try {
+            val filters = addresses.map { ScanFilter.Builder().setDeviceAddress(it.uppercase()).build() }
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                .setCallbackType(ScanSettings.CALLBACK_TYPE_FIRST_MATCH)
+                .build()
             scanner.stopScan(pendingIntent(context))
             val code = scanner.startScan(filters, settings, pendingIntent(context))
             Log.i(VESC_SESSION_TAG, "Presence scan armed for ${addresses.size} board(s), code=$code")

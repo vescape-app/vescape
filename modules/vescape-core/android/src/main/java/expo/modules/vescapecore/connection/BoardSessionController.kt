@@ -1006,10 +1006,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         BoardSessionHost.pending.claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
         stop.onSuccess()
-        if (!gpsMonitor.active && !rideTogether.active && !AccessorySessionManager.hasSessions()) {
-            isStoppingService = true
-            service.stopSelf()
-        }
+        reassertForeground()
     }
 
     fun consumeConfigRead(pending: PendingConfigRead) {
@@ -1079,12 +1076,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun armCompanionRestartGate() {
-        val appCtx = service.applicationContext
-        BoardSessionHost.appDataScope.launch {
-            val settings = AppDataRepository.get(appCtx).getTypedSettings()
-            if (settings.companionPresenceEnabled) {
-                CompanionRestartGate.suppressFor(appCtx, settings.companionPresenceCooldownMinutes)
-            }
+        val settings = if (lastAppliedSettings != AppSettings()) lastAppliedSettings
+        else BoardSessionHost.cachedSettings ?: lastAppliedSettings
+        if (settings.companionPresenceEnabled) {
+            CompanionRestartGate.suppressFor(service.applicationContext, settings.companionPresenceCooldownMinutes)
         }
     }
 

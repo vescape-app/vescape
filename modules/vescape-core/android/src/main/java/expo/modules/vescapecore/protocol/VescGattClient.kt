@@ -236,7 +236,7 @@ internal class VescGattClient(
         val bytes = write.bytes
         writeRetry?.let { handler.removeCallbacks(it) }
         writeRetry = null
-        val ok = stackCall {
+        val ok = stackCall(g) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 g.writeCharacteristic(
                     tx,
@@ -264,7 +264,7 @@ internal class VescGattClient(
     }
 
     private fun writeCccd(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor) {
-        val ok = stackCall {
+        val ok = stackCall(gatt) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
                     BluetoothStatusCodes.SUCCESS
@@ -292,12 +292,14 @@ internal class VescGattClient(
         dispatchListener { listener.onTransportDisconnected(intentional = wasIntentional, status = status, message = message) }
     }
 
-    private inline fun <T> stackCall(block: () -> T): T? = try {
+    private inline fun <T> stackCall(target: BluetoothGatt, block: () -> T): T? = try {
         block()
     } catch (e: RuntimeException) {
         if (e.cause !is DeadObjectException) throw e
         Log.w(VESC_SESSION_TAG, "Bluetooth stack gone during GATT call; dropping link")
-        dropLink(status = null, message = "Bluetooth stack unavailable")
+        if (target === gatt) {
+            dropLink(status = null, message = "Bluetooth stack unavailable")
+        }
         null
     }
 

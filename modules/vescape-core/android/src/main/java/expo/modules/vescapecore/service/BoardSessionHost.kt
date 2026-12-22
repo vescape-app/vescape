@@ -174,6 +174,10 @@ object BoardSessionHost {
     }
 
     fun onCompanionDeviceAppeared(context: Context, address: String) {
+        if (CompanionRestartGate.isSuppressed(context.applicationContext)) {
+            Log.i(VESC_SESSION_TAG, "Companion service start skipped: manual exit")
+            return
+        }
         CoreForegroundServiceLauncher.onCompanionDeviceAppeared(context, address).logIfSkipped(
             "Companion service start skipped",
         )

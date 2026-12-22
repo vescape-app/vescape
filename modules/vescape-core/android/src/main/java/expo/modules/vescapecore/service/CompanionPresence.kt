@@ -51,7 +51,8 @@ internal class CompanionPresence(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return emptyList()
         val repo = AppDataRepository.get(context)
         if (!repo.getTypedSettings().companionPresenceEnabled) return emptyList()
-        val associated = associatedAddresses(companionManager())
+        val manager = companionManager() ?: return emptyList()
+        val associated = associatedAddresses(manager)
         return repo.getBoards().mapNotNull { board ->
             val link = board["link"] as? Map<*, *> ?: return@mapNotNull null
             val bleId = link["bleId"] as? String ?: return@mapNotNull null
@@ -76,22 +77,24 @@ internal class CompanionPresence(
     }
 
     fun refreshForSelectedBoard() {
-        CoroutineScope(Dispatchers.IO).launch { refreshForSelectedBoardNow() }
+        BoardSessionHost.appDataScope.launch { refreshForSelectedBoardNow() }
     }
 
     suspend fun refreshForSelectedBoardNow() {
-        for (board in getBoards()) {
+        val boards = getBoards()
+        for (board in boards) {
             try {
                 observe(board.getValue("bleId"))
             } catch (e: Exception) {
                 Log.w(VESC_SESSION_TAG, "Companion presence refresh failed: ${e.message}")
             }
         }
-        syncPresenceScan()
+        syncPresenceScan(boards)
     }
 
-    private suspend fun syncPresenceScan() {
-        CompanionPresenceScan.arm(context, getBoards().map { it.getValue("bleId") })
+    private suspend fun syncPresenceScan(boards: List<Map<String, String>>? = null) {
+        val target = boards ?: getBoards()
+        CompanionPresenceScan.arm(context, target.map { it.getValue("bleId") })
     }
 
     companion object {
@@ -124,10 +127,11 @@ internal class CompanionPresence(
                 repo.updateSetting("autoConnect", true)
                 repo.updateSetting("companionPresenceEnabled", true)
                 pruneOrphanAssociations()
-                for (board in getBoards()) {
+                val boards = getBoards()
+                for (board in boards) {
                     observe(board.getValue("bleId"))
                 }
-                syncPresenceScan()
+                syncPresenceScan(boards)
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPANION_OBSERVE_FAILED", e.message, e)
@@ -194,6 +198,10 @@ internal class CompanionPresence(
     private fun associateOrObserve(bleId: String, promise: Promise) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val manager = companionManager()
+        if (manager == null) {
+            promise.reject("COMPANION_PRESENCE_UNSUPPORTED", "Companion device setup is unavailable", null)
+            return
+        }
         if (isAssociated(manager, bleId)) {
             persistEnabledAndObserve(bleId, promise)
             return
@@ -281,7 +289,7 @@ internal class CompanionPresence(
     private fun observe(bleId: String) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         @Suppress("DEPRECATION")
-        companionManager().startObservingDevicePresence(bleId)
+        companionManager()?.startObservingDevicePresence(bleId)
         Log.d(VESC_SESSION_TAG, "Companion presence observing $bleId")
     }
 
@@ -301,7 +309,7 @@ internal class CompanionPresence(
             Manifest.permission.REQUEST_OBSERVE_COMPANION_DEVICE_PRESENCE,
         ) == PackageManager.PERMISSION_GRANTED
 
-    private fun companionManager(): CompanionDeviceManager =
+    private fun companionManager(): CompanionDeviceManager? =
         context.getSystemService(CompanionDeviceManager::class.java)
 
     private suspend fun boardBleId(repo: AppDataRepository, boardId: String): String? {
@@ -314,7 +322,7 @@ internal class CompanionPresence(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         try {
             @Suppress("DEPRECATION")
-            companionManager().stopObservingDevicePresence(bleId)
+            companionManager()?.stopObservingDevicePresence(bleId)
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Companion presence stop failed: ${e.message}")
         }
@@ -325,7 +333,7 @@ internal class CompanionPresence(
         stopObserving(bleId)
         try {
             @Suppress("DEPRECATION")
-            companionManager().disassociate(bleId)
+            companionManager()?.disassociate(bleId)
         } catch (e: Exception) {
             Log.w(VESC_SESSION_TAG, "Companion disassociation failed: ${e.message}")
         }
@@ -333,11 +341,12 @@ internal class CompanionPresence(
 
     private suspend fun pruneOrphanAssociations() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val manager = companionManager() ?: return
         val linked = AppDataRepository.get(context).getBoards()
             .mapNotNull { (it["link"] as? Map<*, *>)?.get("bleId") as? String }
             .map { it.uppercase() }
             .toSet()
-        for (address in associatedAddresses(companionManager())) {
+        for (address in associatedAddresses(manager)) {
             if (address.uppercase() !in linked) forget(address)
         }
     }

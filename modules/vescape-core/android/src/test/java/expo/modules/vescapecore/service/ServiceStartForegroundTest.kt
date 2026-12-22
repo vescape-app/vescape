@@ -1,8 +1,12 @@
 package expo.modules.vescapecore.service
 
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.location.LocationManager
 import expo.modules.vescapecore.connection.BoardSessionController
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +22,7 @@ class ServiceStartForegroundTest {
     @After
     fun tearDown() {
         BoardSessionHost.pending.setPendingGpsStart(false)
+        BoardSessionHost.pending.setPendingStop(null)
     }
 
     @Test
@@ -66,6 +71,29 @@ class ServiceStartForegroundTest {
         assertForegroundThenStopped(Intent(ACTION_DISCONNECT_FROM_NOTIFICATION))
     }
 
+    @Test
+    fun `a stop command with active GPS demotes foreground type instead of keeping CONNECTED_DEVICE`() {
+        val service = Robolectric.buildService(CoreForegroundService::class.java).get()
+        val controller = BoardSessionController(service)
+        CoreForegroundService::class.java.getDeclaredField("controller").apply { isAccessible = true }
+            .set(service, controller)
+        val gpsMonitor = BoardSessionController::class.java.getDeclaredMethod("getGpsMonitor")
+            .apply { isAccessible = true }
+            .invoke(controller)!!
+        gpsMonitor.javaClass.getDeclaredField("locationManager").apply { isAccessible = true }
+            .set(gpsMonitor, service.getSystemService(LocationManager::class.java))
+        var stopCompleted = false
+        BoardSessionHost.pending.setPendingStop(PendingStop { stopCompleted = true })
+
+        service.onStartCommand(Intent(ACTION_STOP_SESSION), 0, 1)
+
+        val shadow = shadowOf(service)
+        assertTrue(stopCompleted)
+        assertFalse(shadow.isStoppedBySelf)
+        assertFalse(shadow.isForegroundStopped)
+        assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, service.foregroundServiceType)
+    }
+
     private fun assertForegroundThenStopped(intent: Intent?) {
         val service = Robolectric.buildService(CoreForegroundService::class.java).get()
         CoreForegroundService::class.java.getDeclaredField("controller").apply { isAccessible = true }
@@ -73,6 +101,7 @@ class ServiceStartForegroundTest {
         service.onStartCommand(intent, 0, 1)
         val shadow = shadowOf(service)
         assertNotEquals(0, shadow.lastForegroundNotificationId)
+        assertTrue(shadow.isForegroundStopped)
         assertTrue(shadow.isStoppedBySelf)
     }
 }
