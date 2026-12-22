@@ -41,7 +41,7 @@
     "relay:reverse": "bun run scripts/relay-reverse.ts",
     "virtual:cli": "bun run scripts/virtual-board/cli.ts",
     "virtual": "bun run scripts/virtual-board/server.ts",
-    "lint": "oxlint --type-aware src",
+    "lint": "bun lint src",
     "comments:check": "bun run scripts/check-comments.ts",
     "format": "bun fmt",
     "format:check": "bun fmt --check",
@@ -143,13 +143,11 @@
     "bun-types": "1.3.14",
     "knip": "^6.37.0",
     "lefthook": "^2.1.14",
-    "oxlint": "^1.83.0",
-    "oxlint-tsgolint": "^7.0.2002",
     "qrcode-terminal": "^0.12.0",
     "sharp": "^0.35.4",
     "typescript": "^6"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "expo": {
     "install": {
       "exclude": [

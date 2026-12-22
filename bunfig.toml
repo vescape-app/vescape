@@ -15,3 +15,139 @@ ignorePatterns = [
   "modules/vescape-core/android/schemas/**",
   "modules/vescape-core/shared/ride-export-floaty-expected.json",
 ]
+
+[lint]
+typeAware = true
+ignorePatterns = ["dist", "android", "ios", "vendor", ".agents"]
+
+[lint.globals]
+__DEV__ = "readonly"
+ErrorUtils = "readonly"
+
+[lint.rules]
+no-dupe-class-members = "error"
+no-dupe-keys = "error"
+no-duplicate-case = "error"
+no-empty-character-class = "error"
+no-empty-pattern = "error"
+no-empty = "error"
+no-extend-native = "error"
+no-extra-bind = "error"
+no-redeclare = "error"
+no-unreachable = "error"
+no-unsafe-negation = "error"
+no-unused-expressions = "error"
+no-unused-labels = "error"
+no-shadow = ["error", { allow = [
+  "BasicSliderCell",
+  "BoardConfigFieldEditor",
+  "BoardConfigSchemaTabBody",
+  "BoardConfigTabBar",
+  "BoardPill",
+  "ConnectedBoardPill",
+  "DeviceRow",
+  "HistoryRideRow",
+  "HistoryTelemetryPanel",
+  "Input",
+  "MainMap",
+  "MapBaseStyleLayers",
+  "MarkerLook",
+  "SatelliteImageryLayer",
+  "SwipeTabPagerContent",
+  "SwipeTabPagerPage",
+  "TuneConfigCell",
+] }]
+no-var = "error"
+no-with = "error"
+unicode-bom = "error"
+use-isnan = "error"
+valid-typeof = "error"
+"import/first" = "warn"
+"import/no-empty-named-blocks" = "error"
+"@typescript-eslint/array-type" = ["warn", { default = "array" }]
+"@typescript-eslint/consistent-type-assertions" = "error"
+"@typescript-eslint/no-deprecated" = ["error", { allow = ["x", "y"] }]
+"@typescript-eslint/consistent-generic-constructors" = "error"
+"@typescript-eslint/consistent-type-definitions" = "error"
+"@typescript-eslint/consistent-type-imports" = "error"
+"@typescript-eslint/dot-notation" = "error"
+"@typescript-eslint/no-dynamic-delete" = "error"
+"@typescript-eslint/no-explicit-any" = "error"
+"@typescript-eslint/no-import-type-side-effects" = "error"
+"@typescript-eslint/no-invalid-void-type" = "error"
+"@typescript-eslint/no-misused-promises" = "error"
+"@typescript-eslint/no-unnecessary-boolean-literal-compare" = "error"
+"@typescript-eslint/non-nullable-type-assertion-style" = "error"
+"@typescript-eslint/prefer-for-of" = "error"
+"@typescript-eslint/prefer-function-type" = "error"
+"@typescript-eslint/switch-exhaustiveness-check" = "error"
+"@typescript-eslint/use-unknown-in-catch-callback-variable" = "error"
+"@typescript-eslint/no-base-to-string" = "off"
+"@typescript-eslint/no-floating-promises" = "off"
+"@typescript-eslint/no-meaningless-void-operator" = "off"
+"@typescript-eslint/unbound-method" = "off"
+"@typescript-eslint/no-empty-object-type" = "error"
+"@typescript-eslint/no-extra-non-null-assertion" = "error"
+"@typescript-eslint/no-require-imports" = ["warn", { allow = ['\.(aac|aiff|avif|bmp|caf|db|gif|heic|html|jpeg|jpg|json|m4a|m4v|mov|mp3|mp4|mpeg|mpg|otf|pdf|png|psd|svg|ttf|wav|webm|webp|xml|yaml|yml|zip)$'] }]
+"@typescript-eslint/no-unused-vars" = ["warn", { vars = "all", args = "none", ignoreRestSiblings = true, caughtErrors = "all" }]
+"@typescript-eslint/no-wrapper-object-types" = "error"
+"react/no-this-in-sfc" = "error"
+"react/no-unstable-nested-components" = ["error", { allowAsProps = true }]
+"react/no-unknown-property" = "error"
+"react-hooks/rules-of-hooks" = "error"
+"react-hooks/exhaustive-deps" = "warn"
+complexity = ["error", 28]
+max-lines = ["error", { max = 560, skipBlankLines = true, skipComments = true }]
+max-lines-per-function = ["error", { max = 390, skipBlankLines = true, skipComments = true, IIFEs = true }]
+no-caller = "warn"
+no-eval = "warn"
+no-iterator = "warn"
+no-useless-rename = "warn"
+"import/default" = "warn"
+"import/namespace" = "warn"
+"react/error-boundaries" = "warn"
+"react/forward-ref-uses-ref" = "warn"
+"react/globals" = "warn"
+"react/immutability" = "warn"
+"react/incompatible-library" = "warn"
+"react/jsx-no-duplicate-props" = "warn"
+"react/jsx-no-undef" = "warn"
+"react/jsx-props-no-spread-multi" = "warn"
+"react/no-children-prop" = "warn"
+"react/no-danger-with-children" = "warn"
+"react/no-did-mount-set-state" = "warn"
+"react/no-did-update-set-state" = "warn"
+"react/no-direct-mutation-state" = "warn"
+"react/no-find-dom-node" = "warn"
+"react/no-is-mounted" = "warn"
+"react/no-render-return-value" = "warn"
+"react/no-string-refs" = "warn"
+"react/no-unsafe" = "warn"
+"react/no-will-update-set-state" = "warn"
+"react/preserve-manual-memoization" = "warn"
+"react/purity" = "warn"
+"react/refs" = "warn"
+"react/set-state-in-effect" = "warn"
+"react/set-state-in-render" = "warn"
+"react/static-components" = "warn"
+"react/use-memo" = "warn"
+"react/void-dom-elements-no-children" = "warn"
+"react/void-use-memo" = "warn"
+"@typescript-eslint/no-misused-spread" = "warn"
+"@typescript-eslint/no-unnecessary-parameter-property-assignment" = "warn"
+"@typescript-eslint/no-useless-default-assignment" = "warn"
+"@typescript-eslint/no-useless-empty-export" = "warn"
+"@typescript-eslint/require-array-sort-compare" = "warn"
+"@typescript-eslint/no-unnecessary-type-assertion" = "off"
+"@typescript-eslint/no-unsafe-argument" = "off"
+"@typescript-eslint/no-unsafe-assignment" = "off"
+"@typescript-eslint/no-unsafe-call" = "off"
+"@typescript-eslint/no-unsafe-member-access" = "off"
+"@typescript-eslint/no-unsafe-return" = "off"
+"@typescript-eslint/require-await" = "off"
+no-useless-assignment = "off"
+preserve-caught-error = "off"
+
+[[lint.overrides]]
+files = ["**/*.test.{js,jsx,ts,tsx}", "**/*.spec.{js,jsx,ts,tsx}", "**/__tests__/**"]
+rules = { max-lines = "off", max-lines-per-function = "off" }
