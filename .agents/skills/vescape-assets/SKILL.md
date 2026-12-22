@@ -18,8 +18,14 @@ The key lives in `$VESCAPE_INTERNAL_API_KEY`, exported by
 
 - **Never** print, echo, log, or paste the key value. Reference the variable only.
 - **Never** write the key into a repository file, a commit, an issue, or a PR.
-- If the variable is empty, stop and tell the user their fish config is not loaded.
-  Do not ask them to paste the key into the chat.
+- Only fish loads it. If the variable is empty in bash or zsh, run the command through fish:
+  `fish -c '<command>'`. If it is empty there too, stop and tell the user. Do not ask them to
+  paste the key into the chat.
+- Keys are issued and revoked in **Admin Panel → Internal API keys** (`/internal-api-keys`),
+  not in the server environment. This one needs the **`assets`** scope.
+- On a `401` the key was revoked or lacks that scope. Ask the user to issue a new key, check
+  that the server accepts it, then replace the value in the fish file. Other keys, such as
+  `VESCAPE_INSIGHTS_API_KEY`, are separate: never swap one for another.
 
 ## Upload
 
@@ -187,7 +193,7 @@ These limits are for images. As images: no HEIC, AVIF, SVG, GIF, or video. Conve
 | Status | Meaning                                           | Do                                                   |
 | ------ | ------------------------------------------------- | ---------------------------------------------------- |
 | `400`  | Bad ID, bad transform value, or undecodable bytes | Fix the request                                      |
-| `401`  | Key missing or wrong                              | Check the variable is exported; do not retry blindly |
+| `401`  | Key missing, revoked, or without `assets`         | See Credential; do not retry blindly                 |
 | `404`  | No such asset, or deleted                         | Report it                                            |
 | `413`  | Over 50 MiB or over 50 MP                         | Downscale first                                      |
 | `415`  | Decodable, but not JPEG/PNG/WebP                  | Convert first                                        |
