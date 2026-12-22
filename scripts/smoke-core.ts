@@ -771,7 +771,7 @@ const CASES: SmokeCase[] = [
           releaseOk,
         };
       `)
-      await Bun.sleep(400)
+      await Bun.sleep(2_600)
       const step2 = await ctx.inspector.eval<{
         afterRelease: string | null
         afterMovePhase: string | null

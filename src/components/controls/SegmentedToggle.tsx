@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
+import type { Icon } from 'phosphor-react-native'
 
 import { Text } from '@/components/base/Text'
 import { useAccent } from '@/components/controls/accent'
@@ -8,6 +9,7 @@ import { useResolvedControlColors, useResolvedNeutralColors } from '@/hooks/useT
 interface SegmentedOption<T extends string> {
   value: T
   label: string
+  icon?: Icon
 }
 
 interface SegmentedToggleProps<T extends string> {
@@ -50,31 +52,42 @@ export function SegmentedToggle<T extends string>({
     >
       {options.map((option) => {
         const selected = option.value === value
+        const IconComponent = option.icon
         return (
           <Pressable
             key={option.value}
             style={({ pressed }) => [
               styles.segment,
+              IconComponent && styles.iconSegment,
               fullWidth && styles.fullWidthSegment,
               selected && { backgroundColor: theme.alpha(accent, 0.12) },
               pressed && !selected && styles.pressed,
             ]}
             onPress={() => onChange(option.value)}
+            hitSlop={IconComponent ? { top: 8, bottom: 8 } : undefined}
             accessibilityRole="button"
             accessibilityState={{ selected }}
             accessibilityLabel={option.label}
           >
-            <Text
-              style={[
-                styles.label,
-                secondary && styles.secondaryLabel,
-                selected && styles.labelSelected,
-                selected && secondary && { color: accent },
-              ]}
-              numberOfLines={1}
-            >
-              {option.label}
-            </Text>
+            {IconComponent ? (
+              <IconComponent
+                size={18}
+                color={selected ? accent : secondary ? neutral.textSecondary : control.textMuted}
+                weight={selected ? 'fill' : 'regular'}
+              />
+            ) : (
+              <Text
+                style={[
+                  styles.label,
+                  secondary && styles.secondaryLabel,
+                  selected && styles.labelSelected,
+                  selected && secondary && { color: accent },
+                ]}
+                numberOfLines={1}
+              >
+                {option.label}
+              </Text>
+            )}
           </Pressable>
         )
       })}
@@ -101,6 +114,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 14,
     borderRadius: 999,
+  },
+  iconSegment: {
+    minHeight: 28,
+    paddingHorizontal: 10,
   },
   fullWidthSegment: {
     flex: 1,

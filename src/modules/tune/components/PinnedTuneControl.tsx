@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics'
 import { FadersIcon } from 'phosphor-react-native'
 import { useEffect } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
@@ -8,6 +7,7 @@ import type { TuneProfile } from 'vescape-core'
 import { TUNE_ANIMATION } from '@/components/controls/pillSelectorShared'
 import { useInsetControlHighlight } from '@/components/controls/useInsetControlHighlight'
 import { interaction, resolveAdaptiveColor, theme } from '@/constants/theme'
+import { pressHaptic } from '@/helpers/haptics'
 import { useThemeStore } from '@/hooks/useTheme'
 import {
   tuneProfileColorTheme,
@@ -87,7 +87,7 @@ export function PinnedTuneControl({
             accessibilityLabel={profile.name}
             accessibilityState={{ selected: active }}
             onPress={() => {
-              void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+              pressHaptic()
               onSelectProfile(profile.id)
             }}
             style={({ pressed }) => [styles.option, { height: size }, pressed && styles.pressed]}

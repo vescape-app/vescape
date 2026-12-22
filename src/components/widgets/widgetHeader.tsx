@@ -16,12 +16,13 @@ export function WidgetHeader({
   title,
   description,
   accent = theme.control.textMuted,
-}: WidgetHeaderProps) {
+  size = 'md',
+}: WidgetHeaderProps & { size?: 'md' | 'lg' }) {
   return (
     <View style={styles.titleRow}>
-      <IconComponent size={22} color={accent} weight="duotone" />
+      <IconComponent size={size === 'lg' ? 24 : 22} color={accent} weight="duotone" />
       <View style={styles.textColumn}>
-        <Text style={styles.title} numberOfLines={1}>
+        <Text style={[styles.title, size === 'lg' && styles.titleLarge]} numberOfLines={1}>
           {title}
         </Text>
         {description ? (
@@ -51,6 +52,9 @@ const styles = StyleSheet.create({
     color: theme.neutral.textPrimary,
     fontSize: 15,
     fontWeight: '800',
+  },
+  titleLarge: {
+    fontSize: 18,
   },
   description: {
     color: theme.neutral.textSecondary,

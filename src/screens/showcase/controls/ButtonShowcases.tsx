@@ -7,8 +7,10 @@ import {
   NavigationArrowIcon,
   PauseIcon,
   PlusCircleIcon,
+  JoystickIcon,
   RecordIcon,
   StopIcon,
+  TimerIcon,
   WarningCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
@@ -199,6 +201,7 @@ export function PrevNextSelectorShowcase() {
 export function SegmentedToggleShowcase() {
   const [value, setValue] = useState<'total' | 'month'>('total')
   const [variant, setVariant] = useState<'control' | 'secondary'>('control')
+  const [iconValue, setIconValue] = useState<'joystick' | 'time'>('joystick')
 
   return (
     <ShowcaseCard name="SegmentedToggle">
@@ -226,6 +229,15 @@ export function SegmentedToggleShowcase() {
           ]}
           value={value}
           onChange={setValue}
+          variant={variant}
+        />
+        <SegmentedToggle
+          options={[
+            { value: 'joystick', label: 'Joystick', icon: JoystickIcon },
+            { value: 'time', label: 'Time', icon: TimerIcon },
+          ]}
+          value={iconValue}
+          onChange={setIconValue}
           variant={variant}
         />
       </View>

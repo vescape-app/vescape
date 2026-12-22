@@ -68,10 +68,12 @@ export function formatRideDistanceMeters(
 }
 
 export function lengthFromMeters(meters: number, distanceUnit: DistanceUnit): number {
+  'worklet'
   return distanceUnit === 'mi' ? (meters * FEET_PER_MILE) / METERS_PER_MILE : meters
 }
 
 export function lengthUnit(distanceUnit: DistanceUnit): 'm' | 'ft' {
+  'worklet'
   return distanceUnit === 'mi' ? 'ft' : 'm'
 }
 
@@ -80,6 +82,7 @@ export function formatLengthMeters(
   distanceUnit: DistanceUnit,
   decimals = 0,
 ): string {
+  'worklet'
   return `${lengthFromMeters(meters, distanceUnit).toFixed(decimals)} ${lengthUnit(distanceUnit)}`
 }
 

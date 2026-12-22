@@ -10,6 +10,7 @@ import { theme } from '@/constants/theme'
 
 interface ExpandingWidgetProps extends WidgetHeaderProps {
   body: React.ComponentType
+  headerAccessory?: React.ComponentType
   surface?: boolean
   focusAnchor?: RefObject<View | null>
   readout?: ReadoutValue | null
@@ -17,6 +18,7 @@ interface ExpandingWidgetProps extends WidgetHeaderProps {
 
 export function ExpandingWidget({
   body,
+  headerAccessory,
   surface = true,
   focusAnchor,
   readout,
@@ -29,7 +31,7 @@ export function ExpandingWidget({
   return (
     <View ref={rowRef} collapsable={false} style={surface && [surfaceStyle, styles.widget]}>
       <Pressable
-        onPress={() => focus.open(focusAnchor ?? rowRef, header, body)}
+        onPress={() => focus.open(focusAnchor ?? rowRef, header, body, headerAccessory)}
         style={({ pressed }) => [styles.header, pressed && styles.headerPressed]}
         accessibilityRole="button"
         accessibilityLabel={header.title}

@@ -1,13 +1,14 @@
 import { SirenIcon, SlidersHorizontalIcon } from 'phosphor-react-native'
 import { Fragment, use, useCallback, useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
+import Animated, { Easing, FadeIn, FadeOut } from 'react-native-reanimated'
 import type { BoardQuickControl } from 'vescape-core'
 
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import { IconButtonExtension } from '@/components/controls/IconButtonExtension'
 import { theme } from '@/constants/theme'
+import { pressHaptic } from '@/helpers/haptics'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardLightsControl } from '@/modules/board/components/BoardLightsControl'
 import { useTiltReadout } from '@/modules/board/hooks/useTiltReadout'
@@ -20,10 +21,15 @@ import { PinnedTuneControl } from '@/modules/tune/components/PinnedTuneControl'
 import { useBoardTuneProfiles } from '@/modules/tune/hooks/useBoardTuneProfiles'
 import { MapRevealPanContext } from '@/screens/main/map/MapRevealGesture'
 import { PinnedLegalControl, PinnedMoveControl } from '@/screens/main/overlays/BoardButtonControls'
-import { PinnedTiltControl } from '@/screens/main/overlays/PinnedTiltControl'
+import { PinnedTiltControl, type PinnedTiltHint } from '@/screens/main/overlays/PinnedTiltControl'
 import { DASHBOARD_CONTROL_WIDTH } from './dashboardControlLayout'
 
-const RESET_HINT_HEIGHT = 34
+const TILT_HINT_HEIGHT = 28
+const TILT_HINT_FADE_OUT_MS = 1_800
+const TILT_HINTS = {
+  drag: { text: 'Drag up or down to tilt', accent: theme.palette.sky },
+  reset: { text: 'Double-tap to reset', accent: theme.palette.amber },
+} as const
 
 interface BoardButtonProps {
   maxHeight: number
@@ -52,7 +58,10 @@ function BoardMenuButton({
       accessibilityLabel={
         tilt ? `Tilt ${tilt.value}${tilt.caption ? `, ${tilt.caption} left` : ''}` : undefined
       }
-      onPress={onPress}
+      onPress={() => {
+        pressHaptic()
+        onPress()
+      }}
     />
   )
 }
@@ -60,7 +69,7 @@ function BoardMenuButton({
 export function BoardButton({ maxHeight, onPress, onControlGestureChange }: BoardButtonProps) {
   const neutral = useResolvedNeutralColors()
   const [gestureLocked, setGestureLocked] = useState(false)
-  const [resetHintY, setResetHintY] = useState<number | null>(null)
+  const [tiltHint, setTiltHint] = useState<PinnedTiltHint | null>(null)
   const hintAnchor = useRef<View>(null)
   const mapRevealPan = use(MapRevealPanContext)
 
@@ -123,7 +132,7 @@ export function BoardButton({ maxHeight, onPress, onControlGestureChange }: Boar
           <PinnedTiltControl
             onGestureActiveChange={handleGestureActiveChange}
             hintAnchor={hintAnchor}
-            onResetHintChange={setResetHintY}
+            onTapHintChange={setTiltHint}
           />
         )
       case 'move':
@@ -163,15 +172,24 @@ export function BoardButton({ maxHeight, onPress, onControlGestureChange }: Boar
           onPress={onPress}
         />
       </IconButtonExtension>
-      {resetHintY != null && (
+      {tiltHint && (
         <Animated.View
           pointerEvents="none"
-          testID="pinned-tilt-reset-hint"
+          testID="pinned-tilt-hint"
           entering={FadeIn.duration(140)}
-          exiting={FadeOut.duration(240)}
-          style={[styles.resetHint, { top: resetHintY - RESET_HINT_HEIGHT / 2 }]}
+          exiting={FadeOut.duration(TILT_HINT_FADE_OUT_MS).easing(Easing.in(Easing.quad))}
+          style={[styles.tiltHintAnchor, { top: tiltHint.centerY - TILT_HINT_HEIGHT / 2 }]}
         >
-          <Text style={styles.resetHintText}>Double-tap to reset</Text>
+          <View
+            style={[
+              styles.tiltHint,
+              { borderColor: theme.alpha(TILT_HINTS[tiltHint.kind].accent.color, 0.3) },
+            ]}
+          >
+            <Text style={[styles.tiltHintText, { color: TILT_HINTS[tiltHint.kind].accent.text }]}>
+              {TILT_HINTS[tiltHint.kind].text}
+            </Text>
+          </View>
         </Animated.View>
       )}
     </View>
@@ -179,23 +197,23 @@ export function BoardButton({ maxHeight, onPress, onControlGestureChange }: Boar
 }
 
 const styles = StyleSheet.create({
-  resetHint: {
+  tiltHintAnchor: {
     position: 'absolute',
     right: DASHBOARD_CONTROL_WIDTH + 10,
-    width: 140,
-    minHeight: RESET_HINT_HEIGHT,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: theme.palette.amber.border,
-    backgroundColor: theme.control.background,
+    width: 176,
+    alignItems: 'flex-end',
   },
-  resetHintText: {
-    color: theme.palette.amber.text,
+  tiltHint: {
+    minHeight: TILT_HINT_HEIGHT,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    backgroundColor: theme.alpha(theme.control.background, 0.6),
+  },
+  tiltHintText: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '600',
     textAlign: 'center',
   },
   divider: {

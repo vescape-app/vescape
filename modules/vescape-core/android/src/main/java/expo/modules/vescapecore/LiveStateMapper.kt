@@ -11,6 +11,7 @@ import expo.modules.vescapecore.database.AppSettings
 import app.vescape.core.runtime.LinkIntegrity
 import app.vescape.core.remote.RemoteInputOwner
 import app.vescape.core.remote.RemoteTiltDecayProgress
+import app.vescape.core.remote.RemoteTiltDistanceProgress
 import app.vescape.core.remote.RemoteTiltPhase
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.recording.RecordingStorageFailureKind
@@ -34,6 +35,7 @@ internal data class VescLiveStateSnapshot(
     val remoteTiltValue: Int,
     val remoteTiltPhase: RemoteTiltPhase,
     val remoteTiltDecay: RemoteTiltDecayProgress?,
+    val remoteTiltDistance: RemoteTiltDistanceProgress?,
     val remoteTiltOwner: RemoteInputOwner,
     val linkIntegrity: LinkIntegrity,
     val settings: AppSettings,
@@ -43,6 +45,7 @@ internal fun remoteTiltWire(
     value: Int,
     phase: RemoteTiltPhase,
     decay: RemoteTiltDecayProgress?,
+    distance: RemoteTiltDistanceProgress?,
     owner: RemoteInputOwner,
 ): Map<String, Any?>? {
     if (phase == RemoteTiltPhase.Idle) return null
@@ -51,7 +54,24 @@ internal fun remoteTiltWire(
         put("phase", phase.wireValue)
         put("owner", owner.wire)
         if (decay != null) {
-            put("decay", mapOf("elapsedMs" to decay.elapsedMs, "totalMs" to decay.totalMs))
+            put(
+                "decay",
+                mapOf(
+                    "delayMs" to decay.delayMs,
+                    "elapsedMs" to decay.elapsedMs,
+                    "totalMs" to decay.totalMs,
+                ),
+            )
+        }
+        if (distance != null) {
+            put(
+                "distanceDecay",
+                mapOf(
+                    "delayMs" to distance.delayMs,
+                    "travelledM" to distance.travelledM,
+                    "totalM" to distance.totalM,
+                ),
+            )
         }
     }
 }
@@ -78,6 +98,7 @@ internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> 
                 snapshot.remoteTiltValue,
                 snapshot.remoteTiltPhase,
                 snapshot.remoteTiltDecay,
+                snapshot.remoteTiltDistance,
                 snapshot.remoteTiltOwner,
             ),
         ),

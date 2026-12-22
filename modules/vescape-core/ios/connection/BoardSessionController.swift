@@ -123,6 +123,10 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     send: { [weak self] payload, urgent in
       self?.transport.sendRemoteInput(payload, urgent: urgent) ?? false
     },
+    speedKmh: { [weak self] in
+      guard let self, !self.isTelemetryStale() else { return nil }
+      return self.latestTelemetry?.speed
+    },
     scheduler: scheduler
   )
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `boardMoveController`
@@ -540,7 +544,14 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       "owner": remoteInput.owner.wire,
     ]
     if let decay = remoteTiltController.decayProgress {
-      wire["decay"] = ["elapsedMs": decay.elapsedMs, "totalMs": decay.totalMs]
+      wire["decay"] = [
+        "delayMs": decay.delayMs, "elapsedMs": decay.elapsedMs, "totalMs": decay.totalMs,
+      ]
+    }
+    if let distance = remoteTiltController.distanceProgress {
+      wire["distanceDecay"] = [
+        "delayMs": distance.delayMs, "travelledM": distance.travelledM, "totalM": distance.totalM,
+      ] as [String: Any]
     }
     return wire
   }
@@ -722,6 +733,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `releaseRemoteTilt`
   func releaseRemoteTilt(value: Int, durationMs: Int64) -> Bool {
     engine.firmwareCommandsTrusted && remoteInput.manualRelease(value, durationMs: durationMs)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `releaseRemoteTiltOverDistance`
+  func releaseRemoteTiltOverDistance(value: Int, distanceM: Double) -> Bool {
+    engine.firmwareCommandsTrusted && remoteInput.manualReleaseOverDistance(value, distanceM: distanceM)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `stopRemoteTilt`

@@ -13,6 +13,7 @@ import {
 import type { GestureType } from 'react-native-gesture-handler'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { strongHaptic } from '@/helpers/haptics'
 import {
   DRAG_RANGE_GAIN,
   tuneDialStepValue,
@@ -82,14 +83,6 @@ export function useTuneDialGesture({
     }
   }, [])
 
-  const edgeTick = useCallback(() => {
-    if (Platform.OS === 'ios') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy)
-    } else if (Platform.OS === 'android') {
-      void Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Long_Press)
-    }
-  }, [])
-
   const emitEdgeHaptic = useCallback(
     (stepIndex: number) => {
       'worklet'
@@ -101,9 +94,9 @@ export function useTuneDialGesture({
       if (lastEdgeHapticStepIndex.value === stepIndex) return
 
       lastEdgeHapticStepIndex.value = stepIndex
-      scheduleOnRN(edgeTick)
+      scheduleOnRN(strongHaptic)
     },
-    [edgeTick, lastEdgeHapticStepIndex, totalSteps],
+    [lastEdgeHapticStepIndex, totalSteps],
   )
 
   const emitStepIndex = useCallback(

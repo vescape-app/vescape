@@ -4,16 +4,50 @@ Remote Tilt sends temporary Refloat remote input, with 128 neutral on the 0–25
 Native owns the held value, lock, and return ramp. The displayed value describes the commanded
 input, not measured board pitch.
 
+The Tilt panel has three modes, switched by the icons on its header line. The choice lasts for the app
+session and starts on joystick.
+
+- **Joystick:** the rate stick pinned beside the Board button, only larger (`useTiltStick` drives
+  both). Deflection sets how fast the tilt changes, and letting go locks it.
+- **Distance:** the pad, with the release height picking how many metres the return takes.
+- **Time:** the pad, with the release height picking how long the return takes.
+
+In every mode a second tap within 1 second resets the tilt through the same eased cancel as the button.
+The first tap only arms it, and a ring drains for exactly as long as the second tap still counts. On the pad a touch becomes a drag after 8 px of movement or 200 ms of
+holding, so a tap never sends a tilt.
+
+The joystick can be used without looking: one click per 5% of input, a strong one at the limit, and a
+long full-strength buzz on reaching zero or resetting. Zero is the whole range the board ignores
+(`inputtilt_deadband`), where the readout shows 0.0°, so there are no clicks inside it. The joystick
+deliberately does not skip that range: the pause makes zero easy to land on.
+
 The pad has explicit presentation ownership:
 
 - Finger down: Gesture Handler updates shared values on the UI thread. Changed tilt intents reach
   native at most every 100ms while dragging. Native repeats its current input independently.
 - Finger lifted: retain the release position until native acknowledges release or lock. The
   `Applying…` label belongs to this handoff, never to active finger tracking.
-- Returning: one Reanimated progress value drives thumb position, percentage, and countdown.
+- Returning: one Reanimated progress value drives thumb position, angle, and countdown.
   Repeated snapshots of the same decay do not restart the animation.
+- Returning over distance: nothing is predicted. The thumb follows each snapshot whose metres changed.
 - A newer gesture invalidates older command acknowledgements and reads. Interrupted gestures
   cancel rather than lock. Disconnect/unmount drops unsent commands; unmount during touch cancels.
+
+A finger release first holds the released value for 2 seconds, then starts the return; the countdown
+starts with the return. Cancel skips the hold, and releasing at the very bottom (under 100ms of return)
+goes straight to neutral. Native owns the hold (`REMOTE_TILT_RELEASE_DELAY_MS`) and reports what is left
+of it as `decay.delayMs`.
+
+A distance return gets the same hold, then eases by metres ridden, which native integrates from board
+speed on each controller tick. Riding backwards counts too. While the board stands still or its
+telemetry is stale the tilt stays where it is, so a distance return can wait indefinitely; Cancel is
+always timed. Native reports it as `distanceDecay` (`travelledM` of `totalM`) in place of `decay`.
+
+The release height picks the return time on a quadratic scale up to 10 minutes, or
+the return distance up to 1000 m (3000 ft for riders on miles); the top band locks.
+The pad, the Tilt tile and the dashboard Board button show the commanded angle in degrees: the input
+past `inputtilt_deadband`, scaled by `inputtilt_angle_limit`. They fall back to percent of input
+until the board config is known.
 
 The mounted pad reads native control state directly, independently of telemetry publication.
 Reads and tilt intents run on the main queue on Android and iOS, alongside controller ticks.
@@ -66,8 +100,9 @@ owner cannot outlive the stream that claimed the slot.
 
 - **Sensor over manual.** While a configured ground-clearance Accessory is connected, manual tilt is
   refused natively and the pad renders as a read-only indicator of commanded tilt. Arming also
-  cancels a tilt the rider was already holding: a lock never ends on its own and would hold the slot
-  against the binding for the rest of the session.
+  cancels a tilt the rider was already holding or returning: a lock never ends on its own, and a
+  distance return waits for as long as the Board stands still, so either would hold the slot against
+  the binding.
 - **Board Move over a pending release, never over a live correction.** Starting a Board Move drops
   any tilt stream still easing down to neutral in one write, because a pending decay interleaving its
   packets with move packets is the two of them fighting over one byte. A sensor that is _actively_

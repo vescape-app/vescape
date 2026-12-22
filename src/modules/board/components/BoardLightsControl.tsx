@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics'
 import { Fragment, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { HeadlightsIcon, LightbulbIcon, type Icon } from 'phosphor-react-native'
@@ -10,6 +9,7 @@ import { useInsetControlHighlight } from '@/components/controls/useInsetControlH
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { useBoardLights } from '@/modules/board/hooks/useBoardLights'
 import { interaction, resolveAdaptiveColor, theme, type ThemeColor } from '@/constants/theme'
+import { pressHaptic } from '@/helpers/haptics'
 import { useThemeStore } from '@/hooks/useTheme'
 
 interface LightsCellProps {
@@ -62,15 +62,21 @@ function LightsCell({
       accessibilityLabel={label}
       accessibilityState={{ checked: on, disabled: unavailable }}
       onPress={() => {
-        if (compact) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+        if (compact) pressHaptic()
         onValueChange(!on)
       }}
     >
       {compact && on && <View pointerEvents="none" style={highlight} />}
-      <IconComponent size={20} color={color} weight={compact && on ? 'fill' : 'duotone'} />
+      <IconComponent
+        size={compact ? 20 : 22}
+        color={color}
+        weight={compact && on ? 'fill' : 'duotone'}
+      />
       {!compact && (
         <>
-          <Text style={styles.label}>{label}</Text>
+          <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {label}
+          </Text>
           <View pointerEvents="none">
             <Switch
               value={value}
@@ -154,16 +160,15 @@ const styles = StyleSheet.create({
   },
   group: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     gap: 14,
   },
   compactGroup: {
     alignItems: 'center',
   },
   cellWrapper: {
-    flexGrow: 1,
-    flexBasis: 188,
-    flexShrink: 1,
+    flex: 1,
+    flexBasis: 0,
+    minWidth: 0,
   },
   cellSurface: {
     flexGrow: 1,
@@ -173,9 +178,9 @@ const styles = StyleSheet.create({
     minHeight: 66,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
     paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingLeft: 14,
+    paddingRight: 8,
   },
   cellPressed: {
     opacity: interaction.pressedOpacity,
@@ -190,6 +195,7 @@ const styles = StyleSheet.create({
   label: {
     flex: 1,
     minWidth: 0,
+    marginLeft: 8,
     color: theme.neutral.textPrimary,
     fontSize: 15,
     fontWeight: '700',

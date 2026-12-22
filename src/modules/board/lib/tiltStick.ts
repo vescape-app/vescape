@@ -10,6 +10,7 @@ const MAX_STEP_MS = 50
 export const TILT_STICK_HAPTIC_NOTCH_PERCENT = 5
 
 export function tiltPercent(value: number): number {
+  'worklet'
   return ((value - TILT_CENTER) * 100) / TILT_HALF_RANGE
 }
 
@@ -42,6 +43,7 @@ export function integrateTilt(
 }
 
 export function formatTilt(percent: number): string {
+  'worklet'
   const rounded = Math.round(percent)
   if (rounded === 0) return '0%'
   return rounded > 0 ? `+${rounded}%` : `${rounded}%`

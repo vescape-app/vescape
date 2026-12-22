@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { getRemoteTiltState } from 'vescape-core'
 
 import type { ReadoutValue } from '@/components/base/Readout'
+import { useTiltAngleScale } from '@/modules/board/hooks/useTiltAngleScale'
 import { tiltReadout } from '@/modules/board/lib/tiltReadout'
 import { useBleStore } from '@/modules/board/store/bleStore'
-import { useBoardConfigNumber } from '@/modules/board/store/boardConfigValuesStore'
+import { useUserPreferences } from '@/hooks/useUserPreferences'
 
 const STATE_POLL_MS = 250
 
@@ -12,8 +13,8 @@ export function useTiltReadout({
   enabled = true,
 }: { enabled?: boolean } = {}): ReadoutValue | null {
   const boardConnected = useBleStore((state) => state.status === 'connected')
-  const angleLimitDeg = useBoardConfigNumber('inputtilt_angle_limit')
-  const deadband = useBoardConfigNumber('inputtilt_deadband') ?? 0
+  const scale = useTiltAngleScale()
+  const { distanceUnit } = useUserPreferences()
   const [readout, setReadout] = useState<ReadoutValue | null>(null)
   const active = enabled && boardConnected
 
@@ -22,7 +23,7 @@ export function useTiltReadout({
     let disposed = false
     const poll = async () => {
       try {
-        const next = tiltReadout(await getRemoteTiltState(), angleLimitDeg, deadband)
+        const next = tiltReadout(await getRemoteTiltState(), scale, distanceUnit)
         if (disposed) return
         setReadout((previous) =>
           previous?.value === next?.value && previous?.caption === next?.caption ? previous : next,
@@ -40,7 +41,7 @@ export function useTiltReadout({
       clearInterval(timer)
       setReadout(null)
     }
-  }, [active, angleLimitDeg, deadband])
+  }, [active, distanceUnit, scale])
 
   return readout
 }

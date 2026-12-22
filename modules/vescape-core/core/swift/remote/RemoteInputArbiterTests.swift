@@ -161,6 +161,37 @@ final class RemoteInputArbiterTests: XCTestCase {
     XCTAssertEqual(arbiter.owner, .sensor)
   }
 
+  func testManualReleaseHoldsItsValueBeforeEasing() {
+    XCTAssertTrue(arbiter.manualRelease(255, durationMs: 1_000))
+    XCTAssertEqual(
+      tilt.decayProgress, RemoteTiltDecayProgress(delayMs: 2_000, elapsedMs: 0, totalMs: 1_000))
+
+    scheduler.advance(2_000)
+    XCTAssertTrue(sent.allSatisfy { $0 == tiltPacket(255) })
+    XCTAssertEqual(
+      tilt.decayProgress, RemoteTiltDecayProgress(delayMs: 0, elapsedMs: 0, totalMs: 1_000))
+
+    scheduler.advance(500)
+    XCTAssertEqual(
+      tilt.decayProgress, RemoteTiltDecayProgress(delayMs: 0, elapsedMs: 500, totalMs: 1_000))
+    XCTAssertTrue(((REMOTE_TILT_CENTER + 1)..<255).contains(tilt.currentValue))
+
+    scheduler.advance(500)
+    XCTAssertEqual(tilt.phase, .idle)
+    XCTAssertEqual(sent.last, tiltPacket(REMOTE_TILT_CENTER))
+  }
+
+  func testCancelDuringTheReleaseDelayEasesRightAway() {
+    XCTAssertTrue(arbiter.manualRelease(255, durationMs: 10_000))
+    scheduler.advance(500)
+
+    XCTAssertTrue(arbiter.cancelTilt())
+    XCTAssertEqual(
+      tilt.decayProgress, RemoteTiltDecayProgress(delayMs: 0, elapsedMs: 0, totalMs: 600))
+    scheduler.advance(600)
+    XCTAssertEqual(tilt.phase, .idle)
+  }
+
   func testManualTiltKeepsItsSlotWhileNoSensorIsDriving() {
     XCTAssertTrue(arbiter.manualHold(200))
     XCTAssertEqual(arbiter.owner, .manual)
@@ -236,5 +267,39 @@ final class RemoteInputArbiterTests: XCTestCase {
     scheduler.advance(100)
     XCTAssertEqual(tilt.phase, .idle)
     XCTAssertEqual(arbiter.owner, RemoteInputOwner.none)
+  }
+
+  func testABindingArmingTakesBackAReturnThatIsStillWaiting() {
+    let returns: [() -> Bool] = [
+      { self.arbiter.manualReleaseOverDistance(255, distanceM: 100) },
+      { self.arbiter.manualRelease(255, durationMs: 600_000) },
+    ]
+    for start in returns {
+      sensorBound = false
+      XCTAssertTrue(start())
+      scheduler.advance(3_000)
+
+      sensorBound = true
+      for _ in 0..<6 {
+        arbiter.releaseManual()
+        scheduler.advance(100)
+      }
+      XCTAssertEqual(arbiter.owner, RemoteInputOwner.none)
+      XCTAssertTrue(arbiter.sensorDrive(200))
+      arbiter.reset()
+    }
+  }
+
+  func testBoardMoveDropsADistanceReturn() {
+    XCTAssertTrue(arbiter.manualReleaseOverDistance(255, distanceM: 100))
+    scheduler.advance(3_000)
+
+    XCTAssertTrue(arbiter.startMove(BOARD_MOVE_INPUT_MAX))
+    XCTAssertEqual(tilt.phase, .idle)
+    sent.removeAll()
+    scheduler.advance(300)
+    XCTAssertFalse(sent.isEmpty)
+    XCTAssertTrue(sent.allSatisfy { $0 == movePacket(BOARD_MOVE_INPUT_MAX) })
+    XCTAssertFalse(arbiter.manualReleaseOverDistance(255, distanceM: 100))
   }
 }

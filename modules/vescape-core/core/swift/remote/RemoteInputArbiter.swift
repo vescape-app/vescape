@@ -59,7 +59,16 @@ public final class RemoteInputArbiter {
 
   @discardableResult
   public func manualRelease(_ value: Int, durationMs: Int64) -> Bool {
-    claimManual { self.tilt.release(value, durationMs: durationMs) }
+    claimManual {
+      self.tilt.release(value, durationMs: durationMs, delayMs: REMOTE_TILT_RELEASE_DELAY_MS)
+    }
+  }
+
+  @discardableResult
+  public func manualReleaseOverDistance(_ value: Int, distanceM: Double) -> Bool {
+    claimManual {
+      self.tilt.releaseOverDistance(value, distanceM: distanceM, delayMs: REMOTE_TILT_RELEASE_DELAY_MS)
+    }
   }
 
   /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteInputArbiter.kt `manualBlocker`
@@ -87,7 +96,7 @@ public final class RemoteInputArbiter {
   @discardableResult
   public func releaseManual() -> Bool {
     guard owner == .manual else { return false }
-    guard tilt.phase != .decaying else { return false }
+    guard !tilt.isCancelling else { return false }
     return tilt.cancel()
   }
 

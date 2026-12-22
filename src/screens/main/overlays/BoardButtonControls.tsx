@@ -1,4 +1,3 @@
-import * as Haptics from 'expo-haptics'
 import { CaretDownIcon, CaretUpIcon, SirenIcon } from 'phosphor-react-native'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
@@ -11,6 +10,7 @@ import { useInsetControlHighlight } from '@/components/controls/useInsetControlH
 import { InfoModal } from '@/components/modals/InfoModal'
 import { interaction, theme } from '@/constants/theme'
 import { DASH } from '@/helpers/format'
+import { pressHaptic } from '@/helpers/haptics'
 import { speedUnit } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useBoardMoveControl } from '@/modules/board/hooks/useBoardMoveControl'
@@ -99,7 +99,7 @@ function CompactMoveHoldButton({
     holdingRef.current = true
     setPressed(true)
     onGestureActiveChange(true)
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+    pressHaptic()
     startRef.current()
   }, [onGestureActiveChange])
 
@@ -161,7 +161,7 @@ export function PinnedLegalControl() {
   const disabled = activeBoardId == null
 
   const handleToggle = useCallback(() => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+    pressHaptic()
     setLegalMode(!legalModeEnabled)
   }, [legalModeEnabled, setLegalMode])
 

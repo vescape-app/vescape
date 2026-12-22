@@ -33,6 +33,7 @@ import { Placeholder } from '@/components/base/Placeholder'
 import { SkeletonLine, SkeletonPulse } from '@/components/base/Skeleton'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
+import { CountdownRing, ProgressRing } from '@/components/base/ProgressRing'
 import { WizardProgress } from '@/components/base/WizardProgress'
 import {
   ActionCardShowcase,
@@ -240,6 +241,35 @@ function SkeletonShowcase() {
   )
 }
 
+function ProgressRingShowcase() {
+  const [progress, setProgress] = useState('0.6')
+  const [countdown, setCountdown] = useState(false)
+  const ring = { size: 40, color: theme.palette.amber.color }
+
+  return (
+    <ShowcaseCard
+      name="ProgressRing"
+      controls={
+        <>
+          <ChipRow
+            label="progress"
+            options={['0', '0.3', '0.6', '1']}
+            selected={progress}
+            onSelect={setProgress}
+          />
+          <ToggleRow label="countdown" value={countdown} onToggle={setCountdown} />
+        </>
+      }
+    >
+      {countdown ? (
+        <CountdownRing {...ring} durationMs={2_000} />
+      ) : (
+        <ProgressRing {...ring} progress={Number(progress)} />
+      )}
+    </ShowcaseCard>
+  )
+}
+
 function WizardProgressShowcase() {
   const [step, setStep] = useState('1')
   const [substeps, setSubsteps] = useState(false)
@@ -288,6 +318,7 @@ export default function BaseComponentsPage() {
         />
         <SectionHeaderShowcase />
         <WizardProgressShowcase />
+        <ProgressRingShowcase />
         <EmptyStateShowcase />
         <PlaceholderShowcase />
         <SkeletonShowcase />
