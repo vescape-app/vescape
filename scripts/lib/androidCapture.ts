@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from 'fs'
 import { basename, dirname, join } from 'path'
 
 import { applicationId } from '../../src/config/appVariant.ts'
-import { fixtureMapOffFile } from '../../src/config/fixtureMapOffFile.ts'
+import { fixtureLowGraphicsFile } from '../../src/config/fixtureLowGraphicsFile.ts'
 import { avdHome, emulatorBinary, listAvds } from './avds.ts'
 import {
   capture,
@@ -145,14 +145,14 @@ export async function createAndroidDriver(
       }
     },
 
-    async stageFixtures({ mapOff } = { mapOff: false }) {
+    async stageFixtures({ lowGraphics } = { lowGraphics: false }) {
       console.log('› Staging fixtures…')
       await adb('shell', 'pm', 'clear', applicationId)
       await adb('shell', 'mkdir', '-p', DEVICE_FIXTURE_DIR)
       await adb('shell', 'chmod', '777', DEVICE_FIXTURE_DIR, dirname(DEVICE_FIXTURE_DIR))
 
-      if (mapOff) {
-        const marker = `${DEVICE_FIXTURE_DIR}/${fixtureMapOffFile}`
+      if (lowGraphics) {
+        const marker = `${DEVICE_FIXTURE_DIR}/${fixtureLowGraphicsFile}`
         await adb('shell', 'touch', marker)
         await adb('shell', 'chmod', '666', marker)
       }

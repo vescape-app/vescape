@@ -87,7 +87,7 @@ test('artifact flows use one Maestro session after installing and restoring fixt
           calls.push('awake')
         },
         stageFixtures: async (options) => {
-          expect(options).toEqual({ mapOff: flow !== null && flow !== '02-map.yaml' })
+          expect(options).toEqual({ lowGraphics: flow !== null && flow !== '02-map.yaml' })
           calls.push('fixtures')
         },
         pinLocation: async () => {

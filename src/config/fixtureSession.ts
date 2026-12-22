@@ -3,7 +3,7 @@ import { Platform } from 'react-native'
 
 import { applicationId } from '@/config/appVariant'
 import { smokeMode } from '@/config/env'
-import { fixtureMapOffFile } from '@/config/fixtureMapOffFile'
+import { fixtureLowGraphicsFile } from '@/config/fixtureLowGraphicsFile'
 
 export const fixtureReplayName = process.env.EXPO_PUBLIC_FIXTURE_REPLAY ?? ''
 
@@ -23,4 +23,4 @@ export function fixtureUri(name: string): string {
   return base.startsWith('file://') ? `${base}/${name}` : `file://${base}/${name}`
 }
 
-export const fixtureMapOff = smokeMode && new File(fixtureUri(fixtureMapOffFile)).exists
+export const fixtureLowGraphics = smokeMode && new File(fixtureUri(fixtureLowGraphicsFile)).exists

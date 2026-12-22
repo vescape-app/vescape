@@ -113,9 +113,10 @@ replayed through the native telemetry pipeline.
 - The replay lasts 13 minutes, and a full local run can outlast it. `05-add-board` works either way.
 - `replay-thor301-1hz.jsonl` is thinned so a CPU-rendered emulator can keep up. Regenerate it with
   `scripts/thin-replay-fixture.ts` after changing the source recording.
-- The main map is off unless a selected flow includes `_map-mode.yaml`. The runner stages a `map-off`
-  file beside the fixtures and the app shows "Map unavailable". A full local run includes `02-map`, so
-  there the map stays on.
+- The main map and background blur are off unless a selected flow includes `_map-mode.yaml`, because
+  both are heavy on CI's software GPU. The runner stages a `low-graphics` file beside the fixtures and
+  the app shows "Map unavailable" and solid sheets. A full local run includes `02-map`, so there
+  everything stays on.
 - `05-add-board` finds its board through `smokeFakeScan` and covers the offline path. Connecting to a
   board is covered by `connect-board`.
 - The smoke build disables GWP-ASan to avoid a CI crash during Hermes startup, so a pass says nothing

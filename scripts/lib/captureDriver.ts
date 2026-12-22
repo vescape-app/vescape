@@ -18,7 +18,7 @@ export interface CaptureDriver {
   buildAndInstall(): Promise<void>
   installArtifact(path: string): Promise<void>
   requireInstalled(): Promise<void>
-  stageFixtures(options?: { mapOff: boolean }): Promise<void>
+  stageFixtures(options?: { lowGraphics: boolean }): Promise<void>
   pinLocation(): Promise<void>
   requireAwakeDisplay(): Promise<void>
   setChrome(clean: boolean): Promise<void>

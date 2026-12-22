@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs'
 import { basename, join } from 'path'
 
 import { applicationId } from '../../src/config/appVariant.ts'
-import { fixtureMapOffFile } from '../../src/config/fixtureMapOffFile.ts'
+import { fixtureLowGraphicsFile } from '../../src/config/fixtureLowGraphicsFile.ts'
 import {
   capture,
   CAPTURE_LOCATION,
@@ -133,7 +133,7 @@ export async function createIosDriver(
       }
     },
 
-    async stageFixtures({ mapOff } = { mapOff: false }) {
+    async stageFixtures({ lowGraphics } = { lowGraphics: false }) {
       console.log('› Staging fixtures…')
       await simctl('terminate', sim.udid, applicationId)
 
@@ -148,7 +148,7 @@ export async function createIosDriver(
       }
       const documents = join(container, 'Documents')
       mkdirSync(documents, { recursive: true })
-      if (mapOff) writeFileSync(join(documents, fixtureMapOffFile), '')
+      if (lowGraphics) writeFileSync(join(documents, fixtureLowGraphicsFile), '')
 
       if (existsSync(FIXTURE_ZIP)) {
         await capture(['cp', FIXTURE_ZIP, join(documents, basename(FIXTURE_ZIP))])

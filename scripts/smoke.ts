@@ -187,7 +187,7 @@ export async function main(args: Args, deps: SmokeDependencies = dependencies): 
   else await driver.requireInstalled()
 
   await driver.requireAwakeDisplay()
-  await driver.stageFixtures({ mapOff: !flows.some(usesMap) })
+  await driver.stageFixtures({ lowGraphics: !flows.some(usesMap) })
   await driver.pinLocation()
   if (args.platform === 'android') await deps.launchAndroidApp(driver.deviceId)
 
