@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useReducer, useRef } from 'react'
+import { useCallback, useEffect, useReducer, useRef } from 'react'
 
 import type { MapStyleKey } from '@/modules/map/constants/mapStyles'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
@@ -30,13 +30,19 @@ export function useMapStyleLoadGuard({
     return () => cancelAnimationFrame(frame)
   }, [state.phase])
 
-  const notifyLoaded = useEffectEvent(() => {
-    lastLoadedStyleKeyRef.current = state.applied.styleKey
-    onStyleLoaded(state.loadCount > 1)
-  })
+  const onStyleLoadedRef = useRef(onStyleLoaded)
   useEffect(() => {
-    if (state.loadCount > 0) notifyLoaded()
-  }, [state.generation, state.loadCount])
+    onStyleLoadedRef.current = onStyleLoaded
+  })
+
+  const { generation, loadCount, phase } = state
+  const loadedStyleKey = phase === 'ready' || phase === 'detaching' ? state.applied.styleKey : null
+
+  useEffect(() => {
+    if (loadCount === 0 || loadedStyleKey == null) return
+    lastLoadedStyleKeyRef.current = loadedStyleKey
+    onStyleLoadedRef.current(loadCount > 1)
+  }, [generation, loadCount, loadedStyleKey])
 
   const handleStyleLoaded = useCallback(() => {
     dispatch({ type: 'loaded', generation: state.generation })
