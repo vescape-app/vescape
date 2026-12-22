@@ -9,6 +9,7 @@ import {
   type BoardProbeProgressEvent,
 } from 'vescape-core'
 
+import { probeReach } from '@/modules/board/lib/boardLinkSteps'
 import { pickDefaultCandidate } from '@/modules/board/lib/boardTransport'
 import { useBleStore } from '@/modules/board/store/bleStore'
 
@@ -33,6 +34,7 @@ export function useBoardLink(bleId: string | null, boardId: string): UseBoardLin
   const [selectedLink, setSelectedLink] = useState<BoardLink | null>(null)
   const [completedProbeId, setCompletedProbeId] = useState<string | null>(null)
   const [isFinalizing, setIsFinalizing] = useState(false)
+  const selectedRef = useRef<BoardCandidate | null>(null)
   const completedProbeIdRef = useRef<string | null>(null)
   const runRef = useRef(0)
   const activeProbeIdRef = useRef<string | null>(null)
@@ -62,7 +64,9 @@ export function useBoardLink(bleId: string | null, boardId: string): UseBoardLin
           return
         }
         setCandidates(result.candidates)
-        setSelected(pickDefaultCandidate(result.candidates))
+        const candidate = pickDefaultCandidate(result.candidates)
+        selectedRef.current = candidate
+        setSelected(candidate)
         setPhase('picking')
       })
       .catch((err: unknown) => {
@@ -84,7 +88,13 @@ export function useBoardLink(bleId: string | null, boardId: string): UseBoardLin
         return
       console.log('[board-link] progress', JSON.stringify(event))
       if (event.step === 'completed' || event.step === 'failed') return
-      setProgress(event)
+      setProgress((current) =>
+        current &&
+        current.probeId === event.probeId &&
+        probeReach(event.step) < probeReach(current.step)
+          ? { ...event, step: current.step }
+          : event,
+      )
     })
     return () => subscription.remove()
   }, [])
@@ -101,6 +111,7 @@ export function useBoardLink(bleId: string | null, boardId: string): UseBoardLin
   }, [runProbe])
 
   const select = useCallback((candidate: BoardCandidate) => {
+    selectedRef.current = candidate
     setSelected(candidate)
     setSelectedLink(null)
   }, [])
@@ -117,7 +128,7 @@ export function useBoardLink(bleId: string | null, boardId: string): UseBoardLin
     setIsFinalizing(true)
     try {
       const link = await finalizeBoardLink(completedProbeId, boardId, bleId, selected)
-      if (run !== runRef.current) return
+      if (run !== runRef.current || selectedRef.current !== selected) return
       setSelectedLink(link)
       setProgress({
         probeId: completedProbeId,
@@ -126,7 +137,7 @@ export function useBoardLink(bleId: string | null, boardId: string): UseBoardLin
         transport: selected.transport,
       })
     } catch (err: unknown) {
-      if (run !== runRef.current) return
+      if (run !== runRef.current || selectedRef.current !== selected) return
       console.log('[board-link] config acquisition failed', err)
       setCandidates([])
       setSelected(null)

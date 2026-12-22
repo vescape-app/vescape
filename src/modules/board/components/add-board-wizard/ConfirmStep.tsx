@@ -53,9 +53,6 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
 
   return (
     <WizardStepLayout
-      title="Review & save"
-      icon={CheckCircleIcon}
-      color={theme.palette.purple.color}
       footer={
         <View style={styles.footer}>
           {wizard.saveError ? (

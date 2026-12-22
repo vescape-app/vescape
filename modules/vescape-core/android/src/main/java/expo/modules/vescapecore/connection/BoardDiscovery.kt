@@ -1,15 +1,20 @@
 package expo.modules.vescapecore.connection
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.util.Log
 import androidx.annotation.MainThread
+import androidx.core.content.ContextCompat
 import expo.modules.vescapecore.protocol.NUS_SERVICE_UUID
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.virtualboard.VirtualHubScan
@@ -33,6 +38,7 @@ internal class BoardDiscovery(
         fun onStateChanged()
     }
 
+    /** @parity /modules/vescape-core/src/index.ts `ScanStatus` */
     @Volatile
     var phase: String = "idle"
         private set
@@ -46,6 +52,7 @@ internal class BoardDiscovery(
     private var hubScan: VirtualHubScan? = null
     private var registrationRetries = 0
     private var registrationRetry: Runnable? = null
+    private var bluetoothWatch: BroadcastReceiver? = null
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `scan`
@@ -64,6 +71,7 @@ internal class BoardDiscovery(
                 ),
             )
         }, listener::onDeviceLost)
+        watchBluetooth()
         startBleScan()
     }
 
@@ -71,15 +79,44 @@ internal class BoardDiscovery(
     fun stop() {
         hubScan?.stop()
         hubScan = null
+        bluetoothWatch?.let { context.applicationContext.unregisterReceiver(it) }
+        bluetoothWatch = null
         stopBleScan()
         setState("idle", null)
     }
 
     @MainThread
+    private fun watchBluetooth() {
+        val receiver = object : BroadcastReceiver() {
+            @MainThread
+            override fun onReceive(context: Context, intent: Intent) {
+                if (bluetoothWatch !== this) return
+                when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR)) {
+                    BluetoothAdapter.STATE_ON -> if (callback == null) {
+                        registrationRetries = 0
+                        startBleScan()
+                    }
+                    BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> {
+                        stopBleScan()
+                        reportBluetoothOff()
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context.applicationContext,
+            receiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        bluetoothWatch = receiver
+    }
+
+    @MainThread
     private fun startBleScan() {
-        val leScanner = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
-            ?.adapter?.bluetoothLeScanner
-            ?: return fail("BLE scanner unavailable (BT off?)")
+        val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
+            ?: return fail("This phone has no Bluetooth")
+        val leScanner = adapter.bluetoothLeScanner ?: return reportBluetoothOff()
         val cb = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
                 if (callback !== this) return
@@ -161,8 +198,11 @@ internal class BoardDiscovery(
     }
 
     /**
-     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onScanFailure`
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `onScanBlocked`
      */
+    @MainThread
+    private fun reportBluetoothOff() = setState("bluetooth-off", "Bluetooth is off")
+
     @MainThread
     private fun fail(message: String) {
         setState("error", message)

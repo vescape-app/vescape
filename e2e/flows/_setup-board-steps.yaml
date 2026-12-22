@@ -6,23 +6,18 @@ appId: ${APP_ID}
     id: board-selector-add-board
 
 - extendedWaitUntil:
-    visible: Pair your board
+    visible: Link your board
     timeout: 15000
 - extendedWaitUntil:
-    visible: E2E VESC Board
+    visible: 'E2E VESC Board.*'
     timeout: 15000
-- tapOn: E2E VESC Board
+- tapOn: 'E2E VESC Board.*'
 
-- scrollUntilVisible:
-    element:
-      id: add-board-link-save
-    direction: DOWN
-    timeout: 15000
+# The button appears only once the link is complete.
 - extendedWaitUntil:
     visible:
       id: add-board-link-save
-      enabled: true
-    timeout: 20000
+    timeout: 35000
 - tapOn:
     id: add-board-link-save
 - extendedWaitUntil:

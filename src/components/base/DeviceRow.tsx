@@ -1,31 +1,57 @@
 import React from 'react'
-import { Pressable, View, StyleSheet } from 'react-native'
+import { Pressable, StyleSheet, View } from 'react-native'
+import { CaretRightIcon, type Icon } from 'phosphor-react-native'
+
 import { SignalStrength } from '@/components/base/SignalStrength'
 import { Text } from '@/components/base/Text'
-import { theme, interaction } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 interface Props {
   id: string
+  icon: Icon
+  accent?: ThemeColor
   name: string
+  note?: string
   rssi: number
   onPress: () => void
 }
 
-export const DeviceRow = React.memo(function DeviceRow({ id, name, rssi, onPress }: Props) {
+export const DeviceRow = React.memo(function DeviceRow({
+  id,
+  icon: DeviceIcon,
+  accent = theme.neutral.textSecondary,
+  name,
+  note,
+  rssi,
+  onPress,
+}: Props) {
+  const neutral = useResolvedNeutralColors()
   return (
     <Pressable
-      style={({ pressed }) => [styles.row, pressed && { opacity: interaction.pressedOpacity }]}
-      android_ripple={interaction.ripple}
+      style={({ pressed }) => [styles.row, pressed && { backgroundColor: neutral.surface }]}
       onPress={onPress}
       testID={`device-row-${id}`}
-      accessibilityLabel={name}
+      accessibilityRole="button"
+      accessibilityLabel={note ? `${name}, ${note}` : name}
     >
+      <View
+        style={[styles.tile, { backgroundColor: neutral.surface, borderColor: neutral.border }]}
+      >
+        <DeviceIcon size={24} color={accent} weight="duotone" />
+      </View>
       <View style={styles.info}>
-        <Text style={styles.name}>{name}</Text>
-        <Text style={styles.id}>{id}</Text>
+        <Text style={styles.name} numberOfLines={1}>
+          {name}
+        </Text>
+        {note ? (
+          <Text style={styles.note} numberOfLines={1}>
+            {note}
+          </Text>
+        ) : null}
         <SignalStrength rssi={rssi} />
       </View>
-      <Text style={styles.chevron}>›</Text>
+      <CaretRightIcon size={18} color={neutral.textMuted} weight="bold" />
     </Pressable>
   )
 })
@@ -34,31 +60,31 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: theme.control.background,
-    borderWidth: 1,
-    borderColor: theme.control.border,
-    borderRadius: 10,
-    marginBottom: 8,
+    gap: 12,
+    minHeight: 68,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  tile: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   info: {
     flex: 1,
     gap: 2,
   },
   name: {
-    color: theme.control.text,
-    fontSize: 16,
-    fontWeight: '600',
+    color: theme.neutral.textPrimary,
+    fontSize: 15,
+    fontWeight: '700',
   },
-  id: {
-    color: theme.control.textMuted,
+  note: {
+    color: theme.neutral.textSecondary,
     fontSize: 12,
-    fontFamily: 'monospace',
-  },
-  chevron: {
-    color: theme.control.textMuted,
-    fontSize: 22,
-    fontWeight: '300',
+    fontWeight: '500',
   },
 })

@@ -2,11 +2,24 @@ import VescapeCore
 import CoreBluetooth
 import Foundation
 
+/// @parity /modules/vescape-core/src/index.ts `ScanStatus`
+internal enum ScanBlock: String {
+  case bluetoothOff = "bluetooth-off"
+  case unauthorized
+
+  var message: String {
+    switch self {
+    case .bluetoothOff: return "Bluetooth is off"
+    case .unauthorized: return "Bluetooth permission denied"
+    }
+  }
+}
+
 /// @platform-diff No Android peer: Android scans from `VescapeCoreModule` and needs no
 /// CoreBluetooth state restoration, because `CoreForegroundService` keeps the process alive.
 internal protocol BleScanListener: AnyObject {
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String])
-  func onScanFailure(_ message: String)
+  func onScanBlocked(_ block: ScanBlock)
   func onScanResumed()
   func onGattRestored(peripheralIds: [String])
 }
@@ -85,17 +98,17 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
     let state = central.state
     guard state == .poweredOn else {
       pendingDiscoveryScan = true
-      reportDiscoveryScanFailure(state)
+      reportDiscoveryScanBlocked(state)
       return
     }
     beginScan()
   }
 
-  private func reportDiscoveryScanFailure(_ state: CBManagerState) {
+  private func reportDiscoveryScanBlocked(_ state: CBManagerState) {
     guard isDiscoveryScanning else { return }
     switch state {
-    case .poweredOff: scanListener?.onScanFailure("Bluetooth is off")
-    case .unauthorized: scanListener?.onScanFailure("Bluetooth permission denied")
+    case .poweredOff: scanListener?.onScanBlocked(.bluetoothOff)
+    case .unauthorized: scanListener?.onScanBlocked(.unauthorized)
     default: break
     }
   }
@@ -307,7 +320,7 @@ extension VescGattClient: CBCentralManagerDelegate {
     if isDiscoveryScanning && state != .poweredOn {
       pendingDiscoveryScan = true
     }
-    reportDiscoveryScanFailure(state)
+    reportDiscoveryScanBlocked(state)
     switch state {
     case .poweredOn:
       if pendingDiscoveryScan {

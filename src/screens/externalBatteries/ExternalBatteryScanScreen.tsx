@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useFocusEffect } from 'expo-router'
+import { BatteryHighIcon } from 'phosphor-react-native'
 import {
   startExternalBatteryCandidate,
   stopExternalBatteryCandidate,
@@ -12,6 +13,7 @@ import { DeviceRow } from '@/components/base/DeviceRow'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
 import { IconHero } from '@/components/settings/IconHero'
+import { SettingsCard } from '@/components/settings/SettingsCard'
 import { theme } from '@/constants/theme'
 import {
   startExternalBatteryScan,
@@ -78,15 +80,21 @@ export function ExternalBatteryScanScreen({
               ) : null}
               <Text style={styles.statusText}>{problem ?? 'Looking for supported batteries…'}</Text>
             </View>
-            {devices.map((device) => (
-              <DeviceRow
-                key={device.id}
-                id={device.id}
-                name={device.name ?? device.typeLabel}
-                rssi={device.rssi}
-                onPress={() => setPicked(device)}
-              />
-            ))}
+            {devices.length > 0 ? (
+              <SettingsCard>
+                {devices.map((device) => (
+                  <DeviceRow
+                    key={device.id}
+                    id={device.id}
+                    icon={BatteryHighIcon}
+                    accent={theme.palette.green.color}
+                    name={device.name ?? device.typeLabel}
+                    rssi={device.rssi}
+                    onPress={() => setPicked(device)}
+                  />
+                ))}
+              </SettingsCard>
+            ) : null}
           </>
         )}
       </PageScrollView>

@@ -25,11 +25,30 @@ export async function ensureBackgroundLocation(): Promise<boolean> {
   }
 }
 
+const SCAN_PERMISSIONS: Permission[] = [
+  PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
+  PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
+  PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
+]
+
 export function usePermissions(): {
   status: PermissionStatus
   request: () => Promise<void>
+  refresh: () => Promise<void>
 } {
   const [status, setStatus] = useState<PermissionStatus>('unknown')
+
+  const refresh = useCallback(async () => {
+    if (Platform.OS !== 'android') return
+    try {
+      const checks = await Promise.all(
+        SCAN_PERMISSIONS.map((permission) => PermissionsAndroid.check(permission)),
+      )
+      setStatus(checks.every(Boolean) ? 'granted' : 'denied')
+    } catch {
+      setStatus('denied')
+    }
+  }, [])
 
   const request = useCallback(async () => {
     if (Platform.OS !== 'android') {
@@ -38,26 +57,18 @@ export function usePermissions(): {
     }
 
     try {
-      const permissions: Permission[] = [
-        PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN,
-        PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT,
-        PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION,
-      ]
+      const permissions = [...SCAN_PERMISSIONS]
 
       if (Platform.Version >= 33) {
         permissions.push(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)
       }
 
-      const results = await PermissionsAndroid.requestMultiple(permissions)
-
-      const allGranted = Object.values(results).every(
-        (r) => r === PermissionsAndroid.RESULTS.GRANTED,
-      )
-      setStatus(allGranted ? 'granted' : 'denied')
+      await PermissionsAndroid.requestMultiple(permissions)
+      await refresh()
     } catch {
       setStatus('denied')
     }
-  }, [])
+  }, [refresh])
 
-  return { status, request }
+  return { status, request, refresh }
 }

@@ -1,14 +1,10 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react'
-import { StyleSheet } from 'react-native'
-import { ArrowRightIcon, SpeedometerIcon, type Icon } from 'phosphor-react-native'
 
-import { Button } from '@/components/base/Button'
 import { BoardTopSpeedCard } from '@/modules/alerts/components/BoardTopSpeedCard'
 import { MetricAlerts } from '@/modules/alerts/components/MetricAlerts'
 import { ALERT_PRESET_METRIC_UNITS } from '@/modules/alerts/constants/metricLabels'
 import { useDraftMetricAlerts, type DraftAlertSetup } from '@/modules/alerts/hooks/useMetricAlerts'
 import { ALERT_PRESET_METRICS, type AlertPresetMetric } from '@/modules/alerts/lib/alertPresets'
-import { theme } from '@/constants/theme'
 import {
   WizardNavActions,
   WizardStepLayout,
@@ -19,19 +15,17 @@ import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
 interface AlertSubstep {
   key: 'board-top-speed' | AlertPresetMetric
   title: string
-  icon: Icon
 }
 
 const ALERT_SUBSTEPS: AlertSubstep[] = [
-  { key: 'board-top-speed', title: 'Board top speed', icon: SpeedometerIcon },
+  { key: 'board-top-speed', title: 'Board top speed' },
   ...ALERT_PRESET_METRICS.map((metric) => ({
     key: metric,
     title: `${ALERT_METRIC_META[metric].name} alert`,
-    icon: ALERT_METRIC_META[metric].icon,
   })),
 ]
 
-export const ALERT_SUBSTEP_COUNT = ALERT_SUBSTEPS.length
+export const ALERT_SUBSTEP_TITLES = ALERT_SUBSTEPS.map(({ title }) => title)
 
 export function AlertsStep({
   wizard,
@@ -53,22 +47,7 @@ export function AlertsStep({
 
   return (
     <WizardStepLayout
-      title={substep.title}
       description={description}
-      icon={substep.icon}
-      color={theme.palette.amber.color}
-      headerRight={
-        <Button
-          label="Skip"
-          variant="accent"
-          size="sm"
-          icon={ArrowRightIcon}
-          iconPosition="right"
-          onPress={wizard.next}
-          testID="add-board-skip-alerts"
-          style={styles.skipButton}
-        />
-      }
       footer={
         <WizardNavActions
           canContinue
@@ -110,10 +89,3 @@ function DraftMetricAlerts({
 
   return <MetricAlerts controller={controller} unit={ALERT_PRESET_METRIC_UNITS[metric]} />
 }
-
-const styles = StyleSheet.create({
-  skipButton: {
-    height: 28,
-    paddingHorizontal: 10,
-  },
-})

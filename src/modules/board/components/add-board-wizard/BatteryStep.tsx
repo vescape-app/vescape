@@ -1,6 +1,3 @@
-import { BatteryFullIcon } from 'phosphor-react-native'
-
-import { theme } from '@/constants/theme'
 import { BoardBatteryForm } from '@/modules/board/components/BoardBatteryForm'
 import {
   WizardNavActions,
@@ -11,9 +8,6 @@ import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
 export function BatteryStep({ wizard }: { wizard: UseAddBoardWizard }) {
   return (
     <WizardStepLayout
-      title="Battery config"
-      icon={BatteryFullIcon}
-      color={theme.palette.green.color}
       footer={
         <WizardNavActions
           canContinue={wizard.batteryWarning == null}

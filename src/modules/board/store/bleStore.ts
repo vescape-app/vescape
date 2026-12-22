@@ -7,7 +7,6 @@ import {
   stopBoard as nativeStopBoard,
   setDebugRecordingEnabled as nativeSetDebugRecordingEnabled,
   getLiveState as nativeGetLiveState,
-  getVirtualHubSettings,
   setSelectedBoard as nativeSetSelectedBoard,
   addDeviceListener,
   addDeviceLostListener,
@@ -29,6 +28,7 @@ import {
   type BmsSeriesUpdate,
 } from 'vescape-core'
 
+import { boardSessionBlocksScan } from '@/modules/board/lib/boardScanView'
 import { useLiveSeriesStore } from '@/modules/board/store/liveSeriesStore'
 import { useFocusedSeriesStore } from '@/modules/board/store/focusedSeriesStore'
 import { liveTelemetryRuntime } from '@/modules/board/lib/liveTelemetryRuntime'
@@ -410,25 +410,7 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
   linkIntegrity: 'unknown',
 
   startScan() {
-    const currentStatus = get().status
-    if (
-      currentStatus === 'connecting' ||
-      currentStatus === 'discovering' ||
-      currentStatus === 'subscribing' ||
-      currentStatus === 'reconnecting' ||
-      currentStatus === 'rescanning' ||
-      currentStatus === 'disconnecting'
-    ) {
-      return
-    }
-    if (
-      (currentStatus === 'waiting_for_telemetry' ||
-        currentStatus === 'connected' ||
-        currentStatus === 'stale') &&
-      !getVirtualHubSettings().available
-    ) {
-      return
-    }
+    if (boardSessionBlocksScan(get().status)) return
 
     set({ devices: [], error: undefined })
 

@@ -1,13 +1,11 @@
 import { StyleSheet, View } from 'react-native'
-import type { Icon } from 'phosphor-react-native'
 
-import { Text } from '@/components/base/Text'
-import { theme, type ThemeColor } from '@/constants/theme'
+import type { ThemeColor } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
-export interface WizardProgressStep {
-  key: string
-  label: string
-  icon: Icon
+interface WizardProgressProps {
+  total: number
+  step: number
   color: ThemeColor
   substep?: {
     index: number
@@ -15,105 +13,47 @@ export interface WizardProgressStep {
   }
 }
 
-interface Props {
-  steps: readonly WizardProgressStep[]
-  step: number
-}
-
-export function WizardProgress({ steps, step }: Props) {
+export function WizardProgress({ total, step, color, substep }: WizardProgressProps) {
   return (
-    <View style={styles.container}>
-      <View style={styles.bar}>
-        {steps.map((item, index) => {
-          const substep = item.substep
-          return (
-            <View
-              key={item.key}
-              style={[
-                styles.segment,
-                index <= step && !substep ? { backgroundColor: item.color } : undefined,
-                substep && styles.substepSegment,
-              ]}
-            >
-              {substep
-                ? Array.from({ length: substep.total }, (_, segmentIndex) => (
-                    <View
-                      key={segmentIndex}
-                      style={[
-                        styles.subsegment,
-                        segmentIndex <= substep.index && { backgroundColor: item.color },
-                      ]}
-                    />
-                  ))
-                : null}
-            </View>
-          )
-        })}
-      </View>
-      <View style={styles.labels}>
-        {steps.map((item, index) => {
-          const active = index <= step
-          return (
-            <View key={item.key} style={styles.labelItem}>
-              <item.icon
-                size={12}
-                color={active ? item.color : theme.neutral.textDim}
-                weight="bold"
-              />
-              <Text style={[styles.label, active && { color: item.color }]} numberOfLines={1}>
-                {item.label}
-              </Text>
-            </View>
-          )
-        })}
-      </View>
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel={`Step ${step + 1} of ${total}`}
+      style={styles.bar}
+    >
+      {Array.from({ length: total }, (_, index) =>
+        index === step && substep ? (
+          <View key={index} style={styles.substeps}>
+            {Array.from({ length: substep.total }).map((__, part) => (
+              <Segment key={part} color={part <= substep.index ? color : null} />
+            ))}
+          </View>
+        ) : (
+          <Segment key={index} color={index <= step ? color : null} />
+        ),
+      )}
     </View>
   )
 }
 
+function Segment({ color }: { color: ThemeColor | null }) {
+  const neutral = useResolvedNeutralColors()
+  return <View style={[styles.segment, { backgroundColor: color ?? neutral.border }]} />
+}
+
 const styles = StyleSheet.create({
-  container: {
-    gap: 8,
-    marginBottom: 12,
-  },
   bar: {
     flexDirection: 'row',
-    gap: 4,
+    gap: 5,
   },
   segment: {
     flex: 1,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: theme.neutral.border,
+    height: 3,
+    borderRadius: 1.5,
   },
-  substepSegment: {
+  substeps: {
+    flex: 1,
     flexDirection: 'row',
     gap: 2,
-    backgroundColor: 'transparent',
-  },
-  subsegment: {
-    flex: 1,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: theme.neutral.border,
-  },
-  labels: {
-    flexDirection: 'row',
-    gap: 4,
-  },
-  labelItem: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  label: {
-    flex: 1,
-    minWidth: 0,
-    color: theme.neutral.textDim,
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
   },
 })

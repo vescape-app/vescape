@@ -392,7 +392,11 @@ export type SessionStatus =
   | 'error'
 export type BoardStatus = SessionStatus
 export type GpsStatus = 'idle' | 'active'
-export type ScanStatus = 'idle' | 'scanning' | 'error'
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `phase`
+ * @parity /modules/vescape-core/ios/protocol/VescGattClient.swift `ScanBlock`
+ */
+export type ScanStatus = 'idle' | 'scanning' | 'bluetooth-off' | 'unauthorized' | 'error'
 
 export interface FiredAlert {
   ruleId: string

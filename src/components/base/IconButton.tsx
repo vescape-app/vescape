@@ -1,5 +1,4 @@
-import { useEffect, useMemo } from 'react'
-import { Canvas, Path, Skia } from '@shopify/react-native-skia'
+import { useEffect } from 'react'
 import type { Icon } from 'phosphor-react-native'
 import {
   ActivityIndicator,
@@ -16,50 +15,12 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 
-import { useColoredAction, useResolvedColor } from '@/hooks/useTheme'
+import { ProgressRing } from '@/components/base/ProgressRing'
+import { useColoredAction } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
 const ICON_SIZES = { sm: 18, md: 21, lg: 22 } as const
-const RING_STROKE = 2.5
-
-function ProgressRing({
-  dim,
-  color,
-  progress,
-}: {
-  dim: number
-  color: ThemeColor
-  progress: number
-}) {
-  const ringColor = useResolvedColor(color)
-  const path = useMemo(() => {
-    const inset = RING_STROKE / 2
-    const p = Skia.Path.Make()
-    p.addArc({ x: inset, y: inset, width: dim - RING_STROKE, height: dim - RING_STROKE }, -90, 360)
-    return p
-  }, [dim])
-  const end = Math.min(1, Math.max(0, progress))
-
-  return (
-    <Canvas pointerEvents="none" style={[styles.ring, { width: dim, height: dim }]}>
-      <Path
-        path={path}
-        style="stroke"
-        strokeWidth={RING_STROKE}
-        color={theme.alpha(ringColor, 0.3)}
-      />
-      <Path
-        path={path}
-        style="stroke"
-        strokeWidth={RING_STROKE}
-        strokeCap="round"
-        color={ringColor}
-        end={end}
-      />
-    </Canvas>
-  )
-}
 
 export interface IconButtonTakeover {
   icon?: Icon
@@ -195,11 +156,6 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.35,
-  },
-  ring: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
   },
   dot: {
     position: 'absolute',

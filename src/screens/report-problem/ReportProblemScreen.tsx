@@ -1,12 +1,5 @@
 import { useRouter } from 'expo-router'
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  NotePencilIcon,
-  PackageIcon,
-  PaperPlaneTiltIcon,
-  WarningCircleIcon,
-} from 'phosphor-react-native'
+import { ArrowLeftIcon, ArrowRightIcon, PaperPlaneTiltIcon } from 'phosphor-react-native'
 import { useEffect, useRef } from 'react'
 import {
   BackHandler,
@@ -21,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { Button } from '@/components/base/Button'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Text } from '@/components/base/Text'
-import { WizardProgress, type WizardProgressStep } from '@/components/base/WizardProgress'
+import { WizardProgress } from '@/components/base/WizardProgress'
 import { theme } from '@/constants/theme'
 import { DetailsStep } from '@/screens/report-problem/DetailsStep'
 import { IncludeStep } from '@/screens/report-problem/IncludeStep'
@@ -29,11 +22,11 @@ import { ProblemStep } from '@/screens/report-problem/ProblemStep'
 import { ReportStatusView } from '@/screens/report-problem/ReportStatusView'
 import { useProblemReport, type ReportStep } from '@/screens/report-problem/useProblemReport'
 
-const STEPS: WizardProgressStep[] = [
-  { key: 'problem', label: 'Problem', icon: WarningCircleIcon, color: theme.palette.orange.color },
-  { key: 'details', label: 'Details', icon: NotePencilIcon, color: theme.palette.sky.color },
-  { key: 'include', label: 'Include', icon: PackageIcon, color: theme.palette.violet.color },
-  { key: 'send', label: 'Send', icon: PaperPlaneTiltIcon, color: theme.palette.green.color },
+const STEP_COLORS = [
+  theme.palette.orange.color,
+  theme.palette.sky.color,
+  theme.palette.violet.color,
+  theme.palette.green.color,
 ]
 
 const STEP_COPY: Record<ReportStep, { title: string; lead: string | null; blocked: string }> = {
@@ -82,6 +75,8 @@ export function ReportProblemScreen() {
     return () => subscription.remove()
   }, [backToForm, cancel, phase.kind, setStep, step])
 
+  const progressStep = phase.kind === 'form' ? step : STEP_COLORS.length - 1
+
   const next = () => {
     if (!canContinue) return
     if (step < 2) setStep((step + 1) as ReportStep)
@@ -99,7 +94,11 @@ export function ReportProblemScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
-          <WizardProgress steps={STEPS} step={phase.kind === 'form' ? step : STEPS.length - 1} />
+          <WizardProgress
+            total={STEP_COLORS.length}
+            step={progressStep}
+            color={STEP_COLORS[progressStep]!}
+          />
           {phase.kind === 'form' ? (
             <>
               <View style={styles.heading}>

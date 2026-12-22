@@ -1,104 +1,53 @@
-import { useEffect, useMemo } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
-import { Text } from '@/components/base/Text'
 import {
-  BatteryChargingIcon,
+  ArrowsClockwiseIcon,
   BluetoothIcon,
+  CheckIcon,
   CpuIcon,
+  DeviceMobileIcon,
   GearSixIcon,
-  HandshakeIcon,
   LightningIcon,
-  MagnifyingGlassIcon,
-  PathIcon,
-  PlugsConnectedIcon,
-  WarningCircleIcon,
+  XIcon,
   type Icon,
 } from 'phosphor-react-native'
-import type { BoardCandidate, BoardProbeProgressEvent, BoardProbeStep } from 'vescape-core'
+import Animated, { FadeIn } from 'react-native-reanimated'
+import type { BoardCandidate, BoardProbeProgressEvent } from 'vescape-core'
 
-import { RadioIndicator } from '@/components/controls/RadioIndicator'
-import { IconHero } from '@/components/settings/IconHero'
-import { StepTimeline, type StepState, type TimelineStep } from '@/components/base/StepTimeline'
+import { StepTimeline } from '@/components/base/StepTimeline'
+import { Text } from '@/components/base/Text'
+import { TransferRoute, type TransferTone } from '@/components/base/TransferRoute'
+import { FLOATING_ACTION_CLEARANCE } from '@/components/controls/FloatingAction'
+import { OnewheelIcon } from '@/components/icons/OnewheelIcon'
+import { interaction, theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import type { BoardLinkPhase } from '@/modules/board/hooks/useBoardLink'
 import {
-  formatBoardTransport,
-  formatCandidateTransport,
-  formatRefloatIdentity,
-} from '@/modules/board/lib/boardTransport'
-import { interaction, theme } from '@/constants/theme'
-import { BOARD_LINK_ICONS } from '@/modules/board/constants/boardHeaderIcons'
+  boardLinkStatus,
+  boardLinkSteps,
+  type BoardLinkState,
+  type BoardLinkStepKey,
+} from '@/modules/board/lib/boardLinkSteps'
+import { formatCandidateTransport } from '@/modules/board/lib/boardTransport'
 
-type StepKey =
-  | 'connect'
-  | 'handshake'
-  | 'scan'
-  | 'transport'
-  | 'bms'
-  | 'identity'
-  | 'session'
-  | 'config'
-  | 'motorConfig'
+export const BOARD_LINK_TOP = 24
+const LINK_HEIGHT = 414
+const TIMELINE_FADE_MS = 160
 
-const STEP_KEYS: StepKey[] = [
-  'connect',
-  'handshake',
-  'scan',
-  'transport',
-  'bms',
-  'identity',
-  'session',
-  'config',
-  'motorConfig',
-]
-
-const STEP_LABEL: Record<StepKey, string> = {
-  connect: 'Connecting',
-  handshake: 'Handshake',
-  scan: 'CAN scan',
-  transport: 'Transport',
-  bms: 'Smart BMS',
-  identity: 'Firmware',
-  session: 'Board session',
-  config: 'Refloat config',
-  motorConfig: 'Motor config',
+export function boardLinkTop(screenHeight: number): number {
+  return Math.max(BOARD_LINK_TOP, (screenHeight - FLOATING_ACTION_CLEARANCE - LINK_HEIGHT) / 2)
 }
 
-const STEP_ICON: Record<StepKey, Icon> = {
-  connect: BluetoothIcon,
-  handshake: HandshakeIcon,
-  scan: MagnifyingGlassIcon,
-  transport: PathIcon,
-  bms: BatteryChargingIcon,
-  identity: CpuIcon,
-  session: PlugsConnectedIcon,
-  config: LightningIcon,
-  motorConfig: GearSixIcon,
+const STEP_ICON: Record<BoardLinkStepKey, Icon> = {
+  bluetooth: BluetoothIcon,
+  controller: CpuIcon,
+  firmware: LightningIcon,
+  settings: GearSixIcon,
 }
 
-const STEP_DESC: Record<StepKey, string> = {
-  connect: 'Opening the BLE GATT link',
-  handshake: 'Discovering the VESC service',
-  scan: 'Pinging the CAN bus',
-  transport: 'Waiting for telemetry proof',
-  bms: 'Waiting for a BMS answer',
-  identity: 'Reading firmware versions',
-  session: 'Connecting the way rides connect',
-  config: 'Reading complete Refloat config',
-  motorConfig: 'Reading VESC motor config',
-}
-
-const STEP_REACH: Record<BoardProbeStep, number> = {
-  connecting: 0,
-  handshake: 1,
-  pinging: 2,
-  probing: 3,
-  bms: 4,
-  identity: 5,
-  session: 6,
-  config: 7,
-  'motor-config': 8,
-  completed: STEP_KEYS.length,
-  failed: -1,
+const LOOK: Record<'linked' | 'failed' | 'busy', { icon: Icon; tone: TransferTone }> = {
+  linked: { icon: CheckIcon, tone: theme.palette.green },
+  failed: { icon: XIcon, tone: theme.palette.red },
+  busy: { icon: ArrowsClockwiseIcon, tone: theme.palette.sky },
 }
 
 interface Props {
@@ -106,12 +55,10 @@ interface Props {
   progress: BoardProbeProgressEvent | null
   candidates: BoardCandidate[]
   selected: BoardCandidate | null
-  onSelect: (candidate: BoardCandidate) => void
+  linked: boolean
+  onSelect?: (candidate: BoardCandidate) => void
   deviceLabel: string
-  hideHeader?: boolean
-  bleId?: string | null
   failureNote?: string
-  onActiveStepIndexChange?: (index: number) => void
   testIDPrefix: string
 }
 
@@ -120,265 +67,90 @@ export function BoardLinkTimeline({
   progress,
   candidates,
   selected,
+  linked,
   onSelect,
   deviceLabel,
-  hideHeader,
-  bleId,
   failureNote,
-  onActiveStepIndexChange,
   testIDPrefix,
 }: Props) {
-  const steps = buildSteps(phase, progress, candidates, bleId, {
-    selected,
-    onSelect,
-    testIDPrefix,
-  })
-  const activeIndex = useMemo(() => steps.findIndex((step) => step.state === 'active'), [steps])
-
-  useEffect(() => {
-    onActiveStepIndexChange?.(activeIndex)
-  }, [activeIndex, onActiveStepIndexChange])
+  const link: BoardLinkState = { phase, progress, candidate: selected, linked }
+  const failed = phase === 'failed'
+  const { icon, tone } = LOOK[linked ? 'linked' : failed ? 'failed' : 'busy']
+  const steps = boardLinkSteps(link).map((step) => ({
+    ...step,
+    icon: STEP_ICON[step.key],
+    content:
+      step.key === 'controller' && candidates.length > 1 && onSelect ? (
+        <ControllerPicker
+          candidates={candidates}
+          selected={selected}
+          onSelect={onSelect}
+          testIDPrefix={testIDPrefix}
+        />
+      ) : undefined,
+  }))
 
   return (
     <View style={styles.container} testID={testIDPrefix}>
-      {hideHeader ? null : (
-        <IconHero
-          icons={BOARD_LINK_ICONS}
-          title={deviceLabel}
-          description="Linking your board over Bluetooth"
-        />
-      )}
-
-      <StepTimeline steps={steps} />
-
-      {phase === 'failed' && failureNote ? (
-        <Text style={styles.failureNote}>{failureNote}</Text>
-      ) : null}
+      <TransferRoute
+        from={DeviceMobileIcon}
+        to={OnewheelIcon}
+        toSize={40}
+        icon={icon}
+        tone={tone}
+        link={linked ? 'connected' : failed ? 'broken' : 'checking'}
+        status={boardLinkStatus(link)}
+        detail={deviceLabel}
+        toLit={!failed}
+      />
+      <Animated.View entering={FadeIn.duration(TIMELINE_FADE_MS)}>
+        <StepTimeline steps={steps} />
+      </Animated.View>
+      {failed && failureNote ? <Text style={styles.failureNote}>{failureNote}</Text> : null}
     </View>
   )
 }
 
-interface PickerHandles {
+function ControllerPicker({
+  candidates,
+  selected,
+  onSelect,
+  testIDPrefix,
+}: {
+  candidates: BoardCandidate[]
   selected: BoardCandidate | null
   onSelect: (candidate: BoardCandidate) => void
   testIDPrefix: string
-}
-
-function pickingSteps(
-  progress: BoardProbeProgressEvent | null,
-  candidates: BoardCandidate[],
-  connected: string,
-  picker: PickerHandles,
-): TimelineStep[] {
-  const single = candidates.length === 1 ? candidates[0] : null
-  const resolved = single ?? picker.selected ?? candidates[0] ?? null
-  const canIds =
-    progress?.canIds ??
-    candidates.map((c) => c.transport).filter((t): t is number => typeof t === 'number')
-  return [
-    row('connect', 'done', connected),
-    row('handshake', 'done', 'VESC service ready'),
-    row('scan', 'done', canScanCaption(canIds)),
-    single
-      ? row('transport', 'done', formatBoardTransport(single.transport))
-      : {
-          ...row('transport', 'done', 'Several transports answered, pick one'),
-          content: <TransportPicker candidates={candidates} picker={picker} />,
-        },
-    resolved?.hasBms
-      ? row('bms', 'done', 'Smart BMS answered')
-      : row('bms', 'absent', 'No smart BMS'),
-    identityRow(resolved),
-    ...acquisitionSteps(progress),
-  ]
-}
-
-function acquisitionSteps(progress: BoardProbeProgressEvent | null): TimelineStep[] {
-  const step = progress?.step
-  const sessionDone = step === 'config' || step === 'motor-config' || step === 'completed'
-  const configDone = step === 'motor-config' || step === 'completed'
-  return [
-    row(
-      'session',
-      sessionDone ? 'done' : step === 'session' ? 'active' : 'pending',
-      sessionDone ? 'Session connected' : STEP_DESC.session,
-    ),
-    row(
-      'config',
-      configDone ? 'done' : step === 'config' ? 'active' : 'pending',
-      configDone ? 'Last Known values saved' : STEP_DESC.config,
-    ),
-    row(
-      'motorConfig',
-      step === 'completed' ? 'done' : step === 'motor-config' ? 'active' : 'pending',
-      step === 'completed' ? 'Last Known values saved' : STEP_DESC.motorConfig,
-    ),
-  ]
-}
-
-function failedAcquisitionSteps(step: BoardProbeStep | undefined): TimelineStep[] {
-  const reachedConfig = step === 'config' || step === 'motor-config'
-  const reachedMotorConfig = step === 'motor-config'
-  return [
-    row(
-      'session',
-      step === 'session' ? 'failed' : reachedConfig ? 'done' : 'pending',
-      step === 'session'
-        ? 'Could not open a Board Session'
-        : reachedConfig
-          ? 'Session connected'
-          : STEP_DESC.session,
-    ),
-    row(
-      'config',
-      step === 'config' ? 'failed' : reachedMotorConfig ? 'done' : 'pending',
-      reachedMotorConfig ? 'Last Known values saved' : STEP_DESC.config,
-    ),
-    row(
-      'motorConfig',
-      reachedMotorConfig ? 'failed' : 'pending',
-      step === 'motor-config'
-        ? 'Could not read motor config. Firmware may not be supported'
-        : reachedMotorConfig
-          ? 'Last Known values saved'
-          : STEP_DESC.motorConfig,
-    ),
-  ]
-}
-
-function failedSteps(
-  progress: BoardProbeProgressEvent | null,
-  connected: string,
-  reach: number,
-): TimelineStep[] {
-  const didConnect = reach >= 1
-  const didHandshake = reach >= 2
-  const didScan = reach >= 3
-  return [
-    row(
-      'connect',
-      didConnect ? 'done' : 'failed',
-      didConnect ? connected : 'Could not open BLE connection',
-    ),
-    row(
-      'handshake',
-      didHandshake ? 'done' : didConnect ? 'failed' : 'pending',
-      didHandshake
-        ? 'VESC service ready'
-        : didConnect
-          ? 'VESC service not ready'
-          : STEP_DESC.handshake,
-    ),
-    row(
-      'scan',
-      didScan ? 'done' : 'pending',
-      didScan ? canScanCaption(progress?.canIds) : STEP_DESC.scan,
-    ),
-    row(
-      'transport',
-      didScan ? 'failed' : 'pending',
-      didScan ? 'No transport returned telemetry' : STEP_DESC.transport,
-    ),
-    row('bms', 'absent', 'No BMS answer'),
-    row('identity', 'absent', 'No firmware info'),
-    ...failedAcquisitionSteps(progress?.step),
-  ]
-}
-
-function liveSteps(
-  progress: BoardProbeProgressEvent | null,
-  connected: string,
-  reach: number,
-): TimelineStep[] {
-  const transportLabel =
-    progress?.transport != null ? formatBoardTransport(progress.transport) : null
-  const liveDone: Partial<Record<StepKey, string>> = {
-    connect: connected,
-    handshake: 'VESC service ready',
-    scan: canScanCaption(progress?.canIds),
-    transport: transportLabel ?? 'Transport confirmed',
-    bms: 'Smart BMS answered',
-  }
-  const liveActive: Partial<Record<StepKey, string>> = {
-    transport: transportLabel ? `Trying ${transportLabel}…` : undefined,
-  }
-  return STEP_KEYS.map((key, i): TimelineStep => {
-    const state: StepState = i < reach ? 'done' : i === reach ? 'active' : 'pending'
-    const caption =
-      (state === 'done' && liveDone[key]) ||
-      (state === 'active' && liveActive[key]) ||
-      STEP_DESC[key]
-    return { key, icon: STEP_ICON[key], label: STEP_LABEL[key], state, caption }
-  })
-}
-
-function buildSteps(
-  phase: BoardLinkPhase,
-  progress: BoardProbeProgressEvent | null,
-  candidates: BoardCandidate[],
-  bleId: string | null | undefined,
-  picker: PickerHandles,
-): TimelineStep[] {
-  const reach = progress ? STEP_REACH[progress.step] : 0
-  const connected = `Connected to ${bleId ?? '…'}`
-
-  if (phase === 'picking') return pickingSteps(progress, candidates, connected, picker)
-  if (phase === 'failed') return failedSteps(progress, connected, reach)
-  return liveSteps(progress, connected, reach)
-}
-
-function row(key: StepKey, state: StepState, caption: string): TimelineStep {
-  return { key, icon: STEP_ICON[key], label: STEP_LABEL[key], state, caption }
-}
-
-function canScanCaption(canIds: number[] | undefined): string {
-  if (!canIds || canIds.length === 0) return 'No CAN devices answered'
-  const label = canIds.length === 1 ? 'CAN id' : 'CAN ids'
-  return `${label} ${canIds.join(', ')} answered`
-}
-
-function identityRow(candidate: BoardCandidate | null): TimelineStep {
-  const identity = candidate ? formatRefloatIdentity(candidate) : null
-  const caption = [identity, candidate?.vescFirmwareVersion].filter(Boolean).join(' · ')
-  if (identity) return row('identity', 'done', caption)
-  return {
-    ...row('identity', 'absent', caption || 'No firmware info'),
-    content: <RefloatIdentityWarning />,
-  }
-}
-
-function TransportPicker({
-  candidates,
-  picker,
-}: {
-  candidates: BoardCandidate[]
-  picker: PickerHandles
 }) {
+  const neutral = useResolvedNeutralColors()
   return (
-    <View style={styles.pickerCard}>
-      {candidates.map((candidate, i) => {
-        const isSelected = candidate.transport === picker.selected?.transport
-        const refloatIdentity = formatRefloatIdentity(candidate)
+    <View style={styles.picker} accessibilityRole="radiogroup">
+      {candidates.map((candidate) => {
+        const checked = candidate.transport === selected?.transport
         return (
           <Pressable
             key={String(candidate.transport)}
-            style={[styles.pickerRow, i > 0 && styles.pickerRowDivider]}
-            android_ripple={interaction.ripple}
-            onPress={() => picker.onSelect(candidate)}
-            testID={`${picker.testIDPrefix}-option-${candidate.transport}`}
+            style={({ pressed }) => [
+              styles.pickerOption,
+              { borderColor: checked ? theme.palette.sky.color : neutral.border },
+              pressed && { opacity: interaction.pressedOpacity },
+            ]}
+            onPress={() => {
+              if (!checked) onSelect(candidate)
+            }}
+            hitSlop={4}
+            accessibilityRole="radio"
+            accessibilityState={{ checked }}
+            testID={`${testIDPrefix}-option-${candidate.transport}`}
           >
-            <RadioIndicator selected={isSelected} />
-            <View style={styles.pickerText}>
-              <Text style={styles.pickerLabel}>
-                {formatCandidateTransport(candidate.transport)}
-              </Text>
-              {refloatIdentity ? (
-                <Text style={styles.identityText}>{refloatIdentity}</Text>
-              ) : (
-                <RefloatIdentityWarning />
-              )}
-            </View>
-            {candidate.hasBms ? <BmsChip /> : null}
+            <Text
+              style={[
+                styles.pickerLabel,
+                { color: checked ? theme.palette.sky.text : neutral.textSecondary },
+              ]}
+            >
+              {formatCandidateTransport(candidate.transport)}
+            </Text>
           </Pressable>
         )
       })}
@@ -386,87 +158,30 @@ function TransportPicker({
   )
 }
 
-function RefloatIdentityWarning() {
-  return (
-    <View style={styles.warningRow}>
-      <WarningCircleIcon size={13} color={theme.status.warning.color} weight="fill" />
-      <Text style={styles.warningText}>Refloat version missing</Text>
-    </View>
-  )
-}
-
-function BmsChip() {
-  return (
-    <View style={styles.bmsChip}>
-      <LightningIcon size={12} color={theme.palette.green.color} weight="duotone" />
-      <Text style={styles.bmsChipText}>BMS</Text>
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
   container: {
-    gap: 12,
+    gap: 36,
   },
-  pickerCard: {
-    backgroundColor: theme.neutral.surface,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: theme.neutral.border,
-  },
-  pickerRow: {
+  picker: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    flexWrap: 'wrap',
+    gap: 8,
   },
-  pickerRowDivider: {
-    borderTopWidth: 1,
-    borderTopColor: theme.neutral.border,
-  },
-  pickerText: {
-    flex: 1,
-    gap: 2,
+  pickerOption: {
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
   },
   pickerLabel: {
-    color: theme.neutral.textPrimary,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
-  },
-  identityText: {
-    color: theme.neutral.textMuted,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  warningRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  warningText: {
-    color: theme.status.warning.text,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  bmsChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: theme.palette.green.bg,
-    borderRadius: 6,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-  },
-  bmsChipText: {
-    color: theme.palette.green.text,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.5,
   },
   failureNote: {
-    color: theme.neutral.textMuted,
+    color: theme.neutral.textSecondary,
     fontSize: 13,
     fontWeight: '600',
+    textAlign: 'center',
   },
 })

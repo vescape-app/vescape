@@ -1,20 +1,17 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useHeaderHeight } from 'expo-router/build/react-navigation/elements'
+import { ArrowsClockwiseIcon, CheckIcon, MagnifyingGlassIcon } from 'phosphor-react-native'
 import { useShallow } from 'zustand/react/shallow'
 
-import { BoardLinkTimeline } from '@/modules/board/components/BoardLinkTimeline'
-import { IconHero } from '@/components/settings/IconHero'
+import { boardLinkTop, BoardLinkTimeline } from '@/modules/board/components/BoardLinkTimeline'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { Button } from '@/components/base/Button'
+import { FLOATING_ACTION_CLEARANCE, FloatingAction } from '@/components/controls/FloatingAction'
 import { useBoardLink } from '@/modules/board/hooks/useBoardLink'
-import { useLinkTimelineAutoScroll } from '@/modules/board/hooks/useLinkTimelineAutoScroll'
 import { routes } from '@/navigation/routes'
 import { useBoardStore } from '@/modules/board/store/boardStore'
 import { theme } from '@/constants/theme'
-import { BOARD_LINK_ICONS } from '@/modules/board/constants/boardHeaderIcons'
 
 export default function BoardLinkScreen() {
   const {
@@ -38,8 +35,7 @@ export default function BoardLinkScreen() {
 
   const link = useBoardLink(bleId, boardId)
   const [saving, setSaving] = useState(false)
-  const { scrollRef, onTimelineLayout, onActiveStepIndexChange } =
-    useLinkTimelineAutoScroll(useHeaderHeight())
+  const [height, setHeight] = useState(0)
 
   const handleSave = async () => {
     if (!board || !link.selectedLink) return
@@ -55,68 +51,61 @@ export default function BoardLinkScreen() {
   }
 
   const scanNewDevice = () => {
-    router.push({ pathname: routes.addBoardScan, params: { boardId } })
+    router.replace({ pathname: routes.addBoardScan, params: { boardId } })
   }
 
   const deviceLabel = board?.name?.trim() || bleName || bleId || 'Board'
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <PageScrollView ref={scrollRef} contentContainerStyle={styles.content}>
-        <IconHero
-          icons={BOARD_LINK_ICONS}
-          title={deviceLabel}
-          description="Linking your board over Bluetooth"
-        />
-        <View style={styles.timeline} onLayout={onTimelineLayout}>
-          {bleId != null ? (
-            <BoardLinkTimeline
-              phase={link.phase}
-              progress={link.progress}
-              candidates={link.candidates}
-              selected={link.selected}
-              onSelect={link.select}
-              deviceLabel={deviceLabel}
-              hideHeader
-              bleId={bleId}
-              testIDPrefix="board-link"
-              failureNote={existingLink ? 'Existing link kept. Your board still works' : undefined}
-              onActiveStepIndexChange={onActiveStepIndexChange}
-            />
-          ) : null}
-        </View>
+    <View style={styles.container} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
+      <PageScrollView
+        contentContainerStyle={[styles.content, { paddingTop: boardLinkTop(height) }]}
+      >
+        {bleId != null && height > 0 ? (
+          <BoardLinkTimeline
+            phase={link.phase}
+            progress={link.progress}
+            candidates={link.candidates}
+            selected={link.selected}
+            linked={link.selectedLink !== null}
+            onSelect={link.select}
+            deviceLabel={deviceLabel}
+            testIDPrefix="board-link"
+            failureNote={existingLink ? 'Existing link kept. Your board still works' : undefined}
+          />
+        ) : null}
       </PageScrollView>
-
-      {link.phase === 'failed' ? (
-        <View style={[styles.footer, styles.actionRow]}>
+      <FloatingAction>
+        {link.phase === 'failed' ? (
           <Button
-            style={styles.actionButton}
             label="Scan new device"
             variant="secondary"
+            icon={MagnifyingGlassIcon}
             onPress={scanNewDevice}
             testID="board-link-choose-another"
           />
+        ) : null}
+        {link.phase === 'failed' ? (
           <Button
-            style={styles.actionButton}
             label="Retry"
-            variant="tune"
+            variant="accent"
+            icon={ArrowsClockwiseIcon}
             onPress={link.retry}
             testID="board-link-retry"
           />
-        </View>
-      ) : (
-        <View style={styles.footer}>
+        ) : null}
+        {link.selectedLink ? (
           <Button
             label="Done"
-            variant="tune"
+            variant="success"
+            icon={CheckIcon}
             onPress={handleSave}
-            disabled={link.phase !== 'picking' || link.selectedLink == null || link.isFinalizing}
-            loading={saving || link.isFinalizing}
+            loading={saving}
             testID="board-link-save"
           />
-        </View>
-      )}
-    </SafeAreaView>
+        ) : null}
+      </FloatingAction>
+    </View>
   )
 }
 
@@ -127,22 +116,7 @@ const styles = StyleSheet.create({
   },
   content: {
     flexGrow: 1,
-    padding: 16,
-  },
-  timeline: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  footer: {
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 24,
-  },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  actionButton: {
-    flex: 1,
+    paddingBottom: FLOATING_ACTION_CLEARANCE,
   },
 })
