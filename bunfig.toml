@@ -107,6 +107,12 @@ valid-typeof = "error"
 "react/no-unknown-property" = "error"
 "react-hooks/rules-of-hooks" = "error"
 "react-hooks/exhaustive-deps" = "warn"
+"bun/no-restricted-text" = [
+  "error",
+  { patterns = [
+    { pattern = '[^\s"\x27`]\s*—|—\s*[^\s"\x27`]', message = "No em dashes in prose. Use a comma, colon, period, or parentheses. A standalone — as an empty-value placeholder is fine." },
+  ] },
+]
 complexity = ["error", 28]
 max-lines = ["error", { max = 560, skipBlankLines = true, skipComments = true }]
 max-lines-per-function = [
