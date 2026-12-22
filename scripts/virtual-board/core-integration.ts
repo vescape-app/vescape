@@ -21,7 +21,7 @@ import {
 const BOARDS = [
   { vesc: '6.05', refloat: '1.2.3' },
   { vesc: '6.05', refloat: '1.3.1' },
-  { vesc: '8.00', refloat: '1.3.2-beta1' },
+  { vesc: '8.00', refloat: '1.3.2' },
 ] as const
 const SCENARIOS = [
   'session',

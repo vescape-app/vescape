@@ -364,9 +364,9 @@ FW_VERSION and Refloat INFO v1/v2, the MCCONF signature and layout, ALLDATA mode
 chunked zlib config XML and schema parsing, and config write readback and bad-signature rejection.
 
 The summary shows each platform's result and timing for each pair. The current manifest covers
-VESC 6.02, 6.05, 6.06, 7.00 and 8.00 × Refloat 1.2.3, 1.2.4-beta1, 1.3.1 and 1.3.2-beta1. VESC 8.00
+VESC 6.02, 6.05, 6.06, 7.00 and 8.00 × Refloat 1.2.3, 1.2.4, 1.3.1 and 1.3.2. VESC 8.00
 has no release branch yet, so the manifest pins it to a `vedderb/bldc` master commit (FW 8.00 test
-1). Boards created without a Refloat version get the latest stable package, 1.3.1. The builder
+1). Boards created without a Refloat version get the latest stable package, 1.3.2. The builder
 fills the version template the way Refloat's `src/Makefile` does, so a stable release repeats its
 patch as the INFO v2 suffix (1.3.1 reports `Refloat 1.3.1-1`, 1.2.3 reports `Refloat 1.2.3-3`) as
 it does on real boards; the app compares the normalized base version and hides that suffix in the
@@ -400,7 +400,7 @@ is no JS, no UI and no simulator. It has the same host needs as the firmware pro
 `bun run test:core-integration ios` or `… android` runs one platform.
 
 The runner starts one local Virtual Hub on an ephemeral port. For each emulated board, VESC 6.05 ×
-Refloat 1.2.3 and 1.3.1 plus the prerelease VESC 8.00 × Refloat 1.3.2-beta1, it adds a spare
+Refloat 1.2.3 and 1.3.1 plus the prerelease VESC 8.00 × Refloat 1.3.2, it adds a spare
 board. It then runs the
 [Swift suite](../../modules/vescape-core/ios/integration/CoreIntegrationTests.swift) and the
 [Kotlin suite](../../modules/vescape-core/android/src/test/java/expo/modules/vescapecore/integration/CoreIntegrationTest.kt)
