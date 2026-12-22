@@ -9,7 +9,7 @@ import { FadeCardModal } from '@/components/modals/FadeCardModal'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
-const DISCORD_INVITE_URL = 'https://discord.gg/u2B4cNduT'
+const DISCORD_INVITE_URL = 'https://discord.gg/Z2YK5GRD4j'
 const DISCORD_CHANNEL_URL = 'https://discord.com/channels/846794200308908065/1557366323397529630'
 
 export function DiscordPill() {
