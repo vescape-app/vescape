@@ -20,7 +20,8 @@ Read the highest version in `release-notes/` (`ls release-notes` and pick the la
 ```
 
 - Three to five bullets total. If the notes hold more, keep the changes riders will notice first and drop the rest.
-- One line per bullet, one sentence, no sub-bullets and no section headings: the `## New` / `## Improved` / `## Fixed` split stays in the release notes.
+- Keep every bullet ultra-short: one punchy sentence, roughly 8-15 words, scannable in a glance on a phone. Lead with the change and drop secondary clauses, defaults, and extra sub-details.
+- No sub-bullets and no section headings: the `## New` / `## Improved` / `## Fixed` split stays in the release notes.
 - Prefix every wrist bullet with ⌚ so watch changes read as watch changes without a separate section.
 - Emojis carry the category (⌚ watch, 🌧️ weather, 🗺️ map, 🔋 battery, 💡 lights, 🛰️ GPS, 🍎 iOS, 🤖 Android, 🐛 fix). One per line, at the start, never mid-sentence.
 
