@@ -29,6 +29,8 @@ const unexpected = async (): Promise<never> => {
   throw new Error('Must not build or boot a device here')
 }
 
+const MAP_FLOWS = ['02-map.yaml', '04-places.yaml']
+
 test('build-only exports an APK without resolving or booting a device', async () => {
   const artifact = join(root, 'built.apk')
   const output = join(root, 'output', 'app.apk')
@@ -87,7 +89,7 @@ test('artifact flows use one Maestro session after installing and restoring fixt
           calls.push('awake')
         },
         stageFixtures: async (options) => {
-          expect(options).toEqual({ lowGraphics: flow !== null && flow !== '02-map.yaml' })
+          expect(options).toEqual({ lowGraphics: flow !== null && !MAP_FLOWS.includes(flow) })
           calls.push('fixtures')
         },
         pinLocation: async () => {

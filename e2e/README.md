@@ -94,6 +94,7 @@ Compare the first two:
 - `assertVisible` means inside the viewport; scroll to anything below the fold.
 - Reuse the helpers: `_launch.yaml` (clears state, connects to Metro), `fixture/_boot.yaml`,
   `fixture/_home.yaml` (pass `HOME_EXIT_ID` when the exit is known), `fixture/_history.yaml`,
+  `fixture/_settings.yaml` (pass `SETTINGS_SECTION`, such as `sounds`),
   `fixture/_map-mode.yaml` (slow swipe with retries: fast ones drop motion events). A leading `_` keeps
   a file out of suite runs.
 - Seed state with `vescape://e2e-seed?flow=<name>` (`src/app/e2e-seed.tsx`) in debug suites instead of

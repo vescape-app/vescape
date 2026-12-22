@@ -1,0 +1,114 @@
+# Save a Place with a privacy zone from the map's add menu, find it in map search, check it was
+# saved, then delete it. The phone suite's privacy-zones flow covers renaming, icons and the Places
+# screen's own add button.
+# Run before add-board, which changes the selected board and ends the replay.
+appId: ${APP_ID}
+---
+- runFlow: ../fixture/_map-mode.yaml
+- tapOn:
+    id: map-add-button
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: map-add-save-place
+    timeout: 15000
+- tapOn:
+    id: map-add-save-place
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: place-editor-name-input
+    timeout: 30000
+- tapOn:
+    id: place-editor-name-input
+    waitToSettleTimeoutMs: 1000
+- inputText: Smoke Place
+- pressKey: Enter
+- tapOn:
+    id: place-editor-privacy-toggle
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: place-editor-radius-value
+      text: '200 m'
+    timeout: 15000
+# The slider has 23 uneven steps from 50 m to 3 km; the middle one is 700 m.
+- tapOn:
+    id: place-editor-radius-slider
+    point: '50%,50%'
+    waitToSettleTimeoutMs: 1000
+- assertVisible:
+    id: place-editor-radius-value
+    text: '700 m'
+- tapOn:
+    id: place-editor-save
+    waitToSettleTimeoutMs: 1000
+
+# Map search lists saved places before and after typing. Smoke runs signed out, so the address
+# results below them are not available here.
+- extendedWaitUntil:
+    visible:
+      id: map-search-button
+    timeout: 15000
+- tapOn:
+    id: map-search-button
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible: 'Smoke Place, privacy zone on'
+    timeout: 15000
+- tapOn:
+    id: map-search-input
+    waitToSettleTimeoutMs: 1000
+- inputText: Smoke
+# "Manage" only shows for an empty query, so its absence proves the list was filtered.
+- extendedWaitUntil:
+    notVisible: Manage places
+    timeout: 15000
+- assertVisible: 'Smoke Place, privacy zone on'
+- eraseText: 5
+- tapOn:
+    text: Manage places
+    waitToSettleTimeoutMs: 1000
+
+- extendedWaitUntil:
+    visible:
+      id: places-add-button
+    timeout: 15000
+# Trailing and leading `.*` because iOS merges a row's title and subtitle.
+- assertVisible: '.*Privacy zone · 700 m.*'
+- tapOn:
+    text: 'Smoke Place.*'
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: place-editor-delete
+    timeout: 30000
+- assertVisible:
+    id: place-editor-radius-value
+    text: '700 m'
+- tapOn:
+    id: place-editor-delete
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible: 'Delete Smoke Place\?'
+    timeout: 15000
+- tapOn:
+    text: Delete
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: places-add-button
+    timeout: 15000
+- assertNotVisible: 'Smoke Place.*'
+
+- tapOn:
+    id: header-back
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    visible:
+      id: map-exit
+    timeout: 15000
+- runFlow:
+    file: ../fixture/_home.yaml
+    env:
+      HOME_EXIT_ID: map-exit

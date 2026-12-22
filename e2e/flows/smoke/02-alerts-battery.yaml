@@ -5,33 +5,10 @@ appId: ${APP_ID}
 ---
 # One non-default effects/voice pair, then the normal alert workflow. Picking
 # HEV also picks its matching Radio voice; explicitly override it with Nicole.
-- tapOn:
-    id: settings-drawer-trigger
-    waitToSettleTimeoutMs: 1000
-# Scrolling without the drawer swipes the dashboard into map mode, so require it first.
-- extendedWaitUntil:
-    visible:
-      id: settings-sheet
-    timeout: 25000
-- scrollUntilVisible:
-    element:
-      id: settings-all
-    direction: DOWN
-- tapOn:
-    id: settings-all
-    waitToSettleTimeoutMs: 1000
-# The drawer has its own Sounds shortcut; wait until it is gone before matching the settings row.
-- extendedWaitUntil:
-    notVisible:
-      id: settings-sheet
-    timeout: 15000
-- scrollUntilVisible:
-    element:
-      id: settings-row-sounds
-    direction: DOWN
-- tapOn:
-    id: settings-row-sounds
-    waitToSettleTimeoutMs: 1000
+- runFlow:
+    file: ../fixture/_settings.yaml
+    env:
+      SETTINGS_SECTION: sounds
 - extendedWaitUntil:
     visible: 'Sound effects'
     timeout: 15000
