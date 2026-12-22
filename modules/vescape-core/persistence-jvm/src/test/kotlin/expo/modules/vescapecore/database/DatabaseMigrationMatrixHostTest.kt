@@ -96,7 +96,7 @@ class DatabaseMigrationMatrixHostTest {
         it.exec(SyncSchema.PLACES_PRESET_INDEX_SQL)
         it.exec(SyncSchema.SEED_SQL)
         SyncSchema.TRIGGERS_SQL.filterNot { sql -> "ride_track_chunks" in sql }.forEach { sql -> it.exec(sql) }
-      } else if (start == VESCAPE_DATABASE_VERSION) {
+      } else if (start >= 61) {
         SyncSchema.onCreate.onCreate(it)
       }
       it.seed()
@@ -572,6 +572,22 @@ class DatabaseMigrationMatrixHostTest {
     )
     openWithProductionGraph(path.toString())
     assertMatchesSharedSchema("migrated-v59-places", path)
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun syncPullReadableMigrationAddsEmptyReadableColumn() {
+    val path = migrateFromExport(
+      61,
+      seed = {
+        exec("INSERT INTO sync_pull_cursors (tier, after_seq) VALUES ('core', 42)")
+      },
+      check = {
+        assertEquals(42L, long("SELECT after_seq FROM sync_pull_cursors WHERE tier='core'"))
+        assertEquals("", text("SELECT readable FROM sync_pull_cursors WHERE tier='core'"))
+      },
+    )
+    openWithProductionGraph(path.toString())
+    assertMatchesSharedSchema("migrated-v61-sync-pull-readable", path)
     Files.deleteIfExists(path)
   }
 }

@@ -1146,6 +1146,7 @@ data class SyncBindingEntity(
 data class SyncPullCursorEntity(
   @PrimaryKey val tier: String,
   @ColumnInfo(name = "after_seq") val afterSeq: Long,
+  @ColumnInfo(defaultValue = "''") val readable: String,
 )
 
 /**

@@ -4,8 +4,7 @@ appId: ${APP_ID}
 - extendedWaitUntil:
     visible: Synced
     timeout: 180000
-- assertVisible: Boards and settings are synced\.
-- assertVisible: Nothing pending
+- assertVisible: Without rides
 - assertVisible:
     id: sync-rides-enabled-switch
     checked: false

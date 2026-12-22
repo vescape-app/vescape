@@ -484,4 +484,40 @@ func runSyncPullApplierContract() throws {
     try require(try h.totalRows() == before, "fenced pulls write nothing")
     try require(try (h.long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?? 0) == 0, "fenced pulls never set pull_active")
   }
+
+  do {
+    let h = try Harness()
+    let mixed = try h.apply(
+      try page("core", 15, [
+        "futureWidgets": [["id": "w-1", "name": "Widget"]],
+        "boards": [row("core", "boards", 0)],
+        "deleteActions": [["target": "futureWidget", "id": "w-1", "deletedAt": 5000]],
+      ]),
+      nowMs
+    )
+    try require(mixed.applied, "unknown tables and delete targets do not reject a pull page")
+    try require(try h.text("SELECT name FROM boards WHERE id = '\(boardId)'") == "Onewheel", "known rows alongside unknown tables still apply")
+    try require(try h.store.readPullCursor(.core) == 15, "readable cursor keeps after_seq")
+    let missingTarget = String(
+      data: try JSONSerialization.data(withJSONObject: [
+        "tier": "core",
+        "nextSeq": 16,
+        "hasMore": false,
+        "rows": ["deleteActions": [["deletedAt": 5000]]],
+      ]),
+      encoding: .utf8
+    )!
+    try require(SyncPullPage.parse(missingTarget) == nil, "delete action without a target still fails parsing")
+
+    try h.sql("UPDATE sync_pull_cursors SET readable = '' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 0, "empty readable resets pull cursor to 0")
+
+    let partial = syncPullReadable(.core).dropLast().joined(separator: ",")
+    try h.sql("UPDATE sync_pull_cursors SET readable = '\(partial)' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 0, "incomplete readable resets pull cursor to 0")
+
+    let superset = (syncPullReadable(.core) + ["futureWidgets"]).joined(separator: ",")
+    try h.sql("UPDATE sync_pull_cursors SET readable = '\(superset)' WHERE tier = 'core'")
+    try require(try h.store.readPullCursor(.core) == 15, "superset readable keeps after_seq")
+  }
 }

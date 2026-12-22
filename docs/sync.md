@@ -91,8 +91,10 @@ Native owns the full sync pipeline on both platforms (`@parity` paired under
   sync preferences, and publishes `SyncStatusSnapshot` to listeners.
 - **`SyncEngine`**: pure pass state machine. Reads pending rows via `SyncSource`, packs a
   byte-budgeted **Sync Batch** (`SyncBatchBuilder`), posts to `POST /api/sync`, classifies HTTP
-  outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance. Its pull pass
-  fetches one `GET /api/sync/pull` page, validates it, and hands it to `SyncPullApplier`.
+  outcomes (`SyncPolicy`), and commits cursor advances only after server acceptance (unknown table
+  keys in `accepted` are ignored). Its pull pass
+  fetches one `GET /api/sync/pull` page, validates it (ignoring unknown table keys in `rows` and
+  unknown `target` values in `deleteActions`), and hands it to `SyncPullApplier`.
 - **`SyncPullFanOut`**: turns a pull's `mutatedTables` into native reloads and `AppDataChanged`
   events; see [Pull Loop](#pull-loop).
 - **`SyncStore`**: SQLite adapter (Room on Android, GRDB on iOS) for `sync_binding`,
@@ -164,7 +166,11 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
 - **Drain order**: one drain pushes until nothing is pending, then pulls the core tier page by page
   until `hasMore` is `false`, then the Places tier, then the rides tier. Places are pulled while
   `syncPlacesEnabled` is on. Rides are pulled only while `syncRidesEnabled` is on, Wi-Fi is
-  available when `syncWifiOnly` is on, and no ride is being recorded.
+  available when `syncWifiOnly` is on, and no ride is being recorded. Each row in
+  `sync_pull_cursors` stores `readable`, the comma-separated list of table wire names and
+  `delete:<target>` entries the app understood when advancing `after_seq`. If an app update adds a
+  new readable table or delete target to a tier, `readPullCursor` returns `0` so that tier is
+  re-pulled from the start.
 - **When a pull is due**: credential provisioned, app foreground, network reconnect,
   `setSyncPlacesEnabled(true)`, `setSyncRidesEnabled(true)` and `setSyncWifiOnly(false)` (when
   rides become pullable),

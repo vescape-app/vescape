@@ -253,9 +253,9 @@ internal class SyncStore(
   @WorkerThread
   suspend fun readPullCursor(tier: SyncTier): Long =
     databaseProvider().useReaderConnection { reader ->
-      reader.usePrepared("SELECT after_seq FROM sync_pull_cursors WHERE tier = ?") { stmt ->
+      reader.usePrepared("SELECT after_seq, readable FROM sync_pull_cursors WHERE tier = ?") { stmt ->
         stmt.bindText(1, tier.wire)
-        if (!stmt.step()) 0L else stmt.getLong(0)
+        if (stmt.step() && stmt.getText(1).split(",").containsAll(syncPullReadable(tier))) stmt.getLong(0) else 0L
       }
     }
 

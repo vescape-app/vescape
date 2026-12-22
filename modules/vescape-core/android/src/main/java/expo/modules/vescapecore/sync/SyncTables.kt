@@ -48,18 +48,20 @@ internal val RIDES_SYNC_ACTION_TARGETS = listOf("favorite", "telemetryRange")
 // @parity /modules/vescape-core/ios/sync/SyncTables.swift `PLACES_SYNC_ACTION_TARGETS`
 internal val PLACES_SYNC_ACTION_TARGETS = listOf("place")
 
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `CORE_SYNC_ACTION_TARGETS`
+internal val CORE_SYNC_ACTION_TARGETS = listOf(
+  "appSetting", "board", "boardSetting", "boardWarning", "alert", "tuneProfile", "accessory", "accessoryGroundClearance",
+)
+
+// @parity /modules/vescape-core/ios/sync/SyncTables.swift `SYNC_ACTION_TARGETS`
+internal val SYNC_ACTION_TARGETS = CORE_SYNC_ACTION_TARGETS + RIDES_SYNC_ACTION_TARGETS + PLACES_SYNC_ACTION_TARGETS
+
 // @parity /modules/vescape-core/ios/sync/SyncTables.swift `syncActionTier`
 internal fun syncActionTier(target: String): SyncTier = when (target) {
   in RIDES_SYNC_ACTION_TARGETS -> SyncTier.RIDES
   in PLACES_SYNC_ACTION_TARGETS -> SyncTier.PLACES
   else -> SyncTier.CORE
 }
-
-// @parity /modules/vescape-core/ios/sync/SyncTables.swift `LEGACY_PRIVACY_ZONES_WIRE`
-internal const val LEGACY_PRIVACY_ZONES_WIRE = "privacyZones"
-
-// @parity /modules/vescape-core/ios/sync/SyncTables.swift `LEGACY_PRIVACY_ZONE_TARGET`
-internal const val LEGACY_PRIVACY_ZONE_TARGET = "privacyZone"
 
 /**
  * @parity /modules/vescape-core/ios/sync/SyncTables.swift `SyncTable`

@@ -218,7 +218,11 @@ final class SyncStore {
 
   func readPullCursor(_ tier: SyncTier) throws -> Int64 {
     try databaseProvider().read { db in
-      try Int64.fetchOne(db, sql: "SELECT after_seq FROM sync_pull_cursors WHERE tier = ?", arguments: [tier.wire]) ?? 0
+      guard let row = try Row.fetchOne(
+        db, sql: "SELECT after_seq, readable FROM sync_pull_cursors WHERE tier = ?", arguments: [tier.wire]
+      ) else { return 0 }
+      let readable = Set((row["readable"] as String).components(separatedBy: ","))
+      return readable.isSuperset(of: syncPullReadable(tier)) ? row["after_seq"] : 0
     }
   }
 

@@ -50,11 +50,12 @@ internal class SyncPullApplier(
           run.dropPackedTrackPoints()
           page.deletes.forEach { run.applyDelete(it) }
           usePrepared(
-            "INSERT INTO sync_pull_cursors (tier, after_seq) VALUES (?, ?) " +
-              "ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq",
+            "INSERT INTO sync_pull_cursors (tier, after_seq, readable) VALUES (?, ?, ?) " +
+              "ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq, readable = excluded.readable",
           ) { stmt ->
             stmt.bindText(1, page.tier.wire)
             stmt.bindLong(2, page.nextSeq)
+            stmt.bindText(3, syncPullReadable(page.tier).joinToString(","))
             stmt.step()
           }
           setPullActive(this, 0L)

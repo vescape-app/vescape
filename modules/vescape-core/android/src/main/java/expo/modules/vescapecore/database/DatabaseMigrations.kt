@@ -1652,6 +1652,13 @@ internal object DatabaseMigrations {
      */
     internal val MIGRATION_60_61 = migration(60, 61) { db -> RIDE_TRACK_CHUNKS_V61_SQL.forEach(db::execSQL) }
 
+    /**
+     * @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `v62_sync_pull_readable`
+     */
+    internal val MIGRATION_61_62 = migration(61, 62) { db ->
+      db.execSQL("ALTER TABLE sync_pull_cursors ADD COLUMN readable TEXT NOT NULL DEFAULT ''")
+    }
+
     /** @parity /modules/vescape-core/ios/database/VescapeDatabase.swift `rideTrackChunksV61Sql` */
     private val RIDE_TRACK_CHUNKS_V61_SQL = listOf(
       "CREATE TABLE IF NOT EXISTS ride_track_chunks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, board_key INTEGER, minute_start_ms INTEGER NOT NULL, codec_version INTEGER NOT NULL, sample_count INTEGER NOT NULL, first_at_ms INTEGER NOT NULL, last_at_ms INTEGER NOT NULL, payload BLOB NOT NULL, sync_seq INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(board_key) REFERENCES boards(key) ON UPDATE NO ACTION ON DELETE NO ACTION)",
@@ -1976,6 +1983,7 @@ internal object DatabaseMigrations {
       MIGRATION_58_59,
       MIGRATION_59_60,
       MIGRATION_60_61,
+      MIGRATION_61_62,
     )
 
 }

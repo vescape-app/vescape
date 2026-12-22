@@ -89,10 +89,10 @@ final class SyncPullApplier {
         }
         try db.execute(
           sql: """
-            INSERT INTO sync_pull_cursors (tier, after_seq) VALUES (?, ?)
-            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq
+            INSERT INTO sync_pull_cursors (tier, after_seq, readable) VALUES (?, ?, ?)
+            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq, readable = excluded.readable
             """,
-          arguments: [page.tier.wire, page.nextSeq]
+          arguments: [page.tier.wire, page.nextSeq, syncPullReadable(page.tier).joined(separator: ",")]
         )
         try SyncSchema.setPullActive(db, 0)
         return SyncPullResult(

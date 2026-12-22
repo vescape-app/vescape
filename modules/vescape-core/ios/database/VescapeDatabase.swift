@@ -885,6 +885,10 @@ enum VescapeDatabase {
     migrator.registerMigration("v61_ride_track_chunks") { db in
       for sql in rideTrackChunksV61Sql { try db.execute(sql: sql) }
     }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_61_62`
+    migrator.registerMigration("v62_sync_pull_readable") { db in
+      try db.execute(sql: "ALTER TABLE sync_pull_cursors ADD COLUMN readable TEXT NOT NULL DEFAULT ''")
+    }
 
     return migrator
   }

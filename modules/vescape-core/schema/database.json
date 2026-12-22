@@ -1426,6 +1426,12 @@
           "primaryKey": 0,
           "type": "INTEGER"
         },
+        "readable": {
+          "default": "''",
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
         "tier": {
           "default": null,
           "notNull": true,

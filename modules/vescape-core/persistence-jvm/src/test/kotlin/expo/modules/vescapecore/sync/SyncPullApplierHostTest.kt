@@ -507,4 +507,40 @@ class SyncPullApplierHostTest {
     assertEquals(before, totalRows())
     assertEquals(0L, long("SELECT value FROM sync_sequences WHERE name = 'pull_active'") ?: 0L)
   }
+
+  @Test fun unknownTablesAndDeleteTargetsAreSkippedAndReadableCursorResetsWhenIncomplete() = harness {
+    val mixed = apply(
+      page(
+        "core", 15,
+        "futureWidgets" to listOf(json("id" to "w-1", "name" to "Widget")),
+        "boards" to listOf(row("core", "boards", 0)),
+        "deleteActions" to listOf(json("target" to "futureWidget", "id" to "w-1", "deletedAt" to 5000)),
+      ),
+      nowMs,
+    )
+    assertTrue(mixed.applied)
+    assertEquals("Onewheel", text("SELECT name FROM boards WHERE id = '$boardId'"))
+    assertEquals(15L, store.readPullCursor(SyncTier.CORE))
+    assertNull(
+      SyncPullPage.parse(
+        json(
+          "tier" to "core",
+          "nextSeq" to 16,
+          "hasMore" to false,
+          "rows" to json("deleteActions" to JSONArray(listOf(json("deletedAt" to 5000)))),
+        ).toString(),
+      ),
+    )
+
+    sql("UPDATE sync_pull_cursors SET readable = '' WHERE tier = 'core'")
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+
+    val partial = syncPullReadable(SyncTier.CORE).dropLast(1).joinToString(",")
+    sql("UPDATE sync_pull_cursors SET readable = '$partial' WHERE tier = 'core'")
+    assertEquals(0L, store.readPullCursor(SyncTier.CORE))
+
+    val superset = (syncPullReadable(SyncTier.CORE) + "futureWidgets").joinToString(",")
+    sql("UPDATE sync_pull_cursors SET readable = '$superset' WHERE tier = 'core'")
+    assertEquals(15L, store.readPullCursor(SyncTier.CORE))
+  }
 }

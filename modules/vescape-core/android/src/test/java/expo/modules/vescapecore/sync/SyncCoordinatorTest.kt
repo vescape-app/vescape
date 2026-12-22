@@ -1563,4 +1563,17 @@ class SyncCoordinatorTest {
     assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
     assertEquals(2, server.receivedBatches.size)
   }
+
+  @Test
+  fun `accepted response ignores unknown table keys`() = runBlocking {
+    val (coord, _) = boundCoordinator()
+    db.useWriterConnection { w ->
+      w.execSQL("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('units', '\"metric\"', 2000)")
+    }
+    server.handler = {
+      SyncResponse.Accepted("""{"accepted":{"appSettings":1,"futureWidgets":0,"legacyZones":3}}""")
+    }
+    assertEquals(SyncPass.Sent(1, morePending = false), coord.drainOnce())
+    assertEquals(0, store.pendingCount())
+  }
 }

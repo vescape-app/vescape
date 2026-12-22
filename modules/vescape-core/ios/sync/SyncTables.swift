@@ -60,18 +60,20 @@ let RIDES_SYNC_ACTION_TARGETS = ["favorite", "telemetryRange"]
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `PLACES_SYNC_ACTION_TARGETS`
 let PLACES_SYNC_ACTION_TARGETS = ["place"]
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `CORE_SYNC_ACTION_TARGETS`
+let CORE_SYNC_ACTION_TARGETS = [
+  "appSetting", "board", "boardSetting", "boardWarning", "alert", "tuneProfile", "accessory", "accessoryGroundClearance",
+]
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SYNC_ACTION_TARGETS`
+let SYNC_ACTION_TARGETS = CORE_SYNC_ACTION_TARGETS + RIDES_SYNC_ACTION_TARGETS + PLACES_SYNC_ACTION_TARGETS
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `syncActionTier`
 func syncActionTier(_ target: String) -> SyncTier {
   if RIDES_SYNC_ACTION_TARGETS.contains(target) { return .rides }
   if PLACES_SYNC_ACTION_TARGETS.contains(target) { return .places }
   return .core
 }
-
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `LEGACY_PRIVACY_ZONES_WIRE`
-let LEGACY_PRIVACY_ZONES_WIRE = "privacyZones"
-
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `LEGACY_PRIVACY_ZONE_TARGET`
-let LEGACY_PRIVACY_ZONE_TARGET = "privacyZone"
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncTables.kt `SyncTable`
 enum SyncTable: Int, CaseIterable, Hashable, Sendable {
