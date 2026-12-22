@@ -2,8 +2,9 @@ package app.vescape.wear
 
 import androidx.compose.ui.graphics.Color
 import expo.modules.vescapecore.telemetry.TelemetryLevel
+import expo.modules.vescapecore.telemetry.UnitPresentation
 
-internal const val DASH = "—"
+internal const val DASH = UnitPresentation.DASH
 
 // @parity /watch/watchos/Palette.swift `Palette`
 internal val PrimaryText = Color(0xFFF1F5F9)

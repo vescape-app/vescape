@@ -5,7 +5,7 @@ import Foundation
 /// @platform-diff Android gets one Data Layer path per channel and clears the route by *deleting*
 ///   the data item. watchOS has a single Application Context whose channels are merged, and the
 ///   delivery is latest-value-wins with no delete: an absent key is indistinguishable from a key a
-///   push never reached. So a cleared route is an explicit payload — the version with no points —
+///   push never reached. So a cleared route is an explicit payload, the version with no points,
 ///   and never a removed channel, or a reconnecting wrist would restore the route the rider cleared.
 let watchRouteChannel = "route"
 

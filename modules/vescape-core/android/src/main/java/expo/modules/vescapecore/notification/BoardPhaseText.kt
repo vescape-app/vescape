@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.notification
 
 import app.vescape.core.connection.BoardPhase
+import expo.modules.vescapecore.telemetry.UnitPresentation
 
 internal fun BoardPhase.displayText(): String = when (this) {
     BoardPhase.Idle -> "Board not connected"
@@ -17,8 +18,8 @@ internal fun BoardPhase.displayText(): String = when (this) {
 }
 
 internal fun BoardPhase.shortCriticalSymbol(): String = when (this) {
-    BoardPhase.Idle -> "—"
-    BoardPhase.Connected -> "—"
+    BoardPhase.Idle -> UnitPresentation.DASH
+    BoardPhase.Connected -> UnitPresentation.DASH
     BoardPhase.Stale -> "⚠"
     BoardPhase.Error -> "✕"
     BoardPhase.Connecting,
