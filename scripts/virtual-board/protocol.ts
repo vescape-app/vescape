@@ -61,33 +61,33 @@ export class FrameReassembler {
     const merged = new Uint8Array(this.buffer.length + chunk.length)
     merged.set(this.buffer)
     merged.set(chunk, this.buffer.length)
-    let view = merged
+    let rest = merged
     const packets: Uint8Array[] = []
-    while (view.length > 0) {
-      const start = view[0]
+    while (rest.length > 0) {
+      const start = rest[0]
       if (start !== 0x02 && start !== 0x03) {
-        view = view.subarray(1)
+        rest = rest.subarray(1)
         continue
       }
       const headerLen = start === 0x02 ? 2 : 3
-      if (view.length < headerLen) break
-      const len = start === 0x02 ? view[1] : (view[1] << 8) | view[2]
+      if (rest.length < headerLen) break
+      const len = start === 0x02 ? rest[1] : (rest[1] << 8) | rest[2]
       const total = headerLen + len + 3
-      if (view.length < total) break
-      if (view[total - 1] !== 0x03) {
-        view = view.subarray(1)
+      if (rest.length < total) break
+      if (rest[total - 1] !== 0x03) {
+        rest = rest.subarray(1)
         continue
       }
-      const payload = view.slice(headerLen, headerLen + len)
-      const actual = (view[headerLen + len] << 8) | view[headerLen + len + 1]
+      const payload = rest.slice(headerLen, headerLen + len)
+      const actual = (rest[headerLen + len] << 8) | rest[headerLen + len + 1]
       if (crc16(payload) === actual) {
         packets.push(payload)
-        view = view.subarray(total)
+        rest = rest.subarray(total)
       } else {
-        view = view.subarray(1)
+        rest = rest.subarray(1)
       }
     }
-    this.buffer = view.slice()
+    this.buffer = rest.slice()
     return packets
   }
 }

@@ -525,7 +525,7 @@ function abortableSleep(ms: number, signal: AbortSignal | undefined): Promise<vo
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timer)
-      reject(signal.reason)
+      reject(signal.reason as Error)
     }
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', onAbort)

@@ -18,7 +18,8 @@ ignorePatterns = [
 
 [lint]
 typeAware = true
-ignorePatterns = ["dist", "android", "ios", "vendor", ".agents"]
+maxWarnings = 243
+ignorePatterns = ["dist", "android", "ios", "vendor", ".agents", ".claude"]
 
 [lint.globals]
 __DEV__ = "readonly"
@@ -48,6 +49,7 @@ no-shadow = [
     "BoardPill",
     "ConnectedBoardPill",
     "DeviceRow",
+    "FinishedTrace",
     "HistoryRideRow",
     "HistoryTelemetryPanel",
     "Input",
@@ -55,6 +57,7 @@ no-shadow = [
     "MapBaseStyleLayers",
     "MarkerLook",
     "SatelliteImageryLayer",
+    "StaticRow",
     "SwipeTabPagerContent",
     "SwipeTabPagerPage",
     "TuneConfigCell",
@@ -171,3 +174,24 @@ preserve-caught-error = "off"
 [[lint.overrides]]
 files = ["**/*.test.{js,jsx,ts,tsx}", "**/*.spec.{js,jsx,ts,tsx}", "**/__tests__/**"]
 rules = { max-lines = "off", max-lines-per-function = "off" }
+
+[[lint.overrides]]
+files = ["scripts/**"]
+rules = { complexity = "off", max-lines = "off", max-lines-per-function = "off", "@typescript-eslint/no-invalid-void-type" = "off" }
+
+[[lint.overrides]]
+files = ["modules/vescape-core/src/index.ts"]
+rules = { max-lines = "off", "@typescript-eslint/consistent-type-definitions" = "off" }
+
+[[lint.overrides]]
+files = ["**/*.test.{ts,tsx}"]
+rules = { "@typescript-eslint/no-dynamic-delete" = "off" }
+
+[[lint.overrides]]
+files = ["e2e/flows/**/*.js"]
+globals = { http = "readonly", RECORDER_URL = "readonly", RECORDER_TOKEN = "readonly", ACTION = "readonly", output = "writable" }
+rules = { no-var = "off" }
+
+[[lint.overrides]]
+files = ["metro.config.js"]
+rules = { "@typescript-eslint/no-require-imports" = "off" }

@@ -18,7 +18,12 @@ const TRAIL_FADE_CHUNK = 40
 const GRID_MINOR_M = 5
 const GRID_MAJOR_M = 25
 
-type TrackPose = { xM: number; yM: number; headingDeg: number; pxPerM: number }
+interface TrackPose {
+  xM: number
+  yM: number
+  headingDeg: number
+  pxPerM: number
+}
 
 function drawGrid(context: CanvasRenderingContext2D, pose: TrackPose, reachM: number) {
   const fromX = Math.floor((pose.xM - reachM) / GRID_MINOR_M) * GRID_MINOR_M
@@ -105,7 +110,10 @@ function drawHud(context: CanvasRenderingContext2D, pose: TrackPose, width: numb
   context.fillText(`${barM} m`, 12, 22)
 }
 
-type TrackPoint = { xM: number; yM: number }
+interface TrackPoint {
+  xM: number
+  yM: number
+}
 
 export function useTrackCanvas(state: VirtualBoardState) {
   const canvas = useRef<HTMLCanvasElement>(null)

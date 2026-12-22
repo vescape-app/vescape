@@ -84,5 +84,5 @@ export function fixtureBuildEnv(
 }
 
 export function warnMissingFixture(): void {
-  console.warn(`  no ${FIXTURE_ZIP} — capturing with replay telemetry only, history will be empty`)
+  console.warn(`  no ${FIXTURE_ZIP}, capturing with replay telemetry only, history will be empty`)
 }

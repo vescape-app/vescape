@@ -3345,31 +3345,41 @@ export function playPackSound(pack: string, slot: PackSoundSlot): void {
 export function startGeigerSimulation(spec: string, rangeDepth: number): void {
   try {
     coreNative.startGeigerSimulation(spec, rangeDepth)
-  } catch {}
+  } catch {
+    // intentional-suppression: preview audio is best effort and must not break the screen.
+  }
 }
 
 export function stopGeigerSimulation(): void {
   try {
     coreNative.stopGeigerSimulation()
-  } catch {}
+  } catch {
+    // intentional-suppression: preview audio is best effort and must not break the screen.
+  }
 }
 
 export function startAlertTest(rules: AlertTestRule[]): void {
   try {
     coreNative.startAlertTest(rules)
-  } catch {}
+  } catch {
+    // intentional-suppression: preview audio is best effort and must not break the screen.
+  }
 }
 
 export function updateAlertTest(value: number): void {
   try {
     coreNative.updateAlertTest(value)
-  } catch {}
+  } catch {
+    // intentional-suppression: preview audio is best effort and must not break the screen.
+  }
 }
 
 export function stopAlertTest(): void {
   try {
     coreNative.stopAlertTest()
-  } catch {}
+  } catch {
+    // intentional-suppression: preview audio is best effort and must not break the screen.
+  }
 }
 
 export async function selectBoard(boardId: string): Promise<void> {

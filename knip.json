@@ -1,16 +1,9 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "tags": ["-lintignore"],
-  "ignoreBinaries": ["maestro", "adb", "awk", "swift", "fmt"],
+  "ignoreBinaries": ["swift", "fmt"],
   "ignoreDependencies": ["sharp", "@sentry/cli", "@phosphor-icons/core"],
-  "ignore": [
-    "scripts/**/*",
-    ".agents/**/*",
-    ".claude/**/*",
-    "app.config.ts",
-    "targets/**/*",
-    "watch/watchos/**/*"
-  ],
+  "ignore": ["scripts/**/*", ".agents/**/*", "targets/**/*", "watch/watchos/**/*"],
   "ignoreExportsUsedInFile": true,
   "workspaces": {
     ".": {

@@ -148,7 +148,12 @@ function lookup(source: object, path: string): unknown {
     )
 }
 
-type Condition = { path: string; op: string; expected: string; text: string }
+interface Condition {
+  path: string
+  op: string
+  expected: string
+  text: string
+}
 
 function parseCondition(text: string): Condition {
   const match = text.match(/^([\w.]+)(>=|<=|!=|=|>|<)(.+)$/)

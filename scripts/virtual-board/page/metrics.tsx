@@ -15,7 +15,7 @@ export type MetricKey =
   | 'roll'
   | 'cellmin'
 
-type Metric = {
+interface Metric {
   label: string
   unit: string
   digits: number
@@ -80,7 +80,10 @@ export const METRICS: Record<MetricKey, Metric> = {
 
 export const METRIC_KEYS = Object.keys(METRICS) as MetricKey[]
 
-export type Sample = { atMs: number; values: number[] }
+export interface Sample {
+  atMs: number
+  values: number[]
+}
 
 const HISTORY_MS = 10 * 60 * 1000
 

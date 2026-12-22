@@ -39,7 +39,7 @@ interface SmokeContext {
   boardAId: string
   boardBId: string
   createdBoardIds: Set<string>
-  createdAlertRules: Array<{ boardId: string; id: string }>
+  createdAlertRules: { boardId: string; id: string }[]
 }
 
 interface SmokeCase {
@@ -284,7 +284,7 @@ async function linkBoard(
             `globalThis.expo.modules.VescapeCore.cancelBoardProbe(${JSON.stringify(probeId)}); return true;`,
             5_000,
           )
-          .catch((cancelError) => {
+          .catch((cancelError: unknown) => {
             console.warn(`Board Probe ${probeId} cancel failed:`, cancelError)
           })
       await trace.stop()
@@ -325,7 +325,7 @@ class BoardLinkTrace {
   async steps(): Promise<string[]> {
     return this.inspector
       .eval<string[]>(`return globalThis[${this.key}]?.steps ?? [];`, 5_000)
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.warn(`Board Link trace read failed:`, error)
         return []
       })
@@ -337,7 +337,7 @@ class BoardLinkTrace {
         `globalThis[${this.key}]?.subscription.remove(); delete globalThis[${this.key}]; return true;`,
         5_000,
       )
-      .catch((error) => {
+      .catch((error: unknown) => {
         console.warn(`Board Link trace cleanup failed:`, error)
       })
   }
@@ -521,7 +521,7 @@ const CASES: SmokeCase[] = [
     description: 'Switch connected boards cleanly and persist ended ride session',
     async run(ctx) {
       await ensureConnected(ctx.inspector, ctx.boardAId)
-      const before = await ctx.inspector.eval<{ sessions: Array<unknown> }>(`
+      const before = await ctx.inspector.eval<{ sessions: unknown[] }>(`
         return await globalThis.expo.modules.VescapeHistory.getRideHistoryPage({
           boardId: ${JSON.stringify(ctx.boardAId)},
           limit: 10,
@@ -543,7 +543,7 @@ const CASES: SmokeCase[] = [
       await ensureConnected(ctx.inspector, ctx.boardBId)
       await Bun.sleep(500)
       const after = await ctx.inspector.eval<{
-        sessions: Array<{ sampleCount?: number; endAtMs?: number | null }>
+        sessions: { sampleCount?: number; endAtMs?: number | null }[]
       }>(`
         return await globalThis.expo.modules.VescapeHistory.getRideHistoryPage({
           boardId: ${JSON.stringify(ctx.boardAId)},
@@ -710,7 +710,7 @@ const CASES: SmokeCase[] = [
         let cellSpread: { kind: string; payloadJson: string } | null = null
         while (Date.now() < deadline) {
           const warnings = await ctx.inspector.eval<
-            Array<{ boardId: string; kind: string; payloadJson: string }>
+            { boardId: string; kind: string; payloadJson: string }[]
           >(`return await globalThis.expo.modules.VescapeHistory.getBoardWarnings()`)
           cellSpread =
             warnings.find((w) => w.boardId === ctx.boardAId && w.kind === 'cell-spread') ?? null
@@ -729,7 +729,7 @@ const CASES: SmokeCase[] = [
           await globalThis.expo.modules.VescapeHistory.clearAllBoardWarnings(${JSON.stringify(ctx.boardAId)});
           return true;
         `)
-        const remaining = await ctx.inspector.eval<Array<{ boardId: string }>>(
+        const remaining = await ctx.inspector.eval<{ boardId: string }[]>(
           `return await globalThis.expo.modules.VescapeHistory.getBoardWarnings()`,
         )
         assert(
@@ -923,7 +923,7 @@ async function main(): Promise<void> {
     autoRecording: boolean
   } | null = null
   const createdBoardIds = new Set<string>()
-  const createdAlertRules: Array<{ boardId: string; id: string }> = []
+  const createdAlertRules: { boardId: string; id: string }[] = []
   let emulatedBoard: VirtualBoard | null = null
 
   try {
@@ -1058,17 +1058,19 @@ async function main(): Promise<void> {
           `,
           15_000,
         )
-        .catch((error) => {
+        .catch((error: unknown) => {
           console.warn('smoke:core cleanup failed:', error)
         })
       inspector.close()
     }
     if (androidSerial && reversed) {
-      await runAdb(androidSerial, ['reverse', '--remove', `tcp:${hubPort}`]).catch((error) => {
-        console.warn('adb reverse cleanup failed:', error)
-      })
+      await runAdb(androidSerial, ['reverse', '--remove', `tcp:${hubPort}`]).catch(
+        (error: unknown) => {
+          console.warn('adb reverse cleanup failed:', error)
+        },
+      )
     }
-    await hubServer.stop().catch((error) => {
+    await hubServer.stop().catch((error: unknown) => {
       console.warn('Virtual Hub stop failed:', error)
     })
   }

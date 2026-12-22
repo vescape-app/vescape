@@ -197,7 +197,11 @@ const COMMANDS: Command[] = [
 
 const GROUPS = ['ride', 'power', 'thermal', 'terrain', 'link', 'scenario', 'console']
 
-type Suggestion = { insert: string; label: string; detail: string }
+interface Suggestion {
+  insert: string
+  label: string
+  detail: string
+}
 
 function withSuggestion(line: string, suggestion: Suggestion): string {
   const parts = line.split(';')
@@ -319,7 +323,7 @@ function configDiff(previous: VirtualBoardState, next: VirtualBoardState): strin
     ['faults', previous.board.faults, next.board.faults],
   ] as const
   for (const [section, before, after] of sections) {
-    for (const key of Object.keys(after) as Array<keyof typeof after>) {
+    for (const key of Object.keys(after) as (keyof typeof after)[]) {
       if (before[key] === after[key]) continue
       const path = `${section}.${String(key)}`
       const label = FIELD_LABELS[path]?.[0] ?? path
@@ -335,8 +339,8 @@ function crossing(before: number, after: number, levels: number[], up: boolean):
   return null
 }
 
-function events(previous: VirtualBoardState, next: VirtualBoardState): Array<[string, Tone]> {
-  const out: Array<[string, Tone]> = []
+function events(previous: VirtualBoardState, next: VirtualBoardState): [string, Tone][] {
+  const out: [string, Tone][] = []
   const name = (state: number) => RUN_STATE_NAMES[state] ?? String(state)
   if (previous.ride.state !== next.ride.state)
     out.push([
@@ -678,7 +682,7 @@ export function ConsolePanel(props: { state: VirtualBoardState; send: Send }) {
             placeholder={
               typing
                 ? 'command…  (Tab completes, Enter picks the highlighted item and runs, Shift+Enter keeps typing)'
-                : 'riding — W/S/A/D, Space, Q/E, L, R · press / to type'
+                : 'riding: W/S/A/D, Space, Q/E, L, R · press / to type'
             }
             onChange={(event) => {
               setLine(event.target.value)
@@ -810,7 +814,7 @@ const StaticRow = memo(function StaticRow(props: {
             </div>
           ))}
           <div className="con-dim">
-            Ride keys work whenever the prompt is not focused. Chain with ; — e.g. scenario
+            Ride keys work whenever the prompt is not focused. Chain with ; e.g. scenario
             flaky-link; ride 25; trace speed
           </div>
         </div>
@@ -818,17 +822,16 @@ const StaticRow = memo(function StaticRow(props: {
     case 'scenarios':
       return (
         <div className="con-block">
-          {(Object.entries(SCENARIOS) as Array<[ScenarioName, string]>).map(
-            ([name, description]) => (
-              <div key={name} className="con-help" onClick={() => props.onRun(name)}>
-                <b>{name}</b>
-                <span>{description}</span>
-              </div>
-            ),
-          )}
+          {(Object.entries(SCENARIOS) as [ScenarioName, string][]).map(([name, description]) => (
+            <div key={name} className="con-help" onClick={() => props.onRun(name)}>
+              <b>{name}</b>
+              <span>{description}</span>
+            </div>
+          ))}
         </div>
       )
-    default:
+    case 'trace':
+    case 'card':
       return null
   }
 })
@@ -906,7 +909,7 @@ function TraceRow(props: {
   )
 }
 
-function KV(props: { rows: Array<[string, string, string?]> }) {
+function KV(props: { rows: [string, string, string?][] }) {
   return (
     <dl className="con-kv">
       {props.rows.map(([key, value, tone]) => (

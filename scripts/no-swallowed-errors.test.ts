@@ -104,7 +104,7 @@ function noopCatchViolations(path: string, text: string): string[] {
 }
 
 function lexNative(text: string): { code: string; markers: Set<number> } {
-  const chars = [...text]
+  const chars = Array.from(text)
   const markers = new Set<number>()
   const mask = (start: number, end: number) => {
     for (let index = start; index < end; index++) if (chars[index] !== '\n') chars[index] = ' '

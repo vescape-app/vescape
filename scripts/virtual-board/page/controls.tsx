@@ -15,6 +15,7 @@ import {
 function cleanText(value: string | null | undefined, fallback = '—'): string {
   if (!value) return fallback
   const cleaned = value
+    // oxlint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -55,7 +56,7 @@ export const WRITE_MODE_SHORT: Record<ConfigWriteMode, string> = {
   'drop-link': 'DROP',
 }
 
-const SCENARIO_GROUPS: Array<{ title: string; keys: ScenarioName[] }> = [
+const SCENARIO_GROUPS: { title: string; keys: ScenarioName[] }[] = [
   {
     title: 'Hardware & Ride',
     keys: ['reset', 'overheat', 'weak-cell', 'rough-road', 'charging'],
@@ -221,7 +222,7 @@ export function ConnectPopover(props: {
 
   const refreshPhones = () => {
     setPhones(null)
-    listAndroidPhones().then(setPhones, (error) => {
+    listAndroidPhones().then(setPhones, (error: unknown) => {
       setPhones([])
       setStatus(String(error))
     })
@@ -231,7 +232,7 @@ export function ConnectPopover(props: {
 
   const launch = (target: 'android' | 'ios', phone?: AndroidPhone) => {
     setStatus(`Launching ${phone?.name ?? target}…`)
-    launchApp(target, phone?.serial).then(setStatus, (error) => setStatus(String(error)))
+    launchApp(target, phone?.serial).then(setStatus, (error: unknown) => setStatus(String(error)))
   }
 
   const copyLink = () =>
@@ -411,7 +412,7 @@ export function CellBank(props: {
               key={i}
               type="button"
               className={`vb-cell-bar ${isWeak ? 'weak' : isMin ? 'min' : ''}`}
-              title={`Cell #${i + 1}: ${v.toFixed(3)} V — click to ${isWeak ? 'heal' : 'weaken'}`}
+              title={`Cell #${i + 1}: ${v.toFixed(3)} V, click to ${isWeak ? 'heal' : 'weaken'}`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => props.onSelectCell(i)}
             >

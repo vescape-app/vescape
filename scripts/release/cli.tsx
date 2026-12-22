@@ -83,7 +83,7 @@ const buildStepNames: Record<string, string> = {
 }
 const buildStepName = (name: string) => buildStepNames[name] ?? name
 
-const versionBumps: ReadonlyArray<{ bump: VersionBump; label: string }> = [
+const versionBumps: readonly { bump: VersionBump; label: string }[] = [
   { bump: 'patch', label: 'Patch: fixes and small changes' },
   { bump: 'minor', label: 'Minor: new features' },
   { bump: 'major', label: 'Major: a major release' },
@@ -277,12 +277,13 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
     }
   }
 
-  const sendOpenCandidate = async (plan: PromotionPlan) => {
+  const sendOpenCandidate = async (promotion: PromotionPlan) => {
     await sendToOpenTesting(
-      plan.candidate,
-      (candidate) => canonicalNotesPath(plan.repo, candidate.marketingVersion, candidate.sourceSha),
+      promotion.candidate,
+      (candidate) =>
+        canonicalNotesPath(promotion.repo, candidate.marketingVersion, candidate.sourceSha),
       async (candidate, notesPath) => {
-        const ready = { ...plan, candidate, notesPath }
+        const ready = { ...promotion, candidate, notesPath }
         setPromotionPlan(ready)
         await promote(ready)
       },
@@ -452,7 +453,7 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
 
   const watchInternalRun = async (repo: string, initialRun: WorkflowRun) => {
     setActivity('Android build')
-    retryContext.current = { repo, finish: (run) => finishInternalRun(repo, run) }
+    retryContext.current = { repo, finish: (finished) => finishInternalRun(repo, finished) }
     setStatus('Building and uploading for Internal testing…')
     const finished = await watchReleaseRun(repo, initialRun)
     await finishInternalRun(repo, finished)

@@ -124,7 +124,7 @@ test('artifact flows use one Maestro session after installing and restoring fixt
             }[]
             const paths = steps.map((step) => resolve(dirname(path), step.runFlow))
             expect(paths.every(existsSync)).toBe(true)
-            expect(paths.map((path) => basename(path))).toEqual([
+            expect(paths.map((flowPath) => basename(flowPath))).toEqual([
               '_boot.yaml',
               ...selectFlows(flow),
             ])

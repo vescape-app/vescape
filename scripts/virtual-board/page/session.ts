@@ -27,7 +27,7 @@ const RIDE_KEYS = new Set([
   'KeyR',
 ])
 
-export type RideControls = {
+export interface RideControls {
   gamepad: string | null
   hold: (code: string, down: boolean) => void
   toggleMount: () => void
@@ -245,7 +245,7 @@ export function useRideInput(send: Send, state: VirtualBoardState | null): RideC
         return
       }
       const previous = last.current.input
-      const changed = (Object.keys(input) as Array<keyof RideInput>).filter(
+      const changed = (Object.keys(input) as (keyof RideInput)[]).filter(
         (key) => input[key] !== previous[key],
       )
       if (changed.length && now - last.current.atMs >= INPUT_SEND_MS) {

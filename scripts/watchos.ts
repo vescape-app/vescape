@@ -129,7 +129,7 @@ if (command === 'replay' || command === 'ride') {
 function startPhoneRide(bundleId: string) {
   const installed = Bun.spawnSync(['xcrun', 'simctl', 'get_app_container', phoneId, bundleId])
   if (!installed.success) {
-    fail(`${bundleId} missing on the phone simulator — run \`bun run ios\` once`)
+    fail(`${bundleId} missing on the phone simulator, run \`bun run ios\` once`)
   }
 
   run([
@@ -143,8 +143,8 @@ function startPhoneRide(bundleId: string) {
     METRO_URL,
   ])
   run(['xcrun', 'simctl', 'openurl', phoneId, watchRideUrl(bundleId)])
-  console.log('watchos: ride link sent — if the phone asks "Open in …?", tap Open')
+  console.log('watchos: ride link sent, if the phone asks "Open in …?", tap Open')
   console.log(
-    `watchos: the route reaches the wrist once Directions answers — \`xcrun simctl io ${deviceId} screenshot watch.png\``,
+    `watchos: the route reaches the wrist once Directions answers, \`xcrun simctl io ${deviceId} screenshot watch.png\``,
   )
 }

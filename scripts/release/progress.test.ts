@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test'
 import type { WorkflowJob, WorkflowRun } from './contracts'
 import { internalReleaseProgress, workflowElapsed } from './progress'
 
+import { releaseWorkflowProgress } from './progress'
+
 const job = (name: string, status: string, step?: string): WorkflowJob => ({
   id: 1,
   name,
@@ -81,8 +83,6 @@ describe('internal release progress', () => {
     expect(workflowElapsed(run, Date.parse('2026-08-01T10:00:00Z'))).toBe('42m 10s')
   })
 })
-
-import { releaseWorkflowProgress } from './progress'
 
 describe('shared release progress', () => {
   const run = { status: 'completed', conclusion: 'success' } as WorkflowRun

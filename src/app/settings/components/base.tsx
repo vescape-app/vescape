@@ -10,24 +10,14 @@ import {
   withTiming,
 } from 'react-native-reanimated'
 import {
-  ArrowFatLinesUpIcon,
-  ArrowLeftIcon,
   ArrowRightIcon,
-  ArrowsClockwiseIcon,
-  CheckIcon,
   CubeIcon,
   NotePencilIcon,
   PackageIcon,
   WarningCircleIcon,
-  DatabaseIcon,
-  FadersIcon,
-  GearSixIcon,
   BellRingingIcon,
   GhostIcon,
   ScalesIcon,
-  SpeakerHighIcon,
-  TrashIcon,
-  UsersThreeIcon,
 } from 'phosphor-react-native'
 
 import { Banner } from '@/components/base/Banner'
@@ -35,7 +25,6 @@ import { TickText } from '@/components/base/TickText'
 import type { MonoValueAlign } from '@/components/base/MonoValue'
 import { IconHero } from '@/components/settings/IconHero'
 import { Button } from '@/components/base/Button'
-import { IconButton } from '@/components/base/IconButton'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { Placeholder } from '@/components/base/Placeholder'
 import { SkeletonLine, SkeletonPulse } from '@/components/base/Skeleton'

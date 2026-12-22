@@ -30,7 +30,7 @@ async function checkVersion(): Promise<void> {
 }
 
 export async function maestroCommand(...args: string[]): Promise<string[]> {
-  await (checked ??= checkVersion().catch((error) => {
+  await (checked ??= checkVersion().catch((error: unknown) => {
     checked = undefined
     throw error
   }))

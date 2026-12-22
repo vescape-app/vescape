@@ -18,6 +18,6 @@ export function countryByCode(code: string | null | undefined): Country | null {
 
 export function countryFlag(code: string): string {
   return String.fromCodePoint(
-    ...[...code.toUpperCase()].map((letter) => 0x1f1e6 + letter.charCodeAt(0) - 65),
+    ...Array.from(code.toUpperCase()).map((letter) => 0x1f1e6 + letter.charCodeAt(0) - 65),
   )
 }

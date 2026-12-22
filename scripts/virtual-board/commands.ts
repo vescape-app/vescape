@@ -4,11 +4,18 @@ import { replayRefusal } from './control.ts'
 import type { RideOverrides, RideSettings } from './ride.ts'
 import { clamp } from './ride.ts'
 
-export type Arg = { name: string; hint: string; values?: (state: VirtualBoardState) => string[] }
+export interface Arg {
+  name: string
+  hint: string
+  values?: (state: VirtualBoardState) => string[]
+}
 
-export type BoardContext = { state: () => VirtualBoardState; send: (control: Control) => void }
+export interface BoardContext {
+  state: () => VirtualBoardState
+  send: (control: Control) => void
+}
 
-export type Command<C = BoardContext> = {
+export interface Command<C = BoardContext> {
   name: string
   aliases?: string[]
   group: string
@@ -24,7 +31,12 @@ function sendMode(mode: 'live' | 'replay', ctx: BoardContext): void {
   ctx.send({ type: 'mode', mode })
 }
 
-export type CommandResult = { text: string; command: string | null; ok: boolean; message: string }
+export interface CommandResult {
+  text: string
+  command: string | null
+  ok: boolean
+  message: string
+}
 
 export const WRITE_MODES: ConfigWriteMode[] = [
   'ack',

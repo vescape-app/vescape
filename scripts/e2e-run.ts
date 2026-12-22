@@ -12,7 +12,7 @@ import {
 import { maestroCommand } from './lib/maestro.ts'
 import { maestroDebugDir, maestroLimits, runMaestro } from './lib/maestroRun.ts'
 
-type Args = {
+interface Args {
   platform: 'ios' | 'android'
   suite: PhoneSuite
   suiteExplicit: boolean

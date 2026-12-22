@@ -151,7 +151,10 @@ export async function filmFeaturePreview(
         killSignal: 'SIGKILL',
       })
       const code = await cleanup.exited
-      if (code !== 0) throw new Error(`Could not close device automation session ${session}`)
+      if (code !== 0) {
+        console.error(`Could not close device automation session ${session}`)
+        process.exitCode = 1
+      }
     }
   }
 }

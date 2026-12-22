@@ -8,7 +8,7 @@ const readWorkflow = (name: string) => readFileSync(join(root, '.github/workflow
 const job = (workflow: string, name: string) => {
   const start = workflow.indexOf(`\n  ${name}:`)
   if (start < 0) throw new Error(`Missing job ${name}`)
-  const next = workflow.slice(start + 1).search(/\n  [a-z][a-z0-9_-]*:/)
+  const next = workflow.slice(start + 1).search(/\n {2}[a-z][a-z0-9_-]*:/)
   return next < 0 ? workflow.slice(start) : workflow.slice(start, start + 1 + next)
 }
 

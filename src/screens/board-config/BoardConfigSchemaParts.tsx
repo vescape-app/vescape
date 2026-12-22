@@ -300,7 +300,7 @@ export const BoardConfigTabBar = memo(function BoardConfigTabBar({
   scrollProgress,
   onSelect,
 }: {
-  tabs: ReadonlyArray<{ id: string; label: string }>
+  tabs: readonly { id: string; label: string }[]
   activeId: string
   scrollProgress?: SharedValue<number>
   onSelect: (tabId: string) => void
@@ -403,8 +403,8 @@ export function BoardConfigActiveTabBody({
   onFieldInfoPress,
   renderMotorGroupsWithCollapse,
 }: {
-  schemaTabs: ReadonlyArray<BoardConfigSchemaTab> | null
-  fallbackTabs: ReadonlyArray<{ id: string; groups: BoardConfigGroup[] }> | null
+  schemaTabs: readonly BoardConfigSchemaTab[] | null
+  fallbackTabs: readonly { id: string; groups: BoardConfigGroup[] }[] | null
   activeTabId: string
   scrollProgress: SharedValue<number>
   onSelectTabId: (tabId: string) => void

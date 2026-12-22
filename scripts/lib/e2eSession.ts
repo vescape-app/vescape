@@ -118,7 +118,7 @@ export class E2eSession {
       const code = await Promise.race([
         child.exited,
         new Promise<never>((_, reject) => {
-          onAbort = () => reject(signal.reason)
+          onAbort = () => reject(signal.reason as Error)
           signal.addEventListener('abort', onAbort, { once: true })
           if (signal.aborted) onAbort()
         }),

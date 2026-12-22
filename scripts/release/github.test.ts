@@ -115,7 +115,7 @@ describe('release workflow dispatch', () => {
       }),
     ).toEqual([{ runId: 3, artifact: 'manifest-3' }])
 
-    expect(
+    await expect(
       loadValidWorkflowArtifacts([3], async () => {
         throw new Error('GitHub unavailable')
       }),

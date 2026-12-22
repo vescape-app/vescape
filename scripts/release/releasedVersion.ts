@@ -26,7 +26,7 @@ export function createReleasedVersionRequest({
   serverUrl?: string
 }): ReleasedVersionRequest {
   if (platform !== 'android' && platform !== 'ios') {
-    throw new Error(`Invalid platform "${platform}"`)
+    throw new Error(`Invalid platform "${String(platform)}"`)
   }
   if (!MARKETING_VERSION.test(version)) {
     throw new Error(`Invalid marketing version "${version}"`)

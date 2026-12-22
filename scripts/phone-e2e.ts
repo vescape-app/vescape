@@ -28,7 +28,9 @@ export async function waitForApp(
       })
       const targets = (await response.json()) as { appId?: string }[]
       if (targets.some((target) => target.appId === applicationId)) return
-    } catch {}
+    } catch {
+      // intentional-suppression: Metro is not reachable yet; the loop polls until the deadline.
+    }
     if (launchedAtMs === undefined && (await launched())) launchedAtMs = Date.now()
     if (launchedAtMs !== undefined && Date.now() - launchedAtMs > connectTimeoutMs)
       throw new Error(

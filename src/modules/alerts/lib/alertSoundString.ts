@@ -1,3 +1,5 @@
+import { ALERT_BEEP_COUNT_RANGE } from 'vescape-core'
+
 /**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertSoundString.kt
  * @parity /modules/vescape-core/ios/alerts/AlertSoundString.swift
@@ -7,8 +9,6 @@ export interface AlertSoundString {
   variant: string | null
   sound: string
 }
-
-import { ALERT_BEEP_COUNT_RANGE } from 'vescape-core'
 
 const PATTERN = /^([a-z]+)(?:\(([^()]*)\))?:([\s\S]*)$/
 

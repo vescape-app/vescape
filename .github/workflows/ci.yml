@@ -84,6 +84,8 @@ jobs:
       - run: bun run knip
       - run: bun run test:bun
       - run: bun run release-notes:check
+      - run: bun run theme:android:check
+      - run: bun run theme:colors:check
 
   android:
     needs: native-gate

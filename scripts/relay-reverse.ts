@@ -37,7 +37,7 @@ let devices: string[]
 try {
   devices = await connectedDevices()
 } catch (error) {
-  console.warn(`Skipping relay reverse: ${error instanceof Error ? error.message : error}`)
+  console.warn(`Skipping relay reverse: ${error instanceof Error ? error.message : String(error)}`)
   process.exit(0)
 }
 

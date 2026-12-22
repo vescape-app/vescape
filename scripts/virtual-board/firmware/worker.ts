@@ -111,7 +111,7 @@ export class FirmwareWorker {
       await Promise.allSettled([stderrDone])
       const exit: FirmwareExit = {
         exitCode: this.proc.signalCode ? null : exitCode,
-        signal: this.proc.signalCode,
+        signal: this.proc.signalCode === null ? null : String(this.proc.signalCode),
         reason: this.timedOut ? 'timeout' : this.stopping ? 'requested' : 'crashed',
       }
       this.dead = new FirmwareCrashedError(exit, this.stderrTail.join('\n'))

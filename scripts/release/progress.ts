@@ -1,6 +1,6 @@
 import type { WorkflowJob, WorkflowRun } from './contracts'
 
-const stages = [
+const releaseStages = [
   'Release gates',
   'Build signed artifacts once',
   'Upload phone internal',
@@ -8,7 +8,7 @@ const stages = [
   'Publish release manifest',
 ] as const
 
-const stageMinutes: Record<(typeof stages)[number], number> = {
+const stageMinutes: Record<(typeof releaseStages)[number], number> = {
   'Release gates': 2.5,
   'Build signed artifacts once': 12,
   'Upload phone internal': 2.2,
@@ -25,7 +25,7 @@ function elapsedMinutes(job: WorkflowJob | undefined, now: number): number {
 }
 
 function remainingEstimate(byName: Map<string, WorkflowJob>, now: number): string {
-  const left = stages.reduce((total, stage) => {
+  const left = releaseStages.reduce((total, stage) => {
     const job = byName.get(stage)
     if (terminal(job)) return total
     return total + Math.max(0.2, stageMinutes[stage] - elapsedMinutes(job, now))
@@ -42,7 +42,7 @@ export interface InternalReleaseProgress {
   current: string
   detail: string | null
   remaining: string
-  stages: Array<{ name: string; state: 'done' | 'active' | 'failed' | 'skipped' | 'waiting' }>
+  stages: { name: string; state: 'done' | 'active' | 'failed' | 'skipped' | 'waiting' }[]
 }
 
 export function internalReleaseProgress(
@@ -50,25 +50,25 @@ export function internalReleaseProgress(
   now = Date.now(),
 ): InternalReleaseProgress {
   const byName = new Map(jobs.map((job) => [job.name, job]))
-  const completed = stages.filter((stage) => terminal(byName.get(stage))).length
+  const completed = releaseStages.filter((stage) => terminal(byName.get(stage))).length
   const width = 24
-  const filled = Math.floor((completed / stages.length) * width)
+  const filled = Math.floor((completed / releaseStages.length) * width)
   const active = jobs.find((job) => job.status === 'in_progress')
   const queued = jobs.find((job) => job.status === 'queued')
   const currentJob = active ?? queued
   const currentStep = currentJob?.steps.find((step) => step.status === 'in_progress')
   const current =
-    currentJob?.name ?? (completed === stages.length ? 'Finished' : 'Waiting for runner')
+    currentJob?.name ?? (completed === releaseStages.length ? 'Finished' : 'Waiting for runner')
   const remaining = remainingEstimate(byName, now)
 
   return {
     bar: `${'█'.repeat(filled)}${'░'.repeat(width - filled)}`,
     completed,
-    total: stages.length,
+    total: releaseStages.length,
     current,
     detail: currentStep?.name ?? null,
     remaining,
-    stages: stages.map((stage) => {
+    stages: releaseStages.map((stage) => {
       const job = byName.get(stage)
       const state =
         job?.status === 'in_progress'

@@ -71,13 +71,15 @@ export const DEFAULT_PACKAGE_ID = 'refloat-1.3.1'
 
 export function firmwareEntry(id: string): FirmwareEntry {
   const entry = FIRMWARE.find((candidate) => candidate.id === id)
-  if (!entry) throw new Error(`Unknown firmware ${id}; known: ${FIRMWARE.map((f) => f.id)}`)
+  if (!entry)
+    throw new Error(`Unknown firmware ${id}; known: ${FIRMWARE.map((f) => f.id).join(', ')}`)
   return entry
 }
 
 export function packageEntry(id: string): PackageEntry {
   const entry = PACKAGES.find((candidate) => candidate.id === id)
-  if (!entry) throw new Error(`Unknown package ${id}; known: ${PACKAGES.map((p) => p.id)}`)
+  if (!entry)
+    throw new Error(`Unknown package ${id}; known: ${PACKAGES.map((p) => p.id).join(', ')}`)
   return entry
 }
 

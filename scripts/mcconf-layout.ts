@@ -1,4 +1,9 @@
-type Row = { offset: number; type: string; size: number; name: string }
+interface Row {
+  offset: number
+  type: string
+  size: number
+  name: string
+}
 
 const parsers: { re: RegExp; type: (m: RegExpMatchArray) => string; size: number; name: number }[] =
   [

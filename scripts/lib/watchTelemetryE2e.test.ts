@@ -20,7 +20,7 @@ test('requires two live rendered snapshots with changing speed, not repeated cac
 test('stale, missing, hidden, and foreign-app readouts cannot complete a live sequence', () => {
   for (const invalid of [
     snapshot('Stale Speed 21 km/h'),
-    snapshot('Speed 21 km/h', 'Duty — %'),
+    snapshot('Speed 21 km/h', 'Duty \u2014 %'),
     snapshot('Speed 21 km/h', 'Duty 36 %', 'other.app'),
     snapshot('Speed 21 km/h', 'Duty 36 %', packageName, '[0,0][0,0]'),
   ]) {

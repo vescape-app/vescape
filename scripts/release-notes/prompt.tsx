@@ -14,7 +14,7 @@ function SelectPrompt<T extends string>({
   finish,
 }: {
   title: string
-  options: ReadonlyArray<SelectOption<T>>
+  options: readonly SelectOption<T>[]
   finish: (value: T) => void
 }) {
   const { exit } = useApp()
@@ -48,7 +48,7 @@ function SelectPrompt<T extends string>({
 
 export async function selectPrompt<T extends string>(
   title: string,
-  options: ReadonlyArray<SelectOption<T>>,
+  options: readonly SelectOption<T>[],
 ): Promise<T> {
   let selected: T | undefined
   const instance = render(
