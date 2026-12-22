@@ -14,19 +14,24 @@ import expo.modules.vescapecore.telemetry.AlertPresetPersistence
 import expo.modules.vescapecore.telemetry.BucketRoutePreview
 import expo.modules.vescapecore.telemetry.METRIC_EXCLUSION_RANGE_MERGE_GAP_MS
 import expo.modules.vescapecore.telemetry.MetricSanitizerConfig
+import expo.modules.vescapecore.telemetry.MinuteDrain
+import expo.modules.vescapecore.telemetry.MinuteDrainBatch
+import expo.modules.vescapecore.telemetry.RideTrackChunks
 import expo.modules.vescapecore.telemetry.RideSummariesChunkResult
 import expo.modules.vescapecore.telemetry.RideSummariesContext
 import expo.modules.vescapecore.telemetry.TELEMETRY_BUCKET_SIZE_MS
+import expo.modules.vescapecore.telemetry.TelemetryChunks
 import expo.modules.vescapecore.telemetry.TelemetryMinuteKey
 import expo.modules.vescapecore.telemetry.TelemetryTimeRange
+import expo.modules.vescapecore.telemetry.drainMinutesImpl
+import expo.modules.vescapecore.telemetry.dropPackedRideTrackPointsImpl
 import expo.modules.vescapecore.telemetry.firstTelemetrySampleAtOrAfter
+import expo.modules.vescapecore.telemetry.packRideTrackMinuteImpl
 import expo.modules.vescapecore.telemetry.readTelemetryFramesImpl
-import expo.modules.vescapecore.telemetry.TelemetrySealBatch
+import expo.modules.vescapecore.telemetry.rideTrackPageImpl
 import expo.modules.vescapecore.telemetry.sealTelemetryMinuteImpl
-import expo.modules.vescapecore.telemetry.drainTelemetryMinutesImpl
 import expo.modules.vescapecore.telemetry.telemetryAnchorMs
 import expo.modules.vescapecore.telemetry.telemetrySampleExists
-import expo.modules.vescapecore.telemetry.trimTelemetryChunks
 import expo.modules.vescapecore.telemetry.UNKNOWN_TELEMETRY_BOARD_ID
 import expo.modules.vescapecore.telemetry.UNKNOWN_TELEMETRY_BOARD_NAME
 import expo.modules.vescapecore.telemetry.WeatherBackfillCursor
@@ -56,10 +61,18 @@ private const val RIDE_TRACK_SELECT = """
 private const val BOARD_KEY_OF_BOARD_ID =
   "(CASE WHEN :boardId IS NULL THEN NULL ELSE IFNULL((SELECT key FROM boards WHERE id = :boardId), -1) END)"
 
-private const val RIDE_TRACK_RANGE_QUERY = RIDE_TRACK_SELECT + """
-  WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms <= :toMs
-    AND (:boardId IS NULL OR t.board_key = $BOARD_KEY_OF_BOARD_ID)
-  ORDER BY t.fix_at_ms ASC
+/**
+ * @parity /modules/vescape-core/ios/telemetry/MinuteChunkStore.swift `headers`
+ */
+private const val CHUNK_HEADER_COLUMNS =
+  "SELECT c.id, b.id AS board_id, c.minute_start_ms, c.sample_count, c.first_at_ms, c.last_at_ms"
+
+private const val CHUNK_HEADER_RANGE = """
+  LEFT JOIN boards b ON b.key = c.board_key
+  WHERE c.minute_start_ms > :fromMs - 60000 AND c.minute_start_ms <= :toMs
+    AND c.last_at_ms >= :fromMs AND c.first_at_ms <= :toMs
+    AND (:allBoards OR c.board_key IS $BOARD_KEY_OF_BOARD_ID)
+  ORDER BY c.minute_start_ms, c.board_key
 """
 
 // @parity /modules/vescape-core/ios/telemetry/TelemetryRows.swift
@@ -206,9 +219,9 @@ interface VescapeDao {
     updateBucketRoutePreview(bucketStartMs, boardId, BucketRoutePreview.build(track))
   }
 
-  @Query(RIDE_TRACK_SELECT + """WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms < :toMs
-    AND t.board_key IS $BOARD_KEY_OF_BOARD_ID ORDER BY t.fix_at_ms, t.id""")
-  suspend fun getBucketRouteTrack(fromMs: Long, toMs: Long, boardId: String?): List<RideTrackPoint>
+  @Transaction
+  suspend fun getBucketRouteTrack(fromMs: Long, toMs: Long, boardId: String?): List<RideTrackPoint> =
+    rideTrackPageImpl(fromMs, toMs - 1, boardId, false, Long.MIN_VALUE, Long.MIN_VALUE, Int.MAX_VALUE)
 
   @Query("""UPDATE telemetry_minute_buckets SET route_preview = :preview
     WHERE bucket_start_ms = :bucketStartMs AND board_id = :boardId AND route_preview IS NOT :preview""")
@@ -242,40 +255,108 @@ interface VescapeDao {
   suspend fun mintTombstonedBoard(id: String, name: String, nowMs: Long)
 
   // @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `fetchRideTrack`
-  @Query(RIDE_TRACK_RANGE_QUERY + " LIMIT :limit")
+  @Transaction
   suspend fun getRideTrackPoints(
     fromMs: Long,
     toMs: Long,
     boardId: String?,
     limit: Int,
-  ): List<RideTrackPoint>
+  ): List<RideTrackPoint> =
+    rideTrackPageImpl(fromMs, toMs, boardId, boardId == null, Long.MIN_VALUE, Long.MIN_VALUE, limit)
 
   // @parity /modules/vescape-core/ios/telemetry/RideExport.swift `rideExportTrackPage`
-  @Query("""
-    $RIDE_TRACK_SELECT
-    WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms <= :toMs
-      AND t.board_key IS $BOARD_KEY_OF_BOARD_ID
-      AND (t.fix_at_ms > :afterMs OR (t.fix_at_ms = :afterMs AND t.id > :afterId))
-    ORDER BY t.fix_at_ms, t.id LIMIT :limit
-  """)
   suspend fun getRideExportTrackPage(fromMs: Long, toMs: Long, boardId: String?,
-    afterMs: Long, afterId: Long, limit: Int): List<RideTrackPoint>
+    afterMs: Long, afterId: Long, limit: Int): List<RideTrackPoint> =
+    rideTrackPageImpl(fromMs, toMs, boardId, false, afterMs, afterId, limit)
 
   // @parity /modules/vescape-core/ios/telemetry/RideTrackStore.swift `fetchRideTrackForAggregation`
-  @Query(RIDE_TRACK_RANGE_QUERY)
   suspend fun getRideTrackForAggregation(
     fromMs: Long,
     toMs: Long,
     boardId: String?,
-  ): List<RideTrackPoint>
+  ): List<RideTrackPoint> = getRideTrackPoints(fromMs, toMs, boardId, Int.MAX_VALUE)
 
-  @Query("SELECT COUNT(*) FROM ride_track_points")
+  // @parity /modules/vescape-core/ios/telemetry/RideTrackChunkStore.swift `rideTrackPage`
+  @Query("""
+    $RIDE_TRACK_SELECT
+    WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms <= :toMs
+      AND (:allBoards OR t.board_key IS $BOARD_KEY_OF_BOARD_ID)
+      AND (t.fix_at_ms > :afterMs OR (t.fix_at_ms = :afterMs AND t.id > :afterId))
+    ORDER BY t.fix_at_ms, t.id LIMIT :limit
+  """)
+  suspend fun getBufferedRideTrackPage(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean,
+    afterMs: Long, afterId: Long, limit: Int): List<RideTrackPoint>
+
+  @Query("""
+    SELECT * FROM ride_track_points
+    WHERE board_key IS :boardKey AND fix_at_ms >= :fromMs AND fix_at_ms < :beforeMs ORDER BY fix_at_ms, id
+  """)
+  suspend fun getBufferedRideTrackMinute(boardKey: Long?, fromMs: Long, beforeMs: Long): List<RideTrackPointEntity>
+
+  @Query("DELETE FROM ride_track_points WHERE id IN (:ids)")
+  suspend fun deleteRideTrackPointIds(ids: List<Long>)
+
+  suspend fun deleteBufferedRideTrackPoints(ids: List<Long>) = ids.chunked(500).forEach { deleteRideTrackPointIds(it) }
+
+  @Query(CHUNK_HEADER_COLUMNS + " FROM ride_track_chunks c " + CHUNK_HEADER_RANGE)
+  suspend fun getRideTrackChunkHeaders(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean): List<MinuteChunkHeader>
+
+  @Query("SELECT payload FROM ride_track_chunks WHERE id = :id")
+  suspend fun getRideTrackChunkPayload(id: Long): ByteArray
+
+  @Query("SELECT id FROM ride_track_chunks WHERE board_key IS :boardKey AND minute_start_ms = :minuteStartMs")
+  suspend fun getRideTrackChunkId(boardKey: Long?, minuteStartMs: Long): Long?
+
+  @Query("""
+    SELECT MIN(first_at_ms) FROM ride_track_chunks WHERE minute_start_ms =
+      (SELECT MIN(minute_start_ms) FROM ride_track_chunks WHERE minute_start_ms > :minuteStartMs)
+  """)
+  suspend fun firstRideTrackChunkStartAfterMinute(minuteStartMs: Long): Long?
+
+  @Insert
+  suspend fun insertRideTrackChunk(chunk: RideTrackChunkEntity): Long
+
+  @Query("""UPDATE ride_track_chunks SET codec_version = :codecVersion, sample_count = :sampleCount,
+    first_at_ms = :firstAtMs, last_at_ms = :lastAtMs, payload = :payload WHERE id = :id""")
+  suspend fun updateRideTrackChunk(id: Long, codecVersion: Int, sampleCount: Int, firstAtMs: Long, lastAtMs: Long, payload: ByteArray)
+
+  @Query("DELETE FROM ride_track_chunks WHERE id = :id")
+  suspend fun deleteRideTrackChunk(id: Long)
+
+  @Query("DELETE FROM ride_track_chunks")
+  suspend fun clearRideTrackChunks()
+
+  @Query("INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('${SyncSchema.PULL_ACTIVE}', :active)")
+  suspend fun setPullActive(active: Long)
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/RideTrackChunkStore.swift `closedRideTrackMinutes`
+   */
+  @Query("""
+    SELECT DISTINCT b.id AS boardId, (t.fix_at_ms / 60000) * 60000 AS minuteStartMs
+    FROM ride_track_points t LEFT JOIN boards b ON b.key = t.board_key
+    WHERE t.fix_at_ms < :beforeMs ORDER BY minuteStartMs
+  """)
+  suspend fun closedRideTrackMinutes(beforeMs: Long): List<TelemetryMinuteKey>
+
+  @Query("SELECT EXISTS(SELECT 1 FROM ride_track_points WHERE fix_at_ms < :beforeMs LIMIT 1)")
+  suspend fun hasClosedRideTrackMinute(beforeMs: Long): Boolean
+
+  @Transaction
+  suspend fun packRideTrackMinute(boardId: String?, minuteStartMs: Long): Int =
+    packRideTrackMinuteImpl(boardId, minuteStartMs)
+
+  @Transaction
+  suspend fun dropPackedRideTrackPoints(boardKey: Long, minuteStartMs: Long) =
+    dropPackedRideTrackPointsImpl(boardKey, minuteStartMs)
+
+  @Query("SELECT (SELECT COUNT(*) FROM ride_track_points) + (SELECT IFNULL(SUM(sample_count), 0) FROM ride_track_chunks)")
   suspend fun countRideTrackPoints(): Long
 
-  @Query("SELECT MIN(fix_at_ms) FROM ride_track_points")
+  @Query("SELECT MIN(at) FROM (SELECT MIN(fix_at_ms) AS at FROM ride_track_points UNION ALL SELECT MIN(first_at_ms) FROM ride_track_chunks)")
   suspend fun firstRideTrackAt(): Long?
 
-  @Query("SELECT MAX(fix_at_ms) FROM ride_track_points")
+  @Query("SELECT MAX(at) FROM (SELECT MAX(fix_at_ms) AS at FROM ride_track_points UNION ALL SELECT MAX(last_at_ms) FROM ride_track_chunks)")
   suspend fun lastRideTrackAt(): Long?
 
   @Query(
@@ -416,15 +497,8 @@ interface VescapeDao {
   """)
   suspend fun latestChunkStartBefore(beforeMs: Long, boardId: String?, allBoards: Boolean): Long?
 
-  @Query("""
-    SELECT c.id, b.id AS board_id, c.minute_start_ms, c.sample_count, c.first_at_ms, c.last_at_ms
-    FROM telemetry_chunks c LEFT JOIN boards b ON b.key = c.board_key
-    WHERE c.minute_start_ms > :fromMs - 60000 AND c.minute_start_ms <= :toMs
-      AND c.last_at_ms >= :fromMs AND c.first_at_ms <= :toMs
-      AND (:allBoards OR c.board_key IS $BOARD_KEY_OF_BOARD_ID)
-    ORDER BY c.minute_start_ms, c.board_key
-  """)
-  suspend fun getTelemetryChunkHeaders(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean): List<TelemetryChunkHeader>
+  @Query(CHUNK_HEADER_COLUMNS + " FROM telemetry_chunks c " + CHUNK_HEADER_RANGE)
+  suspend fun getTelemetryChunkHeaders(fromMs: Long, toMs: Long, boardId: String?, allBoards: Boolean): List<MinuteChunkHeader>
 
   @Query("SELECT payload FROM telemetry_chunks WHERE id = :id")
   suspend fun getTelemetryChunkPayload(id: Long): ByteArray
@@ -484,8 +558,8 @@ interface VescapeDao {
     sealTelemetryMinuteImpl(boardId, minuteStartMs)
 
   @Transaction
-  suspend fun drainTelemetryMinutes(keys: List<TelemetryMinuteKey>, nowMs: Long, gapMs: Long): TelemetrySealBatch? =
-    drainTelemetryMinutesImpl(keys, nowMs, gapMs)
+  suspend fun drainMinutes(drain: MinuteDrain, keys: List<TelemetryMinuteKey>, nowMs: Long, gapMs: Long): MinuteDrainBatch? =
+    drainMinutesImpl(drain, keys, nowMs, gapMs)
 
   @Query(
     """
@@ -532,6 +606,7 @@ interface VescapeDao {
       SELECT MAX(captured_at_ms) AS at FROM telemetry_frames WHERE captured_at_ms <= :nowMs
       UNION ALL SELECT MAX(MIN(last_at_ms, :nowMs)) FROM telemetry_chunks WHERE first_at_ms <= :nowMs
       UNION ALL SELECT MAX(fix_at_ms) FROM ride_track_points WHERE fix_at_ms <= :nowMs
+      UNION ALL SELECT MAX(MIN(last_at_ms, :nowMs)) FROM ride_track_chunks WHERE first_at_ms <= :nowMs
     )
     """
   )
@@ -593,11 +668,12 @@ interface VescapeDao {
 
   @Transaction
   suspend fun deleteRange(fromMs: Long, toMs: Long, boardId: String?): Int {
-    val frames = deleteFramesRange(fromMs, toMs, boardId) + trimTelemetryChunks(fromMs, toMs, boardId, false)
+    val frames = deleteFramesRange(fromMs, toMs, boardId) + TelemetryChunks.trim(this, fromMs, toMs, boardId, false)
     deleteMarkersRange(fromMs, toMs, boardId)
     deleteBucketsRange(fromMs, toMs, boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
     deleteExclusionsRangeForBoard(fromMs, toMs, boardId)
     deleteRideTrackPointsRange(fromMs, toMs, boardId)
+    RideTrackChunks.trim(this, fromMs, toMs, boardId, false)
     return frames
   }
 
@@ -618,11 +694,12 @@ interface VescapeDao {
 
   @Transaction
   suspend fun deleteRangeAllDevices(fromMs: Long, toMs: Long): Int {
-    val frames = deleteFramesRangeAllDevices(fromMs, toMs) + trimTelemetryChunks(fromMs, toMs, null, true)
+    val frames = deleteFramesRangeAllDevices(fromMs, toMs) + TelemetryChunks.trim(this, fromMs, toMs, null, true)
     deleteMarkersRangeAllDevices(fromMs, toMs)
     deleteBucketsRangeAllDevices(fromMs, toMs)
     deleteExclusionsRange(fromMs, toMs)
     deleteRideTrackPointsRangeAllDevices(fromMs, toMs)
+    RideTrackChunks.trim(this, fromMs, toMs, null, true)
     return frames
   }
 
@@ -670,6 +747,7 @@ interface VescapeDao {
     clearDiagnosticEvents()
     clearExclusions()
     clearRideTrackPoints()
+    clearRideTrackChunks()
     clearWeatherObservations()
     forgetTelemetryStorage()
   }
@@ -760,14 +838,6 @@ interface VescapeDao {
   """)
   suspend fun getWeatherBackfillBuckets(fromMs: Long, beforeMs: Long, limit: Int): List<TelemetryMinuteBucketEntity>
 
-  // @parity /modules/vescape-core/ios/telemetry/RideWeatherBackfill.swift `firstPreciseRideTrackFix`
-  @Query("""
-    $RIDE_TRACK_SELECT
-    WHERE t.fix_at_ms >= :fromMs AND t.fix_at_ms <= :toMs AND t.accuracy_cm IS NOT NULL AND t.accuracy_cm <= :maxAccuracyCm
-    ORDER BY t.fix_at_ms, t.id LIMIT 1
-  """)
-  suspend fun getFirstPreciseRideTrackFix(fromMs: Long, toMs: Long, maxAccuracyCm: Int): RideTrackPoint?
-
   @Transaction
   suspend fun rebuildRideSummariesChunk(
     fromMs: Long,
@@ -792,15 +862,21 @@ interface VescapeDao {
   suspend fun firstFrameAtOrAfter(fromMs: Long): Long? = firstTelemetrySampleAtOrAfter(fromMs)
 
   @Query("SELECT MIN(fix_at_ms) FROM ride_track_points WHERE fix_at_ms >= :fromMs")
-  suspend fun firstRideTrackAtOrAfter(fromMs: Long): Long?
+  suspend fun firstBufferedRideTrackAtOrAfter(fromMs: Long): Long?
+
+  suspend fun firstRideTrackAtOrAfter(fromMs: Long): Long? =
+    listOfNotNull(firstBufferedRideTrackAtOrAfter(fromMs), RideTrackChunks.firstAtOrAfter(this, fromMs)).minOrNull()
 
   @Query("SELECT EXISTS(SELECT 1 FROM telemetry_frames WHERE captured_at_ms = :atMs AND board_id IS :boardId)")
   suspend fun bufferFrameExists(atMs: Long, boardId: String?): Boolean
 
   suspend fun frameExists(atMs: Long, boardId: String?): Boolean = telemetrySampleExists(atMs, boardId)
 
-  @Query("SELECT EXISTS(SELECT 1 FROM ride_track_points WHERE id = :id)")
-  suspend fun rideTrackPointExists(id: Long): Boolean
+  @Query("SELECT EXISTS(SELECT 1 FROM ride_track_points WHERE fix_at_ms = :fixAtMs AND board_key IS $BOARD_KEY_OF_BOARD_ID)")
+  suspend fun bufferedRideTrackPointExists(fixAtMs: Long, boardId: String?): Boolean
+
+  suspend fun rideTrackPointExists(fixAtMs: Long, boardId: String?): Boolean =
+    bufferedRideTrackPointExists(fixAtMs, boardId) || RideTrackChunks.contains(this, fixAtMs, boardId)
 
   @Query("SELECT * FROM boards WHERE deleted_at IS NULL ORDER BY created_at ASC")
   suspend fun getBoards(): List<BoardEntity>

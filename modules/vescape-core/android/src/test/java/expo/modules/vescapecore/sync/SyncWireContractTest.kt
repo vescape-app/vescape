@@ -16,7 +16,6 @@ import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SavedAccessoryEntity
 import expo.modules.vescapecore.database.SyncActionEntity
-import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TuneProfileEntity
@@ -256,17 +255,39 @@ class SyncWireContractTest {
         listOf(
           SyncPendingRow(
             13,
-            SyncWire.telemetryChunk(
-              boardId,
-              TelemetryChunkEntity(
-                boardKey = 1L,
+            SyncWire.minuteChunk(
+              SyncTable.TELEMETRY_CHUNKS,
+              SyncMinuteChunk(
+                boardId = boardId,
                 minuteStartMs = 60000,
                 codecVersion = 1,
                 sampleCount = 3,
                 firstAtMs = 60100,
                 lastAtMs = 89900,
                 payload = "VESCAPE".toByteArray(Charsets.UTF_8),
-              ).also { it.updatedAt = 90000 },
+                updatedAt = 90000,
+              ),
+            ),
+          ),
+        ),
+      ),
+      SyncPendingTable(
+        SyncTable.RIDE_TRACK_CHUNKS,
+        listOf(
+          SyncPendingRow(
+            13,
+            SyncWire.minuteChunk(
+              SyncTable.RIDE_TRACK_CHUNKS,
+              SyncMinuteChunk(
+                boardId = boardId,
+                minuteStartMs = 0,
+                codecVersion = 1,
+                sampleCount = 3,
+                firstAtMs = 57500,
+                lastAtMs = 59500,
+                payload = "TRACK".toByteArray(Charsets.UTF_8),
+                updatedAt = 90000,
+              ),
             ),
           ),
         ),

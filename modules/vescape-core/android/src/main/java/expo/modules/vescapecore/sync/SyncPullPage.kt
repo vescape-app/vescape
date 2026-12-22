@@ -182,6 +182,16 @@ private val L = SyncPullKind.LONG
 private val D = SyncPullKind.DOUBLE
 private val B = SyncPullKind.BOOL
 
+/** @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `minuteChunkSpec` */
+private fun minuteChunkSpec(table: SyncTable) = SyncPullTableSpec(
+  table, SyncPullWrite.UPSERT, listOf("board_key", "minute_start_ms"),
+  listOf(
+    col("boardId", SyncPullKind.BOARD_KEY, column = "board_key"), col("minuteStartMs", L), col("codecVersion", L),
+    col("sampleCount", L), col("firstAtMs", L), col("lastAtMs", L), col("payload", SyncPullKind.BASE64),
+    col("updatedAt", L),
+  ),
+)
+
 /**
  * @parity /modules/vescape-core/ios/sync/SyncPullPage.swift `SYNC_PULL_SPECS`
  */
@@ -284,14 +294,8 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
       col("maxSpeedCentiKmh", L), col("batteryUsedWhMilli", L),
     ),
   ),
-  SyncPullTableSpec(
-    SyncTable.TELEMETRY_CHUNKS, SyncPullWrite.UPSERT, listOf("board_key", "minute_start_ms"),
-    listOf(
-      col("boardId", SyncPullKind.BOARD_KEY, column = "board_key"), col("minuteStartMs", L), col("codecVersion", L),
-      col("sampleCount", L), col("firstAtMs", L), col("lastAtMs", L), col("payload", SyncPullKind.BASE64),
-      col("updatedAt", L),
-    ),
-  ),
+  minuteChunkSpec(SyncTable.TELEMETRY_CHUNKS),
+  minuteChunkSpec(SyncTable.RIDE_TRACK_CHUNKS),
   SyncPullTableSpec(
     SyncTable.RIDE_TRACK_POINTS, SyncPullWrite.DEDUPE, listOf("board_key", "fix_at_ms"),
     listOf(

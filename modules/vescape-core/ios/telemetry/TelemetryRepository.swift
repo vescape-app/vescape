@@ -218,7 +218,7 @@ internal final class TelemetryRepository {
     return try pool.read { db in
       [
         "sampleCount": try telemetrySampleCount(db),
-        "gpsPointCount": try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM ride_track_points") ?? 0,
+        "gpsPointCount": try rideTrackPointCount(db),
         "firstAtMs": try firstTelemetrySampleAt(db),
         "lastAtMs": try lastTelemetrySampleAt(db),
         "droppedPendingSamples": 0,
@@ -601,14 +601,16 @@ internal final class TelemetryRepository {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `recordSealFailure`
-  func recordSealFailure(_ key: TelemetryMinuteKey, _ error: Error) {
-    let properties: [String: Any] = ["operation": "telemetry_seal", "board_id": key.boardId ?? NSNull(),
-                                     "minute_start_ms": key.minuteStartMs, "message": String(describing: error)]
+  func recordSealFailure(_ failure: ChunkSealFailure) {
+    let key = failure.key
+    let message = String(describing: failure.error)
+    let properties: [String: Any] = ["operation": failure.operation, "board_id": key.boardId ?? NSNull(),
+                                     "minute_start_ms": key.minuteStartMs, "message": message]
     // intentional-suppression: diagnostic encoding falls back locally to avoid recursive reporting.
     let json = (try? JSONSerialization.data(withJSONObject: properties)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
     let event = PersistedDiagnosticEvent(id: nil, occurredAtMs: telemetryNowMs(), elapsedRealtimeMs: telemetryElapsedMs(),
-      eventName: "telemetry_seal_failed", operation: "telemetry_seal", phase: nil, boardId: key.boardId,
-      message: String(describing: error), propertiesJson: json)
+      eventName: "telemetry_seal_failed", operation: failure.operation, phase: nil, boardId: key.boardId,
+      message: message, propertiesJson: json)
     // intentional-suppression: a failed diagnostic write must not recurse into the same failed store.
     do { try DiagnosticEventPersistence(writer: VescapeDatabase.requirePool()).insert(event) } catch {}
   }

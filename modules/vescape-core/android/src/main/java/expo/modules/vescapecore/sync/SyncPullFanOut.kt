@@ -19,6 +19,7 @@ internal object SyncPullFanOut {
 
   private val HISTORY_TABLES = setOf(
     SyncTable.TELEMETRY_CHUNKS,
+    SyncTable.RIDE_TRACK_CHUNKS,
     SyncTable.RIDE_TRACK_POINTS,
     SyncTable.TELEMETRY_MINUTE_BUCKETS,
     SyncTable.TELEMETRY_MARKERS,
@@ -46,6 +47,7 @@ internal object SyncPullFanOut {
     SyncTable.BOARD_CONFIG_SCHEMAS, SyncTable.BOARD_CONFIG_REVISIONS -> AppDataScope.BOARD_CONFIG_REVISIONS
     SyncTable.FAVORITES,
     SyncTable.TELEMETRY_CHUNKS,
+    SyncTable.RIDE_TRACK_CHUNKS,
     SyncTable.RIDE_TRACK_POINTS,
     SyncTable.TELEMETRY_MINUTE_BUCKETS,
     SyncTable.TELEMETRY_MARKERS,
@@ -74,7 +76,7 @@ internal object SyncPullFanOut {
     if (SyncTable.PLACES in tables) {
       BoardSessionHost.reloadPrivacyZonesIntoRecorder(appContext)
     }
-    if (SyncTable.TELEMETRY_CHUNKS in tables) {
+    if (SyncTable.TELEMETRY_CHUNKS in tables || SyncTable.RIDE_TRACK_CHUNKS in tables) {
       MaintenanceRunner.invalidateRideSummaries(appContext)
     }
     if (historyChanged(tables)) {

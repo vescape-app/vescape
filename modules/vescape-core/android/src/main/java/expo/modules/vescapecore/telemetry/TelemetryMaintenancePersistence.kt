@@ -186,7 +186,7 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   context.freeSpin = FreeSpinCarry(context.freeSpin.boards.filterValues { state ->
     state.previous?.let { frameExists(it.capturedAtMs, it.boardId) } ?: true
   })
-  context.previousTrack = context.previousTrack?.takeIf { rideTrackPointExists(it.id) }
+  context.previousTrack = context.previousTrack?.takeIf { rideTrackPointExists(it.fixAtMs, it.boardId) }
 
   trimExclusions(fromMs, toMs)
 

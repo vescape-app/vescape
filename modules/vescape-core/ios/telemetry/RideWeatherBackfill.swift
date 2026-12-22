@@ -269,18 +269,10 @@ func weatherBackfillPage(_ db: Database, cursor: WeatherBackfillCursor, nowMs: I
       let start = max(ride.startAtMs, day)
       let end = min(ride.endAtMs, day + WEATHER_BACKFILL_DAY_MS - 1)
       if try rideWeather(db, startMs: start, endMs: end) == nil,
-         let fix = try Row.fetchOne(
-           db,
-           sql: """
-             SELECT latitude_e7, longitude_e7 FROM ride_track_points
-             WHERE fix_at_ms >= ? AND fix_at_ms <= ? AND accuracy_cm IS NOT NULL AND accuracy_cm <= ?
-             ORDER BY fix_at_ms, id LIMIT 1
-             """,
-           arguments: [start, end, rideTrackPreciseAccuracyCm]
-         ) {
+         let fix = try firstPreciseRideTrackFix(db, fromMs: start, toMs: end) {
         segments.append(WeatherBackfillSegment(
           ride: index, dayMs: day, startMs: start, endMs: end,
-          latitude: Double(fix["latitude_e7"] as Int64) / 1e7, longitude: Double(fix["longitude_e7"] as Int64) / 1e7
+          latitude: Double(fix.latitudeE7) / 1e7, longitude: Double(fix.longitudeE7) / 1e7
         ))
       }
       day += WEATHER_BACKFILL_DAY_MS

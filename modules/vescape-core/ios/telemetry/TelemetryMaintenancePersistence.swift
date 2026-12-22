@@ -28,14 +28,16 @@ struct TelemetryMaintenancePersistence {
         count += try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ?", arguments: [range.startMs, range.endMs]) ?? 0
         try db.execute(sql: "DELETE FROM ride_track_points WHERE fix_at_ms >= ? AND fix_at_ms <= ?", arguments: [range.startMs, range.endMs])
         try db.execute(sql: "DELETE FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ?", arguments: [range.startMs, range.endMs])
-        count += try trimTelemetryChunks(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+        count += try telemetryChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+        try rideTrackChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
         try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE last_sample_at_ms >= ? AND first_sample_at_ms <= ?", arguments: [range.startMs, range.endMs])
         try db.execute(sql: "DELETE FROM telemetry_markers WHERE occurred_at_ms >= ? AND occurred_at_ms <= ?", arguments: [range.startMs, range.endMs])
       } else {
         count += try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ? AND ((? IS NOT NULL AND board_id = ?) OR (? IS NULL AND board_id IS NULL))", arguments: [range.startMs, range.endMs, boardId, boardId, boardId]) ?? 0
         try db.execute(sql: "DELETE FROM ride_track_points WHERE fix_at_ms >= ? AND fix_at_ms <= ? AND board_key IS \(BOARD_KEY_OF_BOARD_ID)", arguments: [range.startMs, range.endMs, boardId, boardId])
         try db.execute(sql: "DELETE FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ? AND ((? IS NOT NULL AND board_id = ?) OR (? IS NULL AND board_id IS NULL))", arguments: [range.startMs, range.endMs, boardId, boardId, boardId])
-        count += try trimTelemetryChunks(db, fromMs: range.startMs, toMs: range.endMs, boardId: boardId, allBoards: false)
+        count += try telemetryChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: boardId, allBoards: false)
+        try rideTrackChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: boardId, allBoards: false)
         try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE last_sample_at_ms >= ? AND first_sample_at_ms <= ? AND board_id = ?", arguments: [range.startMs, range.endMs, boardId ?? UNKNOWN_TELEMETRY_BOARD_ID])
         try db.execute(sql: "DELETE FROM telemetry_markers WHERE occurred_at_ms >= ? AND occurred_at_ms <= ? AND ((? IS NOT NULL AND board_id = ?) OR (? IS NULL AND board_id IS NULL))", arguments: [range.startMs, range.endMs, boardId, boardId, boardId])
       }
@@ -62,6 +64,7 @@ struct TelemetryMaintenancePersistence {
         try db.execute(sql: "DELETE FROM ride_track_points")
         try db.execute(sql: "DELETE FROM telemetry_frames")
         try db.execute(sql: "DELETE FROM telemetry_chunks")
+        try db.execute(sql: "DELETE FROM ride_track_chunks")
         try db.execute(sql: "DELETE FROM telemetry_minute_buckets")
         try db.execute(sql: "DELETE FROM telemetry_markers")
         try db.execute(sql: "DELETE FROM metric_exclusion_ranges")
@@ -77,7 +80,8 @@ struct TelemetryMaintenancePersistence {
         for range in ranges {
           try db.execute(sql: "DELETE FROM ride_track_points WHERE fix_at_ms >= ? AND fix_at_ms <= ?", arguments: [range.startMs, range.endMs])
           try db.execute(sql: "DELETE FROM telemetry_frames WHERE captured_at_ms >= ? AND captured_at_ms <= ?", arguments: [range.startMs, range.endMs])
-          try trimTelemetryChunks(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+          try telemetryChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
+          try rideTrackChunks.trim(db, fromMs: range.startMs, toMs: range.endMs, boardId: nil, allBoards: true)
           try db.execute(sql: "DELETE FROM telemetry_minute_buckets WHERE last_sample_at_ms >= ? AND first_sample_at_ms <= ?", arguments: [range.startMs, range.endMs])
           try db.execute(sql: "DELETE FROM telemetry_markers WHERE occurred_at_ms >= ? AND occurred_at_ms <= ?", arguments: [range.startMs, range.endMs])
           try db.execute(sql: "DELETE FROM metric_exclusion_ranges WHERE end_ms >= ? AND start_ms <= ?", arguments: [range.startMs, range.endMs])
@@ -219,13 +223,11 @@ private func floorMinute(_ ms: Int64) -> Int64 { floorTo(ms, TELEMETRY_BUCKET_SI
 private func floorChunk(_ ms: Int64) -> Int64 { floorTo(ms, RIDE_SUMMARIES_CHUNK_MS) }
 
 internal func lastSampleAt(_ db: Database) throws -> Int64? {
-  [try lastTelemetrySampleAt(db),
-   try Int64.fetchOne(db, sql: "SELECT MAX(fix_at_ms) FROM ride_track_points")].compactMap { $0 }.max()
+  [try lastTelemetrySampleAt(db), try lastRideTrackAt(db)].compactMap { $0 }.max()
 }
 
 internal func rideSummariesStartMs(_ db: Database) throws -> Int64? {
-  [try firstTelemetrySampleAt(db),
-   try Int64.fetchOne(db, sql: "SELECT MIN(fix_at_ms) FROM ride_track_points")].compactMap { $0 }.min().map(floorChunk)
+  [try firstTelemetrySampleAt(db), try firstRideTrackAt(db)].compactMap { $0 }.min().map(floorChunk)
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `lastSampleAtOrBefore`
@@ -235,6 +237,7 @@ internal func lastSampleAtOrBefore(_ db: Database, nowMs: Int64) throws -> Int64
       SELECT MAX(captured_at_ms) AS at FROM telemetry_frames WHERE captured_at_ms <= :nowMs
       UNION ALL SELECT MAX(MIN(last_at_ms, :nowMs)) FROM telemetry_chunks WHERE first_at_ms <= :nowMs
       UNION ALL SELECT MAX(fix_at_ms) FROM ride_track_points WHERE fix_at_ms <= :nowMs
+      UNION ALL SELECT MAX(MIN(last_at_ms, :nowMs)) FROM ride_track_chunks WHERE first_at_ms <= :nowMs
     )
     """, arguments: ["nowMs": nowMs])
 }
@@ -246,7 +249,7 @@ internal func activeRideStartMs(_ db: Database, nowMs: Int64, gapMs: Int64) thro
   while true {
     let earlier = [
       try firstTelemetrySampleAtOrAfter(db, start - gapMs),
-      try Int64.fetchOne(db, sql: "SELECT MIN(fix_at_ms) FROM ride_track_points WHERE fix_at_ms >= ?", arguments: [start - gapMs]),
+      try firstRideTrackAtOrAfter(db, start - gapMs),
     ].compactMap { $0 }.min()
     guard let earlier, earlier < start else { return start }
     start = earlier
@@ -270,7 +273,7 @@ internal func rebuildRideSummariesChunk(
   let toMs = min(floorChunk(fromMs) + RIDE_SUMMARIES_CHUNK_MS, end)
 
   if let previous = context.previousTrack,
-     try Bool.fetchOne(db, sql: "SELECT EXISTS(SELECT 1 FROM ride_track_points WHERE fix_at_ms = ? AND board_key IS \(BOARD_KEY_OF_BOARD_ID))", arguments: [previous.fixAtMs, previous.boardId, previous.boardId]) != true {
+     try !rideTrackPointExists(db, fixAtMs: previous.fixAtMs, boardId: previous.boardId) {
     context.previousTrack = nil
   }
   context.freeSpin.boards = try context.freeSpin.boards.filter { _, state in

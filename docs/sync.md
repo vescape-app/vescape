@@ -21,7 +21,7 @@ Synced tables split into three tiers (`SyncTier` in `SyncTables`):
   while `syncPlacesEnabled` is on. They are small, so `syncWifiOnly` does not gate them, and they
   pull while a ride is being recorded.
 - **Rides** (opt-in, off by default) — `favorites`, `telemetry_chunks`,
-  `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
+  `ride_track_chunks`, `ride_track_points`, `telemetry_minute_buckets`, `telemetry_markers`, `diagnostic_events`,
   `vesc_fault_occurrences`, `vesc_fault_captures`, `vesc_fault_capture_samples`, and the
   `favorite` and `telemetryRange` `sync_actions`. Rides sync only while
   `syncRidesEnabled` is on, and wait for Wi-Fi on other networks when `syncWifiOnly` is on.
@@ -71,6 +71,10 @@ Pending volume and activity follow the tiers:
 - Diagnostic Events never count towards `pendingRows`/`pendingBytes`, activity or
   `lastSyncedAtMs`. They upload with the next drain, so waiting ones alone leave sync `upToDate`.
 
+The server sets a minimum app version for sync. An older app gets `426` on every upload and pull:
+sync pauses with a message to update, nothing local changes, and sync resumes from the same cursors
+after the update. The rest of the app keeps working, and deleting server data stays available.
+
 Server storage and ingest rules live in
 [`vescape-server/docs/adr/0021-backup-stores-sealed-telemetry-chunks.md`](../../vescape-server/docs/adr/0021-backup-stores-sealed-telemetry-chunks.md).
 The shared wire fixture tested by both repositories is
@@ -116,7 +120,7 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   into the core lane. Cursors
   advance inside a `DatabaseReplacementFence` check so a mid-flight database restore discards any
   in-flight batch's cursor commit instead of corrupting the restored database. Unowned telemetry
-  chunks, track points, and minute buckets (`board_key IS NULL` / `board_id = ''`) are intentionally
+  and track chunks, track points, and minute buckets (`board_key IS NULL` / `board_id = ''`) are intentionally
   excluded from sync; their cursors advance past them.
 - **Sync Actions (`sync_actions`)**: Explicit Rider deletions (entities or Favorite-trimmed
   `telemetryRange` deletes) append typed actions in the same SQLite transaction as the local
@@ -129,7 +133,8 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `syncRidesBannerDismissed`, and
   advances every push cursor in `sync_cursors` to the current local high-water mark without
   re-arming existing or previously pulled rows — preventing Account A's local data from uploading to
-  Account B while requiring fresh rides and Places opt-in consent. Local `.zip` database restore clears
+  Account B while requiring fresh rides and Places opt-in consent. It also marks buffered
+  `ride_track_points` as `pulled`, so packing them later does not upload them. Local `.zip` database restore clears
   `sync_binding`, `sync_cursors`, `sync_pull_cursors`, `sync_actions`, and `syncLastSyncedAtMs`,
   and re-arms `sync_seq = 0` / `pulled = 1` rows (preserving `updated_at`) so the restored data
   uploads cleanly and pulls from the start.
@@ -138,13 +143,16 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
   [ADR-0045](adr/0045-telemetry-chunks-replace-sealed-frames.md), recording never seals chunks;
   `MaintenanceRunner` (`telemetryStorage`) seals closed minutes into `telemetry_chunks` after the
-  ride closes and notifies `SyncCoordinator` once, when the run stops. When idle,
+  ride closes, packs `ride_track_points` into `ride_track_chunks`
+  ([ADR-0065](adr/0065-ride-tracks-are-packed-into-minute-chunks.md)), and notifies
+  `SyncCoordinator` once, when the run stops. An uploaded track chunk replaces that minute's live
+  points on the server; points sent again after it are dropped. When idle,
   `SyncCoordinator` wakes on `IDLE_INTERVAL_MS` (5 min) or immediately on local writes.
 - **Pulled Ride summaries**: Because chunks arrive after a ride's live buckets, a phone can hold
   another phone's `telemetry_minute_buckets` without the telemetry behind them. Ride summaries
   never deletes or overwrites a bucket for a `(minute, Board)` without local frames or chunks, and
   writes buckets only on change, so it cannot re-stamp a pulled bucket and win last-writer-wins
-  with a degraded copy. A pull that writes `telemetry_chunks` calls
+  with a degraded copy. A pull that writes `telemetry_chunks` or `ride_track_chunks` calls
   `MaintenanceRunner.invalidateRideSummaries` so those minutes are rebuilt from the chunks; see
   [History § Maintenance Jobs](history.md#maintenance-jobs).
 
@@ -172,7 +180,7 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
     `MaintenanceRunner.onSettingChanged` for each pulled key.
   - Boards, Board settings and alerts reload alert rules and the active Board's data.
   - `places` reloads the recorder's active Privacy Zones.
-  - `telemetry_chunks` calls `MaintenanceRunner.invalidateRideSummaries`, which clears the job's
+  - `telemetry_chunks` and `ride_track_chunks` call `MaintenanceRunner.invalidateRideSummaries`, which clears the job's
     done state right away but holds the rebuild until the drain ends (`onSyncDrained`), so a long
     pull rebuilds once.
   - History tables (chunks, track points, minute buckets, markers, Favorites) call
@@ -213,6 +221,9 @@ invalidate derived data such as Ride summaries.
 - **Append-only rows** (`ride_track_points`, `telemetry_markers`, `vesc_fault_capture_samples`)
   dedupe on their natural keys and are stored with `pulled = 1`; upload and pending counts read only
   `pulled = 0`, so they never echo. `diagnosticEvents` are never applied.
+- **Ride Track Chunks**: after a page's rows are written, local points whose exact fix time is in
+  their minute's chunk are deleted, whichever of the two arrived first. A chunk that cannot be
+  decoded removes nothing.
 - **Deletes**: entity deletes apply only when the local row's `updated_at <= deletedAt`.
   `telemetryRange` deletes reuse the local Favorite-trimmed range delete without writing
   `sync_actions`.

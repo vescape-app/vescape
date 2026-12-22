@@ -80,6 +80,7 @@ enum class SyncTable(val wire: String, val cursorName: String, val tier: SyncTie
   ACCESSORY_CAPABILITY_SETTINGS("accessoryCapabilitySettings", "accessory_capability_settings", SyncTier.CORE),
   ACCESSORY_GROUND_CLEARANCE("accessoryGroundClearance", "accessory_ground_clearance", SyncTier.CORE),
   TELEMETRY_CHUNKS("telemetryChunks", "telemetry_chunks", SyncTier.RIDES),
+  RIDE_TRACK_CHUNKS("rideTrackChunks", "ride_track_chunks", SyncTier.RIDES),
   RIDE_TRACK_POINTS("rideTrackPoints", "ride_track_points", SyncTier.RIDES),
   TELEMETRY_MINUTE_BUCKETS("telemetryMinuteBuckets", "telemetry_minute_buckets", SyncTier.RIDES),
   TELEMETRY_MARKERS("telemetryMarkers", "telemetry_markers", SyncTier.RIDES),

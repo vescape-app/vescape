@@ -228,7 +228,7 @@ internal suspend fun VescapeDao.weatherBackfillPageImpl(
       val start = maxOf(ride.startAtMs, day)
       val end = minOf(ride.endAtMs, day + WEATHER_BACKFILL_DAY_MS - 1)
       if (rideWeather(start, end) == null) {
-        getFirstPreciseRideTrackFix(start, end, RIDE_TRACK_PRECISE_ACCURACY_CM)?.let {
+        firstPreciseRideTrackFix(start, end)?.let {
           segments += WeatherBackfillSegment(index, day, start, end, it.latitudeE7 / 1e7, it.longitudeE7 / 1e7)
         }
       }

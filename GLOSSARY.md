@@ -139,6 +139,10 @@ _Avoid_: Session recording, raw recording
 The durable sequence of **GPS Fixes** recorded during one **Ride Recording**, stored on its own and not attached to **Telemetry Samples**. Every fix the phone produced while the ride is recording, outside **Idle Pause** and enabled **Privacy Zones** is kept with the accuracy it was reported at, including poor ones; how good a fix must be to draw a route or derive a value is a read-side decision, never a discard-on-write one. A Ride Track survives spans where the **Board Link** dropped and no telemetry existed, up to the **Ride Dropout Grace**; past that the phone stops producing fixes and the track ends where the riding did.
 _Avoid_: Route, GPS trace, location history, breadcrumb
 
+**Ride Track Chunk**:
+One Board's packed **Ride Track** for one wall-clock minute, stored as a single encoded record. Fixes are recorded and uploaded one by one during a ride, and the Telemetry storage Maintenance Job packs closed minutes afterwards; once packed, those fixes exist only in the chunk. Readers see chunks and single fixes as one track, and a late fix, delete or trim rewrites the chunk (ADR-0065).
+_Avoid_: route preview, GPS batch, track segment
+
 **Place**:
 A rider's private, saved location (such as Home, Work, or a custom spot with a curated icon) stored on the phone in `places`, distinct from a public **Map Point** and an ephemeral **Direction Point**. A Place can optionally carry an enabled **Privacy Zone** with a configurable radius.
 _Avoid_: Saved point, personal Map Point, private Map Point

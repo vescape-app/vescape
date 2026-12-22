@@ -90,6 +90,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
   case accessoryCapabilitySettings
   case accessoryGroundClearance
   case telemetryChunks
+  case rideTrackChunks
   case rideTrackPoints
   case telemetryMinuteBuckets
   case telemetryMarkers
@@ -116,6 +117,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
     case .accessoryCapabilitySettings: return "accessoryCapabilitySettings"
     case .accessoryGroundClearance: return "accessoryGroundClearance"
     case .telemetryChunks: return "telemetryChunks"
+    case .rideTrackChunks: return "rideTrackChunks"
     case .rideTrackPoints: return "rideTrackPoints"
     case .telemetryMinuteBuckets: return "telemetryMinuteBuckets"
     case .telemetryMarkers: return "telemetryMarkers"
@@ -144,6 +146,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
     case .accessoryCapabilitySettings: return "accessory_capability_settings"
     case .accessoryGroundClearance: return "accessory_ground_clearance"
     case .telemetryChunks: return "telemetry_chunks"
+    case .rideTrackChunks: return "ride_track_chunks"
     case .rideTrackPoints: return "ride_track_points"
     case .telemetryMinuteBuckets: return "telemetry_minute_buckets"
     case .telemetryMarkers: return "telemetry_markers"
@@ -159,7 +162,7 @@ enum SyncTable: Int, CaseIterable, Hashable, Sendable {
     switch self {
     case .places:
       return .places
-    case .favorites, .telemetryChunks, .rideTrackPoints, .telemetryMinuteBuckets,
+    case .favorites, .telemetryChunks, .rideTrackChunks, .rideTrackPoints, .telemetryMinuteBuckets,
       .telemetryMarkers, .diagnosticEvents, .vescFaultOccurrences, .vescFaultCaptures, .vescFaultCaptureSamples:
       return .rides
     case .appSettings, .boards, .boardSettings, .boardWarnings, .alerts, .tuneProfiles, .boardConfigSchemas,

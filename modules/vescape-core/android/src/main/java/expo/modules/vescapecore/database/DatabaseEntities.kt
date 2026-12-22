@@ -125,7 +125,41 @@ data class TelemetryChunkEntity(
   var updatedAt: Long = 0
 }
 
-data class TelemetryChunkHeader(
+/**
+ * @parity /modules/vescape-core/ios/telemetry/RideTrackChunkStore.swift `rideTrackChunks`
+ */
+@Entity(
+  tableName = "ride_track_chunks",
+  indices = [
+    Index(value = ["board_key", "minute_start_ms"], unique = true),
+    Index(value = ["minute_start_ms"]),
+  ],
+  foreignKeys = [ForeignKey(entity = BoardEntity::class, parentColumns = ["key"], childColumns = ["board_key"])],
+)
+data class RideTrackChunkEntity(
+  @PrimaryKey(autoGenerate = true)
+  val id: Long = 0,
+  @ColumnInfo(name = "board_key")
+  val boardKey: Long?,
+  @ColumnInfo(name = "minute_start_ms")
+  val minuteStartMs: Long,
+  @ColumnInfo(name = "codec_version")
+  val codecVersion: Int,
+  @ColumnInfo(name = "sample_count")
+  val sampleCount: Int,
+  @ColumnInfo(name = "first_at_ms")
+  val firstAtMs: Long,
+  @ColumnInfo(name = "last_at_ms")
+  val lastAtMs: Long,
+  val payload: ByteArray,
+) {
+  @ColumnInfo(name = "sync_seq", defaultValue = "0")
+  var syncSeq: Long = 0
+  @ColumnInfo(name = "updated_at", defaultValue = "0")
+  var updatedAt: Long = 0
+}
+
+data class MinuteChunkHeader(
   val id: Long,
   @ColumnInfo(name = "board_id")
   val boardId: String?,

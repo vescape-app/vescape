@@ -212,6 +212,18 @@ private func col(
   SyncPullColumn(wire: wire, kind: kind, nullable: nullable, column: column ?? snakeCase(wire), pulled: pulled, update: update)
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullPage.kt `minuteChunkSpec`
+private func minuteChunkSpec(_ table: SyncTable) -> SyncPullTableSpec {
+  SyncPullTableSpec(
+    table: table, write: .upsert, keys: ["board_key", "minute_start_ms"],
+    columns: [
+      col("boardId", .boardKey, column: "board_key"), col("minuteStartMs", .long), col("codecVersion", .long),
+      col("sampleCount", .long), col("firstAtMs", .long), col("lastAtMs", .long), col("payload", .base64),
+      col("updatedAt", .long),
+    ]
+  )
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncPullPage.kt `SYNC_PULL_SPECS`
 let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
   SyncPullTableSpec(
@@ -315,14 +327,8 @@ let SYNC_PULL_SPECS: [SyncPullTableSpec] = [
       col("avgSpeedCentiKmh", .long), col("maxSpeedCentiKmh", .long), col("batteryUsedWhMilli", .long),
     ]
   ),
-  SyncPullTableSpec(
-    table: .telemetryChunks, write: .upsert, keys: ["board_key", "minute_start_ms"],
-    columns: [
-      col("boardId", .boardKey, column: "board_key"), col("minuteStartMs", .long), col("codecVersion", .long),
-      col("sampleCount", .long), col("firstAtMs", .long), col("lastAtMs", .long), col("payload", .base64),
-      col("updatedAt", .long),
-    ]
-  ),
+  minuteChunkSpec(.telemetryChunks),
+  minuteChunkSpec(.rideTrackChunks),
   SyncPullTableSpec(
     table: .rideTrackPoints, write: .dedupe, keys: ["board_key", "fix_at_ms"],
     columns: [

@@ -153,6 +153,9 @@ Needs an emulator (it toggles Wi-Fi), local Postgres, and `../vescape-server` wi
 `postgres://localhost:5432/vescape_sync_e2e`. The schema is dropped on every run, and any database
 whose name does not end in `_e2e` is refused. Artifacts go to `.expo/sync-e2e/<timestamp>/`.
 
+The local server skips the minimum app version for sync (`syncBlock`): between a server change and the
+app release, the working tree still reports the previous version.
+
 The run covers the core tier, opting in to ride sync, Wi-Fi-only sync, upload during a ride, Favorites
 surviving ride deletion, Board deletion, Local DB Restore and switching Accounts. The steps are in
 `scripts/sync-e2e.ts`. The progress ring and Settings trigger animation are not asserted.

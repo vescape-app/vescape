@@ -9,7 +9,10 @@ import expo.modules.vescapecore.database.AppSettingEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
+import expo.modules.vescapecore.telemetry.RideTrackChunkCodec
+import expo.modules.vescapecore.telemetry.RideTrackFix
 import java.io.File
+import java.util.Base64
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -394,6 +397,53 @@ class SyncPullApplierHostTest {
     assertEquals(1L, long("SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 60000"))
     assertEquals(1L, long("SELECT COUNT(*) FROM telemetry_chunks WHERE minute_start_ms = 780000"))
     assertEquals(1L, count("favorites"))
+    assertEquals(0L, count("sync_actions"))
+  }
+
+  private fun trackChunk(fixes: List<RideTrackFix>, updatedAt: Long): JSONObject = row(
+    "rides", "rideTrackChunks", 0,
+    "sampleCount" to fixes.size, "firstAtMs" to fixes.first().fixAtMs, "lastAtMs" to fixes.last().fixAtMs,
+    "payload" to Base64.getEncoder().encodeToString(RideTrackChunkCodec.encode(fixes)), "updatedAt" to updatedAt,
+  )
+
+  private fun trackFix(atMs: Long) = RideTrackFix(atMs, 10_000_000 + atMs.toInt(), 20_000_000, 400, null, null, null)
+
+  private fun trackPoint(atMs: Long) =
+    row("rides", "rideTrackPoints", 0, "fixAtMs" to atMs, "latitudeE7" to 10_000_000 + atMs, "longitudeE7" to 20_000_000)
+
+  @Test fun pulledTrackChunkReplacesItsPointsAndLatePointsDoNotReturn() = harness {
+    val fixes = listOf(1_000L, 2_000L, 3_000L)
+    apply(page("rides", 1, "rideTrackPoints" to (fixes + 2_500L).map(::trackPoint)), nowMs)
+    assertEquals(4L, count("ride_track_points"))
+
+    val chunk = trackChunk(fixes.map(::trackFix), 90_000)
+    val result = apply(page("rides", 2, "rideTrackChunks" to listOf(chunk)), nowMs)
+    assertTrue(SyncTable.RIDE_TRACK_CHUNKS in result.mutatedTables)
+    assertEquals("a point the chunk lacks stays", 2_500L, long("SELECT group_concat(fix_at_ms) FROM ride_track_points"))
+
+    apply(page("rides", 3, "rideTrackPoints" to fixes.map(::trackPoint)), nowMs)
+    assertEquals(1L, count("ride_track_points"))
+    assertEquals(4L, room.vescapeDao().countRideTrackPoints())
+
+    apply(page("rides", 4, "rideTrackChunks" to listOf(trackChunk(listOf(trackFix(1_000)), 80_000))), nowMs)
+    assertEquals("an older chunk loses", 3L, long("SELECT sample_count FROM ride_track_chunks"))
+    assertEquals(0, SyncStore({ room }, tables = listOf(SyncTable.RIDE_TRACK_CHUNKS, SyncTable.RIDE_TRACK_POINTS)).pendingCount())
+  }
+
+  @Test fun pulledTrackChunkThisAppCannotReadKeepsThePoints() = harness {
+    apply(page("rides", 1, "rideTrackPoints" to listOf(trackPoint(58_000))), nowMs)
+    assertTrue(apply(page("rides", 2, "rideTrackChunks" to listOf(row("rides", "rideTrackChunks"))), nowMs).applied)
+    assertEquals(1L, count("ride_track_points"))
+    assertEquals(1L, count("ride_track_chunks"))
+  }
+
+  @Test fun pulledRangeDeleteReachesTrackChunksAndPoints() = harness {
+    apply(page("rides", 1, "rideTrackChunks" to listOf(trackChunk(listOf(1_000L, 2_000L, 3_000L).map(::trackFix), 90_000)),
+      "rideTrackPoints" to listOf(trackPoint(2_500), trackPoint(61_000))), nowMs)
+    apply(page("rides", 2, "deleteActions" to listOf(
+      json("target" to "telemetryRange", "scope" to "board", "boardId" to boardId, "startMs" to 1_500, "endMs" to 2_999, "deletedAt" to 100_000),
+    )), nowMs)
+    assertEquals(listOf(1_000L, 3_000L, 61_000L), room.vescapeDao().getRideTrackPoints(0, 100_000, boardId, 10).map { it.fixAtMs })
     assertEquals(0L, count("sync_actions"))
   }
 
