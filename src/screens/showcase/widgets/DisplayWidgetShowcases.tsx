@@ -21,6 +21,7 @@ import { Placeholder } from '@/components/base/Placeholder'
 import { CanvasWidget } from '@/components/widgets/CanvasWidget'
 import { DialWidget } from '@/modules/tune/components/DialWidget'
 import { SwitchWidget } from '@/components/widgets/SwitchWidget'
+import { ToggleRow } from '@/components/dev/ShowcaseControls'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { theme } from '@/constants/theme'
 import { Cell, Row, SizeLabel } from '@/screens/showcase/widgets/WidgetGrid'
@@ -28,8 +29,12 @@ import { Cell, Row, SizeLabel } from '@/screens/showcase/widgets/WidgetGrid'
 export function ExpandingWidgetShowcase() {
   const focus = useWidgetFocusHost()
   const rowRef = useRef<View>(null)
+  const [readout, setReadout] = useState(true)
   return (
-    <ShowcaseCard name="ExpandingWidget">
+    <ShowcaseCard
+      name="ExpandingWidget"
+      controls={<ToggleRow label="readout" value={readout} onToggle={setReadout} />}
+    >
       <View ref={focus.rootRef} collapsable={false}>
         <WidgetFocusProvider host={focus}>
           <SizeLabel>tap to focus the body</SizeLabel>
@@ -48,6 +53,7 @@ export function ExpandingWidgetShowcase() {
                 accent={theme.palette.sky.color}
                 body={ExpandingWidgetPreviewBody}
                 focusAnchor={rowRef}
+                readout={readout ? { value: '+12.5°', caption: '18s' } : null}
               />
             </View>
             <View style={styles.expandingCell}>

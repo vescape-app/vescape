@@ -2,6 +2,7 @@ import { useRef, type RefObject } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { CaretRightIcon } from 'phosphor-react-native'
 
+import { Readout, type ReadoutValue } from '@/components/base/Readout'
 import { useWidgetFocus } from '@/components/overlays/widgetFocus'
 import { WidgetHeader, type WidgetHeaderProps } from '@/components/widgets/widgetHeader'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
@@ -11,12 +12,14 @@ interface ExpandingWidgetProps extends WidgetHeaderProps {
   body: React.ComponentType
   surface?: boolean
   focusAnchor?: RefObject<View | null>
+  readout?: ReadoutValue | null
 }
 
 export function ExpandingWidget({
   body,
   surface = true,
   focusAnchor,
+  readout,
   ...header
 }: ExpandingWidgetProps) {
   const surfaceStyle = useResolvedSecondaryWidgetSurface()
@@ -30,9 +33,23 @@ export function ExpandingWidget({
         style={({ pressed }) => [styles.header, pressed && styles.headerPressed]}
         accessibilityRole="button"
         accessibilityLabel={header.title}
+        accessibilityValue={
+          readout
+            ? { text: readout.caption ? `${readout.value}, ${readout.caption}` : readout.value }
+            : undefined
+        }
       >
         <WidgetHeader {...header} />
-        <CaretRightIcon size={16} color={theme.neutral.textMuted} weight="bold" />
+        <View style={styles.trailing}>
+          {readout ? (
+            <Readout
+              {...readout}
+              color={header.accent ?? theme.neutral.textPrimary}
+              align="right"
+            />
+          ) : null}
+          <CaretRightIcon size={16} color={theme.neutral.textMuted} weight="bold" />
+        </View>
       </Pressable>
     </View>
   )
@@ -48,6 +65,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 46,
     gap: 12,
+  },
+  trailing: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
   headerPressed: {
     opacity: 0.7,

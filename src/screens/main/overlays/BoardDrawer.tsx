@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type RefObject } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { router } from 'expo-router'
@@ -13,6 +13,7 @@ import {
   tuneProfileIconComponent,
 } from '@/modules/tune/components/TuneProfileMetadataModal'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
+import { useTiltReadout } from '@/modules/board/hooks/useTiltReadout'
 import { canRunFirmwareCommand } from '@/modules/board/lib/boardLinkIntegrity'
 import { togglePinnedBoardControl } from '@/modules/board/lib/pinnedBoardControls'
 import { useLegalReferenceSpeedFormat } from '@/modules/legal/hooks/useLegalLimitsFormat'
@@ -56,6 +57,17 @@ function resolveActiveProfileLabel(
   if (activeBoardId == null) return 'No board'
   if (!profilesLoadedForBoard) return 'Loading...'
   return activeProfileName ?? (profileLoading ? 'Loading...' : 'No config')
+}
+
+function TiltCell({ focusAnchor }: { focusAnchor: RefObject<View | null> }) {
+  const surface = useResolvedSecondaryWidgetSurface()
+  const readout = useTiltReadout()
+
+  return (
+    <View style={[surface, styles.motionCell, readout && styles.tiltCellActive]}>
+      <RemoteTiltControl focusAnchor={focusAnchor} readout={readout} />
+    </View>
+  )
 }
 
 export function BoardDrawer({
@@ -171,9 +183,7 @@ export function BoardDrawer({
           onTogglePin={togglePin}
           style={styles.splitCell}
         >
-          <View style={[surface, styles.motionCell]}>
-            <RemoteTiltControl focusAnchor={motionRowRef} />
-          </View>
+          <TiltCell focusAnchor={motionRowRef} />
         </PinnableBoardSection>
         <PinnableBoardSection
           control="move"
@@ -248,6 +258,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 14,
     paddingVertical: 9,
+  },
+  tiltCellActive: {
+    borderColor: theme.palette.sky.border,
   },
   splitCell: {
     flex: 1,

@@ -10,6 +10,7 @@ import { IconButtonExtension } from '@/components/controls/IconButtonExtension'
 import { theme } from '@/constants/theme'
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardLightsControl } from '@/modules/board/components/BoardLightsControl'
+import { useTiltReadout } from '@/modules/board/hooks/useTiltReadout'
 import { canRunFirmwareCommand } from '@/modules/board/lib/boardLinkIntegrity'
 import { orderPinnedBoardControls } from '@/modules/board/lib/pinnedBoardControls'
 import { useBleStore } from '@/modules/board/store/bleStore'
@@ -28,6 +29,32 @@ interface BoardButtonProps {
   maxHeight: number
   onPress: () => void
   onControlGestureChange?: (active: boolean) => void
+}
+
+function BoardMenuButton({
+  showLegal,
+  showTilt,
+  onPress,
+}: {
+  showLegal: boolean
+  showTilt: boolean
+  onPress: () => void
+}) {
+  const tilt = useTiltReadout({ enabled: showTilt && !showLegal })
+  const tiltTakeover = tilt ? { accent: theme.palette.sky.color, readout: tilt } : null
+
+  return (
+    <IconButton
+      testID="board-button"
+      icon={SlidersHorizontalIcon}
+      size="lg"
+      takeover={showLegal ? { icon: SirenIcon, accent: theme.status.error.color } : tiltTakeover}
+      accessibilityLabel={
+        tilt ? `Tilt ${tilt.value}${tilt.caption ? `, ${tilt.caption} left` : ''}` : undefined
+      }
+      onPress={onPress}
+    />
+  )
 }
 
 export function BoardButton({ maxHeight, onPress, onControlGestureChange }: BoardButtonProps) {
@@ -69,8 +96,6 @@ export function BoardButton({ maxHeight, onPress, onControlGestureChange }: Boar
   const fullWidth = tunePinned || lightControls.length > 0 || orderedControls.includes('move')
 
   const legalModeActive = activeBoard?.legalMode?.enabled ?? false
-  const legalPinned = orderedControls.includes('legal')
-  const showSirenOnButton = legalModeActive && !legalPinned
   const dividerColor = theme.alpha(neutral.border, 0.6)
 
   const renderControl = (control: BoardQuickControl) => {
@@ -132,11 +157,9 @@ export function BoardButton({ maxHeight, onPress, onControlGestureChange }: Boar
           ) : null
         }
       >
-        <IconButton
-          testID="board-button"
-          icon={showSirenOnButton ? SirenIcon : SlidersHorizontalIcon}
-          size="lg"
-          accent={showSirenOnButton ? theme.status.error.color : undefined}
+        <BoardMenuButton
+          showLegal={legalModeActive && !orderedControls.includes('legal')}
+          showTilt={!orderedControls.includes('tilt')}
           onPress={onPress}
         />
       </IconButtonExtension>

@@ -1,5 +1,6 @@
 import type { RefObject } from 'react'
 import { StyleSheet, type View } from 'react-native'
+import type { ReadoutValue } from '@/components/base/Readout'
 import { Text } from '@/components/base/Text'
 import { JoystickIcon } from 'phosphor-react-native'
 
@@ -9,7 +10,13 @@ import { theme } from '@/constants/theme'
 import { useRemoteTiltControl } from '@/modules/board/hooks/useRemoteTiltControl'
 import type { GroundClearanceRelease } from 'vescape-core'
 
-export function RemoteTiltControl({ focusAnchor }: { focusAnchor: RefObject<View | null> }) {
+export function RemoteTiltControl({
+  focusAnchor,
+  readout,
+}: {
+  focusAnchor: RefObject<View | null>
+  readout: ReadoutValue | null
+}) {
   return (
     <ExpandingWidget
       icon={JoystickIcon}
@@ -18,6 +25,7 @@ export function RemoteTiltControl({ focusAnchor }: { focusAnchor: RefObject<View
       body={RemoteTiltBody}
       surface={false}
       focusAnchor={focusAnchor}
+      readout={readout}
     />
   )
 }

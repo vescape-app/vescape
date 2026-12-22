@@ -16,12 +16,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 
+import { Readout, type ReadoutValue } from '@/components/base/Readout'
 import { useColoredAction, useResolvedColor } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
 const ICON_SIZES = { sm: 18, md: 21, lg: 22 } as const
 const RING_STROKE = 2.5
+const READOUT_INSET = 8
 
 function ProgressRing({
   dim,
@@ -65,6 +67,7 @@ export interface IconButtonTakeover {
   icon?: Icon
   accent?: ThemeColor
   progress?: number
+  readout?: ReadoutValue
 }
 
 export type IconButtonVariant = 'soft' | 'solid' | 'outline' | 'ghost'
@@ -127,6 +130,7 @@ export function IconButton({
   const coloredSurface = useColoredAction(coloredAccent ?? theme.control.background)
   const background = getBackground(variant, coloredAccent, coloredSurface)
   const progress = takeover?.progress
+  const readout = takeover?.readout
 
   const pulse = useSharedValue(0)
   useEffect(() => {
@@ -168,6 +172,8 @@ export function IconButton({
     >
       {loading ? (
         <ActivityIndicator size="small" color={resolvedIconColor} />
+      ) : readout ? (
+        <Readout {...readout} color={resolvedIconColor} maxWidth={dim - READOUT_INSET} />
       ) : (
         <Icon size={iconSize} color={resolvedIconColor} weight="bold" />
       )}

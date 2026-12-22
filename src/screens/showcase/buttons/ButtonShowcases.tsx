@@ -46,12 +46,20 @@ export function IconButtonShowcase() {
       ? null
       : takeover === 'update'
         ? { icon: ArrowFatLinesUpIcon, accent: theme.settingsIcon.update }
-        : {
-            icon: takeover === 'maintenance' ? DatabaseIcon : ArrowsClockwiseIcon,
-            accent:
-              takeover === 'maintenance' ? theme.settingsIcon.database : theme.settingsIcon.sync,
-            progress: progress === 'none' ? undefined : Number.parseInt(progress, 10) / 100,
-          }
+        : takeover === 'readout' || takeover === 'timed readout'
+          ? {
+              accent: theme.palette.sky.color,
+              readout: {
+                value: '+12.5°',
+                caption: takeover === 'timed readout' ? '18s' : undefined,
+              },
+            }
+          : {
+              icon: takeover === 'maintenance' ? DatabaseIcon : ArrowsClockwiseIcon,
+              accent:
+                takeover === 'maintenance' ? theme.settingsIcon.database : theme.settingsIcon.sync,
+              progress: progress === 'none' ? undefined : Number.parseInt(progress, 10) / 100,
+            }
 
   return (
     <ShowcaseCard
@@ -69,7 +77,7 @@ export function IconButtonShowcase() {
           <ToggleRow label="dot" value={dot} onToggle={setDot} />
           <ChipRow
             label="takeover"
-            options={['none', 'update', 'backup', 'maintenance']}
+            options={['none', 'update', 'backup', 'maintenance', 'readout', 'timed readout']}
             selected={takeover}
             onSelect={setTakeover}
           />
