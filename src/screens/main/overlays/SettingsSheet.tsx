@@ -477,7 +477,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   stripDivider: {
-    width: StyleSheet.hairlineWidth * 2,
+    width: StyleSheet.hairlineWidth,
   },
   stripValue: {
     color: theme.neutral.textPrimary,
@@ -508,8 +508,9 @@ const styles = StyleSheet.create({
     backgroundColor: theme.status.upgrade.color,
   },
   communityActions: {
-    alignSelf: 'center',
-    alignItems: 'stretch',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 12,
   },
 })

@@ -21,7 +21,7 @@ export function DiscordPill() {
     <>
       <Button
         testID="discord-pill"
-        label="Join our Discord"
+        label="Join Discord"
         icon={DiscordLogoIcon}
         iconColor={accent}
         iconWeight="duotone"
