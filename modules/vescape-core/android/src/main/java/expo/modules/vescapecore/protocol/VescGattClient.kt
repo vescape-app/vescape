@@ -154,6 +154,7 @@ internal class VescGattClient(
             if (tx.getDescriptor(CCCD_UUID) != null) pendingCccdWrites = 2
             Log.d(VESC_SESSION_TAG, "gatt cccd writes pending=$pendingCccdWrites")
             writeCccd(gatt, rxCccd)
+            if (gatt !== this@VescGattClient.gatt) return
 
             cccdTimeout = Runnable {
                 Log.w(VESC_SESSION_TAG, "CCCD ack timeout, resolving connect pending=$pendingCccdWrites")

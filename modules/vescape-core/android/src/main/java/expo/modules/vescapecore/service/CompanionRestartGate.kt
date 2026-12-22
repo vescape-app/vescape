@@ -16,8 +16,10 @@ internal object CompanionRestartGate {
     fun isSuppressed(context: Context): Boolean =
         System.currentTimeMillis() < prefs(context).getLong(KEY_SUPPRESSED_UNTIL, 0L)
 
-    fun clear(context: Context) {
+    fun clear(context: Context): Boolean {
+        val wasSuppressed = isSuppressed(context)
         prefs(context).edit().remove(KEY_SUPPRESSED_UNTIL).apply()
+        return wasSuppressed
     }
 
     private fun prefs(context: Context) =

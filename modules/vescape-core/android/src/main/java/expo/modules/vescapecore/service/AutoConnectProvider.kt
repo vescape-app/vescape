@@ -1,9 +1,14 @@
 package expo.modules.vescapecore.service
 
+import android.app.Activity
+import android.app.Application
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.database.Cursor
 import android.net.Uri
+import android.os.Bundle
+import androidx.annotation.MainThread
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 
@@ -19,6 +24,8 @@ class AutoConnectProvider : ContentProvider() {
                 BoardSessionHost.autoConnectSelectedBoard(app)
                 BoardSessionHost.autoConnectAccessories(app)
                 CompanionPresence.refreshForSelectedBoard(app)
+                CompanionPresenceScan.rearmWhenBluetoothReturns(app)
+                (app as? Application)?.registerActivityLifecycleCallbacks(ManualExitReopen(app))
             } catch (error: Exception) {
                 UnexpectedNativeError.report("auto_connect_provider_create", "startup", error)
             }
@@ -46,4 +53,18 @@ class AutoConnectProvider : ContentProvider() {
         selection: String?,
         selectionArgs: Array<out String>?,
     ): Int = 0
+}
+
+private class ManualExitReopen(private val app: Context) : Application.ActivityLifecycleCallbacks {
+    @MainThread
+    override fun onActivityStarted(activity: Activity) {
+        if (CompanionRestartGate.clear(app)) BoardSessionHost.autoConnectSelectedBoard(app)
+    }
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivityStopped(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+    override fun onActivityDestroyed(activity: Activity) = Unit
 }

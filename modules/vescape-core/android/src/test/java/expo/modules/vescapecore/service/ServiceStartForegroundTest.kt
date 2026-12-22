@@ -46,6 +46,26 @@ class ServiceStartForegroundTest {
         assertForegroundThenStopped(Intent(ACTION_COMPANION_DEVICE_APPEARED))
     }
 
+    @Test
+    fun `a stop command whose stop was already handled stops the service`() {
+        assertForegroundThenStopped(Intent(ACTION_STOP_SESSION))
+    }
+
+    @Test
+    fun `a start command whose start was already handled stops an idle service`() {
+        assertForegroundThenStopped(Intent(ACTION_START_SESSION))
+    }
+
+    @Test
+    fun `a Ride Together observe start that is already gone stops an idle service`() {
+        assertForegroundThenStopped(Intent(ACTION_START_RIDE_TOGETHER_OBSERVE))
+    }
+
+    @Test
+    fun `notification Disconnect without a Board Session stops an idle service`() {
+        assertForegroundThenStopped(Intent(ACTION_DISCONNECT_FROM_NOTIFICATION))
+    }
+
     private fun assertForegroundThenStopped(intent: Intent?) {
         val service = Robolectric.buildService(CoreForegroundService::class.java).get()
         CoreForegroundService::class.java.getDeclaredField("controller").apply { isAccessible = true }

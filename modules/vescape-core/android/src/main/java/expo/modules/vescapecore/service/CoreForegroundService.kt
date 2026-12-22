@@ -40,8 +40,8 @@ class CoreForegroundService : Service() {
             ACTION_AUTO_CONNECT_ACCESSORIES -> AccessorySessionManager.start(applicationContext)
             ACTION_COMPANION_DEVICE_APPEARED ->
                 intent.getStringExtra(EXTRA_COMPANION_ADDRESS)?.let(controller::connectCompanionDevice)
-                    ?: controller.stopIfIdle()
-            else -> controller.stopIfIdle()
+                    ?: controller.reassertForeground()
+            else -> controller.reassertForeground()
         }
         return if (controller.isStopping) START_NOT_STICKY else START_STICKY
     }

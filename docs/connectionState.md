@@ -206,12 +206,19 @@ triggers that both end in `BoardSessionHost.onCompanionDeviceAppeared`:
   after a reboot), and this scan covers them. It is armed only where the controller offloads
   filtering, so it never costs a CPU-side scan.
 
-The scan is re-armed on every process start (`AutoConnectProvider`), on boot and on app update
-(`CompanionPresenceRearmReceiver`), and whenever the association set or the Auto start setting
-changes. It is removed when Auto start is turned off. The background service start is allowed
+The scan is re-armed on every process start (`AutoConnectProvider`) and whenever the association
+set or the Auto start setting changes. It is removed when Auto start is turned off. Turning
+Bluetooth off, including airplane mode, drops the scan. While the process is alive, the scan is
+armed again when Bluetooth comes back on. A reboot also drops it. Nothing re-arms it on boot: a boot
+receiver would start the process, and every process start runs launch auto-connect, which would
+leave the service reconnecting to a Board that is not there. Until the app next starts, Auto start
+relies on CompanionDeviceManager presence alone, so on a ROM that skips presence it resumes only
+after the rider opens the app once. The background service start is allowed
 because of the companion association. A second trigger for the same appearance is dropped while a
 companion connect is resolving or a Board Session already exists. Exit honours the "Don't restart
-for" window through `CompanionRestartGate`. With the window at zero, the scan relaunches the app
+for" window through `CompanionRestartGate`. Launch auto-connect honours it too, because a presence trigger
+that wakes a dead process also runs launch auto-connect. Opening the app clears the window: the
+first Activity start after Exit runs launch auto-connect again. With the window at zero, the scan relaunches the app
 as soon as the Board advertises again.
 
 ### Accessories

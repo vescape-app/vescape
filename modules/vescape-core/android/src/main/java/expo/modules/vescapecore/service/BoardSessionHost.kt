@@ -193,6 +193,10 @@ object BoardSessionHost {
                 Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual disconnect")
                 return@launch
             }
+            if (CompanionRestartGate.isSuppressed(appContext)) {
+                Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual exit")
+                return@launch
+            }
             val virtualBoard = settings.autoConnect && VirtualBoards.settings(appContext).available &&
                 settings.selectedBoardId?.let { boardId ->
                     val board = repository.getBoard(boardId)
