@@ -31,7 +31,6 @@ import expo.modules.vescapecore.runtime.FrontendOwner
 import expo.modules.vescapecore.runtime.FrontendVisibility
 import expo.modules.vescapecore.runtime.SessionEventRouter
 import expo.modules.vescapecore.service.CompanionPresence
-import expo.modules.vescapecore.service.CompanionRestartGate
 import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.service.ManualDisconnectAutoStartGate
 import expo.modules.vescapecore.service.ReplaySpec
@@ -94,7 +93,6 @@ class VescapeCoreModule : VescapeModuleBase() {
 
     OnActivityEntersForeground {
       FrontendVisibility.setActive(true)
-      CompanionRestartGate.clear(appCtx)
       BoardSessionHost.setAppVisible(appCtx, true)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()

@@ -771,6 +771,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `gpsError`
      */
     private val gpsError: String? get() = gpsMonitor.error
+    private var companionConnectPending = false
     private var isStoppingService: Boolean
         get() = engine.halted
         set(value) {
@@ -836,19 +837,24 @@ internal class BoardSessionController(private val service: CoreForegroundService
     fun autoConnectSelectedBoard() {
         if (BoardProbeAutoStartGate.active) {
             Log.i(VESC_SESSION_TAG, "Auto-connect skipped: Board Probe active")
-            scheduler.post { stopIfIdle() }
+            scheduler.post { reassertForeground() }
             return
         }
         val appContext = service.applicationContext
         BoardSessionHost.appDataScope.launch {
             val settings = AppDataRepository.get(appContext).getTypedSettings()
             if (!settings.autoConnect || settings.selectedBoardId == null) {
-                scheduler.post { stopIfIdle() }
+                scheduler.post { reassertForeground() }
                 return@launch
             }
             if (ManualDisconnectAutoStartGate.isSuppressed(appContext, settings.selectedBoardId)) {
                 Log.i(VESC_SESSION_TAG, "Auto-connect suppressed after manual disconnect")
-                scheduler.post { stopIfIdle() }
+                scheduler.post { reassertForeground() }
+                return@launch
+            }
+            if (CompanionRestartGate.isSuppressed(appContext)) {
+                Log.i(VESC_SESSION_TAG, "Auto-connect suppressed after manual exit")
+                scheduler.post { reassertForeground() }
                 return@launch
             }
             scheduler.post { connectSelectedBoard(recordingEnabled = false) }
@@ -856,50 +862,59 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun connectCompanionDevice(address: String) {
-        if (boardConfig != null) return
+        if (boardConfig != null || companionConnectPending) return
         isStoppingService = false
+        companionConnectPending = true
         val appCtx = service.applicationContext
         BoardSessionHost.appDataScope.launch {
-            if (BoardProbeAutoStartGate.active) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start skipped: Board Probe active")
-                scheduler.post { stopIfIdle() }
-                return@launch
+            try {
+                resolveCompanionConnect(appCtx, address)
+            } finally {
+                scheduler.post { companionConnectPending = false }
             }
-            if (CompanionRestartGate.isSuppressed(appCtx)) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual exit")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            val boardId = companionBoardId(AppDataRepository.get(appCtx), address)
-            if (boardId == null) {
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            if (ManualDisconnectAutoStartGate.isSuppressed(appCtx, boardId)) {
-                Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual disconnect")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
-            val config = try {
-                buildSessionConfig(appCtx, boardId, recordingEnabled = false)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(VESC_SESSION_TAG, "Companion connect config failed: ${e.message}")
-                scheduler.post { stopIfIdle() }
-                return@launch
-            }
-            scheduler.post {
-                if (boardConfig == null) {
-                    beginSession(
-                        PendingStart(
-                            config,
-                            onSuccess = {},
-                            onError = { _, message -> Log.w(VESC_SESSION_TAG, "Companion connect failed: $message") },
-                        ),
-                    )
-                }
+        }
+    }
+
+    private suspend fun resolveCompanionConnect(appCtx: Context, address: String) {
+        if (BoardProbeAutoStartGate.active) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start skipped: Board Probe active")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        if (CompanionRestartGate.isSuppressed(appCtx)) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual exit")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        val boardId = companionBoardId(AppDataRepository.get(appCtx), address)
+        if (boardId == null) {
+            scheduler.post { reassertForeground() }
+            return
+        }
+        if (ManualDisconnectAutoStartGate.isSuppressed(appCtx, boardId)) {
+            Log.i(VESC_SESSION_TAG, "Companion auto start suppressed after manual disconnect")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
+        val config = try {
+            buildSessionConfig(appCtx, boardId, recordingEnabled = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(VESC_SESSION_TAG, "Companion connect config failed: ${e.message}")
+            scheduler.post { reassertForeground() }
+            return
+        }
+        scheduler.post {
+            if (boardConfig == null) {
+                beginSession(
+                    PendingStart(
+                        config,
+                        onSuccess = {},
+                        onError = { _, message -> Log.w(VESC_SESSION_TAG, "Companion connect failed: $message") },
+                    ),
+                )
             }
         }
     }
@@ -917,7 +932,11 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (boardConfig != null) return
         val appCtx = service.applicationContext
         BoardSessionHost.appDataScope.launch {
-            val boardId = AppDataRepository.get(appCtx).getTypedSettings().selectedBoardId ?: return@launch
+            val boardId = AppDataRepository.get(appCtx).getTypedSettings().selectedBoardId
+            if (boardId == null) {
+                scheduler.post { reassertForeground() }
+                return@launch
+            }
             ManualDisconnectAutoStartGate.clear(appCtx)
             val config = try {
                 buildSessionConfig(appCtx, boardId, recordingEnabled = recordingEnabled)
@@ -925,7 +944,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 throw e
             } catch (e: Exception) {
                 Log.w(VESC_SESSION_TAG, "Notification connect failed: ${e.message}")
-                scheduler.post { stopIfIdle() }
+                scheduler.post { reassertForeground() }
                 return@launch
             }
             scheduler.post {
@@ -935,7 +954,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun disconnectFromNotification() {
-        if (boardConfig == null) return
+        if (boardConfig == null) return reassertForeground()
         engine.beginDisconnecting()
         ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
         stopCurrentBoardSession(emitDisconnected = true)
@@ -972,12 +991,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun consumePendingStart() {
-        val start = BoardSessionHost.pending.claimPendingStart() ?: return
+        val start = BoardSessionHost.pending.claimPendingStart() ?: return reassertForeground()
         beginSession(start)
     }
 
     fun consumePendingStop() {
-        val stop = BoardSessionHost.pending.claimPendingStop() ?: return
+        val stop = BoardSessionHost.pending.claimPendingStop() ?: return reassertForeground()
         if (boardConfig != null) {
             engine.beginDisconnecting()
             ManualDisconnectAutoStartGate.suppress(service.applicationContext, boardConfig?.appBoardId)
@@ -987,10 +1006,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         BoardSessionHost.pending.claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
         stop.onSuccess()
-        if (!gpsMonitor.active && !rideTogether.active && !AccessorySessionManager.hasSessions()) {
-            isStoppingService = true
-            service.stopSelf()
-        }
+        reassertForeground()
     }
 
     fun consumeConfigRead(pending: PendingConfigRead) {
@@ -1002,14 +1018,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     fun consumePendingGpsStart() {
-        promoteConnectedDeviceForeground()
         if (BoardSessionHost.pending.claimPendingGpsStart()) refreshGpsDemand()
         reassertForeground()
     }
 
     /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `startRideTogetherObserve` */
     fun consumePendingRideTogetherObserve() {
-        val url = BoardSessionHost.pending.claimPendingRideTogetherUrl() ?: return
+        val url = BoardSessionHost.pending.claimPendingRideTogetherUrl() ?: return reassertForeground()
         isStoppingService = false
         rideTogether.startObserve(url, lookAroundRequested = BoardSessionHost.pending.isLookAroundRequested())
         reassertForeground()
@@ -1061,12 +1076,10 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun armCompanionRestartGate() {
-        val appCtx = service.applicationContext
-        BoardSessionHost.appDataScope.launch {
-            val settings = AppDataRepository.get(appCtx).getTypedSettings()
-            if (settings.companionPresenceEnabled) {
-                CompanionRestartGate.suppressFor(appCtx, settings.companionPresenceCooldownMinutes)
-            }
+        val settings = if (lastAppliedSettings != AppSettings()) lastAppliedSettings
+        else BoardSessionHost.cachedSettings ?: lastAppliedSettings
+        if (settings.companionPresenceEnabled) {
+            CompanionRestartGate.suppressFor(service.applicationContext, settings.companionPresenceCooldownMinutes)
         }
     }
 
@@ -1217,7 +1230,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
 
-    private fun reassertForeground() {
+    fun reassertForeground() {
         val type = foregroundServiceType()
         if (type == 0) {
             service.stopForeground(Service.STOP_FOREGROUND_REMOVE)

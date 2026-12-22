@@ -17,6 +17,7 @@ import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.content.Context
 import android.os.Build
+import android.os.DeadObjectException
 import android.os.Handler
 import android.util.Log
 import java.util.UUID
@@ -103,12 +104,7 @@ internal class VescGattClient(
                     val requested = gatt.requestMtu(517)
                     Log.d(VESC_SESSION_TAG, "gatt requestMtu requested=$requested")
                 }
-                BluetoothProfile.STATE_DISCONNECTED -> {
-                    val wasIntentional = intentionalDisconnect
-                    disconnect(intentional = false)
-                    if (wasIntentional) intentionalDisconnect = false
-                    dispatchListener { listener.onTransportDisconnected(intentional = wasIntentional, status = status, message = null) }
-                }
+                BluetoothProfile.STATE_DISCONNECTED -> dropLink(status = status, message = null)
             }
         }
 
@@ -158,6 +154,7 @@ internal class VescGattClient(
             if (tx.getDescriptor(CCCD_UUID) != null) pendingCccdWrites = 2
             Log.d(VESC_SESSION_TAG, "gatt cccd writes pending=$pendingCccdWrites")
             writeCccd(gatt, rxCccd)
+            if (gatt !== this@VescGattClient.gatt) return
 
             cccdTimeout = Runnable {
                 Log.w(VESC_SESSION_TAG, "CCCD ack timeout, resolving connect pending=$pendingCccdWrites")
@@ -239,20 +236,22 @@ internal class VescGattClient(
         val bytes = write.bytes
         writeRetry?.let { handler.removeCallbacks(it) }
         writeRetry = null
-        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            g.writeCharacteristic(
-                tx,
-                bytes,
-                BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
-            ) == BluetoothStatusCodes.SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            run {
-                tx.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-                tx.value = bytes
-                g.writeCharacteristic(tx)
+        val ok = stackCall(g) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                g.writeCharacteristic(
+                    tx,
+                    bytes,
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
+                ) == BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    tx.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+                    tx.value = bytes
+                    g.writeCharacteristic(tx)
+                }
             }
-        }
+        } ?: return
         if (!ok) {
             writeQueue.retryInFlight()
             Log.w(VESC_SESSION_TAG, "gatt writeCharacteristic failed bytes=${bytes.size}; retrying")
@@ -265,16 +264,18 @@ internal class VescGattClient(
     }
 
     private fun writeCccd(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor) {
-        val ok = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
-                BluetoothStatusCodes.SUCCESS
-        } else {
-            @Suppress("DEPRECATION")
-            run {
-                descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
-                gatt.writeDescriptor(descriptor)
+        val ok = stackCall(gatt) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                gatt.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE) ==
+                    BluetoothStatusCodes.SUCCESS
+            } else {
+                @Suppress("DEPRECATION")
+                run {
+                    descriptor.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                    gatt.writeDescriptor(descriptor)
+                }
             }
-        }
+        } ?: return
         Log.d(VESC_SESSION_TAG, "gatt writeCccd started=$ok")
         if (!ok) {
             Log.w(
@@ -282,6 +283,24 @@ internal class VescGattClient(
                 "CCCD write refused char=${descriptor.characteristic.uuid} pending=$pendingCccdWrites; notification enable was not queued",
             )
         }
+    }
+
+    private fun dropLink(status: Int?, message: String?) {
+        val wasIntentional = intentionalDisconnect
+        disconnect(intentional = false)
+        if (wasIntentional) intentionalDisconnect = false
+        dispatchListener { listener.onTransportDisconnected(intentional = wasIntentional, status = status, message = message) }
+    }
+
+    private inline fun <T> stackCall(target: BluetoothGatt, block: () -> T): T? = try {
+        block()
+    } catch (e: RuntimeException) {
+        if (e.cause !is DeadObjectException) throw e
+        Log.w(VESC_SESSION_TAG, "Bluetooth stack gone during GATT call; dropping link")
+        if (target === gatt) {
+            dropLink(status = null, message = "Bluetooth stack unavailable")
+        }
+        null
     }
 
     private fun cancelCccdTimeout() {

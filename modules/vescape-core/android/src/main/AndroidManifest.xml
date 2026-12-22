@@ -42,6 +42,9 @@
         <action android:name="android.companion.CompanionDeviceService"/>
       </intent-filter>
     </service>
+    <receiver
+      android:name=".service.CompanionPresenceScanReceiver"
+      android:exported="false"/>
     <!-- Wrist -> phone commands (ADR-0033). Manifest-declared so a wrist press reaches the Board
          Session with no phone UI running. The path filter keeps every other Wear message out. -->
     <service

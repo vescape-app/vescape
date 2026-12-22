@@ -174,6 +174,10 @@ object BoardSessionHost {
     }
 
     fun onCompanionDeviceAppeared(context: Context, address: String) {
+        if (CompanionRestartGate.isSuppressed(context.applicationContext)) {
+            Log.i(VESC_SESSION_TAG, "Companion service start skipped: manual exit")
+            return
+        }
         CoreForegroundServiceLauncher.onCompanionDeviceAppeared(context, address).logIfSkipped(
             "Companion service start skipped",
         )
@@ -191,6 +195,10 @@ object BoardSessionHost {
             cachedSettings = settings
             if (ManualDisconnectAutoStartGate.isSuppressed(appContext, settings.selectedBoardId)) {
                 Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual disconnect")
+                return@launch
+            }
+            if (CompanionRestartGate.isSuppressed(appContext)) {
+                Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual exit")
                 return@launch
             }
             val virtualBoard = settings.autoConnect && VirtualBoards.settings(appContext).available &&

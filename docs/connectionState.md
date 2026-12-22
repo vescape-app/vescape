@@ -183,13 +183,43 @@ on its own, with or without a JS runtime.
 
 Native owns the connection throughout. On Android the foreground service keeps BLE work
 alive while JS is backgrounded or frozen.
-A GPS start always calls `startForeground()` first and only then decides whether GPS is still
-needed, stopping the service if not. Android kills the app when a service started with
-`startForegroundService()` never makes that call, and GPS demand can be gone by the time the start
-arrives, for example when the app is backgrounded right after launch.
+Every service start command calls `startForeground()` first and only then decides what to do,
+stopping the service if nothing needs it. Android kills the app when a service started with
+`startForegroundService()` stops before making that call, and that start is not tied to the command
+that stops it: a sticky restart, notification Exit, or a launch whose GPS or auto-connect demand
+is already gone can each arrive while another start's promotion is still pending.
 Companion auto-start starts that service from the background, and Android withholds while-in-use
 location from a background-started foreground service, so hands-off rides record GPS only with
 "Allow all the time" location access.
+
+### Android Auto start
+
+Auto start launches the app when an associated Board appears nearby, and it has two independent
+triggers that both end in `BoardSessionHost.onCompanionDeviceAppeared`:
+
+- CompanionDeviceManager presence: `BoardCompanionDeviceService.onDeviceAppeared`, from
+  `startObservingDevicePresence` on each associated Board.
+- An app-owned background scan, `CompanionPresenceScan`, which delivers through
+  `CompanionPresenceScanReceiver`. It is a `PendingIntent` BLE scan with one MAC filter per
+  associated Board, low-power mode and first-match callbacks. Some vendor ROMs never run the system
+  presence scan (OnePlus 9 Pro on OxygenOS 14 keeps the association but scans for nothing, even
+  after a reboot), and this scan covers them. It is armed only where the controller offloads
+  filtering, so it never costs a CPU-side scan.
+
+The scan is re-armed on every process start (`AutoConnectProvider`) and whenever the association
+set or the Auto start setting changes. It is removed when Auto start is turned off. Turning
+Bluetooth off, including airplane mode, drops the scan. While the process is alive, the scan is
+armed again when Bluetooth comes back on. A reboot also drops it. Nothing re-arms it on boot: a boot
+receiver would start the process, and every process start runs launch auto-connect, which would
+leave the service reconnecting to a Board that is not there. Until the app next starts, Auto start
+relies on CompanionDeviceManager presence alone, so on a ROM that skips presence it resumes only
+after the rider opens the app once. The background service start is allowed
+because of the companion association. A second trigger for the same appearance is dropped while a
+companion connect is resolving or a Board Session already exists. Exit honours the "Don't restart
+for" window through `CompanionRestartGate`. Launch auto-connect honours it too, because a presence trigger
+that wakes a dead process also runs launch auto-connect. Opening the app clears the window: the
+first Activity start after Exit runs launch auto-connect again. With the window at zero, the scan relaunches the app
+as soon as the Board advertises again.
 
 ### Accessories
 
