@@ -195,6 +195,8 @@ When adding or changing a reusable UI component (or a new visual variant/state o
 
 Shared workflow skills are sourced from `../vescape-home/skills/`. Before editing, adding, or removing any skill under `.agents/skills/`, load the `update-skills` skill (`.agents/skills/update-skills/SKILL.md`).
 
+Before creating or updating a pull request (via `pull_request_create`, `gh`, or `/pr`), load the `pr` skill (`.agents/skills/pr/SKILL.md`, or `prep-pr` for a draft feature PR) and `.agents/skills/references/pr-description.md`.
+
 ### Issue tracker
 
 Specs and tickets are tracked in GitHub Issues for `vescape-app/vescape`. See `docs/agents/issue-tracker.md`.

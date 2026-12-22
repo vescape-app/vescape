@@ -1,6 +1,6 @@
 ---
 name: pr
-description: Open or update a GitHub PR (branch, commit, push, title, body, labels). Use before running `gh pr create` / `gh pr edit`, when opening or updating a pull request, or for `/pr`.
+description: Open or update a GitHub PR (branch, commit, push, title, body, labels). Always load before creating or updating any pull request (via `pull_request_create`, `gh`, or `/pr`).
 ---
 
 # PR
