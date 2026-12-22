@@ -33,7 +33,7 @@ export function calibrationProblemCopy(
 ): string {
   switch (problem) {
     case 'near-not-below-far':
-      return 'The near distance has to be smaller than the far distance — less clearance means more correction.'
+      return 'The near distance has to be smaller than the far distance. Less clearance means more correction.'
     case 'outside-declared-range':
       return 'These distances are outside what the sensor says it can measure. Move them inside its range.'
     case 'strength-out-of-bounds':

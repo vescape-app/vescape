@@ -341,7 +341,7 @@ platform :ios do
       { target: "VescapeWatch", bundle: "app.vescape.watchkitapp" },
       { target: "WatchBattery", bundle: "app.vescape.watchkitapp.battery" }
     ].each do |t|
-      UI.user_error!("No appstore profile for #{t[:bundle]} — run `fastlane ios bootstrap_certs`") unless profiles[t[:bundle]]
+      UI.user_error!("No appstore profile for #{t[:bundle]}. Run `fastlane ios bootstrap_certs`") unless profiles[t[:bundle]]
       update_code_signing_settings(
         use_automatic_signing: false,
         path:                  "ios/vescape.xcodeproj",

@@ -165,7 +165,7 @@ internal final class RecordingCoordinator {
   }
 
   func recordIdlePauseMarker(config: BoardConnectConfig) {
-    recordMarker("auto_pause", config: config, message: "Recording paused — idle")
+    recordMarker("auto_pause", config: config, message: "Recording paused (idle)")
   }
 
   func applySettings(_ settings: [String: Any?]) {

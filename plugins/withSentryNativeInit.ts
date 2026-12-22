@@ -77,7 +77,7 @@ const withSentryNativeInit: ConfigPlugin = (config) => {
 
     if (!cfg.modResults.contents.includes(APP_DELEGATE_ANCHOR)) {
       throw new Error(
-        `withSentryNativeInit: AppDelegate anchor "${APP_DELEGATE_ANCHOR}" not found — the Expo template changed, native Sentry init would silently not run.`,
+        `withSentryNativeInit: AppDelegate anchor "${APP_DELEGATE_ANCHOR}" not found. The Expo template changed, so native Sentry init would silently not run.`,
       )
     }
 
@@ -87,7 +87,7 @@ const withSentryNativeInit: ConfigPlugin = (config) => {
 
     if (!cfg.modResults.contents.includes('import Sentry')) {
       throw new Error(
-        `withSentryNativeInit: could not add "import Sentry" — "${IMPORT_ANCHOR}" not found in the AppDelegate.`,
+        `withSentryNativeInit: could not add "import Sentry": "${IMPORT_ANCHOR}" not found in the AppDelegate.`,
       )
     }
     return cfg

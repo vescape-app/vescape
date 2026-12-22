@@ -289,7 +289,7 @@ export default function DiagnosticEventsScreen() {
           loading && events.length > 0 ? (
             <ActivityIndicator color={theme.neutral.textMuted} style={styles.footer} />
           ) : !hasMore && events.length > 0 ? (
-            <Text style={styles.footerText}>— end —</Text>
+            <Text style={styles.footerText}>End of log</Text>
           ) : null
         }
       />

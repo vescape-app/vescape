@@ -77,7 +77,7 @@ export default function BoardLinkScreen() {
             hideHeader
             bleId={bleId}
             testIDPrefix="board-link"
-            failureNote={existingLink ? 'Existing link kept — your board still works' : undefined}
+            failureNote={existingLink ? 'Existing link kept. Your board still works' : undefined}
             onActiveStepIndexChange={onActiveStepIndexChange}
           />
         ) : null}

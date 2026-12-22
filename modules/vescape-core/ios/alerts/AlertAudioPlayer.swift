@@ -324,7 +324,7 @@ internal final class AlertAudioPlayer {
       root = assetsDirectory
     } else {
       guard let bundleURL = bundledAssetsURL() else {
-        Self.log("AlertAudioPlayer: bundledAssetsURL missing — no sounds will play")
+        Self.log("AlertAudioPlayer: bundledAssetsURL missing, no sounds will play")
         UnexpectedNativeError.report(operation: "alert_audio_bundle_missing", category: "required_asset_missing", error: CocoaError(.fileNoSuchFile))
         return
       }

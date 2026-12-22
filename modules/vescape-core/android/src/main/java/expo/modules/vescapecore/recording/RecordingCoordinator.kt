@@ -97,7 +97,7 @@ internal class RecordingCoordinator(
     }
 
     fun recordIdlePauseMarker(config: SessionConfig?) {
-        recordMarker("auto_pause", config, "Recording paused — idle")
+        recordMarker("auto_pause", config, "Recording paused (idle)")
     }
 
     fun recordError(config: SessionConfig?, message: String) {

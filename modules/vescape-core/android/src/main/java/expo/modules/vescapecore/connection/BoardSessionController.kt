@@ -1256,7 +1256,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     "error_code" to "NEEDS_LINK",
                 ),
             )
-            failStartTerminal(start, "NEEDS_LINK", "Board Link has no detected transport — re-link this board")
+            failStartTerminal(start, "NEEDS_LINK", "Board Link has no detected transport. Re-link this board")
             return
         }
         if (start.boardConfig.virtualBoardId() != null && virtualBoard == null) {
@@ -1316,7 +1316,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                     )
                     connectionCoordinator.clearPending()
                     scheduleAutoReconnect(wasConnecting.boardConfig, status, "connect failed")
-                    wasConnecting.onError("RECONNECTING", "Board unavailable — retrying")
+                    wasConnecting.onError("RECONNECTING", "Board unavailable, retrying")
                 } else {
                     failStart(wasConnecting, "DISCONNECTED", "Device disconnected during connect (status=$status)")
                 }

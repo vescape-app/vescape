@@ -230,7 +230,7 @@ export function ChartStackShowcase() {
         onSelect={(value) => setShowDuty(value === 'shown')}
       />
       <Text style={styles.note}>
-        {count.toLocaleString()} samples per series, drawn from a min/max pyramid — the spikes are
+        {count.toLocaleString()} samples per series, drawn from a min/max pyramid. The spikes are
         single samples. Drag to scrub, pinch to zoom and pan, double-tap to fit. With a selection
         on, drag either half of it to move that edge.
       </Text>

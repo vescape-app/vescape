@@ -63,7 +63,7 @@ export function GpsStatusPillShowcase() {
         {badge ? (
           <GpsStatusPill badge={badge} onPress={() => {}} />
         ) : (
-          <Text style={styles.healthy}>Healthy GPS — no badge</Text>
+          <Text style={styles.healthy}>Healthy GPS, no badge</Text>
         )}
       </View>
     </ShowcaseCard>

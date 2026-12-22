@@ -238,7 +238,7 @@ export function UnsupportedTunePreviewShowcase() {
   const pitchInputActive = useSharedValue(false)
 
   return (
-    <ShowcaseCard name="Tune Preview — unsupported">
+    <ShowcaseCard name="Tune Preview: unsupported">
       <TunePreview
         fields={{ kp: 20 }}
         pitchInputDegrees={pitchInputDegrees}

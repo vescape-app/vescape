@@ -100,7 +100,7 @@ export function NavigationTopBarShowcase() {
   const accents = useResolvedAccentColors()
 
   return (
-    <ShowcaseCard name="Navigation top bar — reference">
+    <ShowcaseCard name="Navigation top bar: reference">
       <View style={styles.navigationBarPreview}>
         <ActiveNavigationTopBar
           boardPill={

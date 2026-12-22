@@ -45,7 +45,7 @@ final class BoardTombstoneTests: XCTestCase {
     let deletedAt = columns.first { $0.name == "deleted_at" }
 
     XCTAssertNotNil(deletedAt, "boards is missing deleted_at")
-    XCTAssertFalse(deletedAt?.isNotNull ?? true, "deleted_at must be nullable — null means alive")
+    XCTAssertFalse(deletedAt?.isNotNull ?? true, "deleted_at must be nullable, null means alive")
 
     try seedBoard()
     XCTAssertNil(try self.deletedAt("board-1"), "a fresh Board must start alive")

@@ -189,7 +189,7 @@ export function AlertPresetControl({
       : level === 'off'
         ? ruleSnapshot.length === 0
           ? 'No sound from this metric.'
-          : 'Preset off — only your own alerts below sound.'
+          : 'Preset off. Only your own alerts below sound.'
         : null
 
   return (
@@ -282,7 +282,7 @@ function BoardConfigMatchControl({
   if (base.status === 'resolved') {
     note = checked ? `Follows VESC ${subject} (${format(base.value)}).` : null
   } else if (base.status === 'disabled') {
-    note = `VESC ${subject} is off (${format(base.value)}) — there is nothing to match.`
+    note = `VESC ${subject} is off (${format(base.value)}), so there is nothing to match.`
   } else if (base.status === 'unread') {
     note = `Connect to the board to read its ${subject} setting first.`
   } else {

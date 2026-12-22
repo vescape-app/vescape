@@ -57,9 +57,9 @@ export function AutoStartCard({
   const hint = !enabled
     ? 'Open the app by itself when a board powers on'
     : noBoards
-      ? 'Link a board first — nothing to detect'
+      ? 'Link a board first, nothing to detect yet'
       : nothingArmed
-        ? 'No boards enabled — nothing will start the app'
+        ? 'No boards enabled, so nothing will start the app'
         : `Starts when ${boards
             .filter((board) => armed.has(board.id))
             .map((board) => board.name)

@@ -1271,7 +1271,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `startBleSession`
   private func failNeedsLink(_ config: BoardConnectConfig, onError: @escaping (String, String) -> Void) {
-    let message = "Board Link has no detected transport — re-link this board"
+    let message = "Board Link has no detected transport. Re-link this board"
     if session != nil { endSession(phase: .idle, error: nil) }
     DiagnosticsRecorder.shared.record(eventName: "ble_connect_failed", properties: [
       "board_id": config.appBoardId,
@@ -1390,7 +1390,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `scheduleAutoReconnect`
   private func beginReconnect(reason: String, restartTransport: Bool = false, retryDelayMs: Int = 0) {
     guard let config, config.autoReconnect else { return }
-    settleConnect(success: false, code: "RECONNECTING", message: "Board unavailable — retrying")
+    settleConnect(success: false, code: "RECONNECTING", message: "Board unavailable, retrying")
     let wasConnected = phase == .connected || phase == .stale
     recordConnectionDiagnostic(
       "reconnect_scheduled",

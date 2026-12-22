@@ -228,6 +228,6 @@ const NAVIGATION_ACTION_COLORS = {
 
 const NAVIGATION_FAILURE_NOTICES: Record<NavigationStatus, string | null> = {
   ready: null,
-  fetchFailed: 'No path yet — could not reach routing. Check your signal and retry.',
+  fetchFailed: 'No path yet. Could not reach routing. Check your signal and retry.',
   noPathFound: 'No path leads here. Ride by the pin, bearing and distance.',
 }

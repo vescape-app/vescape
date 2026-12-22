@@ -182,7 +182,7 @@ function pickingSteps(
     single
       ? row('transport', 'done', formatBoardTransport(single.transport))
       : {
-          ...row('transport', 'done', 'Several transports answered — pick one'),
+          ...row('transport', 'done', 'Several transports answered, pick one'),
           content: <TransportPicker candidates={candidates} picker={picker} />,
         },
     resolved?.hasBms
@@ -238,7 +238,7 @@ function failedAcquisitionSteps(step: BoardProbeStep | undefined): TimelineStep[
       'motorConfig',
       reachedMotorConfig ? 'failed' : 'pending',
       step === 'motor-config'
-        ? 'Could not read motor config — firmware may not be supported'
+        ? 'Could not read motor config. Firmware may not be supported'
         : reachedMotorConfig
           ? 'Last Known values saved'
           : STEP_DESC.motorConfig,

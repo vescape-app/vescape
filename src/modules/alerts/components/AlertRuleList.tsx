@@ -73,7 +73,7 @@ export function AlertRuleList({
 
       {controller.rules.length === 0 && !controller.metric ? (
         <Text style={styles.emptyHintText}>
-          No alerts yet — get notified when this crosses a threshold
+          No alerts yet. Get notified when this crosses a threshold
         </Text>
       ) : null}
 

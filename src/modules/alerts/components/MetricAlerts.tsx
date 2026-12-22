@@ -57,7 +57,7 @@ export function MetricAlerts({
 
       {batteryBlocked ? (
         <Text style={styles.note}>
-          Battery presets need a valid battery configuration — they alert on state-of-charge %. Set
+          Battery presets need a valid battery configuration. They alert on state-of-charge %. Set
           up this board&apos;s battery to enable them.
         </Text>
       ) : null}
@@ -77,7 +77,7 @@ export function MetricAlerts({
 function NoBoardNotice() {
   return (
     <Text style={styles.note}>
-      Alerts belong to a board — add yours to set up what it warns you about.
+      Alerts belong to a board. Add yours to set up what it warns you about.
     </Text>
   )
 }
