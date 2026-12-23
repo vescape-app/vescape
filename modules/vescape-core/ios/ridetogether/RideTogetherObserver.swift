@@ -194,6 +194,8 @@ internal final class RideTogetherObserver: NSObject {
         publicRide.emitCurrentRiders()
       case "onPublicPins":
         publicRide.emitCurrentPins()
+      case "onRecentRiders":
+        publicRide.emitCurrentRecentRiders()
       default:
         break
       }

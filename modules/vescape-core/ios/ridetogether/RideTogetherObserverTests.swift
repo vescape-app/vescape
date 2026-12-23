@@ -219,6 +219,10 @@ final class RideTogetherObserverTests: XCTestCase {
     XCTAssertEqual(h.events.map(\.0), ["onPublicPins"])
 
     h.events.removeAll()
+    h.observer.replayEvent("onRecentRiders")
+    XCTAssertEqual(h.events.map(\.0), ["onRecentRiders"])
+
+    h.events.removeAll()
     h.observer.resync()
     XCTAssertEqual(
       Set(h.events.map(\.0)),
@@ -228,6 +232,7 @@ final class RideTogetherObserverTests: XCTestCase {
         "onPublicRideStatus",
         "onPublicRiders",
         "onPublicPins",
+        "onRecentRiders",
       ]
     )
     XCTAssertEqual(h.events.last { $0.0 == "onPublicRideStatus" }?.1["supported"] as? Bool, true)

@@ -260,6 +260,11 @@ class RideTogetherObserverTest {
         assertEquals(listOf("onPublicPins"), h.events.map { it.first })
 
         h.events.clear()
+        h.observer.replayEvent("onRecentRiders")
+        h.flush()
+        assertEquals(listOf("onRecentRiders"), h.events.map { it.first })
+
+        h.events.clear()
         h.observer.resync()
         h.flush()
         assertEquals(
@@ -269,6 +274,7 @@ class RideTogetherObserverTest {
                 "onPublicRideStatus",
                 "onPublicRiders",
                 "onPublicPins",
+                "onRecentRiders",
             ),
             h.events.map { it.first }.toSet(),
         )

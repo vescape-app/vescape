@@ -62,6 +62,8 @@ internal final class PublicRide {
   private var lookAround: (lat: Double, lng: Double)?
   private var riders: [(accountId: String, view: [String: Any?])] = []
   private var ridersNow: Int64?
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `recentRiders`
+  private var recentRiders: [[String: Any?]] = []
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `ridersPending`
   private var ridersPending = false
   private var lastStatus: NSDictionary?
@@ -205,6 +207,8 @@ internal final class PublicRide {
     dropOwnPins()
     announcedSignals = [:]
     resetReceived()
+    recentRiders = []
+    emitRecentRiders()
     discardMissed()
     if hadAccount && switchState.on {
       switchState = .off(visibility: switchState.visibility)
@@ -338,10 +342,15 @@ internal final class PublicRide {
     emitPins()
   }
 
+  func emitCurrentRecentRiders() {
+    emitRecentRiders()
+  }
+
   func resync() {
     emitCurrentStatus()
     emitCurrentRiders()
     emitCurrentPins()
+    emitCurrentRecentRiders()
   }
 
   @discardableResult
@@ -361,6 +370,9 @@ internal final class PublicRide {
       }
       ridersNow = (json["now"] as? NSNumber)?.int64Value
       emitRiders()
+    case "nearby-recent":
+      recentRiders = (json["riders"] as? [Any] ?? []).compactMap { Self.recentRiderView($0 as? [String: Any]) }
+      emitRecentRiders()
     case "public-rider":
       guard let view = Self.publicRiderView(json["rider"] as? [String: Any]),
             let id = view["accountId"] as? String
@@ -625,6 +637,11 @@ internal final class PublicRide {
     emit("onPublicRiders", ["riders": riders.map { $0.view }, "now": ridersNow])
   }
 
+  /// @parity /modules/vescape-core/src/index.ts `RecentRidersEvent`
+  private func emitRecentRiders() {
+    emit("onRecentRiders", ["riders": recentRiders])
+  }
+
   /// @parity /modules/vescape-core/src/index.ts `PublicPinsEvent`
   private func emitPins() {
     emit("onPublicPins", [
@@ -670,6 +687,20 @@ internal final class PublicRide {
       "stale": obj["stale"] as? Bool ?? false,
       "away": obj["away"] as? Bool ?? false,
       "lastSeen": (obj["lastSeen"] as? NSNumber)?.int64Value ?? 0,
+    ]
+  }
+
+  /// @parity /modules/vescape-core/src/index.ts `RecentRider`
+  static func recentRiderView(_ obj: [String: Any]?) -> [String: Any?]? {
+    guard let obj, let accountId = obj["accountId"] as? String, !accountId.isEmpty,
+          let lastSeenDay = obj["lastSeenDay"] as? String, !lastSeenDay.isEmpty
+    else { return nil }
+    return [
+      "accountId": accountId,
+      "nick": obj["nick"] as? String ?? "",
+      "nationality": obj["nationality"] as? String,
+      "distanceKm": (obj["distanceKm"] as? NSNumber)?.intValue ?? 0,
+      "lastSeenDay": lastSeenDay,
     ]
   }
 }

@@ -75,6 +75,8 @@ internal class PublicRide(
     private var lookAround: Pair<Double, Double>? = null
     private val riders = LinkedHashMap<String, Map<String, Any?>>()
     private var ridersNow: Long? = null
+    /** @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `recentRiders` */
+    private var recentRiders = emptyList<Map<String, Any?>>()
     /**
      * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `ridersPending`
      */
@@ -196,6 +198,8 @@ internal class PublicRide(
         dropOwnPins()
         announcedSignals.clear()
         resetReceived()
+        recentRiders = emptyList()
+        emitRecentRiders()
         discardMissed()
         if (hadAccount && switch.on) {
             switch = PublicRideSwitch.off(switch.visibility)
@@ -325,10 +329,13 @@ internal class PublicRide(
 
     fun emitCurrentPins() = emitPins()
 
+    fun emitCurrentRecentRiders() = emitRecentRiders()
+
     fun resync() {
         emitCurrentStatus()
         emitCurrentRiders()
         emitCurrentPins()
+        emitCurrentRecentRiders()
     }
 
     fun handle(type: String, json: JSONObject): Boolean {
@@ -348,6 +355,11 @@ internal class PublicRide(
                 }
                 ridersNow = json.optLongOrNull("now")
                 emitRiders()
+            }
+            "nearby-recent" -> {
+                val array = json.optJSONArray("riders") ?: JSONArray()
+                recentRiders = (0 until array.length()).mapNotNull { recentRiderView(array.optJSONObject(it)) }
+                emitRecentRiders()
             }
             "public-rider" -> {
                 val view = publicRiderView(json.optJSONObject("rider")) ?: return true
@@ -600,6 +612,9 @@ internal class PublicRide(
         emit("onPublicRiders", mapOf("riders" to riders.values.toList(), "now" to ridersNow))
     }
 
+    /** @parity /modules/vescape-core/src/index.ts `RecentRidersEvent` */
+    private fun emitRecentRiders() = emit("onRecentRiders", mapOf("riders" to recentRiders))
+
     /** @parity /modules/vescape-core/src/index.ts `PublicPinsEvent` */
     private fun emitPins() {
         emit(
@@ -652,6 +667,22 @@ internal class PublicRide(
                 "stale" to obj.optBoolean("stale"),
                 "away" to obj.optBoolean("away"),
                 "lastSeen" to obj.optLong("lastSeen"),
+            )
+        }
+
+        /**
+         * @parity /modules/vescape-core/src/index.ts `RecentRider`
+         */
+        internal fun recentRiderView(obj: JSONObject?): Map<String, Any?>? {
+            obj ?: return null
+            val accountId = obj.optString("accountId").takeIf { it.isNotEmpty() } ?: return null
+            val lastSeenDay = obj.optString("lastSeenDay").takeIf { it.isNotEmpty() } ?: return null
+            return mapOf(
+                "accountId" to accountId,
+                "nick" to obj.optString("nick"),
+                "nationality" to if (obj.isNull("nationality")) null else obj.optString("nationality"),
+                "distanceKm" to obj.optInt("distanceKm"),
+                "lastSeenDay" to lastSeenDay,
             )
         }
 

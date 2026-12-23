@@ -179,6 +179,7 @@ internal class RideTogetherObserver(
                 "onPublicRideStatus" -> publicRide.emitCurrentStatus()
                 "onPublicRiders" -> publicRide.emitCurrentRiders()
                 "onPublicPins" -> publicRide.emitCurrentPins()
+                "onRecentRiders" -> publicRide.emitCurrentRecentRiders()
             }
         }
     }

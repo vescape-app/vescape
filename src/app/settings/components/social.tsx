@@ -1,3 +1,4 @@
+import type { RecentRider } from 'vescape-core'
 import { useState } from 'react'
 import { router } from 'expo-router'
 import { Alert, StyleSheet } from 'react-native'
@@ -10,6 +11,7 @@ import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
 import { FriendRow } from '@/modules/profile/components/FriendRow'
 import { RiderLiveRide } from '@/modules/ride-together/components/RiderLiveRide'
+import { RecentRiders } from '@/modules/ride-together/components/RecentRiders'
 import { RosterList } from '@/modules/ride-together/components/RideTogetherRoster'
 import {
   FIXTURE_OWN_LOCATION,
@@ -27,6 +29,21 @@ const STATUSES = {
   request: 'Wants to be friends',
   none: null,
 } as const
+
+const utcDay = (daysAgo: number) =>
+  new Date(Date.now() - daysAgo * 24 * 60 * 60_000).toISOString().slice(0, 10)
+
+const RECENT_RIDERS: RecentRider[] = [
+  { accountId: 'r1', nick: 'ola_rides', nationality: 'PL', distanceKm: 0, lastSeenDay: utcDay(0) },
+  { accountId: 'r2', nick: 'kuba', nationality: null, distanceKm: 2, lastSeenDay: utcDay(1) },
+  {
+    accountId: 'r3',
+    nick: 'the_longest_nick_ok',
+    nationality: 'DE',
+    distanceKm: 38,
+    lastSeenDay: utcDay(29),
+  },
+]
 
 export default function SocialShowcase() {
   const [status, setStatus] = useState<keyof typeof STATUSES>('riding')
@@ -106,6 +123,9 @@ export default function SocialShowcase() {
               ) : null
             }
           />
+        </ShowcaseCard>
+        <ShowcaseCard name="RecentRiders">
+          <RecentRiders riders={RECENT_RIDERS} onOpenRider={() => Alert.alert('Rider profile')} />
         </ShowcaseCard>
         <ShowcaseCard name="PublicRideRow">
           <PublicRideRow
