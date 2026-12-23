@@ -14,6 +14,7 @@ import {
   useColoredActionForeground,
   useResolvedColor,
   useResolvedControlColors,
+  useResolvedNeutralColors,
   useThemeStore,
 } from '@/hooks/useTheme'
 import {
@@ -160,22 +161,18 @@ function resolveStaticItemWidth({
 function resolveFrameColors({
   showFullLabel,
   useLightTabs,
-  accentTabs,
   contained,
   controlBackground,
-  controlBackgroundPressed,
   controlBorder,
-  coloredBackground,
+  activeBackground,
   accentBorder,
 }: {
   showFullLabel: boolean
   useLightTabs: boolean
-  accentTabs: boolean
   contained: boolean
   controlBackground: string
-  controlBackgroundPressed: string
   controlBorder: string
-  coloredBackground: string
+  activeBackground: string
   accentBorder: string
 }) {
   if (showFullLabel) {
@@ -189,18 +186,27 @@ function resolveFrameColors({
   const transparentInactive = useLightTabs || contained
   return {
     inactiveBg: transparentInactive ? TRANSPARENT : controlBackground,
-    activeBg: accentTabs ? coloredBackground : controlBackgroundPressed,
+    activeBg: activeBackground,
     inactiveBorder: transparentInactive ? TRANSPARENT : controlBorder,
     activeBorder: accentBorder,
   }
 }
 
-function usePillItemColors(
-  color: ActiveTheme | undefined,
-  inactiveTone: 'dim' | 'full',
-  useLightTabs: boolean,
-  appearance: ResolvedTheme,
-) {
+function usePillItemColors({
+  color,
+  inactiveTone,
+  accentTabs,
+  appearance,
+  disabled,
+}: {
+  color: ActiveTheme | undefined
+  inactiveTone: 'dim' | 'full'
+  accentTabs: boolean
+  appearance: ResolvedTheme
+  disabled: boolean
+}) {
+  const neutral = useResolvedNeutralColors()
+  const control = useResolvedControlColors()
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
   const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
   const coloredBackground = resolvePillAccentBackground(
@@ -209,8 +215,21 @@ function usePillItemColors(
   )
   const accentColor = useColoredActionForeground(color?.color ?? theme.palette.green.color)
   const dimmedAccent = inactiveTone === 'full' ? accentColor : theme.alpha(accentColor, 0.6)
-  const inactiveAccent = useLightTabs ? resolvedAccent : dimmedAccent
-  return { accentBorder, coloredBackground, accentColor, inactiveAccent }
+  const inactiveAccent = accentTabs && appearance === 'light' ? resolvedAccent : dimmedAccent
+  if (disabled) {
+    return {
+      accentBorder: neutral.border,
+      activeBackground: theme.alpha(neutral.border, 0.4),
+      accentColor: neutral.textMuted,
+      inactiveAccent: neutral.textDim,
+    }
+  }
+  return {
+    accentBorder,
+    activeBackground: accentTabs ? coloredBackground : control.backgroundPressed,
+    accentColor,
+    inactiveAccent,
+  }
 }
 
 export function PillSelectorItem({
@@ -233,6 +252,7 @@ export function PillSelectorItem({
   const control = useResolvedControlColors()
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const {
+    disabled,
     activeId,
     contained,
     showFullLabel,
@@ -254,12 +274,13 @@ export function PillSelectorItem({
     labelBehavior: showFullLabel && labelBehavior !== 'icon-only' ? 'always' : labelBehavior,
     hintVisibility,
   })
-  const { accentBorder, coloredBackground, accentColor, inactiveAccent } = usePillItemColors(
+  const { accentBorder, activeBackground, accentColor, inactiveAccent } = usePillItemColors({
     color,
     inactiveTone,
-    useLightTabs,
-    resolvedTheme,
-  )
+    accentTabs: variant === 'lightTabs',
+    appearance: resolvedTheme,
+    disabled,
+  })
   const activeProgress = useSharedValue(active ? 1 : 0)
   const labelProgress = useSharedValue(resolved.showLabel ? 1 : 0)
 
@@ -281,12 +302,10 @@ export function PillSelectorItem({
   const frameColors = resolveFrameColors({
     showFullLabel,
     useLightTabs,
-    accentTabs: variant === 'lightTabs',
     contained,
     controlBackground: control.background,
-    controlBackgroundPressed: control.backgroundPressed,
     controlBorder: control.border,
-    coloredBackground,
+    activeBackground,
     accentBorder,
   })
 
@@ -364,6 +383,7 @@ export function PillSelectorItem({
     >
       <Pressable
         testID={testID}
+        disabled={disabled}
         style={[
           styles.pillPressable,
           dynamicWidth && styles.dynamicPillPressable,
@@ -373,7 +393,7 @@ export function PillSelectorItem({
         android_ripple={interaction.ripple}
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={{ selected: active }}
+        accessibilityState={{ selected: active, disabled }}
         onPress={() => {
           if (longPressedRef.current) {
             longPressedRef.current = false

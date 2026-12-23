@@ -101,10 +101,10 @@ export function PinnedTiltControl({
   const readoutColor: ThemeColor = armed
     ? theme.palette.amber.color
     : !canCommand
-      ? theme.control.textMuted
+      ? theme.neutral.textSecondary
       : tilted
         ? theme.palette.sky.color
-        : theme.control.text
+        : theme.neutral.textPrimary
   const stickAccent = armed ? accent.amber.color : canCommand ? accent.sky.color : neutral.textDim
 
   return (
@@ -148,7 +148,7 @@ export function PinnedTiltControl({
           <View
             style={[
               styles.tiltCenterNotch,
-              { backgroundColor: theme.alpha(controlColors.textMuted, 0.7) },
+              { backgroundColor: theme.alpha(neutral.textSecondary, 0.7) },
             ]}
           />
           <Animated.View

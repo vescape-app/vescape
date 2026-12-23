@@ -25,7 +25,7 @@ import {
   type Arc,
 } from '@/modules/board/components/gauge/arcGeometry'
 import {
-  AlertMarker,
+  AlertMarkers,
   gaugeRampColor,
   GaugeReadout,
   GlowGradient,
@@ -137,9 +137,7 @@ function QuarterArcLayer({
         strokeCap="butt"
       />
 
-      {alerts.map((alert) => (
-        <AlertMarker key={alert.id} arc={arc} alert={alert} max={max} />
-      ))}
+      <AlertMarkers arc={arc} alerts={alerts} max={max} />
 
       {peak ? (
         <PeakMarker

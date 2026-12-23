@@ -91,7 +91,7 @@ export function describeAlertRules(
   const range = specs.find((spec) => spec.thresholdMax != null)
   const ceiling = range?.thresholdMax
   if (range && ceiling != null) {
-    return `Ticks like a Geiger counter from ${value(range.threshold)}, faster the deeper you go, solid tone at ${value(ceiling)}.`
+    return `Ticks like a Geiger counter from ${value(range.threshold)},\nfaster the deeper you go, solid tone at ${value(ceiling)}.`
   }
 
   const points = joinList(specs.map((spec) => value(spec.threshold)))

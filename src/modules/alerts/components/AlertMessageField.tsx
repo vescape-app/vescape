@@ -7,6 +7,7 @@ import { IconButton } from '@/components/base/IconButton'
 import { Input } from '@/components/forms/Input'
 import { Switch } from '@/components/controls/Switch'
 import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
 import type { getAlertDialConfig } from '@/modules/alerts/lib/alertFormDefaults'
 import { getMessagePlaceholders } from '@/modules/alerts/lib/alertFormDefaults'
@@ -45,6 +46,7 @@ export function AlertMessageField({
   messageTemplate: string
   onChangeTemplate: (next: string | ((current: string) => string)) => void
 }) {
+  const neutral = useResolvedNeutralColors()
   const formatMessage = useAlertMessageFormat()
   const speaksTts = tts || voiceKey == null
   const preview = (
@@ -104,7 +106,13 @@ export function AlertMessageField({
             {getMessagePlaceholders(controlId, batteryConfig).map((ph) => (
               <TouchableOpacity
                 key={ph}
-                style={styles.placeholderChip}
+                style={[
+                  styles.placeholderChip,
+                  {
+                    backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
+                    borderColor: neutral.border,
+                  },
+                ]}
                 onPress={() => onChangeTemplate((t) => t + ph)}
               >
                 <Text style={styles.placeholderChipText}>{ph}</Text>
@@ -155,10 +163,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   placeholderChip: {
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },

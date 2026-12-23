@@ -18,6 +18,7 @@ export interface ActiveTheme {
 }
 
 export interface PillSelectorCtx {
+  disabled: boolean
   size: 'md' | 'lg'
   activeId: string
   openMenu: (id: string, triggerRef: React.RefObject<View | null>, content: ReactNode) => void
@@ -102,6 +103,7 @@ export const styles = StyleSheet.create({
   container: {
     marginHorizontal: -16,
   },
+  disabledContainer: { opacity: 0.6 },
   disabledDot: {
     width: 6,
     height: 6,

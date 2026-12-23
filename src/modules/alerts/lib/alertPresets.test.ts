@@ -22,7 +22,7 @@ test('stored spec reads as level and options', () => {
 test('presentation describes only supplied native range and cadence snapshots', () => {
   const range = [{ threshold: 72, thresholdMax: 90, repeatEverySeconds: null }]
   expect(describeAlertRules('duty', range)).toBe(
-    'Ticks like a Geiger counter from 72%, faster the deeper you go, solid tone at 90%.',
+    'Ticks like a Geiger counter from 72%,\nfaster the deeper you go, solid tone at 90%.',
   )
   expect(formatAlertPresetSummary('duty', range)).toBe('72–90%')
   const points = [

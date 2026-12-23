@@ -46,8 +46,7 @@ const stats = {
 
 const settings = {
   companionPresenceEnabled: true,
-  lastGpsLatitude: 52.1,
-  lastGpsLongitude: 21.0,
+  lastGpsLocation: { latitude: 52.1, longitude: 21.0, timestamp: 1_000 },
   directionPointLatitude: 50,
   directionPointLongitude: 19,
   speedUnit: 'kmh',
@@ -146,7 +145,7 @@ describe('collectBundle', () => {
     expect(eventLimit).toBe(DIAGNOSTIC_EVENT_LIMIT)
     expect(revisionLimit).toBe(BOARD_CONFIG_REVISION_LIMIT)
     const appSettings = bundle.appSettings as { settings: Record<string, unknown> }
-    expect(appSettings.settings.lastGpsLatitude).toBeUndefined()
+    expect(appSettings.settings.lastGpsLocation).toBeUndefined()
     expect(appSettings.settings.syncApiToken).toBeUndefined()
     const boards = bundle.boards as { boards: unknown[]; vescFaults: unknown[] }
     expect(boards.boards).toHaveLength(1)

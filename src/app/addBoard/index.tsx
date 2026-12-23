@@ -1,15 +1,16 @@
 import { KeyboardAvoidingView, Platform, StyleSheet } from 'react-native'
 
-import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { AddBoardWizard } from '@/modules/board/components/AddBoardWizard'
 import { useAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
 
 export default function AddBoardScreen() {
+  const neutral = useResolvedNeutralColors()
   const wizard = useAddBoardWizard()
 
   return (
     <KeyboardAvoidingView
-      style={styles.screen}
+      style={[styles.screen, { backgroundColor: neutral.bg }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <AddBoardWizard wizard={wizard} />
@@ -20,6 +21,5 @@ export default function AddBoardScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: theme.neutral.bg,
   },
 })

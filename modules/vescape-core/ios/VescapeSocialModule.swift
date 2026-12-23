@@ -11,6 +11,7 @@ public class VescapeSocialModule: VescapeModuleBase, AnyModule {
     "onPublicRideStatus",
     "onPublicRiders",
     "onPublicPins",
+    "onRecentRiders",
   ]
 
   private let coordinator = BoardSessionController.shared
@@ -23,7 +24,8 @@ public class VescapeSocialModule: VescapeModuleBase, AnyModule {
          "onRideTogetherSignalAvailability",
          "onPublicRideStatus",
          "onPublicRiders",
-         "onPublicPins":
+         "onPublicPins",
+         "onRecentRiders":
       onMain { self.coordinator.replayRideTogetherEvent(event) }
     case "onRideNotices":
       emitRideNotices(RideNotices.shared.current)
@@ -44,6 +46,7 @@ public class VescapeSocialModule: VescapeModuleBase, AnyModule {
       "onPublicRideStatus",
       "onPublicRiders",
       "onPublicPins",
+      "onRecentRiders",
       "onRideNotices"
     )
 

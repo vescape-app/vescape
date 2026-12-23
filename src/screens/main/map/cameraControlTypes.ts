@@ -25,10 +25,15 @@ export interface CameraControlRefs {
   engine: CameraEngine
 }
 
+export interface PersistedMapFallback {
+  coordinate: [number, number]
+  zoomLevel: number
+}
+
 export interface UseCameraControlsParams {
   ref: ForwardedRef<MainMapHandle>
   cameraFix: GpsFix | null
-  persistedFallback: [number, number] | null
+  persistedFallback: PersistedMapFallback | null
   perspectiveEnabled: boolean
   mapViewport: RouteCameraViewport
   mapOrientationMode: MapOrientationMode

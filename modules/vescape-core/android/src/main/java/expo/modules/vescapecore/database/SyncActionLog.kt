@@ -59,6 +59,7 @@ internal object SyncActionLog {
     "directionPointLatitude",
     "directionPointLongitude",
     "lastGpsLatitude",
+    "lastGpsLocation",
     "lastGpsLongitude",
     "legalPolicy",
     "navigationPath",

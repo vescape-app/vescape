@@ -19,6 +19,7 @@ function useDraftController(batteryConfig: ReturnType<typeof validBatteryConfig>
   return useDraftMetricAlerts('battery', {
     setup: { level: 'off', rules: [] },
     topSpeedKmh: 40,
+    setTopSpeedKmh: () => {},
     hasBatteryConfig: batteryConfig != null,
     batteryConfig,
     onChange: () => {},

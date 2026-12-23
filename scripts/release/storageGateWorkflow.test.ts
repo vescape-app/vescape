@@ -45,16 +45,41 @@ describe('native storage release gate', () => {
     }
   })
 
-  test('skips the macOS run only for a pass recorded against the same source', () => {
+  test('skips the macOS run only for a pass or explicit skip recorded against the same source', () => {
     const recorded = job(reusable, 'recorded-pass')
-    expect(recorded).toContain('"passed $(git rev-parse \'HEAD^{tree}\')"')
+    expect(recorded).toContain("TREE=$(git rev-parse 'HEAD^{tree}')")
+    expect(recorded).toContain('"passed $TREE"')
+    expect(recorded).toContain('"skipped $TREE"')
     expect(recorded).toContain('--workflow release-ios.yml')
     expect(recorded).toContain('--status success')
-    expect(recorded).toContain('.sourceSha == $sha and .storageContracts == {sourceSha:$sha')
+    expect(recorded).toContain(
+      '.sourceSha == $sha and .storageContracts == {sourceSha:$sha,androidRoom:"passed",iosGrdb:"passed",crossPlatformArchives:"passed"}',
+    )
+    expect(reusable).toContain(
+      "value: ${{ jobs.recorded-pass.outputs.status == 'skipped' && 'skipped' || 'passed' }}",
+    )
     expect(job(reusable, 'persistence-contracts')).toContain(
-      "needs.recorded-pass.outputs.passed != 'true'",
+      "needs.recorded-pass.outputs.status != 'passed' && needs.recorded-pass.outputs.status != 'skipped'",
     )
     expect(ci).not.toContain('reuse_recorded_pass')
+  })
+
+  test('propagates the actual storageContracts status into both release manifests', () => {
+    const androidManifest = job(android, 'manifest')
+    expect(androidManifest).toContain(
+      'needs: [persistence-contracts, build, upload_phone, upload_wear]',
+    )
+    expect(androidManifest).toContain(
+      'STORAGE_STATUS: ${{ needs.persistence-contracts.outputs.status }}',
+    )
+    expect(androidManifest).toContain(
+      'storageContracts:{sourceSha:$source_sha,androidRoom:$storage_status,iosGrdb:$storage_status,crossPlatformArchives:$storage_status}',
+    )
+    const iosBuild = job(ios, 'build')
+    expect(iosBuild).toContain('STORAGE_STATUS: ${{ needs.persistence-contracts.outputs.status }}')
+    expect(iosBuild).toContain(
+      'storageContracts:{sourceSha:$source_sha,androidRoom:$storage_status,iosGrdb:$storage_status,crossPlatformArchives:$storage_status}',
+    )
   })
 
   test('validates recorded attestations without retroactively requiring them on old builds', () => {
@@ -70,13 +95,17 @@ describe('native storage release gate', () => {
         `if jq -e 'has("storageContracts")' candidate/release-manifest.json > /dev/null; then`,
       )
       expect(workflow).toContain(
+        'STORAGE_STATUS="$(jq -r .storageContracts.androidRoom candidate/release-manifest.json)"',
+      )
+      expect(workflow).toContain('[[ "$STORAGE_STATUS" =~ ^(passed|skipped)$ ]]')
+      expect(workflow).toContain(
         'test "$(jq -r .storageContracts.sourceSha candidate/release-manifest.json)" = "$SOURCE_SHA"',
       )
       expect(workflow).toContain(
-        'test "$(jq -r .storageContracts.androidRoom candidate/release-manifest.json)" = passed',
+        'test "$(jq -r .storageContracts.iosGrdb candidate/release-manifest.json)" = "$STORAGE_STATUS"',
       )
       expect(workflow).toContain(
-        'test "$(jq -r .storageContracts.iosGrdb candidate/release-manifest.json)" = passed',
+        'test "$(jq -r .storageContracts.crossPlatformArchives candidate/release-manifest.json)" = "$STORAGE_STATUS"',
       )
     }
   })

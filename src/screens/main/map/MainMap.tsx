@@ -12,6 +12,7 @@ import {
 import type { DirectionPoint } from '@/modules/map/store/mapStore'
 import type { Place } from '@/modules/map/store/placeStore'
 
+import { getGpsPositionFreshness } from '@/helpers/liveGpsPresentation'
 import { captureMode } from '@/config/env'
 import { fixtureLowGraphics } from '@/config/fixtureSession'
 import {
@@ -199,13 +200,36 @@ export const MainMap = memo(
     )
 
     useEffect(() => () => setWatchRouteSpanM(null), [])
+    const settingsLoadError = useSettingsStore((s) => s.loadError)
+    const mapboxToken = useMapServicesStore((s) => s.mapboxToken)
+    const lastGpsLocation = useSettingsStore((s) => s.lastGpsLocation)
+    const historyMetricGradientsEnabled = useSettingsStore((s) => s.historyMetricGradientsEnabled)
+    const historyMetricHotRanges = useSettingsStore((s) => s.historyMetricHotRanges)
+    const [openedAtMs] = useState(() => Date.now())
+    const persistedFallback = useMemo(() => {
+      if (!lastGpsLocation) return null
+      const freshness = getGpsPositionFreshness(lastGpsLocation.timestamp, openedAtMs)
+      const zoomLevel =
+        freshness === 'fresh'
+          ? MAP_DEFAULTS.persistedGpsFreshZoom
+          : freshness === 'outdated'
+            ? MAP_DEFAULTS.persistedGpsFallbackZoom
+            : MAP_DEFAULTS.persistedGpsVeryOldZoom
+      return {
+        coordinate: [lastGpsLocation.longitude, lastGpsLocation.latitude] as [number, number],
+        zoomLevel,
+      }
+    }, [lastGpsLocation, openedAtMs])
+
     const {
       gpsFix,
       cameraFix,
       accuracyFix,
       accuracyShape,
+      puckStale,
       approximateGpsPuckActive,
       directionBearingDeg,
+      cameraBearingDeg,
       retainedGpsBearingSourceTimestamp,
       riderFocusRows,
       mapRiders,
@@ -216,6 +240,7 @@ export const MainMap = memo(
     } = useLiveMapModel({
       liveLocations,
       latestApproximateLocation,
+      savedLocation: lastGpsLocation,
       historyGpsSamples: history.gpsSamples,
       mapPoints,
       selectedMapPointId,
@@ -233,20 +258,6 @@ export const MainMap = memo(
 
     const mapStyle = useResolvedMapStyle({ ...styleProps, mode })
 
-    const settingsLoadError = useSettingsStore((s) => s.loadError)
-    const mapboxToken = useMapServicesStore((s) => s.mapboxToken)
-    const lastGpsLatitude = useSettingsStore((s) => s.lastGpsLatitude)
-    const lastGpsLongitude = useSettingsStore((s) => s.lastGpsLongitude)
-    const historyMetricGradientsEnabled = useSettingsStore((s) => s.historyMetricGradientsEnabled)
-    const historyMetricHotRanges = useSettingsStore((s) => s.historyMetricHotRanges)
-    const persistedFallback = useMemo(
-      () =>
-        lastGpsLatitude != null && lastGpsLongitude != null
-          ? ([lastGpsLongitude, lastGpsLatitude] as [number, number])
-          : null,
-      [lastGpsLatitude, lastGpsLongitude],
-    )
-
     const gpsHeadingMode = mapOrientationMode === 'gpsHeading'
     const phoneHeadingMode = mapOrientationMode === 'phoneHeading'
     const phoneHeadingDegRef = useRef<number | null>(null)
@@ -258,11 +269,11 @@ export const MainMap = memo(
     const getFollowHeadingDeg = useCallback(
       () =>
         gpsHeadingMode
-          ? (directionBearingDeg ?? 0)
+          ? (cameraBearingDeg ?? 0)
           : phoneHeadingMode
             ? (phoneHeadingDegRef.current ?? mapPose.get().heading)
             : 0,
-      [directionBearingDeg, gpsHeadingMode, mapPose, phoneHeadingMode],
+      [cameraBearingDeg, gpsHeadingMode, mapPose, phoneHeadingMode],
     )
     const isPhoneHeadingReady = useCallback(
       () => phoneHeadingStatus === 'ready' || phoneHeadingDegRef.current != null,
@@ -316,6 +327,7 @@ export const MainMap = memo(
     const gpsPuckBearingDeg = getGpsPuckBearing({
       orientationMode: mapOrientationMode,
       approximateFix: approximateGpsPuckActive,
+      stale: puckStale,
       phoneHeadingDeg: null,
       gpsBearingDeg: directionBearingDeg,
     })
@@ -336,6 +348,7 @@ export const MainMap = memo(
     const { puckBearing, syncPuckBearing } = usePuckBearing({
       orientationMode: mapOrientationMode,
       approximateFix: approximateGpsPuckActive,
+      stale: puckStale,
       gpsBearingDeg: directionBearingDeg,
       phoneHeadingDegRef,
     })
@@ -500,6 +513,7 @@ export const MainMap = memo(
           liveTrailShape={liveTrailShape}
           rideRouteShape={rideRouteShape}
           accuracyShape={accuracyShape}
+          puckStale={puckStale}
           puckBearing={puckBearing}
           mapPose={mapPose}
           riders={mapRiders}

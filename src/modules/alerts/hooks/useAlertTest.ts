@@ -21,10 +21,9 @@ export function useAlertTest({ rules, min, max, alertAbove }: AlertTestOptions) 
   const [running, setRunning] = useState(false)
 
   const stop = useCallback(() => {
-    if (timer.current != null) {
-      clearInterval(timer.current)
-      timer.current = null
-    }
+    if (timer.current == null) return
+    clearInterval(timer.current)
+    timer.current = null
     cancelAnimation(value)
     value.set(null)
     stopAlertTest()

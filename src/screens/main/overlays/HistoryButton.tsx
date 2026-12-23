@@ -54,7 +54,7 @@ export function HistoryButton({ bleStatus, onPress }: HistoryButtonProps) {
           >
             <RecordingIcon
               size={paused ? 14 : 12}
-              color={paused ? theme.control.textMuted : theme.status.error.color}
+              color={paused ? theme.neutral.textSecondary : theme.status.error.color}
               weight={recording ? 'fill' : 'regular'}
             />
           </Pressable>

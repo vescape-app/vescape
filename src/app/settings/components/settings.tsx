@@ -32,7 +32,8 @@ import { FloatingAction } from '@/components/controls/FloatingAction'
 import { IconHero } from '@/components/settings/IconHero'
 import { IconTrio } from '@/components/base/IconTrio'
 import { theme } from '@/constants/theme'
-import { BoardTopSpeedCard } from '@/modules/alerts/components/BoardTopSpeedCard'
+import { BoardTopSpeedDial } from '@/modules/alerts/components/BoardTopSpeedDial'
+import { BoardTopSpeedRow } from '@/modules/alerts/components/BoardTopSpeedRow'
 import {
   AutoStartCard,
   type AutoStartBoard,
@@ -264,8 +265,11 @@ export default function SettingsPage() {
           </SettingsCard>
         </ShowcaseCard>
 
-        <ShowcaseCard name="BoardTopSpeedCard">
-          <BoardTopSpeedCard value={boardTopSpeed} onChange={setBoardTopSpeed} />
+        <ShowcaseCard name="Board top speed">
+          <BoardTopSpeedDial value={boardTopSpeed} onChange={setBoardTopSpeed} />
+          <SettingsCard>
+            <BoardTopSpeedRow value={boardTopSpeed} onChange={setBoardTopSpeed} />
+          </SettingsCard>
         </ShowcaseCard>
 
         <ShowcaseCard name="AutoStartCard">

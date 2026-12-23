@@ -35,6 +35,7 @@ class VescapeSocialModule : VescapeModuleBase() {
         "onPublicRideStatus",
         "onPublicRiders",
         "onPublicPins",
+        "onRecentRiders",
         -> BoardSessionHost.replayRideTogetherEvent(event)
         "onRideNotices" -> emitRideNotices(RideNotices.current)
       }
@@ -212,6 +213,7 @@ class VescapeSocialModule : VescapeModuleBase() {
       "onPublicRideStatus",
       "onPublicRiders",
       "onPublicPins",
+      "onRecentRiders",
     )
     val SOCIAL_EVENTS = arrayOf(
       "onRideTogetherConnection",
@@ -220,6 +222,7 @@ class VescapeSocialModule : VescapeModuleBase() {
       "onPublicRideStatus",
       "onPublicRiders",
       "onPublicPins",
+      "onRecentRiders",
       "onRideNotices",
     )
   }

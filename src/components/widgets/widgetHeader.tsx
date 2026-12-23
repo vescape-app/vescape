@@ -15,7 +15,7 @@ export function WidgetHeader({
   icon: IconComponent,
   title,
   description,
-  accent = theme.control.textMuted,
+  accent = theme.neutral.textSecondary,
   size = 'md',
 }: WidgetHeaderProps & { size?: 'md' | 'lg' }) {
   return (

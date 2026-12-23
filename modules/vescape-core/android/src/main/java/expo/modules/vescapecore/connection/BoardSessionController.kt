@@ -207,7 +207,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         listener = object : BoardSessionEngineListener {
             override fun onRxChunk(chunk: ByteArray) = recordingCoordinator.recordChunk("rx", chunk)
             override fun onTelemetry(frame: RefloatTelemetry, session: BoardSession) =
-                handleTelemetryFrame(frame.copy(location = locationTracker.latestLocation), session)
+                handleTelemetryFrame(frame.copy(location = locationTracker.liveLocation), session)
             override fun onFaultFrame(frame: RefloatTelemetry, session: BoardSession) = handleFaultFrame(frame, session)
             override fun onTelemetryParseFailed(payload: ByteArray) = Unit
             override fun onBms(bms: BmsTelemetry) = handleBms(bms)
@@ -538,13 +538,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
             ioScope = BoardSessionHost.appDataScope,
             emit = ::emitEvent,
             onCue = alertFeedback::playAppCue,
-            ownLocation = { locationTracker.latestLocation?.let { it.latitude to it.longitude } },
-            latestLocation = { locationTracker.latestLocation },
+            ownLocation = { locationTracker.liveLocation?.let { it.latitude to it.longitude } },
+            latestLocation = { locationTracker.liveLocation },
             presenceInput = {
                 val current = telemetry
                 PresenceSnapshotInput(
-                    latestLocation = locationTracker.latestLocation,
-                    latestPreciseLocation = locationTracker.latestPreciseLocation,
+                    latestLocation = locationTracker.liveLocation,
+                    latestPreciseLocation = locationTracker.livePreciseLocation,
                     telemetry = current,
                     telemetryFresh = current != null && !isTelemetryStale(),
                     batterySoc = latestBatterySoc,
@@ -552,9 +552,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                 )
             },
             lastKnownLocation = {
-                val latitude = lastAppliedSettings.lastGpsLatitude
-                val longitude = lastAppliedSettings.lastGpsLongitude
-                if (latitude != null && longitude != null) latitude to longitude else null
+                lastAppliedSettings.lastGpsLocation?.let { it.latitude to it.longitude }
             },
             isStopping = { isStoppingService },
             onGpsDemandChanged = ::refreshGpsDemand,
@@ -1121,7 +1119,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         }
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `connect`
         val virtualBoardId = start.boardConfig.virtualBoardId()
-        if (start.boardConfig.replay != null || virtualBoardId != null) locationTracker.resetTrail()
+        if (start.boardConfig.replay != null || virtualBoardId != null) locationTracker.beginSimulatedSource()
         boardConfig = start.boardConfig
         configuredPollIntervalMs = start.boardConfig.pollIntervalMs
         BoardSessionHost.reloadAlertRules(service.applicationContext)
@@ -2252,7 +2250,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         boardConfig = null
         boardError = null
         // @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `releaseGpsFromSession`
-        if (wasReplay) locationTracker.resetTrail()
+        if (wasReplay) locationTracker.endSimulatedSource()
         dropoutGrace.clear()
         publishPhase()
         refreshGpsDemand()
@@ -2500,6 +2498,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         val wasActive = gpsMonitor.active
         gpsMonitor.apply(mode)
         if (wasActive && mode == GpsPowerMode.Off) {
+            if (!devBoardActive) locationTracker.flushLastGpsLocation()
             val appContext = service.applicationContext
             BoardSessionHost.appDataScope.launch {
                 TelemetryRepository.get(appContext).flushBlocking()
@@ -2613,7 +2612,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             precise = isPreciseGpsFix(location.provider, accuracyM),
             atMs = System.currentTimeMillis(),
         )
-        val snapshot = locationTracker.onLocationUpdated(location)
+        val snapshot = locationTracker.onLocationUpdated(location, persist = !devBoardActive)
         recordRideTrackFix(snapshot)
         rideTogether.onLocationFix(location.latitude, location.longitude)
         sessionWeather.onPosition(location.latitude, location.longitude)

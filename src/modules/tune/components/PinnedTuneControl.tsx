@@ -69,7 +69,7 @@ export function PinnedTuneControl({
       )}
       {empty && (
         <View style={[styles.option, { height: size }]}>
-          <FadersIcon size={20} color={theme.control.textMuted} weight="duotone" />
+          <FadersIcon size={20} color={theme.neutral.textSecondary} weight="duotone" />
         </View>
       )}
       {profiles.map((profile) => {

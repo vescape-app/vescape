@@ -184,7 +184,7 @@ export function PinnedLegalControl() {
       >
         <SirenIcon
           size={18}
-          color={legalModeEnabled ? theme.status.error.color : theme.control.textMuted}
+          color={legalModeEnabled ? theme.status.error.color : theme.neutral.textSecondary}
           weight={legalModeEnabled ? 'fill' : 'regular'}
         />
         <IconButtonExtensionStat

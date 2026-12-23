@@ -131,3 +131,10 @@ test('cancelPending prevents publication without discarding buffered native fixe
   store.getState().applyStatus(gps(), WINDOW_MS)
   expect(store.getState().liveLocationHistory).toEqual([fix(10_000)])
 })
+
+test('trailReset replaces the prior trail immediately on the first simulated fix', () => {
+  store.getState().applySnapshot(gps({ recentLocations: [fix(10_000), fix(20_000)] }), WINDOW_MS)
+  const simulated = { ...fix(30_000), latitude: 37, trailReset: true }
+  store.getState().ingestLocation(simulated, WINDOW_MS)
+  expect(store.getState().liveLocationHistory).toEqual([simulated])
+})

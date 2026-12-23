@@ -8,7 +8,13 @@ export const RELEASE_CHECKS = [
     id: 'storage',
     label: 'Storage tests',
     trailer: 'Storage-Contracts',
-    unchecked: 'GitHub runs them instead',
+    unchecked: 'skipped',
+  },
+  {
+    id: 'server-contracts',
+    label: 'Server sync contracts',
+    trailer: 'Server-Contracts',
+    unchecked: 'skipped',
   },
   {
     id: 'android-e2e',
@@ -38,6 +44,7 @@ export async function selectReleaseChecks(): Promise<ReleaseCheckRun[]> {
 
 async function checkCommand(id: ReleaseCheckId): Promise<string[]> {
   if (id === 'storage') return ['bun', 'run', 'test:persistence']
+  if (id === 'server-contracts') return ['bun', 'run', 'scripts/release/checkServerContracts.ts']
   const [platform, device] =
     id === 'android-e2e'
       ? ['android', (await pickAvd(false, null)).name]
@@ -103,7 +110,8 @@ export function releaseCheckTrailers(
   passed: readonly ReleaseCheckId[],
   sourceTree: string,
 ): string {
-  return RELEASE_CHECKS.map(
-    ({ id, trailer }) => `${trailer}: ${passed.includes(id) ? `passed ${sourceTree}` : 'skipped'}`,
-  ).join('\n')
+  return RELEASE_CHECKS.map(({ id, trailer }) => {
+    if (passed.includes(id)) return `${trailer}: passed ${sourceTree}`
+    return `${trailer}: ${id === 'storage' ? `skipped ${sourceTree}` : 'skipped'}`
+  }).join('\n')
 }

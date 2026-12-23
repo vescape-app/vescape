@@ -13,6 +13,7 @@ import Animated, {
 import { Text } from '@/components/base/Text'
 import { GlassSurface } from '@/components/overlays/GlassSurface'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 interface IconButtonExtensionProps {
   extension: ReactNode
@@ -158,16 +159,17 @@ interface IconButtonExtensionStatProps {
 }
 
 export function IconButtonExtensionStat({ value, unit, color }: IconButtonExtensionStatProps) {
+  const neutral = useResolvedNeutralColors()
   return (
     <View style={styles.stat}>
       <Text
         numberOfLines={1}
         adjustsFontSizeToFit
-        style={[styles.value, color != null && { color }]}
+        style={[styles.value, { color: color ?? neutral.textPrimary }]}
       >
         {value}
       </Text>
-      {unit ? <Text style={styles.unit}>{unit}</Text> : null}
+      {unit ? <Text style={[styles.unit, { color: neutral.textSecondary }]}>{unit}</Text> : null}
     </View>
   )
 }
@@ -206,12 +208,10 @@ const styles = StyleSheet.create({
   value: {
     alignSelf: 'stretch',
     textAlign: 'center',
-    color: theme.alpha(theme.control.text, 0.8),
     fontFamily: 'monospace',
     fontSize: 16,
   },
   unit: {
-    color: theme.control.textMuted,
     fontSize: 9,
     fontWeight: '600',
     marginTop: -2,

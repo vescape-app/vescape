@@ -12,6 +12,7 @@ import { theme } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
 import { BrandPills } from '@/modules/board/components/BrandPills'
+import { BOARD_HUE } from '@/modules/board/constants/boardHue'
 import {
   BOARD_PRESET_BRANDS,
   boardPresetBattery,
@@ -21,8 +22,6 @@ import {
   type BoardPreset,
   type BoardPresetBrand,
 } from '@/modules/board/lib/boardPresets'
-
-const ACCENT = theme.palette.sky
 
 export function ModelStep({
   selectedId,
@@ -43,7 +42,7 @@ export function ModelStep({
     <SettingsCard>
       <SettingsRow
         icon={WrenchIcon}
-        iconColor={ACCENT.color}
+        iconColor={BOARD_HUE.color}
         label="Custom build"
         hint="Not in the list? Choose rails and battery yourself"
         onPress={onCustomBuild}
@@ -67,7 +66,7 @@ export function ModelStep({
             brand={brand}
             onChange={setBrand}
             noBrandLabel="Popular"
-            color={ACCENT}
+            color={BOARD_HUE}
             testIDPrefix="add-board-brand"
           />
         )}
@@ -112,7 +111,7 @@ function ModelRow({
   onPress: () => void
 }) {
   const neutral = useResolvedNeutralColors()
-  const accent = useResolvedColor(ACCENT.color)
+  const accent = useResolvedColor(BOARD_HUE.color)
   return (
     <Pressable
       onPress={onPress}
@@ -124,7 +123,7 @@ function ModelRow({
       <View style={styles.drawing}>
         <BoardModelPreview
           railId={preset.railId}
-          color={selected ? ACCENT.color : theme.neutral.textSecondary}
+          color={selected ? BOARD_HUE.color : theme.neutral.textSecondary}
           size={76}
           simple
         />
@@ -141,7 +140,7 @@ function ModelRow({
 }
 
 function NoMatch() {
-  const accent = useResolvedColor(ACCENT.color)
+  const accent = useResolvedColor(BOARD_HUE.color)
   return (
     <View style={styles.empty}>
       <MagnifyingGlassIcon size={28} color={accent} weight="duotone" />

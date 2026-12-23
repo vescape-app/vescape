@@ -18,6 +18,10 @@ export interface FloatingActionStatus {
   color: ThemeColor
 }
 
+export function floatingActionBottomInset(safeAreaBottom: number) {
+  return Math.max(safeAreaBottom + 8, 16)
+}
+
 interface FloatingActionProps {
   children?: ReactNode
   status?: FloatingActionStatus
@@ -36,7 +40,7 @@ export function FloatingAction({ children, status, testID }: FloatingActionProps
       testID={testID}
       style={[
         styles.container,
-        { paddingTop: fadeHeight, paddingBottom: Math.max(insets.bottom + 8, 16) },
+        { paddingTop: fadeHeight, paddingBottom: floatingActionBottomInset(insets.bottom) },
       ]}
     >
       <View

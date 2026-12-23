@@ -495,7 +495,7 @@ A rider-submitted bug, performance, or support report sent from the app or `vesc
 _Avoid_: Support ticket, feedback form, crash dump
 
 **Public Ride**:
-An Account's opt-in live sharing, controlled by a native off, hours or always switch and an Everyone / Friends visibility choice (`everyone` shares with nearby riders within 40 km and friends at any distance; `friends` shares with friends only). On the phone and Watch Mirror, the Nearby list, offscreen arrows and watch radar show riders within 50 km, while friends remain visible on the map at any distance. The relay stores positions by Account, GPS time and visibility. Private Ride Recording stays local and independent.
+An Account's opt-in live sharing, controlled by a native off, hours or always switch and an Everyone / Friends visibility choice (`everyone` shares with nearby riders within 40 km and friends at any distance; `friends` shares with friends only). On the phone and Watch Mirror, the Nearby list, offscreen arrows and watch radar show riders within 50 km, while friends remain visible on the map at any distance. The relay stores positions by Account, GPS time and visibility. For 30 days the Nearby list shows a rider's latest stored position within 40 km to riders around it, signed in or not, as whole kilometres and the day only, never on the map; positions shared with friends count for friends only. Private Ride Recording stays local and independent.
 
 **Crew Ride**:
 A server-derived shared ride from Public Rides that stayed together. Each participant contributes their together stretch. Solo Public Rides are never listed on the web.

@@ -78,13 +78,12 @@ export function Button({
     : isColored
       ? coloredForeground
       : variantColors.foreground
+  const iconForeground = useColoredActionForeground(
+    iconColor && !isDisabled ? iconColor : foreground,
+  )
   const icon =
     IconComponent && !loading ? (
-      <IconComponent
-        size={ICON_SIZE[size]}
-        color={iconColor && !isDisabled ? iconColor : foreground}
-        weight={iconWeight}
-      />
+      <IconComponent size={ICON_SIZE[size]} color={iconForeground} weight={iconWeight} />
     ) : null
 
   return (

@@ -75,8 +75,7 @@ internal object NavigationTargetService {
       RecordingStorageFailure.reportRead("navigation_origin_settings_read", error)
       return null
     }
-    val latitude = settings.lastGpsLatitude ?: return null
-    val longitude = settings.lastGpsLongitude ?: return null
-    return latitude to longitude
+    val lastLocation = settings.lastGpsLocation ?: return null
+    return lastLocation.latitude to lastLocation.longitude
   }
 }

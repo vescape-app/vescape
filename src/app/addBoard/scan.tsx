@@ -1,15 +1,16 @@
 import { StyleSheet, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 
-import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardScanPanel } from '@/modules/board/components/BoardScanPanel'
 import { routes } from '@/navigation/routes'
 
 export default function BoardScanScreen() {
+  const neutral = useResolvedNeutralColors()
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
 
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: neutral.bg }]}>
       <BoardScanPanel
         exceptBoardId={boardId}
         onSelect={(device) =>
@@ -26,6 +27,5 @@ export default function BoardScanScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: theme.neutral.bg,
   },
 })

@@ -17,7 +17,7 @@ import Animated, {
 
 import { ProgressRing } from '@/components/base/ProgressRing'
 import { Readout, type ReadoutValue } from '@/components/base/Readout'
-import { useColoredAction } from '@/hooks/useTheme'
+import { useColoredAction, useColoredActionForeground } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
@@ -51,12 +51,16 @@ interface IconButtonProps {
   accessibilityLabel?: string
 }
 
+function isTransparent(variant: IconButtonVariant): boolean {
+  return variant === 'outline' || variant === 'ghost'
+}
+
 function getBackground(
   variant: IconButtonVariant,
   accent: ThemeColor | undefined,
   coloredSurface: ThemeColor,
 ): ThemeColor {
-  if (variant === 'outline' || variant === 'ghost') return theme.alpha(theme.palette.mono.black, 0)
+  if (isTransparent(variant)) return theme.alpha(theme.palette.mono.black, 0)
   if (!accent) return theme.control.background
   return variant === 'solid' ? theme.alpha(accent, 0.3) : coloredSurface
 }
@@ -83,11 +87,12 @@ export function IconButton({
   const iconSize = ICON_SIZES[size]
   const Icon = takeover?.icon ?? RestingIcon
   const activeAccent = takeover?.accent ?? accent
-  const resolvedIconColor = destructive
-    ? theme.palette.red.light
-    : (activeAccent ?? iconColor ?? theme.control.icon)
-  const borderColor = destructive ? theme.palette.red.light : (activeAccent ?? theme.control.border)
+  const restingIconColor = isTransparent(variant) ? theme.neutral.textPrimary : theme.control.icon
   const coloredAccent = destructive ? theme.palette.red.light : activeAccent
+  const foreground = coloredAccent ?? iconColor ?? restingIconColor
+  const controlForeground = useColoredActionForeground(foreground)
+  const resolvedIconColor = variant === 'soft' ? controlForeground : foreground
+  const borderColor = coloredAccent ? resolvedIconColor : theme.control.border
   const coloredSurface = useColoredAction(coloredAccent ?? theme.control.background)
   const background = getBackground(variant, coloredAccent, coloredSurface)
   const progress = takeover?.progress

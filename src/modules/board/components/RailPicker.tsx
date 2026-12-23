@@ -5,6 +5,7 @@ import { theme } from '@/constants/theme'
 import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardModelPreview } from '@/modules/board/components/BoardModelPreview'
 import { BrandPills } from '@/modules/board/components/BrandPills'
+import { BOARD_HUE } from '@/modules/board/constants/boardHue'
 import {
   CUSTOM_RAIL_BRANDS,
   CUSTOM_RAIL_OPTIONS,
@@ -12,8 +13,6 @@ import {
   type RailBrand,
 } from '@/modules/board/lib/boardPresets'
 import type { RailId } from '@/modules/board/lib/railPresets'
-
-const ACCENT = theme.palette.orange
 
 export function RailBrandPills({
   brand,
@@ -28,7 +27,7 @@ export function RailBrandPills({
         brands={CUSTOM_RAIL_BRANDS}
         brand={brand}
         onChange={onChange}
-        color={ACCENT}
+        color={BOARD_HUE}
         testIDPrefix="rail-brand"
       />
     </View>
@@ -70,7 +69,7 @@ function RailTile({
   onPress: () => void
 }) {
   const neutral = useResolvedNeutralColors()
-  const accent = useResolvedColor(ACCENT.color)
+  const accent = useResolvedColor(BOARD_HUE.color)
   return (
     <Pressable
       onPress={onPress}
@@ -88,7 +87,7 @@ function RailTile({
       <View style={styles.drawing}>
         <BoardModelPreview
           railId={option.railId}
-          color={selected ? ACCENT.color : theme.neutral.textSecondary}
+          color={selected ? BOARD_HUE.color : theme.neutral.textSecondary}
           size={118}
           simple
         />

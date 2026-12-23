@@ -51,7 +51,16 @@ export function PillChoiceRow<T extends string | number | null>({
   )
 
   return (
-    <View style={[styles.track, disabled && styles.disabled]}>
+    <View
+      style={[
+        styles.track,
+        {
+          backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
+          borderColor: theme.alpha(neutral.textSecondary, 0.3),
+        },
+        disabled && styles.disabled,
+      ]}
+    >
       <Animated.View
         style={[styles.highlightSlot, { width: `${100 / options.length}%` }, highlightStyle]}
       >
@@ -95,9 +104,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     height: 38,
     borderRadius: 19,
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
     borderWidth: 1,
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
     position: 'relative',
     overflow: 'hidden',
   },

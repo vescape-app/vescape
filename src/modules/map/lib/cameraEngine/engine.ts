@@ -92,6 +92,7 @@ function zoomToFitDistance(distanceM: number, latitudeDeg: number, fitPx: number
 const MAX_FRAME_DT_S = 0.064
 const MIN_DRIVE_DT_S = 0.012
 const DRIVE_VELOCITY_SMOOTHING = 0.35
+const DRIVE_MOMENTUM_LIFETIME_MS = 100
 const CENTER_EPSILON_DEG = 1e-7
 const ZOOM_EPSILON = 1e-4
 const ANGLE_EPSILON_DEG = 1e-3
@@ -128,8 +129,20 @@ export interface CameraEngine {
   stop: () => void
   isAnimating: () => boolean
   getCamera: () => EngineCamera
+  getPendingZoomIn: () => number
   destroy: () => void
 }
+
+const restSpring = (spring: SpringState) => snapSpring(spring, spring.x)
+
+const restSprings = (s: EngineSprings): EngineSprings => ({
+  lng: restSpring(s.lng),
+  lat: restSpring(s.lat),
+  zoom: restSpring(s.zoom),
+  heading: restSpring(s.heading),
+  pitch: restSpring(s.pitch),
+  padding: s.padding.map(restSpring) as EngineSprings['padding'],
+})
 
 export function createCameraEngine(config: CameraEngineConfig): CameraEngine {
   const omega: CameraEngineOmega = { ...CAMERA_ENGINE_DEFAULT_OMEGA, ...config.omega }
@@ -322,6 +335,12 @@ export function createCameraEngine(config: CameraEngineConfig): CameraEngine {
     return null
   }
 
+  const dropStaleMomentum = (s: EngineSprings): EngineSprings => {
+    if (frameHandle != null) return s
+    if (lastDriveMs != null && nowMs() - lastDriveMs <= DRIVE_MOMENTUM_LIFETIME_MS) return s
+    return restSprings(s)
+  }
+
   const reset = (camera: EngineCamera) => {
     stopLoop()
     lastDriveMs = null
@@ -367,6 +386,7 @@ export function createCameraEngine(config: CameraEngineConfig): CameraEngine {
 
   const setTarget = (target: CameraEngineTarget) => {
     if (!springs) return
+    springs = dropStaleMomentum(springs)
     lastDriveMs = null
     claimTarget()
     if (target.center) {
@@ -419,7 +439,7 @@ export function createCameraEngine(config: CameraEngineConfig): CameraEngine {
       distanceMeters(
         { longitude: springs.lng.x, latitude: springs.lat.x },
         { longitude: camera.centerCoordinate[0], latitude: camera.centerCoordinate[1] },
-      ) / metersPerPixel(springs.lat.x, springs.zoom.x)
+      ) / metersPerPixel(springs.lat.x, Math.max(springs.zoom.x, camera.zoomLevel))
     const repositioned = jumpPx > maxDriveJumpPx
     const opening = lastDriveMs == null || repositioned
     const dt =
@@ -449,10 +469,10 @@ export function createCameraEngine(config: CameraEngineConfig): CameraEngine {
 
   const release = () => {
     if (!springs) return
+    const s = dropStaleMomentum(springs)
     lastDriveMs = null
     targetOwned = false
     holdUntilMs = null
-    const s = springs
     const coast = (spring: SpringState, axisOmega: number) =>
       retargetSpring(spring, spring.x + spring.v / axisOmega)
     springs = {
@@ -474,14 +494,7 @@ export function createCameraEngine(config: CameraEngineConfig): CameraEngine {
     holdUntilMs = null
     if (!springs) return
     const s = springs
-    springs = {
-      lng: snapSpring(s.lng, s.lng.x),
-      lat: snapSpring(s.lat, s.lat.x),
-      zoom: snapSpring(s.zoom, s.zoom.x),
-      heading: snapSpring(s.heading, s.heading.x),
-      pitch: snapSpring(s.pitch, s.pitch.x),
-      padding: s.padding.map((p) => snapSpring(p, p.x)) as EngineSprings['padding'],
-    }
+    springs = restSprings(s)
     zoomUserTarget = s.zoom.x
   }
 
@@ -500,6 +513,8 @@ export function createCameraEngine(config: CameraEngineConfig): CameraEngine {
       if (!springs) throw new Error('CameraEngine.getCamera called before reset')
       return toCamera(springs)
     },
+    getPendingZoomIn: () =>
+      springs && frameHandle != null ? Math.max(0, zoomUserTarget - springs.zoom.x) : 0,
     destroy: () => {
       destroyed = true
       stopLoop()

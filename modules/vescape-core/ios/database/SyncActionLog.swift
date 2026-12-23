@@ -63,6 +63,7 @@ enum SyncActionLog {
     "directionPointLatitude",
     "directionPointLongitude",
     "lastGpsLatitude",
+    "lastGpsLocation",
     "lastGpsLongitude",
     "legalPolicy",
     "navigationPath",
