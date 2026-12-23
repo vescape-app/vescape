@@ -1,68 +1,54 @@
 import { useCallback, type Dispatch, type SetStateAction } from 'react'
 
-import { BoardTopSpeedCard } from '@/modules/alerts/components/BoardTopSpeedCard'
+import type { ThemeColor } from '@/constants/theme'
 import { MetricAlerts } from '@/modules/alerts/components/MetricAlerts'
 import { ALERT_PRESET_METRIC_UNITS } from '@/modules/alerts/constants/metricLabels'
 import { useDraftMetricAlerts, type DraftAlertSetup } from '@/modules/alerts/hooks/useMetricAlerts'
 import { ALERT_PRESET_METRICS, type AlertPresetMetric } from '@/modules/alerts/lib/alertPresets'
 import {
-  WizardNavActions,
+  WizardNextButton,
   WizardStepLayout,
 } from '@/modules/board/components/add-board-wizard/WizardStepLayout'
 import { ALERT_METRIC_META } from '@/modules/board/components/add-board-wizard/alertMetricMeta'
 import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
 
-interface AlertSubstep {
-  key: 'board-top-speed' | AlertPresetMetric
-  title: string
-}
-
-const ALERT_SUBSTEPS: AlertSubstep[] = [
-  { key: 'board-top-speed', title: 'Board top speed' },
-  ...ALERT_PRESET_METRICS.map((metric) => ({
-    key: metric,
-    title: `${ALERT_METRIC_META[metric].name} alert`,
-  })),
-]
-
-export const ALERT_SUBSTEP_TITLES = ALERT_SUBSTEPS.map(({ title }) => title)
+export const ALERT_SUBSTEP_TITLES = ALERT_PRESET_METRICS.map(
+  (metric) => `${ALERT_METRIC_META[metric].name} alert`,
+)
 
 export function AlertsStep({
   wizard,
+  accent,
   substepIndex,
   onSubstepIndexChange,
 }: {
   wizard: UseAddBoardWizard
+  accent: ThemeColor
   substepIndex: number
   onSubstepIndexChange: Dispatch<SetStateAction<number>>
 }) {
-  const substep = ALERT_SUBSTEPS[substepIndex]!
-  const isFirst = substepIndex === 0
-  const isLast = substepIndex === ALERT_SUBSTEPS.length - 1
-  const onBack = () => (isFirst ? wizard.back() : onSubstepIndexChange((current) => current - 1))
-  const onNext = () => (isLast ? wizard.next() : onSubstepIndexChange((current) => current + 1))
-  const description = isFirst
-    ? 'The fastest you consider yourself capable of riding. Scales the speed gauge and alerts.'
-    : 'Pick how loudly this metric warns you. Adjust it any time from its control on the main screen.'
+  const { next } = wizard
+  const metric = ALERT_PRESET_METRICS[substepIndex]!
+  const isLast = substepIndex === ALERT_PRESET_METRICS.length - 1
+  const onNext = () => (isLast ? next() : onSubstepIndexChange((current) => current + 1))
+  const description =
+    metric === 'speed'
+      ? 'Pick how loudly speed warns you, then set the fastest you consider yourself capable of riding.'
+      : 'Pick how loudly this metric warns you. Adjust it any time from its control on the main screen.'
 
   return (
     <WizardStepLayout
       description={description}
       footer={
-        <WizardNavActions
-          canContinue
-          onBack={onBack}
-          onNext={onNext}
-          nextLabel={isLast ? 'Done' : 'Next'}
-          testIDPrefix="add-board-presets"
+        <WizardNextButton
+          accent={accent}
+          onPress={onNext}
+          label={isLast ? 'Done' : 'Next'}
+          testID="add-board-presets-next"
         />
       }
     >
-      {isFirst ? (
-        <BoardTopSpeedCard value={wizard.topSpeedKmh} onChange={wizard.setTopSpeedKmh} />
-      ) : (
-        <DraftMetricAlerts wizard={wizard} metric={substep.key as AlertPresetMetric} />
-      )}
+      <DraftMetricAlerts key={metric} wizard={wizard} metric={metric} />
     </WizardStepLayout>
   )
 }
@@ -82,6 +68,7 @@ function DraftMetricAlerts({
   const controller = useDraftMetricAlerts(metric, {
     setup: wizard.alertSetup[metric],
     topSpeedKmh: wizard.topSpeedKmh,
+    setTopSpeedKmh: wizard.setTopSpeedKmh,
     hasBatteryConfig: wizard.hasBatteryConfig,
     batteryConfig: wizard.batteryConfig,
     onChange,

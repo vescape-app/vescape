@@ -1,30 +1,29 @@
 import { StyleSheet, View } from 'react-native'
 
-import type { ThemeColor } from '@/constants/theme'
-import { useResolvedNeutralColors } from '@/hooks/useTheme'
+import { theme, type ThemeColor } from '@/constants/theme'
+import { useResolvedColor } from '@/hooks/useTheme'
 
 interface WizardProgressProps {
-  total: number
   step: number
-  color: ThemeColor
+  colors: readonly ThemeColor[]
   substep?: {
     index: number
     total: number
   }
 }
 
-export function WizardProgress({ total, step, color, substep }: WizardProgressProps) {
+export function WizardProgress({ step, colors, substep }: WizardProgressProps) {
   return (
     <View
       accessible
       accessibilityRole="progressbar"
-      accessibilityLabel={`Step ${step + 1} of ${total}`}
+      accessibilityLabel={`Step ${step + 1} of ${colors.length}`}
       style={styles.bar}
     >
-      {Array.from({ length: total }, (_, index) =>
+      {colors.map((color, index) =>
         index === step && substep ? (
           <View key={index} style={styles.substeps}>
-            {Array.from({ length: substep.total }).map((__, part) => (
+            {Array.from({ length: substep.total }, (_, part) => (
               <Segment key={part} color={part <= substep.index ? color : null} />
             ))}
           </View>
@@ -37,8 +36,8 @@ export function WizardProgress({ total, step, color, substep }: WizardProgressPr
 }
 
 function Segment({ color }: { color: ThemeColor | null }) {
-  const neutral = useResolvedNeutralColors()
-  return <View style={[styles.segment, { backgroundColor: color ?? neutral.border }]} />
+  const backgroundColor = useResolvedColor(color ?? theme.neutral.border)
+  return <View style={[styles.segment, { backgroundColor }]} />
 }
 
 const styles = StyleSheet.create({

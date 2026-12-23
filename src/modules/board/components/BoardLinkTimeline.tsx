@@ -29,12 +29,16 @@ import {
 } from '@/modules/board/lib/boardLinkSteps'
 import { formatCandidateTransport } from '@/modules/board/lib/boardTransport'
 
-export const BOARD_LINK_TOP = 24
+const MIN_TOP = 24
 const LINK_HEIGHT = 414
 const TIMELINE_FADE_MS = 160
 
+export function centeredTop(screenHeight: number, contentHeight: number): number {
+  return Math.max(MIN_TOP, (screenHeight - FLOATING_ACTION_CLEARANCE - contentHeight) / 2)
+}
+
 export function boardLinkTop(screenHeight: number): number {
-  return Math.max(BOARD_LINK_TOP, (screenHeight - FLOATING_ACTION_CLEARANCE - LINK_HEIGHT) / 2)
+  return centeredTop(screenHeight, LINK_HEIGHT)
 }
 
 const STEP_ICON: Record<BoardLinkStepKey, Icon> = {

@@ -3,7 +3,6 @@ import { speedFromKmh, speedInputToKmh, speedUnit } from '@/helpers/units'
 import { stepDelta } from '@/helpers/numberStep'
 import { SpeedometerIcon } from 'phosphor-react-native'
 
-import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
 import { Stepper } from '@/components/forms/Stepper'
 import { theme } from '@/constants/theme'
@@ -49,19 +48,5 @@ export function BoardTopSpeedRow({
         />
       }
     />
-  )
-}
-
-export function BoardTopSpeedCard({
-  value,
-  onChange,
-}: {
-  value: number
-  onChange: (kmh: number) => void
-}) {
-  return (
-    <SettingsCard>
-      <BoardTopSpeedRow value={value} onChange={onChange} />
-    </SettingsCard>
   )
 }

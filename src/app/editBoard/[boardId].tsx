@@ -11,7 +11,7 @@ import { BatteryPickerSheet } from '@/modules/board/components/BatteryPickerShee
 import { BoardAppearanceEditorSheet } from '@/modules/board/components/BoardAppearanceEditorSheet'
 import { IconButton } from '@/components/base/IconButton'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
-import { BoardTopSpeedRow } from '@/modules/alerts/components/BoardTopSpeedCard'
+import { BoardTopSpeedRow } from '@/modules/alerts/components/BoardTopSpeedRow'
 import { MetricAlerts } from '@/modules/alerts/components/MetricAlerts'
 import { ALERT_PRESET_METRIC_UNITS } from '@/modules/alerts/constants/metricLabels'
 import { useBoardAlertsEditor } from '@/modules/alerts/hooks/useBoardAlertsEditor'
@@ -30,6 +30,7 @@ import { useBoardStore } from '@/modules/board/store/boardStore'
 import { EMPTY_WARNINGS, useBoardWarningsStore } from '@/modules/board/store/boardWarningsStore'
 import { useSettingsStore } from '@/modules/settings/store/settingsStore'
 import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 
 export default function EditBoardScreen() {
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
@@ -40,6 +41,7 @@ export default function EditBoardScreen() {
       removeBoard: s.removeBoard,
     })),
   )
+  const neutral = useResolvedNeutralColors()
   const navigation = useNavigation()
   const editingBoard = boards.find((b) => b.id === boardId)
   const bleStatus = useBleStore((s) => (s.selectedBoardId === boardId ? s.status : 'idle'))
@@ -117,7 +119,7 @@ export default function EditBoardScreen() {
 
   return (
     <KeyboardAvoidingView
-      style={styles.flex}
+      style={[styles.flex, { backgroundColor: neutral.bg }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <SafeAreaView style={styles.container} edges={[]}>
@@ -248,7 +250,6 @@ export default function EditBoardScreen() {
 const styles = StyleSheet.create({
   flex: {
     flex: 1,
-    backgroundColor: theme.neutral.bg,
   },
   container: {
     flex: 1,

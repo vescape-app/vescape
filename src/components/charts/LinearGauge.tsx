@@ -40,6 +40,7 @@ interface LinearGaugeProps {
   unit: string
   decimals?: number
   alerts?: DualGaugeAlert[]
+  alertAbove?: boolean
   aux?: ReactNode
   hint?: string
   charging?: boolean
@@ -58,6 +59,7 @@ export function LinearGauge({
   unit,
   decimals = 0,
   alerts = [],
+  alertAbove = true,
   aux,
   hint,
   charging = false,
@@ -88,6 +90,7 @@ export function LinearGauge({
             fraction={fraction}
             color={resolvedColor}
             alerts={alerts}
+            alertAbove={alertAbove}
             min={min}
             max={max}
             charging={charging && value != null}

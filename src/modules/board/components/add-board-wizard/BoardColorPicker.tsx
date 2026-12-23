@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import { Pressable, StyleSheet, View } from 'react-native'
 
-import { personalizationColorOptions, theme } from '@/constants/theme'
+import { personalizationColorOptions, type ThemeColor } from '@/constants/theme'
+import { useResolvedColor, useResolvedNeutralColors } from '@/hooks/useTheme'
 
 import type { RailColorId } from '@/modules/board/lib/railColor'
 
@@ -14,35 +15,51 @@ export function BoardColorPicker({
   railColorId: RailColorId
   onRailColorChange: (id: RailColorId) => void
 }) {
-  const selectedColor =
-    RAIL_COLORS.find((color) => color.id === railColorId)?.value ?? RAIL_COLORS[0].value
-
   return (
     <View style={styles.colors} accessibilityRole="radiogroup">
-      {RAIL_COLORS.map((color) => {
-        const selected = color.id === railColorId
-        const swatchStyle = { backgroundColor: color.value }
-        return (
-          <Pressable
-            key={color.id}
-            onPress={() => {
-              onRailColorChange(color.id)
-              void Haptics.selectionAsync()
-            }}
-            accessibilityRole="radio"
-            accessibilityLabel={`${'label' in color ? color.label : color.id} rails`}
-            accessibilityState={{ selected }}
-            style={({ pressed }) => [
-              styles.colorTarget,
-              selected && { borderColor: selectedColor },
-              pressed && styles.pressed,
-            ]}
-          >
-            <View style={[styles.colorSwatch, swatchStyle]} />
-          </Pressable>
-        )
-      })}
+      {RAIL_COLORS.map((color) => (
+        <ColorSwatch
+          key={color.id}
+          color={color.value}
+          label={`${'label' in color ? color.label : color.id} rails`}
+          selected={color.id === railColorId}
+          onPress={() => {
+            onRailColorChange(color.id)
+            void Haptics.selectionAsync()
+          }}
+        />
+      ))}
     </View>
+  )
+}
+
+function ColorSwatch({
+  color,
+  label,
+  selected,
+  onPress,
+}: {
+  color: ThemeColor
+  label: string
+  selected: boolean
+  onPress: () => void
+}) {
+  const neutral = useResolvedNeutralColors()
+  const swatchColor = useResolvedColor(color)
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      style={({ pressed }) => [
+        styles.colorTarget,
+        { borderColor: selected ? swatchColor : neutral.border },
+        pressed && styles.pressed,
+      ]}
+    >
+      <View style={[styles.colorSwatch, { backgroundColor: swatchColor }]} />
+    </Pressable>
   )
 }
 
@@ -61,7 +78,6 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     borderWidth: 1.5,
-    borderColor: theme.neutral.border,
     alignItems: 'center',
     justifyContent: 'center',
   },

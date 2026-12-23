@@ -28,7 +28,7 @@ import {
   type Arc,
 } from '@/modules/board/components/gauge/arcGeometry'
 import {
-  AlertMarker,
+  AlertMarkers,
   gaugeRampColor,
   GlowGradient,
 } from '@/modules/board/components/gauge/gaugeShared'
@@ -145,9 +145,7 @@ export function RimTempArc({
               strokeWidth={STROKE}
               strokeCap="butt"
             />
-            {alerts.map((alert) => (
-              <AlertMarker key={alert.id} arc={arc} alert={alert} min={min} max={max} />
-            ))}
+            <AlertMarkers arc={arc} alerts={alerts} min={min} max={max} />
           </Group>
           <MonoReadout
             text={valueText}
