@@ -10,7 +10,7 @@ import {
 } from '@/components/controls/IconButtonExtension'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { interaction, theme } from '@/constants/theme'
-import { useColoredActionForeground } from '@/hooks/useTheme'
+import { useColoredActionForeground, useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   RiderSignalPicker,
   useOthersSignalTakeover,
@@ -47,6 +47,7 @@ export function SocialTrigger() {
   }, [socialOpen, friendRiding])
   const sharingOn = useRideTogetherStore((s) => s.publicRide.activation !== 'off')
   const rideActive = useRideTogetherStore((s) => s.publicRide.live)
+  const neutral = useResolvedNeutralColors()
   const requestColor = useColoredActionForeground(theme.palette.blue.color)
   const requestLabel = `${incomingRequests} friend ${incomingRequests === 1 ? 'request' : 'requests'}`
 
@@ -82,7 +83,7 @@ export function SocialTrigger() {
                   >
                     <OwnSignalIcon
                       size={20}
-                      color={ownSignal?.accent ?? theme.control.icon}
+                      color={ownSignal?.accent ?? neutral.textPrimary}
                       weight="bold"
                     />
                   </Pressable>
