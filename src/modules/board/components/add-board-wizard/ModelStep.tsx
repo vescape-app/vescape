@@ -15,7 +15,9 @@ import { BrandPills } from '@/modules/board/components/BrandPills'
 import {
   BOARD_PRESET_BRANDS,
   boardPresetBattery,
-  findBoardPresets,
+  boardPresetTab,
+  listBoardPresets,
+  searchBoardPresets,
   type BoardPreset,
   type BoardPresetBrand,
 } from '@/modules/board/lib/boardPresets'
@@ -33,9 +35,10 @@ export function ModelStep({
 }) {
   const { bottom } = useSafeAreaInsets()
   const [query, setQuery] = useState('')
-  const [brand, setBrand] = useState<BoardPresetBrand | null>(null)
-  const presets = useMemo(() => findBoardPresets(query, brand), [query, brand])
-  const filtering = query.trim() !== '' || brand !== null
+  const [brand, setBrand] = useState<BoardPresetBrand | null>(() => boardPresetTab(selectedId))
+  const results = useMemo(() => searchBoardPresets(query), [query])
+  const presets = results ?? listBoardPresets(brand)
+  const filtering = results !== null || brand !== null
   const customBuild = (
     <SettingsCard>
       <SettingsRow
@@ -58,13 +61,16 @@ export function ModelStep({
           placeholder="Search boards"
           testID="add-board-model-search"
         />
-        <BrandPills
-          brands={BOARD_PRESET_BRANDS}
-          brand={brand}
-          onChange={setBrand}
-          color={ACCENT}
-          testIDPrefix="add-board-brand"
-        />
+        {results ? null : (
+          <BrandPills
+            brands={BOARD_PRESET_BRANDS}
+            brand={brand}
+            onChange={setBrand}
+            noBrandLabel="Popular"
+            color={ACCENT}
+            testIDPrefix="add-board-brand"
+          />
+        )}
       </View>
       <View style={styles.fill}>
         <ScrollTopFade />

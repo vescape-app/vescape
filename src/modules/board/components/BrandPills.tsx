@@ -3,7 +3,7 @@ import type { ActiveTheme } from '@/components/controls/pillSelectorShared'
 import { theme, type ThemeColor } from '@/constants/theme'
 import type { BoardPresetBrand, RailBrand } from '@/modules/board/lib/boardPresets'
 
-const ALL_BRANDS = 'All'
+const NO_BRAND = 'no-brand'
 
 const BRAND_COLORS: Record<BoardPresetBrand | RailBrand, ActiveTheme> = {
   Fungineers: brandTheme(theme.boardBrand.fungineers),
@@ -23,25 +23,27 @@ export function BrandPills<T extends BoardPresetBrand | RailBrand>({
   brands,
   brand,
   onChange,
+  noBrandLabel = 'All',
   color,
   testIDPrefix,
 }: {
   brands: readonly T[]
   brand: T | null
   onChange: (brand: T | null) => void
+  noBrandLabel?: string
   color: ActiveTheme
   testIDPrefix: string
 }) {
   return (
-    <PillSelector activeId={brand ?? ALL_BRANDS}>
+    <PillSelector activeId={brand ?? NO_BRAND}>
       <PillSelectorItem
-        id={ALL_BRANDS}
-        label={ALL_BRANDS}
+        id={NO_BRAND}
+        label={noBrandLabel}
         labelBehavior="always"
         color={color}
         inactiveTone="full"
         onPress={() => onChange(null)}
-        testID={`${testIDPrefix}-all`}
+        testID={`${testIDPrefix}-none`}
       />
       {brands.map((item) => (
         <PillSelectorItem

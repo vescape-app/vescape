@@ -204,6 +204,15 @@ export const BOARD_PRESETS: readonly BoardPreset[] = [
   },
 ]
 
+const POPULAR_BOARD_PRESETS: readonly BoardPreset[] = [
+  'x7-sport',
+  'x7-long-range',
+  'adv2',
+  'atom',
+  'xrv',
+  'gtv',
+].flatMap((id) => BOARD_PRESETS.find((preset) => preset.id === id) ?? [])
+
 export const BOARD_PRESET_BRANDS: readonly BoardPresetBrand[] = [
   'Fungineers',
   'Floatwheel',
@@ -256,14 +265,19 @@ export function boardPresetBattery({ batteryConfig }: BoardPreset): string {
   return cell ? `${size} ${cell.brand} ${cell.model}` : size
 }
 
-export function findBoardPresets(
-  query: string,
-  brand: BoardPresetBrand | null,
-): readonly BoardPreset[] {
-  const presets = brand ? BOARD_PRESETS.filter((preset) => preset.brand === brand) : BOARD_PRESETS
+export function listBoardPresets(brand: BoardPresetBrand | null): readonly BoardPreset[] {
+  return brand ? BOARD_PRESETS.filter((preset) => preset.brand === brand) : POPULAR_BOARD_PRESETS
+}
+
+export function boardPresetTab(id: string | null): BoardPresetBrand | null {
+  const preset = getBoardPreset(id)
+  return preset && !POPULAR_BOARD_PRESETS.includes(preset) ? preset.brand : null
+}
+
+export function searchBoardPresets(query: string): readonly BoardPreset[] | null {
   const searchable = tokenizeSearchQuery(query).some((token) => token.length > 1)
-  if (!searchable) return presets
-  return searchItems(presets, query, (preset) => [
+  if (!searchable) return null
+  return searchItems(BOARD_PRESETS, query, (preset) => [
     { text: preset.name, weight: 10, fuzzy: true, phrase: true },
     { text: preset.brand, weight: 5, fuzzy: true },
     { text: boardPresetBattery(preset), weight: 4 },
