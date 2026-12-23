@@ -15,7 +15,7 @@ import type { WeatherIconSlug } from 'vescape-core'
 import { Text } from '@/components/base/Text'
 import { theme } from '@/constants/theme'
 import { temperatureFromC } from '@/helpers/units'
-import { useResolvedColor } from '@/hooks/useTheme'
+import { useColoredActionForeground } from '@/hooks/useTheme'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { WeatherIcon } from '@/modules/weather/components/WeatherIcon'
 
@@ -45,7 +45,7 @@ function Snowflake({
 }) {
   'use no memo'
 
-  const snowColor = useResolvedColor(theme.weather.snow)
+  const snowColor = useColoredActionForeground(theme.weather.snow)
   const y = useDerivedValue(
     () =>
       ((((clock.value / 1000) * flake.speed) % PILL_HEIGHT) + flake.phase * PILL_HEIGHT) %
@@ -73,8 +73,8 @@ function Snowfall() {
 function RainWaterFill({ probability }: { probability: number }) {
   'use no memo'
 
-  const waterFillColor = useResolvedColor(theme.alpha(theme.palette.sky.color, 0.12))
-  const waterStrokeColor = useResolvedColor(theme.alpha(theme.palette.sky.light, 0.6))
+  const waterFillColor = theme.alpha(useColoredActionForeground(theme.palette.sky.color), 0.12)
+  const waterStrokeColor = theme.alpha(useColoredActionForeground(theme.palette.sky.light), 0.6)
   const shift = useSharedValue(0)
   const fill = Math.min(1, Math.max(0, probability / 100))
   const surfaceY =
@@ -130,6 +130,7 @@ export function WeatherSidePill({
   onPress?: () => void
 }) {
   const { temperatureUnit } = useUserPreferences()
+  const precipitationColor = useColoredActionForeground(theme.palette.sky.color)
   const displayTemp = Math.round(temperatureFromC(temperatureC, temperatureUnit))
   return (
     <Pressable
@@ -146,7 +147,9 @@ export function WeatherSidePill({
         <Text style={styles.temperature}>{displayTemp}°</Text>
         {precipProbability != null && precipProbability > 0 ? (
           <View style={styles.precipitation}>
-            <Text style={styles.precipitationText}>{precipProbability}%</Text>
+            <Text style={[styles.precipitationText, { color: precipitationColor }]}>
+              {precipProbability}%
+            </Text>
           </View>
         ) : null}
       </View>
@@ -199,7 +202,6 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   precipitationText: {
-    color: theme.palette.sky.color,
     fontSize: 8,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],

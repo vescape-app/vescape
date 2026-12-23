@@ -16,7 +16,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { ProgressRing } from '@/components/base/ProgressRing'
-import { useColoredAction } from '@/hooks/useTheme'
+import { useColoredAction, useColoredActionForeground } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
@@ -85,11 +85,11 @@ export function IconButton({
   const Icon = takeover?.icon ?? RestingIcon
   const activeAccent = takeover?.accent ?? accent
   const restingIconColor = isTransparent(variant) ? theme.neutral.textPrimary : theme.control.icon
-  const resolvedIconColor = destructive
-    ? theme.palette.red.light
-    : (activeAccent ?? iconColor ?? restingIconColor)
-  const borderColor = destructive ? theme.palette.red.light : (activeAccent ?? theme.control.border)
   const coloredAccent = destructive ? theme.palette.red.light : activeAccent
+  const foreground = coloredAccent ?? iconColor ?? restingIconColor
+  const controlForeground = useColoredActionForeground(foreground)
+  const resolvedIconColor = variant === 'soft' ? controlForeground : foreground
+  const borderColor = coloredAccent ? resolvedIconColor : theme.control.border
   const coloredSurface = useColoredAction(coloredAccent ?? theme.control.background)
   const background = getBackground(variant, coloredAccent, coloredSurface)
   const progress = takeover?.progress

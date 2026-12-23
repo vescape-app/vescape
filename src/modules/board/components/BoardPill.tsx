@@ -12,6 +12,7 @@ import type { BoardWarningSeverity } from 'vescape-core'
 import { Text } from '@/components/base/Text'
 import { severityStatus } from '@/modules/board/constants/boardWarnings'
 import { theme, type ThemeColor } from '@/constants/theme'
+import { useColoredActionForeground } from '@/hooks/useTheme'
 
 interface PillAction {
   onPress: () => void
@@ -66,7 +67,7 @@ export const BoardPill = forwardRef<View, BoardPillProps>(function BoardPill(
     bleStatus === 'reconnecting' ||
     bleStatus === 'rescanning' ||
     bleStatus === 'waiting_for_telemetry'
-  const statusColor = boardStatusDotColor(bleStatus)
+  const statusColor = useColoredActionForeground(boardStatusDotColor(bleStatus))
 
   return (
     <View ref={ref} collapsable={false} style={[styles.pill, { maxWidth }]}>
@@ -159,6 +160,7 @@ function BoardPillButton({
   color?: ThemeColor
   dividerSide?: 'before' | 'after'
 }) {
+  const foreground = useColoredActionForeground(onPress ? color : theme.control.textMuted)
   const divider = <View style={styles.divider} />
   return (
     <>
@@ -177,11 +179,7 @@ function BoardPillButton({
           accessibilityLabel={label}
           accessibilityState={{ disabled: !onPress }}
         >
-          <IconComponent
-            size={14}
-            color={onPress ? color : theme.control.textMuted}
-            weight="bold"
-          />
+          <IconComponent size={14} color={foreground} weight="bold" />
         </Pressable>
       </View>
       {dividerSide === 'after' && divider}
