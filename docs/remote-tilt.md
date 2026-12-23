@@ -17,7 +17,7 @@ The first tap only arms it, and a ring drains for exactly as long as the second 
 holding, so a tap never sends a tilt.
 
 The joystick can be used without looking: one click per 5% of input, a strong one at the limit, and a
-long full-strength buzz on reaching zero or resetting. Zero is the whole range the board ignores
+quick triple pulse on reaching zero or resetting. Zero is the whole range the board ignores
 (`inputtilt_deadband`), where the readout shows 0.0°, so there are no clicks inside it. The joystick
 deliberately does not skip that range: the pause makes zero easy to land on.
 Letting go inside it eases back to neutral instead of locking, and a double-tap there does nothing.

@@ -3,7 +3,7 @@ import { Gesture } from 'react-native-gesture-handler'
 import { useSharedValue, withSpring } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import { longHaptic, pressHaptic, strongHaptic } from '@/helpers/haptics'
+import { tripleHaptic, pressHaptic, strongHaptic } from '@/helpers/haptics'
 import { useDoubleTapReset } from '@/modules/board/hooks/useDoubleTapReset'
 import type { useRemoteTiltControl } from '@/modules/board/hooks/useRemoteTiltControl'
 import { useTiltAngleScale } from '@/modules/board/hooks/useTiltAngleScale'
@@ -185,7 +185,7 @@ export function useTiltStick({
         if (hitLimit) {
           strongHaptic()
         } else if (hitNeutral) {
-          longHaptic()
+          tripleHaptic()
         } else if (nextNotch !== notch && !isNeutralTilt(next, deadbandRef.current)) {
           pressHaptic()
         }

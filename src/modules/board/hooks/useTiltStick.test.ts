@@ -16,11 +16,11 @@ interface GestureHandlers {
   onFinalize: (event: null, completed: boolean) => void
 }
 
-const longHaptic = mock(() => {})
+const tripleHaptic = mock(() => {})
 let handlers: GestureHandlers
 
 mock.module('@/helpers/haptics', () => ({
-  longHaptic,
+  tripleHaptic,
   pressHaptic: () => {},
   strongHaptic: () => {},
 }))
@@ -143,7 +143,7 @@ beforeEach(() => {
   useBoardConfigValuesStore.setState({
     values: { boardId: null, values: { inputtilt_deadband: DEADBAND } } as never,
   })
-  for (const spy of [longHaptic, lockRemoteTilt, stopRemoteTilt, onTouchActiveChange])
+  for (const spy of [tripleHaptic, lockRemoteTilt, stopRemoteTilt, onTouchActiveChange])
     spy.mockClear()
 })
 
@@ -182,7 +182,7 @@ test('a double-tap resets a tilt but does nothing inside the deadband', async ()
   await tap()
   await tap()
   expect(stopRemoteTilt).not.toHaveBeenCalled()
-  expect(longHaptic).not.toHaveBeenCalled()
+  expect(tripleHaptic).not.toHaveBeenCalled()
   expect(stick.armed).toBe(false)
   await unmount()
 
@@ -191,7 +191,7 @@ test('a double-tap resets a tilt but does nothing inside the deadband', async ()
   expect(stick.armed).toBe(true)
   await tap()
   expect(stopRemoteTilt).toHaveBeenCalledTimes(1)
-  expect(longHaptic).toHaveBeenCalledTimes(1)
+  expect(tripleHaptic).toHaveBeenCalledTimes(1)
 })
 
 test('unmounting mid-touch reports the touch as over exactly once', async () => {

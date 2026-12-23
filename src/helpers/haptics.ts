@@ -1,7 +1,8 @@
 import * as Haptics from 'expo-haptics'
 import { Platform, Vibration } from 'react-native'
 
-const LONG_HAPTIC_MS = 250
+const TRIPLE_PULSE_MS = 35
+const TRIPLE_GAP_MS = 45
 
 export function pressHaptic() {
   if (Platform.OS === 'android') {
@@ -19,6 +20,18 @@ export function strongHaptic() {
   }
 }
 
-export function longHaptic() {
-  Vibration.vibrate(LONG_HAPTIC_MS)
+export function tripleHaptic() {
+  if (Platform.OS === 'android') {
+    Vibration.vibrate([
+      0,
+      TRIPLE_PULSE_MS,
+      TRIPLE_GAP_MS,
+      TRIPLE_PULSE_MS,
+      TRIPLE_GAP_MS,
+      TRIPLE_PULSE_MS,
+    ])
+    return
+  }
+  strongHaptic()
+  for (const beat of [1, 2]) setTimeout(strongHaptic, beat * (TRIPLE_PULSE_MS + TRIPLE_GAP_MS))
 }

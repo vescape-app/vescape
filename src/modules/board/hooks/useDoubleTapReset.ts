@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import { longHaptic, pressHaptic } from '@/helpers/haptics'
+import { tripleHaptic, pressHaptic } from '@/helpers/haptics'
 
 export const RESET_WINDOW_MS = 1_000
 const RESET_HINT_DELAY_MS = 200
@@ -52,7 +52,7 @@ export function useDoubleTapReset({
     if (inWindow && (canReset?.() ?? true)) {
       disarm()
       onReset()
-      longHaptic()
+      tripleHaptic()
       return
     }
     cancelTimers()
