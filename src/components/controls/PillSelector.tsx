@@ -56,6 +56,7 @@ interface PillSelectorProps {
   dynamicWidth?: boolean
   centerActive?: boolean
   variant?: 'control' | 'lightTabs'
+  disabled?: boolean
   style?: StyleProp<ViewStyle>
   contentContainerStyle?: StyleProp<ViewStyle>
 }
@@ -172,6 +173,7 @@ export function PillSelector({
   dynamicWidth = false,
   centerActive = false,
   variant = 'control',
+  disabled = false,
   style,
   contentContainerStyle,
 }: PillSelectorProps) {
@@ -280,6 +282,7 @@ export function PillSelector({
   return (
     <PillSelectorContext.Provider
       value={{
+        disabled,
         size,
         activeId,
         openMenu,
@@ -292,7 +295,7 @@ export function PillSelector({
         variant,
       }}
     >
-      <View style={selectorStyles.container}>
+      <View style={[selectorStyles.container, disabled && styles.disabledContainer]}>
         <Animated.ScrollView
           ref={scrollRef}
           horizontal

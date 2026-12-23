@@ -15,6 +15,7 @@ import {
   useColoredActionForeground,
   useResolvedColor,
   useResolvedControlColors,
+  useResolvedNeutralColors,
   useThemeStore,
 } from '@/hooks/useTheme'
 import {
@@ -162,18 +163,16 @@ function resolveFrameColors({
   useLightTabs,
   contained,
   controlBackground,
-  controlBackgroundPressed,
   controlBorder,
-  coloredBackground,
+  activeBackground,
   accentBorder,
 }: {
   showFullLabel: boolean
   useLightTabs: boolean
   contained: boolean
   controlBackground: string
-  controlBackgroundPressed: string
   controlBorder: string
-  coloredBackground: string
+  activeBackground: string
   accentBorder: string
 }) {
   if (showFullLabel) {
@@ -187,7 +186,7 @@ function resolveFrameColors({
   const transparentInactive = useLightTabs || contained
   return {
     inactiveBg: transparentInactive ? TRANSPARENT : controlBackground,
-    activeBg: useLightTabs ? coloredBackground : controlBackgroundPressed,
+    activeBg: activeBackground,
     inactiveBorder: transparentInactive ? TRANSPARENT : controlBorder,
     activeBorder: accentBorder,
   }
@@ -197,14 +196,30 @@ function usePillItemColors(
   color: ActiveTheme | undefined,
   inactiveTone: 'dim' | 'full',
   useLightTabs: boolean,
+  disabled: boolean,
 ) {
+  const neutral = useResolvedNeutralColors()
+  const control = useResolvedControlColors()
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
   const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
   const coloredBackground = useColoredAction(color?.color ?? theme.palette.green.color)
   const accentColor = useColoredActionForeground(color?.color ?? theme.palette.green.color)
   const dimmedAccent = inactiveTone === 'full' ? accentColor : theme.alpha(accentColor, 0.6)
   const inactiveAccent = useLightTabs ? resolvedAccent : dimmedAccent
-  return { accentBorder, coloredBackground, accentColor, inactiveAccent }
+  if (disabled) {
+    return {
+      accentBorder: neutral.border,
+      activeBackground: theme.alpha(neutral.border, 0.4),
+      accentColor: neutral.textMuted,
+      inactiveAccent: neutral.textDim,
+    }
+  }
+  return {
+    accentBorder,
+    activeBackground: useLightTabs ? coloredBackground : control.backgroundPressed,
+    accentColor,
+    inactiveAccent,
+  }
 }
 
 export function PillSelectorItem({
@@ -227,6 +242,7 @@ export function PillSelectorItem({
   const control = useResolvedControlColors()
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   const {
+    disabled,
     activeId,
     contained,
     showFullLabel,
@@ -248,10 +264,11 @@ export function PillSelectorItem({
     labelBehavior: showFullLabel && labelBehavior !== 'icon-only' ? 'always' : labelBehavior,
     hintVisibility,
   })
-  const { accentBorder, coloredBackground, accentColor, inactiveAccent } = usePillItemColors(
+  const { accentBorder, activeBackground, accentColor, inactiveAccent } = usePillItemColors(
     color,
     inactiveTone,
     useLightTabs,
+    disabled,
   )
   const activeProgress = useSharedValue(active ? 1 : 0)
   const labelProgress = useSharedValue(resolved.showLabel ? 1 : 0)
@@ -276,9 +293,8 @@ export function PillSelectorItem({
     useLightTabs,
     contained,
     controlBackground: control.background,
-    controlBackgroundPressed: control.backgroundPressed,
     controlBorder: control.border,
-    coloredBackground,
+    activeBackground,
     accentBorder,
   })
 
@@ -356,6 +372,7 @@ export function PillSelectorItem({
     >
       <Pressable
         testID={testID}
+        disabled={disabled}
         style={[
           styles.pillPressable,
           dynamicWidth && styles.dynamicPillPressable,
@@ -365,7 +382,7 @@ export function PillSelectorItem({
         android_ripple={interaction.ripple}
         accessibilityRole="button"
         accessibilityLabel={label}
-        accessibilityState={{ selected: active }}
+        accessibilityState={{ selected: active, disabled }}
         onPress={() => {
           if (longPressedRef.current) {
             longPressedRef.current = false
