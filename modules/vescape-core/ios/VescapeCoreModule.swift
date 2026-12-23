@@ -246,12 +246,11 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
 
     AsyncFunction("selectBoard") { (boardId: String, promise: Promise) in
       MainActor.assumeIsolated {
-        self.coordinator.connects.boardSelected(boardId)
         self.coordinator.connects.start(BoardStartRequest(
           origin: .rider,
           boardId: boardId,
           load: { done in
-            DispatchQueue.global(qos: .userInitiated).async {
+            self.boardSelectionQueue.async {
               let result = self.selectedBoardConfig(boardId: boardId)
               onMain {
                 self.coordinator.pushWatchLastBattery()
@@ -362,6 +361,8 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     Function("setDebugReplayLoop") { (loop: Bool) in self.debugReplayStateMap { $0.setLoop(loop) } }
     Function("dropDebugReplayLink") { self.debugReplayStateMap { $0.dropLink() } }
   }
+
+  private let boardSelectionQueue = DispatchQueue(label: "app.vescape.board-selection", qos: .userInitiated)
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `selectBoard`
   private func selectedBoardConfig(boardId: String) -> Result<BoardConnectConfig, BoardConnectError> {

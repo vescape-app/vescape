@@ -173,10 +173,14 @@ final class BoardConnects {
   /// @platform-diff iOS has no restart window: it never starts a Board Session by itself after Exit.
   private func facts(_ origin: BoardConnectOrigin, _ boardId: String?) -> BoardConnectFacts {
     guard origin == .launch else { return BoardConnectFacts() }
-    // intentional-suppression: an unreadable setting blocks the automatic start, and loading reports the read failure
-    let settings = try? appData.getSettings()
+    let settings: [String: Any?]
+    do { settings = try appData.getSettings() }
+    catch {
+      RecordingStorageFailure.reportRead(operation: "auto_connect_settings_read", error: error)
+      return BoardConnectFacts(enabled: false)
+    }
     return BoardConnectFacts(
-      enabled: settings.map { $0["autoConnect"] as? Bool ?? true } ?? false,
+      enabled: settings["autoConnect"] as? Bool ?? true,
       manualDisconnect: boardId.map { ManualBoardStop.isAutoStartSuppressed(boardId: $0) } ?? false
     )
   }

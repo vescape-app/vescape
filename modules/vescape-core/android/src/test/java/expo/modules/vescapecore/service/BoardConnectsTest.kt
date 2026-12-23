@@ -25,6 +25,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+/** @parity /modules/vescape-core/ios/connection/BoardConnectsTests.swift */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class BoardConnectsTest {
@@ -159,6 +160,7 @@ class BoardConnectsTest {
             repo.upsertBoard(savedBoard("B", "BB:BB:BB:BB:BB:BB"), null)
             repo.setSelectedBoardId("A")
             repo.updateSetting("companionPresenceEnabled", true)
+            repo.updateSetting("autoConnect", true)
         }
         ManualDisconnectAutoStartGate.suppress(connects.context, "B")
         connects.autoStart("bb:bb:bb:bb:bb:bb")
@@ -167,12 +169,24 @@ class BoardConnectsTest {
 
         ManualDisconnectAutoStartGate.clear(connects.context)
         restartService()
+        connects.launch()
         connects.autoStart("bb:bb:bb:bb:bb:bb")
         events.until("Auto start to select its Board") {
             runBlocking { repo.getTypedSettings().selectedBoardId } == "B"
         }
 
         assertEquals("B", connectedBoardId())
+    }
+
+    @Test
+    fun `a notification connect refused during a Board Probe leaves no foreground service`() {
+        connects.linkingChanged(true)
+
+        service.onStartCommand(Intent(ACTION_CONNECT_FROM_NOTIFICATION), 0, 1)
+
+        assertEquals(BoardConnectState.Linking, connects.state)
+        assertTrue(shadowOf(service).isForegroundStopped)
+        assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
     private fun restartService() {

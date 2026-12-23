@@ -387,10 +387,8 @@ class VescapeCoreModule : VescapeModuleBase() {
    * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `selectBoard`
    */
   private suspend fun selectBoard(boardId: String) {
-    val connects = BoardConnects.get(appCtx)
     val begun = CompletableDeferred<Unit>()
-    connects.boardSelected(boardId)
-    connects.start(
+    BoardConnects.get(appCtx).start(
       BoardStartRequest(
         BoardConnectOrigin.Rider,
         boardId,

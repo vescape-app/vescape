@@ -223,7 +223,7 @@ internal class BoardConnects private constructor(val context: Context) {
                 pendingBegin = null
                 sessionEnded(next.token)
                 next.reject(result.connectError("Board session service start skipped"))
-                releaseIdleService()
+                BoardSessionHost.controller?.endSession()
                 return
             }
         }

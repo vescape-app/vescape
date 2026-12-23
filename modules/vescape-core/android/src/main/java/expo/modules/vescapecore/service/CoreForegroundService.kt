@@ -30,7 +30,10 @@ class CoreForegroundService : Service() {
         when (intent?.action) {
             ACTION_START_SESSION, ACTION_COMPANION_DEVICE_APPEARED -> controller.claimPendingBegin()
             ACTION_EXIT_FROM_NOTIFICATION -> controller.exitFromNotification()
-            ACTION_CONNECT_FROM_NOTIFICATION -> BoardConnects.get(this).connectFromNotification()
+            ACTION_CONNECT_FROM_NOTIFICATION -> {
+                BoardConnects.get(this).connectFromNotification()
+                controller.reassertForeground()
+            }
             ACTION_DISCONNECT_FROM_NOTIFICATION -> BoardConnects.get(this).stop(byRider = true)
             ACTION_START_GPS_MONITORING -> controller.consumePendingGpsStart()
             ACTION_STOP_GPS_MONITORING -> controller.stopGpsMonitoring()
