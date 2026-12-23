@@ -15,6 +15,9 @@ import { routes } from '@/navigation/routes'
 export function RiderProfilePage() {
   const { accountId } = useLocalSearchParams<{ accountId: string }>()
   const rosterRider = useRideTogetherStore((s) => s.rosterRows.find((row) => row.id === accountId))
+  const recentRider = useRideTogetherStore((s) =>
+    s.recentRiders.find((rider) => rider.accountId === accountId),
+  )
   const ownProfile = useRiderProfileStore((s) =>
     s.profile?.accountId === accountId ? s.profile : null,
   )
@@ -39,6 +42,7 @@ export function RiderProfilePage() {
         seen={
           ownProfile ??
           friend ??
+          recentRider ??
           (rosterRider ? { nick: rosterRider.name, nationality: null } : null)
         }
         afterStats={friend || ownProfile ? <FriendRides accountId={accountId} /> : null}

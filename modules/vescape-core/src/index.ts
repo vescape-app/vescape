@@ -1945,6 +1945,26 @@ export interface PublicRidersEvent {
   now: number | null
 }
 
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `recentRiderView`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `recentRiderView`
+ */
+export interface RecentRider {
+  accountId: string
+  nick: string
+  nationality: string | null
+  distanceKm: number
+  lastSeenDay: string
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `emitRecentRiders`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `emitRecentRiders`
+ */
+export interface RecentRidersEvent {
+  riders: RecentRider[]
+}
+
 export interface PublicRiderPins {
   accountId: string
   nick: string
@@ -2657,6 +2677,7 @@ type VescapeSocialEvents = {
   onPublicRideStatus: (event: PublicRideStatus) => void
   onPublicRiders: (event: PublicRidersEvent) => void
   onPublicPins: (event: PublicPinsEvent) => void
+  onRecentRiders: (event: RecentRidersEvent) => void
   onRideNotices: (event: RideNoticesEvent) => void
 }
 
@@ -4787,6 +4808,10 @@ export function addPublicRidersListener(cb: (event: PublicRidersEvent) => void):
 
 export function addPublicPinsListener(cb: (event: PublicPinsEvent) => void): EventSubscription {
   return socialNative.addListener('onPublicPins', cb)
+}
+
+export function addRecentRidersListener(cb: (event: RecentRidersEvent) => void): EventSubscription {
+  return socialNative.addListener('onRecentRiders', cb)
 }
 
 /**

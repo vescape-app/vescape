@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Keyboard, StyleSheet, View } from 'react-native'
-import type { RiderProfile } from 'vescape-core'
+import type { RecentRider, RiderProfile } from 'vescape-core'
 import {
   MagnifyingGlassIcon,
   MapTrifoldIcon,
@@ -23,6 +23,7 @@ import {
   nearbyRiderRows,
   type RosterRider,
 } from '@/modules/ride-together/lib/roster'
+import { recentRidersNotLive } from '@/modules/ride-together/lib/recentRiders'
 import { useOwnRiderReadings } from '@/modules/ride-together/hooks/useOwnRiderReadings'
 import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import { useFriendsStore } from '@/modules/profile/store/friendsStore'
@@ -33,6 +34,7 @@ import {
   SocialFriendsSignIn,
   SocialRiderSearchResults,
 } from '@/modules/profile/components/SocialFriendsContent'
+import { RecentRiders } from './RecentRiders'
 import { RosterList } from './RideTogetherRoster'
 
 export const INITIAL_SOCIAL_VIEW = { tab: 'nearby', searchOpen: false, query: '' } as const
@@ -61,6 +63,8 @@ export function SocialRiderPanel({
   const rows = useRideTogetherStore((s) => s.rosterRows)
   const ownLocation = useRideTogetherStore((s) => s.ownLocation)
   const nearbyRows = useMemo(() => nearbyRiderRows(rows, ownLocation), [ownLocation, rows])
+  const recent = useRideTogetherStore((s) => s.recentRiders)
+  const recentRows = useMemo(() => recentRidersNotLive(recent, rows), [recent, rows])
   const live = useRideTogetherStore((s) => s.publicRide.live)
   const profile = useRiderProfileStore((s) => s.profile)
   const ownProfile = signedIn ? profile : null
@@ -147,6 +151,7 @@ export function SocialRiderPanel({
       {!searchOpen && tab === 'nearby' ? (
         <NearbyRiders
           rows={nearbyRows}
+          recent={recentRows}
           ownLocation={ownLocation}
           live={live}
           ownProfile={ownProfile}
@@ -184,6 +189,7 @@ export function SocialRiderPanel({
 
 function NearbyRiders({
   rows,
+  recent,
   ownLocation,
   live,
   ownProfile,
@@ -191,6 +197,7 @@ function NearbyRiders({
   onShowOnMap,
 }: {
   rows: RosterRider[]
+  recent: RecentRider[]
   ownLocation: { lat: number; lng: number } | null
   live: boolean
   ownProfile: RiderProfile | null
@@ -249,6 +256,7 @@ function NearbyRiders({
           }}
         />
       ) : null}
+      {recent.length ? <RecentRiders riders={recent} onOpenRider={onOpenRider} /> : null}
     </View>
   )
 }
