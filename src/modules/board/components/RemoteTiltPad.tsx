@@ -237,7 +237,7 @@ export function RemoteTiltPad({
     armed: resetArmed,
     tap,
     disarm,
-  } = useDoubleTapReset({ enabled: !disabled && !readOnly, onReset: cancel })
+  } = useDoubleTapReset({ enabled: !disabled && !readOnly && active, onReset: cancel })
 
   const begin = useCallback(() => {
     disarm()
@@ -437,7 +437,7 @@ export function RemoteTiltPad({
       <TiltPanelFooter
         mode={returnScale.kind}
         readOnlyLabel={readOnly ? (readOnlyLabel ?? 'Sensor controlled') : null}
-        resetArmed={resetArmed && active}
+        resetArmed={resetArmed}
         canCancel={active}
         onCancel={cancel}
       />

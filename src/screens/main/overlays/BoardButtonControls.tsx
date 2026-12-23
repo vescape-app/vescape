@@ -94,6 +94,8 @@ function CompactMoveHoldButton({
     if (disabled) endHold()
   }, [disabled, endHold])
 
+  useEffect(() => endHold, [endHold])
+
   const startHold = useCallback(() => {
     if (disabledRef.current || holdingRef.current) return
     holdingRef.current = true

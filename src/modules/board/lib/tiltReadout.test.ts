@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import {
   formatTiltDuration,
   reachesNeutralTilt,
+  settledTiltValue,
   tiltReadout,
 } from '@/modules/board/lib/tiltReadout'
 
@@ -67,6 +68,20 @@ describe('tiltReadout', () => {
     expect(formatTiltDuration(65_000)).toBe('1:05')
     expect(formatTiltDuration(600_000)).toBe('10:00')
     expect(formatTiltDuration(-5)).toBe('0s')
+  })
+})
+
+describe('settledTiltValue', () => {
+  test('settles anything inside the deadband on center', () => {
+    expect(settledTiltValue(8, 0.12)).toBe(128)
+    expect(settledTiltValue(-8, 0.12)).toBe(128)
+    expect(settledTiltValue(20, 0.12)).toBe(153)
+    expect(settledTiltValue(-20, 0.12)).toBe(103)
+  })
+
+  test('without a deadband only a tilt too small to send is neutral', () => {
+    expect(settledTiltValue(0.3, 0)).toBe(128)
+    expect(settledTiltValue(1, 0)).toBe(129)
   })
 })
 

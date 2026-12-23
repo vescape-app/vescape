@@ -8,7 +8,11 @@ import { useDoubleTapReset } from '@/modules/board/hooks/useDoubleTapReset'
 import type { useRemoteTiltControl } from '@/modules/board/hooks/useRemoteTiltControl'
 import { useTiltAngleScale } from '@/modules/board/hooks/useTiltAngleScale'
 import { TILT_CENTER } from '@/modules/board/lib/remoteTiltPresentation'
-import { isNeutralTilt, reachesNeutralTilt } from '@/modules/board/lib/tiltReadout'
+import {
+  isNeutralTilt,
+  reachesNeutralTilt,
+  settledTiltValue,
+} from '@/modules/board/lib/tiltReadout'
 import {
   integrateTilt,
   stickRatePercentPerSecond,
@@ -88,16 +92,22 @@ export function useTiltStick({
     void stopTiltRef.current()
   }, [])
 
+  const isTilted = useCallback(
+    () => settledTiltValue(targetRef.current, deadbandRef.current) !== TILT_CENTER,
+    [],
+  )
+
   const showTapHint = useCallback(
     (visible: boolean) => {
-      const hint = Math.round(targetRef.current) === 0 ? 'drag' : 'reset'
+      const hint = isTilted() ? 'reset' : 'drag'
       onTapHintChange?.(visible ? hint : null)
     },
-    [onTapHintChange],
+    [isTilted, onTapHintChange],
   )
 
   const { armed, tap, disarm } = useDoubleTapReset({
     enabled: canCommand,
+    canReset: isTilted,
     onReset: reset,
     onHintVisibleChange: showTapHint,
   })
@@ -194,15 +204,26 @@ export function useTiltStick({
     rafId = requestAnimationFrame(tick)
     return () => {
       cancelAnimationFrame(rafId)
-      const value = tiltValue(targetRef.current)
       if (!movedRef.current || !canCommandRef.current) return
-      if (value === TILT_CENTER || value !== sentValueRef.current) {
-        void (value === TILT_CENTER ? stopTiltRef.current() : lockTiltRef.current(value))
+      const value = settledTiltValue(targetRef.current, deadbandRef.current)
+      if (value === TILT_CENTER) {
+        reset()
+      } else if (value !== sentValueRef.current) {
+        void lockTiltRef.current(value)
         sentValueRef.current = value
         localHoldUntilRef.current = Date.now() + LOCAL_HOLD_MS
       }
     }
-  }, [deadzonePx, dragging, fullPx])
+  }, [deadzonePx, dragging, fullPx, reset])
+
+  useEffect(
+    () => () => {
+      if (touchStartMsRef.current == null) return
+      touchStartMsRef.current = null
+      onTouchActiveChange?.(false)
+    },
+    [onTouchActiveChange],
+  )
 
   const startTouch = useCallback(
     (y: number) => {
@@ -285,7 +306,7 @@ export function useTiltStick({
     gesture,
     shownPercent,
     dragging,
-    armed: armed && Math.round(shownPercent) !== 0,
+    armed: armed && settledTiltValue(shownPercent, deadband) !== TILT_CENTER,
     reset,
     deflectionSv,
     draggingSv,

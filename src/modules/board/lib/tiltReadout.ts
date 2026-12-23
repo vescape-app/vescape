@@ -3,7 +3,7 @@ import type { RemoteTiltState } from 'vescape-core'
 import type { ReadoutValue } from '@/components/base/Readout'
 import { formatLengthMeters, type DistanceUnit } from '@/helpers/units'
 import { TILT_CENTER } from '@/modules/board/lib/remoteTiltPresentation'
-import { formatTilt, tiltPercent } from '@/modules/board/lib/tiltStick'
+import { formatTilt, tiltPercent, tiltValue } from '@/modules/board/lib/tiltStick'
 
 export interface TiltAngleScale {
   limitDeg: number | null
@@ -13,6 +13,10 @@ export interface TiltAngleScale {
 export function isNeutralTilt(percent: number, deadband: number): boolean {
   'worklet'
   return Math.abs(percent) / 100 <= deadband
+}
+
+export function settledTiltValue(percent: number, deadband: number): number {
+  return isNeutralTilt(percent, deadband) ? TILT_CENTER : tiltValue(percent)
 }
 
 export function reachesNeutralTilt(previous: number, next: number, deadband: number): boolean {

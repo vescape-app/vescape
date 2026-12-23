@@ -20,6 +20,8 @@ The joystick can be used without looking: one click per 5% of input, a strong on
 long full-strength buzz on reaching zero or resetting. Zero is the whole range the board ignores
 (`inputtilt_deadband`), where the readout shows 0.0°, so there are no clicks inside it. The joystick
 deliberately does not skip that range: the pause makes zero easy to land on.
+Letting go inside it eases back to neutral instead of locking, and a double-tap there does nothing.
+The pad likewise ignores taps while no tilt is active.
 
 The pad has explicit presentation ownership:
 

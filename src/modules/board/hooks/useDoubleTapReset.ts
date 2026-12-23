@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { longHaptic, pressHaptic } from '@/helpers/haptics'
 
@@ -7,14 +7,20 @@ const RESET_HINT_DELAY_MS = 200
 
 export function useDoubleTapReset({
   enabled,
+  canReset,
   onReset,
   onHintVisibleChange,
 }: {
   enabled: boolean
+  canReset?: () => boolean
   onReset: () => void
   onHintVisibleChange?: (visible: boolean) => void
 }) {
   const [armed, setArmed] = useState(false)
+  const enabledRef = useRef(enabled)
+  useLayoutEffect(() => {
+    enabledRef.current = enabled
+  }, [enabled])
   const armedAtRef = useRef<number | null>(null)
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([])
 
@@ -39,10 +45,11 @@ export function useDoubleTapReset({
   useEffect(() => cancelTimers, [cancelTimers])
 
   const tap = useCallback(() => {
-    if (!enabled) return
+    if (!enabledRef.current) return
     const nowMs = Date.now()
     const armedAtMs = armedAtRef.current
-    if (armedAtMs != null && nowMs - armedAtMs <= RESET_WINDOW_MS) {
+    const inWindow = armedAtMs != null && nowMs - armedAtMs <= RESET_WINDOW_MS
+    if (inWindow && (canReset?.() ?? true)) {
       disarm()
       onReset()
       longHaptic()
@@ -56,7 +63,7 @@ export function useDoubleTapReset({
       setTimeout(() => onHintVisibleChange?.(true), RESET_HINT_DELAY_MS),
       setTimeout(disarm, RESET_WINDOW_MS),
     ]
-  }, [cancelTimers, disarm, enabled, onHintVisibleChange, onReset])
+  }, [canReset, cancelTimers, disarm, onHintVisibleChange, onReset])
 
   return { armed, tap, disarm }
 }
