@@ -37,6 +37,7 @@ const reviewedInheritedControlSurfaces = new Set([
   'src/modules/history/components/HistoryRideLabel.tsx',
   'src/modules/map/components/MapStyleSwitch.tsx',
   'src/modules/ride-together/components/BroadcastGlyph.tsx',
+  'src/screens/showcase/controls/ExpandableCircleMenuShowcase.tsx',
 ])
 
 const controlForegroundPattern =
