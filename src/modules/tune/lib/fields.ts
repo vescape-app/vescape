@@ -1,4 +1,4 @@
-import { DASH } from '@/helpers/format'
+import { fmtNumber } from '@/helpers/format'
 import {
   getFieldDisplayScale,
   type ResolvedBoardConfigField,
@@ -39,9 +39,5 @@ export function formatTuneFieldValue(
 export function formatTuneValue(value: number | boolean | string): string {
   if (typeof value === 'boolean') return value ? 'On' : 'Off'
   if (typeof value === 'string') return value
-  if (!Number.isFinite(value)) return DASH
-  if (Math.abs(value) >= 1000) return Math.round(value).toLocaleString()
-  return Number.isInteger(value)
-    ? value.toFixed(0)
-    : value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+  return fmtNumber(value)
 }

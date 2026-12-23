@@ -16,11 +16,11 @@ import { IconHero } from '@/components/settings/IconHero'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { theme } from '@/constants/theme'
 import {
-  AlertPercentageTuneDialShowcase,
-  CompactTuneDialShowcase,
-  GeigerAlertTuneDialShowcase,
-  TuneDialShowcase,
-} from '@/screens/showcase/tune/TuneDialShowcases'
+  AlertPercentageRulerDialShowcase,
+  CompactRulerDialShowcase,
+  GeigerAlertRulerDialShowcase,
+  RulerDialShowcase,
+} from '@/screens/showcase/tune/RulerDialShowcases'
 import {
   BasicSliderCellShowcase,
   ManualTuneEditorShowcase,
@@ -48,7 +48,7 @@ export default function TunePage() {
       <PageScrollView contentContainerStyle={styles.content}>
         <IconHero
           icons={SHOWCASE_ICONS.tune}
-          description="TuneDial, BasicSliderCell, Tune Preview, Movement Board Test, TuneSyncBar, TuneGroupGrid."
+          description="RulerDial, BasicSliderCell, Tune Preview, Movement Board Test, TuneSyncBar, TuneGroupGrid."
         />
         <ChipRow
           label="Tune color"
@@ -109,10 +109,10 @@ export default function TunePage() {
           />
         </ShowcaseCard>
         <ManualTuneEditorShowcase />
-        <TuneDialShowcase />
-        <CompactTuneDialShowcase />
-        <AlertPercentageTuneDialShowcase />
-        <GeigerAlertTuneDialShowcase />
+        <RulerDialShowcase />
+        <CompactRulerDialShowcase />
+        <AlertPercentageRulerDialShowcase />
+        <GeigerAlertRulerDialShowcase />
         <BasicSliderCellShowcase />
         <TuneSyncBarShowcase />
         <TuneProfileMetadataModalShowcase />

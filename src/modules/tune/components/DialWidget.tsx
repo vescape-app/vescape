@@ -7,7 +7,7 @@ import {
   type FieldEditorTarget,
 } from '@/modules/tune/components/FieldEditorPopover'
 import { useTriggerRef } from '@/components/forms/Dropdown'
-import { TuneDial } from '@/modules/tune/components/TuneDial'
+import { RulerDial } from '@/components/controls/dial/RulerDial'
 import { widgetSurface, type WidgetSize } from '@/components/widgets/widgetSurface'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { formatTuneValue } from '@/modules/tune/lib/fields'
@@ -47,7 +47,7 @@ function DialRow({
       <Text style={[styles.label, { color: accent }]} numberOfLines={1}>
         {label}
       </Text>
-      <TuneDial
+      <RulerDial
         value={value}
         previousValue={previousValue}
         min={min}

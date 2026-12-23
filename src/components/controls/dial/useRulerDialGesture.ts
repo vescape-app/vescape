@@ -16,19 +16,19 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { strongHaptic } from '@/helpers/haptics'
 import {
   DRAG_RANGE_GAIN,
-  tuneDialStepValue,
+  rulerDialStepValue,
   THROW_STOP_VELOCITY,
-  advanceTuneDialThrow,
+  advanceRulerDialThrow,
   computeHapticStepSpacing,
-  isTuneDialEdgeStep,
-  resolveTuneDialThrowTargetOffset,
-  resolveTuneDialThrowVelocity,
-  shouldApplyExternalTuneDialValue,
-  shouldPlayTuneDialHaptic,
-} from '@/modules/tune/components/tuneDialPhysics'
-import { SNAP_SPRING } from '@/modules/tune/components/tuneDialLayout'
+  isRulerDialEdgeStep,
+  resolveRulerDialThrowTargetOffset,
+  resolveRulerDialThrowVelocity,
+  shouldApplyExternalRulerDialValue,
+  shouldPlayRulerDialHaptic,
+} from '@/components/controls/dial/rulerDialPhysics'
+import { SNAP_SPRING } from '@/components/controls/dial/rulerDialLayout'
 
-export interface TuneDialGestureOptions {
+export interface RulerDialGestureOptions {
   value: number
   min: number
   max: number
@@ -43,7 +43,7 @@ export interface TuneDialGestureOptions {
   onValueChange: (value: number) => void
 }
 
-export function useTuneDialGesture({
+export function useRulerDialGesture({
   value,
   min,
   max,
@@ -56,7 +56,7 @@ export function useTuneDialGesture({
   valueToOffset,
   nativeScrollGesture,
   onValueChange,
-}: TuneDialGestureOptions) {
+}: RulerDialGestureOptions) {
   const hapticStepSpacing = computeHapticStepSpacing()
   const initialStepIndex = Math.round(valueToOffset(value) / stepPx)
 
@@ -103,7 +103,7 @@ export function useTuneDialGesture({
     (rawStepIndex: number, shouldTick = true) => {
       'worklet'
       const stepIndex = Math.max(0, Math.min(totalSteps, rawStepIndex))
-      const snapped = tuneDialStepValue(stepIndex, totalSteps, min, max, step, decimals)
+      const snapped = rulerDialStepValue(stepIndex, totalSteps, min, max, step, decimals)
       const previousStepIndex = lastStepIndex.value
       lastStepIndex.value = stepIndex
       if (stepIndex !== 0 && stepIndex !== totalSteps) {
@@ -111,11 +111,11 @@ export function useTuneDialGesture({
       }
       if (snapped !== displayValue.value) {
         displayValue.value = snapped
-        if (isTuneDialEdgeStep(stepIndex, totalSteps)) {
+        if (isRulerDialEdgeStep(stepIndex, totalSteps)) {
           emitEdgeHaptic(stepIndex)
         } else if (
           shouldTick &&
-          shouldPlayTuneDialHaptic(previousStepIndex, stepIndex, hapticStepSpacing)
+          shouldPlayRulerDialHaptic(previousStepIndex, stepIndex, hapticStepSpacing)
         ) {
           scheduleOnRN(tick)
         }
@@ -190,7 +190,7 @@ export function useTuneDialGesture({
         return
       }
 
-      const nextThrow = advanceTuneDialThrow(momentumVelocity.value, rawDt)
+      const nextThrow = advanceRulerDialThrow(momentumVelocity.value, rawDt)
       let nextOffset = translateX.value + nextThrow.distance
       const reachedTarget =
         momentumVelocity.value < 0
@@ -273,11 +273,11 @@ export function useTuneDialGesture({
         }
       })
       .onEnd((e) => {
-        momentumVelocity.value = resolveTuneDialThrowVelocity(e.velocityX, e.translationX)
+        momentumVelocity.value = resolveRulerDialThrowVelocity(e.velocityX, e.translationX)
         if (momentumVelocity.value === 0) {
           settleOffsetToNearest(translateX.value)
         } else {
-          const rawTargetOffset = resolveTuneDialThrowTargetOffset(
+          const rawTargetOffset = resolveRulerDialThrowTargetOffset(
             translateX.value,
             momentumVelocity.value,
             totalWidth,
@@ -325,7 +325,9 @@ export function useTuneDialGesture({
   ])
 
   useEffect(() => {
-    if (!shouldApplyExternalTuneDialValue(value, lastEmittedValue.value, interactionActive.value)) {
+    if (
+      !shouldApplyExternalRulerDialValue(value, lastEmittedValue.value, interactionActive.value)
+    ) {
       return
     }
 

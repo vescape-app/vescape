@@ -12,7 +12,7 @@ const MAX_THROW_VELOCITY = 4200
 const THROW_POWER = 0.75
 const THROW_FRICTION_PER_SECOND = 4
 
-export interface TuneDialLayout {
+export interface RulerDialLayout {
   totalSteps: number
   totalWidth: number
   stepPx: number
@@ -33,7 +33,7 @@ function niceMajorValue(range: number): number {
   return 50
 }
 
-export function computeTuneDialLayout(min: number, max: number, step: number): TuneDialLayout {
+export function computeRulerDialLayout(min: number, max: number, step: number): RulerDialLayout {
   const range = max - min
   const totalSteps = Math.max(1, Math.ceil(max / step - 1e-9) - Math.floor(min / step + 1e-9))
 
@@ -73,7 +73,7 @@ export function computeHapticStepSpacing(): number {
   return 1
 }
 
-export function shouldPlayTuneDialHaptic(
+export function shouldPlayRulerDialHaptic(
   previousStepIndex: number,
   nextStepIndex: number,
   hapticStepSpacing: number,
@@ -86,13 +86,13 @@ export function shouldPlayTuneDialHaptic(
   return Math.floor(previousStepIndex / spacing) !== Math.floor(nextStepIndex / spacing)
 }
 
-export function isTuneDialEdgeStep(stepIndex: number, totalSteps: number): boolean {
+export function isRulerDialEdgeStep(stepIndex: number, totalSteps: number): boolean {
   'worklet'
 
   return stepIndex === 0 || stepIndex === totalSteps
 }
 
-export function shouldApplyExternalTuneDialValue(
+export function shouldApplyExternalRulerDialValue(
   value: number,
   lastEmittedValue: number,
   interactionActive: boolean,
@@ -100,7 +100,7 @@ export function shouldApplyExternalTuneDialValue(
   return !interactionActive && value !== lastEmittedValue
 }
 
-export function resolveTuneDialThrowVelocity(
+export function resolveRulerDialThrowVelocity(
   releaseVelocityX: number,
   translationX: number,
 ): number {
@@ -114,7 +114,7 @@ export function resolveTuneDialThrowVelocity(
   return Math.max(-MAX_THROW_VELOCITY, Math.min(MAX_THROW_VELOCITY, velocity))
 }
 
-export function resolveTuneDialThrowTargetOffset(
+export function resolveRulerDialThrowTargetOffset(
   startOffset: number,
   velocity: number,
   totalWidth: number,
@@ -126,7 +126,7 @@ export function resolveTuneDialThrowTargetOffset(
   return Math.max(-totalWidth, Math.min(0, startOffset + remainingDistance))
 }
 
-export function advanceTuneDialThrow(
+export function advanceRulerDialThrow(
   velocity: number,
   elapsedMs: number,
 ): { distance: number; velocity: number } {
@@ -140,7 +140,7 @@ export function advanceTuneDialThrow(
   }
 }
 
-export function tuneDialStepValue(
+export function rulerDialStepValue(
   index: number,
   totalSteps: number,
   min: number,
@@ -157,7 +157,7 @@ export function tuneDialStepValue(
   )
 }
 
-export function tuneDialValueToOffset(
+export function rulerDialValueToOffset(
   value: number,
   min: number,
   max: number,
