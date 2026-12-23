@@ -220,6 +220,7 @@ internal class RideTogetherObserver(
         reconnectAttempt = 0
         stopHeartbeat()
         publicRide.linkLost()
+        publicRide.clearRecentRiders()
         emitConnection("blocked")
     }
 

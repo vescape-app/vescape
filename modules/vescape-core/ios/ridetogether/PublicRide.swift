@@ -207,8 +207,7 @@ internal final class PublicRide {
     dropOwnPins()
     announcedSignals = [:]
     resetReceived()
-    recentRiders = []
-    emitRecentRiders()
+    clearRecentRiders()
     discardMissed()
     if hadAccount && switchState.on {
       switchState = .off(visibility: switchState.visibility)
@@ -343,6 +342,12 @@ internal final class PublicRide {
   }
 
   func emitCurrentRecentRiders() {
+    emitRecentRiders()
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `clearRecentRiders`
+  func clearRecentRiders() {
+    recentRiders = []
     emitRecentRiders()
   }
 

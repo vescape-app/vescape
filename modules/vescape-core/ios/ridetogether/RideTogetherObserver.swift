@@ -243,6 +243,7 @@ internal final class RideTogetherObserver: NSObject {
     stopHeartbeat()
     stopPing()
     publicRide.linkLost()
+    publicRide.clearRecentRiders()
     emitConnection("blocked")
   }
 

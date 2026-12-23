@@ -198,8 +198,7 @@ internal class PublicRide(
         dropOwnPins()
         announcedSignals.clear()
         resetReceived()
-        recentRiders = emptyList()
-        emitRecentRiders()
+        clearRecentRiders()
         discardMissed()
         if (hadAccount && switch.on) {
             switch = PublicRideSwitch.off(switch.visibility)
@@ -330,6 +329,12 @@ internal class PublicRide(
     fun emitCurrentPins() = emitPins()
 
     fun emitCurrentRecentRiders() = emitRecentRiders()
+
+    /** @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `clearRecentRiders` */
+    fun clearRecentRiders() {
+        recentRiders = emptyList()
+        emitRecentRiders()
+    }
 
     fun resync() {
         emitCurrentStatus()
