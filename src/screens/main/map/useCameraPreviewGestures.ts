@@ -63,6 +63,7 @@ export function useCameraPreviewGestures({
     [controllerStateRef],
   )
   const previewPanBaseRef = useRef<CameraSnapshot | null>(null)
+  const previewPanPendingZoomRef = useRef(0)
   const previewZoomBaseRef = useRef<CameraSnapshot | null>(null)
   const previewZoomedRef = useRef(false)
   const imperativeHandleLatest = {
@@ -83,13 +84,14 @@ export function useCameraPreviewGestures({
   const beginPreviewPan = useCallback(() => {
     const latest = imperativeHandleLatestRef.current
     previewPanActiveRef.current = true
+    previewPanPendingZoomRef.current = engine.getPendingZoomIn()
     previewPanBaseRef.current = currentCameraRef.current ?? {
       ...latest.gpsCamera,
       heading: latest.getFollowHeadingDeg(),
       pitch: getPitchForZoom(latest.gpsCamera.zoomLevel, latest.perspectiveEnabled),
     }
     dispatchCameraIntent({ type: 'BeginPreviewPan' })
-  }, [currentCameraRef, dispatchCameraIntent, previewPanActiveRef])
+  }, [currentCameraRef, dispatchCameraIntent, engine, previewPanActiveRef])
 
   const previewPanBy = useCallback(
     (deltaX: number, deltaY: number, revealProgress: number) => {
@@ -140,11 +142,11 @@ export function useCameraPreviewGestures({
     engine.release()
     const current = currentCameraRef.current
     if (current) {
+      const pendingZoom = previewPanPendingZoomRef.current
+      const zoomLevel = current.zoomLevel + pendingZoom
       engine.setTarget({
-        pitch: getPitchForZoom(
-          current.zoomLevel,
-          imperativeHandleLatestRef.current.perspectiveEnabled,
-        ),
+        zoom: pendingZoom > 0 ? zoomLevel : undefined,
+        pitch: getPitchForZoom(zoomLevel, imperativeHandleLatestRef.current.perspectiveEnabled),
       })
     }
   }, [currentCameraRef, dispatchCameraIntent, engine, ownsCamera, previewPanActiveRef])
