@@ -1,11 +1,12 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react'
 import { Keyboard, ScrollView, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { ArrowLeftIcon, ArrowRightIcon } from 'phosphor-react-native'
+import { ArrowRightIcon } from 'phosphor-react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { SCROLL_TOP_FADE_HEIGHT } from '@/components/base/ScrollTopFade'
 import { Button } from '@/components/base/Button'
+import { floatingActionBottomInset } from '@/components/controls/FloatingAction'
 import { theme } from '@/constants/theme'
 
 interface WizardStepLayoutProps {
@@ -36,7 +37,7 @@ export function WizardStepLayout({
   }, [revealBottomOnKeyboard])
 
   return (
-    <View style={[styles.fill, { paddingBottom: bottom + 16 }]}>
+    <View style={[styles.fill, { paddingBottom: floatingActionBottomInset(bottom) }]}>
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -50,46 +51,27 @@ export function WizardStepLayout({
           <View style={styles.contentStack}>{children}</View>
         </View>
       </ScrollView>
-      {footer ? <View style={styles.footer}>{footer}</View> : null}
+      {footer}
     </View>
   )
 }
 
-interface WizardNavActionsProps {
-  canContinue: boolean
-  onBack: () => void
-  onNext: () => void
-  nextLabel?: string
-  testIDPrefix: string
-}
+type WizardNextButtonProps = Omit<ComponentProps<typeof Button>, 'style' | 'size' | 'iconPosition'>
 
-export function WizardNavActions({
-  canContinue,
-  onBack,
-  onNext,
-  nextLabel = 'Next',
-  testIDPrefix,
-}: WizardNavActionsProps) {
+export function WizardNextButton({
+  label,
+  icon = ArrowRightIcon,
+  ...button
+}: WizardNextButtonProps) {
   return (
-    <View style={styles.actions}>
-      <Button
-        style={styles.action}
-        label="Back"
-        variant="secondary"
-        icon={ArrowLeftIcon}
-        onPress={onBack}
-        testID={`${testIDPrefix}-back`}
-      />
-      <Button
-        style={styles.action}
-        label={nextLabel}
-        icon={ArrowRightIcon}
-        iconPosition="right"
-        onPress={onNext}
-        disabled={!canContinue}
-        testID={`${testIDPrefix}-next`}
-      />
-    </View>
+    <Button
+      style={styles.next}
+      size="lg"
+      label={label}
+      icon={icon}
+      iconPosition="right"
+      {...button}
+    />
   )
 }
 
@@ -125,14 +107,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: 'center',
   },
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  footer: {
-    paddingBottom: 4,
-  },
-  action: {
-    flex: 1,
+  next: {
+    alignSelf: 'center',
+    minWidth: 168,
   },
 })

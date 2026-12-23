@@ -9,6 +9,7 @@ import {
   type PresetGaugeHotRange,
 } from '@/modules/alerts/components/AlertPresetControl'
 import { AlertRuleList } from '@/modules/alerts/components/AlertRuleList'
+import { BoardTopSpeedDial } from '@/modules/alerts/components/BoardTopSpeedDial'
 import type { MetricAlertsController } from '@/modules/alerts/hooks/useMetricAlerts'
 
 interface MetricAlertsProps {
@@ -63,13 +64,23 @@ export function MetricAlerts({
       ) : null}
 
       <View style={styles.rules}>
-        <Text style={styles.heading}>CUSTOM ALERTS</Text>
         <AlertRuleList
-          controller={controller}
+          metric={metric}
+          controlId={controller.controlId}
+          rules={controller.rules}
+          error={controller.error}
           unit={unit}
           batteryConfig={controller.batteryConfig}
+          onAdd={controller.addRule}
+          onUpdate={controller.updateRule}
+          onToggle={controller.toggleRule}
+          onRemove={controller.removeRule}
         />
       </View>
+
+      {metric === 'speed' && controller.setTopSpeedKmh ? (
+        <BoardTopSpeedDial value={controller.topSpeedKmh} onChange={controller.setTopSpeedKmh} />
+      ) : null}
     </View>
   )
 }
@@ -84,16 +95,10 @@ function NoBoardNotice() {
 
 const styles = StyleSheet.create({
   container: {
-    gap: 10,
+    gap: 16,
   },
   rules: {
     gap: 8,
-  },
-  heading: {
-    color: theme.neutral.textMuted,
-    fontSize: 10,
-    fontWeight: '600',
-    letterSpacing: 0.5,
   },
   error: {
     color: theme.status.error.text,

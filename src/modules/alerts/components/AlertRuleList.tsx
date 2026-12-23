@@ -15,6 +15,7 @@ import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import type { DerivedBatteryConfig } from '@/modules/battery/lib/types'
 import { AlertFormSheet } from '@/modules/alerts/components/AlertFormSheet'
 import type { DraftAlertRule } from '@/modules/alerts/lib/customAlertRules'
@@ -27,15 +28,29 @@ import {
 import type { MetricAlertsController } from '@/modules/alerts/hooks/useMetricAlerts'
 import type { AlertRuleDraft } from '@/modules/alerts/store/alertsStore'
 
+interface AlertRuleListProps extends Pick<
+  MetricAlertsController,
+  'metric' | 'controlId' | 'rules' | 'error' | 'batteryConfig'
+> {
+  unit: string
+  onAdd: MetricAlertsController['addRule']
+  onUpdate: MetricAlertsController['updateRule']
+  onToggle: MetricAlertsController['toggleRule']
+  onRemove: MetricAlertsController['removeRule']
+}
+
 export function AlertRuleList({
-  controller,
+  metric,
+  controlId,
+  rules,
+  error,
   unit,
   batteryConfig,
-}: {
-  controller: MetricAlertsController
-  unit: string
-  batteryConfig: DerivedBatteryConfig | null
-}) {
+  onAdd,
+  onUpdate,
+  onToggle,
+  onRemove,
+}: AlertRuleListProps) {
   const [formVisible, setFormVisible] = useState(false)
   const [editRule, setEditRule] = useState<DraftAlertRule | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<DraftAlertRule | null>(null)
@@ -47,13 +62,13 @@ export function AlertRuleList({
   }
 
   const handleSave = async (draft: AlertRuleDraft) => {
-    if (editRule) await controller.updateRule(editRule.id, draft)
-    else await controller.addRule(draft)
+    if (editRule) await onUpdate(editRule.id, draft)
+    else await onAdd(draft)
   }
 
   return (
     <>
-      {controller.rules.map((rule) => (
+      {rules.map((rule) => (
         <AlertRuleRow
           key={rule.id}
           rule={rule}
@@ -65,19 +80,19 @@ export function AlertRuleList({
           }}
           onToggle={() => {
             // intentional-suppression: Alerts store error is rendered by the active form or list
-            void controller.toggleRule(rule.id).catch(() => undefined)
+            void onToggle(rule.id).catch(() => undefined)
           }}
           onDelete={() => setDeleteTarget(rule)}
         />
       ))}
 
-      {controller.rules.length === 0 && !controller.metric ? (
+      {rules.length === 0 && !metric ? (
         <Text style={styles.emptyHintText}>
           No alerts yet. Get notified when this crosses a threshold
         </Text>
       ) : null}
 
-      {controller.error ? <Text style={styles.errorText}>{controller.error}</Text> : null}
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
 
       <View style={styles.addButtonRow} ref={addButtonRef} collapsable={false}>
         <Button
@@ -96,11 +111,11 @@ export function AlertRuleList({
       <AlertFormSheet
         visible={formVisible}
         triggerRef={addButtonRef}
-        controlId={controller.controlId}
+        controlId={controlId}
         unit={unit}
         editRule={editRule}
         batteryConfig={batteryConfig}
-        error={controller.error}
+        error={error}
         onClose={closeForm}
         onSave={handleSave}
       />
@@ -112,7 +127,7 @@ export function AlertRuleList({
         confirmLabel="Delete"
         destructive
         onConfirm={async () => {
-          if (deleteTarget) await controller.removeRule(deleteTarget.id)
+          if (deleteTarget) await onRemove(deleteTarget.id)
           setDeleteTarget(null)
         }}
         onCancel={() => setDeleteTarget(null)}
@@ -136,6 +151,7 @@ function AlertRuleRow({
   onToggle: () => void
   onDelete: () => void
 }) {
+  const neutral = useResolvedNeutralColors()
   const { formatSpeedWithUnit, formatTemperatureWithUnit } = useFormat()
   const isTemp = rule.controlId === 'motor-temp' || rule.controlId === 'controller-temp'
   const format = (value: number) =>
@@ -159,7 +175,7 @@ function AlertRuleRow({
 
   return (
     <TouchableOpacity style={styles.ruleRow} onPress={onEdit} activeOpacity={0.7}>
-      <View style={styles.ruleTypeIcon}>
+      <View style={[styles.ruleTypeIcon, { backgroundColor: neutral.surface }]}>
         <TypeIcon
           size={18}
           color={rule.enabled ? theme.palette.orange.color : theme.neutral.textDim}
@@ -235,7 +251,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.neutral.surface,
   },
   ruleContent: {
     flex: 1,

@@ -17,15 +17,22 @@ import { ConfirmStep } from '@/modules/board/components/add-board-wizard/Confirm
 import { ModelStep } from '@/modules/board/components/add-board-wizard/ModelStep'
 import { ScanStep } from '@/modules/board/components/add-board-wizard/ScanStep'
 import { SetupStep } from '@/modules/board/components/add-board-wizard/SetupStep'
-import type { UseAddBoardWizard, WizardStepId } from '@/modules/board/hooks/useAddBoardWizard'
+import { BOARD_HUE } from '@/modules/board/constants/boardHue'
+import {
+  WIZARD_STEPS,
+  type UseAddBoardWizard,
+  type WizardStepId,
+} from '@/modules/board/hooks/useAddBoardWizard'
 
 const STEP_META: Record<WizardStepId, { title: string; color: ThemeColor }> = {
   scan: { title: 'Link your board', color: theme.palette.sky.color },
-  model: { title: 'Which board is it?', color: theme.palette.orange.color },
-  setup: { title: 'Make it yours', color: theme.palette.orange.color },
+  model: { title: 'Which board is it?', color: BOARD_HUE.color },
+  setup: { title: 'Make it yours', color: BOARD_HUE.color },
   presets: { title: 'Alerts', color: theme.palette.amber.color },
   confirm: { title: 'Review & save', color: theme.palette.purple.color },
 }
+
+const STEP_COLORS = WIZARD_STEPS.map((id) => STEP_META[id].color)
 
 export function AddBoardWizard({ wizard }: { wizard: UseAddBoardWizard }) {
   const [alertSubstepIndex, setAlertSubstepIndex] = useState(0)
@@ -69,9 +76,8 @@ export function AddBoardWizard({ wizard }: { wizard: UseAddBoardWizard }) {
       />
       <View style={styles.progress}>
         <WizardProgress
-          total={steps.length}
           step={step}
-          color={color}
+          colors={STEP_COLORS}
           substep={
             onAlerts ? { index: alertSubstepIndex, total: ALERT_SUBSTEP_TITLES.length } : undefined
           }
@@ -91,6 +97,7 @@ export function AddBoardWizard({ wizard }: { wizard: UseAddBoardWizard }) {
         {onAlerts && (
           <AlertsStep
             wizard={wizard}
+            accent={color}
             substepIndex={alertSubstepIndex}
             onSubstepIndexChange={setAlertSubstepIndex}
           />

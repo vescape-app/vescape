@@ -635,7 +635,9 @@ Both native expanders consume the single preset definition; edit that file to ch
 
 `topSpeedKmh` (a **Board Settings** key, default 50 km/h when missing) scales the speed preset's
 thresholds and the speed gauge full-scale. It is the rider's self-assessed top speed for that
-Board, not a legal or firmware limit.
+Board, not a legal or firmware limit. The Add Board wizard sets it with a dial at the
+bottom of the speed alert step, so the gauge and its alert range rescale while the dial moves; the
+Board's settings edit it later.
 
 All stored thresholds and telemetry stay metric (km/h); conversion happens at presentation and input
 boundaries. Because native expands the speed preset from `topSpeedKmh`, the preset definition, and

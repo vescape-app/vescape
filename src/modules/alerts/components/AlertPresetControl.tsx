@@ -66,7 +66,7 @@ const PRESET_GAUGE: Record<AlertPresetMetric, PresetGaugeDescriptor> = {
     decimals: 0,
     min: 0,
     defaultMax: telemetry.speed.chartRange.max,
-    formatMarker: (v) => `${round(v)} km/h`,
+    formatMarker: (v) => `${round(v)}`,
   },
   duty: {
     color: telemetry.duty.color,
@@ -135,7 +135,7 @@ export function AlertPresetControl({
   controlsHeader,
 }: AlertPresetControlProps) {
   const { distanceUnit, temperatureUnit } = useUserPreferences()
-  const { formatSpeedWithUnit } = useFormat()
+  const { formatSpeed } = useFormat()
   const { describeRules } = useAlertPresetFormat()
   const isTemp = metric === 'motor-temp' || metric === 'controller-temp'
   const gauge = useMemo(
@@ -144,7 +144,7 @@ export function AlertPresetControl({
         ? {
             ...PRESET_GAUGE.speed,
             unit: speedUnit(distanceUnit),
-            formatMarker: (value: number) => formatSpeedWithUnit(value, 1),
+            formatMarker: (value: number) => formatSpeed(value, 1),
           }
         : isTemp
           ? {
@@ -154,7 +154,7 @@ export function AlertPresetControl({
                 `${round(temperatureFromC(value, temperatureUnit))}°`,
             }
           : PRESET_GAUGE[metric],
-    [metric, distanceUnit, temperatureUnit, isTemp, formatSpeedWithUnit],
+    [metric, distanceUnit, temperatureUnit, isTemp, formatSpeed],
   )
   const max =
     metric === 'speed' && boardTopSpeedKmh && boardTopSpeedKmh > 0
@@ -174,15 +174,16 @@ export function AlertPresetControl({
     [ruleSnapshot, gauge],
   )
 
-  const placeholder = useSharedValue<number | null>(null)
+  const idleValue = useSharedValue<number | null>(gauge.min)
 
+  const alertAbove = metric !== 'battery'
   const alertTest = useAlertTest({
     rules: ruleSnapshot,
     min: gauge.min,
     max,
-    alertAbove: metric !== 'battery',
+    alertAbove,
   })
-  const gaugeValue = alertTest.running ? alertTest.value : liveValue
+  const gaugeValue = alertTest.running ? alertTest.value : (liveValue ?? idleValue)
   const description =
     presetRules.length > 0
       ? describeRules(metric, presetRules)
@@ -194,40 +195,41 @@ export function AlertPresetControl({
 
   return (
     <View style={styles.container}>
-      <SingleGauge
-        displayScale={
-          metric === 'speed'
-            ? speedFromKmh(1, distanceUnit)
-            : isTemp
-              ? temperatureDisplayScale(temperatureUnit)
-              : 1
-        }
-        displayOffset={isTemp ? temperatureDisplayOffset(temperatureUnit) : 0}
-        value={gaugeValue ?? placeholder}
-        min={gauge.min}
-        max={max}
-        color={gauge.color}
-        unit={gauge.unit}
-        decimals={gauge.decimals}
-        alerts={alerts}
-        hotRange={hotRange}
-        showValue={gaugeValue != null}
-        containerStyle={styles.gauge}
-      />
-      <View style={styles.headerRow}>
-        {controlsHeader}
-        <Button
-          label={alertTest.running ? 'Stop' : 'Preview'}
-          icon={alertTest.running ? StopIcon : SpeakerHighIcon}
-          variant="caution"
-          size="sm"
-          disabled={!alertTest.canRun}
-          onPress={alertTest.running ? alertTest.stop : alertTest.start}
-          testID={`alert-test-${metric}`}
-          style={styles.testButton}
+      <View style={styles.readout}>
+        <SingleGauge
+          displayScale={
+            metric === 'speed'
+              ? speedFromKmh(1, distanceUnit)
+              : isTemp
+                ? temperatureDisplayScale(temperatureUnit)
+                : 1
+          }
+          displayOffset={isTemp ? temperatureDisplayOffset(temperatureUnit) : 0}
+          value={gaugeValue}
+          min={gauge.min}
+          max={max}
+          color={gauge.color}
+          unit={gauge.unit}
+          decimals={gauge.decimals}
+          alerts={alerts}
+          alertAbove={alertAbove}
+          hotRange={hotRange}
+          footer={
+            <Button
+              label={alertTest.running ? 'Stop' : 'Preview'}
+              icon={alertTest.running ? StopIcon : SpeakerHighIcon}
+              variant="caution"
+              size="sm"
+              disabled={!alertTest.canRun}
+              onPress={alertTest.running ? alertTest.stop : alertTest.start}
+              testID={`alert-test-${metric}`}
+            />
+          }
+          containerStyle={styles.gauge}
         />
+        <Text style={styles.description}>{description}</Text>
       </View>
-      {description ? <Text style={styles.description}>{description}</Text> : null}
+      {controlsHeader}
       {supportsBoardConfigMatch(metric) ? (
         <BoardConfigMatchControl
           metric={metric}
@@ -269,6 +271,8 @@ function BoardConfigMatchControl({
   formatValue: (value: number) => string
   onChange?: (enabled: boolean) => void
 }) {
+  const neutral = useResolvedNeutralColors()
+  const { blue } = useResolvedAccentColors()
   const fieldId = ALERT_PRESET_CONFIG_FIELDS[metric]
   const base =
     fieldId == null
@@ -297,7 +301,13 @@ function BoardConfigMatchControl({
         disabled={!interactive}
         onPress={() => onChange?.(!checked)}
       >
-        <View style={[styles.checkbox, checked && available && styles.checkboxChecked]}>
+        <View
+          style={[
+            styles.checkbox,
+            { borderColor: neutral.border },
+            checked && available && { backgroundColor: blue.bg, borderColor: blue.border },
+          ]}
+        >
           {checked && available ? (
             <CheckIcon size={13} color={theme.neutral.textPrimary} weight="bold" />
           ) : null}
@@ -364,7 +374,16 @@ function LevelSlider({ metric, value, onChange, disabled }: LevelSliderProps) {
   )
 
   return (
-    <View style={[styles.slider, disabled && styles.sliderDisabled]}>
+    <View
+      style={[
+        styles.slider,
+        {
+          backgroundColor: theme.alpha(neutral.surfaceDeep, 0.85),
+          borderColor: theme.alpha(neutral.textSecondary, 0.3),
+        },
+        disabled && styles.sliderDisabled,
+      ]}
+    >
       <Animated.View style={[styles.sliderHighlightSlot, highlightPositionStyle]}>
         <Animated.View style={[styles.sliderHighlight, highlightColorStyle]} />
       </Animated.View>
@@ -398,24 +417,29 @@ function LevelSlider({ metric, value, onChange, disabled }: LevelSliderProps) {
   )
 }
 
+const DESCRIPTION_LINE_HEIGHT = 18
+const DESCRIPTION_LINES = 2
+
 const styles = StyleSheet.create({
   container: {
-    gap: 12,
+    gap: 16,
+  },
+  readout: {
+    gap: 14,
+    paddingBottom: 8,
   },
   gauge: {
     backgroundColor: 'transparent',
     paddingHorizontal: 0,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
   description: {
     color: theme.neutral.textSecondary,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    fontWeight: '500',
+    lineHeight: DESCRIPTION_LINE_HEIGHT,
+    minHeight: DESCRIPTION_LINE_HEIGHT * DESCRIPTION_LINES,
+    fontVariant: ['tabular-nums'],
+    textAlign: 'center',
   },
   matchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 34 },
   matchRowDisabled: { opacity: 0.45 },
@@ -424,29 +448,16 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 5,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxChecked: {
-    backgroundColor: theme.palette.blue.bg,
-    borderColor: theme.palette.blue.border,
-  },
   matchLabel: { color: theme.neutral.textPrimary, fontSize: 14, fontWeight: '600' },
   matchNote: { color: theme.neutral.textMuted, fontSize: 12, lineHeight: 17, marginLeft: 28 },
-  testButton: {
-    height: 28,
-    paddingHorizontal: 10,
-    flexShrink: 0,
-    marginLeft: 'auto',
-  },
   slider: {
     flexDirection: 'row',
     height: 38,
     borderRadius: 19,
-    backgroundColor: theme.alpha(theme.neutral.surfaceDeep, 0.85),
     borderWidth: 1,
-    borderColor: theme.alpha(theme.neutral.textSecondary, 0.3),
     position: 'relative',
     overflow: 'hidden',
   },

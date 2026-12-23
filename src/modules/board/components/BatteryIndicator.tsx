@@ -94,6 +94,7 @@ export function BatteryIndicator({ compact, transparent, containerStyle }: Batte
       color={stale ? neutral.textSecondary : pickColor(percent)}
       unit="%"
       alerts={alerts}
+      alertAbove={false}
       aux={aux}
       charging={charging}
       hint={

@@ -304,6 +304,64 @@ describe('cameraEngine', () => {
     expect(path.lowestZoom).toBe(14)
   })
 
+  test('camera moves from before the map loaded never fling a later target', () => {
+    for (const zoomLoaded of [0, 13]) {
+      for (const lateEvents of [0, 1]) {
+        const { engine, frames, run, advance } = createTestEngine()
+        engine.reset(camera([0, 0], 0))
+        advance(1000)
+        engine.driveExternal(camera([17, 0], 0))
+        for (let i = 0; i <= lateEvents; i++) {
+          advance(100)
+          engine.driveExternal(camera([17, 51], zoomLoaded))
+        }
+        advance(6000)
+        engine.setTarget({ center: [17, 51], zoom: 15 })
+        run(600)
+        expect(Math.max(...frames.map((f) => f.centerCoordinate[1]))).toBeCloseTo(51, 6)
+        expect(engine.getCamera().zoomLevel).toBe(15)
+      }
+    }
+  })
+
+  test('a zoom jump is judged at the closer zoom, even without a pause', () => {
+    const { engine, frames, run, advance } = createTestEngine()
+    engine.reset(camera([0, 0], 0))
+    advance(1000)
+    engine.driveExternal(camera([17, 0], 0))
+    advance(32)
+    engine.driveExternal(camera([17, 51], 13))
+    engine.setTarget({ center: [17, 51], zoom: 15 })
+    run(600)
+    expect(Math.max(...frames.map((f) => f.centerCoordinate[1]))).toBeCloseTo(51, 6)
+  })
+
+  test('a finger that rests before lifting does not throw the map', () => {
+    const { engine, run, advance } = createTestEngine()
+    engine.reset(camera([21, 52]))
+    for (const longitude of [21.001, 21.002]) {
+      advance(16)
+      engine.driveExternal(camera([longitude, 52]), { gesture: true })
+    }
+    advance(500)
+    engine.release()
+    run(600)
+    expect(engine.getCamera().centerCoordinate[0]).toBe(21.002)
+  })
+
+  test('reports the zoom a transit still owes, and nothing at rest', () => {
+    const { engine, run } = createTestEngine({ teleportDistanceM: 100_000 })
+    expect(engine.getPendingZoomIn()).toBe(0)
+    engine.reset(camera([21, 52], 16))
+    engine.setTarget({ center: [21.4, 52] })
+    run(25)
+    const { zoomLevel } = engine.getCamera()
+    expect(zoomLevel).toBeLessThan(14)
+    expect(zoomLevel + engine.getPendingZoomIn()).toBe(16)
+    run(2000)
+    expect(engine.getPendingZoomIn()).toBe(0)
+  })
+
   test('gesture samples are trusted right after an engine write', () => {
     const { engine, run, advance } = createTestEngine()
     engine.reset(camera([21, 52]))

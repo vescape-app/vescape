@@ -238,6 +238,14 @@ function SkeletonShowcase() {
   )
 }
 
+const WIZARD_COLORS = [
+  theme.palette.sky.color,
+  theme.palette.teal.color,
+  theme.palette.green.color,
+  theme.palette.amber.color,
+  theme.palette.purple.color,
+]
+
 function WizardProgressShowcase() {
   const [step, setStep] = useState('1')
   const [substeps, setSubsteps] = useState(false)
@@ -258,9 +266,8 @@ function WizardProgressShowcase() {
       }
     >
       <WizardProgress
-        total={5}
         step={Number(step)}
-        color={theme.palette.sky.color}
+        colors={WIZARD_COLORS}
         substep={substeps ? { index: 1, total: 3 } : undefined}
       />
     </ShowcaseCard>

@@ -1,27 +1,48 @@
-import { useMemo } from 'react'
-import { interpolateColor, type DerivedValue, type SharedValue } from 'react-native-reanimated'
+import { useEffect, useMemo } from 'react'
 import {
+  interpolateColor,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+  type DerivedValue,
+  type SharedValue,
+} from 'react-native-reanimated'
+import {
+  Blend,
+  Group,
   Path,
   RadialGradient,
-  Skia,
+  SweepGradient,
   Text as SkiaText,
   vec,
   type SkFont,
 } from '@shopify/react-native-skia'
 
 import { MonoText, TEXT_LINE_RATIO } from '@/components/base/MonoValue'
-import { alertBandFractions, type DualGaugeAlert } from '@/components/charts/gaugeAlert'
+import {
+  alertGlowSpan,
+  alertSpan,
+  legibleAlertLabels,
+  type AlertGlowSpan,
+  type AlertSpan,
+  type DualGaugeAlert,
+} from '@/components/charts/gaugeAlert'
 import { theme, type AlphaLevel } from '@/constants/theme'
 import { useResolvedAccentColors, useResolvedNeutralColors } from '@/hooks/useTheme'
 import { useSkiaFont } from '@/hooks/useSkiaFont'
 import type { MetricHotRange } from '@/modules/history/lib/metricColorScale'
 import {
+  alertRampPath,
+  arcRangePath,
   clamp01,
   normalizeFraction,
   polar,
   radialTickPath,
   rangeWedgePath,
+  reverseArc,
+  skiaAngleDeg,
   STROKE,
+  svgPath,
   type Arc,
 } from '@/modules/board/components/gauge/arcGeometry'
 import { textAdvanceWidth } from '../../../../helpers/skiaText'
@@ -56,19 +77,27 @@ export function GlowGradient({ arc, color, stops, opacities }: GlowGradientProps
 const ALERT_STOPS = [0, 0.82, 0.965, 0.99, 1]
 const ALERT_OPACITIES: AlphaLevel[] = [0, 0, 0.12, 0.12, 0]
 
-const TICK_LENGHT = 2
-const TICK_WIDTH = 0.35
+const TICK_LENGTH = 2
+const TICK_WIDTH = 0.5
 
-function AlertTick({ arc, fraction }: { arc: Arc; fraction: number }) {
+function AlertTick({
+  arc,
+  fraction,
+  length = TICK_LENGTH,
+  outset = -STROKE / 2,
+}: {
+  arc: Arc
+  fraction: SharedValue<number>
+  length?: number
+  outset?: number
+}) {
+  'use no memo'
   const accents = useResolvedAccentColors()
-  const path = useMemo(
-    () => radialTickPath(arc, fraction, TICK_LENGHT, -STROKE / 2),
-    [arc, fraction],
-  )
+  const path = useDerivedValue(() => radialTickPath(arc, fraction.value, length, outset))
   return (
     <Path
       path={path}
-      color={accents.yellow.color}
+      color={accents.amber.color}
       style="stroke"
       strokeWidth={TICK_WIDTH}
       strokeCap="butt"
@@ -76,75 +105,238 @@ function AlertTick({ arc, fraction }: { arc: Arc; fraction: number }) {
   )
 }
 
+function ArcSweep({
+  arc,
+  color,
+  opacities,
+  from,
+  to,
+}: {
+  arc: Arc
+  color: string
+  opacities: AlphaLevel[]
+  from: SharedValue<number>
+  to: SharedValue<number>
+}) {
+  'use no memo'
+  const clockwise = arc.to < arc.from
+  const colors = useMemo(() => {
+    const ramp = opacities.map((o) => theme.alpha(color, o))
+    return clockwise ? ramp : ramp.reverse()
+  }, [color, opacities, clockwise])
+  const start = useDerivedValue(() => skiaAngleDeg(arc, clockwise ? from.value : to.value))
+  const end = useDerivedValue(() => skiaAngleDeg(arc, clockwise ? to.value : from.value))
+  return <SweepGradient c={vec(arc.cx, arc.cy)} colors={colors} start={start} end={end} />
+}
+
+const GLOW_GROWTH: AlphaLevel[] = [0.3, 1]
+
+function AlertGlow({ arc, span }: { arc: Arc; span: AlertGlowSpan }) {
+  'use no memo'
+  const accents = useResolvedAccentColors()
+  const start = useMarkerFraction(span.start)
+  const full = useMarkerFraction(span.full)
+  const end = useMarkerFraction(span.end)
+  const path = useDerivedValue(() => svgPath(rangeWedgePath(arc, start.value, end.value)))
+  const grows = span.full > span.start
+  const glow = (
+    <GlowGradient
+      arc={arc}
+      color={accents.yellow.color}
+      stops={ALERT_STOPS}
+      opacities={ALERT_OPACITIES}
+    />
+  )
+  return (
+    <Path path={path}>
+      {grows ? (
+        <Blend mode="modulate">
+          {glow}
+          <ArcSweep
+            arc={arc}
+            color={theme.palette.mono.white}
+            opacities={GLOW_GROWTH}
+            from={start}
+            to={full}
+          />
+        </Blend>
+      ) : (
+        glow
+      )}
+    </Path>
+  )
+}
+
+const RAMP_WIDTH = 0.01
+const RAMP_TICK_WIDTH = 0.0065
+const RAMP_OPACITIES: [AlphaLevel, AlphaLevel] = [0.4, 1]
+const RAMP_DETAILED = { hold: 0.028, thresholdTick: 0.055 }
+const RAMP_SUBTLE = { hold: 0.018, thresholdTick: 0.032 }
+const SUBTLE_OPACITY = 0.7
+
+function RampTicks({
+  arc,
+  from,
+  to,
+}: {
+  arc: Arc
+  from: SharedValue<number>
+  to: SharedValue<number>
+}) {
+  'use no memo'
+  const path = useDerivedValue(() => alertRampPath(arc, from.value, to.value))
+  return <Path path={path} strokeWidth={arc.r * RAMP_TICK_WIDTH} />
+}
+
+function AlertRamp({
+  arc,
+  from,
+  to,
+  detailed,
+}: {
+  arc: Arc
+  detailed: boolean
+  from: SharedValue<number>
+  to: SharedValue<number>
+}) {
+  'use no memo'
+  const accents = useResolvedAccentColors()
+  const color = accents.amber.color
+  const weight = detailed ? RAMP_DETAILED : RAMP_SUBTLE
+  const holdWidth = arc.r * weight.hold
+  const holdRadius = arc.r + STROKE / 2 - holdWidth / 2
+  const thresholdTick = { length: arc.r * weight.thresholdTick, outset: STROKE / 2 }
+  const line = useDerivedValue(() => svgPath(arcRangePath(arc, from.value, to.value)))
+  const hold = useDerivedValue(() => svgPath(arcRangePath(arc, to.value, 1, holdRadius)))
+
+  return (
+    <>
+      <Group style="stroke" strokeWidth={arc.r * RAMP_WIDTH}>
+        <ArcSweep arc={arc} color={color} opacities={RAMP_OPACITIES} from={from} to={to} />
+        <Path path={line} />
+        {detailed ? <RampTicks arc={arc} from={from} to={to} /> : null}
+      </Group>
+      <Path path={hold} color={color} style="stroke" strokeWidth={holdWidth} strokeCap="butt" />
+      <AlertTick arc={arc} fraction={from} {...thresholdTick} />
+      <AlertTick arc={arc} fraction={to} {...thresholdTick} />
+    </>
+  )
+}
+
 const LABEL_INSET = 9
-export const LABEL_FONT_SIZE = 6
+const RAMP_LABEL_INSET = 16
+export const LABEL_FONT_SIZE = 7
 
 function AlertLabel({
   arc,
   fraction,
+  inset,
   text,
   font,
 }: {
   arc: Arc
-  fraction: number
+  fraction: SharedValue<number>
+  inset: number
   text: string
   font: SkFont
 }) {
+  'use no memo'
   const accents = useResolvedAccentColors()
-  const p = polar(arc, arc.r - LABEL_INSET, fraction)
   const width = textAdvanceWidth(font, text)
-  return (
-    <SkiaText
-      x={p.x - width / 2}
-      y={p.y + LABEL_FONT_SIZE / 2}
-      text={text}
-      font={font}
-      color={accents.yellow.color}
-    />
-  )
+  const x = useDerivedValue(() => polar(arc, arc.r - inset, fraction.value).x - width / 2)
+  const y = useDerivedValue(() => polar(arc, arc.r - inset, fraction.value).y + LABEL_FONT_SIZE / 2)
+  return <SkiaText x={x} y={y} text={text} font={font} color={accents.yellow.color} />
+}
+
+const MARKER_MOVE = { duration: 120 } as const
+
+function useMarkerFraction(fraction: number) {
+  const animated = useSharedValue(fraction)
+  useEffect(() => {
+    animated.value = withTiming(fraction, MARKER_MOVE)
+  }, [animated, fraction])
+  return animated
 }
 
 interface AlertMarkerProps {
   arc: Arc
-  alert: DualGaugeAlert
-  min?: number
-  max: number
-  labelFont?: SkFont | null
+  span: AlertSpan
+  fromLabel?: string
+  toLabel?: string
+  labelFont: SkFont | null
+  detailed: boolean
 }
 
-export function AlertMarker({ arc, alert, min = 0, max, labelFont = null }: AlertMarkerProps) {
-  const accents = useResolvedAccentColors()
-  const thresholdFraction = normalizeFraction(alert.threshold, min, max)
-  const maxFraction =
-    alert.thresholdMax == null ? null : normalizeFraction(alert.thresholdMax, min, max)
-  const bandPath = useMemo(() => {
-    const band = alertBandFractions(alert, (value) => normalizeFraction(value, min, max))
-    if (!band) return null
-    const d = rangeWedgePath(arc, band.from, band.to)
-    return d ? Skia.Path.MakeFromSVGString(d) : null
-  }, [arc, alert, min, max])
+function AlertMarker({ arc, span, fromLabel, toLabel, labelFont, detailed }: AlertMarkerProps) {
+  const from = useMarkerFraction(span.from)
+  const to = useMarkerFraction(span.to)
+  const label = { arc, inset: span.ramps ? RAMP_LABEL_INSET : LABEL_INSET }
 
   return (
     <>
-      {bandPath ? (
-        <Path path={bandPath}>
-          <RadialGradient
-            c={vec(arc.cx, arc.cy)}
-            r={arc.r}
-            colors={ALERT_OPACITIES.map((o) => theme.alpha(accents.yellow.color, o))}
-            positions={ALERT_STOPS}
-          />
-        </Path>
+      {span.ramps ? (
+        <AlertRamp arc={arc} from={from} to={to} detailed={detailed} />
+      ) : (
+        <AlertTick arc={arc} fraction={from} />
+      )}
+      {labelFont && fromLabel ? (
+        <AlertLabel {...label} fraction={from} text={fromLabel} font={labelFont} />
       ) : null}
-      <AlertTick arc={arc} fraction={thresholdFraction} />
-      {maxFraction != null ? <AlertTick arc={arc} fraction={maxFraction} /> : null}
-      {labelFont && alert.label ? (
-        <AlertLabel arc={arc} fraction={thresholdFraction} text={alert.label} font={labelFont} />
-      ) : null}
-      {labelFont && alert.labelMax && maxFraction != null ? (
-        <AlertLabel arc={arc} fraction={maxFraction} text={alert.labelMax} font={labelFont} />
+      {labelFont && toLabel ? (
+        <AlertLabel {...label} fraction={to} text={toLabel} font={labelFont} />
       ) : null}
     </>
+  )
+}
+
+interface AlertMarkersProps {
+  arc: Arc
+  alerts: DualGaugeAlert[]
+  min?: number
+  max: number
+  alertAbove?: boolean
+  labelFont?: SkFont | null
+  detailed?: boolean
+}
+
+export function AlertMarkers({
+  arc,
+  alerts,
+  min = 0,
+  max,
+  alertAbove = true,
+  labelFont = null,
+  detailed = false,
+}: AlertMarkersProps) {
+  const alertArc = useMemo(() => (alertAbove ? arc : reverseArc(arc)), [arc, alertAbove])
+  const spans = alerts.map((alert) =>
+    alertSpan(alert, (value) => {
+      const fraction = normalizeFraction(value, min, max)
+      return alertAbove ? fraction : 1 - fraction
+    }),
+  )
+  const glow = alertGlowSpan(spans)
+  const legible = legibleAlertLabels(spans)
+
+  return (
+    <Group opacity={detailed ? 1 : SUBTLE_OPACITY}>
+      {glow ? <AlertGlow arc={alertArc} span={glow} /> : null}
+      {alerts.map((alert, index) => {
+        const { label, labelMax } = alert
+        const flipped = !alertAbove && spans[index].ramps
+        return (
+          <AlertMarker
+            key={alert.id}
+            arc={alertArc}
+            span={spans[index]}
+            fromLabel={legible[index].from ? (flipped ? labelMax : label) : undefined}
+            toLabel={legible[index].to ? (flipped ? label : labelMax) : undefined}
+            labelFont={labelFont}
+            detailed={detailed}
+          />
+        )
+      })}
+    </Group>
   )
 }
 

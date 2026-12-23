@@ -94,11 +94,7 @@ export function ReportProblemScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
         >
-          <WizardProgress
-            total={STEP_COLORS.length}
-            step={progressStep}
-            color={STEP_COLORS[progressStep]!}
-          />
+          <WizardProgress step={progressStep} colors={STEP_COLORS} />
           {phase.kind === 'form' ? (
             <>
               <View style={styles.heading}>

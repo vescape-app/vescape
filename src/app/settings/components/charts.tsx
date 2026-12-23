@@ -298,6 +298,7 @@ function LinearGaugeShowcase() {
   const neutral = useResolvedNeutralColors()
   const [empty, setEmpty] = useState(false)
   const [charging, setCharging] = useState(false)
+  const [alertAbove, setAlertAbove] = useState(false)
   const [percent, setPercent] = useState('82')
   const [mode, setMode] = useState<'live' | 'stale' | 'stale old'>('live')
 
@@ -312,6 +313,7 @@ function LinearGaugeShowcase() {
         <>
           <ToggleRow label="empty" value={empty} onToggle={setEmpty} />
           <ToggleRow label="charging" value={charging} onToggle={setCharging} />
+          <ToggleRow label="alert above" value={alertAbove} onToggle={setAlertAbove} />
           <ChipRow
             label="percent"
             options={['5', '24', '62', '82', '98']}
@@ -334,6 +336,7 @@ function LinearGaugeShowcase() {
         unit="%"
         aux={empty ? undefined : mode === 'stale old' ? `${voltageText} · 2h ago` : voltageText}
         charging={charging}
+        alertAbove={alertAbove}
         alerts={[
           { id: 'one-shot', threshold: 20, thresholdMax: null },
           { id: 'geiger', threshold: 40, thresholdMax: 60 },

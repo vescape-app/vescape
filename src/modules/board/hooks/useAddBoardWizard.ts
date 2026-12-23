@@ -178,10 +178,9 @@ export function useAddBoardWizard(): UseAddBoardWizard {
     } catch (error) {
       reportUnexpectedError(error, 'add_board_save')
       setSaveError(errorMessage(error, 'The board could not be saved. Please try again.'))
-    } finally {
-      savingRef.current = false
-      setSaving(false)
     }
+    savingRef.current = false
+    setSaving(false)
   }
 
   const persistBoard = async () => {

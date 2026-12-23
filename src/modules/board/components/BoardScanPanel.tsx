@@ -43,7 +43,7 @@ import { ConfirmModal } from '@/components/modals/ConfirmModal'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
-import { BOARD_LINK_TOP, boardLinkTop } from '@/modules/board/components/BoardLinkTimeline'
+import { boardLinkTop, centeredTop } from '@/modules/board/components/BoardLinkTimeline'
 import { PairRadar, RADAR_HEIGHT, type RadarBoard } from '@/modules/board/components/PairRadar'
 import { useBoardScan } from '@/modules/board/hooks/useBoardScan'
 import type { BoardScanView } from '@/modules/board/lib/boardScanView'
@@ -54,6 +54,9 @@ import { useBoardStore } from '@/modules/board/store/boardStore'
 const GLIDE_MS = 340
 const SELECT_AT_MS = 250
 const PAGE_PADDING = 16
+const HEADING_HEIGHT = 48
+const OTHERS_TOGGLE_HEIGHT = 44
+const SCAN_HEIGHT = HEADING_HEIGHT + RADAR_HEIGHT + OTHERS_TOGGLE_HEIGHT
 
 const TIPS: { icon: Icon; text: string }[] = [
   { icon: PowerIcon, text: 'Turn on\nor restart' },
@@ -131,7 +134,7 @@ export function BoardScanPanel({ onSelect, exceptBoardId, children }: BoardScanP
   const [duplicate, setDuplicate] = useState<ScannedDevice | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [pickedId, setPickedId] = useState<string | null>(null)
-  const heightRef = useRef(0)
+  const [height, setHeight] = useState(0)
   const radarTopRef = useRef(0)
   const scrollYRef = useRef(0)
   const pickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -177,7 +180,7 @@ export function BoardScanPanel({ onSelect, exceptBoardId, children }: BoardScanP
       return
     }
     targetY.set(
-      boardLinkTop(heightRef.current) +
+      boardLinkTop(height) +
         ROUTE_CENTER_Y +
         scrollYRef.current -
         (radarTopRef.current + RADAR_HEIGHT / 2),
@@ -201,15 +204,10 @@ export function BoardScanPanel({ onSelect, exceptBoardId, children }: BoardScanP
   const OthersCaret = showOthers ? CaretDownIcon : CaretRightIcon
 
   return (
-    <View
-      style={styles.fill}
-      onLayout={(event) => {
-        heightRef.current = event.nativeEvent.layout.height
-      }}
-    >
+    <View style={styles.fill} onLayout={(event) => setHeight(event.nativeEvent.layout.height)}>
       <ScrollView
-        style={styles.fill}
-        contentContainerStyle={styles.content}
+        style={[styles.fill, height === 0 && styles.unmeasured]}
+        contentContainerStyle={[styles.content, { paddingTop: centeredTop(height, SCAN_HEIGHT) }]}
         scrollEventThrottle={32}
         onScroll={(event) => {
           scrollYRef.current = event.nativeEvent.contentOffset.y
@@ -383,9 +381,11 @@ const styles = StyleSheet.create({
   fill: {
     flex: 1,
   },
+  unmeasured: {
+    opacity: 0,
+  },
   content: {
     flexGrow: 1,
-    paddingTop: BOARD_LINK_TOP,
     paddingBottom: FLOATING_ACTION_CLEARANCE + PAGE_PADDING,
   },
   heading: {
@@ -409,7 +409,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: PAGE_PADDING,
   },
   othersToggle: {
-    minHeight: 44,
+    minHeight: OTHERS_TOGGLE_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,

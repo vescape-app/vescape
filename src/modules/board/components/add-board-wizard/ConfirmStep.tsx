@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { StyleSheet, View } from 'react-native'
 import {
-  ArrowLeftIcon,
   BatteryFullIcon,
   BellRingingIcon,
   BluetoothIcon,
@@ -9,7 +8,6 @@ import {
   TextTIcon,
 } from 'phosphor-react-native'
 
-import { Button } from '@/components/base/Button'
 import { Text } from '@/components/base/Text'
 import { SettingsCard } from '@/components/settings/SettingsCard'
 import { SettingsRow } from '@/components/settings/SettingsRow'
@@ -19,8 +17,12 @@ import { useUserPreferences } from '@/hooks/useUserPreferences'
 import { useAlertPresetFormat } from '@/modules/alerts/hooks/useAlertPresetFormat'
 import { ALERT_PRESET_METRICS, type AlertPresetMetric } from '@/modules/alerts/lib/alertPresets'
 import { draftAlertPreview } from '@/modules/alerts/lib/draftAlertPreview'
-import { WizardStepLayout } from '@/modules/board/components/add-board-wizard/WizardStepLayout'
+import {
+  WizardNextButton,
+  WizardStepLayout,
+} from '@/modules/board/components/add-board-wizard/WizardStepLayout'
 import { ALERT_METRIC_META } from '@/modules/board/components/add-board-wizard/alertMetricMeta'
+import { BOARD_HUE } from '@/modules/board/constants/boardHue'
 import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
 import { getBatterySummary } from '@/modules/board/lib/boardSetup'
 import { formatBmsSuffix, formatBoardTransport } from '@/modules/board/lib/boardTransport'
@@ -62,28 +64,15 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
               {wizard.saveError}
             </Text>
           ) : null}
-          <View style={styles.actions}>
-            <Button
-              style={styles.action}
-              label="Back"
-              variant="secondary"
-              icon={ArrowLeftIcon}
-              onPress={wizard.back}
-              disabled={wizard.saving}
-              testID="add-board-confirm-back"
-            />
-            <Button
-              style={styles.action}
-              label="Save"
-              variant="accent"
-              icon={CheckCircleIcon}
-              iconPosition="right"
-              onPress={() => void wizard.save()}
-              loading={wizard.saving}
-              disabled={!wizard.canSave || previewErrors.length > 0}
-              testID="add-board-save"
-            />
-          </View>
+          <WizardNextButton
+            variant="tune"
+            disabled={!wizard.canSave || previewErrors.length > 0}
+            onPress={() => void wizard.save()}
+            label="Save"
+            icon={CheckCircleIcon}
+            loading={wizard.saving}
+            testID="add-board-save"
+          />
         </View>
       }
     >
@@ -100,14 +89,14 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
         />
         <SettingsRow
           icon={TextTIcon}
-          iconColor={theme.palette.orange.color}
+          iconColor={BOARD_HUE.color}
           label="Name"
           hint={wizard.name.trim() || 'Unnamed board'}
         />
         {wizard.description.trim() ? (
           <SettingsRow
             icon={TextTIcon}
-            iconColor={theme.palette.orange.color}
+            iconColor={BOARD_HUE.color}
             label="Description"
             hint={wizard.description.trim()}
           />
@@ -153,12 +142,5 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
 const styles = StyleSheet.create({
   footer: {
     gap: 10,
-  },
-  actions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  action: {
-    flex: 1,
   },
 })

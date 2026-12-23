@@ -5,9 +5,11 @@ import { CaretRightIcon, PencilSimpleIcon } from 'phosphor-react-native'
 import { Text } from '@/components/base/Text'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { AnimatedBoardPreview } from '@/modules/board/components/add-board-wizard/AnimatedBoardPreview'
 import { BoardColorPicker } from '@/modules/board/components/add-board-wizard/BoardColorPicker'
 import { RailBrandPills, RailGrid } from '@/modules/board/components/RailPicker'
+import { BOARD_HUE } from '@/modules/board/constants/boardHue'
 import type { RailBrand } from '@/modules/board/lib/boardPresets'
 import { railColorOption, type RailColorId } from '@/modules/board/lib/railColor'
 import { railPreset, type RailId } from '@/modules/board/lib/railPresets'
@@ -27,6 +29,7 @@ export function BoardAppearanceEditorSheet({
   onClose: () => void
   onSave: (railId: RailId, railColorId: RailColorId) => Promise<void>
 }) {
+  const neutral = useResolvedNeutralColors()
   const selectedRail = railPreset(railId).id
   const selectedColor = validColorId(railColorId)
   const [railPage, setRailPage] = useState(false)
@@ -61,7 +64,7 @@ export function BoardAppearanceEditorSheet({
       }}
       title={railPage ? 'Rails' : 'Board appearance'}
       icon={PencilSimpleIcon}
-      iconColor={theme.palette.cyan.color}
+      iconColor={BOARD_HUE.color}
       contentPageKey={railPage ? `rails:${brand ?? ''}` : 'appearance'}
       stickyHeader={railPage ? <RailBrandPills brand={brand} onChange={setBrand} /> : undefined}
     >
@@ -81,7 +84,7 @@ export function BoardAppearanceEditorSheet({
             onRailColorChange={(color) => void select(selectedRail, color)}
           />
           <Pressable
-            style={styles.railButton}
+            style={[styles.railButton, { borderColor: neutral.border }]}
             onPress={() => {
               setBrand(null)
               setRailPage(true)
@@ -113,7 +116,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     borderWidth: 1,
-    borderColor: theme.neutral.border,
     borderRadius: 12,
     backgroundColor: theme.control.background,
   },

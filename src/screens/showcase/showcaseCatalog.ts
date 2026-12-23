@@ -253,7 +253,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('IconTrio + FloatingAction', ['header', 'add button', 'collection']),
           item('AccentProvider', ['color', 'hue', 'accent']),
           item('Settings components', ['SettingsCard', 'SettingsRow', 'SettingsSectionTitle']),
-          item('BoardTopSpeedCard', ['top speed', 'record']),
+          item('Board top speed', ['BoardTopSpeedDial', 'BoardTopSpeedRow', 'dial']),
           item('AutoStartCard', ['automation', 'recording']),
           item('RidesSyncBanner', ['sync', 'rides', 'favorites', 'banner']),
         ],

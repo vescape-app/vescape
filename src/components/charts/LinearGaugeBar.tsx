@@ -10,7 +10,7 @@ import {
 import { useMemo } from 'react'
 import { useDerivedValue, type SharedValue } from 'react-native-reanimated'
 
-import { alertBandFractions, type DualGaugeAlert } from '@/components/charts/gaugeAlert'
+import { alertGlowSpan, alertSpan, type DualGaugeAlert } from '@/components/charts/gaugeAlert'
 import { theme } from '@/constants/theme'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
 
@@ -19,7 +19,6 @@ export const LINE_THICK = 2
 const TICK_W = LINE_THICK * 0.35
 const TICK_LEN = LINE_THICK * 2
 export const BAND_RATIO = 0.5
-const ALERT_BAND_STOPS = [0, 0.3, 1]
 export const VALUE_GAP = 6
 export const BAR_H = 40
 export const BAR_H_COMPACT = 32
@@ -127,6 +126,7 @@ interface GaugeBarProps {
   alerts: DualGaugeAlert[]
   min: number
   max: number
+  alertAbove: boolean
   charging: boolean
 }
 
@@ -138,17 +138,19 @@ export function GaugeBar({
   alerts,
   min,
   max,
+  alertAbove,
   charging,
 }: GaugeBarProps) {
   const accents = useResolvedAccentColors()
   const alertColor = accents.yellow.color
-  const alertBandColors = useMemo(
-    () => [
-      theme.alpha(alertColor, 0),
-      theme.alpha(alertColor, 0.12),
-      theme.alpha(alertColor, 0.12),
-    ],
+  const glowColors = useMemo(
+    () => [theme.alpha(alertColor, 0), theme.alpha(alertColor, 0.12)],
     [alertColor],
+  )
+  const mirrored = (share: number) => (alertAbove ? share : 1 - share)
+  const shareX = (share: number) => width * mirrored(share)
+  const glow = alertGlowSpan(
+    alerts.map((alert) => alertSpan(alert, (value) => mirrored(fractionOf(value, min, max)))),
   )
   const lineY = height - LINE_THICK
   const fillW = width * fraction
@@ -182,29 +184,20 @@ export function GaugeBar({
         color={TRACK_COLOR}
       />
 
-      {alerts.map((a) => {
-        const band = alertBandFractions(a, (value) => fractionOf(value, min, max))
-        if (!band) return null
-        const from = band.from * width
-        const to = band.to * width
-        if (to <= from) return null
-        return (
-          <Rect
-            key={`band-${a.id}`}
-            x={from}
-            y={lineY - bandH}
-            width={to - from}
-            height={bandH + LINE_THICK}
-          >
-            <LinearGradient
-              start={vec(from, 0)}
-              end={vec(to, 0)}
-              colors={alertBandColors}
-              positions={ALERT_BAND_STOPS}
-            />
-          </Rect>
-        )
-      })}
+      {glow ? (
+        <Rect
+          x={Math.min(shareX(glow.start), shareX(glow.end))}
+          y={lineY - bandH}
+          width={width * (glow.end - glow.start)}
+          height={bandH + LINE_THICK}
+        >
+          <LinearGradient
+            start={vec(shareX(glow.start), 0)}
+            end={vec(shareX(glow.full), 0)}
+            colors={glow.full > glow.start ? glowColors : [glowColors[1], glowColors[1]]}
+          />
+        </Rect>
+      ) : null}
 
       {fillW > 0 ? (
         <RoundedRect

@@ -15,6 +15,7 @@ import { BoardNameField } from '@/modules/board/components/add-board-wizard/Boar
 import { BatteryPickerSheet } from '@/modules/board/components/BatteryPickerSheet'
 import { RailBrandPills, RailGrid } from '@/modules/board/components/RailPicker'
 import { ResetLink } from '@/modules/board/components/ResetLink'
+import { BOARD_HUE } from '@/modules/board/constants/boardHue'
 import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
 import { getBoardPreset, type BoardPreset, type RailBrand } from '@/modules/board/lib/boardPresets'
 import { getBatterySummary, sameBatteryConfig } from '@/modules/board/lib/boardSetup'
@@ -58,7 +59,7 @@ export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
           <View ref={railsRef} collapsable={false}>
             <SettingsRow
               icon={OnewheelIcon}
-              iconColor={theme.palette.orange.color}
+              iconColor={BOARD_HUE.color}
               label={railsLabel(wizard.railId)}
               hint={railsHint(wizard.railId, model)}
               onPress={() => {
@@ -94,7 +95,7 @@ export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
                 ? 'Continue'
                 : 'Set the battery first'
           }
-          accent={theme.palette.orange.color}
+          accent={BOARD_HUE.color}
           size="lg"
           icon={wizard.canSave ? ArrowRightIcon : undefined}
           iconPosition="right"
@@ -112,7 +113,7 @@ export function SetupStep({ wizard }: { wizard: UseAddBoardWizard }) {
         stickyHeader={<RailBrandPills brand={railBrand} onChange={setRailBrand} />}
         title="Rails"
         icon={OnewheelIcon}
-        iconColor={theme.palette.orange.color}
+        iconColor={BOARD_HUE.color}
       >
         {model && model.railId !== wizard.railId ? (
           <ResetLink

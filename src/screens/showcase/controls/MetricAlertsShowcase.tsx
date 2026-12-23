@@ -16,6 +16,7 @@ const INITIAL_SETUP: DraftAlertSetup = { level: 'normal', rules: [] }
 
 export function MetricAlertsShowcase() {
   const [metric, setMetric] = useState<AlertPresetMetric>('speed')
+  const [topSpeedKmh, setTopSpeedKmh] = useState(50)
   const [hasBattery, setHasBattery] = useState(true)
   const [setups, setSetups] = useState<Partial<Record<AlertPresetMetric, DraftAlertSetup>>>({})
   const batteryConfig = useMemo(
@@ -24,7 +25,8 @@ export function MetricAlertsShowcase() {
   )
   const controller = useDraftMetricAlerts(metric, {
     setup: setups[metric] ?? INITIAL_SETUP,
-    topSpeedKmh: 50,
+    topSpeedKmh,
+    setTopSpeedKmh,
     hasBatteryConfig: batteryConfig != null,
     batteryConfig,
     onChange: (next) => setSetups((current) => ({ ...current, [metric]: next })),

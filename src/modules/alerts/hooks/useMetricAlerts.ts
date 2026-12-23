@@ -45,6 +45,7 @@ export interface MetricAlertsController {
   presetRules: AlertTestRule[]
   configBases: BoardConfigBases
   topSpeedKmh: number
+  setTopSpeedKmh?(kmh: number): void
   hasBatteryConfig: boolean
   batteryConfig: DerivedBatteryConfig | null
   matchBoardConfig: Partial<Record<AlertPresetMetric, boolean>>
@@ -181,6 +182,7 @@ export interface DraftAlertSetup {
 interface DraftMetricAlertsSource {
   setup: DraftAlertSetup
   topSpeedKmh: number
+  setTopSpeedKmh(kmh: number): void
   hasBatteryConfig: boolean
   batteryConfig: DerivedBatteryConfig | null
   onChange(next: DraftAlertSetup): void
@@ -188,7 +190,14 @@ interface DraftMetricAlertsSource {
 
 export function useDraftMetricAlerts(
   metric: AlertPresetMetric,
-  { setup, topSpeedKmh, hasBatteryConfig, batteryConfig, onChange }: DraftMetricAlertsSource,
+  {
+    setup,
+    topSpeedKmh,
+    setTopSpeedKmh,
+    hasBatteryConfig,
+    batteryConfig,
+    onChange,
+  }: DraftMetricAlertsSource,
 ): MetricAlertsController {
   const { distanceUnit } = useUserPreferences()
   const preview = useMemo(
@@ -201,28 +210,14 @@ export function useDraftMetricAlerts(
       ),
     [metric, setup.level, distanceUnit, setup.rules, topSpeedKmh, hasBatteryConfig],
   )
-  return useMemo(() => {
+  const actions = useMemo(() => {
     const withRules = (rules: DraftAlertRule[]) => onChange({ ...setup, rules })
     const mapRule = (id: string, change: (rule: DraftAlertRule) => DraftAlertRule) =>
       withRules(setup.rules.map((rule) => (rule.id === id ? change(rule) : rule)))
 
     return {
-      metric,
-      error: null,
-      presetError: preview.error,
-      controlId: metric,
-      level: setup.level,
-      rules: setup.rules,
-      ruleSnapshot: preview.rules,
-      presetRules: preview.presetRules,
-      configBases: {},
-      topSpeedKmh,
-      hasBatteryConfig,
-      batteryConfig: metric === 'battery' ? batteryConfig : null,
-      matchBoardConfig: {},
-      setMatchBoardConfig: () => {},
-      setLevel: (level) => onChange({ ...setup, level }),
-      addRule: async (draft) =>
+      setLevel: (level: AlertPresetLevel) => onChange({ ...setup, level }),
+      addRule: async (draft: AlertRuleDraft) =>
         withRules([
           ...setup.rules,
           {
@@ -233,9 +228,32 @@ export function useDraftMetricAlerts(
             ...draft,
           },
         ]),
-      updateRule: async (id, draft) => mapRule(id, (rule) => ({ ...rule, ...draft })),
-      toggleRule: async (id) => mapRule(id, (rule) => ({ ...rule, enabled: !rule.enabled })),
-      removeRule: async (id) => withRules(setup.rules.filter((rule) => rule.id !== id)),
+      updateRule: async (id: string, draft: AlertRuleDraft) =>
+        mapRule(id, (rule) => ({ ...rule, ...draft })),
+      toggleRule: async (id: string) =>
+        mapRule(id, (rule) => ({ ...rule, enabled: !rule.enabled })),
+      removeRule: async (id: string) => withRules(setup.rules.filter((rule) => rule.id !== id)),
     }
-  }, [metric, setup, topSpeedKmh, hasBatteryConfig, batteryConfig, onChange, preview])
+  }, [metric, setup, onChange])
+  return useMemo(
+    () => ({
+      metric,
+      error: null,
+      presetError: preview.error,
+      controlId: metric,
+      level: setup.level,
+      rules: setup.rules,
+      ruleSnapshot: preview.rules,
+      presetRules: preview.presetRules,
+      configBases: {},
+      topSpeedKmh,
+      setTopSpeedKmh,
+      hasBatteryConfig,
+      batteryConfig: metric === 'battery' ? batteryConfig : null,
+      matchBoardConfig: {},
+      setMatchBoardConfig: () => {},
+      ...actions,
+    }),
+    [metric, setup, topSpeedKmh, setTopSpeedKmh, hasBatteryConfig, batteryConfig, preview, actions],
+  )
 }
