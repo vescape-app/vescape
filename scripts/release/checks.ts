@@ -11,6 +11,12 @@ export const RELEASE_CHECKS = [
     unchecked: 'skipped',
   },
   {
+    id: 'server-contracts',
+    label: 'Server sync contracts',
+    trailer: 'Server-Contracts',
+    unchecked: 'skipped',
+  },
+  {
     id: 'android-e2e',
     label: 'Android E2E (emulator)',
     trailer: 'Android-E2E',
@@ -38,6 +44,7 @@ export async function selectReleaseChecks(): Promise<ReleaseCheckRun[]> {
 
 async function checkCommand(id: ReleaseCheckId): Promise<string[]> {
   if (id === 'storage') return ['bun', 'run', 'test:persistence']
+  if (id === 'server-contracts') return ['bun', 'run', 'scripts/release/checkServerContracts.ts']
   const [platform, device] =
     id === 'android-e2e'
       ? ['android', (await pickAvd(false, null)).name]
