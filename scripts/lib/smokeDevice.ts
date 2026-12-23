@@ -135,6 +135,18 @@ export class AndroidSmokeDevice implements SmokeDevice {
     )
   }
 
+  get isEmulator(): boolean {
+    return this.serial.startsWith('emulator-')
+  }
+
+  async setPosition(longitude: number, latitude: number): Promise<void> {
+    await this.adb(['emu', 'geo', 'fix', String(longitude), String(latitude)])
+  }
+
+  async setLocationEnabled(enabled: boolean): Promise<void> {
+    await this.shell('cmd', 'location', 'set-location-enabled', String(enabled))
+  }
+
   async associateCompanion(address: string): Promise<string> {
     await this.shell(`cmd companiondevice associate 0 ${applicationId} ${address}`)
     const associations = await this.shell('cmd', 'companiondevice', 'list', '0')

@@ -1,3 +1,4 @@
+import { distanceMeters } from '../src/helpers/mapGeometry.ts'
 import {
   assert,
   ensureConnected,
@@ -6,11 +7,15 @@ import {
   type SmokeCase,
   type SmokeContext,
 } from './lib/smokeCore.ts'
+import { openingPosition, recordCamera, waitForCameraMove } from './lib/smokeCamera.ts'
 import { AndroidSmokeDevice } from './lib/smokeDevice.ts'
 import { companionAddress } from './virtual-board/companion.ts'
 import { applyControl } from './virtual-board/control.ts'
 
 const SETTLE_MS = 3_000
+const MAP_RESTARTS = 3
+const MAP_TOLERANCE_M = 100
+const PHONE_POSITION = { longitude: 17.0389, latitude: 51.1079 }
 
 const core = 'globalThis.expo.modules.VescapeCore'
 const settings = 'globalThis.expo.modules.VescapeSettings'
@@ -115,7 +120,42 @@ async function waitForHubLink(board: SmokeContext['boardA'], timeoutMs: number):
   return false
 }
 
+async function cameraDetourAfterRestart(ctx: SmokeContext): Promise<number> {
+  const device = android(ctx)
+  await device.setLocationEnabled(false)
+  try {
+    await relaunch(ctx)
+    await Bun.sleep(1_000)
+    await recordCamera(ctx.inspector)
+  } finally {
+    await device.setLocationEnabled(true)
+  }
+  const opening = await openingPosition(ctx.inspector)
+  await device.setPosition(PHONE_POSITION.longitude, PHONE_POSITION.latitude)
+  const centers = await waitForCameraMove(ctx.inspector, 20_000)
+  const furthestM = Math.max(...centers.map((center) => distanceMeters(center, PHONE_POSITION)))
+  return Math.max(0, furthestM - distanceMeters(opening, PHONE_POSITION))
+}
+
 export const CONNECT_CASES: SmokeCase[] = [
+  {
+    name: 'map-after-restart',
+    platform: 'android',
+    description: 'The first GPS fix after a restart moves the map straight to the phone',
+    async run(ctx) {
+      if (!android(ctx).isEmulator) return 'skipped: only an emulator can set its position'
+      await riderStop(ctx)
+      const detoursM: number[] = []
+      for (let i = 0; i < MAP_RESTARTS; i += 1) {
+        detoursM.push(Math.round(await cameraDetourAfterRestart(ctx)))
+      }
+      assert(
+        detoursM.every((detourM) => detourM <= MAP_TOLERANCE_M),
+        `The map flew away from the phone by ${detoursM.join(', ')} m`,
+      )
+      return `detours ${detoursM.join(', ')} m`
+    },
+  },
   {
     name: 'launch-after-stop',
     description: 'Launch auto-connects, except after a rider stop or with the setting off',

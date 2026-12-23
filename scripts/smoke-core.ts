@@ -3,7 +3,6 @@ import { MetroInspector } from './lib/metroInspector.ts'
 import {
   assert,
   ensureConnected,
-  getLiveState,
   waitForPhase,
   type Platform,
   type SmokeCase,
