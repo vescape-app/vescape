@@ -38,10 +38,9 @@ internal class LegalModeService(context: Context) {
       RecordingStorageFailure.reportRead("legal_policy_settings_read", error)
       throw LegalModeFailure("APP_STORAGE_READ_FAILED", "Could not read settings", error)
     }
-    val latitude = settings.lastGpsLatitude
-    val longitude = settings.lastGpsLongitude
-    val resolution = if (latitude != null && longitude != null) {
-      resolver.resolve(latitude, longitude)
+    val lastLocation = settings.lastGpsLocation
+    val resolution = if (lastLocation != null) {
+      resolver.resolve(lastLocation.latitude, lastLocation.longitude)
     } else {
       LegalPolicyResolution.Resolved(null)
     }

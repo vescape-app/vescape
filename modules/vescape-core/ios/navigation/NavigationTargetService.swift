@@ -72,8 +72,9 @@ final class NavigationTargetService {
       RecordingStorageFailure.reportRead(operation: "navigation_origin_settings_read", error: error)
       return nil
     }
-    guard let latitude = settings["lastGpsLatitude"] as? Double,
-          let longitude = settings["lastGpsLongitude"] as? Double
+    guard let lastLocation = settings["lastGpsLocation"] as? [String: Any],
+          let latitude = lastLocation["latitude"] as? Double,
+          let longitude = lastLocation["longitude"] as? Double
     else { return nil }
     return (latitude, longitude)
   }

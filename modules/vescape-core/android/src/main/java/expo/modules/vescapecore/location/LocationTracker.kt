@@ -26,6 +26,20 @@ internal class LocationTracker(
     var latestPreciseLocation: LocationSnapshot? = null
         private set
     private var lastGpsPersistedAt = 0L
+    private var clearTrailOnNextFix = false
+    private var hasSimulatedFixes = false
+
+    /**
+     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `liveLocation`
+     */
+    val liveLocation: LocationSnapshot?
+        get() = if (clearTrailOnNextFix) null else latestLocation
+
+    /**
+     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `livePreciseLocation`
+     */
+    val livePreciseLocation: LocationSnapshot?
+        get() = if (clearTrailOnNextFix) null else latestPreciseLocation
 
     /**
      * @parity /modules/vescape-core/ios/location/LocationTracker.swift `riderPosition`
@@ -36,13 +50,20 @@ internal class LocationTracker(
     /**
      * @parity /modules/vescape-core/ios/location/LocationTracker.swift `onLocationUpdated`
      */
-    fun onLocationUpdated(location: Location): LocationSnapshot {
+    fun onLocationUpdated(location: Location, persist: Boolean = true): LocationSnapshot {
+        val trailReset = clearTrailOnNextFix
+        if (trailReset) {
+            resetTrail()
+            clearTrailOnNextFix = false
+            hasSimulatedFixes = !persist
+        }
         val snapshot = track(location)
         // @parity /modules/vescape-core/ios/location/LocationTracker.swift `onLocationUpdated`
         NavigationController.get(applicationContext)
             .onFix(snapshot.latitude, snapshot.longitude, snapshot.speedMps)
-        if (snapshot.precise) persistLastGpsLocation(snapshot)
-        emitEvent("onLocation", snapshot.toMap())
+        if (persist && snapshot.precise) persistLastGpsLocation(snapshot)
+        val payload = if (trailReset) snapshot.toMap() + ("trailReset" to true) else snapshot.toMap()
+        emitEvent("onLocation", payload)
         if (snapshot.precise) recordingCoordinator.recordLocation(snapshot)
         return snapshot
     }
@@ -51,7 +72,40 @@ internal class LocationTracker(
      * @parity /modules/vescape-core/ios/location/LocationTracker.swift `prefill`
      */
     fun prefill(location: Location) {
+        if (clearTrailOnNextFix) {
+            resetTrail()
+            clearTrailOnNextFix = false
+            hasSimulatedFixes = true
+        }
         track(location)
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `beginSimulatedSource`
+     */
+    fun beginSimulatedSource() {
+        flushLastGpsLocation()
+        clearTrailOnNextFix = true
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `endSimulatedSource`
+     */
+    fun endSimulatedSource() {
+        clearTrailOnNextFix = false
+        if (hasSimulatedFixes) {
+            resetTrail()
+            hasSimulatedFixes = false
+        }
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/location/LocationTracker.swift `flushLastGpsLocation`
+     */
+    fun flushLastGpsLocation() {
+        if (hasSimulatedFixes) return
+        val precise = latestPreciseLocation ?: return
+        persistLastGpsLocation(precise, force = true)
     }
 
     private fun track(location: Location): LocationSnapshot {
@@ -113,12 +167,14 @@ internal class LocationTracker(
     }
 
     // @parity /modules/vescape-core/ios/location/LastGpsLocationPersistence.swift `onLocationUpdated`
-    private fun persistLastGpsLocation(location: LocationSnapshot) {
+    private fun persistLastGpsLocation(location: LocationSnapshot, force: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (now - lastGpsPersistedAt < LAST_GPS_PERSIST_INTERVAL_MS) return
+        if (!force && now - lastGpsPersistedAt < LAST_GPS_PERSIST_INTERVAL_MS) return
         lastGpsPersistedAt = now
+        val timestamp = location.timestamp.takeIf { it > 0L } ?: now
         appDataScope.launch {
-            AppDataRepository.get(applicationContext).updateLastGpsLocation(location.latitude, location.longitude)
+            AppDataRepository.get(applicationContext)
+                .updateLastGpsLocation(location.latitude, location.longitude, timestamp)
         }
     }
 }

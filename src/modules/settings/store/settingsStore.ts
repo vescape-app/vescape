@@ -24,8 +24,7 @@ const DEFAULTS: AppSettings = {
   autoConnect: true,
   autoRecording: true,
   selectedBoardId: null,
-  lastGpsLatitude: null,
-  lastGpsLongitude: null,
+  lastGpsLocation: null,
   directionPointLatitude: null,
   directionPointLongitude: null,
   movingSpeedThresholdKmh: 3,
@@ -87,7 +86,7 @@ interface SettingsState extends AppSettings {
   writeError: string | null
   companionPresenceBoards: CompanionPresenceBoard[]
   load: () => Promise<void>
-  set: <K extends Exclude<keyof AppSettings, 'legalPolicy'>>(
+  set: <K extends Exclude<keyof AppSettings, 'legalPolicy' | 'lastGpsLocation'>>(
     key: K,
     value: AppSettings[K],
   ) => Promise<void>

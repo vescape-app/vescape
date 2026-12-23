@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.telemetry
 
+import expo.modules.vescapecore.database.LastGpsLocation
 import expo.modules.vescapecore.navigation.DEFAULT_REROUTE_DISTANCE_METERS
 import expo.modules.vescapecore.navigation.REROUTE_DISTANCE_RANGE
 import expo.modules.vescapecore.weather.WEATHER_ALERT_LEVEL_DEFAULT
@@ -504,8 +505,7 @@ class AppDataRepository private constructor(private val context: Context) {
       autoConnect = req("autoConnect", true) { it as? Boolean },
       autoRecording = req("autoRecording", true) { it as? Boolean },
       selectedBoardId = opt("selectedBoardId") { it as? String },
-      lastGpsLatitude = opt("lastGpsLatitude") { (it as? Number)?.toDouble() },
-      lastGpsLongitude = opt("lastGpsLongitude") { (it as? Number)?.toDouble() },
+      lastGpsLocation = opt("lastGpsLocation", ::parseLastGpsLocation) ?: legacyLastGpsLocation(map),
       directionPointLatitude = opt(DIRECTION_POINT_LATITUDE) { (it as? Number)?.toDouble() },
       directionPointLongitude = opt(DIRECTION_POINT_LONGITUDE) { (it as? Number)?.toDouble() },
       movingSpeedThresholdKmh = req("movingSpeedThresholdKmh", 3.0) { (it as? Number)?.toDouble() },
@@ -602,8 +602,7 @@ class AppDataRepository private constructor(private val context: Context) {
       "autoConnect" -> value as? Boolean ?: return@withContext
       "autoRecording" -> value as? Boolean ?: return@withContext
       "selectedBoardId" -> value as? String
-      "lastGpsLatitude" -> (value as? Number)?.toDouble()
-      "lastGpsLongitude" -> (value as? Number)?.toDouble()
+      "lastGpsLocation", "lastGpsLatitude", "lastGpsLongitude" -> return@withContext
       "movingSpeedThresholdKmh", "avgSpeedCutoffKmh", "movingAvgSpeedThresholdKmh" ->
         ((value as? Number)?.toDouble() ?: return@withContext).coerceAtLeast(0.0)
       "distanceUnit" -> requireNotNull(validDistanceUnit(value)) { "Invalid distanceUnit" }
@@ -688,8 +687,6 @@ class AppDataRepository private constructor(private val context: Context) {
         "autoConnect" -> d.autoConnect
         "autoRecording" -> d.autoRecording
         "selectedBoardId" -> d.selectedBoardId
-        "lastGpsLatitude" -> d.lastGpsLatitude
-        "lastGpsLongitude" -> d.lastGpsLongitude
         "movingSpeedThresholdKmh" -> d.movingSpeedThresholdKmh
         "distanceUnit" -> d.distanceUnit
         "temperatureUnit" -> d.temperatureUnit
@@ -762,11 +759,36 @@ class AppDataRepository private constructor(private val context: Context) {
   }
 
   // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLastGpsLocation`
-  suspend fun updateLastGpsLocation(latitude: Double, longitude: Double): Unit = withContext(Dispatchers.IO) {
+  suspend fun updateLastGpsLocation(latitude: Double, longitude: Double, timestamp: Long): Unit = withContext(Dispatchers.IO) {
     val now = System.currentTimeMillis()
-    dao.upsertAppSetting(AppSettingEntity("lastGpsLatitude", encodeSettingJson(latitude), now))
-    dao.upsertAppSetting(AppSettingEntity("lastGpsLongitude", encodeSettingJson(longitude), now))
+    val payload = LastGpsLocation(latitude, longitude, timestamp).toMap()
+    dao.upsertAppSetting(AppSettingEntity("lastGpsLocation", encodeSettingJson(payload), now))
+    dao.deleteAppSetting("lastGpsLatitude")
+    dao.deleteAppSetting("lastGpsLongitude")
     notifyDataChanged(AppDataScope.SETTINGS, triggerSync = false)
+  }
+
+  // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `normalizeLastGpsLocation`
+  private fun parseLastGpsLocation(value: Any?): LastGpsLocation? {
+    val map = value as? Map<*, *> ?: return null
+    val latitude = (map["latitude"] as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: return null
+    val longitude = (map["longitude"] as? Number)?.toDouble()?.takeIf { it.isFinite() } ?: return null
+    val timestamp = (map["timestamp"] as? Number)?.toLong()?.takeIf { it > 0L } ?: return null
+    return LastGpsLocation(latitude, longitude, timestamp)
+  }
+
+  // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `legacyLastGpsLocation`
+  private fun legacyLastGpsLocation(rows: Map<String, AppSettingEntity>): LastGpsLocation? {
+    val latRow = rows["lastGpsLatitude"] ?: return null
+    val lonRow = rows["lastGpsLongitude"] ?: return null
+    // intentional-suppression: malformed legacy coordinate JSON falls back to null
+    val latitude = (runCatching { decodeSettingJson(latRow.valueJson) }.getOrNull() as? Number)?.toDouble()
+      ?.takeIf { it.isFinite() } ?: return null
+    // intentional-suppression: malformed legacy coordinate JSON falls back to null
+    val longitude = (runCatching { decodeSettingJson(lonRow.valueJson) }.getOrNull() as? Number)?.toDouble()
+      ?.takeIf { it.isFinite() } ?: return null
+    val timestamp = maxOf(latRow.updatedAt, lonRow.updatedAt).takeIf { it > 0L } ?: return null
+    return LastGpsLocation(latitude, longitude, timestamp)
   }
 
   /**
@@ -1064,8 +1086,7 @@ fun AppSettings.toMap(): Map<String, Any?> = mapOf(
   "autoConnect" to autoConnect,
   "autoRecording" to autoRecording,
   "selectedBoardId" to selectedBoardId,
-  "lastGpsLatitude" to lastGpsLatitude,
-  "lastGpsLongitude" to lastGpsLongitude,
+  "lastGpsLocation" to lastGpsLocation?.toMap(),
   DIRECTION_POINT_LATITUDE to directionPointLatitude,
   DIRECTION_POINT_LONGITUDE to directionPointLongitude,
   "movingSpeedThresholdKmh" to movingSpeedThresholdKmh,

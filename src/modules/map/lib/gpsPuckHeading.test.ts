@@ -49,4 +49,19 @@ describe('getGpsPuckBearing', () => {
       }),
     ).toBe(42)
   })
+
+  test.each(['phoneHeading', 'gpsHeading', 'northUp', 'freeRotate'] as const)(
+    'hides the arrow for a stale puck in %s mode',
+    (orientationMode) => {
+      expect(
+        getGpsPuckBearing({
+          orientationMode,
+          approximateFix: false,
+          stale: true,
+          phoneHeadingDeg: 42,
+          gpsBearingDeg: 170,
+        }),
+      ).toBeNull()
+    },
+  )
 })

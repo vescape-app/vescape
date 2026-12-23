@@ -32,6 +32,7 @@ export const BOARD_CONFIG_REVISION_LIMIT = 20
 export const VESC_FAULT_LIMIT = 100
 
 const LOCATION_SETTING_KEYS = new Set<string>([
+  'lastGpsLocation',
   'lastGpsLatitude',
   'lastGpsLongitude',
   'directionPointLatitude',

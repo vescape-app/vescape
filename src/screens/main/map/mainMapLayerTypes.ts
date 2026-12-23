@@ -36,6 +36,7 @@ export interface MainMapLayersProps {
   } | null
   accuracyFix: { longitude: number; latitude: number } | null
   accuracyShape: ReturnType<typeof makeCircleFeature> | null
+  puckStale: boolean
   puckBearing: SharedValue<number | null>
   mapPose: SharedValue<MapPose>
   riders: RosterRider[]

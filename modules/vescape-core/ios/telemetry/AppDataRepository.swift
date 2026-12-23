@@ -504,6 +504,12 @@ final class AppDataRepository {
       defaults: Self.defaultSettings, excluding: Self.isFeatureOwnedKey)
     merged.removeValue(forKey: Self.navigationPathKey)
     merged.removeValue(forKey: Self.navigationProfileKey)
+    if Self.normalizeLastGpsLocation(merged["lastGpsLocation"]) == nil,
+      let legacy = try legacyLastGpsLocation() {
+      merged["lastGpsLocation"] = legacy
+    }
+    merged.removeValue(forKey: "lastGpsLatitude")
+    merged.removeValue(forKey: "lastGpsLongitude")
     if merged["movingSpeedThresholdKmh"] == nil {
       if let legacy = merged["avgSpeedCutoffKmh"] ?? merged["movingAvgSpeedThresholdKmh"] {
         merged["movingSpeedThresholdKmh"] = legacy
@@ -513,20 +519,42 @@ final class AppDataRepository {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLastGpsLocation`
-  func updateLastGpsLocation(latitude: Double, longitude: Double) throws {
-    let lat = try Self.encodeJson(latitude)
-    let lon = try Self.encodeJson(longitude)
+  func updateLastGpsLocation(latitude: Double, longitude: Double, timestamp: Int64) throws {
+    let payload = try Self.encodeJson([
+      "latitude": latitude,
+      "longitude": longitude,
+      "timestamp": timestamp,
+    ] as [String: Any])
     let updatedAt = nowMs()
-    try boardSettingsPersistence().saveSettings([
-      PersistedAppSetting(key: "lastGpsLatitude", valueJson: lat, updatedAt: updatedAt),
-      PersistedAppSetting(key: "lastGpsLongitude", valueJson: lon, updatedAt: updatedAt),
-    ])
+    try boardSettingsPersistence().saveSetting(
+      PersistedAppSetting(key: "lastGpsLocation", valueJson: payload, updatedAt: updatedAt)
+    )
+    try boardSettingsPersistence().deleteSetting("lastGpsLatitude")
+    try boardSettingsPersistence().deleteSetting("lastGpsLongitude")
     Self.notifyDataChanged(.settings, triggerSync: false)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `legacyLastGpsLocation`
+  private func legacyLastGpsLocation() throws -> [String: Any]? {
+    guard
+      let latRow = try boardSettingsPersistence().setting("lastGpsLatitude"),
+      let lonRow = try boardSettingsPersistence().setting("lastGpsLongitude"),
+      // intentional-suppression: malformed legacy coordinate JSON falls back to nil
+      let latJson = try? JSONSerialization.jsonObject(with: Data(latRow.valueJson.utf8), options: [.fragmentsAllowed]),
+      // intentional-suppression: malformed legacy coordinate JSON falls back to nil
+      let lonJson = try? JSONSerialization.jsonObject(with: Data(lonRow.valueJson.utf8), options: [.fragmentsAllowed]),
+      let latitude = Self.doubleValue(latJson), latitude.isFinite,
+      let longitude = Self.doubleValue(lonJson), longitude.isFinite
+    else { return nil }
+    let timestamp = max(latRow.updatedAt, lonRow.updatedAt)
+    guard timestamp > 0 else { return nil }
+    return ["latitude": latitude, "longitude": longitude, "timestamp": timestamp]
   }
 
   func updateSetting(_ key: String, rawValue: Any?) throws {
     guard
       key != "legalPolicy", key != "legalMode",
+      key != "lastGpsLocation", key != "lastGpsLatitude", key != "lastGpsLongitude",
       key != Self.navigationPathKey, key != Self.navigationProfileKey,
       !Self.isFeatureOwnedKey(key)
     else { return }
@@ -667,8 +695,7 @@ final class AppDataRepository {
     "autoCloseEnabled": false,
     "autoCloseDelayMinutes": 15,
     "selectedBoardId": NSNull(),
-    "lastGpsLatitude": NSNull(),
-    "lastGpsLongitude": NSNull(),
+    "lastGpsLocation": NSNull(),
     "directionPointLatitude": NSNull(),
     "directionPointLongitude": NSNull(),
     "legalPolicy": NSNull(),
@@ -807,9 +834,9 @@ final class AppDataRepository {
     normalized["rideSplitGapMinutes"] =
       rideSplitGapMinutes(settings["rideSplitGapMinutes"]) ?? defaultSettings["rideSplitGapMinutes"]
     normalized["legalPolicy"] = normalizeLegalPolicy(settings["legalPolicy"]) ?? NSNull()
+    normalized["lastGpsLocation"] = normalizeLastGpsLocation(settings["lastGpsLocation"]) ?? NSNull()
     normalized["dismissedCommunityMessageIds"] =
       dismissedCommunityMessageIds(settings["dismissedCommunityMessageIds"]) ?? [String]()
-    normalized["legalPolicy"] = normalizeLegalPolicy(settings["legalPolicy"]) ?? NSNull()
     return normalized
   }
 
@@ -870,6 +897,20 @@ final class AppDataRepository {
     else { return nil }
     let code = rawCode.trimmingCharacters(in: .whitespaces).uppercased()
     return code.count == 2 ? ["jurisdictionCode": code] : nil
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `parseLastGpsLocation`
+  /// @parity /modules/vescape-core/src/index.ts `LastGpsLocation`
+  private static func normalizeLastGpsLocation(_ raw: Any?) -> [String: Any]? {
+    guard
+      let value = raw as? [String: Any],
+      let latitude = doubleValue(value["latitude"]), latitude.isFinite,
+      let longitude = doubleValue(value["longitude"]), longitude.isFinite,
+      let timestampNumber = nonBooleanNumber(value["timestamp"])
+    else { return nil }
+    let timestamp = timestampNumber.int64Value
+    guard timestamp > 0 else { return nil }
+    return ["latitude": latitude, "longitude": longitude, "timestamp": timestamp]
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `DEFAULT_TOP_SPEED_KMH`

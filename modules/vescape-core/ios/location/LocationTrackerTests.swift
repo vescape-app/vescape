@@ -23,7 +23,7 @@ final class LocationTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.latestLocation?.timestamp, location.timestamp)
         XCTAssertNotEqual(tracker.latestPreciseLocation?.timestamp, location.timestamp)
       },
-      persistLocation: { location in
+      persistLocation: { location, _ in
         calls.append("persist")
         XCTAssertEqual(tracker.latestPreciseLocation?.timestamp, location.timestamp)
         if location.timestamp == 100_000 { XCTAssertTrue(tracker.recentLocations.isEmpty) }
@@ -58,7 +58,7 @@ final class LocationTrackerTests: XCTestCase {
     var window: Int64 = 60_000
     let tracker = LocationTracker(
       recentWindowMs: { window }, recordLocation: { _ in },
-      navigationFix: { _ in }, persistLocation: { _ in }
+      navigationFix: { _ in }, persistLocation: { _, _ in }
     )
     _ = tracker.onLocationUpdated(fix(100_000))
     _ = tracker.onLocationUpdated(fix(160_000))
@@ -77,7 +77,7 @@ final class LocationTrackerTests: XCTestCase {
   func testReplayClearDropsFixesAndCourseBeforeLiveFixResumes() {
     let tracker = LocationTracker(
       recentWindowMs: { 60_000 }, recordLocation: { _ in },
-      navigationFix: { _ in }, persistLocation: { _ in }
+      navigationFix: { _ in }, persistLocation: { _, _ in }
     )
     _ = tracker.onLocationUpdated(fix(100_000))
     tracker.resetTrail()
@@ -89,5 +89,38 @@ final class LocationTrackerTests: XCTestCase {
     XCTAssertNil(live.courseDeg)
     XCTAssertNil(live.courseSourceTimestamp)
     XCTAssertEqual(tracker.latestLocation?.timestamp, 101_000)
+  }
+
+  func testSimulatedSourceKeepsPhonePuckUntilFirstFixAndNeverPersistsSimulatedFixes() {
+    var persisted: [(Double, Bool)] = []
+    let tracker = LocationTracker(
+      recentWindowMs: { 60_000 }, recordLocation: { _ in },
+      navigationFix: { _ in }, persistLocation: { loc, force in persisted.append((loc.latitude, force)) }
+    )
+    _ = tracker.onLocationUpdated(fix(100_000, latitude: 52))
+    tracker.beginSimulatedSource()
+    XCTAssertEqual(tracker.latestPreciseLocation?.latitude, 52)
+    XCTAssertNil(tracker.liveLocation)
+    XCTAssertNil(tracker.livePreciseLocation)
+    XCTAssertEqual(persisted.last?.0, 52)
+    XCTAssertEqual(persisted.last?.1, true)
+    let countBeforeSim = persisted.count
+
+    tracker.endSimulatedSource()
+    XCTAssertEqual(tracker.latestPreciseLocation?.latitude, 52)
+    XCTAssertEqual(tracker.livePreciseLocation?.latitude, 52)
+
+    tracker.beginSimulatedSource()
+    let countAfterSecondBegin = persisted.count
+    _ = tracker.onLocationUpdated(fix(105_000, latitude: 37), persist: false)
+    XCTAssertEqual(tracker.latestPreciseLocation?.latitude, 37)
+    XCTAssertEqual(tracker.livePreciseLocation?.latitude, 37)
+    XCTAssertEqual(tracker.recentLocations.count, 1)
+    XCTAssertEqual(persisted.count, countAfterSecondBegin)
+
+    tracker.endSimulatedSource()
+    XCTAssertNil(tracker.latestPreciseLocation)
+    XCTAssertTrue(tracker.recentLocations.isEmpty)
+    XCTAssertGreaterThan(countBeforeSim, 0)
   }
 }

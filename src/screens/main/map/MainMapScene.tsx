@@ -49,6 +49,7 @@ interface MainMapSceneProps {
   liveTrailShape: LayerProps['liveTrailShape']
   rideRouteShape: LayerProps['rideRouteShape']
   accuracyShape: LayerProps['accuracyShape']
+  puckStale: LayerProps['puckStale']
   puckBearing: LayerProps['puckBearing']
   mapPose: LayerProps['mapPose']
   riders: LayerProps['riders']
@@ -99,6 +100,7 @@ export function MainMapScene({
   liveTrailShape,
   rideRouteShape,
   accuracyShape,
+  puckStale,
   puckBearing,
   mapPose,
   riders,
@@ -179,6 +181,7 @@ export function MainMapScene({
                   rideRouteShape={rideRouteShape}
                   accuracyFix={accuracyFix}
                   accuracyShape={accuracyShape}
+                  puckStale={puckStale}
                   puckBearing={puckBearing}
                   mapPose={mapPose}
                   riders={riders}

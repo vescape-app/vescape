@@ -7,12 +7,14 @@ const SUN_CLOCK_INTERVAL_MS = 60_000
 
 export function useSunThemeClock(): { coordinate: ThemeCoordinate; now: Date } {
   const mode = useSettingsStore((state) => state.themeMode)
-  const latitude = useSettingsStore((state) => state.lastGpsLatitude)
-  const longitude = useSettingsStore((state) => state.lastGpsLongitude)
+  const lastGpsLocation = useSettingsStore((state) => state.lastGpsLocation)
   const [now, setNow] = useState(() => new Date())
   const coordinate = useMemo(
-    () => ({ latitude: latitude ?? Number.NaN, longitude: longitude ?? Number.NaN }),
-    [latitude, longitude],
+    () => ({
+      latitude: lastGpsLocation?.latitude ?? Number.NaN,
+      longitude: lastGpsLocation?.longitude ?? Number.NaN,
+    }),
+    [lastGpsLocation],
   )
 
   useEffect(() => {

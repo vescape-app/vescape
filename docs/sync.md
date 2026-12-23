@@ -242,7 +242,7 @@ Phone-local `app_settings` keys are never uploaded or pulled (`SyncActionLog.isL
 `SyncStore`, and `SyncPullApplier`): every key starting with `maintenanceJob.`, `wear` or
 `externalBatteryDevice.`, plus `audioSource`, `autoCloseDelayMinutes`, `autoCloseEnabled`, `autoConnect`,
 `companionPresenceCooldownMinutes`, `companionPresenceEnabled`, `directionPointLatitude`,
-`directionPointLongitude`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
+`directionPointLongitude`, `lastGpsLocation`, `lastGpsLatitude`, `lastGpsLongitude`, `legalPolicy`, `navigationPath`,
 `selectedBoardId`, `telemetryPollRateHz`, and the sync preferences below:
 
 - `syncOff` (boolean, default `false`): when `true`, native neither uploads nor pulls on this
