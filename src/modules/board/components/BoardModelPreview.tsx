@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Canvas, Group, Path, Skia } from '@shopify/react-native-skia'
 import { useSharedValue } from 'react-native-reanimated'
 
-import { theme } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
 import { BoardAttitudeIndicator } from '@/modules/board/components/BoardAttitudeIndicator'
 import { ATTITUDE_EXTENT, TIRE_RADIUS } from '@/modules/board/lib/boardAttitudeGeometry'
@@ -12,14 +12,16 @@ import { railPreset, railSideFace } from '@/modules/board/lib/railPresets'
 function SimpleBoardModelPreview({
   railId,
   railColorId,
+  color: colorOverride,
   size,
 }: {
   railId?: string
   railColorId?: string
+  color?: ThemeColor
   size: number
 }) {
   const preset = railPreset(railId)
-  const color = useResolvedColor(railColorOption(railColorId).value)
+  const color = useResolvedColor(colorOverride ?? railColorOption(railColorId).value)
   const fill = useResolvedColor(theme.neutral.surfaceDeep)
   const paths = useMemo(() => {
     const tire = Skia.Path.Make()
@@ -82,18 +84,27 @@ function AttitudeBoardModelPreview({
 export function BoardModelPreview({
   railId,
   railColorId,
+  color,
   size,
   rollDegrees = 25,
   simple = false,
 }: {
   railId?: string
   railColorId?: string
+  color?: ThemeColor
   size: number
   rollDegrees?: number
   simple?: boolean
 }) {
   if (simple) {
-    return <SimpleBoardModelPreview railId={railId} railColorId={railColorId} size={size} />
+    return (
+      <SimpleBoardModelPreview
+        railId={railId}
+        railColorId={railColorId}
+        color={color}
+        size={size}
+      />
+    )
   }
   return (
     <AttitudeBoardModelPreview

@@ -162,12 +162,14 @@ export function StickyChrome({
   heightValue,
   bleed,
   background,
+  opaque = false,
   overlay = false,
   onHeight,
   style,
   children,
 }: ReturnType<typeof useEdgeDrawerChrome>['leading'] & {
   background: string
+  opaque?: boolean
   overlay?: boolean
   onHeight?: (height: number) => void
   style?: StyleProp<ViewStyle>
@@ -196,7 +198,7 @@ export function StickyChrome({
           {
             top: -bleed.top,
             bottom: -bleed.bottom,
-            backgroundColor: theme.alpha(background, 0.85),
+            backgroundColor: opaque ? background : theme.alpha(background, 0.85),
           },
           backingStyle,
         ]}

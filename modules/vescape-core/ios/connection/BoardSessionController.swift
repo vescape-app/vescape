@@ -1472,11 +1472,10 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     emit?("onDeviceLost", ["id": id])
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `fail`
-  func onScanFailure(_ message: String) {
-    scanPhase = "error"
-    scanError = message
-    emit?("onError", ["message": message])
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `reportBluetoothOff`
+  func onScanBlocked(_ block: ScanBlock) {
+    scanPhase = block.rawValue
+    scanError = block.message
     onStateChanged?()
   }
 

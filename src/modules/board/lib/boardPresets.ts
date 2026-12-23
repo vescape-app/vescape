@@ -1,5 +1,8 @@
 import type { BatteryPresetConfig } from 'vescape-core'
 
+import { searchItems, tokenizeSearchQuery } from '@/helpers/search'
+import { getBatteryPreset } from '@/modules/battery/lib'
+import { fmtPackSize } from '@/modules/board/lib/boardSetup'
 import type { RailId } from '@/modules/board/lib/railPresets'
 
 export type BoardPresetBrand = 'Fungineers' | 'Floatwheel' | 'Lenco Solutions' | 'GoSmilo'
@@ -201,6 +204,15 @@ export const BOARD_PRESETS: readonly BoardPreset[] = [
   },
 ]
 
+const POPULAR_BOARD_PRESETS: readonly BoardPreset[] = [
+  'x7-sport',
+  'x7-long-range',
+  'adv2',
+  'atom',
+  'xrv',
+  'gtv',
+].flatMap((id) => BOARD_PRESETS.find((preset) => preset.id === id) ?? [])
+
 export const BOARD_PRESET_BRANDS: readonly BoardPresetBrand[] = [
   'Fungineers',
   'Floatwheel',
@@ -246,6 +258,28 @@ export function getBoardPreset(id: string | null): BoardPreset | null {
   return BOARD_PRESETS.find((preset) => preset.id === id) ?? null
 }
 
-export function getCustomRailOption(id: string | null): CustomRailOption | null {
-  return CUSTOM_RAIL_OPTIONS.find((option) => option.id === id) ?? null
+export function boardPresetBattery({ batteryConfig }: BoardPreset): string {
+  const { cellPresetId, seriesCount, parallelCount } = batteryConfig
+  const cell = getBatteryPreset(cellPresetId)
+  const size = fmtPackSize(seriesCount, parallelCount)
+  return cell ? `${size} ${cell.brand} ${cell.model}` : size
+}
+
+export function listBoardPresets(brand: BoardPresetBrand | null): readonly BoardPreset[] {
+  return brand ? BOARD_PRESETS.filter((preset) => preset.brand === brand) : POPULAR_BOARD_PRESETS
+}
+
+export function boardPresetTab(id: string | null): BoardPresetBrand | null {
+  const preset = getBoardPreset(id)
+  return preset && !POPULAR_BOARD_PRESETS.includes(preset) ? preset.brand : null
+}
+
+export function searchBoardPresets(query: string): readonly BoardPreset[] | null {
+  const searchable = tokenizeSearchQuery(query).some((token) => token.length > 1)
+  if (!searchable) return null
+  return searchItems(BOARD_PRESETS, query, (preset) => [
+    { text: preset.name, weight: 10, fuzzy: true, phrase: true },
+    { text: preset.brand, weight: 5, fuzzy: true },
+    { text: boardPresetBattery(preset), weight: 4 },
+  ]).map(({ item }) => item)
 }

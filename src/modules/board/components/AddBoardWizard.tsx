@@ -1,84 +1,152 @@
-import { useState, type RefObject } from 'react'
-import { StyleSheet, View, type ScrollView } from 'react-native'
-import {
-  BatteryFullIcon,
-  BellRingingIcon,
-  BluetoothIcon,
-  CheckCircleIcon,
-  TextTIcon,
-} from 'phosphor-react-native'
+import { useCallback, useState } from 'react'
+import { BackHandler, StyleSheet, View } from 'react-native'
+import { Stack, useFocusEffect } from 'expo-router'
+import { ArrowRightIcon } from 'phosphor-react-native'
 
+import { Button } from '@/components/base/Button'
+import { HeaderBackButton } from '@/components/base/HeaderBackButton'
 import { ScrollTopFade } from '@/components/base/ScrollTopFade'
-import { WizardProgress, type WizardProgressStep } from '@/components/base/WizardProgress'
-import { theme } from '@/constants/theme'
-
+import { Text } from '@/components/base/Text'
+import { WizardProgress } from '@/components/base/WizardProgress'
+import { theme, type ThemeColor } from '@/constants/theme'
 import {
-  ALERT_SUBSTEP_COUNT,
+  ALERT_SUBSTEP_TITLES,
   AlertsStep,
 } from '@/modules/board/components/add-board-wizard/AlertsStep'
-import { BatteryStep } from '@/modules/board/components/add-board-wizard/BatteryStep'
 import { ConfirmStep } from '@/modules/board/components/add-board-wizard/ConfirmStep'
-import { NameStep } from '@/modules/board/components/add-board-wizard/NameStep'
+import { ModelStep } from '@/modules/board/components/add-board-wizard/ModelStep'
 import { ScanStep } from '@/modules/board/components/add-board-wizard/ScanStep'
+import { SetupStep } from '@/modules/board/components/add-board-wizard/SetupStep'
 import type { UseAddBoardWizard, WizardStepId } from '@/modules/board/hooks/useAddBoardWizard'
 
-const STEP_META: Record<WizardStepId, Omit<WizardProgressStep, 'key'>> = {
-  scan: { label: 'Pair', icon: BluetoothIcon, color: theme.palette.sky.color },
-  name: { label: 'Name', icon: TextTIcon, color: theme.palette.orange.color },
-  battery: { label: 'Battery', icon: BatteryFullIcon, color: theme.palette.green.color },
-  presets: { label: 'Alerts', icon: BellRingingIcon, color: theme.palette.amber.color },
-  confirm: { label: 'Confirm', icon: CheckCircleIcon, color: theme.palette.purple.color },
+const STEP_META: Record<WizardStepId, { title: string; color: ThemeColor }> = {
+  scan: { title: 'Link your board', color: theme.palette.sky.color },
+  model: { title: 'Which board is it?', color: theme.palette.orange.color },
+  setup: { title: 'Make it yours', color: theme.palette.orange.color },
+  presets: { title: 'Alerts', color: theme.palette.amber.color },
+  confirm: { title: 'Review & save', color: theme.palette.purple.color },
 }
 
-interface Props {
-  wizard: UseAddBoardWizard
-  onLinkActiveStepIndexChange?: (index: number) => void
-  scrollRef?: RefObject<ScrollView | null>
-}
-
-export function AddBoardWizard({ wizard, onLinkActiveStepIndexChange, scrollRef }: Props) {
+export function AddBoardWizard({ wizard }: { wizard: UseAddBoardWizard }) {
   const [alertSubstepIndex, setAlertSubstepIndex] = useState(0)
+  const { stepId, step, steps } = wizard
+  const onAlerts = stepId === 'presets'
+  const { color } = STEP_META[stepId]
+  const title = onAlerts ? ALERT_SUBSTEP_TITLES[alertSubstepIndex]! : STEP_META[stepId].title
+
+  const { back, saving } = wizard
+  const canStepBack = step > 0
+  const inAlertSubstep = onAlerts && alertSubstepIndex > 0
+
+  const stepBack = useCallback(() => {
+    if (saving) return
+    if (inAlertSubstep) setAlertSubstepIndex((current) => current - 1)
+    else back()
+  }, [back, inAlertSubstep, saving])
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!canStepBack) return
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        stepBack()
+        return true
+      })
+      return () => subscription.remove()
+    }, [canStepBack, stepBack]),
+  )
 
   return (
     <>
-      <WizardProgress
-        steps={wizard.steps.map((id) => ({
-          key: id,
-          ...STEP_META[id],
-          substep:
-            id === 'presets' && wizard.stepId === 'presets'
-              ? { index: alertSubstepIndex, total: ALERT_SUBSTEP_COUNT }
-              : undefined,
-        }))}
-        step={wizard.step}
+      <Stack.Screen
+        options={{
+          gestureEnabled: !canStepBack,
+          headerLeft: () => <HeaderBackButton onPress={canStepBack ? stepBack : undefined} />,
+          headerTitle: () => (
+            <WizardTitle title={title} caption={`Step ${step + 1} of ${steps.length}`} />
+          ),
+          headerRight: onAlerts ? () => <SkipAlerts onPress={wizard.next} /> : undefined,
+        }}
       />
+      <View style={styles.progress}>
+        <WizardProgress
+          total={steps.length}
+          step={step}
+          color={color}
+          substep={
+            onAlerts ? { index: alertSubstepIndex, total: ALERT_SUBSTEP_TITLES.length } : undefined
+          }
+        />
+      </View>
       <View style={styles.steps}>
         <ScrollTopFade />
-        {wizard.stepId === 'scan' && (
-          <ScanStep
-            wizard={wizard}
-            scrollRef={scrollRef}
-            onLinkActiveStepIndexChange={onLinkActiveStepIndexChange}
+        {stepId === 'scan' && <ScanStep wizard={wizard} />}
+        {stepId === 'model' && (
+          <ModelStep
+            selectedId={wizard.boardPresetId}
+            onSelect={wizard.selectBoardPreset}
+            onCustomBuild={wizard.selectCustomBuild}
           />
         )}
-        {wizard.stepId === 'name' && <NameStep wizard={wizard} />}
-        {wizard.stepId === 'battery' && <BatteryStep wizard={wizard} />}
-        {wizard.stepId === 'presets' && (
+        {stepId === 'setup' && <SetupStep wizard={wizard} />}
+        {onAlerts && (
           <AlertsStep
             wizard={wizard}
             substepIndex={alertSubstepIndex}
             onSubstepIndexChange={setAlertSubstepIndex}
           />
         )}
-        {wizard.stepId === 'confirm' && <ConfirmStep wizard={wizard} />}
+        {stepId === 'confirm' && <ConfirmStep wizard={wizard} />}
       </View>
     </>
   )
 }
 
+function WizardTitle({ title, caption }: { title: string; caption: string }) {
+  return (
+    <View style={styles.heading}>
+      <Text style={styles.title} numberOfLines={1}>
+        {title}
+      </Text>
+      <Text style={styles.caption}>{caption}</Text>
+    </View>
+  )
+}
+
+function SkipAlerts({ onPress }: { onPress: () => void }) {
+  return (
+    <Button
+      label="Skip"
+      variant="secondary"
+      size="sm"
+      icon={ArrowRightIcon}
+      iconPosition="right"
+      onPress={onPress}
+      testID="add-board-skip-alerts"
+    />
+  )
+}
+
 const styles = StyleSheet.create({
+  heading: {
+    alignItems: 'center',
+  },
+  title: {
+    color: theme.neutral.textPrimary,
+    fontSize: 16,
+    fontWeight: '700',
+    lineHeight: 21,
+  },
+  caption: {
+    color: theme.neutral.textSecondary,
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 16,
+  },
+  progress: {
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
   steps: {
     flex: 1,
-    marginTop: -10,
   },
 })

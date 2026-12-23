@@ -3,7 +3,7 @@ import { ArrowLeftIcon } from 'phosphor-react-native'
 
 import { IconButton } from '@/components/base/IconButton'
 
-export function HeaderBackButton({ fallback }: { fallback?: Href }) {
+export function HeaderBackButton({ fallback, onPress }: { fallback?: Href; onPress?: () => void }) {
   const router = useRouter()
   return (
     <IconButton
@@ -11,7 +11,8 @@ export function HeaderBackButton({ fallback }: { fallback?: Href }) {
       icon={ArrowLeftIcon}
       accessibilityLabel="Back"
       onPress={() => {
-        if (fallback && !router.canGoBack()) router.replace(fallback)
+        if (onPress) onPress()
+        else if (fallback && !router.canGoBack()) router.replace(fallback)
         else router.back()
       }}
     />

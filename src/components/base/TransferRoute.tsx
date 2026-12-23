@@ -49,6 +49,12 @@ const SPIN_MS = 2200
 const DASH = 6
 const DASH_GAP = 5
 
+export const ROUTE_CENTER_Y = 52
+
+export function routeNodeOffset(availableWidth: number): number {
+  return (Math.min(availableWidth, MAX_WIDTH) - NODE) / 2
+}
+
 export function TransferRoute({
   from: FromIcon,
   to: ToIcon,

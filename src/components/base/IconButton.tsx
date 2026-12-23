@@ -17,7 +17,7 @@ import Animated, {
 
 import { ProgressRing } from '@/components/base/ProgressRing'
 import { Readout, type ReadoutValue } from '@/components/base/Readout'
-import { useColoredAction, useResolvedColor } from '@/hooks/useTheme'
+import { useColoredAction } from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const

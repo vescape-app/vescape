@@ -16,10 +16,7 @@ import {
   BriefcaseIcon,
   GhostIcon,
   HouseIcon,
-  NotePencilIcon,
-  PackageIcon,
   ScalesIcon,
-  WarningCircleIcon,
 } from 'phosphor-react-native'
 
 import { EmptyState } from '@/components/base/EmptyState'
@@ -273,36 +270,27 @@ function ProgressRingShowcase() {
 function WizardProgressShowcase() {
   const [step, setStep] = useState('1')
   const [substeps, setSubsteps] = useState(false)
-  const current = Number(step)
 
   return (
     <ShowcaseCard
       name="WizardProgress"
       controls={
         <>
-          <ChipRow label="step" options={['0', '1', '2']} selected={step} onSelect={setStep} />
+          <ChipRow
+            label="step"
+            options={['0', '1', '2', '3', '4']}
+            selected={step}
+            onSelect={setStep}
+          />
           <ToggleRow label="substeps" value={substeps} onToggle={setSubsteps} />
         </>
       }
     >
       <WizardProgress
-        step={current}
-        steps={[
-          {
-            key: 'problem',
-            label: 'Problem',
-            icon: WarningCircleIcon,
-            color: theme.palette.orange.color,
-          },
-          {
-            key: 'details',
-            label: 'Details',
-            icon: NotePencilIcon,
-            color: theme.palette.sky.color,
-            substep: substeps && current === 1 ? { index: 1, total: 3 } : undefined,
-          },
-          { key: 'include', label: 'Include', icon: PackageIcon, color: theme.palette.green.color },
-        ]}
+        total={5}
+        step={Number(step)}
+        color={theme.palette.sky.color}
+        substep={substeps ? { index: 1, total: 3 } : undefined}
       />
     </ShowcaseCard>
   )

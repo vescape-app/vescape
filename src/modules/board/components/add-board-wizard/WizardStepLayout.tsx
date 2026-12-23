@@ -1,36 +1,28 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { Keyboard, ScrollView, StyleSheet, View } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { ArrowLeftIcon, ArrowRightIcon, type Icon } from 'phosphor-react-native'
+import { ArrowLeftIcon, ArrowRightIcon } from 'phosphor-react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { SCROLL_TOP_FADE_HEIGHT } from '@/components/base/ScrollTopFade'
 import { Button } from '@/components/base/Button'
-import { theme, type ThemeColor } from '@/constants/theme'
+import { theme } from '@/constants/theme'
 
 interface WizardStepLayoutProps {
-  title: string
   description?: ReactNode
-  icon: Icon
-  color: ThemeColor
-  headerRight?: ReactNode
   footer?: ReactNode
   revealBottomOnKeyboard?: boolean
-  alignContentTop?: boolean
   children: ReactNode
 }
 
 export function WizardStepLayout({
-  title,
   description,
-  icon: IconComponent,
-  color,
-  headerRight,
   footer,
   revealBottomOnKeyboard = false,
-  alignContentTop = false,
   children,
 }: WizardStepLayoutProps) {
   const scrollRef = useRef<ScrollView>(null)
+  const { bottom } = useSafeAreaInsets()
 
   useEffect(() => {
     if (!revealBottomOnKeyboard) return
@@ -44,7 +36,7 @@ export function WizardStepLayout({
   }, [revealBottomOnKeyboard])
 
   return (
-    <View style={styles.fill}>
+    <View style={[styles.fill, { paddingBottom: bottom + 16 }]}>
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -53,19 +45,8 @@ export function WizardStepLayout({
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.topContent}>
-          <View style={styles.headerRow}>
-            <View style={styles.headerTitle}>
-              <IconComponent size={20} color={color} weight="duotone" />
-              <Text style={styles.title} numberOfLines={2}>
-                {title}
-              </Text>
-            </View>
-            {headerRight ? <View style={styles.headerRight}>{headerRight}</View> : null}
-          </View>
-          {description ? <Text style={styles.description}>{description}</Text> : null}
-        </View>
-        <View style={[styles.mainContent, alignContentTop && styles.mainContentTop]}>
+        {description ? <Text style={styles.description}>{description}</Text> : null}
+        <View style={styles.mainContent}>
           <View style={styles.contentStack}>{children}</View>
         </View>
       </ScrollView>
@@ -115,6 +96,7 @@ export function WizardNavActions({
 const styles = StyleSheet.create({
   fill: {
     flex: 1,
+    paddingHorizontal: 16,
     gap: 14,
   },
   scroll: {
@@ -127,48 +109,21 @@ const styles = StyleSheet.create({
     paddingTop: SCROLL_TOP_FADE_HEIGHT,
     paddingBottom: 4,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  headerTitle: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  headerRight: {
-    flexShrink: 0,
-  },
-  topContent: {
-    gap: 6,
-  },
   mainContent: {
     flex: 1,
     minHeight: 0,
     justifyContent: 'center',
   },
-  mainContentTop: {
-    justifyContent: 'flex-start',
-  },
   contentStack: {
     gap: 14,
     paddingBottom: 6,
-  },
-  title: {
-    flexShrink: 1,
-    color: theme.neutral.textPrimary,
-    fontSize: 20,
-    fontWeight: '800',
   },
   description: {
     color: theme.neutral.textSecondary,
     fontSize: 13,
     fontWeight: '500',
     lineHeight: 18,
+    textAlign: 'center',
   },
   actions: {
     flexDirection: 'row',

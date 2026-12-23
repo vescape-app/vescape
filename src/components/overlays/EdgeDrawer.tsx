@@ -54,11 +54,13 @@ interface EdgeDrawerProps {
   edge?: 'auto' | 'top' | 'bottom'
   header?: React.ReactNode
   headerRight?: React.ReactNode
+  stickyHeader?: React.ReactNode
   stickyFooter?: React.ReactNode
   title?: string
   icon?: Icon
   iconColor?: ThemeColor
   autoScrollOnContentExpand?: boolean
+  openFully?: boolean
   contentPageKey?: string
   initialFocusRef?: React.RefObject<View | null>
   onReachContentEnd?: () => void
@@ -81,10 +83,12 @@ export function EdgeDrawer({
   title,
   header,
   headerRight,
+  stickyHeader,
   stickyFooter,
   icon: IconComponent,
   iconColor = theme.neutral.textSecondary,
   autoScrollOnContentExpand = false,
+  openFully,
   contentPageKey,
   initialFocusRef,
   onReachContentEnd,
@@ -125,6 +129,7 @@ export function EdgeDrawer({
     virtualized: virtualizedContent != null,
     initialFocusLayout: listFocusLayout(listHeaderHeight, virtualizedContent),
     autoScrollOnContentExpand,
+    openFully,
     contentPageKey,
     beforeClose,
     onClose,
@@ -178,6 +183,7 @@ export function EdgeDrawer({
     opensFromTop,
     edgePadding,
     title: drawerTitle,
+    stickyHeader,
     stickyFooter,
     neutral,
     setChromeHeights,
@@ -372,6 +378,7 @@ function drawerChrome({
   opensFromTop,
   edgePadding,
   title,
+  stickyHeader,
   stickyFooter,
   neutral,
   setChromeHeights,
@@ -381,6 +388,7 @@ function drawerChrome({
   opensFromTop: boolean
   edgePadding: number
   title: React.ReactNode
+  stickyHeader: React.ReactNode
   stickyFooter: React.ReactNode
   neutral: ReturnType<typeof useResolvedNeutralColors>
   setChromeHeights: React.Dispatch<React.SetStateAction<{ leading: number; trailing: number }>>
@@ -392,10 +400,12 @@ function drawerChrome({
       overlay={overlay}
       onHeight={(leading) => setChromeHeights((heights) => ({ ...heights, leading }))}
       background={neutral.surfaceDeep}
+      opaque={stickyHeader != null}
       style={opensFromTop ? { paddingTop: edgePadding } : undefined}
     >
       {!opensFromTop ? grabber : null}
       {title}
+      {stickyHeader}
     </StickyChrome>
   )
   const trailingChrome =
@@ -405,6 +415,7 @@ function drawerChrome({
         overlay={overlay}
         onHeight={(trailing) => setChromeHeights((heights) => ({ ...heights, trailing }))}
         background={neutral.surfaceDeep}
+        opaque={stickyHeader != null}
       >
         {stickyFooter}
         {opensFromTop ? grabber : null}

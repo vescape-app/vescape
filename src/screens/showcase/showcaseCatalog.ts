@@ -21,6 +21,11 @@ export type ShowcaseSectionId =
   | 'widgets'
   | 'settings'
   | 'board'
+  | 'board-linking'
+  | 'board-setup'
+  | 'board-telemetry'
+  | 'board-health'
+  | 'board-config'
   | 'accessories'
   | 'tune'
   | 'history'
@@ -95,7 +100,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('TransferRoute', ['sync', 'transfer', 'upload', 'download', 'link', 'progress']),
           item('TickText / MonoValue', ['animated number', 'counter', 'readout']),
           item('SectionHeader', ['heading', 'divider']),
-          item('ProgressRing', ['progress', 'ring', 'countdown', 'timer']),
+          item('ProgressRing', ['ring', 'progress', 'circle', 'countdown', 'timer']),
           item('WizardProgress', ['steps', 'wizard', 'progress', 'stepper']),
           item('Skeleton', ['loading', 'shimmer', 'pulse']),
         ],
@@ -257,38 +262,93 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
     ],
   },
   {
-    title: 'Domain',
+    title: 'Board',
     sections: [
       {
         id: 'board',
-        label: 'Board',
-        hint: 'Device rows, badges, attitude dials, timelines, and board warnings',
+        label: 'Board status',
+        hint: 'Board pill, board selector, odometer, and GPS status',
         route: '/settings/components/board',
-        keywords: ['vesc', 'refloat', 'ble', 'faults'],
+        keywords: ['vesc', 'refloat'],
         items: [
-          item('DeviceRow', ['bluetooth', 'scan', 'pair']),
-          item('StepTimeline', ['progress', 'steps', 'connection']),
-          item('BoardWarningRow', ['warnings', 'health']),
-          item('VescFaultRow', ['fault', 'error', 'diagnostics']),
-          item('VescFaultCaptureSection', ['fault', 'capture']),
-          item('RimTempArc', ['temperature', 'motor', 'mosfet']),
-          item('LiveMetricCard', ['telemetry', 'speed', 'duty']),
-          item('BoardConfigPendingBar', ['config', 'review', 'discard', 'floating']),
-          item('BoardConfigRoute', ['config', 'connection', 'reading', 'saving', 'diagram']),
-          item('BoardConfigSection', ['config', 'refloat', 'motor']),
-          item('BoardConfigFieldEditor', ['config', 'editor', 'refloat', 'settings']),
-          item('BoardConfigReviewModal', ['config', 'review', 'changeset', 'revert', 'import']),
           item('BoardPill', ['chip', 'status']),
           item('BoardSelectorSheet', ['switch board', 'picker']),
           item('OdometerCounter', ['odometer', 'distance', 'lifetime']),
-          item('BoardConfigChangeNoticeModal', ['diff', 'config changed']),
-          item('FootpadIndicator', ['sensors', 'adc', 'switches']),
-          item('BoardAttitudeIndicator', ['pitch', 'roll', 'imu']),
-          item('ImuAttitudeDial', ['gyro', 'tilt', 'imu']),
-          item('Remote Tilt', ['remote tilt', 'pad', 'nose']),
           item('GpsStatusPill', ['gps', 'satellite', 'fix']),
         ],
       },
+      {
+        id: 'board-linking',
+        label: 'Board linking',
+        hint: 'Radar, connection steps, and Bluetooth device rows',
+        route: '/settings/components/board-linking',
+        keywords: ['ble', 'scan', 'add board'],
+        items: [
+          item('PairRadar', ['scan', 'bluetooth', 'pair', 'signal', 'nearby']),
+          item('BoardLinkTimeline', ['link', 'connecting', 'diagram', 'pair']),
+          item('StepTimeline', ['progress', 'steps', 'connection']),
+          item('DeviceRow', ['bluetooth', 'scan', 'pair']),
+        ],
+      },
+      {
+        id: 'board-setup',
+        label: 'Board setup',
+        hint: 'Model list, rails, and battery picker',
+        route: '/settings/components/board-setup',
+        keywords: ['add board', 'wizard', 'preset'],
+        items: [
+          item('ModelStep', ['model', 'preset', 'search', 'brand', 'custom build']),
+          item('BatteryPickerSheet', ['battery', 'cells', 'series', 'parallel', 'voltage']),
+          item('RailPicker', ['rails', 'shape', 'appearance']),
+        ],
+      },
+      {
+        id: 'board-telemetry',
+        label: 'Board telemetry',
+        hint: 'Live metric cards, attitude dials, footpad, and Remote Tilt',
+        route: '/settings/components/board-telemetry',
+        keywords: ['live', 'sensors'],
+        items: [
+          item('LiveMetricCard', ['telemetry', 'speed', 'duty']),
+          item('RimTempArc', ['temperature', 'motor', 'mosfet']),
+          item('BoardAttitudeIndicator', ['pitch', 'roll', 'imu']),
+          item('ImuAttitudeDial', ['gyro', 'tilt', 'imu']),
+          item('FootpadIndicator', ['sensors', 'adc', 'switches']),
+          item('Remote Tilt', ['remote tilt', 'pad', 'nose']),
+        ],
+      },
+      {
+        id: 'board-health',
+        label: 'Warnings and faults',
+        hint: 'Board warnings, VESC faults, and fault captures',
+        route: '/settings/components/board-health',
+        keywords: ['health', 'faults', 'errors'],
+        items: [
+          item('BoardWarningRow', ['warnings', 'health']),
+          item('VescFaultRow', ['fault', 'error', 'diagnostics']),
+          item('VescFaultCaptureSection', ['fault', 'capture']),
+        ],
+      },
+      {
+        id: 'board-config',
+        label: 'Board Config',
+        hint: 'Connection diagram, editor, review, and change notices',
+        route: '/settings/components/board-config',
+        keywords: ['refloat', 'settings'],
+        items: [
+          item('BoardConfigRoute', ['config', 'connection', 'reading', 'saving', 'diagram']),
+          item('BoardConfigPendingBar', ['config', 'review', 'discard', 'floating']),
+          item('BoardConfigFieldEditor', ['config', 'editor', 'refloat', 'settings']),
+          item('BoardConfigReviewModal', ['config', 'review', 'changeset', 'revert', 'import']),
+          item('BoardConfigSection', ['config', 'refloat', 'motor']),
+          item('BoardConfigChangeNoticeModal', ['diff', 'config changed']),
+        ],
+      },
+    ],
+  },
+  {
+    title: 'Domain',
+    sections: [
       {
         id: 'accessories',
         label: 'Accessories',
@@ -412,6 +472,14 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
     ],
   },
 ]
+
+const SECTIONS_BY_ID = new Map(
+  SHOWCASE_GROUPS.flatMap((group) => group.sections.map((section) => [section.id, section])),
+)
+
+export function showcaseSection(id: ShowcaseSectionId): ShowcaseSection {
+  return SECTIONS_BY_ID.get(id)!
+}
 
 type ShowcaseSearchHit = CatalogSearchHit<string, ShowcaseSection, ShowcaseItem>
 

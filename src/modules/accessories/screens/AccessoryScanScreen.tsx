@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
-import { PageFlatList } from '@/components/base/PageFlatList'
+import { PageScrollView } from '@/components/base/PageScrollView'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { useShallow } from 'zustand/react/shallow'
 
 import { Text } from '@/components/base/Text'
 import { DeviceRow } from '@/components/base/DeviceRow'
 import { IconHero } from '@/components/settings/IconHero'
+import { SettingsCard } from '@/components/settings/SettingsCard'
 import { AccessoryCompatibilityNotice } from '@/modules/accessories/components/AccessoryCompatibilityNotice'
 import { AccessoryCapabilityRow } from '@/modules/accessories/components/AccessoryCapabilityRow'
 import { inspectionErrorCopy } from '@/modules/accessories/lib/accessoryStatus'
@@ -16,7 +17,7 @@ import { Button } from '@/components/base/Button'
 import { usePermissions } from '@/modules/settings/hooks/usePermissions'
 import { theme } from '@/constants/theme'
 import type { AccessoryInspection } from 'vescape-core'
-import { ACCESSORY_ICONS } from '@/modules/accessories/constants/accessoryIcon'
+import { ACCESSORY_ICONS, AccessoryIcon } from '@/modules/accessories/constants/accessoryIcon'
 
 export function AccessoryScanScreen({
   onOpenAccessory,
@@ -107,66 +108,65 @@ export function AccessoryScanScreen({
 
   return (
     <SafeAreaView style={styles.container} edges={[]}>
-      <PageFlatList
-        data={devices}
-        keyExtractor={(device) => device.id}
-        contentContainerStyle={styles.list}
-        renderItem={({ item }) => (
-          <DeviceRow
-            id={item.id}
-            name={item.name ?? 'Unnamed accessory'}
-            rssi={item.rssi}
-            onPress={() => {
-              if (!inspecting && !enrolling) void onSelect(item.id)
-            }}
+      <PageScrollView contentContainerStyle={styles.list}>
+        <View style={styles.header}>
+          <IconHero
+            icons={ACCESSORY_ICONS}
+            description="Accessories are found by the service they advertise, not by their name."
           />
-        )}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            <IconHero
-              icons={ACCESSORY_ICONS}
-              description="Accessories are found by the service they advertise, not by their name."
-            />
-            <View style={styles.statusLine}>
-              {(scanning || inspecting || enrolling) && (
-                <ActivityIndicator color={theme.palette.sky.color} size="small" />
-              )}
-              <Text style={styles.subtitle}>{subtitle}</Text>
-            </View>
-            {result && !result.manifest && result.error ? (
-              <Text style={styles.error}>
-                {result.advertisedName ?? result.deviceId}: {inspectionErrorCopy(result.error)}
-              </Text>
-            ) : null}
-            {enrollError ? (
-              <Text style={styles.error}>{inspectionErrorCopy(enrollError)}</Text>
-            ) : null}
-            {result?.manifest ? (
-              <View style={styles.preview}>
-                <AccessoryCompatibilityNotice
-                  compatibility={result.manifest.compatibility}
-                  supportedVersions={result.manifest.supportedVersions}
-                />
-                {result.manifest.capabilities.map((capability) => (
-                  <AccessoryCapabilityRow key={capability.id} capability={capability} />
-                ))}
-                <Button
-                  label={`Add ${result.manifest.name}`}
-                  onPress={() => onAdd(result.deviceId)}
-                  loading={enrolling === result.deviceId}
-                  disabled={enrolling !== null}
-                  testID="accessory-add"
-                />
-              </View>
-            ) : null}
+          <View style={styles.statusLine}>
+            {(scanning || inspecting || enrolling) && (
+              <ActivityIndicator color={theme.palette.sky.color} size="small" />
+            )}
+            <Text style={styles.subtitle}>{subtitle}</Text>
           </View>
-        }
-        ListEmptyComponent={
-          scanning ? (
-            <Text style={styles.empty}>Accessories will appear here as they are found</Text>
-          ) : null
-        }
-      />
+          {result && !result.manifest && result.error ? (
+            <Text style={styles.error}>
+              {result.advertisedName ?? result.deviceId}: {inspectionErrorCopy(result.error)}
+            </Text>
+          ) : null}
+          {enrollError ? (
+            <Text style={styles.error}>{inspectionErrorCopy(enrollError)}</Text>
+          ) : null}
+          {result?.manifest ? (
+            <View style={styles.preview}>
+              <AccessoryCompatibilityNotice
+                compatibility={result.manifest.compatibility}
+                supportedVersions={result.manifest.supportedVersions}
+              />
+              {result.manifest.capabilities.map((capability) => (
+                <AccessoryCapabilityRow key={capability.id} capability={capability} />
+              ))}
+              <Button
+                label={`Add ${result.manifest.name}`}
+                onPress={() => onAdd(result.deviceId)}
+                loading={enrolling === result.deviceId}
+                disabled={enrolling !== null}
+                testID="accessory-add"
+              />
+            </View>
+          ) : null}
+        </View>
+        {devices.length > 0 ? (
+          <SettingsCard>
+            {devices.map((device) => (
+              <DeviceRow
+                key={device.id}
+                id={device.id}
+                icon={AccessoryIcon}
+                accent={theme.palette.teal.color}
+                name={device.name ?? 'Unnamed accessory'}
+                rssi={device.rssi}
+                onPress={() => {
+                  if (!inspecting && !enrolling) void onSelect(device.id)
+                }}
+              />
+            ))}
+          </SettingsCard>
+        ) : scanning ? (
+          <Text style={styles.empty}>Accessories will appear here as they are found</Text>
+        ) : null}
+      </PageScrollView>
     </SafeAreaView>
   )
 }

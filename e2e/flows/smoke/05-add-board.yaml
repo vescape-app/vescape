@@ -16,8 +16,8 @@
 appId: ${APP_ID}
 ---
 # End the replay session first. `bleStore.startScan()` returns immediately while a session is
-# connected, the app does not scan mid-ride, so the wizard's pair step would sit on "No boards
-# found" forever with the replay running. A rider adding a second board does exactly this.
+# connected, the app does not scan mid-ride, so the wizard's link step would ask to disconnect
+# first for as long as the replay runs. A rider adding a second board does exactly this.
 #
 # Conditional, because by the time the run reaches this flow the replay may have ended on its own:
 # the fixture recording is 13 minutes and a full pass can outlast it (Maestro spends most of its
@@ -43,64 +43,81 @@ appId: ${APP_ID}
 
 - tapOn:
     id: board-selector-trigger
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: board-selector-add-board
+    waitToSettleTimeoutMs: 1000
 
 - extendedWaitUntil:
-    visible: Pair your board
+    visible: Link your board
     timeout: 15000
 - extendedWaitUntil:
-    visible: E2E VESC Board
+    visible: 'E2E VESC Board.*'
     timeout: 15000
-- tapOn: E2E VESC Board
+- tapOn:
+    text: 'E2E VESC Board.*'
+    waitToSettleTimeoutMs: 1000
 
 # Selecting a device runs a Board Probe, which opens a real BLE connection to the advertised MAC,
 # and the advertisement is a fake standing in for hardware that is not there, so the link fails.
 # That is the correct outcome, not a defect, and the wizard offers the path a rider takes when the
 # board is out of range or powered down. Taking it here covers the link-failure UI *and* the rest of
 # the wizard, without faking a probe result: the fake is for absent hardware, never for absent data.
-#
-# The link timeline is taller than the screen, so the failure actions sit below the fold and have to
-# be scrolled to: `assertVisible` means visible in the viewport, not merely present. That goes for
-# the retry button too: waiting on it in the viewport can never pass, however long the timeout.
-- scrollUntilVisible:
-    element:
+- extendedWaitUntil:
+    visible:
       id: add-board-link-retry
-    direction: DOWN
     timeout: 60000
-- scrollUntilVisible:
-    element:
-      id: add-board-link-offline
-    direction: DOWN
 - tapOn:
     id: add-board-link-offline
+    waitToSettleTimeoutMs: 1000
 
-- assertVisible: Personalize your board
+# A custom build starts without a battery, so this pass also covers the required battery.
+- extendedWaitUntil:
+    visible: Which board is it.*
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: add-board-model-custom
+    direction: DOWN
+- tapOn:
+    id: add-board-model-custom
+    waitToSettleTimeoutMs: 1000
+
+- assertVisible: Make it yours
 - tapOn:
     # iOS exposes the pressable name row as "<value>, Name your board" without the input's id.
     text: '.*Name your board'
     # Match the phone setup flow: backspace starts at the end of the suggested name.
     point: '95%,50%'
+    waitToSettleTimeoutMs: 1000
 - eraseText
 - inputText: Smoke Board
 - assertVisible: 'Smoke Board(, Name your board)?'
 # The single-line input's Done key blurs on both platforms. Android Back may pop the wizard,
 # and tapping the heading can hit the keyboard while iOS adjusts the scroll position.
 - pressKey: Enter
+- assertVisible: Set the battery first
 - scrollUntilVisible:
     element:
-      id: add-board-name-next
+      id: add-board-battery-row
     direction: DOWN
 - tapOn:
-    id: add-board-name-next
-
-- assertVisible: Battery config
+    id: add-board-battery-row
+    waitToSettleTimeoutMs: 1000
 - tapOn:
-    id: add-board-battery-series-increment
+    id: add-board-battery-tab-18650
+    waitToSettleTimeoutMs: 1000
 - tapOn:
-    id: add-board-battery-next
+    id: add-board-battery-cell-molicel:18650:p28a
+    waitToSettleTimeoutMs: 1000
+- tapOn:
+    id: add-board-battery-use
+    waitToSettleTimeoutMs: 1000
+- tapOn:
+    id: add-board-setup-next
+    waitToSettleTimeoutMs: 1000
 
-# Alerts is its own wizard step (PAIR · NAME · BATTERY · ALERTS · CONFIRM). Skipping it is a real
+# Alerts is its own wizard step (LINK · MODEL · SETUP · ALERTS · CONFIRM). Skipping it is a real
 # choice a rider makes, and it keeps this flow about the wizard rather than about alert defaults.
 - extendedWaitUntil:
     visible:
@@ -108,13 +125,15 @@ appId: ${APP_ID}
     timeout: 15000
 - tapOn:
     id: add-board-skip-alerts
+    waitToSettleTimeoutMs: 1000
 
 - assertVisible: Review & save
 - assertVisible: Smoke Board
 # No linked device on the review step, on purpose: this board was created offline, so there is
-# nothing paired to name. The E2E suite's setup-board flow is what covers the paired variant.
+# nothing linked to name. The E2E suite's setup-board flow is what covers the linked variant.
 - tapOn:
     id: add-board-save
+    waitToSettleTimeoutMs: 1000
 
 # The wizard's whole point is that the board is durable afterwards. Asserting the name on the main
 # screen covers the write and the read back, which is all this flow can claim without a connection.

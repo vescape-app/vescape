@@ -134,9 +134,34 @@ export const SHOWCASE_ICONS: Record<ShowcaseSectionId, TrioIcons> = {
     { icon: MoonIcon, accent: 'purple' },
   ],
   board: [
+    { icon: PathIcon, accent: 'orange' },
+    { icon: OnewheelIcon, accent: 'sky' },
+    { icon: NavigationArrowIcon, accent: 'green' },
+  ],
+  'board-linking': [
+    { icon: DeviceMobileIcon, accent: 'sky' },
     { icon: BluetoothIcon, accent: 'blue' },
-    { icon: LightningIcon, accent: 'sky' },
+    { icon: LinkIcon, accent: 'green' },
+  ],
+  'board-setup': [
+    { icon: PathIcon, accent: 'orange' },
+    { icon: OnewheelIcon, accent: 'sky' },
+    { icon: BatteryMediumIcon, accent: 'green' },
+  ],
+  'board-telemetry': [
+    { icon: LightningIcon, accent: 'yellow' },
+    { icon: GaugeIcon, accent: 'cyan' },
+    { icon: ChartLineUpIcon, accent: 'green' },
+  ],
+  'board-health': [
+    { icon: InfoIcon, accent: 'blue' },
     { icon: WarningIcon, accent: 'orange' },
+    { icon: WarningCircleIcon, accent: 'red' },
+  ],
+  'board-config': [
+    { icon: ArrowsClockwiseIcon, accent: 'cyan' },
+    { icon: SlidersHorizontalIcon, accent: 'purple' },
+    { icon: GearSixIcon, accent: 'blue' },
   ],
   tune: [
     { icon: FadersIcon, accent: 'sky' },

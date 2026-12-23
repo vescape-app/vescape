@@ -85,7 +85,7 @@ must stay 0, because the app may only read from a battery. The Hub answers no su
 3. If you chose a different host or port, use **Dev Settings → Virtual Hub → Save** to set the
    address. Enter an HTTP(S) base URL with a host and no credentials, query or fragment. The
    card adds `http://` to a bare `host:port`. **Use Metro default** clears the override.
-4. Open **Add Board** and choose the Virtual Board from the scan list. The Board Probe saves
+4. Open **Add Board** and tap the Virtual Board on the radar. The Board Probe saves
    the discovered `vb:` Board Link on the Board. Use that Board to start a Board Session.
 
 **Add Board** continues scanning the Hub without Bluetooth permission and can scan while another

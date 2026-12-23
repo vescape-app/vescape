@@ -42,6 +42,7 @@ export interface EdgeDrawerDismissalOptions {
   initialFocusLayout?: { offset: number; height: number }
   virtualized?: boolean
   autoScrollOnContentExpand: boolean
+  openFully?: boolean
   contentPageKey?: string
   beforeClose?: () => Promise<boolean>
   onClose: () => void
@@ -57,6 +58,7 @@ export function useEdgeDrawerDismissal({
   initialFocusLayout,
   virtualized = false,
   autoScrollOnContentExpand,
+  openFully = false,
   contentPageKey,
   beforeClose,
   onClose,
@@ -261,7 +263,10 @@ export function useEdgeDrawerDismissal({
       animatedDismissRange.value = range
       if (!positionedRef.current) {
         positionedRef.current = true
-        const initialOpenOffset = Math.min(range, height * DRAWER_INITIAL_OPEN_FRACTION)
+        const initialOpenOffset = Math.min(
+          range,
+          openFully ? height - insets.top : height * DRAWER_INITIAL_OPEN_FRACTION,
+        )
         const focus = initialFocusLayout
         const initialOffset = focus
           ? edgeDrawerFocusOffset({
@@ -351,6 +356,8 @@ export function useEdgeDrawerDismissal({
       height,
       initialFocusRef,
       initialFocusLayout,
+      insets.top,
+      openFully,
       virtualized,
       opensFromTop,
       openingScrollTarget,

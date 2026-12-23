@@ -88,8 +88,10 @@ The server reports the **lowest** version across the platforms activated so far,
 never told to update to a build their store does not have yet. That also means iOS lagging
 behind holds `latest` back until it is activated, which is the point.
 
-Needs `VESCAPE_INTERNAL_API_KEY` in this repository's `production` environment, matching the
-server's `INTERNAL_API_KEY`.
+Needs the `VESCAPE_INTERNAL_API_KEY` Actions secret in this repository: a key with the `releases`
+scope, issued in **Admin Panel → Internal API keys**. Give the workflows their own key, so revoking
+another one does not stop releases from being recorded. A `401` means the key was revoked or lacks
+the scope.
 
 ## Production rollout
 

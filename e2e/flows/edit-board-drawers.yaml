@@ -21,35 +21,30 @@ appId: ${APP_ID}
 - tapOn:
     id: edit-board-battery-row
 - tapOn:
-    id: edit-board-battery-manual-mode
+    id: edit-board-battery-series-decrement
 - tapOn:
-    id: edit-board-battery-manual-min-input
-- eraseText
-- inputText: 70
-- tapOn: 'Min voltage.*'
+    id: edit-board-battery-tab-18650
 - tapOn:
-    id: edit-board-battery-manual-max-input
-- eraseText
-- inputText: 65
-- tapOn: 'Max voltage.*'
-- tapOn: Close Battery
-- assertVisible: Enter a valid voltage range with the maximum above the minimum.
+    id: edit-board-battery-cell-samsung:18650:30q
 - tapOn:
-    id: edit-board-battery-manual-max-input
-- eraseText
-- inputText: 84
-- tapOn: 'Max voltage.*'
-- tapOn: Close Battery
-- assertVisible: Manual voltage range.*
+    id: edit-board-battery-use
+- extendedWaitUntil:
+    notVisible:
+      id: edit-board-battery-use
+    timeout: 10000
+- assertVisible: '.*Samsung 30Q.*'
+- assertVisible: '.*20s2p.*'
+# Closing without the button keeps the saved battery.
 - tapOn:
     id: edit-board-battery-row
-- assertVisible:
-    id: edit-board-battery-manual-min-input
-    text: '70'
-- assertVisible:
-    id: edit-board-battery-manual-max-input
-    text: '84'
+- tapOn:
+    id: edit-board-battery-cell-molicel:18650:p28a
 - tapOn: Close Battery
+- extendedWaitUntil:
+    notVisible:
+      id: edit-board-battery-use
+    timeout: 10000
+- assertVisible: '.*Samsung 30Q.*'
 - scrollUntilVisible:
     element:
       id: edit-board-alert-speed

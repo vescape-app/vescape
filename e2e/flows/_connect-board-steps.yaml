@@ -5,6 +5,7 @@ appId: ${APP_ID}
     timeout: 15000
 - tapOn:
     id: floating-bar-connect
+    waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible:
       id: board-disconnect-button
@@ -20,11 +21,14 @@ appId: ${APP_ID}
 # Editing lives in the board selector now, not on the pill.
 - tapOn:
     id: board-selector-trigger
+    waitToSettleTimeoutMs: 1000
 - tapOn:
     id: board-edit-button
+    waitToSettleTimeoutMs: 1000
 - assertVisible: '.*21s2p.*'
 - tapOn:
     id: edit-board-name-edit
+    waitToSettleTimeoutMs: 1000
 # The field mounts focused with its text selected; tapping it again would drop the cursor
 # mid-word and leave a tail behind the erase.
 - eraseText: 50
@@ -38,32 +42,37 @@ appId: ${APP_ID}
 
 - tapOn:
     id: edit-board-battery-row
+    waitToSettleTimeoutMs: 1000
 - tapOn:
-    id: edit-board-battery-manual-mode
+    id: edit-board-battery-parallel-increment
+    waitToSettleTimeoutMs: 1000
 - tapOn:
-    id: edit-board-battery-manual-min-input
-- eraseText
-- inputText: 70
-- tapOn: 'Min voltage.*'
+    id: edit-board-battery-cell-molicel:21700:p42a
+    waitToSettleTimeoutMs: 1000
 - tapOn:
-    id: edit-board-battery-manual-max-input
-- eraseText
-- inputText: 84
-- tapOn: 'Max voltage.*'
-- tapOn: Close Battery
-- assertVisible: Manual voltage range.*
+    id: edit-board-battery-use
+    waitToSettleTimeoutMs: 1000
+- extendedWaitUntil:
+    notVisible:
+      id: edit-board-battery-use
+    timeout: 10000
+- assertVisible: '.*Molicel P42A.*'
+- assertVisible: '.*21s3p.*'
 
 - tapOn:
     id: header-back
+    waitToSettleTimeoutMs: 1000
 - assertVisible: 'E2E Renamed Board(, board selector)?'
 - tapOn:
     id: board-disconnect-button
+    waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible:
       id: floating-bar-connect
     timeout: 15000
 - tapOn:
     id: floating-bar-connect
+    waitToSettleTimeoutMs: 1000
 - extendedWaitUntil:
     visible:
       id: board-disconnect-button

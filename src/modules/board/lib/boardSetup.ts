@@ -1,78 +1,66 @@
 import type { BatteryConfig } from 'vescape-core'
 
-import type { deriveBatteryConfig } from '@/modules/battery/lib'
-import { BATTERY_CELL_PRESETS } from '@/modules/battery/lib'
+import { deriveBatteryConfig } from '@/modules/battery/lib'
 import { fmtVoltageRange } from '@/helpers/format'
-
-export type BatteryMode = BatteryConfig['mode']
 
 export type BatterySummary = ReturnType<typeof getBatterySummary>
 
 export function parseVoltage(raw: string): number | null {
-  const trimmed = raw.trim()
-  if (!trimmed) return null
-  const parsed = Number.parseFloat(trimmed)
-  return Number.isFinite(parsed) ? parsed : null
+  const parsed = Number(raw.trim().replace(',', '.') || Number.NaN)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
 }
 
-export function buildBatteryConfig(
-  mode: BatteryMode,
-  cellPresetId: string,
-  seriesCount: number,
-  parallelCount: number,
-  manualMinVoltage: string,
-  manualMaxVoltage: string,
-): BatteryConfig | null {
-  if (mode === 'preset') {
-    return {
-      mode: 'preset',
-      cellPresetId,
-      seriesCount,
-      parallelCount,
-    }
+export function manualBatteryConfig(minVoltage: string, maxVoltage: string): BatteryConfig | null {
+  const min = parseVoltage(minVoltage)
+  const max = parseVoltage(maxVoltage)
+  if (min == null || max == null || max <= min) return null
+  return { mode: 'manual', minVoltage: min, maxVoltage: max }
+}
+
+export function sameBatteryConfig(a: BatteryConfig | null, b: BatteryConfig | null): boolean {
+  if (a?.mode === 'preset' && b?.mode === 'preset') {
+    return (
+      a.cellPresetId === b.cellPresetId &&
+      a.seriesCount === b.seriesCount &&
+      a.parallelCount === b.parallelCount
+    )
   }
-  const minVoltage = parseVoltage(manualMinVoltage)
-  const maxVoltage = parseVoltage(manualMaxVoltage)
-  if (minVoltage == null || maxVoltage == null || maxVoltage <= minVoltage) return null
-  return { mode: 'manual', minVoltage, maxVoltage }
+  if (a?.mode === 'manual' && b?.mode === 'manual') {
+    return a.minVoltage === b.minVoltage && a.maxVoltage === b.maxVoltage
+  }
+  return a === b
 }
 
-export function getBatterySummary(
-  keepMissingBatteryConfig: boolean,
-  derivedBattery: ReturnType<typeof deriveBatteryConfig>,
-  batteryMode: BatteryMode,
-  cellPresetId: string,
-  seriesCount: number,
-  parallelCount: number,
-) {
-  if (keepMissingBatteryConfig) {
+export function fmtPackSize(seriesCount: number, parallelCount: number): string {
+  return `${seriesCount}S${parallelCount}P`
+}
+
+export function getBatterySummary(config: BatteryConfig | null) {
+  if (!config) {
     return {
-      title: 'Battery',
+      title: 'Not configured',
       value: 'Tap to add battery config',
       hint: 'Used for voltage and SoC display',
     }
   }
-  if (derivedBattery.warning) {
+  const derived = deriveBatteryConfig(config)
+  if (derived.warning) {
     return {
       title: 'Incomplete config',
-      value: derivedBattery.warning,
+      value: derived.warning,
       hint: 'Tap to fix battery config',
     }
   }
-  const voltage = fmtVoltageRange(derivedBattery.minVoltage, derivedBattery.maxVoltage)
-  const nominalWh =
-    derivedBattery.nominalWh != null ? `${Math.round(derivedBattery.nominalWh)} Wh nominal` : null
-  if (batteryMode === 'manual') {
-    return {
-      title: 'Manual voltage range',
-      value: voltage,
-      hint: nominalWh ?? 'Manual pack voltage',
-    }
+  const voltage = fmtVoltageRange(derived.minVoltage, derived.maxVoltage)
+  if (config.mode === 'manual') {
+    return { title: 'Manual voltage range', value: voltage, hint: 'Manual pack voltage' }
   }
-  const preset = BATTERY_CELL_PRESETS.find((candidate) => candidate.id === cellPresetId)
   return {
-    title: preset ? `${preset.brand} ${preset.model}` : 'Cell preset',
-    value: `${seriesCount}s${parallelCount}p, ${voltage}`,
-    hint: nominalWh ?? 'Preset pack config',
+    title: derived.preset ? `${derived.preset.brand} ${derived.preset.model}` : 'Cell preset',
+    value: `${fmtPackSize(config.seriesCount, config.parallelCount)}, ${voltage}`,
+    hint:
+      derived.nominalWh != null
+        ? `${Math.round(derived.nominalWh)} Wh nominal`
+        : 'Preset pack config',
   }
 }

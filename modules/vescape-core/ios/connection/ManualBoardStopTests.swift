@@ -216,7 +216,7 @@ final class ManualBoardStopTests: XCTestCase {
 
 private final class StopTestGattListener: SessionTransportListener, BleScanListener {
   func onDeviceDiscovered(id: String, name: String, rssi: Int, serviceUUIDs: [String]) {}
-  func onScanFailure(_ message: String) {}
+  func onScanBlocked(_ block: ScanBlock) {}
   func onTransportConnected() {}
   func onTransportSubscribing() {}
   func onTransportReady() {}

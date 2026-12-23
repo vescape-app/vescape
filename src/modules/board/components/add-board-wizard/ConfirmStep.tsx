@@ -22,9 +22,11 @@ import { draftAlertPreview } from '@/modules/alerts/lib/draftAlertPreview'
 import { WizardStepLayout } from '@/modules/board/components/add-board-wizard/WizardStepLayout'
 import { ALERT_METRIC_META } from '@/modules/board/components/add-board-wizard/alertMetricMeta'
 import type { UseAddBoardWizard } from '@/modules/board/hooks/useAddBoardWizard'
+import { getBatterySummary } from '@/modules/board/lib/boardSetup'
 import { formatBmsSuffix, formatBoardTransport } from '@/modules/board/lib/boardTransport'
 
 export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
+  const batterySummary = getBatterySummary(wizard.battery)
   const { formatSummary } = useAlertPresetFormat()
   const { distanceUnit } = useUserPreferences()
   const { alertSummaries, previewErrors } = useMemo(() => {
@@ -53,9 +55,6 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
 
   return (
     <WizardStepLayout
-      title="Review & save"
-      icon={CheckCircleIcon}
-      color={theme.palette.purple.color}
       footer={
         <View style={styles.footer}>
           {wizard.saveError ? (
@@ -116,8 +115,8 @@ export function ConfirmStep({ wizard }: { wizard: UseAddBoardWizard }) {
         <SettingsRow
           icon={BatteryFullIcon}
           iconColor={theme.palette.green.color}
-          label={wizard.batterySummary.title}
-          hint={wizard.batterySummary.value}
+          label={batterySummary.title}
+          hint={batterySummary.value}
         />
       </SettingsCard>
 
