@@ -370,6 +370,7 @@ export interface LocationEvent {
   altitudeM: number | null
   timestamp: number
   precise: boolean
+  trailReset?: boolean
 }
 
 /**
@@ -1522,6 +1523,16 @@ export type DateFormat = 'dmy' | 'mdy' | 'dmy-slash' | 'mdy-slash' | 'dmy-dot' |
 export type WeatherAlertLevel = 'sensitive' | 'normal' | 'extreme'
 
 /**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `LastGpsLocation`
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLastGpsLocation`
+ */
+export interface LastGpsLocation {
+  latitude: number
+  longitude: number
+  timestamp: number
+}
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
  */
@@ -1530,8 +1541,7 @@ export interface AppSettings {
   autoConnect: boolean
   autoRecording: boolean
   selectedBoardId: string | null
-  lastGpsLatitude: number | null
-  lastGpsLongitude: number | null
+  lastGpsLocation: LastGpsLocation | null
   directionPointLatitude: number | null
   directionPointLongitude: number | null
   movingSpeedThresholdKmh: number

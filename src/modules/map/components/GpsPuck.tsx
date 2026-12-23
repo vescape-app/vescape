@@ -18,10 +18,12 @@ export function GpsPuck({
   color,
   bearing,
   mapPose,
+  opacity = 1,
 }: {
   color: string
   bearing: SharedValue<number | null>
   mapPose: SharedValue<MapPose>
+  opacity?: number
 }) {
   const shadowStyle = useAnimatedStyle(() => ({
     transform: [
@@ -45,7 +47,7 @@ export function GpsPuck({
   const light = useThemeStore((state) => state.resolvedTheme === 'light')
   const shadowColor = theme.alpha(theme.palette.mono.black, coinShadowAlpha(light))
   return (
-    <View style={styles.puck}>
+    <View style={[styles.puck, opacity < 1 ? { opacity } : null]}>
       <Animated.View style={[styles.coinShadow, { backgroundColor: shadowColor }, shadowStyle]} />
       <Animated.View style={[styles.coinFace, { backgroundColor: color }, baseStyle]}>
         <View style={styles.wallShade} />

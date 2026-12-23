@@ -46,8 +46,9 @@ internal final class RideTogetherSessionCoordinator {
     lastKnownLocation: { [weak self] in
       // intentional-suppression: unreadable settings leave look-around without a last position
       guard let settings = try? self?.appData.getSettings(),
-            let lat = settings["lastGpsLatitude"] as? Double,
-            let lng = settings["lastGpsLongitude"] as? Double
+            let lastLocation = settings["lastGpsLocation"] as? [String: Any],
+            let lat = lastLocation["latitude"] as? Double,
+            let lng = lastLocation["longitude"] as? Double
       else { return nil }
       return (lat: lat, lng: lng)
     },

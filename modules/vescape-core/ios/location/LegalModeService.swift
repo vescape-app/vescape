@@ -43,8 +43,9 @@ final class LegalModeService {
       RecordingStorageFailure.reportRead(operation: "legal_policy_settings_read", error: error)
       throw LegalModeFailure(code: "APP_STORAGE_READ_FAILED", message: "Could not read settings", cause: error)
     }
-    let latitude = settings["lastGpsLatitude"] as? Double
-    let longitude = settings["lastGpsLongitude"] as? Double
+    let lastLocation = settings["lastGpsLocation"] as? [String: Any]
+    let latitude = lastLocation?["latitude"] as? Double
+    let longitude = lastLocation?["longitude"] as? Double
     let resolution: LegalPolicyResolution = if let latitude, let longitude {
       await resolver.resolve(latitude: latitude, longitude: longitude)
     } else {

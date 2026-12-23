@@ -619,7 +619,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..6602ae749863eb87efc2bf21a19f8952e64f6dbf
 --- /dev/null
 +++ b/android/src/main/java/com/rnmapbox/rnmbx/components/camera/RNMBXPuck.kt
-@@ -0,0 +1,442 @@
+@@ -0,0 +1,457 @@
 +package com.rnmapbox.rnmbx.components.camera
 +
 +import android.opengl.GLES30
@@ -873,7 +873,7 @@ index 0000000000000000000000000000000000000000..6602ae749863eb87efc2bf21a19f8952
 +            // back and front halves need no sorting; the arrow lies in the top plane.
 +            if (sShown) {
 +                draw(x + dropX, y + dropY, 0.0, SHADOW_FIRST, DISC_COUNT)
-+                draw(x, y, 0.0, BODY_FIRST, BODY_COUNT)
++                if (((sArgb ushr 24) and 0xFF) == 0xFF) draw(x, y, 0.0, BODY_FIRST, BODY_COUNT)
 +                if (!sBearing.isNaN()) draw(x, y, sBearing * PI / 180.0, ARROW_FIRST, ARROW_COUNT)
 +                draw(x, y, 0.0, TOP_FIRST, TOP_COUNT)
 +            }
@@ -944,10 +944,10 @@ index 0000000000000000000000000000000000000000..6602ae749863eb87efc2bf21a19f8952
 +            disc(v, COIN_RADIUS, 0f, r * WALL_SHADE, g * WALL_SHADE, b * WALL_SHADE, a)
 +            wall(v, r * WALL_SHADE, g * WALL_SHADE, b * WALL_SHADE, a)
 +            // Pointing north (world y is south); the draw rotates it clockwise by the bearing.
-+            vertex(v, 0f, -ARROW_TIP, COIN_HEIGHT, 1f, 1f, 1f, 1f)
-+            vertex(v, ARROW_HALF_WIDTH, -ARROW_BASE, COIN_HEIGHT, 1f, 1f, 1f, 1f)
-+            vertex(v, -ARROW_HALF_WIDTH, -ARROW_BASE, COIN_HEIGHT, 1f, 1f, 1f, 1f)
-+            disc(v, COIN_RADIUS, COIN_HEIGHT, 1f, 1f, 1f, 1f)
++            vertex(v, 0f, -ARROW_TIP, COIN_HEIGHT, 1f, 1f, 1f, a)
++            vertex(v, ARROW_HALF_WIDTH, -ARROW_BASE, COIN_HEIGHT, 1f, 1f, 1f, a)
++            vertex(v, -ARROW_HALF_WIDTH, -ARROW_BASE, COIN_HEIGHT, 1f, 1f, 1f, a)
++            ring(v, COIN_RADIUS - RIM_WIDTH, COIN_RADIUS, COIN_HEIGHT, 1f, 1f, 1f, a)
 +            disc(v, COIN_RADIUS - RIM_WIDTH, COIN_HEIGHT, r, g, b, a)
 +            v.flip()
 +            GLES30.glBufferSubData(GLES30.GL_ARRAY_BUFFER, 0, v.limit() * 4, v)
@@ -989,8 +989,8 @@ index 0000000000000000000000000000000000000000..6602ae749863eb87efc2bf21a19f8952
 +        private const val BODY_COUNT = DISC_COUNT + 6 * SEGMENTS
 +        private const val ARROW_FIRST = BODY_FIRST + BODY_COUNT
 +        private const val ARROW_COUNT = 3
-+        private const val TOP_FIRST = ARROW_FIRST + ARROW_COUNT // white rim disc + colour disc
-+        private const val TOP_COUNT = 2 * DISC_COUNT
++        private const val TOP_FIRST = ARROW_FIRST + ARROW_COUNT // white rim ring + colour disc
++        private const val TOP_COUNT = 6 * SEGMENTS + DISC_COUNT
 +        private const val VERTEX_COUNT = TOP_FIRST + TOP_COUNT
 +
 +        private const val VERTEX_SHADER = """#version 300 es
@@ -1043,6 +1043,21 @@ index 0000000000000000000000000000000000000000..6602ae749863eb87efc2bf21a19f8952
 +                vertex(v, 0f, 0f, z, r, g, b, a)
 +                vertex(v, ringX(i, radius), ringY(i, radius), z, r, g, b, a)
 +                vertex(v, ringX(i + 1, radius), ringY(i + 1, radius), z, r, g, b, a)
++            }
++        }
++
++        private fun ring(v: java.nio.FloatBuffer, innerRadius: Float, outerRadius: Float, z: Float, r: Float, g: Float, b: Float, a: Float) {
++            for (i in 0 until SEGMENTS) {
++                val ix0 = ringX(i, innerRadius); val iy0 = ringY(i, innerRadius)
++                val ix1 = ringX(i + 1, innerRadius); val iy1 = ringY(i + 1, innerRadius)
++                val ox0 = ringX(i, outerRadius); val oy0 = ringY(i, outerRadius)
++                val ox1 = ringX(i + 1, outerRadius); val oy1 = ringY(i + 1, outerRadius)
++                vertex(v, ix0, iy0, z, r, g, b, a)
++                vertex(v, ox0, oy0, z, r, g, b, a)
++                vertex(v, ox1, oy1, z, r, g, b, a)
++                vertex(v, ix0, iy0, z, r, g, b, a)
++                vertex(v, ox1, oy1, z, r, g, b, a)
++                vertex(v, ix1, iy1, z, r, g, b, a)
 +            }
 +        }
 +
@@ -1816,7 +1831,7 @@ new file mode 100644
 index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b760741027e
 --- /dev/null
 +++ b/ios/RNMBX/RNMBXPuck.swift
-@@ -0,0 +1,449 @@
+@@ -0,0 +1,464 @@
 +import Foundation
 +import MapboxMaps
 +import Metal
@@ -2028,7 +2043,7 @@ index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b76
 +        encoder.setRenderPipelineState(pipeline)
 +        encoder.setVertexBuffer(vertexBuffer, offset: 0, index: 0)
 +        draw(encoder, x + dropX, y + dropY, 0, RNMBXPuck.shadowFirst, RNMBXPuck.discCount)
-+        draw(encoder, x, y, 0, RNMBXPuck.bodyFirst, RNMBXPuck.bodyCount)
++        if ((sArgb >> 24) & 0xFF) == 0xFF { draw(encoder, x, y, 0, RNMBXPuck.bodyFirst, RNMBXPuck.bodyCount) }
 +        if !sBearing.isNaN { draw(encoder, x, y, sBearing * .pi / 180.0, RNMBXPuck.arrowFirst, RNMBXPuck.arrowCount) }
 +        draw(encoder, x, y, 0, RNMBXPuck.topFirst, RNMBXPuck.topCount)
 +      }
@@ -2078,10 +2093,10 @@ index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b76
 +      RNMBXPuck.disc(&v, RNMBXPuck.coinRadius, 0, r * shade, g * shade, b * shade, a)
 +      RNMBXPuck.wall(&v, r * shade, g * shade, b * shade, a)
 +      // Pointing north (world y is south); the draw rotates it clockwise by the bearing.
-+      RNMBXPuck.vertex(&v, 0, -RNMBXPuck.arrowTip, RNMBXPuck.coinHeight, 1, 1, 1, 1)
-+      RNMBXPuck.vertex(&v, RNMBXPuck.arrowHalfWidth, -RNMBXPuck.arrowBase, RNMBXPuck.coinHeight, 1, 1, 1, 1)
-+      RNMBXPuck.vertex(&v, -RNMBXPuck.arrowHalfWidth, -RNMBXPuck.arrowBase, RNMBXPuck.coinHeight, 1, 1, 1, 1)
-+      RNMBXPuck.disc(&v, RNMBXPuck.coinRadius, RNMBXPuck.coinHeight, 1, 1, 1, 1)
++      RNMBXPuck.vertex(&v, 0, -RNMBXPuck.arrowTip, RNMBXPuck.coinHeight, 1, 1, 1, a)
++      RNMBXPuck.vertex(&v, RNMBXPuck.arrowHalfWidth, -RNMBXPuck.arrowBase, RNMBXPuck.coinHeight, 1, 1, 1, a)
++      RNMBXPuck.vertex(&v, -RNMBXPuck.arrowHalfWidth, -RNMBXPuck.arrowBase, RNMBXPuck.coinHeight, 1, 1, 1, a)
++      RNMBXPuck.ring(&v, RNMBXPuck.coinRadius - RNMBXPuck.rimWidth, RNMBXPuck.coinRadius, RNMBXPuck.coinHeight, 1, 1, 1, a)
 +      RNMBXPuck.disc(&v, RNMBXPuck.coinRadius - RNMBXPuck.rimWidth, RNMBXPuck.coinHeight, r, g, b, a)
 +      vertexBuffer = v.withUnsafeBytes { device.makeBuffer(bytes: $0.baseAddress!, length: $0.count, options: .storageModeShared) }
 +      uploadedVersion = sVersion
@@ -2155,8 +2170,8 @@ index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b76
 +  private static let bodyCount = discCount + 6 * segments
 +  private static let arrowFirst = bodyFirst + bodyCount
 +  private static let arrowCount = 3
-+  private static let topFirst = arrowFirst + arrowCount // white rim disc + colour disc
-+  private static let topCount = 2 * discCount
++  private static let topFirst = arrowFirst + arrowCount // white rim ring + colour disc
++  private static let topCount = 6 * segments + discCount
 +  private static let vertexCount = topFirst + topCount
 +
 +  /// Both programs of the layer: the coin, and the marker sprites (`RNMBXMarkerSprites`).
@@ -2222,6 +2237,21 @@ index 0000000000000000000000000000000000000000..c4540370746f672f7cf59ea827472b76
 +      vertex(&v, 0, 0, z, r, g, b, a)
 +      vertex(&v, ringX(i, radius), ringY(i, radius), z, r, g, b, a)
 +      vertex(&v, ringX(i + 1, radius), ringY(i + 1, radius), z, r, g, b, a)
++    }
++  }
++
++  private static func ring(_ v: inout [Float], _ innerRadius: Float, _ outerRadius: Float, _ z: Float, _ r: Float, _ g: Float, _ b: Float, _ a: Float) {
++    for i in 0..<segments {
++      let ix0 = ringX(i, innerRadius), iy0 = ringY(i, innerRadius)
++      let ix1 = ringX(i + 1, innerRadius), iy1 = ringY(i + 1, innerRadius)
++      let ox0 = ringX(i, outerRadius), oy0 = ringY(i, outerRadius)
++      let ox1 = ringX(i + 1, outerRadius), oy1 = ringY(i + 1, outerRadius)
++      vertex(&v, ix0, iy0, z, r, g, b, a)
++      vertex(&v, ox0, oy0, z, r, g, b, a)
++      vertex(&v, ox1, oy1, z, r, g, b, a)
++      vertex(&v, ix0, iy0, z, r, g, b, a)
++      vertex(&v, ox1, oy1, z, r, g, b, a)
++      vertex(&v, ix1, iy1, z, r, g, b, a)
 +    }
 +  }
 +

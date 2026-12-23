@@ -177,11 +177,8 @@ export function useCameraControls({
   const gpsCamera = useMemo(() => {
     if (!cameraFix) {
       return {
-        centerCoordinate: persistedFallback ?? MAP_DEFAULTS.fallbackCoordinate,
-        zoomLevel:
-          persistedFallback == null
-            ? MAP_DEFAULTS.fallbackZoom
-            : MAP_DEFAULTS.persistedGpsFallbackZoom,
+        centerCoordinate: persistedFallback?.coordinate ?? MAP_DEFAULTS.fallbackCoordinate,
+        zoomLevel: persistedFallback?.zoomLevel ?? MAP_DEFAULTS.fallbackZoom,
       }
     }
     const baseDelta =
@@ -208,7 +205,7 @@ export function useCameraControls({
       perspectiveEnabled,
       viewportHeight,
       preserveHeading: resetOnRecenter ? undefined : currentCameraRef.current?.heading,
-      enforceMinimums: !manualFollowZoom,
+      enforceMinimums: !manualFollowZoom && cameraFix != null,
     }).effect
     const followCamera = effect?.camera as CameraSnapshot
     if (resetOnRecenter) return followCamera
@@ -217,6 +214,7 @@ export function useCameraControls({
       heading: currentCameraRef.current?.heading ?? followCamera.heading,
     }
   }, [
+    cameraFix,
     gpsCamera,
     getFollowDeg,
     mapOrientationMode,

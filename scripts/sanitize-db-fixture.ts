@@ -211,7 +211,7 @@ function sanitize(dbPath: string, rides: number): void {
   db.run('UPDATE metric_exclusion_ranges SET device_id = ?', [FIXTURE_DEVICE_ID])
 
   db.run(
-    "DELETE FROM app_settings WHERE key IN ('lastGpsLatitude','lastGpsLongitude','directionPointLatitude','directionPointLongitude','riderId','riderName','dismissedCommunityMessageIds')",
+    "DELETE FROM app_settings WHERE key IN ('lastGpsLocation','lastGpsLatitude','lastGpsLongitude','directionPointLatitude','directionPointLongitude','riderId','riderName','dismissedCommunityMessageIds')",
   )
   db.run("UPDATE app_settings SET value_json = ? WHERE key = 'selectedBoardId'", [
     JSON.stringify(boardId),
