@@ -1,55 +1,31 @@
 import { applicationId } from '../src/config/appVariant.ts'
-import { listAdbDevices } from './lib/devices.ts'
 import { MetroInspector } from './lib/metroInspector.ts'
+import {
+  assert,
+  ensureConnected,
+  getLiveState,
+  waitForPhase,
+  type Platform,
+  type SmokeCase,
+  type SmokeContext,
+} from './lib/smokeCore.ts'
+import { AndroidSmokeDevice, IosSmokeDevice, type SmokeDevice } from './lib/smokeDevice.ts'
+import { CONNECT_CASES } from './smoke-connect-cases.ts'
 import type { VirtualBoard } from './virtual-board/board.ts'
 import { applyControl } from './virtual-board/control.ts'
 import { startTestHub } from './virtual-board/native-tests.ts'
 
-type Platform = 'android' | 'ios'
+type SuiteName = 'bridge' | 'connect'
 
 interface Args {
   platform: Platform
   device: string | null
   metroPort: number
   cases: string[]
+  suite: SuiteName | null
   parkOnAbout: boolean
   list: boolean
   help: boolean
-}
-
-interface LiveBoardState {
-  phase: string
-  error: string | null
-  connectedBoardId: string | null
-  linkIntegrity: string | null
-  connectionSeq: number
-  lastTelemetryAt: number | null
-}
-
-interface LiveState {
-  board: LiveBoardState
-}
-
-interface SmokeContext {
-  platform: Platform
-  inspector: MetroInspector
-  boardA: VirtualBoard
-  boardB: VirtualBoard
-  emulated131: () => Promise<VirtualBoard>
-  boardAId: string
-  boardBId: string
-  createdBoardIds: Set<string>
-  createdAlertRules: { boardId: string; id: string }[]
-}
-
-interface SmokeCase {
-  name: string
-  description: string
-  run: (ctx: SmokeContext) => Promise<string>
-}
-
-function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message)
 }
 
 function readArgs(argv: string[]): Args {
@@ -58,6 +34,7 @@ function readArgs(argv: string[]): Args {
     device: null,
     metroPort: 8081,
     cases: [],
+    suite: null,
     parkOnAbout: false,
     list: false,
     help: false,
@@ -82,6 +59,12 @@ function readArgs(argv: string[]): Args {
       const port = Number(next())
       if (!Number.isInteger(port) || port <= 0) throw new Error('Invalid --metro-port')
       args.metroPort = port
+    } else if (arg === '--suite') {
+      const value = next()
+      if (value !== 'bridge' && value !== 'connect') {
+        throw new Error(`Unknown suite "${value}"; expected bridge or connect`)
+      }
+      args.suite = value
     } else if (arg === '--case') {
       args.cases.push(next())
     } else if (arg.startsWith('--case=')) {
@@ -101,57 +84,20 @@ function readArgs(argv: string[]): Args {
   return args
 }
 
-function resolveAndroidSerial(requested: string | null): string {
-  const phones = listAdbDevices().filter((device) => !device.isWatch)
-  if (requested) {
-    const match = phones.find(
-      (device) =>
-        device.serial === requested ||
-        device.name === requested ||
-        device.expoName === requested ||
-        device.hardware === requested,
-    )
-    if (!match) throw new Error(`Android device "${requested}" not found`)
-    return match.serial
-  }
-  if (phones.length === 0) throw new Error('No Android phone or emulator connected')
-  return phones[0].serial
-}
+const APP_MOUNTED_EXPRESSION =
+  'globalThis.expo?.modules?.VescapeCore?.listenerCount("onLiveState") > 0'
+const APP_MOUNT_TIMEOUT_MS = 120_000
 
-async function runAdb(serial: string, args: string[]): Promise<void> {
-  const proc = Bun.spawn(['adb', '-s', serial, ...args], {
-    stdout: 'pipe',
-    stderr: 'pipe',
-  })
-  const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited])
-  if (code !== 0) {
-    throw new Error(`adb -s ${serial} ${args.join(' ')} failed (${code}): ${stderr.trim()}`)
-  }
-}
-
-async function getLiveState(inspector: MetroInspector): Promise<LiveState> {
-  return inspector.eval<LiveState>(
-    `return await globalThis.expo.modules.VescapeCore.getLiveState()`,
+async function connectInspector(metroPort: number, device: SmokeDevice): Promise<MetroInspector> {
+  return MetroInspector.connect(
+    metroPort,
+    applicationId,
+    APP_MOUNTED_EXPRESSION,
+    APP_MOUNT_TIMEOUT_MS,
+    await device.metroName(),
   )
 }
 
-async function waitForPhase(
-  inspector: MetroInspector,
-  predicate: (board: LiveBoardState) => boolean,
-  timeoutMs = 15_000,
-): Promise<LiveBoardState> {
-  const deadline = Date.now() + timeoutMs
-  let last = (await getLiveState(inspector)).board
-  while (Date.now() < deadline) {
-    if (predicate(last)) return last
-    await Bun.sleep(200)
-    last = (await getLiveState(inspector)).board
-  }
-  return last
-}
-
-const APP_MOUNTED_EXPRESSION =
-  'globalThis.expo?.modules?.VescapeCore?.listenerCount("onLiveState") > 0'
 const RESPONSIVE_QUIET_MS = 3_000
 const RESPONSIVE_MAX_PROBE_MS = 500
 const RESPONSIVE_TIMEOUT_MS = 45_000
@@ -180,44 +126,6 @@ async function settleApp(inspector: MetroInspector): Promise<void> {
   const detail = `slowest JS probe ${slowestProbeMs} ms`
   if (responsive) console.log(`App JS is responsive, ${detail}`)
   else console.warn(`App JS stayed busy for ${RESPONSIVE_TIMEOUT_MS} ms, continuing; ${detail}`)
-}
-
-const TELEMETRY_FLOW_ADVANCES = 4
-const TELEMETRY_FLOW_SPAN_MS = 3_000
-const TELEMETRY_FLOW_MAX_GAP_MS = 2_000
-
-async function waitForTelemetryFlow(
-  inspector: MetroInspector,
-  boardId: string,
-  timeoutMs = 60_000,
-): Promise<void> {
-  const deadline = Date.now() + timeoutMs
-  let previous: number | null = null
-  let advances: number[] = []
-  const samples: string[] = []
-  while (Date.now() < deadline) {
-    const { board } = await getLiveState(inspector)
-    const own = board.connectedBoardId === boardId
-    samples.push(`${board.phase}/${own ? 'own' : board.connectedBoardId}/${board.lastTelemetryAt}`)
-    const at = own ? board.lastTelemetryAt : null
-    const now = Date.now()
-    if (at != null && previous != null && at > previous) {
-      const last = advances.at(-1)
-      advances = last != null && now - last > TELEMETRY_FLOW_MAX_GAP_MS ? [now] : [...advances, now]
-    } else if (advances.length > 0 && now - advances.at(-1)! > TELEMETRY_FLOW_MAX_GAP_MS) {
-      advances = []
-    }
-    if (
-      advances.length >= TELEMETRY_FLOW_ADVANCES &&
-      advances.at(-1)! - advances[0]! >= TELEMETRY_FLOW_SPAN_MS
-    )
-      return
-    previous = at
-    await Bun.sleep(250)
-  }
-  throw new Error(
-    `No steady telemetry from ${boardId} within ${timeoutMs} ms; last samples ${samples.slice(-12).join(' ')}`,
-  )
 }
 
 async function linkBoard(
@@ -375,29 +283,7 @@ async function failureDiagnostics(ctx: SmokeContext, sinceMs: number): Promise<s
   return lines.join('\n')
 }
 
-async function ensureConnected(
-  inspector: MetroInspector,
-  boardId: string,
-  timeoutMs = 15_000,
-): Promise<LiveBoardState> {
-  await inspector.eval(
-    `await globalThis.expo.modules.VescapeCore.selectBoard(${JSON.stringify(boardId)}); return true;`,
-    20_000,
-  )
-  const board = await waitForPhase(
-    inspector,
-    (state) => state.phase === 'connected' && state.connectedBoardId === boardId,
-    timeoutMs,
-  )
-  assert(
-    board.phase === 'connected' && board.connectedBoardId === boardId,
-    `Expected connected to ${boardId}, got phase=${board.phase} board=${board.connectedBoardId} error=${board.error}`,
-  )
-  await waitForTelemetryFlow(inspector, boardId)
-  return board
-}
-
-const CASES: SmokeCase[] = [
+const BRIDGE_CASES: SmokeCase[] = [
   {
     name: 'old-link',
     description: 'Reject board with missing link.transport (NO_LINK)',
@@ -867,6 +753,9 @@ const CASES: SmokeCase[] = [
   },
 ]
 
+const SUITES: Record<SuiteName, SmokeCase[]> = { bridge: BRIDGE_CASES, connect: CONNECT_CASES }
+const CASES = Object.values(SUITES).flat()
+
 function printHelp(): void {
   console.log(`bun run smoke:core [options]
 
@@ -875,8 +764,9 @@ Requires Metro and the dev app (${applicationId}) running on the target simulato
 
 Options:
   --platform android|ios   Target platform (default: android)
-  --device <serial|name>   Android device serial/name for adb reverse
+  --device <serial|name>   Android serial/name, or booted iOS Simulator UDID/name
   --metro-port <port>      Metro port for CDP inspector (default: 8081)
+  --suite bridge|connect   Run one suite (default: both)
   --case <name>            Run only the named case (repeatable)
   --park-on-about          Open About once after startup to reduce Android map rendering load
   --list                   List available smoke cases
@@ -899,7 +789,9 @@ async function main(): Promise<void> {
 
   const selected =
     args.cases.length === 0
-      ? CASES
+      ? (args.suite ? SUITES[args.suite] : CASES).filter(
+          ({ platform }) => !platform || platform === args.platform,
+        )
       : args.cases.map((name) => {
           const match = CASES.find((item) => item.name === name)
           if (!match) {
@@ -907,40 +799,47 @@ async function main(): Promise<void> {
               `Unknown case "${name}". Available: ${CASES.map((item) => item.name).join(', ')}`,
             )
           }
+          if (match.platform && match.platform !== args.platform) {
+            throw new Error(`Case "${name}" runs on ${match.platform} only`)
+          }
           return match
         })
 
-  const androidSerial = args.platform === 'android' ? resolveAndroidSerial(args.device) : null
+  const device =
+    args.platform === 'android'
+      ? AndroidSmokeDevice.resolve(args.device, args.metroPort)
+      : await IosSmokeDevice.resolve(args.device, args.metroPort)
   const hubServer = await startTestHub()
   const hubPort = hubServer.server.port
   if (!hubPort) throw new Error('Virtual Hub failed to bind a port')
 
-  let reversed = false
+  let exposed = false
   let inspector: MetroInspector | null = null
   let savedSettings: {
     overrideUrl: string | null
     autoConnect: boolean
     autoRecording: boolean
+    companionPresenceEnabled: boolean
+    companionPresenceCooldownMinutes: number
+    selectedBoardId: string | null
   } | null = null
   const createdBoardIds = new Set<string>()
   const createdAlertRules: { boardId: string; id: string }[] = []
   let emulatedBoard: VirtualBoard | null = null
 
   try {
-    if (androidSerial) {
-      await runAdb(androidSerial, ['reverse', `tcp:${hubPort}`, `tcp:${hubPort}`])
-      reversed = true
-    }
+    await device.exposePort(hubPort)
+    exposed = true
 
     const app = await startupStep('wait for the app to mount', () =>
-      MetroInspector.connect(args.metroPort, applicationId, APP_MOUNTED_EXPRESSION),
+      connectInspector(args.metroPort, device),
     )
     inspector = app
     await startupStep('wait for the home screen to settle', () => settleApp(app))
 
-    if (androidSerial && args.parkOnAbout) {
+    if (device instanceof AndroidSmokeDevice && args.parkOnAbout) {
       await startupStep('park on About', async () => {
-        await runAdb(androidSerial, [
+        await device.adb([
           'shell',
           'am',
           'start',
@@ -972,6 +871,9 @@ async function main(): Promise<void> {
           overrideUrl: hub?.overrideUrl ?? null,
           autoConnect: Boolean(settings?.autoConnect),
           autoRecording: Boolean(settings?.autoRecording),
+          companionPresenceEnabled: Boolean(settings?.companionPresenceEnabled),
+          companionPresenceCooldownMinutes: settings?.companionPresenceCooldownMinutes ?? 0,
+          selectedBoardId: settings?.selectedBoardId ?? null,
         };
       `),
     )
@@ -979,7 +881,14 @@ async function main(): Promise<void> {
     const runId = Date.now()
     const ctx: SmokeContext = {
       platform: args.platform,
-      inspector,
+      inspector: app,
+      device,
+      relaunch: async () => {
+        ctx.inspector.close()
+        await device.launch()
+        ctx.inspector = await connectInspector(args.metroPort, device)
+        inspector = ctx.inspector
+      },
       boardA,
       boardB,
       emulated131: async () => {
@@ -1050,6 +959,9 @@ async function main(): Promise<void> {
           if (saved) {
             await settingsModule.updateSetting("autoConnect", saved.autoConnect).catch(() => {});
             await settingsModule.updateSetting("autoRecording", saved.autoRecording).catch(() => {});
+            await settingsModule.updateSetting("companionPresenceEnabled", saved.companionPresenceEnabled).catch(() => {});
+            await settingsModule.updateSetting("companionPresenceCooldownMinutes", saved.companionPresenceCooldownMinutes).catch(() => {});
+            await settingsModule.updateSetting("selectedBoardId", saved.selectedBoardId).catch(() => {});
             try {
               core.setVirtualHubOverrideUrl(saved.overrideUrl);
             } catch {}
@@ -1063,12 +975,10 @@ async function main(): Promise<void> {
         })
       inspector.close()
     }
-    if (androidSerial && reversed) {
-      await runAdb(androidSerial, ['reverse', '--remove', `tcp:${hubPort}`]).catch(
-        (error: unknown) => {
-          console.warn('adb reverse cleanup failed:', error)
-        },
-      )
+    if (exposed) {
+      await device.unexposePort(hubPort).catch((error: unknown) => {
+        console.warn('Virtual Hub port cleanup failed:', error)
+      })
     }
     await hubServer.stop().catch((error: unknown) => {
       console.warn('Virtual Hub stop failed:', error)

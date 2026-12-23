@@ -154,14 +154,7 @@ class BoardConnectsTest {
 
     @Test
     fun `Auto start connects its own Board and selects it only then`() {
-        val repo = AppDataRepository.get(connects.context)
-        runBlocking {
-            repo.upsertBoard(savedBoard("A", "AA:AA:AA:AA:AA:AA"), null)
-            repo.upsertBoard(savedBoard("B", "BB:BB:BB:BB:BB:BB"), null)
-            repo.setSelectedBoardId("A")
-            repo.updateSetting("companionPresenceEnabled", true)
-            repo.updateSetting("autoConnect", true)
-        }
+        val repo = repoWithAutomaticStarts()
         ManualDisconnectAutoStartGate.suppress(connects.context, "B")
         connects.autoStart("bb:bb:bb:bb:bb:bb")
         events.until("Auto start to be refused") { connects.state == BoardConnectState.Idle }
@@ -179,6 +172,24 @@ class BoardConnectsTest {
     }
 
     @Test
+    fun `Auto start replaces the session launch began for an absent Board`() {
+        val repo = repoWithAutomaticStarts()
+        connects.launch()
+        events.until("launch to begin its session") { connectedBoardId() == "A" }
+
+        connects.autoStart("AA:AA:AA:AA:AA:AA")
+        events.until("Auto start for the same Board to be refused") { connects.state is BoardConnectState.Session }
+        assertEquals(BoardConnectOrigin.Launch, (connects.state as BoardConnectState.Session).origin)
+
+        connects.autoStart("BB:BB:BB:BB:BB:BB")
+        events.until("Auto start to select its Board") {
+            runBlocking { repo.getTypedSettings().selectedBoardId } == "B"
+        }
+
+        assertEquals("B", connectedBoardId())
+    }
+
+    @Test
     fun `a notification connect refused during a Board Probe leaves no foreground service`() {
         connects.linkingChanged(true)
 
@@ -187,6 +198,16 @@ class BoardConnectsTest {
         assertEquals(BoardConnectState.Linking, connects.state)
         assertTrue(shadowOf(service).isForegroundStopped)
         assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    private fun repoWithAutomaticStarts() = AppDataRepository.get(connects.context).also { repo ->
+        runBlocking {
+            repo.upsertBoard(savedBoard("A", "AA:AA:AA:AA:AA:AA"), null)
+            repo.upsertBoard(savedBoard("B", "BB:BB:BB:BB:BB:BB"), null)
+            repo.setSelectedBoardId("A")
+            repo.updateSetting("companionPresenceEnabled", true)
+            repo.updateSetting("autoConnect", true)
+        }
     }
 
     private fun restartService() {

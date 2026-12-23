@@ -12,6 +12,7 @@ import expo.modules.vescapecore.replay.ReplayLocation
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 import okhttp3.Request
 import okhttp3.WebSocket
+import okio.ByteString.Companion.encodeUtf8
 import okio.ByteString.Companion.toByteString
 import org.json.JSONObject
 
@@ -49,6 +50,13 @@ internal object VirtualBoards {
         onDeviceLost: (String) -> Unit,
     ): VirtualHubScan? =
         VirtualHubClient(context, handler, VirtualHubDeviceKind.BOARD, onDevice, onDeviceLost)
+
+    /** @parity /scripts/virtual-board/companion.ts `companionAddress` */
+    fun companionAddress(bleId: String): String {
+        if (!isVirtualBoardId(bleId)) return bleId
+        val digest = bleId.encodeUtf8().sha256().toByteArray().take(5)
+        return "02:" + digest.joinToString(":") { "%02X".format(it) }
+    }
 }
 
 /**

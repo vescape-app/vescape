@@ -118,6 +118,8 @@ final class BoardConnects {
 
   func settingTurnedOff(_ origin: BoardConnectOrigin) { arbiter.dispatch(.settingTurnedOff(origin: origin)) }
 
+  func sessionConnected(token: Int64) { arbiter.dispatch(.sessionConnected(token: token)) }
+
   func sessionEnded(token: Int64) { arbiter.dispatch(.sessionEnded(token: token)) }
 
   private func run(_ effect: BoardConnectEffect) {

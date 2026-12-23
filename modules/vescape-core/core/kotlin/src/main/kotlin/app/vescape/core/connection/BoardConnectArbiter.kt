@@ -41,7 +41,12 @@ sealed interface BoardConnectState {
     val displacedLaunch: Boolean = false,
   ) : BoardConnectState
 
-  data class Session(val token: Long, val origin: BoardConnectOrigin, val boardId: String) : BoardConnectState
+  data class Session(
+    val token: Long,
+    val origin: BoardConnectOrigin,
+    val boardId: String,
+    val connected: Boolean = false,
+  ) : BoardConnectState
 
   data object Linking : BoardConnectState
 }
@@ -64,6 +69,8 @@ sealed interface BoardConnectEvent {
   ) : BoardConnectEvent
 
   data class LoadFailed(val token: Long, val error: BoardConnectError) : BoardConnectEvent
+
+  data class SessionConnected(val token: Long) : BoardConnectEvent
 
   data class SessionEnded(val token: Long) : BoardConnectEvent
 
@@ -156,7 +163,9 @@ class BoardConnectArbiter(private val run: (BoardConnectEffect) -> Unit) {
       is BoardConnectEvent.Loaded -> state.resolving(event.token)?.let { loaded(it, event) } ?: BoardConnectStep(state)
       is BoardConnectEvent.LoadFailed ->
         state.resolving(event.token)?.let { abandon(it, event.error) } ?: BoardConnectStep(state)
-      is BoardConnectEvent.SessionEnded -> BoardConnectStep(sessionEnded(state, event.token))
+      is BoardConnectEvent.SessionConnected ->
+        BoardConnectStep(updateSession(state, event.token) { it.copy(connected = true) })
+      is BoardConnectEvent.SessionEnded -> BoardConnectStep(updateSession(state, event.token) { null })
       is BoardConnectEvent.Stop -> stop(state, event.byRider)
       is BoardConnectEvent.LinkingChanged -> linkingChanged(state, event.active)
       is BoardConnectEvent.StartLinkSession -> BoardConnectStep(
@@ -189,7 +198,8 @@ class BoardConnectArbiter(private val run: (BoardConnectEffect) -> Unit) {
           origin.replacesAnything ||
             (origin == BoardConnectOrigin.Notification && state.origin.isAutomatic) ||
             (origin == BoardConnectOrigin.AutoStart && state.origin == BoardConnectOrigin.Launch)
-        is BoardConnectState.Session -> origin.replacesAnything
+        is BoardConnectState.Session ->
+          origin.replacesAnything || (origin == BoardConnectOrigin.AutoStart && state.isWaitingLaunch)
         BoardConnectState.Linking -> false
       }
       if (!accepted) {
@@ -221,6 +231,9 @@ class BoardConnectArbiter(private val run: (BoardConnectEffect) -> Unit) {
 
     private fun loaded(state: BoardConnectState.Resolving, event: BoardConnectEvent.Loaded): BoardConnectStep {
       if (state.origin.isAutomatic && !event.facts.allowAutomatic) return abandon(state, BoardConnectError.NotAllowed)
+      if (state.origin == BoardConnectOrigin.AutoStart && state.replacing?.yieldsTo(event.boardId) == false) {
+        return abandon(state, BoardConnectError.NotAllowed)
+      }
       return BoardConnectStep(
         BoardConnectState.Session(state.token, state.origin, event.boardId),
         listOfNotNull(
@@ -243,9 +256,20 @@ class BoardConnectArbiter(private val run: (BoardConnectEffect) -> Unit) {
         ),
       )
 
-    private fun sessionEnded(state: BoardConnectState, token: Long): BoardConnectState = when {
-      state is BoardConnectState.Session && state.token == token -> BoardConnectState.Idle
-      state is BoardConnectState.Resolving && state.replacing?.token == token -> state.copy(replacing = null)
+    private val BoardConnectState.Session.isWaitingLaunch: Boolean
+      get() = origin == BoardConnectOrigin.Launch && !connected
+
+    private fun BoardConnectState.Session.yieldsTo(nearbyBoardId: String): Boolean =
+      isWaitingLaunch && boardId != nearbyBoardId
+
+    private fun updateSession(
+      state: BoardConnectState,
+      token: Long,
+      update: (BoardConnectState.Session) -> BoardConnectState.Session?,
+    ): BoardConnectState = when {
+      state is BoardConnectState.Session && state.token == token -> update(state) ?: BoardConnectState.Idle
+      state is BoardConnectState.Resolving && state.replacing?.token == token ->
+        state.copy(replacing = update(state.replacing))
       else -> state
     }
 
@@ -279,7 +303,13 @@ class BoardConnectArbiter(private val run: (BoardConnectEffect) -> Unit) {
       val clear = listOf(BoardConnectEffect.ClearManualDisconnect)
       if (state !is BoardConnectState.Resolving || !state.origin.isAutomatic) return BoardConnectStep(state, clear)
       if (boardId != null && state.boardId == boardId) return BoardConnectStep(state, clear)
-      return BoardConnectStep(BoardConnectState.Idle, clear + endAll(state))
+      return BoardConnectStep(
+        state.replacing ?: BoardConnectState.Idle,
+        clear + listOfNotNull(
+          BoardConnectEffect.Reject(state.token, BoardConnectError.SessionEnded),
+          BoardConnectEffect.NothingToDo.takeIf { state.replacing == null },
+        ),
+      )
     }
 
     private fun endAll(state: BoardConnectState): List<BoardConnectEffect> = when (state) {

@@ -79,6 +79,7 @@ final class BoardConnectArbiterTests: XCTestCase {
     case "loaded": return .loaded(token: try token(), boardId: try board(), facts: facts)
     case "loadFailed":
       return .loadFailed(token: try token(), error: .init(code: try XCTUnwrap(json.code), message: "Load failed"))
+    case "sessionConnected": return .sessionConnected(token: try token())
     case "sessionEnded": return .sessionEnded(token: try token())
     case "stop": return .stop(byRider: try XCTUnwrap(json.byRider))
     case "linking": return .linkingChanged(active: try XCTUnwrap(json.active))
@@ -93,7 +94,9 @@ final class BoardConnectArbiterTests: XCTestCase {
     switch state {
     case .idle: return "idle"
     case .linking: return "linking"
-    case let .session(session): return "session \(session.token) \(session.origin.rawValue) \(session.boardId)"
+    case let .session(session): 
+      return "session \(session.token) \(session.origin.rawValue) \(session.boardId)"
+        + (session.connected ? " connected" : "")
     case let .resolving(resolving):
       return "resolving \(resolving.token) \(resolving.origin.rawValue) \(resolving.boardId ?? "?")"
         + (resolving.replacing.map { " over \($0.token)" } ?? "")

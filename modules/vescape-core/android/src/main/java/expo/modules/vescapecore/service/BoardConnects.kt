@@ -115,6 +115,9 @@ internal class BoardConnects private constructor(val context: Context) {
         onMain { arbiter.dispatch(BoardConnectEvent.SettingTurnedOff(origin)) }
 
     @MainThread
+    fun sessionConnected(token: Long) = arbiter.dispatch(BoardConnectEvent.SessionConnected(token))
+
+    @MainThread
     fun sessionEnded(token: Long) = arbiter.dispatch(BoardConnectEvent.SessionEnded(token))
 
     @MainThread
@@ -292,5 +295,5 @@ internal fun companionBoardIdForAddress(
 ): String? = boards.firstNotNullOfOrNull { board ->
     val link = board["link"] as? Map<*, *> ?: return@firstNotNullOfOrNull null
     val bleId = link["bleId"] as? String ?: return@firstNotNullOfOrNull null
-    (board["id"] as? String)?.takeIf { bleId.equals(address, ignoreCase = true) }
+    (board["id"] as? String)?.takeIf { VirtualBoards.companionAddress(bleId).equals(address, ignoreCase = true) }
 }

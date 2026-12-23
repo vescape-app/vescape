@@ -15,6 +15,7 @@ and preview videos share the fixture setup but are not tests; see
 | Public Ride, Rider Signals, Ride Hazards                                     | `bun run e2e --suite public-ride`                    | Debug, phone + Wear  |
 | Cloud Sync                                                                   | `bun run e2e --suite sync`                           | Debug + local server |
 | Native bridge against Virtual Hub, no Maestro                                | `bun run smoke:core`                                 | Debug                |
+| Only launch, stop, probe, restore, notification and Auto start connects      | `bun run smoke:connect`                              | Debug                |
 | Shared phone flows on iOS                                                    | `bun run e2e --platform ios --device 'iPhone 17'`    | Debug                |
 
 - Run one flow, not a suite, while iterating. Leave out `--flow` for the whole suite; `--all` runs all

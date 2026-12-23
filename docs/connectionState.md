@@ -173,15 +173,15 @@ and answers whoever asked. Nothing else may begin or end a session. The scenario
 
 Which starts are accepted in each state:
 
-| origin         | `Idle` | `Resolving`                | `Session` | `Linking` |
-| -------------- | ------ | -------------------------- | --------- | --------- |
-| `launch`       | yes    | no                         | no        | no        |
-| `autoStart`    | yes    | only over `launch`         | no        | no        |
-| `notification` | yes    | over `launch`, `autoStart` | no        | no        |
-| `restore`      | yes    | no                         | no        | no        |
-| `rider`        | yes    | yes                        | yes       | no        |
-| `linkFinished` | yes    | yes                        | yes       | no        |
-| `replay`       | yes    | yes                        | yes       | no        |
+| origin         | `Idle` | `Resolving`                | `Session`                       | `Linking` |
+| -------------- | ------ | -------------------------- | ------------------------------- | --------- |
+| `launch`       | yes    | no                         | no                              | no        |
+| `autoStart`    | yes    | only over `launch`         | over a `launch` never connected | no        |
+| `notification` | yes    | over `launch`, `autoStart` | no                              | no        |
+| `restore`      | yes    | no                         | no                              | no        |
+| `rider`        | yes    | yes                        | yes                             | no        |
+| `linkFinished` | yes    | yes                        | yes                             | no        |
+| `replay`       | yes    | yes                        | yes                             | no        |
 
 - **Automatic starts** are `launch` and `autoStart`. They also need their setting on, no stored manual
   disconnect for the Board and no open "Don't restart for" window. These are checked when the start
@@ -199,8 +199,11 @@ Which starts are accepted in each state:
 - **Linking** cancels loading and ends the session. During it, a stop ends only the link session.
 - **Selecting another Board, or turning off the setting** behind an automatic start, cancels that start
   while it loads.
-- **Auto start takes over a loading launch** because it knows which Board is nearby. If it then fails or is
-  refused, launch is tried once more.
+- **Auto start takes over from launch** because it knows which Board is nearby. Android wakes the app first
+  and reports the Board only about a second later, so launch is often already waiting for the selected Board.
+  - Over a loading launch: if Auto start then fails or is refused, launch is tried once more.
+  - Over a launch session: only while that session has never connected, and only for another Board. Both are
+    checked when loading finishes. Otherwise the launch session stays.
 - **iOS restoration** is a `Resolving` start that waits for CoreBluetooth. When it expires, fails or is
   cancelled, its timer and resume marker are cleared, so later connects are free.
 
@@ -262,8 +265,8 @@ leave the service reconnecting to a Board that is not there. Until the app next 
 relies on CompanionDeviceManager presence alone, so on a ROM that skips presence it resumes only
 after the rider opens the app once. The background service start is allowed
 because of the companion association. A second trigger for the same appearance is refused by the arbiter
-while the first is loading or a Board Session already exists. Exit honours the "Don't restart
-for" window through `CompanionRestartGate`. Launch auto-connect honours it too, because a presence trigger
+while the first is loading or a Board Session already exists, unless that session is a launch still
+waiting for another Board. Exit honours the "Don't restart for" window through `CompanionRestartGate`. Launch auto-connect honours it too, because a presence trigger
 that wakes a dead process also runs launch auto-connect. Opening the app clears the window: the
 first Activity start after Exit runs launch auto-connect again. With the window at zero, the scan relaunches the app
 as soon as the Board advertises again.

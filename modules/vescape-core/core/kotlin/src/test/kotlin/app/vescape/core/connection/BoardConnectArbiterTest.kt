@@ -63,6 +63,7 @@ class BoardConnectArbiterTest {
       "boardKnown" -> BoardConnectEvent.BoardKnown(token(), json.getString("board"))
       "loaded" -> BoardConnectEvent.Loaded(token(), json.getString("board"), facts())
       "loadFailed" -> BoardConnectEvent.LoadFailed(token(), BoardConnectError(json.getString("code"), "Load failed"))
+      "sessionConnected" -> BoardConnectEvent.SessionConnected(token())
       "sessionEnded" -> BoardConnectEvent.SessionEnded(token())
       "stop" -> BoardConnectEvent.Stop(json.getBoolean("byRider"))
       "linking" -> BoardConnectEvent.LinkingChanged(json.getBoolean("active"))
@@ -76,7 +77,8 @@ class BoardConnectArbiterTest {
   private fun describe(state: BoardConnectState): String = when (state) {
     BoardConnectState.Idle -> "idle"
     BoardConnectState.Linking -> "linking"
-    is BoardConnectState.Session -> "session ${state.token} ${state.origin.wire} ${state.boardId}"
+    is BoardConnectState.Session ->
+      "session ${state.token} ${state.origin.wire} ${state.boardId}" + (if (state.connected) " connected" else "")
     is BoardConnectState.Resolving ->
       "resolving ${state.token} ${state.origin.wire} ${state.boardId ?: "?"}" +
         (state.replacing?.let { " over ${it.token}" } ?: "") +

@@ -1869,6 +1869,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     }
 
     private fun handleBoardReady() {
+        sessionToken?.let(connects::sessionConnected)
         reconnectScheduler.resetAttempts()
         boardError = null
         boardConfig?.let { recordingCoordinator.markBoardReady(it) }

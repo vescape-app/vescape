@@ -1889,6 +1889,208 @@
           "effects": ["load 3 rider"]
         }
       ]
+    },
+    {
+      "name": "Auto start replaces a launch session that has not connected yet",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 autoStart B",
+          "effects": ["begin 2 autoStart B over 1"]
+        }
+      ]
+    },
+    {
+      "name": "Auto start for the Board launch is waiting for keeps the session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "Auto start is ignored once a launch session has connected",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 launch A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "session 1 launch A connected",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "a launch session that connects while Auto start loads stays",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 1 launch A connected",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "a refused Auto start keeps the waiting launch session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 2,
+            "board": "B",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "session 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "an Auto start refused at once keeps the waiting launch session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": {
+            "type": "start",
+            "token": 2,
+            "origin": "autoStart",
+            "facts": { "restartWindow": true }
+          },
+          "state": "session 1 launch A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "selecting another Board cancels Auto start but not the session under it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ? over 1",
+          "effects": ["load 2 autoStart"]
+        },
+        {
+          "event": { "type": "selected", "board": "C" },
+          "state": "session 1 launch A",
+          "effects": ["clear", "reject 2 ERROR"]
+        }
+      ]
+    },
+    {
+      "name": "a late connect report of an old session is dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        { "event": { "type": "sessionEnded", "token": 1 }, "state": "idle", "effects": [] },
+        { "event": { "type": "sessionConnected", "token": 1 }, "state": "idle", "effects": [] }
+      ]
     }
   ]
 }

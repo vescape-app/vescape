@@ -44,6 +44,11 @@ public enum BoardConnectState: Equatable {
     public let token: Int64
     public let origin: BoardConnectOrigin
     public let boardId: String
+    public internal(set) var connected = false
+
+    var isWaitingLaunch: Bool { origin == .launch && !connected }
+
+    func yields(to nearbyBoardId: String) -> Bool { isWaitingLaunch && boardId != nearbyBoardId }
   }
 
   case idle
@@ -58,6 +63,7 @@ public enum BoardConnectEvent: Equatable {
   case boardKnown(token: Int64, boardId: String)
   case loaded(token: Int64, boardId: String, facts: BoardConnectFacts = .init())
   case loadFailed(token: Int64, error: BoardConnectError)
+  case sessionConnected(token: Int64)
   case sessionEnded(token: Int64)
   case stop(byRider: Bool)
   case linkingChanged(active: Bool)
@@ -153,8 +159,14 @@ public final class BoardConnectArbiter {
     case let .loadFailed(token, error):
       guard let resolving = resolving(state, token) else { return BoardConnectStep(state) }
       return abandon(resolving, error)
+    case let .sessionConnected(token):
+      return BoardConnectStep(updateSession(state, token) { session in
+        var connected = session
+        connected.connected = true
+        return connected
+      })
     case let .sessionEnded(token):
-      return BoardConnectStep(sessionEnded(state, token))
+      return BoardConnectStep(updateSession(state, token) { _ in nil })
     case let .stop(byRider):
       return stop(state, byRider: byRider)
     case let .linkingChanged(active):
@@ -200,7 +212,7 @@ public final class BoardConnectArbiter {
           || (origin == .autoStart && current.origin == .launch))
     case let .session(current):
       replacing = current
-      accepted = origin.replacesAnything
+      accepted = allowed && (origin.replacesAnything || (origin == .autoStart && current.isWaitingLaunch))
     case .linking:
       accepted = false
     }
@@ -227,6 +239,9 @@ public final class BoardConnectArbiter {
     _ state: BoardConnectState.Resolving, boardId: String, facts: BoardConnectFacts
   ) -> BoardConnectStep {
     if state.origin.isAutomatic, !facts.allowAutomatic { return abandon(state, .notAllowed) }
+    if state.origin == .autoStart, let replacing = state.replacing, !replacing.yields(to: boardId) {
+      return abandon(state, .notAllowed)
+    }
     return BoardConnectStep(
       .session(.init(token: state.token, origin: state.origin, boardId: boardId)),
       (state.origin.clearsManualDisconnect ? [.clearManualDisconnect] : [])
@@ -246,12 +261,16 @@ public final class BoardConnectArbiter {
     return BoardConnectStep(state.replacing.map { .session($0) } ?? .idle, effects)
   }
 
-  private nonisolated static func sessionEnded(_ state: BoardConnectState, _ token: Int64) -> BoardConnectState {
+  private nonisolated static func updateSession(
+    _ state: BoardConnectState,
+    _ token: Int64,
+    _ update: (BoardConnectState.Session) -> BoardConnectState.Session?
+  ) -> BoardConnectState {
     switch state {
     case let .session(session) where session.token == token:
-      return .idle
+      return update(session).map { .session($0) } ?? .idle
     case var .resolving(resolving) where resolving.replacing?.token == token:
-      resolving.replacing = nil
+      resolving.replacing = resolving.replacing.flatMap(update)
       return .resolving(resolving)
     default:
       return state
@@ -288,7 +307,11 @@ public final class BoardConnectArbiter {
     guard case let .resolving(resolving) = state, resolving.origin.isAutomatic,
       boardId == nil || resolving.boardId != boardId
     else { return BoardConnectStep(state, [.clearManualDisconnect]) }
-    return BoardConnectStep(.idle, [.clearManualDisconnect] + endAll(state))
+    return BoardConnectStep(
+      resolving.replacing.map { .session($0) } ?? .idle,
+      [.clearManualDisconnect, .reject(token: resolving.token, error: .sessionEnded)]
+        + (resolving.replacing == nil ? [.nothingToDo] : [])
+    )
   }
 
   private nonisolated static func endAll(_ state: BoardConnectState) -> [BoardConnectEffect] {

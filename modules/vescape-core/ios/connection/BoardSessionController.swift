@@ -1797,6 +1797,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   private func handleBoardReady() {
+    if let sessionToken { connects.sessionConnected(token: sessionToken) }
     reconnectCoordinator.resetFailureAttempts()
     boardError = nil
     if let config {
