@@ -48,12 +48,16 @@ interface IconButtonProps {
   accessibilityLabel?: string
 }
 
+function isTransparent(variant: IconButtonVariant): boolean {
+  return variant === 'outline' || variant === 'ghost'
+}
+
 function getBackground(
   variant: IconButtonVariant,
   accent: ThemeColor | undefined,
   coloredSurface: ThemeColor,
 ): ThemeColor {
-  if (variant === 'outline' || variant === 'ghost') return theme.alpha(theme.palette.mono.black, 0)
+  if (isTransparent(variant)) return theme.alpha(theme.palette.mono.black, 0)
   if (!accent) return theme.control.background
   return variant === 'solid' ? theme.alpha(accent, 0.3) : coloredSurface
 }
@@ -80,9 +84,10 @@ export function IconButton({
   const iconSize = ICON_SIZES[size]
   const Icon = takeover?.icon ?? RestingIcon
   const activeAccent = takeover?.accent ?? accent
+  const restingIconColor = isTransparent(variant) ? theme.neutral.textPrimary : theme.control.icon
   const resolvedIconColor = destructive
     ? theme.palette.red.light
-    : (activeAccent ?? iconColor ?? theme.control.icon)
+    : (activeAccent ?? iconColor ?? restingIconColor)
   const borderColor = destructive ? theme.palette.red.light : (activeAccent ?? theme.control.border)
   const coloredAccent = destructive ? theme.palette.red.light : activeAccent
   const coloredSurface = useColoredAction(coloredAccent ?? theme.control.background)

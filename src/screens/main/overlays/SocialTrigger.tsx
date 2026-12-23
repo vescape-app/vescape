@@ -10,7 +10,7 @@ import {
 } from '@/components/controls/IconButtonExtension'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { interaction, theme } from '@/constants/theme'
-import { useColoredActionForeground, useResolvedNeutralColors } from '@/hooks/useTheme'
+import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import {
   RiderSignalPicker,
   useOthersSignalTakeover,
@@ -48,7 +48,7 @@ export function SocialTrigger() {
   const sharingOn = useRideTogetherStore((s) => s.publicRide.activation !== 'off')
   const rideActive = useRideTogetherStore((s) => s.publicRide.live)
   const neutral = useResolvedNeutralColors()
-  const requestColor = useColoredActionForeground(theme.palette.blue.color)
+  const requestColor = theme.palette.blue.color
   const requestLabel = `${incomingRequests} friend ${incomingRequests === 1 ? 'request' : 'requests'}`
 
   function openSocial() {

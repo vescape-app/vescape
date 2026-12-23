@@ -73,7 +73,7 @@ export function RodeWithRow() {
       android_ripple={interaction.ripple}
       style={styles.row}
     >
-      <ToggleIcon size={14} color={theme.control.icon} weight="bold" />
+      <ToggleIcon size={14} color={theme.neutral.textPrimary} weight="bold" />
       <Text style={styles.label}>Rode with</Text>
       <View style={styles.riders}>
         {riders.map((rider) => (
