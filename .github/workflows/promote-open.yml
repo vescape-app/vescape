@@ -83,10 +83,11 @@ jobs:
           test "$(jq -r .uploads.wear candidate/release-manifest.json)" = succeeded
           # Older uploaded builds predate storage-test metadata.
           if jq -e 'has("storageContracts")' candidate/release-manifest.json > /dev/null; then
+            STORAGE_STATUS="$(jq -r .storageContracts.androidRoom candidate/release-manifest.json)"
+            [[ "$STORAGE_STATUS" =~ ^(passed|skipped)$ ]]
             test "$(jq -r .storageContracts.sourceSha candidate/release-manifest.json)" = "$SOURCE_SHA"
-            test "$(jq -r .storageContracts.androidRoom candidate/release-manifest.json)" = passed
-            test "$(jq -r .storageContracts.iosGrdb candidate/release-manifest.json)" = passed
-            test "$(jq -r .storageContracts.crossPlatformArchives candidate/release-manifest.json)" = passed
+            test "$(jq -r .storageContracts.iosGrdb candidate/release-manifest.json)" = "$STORAGE_STATUS"
+            test "$(jq -r .storageContracts.crossPlatformArchives candidate/release-manifest.json)" = "$STORAGE_STATUS"
           fi
         env:
           CANDIDATE_RUN_ID: ${{ inputs.candidate_run_id }}

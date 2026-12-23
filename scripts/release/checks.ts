@@ -8,7 +8,7 @@ export const RELEASE_CHECKS = [
     id: 'storage',
     label: 'Storage tests',
     trailer: 'Storage-Contracts',
-    unchecked: 'GitHub runs them instead',
+    unchecked: 'skipped',
   },
   {
     id: 'android-e2e',
@@ -103,7 +103,8 @@ export function releaseCheckTrailers(
   passed: readonly ReleaseCheckId[],
   sourceTree: string,
 ): string {
-  return RELEASE_CHECKS.map(
-    ({ id, trailer }) => `${trailer}: ${passed.includes(id) ? `passed ${sourceTree}` : 'skipped'}`,
-  ).join('\n')
+  return RELEASE_CHECKS.map(({ id, trailer }) => {
+    if (passed.includes(id)) return `${trailer}: passed ${sourceTree}`
+    return `${trailer}: ${id === 'storage' ? `skipped ${sourceTree}` : 'skipped'}`
+  }).join('\n')
 }

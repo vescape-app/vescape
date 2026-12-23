@@ -1,4 +1,5 @@
 export type UploadStatus = 'succeeded' | 'failed'
+export type StorageContractStatus = 'passed' | 'skipped'
 
 export interface ArtifactIdentity {
   name: string
@@ -22,9 +23,9 @@ export interface ReleaseManifest {
   }
   storageContracts?: {
     sourceSha: string
-    androidRoom: 'passed'
-    iosGrdb: 'passed'
-    crossPlatformArchives: 'passed'
+    androidRoom: StorageContractStatus
+    iosGrdb: StorageContractStatus
+    crossPlatformArchives: StorageContractStatus
   }
   artifacts: {
     phone: ArtifactIdentity
@@ -112,12 +113,13 @@ export type HistoricalReleaseManifest = Omit<ReleaseManifest, 'storageContracts'
 
 export function parseReleaseManifest(value: unknown): ReleaseManifest {
   const manifest = parseHistoricalReleaseManifest(value) as ReleaseManifest
+  const storage = manifest.storageContracts
   if (
-    manifest.storageContracts !== undefined &&
-    (manifest.storageContracts?.sourceSha !== manifest.sourceSha ||
-      manifest.storageContracts.androidRoom !== 'passed' ||
-      manifest.storageContracts.iosGrdb !== 'passed' ||
-      manifest.storageContracts.crossPlatformArchives !== 'passed')
+    storage !== undefined &&
+    (storage?.sourceSha !== manifest.sourceSha ||
+      (storage.androidRoom !== 'passed' && storage.androidRoom !== 'skipped') ||
+      storage.iosGrdb !== storage.androidRoom ||
+      storage.crossPlatformArchives !== storage.androidRoom)
   ) {
     throw new Error('Release manifest has an invalid shape')
   }

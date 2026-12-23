@@ -84,6 +84,17 @@ describe('release manifest', () => {
   test('parses the workflow contract', () => {
     const valid = manifest('succeeded', 'succeeded')
     expect(parseReleaseManifest(valid).sourceSha).toBe('a'.repeat(40))
+    expect(
+      parseReleaseManifest({
+        ...valid,
+        storageContracts: {
+          sourceSha: valid.sourceSha,
+          androidRoom: 'skipped',
+          iosGrdb: 'skipped',
+          crossPlatformArchives: 'skipped',
+        },
+      }).storageContracts?.androidRoom,
+    ).toBe('skipped')
     expect(parseReleaseManifest({ ...valid, storageContracts: undefined }).sourceSha).toBe(
       valid.sourceSha,
     )
@@ -91,6 +102,28 @@ describe('release manifest', () => {
       parseReleaseManifest({
         ...valid,
         storageContracts: { ...valid.storageContracts, sourceSha: 'b'.repeat(40) },
+      }),
+    ).toThrow('invalid shape')
+    expect(() =>
+      parseReleaseManifest({
+        ...valid,
+        storageContracts: {
+          sourceSha: valid.sourceSha,
+          androidRoom: 'passed',
+          iosGrdb: 'skipped',
+          crossPlatformArchives: 'passed',
+        },
+      }),
+    ).toThrow('invalid shape')
+    expect(() =>
+      parseReleaseManifest({
+        ...valid,
+        storageContracts: {
+          sourceSha: valid.sourceSha,
+          androidRoom: 'failed',
+          iosGrdb: 'failed',
+          crossPlatformArchives: 'failed',
+        },
       }),
     ).toThrow('invalid shape')
     expect(() => parseReleaseManifest({ schemaVersion: 2 })).toThrow('invalid shape')

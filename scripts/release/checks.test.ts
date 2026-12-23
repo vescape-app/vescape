@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { releaseCheckTrailers, runReleaseChecks, type ReleaseCheckRun } from './checks'
+import {
+  RELEASE_CHECKS,
+  releaseCheckTrailers,
+  runReleaseChecks,
+  type ReleaseCheckRun,
+} from './checks'
 
 const runs: ReleaseCheckRun[] = [
   { id: 'storage', command: ['storage'] },
@@ -34,9 +39,13 @@ describe('release checks', () => {
     expect(calls).toEqual(['storage', 'storage', 'storage', 'ios'])
   })
 
-  test('records skipped checks and binds passes to the tested tree', () => {
+  test('records skipped checks and binds storage trailers and passes to the tested tree', () => {
+    expect(RELEASE_CHECKS.find((check) => check.id === 'storage')?.unchecked).toBe('skipped')
     expect(releaseCheckTrailers(['storage', 'ios-e2e'], 'abc')).toBe(
       'Storage-Contracts: passed abc\nAndroid-E2E: skipped\niOS-E2E: passed abc',
+    )
+    expect(releaseCheckTrailers([], 'abc')).toBe(
+      'Storage-Contracts: skipped abc\nAndroid-E2E: skipped\niOS-E2E: skipped',
     )
   })
 })
