@@ -4354,11 +4354,15 @@ export async function getAlertRules(boardId: string): Promise<AlertRule[]> {
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `upsertAlertRule`
  */
 function bridgeableAlertRule(rule: AlertRule): AlertRule {
-  const thresholdRule = rule.thresholdRule
-  if (!thresholdRule || thresholdRule.kind !== 'config-relative') return rule
-  const { thresholdMaxOffset, ...rest } = thresholdRule
-  if (thresholdMaxOffset != null) return rule
-  return { ...rule, thresholdRule: rest as AlertRule['thresholdRule'] }
+  const { thresholdRule, ...fields } = rule
+  return {
+    ...withoutNulls(fields),
+    ...(thresholdRule && { thresholdRule: withoutNulls(thresholdRule) }),
+  } as AlertRule
+}
+
+function withoutNulls(fields: object): object {
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null))
 }
 
 export async function upsertAlertRule(rule: AlertRule): Promise<void> {
