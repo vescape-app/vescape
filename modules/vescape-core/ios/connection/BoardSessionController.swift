@@ -375,13 +375,15 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onStateChanged?()
   }
 
-  func connect(
+  func beginSession(
+    token: Int64,
     config: BoardConnectConfig,
     onSuccess: @escaping () -> Void,
     onError: @escaping (String, String) -> Void
   ) {
     let replacedReplay = devBoardActive
     if self.config != nil { endSession(phase: .idle, error: nil, replaced: true) }
+    sessionToken = token
     simulatedBoard?.disconnect()
     simulatedBoard = nil
     virtualBoard?.close()
@@ -405,7 +407,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
           guard let self else { return }
           self.onLocationUpdated(self.replayedLocation(fix, atMs: Self.wallMs()))
         },
-        onEnded: { [weak self] in self?.endSession(phase: .idle, error: nil) }
+        onEnded: { [weak self] in self?.endSession() }
       )
     }
     virtualBoard = virtualBoardId.flatMap { deviceId in
@@ -424,7 +426,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     liveSeries.emit = { [weak self] name, body in self?.emit?(name, body) }
     liveSeries.generation = { [weak self] in self?.connectionSeq ?? 0 }
     liveSeries.setWindowMinutes(config.liveHistoryLimitMinutes)
-    guard beginSession(config: config, onSuccess: onSuccess, onError: onError) else { return }
+    guard openSession(config: config, onSuccess: onSuccess, onError: onError) else { return }
     if virtualBoardId != nil && virtualBoard == nil {
       fail(code: VirtualBoardError.unavailable, message: VirtualBoardError.unavailableMessage)
       return
@@ -440,51 +442,58 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     onSuccess: @escaping () -> Void,
     onError: @escaping (String, String) -> Void
   ) {
-    guard let boardId = selectedDevBoardId(runs: "Replay", onError: onError) else { return }
+    connects.start(BoardStartRequest(
+      origin: .replay,
+      load: { [weak self] done in
+        guard let self else { return }
+        done(replayConfig(recordingName: recordingName, warmupMs: warmupMs, loop: loop))
+      },
+      onSuccess: onSuccess,
+      onError: onError
+    ))
+  }
+
+  private func replayConfig(
+    recordingName: String, warmupMs: Int64, loop: Bool
+  ) -> Result<BoardConnectConfig, BoardConnectError> {
+    let settings: [String: Any?]
+    do { settings = try appData.getSettings() }
+    catch {
+      RecordingStorageFailure.reportRead(operation: "replay_settings_read", error: error)
+      return .failure(BoardConnectError(code: "APP_STORAGE_READ_FAILED", message: "Could not read replay settings"))
+    }
+    guard let boardId = settings["selectedBoardId"] as? String else {
+      return .failure(BoardConnectError(
+        code: "ERR_NO_BOARD", message: "Replay runs as the selected Board: select one first"
+      ))
+    }
     guard
       let url = ReplayRecordings.url(name: recordingName),
       // intentional-suppression: an unreadable recording is reported as not found
       let jsonl = try? String(contentsOf: url, encoding: .utf8)
     else {
-      onError("REPLAY_NOT_FOUND", "Debug recording not found: \(recordingName)")
-      return
+      return .failure(BoardConnectError(
+        code: "REPLAY_NOT_FOUND", message: "Debug recording not found: \(recordingName)"
+      ))
     }
     let recording = ReplayRecording.parse(name: recordingName, jsonl: jsonl)
     guard var config = BoardConnectConfig.resolve(boardId: boardId, appData: appData, hardware: recording.hardware) else {
-      onError("ERR_NO_BOARD", "Board not found: \(boardId)")
-      return
+      return .failure(BoardConnectError(code: "ERR_NO_BOARD", message: "Board not found: \(boardId)"))
     }
     config.replay = ReplaySpec(recording: recording, warmupMs: min(max(0, warmupMs), recording.durationMs), loop: loop)
-    connect(config: config, onSuccess: onSuccess, onError: onError)
-  }
-
-  private func selectedDevBoardId(runs: String, onError: (String, String) -> Void) -> String? {
-    do {
-      guard let selected = try appData.getSettings()["selectedBoardId"] as? String else {
-        onError("ERR_NO_BOARD", "\(runs) runs as the selected Board: select one first")
-        return nil
-      }
-      return selected
-    } catch {
-      RecordingStorageFailure.reportRead(operation: "replay_settings_read", error: error)
-      onError("APP_STORAGE_READ_FAILED", "Could not read replay settings")
-      return nil
-    }
+    return .success(config)
   }
 
   var onFreshConfigPersisted: ((String, BoardLinkConfigKind, Int64) -> Void)?
   var onLinkSessionEnded: ((Int64, String, String) -> Void)?
   var onLinkConfigUnavailable: ((String, BoardLinkConfigKind, Int64, String, String) -> Void)?
 
-  @discardableResult
-  func stopBoard() -> Bool {
-    guard session != nil || pendingResume != nil || SessionResumeStore.shared.pending != nil else { return false }
-    endSession(phase: .idle, error: nil)
-    return true
-  }
+  private(set) lazy var connects = BoardConnects(controller: self, appData: appData, scheduler: scheduler)
+  private var sessionToken: Int64?
 
-  fileprivate var manualStopBoardId: String? {
-    config?.appBoardId ?? pendingResume?.appBoardId ?? SessionResumeStore.shared.pending?.appBoardId
+  func endSession() {
+    guard config != nil else { return }
+    endSession(phase: .idle, error: nil)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/config/ConfigRWController.kt `consumeRead`
@@ -1025,89 +1034,16 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   private let geigerSimulationId = "vescape.preview.geiger"
 
-  private var pendingResume: SessionResumeMarker?
-  private var pendingResumeExpiry: Cancellable?
-  private let pendingResumeWindowSeconds = 15.0
-
   func prepareForLaunch() {
-    guard session == nil, pendingResume == nil else { return }
-    guard let marker = SessionResumeStore.shared.pending else { return }
-    pendingResume = marker
-    pendingResumeExpiry = scheduler.postDelayed(Int64(pendingResumeWindowSeconds * 1000)) {
-      [weak self] in self?.expirePendingResume()
-    }
+    guard connects.state == .idle, let marker = SessionResumeStore.shared.pending else { return }
+    connects.restore(marker)
     _ = gatt
   }
 
-  private func expirePendingResume() {
-    pendingResumeExpiry = nil
-    guard pendingResume != nil, session == nil else {
-      pendingResume = nil
-      return
-    }
-    pendingResume = nil
-    reapOrphanLiveActivities()
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/AutoConnectProvider.kt
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `autoConnectSelectedBoard`
-  func autoConnectSelectedBoard() {
-    guard !BoardProbeAutoStartGate.active else {
-      NSLog("[VescAutoConnect] skipped: Board Probe active")
-      return
-    }
-    let settings: [String: Any?]
-    do { settings = try appData.getSettings() }
-    catch {
-      RecordingStorageFailure.reportRead(operation: "auto_connect_settings_read", error: error)
-      return
-    }
-    let decision = AutoConnectGate.decide(
-      settings: settings,
-      suppressedBoardId: ManualBoardStop.suppressedBoardId(),
-      hasLiveSession: session != nil,
-      resumePending: pendingResume != nil
-    )
-    NSLog(
-      "[VescAutoConnect] launch decision=%@ settingsKeys=%d autoConnect=%@ selectedBoardId=%@ tombstone=%@",
-      String(describing: decision),
-      settings.count,
-      String(describing: settings["autoConnect"] as? Bool),
-      String(describing: settings["selectedBoardId"] as? String),
-      String(describing: ManualBoardStop.suppressedBoardId())
-    )
-    guard case let .connect(boardId) = decision else { return }
-    DispatchQueue.main.async {
-      guard self.session == nil, self.pendingResume == nil else {
-        NSLog("[VescAutoConnect] aborted on main queue: session adopted between launch and connect")
-        return
-      }
-      guard !ManualBoardStop.isAutoStartSuppressed(boardId: boardId), !BoardProbeAutoStartGate.active else { return }
-      guard let config = BoardConnectConfig.resolve(boardId: boardId, appData: self.appData) else {
-        NSLog("[VescAutoConnect] no connect config for board %@ (unlinked?)", boardId)
-        return
-      }
-      NSLog("[VescAutoConnect] connecting board=%@ bleId=%@", boardId, config.bleId)
-      self.connect(config: config, onSuccess: {}, onError: { code, message in
-        NSLog("[VescAutoConnect] connect failed %@: %@", code, message)
-      })
-    }
-  }
-
-  private func clearPendingResume() {
-    pendingResumeExpiry?.cancel()
-    pendingResumeExpiry = nil
-    pendingResume = nil
-  }
-
-  private func resumeSession(marker: SessionResumeMarker, restoredPeripheralIds: [String]) {
-    guard session == nil else { return }
-    guard let config = BoardConnectConfig.resolve(boardId: marker.appBoardId, appData: appData) else {
-      SessionResumeStore.shared.clear()
-      clearPendingResume()
-      reapOrphanLiveActivities()
-      return
-    }
+  func resumeSession(
+    token: Int64, config: BoardConnectConfig, marker: SessionResumeMarker, restoredPeripheralIds: [String]
+  ) {
+    sessionToken = token
     gatt.recorder = { [weak self] in self?.recordingCoordinator.currentRecorder() }
     batteryEstimator.ensureLoaded()
     liveSeries.emit = { [weak self] name, body in self?.emit?(name, body) }
@@ -1116,16 +1052,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     if marker.recordingActive {
       _ = recordingCoordinator.setTelemetryRecordingEnabled(true)
     }
-    guard beginSession(
-      config: config,
-      resume: true,
-      onSuccess: {},
-      onError: { _, _ in }
-    ) else {
-      SessionResumeStore.shared.clear()
-      clearPendingResume()
-      return
-    }
+    guard openSession(config: config, resume: true, onSuccess: {}, onError: { _, _ in }) else { return }
     let restoredId = restoredPeripheralIds.first {
       $0.caseInsensitiveCompare(config.bleId) == .orderedSame
     }
@@ -1146,7 +1073,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       )
       engine.connect(deviceId: config.bleId)
     }
-    clearPendingResume()
   }
 
   private func syncResumeMarkerRecording() {
@@ -1157,7 +1083,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   @discardableResult
-  private func beginSession(
+  private func openSession(
     config: BoardConnectConfig,
     resume: Bool = false,
     onSuccess: @escaping () -> Void,
@@ -1185,10 +1111,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     alertCoordinator.updateBoardConfigValues([:])
     restoreBoardConfigValues(config)
     restoreMotorConfigValues(config)
-    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `connectSelectedBoard`
-    if !devBoardActive {
-      ManualBoardStop.clearAutoStartSuppression()
-    }
     let sessionSettings: [String: Any?]
     do { sessionSettings = try appData.getSettings() }
     catch {
@@ -1272,7 +1194,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `startBleSession`
   private func failNeedsLink(_ config: BoardConnectConfig, onError: @escaping (String, String) -> Void) {
     let message = "Board Link has no detected transport. Re-link this board"
-    if session != nil { endSession(phase: .idle, error: nil) }
+    SessionResumeStore.shared.clear()
     DiagnosticsRecorder.shared.record(eventName: "ble_connect_failed", properties: [
       "board_id": config.appBoardId,
       "ble_id": config.bleId,
@@ -1286,6 +1208,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     emit?("onError", ["message": message])
     engine.fail()
     publishPhase()
+    reportSessionEnded()
     onError("NEEDS_LINK", message)
   }
 
@@ -1295,7 +1218,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     let endedLinkAttemptId = config?.linkAttemptId
     let endedBoardId = config?.appBoardId
     SessionResumeStore.shared.clear()
-    clearPendingResume()
     stopGroundClearanceTilt()
     remoteInput.reset()
     persistLastBattery(percent: latestBatterySoc, voltage: latestBatteryVoltage, now: nowMs(), force: true)
@@ -1337,12 +1259,19 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     releaseGpsFromSession(wasReplay: wasReplay)
     sessionWeather.onRideEnded()
     endLiveActivity()
+    reportSessionEnded()
     let code = errorCode ?? (error == nil ? "ERROR" : "DISCONNECTED")
     let message = error ?? "Board session ended"
     settleConnect(success: false, code: errorCode ?? (error == nil ? nil : "DISCONNECTED"), message: error)
     if phase == .error { engine.fail() }
     publishPhase()
     if let endedLinkAttemptId { onLinkSessionEnded?(endedLinkAttemptId, code, message) }
+  }
+
+  private func reportSessionEnded() {
+    guard let token = sessionToken else { return }
+    sessionToken = nil
+    connects.sessionEnded(token: token)
   }
 
   private func settleConnect(success: Bool, code: String?, message: String?) {
@@ -1372,7 +1301,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     refreshLiveActivity()
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `failSessionTerminal`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `failSession`
   private func fail(code: String, message: String) {
     recordConnectionDiagnostic(
       "ble_connect_failed",
@@ -1435,10 +1364,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   func onGattRestored(peripheralIds: [String]) {
-    guard session == nil else { return }
-    guard let marker = pendingResume ?? SessionResumeStore.shared.pending else { return }
-    pendingResume = marker
-    resumeSession(marker: marker, restoredPeripheralIds: peripheralIds)
+    connects.restored(peripheralIds: peripheralIds)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `start`
@@ -2133,7 +2059,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   private var liveActivityIsClaimed: Bool {
-    session?.isActive == true || pendingResume != nil
+    session?.isActive == true || connects.isRestoring
   }
 
   func endOrphanLiveActivity() {
@@ -2549,11 +2475,8 @@ enum BoardSessionCommands {
   @discardableResult
   static func stopRide(controller: BoardSessionController? = nil) async -> Bool {
     let controller = controller ?? .shared
-    let accepted = ManualBoardStop(
-      defaults: .standard,
-      activeBoardId: { controller.manualStopBoardId },
-      stop: { controller.stopBoard() }
-    ).perform()
+    let accepted = controller.connects.state != .idle
+    controller.connects.stop(byRider: true)
     if !accepted { controller.endOrphanLiveActivity() }
     await controller.waitForLiveActivityDismissal()
     return accepted

@@ -12,7 +12,7 @@ public final class VescapeLaunchSubscriber: ExpoAppDelegateSubscriber {
     LaunchSplash.install()
     Task { await RiderStatsSender.shared.foreground() }
     BoardSessionController.shared.prepareForLaunch()
-    BoardSessionController.shared.autoConnectSelectedBoard()
+    BoardSessionController.shared.connects.launch()
     AccessorySessionController.shared.prepareForLaunch()
     ExternalBatterySessionController.shared.load()
     BoardSessionController.shared.startWatchMirror()

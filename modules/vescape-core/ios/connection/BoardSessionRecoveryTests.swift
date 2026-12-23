@@ -29,13 +29,13 @@ final class BoardSessionRecoveryTests: XCTestCase {
     radio = RecoveryTestTransport()
     controller = BoardSessionController(appData: repository, scheduler: scheduler, transport: radio)
     config = try XCTUnwrap(BoardConnectConfig.resolve(boardId: boardId, appData: repository))
-    controller.connect(config: config, onSuccess: {}, onError: { _, _ in })
+    controller.connect(config: config)
     XCTAssertEqual(controller.phase, .connecting)
     XCTAssertEqual(radio.connections, [bleId])
   }
 
   override func tearDown() {
-    _ = controller?.stopBoard()
+    controller?.connects.stop(byRider: false)
     controller = nil
     radio = nil
     scheduler = nil
@@ -121,7 +121,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
   func testManualStopCancelsDelayedFailureRetry() {
     controller.onTransportFailure(code: "CONNECT_FAILED", message: "temporary radio error")
     XCTAssertEqual(radio.connections.count, 1)
-    XCTAssertTrue(controller.stopBoard())
+    controller.connects.stop(byRider: true)
     scheduler.advance(30_000)
     XCTAssertEqual(radio.connections.count, 1)
     XCTAssertEqual(controller.phase, .idle)
@@ -164,7 +164,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
   func testNewSessionResetsLongerHandshakeDeadline() {
     controller.onTransportConnected()
     scheduler.advance(2_000)
-    controller.connect(config: config, onSuccess: {}, onError: { _, _ in })
+    controller.connect(config: config)
     let attempts = radio.connections.count
     controller.onTransportConnected()
     scheduler.advance(1_999)
@@ -186,7 +186,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
     controller.onTransportDisconnected(intentional: false, status: nil, message: "out of range")
     controller.onTransportConnected()
     controller.onTransportSubscribing()
-    XCTAssertTrue(controller.stopBoard())
+    controller.connects.stop(byRider: true)
     let attempts = radio.connections.count
     controller.onTransportReady()
     controller.onTransportFailure(code: "CONNECT_FAILED", message: "late failure")
@@ -205,8 +205,8 @@ final class BoardSessionRecoveryTests: XCTestCase {
   func testReplacingPendingConnectRejectsPreviousConnectPromise() {
     var firstErrors: [(String, String)] = []
     var secondErrors: [(String, String)] = []
-    controller.connect(config: config, onSuccess: {}, onError: { firstErrors.append(($0, $1)) })
-    controller.connect(config: config, onSuccess: {}, onError: { secondErrors.append(($0, $1)) })
+    controller.connect(config: config, onError: { firstErrors.append(($0, $1)) })
+    controller.connect(config: config, onError: { secondErrors.append(($0, $1)) })
 
     XCTAssertEqual(firstErrors.count, 1)
     XCTAssertEqual(firstErrors.first?.0, "ERROR")
@@ -220,7 +220,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
     linkConfig.linkAttemptId = 7
     var ended: [(Int64, String, String)] = []
     controller.onLinkSessionEnded = { ended.append(($0, $1, $2)) }
-    controller.connect(config: linkConfig, onSuccess: {}, onError: { _, _ in })
+    controller.connect(config: linkConfig)
     let attempts = radio.connections.count
     ready()
 
@@ -253,7 +253,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
   }
 
   func testRecordingIsRefusedWithNoBoardSessionAndNotQueuedForNextConnect() throws {
-    _ = controller.stopBoard()
+    controller.connects.stop(byRider: false)
     XCTAssertEqual(controller.phase, .idle)
 
     var errors: [String] = []
@@ -265,7 +265,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
     XCTAssertEqual(errors, ["Recording requires a connected board"])
     XCTAssertFalse(controller.telemetryRecordingEnabled())
 
-    controller.connect(config: config, onSuccess: {}, onError: { _, _ in })
+    controller.connect(config: config)
     ready()
     try receiveTelemetry()
     XCTAssertFalse(controller.telemetryRecordingEnabled())
@@ -290,7 +290,7 @@ final class BoardSessionRecoveryTests: XCTestCase {
       autoReconnect: false,
       linkAttemptId: 42
     )
-    controller.connect(config: linkConfig, onSuccess: {}, onError: { _, _ in })
+    controller.connect(config: linkConfig)
     ready()
     try receiveTelemetry()
 

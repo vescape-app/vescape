@@ -13,7 +13,7 @@ private final class ControllerBoardLinkHost: BoardLinkHost {
   }
 
   func stopBoardSession(onStopped: @escaping () -> Void) {
-    controller.stopBoard()
+    controller.connects.stop(byRider: false)
     onStopped()
   }
 
@@ -23,7 +23,7 @@ private final class ControllerBoardLinkHost: BoardLinkHost {
     onFailed: @escaping (String, String) -> Void
   ) {
     let candidate = request.candidate
-    controller.connect(
+    controller.connects.startLinkSession(
       config: BoardConnectConfig(
         appBoardId: request.boardId, bleId: request.bleId, name: "Board Probe", transport: candidate.transport,
         linkVersion: LinkIdentity.currentLinkVersion, hasBms: candidate.hasBms,
@@ -39,7 +39,7 @@ private final class ControllerBoardLinkHost: BoardLinkHost {
 
   func onProbeProgress(_ progress: [String: Any?]) { onProgress(progress) }
 
-  func onLinkingChanged(_ active: Bool) { BoardProbeAutoStartGate.active = active }
+  func onLinkingChanged(_ active: Bool) { controller.connects.linkingChanged(active: active) }
 
   func setPendingLinkConnect(boardId: String?) {
     if let boardId { PendingLinkConnect.arm(boardId: boardId) } else { PendingLinkConnect.clear() }

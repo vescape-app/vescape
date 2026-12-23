@@ -3,6 +3,7 @@ package expo.modules.vescapecore.integration
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import app.vescape.core.connection.BoardConnectState
 import app.vescape.core.connection.BoardLinkFlow
 import app.vescape.core.config.BoardConfigRevisionSource
 import expo.modules.vescapecore.connection.PendingLinkConnect
@@ -13,7 +14,7 @@ import expo.modules.vescapecore.faults.VescFaultCoordinator
 import expo.modules.vescapecore.faults.VescFaultOccurrence
 import expo.modules.vescapecore.protocol.HubBoardLink
 import expo.modules.vescapecore.protocol.writeTestResult
-import expo.modules.vescapecore.service.BoardProbeAutoStartGate
+import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.telemetry.RideHistoryRepository
@@ -159,7 +160,7 @@ class CoreIntegrationTest {
                 },
             ) { "Board Link finished without persisted board and motor config" }
             check(session.phase == "idle") { "Board Link left the session ${session.phase}" }
-            check(!BoardProbeAutoStartGate.active) { "Board Link left the auto-start gate closed" }
+            check(BoardConnects.get(context).state == BoardConnectState.Idle) { "Board Link did not leave linking" }
             check(PendingLinkConnect.consume(boardId)) { "Board Link armed no saved-link connect" }
             check(events.since(start, "recording").none { it["enabled"] == true }) { "Board Link session started recording" }
             TelemetryRepository.get(context).flushBlocking()

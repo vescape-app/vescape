@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.connection
 
+import app.vescape.core.connection.BoardConnectError
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.runtime.BoardSession
 import app.vescape.core.runtime.TestScheduler
@@ -36,7 +37,7 @@ class ConnectionCoordinatorTest {
         assertTrue(coordinator.retryStatus133Once(133, start, session, 250L) { restarts += 1 })
 
         val pending = coordinator.resolvePending()
-        pending?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
+        pending?.onError(BoardConnectError.SessionEnded.code, BoardConnectError.SessionEnded.message)
         assertNull(coordinator.resolvePending())
 
         scheduler.advance(250L)

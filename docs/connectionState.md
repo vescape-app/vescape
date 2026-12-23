@@ -157,25 +157,72 @@ The foreground notification survives a disconnected Board Session as an idle Con
 Exit or auto close. While a session still exists, including during reconnect, the rider can cancel
 it with Disconnect. Live telemetry appears only while Connected.
 
+## Board connect decisions
+
+`BoardConnectArbiter` in the core decides every start and stop of a Board Session, on both platforms.
+Each phone host has one `BoardConnects` around it, which loads the Board, runs the arbiter's effects
+and answers whoever asked. Nothing else may begin or end a session. The scenarios in
+`shared/board-connect-arbiter-contract.json` run against both implementations.
+
+| state       | meaning                                                                                |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `Idle`      | nothing is connecting or connected                                                     |
+| `Resolving` | a start was accepted and its Board is loading; a session it will replace keeps running |
+| `Session`   | a Board Session exists, including while it reconnects                                  |
+| `Linking`   | `BoardLinkFlow` owns the radio for a Board Probe, and only it ends this state          |
+
+Which starts are accepted in each state:
+
+| origin         | `Idle` | `Resolving`                | `Session` | `Linking` |
+| -------------- | ------ | -------------------------- | --------- | --------- |
+| `launch`       | yes    | no                         | no        | no        |
+| `autoStart`    | yes    | only over `launch`         | no        | no        |
+| `notification` | yes    | over `launch`, `autoStart` | no        | no        |
+| `restore`      | yes    | no                         | no        | no        |
+| `rider`        | yes    | yes                        | yes       | no        |
+| `linkFinished` | yes    | yes                        | yes       | no        |
+| `replay`       | yes    | yes                        | yes       | no        |
+
+- **Automatic starts** are `launch` and `autoStart`. They also need their setting on, no stored manual
+  disconnect for the Board and no open "Don't restart for" window. These are checked when the start
+  is requested, if known, and again when loading finishes.
+- **Loading changes nothing.** The old session, the selected Board and the stored manual disconnect stay
+  as they are until the load is accepted. A failed load leaves a replaced session running. Auto start
+  selects its Board only once accepted.
+- **Every start has a token.** A result or session end with an outdated token is ignored, and every
+  request is answered: begun, or rejected with an error.
+- **Any stop** cancels loading and ends the session. Only the rider's stop (app, notification or Live
+  Activity) stores a manual disconnect, also while the Board is still loading. Exit, linking, replay
+  teardown and database restore store nothing.
+- **A manual disconnect is cleared** only by the rider: connecting from the app or the notification,
+  finishing Add Board, or selecting a Board.
+- **Linking** cancels loading and ends the session. During it, a stop ends only the link session.
+- **Selecting another Board, or turning off the setting** behind an automatic start, cancels that start
+  while it loads.
+- **Auto start takes over a loading launch** because it knows which Board is nearby. If it then fails or is
+  refused, launch is tried once more.
+- **iOS restoration** is a `Resolving` start that waits for CoreBluetooth. When it expires, fails or is
+  cancelled, its timer and resume marker are cleared, so later connects are free.
+
+On Android an accepted start may have to wait for `CoreForegroundService`: `BoardConnects` keeps it pending
+until the service is in the foreground, and the service stays alive while a start is loading or pending.
+
 ## Auto-connect
 
 Auto-connect is triggered by **process launch on both platforms**, never by the JS
 runtime coming up:
 
-- Android: `AutoConnectProvider` (a `ContentProvider`) → `CoreForegroundService.autoConnectSelectedBoard`
-  → `BoardSessionController.autoConnectSelectedBoard`.
-- iOS: `VescapeLaunchSubscriber` in `didFinishLaunchingWithOptions` → `BoardSessionController.autoConnectSelectedBoard`,
+- Android: `AutoConnectProvider` (a `ContentProvider`) → `BoardConnects.launch`.
+- iOS: `VescapeLaunchSubscriber` in `didFinishLaunchingWithOptions` → `BoardConnects.launch`,
   called right after `prepareForLaunch()`.
 
 On iOS the order inside the launch hook is fixed: CoreBluetooth state restoration
-(ADR 0034) decides first, and auto-connect starts a session only when no live session
-is being resumed. A JS reload creates a new module but no new process, so it never
-restarts or duplicates a live session.
+(ADR 0034) asks first, so the launch start is refused while a session is being resumed.
+A JS reload creates a new module but no new process, so it never restarts or duplicates
+a live session.
 
-Auto-connect no-ops when the `autoConnect` setting is off, no board is selected, the
-board is unlinked, or the board is gated by a manual-stop tombstone. Starting a Board
-Session clears that tombstone on both platforms, so a manual stop followed by a real
-reconnect auto-connects on the next launch.
+Auto-connect no-ops when the `autoConnect` setting is off, no Board is selected, the Board has no
+Board Link, or the rider's manual disconnect of that Board is still stored.
 
 JS never triggers auto-connect. Its only part is writing the `autoConnect` setting and
 prompting for BLE permissions; the launch path reads the persisted setting and connects
@@ -195,7 +242,7 @@ location from a background-started foreground service, so hands-off rides record
 ### Android Auto start
 
 Auto start launches the app when an associated Board appears nearby, and it has two independent
-triggers that both end in `BoardSessionHost.onCompanionDeviceAppeared`:
+triggers that both end in `BoardConnects.autoStart`:
 
 - CompanionDeviceManager presence: `BoardCompanionDeviceService.onDeviceAppeared`, from
   `startObservingDevicePresence` on each associated Board.
@@ -214,8 +261,8 @@ receiver would start the process, and every process start runs launch auto-conne
 leave the service reconnecting to a Board that is not there. Until the app next starts, Auto start
 relies on CompanionDeviceManager presence alone, so on a ROM that skips presence it resumes only
 after the rider opens the app once. The background service start is allowed
-because of the companion association. A second trigger for the same appearance is dropped while a
-companion connect is resolving or a Board Session already exists. Exit honours the "Don't restart
+because of the companion association. A second trigger for the same appearance is refused by the arbiter
+while the first is loading or a Board Session already exists. Exit honours the "Don't restart
 for" window through `CompanionRestartGate`. Launch auto-connect honours it too, because a presence trigger
 that wakes a dead process also runs launch auto-connect. Opening the app clears the window: the
 first Activity start after Exit runs launch auto-connect again. With the window at zero, the scan relaunches the app

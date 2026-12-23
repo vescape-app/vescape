@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.service
 
+import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardPhase
 
 import android.Manifest
@@ -164,7 +165,7 @@ internal class CompanionPresence(
                 return@launch
             }
             if (isSelectedBoardConnected(bleId)) {
-                BoardSessionHost.stopBoardSession(context.applicationContext) {
+                BoardConnects.get(context).stop(byRider = false) {
                     mainHandler.post { associateOrObserveSafely(bleId, promise) }
                 }
                 return@launch
@@ -178,6 +179,7 @@ internal class CompanionPresence(
             val repo = AppDataRepository.get(context)
             for (board in getBoards()) stopObserving(board.getValue("bleId"))
             repo.updateSetting("companionPresenceEnabled", false)
+            BoardConnects.get(context).settingTurnedOff(BoardConnectOrigin.AutoStart)
             CompanionPresenceScan.disarm(context)
             promise.resolve(null)
         }

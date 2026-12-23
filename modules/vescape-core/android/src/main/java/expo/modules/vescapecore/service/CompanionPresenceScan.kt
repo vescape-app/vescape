@@ -110,6 +110,6 @@ class CompanionPresenceScanReceiver : BroadcastReceiver() {
         }
         val address = results?.firstOrNull()?.device?.address ?: return
         Log.d(VESC_SESSION_TAG, "Presence scan matched: $address")
-        BoardSessionHost.onCompanionDeviceAppeared(context.applicationContext, address)
+        BoardConnects.get(context).autoStart(address)
     }
 }

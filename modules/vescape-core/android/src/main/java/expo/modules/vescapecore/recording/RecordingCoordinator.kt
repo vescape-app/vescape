@@ -67,11 +67,6 @@ internal class RecordingCoordinator(
         flushTelemetryBlocking(gate.endBoardSession())
     }
 
-    fun failSession(status: String = "error") {
-        finishRecording(status)
-        flushTelemetryBlocking(gate.endBoardSession())
-    }
-
     fun finishDebugRecording(status: String) {
         finishRecording(status)
     }

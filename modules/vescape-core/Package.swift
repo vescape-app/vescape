@@ -24,6 +24,7 @@ let testSupportSources: Set<String> = [
   "replay/ConfigReplayHarness.swift",
   "accessory/AccessoryFixtures.swift",
   "integration/CoreIntegrationHarness.swift",
+  "connection/BoardConnectTestSupport.swift",
   "protocol/HubBoardLink.swift",
 ]
 

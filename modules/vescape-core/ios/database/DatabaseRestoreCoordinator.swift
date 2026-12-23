@@ -5,7 +5,7 @@ enum DatabaseRestoreCoordinator {
   static func restore(uri: String, coordinator: BoardSessionController = .shared) async throws {
     onMainSync {
       coordinator.stopScan()
-      coordinator.stopBoard()
+      coordinator.connects.stop(byRider: false)
       coordinator.stopLocationUpdates()
     }
     do {

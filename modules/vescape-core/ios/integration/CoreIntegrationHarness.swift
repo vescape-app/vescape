@@ -224,7 +224,7 @@ final class CoreSession {
   func connect(_ config: BoardConnectConfig) async throws {
     var failure: CallFailure?
     let mark = events.mark
-    controller.connect(config: config, onSuccess: {}, onError: { [events] code, message in
+    controller.connect(config: config, onError: { [events] code, message in
       failure = CallFailure(code: code, message: message)
       events.wake()
     })
@@ -258,12 +258,12 @@ final class CoreSession {
   }
 
   func disconnect() async throws {
-    controller.stopBoard()
+    controller.connects.stop(byRider: false)
     try await waitForPhase("the session to stop") { $0 == .idle }
   }
 
   func stop() {
-    controller.stopBoard()
+    controller.connects.stop(byRider: false)
     controller.stopScan()
     controller.emit = nil
     controller.onStateChanged = nil

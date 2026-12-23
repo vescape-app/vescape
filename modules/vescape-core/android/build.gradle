@@ -58,7 +58,7 @@ android {
   }
 
   testOptions {
-    unitTests.includeAndroidResources = coreIntegrationEnabled
+    unitTests.includeAndroidResources = true
   }
 }
 

@@ -16,8 +16,6 @@ import expo.modules.vescapecore.config.PendingConfigRead
 import expo.modules.vescapecore.config.PendingConfigWrite
 import app.vescape.core.config.RefloatConfigErrorCode
 import expo.modules.vescapecore.connection.BoardSessionController
-import expo.modules.vescapecore.connection.SESSION_ENDED_ERROR_CODE
-import expo.modules.vescapecore.connection.SESSION_ENDED_ERROR_MESSAGE
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.liveStateWithStorageFailure
@@ -34,8 +32,6 @@ import expo.modules.vescapecore.telemetry.DEFAULT_LIVE_HISTORY_LIMIT_MINUTES
 import expo.modules.vescapecore.telemetry.MAX_LIVE_HISTORY_LIMIT_MINUTES
 import expo.modules.vescapecore.telemetry.MIN_LIVE_HISTORY_LIMIT_MINUTES
 import expo.modules.vescapecore.telemetry.TelemetryRepository
-import expo.modules.vescapecore.virtualboard.VirtualBoards
-import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.watch.WatchLightsSwitch
 import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
 import expo.modules.vescapecore.watch.WatchSettingsPusher
@@ -68,6 +64,8 @@ object BoardSessionHost {
 
     @Volatile
     private var activeService: CoreForegroundService? = null
+
+    internal val controller: BoardSessionController? get() = activeService?.controller
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `appVisible`
@@ -108,7 +106,7 @@ object BoardSessionHost {
         if (activeService === service) activeService = null
     }
 
-    private fun onMain(block: () -> Unit) {
+    internal fun onMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
     }
 
@@ -126,98 +124,13 @@ object BoardSessionHost {
         }
     }
 
-    internal fun startBoardSession(
-        context: Context,
-        boardConfig: SessionConfig,
-        onSuccess: () -> Unit,
-        onError: (String, String) -> Unit,
-    ) {
-        val virtualBoard = boardConfig.virtualBoardId() != null && VirtualBoards.settings(context).available
-        val next = PendingStart(boardConfig, onSuccess, onError)
-        var replaced: PendingStart? = null
-        val result = CoreForegroundServiceLauncher.startBoardSession(context, virtualBoard) {
-            replaced = pending.replacePendingStart(next)
-        }
-        if (!result.started) {
-            pending.clearPendingStartIfSame(next)
-            replaced?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
-            onError(result.errorCode(), result.errorMessage("Board session service start skipped"))
-            return
-        }
-        replaced?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
-        onMain { activeService?.controller?.consumePendingStart() }
-    }
-
-    fun stopBoardSession(context: Context, onSuccess: () -> Unit = {}) {
-        val service = activeService
-        if (service == null) {
-            pending.setPendingStop(null)
-            pending.claimPendingStart()?.onError(SESSION_ENDED_ERROR_CODE, SESSION_ENDED_ERROR_MESSAGE)
-            onSuccess()
-            return
-        }
-        pending.setPendingStop(PendingStop(onSuccess))
-        val intent = Intent(context, CoreForegroundService::class.java).apply {
-            action = ACTION_STOP_SESSION
-        }
-        context.startService(intent)
-        onMain { activeService?.controller?.consumePendingStop() }
-    }
-
-    fun exitApp(context: Context) {
-        val controller = activeService?.controller
-        if (controller == null) {
+    fun exitApp(context: Context) = onMain {
+        val running = controller
+        if (running == null) {
+            BoardConnects.get(context).stop(byRider = false)
             NotificationController.closeAppTask(context.applicationContext)
         } else {
-            onMain { controller.exitFromNotification() }
-        }
-    }
-
-    fun onCompanionDeviceAppeared(context: Context, address: String) {
-        if (CompanionRestartGate.isSuppressed(context.applicationContext)) {
-            Log.i(VESC_SESSION_TAG, "Companion service start skipped: manual exit")
-            return
-        }
-        CoreForegroundServiceLauncher.onCompanionDeviceAppeared(context, address).logIfSkipped(
-            "Companion service start skipped",
-        )
-    }
-
-    fun autoConnectSelectedBoard(context: Context) {
-        if (BoardProbeAutoStartGate.active) {
-            Log.i(VESC_SESSION_TAG, "Auto-connect skipped: Board Probe active")
-            return
-        }
-        appDataScope.launch {
-            val appContext = context.applicationContext
-            val repository = AppDataRepository.get(appContext)
-            val settings = repository.getTypedSettings()
-            cachedSettings = settings
-            if (ManualDisconnectAutoStartGate.isSuppressed(appContext, settings.selectedBoardId)) {
-                Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual disconnect")
-                return@launch
-            }
-            if (CompanionRestartGate.isSuppressed(appContext)) {
-                Log.i(VESC_SESSION_TAG, "Auto-connect service start skipped: manual exit")
-                return@launch
-            }
-            val virtualBoard = settings.autoConnect && VirtualBoards.settings(appContext).available &&
-                settings.selectedBoardId?.let { boardId ->
-                    val board = repository.getBoard(boardId)
-                    val link = board?.get("link") as? Map<*, *>
-                    isVirtualBoardId(link?.get("bleId") as? String)
-                } == true
-            val result = CoreForegroundServiceLauncher.autoConnectSelectedBoard(
-                context = appContext,
-                autoConnectEnabled = settings.autoConnect,
-                selectedBoardId = settings.selectedBoardId,
-                virtualBoard = virtualBoard,
-            )
-            if (!result.started) {
-                result.logIfSkipped("Auto-connect service start skipped")
-                return@launch
-            }
-            onMain { activeService?.controller?.autoConnectSelectedBoard() }
+            running.exitFromNotification()
         }
     }
 

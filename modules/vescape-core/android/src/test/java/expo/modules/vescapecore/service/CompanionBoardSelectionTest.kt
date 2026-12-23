@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.connection
+package expo.modules.vescapecore.service
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

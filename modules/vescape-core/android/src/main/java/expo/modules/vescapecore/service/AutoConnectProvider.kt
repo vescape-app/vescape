@@ -21,7 +21,7 @@ class AutoConnectProvider : ContentProvider() {
             try {
                 RiderStatsSender.get(app).foreground()
                 BoardSessionHost.reloadTelemetrySettings(app)
-                BoardSessionHost.autoConnectSelectedBoard(app)
+                BoardConnects.get(app).launch()
                 BoardSessionHost.autoConnectAccessories(app)
                 CompanionPresence.refreshForSelectedBoard(app)
                 CompanionPresenceScan.rearmWhenBluetoothReturns(app)
@@ -58,7 +58,7 @@ class AutoConnectProvider : ContentProvider() {
 private class ManualExitReopen(private val app: Context) : Application.ActivityLifecycleCallbacks {
     @MainThread
     override fun onActivityStarted(activity: Activity) {
-        if (CompanionRestartGate.clear(app)) BoardSessionHost.autoConnectSelectedBoard(app)
+        if (CompanionRestartGate.clear(app)) BoardConnects.get(app).launch()
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
