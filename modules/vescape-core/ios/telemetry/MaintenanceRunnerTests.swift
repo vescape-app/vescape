@@ -15,7 +15,7 @@ final class MaintenanceRunnerTests: XCTestCase {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let pool = try DatabasePool(path: directory.appendingPathComponent("vescape.db").path)
       try VescapeDatabase.migrator.migrate(pool)
-      VescapeDatabase.reopened = pool
+      VescapeDatabase.useForTesting(pool)
       RecordingStorageFailure.resetForTesting()
     } catch {
       XCTFail("Could not open an isolated database: \(error)")

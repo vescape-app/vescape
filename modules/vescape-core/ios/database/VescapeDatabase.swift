@@ -8,7 +8,7 @@ enum VescapeDatabase {
   private static let databaseName = "vescape.db"
   private static let legacyDatabaseName = "telemetry.db"
 
-  static var reopened: DatabasePool?
+  private static var reopened: DatabasePool?
 
   private static let poolResult: Result<DatabasePool, Error> = {
     do {
@@ -27,6 +27,8 @@ enum VescapeDatabase {
     if case let .success(pool) = poolResult { return pool }
     return nil
   }
+
+  static func useForTesting(_ pool: DatabasePool) { reopened = pool }
 
   static func requirePool() throws -> DatabasePool {
     if let reopened { return reopened }
