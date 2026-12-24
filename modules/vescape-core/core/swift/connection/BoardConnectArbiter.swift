@@ -20,11 +20,15 @@ public struct BoardConnectFacts: Equatable {
   public let enabled: Bool
   public let manualDisconnect: Bool
   public let restartWindow: Bool
+  public let canScan: Bool
 
-  public init(enabled: Bool = true, manualDisconnect: Bool = false, restartWindow: Bool = false) {
+  public init(
+    enabled: Bool = true, manualDisconnect: Bool = false, restartWindow: Bool = false, canScan: Bool = true
+  ) {
     self.enabled = enabled
     self.manualDisconnect = manualDisconnect
     self.restartWindow = restartWindow
+    self.canScan = canScan
   }
 
   var allowAutomatic: Bool { enabled && !manualDisconnect && !restartWindow }
@@ -32,12 +36,17 @@ public struct BoardConnectFacts: Equatable {
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardConnectArbiter.kt `BoardConnectState`
 public enum BoardConnectState: Equatable {
+  public struct Waiting: Equatable {
+    public let token: Int64
+    public let boardId: String
+  }
+
   public struct Resolving: Equatable {
     public let token: Int64
     public let origin: BoardConnectOrigin
     public internal(set) var boardId: String?
     public internal(set) var replacing: Session?
-    public let displacedLaunch: Bool
+    public internal(set) var nearbyBoardId: String?
   }
 
   public struct Session: Equatable {
@@ -52,6 +61,7 @@ public enum BoardConnectState: Equatable {
   }
 
   case idle
+  case waiting(Waiting)
   case resolving(Resolving)
   case session(Session)
   case linking
@@ -63,13 +73,15 @@ public enum BoardConnectEvent: Equatable {
   case boardKnown(token: Int64, boardId: String)
   case loaded(token: Int64, boardId: String, facts: BoardConnectFacts = .init())
   case loadFailed(token: Int64, error: BoardConnectError)
+  case boardNearby(token: Int64)
   case sessionConnected(token: Int64)
   case sessionEnded(token: Int64)
   case stop(byRider: Bool)
   case linkingChanged(active: Bool)
   case startLinkSession(token: Int64)
   case boardSelected(boardId: String?)
-  case settingTurnedOff(origin: BoardConnectOrigin)
+  case boardChanged(boardId: String)
+  case disallowed(origin: BoardConnectOrigin)
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardConnectArbiter.kt `BoardConnectError`
@@ -99,7 +111,7 @@ public enum BoardConnectEffect: Equatable {
   case storeManualDisconnect(boardId: String)
   case clearManualDisconnect
   case reject(token: Int64, error: BoardConnectError)
-  case retryLaunch
+  case tryLaunch
   case nothingToDo
 }
 
@@ -159,6 +171,8 @@ public final class BoardConnectArbiter {
     case let .loadFailed(token, error):
       guard let resolving = resolving(state, token) else { return BoardConnectStep(state) }
       return abandon(resolving, error)
+    case let .boardNearby(token):
+      return boardNearby(state, token)
     case let .sessionConnected(token):
       return BoardConnectStep(updateSession(state, token) { session in
         var connected = session
@@ -177,9 +191,10 @@ public final class BoardConnectArbiter {
       )
     case let .boardSelected(boardId):
       return boardSelected(state, boardId)
-    case let .settingTurnedOff(origin):
-      guard case let .resolving(resolving) = state, resolving.origin == origin else { return BoardConnectStep(state) }
-      return abandon(resolving, .notAllowed)
+    case let .boardChanged(boardId):
+      return boardChanged(state, boardId)
+    case let .disallowed(origin):
+      return disallowed(state, origin)
     }
   }
 
@@ -198,14 +213,17 @@ public final class BoardConnectArbiter {
     facts: BoardConnectFacts
   ) -> BoardConnectStep {
     let allowed = !origin.isAutomatic || facts.allowAutomatic
-    var replaced: BoardConnectState.Resolving?
+    var replacedToken: Int64?
     var replacing: BoardConnectState.Session?
     let accepted: Bool
     switch state {
     case .idle:
       accepted = allowed
+    case let .waiting(waiting):
+      replacedToken = waiting.token
+      accepted = allowed && origin != .launch && origin != .restore
     case let .resolving(current):
-      replaced = current
+      replacedToken = current.token
       replacing = current.replacing
       accepted = allowed
         && (origin.replacesAnything || (origin == .notification && current.origin.isAutomatic)
@@ -224,14 +242,18 @@ public final class BoardConnectArbiter {
       )
     }
     return BoardConnectStep(
+      .resolving(.init(token: token, origin: origin, boardId: boardId, replacing: replacing)),
+      (replacedToken.map { [.reject(token: $0, error: .sessionEnded)] } ?? []) + [.load(token: token, origin: origin)]
+    )
+  }
+
+  private nonisolated static func boardNearby(_ state: BoardConnectState, _ token: Int64) -> BoardConnectStep {
+    guard case let .waiting(waiting) = state, waiting.token == token else { return BoardConnectStep(state) }
+    return BoardConnectStep(
       .resolving(.init(
-        token: token,
-        origin: origin,
-        boardId: boardId,
-        replacing: replacing,
-        displacedLaunch: origin == .autoStart && replaced != nil
+        token: token, origin: .launch, boardId: waiting.boardId, nearbyBoardId: waiting.boardId
       )),
-      (replaced.map { [.reject(token: $0.token, error: .sessionEnded)] } ?? []) + [.load(token: token, origin: origin)]
+      [.load(token: token, origin: .launch)]
     )
   }
 
@@ -241,6 +263,9 @@ public final class BoardConnectArbiter {
     if state.origin.isAutomatic, !facts.allowAutomatic { return abandon(state, .notAllowed) }
     if state.origin == .autoStart, let replacing = state.replacing, !replacing.yields(to: boardId) {
       return abandon(state, .notAllowed)
+    }
+    if state.origin == .launch, facts.canScan, state.nearbyBoardId != boardId {
+      return BoardConnectStep(.waiting(.init(token: state.token, boardId: boardId)), [.nothingToDo])
     }
     return BoardConnectStep(
       .session(.init(token: state.token, origin: state.origin, boardId: boardId)),
@@ -253,11 +278,7 @@ public final class BoardConnectArbiter {
     _ state: BoardConnectState.Resolving, _ error: BoardConnectError
   ) -> BoardConnectStep {
     var effects: [BoardConnectEffect] = [.reject(token: state.token, error: error)]
-    if state.displacedLaunch {
-      effects.append(.retryLaunch)
-    } else if state.replacing == nil {
-      effects.append(.nothingToDo)
-    }
+    if state.replacing == nil { effects.append(state.origin == .launch ? .nothingToDo : .tryLaunch) }
     return BoardConnectStep(state.replacing.map { .session($0) } ?? .idle, effects)
   }
 
@@ -287,6 +308,8 @@ public final class BoardConnectArbiter {
     switch state {
     case let .session(session):
       return session.origin == .replay ? nil : session.boardId
+    case let .waiting(waiting):
+      return waiting.boardId
     case let .resolving(resolving):
       if resolving.origin != .replay, let boardId = resolving.boardId { return boardId }
       return resolving.replacing.flatMap { manualDisconnectBoardId(.session($0)) }
@@ -297,27 +320,66 @@ public final class BoardConnectArbiter {
 
   private nonisolated static func linkingChanged(_ state: BoardConnectState, active: Bool) -> BoardConnectStep {
     switch state {
-    case .linking: return BoardConnectStep(active ? .linking : .idle)
+    case .linking: return active ? BoardConnectStep(.linking) : BoardConnectStep(.idle, [.tryLaunch])
     case .idle: return BoardConnectStep(active ? .linking : .idle)
-    case .resolving, .session: return active ? BoardConnectStep(.linking, endAll(state)) : BoardConnectStep(state)
+    case .waiting, .resolving, .session:
+      return active ? BoardConnectStep(.linking, endAll(state)) : BoardConnectStep(state)
     }
   }
 
   private nonisolated static func boardSelected(_ state: BoardConnectState, _ boardId: String?) -> BoardConnectStep {
-    guard case let .resolving(resolving) = state, resolving.origin.isAutomatic,
-      boardId == nil || resolving.boardId != boardId
-    else { return BoardConnectStep(state, [.clearManualDisconnect]) }
-    return BoardConnectStep(
-      resolving.replacing.map { .session($0) } ?? .idle,
-      [.clearManualDisconnect, .reject(token: resolving.token, error: .sessionEnded)]
-        + (resolving.replacing == nil ? [.nothingToDo] : [])
-    )
+    let next: BoardConnectStep
+    switch state {
+    case .idle:
+      next = BoardConnectStep(.idle, [.tryLaunch])
+    case let .waiting(waiting) where waiting.boardId != boardId:
+      next = restartLaunch(waiting.token)
+    case let .resolving(resolving)
+      where resolving.origin.isAutomatic && (boardId == nil || resolving.boardId != boardId):
+      next = resolving.replacing.map {
+        BoardConnectStep(.session($0), [.reject(token: resolving.token, error: .sessionEnded)])
+      } ?? restartLaunch(resolving.token)
+    default:
+      next = BoardConnectStep(state)
+    }
+    return BoardConnectStep(next.state, [.clearManualDisconnect] + next.effects)
+  }
+
+  private nonisolated static func boardChanged(_ state: BoardConnectState, _ boardId: String) -> BoardConnectStep {
+    switch state {
+    case let .waiting(waiting) where waiting.boardId == boardId:
+      return restartLaunch(waiting.token)
+    case let .resolving(resolving)
+      where resolving.origin == .launch && (resolving.boardId == nil || resolving.boardId == boardId):
+      return restartLaunch(resolving.token)
+    default:
+      return BoardConnectStep(state)
+    }
+  }
+
+  private nonisolated static func restartLaunch(_ token: Int64) -> BoardConnectStep {
+    BoardConnectStep(.idle, [.reject(token: token, error: .sessionEnded), .tryLaunch])
+  }
+
+  private nonisolated static func disallowed(
+    _ state: BoardConnectState, _ origin: BoardConnectOrigin
+  ) -> BoardConnectStep {
+    switch state {
+    case let .waiting(waiting) where origin == .launch:
+      return BoardConnectStep(.idle, [.reject(token: waiting.token, error: .notAllowed), .nothingToDo])
+    case let .resolving(resolving) where resolving.origin == origin:
+      return abandon(resolving, .notAllowed)
+    default:
+      return BoardConnectStep(state)
+    }
   }
 
   private nonisolated static func endAll(_ state: BoardConnectState) -> [BoardConnectEffect] {
     switch state {
     case let .session(session):
       return [.end(token: session.token)]
+    case let .waiting(waiting):
+      return [.reject(token: waiting.token, error: .sessionEnded), .nothingToDo]
     case let .resolving(resolving):
       return [
         .reject(token: resolving.token, error: .sessionEnded),

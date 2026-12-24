@@ -82,14 +82,22 @@ public class VescapeSettingsModule: VescapeModuleBase, AnyModule {
           self.coordinator.reloadAlertRules()
           self.coordinator.reloadBoardDataForActiveBoard()
         }
-        BoardSessionLaunch.connectSavedBoardLink(boardId: board["id"] as? String)
+        let boardId = board["id"] as? String
+        BoardSessionLaunch.connectSavedBoardLink(boardId: boardId)
+        if let boardId {
+          let bleId = (board["link"] as? [String: Any])?["bleId"] as? String
+          onMain { self.coordinator.connects.boardChanged(boardId, bleId: bleId) }
+        }
       }
     }
 
     AsyncFunction("deleteBoard") { (id: String) throws in
       try withStorageWrite(operation: "board_delete", message: "Could not delete Board") {
         try self.appData.deleteBoard(id)
-        onMain { self.coordinator.pushWatchLastBattery() }
+        onMain {
+          self.coordinator.pushWatchLastBattery()
+          self.coordinator.connects.boardChanged(id, bleId: nil)
+        }
       }
     }
 

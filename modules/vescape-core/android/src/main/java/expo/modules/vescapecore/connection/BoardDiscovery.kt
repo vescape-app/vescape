@@ -16,6 +16,7 @@ import android.util.Log
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import expo.modules.vescapecore.protocol.NUS_SERVICE_UUID
+import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.virtualboard.VirtualHubScan
 
@@ -59,7 +60,8 @@ internal class BoardDiscovery(
      */
     @MainThread
     fun start() {
-        stop()
+        stopScans()
+        BoardConnects.get(context).addBoardScanChanged(true)
         registrationRetries = 0
         hubScan = VirtualBoards.scan(context, mainHandler, { device ->
             listener.onDevice(
@@ -77,6 +79,12 @@ internal class BoardDiscovery(
 
     @MainThread
     fun stop() {
+        stopScans()
+        BoardConnects.get(context).addBoardScanChanged(false)
+    }
+
+    @MainThread
+    private fun stopScans() {
         hubScan?.stop()
         hubScan = null
         bluetoothWatch?.let { context.applicationContext.unregisterReceiver(it) }
@@ -142,6 +150,7 @@ internal class BoardDiscovery(
         }
         scanner = leScanner
         callback = cb
+        ScanBudget.shared.recordStart()
         try {
             leScanner.startScan(
                 null,

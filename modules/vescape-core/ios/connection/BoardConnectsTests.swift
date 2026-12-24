@@ -9,6 +9,7 @@ final class BoardConnectsTests: XCTestCase {
   private var repository: AppDataRepository!
   private var scheduler: TestScheduler!
   private var controller: BoardSessionController!
+  private var presence: BoardPresenceScanner!
   private var outcomes: [String] = []
 
   override func setUpWithError() throws {
@@ -28,11 +29,15 @@ final class BoardConnectsTests: XCTestCase {
     scheduler = TestScheduler()
     controller = BoardSessionController(appData: repository, scheduler: scheduler, makeGatt: {
       VescGattClient(listener: $0, scanListener: $0, scheduler: $1)
+    }, makePresence: { [unowned self] in
+      presence = BoardPresenceScanner(scheduler: $0, isAuthorized: { false })
+      return presence
     })
     outcomes = []
   }
 
   override func tearDown() {
+    controller.appVisible = false
     controller.connects.linkingChanged(active: false)
     controller.connects.stop(byRider: false)
     SessionResumeStore.shared.clear()
@@ -105,23 +110,25 @@ final class BoardConnectsTests: XCTestCase {
 
   func testLaunchFollowsItsSettingAndTheManualDisconnect() throws {
     try repository.updateSetting("autoConnect", rawValue: false)
-    launch()
-    XCTAssertNil(controller.connectedBoardId)
+    openApp()
+    XCTAssertEqual(controller.connects.state, .idle)
 
     try repository.updateSetting("autoConnect", rawValue: true)
     ManualBoardStop.suppressAutoStart(boardId: "A")
-    launch()
-    XCTAssertNil(controller.connectedBoardId)
+    openApp()
+    XCTAssertEqual(controller.connects.state, .idle)
 
     ManualBoardStop.clearAutoStartSuppression()
-    launch()
+    openApp()
+    try seeBoard("A")
     XCTAssertEqual(controller.connectedBoardId, "A")
   }
 
   func testRestorationAndLaunchMakeOneSession() throws {
     SessionResumeStore.shared.save(appBoardId: "B", bleId: try config("B").bleId, recordingActive: false)
     controller.prepareForLaunch()
-    launch()
+    openApp()
+    XCTAssertEqual(presence.watched, [])
     XCTAssertNil(controller.connectedBoardId)
 
     controller.onGattRestored(peripheralIds: [])
@@ -143,12 +150,106 @@ final class BoardConnectsTests: XCTestCase {
     XCTAssertNil(SessionResumeStore.shared.pending)
     controller.onGattRestored(peripheralIds: [])
     XCTAssertNil(controller.connectedBoardId)
-    launch()
+    openApp()
+    try seeBoard("A")
     XCTAssertEqual(controller.connectedBoardId, "A")
   }
 
-  private func launch() {
+  func testARestorationThatExpiresWhileVisibleStartsWaiting() throws {
+    SessionResumeStore.shared.save(appBoardId: "B", bleId: try config("B").bleId, recordingActive: false)
+    controller.prepareForLaunch()
+    openApp()
+
+    scheduler.advance(15_000)
+
+    XCTAssertEqual(presence.watched, [try config("A").bleId])
+  }
+
+  func testABoardOutOfRangeLeavesTheAppIdleUntilItAdvertises() throws {
+    openApp()
+    XCTAssertEqual(presence.watched, [try config("A").bleId])
+    XCTAssertEqual(controller.phase, .idle)
+    XCTAssertNil(controller.connectedBoardId)
+
+    presence.seen(try config("B").bleId)
+    scheduler.advance(0)
+    XCTAssertNil(controller.connectedBoardId)
+
+    try seeBoard("A")
+    let session = controller.connects.state
+    XCTAssertEqual(controller.connectedBoardId, "A")
+    XCTAssertEqual(presence.watched, [])
+    try seeBoard("A")
+    XCTAssertEqual(controller.connects.state, session)
+  }
+
+  func testHidingTheAppStopsWaitingAndOpeningItWaitsAgain() throws {
+    openApp()
+    controller.appVisible = false
+    XCTAssertEqual(presence.watched, [])
+    XCTAssertEqual(controller.connects.state, .idle)
+
+    openApp()
+    XCTAssertEqual(presence.watched, [try config("A").bleId])
+  }
+
+  func testAProcessWithoutUINeitherWaitsNorConnects() {
     controller.connects.launch()
+    scheduler.advance(0)
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertEqual(presence.watched, [])
+  }
+
+  func testARiderStopWhileWaitingHoldsUntilABoardIsSelected() throws {
+    openApp()
+    controller.connects.stop(byRider: true)
+    openApp()
+    XCTAssertEqual(controller.connects.state, .idle)
+
+    controller.connects.boardSelected("A")
+    scheduler.advance(0)
+    XCTAssertEqual(presence.watched, [try config("A").bleId])
+  }
+
+  func testAddBoardPausesWaiting() throws {
+    openApp()
+    controller.connects.addBoardScanChanged(active: true)
+    controller.connects.appResumed()
+    scheduler.advance(0)
+    XCTAssertEqual(presence.watched, [])
+
+    controller.connects.addBoardScanChanged(active: false)
+    scheduler.advance(0)
+    XCTAssertEqual(presence.watched, [try config("A").bleId])
+  }
+
+  func testARelinkedBoardIsWatchedAtItsNewId() throws {
+    openApp()
+    let old = try config("A").bleId
+    let waiting = controller.connects.state
+    controller.connects.boardChanged("A", bleId: old)
+    XCTAssertEqual(controller.connects.state, waiting)
+
+    let relinked = UUID().uuidString
+    try repository.upsertBoard([
+      "id": "A", "name": "A", "createdAt": Int64(1),
+      "link": ["bleId": relinked, "transport": "direct"] as [String: Any?],
+    ])
+    controller.connects.boardChanged("A", bleId: relinked)
+    presence.seen(old)
+    scheduler.advance(0)
+    XCTAssertNil(controller.connectedBoardId)
+    XCTAssertEqual(presence.watched, [relinked])
+  }
+
+  private func openApp() {
+    controller.appVisible = false
+    controller.appVisible = true
+    scheduler.advance(0)
+  }
+
+  private func seeBoard(_ boardId: String) throws {
+    presence.seen(try config(boardId).bleId)
     scheduler.advance(0)
   }
 

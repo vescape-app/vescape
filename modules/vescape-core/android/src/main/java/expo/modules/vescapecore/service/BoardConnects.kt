@@ -1,6 +1,8 @@
 package expo.modules.vescapecore.service
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
@@ -12,7 +14,10 @@ import app.vescape.core.connection.BoardConnectFacts
 import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardConnectState
 import expo.modules.kotlin.exception.CodedException
+import expo.modules.vescapecore.connection.BoardPresenceScanner
 import expo.modules.vescapecore.connection.BoardSessionController
+import expo.modules.vescapecore.connection.PendingLinkConnect
+import expo.modules.vescapecore.connection.ScanBudget
 import expo.modules.vescapecore.connection.buildSessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.virtualboard.VirtualBoards
@@ -51,6 +56,15 @@ internal class BoardConnects private constructor(val context: Context) {
     private val requests = HashMap<Long, BoardStartRequest>()
     private val linkStarts = HashMap<Long, PendingStart>()
     private var pendingBegin: PendingBegin? = null
+    private var addingBoard = false
+    private var watchedToken: Long? = null
+    private val presence = BoardPresenceScanner(
+        context,
+        Handler(Looper.getMainLooper()),
+        ScanBudget.shared,
+        onSeen = { watchedBoardNearby() },
+        onBlind = ::watchedBoardNearby,
+    )
 
     private val runningController: BoardSessionController?
         get() = BoardSessionHost.controller?.takeUnless { it.isStopping }
@@ -65,7 +79,8 @@ internal class BoardConnects private constructor(val context: Context) {
     fun start(request: BoardStartRequest) = onMain {
         val token = arbiter.nextToken()
         requests[token] = request
-        arbiter.dispatch(BoardConnectEvent.Start(token, request.origin, request.boardId, facts(request.boardId)))
+        val enabled = request.origin != BoardConnectOrigin.Launch || launchAllowed
+        dispatch(BoardConnectEvent.Start(token, request.origin, request.boardId, facts(request.boardId, enabled)))
     }
 
     @AnyThread
@@ -95,30 +110,53 @@ internal class BoardConnects private constructor(val context: Context) {
     fun startLinkSession(start: PendingStart) = onMain {
         val token = arbiter.nextToken()
         linkStarts[token] = start
-        arbiter.dispatch(BoardConnectEvent.StartLinkSession(token))
+        dispatch(BoardConnectEvent.StartLinkSession(token))
     }
 
     @AnyThread
     fun stop(byRider: Boolean, onStopped: () -> Unit = {}) = onMain {
-        arbiter.dispatch(BoardConnectEvent.Stop(byRider))
+        dispatch(BoardConnectEvent.Stop(byRider))
         onStopped()
     }
 
     @AnyThread
-    fun linkingChanged(active: Boolean) = onMain { arbiter.dispatch(BoardConnectEvent.LinkingChanged(active)) }
+    fun linkingChanged(active: Boolean) = onMain { dispatch(BoardConnectEvent.LinkingChanged(active)) }
 
     @AnyThread
-    fun boardSelected(boardId: String?) = onMain { arbiter.dispatch(BoardConnectEvent.BoardSelected(boardId)) }
+    fun boardSelected(boardId: String?) = onMain { dispatch(BoardConnectEvent.BoardSelected(boardId)) }
 
     @AnyThread
-    fun settingTurnedOff(origin: BoardConnectOrigin) =
-        onMain { arbiter.dispatch(BoardConnectEvent.SettingTurnedOff(origin)) }
+    fun boardChanged(boardId: String, bleId: String?) = onMain {
+        val waiting = arbiter.state as? BoardConnectState.Waiting
+        val sameLink = waiting?.boardId == boardId && requests[waiting.token]?.config?.deviceId == bleId
+        if (!sameLink) dispatch(BoardConnectEvent.BoardChanged(boardId))
+    }
+
+    @AnyThread
+    fun disallow(origin: BoardConnectOrigin) = onMain { dispatch(BoardConnectEvent.Disallowed(origin)) }
 
     @MainThread
-    fun sessionConnected(token: Long) = arbiter.dispatch(BoardConnectEvent.SessionConnected(token))
+    fun visibilityChanged() {
+        if (BoardSessionHost.appVisible) launch() else disallow(BoardConnectOrigin.Launch)
+    }
 
     @MainThread
-    fun sessionEnded(token: Long) = arbiter.dispatch(BoardConnectEvent.SessionEnded(token))
+    fun appResumed() {
+        if (arbiter.state == BoardConnectState.Idle) launch()
+    }
+
+    @MainThread
+    fun addBoardScanChanged(active: Boolean) {
+        if (addingBoard == active) return
+        addingBoard = active
+        if (active) disallow(BoardConnectOrigin.Launch) else launch()
+    }
+
+    @MainThread
+    fun sessionConnected(token: Long) = dispatch(BoardConnectEvent.SessionConnected(token))
+
+    @MainThread
+    fun sessionEnded(token: Long) = dispatch(BoardConnectEvent.SessionEnded(token))
 
     @MainThread
     fun claimPendingBegin() {
@@ -127,6 +165,23 @@ internal class BoardConnects private constructor(val context: Context) {
         pendingBegin = null
         controller.beginSession(claimed.token, claimed.start)
         claimed.onBegun()
+    }
+
+    @MainThread
+    private fun dispatch(event: BoardConnectEvent) {
+        arbiter.dispatch(event)
+        syncPresence()
+    }
+
+    private fun syncPresence() {
+        val token = (arbiter.state as? BoardConnectState.Waiting)?.token
+        if (token == watchedToken) return
+        watchedToken = token
+        presence.watch(setOfNotNull(requests[token]?.config?.deviceId))
+    }
+
+    private fun watchedBoardNearby() {
+        watchedToken?.let { dispatch(BoardConnectEvent.BoardNearby(it)) }
     }
 
     @MainThread
@@ -143,7 +198,7 @@ internal class BoardConnects private constructor(val context: Context) {
                 ManualDisconnectAutoStartGate.suppress(context, effect.boardId)
             BoardConnectEffect.ClearManualDisconnect -> ManualDisconnectAutoStartGate.clear(context)
             is BoardConnectEffect.Reject -> reject(effect.token, effect.error)
-            BoardConnectEffect.RetryLaunch -> launch()
+            BoardConnectEffect.TryLaunch -> launch()
             BoardConnectEffect.NothingToDo -> releaseIdleService()
         }
     }
@@ -157,7 +212,7 @@ internal class BoardConnects private constructor(val context: Context) {
         request.job = BoardSessionHost.appDataScope.launch {
             try {
                 val config = request.load { boardId ->
-                    onMain { arbiter.dispatch(BoardConnectEvent.BoardKnown(token, boardId)) }
+                    onMain { dispatch(BoardConnectEvent.BoardKnown(token, boardId)) }
                 }
                 CoreForegroundServiceLauncher.boardSessionRefusal(context, startsWithoutBluetooth(config))?.let {
                     onMain { loadFailed(token, it.connectError("Board session service start skipped")) }
@@ -183,17 +238,21 @@ internal class BoardConnects private constructor(val context: Context) {
         val boardId = config.appBoardId ?: return loadFailed(token, BoardConnectError("NO_BOARD", "No Board to connect"))
         request.config = config
         val enabled = when (request.origin) {
-            BoardConnectOrigin.Launch -> config.appSettings?.autoConnect == true
+            BoardConnectOrigin.Launch -> launchAllowed && config.appSettings?.autoConnect == true
             BoardConnectOrigin.AutoStart -> config.appSettings?.companionPresenceEnabled == true
             else -> true
         }
-        arbiter.dispatch(BoardConnectEvent.Loaded(token, boardId, facts(boardId, enabled)))
+        val canScan = config.deviceId?.let(presence::canScan) == true
+        dispatch(BoardConnectEvent.Loaded(token, boardId, facts(boardId, enabled).copy(canScan = canScan)))
     }
 
     private fun loadFailed(token: Long, error: BoardConnectError) =
-        arbiter.dispatch(BoardConnectEvent.LoadFailed(token, error))
+        dispatch(BoardConnectEvent.LoadFailed(token, error))
 
-    private fun facts(boardId: String?, enabled: Boolean = true) = BoardConnectFacts(
+    private val launchAllowed: Boolean
+        get() = BoardSessionHost.appVisible && !addingBoard && !PendingLinkConnect.isArmed
+
+    private fun facts(boardId: String?, enabled: Boolean) = BoardConnectFacts(
         enabled = enabled,
         manualDisconnect = ManualDisconnectAutoStartGate.isSuppressed(context, boardId),
         restartWindow = CompanionRestartGate.isSuppressed(context),
@@ -261,7 +320,7 @@ internal class BoardConnects private constructor(val context: Context) {
     }
 
     private fun releaseIdleService() {
-        runningController?.reassertForeground()
+        runningController?.takeIf { it.isForeground }?.reassertForeground()
     }
 
     private fun startsWithoutBluetooth(config: SessionConfig): Boolean =

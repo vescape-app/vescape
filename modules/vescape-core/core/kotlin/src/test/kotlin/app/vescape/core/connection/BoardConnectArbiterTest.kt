@@ -56,6 +56,7 @@ class BoardConnectArbiterTest {
         enabled = facts.optBoolean("enabled", true),
         manualDisconnect = facts.optBoolean("manualDisconnect", false),
         restartWindow = facts.optBoolean("restartWindow", false),
+        canScan = facts.optBoolean("canScan", true),
       )
     }
     return when (val type = json.getString("type")) {
@@ -63,13 +64,15 @@ class BoardConnectArbiterTest {
       "boardKnown" -> BoardConnectEvent.BoardKnown(token(), json.getString("board"))
       "loaded" -> BoardConnectEvent.Loaded(token(), json.getString("board"), facts())
       "loadFailed" -> BoardConnectEvent.LoadFailed(token(), BoardConnectError(json.getString("code"), "Load failed"))
+      "boardNearby" -> BoardConnectEvent.BoardNearby(token())
       "sessionConnected" -> BoardConnectEvent.SessionConnected(token())
       "sessionEnded" -> BoardConnectEvent.SessionEnded(token())
       "stop" -> BoardConnectEvent.Stop(json.getBoolean("byRider"))
       "linking" -> BoardConnectEvent.LinkingChanged(json.getBoolean("active"))
       "linkSession" -> BoardConnectEvent.StartLinkSession(token())
       "selected" -> BoardConnectEvent.BoardSelected(board())
-      "settingOff" -> BoardConnectEvent.SettingTurnedOff(origin())
+      "boardChanged" -> BoardConnectEvent.BoardChanged(json.getString("board"))
+      "disallowed" -> BoardConnectEvent.Disallowed(origin())
       else -> error("Unknown event $type")
     }
   }
@@ -77,12 +80,13 @@ class BoardConnectArbiterTest {
   private fun describe(state: BoardConnectState): String = when (state) {
     BoardConnectState.Idle -> "idle"
     BoardConnectState.Linking -> "linking"
+    is BoardConnectState.Waiting -> "waiting ${state.token} ${state.boardId}"
     is BoardConnectState.Session ->
       "session ${state.token} ${state.origin.wire} ${state.boardId}" + (if (state.connected) " connected" else "")
     is BoardConnectState.Resolving ->
       "resolving ${state.token} ${state.origin.wire} ${state.boardId ?: "?"}" +
         (state.replacing?.let { " over ${it.token}" } ?: "") +
-        (if (state.displacedLaunch) " displacedLaunch" else "")
+        (state.nearbyBoardId?.let { " nearby $it" } ?: "")
   }
 
   private fun describe(effect: BoardConnectEffect): String = when (effect) {
@@ -95,7 +99,7 @@ class BoardConnectArbiterTest {
     is BoardConnectEffect.StoreManualDisconnect -> "store ${effect.boardId}"
     BoardConnectEffect.ClearManualDisconnect -> "clear"
     is BoardConnectEffect.Reject -> "reject ${effect.token} ${effect.error.code}"
-    BoardConnectEffect.RetryLaunch -> "retryLaunch"
+    BoardConnectEffect.TryLaunch -> "tryLaunch"
     BoardConnectEffect.NothingToDo -> "nothingToDo"
   }
 }

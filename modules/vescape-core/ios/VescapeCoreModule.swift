@@ -53,9 +53,6 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
 
     OnCreate {
       FrontendOwner.shared.attach(self) { [weak self] in self?.attachSharedCallbacks() }
-      DispatchQueue.main.async {
-        self.coordinator.appVisible = UIApplication.shared.applicationState != .background
-      }
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
       Task { await RiderStatsSender.shared.foreground() }
@@ -66,7 +63,6 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
 
     OnAppEntersForeground {
       FrontendVisibility.shared.setActive(true)
-      onMain { self.coordinator.appVisible = true }
       AppStatusCoordinator.shared.refresh()
       ServiceConfigCoordinator.shared.refresh()
       SyncCoordinator.shared.requestPull()
@@ -79,7 +75,6 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     OnAppEntersBackground {
       FrontendVisibility.shared.setActive(false)
       ExternalBatterySessionController.shared.setVisible(false)
-      onMain { self.coordinator.appVisible = false }
     }
 
     OnDestroy {

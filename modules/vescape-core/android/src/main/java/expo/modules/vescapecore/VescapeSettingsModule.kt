@@ -8,6 +8,7 @@ import expo.modules.vescapecore.location.LegalModeService
 import expo.modules.vescapecore.navigation.NavigationController
 import expo.modules.vescapecore.navigation.NavigationTargetService
 import expo.modules.vescapecore.runtime.FrontendOwner
+import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.serviceconfig.ServiceConfigCoordinator
 import expo.modules.vescapecore.telemetry.AlertPresetPersistence
@@ -98,13 +99,18 @@ class VescapeSettingsModule : VescapeModuleBase() {
         WatchLastBatteryPusher.push(context)
         BoardSessionHost.reloadAlertRules(appCtx)
         BoardSessionHost.reloadBoardData()
-        BoardSessionLaunch.connectSavedBoardLink(appCtx, board["id"] as? String)
+        val boardId = board["id"] as? String
+        BoardSessionLaunch.connectSavedBoardLink(appCtx, boardId)
+        if (boardId != null) {
+          BoardConnects.get(appCtx).boardChanged(boardId, (board["link"] as? Map<*, *>)?.get("bleId") as? String)
+        }
       }
     }
 
     AsyncFunction("deleteBoard") Coroutine { id: String ->
       withStorageWrite("board_delete", message = "Could not delete Board") {
         AppDataRepository.get(appCtx).deleteBoard(id)
+        BoardConnects.get(appCtx).boardChanged(id, bleId = null)
         WatchLastBatteryPusher.push(context)
       }
     }

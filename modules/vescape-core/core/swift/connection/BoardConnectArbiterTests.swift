@@ -9,6 +9,7 @@ final class BoardConnectArbiterTests: XCTestCase {
       let enabled: Bool?
       let manualDisconnect: Bool?
       let restartWindow: Bool?
+      let canScan: Bool?
     }
     struct Event: Decodable {
       let type: String
@@ -71,7 +72,8 @@ final class BoardConnectArbiterTests: XCTestCase {
     let facts = BoardConnectFacts(
       enabled: json.facts?.enabled ?? true,
       manualDisconnect: json.facts?.manualDisconnect ?? false,
-      restartWindow: json.facts?.restartWindow ?? false
+      restartWindow: json.facts?.restartWindow ?? false,
+      canScan: json.facts?.canScan ?? true
     )
     switch json.type {
     case "start": return .start(token: try token(), origin: try origin(), boardId: json.board, facts: facts)
@@ -79,13 +81,15 @@ final class BoardConnectArbiterTests: XCTestCase {
     case "loaded": return .loaded(token: try token(), boardId: try board(), facts: facts)
     case "loadFailed":
       return .loadFailed(token: try token(), error: .init(code: try XCTUnwrap(json.code), message: "Load failed"))
+    case "boardNearby": return .boardNearby(token: try token())
     case "sessionConnected": return .sessionConnected(token: try token())
     case "sessionEnded": return .sessionEnded(token: try token())
     case "stop": return .stop(byRider: try XCTUnwrap(json.byRider))
     case "linking": return .linkingChanged(active: try XCTUnwrap(json.active))
     case "linkSession": return .startLinkSession(token: try token())
     case "selected": return .boardSelected(boardId: json.board)
-    case "settingOff": return .settingTurnedOff(origin: try origin())
+    case "boardChanged": return .boardChanged(boardId: try board())
+    case "disallowed": return .disallowed(origin: try origin())
     default: throw NSError(domain: "Unknown event \(json.type)", code: 1)
     }
   }
@@ -94,13 +98,14 @@ final class BoardConnectArbiterTests: XCTestCase {
     switch state {
     case .idle: return "idle"
     case .linking: return "linking"
-    case let .session(session): 
+    case let .waiting(waiting): return "waiting \(waiting.token) \(waiting.boardId)"
+    case let .session(session):
       return "session \(session.token) \(session.origin.rawValue) \(session.boardId)"
         + (session.connected ? " connected" : "")
     case let .resolving(resolving):
       return "resolving \(resolving.token) \(resolving.origin.rawValue) \(resolving.boardId ?? "?")"
         + (resolving.replacing.map { " over \($0.token)" } ?? "")
-        + (resolving.displacedLaunch ? " displacedLaunch" : "")
+        + (resolving.nearbyBoardId.map { " nearby \($0)" } ?? "")
     }
   }
 
@@ -115,7 +120,7 @@ final class BoardConnectArbiterTests: XCTestCase {
     case let .storeManualDisconnect(boardId): return "store \(boardId)"
     case .clearManualDisconnect: return "clear"
     case let .reject(token, error): return "reject \(token) \(error.code)"
-    case .retryLaunch: return "retryLaunch"
+    case .tryLaunch: return "tryLaunch"
     case .nothingToDo: return "nothingToDo"
     }
   }

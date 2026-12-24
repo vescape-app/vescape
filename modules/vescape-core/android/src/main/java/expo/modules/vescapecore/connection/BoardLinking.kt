@@ -68,7 +68,9 @@ private class ServiceBoardLinkHost(
   }
 
   override fun setPendingLinkConnect(boardId: String?) {
-    if (boardId == null) PendingLinkConnect.clear() else PendingLinkConnect.arm(boardId)
+    if (boardId != null) return PendingLinkConnect.arm(boardId)
+    PendingLinkConnect.clear()
+    BoardConnects.get(context).launch()
   }
 }
 

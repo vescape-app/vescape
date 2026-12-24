@@ -1,7 +1,7 @@
 {
   "scenarios": [
     {
-      "name": "launch starts from idle",
+      "name": "launch connects at once when the scan cannot see Boards",
       "steps": [
         {
           "event": { "type": "start", "token": 1, "origin": "launch", "board": "A" },
@@ -9,7 +9,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         }
@@ -131,7 +131,7 @@
         },
         {
           "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
-          "state": "resolving 2 autoStart B displacedLaunch",
+          "state": "resolving 2 autoStart B",
           "effects": ["reject 1 ERROR", "load 2 autoStart"]
         }
       ]
@@ -883,7 +883,7 @@
         {
           "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "enabled": false } },
           "state": "idle",
-          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
         }
       ]
     },
@@ -918,7 +918,7 @@
             "facts": { "manualDisconnect": true }
           },
           "state": "idle",
-          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
         }
       ]
     },
@@ -953,7 +953,7 @@
             "facts": { "restartWindow": true }
           },
           "state": "idle",
-          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "tryLaunch"]
         }
       ]
     },
@@ -1021,7 +1021,11 @@
           "state": "linking",
           "effects": []
         },
-        { "event": { "type": "linking", "active": false }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "linking", "active": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        },
         { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] }
       ]
     },
@@ -1041,7 +1045,7 @@
         {
           "event": { "type": "selected", "board": "B" },
           "state": "idle",
-          "effects": ["clear", "reject 1 ERROR", "nothingToDo"]
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
         },
         { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] }
       ]
@@ -1202,7 +1206,7 @@
         {
           "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
           "state": "idle",
-          "effects": ["reject 1 LOAD", "nothingToDo"]
+          "effects": ["reject 1 LOAD", "tryLaunch"]
         },
         {
           "event": { "type": "start", "token": 2, "origin": "rider", "board": "A" },
@@ -1515,7 +1519,11 @@
           "state": "linking",
           "effects": ["endLink"]
         },
-        { "event": { "type": "linking", "active": false }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "linking", "active": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        },
         {
           "event": { "type": "start", "token": 3, "origin": "linkFinished", "board": "A" },
           "state": "resolving 3 linkFinished A",
@@ -1532,7 +1540,11 @@
           "state": "linking",
           "effects": ["beginLink 1"]
         },
-        { "event": { "type": "stop", "byRider": true }, "state": "linking", "effects": ["endLink"] }
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "linking",
+          "effects": ["endLink"]
+        }
       ]
     },
     {
@@ -1571,7 +1583,7 @@
         {
           "event": { "type": "selected", "board": "B" },
           "state": "idle",
-          "effects": ["clear", "reject 1 ERROR", "nothingToDo"]
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
         }
       ]
     },
@@ -1586,7 +1598,7 @@
         {
           "event": { "type": "selected", "board": null },
           "state": "idle",
-          "effects": ["clear", "reject 1 ERROR", "nothingToDo"]
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
         }
       ]
     },
@@ -1636,7 +1648,7 @@
       ]
     },
     {
-      "name": "turning the setting off cancels only the start it allowed",
+      "name": "a start that is no longer allowed is cancelled, others are not",
       "steps": [
         {
           "event": { "type": "start", "token": 1, "origin": "launch" },
@@ -1644,19 +1656,19 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "settingOff", "origin": "autoStart" },
+          "event": { "type": "disallowed", "origin": "autoStart" },
           "state": "resolving 1 launch ?",
           "effects": []
         },
         {
-          "event": { "type": "settingOff", "origin": "launch" },
+          "event": { "type": "disallowed", "origin": "launch" },
           "state": "idle",
           "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
         }
       ]
     },
     {
-      "name": "turning the setting off leaves a session alone",
+      "name": "disallowing launch leaves its session alone",
       "steps": [
         {
           "event": { "type": "start", "token": 1, "origin": "launch" },
@@ -1664,12 +1676,12 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
         {
-          "event": { "type": "settingOff", "origin": "launch" },
+          "event": { "type": "disallowed", "origin": "launch" },
           "state": "session 1 launch A",
           "effects": []
         }
@@ -1690,17 +1702,17 @@
         },
         {
           "event": { "type": "start", "token": 2, "origin": "autoStart" },
-          "state": "resolving 2 autoStart ? displacedLaunch",
+          "state": "resolving 2 autoStart ?",
           "effects": ["reject 1 ERROR", "load 2 autoStart"]
         },
         {
           "event": { "type": "loaded", "token": 1, "board": "A" },
-          "state": "resolving 2 autoStart ? displacedLaunch",
+          "state": "resolving 2 autoStart ?",
           "effects": []
         },
         {
           "event": { "type": "boardKnown", "token": 2, "board": "B" },
-          "state": "resolving 2 autoStart B displacedLaunch",
+          "state": "resolving 2 autoStart B",
           "effects": []
         },
         {
@@ -1720,7 +1732,7 @@
         },
         {
           "event": { "type": "start", "token": 2, "origin": "autoStart" },
-          "state": "resolving 2 autoStart ? displacedLaunch",
+          "state": "resolving 2 autoStart ?",
           "effects": ["reject 1 ERROR", "load 2 autoStart"]
         },
         {
@@ -1731,7 +1743,7 @@
             "facts": { "manualDisconnect": true }
           },
           "state": "idle",
-          "effects": ["reject 2 CONNECT_NOT_ALLOWED", "retryLaunch"]
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED", "tryLaunch"]
         },
         {
           "event": { "type": "start", "token": 3, "origin": "launch" },
@@ -1755,13 +1767,13 @@
         },
         {
           "event": { "type": "start", "token": 2, "origin": "autoStart" },
-          "state": "resolving 2 autoStart ? displacedLaunch",
+          "state": "resolving 2 autoStart ?",
           "effects": ["reject 1 ERROR", "load 2 autoStart"]
         },
         {
           "event": { "type": "loadFailed", "token": 2, "code": "LOAD" },
           "state": "idle",
-          "effects": ["reject 2 LOAD", "retryLaunch"]
+          "effects": ["reject 2 LOAD", "tryLaunch"]
         }
       ]
     },
@@ -1775,13 +1787,13 @@
         },
         {
           "event": { "type": "start", "token": 2, "origin": "autoStart" },
-          "state": "resolving 2 autoStart ? displacedLaunch",
+          "state": "resolving 2 autoStart ?",
           "effects": ["reject 1 ERROR", "load 2 autoStart"]
         },
         {
-          "event": { "type": "settingOff", "origin": "autoStart" },
+          "event": { "type": "disallowed", "origin": "autoStart" },
           "state": "idle",
-          "effects": ["reject 2 CONNECT_NOT_ALLOWED", "retryLaunch"]
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED", "tryLaunch"]
         }
       ]
     },
@@ -1795,7 +1807,7 @@
         },
         {
           "event": { "type": "start", "token": 2, "origin": "autoStart" },
-          "state": "resolving 2 autoStart ? displacedLaunch",
+          "state": "resolving 2 autoStart ?",
           "effects": ["reject 1 ERROR", "load 2 autoStart"]
         },
         {
@@ -1826,7 +1838,7 @@
       ]
     },
     {
-      "name": "a notification start replaces Auto start without bringing launch back",
+      "name": "a failed notification start brings launch back",
       "steps": [
         {
           "event": { "type": "start", "token": 1, "origin": "launch" },
@@ -1835,7 +1847,7 @@
         },
         {
           "event": { "type": "start", "token": 2, "origin": "autoStart" },
-          "state": "resolving 2 autoStart ? displacedLaunch",
+          "state": "resolving 2 autoStart ?",
           "effects": ["reject 1 ERROR", "load 2 autoStart"]
         },
         {
@@ -1846,7 +1858,7 @@
         {
           "event": { "type": "loadFailed", "token": 3, "code": "LOAD" },
           "state": "idle",
-          "effects": ["reject 3 LOAD", "nothingToDo"]
+          "effects": ["reject 3 LOAD", "tryLaunch"]
         }
       ]
     },
@@ -1881,7 +1893,7 @@
         {
           "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
           "state": "idle",
-          "effects": ["reject 1 LOAD", "nothingToDo"]
+          "effects": ["reject 1 LOAD", "tryLaunch"]
         },
         {
           "event": { "type": "start", "token": 3, "origin": "rider", "board": "A" },
@@ -1899,7 +1911,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
@@ -1916,7 +1928,7 @@
       ]
     },
     {
-      "name": "Auto start for the Board launch is waiting for keeps the session",
+      "name": "Auto start for the Board launch is connecting to keeps the session",
       "steps": [
         {
           "event": { "type": "start", "token": 1, "origin": "launch" },
@@ -1924,7 +1936,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
@@ -1949,7 +1961,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
@@ -1974,7 +1986,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
@@ -1996,7 +2008,7 @@
       ]
     },
     {
-      "name": "a refused Auto start keeps the waiting launch session",
+      "name": "a refused Auto start keeps the launch session",
       "steps": [
         {
           "event": { "type": "start", "token": 1, "origin": "launch" },
@@ -2004,7 +2016,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
@@ -2026,7 +2038,7 @@
       ]
     },
     {
-      "name": "an Auto start refused at once keeps the waiting launch session",
+      "name": "an Auto start refused at once keeps the launch session",
       "steps": [
         {
           "event": { "type": "start", "token": 1, "origin": "launch" },
@@ -2034,7 +2046,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
@@ -2059,7 +2071,7 @@
           "effects": ["load 1 launch"]
         },
         {
-          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "canScan": false } },
           "state": "session 1 launch A",
           "effects": ["begin 1 launch A"]
         },
@@ -2090,6 +2102,763 @@
         },
         { "event": { "type": "sessionEnded", "token": 1 }, "state": "idle", "effects": [] },
         { "event": { "type": "sessionConnected", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "launch waits for its Board and starts one session when it is seen",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 launch A",
+          "effects": ["begin 1 launch A"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "session 1 launch A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a seen Board is refused when enabled forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A", "facts": { "enabled": false } },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a seen Board is refused when manualDisconnect forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a seen Board is refused when restartWindow forbids it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": {
+            "type": "loaded",
+            "token": 1,
+            "board": "A",
+            "facts": { "restartWindow": true }
+          },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a seen Board that no longer loads returns to idle",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 1, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 1 LOAD", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "seeing the old Board does not connect the one selected since",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "B" },
+          "state": "resolving 1 launch B nearby A",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "B" },
+          "state": "waiting 1 B",
+          "effects": ["nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "a sighting from an earlier wait is dropped",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch" },
+          "state": "resolving 2 launch ?",
+          "effects": ["load 2 launch"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 launch ?",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "A" },
+          "state": "waiting 2 A",
+          "effects": ["nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "waiting 2 A", "effects": [] },
+        {
+          "event": { "type": "boardNearby", "token": 2 },
+          "state": "resolving 2 launch A nearby A",
+          "effects": ["load 2 launch"]
+        }
+      ]
+    },
+    {
+      "name": "hiding the app, turning auto-connect off or starting Add Board ends waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "autoStart" },
+          "state": "waiting 1 A",
+          "effects": []
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "hiding the app after the Board was seen starts no session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "disallowed", "origin": "launch" },
+          "state": "idle",
+          "effects": ["reject 1 CONNECT_NOT_ALLOWED", "nothingToDo"]
+        },
+        { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "a rider stop ends waiting and stores its Board",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "stop", "byRider": true },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo", "store A"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "an app stop ends waiting and stores nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "stop", "byRider": false },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "selecting another Board ends waiting and tries launch again",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "selected", "board": "B" },
+          "state": "idle",
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch" },
+          "state": "resolving 2 launch ?",
+          "effects": ["load 2 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "waiting 2 B",
+          "effects": ["nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "selecting no Board ends waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "selected", "board": null },
+          "state": "idle",
+          "effects": ["clear", "reject 1 ERROR", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "selecting the Board already waited for keeps waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "selected", "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["clear"]
+        }
+      ]
+    },
+    {
+      "name": "selecting a Board with nothing running tries launch",
+      "steps": [
+        {
+          "event": { "type": "selected", "board": "A" },
+          "state": "idle",
+          "effects": ["clear", "tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "deleting or linking the Board again ends waiting and tries launch again",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardChanged", "board": "B" },
+          "state": "waiting 1 A",
+          "effects": []
+        },
+        {
+          "event": { "type": "boardChanged", "board": "A" },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "tryLaunch"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "idle", "effects": [] }
+      ]
+    },
+    {
+      "name": "deleting or linking a Board again restarts only a launch that loads it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "boardKnown", "token": 1, "board": "A" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "boardChanged", "board": "B" },
+          "state": "resolving 1 launch A",
+          "effects": []
+        },
+        {
+          "event": { "type": "boardChanged", "board": "A" },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "tryLaunch"]
+        },
+        { "event": { "type": "loaded", "token": 1, "board": "A" }, "state": "idle", "effects": [] },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "A" },
+          "state": "resolving 2 rider A",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "boardChanged", "board": "A" },
+          "state": "resolving 2 rider A",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a Board Probe ends waiting and launch is tried again after it",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "linking", "active": true },
+          "state": "linking",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        },
+        { "event": { "type": "boardNearby", "token": 1 }, "state": "linking", "effects": [] },
+        {
+          "event": { "type": "linking", "active": false },
+          "state": "idle",
+          "effects": ["tryLaunch"]
+        }
+      ]
+    },
+    {
+      "name": "launch is ignored while waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "launch", "board": "B" },
+          "state": "waiting 1 A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "restore is ignored while waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "restore", "board": "B" },
+          "state": "waiting 1 A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "rider takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 rider B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 rider B",
+          "effects": ["clear", "begin 2 rider B"]
+        }
+      ]
+    },
+    {
+      "name": "notification takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "notification", "board": "B" },
+          "state": "resolving 2 notification B",
+          "effects": ["reject 1 ERROR", "load 2 notification"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 notification B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 notification B",
+          "effects": ["clear", "begin 2 notification B"]
+        }
+      ]
+    },
+    {
+      "name": "linkFinished takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "linkFinished", "board": "B" },
+          "state": "resolving 2 linkFinished B",
+          "effects": ["reject 1 ERROR", "load 2 linkFinished"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 linkFinished B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 linkFinished B",
+          "effects": ["clear", "begin 2 linkFinished B"]
+        }
+      ]
+    },
+    {
+      "name": "replay takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "replay", "board": "B" },
+          "state": "resolving 2 replay B",
+          "effects": ["reject 1 ERROR", "load 2 replay"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 replay B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 replay B",
+          "effects": ["begin 2 replay B"]
+        }
+      ]
+    },
+    {
+      "name": "autoStart takes over from waiting",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart", "board": "B" },
+          "state": "resolving 2 autoStart B",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 2 autoStart B",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "B" },
+          "state": "session 2 autoStart B",
+          "effects": ["begin 2 autoStart B"]
+        }
+      ]
+    },
+    {
+      "name": "Auto start for the Board just seen makes one session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "boardNearby", "token": 1 },
+          "state": "resolving 1 launch A nearby A",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "autoStart" },
+          "state": "resolving 2 autoStart ?",
+          "effects": ["reject 1 ERROR", "load 2 autoStart"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "resolving 2 autoStart ?",
+          "effects": []
+        },
+        {
+          "event": { "type": "loaded", "token": 2, "board": "A" },
+          "state": "session 2 autoStart A",
+          "effects": ["begin 2 autoStart A"]
+        }
+      ]
+    },
+    {
+      "name": "waiting goes on after an Auto start refused at once",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": {
+            "type": "start",
+            "token": 2,
+            "origin": "autoStart",
+            "facts": { "manualDisconnect": true }
+          },
+          "state": "waiting 1 A",
+          "effects": ["reject 2 CONNECT_NOT_ALLOWED"]
+        }
+      ]
+    },
+    {
+      "name": "launch is tried again when a start that took over from waiting fails",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch" },
+          "state": "resolving 1 launch ?",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "waiting 1 A",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B",
+          "effects": ["reject 1 ERROR", "load 2 rider"]
+        },
+        {
+          "event": { "type": "loadFailed", "token": 2, "code": "LOAD" },
+          "state": "idle",
+          "effects": ["reject 2 LOAD", "tryLaunch"]
+        }
       ]
     }
   ]

@@ -53,10 +53,10 @@ internal object SettingChangeRouter {
 
     when {
       key == "selectedBoardId" -> BoardConnects.get(appCtx).boardSelected(value as? String)
-      key == "autoConnect" && value == false ->
-        BoardConnects.get(appCtx).settingTurnedOff(BoardConnectOrigin.Launch)
+      key == "autoConnect" && value == true -> BoardConnects.get(appCtx).launch()
+      key == "autoConnect" && value == false -> BoardConnects.get(appCtx).disallow(BoardConnectOrigin.Launch)
       key == "companionPresenceEnabled" && value == false ->
-        BoardConnects.get(appCtx).settingTurnedOff(BoardConnectOrigin.AutoStart)
+        BoardConnects.get(appCtx).disallow(BoardConnectOrigin.AutoStart)
     }
     if (key == "navigationRerouteDistanceMeters") {
       NavigationController.get(appCtx).reloadRerouteDistance()

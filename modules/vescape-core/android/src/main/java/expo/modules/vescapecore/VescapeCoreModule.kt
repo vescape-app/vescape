@@ -96,7 +96,6 @@ class VescapeCoreModule : VescapeModuleBase() {
 
     OnActivityEntersForeground {
       FrontendVisibility.setActive(true)
-      BoardSessionHost.setAppVisible(appCtx, true)
       AppStatusCoordinator.get(context).refresh()
       ServiceConfigCoordinator.get(context).refresh()
       SyncCoordinator.get(context).requestPull()
@@ -109,7 +108,6 @@ class VescapeCoreModule : VescapeModuleBase() {
     OnActivityEntersBackground {
       FrontendVisibility.setActive(false)
       ExternalBatterySessionManager.setVisible(false)
-      BoardSessionHost.setAppVisible(appCtx, false)
     }
 
     OnDestroy {

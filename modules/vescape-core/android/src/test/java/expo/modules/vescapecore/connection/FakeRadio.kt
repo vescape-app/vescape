@@ -1,0 +1,70 @@
+package expo.modules.vescapecore.connection
+
+import android.Manifest
+import android.app.Application
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.le.BluetoothLeScanner
+import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanResult
+import android.bluetooth.le.ScanSettings
+import android.content.Context
+import android.content.Intent
+import android.location.LocationManager
+import android.os.Looper
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowBluetoothLeScanner
+
+internal class FakeRadio(private val context: Context) {
+    private val adapter: BluetoothAdapter = context.getSystemService(BluetoothManager::class.java).adapter
+    private val location = context.getSystemService(LocationManager::class.java)
+    private val scanner: ShadowBluetoothLeScanner
+
+    val callbacks: List<ScanCallback> get() = scanner.activeScans.mapNotNull { it.scanCallback() }
+    val scans: Int get() = callbacks.size
+
+    init {
+        shadowOf(context as Application).grantPermissions(Manifest.permission.BLUETOOTH_SCAN)
+        shadowOf(adapter).setEnabled(true)
+        shadowOf(location).setLocationEnabled(true)
+        val leScanner: BluetoothLeScanner = adapter.bluetoothLeScanner
+        scanner = shadowOf(leScanner)
+        ScanBudget::class.java.getDeclaredField("startsAtMs").apply { isAccessible = true }
+            .let { (it.get(ScanBudget.shared) as ArrayDeque<*>).clear() }
+    }
+
+    fun advertise(address: String, to: List<ScanCallback> = callbacks) {
+        val result = ScanResult(adapter.getRemoteDevice(address), null, -50, 0L)
+        to.forEach { it.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, result) }
+    }
+
+    fun failScan(errorCode: Int = ScanCallback.SCAN_FAILED_INTERNAL_ERROR) = callbacks.forEach {
+        adapter.bluetoothLeScanner.stopScan(it)
+        it.onScanFailed(errorCode)
+    }
+
+    fun setBluetoothOn(on: Boolean) {
+        shadowOf(adapter).setEnabled(on)
+        shadowOf(adapter).setState(if (on) BluetoothAdapter.STATE_ON else BluetoothAdapter.STATE_OFF)
+        broadcast(BluetoothAdapter.ACTION_STATE_CHANGED)
+    }
+
+    fun setLocationGranted(granted: Boolean) {
+        val app = shadowOf(context as Application)
+        if (granted) {
+            app.grantPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        } else {
+            app.denyPermissions(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+    }
+
+    fun setLocationOn(on: Boolean) {
+        shadowOf(location).setLocationEnabled(on)
+        broadcast(LocationManager.MODE_CHANGED_ACTION)
+    }
+
+    private fun broadcast(action: String) {
+        context.sendBroadcast(Intent(action))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+}

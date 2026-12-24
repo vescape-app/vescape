@@ -106,6 +106,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   var onStateChanged: (() -> Void)?
 
   private let makeGatt: (SessionTransportListener & BleScanListener, Scheduler) -> VescGattClient
+  private let makePresence: @MainActor (Scheduler) -> BoardPresenceScanner
   private lazy var gatt = makeGatt(self, scheduler)
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `transport`
   private var simulatedBoard: SimulatedBoard?
@@ -333,9 +334,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     transport: (SessionTransport & ReconnectScanning)? = nil,
     makeGatt: @escaping (SessionTransportListener & BleScanListener, Scheduler) -> VescGattClient = {
       VescGattClient(listener: $0, scanListener: $0, restoreIdentifier: VescGattClient.sessionRestoreIdentifier, scheduler: $1)
-    }
+    },
+    makePresence: @escaping @MainActor (Scheduler) -> BoardPresenceScanner = { BoardPresenceScanner(scheduler: $0) }
   ) {
     self.appData = appData
+    self.makePresence = makePresence
     self.scheduler = scheduler
     self.suppliedTransport = transport
     self.makeGatt = makeGatt
@@ -354,6 +357,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `start`
   func scan() {
+    connects.addBoardScanChanged(active: true)
     scanError = nil
     scanPhase = "scanning"
     hubScan?.stop()
@@ -373,6 +377,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     scanPhase = "idle"
     scanError = nil
     onStateChanged?()
+    connects.addBoardScanChanged(active: false)
   }
 
   func beginSession(
@@ -488,7 +493,9 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   var onLinkSessionEnded: ((Int64, String, String) -> Void)?
   var onLinkConfigUnavailable: ((String, BoardLinkConfigKind, Int64, String, String) -> Void)?
 
-  private(set) lazy var connects = BoardConnects(controller: self, appData: appData, scheduler: scheduler)
+  private(set) lazy var connects = BoardConnects(
+    controller: self, appData: appData, scheduler: scheduler, presence: makePresence(scheduler)
+  )
   private var sessionToken: Int64?
 
   func endSession() {
@@ -773,6 +780,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       guard appVisible != oldValue else { return }
       engine.setPollIntervalMs(effectivePollIntervalMs())
       refreshGpsDemand()
+      connects.visibilityChanged()
     }
   }
 

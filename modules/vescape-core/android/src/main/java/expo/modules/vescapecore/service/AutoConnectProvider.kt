@@ -21,11 +21,10 @@ class AutoConnectProvider : ContentProvider() {
             try {
                 RiderStatsSender.get(app).foreground()
                 BoardSessionHost.reloadTelemetrySettings(app)
-                BoardConnects.get(app).launch()
                 BoardSessionHost.autoConnectAccessories(app)
                 CompanionPresence.refreshForSelectedBoard(app)
                 CompanionPresenceScan.rearmWhenBluetoothReturns(app)
-                (app as? Application)?.registerActivityLifecycleCallbacks(ManualExitReopen(app))
+                (app as? Application)?.registerActivityLifecycleCallbacks(AppVisibility(app))
             } catch (error: Exception) {
                 UnexpectedNativeError.report("auto_connect_provider_create", "startup", error)
             }
@@ -55,16 +54,30 @@ class AutoConnectProvider : ContentProvider() {
     ): Int = 0
 }
 
-private class ManualExitReopen(private val app: Context) : Application.ActivityLifecycleCallbacks {
+/** @parity /modules/vescape-core/ios/connection/VescapeLaunchSubscriber.swift `AppVisibility` */
+internal class AppVisibility(private val app: Context) : Application.ActivityLifecycleCallbacks {
+    private var startedActivities = 0
+
     @MainThread
     override fun onActivityStarted(activity: Activity) {
-        if (CompanionRestartGate.clear(app)) BoardConnects.get(app).launch()
+        startedActivities += 1
+        if (BoardSessionHost.appVisible) return
+        CompanionRestartGate.clear(app)
+        BoardSessionHost.setAppVisible(app, true)
+    }
+
+    @MainThread
+    override fun onActivityResumed(activity: Activity) = BoardConnects.get(app).appResumed()
+
+    @MainThread
+    override fun onActivityStopped(activity: Activity) {
+        startedActivities -= 1
+        if (startedActivities > 0 || activity.isChangingConfigurations) return
+        BoardSessionHost.setAppVisible(app, false)
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
-    override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
-    override fun onActivityStopped(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
 }

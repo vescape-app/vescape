@@ -48,6 +48,9 @@ final class BoardConnects {
   private lazy var arbiter = BoardConnectArbiter { [unowned self] in run($0) }
   private var requests: [Int64: BoardStartRequest] = [:]
   private var restoration: Restoration?
+  private var addingBoard = false
+  private var watchedToken: Int64?
+  private let presence: BoardPresenceScanner
 
   var state: BoardConnectState { arbiter.state }
 
@@ -56,16 +59,23 @@ final class BoardConnects {
     return resolving.origin == .restore
   }
 
-  init(controller: BoardSessionController, appData: AppDataRepository, scheduler: Scheduler) {
+  init(
+    controller: BoardSessionController,
+    appData: AppDataRepository,
+    scheduler: Scheduler,
+    presence: BoardPresenceScanner
+  ) {
     self.controller = controller
     self.appData = appData
     self.scheduler = scheduler
+    self.presence = presence
+    presence.onSeen = { [weak self] _ in self?.watchedBoardNearby() }
   }
 
   func start(_ request: BoardStartRequest) {
     let token = arbiter.nextToken()
     requests[token] = request
-    arbiter.dispatch(.start(
+    dispatch(.start(
       token: token, origin: request.origin, boardId: request.boardId, facts: facts(request.origin, request.boardId)
     ))
   }
@@ -107,20 +117,61 @@ final class BoardConnects {
     )
     request.config = config
     requests[token] = request
-    arbiter.dispatch(.startLinkSession(token: token))
+    dispatch(.startLinkSession(token: token))
   }
 
-  func stop(byRider: Bool) { arbiter.dispatch(.stop(byRider: byRider)) }
+  func stop(byRider: Bool) { dispatch(.stop(byRider: byRider)) }
 
-  func linkingChanged(active: Bool) { arbiter.dispatch(.linkingChanged(active: active)) }
+  func linkingChanged(active: Bool) { dispatch(.linkingChanged(active: active)) }
 
-  func boardSelected(_ boardId: String?) { arbiter.dispatch(.boardSelected(boardId: boardId)) }
+  func boardSelected(_ boardId: String?) { dispatch(.boardSelected(boardId: boardId)) }
 
-  func settingTurnedOff(_ origin: BoardConnectOrigin) { arbiter.dispatch(.settingTurnedOff(origin: origin)) }
+  func boardChanged(_ boardId: String, bleId: String?) {
+    if case let .waiting(waiting) = state, waiting.boardId == boardId,
+       requests[waiting.token]?.config?.bleId == bleId {
+      return
+    }
+    dispatch(.boardChanged(boardId: boardId))
+  }
 
-  func sessionConnected(token: Int64) { arbiter.dispatch(.sessionConnected(token: token)) }
+  func disallow(_ origin: BoardConnectOrigin) { dispatch(.disallowed(origin: origin)) }
 
-  func sessionEnded(token: Int64) { arbiter.dispatch(.sessionEnded(token: token)) }
+  func visibilityChanged() {
+    if controller.appVisible { launch() } else { disallow(.launch) }
+  }
+
+  func appResumed() {
+    presence.authorizationMayHaveChanged()
+    if state == .idle { launch() }
+  }
+
+  func addBoardScanChanged(active: Bool) {
+    guard addingBoard != active else { return }
+    addingBoard = active
+    if active { disallow(.launch) } else { launch() }
+  }
+
+  func sessionConnected(token: Int64) { dispatch(.sessionConnected(token: token)) }
+
+  func sessionEnded(token: Int64) { dispatch(.sessionEnded(token: token)) }
+
+  private func dispatch(_ event: BoardConnectEvent) {
+    arbiter.dispatch(event)
+    syncPresence()
+  }
+
+  private func syncPresence() {
+    var token: Int64?
+    if case let .waiting(waiting) = state { token = waiting.token }
+    guard token != watchedToken else { return }
+    watchedToken = token
+    guard let token, let bleId = requests[token]?.config?.bleId else { return presence.watch([]) }
+    presence.watch([bleId])
+  }
+
+  private func watchedBoardNearby() {
+    if let watchedToken { dispatch(.boardNearby(token: watchedToken)) }
+  }
 
   private func run(_ effect: BoardConnectEffect) {
     switch effect {
@@ -136,7 +187,7 @@ final class BoardConnects {
       ManualBoardStop.clearAutoStartSuppression()
     case let .reject(token, error):
       reject(token: token, error)
-    case .retryLaunch:
+    case .tryLaunch:
       launch()
     case .nothingToDo:
       controller.reapOrphanLiveActivities()
@@ -166,15 +217,18 @@ final class BoardConnects {
     switch result {
     case let .success(config):
       requests[token]?.config = config
-      arbiter.dispatch(.loaded(token: token, boardId: config.appBoardId, facts: facts(origin, config.appBoardId)))
+      dispatch(.loaded(token: token, boardId: config.appBoardId, facts: facts(origin, config.appBoardId)))
     case let .failure(error):
-      arbiter.dispatch(.loadFailed(token: token, error: error))
+      dispatch(.loadFailed(token: token, error: error))
     }
   }
+
+  private var launchAllowed: Bool { controller.appVisible && !addingBoard && !PendingLinkConnect.isArmed }
 
   /// @platform-diff iOS has no restart window: it never starts a Board Session by itself after Exit.
   private func facts(_ origin: BoardConnectOrigin, _ boardId: String?) -> BoardConnectFacts {
     guard origin == .launch else { return BoardConnectFacts() }
+    guard launchAllowed else { return BoardConnectFacts(enabled: false) }
     let settings: [String: Any?]
     do { settings = try appData.getSettings() }
     catch {

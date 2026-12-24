@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
 import android.util.Log
+import expo.modules.vescapecore.connection.ScanBudget
 import java.util.UUID
 
 private const val TAG = "VescapeAccessory"
@@ -58,12 +59,15 @@ object AccessoryDiscovery {
             }
 
             override fun onScanFailed(errorCode: Int) {
+                if (scanCallback !== this) return
                 scanCallback = null
+                ScanBudget.shared.discoveryStopped(this@AccessoryDiscovery)
                 emit?.invoke("onAccessoryScanError", mapOf("error" to "scan-failed"))
             }
         }
         scanCallback = callback
         scanContext = app
+        ScanBudget.shared.discoveryStarted(this)
         scanner.startScan(
             listOf(
                 ScanFilter.Builder()
@@ -84,6 +88,7 @@ object AccessoryDiscovery {
         val app = scanContext
         scanCallback = null
         scanContext = null
+        ScanBudget.shared.discoveryStopped(this)
         try {
             (app?.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)
                 ?.adapter

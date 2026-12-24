@@ -126,9 +126,7 @@ internal class CompanionPresence(
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val repo = AppDataRepository.get(context)
-                repo.updateSetting("autoConnect", true)
-                repo.updateSetting("companionPresenceEnabled", true)
+                saveEnabled()
                 pruneOrphanAssociations()
                 val boards = getBoards()
                 for (board in boards) {
@@ -182,7 +180,7 @@ internal class CompanionPresence(
             val repo = AppDataRepository.get(context)
             for (board in getBoards()) stopObserving(board.getValue("bleId"))
             repo.updateSetting("companionPresenceEnabled", false)
-            BoardConnects.get(context).settingTurnedOff(BoardConnectOrigin.AutoStart)
+            BoardConnects.get(context).disallow(BoardConnectOrigin.AutoStart)
             CompanionPresenceScan.disarm(context)
             promise.resolve(null)
         }
@@ -279,15 +277,20 @@ internal class CompanionPresence(
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 observe(bleId)
-                val repo = AppDataRepository.get(context)
-                repo.updateSetting("autoConnect", true)
-                repo.updateSetting("companionPresenceEnabled", true)
+                saveEnabled()
                 syncPresenceScan()
                 promise.resolve(null)
             } catch (e: Exception) {
                 promise.reject("COMPANION_OBSERVE_FAILED", e.message, e)
             }
         }
+    }
+
+    private suspend fun saveEnabled() {
+        val repo = AppDataRepository.get(context)
+        repo.updateSetting("autoConnect", true)
+        repo.updateSetting("companionPresenceEnabled", true)
+        BoardConnects.get(context).launch()
     }
 
     @SuppressLint("MissingPermission")

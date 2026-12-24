@@ -13,6 +13,7 @@ import { companionAddress } from './virtual-board/companion.ts'
 import { applyControl } from './virtual-board/control.ts'
 
 const SETTLE_MS = 3_000
+const ACTIVITY_STOP_MS = 3_000
 const MAP_RESTARTS = 3
 const MAP_TOLERANCE_M = 100
 const PHONE_POSITION = { longitude: 17.0389, latitude: 51.1079 }
@@ -120,6 +121,20 @@ async function waitForHubLink(board: SmokeContext['boardA'], timeoutMs: number):
   return false
 }
 
+async function waitForAbsentBoard(ctx: SmokeContext): Promise<void> {
+  await riderStop(ctx)
+  await updateSetting(ctx, 'autoConnect', true)
+  ctx.boardA.setInRange(false)
+  await selectOnly(ctx, ctx.boardAId)
+  await relaunch(ctx)
+  await expectStaysIdle(ctx, 'launch without the Board')
+}
+
+async function stopWaiting(ctx: SmokeContext): Promise<void> {
+  ctx.boardA.setInRange(true)
+  await updateSetting(ctx, 'autoConnect', false)
+}
+
 async function cameraDetourAfterRestart(ctx: SmokeContext): Promise<number> {
   const device = android(ctx)
   await device.setLocationEnabled(false)
@@ -181,6 +196,42 @@ export const CONNECT_CASES: SmokeCase[] = [
         return 'stopped=idle selected=connected off=idle'
       } finally {
         await updateSetting(ctx, 'autoConnect', false)
+      }
+    },
+  },
+  {
+    name: 'launch-waits-for-board',
+    description: 'Launch stays idle while the Board is out of range and connects when it appears',
+    async run(ctx) {
+      try {
+        await waitForAbsentBoard(ctx)
+        ctx.boardA.setInRange(true)
+        const startedAt = Date.now()
+        await expectConnected(ctx, ctx.boardAId, 'the Board coming into range')
+        return `idle while away, connected ${Date.now() - startedAt} ms after it appeared`
+      } finally {
+        await stopWaiting(ctx)
+      }
+    },
+  },
+  {
+    name: 'hidden-app-does-not-wait',
+    platform: 'android',
+    description: 'A hidden app leaves a Board that appears alone, and opening the app connects it',
+    async run(ctx) {
+      const device = android(ctx)
+      try {
+        await waitForAbsentBoard(ctx)
+        await device.hide()
+        await Bun.sleep(ACTIVITY_STOP_MS)
+        ctx.boardA.setInRange(true)
+        assert(!(await waitForHubLink(ctx.boardA, 5_000)), 'The hidden app connected the Board')
+        await device.reopen()
+        await expectConnected(ctx, ctx.boardAId, 'opening the app')
+        return 'hidden=untouched reopened=connected'
+      } finally {
+        await device.reopen()
+        await stopWaiting(ctx)
       }
     },
   },
@@ -301,8 +352,8 @@ export const CONNECT_CASES: SmokeCase[] = [
       withCompanion(ctx, async (device, associationId) => {
         await ensureConnected(ctx.inspector, ctx.boardBId)
         await riderStop(ctx)
-        await selectOnly(ctx, ctx.boardAId)
         ctx.boardA.setInRange(false)
+        await selectOnly(ctx, ctx.boardAId)
         await device.killInBackground()
 
         const startedAt = Date.now()

@@ -27,6 +27,17 @@ function devClientUrl(metroPort: number): string {
   return `exp+vescape://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${metroPort}`)}`
 }
 
+export function companionAssociationId(list: string, address: string): string | null {
+  const wanted = address.toLowerCase()
+  for (const line of list.toLowerCase().split('\n')) {
+    const at = line.indexOf(wanted)
+    if (at < 0) continue
+    const id = line.match(/mid=(\d+)/) ?? line.slice(at + wanted.length).match(/^\s+(\d+)\b/)
+    if (id) return id[1]!
+  }
+  return null
+}
+
 export class AndroidSmokeDevice implements SmokeDevice {
   private constructor(
     private readonly serial: string,
@@ -85,8 +96,16 @@ export class AndroidSmokeDevice implements SmokeDevice {
     return (await this.shell(`pidof ${applicationId} || true`)).trim() !== ''
   }
 
-  async killInBackground(): Promise<void> {
+  async hide(): Promise<void> {
     await this.shell('input', 'keyevent', 'KEYCODE_HOME')
+  }
+
+  async reopen(): Promise<void> {
+    await this.shell('am', 'start', '-W', '-n', `${applicationId}/.MainActivity`)
+  }
+
+  async killInBackground(): Promise<void> {
+    await this.hide()
     for (let attempt = 0; attempt < 20; attempt += 1) {
       await this.shell('am', 'kill', applicationId)
       await Bun.sleep(500)
@@ -150,10 +169,7 @@ export class AndroidSmokeDevice implements SmokeDevice {
   async associateCompanion(address: string): Promise<string> {
     await this.shell(`cmd companiondevice associate 0 ${applicationId} ${address}`)
     const associations = await this.shell('cmd', 'companiondevice', 'list', '0')
-    const line = associations
-      .split('\n')
-      .find((entry) => entry.toLowerCase().includes(address.toLowerCase()))
-    const id = line?.match(/mId=(\d+)/)?.[1]
+    const id = companionAssociationId(associations, address)
     if (!id) throw new Error(`No companion association for ${address}: ${associations}`)
     return id
   }

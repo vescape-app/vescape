@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.service
 
 import android.Manifest
+import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.os.Looper
@@ -8,6 +9,7 @@ import app.vescape.core.connection.BoardConnectOrigin
 import app.vescape.core.connection.BoardConnectState
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.runtime.LinkIdentity
+import expo.modules.vescapecore.connection.FakeRadio
 import expo.modules.vescapecore.integration.SessionEvents
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import kotlinx.coroutines.CompletableDeferred
@@ -33,17 +35,21 @@ class BoardConnectsTest {
     private val events = SessionEvents()
     private val outcomes = mutableListOf<String>()
     private lateinit var service: CoreForegroundService
+    private lateinit var radio: FakeRadio
 
     @Before
     fun setUp() {
         shadowOf(connects.context as Application).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         ManualDisconnectAutoStartGate.clear(connects.context)
         CompanionRestartGate.clear(connects.context)
+        radio = FakeRadio(connects.context)
+        radio.setLocationGranted(false)
         service = attachedService()
     }
 
     @After
     fun tearDown() {
+        BoardSessionHost.setAppVisible(connects.context, false)
         connects.linkingChanged(false)
         connects.stop(byRider = false)
         BoardSessionHost.detach(service)
@@ -131,7 +137,7 @@ class BoardConnectsTest {
         assertFalse(shadowOf(service).isStoppedBySelf)
         assertFalse(shadowOf(service).isForegroundStopped)
 
-        connects.settingTurnedOff(BoardConnectOrigin.AutoStart)
+        connects.disallow(BoardConnectOrigin.AutoStart)
 
         assertEquals(listOf("rejected CONNECT_NOT_ALLOWED"), outcomes)
         assertTrue(shadowOf(service).isStoppedBySelf)
@@ -139,7 +145,7 @@ class BoardConnectsTest {
 
     @Test
     fun `a start while the service stops waits for the next service`() {
-        connects.stop(byRider = false)
+        service.onStartCommand(Intent(ACTION_START_SESSION), 0, 1)
         assertTrue(service.controller.isStopping)
 
         rider("A") { config("A") }
@@ -162,7 +168,7 @@ class BoardConnectsTest {
 
         ManualDisconnectAutoStartGate.clear(connects.context)
         restartService()
-        connects.launch()
+        openApp()
         connects.autoStart("bb:bb:bb:bb:bb:bb")
         events.until("Auto start to select its Board") {
             runBlocking { repo.getTypedSettings().selectedBoardId } == "B"
@@ -174,7 +180,8 @@ class BoardConnectsTest {
     @Test
     fun `Auto start replaces the session launch began for an absent Board`() {
         val repo = repoWithAutomaticStarts()
-        connects.launch()
+        radio.setLocationOn(false)
+        openApp()
         events.until("launch to begin its session") { connectedBoardId() == "A" }
 
         connects.autoStart("AA:AA:AA:AA:AA:AA")
@@ -187,6 +194,172 @@ class BoardConnectsTest {
         }
 
         assertEquals("B", connectedBoardId())
+    }
+
+    @Test
+    fun `a Board out of range leaves the app idle until it advertises`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+
+        assertEquals("idle", board()["phase"])
+        assertNull(connectedBoardId())
+        assertNull(shadowOf(connects.context as Application).nextStartedService)
+        assertFalse(connects.connectPending)
+
+        radio.advertise("BB:BB:BB:BB:BB:BB")
+        assertTrue(connects.state is BoardConnectState.Waiting)
+        radio.advertise("AA:AA:AA:AA:AA:AA")
+        events.until("A to begin") { connectedBoardId() == "A" }
+        assertEquals(0, radio.scans)
+    }
+
+    @Test
+    fun `one appearance starts one session when Auto start fires too`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+        val callbacks = radio.callbacks
+
+        radio.advertise("AA:AA:AA:AA:AA:AA", callbacks)
+        connects.autoStart("AA:AA:AA:AA:AA:AA")
+        radio.advertise("AA:AA:AA:AA:AA:AA", callbacks)
+        events.until("a session to begin") { connectedBoardId() == "A" }
+        val session = connects.state
+
+        radio.advertise("AA:AA:AA:AA:AA:AA", callbacks)
+        connects.autoStart("AA:AA:AA:AA:AA:AA")
+        settle()
+        assertEquals(session, connects.state)
+    }
+
+    @Test
+    fun `hiding the app stops the scan and opening it waits again`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+        val stale = radio.callbacks
+
+        BoardSessionHost.setAppVisible(connects.context, false)
+        assertEquals(0, radio.scans)
+        radio.advertise("AA:AA:AA:AA:AA:AA", stale)
+        settle()
+        assertEquals(BoardConnectState.Idle, connects.state)
+
+        restartService()
+        waitForBoard("A")
+        radio.advertise("AA:AA:AA:AA:AA:AA")
+        events.until("A to begin") { connectedBoardId() == "A" }
+    }
+
+    @Test
+    fun `a process without UI neither scans nor connects`() {
+        repoWithAutomaticStarts()
+        connects.launch()
+        settle()
+
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertEquals(0, radio.scans)
+    }
+
+    @Test
+    fun `a rider stop while waiting holds until a Board is selected`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+
+        connects.stop(byRider = true)
+        BoardSessionHost.setAppVisible(connects.context, false)
+        openApp()
+        settle()
+        assertEquals(BoardConnectState.Idle, connects.state)
+
+        connects.boardSelected("A")
+        events.until("waiting to start again") { radio.scans == 1 }
+    }
+
+    @Test
+    fun `Add Board pauses waiting`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+
+        connects.addBoardScanChanged(true)
+        connects.appResumed()
+        settle()
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertEquals(0, radio.scans)
+
+        connects.addBoardScanChanged(false)
+        events.until("waiting to start again") { radio.scans == 1 }
+    }
+
+    @Test
+    fun `a relinked Board is watched at its new address`() {
+        val repo = repoWithAutomaticStarts()
+        waitForBoard("A")
+        val stale = radio.callbacks
+        val waiting = connects.state
+
+        connects.boardChanged("A", "AA:AA:AA:AA:AA:AA")
+        assertEquals(waiting, connects.state)
+
+        runBlocking { repo.upsertBoard(savedBoard("A", "CC:CC:CC:CC:CC:CC"), null) }
+        connects.boardChanged("A", "CC:CC:CC:CC:CC:CC")
+        radio.advertise("AA:AA:AA:AA:AA:AA", stale)
+        events.until("the new link to be watched") { radio.scans == 1 }
+        radio.advertise("AA:AA:AA:AA:AA:AA")
+        assertTrue(connects.state is BoardConnectState.Waiting)
+        radio.advertise("CC:CC:CC:CC:CC:CC")
+        events.until("A to begin") { connectedBoardId() == "A" }
+    }
+
+    @Test
+    fun `turning Location off while waiting connects directly`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+
+        radio.setLocationOn(false)
+        events.until("A to begin") { connectedBoardId() == "A" }
+    }
+
+    @Test
+    fun `a denied Location permission connects directly`() {
+        repoWithAutomaticStarts()
+        radio.setLocationGranted(false)
+        openApp()
+        events.until("A to begin") { connectedBoardId() == "A" }
+    }
+
+    @Test
+    fun `Bluetooth turned on after launch still ends in a connect`() {
+        repoWithAutomaticStarts()
+        radio.setBluetoothOn(false)
+        openApp()
+        events.until("waiting to start") { connects.state is BoardConnectState.Waiting }
+        settle()
+        assertEquals(0, radio.scans)
+
+        radio.setBluetoothOn(true)
+        events.until("the scan to start") { radio.scans == 1 }
+        radio.setBluetoothOn(false)
+        assertEquals(0, radio.scans)
+        radio.setBluetoothOn(true)
+        events.until("the scan to resume") { radio.scans == 1 }
+        radio.advertise("AA:AA:AA:AA:AA:AA")
+        events.until("A to begin") { connectedBoardId() == "A" }
+    }
+
+    @Test
+    fun `an activity recreated for a new configuration keeps the app visible`() {
+        val app = connects.context
+        val visibility = AppVisibility(app)
+        val recreated = object : Activity() {
+            override fun isChangingConfigurations() = true
+        }
+        val activity = Activity()
+
+        visibility.onActivityStarted(recreated)
+        visibility.onActivityStopped(recreated)
+        assertTrue(BoardSessionHost.appVisible)
+        visibility.onActivityStarted(activity)
+        visibility.onActivityStopped(activity)
+        assertFalse(BoardSessionHost.appVisible)
     }
 
     @Test
@@ -208,6 +381,15 @@ class BoardConnectsTest {
             repo.updateSetting("companionPresenceEnabled", true)
             repo.updateSetting("autoConnect", true)
         }
+        radio.setLocationGranted(true)
+    }
+
+    private fun openApp() = BoardSessionHost.setAppVisible(connects.context, true)
+
+    private fun waitForBoard(boardId: String) {
+        openApp()
+        events.until("$boardId to be watched") { radio.scans == 1 }
+        assertEquals(boardId, (connects.state as BoardConnectState.Waiting).boardId)
     }
 
     private fun restartService() {

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.MainThread
 import app.vescape.core.connection.BoardLinkConfigKind
 import app.vescape.core.location.LocationSnapshot
 import app.vescape.core.runtime.LinkIntegrity
@@ -273,9 +274,11 @@ object BoardSessionHost {
         }
     }
 
-    fun setAppVisible(@Suppress("UNUSED_PARAMETER") context: Context, visible: Boolean) {
+    @MainThread
+    internal fun setAppVisible(context: Context, visible: Boolean) {
         appVisible = visible
-        onMain { activeService?.controller?.appVisible = visible }
+        activeService?.controller?.appVisible = visible
+        BoardConnects.get(context).visibilityChanged()
     }
 
     fun startGpsMonitoring(context: Context) {

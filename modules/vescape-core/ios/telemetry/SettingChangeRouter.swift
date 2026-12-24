@@ -40,8 +40,8 @@ enum SettingChangeRouter {
     if key == "selectedBoardId" {
       onMain { coordinator.connects.boardSelected(rawValue as? String) }
     }
-    if key == "autoConnect", rawValue as? Bool == false {
-      onMain { coordinator.connects.settingTurnedOff(.launch) }
+    if key == "autoConnect", let enabled = rawValue as? Bool {
+      onMain { if enabled { coordinator.connects.launch() } else { coordinator.connects.disallow(.launch) } }
     }
     if telemetrySettingKeys.contains(key) {
       onMain { coordinator.reloadTelemetrySettings() }

@@ -42,7 +42,9 @@ private final class ControllerBoardLinkHost: BoardLinkHost {
   func onLinkingChanged(_ active: Bool) { controller.connects.linkingChanged(active: active) }
 
   func setPendingLinkConnect(boardId: String?) {
-    if let boardId { PendingLinkConnect.arm(boardId: boardId) } else { PendingLinkConnect.clear() }
+    if let boardId { return PendingLinkConnect.arm(boardId: boardId) }
+    PendingLinkConnect.clear()
+    controller.connects.launch()
   }
 }
 
