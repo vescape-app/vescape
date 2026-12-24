@@ -52,6 +52,7 @@ internal class BoardConnects private constructor(val context: Context) {
         val onRejected: (String, String) -> Unit,
     )
 
+    val selection = BoardSelection { AppDataRepository.get(context).setSelectedBoardId(it) }
     private val arbiter = BoardConnectArbiter(::run)
     private val requests = HashMap<Long, BoardStartRequest>()
     private val linkStarts = HashMap<Long, PendingStart>()
@@ -313,8 +314,9 @@ internal class BoardConnects private constructor(val context: Context) {
     }
 
     private fun selectBoard(boardId: String) {
+        val ticket = selection.nextTicket()
         BoardSessionHost.appDataScope.launch {
-            AppDataRepository.get(context).setSelectedBoardId(boardId)
+            selection.store(ticket, boardId)
             BoardSessionHost.liveStateChanged?.invoke()
         }
     }

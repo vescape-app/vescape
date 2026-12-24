@@ -60,23 +60,34 @@ object AccessoryDiscovery {
 
             override fun onScanFailed(errorCode: Int) {
                 if (scanCallback !== this) return
-                scanCallback = null
-                ScanBudget.shared.discoveryStopped(this@AccessoryDiscovery)
-                emit?.invoke("onAccessoryScanError", mapOf("error" to "scan-failed"))
+                scanFailed("scan-failed")
             }
         }
         scanCallback = callback
         scanContext = app
         ScanBudget.shared.discoveryStarted(this)
-        scanner.startScan(
-            listOf(
-                ScanFilter.Builder()
-                    .setServiceUuid(ParcelUuid(AccessoryProtocol.SERVICE_UUID))
-                    .build(),
-            ),
-            ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(),
-            callback,
+        val filters = listOf(
+            ScanFilter.Builder()
+                .setServiceUuid(ParcelUuid(AccessoryProtocol.SERVICE_UUID))
+                .build(),
         )
+        val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
+        try {
+            scanner.startScan(filters, settings, callback)
+        } catch (error: SecurityException) {
+            Log.w(TAG, "scan refused: ${error.message}")
+            scanFailed("bluetooth-unavailable")
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "scan start failed: ${error.message}")
+            scanFailed("bluetooth-unavailable")
+        }
+    }
+
+    private fun scanFailed(error: String) {
+        scanCallback = null
+        scanContext = null
+        ScanBudget.shared.discoveryStopped(this)
+        emit?.invoke("onAccessoryScanError", mapOf("error" to error))
     }
 
     fun stopScan() {

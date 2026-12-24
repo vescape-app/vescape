@@ -93,19 +93,25 @@ final class BoardConnectsTests: XCTestCase {
   }
 
   func testAStartThatCannotConnectShowsItsErrorAndLeavesTheNextConnectFree() throws {
-    let withoutTransport = BoardConnectConfig(
-      appBoardId: "A", bleId: UUID().uuidString, name: "A", transport: nil, linkVersion: nil,
-      hasBms: nil, vescFirmwareVersion: nil, refloatVersion: nil, refloatBaseVersion: nil, pollIntervalMs: 100,
-      liveHistoryLimitMinutes: 5
-    )
-
-    rider("A")(.success(withoutTransport))
+    rider("A")(.success(withoutTransport(bleId: UUID().uuidString)))
 
     XCTAssertEqual(outcomes, ["NEEDS_LINK"])
     XCTAssertEqual(controller.phase, .error)
     XCTAssertEqual(controller.connects.state, .idle)
     controller.connect(config: try config("A"))
     XCTAssertEqual(controller.connectedBoardId, "A")
+  }
+
+  func testAVirtualBoardWithoutATransportEndsTheOldSessionAndOpensNoSimulatedSource() throws {
+    let gpsPhase = controller.gpsPhase()
+    controller.connect(config: try config("B"))
+
+    rider("A")(.success(withoutTransport(bleId: "vb:unlinked")))
+
+    XCTAssertEqual(outcomes, ["NEEDS_LINK"])
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertNil(controller.connectedBoardId)
+    XCTAssertEqual(controller.gpsPhase(), gpsPhase)
   }
 
   func testLaunchFollowsItsSettingAndTheManualDisconnect() throws {
@@ -243,6 +249,14 @@ final class BoardConnectsTests: XCTestCase {
     scheduler.advance(0)
     XCTAssertNil(controller.connectedBoardId)
     XCTAssertEqual(presence.watched, [relinked])
+  }
+
+  private func withoutTransport(bleId: String) -> BoardConnectConfig {
+    BoardConnectConfig(
+      appBoardId: "A", bleId: bleId, name: "A", transport: nil, linkVersion: nil,
+      hasBms: nil, vescFirmwareVersion: nil, refloatVersion: nil, refloatBaseVersion: nil, pollIntervalMs: 100,
+      liveHistoryLimitMinutes: 5
+    )
   }
 
   private func openApp() {

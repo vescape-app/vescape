@@ -6,14 +6,26 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
 import android.os.Looper
+import android.provider.Settings
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowBluetoothLeScanner
+
+@Implements(BluetoothLeScanner::class)
+internal class RefusingLeScanner : ShadowBluetoothLeScanner() {
+    @Implementation
+    override fun startScan(filters: List<ScanFilter>?, settings: ScanSettings?, callback: ScanCallback?) {
+        error("Bluetooth went away")
+    }
+}
 
 internal class FakeRadio(private val context: Context) {
     private val adapter: BluetoothAdapter = context.getSystemService(BluetoothManager::class.java).adapter
@@ -43,10 +55,15 @@ internal class FakeRadio(private val context: Context) {
         it.onScanFailed(errorCode)
     }
 
+    fun setScannerMissing(missing: Boolean) {
+        Settings.Global.putInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, if (missing) 1 else 0)
+    }
+
     fun setBluetoothOn(on: Boolean) {
         shadowOf(adapter).setEnabled(on)
-        shadowOf(adapter).setState(if (on) BluetoothAdapter.STATE_ON else BluetoothAdapter.STATE_OFF)
-        broadcast(BluetoothAdapter.ACTION_STATE_CHANGED)
+        val state = if (on) BluetoothAdapter.STATE_ON else BluetoothAdapter.STATE_OFF
+        shadowOf(adapter).setState(state)
+        broadcast(Intent(BluetoothAdapter.ACTION_STATE_CHANGED).putExtra(BluetoothAdapter.EXTRA_STATE, state))
     }
 
     fun setLocationGranted(granted: Boolean) {
@@ -60,11 +77,11 @@ internal class FakeRadio(private val context: Context) {
 
     fun setLocationOn(on: Boolean) {
         shadowOf(location).setLocationEnabled(on)
-        broadcast(LocationManager.MODE_CHANGED_ACTION)
+        broadcast(Intent(LocationManager.MODE_CHANGED_ACTION))
     }
 
-    private fun broadcast(action: String) {
-        context.sendBroadcast(Intent(action))
+    private fun broadcast(intent: Intent) {
+        context.sendBroadcast(intent)
         shadowOf(Looper.getMainLooper()).idle()
     }
 }

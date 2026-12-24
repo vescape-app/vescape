@@ -394,6 +394,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     releaseGpsFromSession(wasReplay: replacedReplay)
     boardLinkCues.reset()
     sessionWeather.onRideEnded()
+    guard let sessionTransport = config.transport else { return failNeedsLink(config, onError: onError) }
     let virtualBoardId = config.replay == nil && isVirtualBoardId(config.bleId) ? config.bleId : nil
     let devBoard = config.replay != nil || virtualBoardId != nil
     if devBoard { gatt.disconnect() }
@@ -429,7 +430,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     liveSeries.emit = { [weak self] name, body in self?.emit?(name, body) }
     liveSeries.generation = { [weak self] in self?.connectionSeq ?? 0 }
     liveSeries.setWindowMinutes(config.liveHistoryLimitMinutes)
-    guard openSession(config: config, onSuccess: onSuccess, onError: onError) else { return }
+    openSession(config: config, transport: sessionTransport, onSuccess: onSuccess, onError: onError)
     if virtualBoardId != nil && virtualBoard == nil {
       fail(code: VirtualBoardError.unavailable, message: VirtualBoardError.unavailableMessage)
       return
@@ -1051,6 +1052,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     token: Int64, config: BoardConnectConfig, marker: SessionResumeMarker, restoredPeripheralIds: [String]
   ) {
     sessionToken = token
+    guard let sessionTransport = config.transport else { return failNeedsLink(config, onError: { _, _ in }) }
     gatt.recorder = { [weak self] in self?.recordingCoordinator.currentRecorder() }
     batteryEstimator.ensureLoaded()
     liveSeries.emit = { [weak self] name, body in self?.emit?(name, body) }
@@ -1059,7 +1061,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     if marker.recordingActive {
       _ = recordingCoordinator.setTelemetryRecordingEnabled(true)
     }
-    guard openSession(config: config, resume: true, onSuccess: {}, onError: { _, _ in }) else { return }
+    openSession(config: config, transport: sessionTransport, resume: true, onSuccess: {}, onError: { _, _ in })
     let restoredId = restoredPeripheralIds.first {
       $0.caseInsensitiveCompare(config.bleId) == .orderedSame
     }
@@ -1089,17 +1091,13 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     )
   }
 
-  @discardableResult
   private func openSession(
     config: BoardConnectConfig,
+    transport sessionTransport: BoardTransport,
     resume: Bool = false,
     onSuccess: @escaping () -> Void,
     onError: @escaping (String, String) -> Void
-  ) -> Bool {
-    guard let sessionTransport = config.transport else {
-      failNeedsLink(config, onError: onError)
-      return false
-    }
+  ) {
     reconnectCoordinator.resetSession()
     faultSession.cancelRead()
     stopPolling()
@@ -1195,7 +1193,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     } else {
       liveActivity.start(state: currentLiveState())
     }
-    return true
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `startBleSession`

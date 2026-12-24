@@ -189,7 +189,9 @@ Which starts are accepted in each state:
   is requested, if known, and again when loading finishes.
 - **Loading changes nothing.** The old session, the selected Board and the stored manual disconnect stay
   as they are until the load is accepted. A failed load leaves a replaced session running. Auto start
-  selects its Board only once accepted.
+  selects its Board only once accepted. The one exception is the rider choosing a Board: that choice is
+  stored while the Board loads, so a Board without a Board Link stays selected although its connect fails.
+  Choices are stored in the order they were made, so after quick taps the last one stays selected.
 - **Every start has a token.** A result or session end with an outdated token is ignored, and every
   request is answered: begun, or rejected with an error.
 - **Any stop** cancels loading and ends the session. Only the rider's stop (app, notification or Live

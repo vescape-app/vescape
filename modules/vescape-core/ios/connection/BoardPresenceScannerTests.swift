@@ -46,6 +46,18 @@ final class BoardPresenceScannerTests: XCTestCase {
     XCTAssertFalse(central.scanning)
   }
 
+  func testEveryWaitStartsItsOwnScanSoAnEarlierSightingIsNotHeldBack() {
+    scanner.watch([boardId])
+    scheduler.advance(1_000)
+    scanner.seen(boardId)
+    scanner.watch([])
+    scanner.watch([boardId])
+    scheduler.advance(1_000)
+
+    XCTAssertEqual(central.scansStarted, 2)
+    XCTAssertTrue(central.scanning)
+  }
+
   func testTheScanReturnsWhenBluetoothDoes() {
     central.state = .poweredOff
     scanner.watch([boardId])
@@ -82,11 +94,15 @@ final class BoardPresenceScannerTests: XCTestCase {
 private final class PresenceTestCentral: VescCentralManager {
   var state: CBManagerState = .poweredOn
   var scanning = false
+  var scansStarted = 0
 
   func knownPeripherals(_ identifiers: [UUID]) -> [VescPeripheral] { [] }
   func connectedPeripherals(_ serviceUUIDs: [CBUUID]) -> [VescPeripheral] { [] }
   func connect(_ peripheral: VescPeripheral, options: [String: Any]?) {}
   func cancelPeripheralConnection(_ peripheral: VescPeripheral) {}
-  func scanForPeripherals(withServices serviceUUIDs: [CBUUID]?, options: [String: Any]?) { scanning = true }
+  func scanForPeripherals(withServices serviceUUIDs: [CBUUID]?, options: [String: Any]?) {
+    scanning = true
+    scansStarted += 1
+  }
   func stopScan() { scanning = false }
 }

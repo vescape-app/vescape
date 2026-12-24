@@ -20,15 +20,22 @@ internal class ScanBudget {
     @AnyThread
     @Synchronized
     fun recordStart() {
-        startsAtMs.addLast(SystemClock.elapsedRealtime())
+        val nowMs = SystemClock.elapsedRealtime()
+        dropOldStarts(nowMs)
+        startsAtMs.addLast(nowMs)
     }
 
     @Synchronized
     fun presenceDelayMs(): Long {
         val nowMs = SystemClock.elapsedRealtime()
-        while (startsAtMs.isNotEmpty() && nowMs - startsAtMs.first() >= QUOTA_WINDOW_MS) startsAtMs.removeFirst()
+        dropOldStarts(nowMs)
         if (startsAtMs.size < STARTS_OPEN_TO_PRESENCE) return 0L
         return startsAtMs[startsAtMs.size - STARTS_OPEN_TO_PRESENCE] + QUOTA_WINDOW_MS - nowMs
+    }
+
+    @AnyThread
+    private fun dropOldStarts(nowMs: Long) {
+        while (startsAtMs.isNotEmpty() && nowMs - startsAtMs.first() >= QUOTA_WINDOW_MS) startsAtMs.removeFirst()
     }
 
     fun discoveryStarted(owner: Any) {

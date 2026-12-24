@@ -364,6 +364,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     Function("dropDebugReplayLink") { self.debugReplayStateMap { $0.dropLink() } }
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardSelection.kt
   private let boardSelectionQueue = DispatchQueue(label: "app.vescape.board-selection", qos: .userInitiated)
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `selectBoard`

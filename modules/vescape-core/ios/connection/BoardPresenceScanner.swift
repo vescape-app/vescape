@@ -70,7 +70,7 @@ final class BoardPresenceScanner: NSObject {
     self.central = central
     guard central.state == .poweredOn else { return }
     scanning = true
-    central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
+    central.scanForPeripherals(withServices: nil, options: nil)
   }
 
   private func stop() {

@@ -89,6 +89,24 @@ class BoardPresenceScannerTest {
     }
 
     @Test
+    fun `a missing scanner counts as a failed scan`() {
+        scanner.watch(setOf(BOARD))
+        radio.setScannerMissing(true)
+        elapse(20)
+        assertEquals(1, blind)
+        radio.setScannerMissing(false)
+    }
+
+    @Test
+    fun `old scan starts are forgotten`() {
+        repeat(20) {
+            budget.recordStart()
+            elapse(10)
+        }
+        assertEquals(3, startsInWindow())
+    }
+
+    @Test
     fun `the scan renews before Android downgrades it`() {
         scanner.watch(setOf(BOARD))
         elapse(1)

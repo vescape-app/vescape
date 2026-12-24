@@ -94,7 +94,7 @@ internal class BoardPresenceScanner(
         if (!resultsVisible()) return onBlind()
         val delayMs = budget.presenceDelayMs()
         if (delayMs > 0) return scheduleStart(delayMs)
-        val scanner = adapter()?.bluetoothLeScanner ?: return
+        val scanner = adapter()?.bluetoothLeScanner ?: return onFailed("scanner unavailable")
         val callback = object : ScanCallback() {
             @MainThread
             override fun onScanResult(callbackType: Int, result: ScanResult) {
@@ -163,8 +163,11 @@ internal class BoardPresenceScanner(
 
     private fun onDiscoveriesChanged() {
         if (watched.isEmpty()) return
-        if (budget.discoveryActive) stopBleScan()
-        if (active == null) scheduleStart(START_SETTLE_MS)
+        if (budget.discoveryActive) {
+            stopBleScan()
+        } else if (active == null) {
+            scheduleStart(START_SETTLE_MS)
+        }
     }
 
     private fun watchRadio() {

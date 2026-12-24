@@ -212,10 +212,12 @@ class VescapeCoreModule : VescapeModuleBase() {
     }.runOnQueue(Queues.MAIN)
 
     Function("setSelectedBoard") { boardId: String? ->
+      val connects = BoardConnects.get(appCtx)
+      val ticket = connects.selection.nextTicket()
       withStorageWrite("setting_save", message = "Could not select Board") {
-        runBlocking { AppDataRepository.get(appCtx).setSelectedBoardId(boardId) }
+        runBlocking { connects.selection.store(ticket, boardId) }
       }
-      BoardConnects.get(appCtx).boardSelected(boardId)
+      connects.boardSelected(boardId)
       WatchLastBatteryPusher.push(context)
       CompanionPresence.refreshForSelectedBoard(appCtx)
     }
@@ -392,13 +394,15 @@ class VescapeCoreModule : VescapeModuleBase() {
    */
   private suspend fun selectBoard(boardId: String) {
     val begun = CompletableDeferred<Unit>()
-    BoardConnects.get(appCtx).start(
+    val connects = BoardConnects.get(appCtx)
+    val ticket = connects.selection.nextTicket()
+    connects.start(
       BoardStartRequest(
         BoardConnectOrigin.Rider,
         boardId,
         load = {
           withStorageWrite("setting_save", message = "Could not select Board") {
-            AppDataRepository.get(appCtx).setSelectedBoardId(boardId)
+            connects.selection.store(ticket, boardId)
           }
           WatchLastBatteryPusher.push(appCtx)
           CompanionPresence.refreshForSelectedBoard(appCtx)
