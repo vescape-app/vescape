@@ -64,6 +64,8 @@ final class MaintenanceRunner {
   private var revisionFlush: DispatchWorkItem?
   private var uploadPending = false
   private var pullHeld = false
+  private var runStartedHeld = false
+  private var rangeAwaitsRecordingEnd = false
   private var triggerReason = "launch"
   private var lastProgressEmitAt = Date.distantPast
   private var invalidated = Set<String>()
@@ -89,13 +91,13 @@ final class MaintenanceRunner {
     return published
   }
 
-  func start() {
+  func start(launchDelay: TimeInterval = maintenanceLaunchDelay) {
     queue.async {
       guard !self.started else { return }
       self.started = true
       self.monitor.pathUpdateHandler = { [weak self] path in self?.queue.async { self?.networkChanged(path.status == .satisfied) } }
       self.monitor.start(queue: self.queue)
-      self.queue.asyncAfter(deadline: .now() + maintenanceLaunchDelay) {
+      self.queue.asyncAfter(deadline: .now() + launchDelay) {
         self.triggerLocked("launch")
       }
     }
@@ -136,7 +138,7 @@ final class MaintenanceRunner {
     queue.async {
       self.invalidated.insert(id)
       self.pullHeld = true
-      if self.runningId == id {
+      if self.runningId == id && !self.runStartedHeld {
         self.runGeneration += 1
         self.triggerLocked("sync_pull")
       }
@@ -149,6 +151,15 @@ final class MaintenanceRunner {
       guard self.pullHeld else { return }
       self.pullHeld = false
       self.triggerLocked("sync_drained")
+    }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceRunner.kt `onRecordingEnded`
+  func onRecordingEnded() {
+    queue.async {
+      guard self.rangeAwaitsRecordingEnd else { return }
+      self.rangeAwaitsRecordingEnd = false
+      self.triggerLocked("recording_ended")
     }
   }
 
@@ -189,10 +200,6 @@ final class MaintenanceRunner {
   }
 
   private func runIfStale(_ job: MaintenanceJob, settings: [String: Any?], generation: Int) {
-    if job.id == RideSummariesJob.jobId && onQueue({ pullHeld }) {
-      update(job.id) { $0.status = .pending }
-      return
-    }
     let fingerprint = maintenanceFingerprint(job, settings: settings)
     let reason = onQueue { triggerReason }
     let fence = DatabaseReplacementFence.process
@@ -206,7 +213,9 @@ final class MaintenanceRunner {
       committed: { [unowned self] in chunkCommitted(job.id) },
       sealFailure: { TelemetryRepository.shared.recordSealFailure($0) },
       diagnostic: { name, properties in TelemetryRepository.shared.recordDiagnosticEvent(eventName: name, properties: properties) },
-      http: http
+      http: http,
+      pullHeld: { [unowned self] in onQueue { pullHeld } },
+      isRecording: { SyncCoordinator.shared.isRidingSamples() }
     )
     let stale: Bool
     do {
@@ -225,7 +234,8 @@ final class MaintenanceRunner {
       return
     }
     if !stale {
-      update(job.id) { $0.status = .done; $0.done = 0; $0.total = 0 }
+      let idle = idleStatus(job)
+      update(job.id) { $0.status = idle; $0.done = 0; $0.total = 0 }
       return
     }
     if job.requiresNetwork && !onQueue({ online }) {
@@ -233,7 +243,7 @@ final class MaintenanceRunner {
       return
     }
     let startedAt = Date()
-    onQueue { runningId = job.id }
+    onQueue { runningId = job.id; runStartedHeld = pullHeld }
     update(job.id) {
       $0.status = .running; $0.done = 0; $0.total = 0
       $0.lastRunAtMs = Int64(startedAt.timeIntervalSince1970 * 1000); $0.lastError = nil
@@ -249,7 +259,12 @@ final class MaintenanceRunner {
         breadcrumb("finish", ["job": job.id])
         status = .done
         phase = "completed"
+      case .rangeCompleted:
+        breadcrumb("finish", ["job": job.id, "range": true])
+        status = idleStatus(job)
+        phase = "completed"
       case .deferred(let retryAtMs):
+        if job.id == RideSummariesJob.jobId { try awaitRecordingEnd(scope) }
         breadcrumb("deferred", ["job": job.id, "retryAtMs": retryAtMs])
         scheduleClosureCheck(retryAtMs)
         status = job.requiresNetwork && !onQueue({ online }) ? .waitingForNetwork : .pending
@@ -269,6 +284,17 @@ final class MaintenanceRunner {
       return
     }
     finishRun(job.id, phase: phase, reason: reason, startedAt: startedAt) { $0.status = status }
+  }
+
+  private func idleStatus(_ job: MaintenanceJob) -> MaintenanceJobStatus {
+    job.id == RideSummariesJob.jobId && onQueue { pullHeld } ? .pending : .done
+  }
+
+  private func awaitRecordingEnd(_ scope: MaintenanceJobScope) throws {
+    guard try scope.chunk({ try pendingRideSummariesRange($0) }) != nil else { return }
+    onQueue {
+      if scope.isRecording() { rangeAwaitsRecordingEnd = true } else { rerun = true }
+    }
   }
 
   private func fail(_ job: MaintenanceJob, fingerprint: String, error: Error, reason: String, startedAt: Date) {

@@ -22,7 +22,7 @@ internal fun chunkSampleOrdinal(chunkId: Long, index: Int): Long =
  * @parity /modules/vescape-core/ios/telemetry/MinuteChunkStore.swift `MinuteChunkTable`
  */
 internal abstract class MinuteChunkTable<Sample>(
-  private val codecVersion: Int,
+  val codecVersion: Int,
   val encode: (List<Sample>) -> ByteArray,
   val decode: (ByteArray) -> List<Sample>,
   val atMs: (Sample) -> Long,
@@ -36,6 +36,10 @@ internal abstract class MinuteChunkTable<Sample>(
   abstract suspend fun VescapeDao.delete(id: Long)
 
   suspend fun samples(dao: VescapeDao, id: Long): List<Sample> = dao.payload(id)?.let(decode).orEmpty()
+
+  /** @parity /modules/vescape-core/ios/telemetry/MinuteChunkStore.swift `stored` */
+  suspend fun stored(dao: VescapeDao, boardKey: Long?, minuteStartMs: Long): List<Sample> =
+    dao.idOf(boardKey, minuteStartMs)?.let { samples(dao, it) }.orEmpty()
 
   /** @parity /modules/vescape-core/ios/telemetry/MinuteChunkStore.swift `readableSamples` */
   private suspend fun readableSamples(dao: VescapeDao, id: Long): List<Sample>? =

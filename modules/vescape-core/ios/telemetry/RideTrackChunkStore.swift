@@ -61,6 +61,16 @@ internal func firstRideTrackAtOrAfter(_ db: Database, _ fromMs: Int64) throws ->
   return [buffer, try rideTrackChunks.firstAtOrAfter(db, fromMs)].compactMap { $0 }.min()
 }
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `latestRideTrackAtBefore`
+internal func latestRideTrackAtBefore(_ db: Database, _ beforeMs: Int64) throws -> Int64? {
+  try Int64.fetchOne(db, sql: """
+    SELECT MAX(at) FROM (
+      SELECT MAX(fix_at_ms) AS at FROM ride_track_points WHERE fix_at_ms < ?
+      UNION ALL SELECT MAX(minute_start_ms) FROM ride_track_chunks WHERE minute_start_ms < ?
+    )
+    """, arguments: [beforeMs, beforeMs])
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `rideTrackPointExists`
 internal func rideTrackPointExists(_ db: Database, fixAtMs: Int64, boardId: String?) throws -> Bool {
   if try Bool.fetchOne(
@@ -95,8 +105,7 @@ internal func packRideTrackMinute(_ db: Database, _ key: TelemetryMinuteKey) thr
   let boardKey = try key.boardId.map { try resolveBoardKey(db, $0) }
   let rows = try bufferedRideTrackMinute(db, boardKey: boardKey, minuteStartMs: key.minuteStartMs)
   guard !rows.isEmpty else { return 0 }
-  let packed = try rideTrackChunks.id(db, boardKey: boardKey, minuteStartMs: key.minuteStartMs)
-    .map { try rideTrackChunks.samples(db, id: $0) } ?? []
+  let packed = try rideTrackChunks.stored(db, boardKey: boardKey, minuteStartMs: key.minuteStartMs)
   let packedAtMs = Set(packed.map(\.fixAtMs))
   let added = rows.filter { !packedAtMs.contains($0.fix.fixAtMs) }
   if !added.isEmpty {

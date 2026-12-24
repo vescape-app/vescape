@@ -72,6 +72,8 @@ internal object MaintenanceRunner {
   private var revisionFlush: Job? = null
   private var uploadPending = false
   private var pullHeld = false
+  private var runStartedHeld = false
+  private var rangeAwaitsRecordingEnd = false
   private var triggerReason = "launch"
   private var lastProgressEmitAtMs = 0L
   private val invalidated = mutableSetOf<String>()
@@ -82,12 +84,12 @@ internal object MaintenanceRunner {
 
   fun snapshot(): Map<String, Any?> = published
 
-  fun start(context: Context) = scope.launch {
+  fun start(context: Context, launchDelayMs: Long = LAUNCH_DELAY_MS) = scope.launch {
     if (started) return@launch
     started = true
     appContext = context.applicationContext
     watchNetwork()
-    delay(LAUNCH_DELAY_MS)
+    delay(launchDelayMs)
     trigger("launch")
   }
 
@@ -130,7 +132,7 @@ internal object MaintenanceRunner {
     scope.launch {
       invalidated += RideSummariesJob.id
       pullHeld = true
-      if (runningId == RideSummariesJob.id) {
+      if (runningId == RideSummariesJob.id && !runStartedHeld) {
         loop?.cancelAndJoin()
         trigger("sync_pull")
       }
@@ -144,6 +146,15 @@ internal object MaintenanceRunner {
     if (!pullHeld) return@launch
     pullHeld = false
     trigger("sync_drained")
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/MaintenanceRunner.swift `onRecordingEnded`
+   */
+  fun onRecordingEnded() = scope.launch {
+    if (!rangeAwaitsRecordingEnd) return@launch
+    rangeAwaitsRecordingEnd = false
+    trigger("recording_ended")
   }
 
   /**
@@ -162,10 +173,6 @@ internal object MaintenanceRunner {
 
   private suspend fun runIfStale(job: MaintenanceJob, settings: AppSettings) {
     val state = states.getValue(job.id)
-    if (pullHeld && job.id == RideSummariesJob.id) {
-      update(state.copy(status = MaintenanceJobStatus.PENDING))
-      return
-    }
     val fingerprint = job.fingerprint(settings)
     val fence = DatabaseReplacementFence.process
     val ticket = fence.ticket()
@@ -178,6 +185,8 @@ internal object MaintenanceRunner {
       sealFailure = { TelemetryRepository.get(appContext).recordSealFailure(it) },
       diagnostic = { name, properties -> TelemetryRepository.get(appContext).recordDiagnosticEvent(name, properties) },
       http = http,
+      pullHeld = { pullHeld },
+      isRecording = { SyncCoordinator.get(appContext).isRidingSamples() },
     )
     val stale = try {
       if (job.id in invalidated) {
@@ -199,7 +208,7 @@ internal object MaintenanceRunner {
       return
     }
     if (!stale) {
-      update(state.copy(status = MaintenanceJobStatus.DONE, done = 0, total = 0))
+      update(state.copy(status = idleStatus(job), done = 0, total = 0))
       return
     }
     if (job.requiresNetwork && !online) {
@@ -210,6 +219,7 @@ internal object MaintenanceRunner {
     val clock = SystemClock.elapsedRealtime()
     val reason = triggerReason
     runningId = job.id
+    runStartedHeld = pullHeld
     update(state.copy(status = MaintenanceJobStatus.RUNNING, done = 0, total = 0, lastRunAtMs = startedAt, lastError = null))
     breadcrumb("start", mapOf("job" to job.id, "fingerprint" to fingerprint))
     var next: MaintenanceJobState
@@ -224,7 +234,13 @@ internal object MaintenanceRunner {
           phase = "completed"
           states.getValue(job.id).copy(status = MaintenanceJobStatus.DONE)
         }
+        MaintenanceJobOutcome.RangeCompleted -> {
+          breadcrumb("finish", mapOf("job" to job.id, "range" to true))
+          phase = "completed"
+          states.getValue(job.id).copy(status = idleStatus(job))
+        }
         is MaintenanceJobOutcome.Deferred -> {
+          if (job.id == RideSummariesJob.id) awaitRecordingEnd(runScope)
           breadcrumb("deferred", mapOf("job" to job.id, "retryAtMs" to outcome.retryAtMs))
           scheduleClosureCheck(outcome.retryAtMs)
           phase = "deferred"
@@ -256,6 +272,14 @@ internal object MaintenanceRunner {
       )
     }
     finishRun(next, phase, reason, clock)
+  }
+
+  private fun idleStatus(job: MaintenanceJob) =
+    if (pullHeld && job.id == RideSummariesJob.id) MaintenanceJobStatus.PENDING else MaintenanceJobStatus.DONE
+
+  private suspend fun awaitRecordingEnd(runScope: MaintenanceJobScope) {
+    if (runScope.chunk { it.pendingRideSummariesRange() } == null) return
+    if (runScope.isRecording()) rangeAwaitsRecordingEnd = true else rerun = true
   }
 
   private fun finishRun(next: MaintenanceJobState, phase: String, reason: String, startedClock: Long) {

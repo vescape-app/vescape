@@ -63,6 +63,11 @@ internal struct MinuteChunkTable<Sample: Equatable> {
     return try decode(payload)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkStore.kt `stored`
+  func stored(_ db: Database, boardKey: Int64?, minuteStartMs: Int64) throws -> [Sample] {
+    try id(db, boardKey: boardKey, minuteStartMs: minuteStartMs).map { try samples(db, id: $0) } ?? []
+  }
+
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkStore.kt `readableSamples`
   private func readableSamples(_ db: Database, id: Int64) throws -> [Sample]? {
     do { return try samples(db, id: id) } catch is ChunkFormatError { return nil }

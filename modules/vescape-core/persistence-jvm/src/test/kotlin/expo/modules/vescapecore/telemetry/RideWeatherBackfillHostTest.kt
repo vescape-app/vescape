@@ -124,6 +124,33 @@ class RideWeatherBackfillHostTest {
     db.close()
   }
 
+  @Test fun aRangeRebuiltDuringThePassIsFilledInsteadOfOverwritten(): Unit = runBlocking {
+    for (startMark in listOf(null, base - day)) {
+      val db = db()
+      val dao = db.vescapeDao()
+      startMark?.let { dao.publishMaintenanceFingerprint(RideWeatherJob.id, weatherBackfillWatermarkValue(RideWeatherJob.version, it), now) }
+      dao.ride(base + 10 * day, 30 * minute)
+      dao.summarize()
+      var ingested = false
+      val http = FakeOpenMeteo {
+        if (!ingested) runBlocking {
+          ingested = true
+          dao.ride(base + 2 * day, 30 * minute)
+          dao.widenRideSummariesRange(base + 2 * day, base + 2 * day + 30 * minute, now)
+          val scope = MaintenanceJobScope({ dao }, DatabaseReplacementFence(), 0, { now }, pullHeld = { true })
+          assertEquals(MaintenanceJobOutcome.RangeCompleted, RideSummariesJob.run(scope, AppSettings()))
+        }
+        null
+      }
+      assertEquals(MaintenanceJobOutcome.Completed, RideWeatherJob.run(scope(dao, http), AppSettings()))
+      assertNotNull("the range ingested mid-pass has weather", dao.weather(base + 2 * day, base + 2 * day + 29 * minute))
+      assertNotNull(dao.weather(base + 10 * day, base + 10 * day + 29 * minute))
+      assertEquals("the restarted pass refetches nothing it stored", 2, http.urls.size)
+      assertFalse(RideWeatherJob.hasWork(scope(dao, http), AppSettings()))
+      db.close()
+    }
+  }
+
   @Test fun temporaryMissesHoldTheWatermarkAndPermanentMissesSettle(): Unit = runBlocking {
     val db = db()
     val dao = db.vescapeDao()

@@ -69,6 +69,8 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/database/DatabaseReplacementFence.kt",
       "expo/modules/vescapecore/telemetry/MaintenanceJobs.kt",
       "expo/modules/vescapecore/telemetry/RideWeatherBackfill.kt",
+      "expo/modules/vescapecore/telemetry/RideSummariesRange.kt",
+      "expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt",
       "expo/modules/vescapecore/weather/Weather.kt",
     ).forEach { relative ->
       val source = productionRoot.file(relative).asFile.readText()

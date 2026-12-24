@@ -140,11 +140,11 @@ sealed class RideSummariesChunkResult {
   data class ActiveRide(val retryAtMs: Long) : RideSummariesChunkResult()
 }
 
-private fun floorMinute(ms: Long) = Math.floorDiv(ms, TELEMETRY_BUCKET_SIZE_MS) * TELEMETRY_BUCKET_SIZE_MS
-private fun floorChunk(ms: Long) = Math.floorDiv(ms, RIDE_SUMMARIES_CHUNK_MS) * RIDE_SUMMARIES_CHUNK_MS
+/** @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `rideSummariesChunkStart` */
+internal fun rideSummariesChunkStart(ms: Long) = Math.floorDiv(ms, RIDE_SUMMARIES_CHUNK_MS) * RIDE_SUMMARIES_CHUNK_MS
 
 internal suspend fun VescapeDao.rideSummariesStartMs(): Long? =
-  listOfNotNull(firstFrameAt(), firstRideTrackAt()).minOrNull()?.let(::floorChunk)
+  listOfNotNull(firstFrameAt(), firstRideTrackAt()).minOrNull()?.let(::rideSummariesChunkStart)
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `activeRideStartMs`
@@ -173,12 +173,12 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
 ): RideSummariesChunkResult {
   val last = listOfNotNull(lastFrameAt(), lastRideTrackAt()).maxOrNull() ?: return RideSummariesChunkResult.Finished
   val active = activeRideStartMs(nowMs, gapMs)
-  val dataEnd = floorMinute(last) + TELEMETRY_BUCKET_SIZE_MS
-  val end = active?.let { minOf(floorMinute(it), dataEnd) } ?: dataEnd
+  val dataEnd = telemetryMinuteStart(last) + TELEMETRY_BUCKET_SIZE_MS
+  val end = active?.let { minOf(telemetryMinuteStart(it), dataEnd) } ?: dataEnd
   if (fromMs >= end) {
     return if (active != null) RideSummariesChunkResult.ActiveRide(last + gapMs) else RideSummariesChunkResult.Finished
   }
-  val toMs = minOf(floorChunk(fromMs) + RIDE_SUMMARIES_CHUNK_MS, end)
+  val toMs = minOf(rideSummariesChunkStart(fromMs) + RIDE_SUMMARIES_CHUNK_MS, end)
 
   for ((boardId, state) in context.latestStates.entries.toList()) {
     if (!frameExists(state.at, boardId)) context.latestStates.remove(boardId)
@@ -188,23 +188,38 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   })
   context.previousTrack = context.previousTrack?.takeIf { rideTrackPointExists(it.fixAtMs, it.boardId) }
 
+  rebuildRideSummariesWindow(fromMs, toMs, fromMs, getFrames(fromMs, toMs - 1, null, Int.MAX_VALUE), context, config)
+  return RideSummariesChunkResult.Rebuilt(toMs, end)
+}
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryMaintenancePersistence.swift `rebuildRideSummariesWindow`
+ */
+internal suspend fun VescapeDao.rebuildRideSummariesWindow(
+  fromMs: Long,
+  toMs: Long,
+  trackFromMs: Long,
+  rows: List<TelemetryFrameEntity>,
+  context: RideSummariesContext,
+  config: MetricSanitizerConfig,
+) {
   trimExclusions(fromMs, toMs)
 
   val states = mutableListOf<RebuildState>()
   val sampled = mutableSetOf<Pair<Long, String>>()
-  for (row in getFrames(fromMs, toMs - 1, null, Int.MAX_VALUE)) {
-    sampled += floorMinute(row.capturedAtMs) to (row.boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
+  for (row in rows) {
+    sampled += telemetryMinuteStart(row.capturedAtMs) to (row.boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
     val current = RebuildState.apply(context.latestStates[row.boardId], row) ?: continue
     context.latestStates[row.boardId] = current
     states += current
   }
   states.sortBy { it.at }
   val unreadableTrack = mutableSetOf<Pair<Long, String>>()
-  val track = rideTrackPageImpl(fromMs, toMs - 1, null, true, Long.MIN_VALUE, Long.MIN_VALUE, Int.MAX_VALUE) {
+  val track = rideTrackPageImpl(trackFromMs, toMs - 1, null, true, Long.MIN_VALUE, Long.MIN_VALUE, Int.MAX_VALUE) {
     unreadableTrack += it.minuteStartMs to (it.boardId ?: UNKNOWN_TELEMETRY_BOARD_ID)
   }
   val locations = track.toBucketLocationPoints(previous = context.previousTrack,
-    movingThresholdCentiKmh = config.movingSpeedThresholdCentiKmh)
+    movingThresholdCentiKmh = config.movingSpeedThresholdCentiKmh).filter { it.capturedAtMs >= fromMs }
   context.previousTrack = track.lastOrNull { it.isPrecise() } ?: context.previousTrack
   val points = states.map { it.point() }
   val sanitization = sanitizeTelemetrySamples(points, config, context.freeSpin)
@@ -219,7 +234,6 @@ internal suspend fun VescapeDao.rebuildRideSummariesChunkImpl(
   for (bucket in replaceBucketsRange(fromMs, toMs, buckets, sampled, unreadableTrack)) {
     refreshBucketRoutePreview(bucket.bucketStartMs, bucket.boardId)
   }
-  return RideSummariesChunkResult.Rebuilt(toMs, end)
 }
 
 /**

@@ -1,0 +1,163 @@
+package expo.modules.vescapecore.telemetry
+
+import app.vescape.core.recording.ChunkFormatException
+import app.vescape.core.recording.RideTrackFix
+import app.vescape.core.recording.TelemetrySample
+import app.vescape.core.recording.mergeRideTrackFixes
+import app.vescape.core.recording.mergeTelemetrySamples
+import expo.modules.vescapecore.database.DatabaseReplacementFence
+import expo.modules.vescapecore.database.TelemetryMarkerEntity
+import expo.modules.vescapecore.database.VescapeDao
+import expo.modules.vescapecore.sync.MAX_SYNC_WIRE_MS
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ExternalChunk` */
+internal class ExternalChunk(val boardId: String?, val minuteStartMs: Long, val codecVersion: Int, val payload: ByteArray)
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ExternalMarker` */
+internal data class ExternalMarker(
+  val occurredAtMs: Long,
+  val elapsedRealtimeMs: Long,
+  val type: String,
+  val boardId: String?,
+  val message: String?,
+  val gapMs: Long?,
+)
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ExternalChunkBatch` */
+internal class ExternalChunkBatch(
+  val telemetry: List<ExternalChunk> = emptyList(),
+  val rideTrack: List<ExternalChunk> = emptyList(),
+  val markers: List<ExternalMarker> = emptyList(),
+)
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ExternalChunkIngestResult` */
+internal sealed class ExternalChunkIngestResult {
+  data class Committed(val changed: Boolean) : ExternalChunkIngestResult()
+  data object Deferred : ExternalChunkIngestResult()
+  data object Fenced : ExternalChunkIngestResult()
+  data class Rejected(val reason: String) : ExternalChunkIngestResult()
+}
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `DecodedExternalBatch` */
+class DecodedExternalBatch internal constructor(
+  internal val telemetry: Map<TelemetryMinuteKey, List<TelemetrySample>>,
+  internal val rideTrack: Map<TelemetryMinuteKey, List<RideTrackFix>>,
+  internal val markers: List<ExternalMarker>,
+)
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ingestExternalChunks` */
+internal suspend fun ingestExternalChunks(
+  dao: () -> VescapeDao,
+  fence: DatabaseReplacementFence,
+  ticket: Long,
+  batch: ExternalChunkBatch,
+  nowMs: Long,
+  isRecording: () -> Boolean,
+): ExternalChunkIngestResult {
+  if (isRecording()) return ExternalChunkIngestResult.Deferred
+  return try {
+    val decoded = decodeExternalBatch(batch)
+    fence.write(ticket) {
+      dao().mergeExternalBatch(decoded, nowMs, isRecording)
+        ?.let { ExternalChunkIngestResult.Committed(it) } ?: ExternalChunkIngestResult.Deferred
+    } ?: ExternalChunkIngestResult.Fenced
+  } catch (failure: ChunkFormatException) {
+    ExternalChunkIngestResult.Rejected(failure.message ?: "unreadable chunk")
+  } catch (failure: ChunkSealMismatch) {
+    ExternalChunkIngestResult.Rejected(failure.message ?: "unverified chunk")
+  }
+}
+
+private fun decodeExternalBatch(batch: ExternalChunkBatch): DecodedExternalBatch {
+  for (marker in batch.markers) {
+    if (marker.occurredAtMs !in 0..MAX_SYNC_WIRE_MS || marker.type.isBlank() || marker.boardId?.isBlank() == true) {
+      throw ChunkFormatException("invalid marker at ${marker.occurredAtMs}")
+    }
+  }
+  return DecodedExternalBatch(
+    TelemetryChunks.decodeExternal(batch.telemetry),
+    RideTrackChunks.decodeExternal(batch.rideTrack),
+    batch.markers.distinctBy { it.copy(elapsedRealtimeMs = 0) },
+  )
+}
+
+private fun <Sample> MinuteChunkTable<Sample>.decodeExternal(chunks: List<ExternalChunk>): Map<TelemetryMinuteKey, List<Sample>> {
+  val minutes = LinkedHashMap<TelemetryMinuteKey, List<Sample>>()
+  for (chunk in chunks) {
+    if (chunk.boardId?.isBlank() == true) throw ChunkFormatException("blank board id")
+    if (chunk.codecVersion != codecVersion) throw ChunkFormatException("unknown codec version ${chunk.codecVersion}")
+    if (chunk.minuteStartMs !in 0..MAX_SYNC_WIRE_MS || telemetryMinuteStart(chunk.minuteStartMs) != chunk.minuteStartMs) {
+      throw ChunkFormatException("invalid minute ${chunk.minuteStartMs}")
+    }
+    val samples = decode(chunk.payload)
+    if (samples.any { telemetryMinuteStart(atMs(it)) != chunk.minuteStartMs }) {
+      throw ChunkFormatException("sample outside minute ${chunk.minuteStartMs}")
+    }
+    if (samples.isNotEmpty()) minutes.merge(TelemetryMinuteKey(chunk.boardId, chunk.minuteStartMs), samples) { a, b -> a + b }
+  }
+  return minutes
+}
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `mergeExternalBatch` */
+internal suspend fun VescapeDao.mergeExternalBatchImpl(
+  batch: DecodedExternalBatch,
+  nowMs: Long,
+  isRecording: () -> Boolean,
+): Boolean? {
+  if (isRecording()) return null
+  for (boardId in (batch.telemetry.keys + batch.rideTrack.keys).mapNotNullTo(HashSet()) { it.boardId }) ensureBoard(boardId)
+  for (key in batch.telemetry.keys) materializeTelemetry(key)
+  for (key in batch.rideTrack.keys) packRideTrackMinuteImpl(key.boardId, key.minuteStartMs)
+  val changedMinutes =
+    batch.telemetry.filter { (key, samples) -> mergeMinute(TelemetryChunks, key, samples, ::mergeTelemetrySamples) }.keys +
+      batch.rideTrack.filter { (key, fixes) -> mergeMinute(RideTrackChunks, key, fixes, ::mergeRideTrackFixes) }.keys
+  if (changedMinutes.isNotEmpty()) {
+    widenRideSummariesRange(
+      changedMinutes.minOf { it.minuteStartMs },
+      changedMinutes.maxOf { it.minuteStartMs } + TELEMETRY_BUCKET_SIZE_MS,
+      nowMs,
+    )
+  }
+  val markers = batch.markers.filter { !markerExists(it.occurredAtMs, it.type, it.boardId, it.message, it.gapMs) }
+  if (markers.isNotEmpty()) {
+    insertMarkers(markers.map {
+      TelemetryMarkerEntity(occurredAtMs = it.occurredAtMs, elapsedRealtimeMs = it.elapsedRealtimeMs, type = it.type,
+        boardId = it.boardId, message = it.message, gapMs = it.gapMs)
+    })
+  }
+  return changedMinutes.isNotEmpty() || markers.isNotEmpty()
+}
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `materializeTelemetry` */
+private suspend fun VescapeDao.materializeTelemetry(key: TelemetryMinuteKey) {
+  sealTelemetryMinuteImpl(key.boardId, key.minuteStartMs)
+  val nextMinuteMs = key.minuteStartMs + TELEMETRY_BUCKET_SIZE_MS
+  val beforeMs = firstBufferKeyframeAtOrAfter(nextMinuteMs, key.boardId) ?: Long.MAX_VALUE
+  while (true) {
+    val next = getBufferFramesPage(nextMinuteMs, beforeMs - 1, key.boardId, false, Long.MIN_VALUE, Long.MIN_VALUE, 1)
+      .firstOrNull() ?: return
+    sealTelemetryMinuteImpl(key.boardId, telemetryMinuteStart(next.capturedAtMs))
+  }
+}
+
+private suspend fun <Sample> VescapeDao.mergeMinute(
+  table: MinuteChunkTable<Sample>,
+  key: TelemetryMinuteKey,
+  incoming: List<Sample>,
+  merge: (stored: List<Sample>, incoming: List<Sample>) -> List<Sample>,
+): Boolean {
+  val boardKey = key.boardId?.let { resolveBoardKey(it) }
+  val stored = table.stored(this, boardKey, key.minuteStartMs)
+  val merged = merge(stored, incoming)
+  if (merged == stored) return false
+  table.write(this, boardKey, key.minuteStartMs, table.verified(key.boardId, key.minuteStartMs, merged))
+  return true
+}
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ensureBoard` */
+private suspend fun VescapeDao.ensureBoard(boardId: String) {
+  if (getBoardKey(boardId) != null) return
+  setPullActive(1)
+  resolveBoardKey(boardId)
+  setPullActive(0)
+}

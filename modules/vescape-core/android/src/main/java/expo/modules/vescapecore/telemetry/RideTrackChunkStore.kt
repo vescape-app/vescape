@@ -58,7 +58,7 @@ internal suspend fun VescapeDao.packRideTrackMinuteImpl(boardId: String?, minute
   val boardKey = boardId?.let { resolveBoardKey(it) }
   val rows = getBufferedRideTrackMinute(boardKey, minuteStartMs, minuteStartMs + TELEMETRY_BUCKET_SIZE_MS)
   if (rows.isEmpty()) return 0
-  val packed = getRideTrackChunkId(boardKey, minuteStartMs)?.let { RideTrackChunks.samples(this, it) }.orEmpty()
+  val packed = RideTrackChunks.stored(this, boardKey, minuteStartMs)
   val packedAtMs = packed.mapTo(HashSet()) { it.fixAtMs }
   val added = rows.filter { it.fixAtMs !in packedAtMs }
   if (added.isNotEmpty()) {

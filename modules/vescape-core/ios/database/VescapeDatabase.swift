@@ -8,7 +8,7 @@ enum VescapeDatabase {
   private static let databaseName = "vescape.db"
   private static let legacyDatabaseName = "telemetry.db"
 
-  private static var reopened: DatabasePool?
+  static var reopened: DatabasePool?
 
   private static let poolResult: Result<DatabasePool, Error> = {
     do {
