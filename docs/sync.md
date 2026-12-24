@@ -132,14 +132,14 @@ JS never reads sync tables directly and never constructs upload batches. JS subs
   Each new binding gets a fresh random `replica_id` (UUID v4), exposed as `SyncBinding.replicaId`.
   Switching Accounts (or deleting an Account) clears `sync_binding`, `sync_pull_cursors`,
   `sync_actions`, `syncLastSyncedAtMs`, `syncRidesEnabled`, `syncPlacesEnabled`, and
-  `syncRidesBannerDismissed`, and
+  `syncRidesBannerDismissed`, forgets every chunk base, and
   advances every push cursor in `sync_cursors` to the current local high-water mark without
   re-arming existing or previously pulled rows, preventing Account A's local data from uploading to
   Account B while requiring fresh rides and Places opt-in consent. It also marks buffered
   `ride_track_points` as `pulled`, so packing them later does not upload them. Local `.zip` database restore clears
   `sync_binding`, `sync_cursors`, `sync_pull_cursors`, `sync_actions`, and `syncLastSyncedAtMs`,
   and re-arms `sync_seq = 0` / `pulled = 1` rows (preserving `updated_at`) so the restored data
-  uploads cleanly and pulls from the start.
+  uploads cleanly and pulls from the start. Chunk bases are cleared too.
 - **Upload Cadence & Telemetry Sealing**: While telemetry recording is active, `SyncCoordinator`
   wakes on `RIDE_INTERVAL_MS` (30 s) to upload live `ride_track_points`,
   `telemetry_minute_buckets`, `telemetry_markers`, and `diagnostic_events`. Per
@@ -164,7 +164,8 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
 `POST /api/sync` and `GET /api/sync/pull`, so the server never hands a phone its own writes back.
 
 - **Drain order**: one drain pushes until nothing is pending, then pulls the core tier page by page
-  until `hasMore` is `false`, then the Places tier, then the rides tier. Places are pulled while
+  until `hasMore` is `false`, then the Places tier, then the rides tier. If the pull merged minutes
+  that now have to upload, the drain pushes again (see [Minute chunks](#minute-chunks)). Places are pulled while
   `syncPlacesEnabled` is on. Rides are pulled only while `syncRidesEnabled` is on, Wi-Fi is
   available when `syncWifiOnly` is on, and no ride is being recorded. Each row in
   `sync_pull_cursors` stores `readable`, the comma-separated list of table wire names and
@@ -173,7 +174,7 @@ Every request carries the binding's `replica_id` in the `Vescape-Sync-Replica` h
   re-pulled from the start.
 - **When a pull is due**: credential provisioned, app foreground, network reconnect,
   `setSyncPlacesEnabled(true)`, `setSyncRidesEnabled(true)` and `setSyncWifiOnly(false)` (when
-  rides become pullable),
+  rides become pullable), the end of a recording, a chunk conflict,
   `triggerSync()`, and the 5-minute idle timer. Requested pulls count as behind for status; the
   idle-timer pull does not.
 - **Failures** reuse the push classification in `SyncPolicy`: transient failures (including
@@ -214,8 +215,8 @@ invalidate derived data such as Ride summaries.
   and resets it to `0` before commit. Every sync trigger is guarded by `pull_active`, so pulled
   writes never allocate a `sync_seq`, re-stamp `updated_at`, or append `sync_actions`; pulled
   mutable rows are stored with `sync_seq = 0` and never echo back on upload.
-- **Write order and conflicts**: tables are written in dependency order (Boards first). Mutable
-  rows upsert with last-writer-wins on `updated_at`, and ties go to the server (`>=`).
+- **Write order and conflicts**: tables are written in dependency order (Boards first). Except for
+  [minute chunks](#minute-chunks), mutable rows upsert with last-writer-wins on `updated_at`, and ties go to the server (`>=`).
   `board_config_schemas` and `board_config_revisions` insert only if absent.
 - **Place presets**: only one Home and one Work Place may exist (`idx_places_preset`). A pulled
   Home or Work Place with another id replaces an older local Place of the same preset, without a
@@ -231,10 +232,59 @@ invalidate derived data such as Ride summaries.
   their minute's chunk are deleted, whichever of the two arrived first. A chunk that cannot be
   decoded removes nothing.
 - **Deletes**: entity deletes apply only when the local row's `updated_at <= deletedAt`.
-  `telemetryRange` deletes reuse the local Favorite-trimmed range delete without writing
-  `sync_actions`.
+  `telemetryRange` deletes reuse the local Favorite-trimmed range delete without queueing an
+  upload in `sync_actions`.
 - **Pull Cursors (`sync_pull_cursors`)**: one `after_seq` per tier, advanced to the page's
   `nextSeq` in the same transaction as the rows.
+
+## Minute Chunks
+
+A `telemetry_chunks` or `ride_track_chunks` row holds one minute of one Board, and two phones (or a
+phone and a watch) can each hold a different part of it. Sync keeps both parts: a stored minute is
+only overwritten by a phone that had already seen it.
+
+- **Base**: `base_updated_at` is the `updated_at` of the server version the local row was built on,
+  `NULL` when none is known. A chunk is **dirty** when `sync_seq > 0` and `base_updated_at` differs
+  from `updated_at` (`SyncSchema.dirtyChunkSql`, the one definition used by push, pull and pruning).
+  Only dirty chunks upload.
+- **Server support**: a server that understands bases answers every push and pull with
+  `chunkBase: true`. The phone remembers it as the `chunk_base` row of `sync_sequences` and only then
+  sends `baseUpdatedAt`. An Account switch, a new server or a restore forgets it. Without it, bases are
+  not sent and a pull replaces a minute with the newest version. Chunks uploaded that way get no base,
+  so they are merged, not replaced, once the server gains support. A `400` on a batch with bases
+  makes the phone ask the server again with one small pull; if support is gone it retries without bases
+  instead of pausing.
+- **Push**: `baseUpdatedAt` is the base, or `null`. The server writes the chunk when its own version is
+  that base and otherwise lists it in `chunkConflicts`. Every other uploaded chunk gets the uploaded
+  `updated_at` as its base in the cursor transaction, matched on row id and uploaded base, so an edit
+  made during the request stays dirty. A conflicting chunk keeps its base and is not sent again
+  until a pull has merged it. Malformed conflicts, or conflicts for chunks that were not sent, pause
+  for `protocol`.
+- **Pull**: a clean minute is replaced. A dirty minute is merged by time: every sample of both parts is
+  kept and the pulled one wins on equal times. Buffered telemetry frames of the minute are sealed first
+  (see [External chunk ingest](history.md#external-chunk-ingest)); track points still buffered are packed
+  later and upload like any edit. If the result equals the pulled samples the pulled payload is stored
+  as it is and the minute is clean. Otherwise the result is stored with the pulled base and a new
+  `sync_seq`, and uploads in the same drain.
+- **Deletes**: samples inside a known `telemetryRange` delete never come back through a merge. Known
+  ranges are the local actions and the pulled ones, each clamped to `min(endMs, deletedAt)` and
+  trimmed by Favorites. A range stays in `sync_actions` while a dirty chunk overlaps it, without
+  uploading again; pulled ranges are kept with a negative `id`, which no upload cursor reaches.
+  When the server deleted a whole minute, a conflicting local part outside the range is uploaded as a
+  new minute.
+- **Minutes that cannot merge**: an unreadable payload or unknown codec keeps the newest version. A
+  merge above `MinuteChunkBlob.MAX_SAMPLES` or `MAX_MERGED_CHUNK_BYTES` is not stored: the phone keeps its
+  part, the server keeps the other, and the pull continues.
+- **Interrupted pulls**: `sync_pull_cursors.has_more` marks a rides pull that stopped between pages.
+  Until it finishes, chunks wait and count as pending; other rides rows still upload.
+- **Bounded follow-ups**: each pull caused by a conflict and each push caused by a merge takes one of
+  `SyncFollowUpBudget.MAX_PER_WINDOW` slots per `IDLE_INTERVAL_MS`. Without a slot the work waits for the
+  next scheduled drain, so phones that keep changing the same minute, or a faulty server, cannot
+  keep a drain running. `triggerSync()` resets the slots.
+
+Limits: an app version without bases still overwrites with the newest version; both GPS fixes stay when a
+phone and a watch part meet only through sync, because the 5 s precedence applies to ingest alone; and
+a restored backup does not know trims made after it.
 
 ## Phone-Local Preferences
 

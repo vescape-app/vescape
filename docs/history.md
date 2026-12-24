@@ -270,9 +270,10 @@ rebuilding history.
 ### External chunk ingest
 
 `ExternalChunkIngest` merges Telemetry Chunks, Ride Track Chunks and markers recorded for this phone
-by another device, such as a standalone watch. It is separate from `SyncPullApplier`: pulled rows are
-already on the server and replace a minute, ingested rows are new local history and merge into it. No
-transfer channel calls it yet.
+by another device, such as a standalone watch. It is separate from `SyncPullApplier`: ingested rows are
+new local history and the stored sample wins, while a pulled minute replaces the local one unless that
+has changes the server has not seen, in which case both are merged and the pulled sample wins (see
+[Sync § Minute Chunks](sync.md#minute-chunks)). No transfer channel calls it yet.
 
 - **Admission.** The caller takes `transferTicket()` when the transfer arrives. A ticket from before a
   Restore or Clear all returns `Fenced`. A recording in progress returns `Deferred`. A chunk with an
@@ -288,7 +289,8 @@ transfer channel calls it yet.
   a minute in one batch and repeats them all if the minute grows, or its earlier fixes count as phone
   fixes and drop later ones within 5 s. Markers are deduplicated by time, type, Board, message and gap.
 - **Sync.** Changed minutes and new markers upload like recorded ones. An unchanged minute is not
-  rewritten, so a retry uploads nothing. An unknown Board gets a placeholder that is not uploaded.
+  rewritten, so a retry uploads nothing. A minute ingested before its server version was pulled keeps both
+  parts. An unknown Board gets a placeholder that is not uploaded.
 
 ### Bucket route previews
 
