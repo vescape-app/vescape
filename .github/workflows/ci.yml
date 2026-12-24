@@ -40,6 +40,7 @@ jobs:
           filters: |
             shared: &shared
               - 'shared/**'
+              - 'modules/*/shared/**'
               - 'package.json'
               - 'bun.lock'
               - 'patches/**'
