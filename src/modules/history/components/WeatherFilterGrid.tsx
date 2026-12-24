@@ -121,7 +121,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: theme.neutral.border,
-    backgroundColor: theme.control.background,
+    backgroundColor: theme.neutral.surfaceDeep,
   },
   label: {
     color: theme.neutral.textSecondary,

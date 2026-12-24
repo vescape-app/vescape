@@ -10,6 +10,7 @@ const locationListeners: Listener<{ latitude: number; longitude: number }>[] = [
 const publicRideStatusListeners: Listener<unknown>[] = []
 const publicRidersListeners: Listener<{ riders: unknown[]; now: number | null }>[] = []
 const publicPinsListeners: Listener<unknown>[] = []
+const recentRidersListeners: Listener<{ riders: unknown[] }>[] = []
 const setManualPublicRideSharing = mock((_enabled: boolean) => {})
 const setPublicRide = mock((_on: boolean, _until: number | null) => {})
 const setPublicRideVisibility = mock((_visibility: 'everyone' | 'friends') => {})
@@ -48,6 +49,8 @@ mock.module('vescape-core', () => ({
   addPublicRidersListener: (listener: Listener<{ riders: unknown[]; now: number | null }>) =>
     subscribe(publicRidersListeners, listener),
   addPublicPinsListener: (listener: Listener<unknown>) => subscribe(publicPinsListeners, listener),
+  addRecentRidersListener: (listener: Listener<{ riders: unknown[] }>) =>
+    subscribe(recentRidersListeners, listener),
   setPublicRide,
   setPublicRideVisibility,
   setManualPublicRideSharing,
@@ -69,6 +72,7 @@ function resetListeners() {
   publicRideStatusListeners.length = 0
   publicRidersListeners.length = 0
   publicPinsListeners.length = 0
+  recentRidersListeners.length = 0
 }
 
 beforeEach(async () => {
@@ -221,4 +225,20 @@ test('distant friends remain in rosterRows even when more than 20 nearby riders 
   )
   expect(useRideTogetherStore.getState().rosterRows.map((row) => row.id)).toContain('far-friend')
   useRideTogetherStore.getState().stopObserving()
+})
+
+test('mirrors recent riders from native and drops them when observing stops', async () => {
+  const { useRideTogetherStore } = await import('@/modules/ride-together/store/rideTogetherStore')
+  useRideTogetherStore.getState().startObserving()
+  const recent = {
+    accountId: 'a',
+    nick: 'Ola',
+    nationality: null,
+    distanceKm: 2,
+    lastSeenDay: '2026-06-30',
+  }
+  recentRidersListeners.forEach((listener) => listener({ riders: [recent] }))
+  expect(useRideTogetherStore.getState().recentRiders).toEqual([recent])
+  useRideTogetherStore.getState().stopObserving()
+  expect(useRideTogetherStore.getState().recentRiders).toEqual([])
 })

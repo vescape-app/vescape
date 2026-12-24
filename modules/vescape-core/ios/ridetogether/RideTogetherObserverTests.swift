@@ -219,6 +219,10 @@ final class RideTogetherObserverTests: XCTestCase {
     XCTAssertEqual(h.events.map(\.0), ["onPublicPins"])
 
     h.events.removeAll()
+    h.observer.replayEvent("onRecentRiders")
+    XCTAssertEqual(h.events.map(\.0), ["onRecentRiders"])
+
+    h.events.removeAll()
     h.observer.resync()
     XCTAssertEqual(
       Set(h.events.map(\.0)),
@@ -228,6 +232,7 @@ final class RideTogetherObserverTests: XCTestCase {
         "onPublicRideStatus",
         "onPublicRiders",
         "onPublicPins",
+        "onRecentRiders",
       ]
     )
     XCTAssertEqual(h.events.last { $0.0 == "onPublicRideStatus" }?.1["supported"] as? Bool, true)
@@ -348,6 +353,22 @@ final class RideTogetherObserverTests: XCTestCase {
     h.observer.resync()
 
     XCTAssertEqual(h.links.count, count)
+    h.observer.stop()
+  }
+
+  func testAnOnlineBlockDropsRecentRidersForGood() {
+    let h = RelayHarness()
+    h.observer.start("wss://example.com/ws/ride-together")
+    h.ready()
+    h.links.last!.message(#"{"type":"nearby-recent","now":1,"riders":[{"accountId":"a","nick":"Ola","nationality":null,"distanceKm":2,"lastSeenDay":"2026-06-30"}]}"#)
+    func recentCount() -> Int? { (h.events.last { $0.0 == "onRecentRiders" }?.1["riders"] as? [Any])?.count }
+    XCTAssertEqual(recentCount(), 1)
+
+    h.gate.onlineBlocked = true
+    h.gate.changed?()
+    h.observer.resync()
+
+    XCTAssertEqual(recentCount(), 0)
     h.observer.stop()
   }
 

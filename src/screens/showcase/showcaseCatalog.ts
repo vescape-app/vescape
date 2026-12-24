@@ -428,6 +428,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('Demo riders', ['roster', 'avatars']),
           item('FriendRow', ['friend', 'contact']),
           item('PublicRideRow', ['public ride', 'join']),
+          item('RecentRiders', ['recently nearby', 'riders', 'days ago']),
           item('RosterList', ['public ride', 'members']),
           item('PublicRideSelector', ['public ride', 'picker']),
         ],

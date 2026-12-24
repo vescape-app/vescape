@@ -29,6 +29,26 @@ const fixedMapStyleFiles = new Set([
   'src/modules/map/constants/satelliteDarkMapStyle.ts',
 ])
 
+const reviewedInheritedControlSurfaces = new Set([
+  'src/components/controls/PillSelector.tsx',
+  'src/components/forms/SearchInput.tsx',
+  'src/modules/board/components/BrandPills.tsx',
+  'src/modules/history/components/HistoryPanelNav.tsx',
+  'src/modules/history/components/HistoryRideLabel.tsx',
+  'src/modules/map/components/MapStyleSwitch.tsx',
+  'src/modules/ride-together/components/BroadcastGlyph.tsx',
+  'src/screens/showcase/controls/ExpandableCircleMenuShowcase.tsx',
+])
+
+const controlForegroundPattern =
+  /^(?:(?:theme\.)?control\.(?:text|textMuted|icon)|CONTROL_INK\.\w+)$/
+const controlBackgroundPattern = /^(?:theme\.)?control\.background\w*$/
+const controlBackgroundHelpers = new Set([
+  'useColoredAction',
+  'resolveColoredAction',
+  'useColoredControlSurface',
+])
+
 const rawColorPattern =
   /^(?:#[\da-f]{3,4}|#[\da-f]{6}|#[\da-f]{8}|(?:rgb|rgba|hsl|hsla)\([^)]*\))$/i
 
@@ -44,6 +64,25 @@ function isThemePath(node: ts.Node, path: string): boolean {
   return ts.isPropertyAccessExpression(node) && node.getText() === path
 }
 
+function isCallTo(node: ts.Node, matches: (name: string) => boolean): boolean {
+  return ts.isCallExpression(node) && matches(node.expression.getText())
+}
+
+function isControlForeground(node: ts.Node): boolean {
+  return (
+    (ts.isPropertyAccessExpression(node) && controlForegroundPattern.test(node.getText())) ||
+    isCallTo(node, (name) => name === 'useColoredActionForeground')
+  )
+}
+
+function paintsControlSurface(node: ts.Node): boolean {
+  return (
+    (ts.isPropertyAccessExpression(node) && controlBackgroundPattern.test(node.getText())) ||
+    (ts.isSpreadAssignment(node) && node.expression.getText() === 'widgetSurface') ||
+    isCallTo(node, (name) => controlBackgroundHelpers.has(name))
+  )
+}
+
 function isInsideStaticStyle(node: ts.Node): boolean {
   for (let parent = node.parent; parent; parent = parent.parent) {
     if (ts.isCallExpression(parent) && parent.expression.getText() === 'StyleSheet.create')
@@ -56,6 +95,8 @@ export function checkThemeColors(source: string, filename: string): string[] {
   const file = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true)
   const problems: string[] = []
   let fixedDarkCount = 0
+  let controlForeground: ts.Node | undefined
+  let hasControlSurface = false
 
   function report(node: ts.Node, message: string) {
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file))
@@ -64,6 +105,8 @@ export function checkThemeColors(source: string, filename: string): string[] {
 
   function visit(node: ts.Node) {
     if (isThemePath(node, 'theme.palette.slate')) fixedDarkCount++
+    if (isControlForeground(node)) controlForeground ??= node
+    if (paintsControlSurface(node)) hasControlSurface = true
 
     if (
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
@@ -87,6 +130,17 @@ export function checkThemeColors(source: string, filename: string): string[] {
   }
 
   visit(file)
+  const inheritsControlSurface = controlForeground !== undefined && !hasControlSurface
+  const reviewed = reviewedInheritedControlSurfaces.has(filename)
+  if (controlForeground && inheritsControlSurface && !reviewed) {
+    report(
+      controlForeground,
+      'control foreground without a control surface; use theme.neutral or review the parent surface',
+    )
+  }
+  if (reviewed && !inheritsControlSurface) {
+    problems.push(`${filename}: remove the stale reviewed control surface entry`)
+  }
   const expected = fixedDarkUses[filename] ?? 0
   if (fixedDarkCount !== expected) {
     problems.push(

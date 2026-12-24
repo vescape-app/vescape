@@ -22,9 +22,9 @@ const FIND_EXPORT = `
 export function openingPosition(inspector: MetroInspector): Promise<LngLat> {
   return inspector.eval<LngLat>(`
     ${FIND_EXPORT}
-    const { lastGpsLongitude, lastGpsLatitude } = findExport("useSettingsStore").getState();
-    if (lastGpsLongitude == null || lastGpsLatitude == null) throw new Error("No saved GPS position");
-    return { longitude: lastGpsLongitude, latitude: lastGpsLatitude };
+    const { lastGpsLocation } = findExport("useSettingsStore").getState();
+    if (!lastGpsLocation) throw new Error("No saved GPS position");
+    return { longitude: lastGpsLocation.longitude, latitude: lastGpsLocation.latitude };
   `)
 }
 

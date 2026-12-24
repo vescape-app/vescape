@@ -1,7 +1,7 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { StyleSheet, type View } from 'react-native'
 
-import { theme, type ThemeColor } from '@/constants/theme'
+import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 export interface ActiveTheme {
   bg: ThemeColor
@@ -10,6 +10,7 @@ export interface ActiveTheme {
 }
 
 export interface PillSelectorCtx {
+  disabled: boolean
   size: 'md' | 'lg'
   activeId: string
   openMenu: (id: string, triggerRef: React.RefObject<View | null>, content: ReactNode) => void
@@ -89,6 +90,7 @@ export const styles = StyleSheet.create({
   container: {
     marginHorizontal: -16,
   },
+  disabledContainer: { opacity: interaction.disabledOpacity },
   disabledDot: {
     width: 6,
     height: 6,

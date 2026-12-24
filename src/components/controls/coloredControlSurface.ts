@@ -13,7 +13,6 @@ export function useColoredControlSurface(accent: ThemeColor) {
   const control = useResolvedControlColors()
   const tint = useColoredActionForeground(accent)
   return {
-    onNavy,
     tint,
     tintSoft: theme.alpha(tint, 0.6),
     selected: useColoredAction(accent),

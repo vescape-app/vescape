@@ -300,7 +300,7 @@ jobs:
   manifest:
     name: Publish release manifest
     if: always() && needs.build.result == 'success'
-    needs: [build, upload_phone, upload_wear]
+    needs: [persistence-contracts, build, upload_phone, upload_wear]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -323,10 +323,11 @@ jobs:
             --argjson run_id "$RUN_ID" \
             --arg run_url "$RUN_URL" \
             --argjson run_attempt "$RUN_ATTEMPT" \
+            --arg storage_status "$STORAGE_STATUS" \
             --arg phone_status "$PHONE_STATUS" \
             --arg wear_status "$WEAR_STATUS" \
             --slurpfile identity artifact-identity.json \
-            '{schemaVersion:1,requestId:$request_id,sourceSha:$source_sha,marketingVersion:$version,versionCodes:{phone:$phone_code,wear:$wear_code},workflow:{runId:$run_id,runUrl:$run_url,runAttempt:$run_attempt},storageContracts:{sourceSha:$source_sha,androidRoom:"passed",iosGrdb:"passed",crossPlatformArchives:"passed"},artifacts:$identity[0],uploads:{phone:$phone_status,wear:$wear_status}}' \
+            '{schemaVersion:1,requestId:$request_id,sourceSha:$source_sha,marketingVersion:$version,versionCodes:{phone:$phone_code,wear:$wear_code},workflow:{runId:$run_id,runUrl:$run_url,runAttempt:$run_attempt},storageContracts:{sourceSha:$source_sha,androidRoom:$storage_status,iosGrdb:$storage_status,crossPlatformArchives:$storage_status},artifacts:$identity[0],uploads:{phone:$phone_status,wear:$wear_status}}' \
             > release-manifest.json
         env:
           REQUEST_ID: ${{ inputs.request_id }}
@@ -337,6 +338,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
+          STORAGE_STATUS: ${{ needs.persistence-contracts.outputs.status }}
       - uses: actions/upload-artifact@v4
         with:
           name: release-manifest

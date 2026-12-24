@@ -266,6 +266,41 @@ class PublicRideTest {
     }
 
     @Test
+    fun `recent riders outlive the list and the link but not the account`() {
+        ride.load(PublicRideSwitch.OFF, "acc")
+        ready()
+        ride.watchNearby(52.0 to 21.0)
+        ride.handle(
+            "nearby-recent",
+            JSONObject(
+                """{"now":9,"riders":[
+                    {"accountId":"a","nick":"Ola","nationality":null,"distanceKm":2,"lastSeenDay":"2026-06-30"},
+                    {"accountId":"b","nick":"Jan","nationality":"PL","distanceKm":0,"lastSeenDay":"2026-06-29"}
+                ]}""",
+            ),
+        )
+        fun recent(): List<*> {
+            events.clear()
+            ride.emitCurrentRecentRiders()
+            return events.last().second["riders"] as List<*>
+        }
+        assertEquals(
+            listOf(
+                mapOf("accountId" to "a", "nick" to "Ola", "nationality" to null, "distanceKm" to 2, "lastSeenDay" to "2026-06-30"),
+                mapOf("accountId" to "b", "nick" to "Jan", "nationality" to "PL", "distanceKm" to 0, "lastSeenDay" to "2026-06-29"),
+            ),
+            recent(),
+        )
+
+        ride.stopWatchingNearby()
+        ride.linkLost()
+        assertEquals(2, recent().size)
+
+        ride.setAccount(null)
+        assertTrue(recent().isEmpty())
+    }
+
+    @Test
     fun `one tick of rider updates reaches JS as one list`() {
         ride.load(PublicRideSwitch.OFF, null)
         ready()

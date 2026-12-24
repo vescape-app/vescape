@@ -8,9 +8,13 @@ on:
         required: true
         type: string
       reuse_recorded_pass:
-        description: Skip the macOS run when this exact source already passed (caller needs actions read)
+        description: Skip the macOS run when this exact source already passed or was explicitly skipped (caller needs actions read)
         type: boolean
         default: false
+    outputs:
+      status:
+        description: Resulting storage contracts status (passed or skipped)
+        value: ${{ jobs.recorded-pass.outputs.status == 'skipped' && 'skipped' || 'passed' }}
 
 jobs:
   recorded-pass:
@@ -18,31 +22,35 @@ jobs:
     if: ${{ inputs.reuse_recorded_pass }}
     runs-on: ubuntu-24.04
     outputs:
-      passed: ${{ steps.lookup.outputs.passed }}
+      status: ${{ steps.lookup.outputs.status }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.source_sha }}
-      # The release CLI records a local pass with the tested tree, so an amended or rebased commit does not match.
+      # The release CLI records a local pass or explicit skip with the tested tree, so an amended or rebased commit does not match.
       - id: lookup
         run: |
-          PASSED=false
+          STATUS=
+          TREE=$(git rev-parse 'HEAD^{tree}')
           RECORDED=$(git log -1 --format='%(trailers:key=Storage-Contracts,valueonly)')
-          if [ "$RECORDED" = "passed $(git rev-parse 'HEAD^{tree}')" ]; then
+          if [ "$RECORDED" = "passed $TREE" ]; then
             echo "Storage contracts passed in the release CLI for this tree" >> "$GITHUB_STEP_SUMMARY"
-            PASSED=true
+            STATUS=passed
+          elif [ "$RECORDED" = "skipped $TREE" ]; then
+            echo "Storage contracts explicitly skipped in the release CLI for this tree" >> "$GITHUB_STEP_SUMMARY"
+            STATUS=skipped
           else
             RUNS=$(gh run list --workflow release-ios.yml --event workflow_dispatch --status success --limit 10 --json databaseId --jq '.[].databaseId') || RUNS=
             for RUN in $RUNS; do
               gh run download "$RUN" --name release-manifest-ios --dir "evidence/$RUN" || continue
               if jq -e --arg sha "$SOURCE_SHA" '.sourceSha == $sha and .storageContracts == {sourceSha:$sha,androidRoom:"passed",iosGrdb:"passed",crossPlatformArchives:"passed"}' "evidence/$RUN/release-manifest-ios.json" > /dev/null; then
                 echo "Storage contracts passed for $SOURCE_SHA in run $RUN" >> "$GITHUB_STEP_SUMMARY"
-                PASSED=true
+                STATUS=passed
                 break
               fi
             done
           fi
-          echo "passed=$PASSED" >> "$GITHUB_OUTPUT"
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -51,7 +59,7 @@ jobs:
   persistence-contracts:
     name: Room and GRDB storage contracts
     needs: recorded-pass
-    if: ${{ !cancelled() && needs.recorded-pass.outputs.passed != 'true' }}
+    if: ${{ !cancelled() && needs.recorded-pass.outputs.status != 'passed' && needs.recorded-pass.outputs.status != 'skipped' }}
     permissions:
       contents: read
     runs-on: macos-26

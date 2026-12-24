@@ -357,8 +357,7 @@ export function PublicRideSelector({
         visibility={visibility}
         sharingColor={sharingColor}
         textColor={neutral.textPrimary}
-        showVisibilitySwitch={!overlayAction}
-        disabled={controlDisabled}
+        disabled={disabled}
         onVisibilityChange={onVisibilityChange}
       />
       <View

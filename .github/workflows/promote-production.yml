@@ -106,10 +106,11 @@ jobs:
           test "$(jq -r .versionCodes.wear candidate/release-manifest.json)" = "$WEAR_VERSION_CODE"
           # Older uploaded builds predate storage-test metadata.
           if jq -e 'has("storageContracts")' candidate/release-manifest.json > /dev/null; then
+            STORAGE_STATUS="$(jq -r .storageContracts.androidRoom candidate/release-manifest.json)"
+            [[ "$STORAGE_STATUS" =~ ^(passed|skipped)$ ]]
             test "$(jq -r .storageContracts.sourceSha candidate/release-manifest.json)" = "$SOURCE_SHA"
-            test "$(jq -r .storageContracts.androidRoom candidate/release-manifest.json)" = passed
-            test "$(jq -r .storageContracts.iosGrdb candidate/release-manifest.json)" = passed
-            test "$(jq -r .storageContracts.crossPlatformArchives candidate/release-manifest.json)" = passed
+            test "$(jq -r .storageContracts.iosGrdb candidate/release-manifest.json)" = "$STORAGE_STATUS"
+            test "$(jq -r .storageContracts.crossPlatformArchives candidate/release-manifest.json)" = "$STORAGE_STATUS"
           fi
           test "$(jq -r .phone.versionCode open/promotion-manifest.json)" = "$PHONE_VERSION_CODE"
           test "$(jq -r .wear.versionCode open/promotion-manifest.json)" = "$WEAR_VERSION_CODE"

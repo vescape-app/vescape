@@ -10,14 +10,12 @@ export function RideTogetherHeader({
   visibility,
   sharingColor,
   textColor,
-  showVisibilitySwitch,
   disabled,
   onVisibilityChange,
 }: {
   visibility: PublicRideVisibility
   sharingColor: string
   textColor: string
-  showVisibilitySwitch: boolean
   disabled: boolean
   onVisibilityChange: (visibility: PublicRideVisibility) => void
 }) {
@@ -29,37 +27,34 @@ export function RideTogetherHeader({
           Ride together
         </Text>
       </View>
-      {showVisibilitySwitch ? (
-        <View
-          pointerEvents={disabled ? 'none' : 'auto'}
-          accessibilityElementsHidden={disabled}
-          importantForAccessibility={disabled ? 'no-hide-descendants' : 'auto'}
-          style={disabled ? styles.disabled : undefined}
-        >
-          <PillSelector activeId={visibility} contained fitContent variant="lightTabs">
-            <PillSelectorItem
-              id="everyone"
-              label="Everyone"
-              icon={UsersThreeIcon}
-              activeWidth={112}
-              inactiveWidth={38}
-              color={theme.palette.rideTogether}
-              testID="ride-together-visibility-everyone"
-              onPress={() => onVisibilityChange('everyone')}
-            />
-            <PillSelectorItem
-              id="friends"
-              label="Friends"
-              icon={UsersIcon}
-              activeWidth={102}
-              inactiveWidth={38}
-              color={theme.palette.blue}
-              testID="ride-together-visibility-friends"
-              onPress={() => onVisibilityChange('friends')}
-            />
-          </PillSelector>
-        </View>
-      ) : null}
+      <PillSelector
+        disabled={disabled}
+        activeId={visibility}
+        contained
+        fitContent
+        variant="lightTabs"
+      >
+        <PillSelectorItem
+          id="everyone"
+          label="Everyone"
+          icon={UsersThreeIcon}
+          activeWidth={112}
+          inactiveWidth={38}
+          color={theme.palette.rideTogether}
+          testID="ride-together-visibility-everyone"
+          onPress={() => onVisibilityChange('everyone')}
+        />
+        <PillSelectorItem
+          id="friends"
+          label="Friends"
+          icon={UsersIcon}
+          activeWidth={102}
+          inactiveWidth={38}
+          color={theme.palette.blue}
+          testID="ride-together-visibility-friends"
+          onPress={() => onVisibilityChange('friends')}
+        />
+      </PillSelector>
     </View>
   )
 }
@@ -117,7 +112,6 @@ export function RideTogetherAudienceCopy({
 }
 
 const styles = StyleSheet.create({
-  disabled: { opacity: 0.5 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

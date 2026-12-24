@@ -19,10 +19,13 @@ import { MAP_DEFAULTS } from '@/modules/map/constants/mapStyles'
 import { puckLayerChannel } from '@/modules/map/lib/nativePuck'
 import type { MainMapLayersProps } from '@/screens/main/map/mainMapLayerTypes'
 
+const STALE_PUCK_OPACITY = 0.4
+
 export function LiveMapLayers({
   liveTrailShape,
   accuracyFix,
   accuracyShape,
+  puckStale,
   puckBearing,
   mapPose,
   riders,
@@ -31,6 +34,7 @@ export function LiveMapLayers({
   liveTrailShape: MainMapLayersProps['liveTrailShape']
   accuracyFix: MainMapLayersProps['accuracyFix']
   accuracyShape: MainMapLayersProps['accuracyShape']
+  puckStale: MainMapLayersProps['puckStale']
   puckBearing: MainMapLayersProps['puckBearing']
   mapPose: MainMapLayersProps['mapPose']
   riders: MainMapLayersProps['riders']
@@ -41,6 +45,8 @@ export function LiveMapLayers({
   const accents = useResolvedAccentColors()
   const accuracyFillColor = theme.alpha(accents.violet.color, 0.12)
   const gpsPointColor = riderColor ?? accents[DEFAULT_RAIL_COLOR_ID].color
+  const puckOpacity = puckStale ? STALE_PUCK_OPACITY : 1
+  const puckColor = puckStale ? theme.alpha(gpsPointColor, STALE_PUCK_OPACITY) : gpsPointColor
   const trailColor = riderColor ?? accents.violet.color
   const trailGradientStart = riderColor
     ? theme.alpha(riderColor, 0)
@@ -59,13 +65,13 @@ export function LiveMapLayers({
       puckLayerChannel.setPlacement(null)
       return
     }
-    const color = processColor(gpsPointColor)
+    const color = processColor(puckColor)
     puckLayerChannel.setPlacement({
       lngLat: [puckLng, puckLat],
       color: typeof color === 'number' ? color : 0,
-      shadowAlpha: coinShadowAlpha(puckLight),
+      shadowAlpha: coinShadowAlpha(puckLight) * puckOpacity,
     })
-  }, [puckLayer, puckLng, puckLat, gpsPointColor, puckLight])
+  }, [puckLayer, puckLng, puckLat, puckColor, puckLight, puckOpacity])
   useEffect(() => {
     if (puckLayer) return () => puckLayerChannel.setPlacement(null)
   }, [puckLayer])
@@ -116,7 +122,12 @@ export function LiveMapLayers({
           )}
           {puckView && (
             <MarkerView coordinate={[accuracyFix.longitude, accuracyFix.latitude]} allowOverlap>
-              <GpsPuck color={gpsPointColor} bearing={puckBearing} mapPose={mapPose} />
+              <GpsPuck
+                color={gpsPointColor}
+                bearing={puckBearing}
+                mapPose={mapPose}
+                opacity={puckOpacity}
+              />
             </MarkerView>
           )}
         </>

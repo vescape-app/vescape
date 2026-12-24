@@ -37,6 +37,38 @@ test('rejects raw color strings outside the palette and fixed map-style data', (
   ).toEqual([])
 })
 
+test('rejects control foregrounds in a file that paints no control surface', () => {
+  const message =
+    'control foreground without a control surface; use theme.neutral or review the parent surface'
+  const check = (source: string) => checkThemeColors(source, 'src/example.tsx')
+
+  expect(check('const color = theme.control.text')).toEqual([`src/example.tsx:1: ${message}`])
+  expect(check('const control = useResolvedControlColors()\nconst color = control.icon')).toEqual([
+    `src/example.tsx:2: ${message}`,
+  ])
+  expect(check('const color = useColoredActionForeground(accent)')).toEqual([
+    `src/example.tsx:1: ${message}`,
+  ])
+})
+
+test('allows control foregrounds next to the control surface they sit on', () => {
+  for (const surface of [
+    '{ backgroundColor: theme.control.background }',
+    '{ ...widgetSurface }',
+    'useColoredAction(accent)',
+  ]) {
+    const source = `const surface = ${surface}\nconst color = theme.control.text`
+    expect(checkThemeColors(source, 'src/example.tsx')).toEqual([])
+  }
+})
+
+test('reports a reviewed control surface entry that is no longer needed', () => {
+  const filename = 'src/components/forms/SearchInput.tsx'
+  expect(checkThemeColors('const color = theme.neutral.textPrimary', filename)).toEqual([
+    `${filename}: remove the stale reviewed control surface entry`,
+  ])
+})
+
 test('current source uses palette colors except reviewed fixed map styles', () => {
   expect(checkSourceThemeColors()).toEqual([])
 })

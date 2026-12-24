@@ -1,9 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { LocationEvent, MapPoint, MapPointCategory } from 'vescape-core'
+import type { LastGpsLocation, LocationEvent, MapPoint, MapPointCategory } from 'vescape-core'
 
 import { useRideTogetherStore } from '@/modules/ride-together/store/rideTogetherStore'
 import { useSelectedBoardRailColor } from '@/modules/ride-together/lib/selectedBoardRailColor'
-import { getLiveGpsPresentation } from '@/helpers/liveGpsPresentation'
+import {
+  getLiveGpsPresentation,
+  STALE_GPS_MS,
+  VERY_OLD_GPS_MS,
+} from '@/helpers/liveGpsPresentation'
 import { makeCircleFeature, makeTrailLineString } from '@/helpers/mapGeometry'
 import type { HistoryGpsSample } from '@/modules/history/store/historyStore'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
@@ -20,6 +24,8 @@ import { useResolvedAccentColors } from '@/hooks/useTheme'
 
 const TRACKING_GRID_DEG = 1e-5
 const RIDER_ARROW_GRID_DEG = 0.005
+const FRESHNESS_TIMER_MARGIN_MS = 50
+const MAX_TIMEOUT_MS = 2_147_483_647
 
 function usableCoordinate(
   location: { longitude: number; latitude: number } | null | undefined,
@@ -36,6 +42,7 @@ function usableCoordinate(
 export function useLiveMapModel({
   liveLocations,
   latestApproximateLocation,
+  savedLocation,
   historyGpsSamples,
   mapPoints,
   selectedMapPointId,
@@ -45,6 +52,7 @@ export function useLiveMapModel({
 }: {
   liveLocations: LocationEvent[]
   latestApproximateLocation: LocationEvent | null
+  savedLocation: LastGpsLocation | null
   historyGpsSamples: HistoryGpsSample[]
   mapPoints: MapPoint[]
   selectedMapPointId: string | null
@@ -54,6 +62,7 @@ export function useLiveMapModel({
 }) {
   const accents = useResolvedAccentColors()
   const [initialApproximateFix, setInitialApproximateFix] = useState<LocationEvent | null>(null)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const gpsFix = liveLocations.at(-1) ?? null
   const gpsPresentation = useMemo(
     () =>
@@ -61,19 +70,47 @@ export function useLiveMapModel({
         preciseFix: gpsFix,
         latestApproximateFix: latestApproximateLocation,
         initialApproximateFix,
+        savedLocation,
+        nowMs,
       }),
-    [gpsFix, initialApproximateFix, latestApproximateLocation],
+    [gpsFix, initialApproximateFix, latestApproximateLocation, savedLocation, nowMs],
   )
-  const { cameraFix, accuracyFix, accuracyRadiusM, directionBearingDeg } = gpsPresentation
+  const {
+    cameraFix,
+    accuracyFix,
+    accuracyRadiusM,
+    directionBearingDeg,
+    cameraBearingDeg,
+    puckStale,
+    freshnessTimestamp,
+  } = gpsPresentation
+
+  useEffect(() => {
+    if (freshnessTimestamp == null) return
+    const currentNow = Date.now()
+    const ageMs = currentNow - freshnessTimestamp
+    const delayMs =
+      ageMs < STALE_GPS_MS
+        ? STALE_GPS_MS - ageMs + FRESHNESS_TIMER_MARGIN_MS
+        : ageMs < VERY_OLD_GPS_MS
+          ? VERY_OLD_GPS_MS - ageMs + FRESHNESS_TIMER_MARGIN_MS
+          : null
+    if (delayMs == null) return
+    const timer = setTimeout(
+      () => setNowMs(Date.now()),
+      Math.min(Math.max(delayMs, FRESHNESS_TIMER_MARGIN_MS), MAX_TIMEOUT_MS),
+    )
+    return () => clearTimeout(timer)
+  }, [freshnessTimestamp, nowMs])
   const approximateGpsPuckActive =
     gpsPresentation.degraded ||
     (gpsFix == null && (latestApproximateLocation != null || initialApproximateFix != null))
   const trackingCoordinate =
+    usableCoordinate(accuracyFix) ??
+    usableCoordinate(cameraFix) ??
     usableCoordinate(gpsFix) ??
     usableCoordinate(latestApproximateLocation) ??
-    usableCoordinate(initialApproximateFix) ??
-    usableCoordinate(accuracyFix) ??
-    usableCoordinate(cameraFix)
+    usableCoordinate(initialApproximateFix)
   const trackedCoordinateRef = useRef(trackingCoordinate)
   if (
     trackedCoordinateRef.current?.latitude !== trackingCoordinate?.latitude ||
@@ -189,8 +226,10 @@ export function useLiveMapModel({
     cameraFix,
     accuracyFix,
     accuracyShape,
+    puckStale,
     approximateGpsPuckActive,
     directionBearingDeg,
+    cameraBearingDeg,
     retainedGpsBearingSourceTimestamp: gpsPresentation.directionBearingSourceTimestamp,
     riderFocusRows,
     mapRiders,

@@ -11,6 +11,7 @@ import {
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
+import { useColoredActionForeground } from '@/hooks/useTheme'
 
 export function ExpandableCircleMenuShowcase() {
   const [expandedSize, setExpandedSize] = useState<ExpandableCircleMenuSize | null>(null)
@@ -65,6 +66,7 @@ function ExpandableCircleMenuPreview({
   onToggle,
   onSelect,
 }: ExpandableCircleMenuPreviewProps) {
+  const activeForeground = useColoredActionForeground(theme.palette.green.color)
   const optionIconSize = size === 'sm' ? 17 : 20
   const activeIconSize = size === 'sm' ? 18 : 21
   const options = useMemo(
@@ -75,7 +77,7 @@ function ExpandableCircleMenuPreview({
         icon: (
           <ArrowUpIcon
             size={optionIconSize}
-            color={active === 'north' ? theme.palette.green.text : theme.neutral.textDim}
+            color={active === 'north' ? activeForeground : theme.neutral.textSecondary}
             weight="bold"
           />
         ),
@@ -86,7 +88,7 @@ function ExpandableCircleMenuPreview({
         icon: (
           <NavigationArrowIcon
             size={optionIconSize}
-            color={active === 'gps' ? theme.palette.green.text : theme.neutral.textDim}
+            color={active === 'gps' ? activeForeground : theme.neutral.textSecondary}
             weight="fill"
           />
         ),
@@ -97,34 +99,31 @@ function ExpandableCircleMenuPreview({
         icon: (
           <ArrowsClockwiseIcon
             size={optionIconSize}
-            color={active === 'free' ? theme.palette.green.text : theme.neutral.textDim}
+            color={active === 'free' ? activeForeground : theme.neutral.textSecondary}
             weight="bold"
           />
         ),
       },
     ],
-    [active, optionIconSize],
+    [active, activeForeground, optionIconSize],
   )
   const activeIcon = useMemo(() => {
     if (active === 'north')
-      return <ArrowUpIcon size={activeIconSize} color={theme.palette.green.text} weight="bold" />
+      return <ArrowUpIcon size={activeIconSize} color={activeForeground} weight="bold" />
     if (active === 'gps')
-      return (
-        <NavigationArrowIcon size={activeIconSize} color={theme.palette.green.text} weight="fill" />
-      )
-    return (
-      <ArrowsClockwiseIcon size={activeIconSize} color={theme.palette.green.text} weight="bold" />
-    )
-  }, [active, activeIconSize])
+      return <NavigationArrowIcon size={activeIconSize} color={activeForeground} weight="fill" />
+    return <ArrowsClockwiseIcon size={activeIconSize} color={activeForeground} weight="bold" />
+  }, [active, activeForeground, activeIconSize])
 
   return (
     <ExpandableCircleMenu
       activeKey={active}
       activeIcon={activeIcon}
-      activeColor={theme.palette.green.text}
-      activeBackground={theme.palette.green.bg}
+      activeColor={theme.palette.green.color}
+      activeBackground={theme.alpha(theme.palette.green.color, 0.12)}
       collapsedAccessibilityLabel={`${size} navigation mode`}
       expanded={expanded}
+      variant="lightTabs"
       size={size}
       options={options}
       onToggle={onToggle}

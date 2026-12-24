@@ -486,6 +486,22 @@ data class AppSettingEntity(
 }
 
 /**
+ * @parity /modules/vescape-core/src/index.ts `LastGpsLocation`
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLastGpsLocation`
+ */
+data class LastGpsLocation(
+  val latitude: Double,
+  val longitude: Double,
+  val timestamp: Long,
+) {
+  fun toMap(): Map<String, Any> = mapOf(
+    "latitude" to latitude,
+    "longitude" to longitude,
+    "timestamp" to timestamp,
+  )
+}
+
+/**
  * @parity /modules/vescape-core/src/index.ts `AppSettings`
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
  */
@@ -494,8 +510,7 @@ data class AppSettings(
   val autoConnect: Boolean = true,
   val autoRecording: Boolean = true,
   val selectedBoardId: String? = null,
-  val lastGpsLatitude: Double? = null,
-  val lastGpsLongitude: Double? = null,
+  val lastGpsLocation: LastGpsLocation? = null,
   val directionPointLatitude: Double? = null,
   val directionPointLongitude: Double? = null,
   val movingSpeedThresholdKmh: Double = 3.0,

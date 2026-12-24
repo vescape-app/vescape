@@ -12,7 +12,7 @@ import Animated, { type AnimatedStyle } from 'react-native-reanimated'
 import { Text } from '@/components/base/Text'
 
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedColor } from '@/hooks/useTheme'
+import { useColoredActionForeground, useResolvedColor } from '@/hooks/useTheme'
 
 interface FloatingBarFrameProps {
   bottomOffset?: number
@@ -73,15 +73,15 @@ export function FloatingBarFrame({ bottomOffset = 16, children }: FloatingBarFra
 
 export function FloatingStatusPill({ pill }: { pill: FloatingStatusPillModel }) {
   const accent = pill.kind === 'spinner' ? pill.color : pill.buttonBg
-  const resolvedAccent = useResolvedColor(accent)
+  const resolvedAccent = useColoredActionForeground(accent)
   const shellBackground = useResolvedColor(
     pill.kind === 'spinner' ? theme.control.background : pill.bg,
   )
   const shellBorder = useResolvedColor(
-    pill.kind === 'spinner' ? theme.alpha(pill.color, 0.3) : pill.border,
+    pill.kind === 'spinner' ? theme.alpha(resolvedAccent, 0.3) : pill.border,
   )
-  const iconBackground = useResolvedColor(theme.alpha(accent, 0.12))
-  const iconBorder = useResolvedColor(theme.alpha(accent, 0.7))
+  const iconBackground = theme.alpha(resolvedAccent, 0.12)
+  const iconBorder = theme.alpha(resolvedAccent, 0.7)
   const [textWidth, setTextWidth] = useState(0)
   const handleTextLayout = useCallback((event: TextLayoutEvent) => {
     setTextWidth(Math.min(STATUS_MAX_TEXT_WIDTH, Math.ceil(event.nativeEvent.lines[0]?.width ?? 0)))

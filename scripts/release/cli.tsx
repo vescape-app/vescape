@@ -39,6 +39,7 @@ import {
   verifyRemoteCommit,
 } from './github'
 import { publishGithubRelease } from './githubRelease'
+import { syncServerContracts } from './serverContracts'
 import { internalReleaseProgress, releaseWorkflowProgress, workflowElapsed } from './progress'
 import {
   bumpMarketingVersion,
@@ -502,7 +503,15 @@ function App({ finish, initialPhase = 'dashboard', initialSourceRef }: AppProps)
     setStatus(`Publishing the v${confirmedPlan.marketingVersion} GitHub release…`)
     try {
       await publishGithubRelease(confirmedPlan.repo, confirmedPlan)
-      setStatus(`Release notes published. Starting Android and iOS builds…`)
+      setStatus(`Checking vescape-server sync contracts for v${confirmedPlan.marketingVersion}…`)
+      const contractSync = await syncServerContracts(confirmedPlan)
+      setStatus(
+        contractSync === 'updated'
+          ? 'Server sync contracts updated. Starting Android and iOS builds…'
+          : contractSync === 'skipped'
+            ? 'Server sync contracts skipped. Starting Android and iOS builds…'
+            : 'Server sync contracts already up to date. Starting Android and iOS builds…',
+      )
       const payload = createDispatchPayload(
         confirmedPlan.sourceSha,
         confirmedPlan.requestId,

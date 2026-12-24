@@ -241,6 +241,35 @@ final class PublicRideTests: XCTestCase {
     XCTAssertEqual(((first["riders"] as? [[String: Any?]])?.first?["nick"] as? String), "Ola")
   }
 
+  func testRecentRidersOutliveTheListAndTheLinkButNotTheAccount() {
+    ride.load(.off, accountId: "acc")
+    ready()
+    ride.watchNearby((lat: 52, lng: 21))
+    ride.handle(type: "nearby-recent", json: [
+      "now": 9,
+      "riders": [
+        ["accountId": "a", "nick": "Ola", "nationality": NSNull(), "distanceKm": 2, "lastSeenDay": "2026-06-30"],
+        ["accountId": "b", "nick": "Jan", "nationality": "PL", "distanceKm": 0, "lastSeenDay": "2026-06-29"],
+      ],
+    ])
+    func recent() -> [[String: Any?]] {
+      events.removeAll()
+      ride.emitCurrentRecentRiders()
+      return events.last?.1["riders"] as? [[String: Any?]] ?? []
+    }
+    XCTAssertEqual(recent().map { $0["nick"] as? String }, ["Ola", "Jan"])
+    XCTAssertEqual(recent().map { $0["nationality"] as? String }, [nil, "PL"])
+    XCTAssertEqual(recent().map { $0["distanceKm"] as? Int }, [2, 0])
+    XCTAssertEqual(recent().first?["lastSeenDay"] as? String, "2026-06-30")
+
+    ride.stopWatchingNearby()
+    ride.linkLost()
+    XCTAssertEqual(recent().count, 2)
+
+    ride.setAccount(nil)
+    XCTAssertTrue(recent().isEmpty)
+  }
+
   func testOneTickOfRiderUpdatesReachesJSAsOneList() {
     ride.load(.off, accountId: nil)
     ready()

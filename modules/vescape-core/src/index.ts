@@ -371,6 +371,7 @@ export interface LocationEvent {
   altitudeM: number | null
   timestamp: number
   precise: boolean
+  trailReset?: boolean
 }
 
 /**
@@ -1523,6 +1524,16 @@ export type DateFormat = 'dmy' | 'mdy' | 'dmy-slash' | 'mdy-slash' | 'dmy-dot' |
 export type WeatherAlertLevel = 'sensitive' | 'normal' | 'extreme'
 
 /**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `LastGpsLocation`
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLastGpsLocation`
+ */
+export interface LastGpsLocation {
+  latitude: number
+  longitude: number
+  timestamp: number
+}
+
+/**
  * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
  * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
  */
@@ -1531,8 +1542,7 @@ export interface AppSettings {
   autoConnect: boolean
   autoRecording: boolean
   selectedBoardId: string | null
-  lastGpsLatitude: number | null
-  lastGpsLongitude: number | null
+  lastGpsLocation: LastGpsLocation | null
   directionPointLatitude: number | null
   directionPointLongitude: number | null
   movingSpeedThresholdKmh: number
@@ -1934,6 +1944,26 @@ export interface PublicRider {
 export interface PublicRidersEvent {
   riders: PublicRider[]
   now: number | null
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `recentRiderView`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `recentRiderView`
+ */
+export interface RecentRider {
+  accountId: string
+  nick: string
+  nationality: string | null
+  distanceKm: number
+  lastSeenDay: string
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/PublicRide.kt `emitRecentRiders`
+ * @parity /modules/vescape-core/ios/ridetogether/PublicRide.swift `emitRecentRiders`
+ */
+export interface RecentRidersEvent {
+  riders: RecentRider[]
 }
 
 export interface PublicRiderPins {
@@ -2648,6 +2678,7 @@ type VescapeSocialEvents = {
   onPublicRideStatus: (event: PublicRideStatus) => void
   onPublicRiders: (event: PublicRidersEvent) => void
   onPublicPins: (event: PublicPinsEvent) => void
+  onRecentRiders: (event: RecentRidersEvent) => void
   onRideNotices: (event: RideNoticesEvent) => void
 }
 
@@ -4787,6 +4818,10 @@ export function addPublicRidersListener(cb: (event: PublicRidersEvent) => void):
 
 export function addPublicPinsListener(cb: (event: PublicPinsEvent) => void): EventSubscription {
   return socialNative.addListener('onPublicPins', cb)
+}
+
+export function addRecentRidersListener(cb: (event: RecentRidersEvent) => void): EventSubscription {
+  return socialNative.addListener('onRecentRiders', cb)
 }
 
 /**

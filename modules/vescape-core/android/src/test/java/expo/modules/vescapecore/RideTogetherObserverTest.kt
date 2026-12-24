@@ -261,6 +261,11 @@ class RideTogetherObserverTest {
         assertEquals(listOf("onPublicPins"), h.events.map { it.first })
 
         h.events.clear()
+        h.observer.replayEvent("onRecentRiders")
+        h.flush()
+        assertEquals(listOf("onRecentRiders"), h.events.map { it.first })
+
+        h.events.clear()
         h.observer.resync()
         h.flush()
         assertEquals(
@@ -270,6 +275,7 @@ class RideTogetherObserverTest {
                 "onPublicRideStatus",
                 "onPublicRiders",
                 "onPublicPins",
+                "onRecentRiders",
             ),
             h.events.map { it.first }.toSet(),
         )
@@ -412,6 +418,28 @@ class RideTogetherObserverTest {
         h.flush()
 
         assertEquals(count, h.links.size)
+        h.observer.stop()
+    }
+
+    @Test
+    fun `an online block drops recent riders for good`() {
+        val h = RelayHarness()
+        h.observer.start("wss://example.com/ws/ride-together")
+        h.ready()
+        h.links.last().message(
+            """{"type":"nearby-recent","now":1,"riders":[{"accountId":"a","nick":"Ola","nationality":null,"distanceKm":2,"lastSeenDay":"2026-06-30"}]}""",
+        )
+        h.flush()
+        fun recentCount() = (h.events.last { it.first == "onRecentRiders" }.second["riders"] as List<*>).size
+        assertEquals(1, recentCount())
+
+        h.blocked = true
+        h.onlineChanged!!.invoke()
+        h.flush()
+        h.observer.resync()
+        h.flush()
+
+        assertEquals(0, recentCount())
         h.observer.stop()
     }
 }

@@ -75,6 +75,9 @@ object BoardSessionHost {
     internal var appVisible: Boolean = false
 
     @Volatile
+    private var gpsMonitoringWanted: Boolean = false
+
+    @Volatile
     internal var cachedSettings: AppSettings? = null
 
     internal val pending = PendingServiceCommands()
@@ -277,11 +280,17 @@ object BoardSessionHost {
     @MainThread
     internal fun setAppVisible(context: Context, visible: Boolean) {
         appVisible = visible
-        activeService?.controller?.appVisible = visible
+        val running = controller
+        if (running != null) {
+            running.appVisible = visible
+        } else if (visible && gpsMonitoringWanted) {
+            startGpsMonitoring(context.applicationContext)
+        }
         BoardConnects.get(context).visibilityChanged()
     }
 
     fun startGpsMonitoring(context: Context) {
+        gpsMonitoringWanted = true
         val result = CoreForegroundServiceLauncher.startGpsMonitoring(context) {
             pending.setPendingGpsStart(true)
         }
@@ -292,6 +301,7 @@ object BoardSessionHost {
     }
 
     fun stopGpsMonitoring(context: Context) {
+        gpsMonitoringWanted = false
         pending.setPendingGpsStart(false)
         if (activeService == null) return
         val intent = Intent(context, CoreForegroundService::class.java).apply {

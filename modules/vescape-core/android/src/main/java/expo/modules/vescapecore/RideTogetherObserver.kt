@@ -179,6 +179,7 @@ internal class RideTogetherObserver(
                 "onPublicRideStatus" -> publicRide.emitCurrentStatus()
                 "onPublicRiders" -> publicRide.emitCurrentRiders()
                 "onPublicPins" -> publicRide.emitCurrentPins()
+                "onRecentRiders" -> publicRide.emitCurrentRecentRiders()
             }
         }
     }
@@ -219,6 +220,7 @@ internal class RideTogetherObserver(
         reconnectAttempt = 0
         stopHeartbeat()
         publicRide.linkLost()
+        publicRide.clearRecentRiders()
         emitConnection("blocked")
     }
 

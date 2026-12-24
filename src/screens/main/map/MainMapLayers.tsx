@@ -166,6 +166,7 @@ export function MainMapLayers(props: MainMapLayersProps) {
             liveTrailShape={props.liveTrailShape}
             accuracyFix={props.accuracyFix}
             accuracyShape={props.accuracyShape}
+            puckStale={props.puckStale}
             puckBearing={props.puckBearing}
             mapPose={props.mapPose}
             riders={riders}

@@ -64,7 +64,12 @@ export function createLocationStore() {
       },
 
       ingestLocation(location, windowMs) {
+        if (location.trailReset) history = createLocationHistory()
         appendLocation(history, location, windowMs)
+        if (location.trailReset) {
+          publish()
+          return
+        }
         if (pending === null) pending = setTimeout(() => publish(), PUBLISH_INTERVAL_MS)
       },
 

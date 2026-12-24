@@ -5,7 +5,7 @@ import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { Text } from '@/components/base/Text'
 import { useAccent } from '@/components/controls/accent'
 import { inputBase } from '@/components/forms/Input'
-import type { ThemeColor } from '@/constants/theme'
+import { theme, type ThemeColor } from '@/constants/theme'
 import { formatDate } from '@/helpers/time'
 import { useResolvedColor, useResolvedControlColors } from '@/hooks/useTheme'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
@@ -37,7 +37,7 @@ export function DateField({
 
   return (
     <View style={styles.row} testID={testID}>
-      <Text style={[styles.label, { color: control.textMuted }]}>{label}</Text>
+      <Text style={[styles.label, { color: theme.neutral.textSecondary }]}>{label}</Text>
       {Platform.OS === 'ios' ? (
         <DateTimePicker
           value={value}

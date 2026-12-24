@@ -86,6 +86,7 @@ export default function MapComponentsShowcase() {
   const puckBearing = useSharedValue<number | null>(FIXTURE_GPS_PUCK_BEARING_DEG)
   const [styleExpanded, setStyleExpanded] = useState(false)
   const [weatherActive, setWeatherActive] = useState(false)
+  const [puckStale, setPuckStale] = useState(false)
   const [legalLimitsActive, setLegalLimitsActive] = useState(false)
   const [targetPin, setTargetPin] = useState<string>('Dropped pin')
   const [navigating, setNavigating] = useState(true)
@@ -179,6 +180,7 @@ export default function MapComponentsShowcase() {
               rideRouteShape={null}
               accuracyFix={FIXTURE_ACCURACY_FIX}
               accuracyShape={FIXTURE_ACCURACY_SHAPE}
+              puckStale={puckStale}
               puckBearing={puckBearing}
               mapPose={mapPose}
               riders={FIXTURE_RIDERS}
@@ -283,6 +285,7 @@ export default function MapComponentsShowcase() {
           onClose={() => setSheetVisible(false)}
         >
           <ToggleRow label="Weather radar" value={weatherActive} onToggle={setWeatherActive} />
+          <ToggleRow label="Stale puck" value={puckStale} onToggle={setPuckStale} />
           <ToggleRow
             label="Legal limits"
             value={legalLimitsActive}

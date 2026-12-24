@@ -237,7 +237,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         latitude: location.latitude, longitude: location.longitude, speedMps: location.speedMps
       )
     },
-    persistLocation: LastGpsLocationPersistence(appData: appData).onLocationUpdated
+    persistLocation: LastGpsLocationPersistence(appData: appData).onLocationUpdated(_:force:)
   )
   private lazy var gpsMonitor = GpsMonitor(
     onLocation: { [weak self] location in self?.onLocationUpdated(location) },
@@ -248,7 +248,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     scheduler: scheduler,
     emit: { [weak self] event, payload in self?.emit?(event, payload) },
     onCue: { [weak self] cue in self?.alertAudioPlayer.playAppCue(cue) },
-    latestLocation: { [weak self] in self?.locationTracker.latestLocation },
+    latestLocation: { [weak self] in self?.locationTracker.liveLocation },
     presenceInput: { [weak self] in
       guard let self else {
         return PresenceSnapshotInput(
@@ -262,8 +262,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       }
       let current = self.latestTelemetry
       return PresenceSnapshotInput(
-        latestLocation: self.locationTracker.latestLocation,
-        latestPreciseLocation: self.locationTracker.latestPreciseLocation,
+        latestLocation: self.locationTracker.liveLocation,
+        latestPreciseLocation: self.locationTracker.livePreciseLocation,
         telemetry: current,
         telemetryFresh: current != nil && !self.isTelemetryStale(),
         batterySoc: self.latestBatterySoc,
@@ -398,7 +398,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     let devBoard = config.replay != nil || virtualBoardId != nil
     if devBoard { gatt.disconnect() }
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `beginSession`
-    if devBoard { locationTracker.resetTrail() }
+    if devBoard { locationTracker.beginSimulatedSource() }
     simulatedBoard = config.replay.map { spec in
       SimulatedBoard(
         recording: spec.recording,
@@ -801,6 +801,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     gpsMonitor.apply(mode)
     if config != nil, dropoutGrace.linkLostAtMs != nil, !riding { alertAudioPlayer.goIdle() }
     if wasActive, mode == .off {
+      if !devBoardActive { locationTracker.flushLastGpsLocation() }
       DispatchQueue.global(qos: .utility).async { TelemetryRepository.shared.flushBlocking() }
     }
     onStateChanged?()
@@ -2224,7 +2225,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       boardId: config.appBoardId,
       canId: config.transport?.canId,
       elapsedRealtimeMs: elapsedMs(),
-      location: locationTracker.latestPreciseLocation
+      location: locationTracker.livePreciseLocation
     )
   }
 
@@ -2286,18 +2287,21 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `stopCurrentBoardSession`
   private func releaseGpsFromSession(wasReplay: Bool) {
-    if wasReplay { locationTracker.resetTrail() }
+    if wasReplay { locationTracker.endSimulatedSource() }
     dropoutGrace.clear()
     refreshGpsDemand()
   }
 
   private func onLocationUpdated(_ incoming: TelemetryLocationCapture) {
     gpsDiagnostics.recordFix(precise: incoming.precise, atMs: nowMs())
-    let location = locationTracker.onLocationUpdated(incoming)
+    let trailReset = locationTracker.awaitingSimulatedFix
+    let location = locationTracker.onLocationUpdated(incoming, persist: !devBoardActive)
     recordRideTrackFix(location)
     sessionWeather.onPosition(latitude: location.latitude, longitude: location.longitude)
     rideTogether.onLocationFix(latitude: location.latitude, longitude: location.longitude)
-    emit?("onLocation", location.map)
+    var payload = location.map
+    if trailReset { payload["trailReset"] = true }
+    emit?("onLocation", payload)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `recordRideTrackFix`

@@ -68,7 +68,6 @@ function RowInput({
                 onBlur={commitOnBlur ? commit : undefined}
                 onSubmitEditing={commit}
                 placeholder={placeholder}
-                placeholderTextColor={theme.control.textMuted}
                 returnKeyType="done"
                 maxLength={maxLength}
                 autoFocus
@@ -91,7 +90,7 @@ function RowInput({
           {editing ? (
             <CheckIcon size={18} color={theme.palette.green.color} weight="bold" />
           ) : (
-            <PencilSimpleIcon size={18} color={theme.control.textMuted} weight="bold" />
+            <PencilSimpleIcon size={18} color={theme.neutral.textSecondary} weight="bold" />
           )}
         </Pressable>
       </View>

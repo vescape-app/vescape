@@ -7,6 +7,7 @@ import {
   addPublicPinsListener,
   addPublicRidersListener,
   addPublicRideStatusListener,
+  addRecentRidersListener,
   clearRideTogetherHazard,
   clearRideTogetherSignal,
   sendRideTogetherHazard,
@@ -24,6 +25,7 @@ import {
   type PublicRider,
   type PublicRiderPins,
   type PublicRideStatus,
+  type RecentRider,
   type PublicRideVisibility,
   type RideHazardKind,
   type RiderSignalKind,
@@ -54,6 +56,7 @@ interface RideTogetherState {
   publicRideAt: number
   publicRiders: PublicRider[]
   publicPins: PublicRiderPins[]
+  recentRiders: RecentRider[]
   publicOwnPins: OwnPins
   startObserving: () => void
   stopObserving: () => void
@@ -110,6 +113,7 @@ export const useRideTogetherStore = create<RideTogetherState>((set, get) => ({
   publicRideAt: 0,
   publicRiders: [],
   publicPins: [],
+  recentRiders: [],
   publicOwnPins: NO_OWN_PINS,
 
   startObserving() {
@@ -122,6 +126,7 @@ export const useRideTogetherStore = create<RideTogetherState>((set, get) => ({
                 connection: state,
 
                 rosterRows: [],
+                recentRiders: [],
                 error: null,
               }
             : { connection: state },
@@ -143,6 +148,7 @@ export const useRideTogetherStore = create<RideTogetherState>((set, get) => ({
           relayClock: { relayNow: now, receivedAt: monotonicNowMs() },
         })),
       ),
+      addRecentRidersListener(({ riders }) => set({ recentRiders: riders })),
       addLocationListener(({ latitude, longitude }) => {
         set((state) => {
           const next = {
@@ -186,6 +192,7 @@ export const useRideTogetherStore = create<RideTogetherState>((set, get) => ({
       publicRideAt: 0,
       publicRiders: [],
       publicPins: [],
+      recentRiders: [],
       publicOwnPins: NO_OWN_PINS,
     })
   },

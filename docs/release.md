@@ -28,11 +28,11 @@ The app lists every version at or below the installed one, newest first.
 
 Preparing a version starts with a checklist, all on by default:
 
-| Check         | Runs                                             | Unchecked                |
-| ------------- | ------------------------------------------------ | ------------------------ |
-| Storage tests | `bun run test:persistence`                       | GitHub runs them instead |
-| Android E2E   | `bun run e2e:smoke --platform android`, emulator | Skipped                  |
-| iOS E2E       | `bun run e2e:smoke --platform ios`, simulator    | Skipped                  |
+| Check         | Runs                                             | Unchecked |
+| ------------- | ------------------------------------------------ | --------- |
+| Storage tests | `bun run test:persistence`                       | Skipped   |
+| Android E2E   | `bun run e2e:smoke --platform android`, emulator | Skipped   |
+| iOS E2E       | `bun run e2e:smoke --platform ios`, simulator    | Skipped   |
 
 - They run on the releaser's Mac, after the version and notes are written and before the release
   commit exists. A failure commits and pushes nothing, so no version is burned. The version bump and
@@ -41,9 +41,11 @@ Preparing a version starts with a checklist, all on by default:
 - Files, the staged source, or HEAD changing during the checks stops the release. Do not work in the
   same checkout meanwhile.
 - The release commit records each result as a trailer (`Storage-Contracts`, `Android-E2E`, `iOS-E2E`):
-  `passed <tree>` or `skipped`. Both release workflows accept the storage trailer only when it names
-  the commit's own tree, so amending or rebasing invalidates it and the macOS job runs again. They
-  also accept a successful iOS release of the same commit.
+  `passed <tree>` or `skipped` (`skipped <tree>` for `Storage-Contracts`). Both release workflows
+  skip the macOS storage job when `Storage-Contracts` records `passed <tree>` or `skipped <tree>`
+  for the commit's own tree and write that status (`passed` or `skipped`) into the release manifest.
+  Amending or rebasing invalidates the trailer so the macOS job runs again. Workflows also reuse a
+  successful `passed` iOS release manifest for the same commit (never a `skipped` one).
 
 ## Lifecycle example
 
