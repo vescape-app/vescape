@@ -180,6 +180,19 @@ describe('prebuildFingerprint', () => {
     expect(prebuildFingerprint('ios', root)).not.toEqual(iosBefore)
   })
 
+  it('tracks the watchOS target config and pods on iOS, but not its Swift sources', () => {
+    const before = prebuildFingerprint('ios', root)
+    write('watch/watchos/MirrorScreen.swift', 'struct MirrorScreen {}')
+    expect(prebuildFingerprint('ios', root)).toEqual(before)
+
+    write('watch/watchos/pods.rb', "pod 'VescapeCore'")
+    const withPods = prebuildFingerprint('ios', root)
+    expect(withPods).not.toEqual(before)
+
+    write('watch/watchos/expo-target.config.js', 'module.exports = {}')
+    expect(prebuildFingerprint('ios', root)).not.toEqual(withPods)
+  })
+
   it('ignores Swift edits, which prebuild does not regenerate', () => {
     const before = prebuildFingerprint('ios', root)
     write('modules/vescape-core/ios/BoardPhase.swift', 'enum BoardPhase {}')
