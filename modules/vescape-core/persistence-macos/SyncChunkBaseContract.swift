@@ -89,8 +89,10 @@ private final class ChunkBaseServer: SyncTransport, @unchecked Sendable {
       if !conflicting.isEmpty { reported[wire] = conflicting }
     }
     for action in batch["deleteActions"] as? [[String: Any]] ?? [] where action["target"] as? String == "telemetryRange" {
-      let restamped = chunkWires.contains { wire in chunks[wire]!.values.contains { covers(action, $0.json) && $0.origin == nil } }
-      ranges.append(Stored(action, nextSeq(), restamped ? nil : replicaId))
+      let foreign = chunkWires.contains { wire in
+        chunks[wire]!.values.contains { covers(action, $0.json) && ($0.origin == nil || $0.origin != replicaId) }
+      }
+      ranges.append(Stored(action, nextSeq(), foreign ? nil : replicaId))
       for wire in chunkWires { chunks[wire] = chunks[wire]!.filter { !covers(action, $0.value.json) } }
     }
     if loseNextResponse {
@@ -553,6 +555,24 @@ private func requireRangesOutliveThePull() async throws {
       for phone in [a, b] { try require(try phone.times() == [55_000], "the kept part arrives and nothing deleted returns") }
       try require(try b.long("SELECT COUNT(*) FROM sync_actions") == 0, "the own range is dropped at the end")
     }
+  }
+
+  try await withPhones { server, a, b in
+    try a.ingest(samples(5_000, 15_000))
+    try await a.sync()
+    try await b.sync()
+    try a.ingest(samples(20_000))
+    try await a.sync()
+    try b.ingest(samples(55_000))
+    await b.push()
+    try require(server.conflicts == 1, "the older base is refused")
+    try a.ingest(samples(25_000))
+    try await a.sync()
+    try b.trim(t0, t0 + 30_000)
+    await b.push()
+    try await b.sync()
+    try await requireConverged(server, [a, b], "own range over another phone's newer version")
+    for phone in [a, b] { try require(try phone.times() == [55_000], "the kept part arrives and nothing deleted returns") }
   }
 
   try await withPhones { server, a, b in

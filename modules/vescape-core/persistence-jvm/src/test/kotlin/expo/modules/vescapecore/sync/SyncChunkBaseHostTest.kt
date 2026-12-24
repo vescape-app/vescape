@@ -112,7 +112,7 @@ private class ChunkBaseServer(var chunkBase: Boolean = true) : SyncTransport {
       val action = actions.getJSONObject(index)
       if (action.getString("target") != "telemetryRange") continue
       val taken = chunks.values.flatMap { table -> table.values.filter { covers(action, it.json) } }
-      ranges += Stored(action, ++seq, replicaId.takeIf { taken.none { it.origin == null } })
+      ranges += Stored(action, ++seq, replicaId.takeIf { taken.all { it.origin != null && it.origin == replicaId } })
       chunks.values.forEach { table -> table.values.removeAll(taken.toSet()) }
     }
     if (loseNextResponse) {
@@ -476,6 +476,24 @@ class SyncChunkBaseHostTest {
       for (phone in listOf(a, b)) assertEquals("held $held", listOf(55_000L), phone.times(t0))
       assertEquals(0L, b.long("SELECT COUNT(*) FROM sync_actions"))
     }
+  }
+
+  @Test fun aRangeThatDeletesAnotherPhonesNewerVersionComesBackToItsOwnPhone() = phones { server, a, b ->
+    a.ingest(samples(5_000, 15_000))
+    a.sync()
+    b.sync()
+    a.ingest(samples(20_000))
+    a.sync()
+    b.ingest(samples(55_000))
+    b.push()
+    assertEquals(1, server.conflicts)
+    a.ingest(samples(25_000))
+    a.sync()
+    b.trim(t0, t0 + 30_000)
+    b.push()
+    b.sync()
+    assertConverged(server, a, b)
+    for (phone in listOf(a, b)) assertEquals(listOf(55_000L), phone.times(t0))
   }
 
   @Test fun threePhonesWithDisjointPartsOfOneMinuteConverge() = phones { server, a, b ->
