@@ -13,9 +13,9 @@ import { interaction, theme } from '@/constants/theme'
 import {
   useColoredAction,
   useColoredActionForeground,
+  useDisabledControlColors,
   useResolvedColor,
   useResolvedControlColors,
-  useResolvedNeutralColors,
   useThemeStore,
 } from '@/hooks/useTheme'
 import {
@@ -198,7 +198,7 @@ function usePillItemColors(
   useLightTabs: boolean,
   disabled: boolean,
 ) {
-  const neutral = useResolvedNeutralColors()
+  const disabledColors = useDisabledControlColors()
   const control = useResolvedControlColors()
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
   const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
@@ -208,10 +208,10 @@ function usePillItemColors(
   const inactiveAccent = useLightTabs ? resolvedAccent : dimmedAccent
   if (disabled) {
     return {
-      accentBorder: neutral.border,
-      activeBackground: theme.alpha(neutral.border, 0.4),
-      accentColor: neutral.textMuted,
-      inactiveAccent: neutral.textDim,
+      accentBorder: disabledColors.border,
+      activeBackground: disabledColors.background,
+      accentColor: disabledColors.foreground,
+      inactiveAccent: disabledColors.foregroundDim,
     }
   }
   return {

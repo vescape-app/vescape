@@ -17,11 +17,9 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { useAccent } from '@/components/controls/accent'
-import {
-  CONTROL_INK as INK,
-  useColoredControlSurface,
-} from '@/components/controls/coloredControlSurface'
-import { theme, type ThemeColor } from '@/constants/theme'
+import { CONTROL_INK, useColoredControlSurface } from '@/components/controls/coloredControlSurface'
+import { interaction, theme, type ThemeColor } from '@/constants/theme'
+import { useDisabledControlColors } from '@/hooks/useTheme'
 
 const WIDTH = 58
 const HEIGHT = 26
@@ -51,13 +49,15 @@ export function Switch({
   accessibilityLabel,
   testID,
 }: SwitchProps) {
-  const {
-    onNavy,
-    tint,
-    tintSoft,
-    selected: trackOn,
-    unselected: trackOff,
-  } = useColoredControlSurface(useAccent(accent))
+  const surface = useColoredControlSurface(useAccent(accent))
+  const disabledColors = useDisabledControlColors()
+  const tint = disabled ? disabledColors.foreground : surface.tint
+  const tintSoft = disabled ? disabledColors.border : surface.tintSoft
+  const trackOn = disabled ? disabledColors.background : surface.selected
+  const trackOff = disabled ? theme.alpha(disabledColors.border, 0) : surface.unselected
+  const inkBorder = disabled ? disabledColors.border : CONTROL_INK.border
+  const inkMuted = disabled ? disabledColors.foregroundDim : CONTROL_INK.textMuted
+  const inkSecondary = disabled ? disabledColors.foregroundDim : CONTROL_INK.textSecondary
 
   const target = pending || value == null ? 0.5 : value ? 1 : 0
   const progress = useSharedValue(target)
@@ -141,29 +141,17 @@ export function Switch({
   }, [commit, dragStart, dragging, interactive, pressed, progress, value])
 
   const trackStyle = useAnimatedStyle(() => ({
-    borderColor: interpolateColor(
-      progress.value,
-      [0, 0.5, 1],
-      [INK.border, INK.textMuted, tintSoft],
-    ),
+    borderColor: interpolateColor(progress.value, [0, 0.5, 1], [inkBorder, inkMuted, tintSoft]),
     backgroundColor: interpolateColor(progress.value, [0, 0.5, 1], [trackOff, trackOff, trackOn]),
   }))
 
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: progress.value * TRAVEL }, { scale: 1 + pressed.value * 0.1 }],
-    borderColor: interpolateColor(
-      progress.value,
-      [0, 0.5, 1],
-      [INK.textMuted, INK.textSecondary, tint],
-    ),
+    borderColor: interpolateColor(progress.value, [0, 0.5, 1], [inkMuted, inkSecondary, tint]),
   }))
 
   const dotStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(
-      progress.value,
-      [0, 0.5, 1],
-      [INK.textMuted, INK.textSecondary, tint],
-    ),
+    backgroundColor: interpolateColor(progress.value, [0, 0.5, 1], [inkMuted, inkSecondary, tint]),
     opacity: interpolate(Math.abs(progress.value - 0.5), [0, 0.25], [0, 1]),
   }))
 
@@ -174,7 +162,7 @@ export function Switch({
 
   const offCaptionStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0, 0.3], [1, 0], 'clamp'),
-    color: INK.textMuted,
+    color: inkMuted,
   }))
 
   const spinnerStyle = useAnimatedStyle(() => ({
@@ -185,13 +173,13 @@ export function Switch({
   return (
     <GestureDetector gesture={gesture}>
       <View
-        style={[styles.hitbox, disabled && (onNavy ? styles.disabledOnNavy : styles.disabled)]}
+        style={[styles.hitbox, disabled && styles.disabled]}
         accessibilityRole="switch"
         accessibilityState={{ checked: value === true, disabled: Boolean(disabled) }}
         {...(accessibilityLabel ? { accessibilityLabel } : {})}
         {...(testID ? { testID } : {})}
       >
-        <Animated.View style={[styles.track, disabled ? styles.trackDisabled : null, trackStyle]}>
+        <Animated.View style={[styles.track, trackStyle]}>
           <Animated.Text
             allowFontScaling={false}
             style={[styles.caption, styles.captionOn, onCaptionStyle]}
@@ -223,10 +211,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   disabled: {
-    opacity: 0.45,
-  },
-  disabledOnNavy: {
-    opacity: 0.25,
+    opacity: interaction.disabledOpacity,
   },
   track: {
     width: WIDTH,
@@ -236,9 +221,6 @@ const styles = StyleSheet.create({
     borderStyle: 'solid',
     padding: PAD,
     justifyContent: 'center',
-  },
-  trackDisabled: {
-    borderStyle: 'dashed',
   },
   caption: {
     position: 'absolute',

@@ -16,7 +16,11 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { ProgressRing } from '@/components/base/ProgressRing'
-import { useColoredAction, useColoredActionForeground } from '@/hooks/useTheme'
+import {
+  useColoredAction,
+  useColoredActionForeground,
+  useDisabledControlColors,
+} from '@/hooks/useTheme'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
@@ -62,6 +66,40 @@ function getBackground(
   return variant === 'solid' ? theme.alpha(accent, 0.3) : coloredSurface
 }
 
+function useIconButtonColors({
+  variant,
+  accent,
+  iconColor,
+  isDisabled,
+}: {
+  variant: IconButtonVariant
+  accent: ThemeColor | undefined
+  iconColor: ThemeColor | undefined
+  isDisabled: boolean
+}) {
+  const disabledColors = useDisabledControlColors()
+  const restingIconColor = isTransparent(variant) ? theme.neutral.textPrimary : theme.control.icon
+  const foreground = accent ?? iconColor ?? restingIconColor
+  const controlForeground = useColoredActionForeground(foreground)
+  const coloredSurface = useColoredAction(accent ?? theme.control.background)
+  const resolvedIconColor = variant === 'soft' ? controlForeground : foreground
+
+  if (isDisabled) {
+    return {
+      iconColor: disabledColors.foreground,
+      borderColor: disabledColors.border,
+      background: isTransparent(variant)
+        ? theme.alpha(theme.palette.mono.black, 0)
+        : disabledColors.background,
+    }
+  }
+  return {
+    iconColor: resolvedIconColor,
+    borderColor: accent ? resolvedIconColor : theme.control.border,
+    background: getBackground(variant, accent, coloredSurface),
+  }
+}
+
 export function IconButton({
   icon: RestingIcon,
   onPress,
@@ -79,19 +117,21 @@ export function IconButton({
   testID,
   accessibilityLabel,
 }: IconButtonProps) {
-  const isDisabled = disabled || loading
+  const isInert = disabled || loading
+  const isDisabled = disabled && !loading
   const dim = SIZES[size]
   const iconSize = ICON_SIZES[size]
   const Icon = takeover?.icon ?? RestingIcon
-  const activeAccent = takeover?.accent ?? accent
-  const restingIconColor = isTransparent(variant) ? theme.neutral.textPrimary : theme.control.icon
-  const coloredAccent = destructive ? theme.palette.red.light : activeAccent
-  const foreground = coloredAccent ?? iconColor ?? restingIconColor
-  const controlForeground = useColoredActionForeground(foreground)
-  const resolvedIconColor = variant === 'soft' ? controlForeground : foreground
-  const borderColor = coloredAccent ? resolvedIconColor : theme.control.border
-  const coloredSurface = useColoredAction(coloredAccent ?? theme.control.background)
-  const background = getBackground(variant, coloredAccent, coloredSurface)
+  const {
+    iconColor: resolvedIconColor,
+    borderColor,
+    background,
+  } = useIconButtonColors({
+    variant,
+    accent: destructive ? theme.palette.red.light : (takeover?.accent ?? accent),
+    iconColor,
+    isDisabled,
+  })
   const progress = takeover?.progress
 
   const pulse = useSharedValue(0)
@@ -124,13 +164,13 @@ export function IconButton({
         },
         variant === 'ghost' && styles.ghost,
         isDisabled && styles.disabled,
-        pressed && !isDisabled && { opacity: interaction.pressedOpacity },
+        pressed && !isInert && { opacity: interaction.pressedOpacity },
         style,
       ]}
       android_ripple={{ ...interaction.rippleBorderless, radius: dim / 2 }}
       onPress={onPress}
       onLongPress={onLongPress}
-      disabled={isDisabled}
+      disabled={isInert}
     >
       {loading ? (
         <ActivityIndicator size="small" color={resolvedIconColor} />
@@ -160,7 +200,7 @@ const styles = StyleSheet.create({
     borderWidth: 0,
   },
   disabled: {
-    opacity: 0.35,
+    opacity: interaction.disabledOpacity,
   },
   dot: {
     position: 'absolute',
