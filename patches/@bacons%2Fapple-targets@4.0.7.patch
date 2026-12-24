@@ -60,7 +60,7 @@ index 90d75dd738e9352b3f24a9df0c0daf7958c7c328..7e12570fbe311979ea1ced68a6fb12e2
 +    podsFile: string;
 +}[]) => ExpoConfig;
 diff --git a/build/with-pod-target-extension.js b/build/with-pod-target-extension.js
-index 0c47b400a2983876acd34853a3d18698e5fb579e..dedc01a4bc0fa4025722bcbc80637d9879362456 100644
+index 0c47b400a2983876acd34853a3d18698e5fb579e..d909270019d958f93c40879860bec728e2aa1918 100644
 --- a/build/with-pod-target-extension.js
 +++ b/build/with-pod-target-extension.js
 @@ -2,10 +2,12 @@
@@ -80,24 +80,31 @@ index 0c47b400a2983876acd34853a3d18698e5fb579e..dedc01a4bc0fa4025722bcbc80637d98
    target target_name do
      # Create a new binding with access to necessary methods and variables
      target_binding = binding
-@@ -16,12 +18,16 @@ Dir.glob(File.join(__dir__, '..', 'targets', '**', 'pods.rb')).each do |target_f
+@@ -16,12 +18,22 @@ Dir.glob(File.join(__dir__, '..', 'targets', '**', 'pods.rb')).each do |target_f
    end
  end
  `;
 -/** Inject a helper which matches `pods.rb` files in the target root directory and invokes it as a way to extend the Podfile. */
 -const withPodTargetExtension = (config) => (0, config_plugins_1.withPodfile)(config, (config) => {
 -    if (config.modResults.contents.includes("apple-targets-extension-loader")) {
+-        return config;
 +}
++const extensionBlock = /^# apple-targets-extension-loader[\s\S]*?^end$\n?/m;
 +/**
 + * Evaluate each target's `pods.rb` inside its Podfile target. Entries carry the Xcode target name and
 + * the project-relative path, because neither can be derived from the directory name alone.
++ * A block written by an earlier prebuild, in this or the original glob form, is replaced in place.
 + */
 +const withPodTargetExtension = (config, podTargets) => (0, config_plugins_1.withPodfile)(config, (config) => {
-+    if (!podTargets.length || config.modResults.contents.includes("apple-targets-extension-loader")) {
-         return config;
++    const { contents } = config.modResults;
++    const extension = podTargets.length ? createExtension(podTargets) : "";
++    if (extensionBlock.test(contents)) {
++        config.modResults.contents = contents.replace(extensionBlock, () => extension);
++    }
++    else if (extension) {
++        config.modResults.contents = contents + "\n\n" + extension;
      }
 -    config.modResults.contents += "\n\n" + extension;
-+    config.modResults.contents += "\n\n" + createExtension(podTargets);
      return config;
  });
  exports.withPodTargetExtension = withPodTargetExtension;
