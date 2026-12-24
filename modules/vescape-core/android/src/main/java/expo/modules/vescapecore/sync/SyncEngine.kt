@@ -44,7 +44,7 @@ internal interface SyncSource {
   suspend fun pendingCount(tiers: Set<SyncTier>): Int
   suspend fun pending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot
   suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, push: SyncPushCommit): Boolean
-  suspend fun forgetChunkBase(fenceTicket: Long): Boolean
+  suspend fun markChunkBaseUnsupported(fenceTicket: Long): Boolean
   suspend fun pullCursor(tier: SyncTier): Long
   suspend fun applyPull(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding): SyncPullResult
   suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String)
@@ -254,17 +254,28 @@ internal class SyncEngine(
 
   private suspend fun rejectedWithBase(response: SyncResponse.Invalid, fenceTicket: Long, replicaId: String?): SyncPass {
     val generation = source.generation()
-    val forgotten = try {
+    return try {
+      val afterSeq = source.pullCursor(SyncTier.CORE)
       totals = totals.copy(requests = totals.requests + 1)
-      val probe = transport.pull(SyncTier.CORE, source.pullCursor(SyncTier.CORE), MIN_PULL_LIMIT, replicaId)
+      val probe = transport.pull(SyncTier.CORE, afterSeq, MIN_PULL_LIMIT, replicaId)
       if (source.generation() != generation) return SyncPass.Idle
-      val page = (probe as? SyncResponse.Accepted)?.let { SyncPullPage.parse(it.body) }
-      page != null && !page.chunkBase && source.forgetChunkBase(fenceTicket)
-      // intentional-suppression: a failed probe reports the original rejection
+      when (probe) {
+        is SyncResponse.Unauthorized, is SyncResponse.RateLimited, is SyncResponse.Transient -> fail(probe, "pull:")
+        is SyncResponse.Invalid, SyncResponse.TooLarge -> fail(response, "")
+        is SyncResponse.Accepted -> {
+          val page = SyncPullPage.parse(probe.body)
+          when {
+            page == null || page.chunkBase -> fail(response, "")
+            source.markChunkBaseUnsupported(fenceTicket) -> SyncPass.Retry
+            else -> SyncPass.Idle
+          }
+        }
+      }
+      // intentional-suppression: DB failure backs off instead of aborting the drain loop
     } catch (_: Exception) {
-      false
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      backOff(backoffMs)
     }
-    return if (forgotten) SyncPass.Retry else fail(response, "")
   }
 
   private suspend fun fail(response: SyncResponse, detailPrefix: String): SyncPass = when (response) {

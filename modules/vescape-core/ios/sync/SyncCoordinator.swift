@@ -286,7 +286,9 @@ final class SyncCoordinator: @unchecked Sendable {
     func commit(fenceTicket: Int64, tiers: Set<SyncTier>, push: SyncPushCommit) async throws -> Bool {
       try owner.store.commitPush(fenceTicket: fenceTicket, tiers: tiers, push: push)
     }
-    func forgetChunkBase(fenceTicket: Int64) async throws -> Bool { try owner.store.forgetChunkBase(fenceTicket: fenceTicket) }
+    func markChunkBaseUnsupported(fenceTicket: Int64) async throws -> Bool {
+      try owner.store.markChunkBaseUnsupported(fenceTicket: fenceTicket)
+    }
     func fenceTicket() -> Int64 { owner.store.fenceTicket() }
     func binding() async throws -> SyncBinding? { try owner.store.readBinding() }
     func pullCursor(tier: SyncTier) async throws -> Int64 { try owner.store.readPullCursor(tier) }
@@ -620,7 +622,7 @@ final class SyncCoordinator: @unchecked Sendable {
       let pullFollows = pullDue()
       switch await drainStep(continuing: true, pullFollows: pullFollows) {
       case .sent(_, let morePending, let conflicted):
-        if conflicted && followUps.take(nowMs: clock()) { incrementPullRequest() }
+        if conflicted && !pullBehind() && followUps.take(nowMs: clock()) { incrementPullRequest() }
         if !morePending { return await afterPush(clock() + idleWakeIntervalMs(), pullFollows: pullFollows || pullBehind()) }
       case .retry, .pulled:
         continue

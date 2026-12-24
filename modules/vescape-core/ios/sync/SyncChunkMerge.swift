@@ -24,6 +24,7 @@ final class SyncChunkMerge {
     let id: Int64
     let codecVersion: Int64
     let updatedAt: Int64
+    let baseUpdatedAt: Int64?
     let dirty: Bool
   }
 
@@ -49,7 +50,8 @@ final class SyncChunkMerge {
     if merges && table == .telemetryChunks { try sealBuffered(pulled) }
     let local = try localChunk(sqlTable, pulled)
     let dirty = merges ? local.flatMap { $0.dirty ? $0 : nil } : nil
-    if dirty == nil, let local, pulled.updatedAt < local.updatedAt { return false }
+    let clockDecides = !merges || local?.baseUpdatedAt == nil
+    if dirty == nil, clockDecides, let local, pulled.updatedAt < local.updatedAt { return false }
     let deleted = merges ? try deletedIn(pulled) : []
     if dirty == nil && deleted.isEmpty { return try store(sqlTable, pulled) }
     if table == .telemetryChunks {
@@ -115,9 +117,7 @@ final class SyncChunkMerge {
     }
     if kept == pulledSamples { return try store(sqlTable, pulled) }
     if kept.isEmpty { return try delete(sqlTable, pulled) }
-    guard let chunk = try encoded(samples, pulled, kept) else {
-      return try dirty == nil && store(sqlTable, pulled)
-    }
+    guard let chunk = try encoded(samples, pulled, kept) else { return false }
     _ = try store(sqlTable, pulled, updatedAt: max(pulled.updatedAt, dirty?.updatedAt ?? 0))
     try withTriggers { try samples.write(db, boardKey: pulled.boardKey, minuteStartMs: pulled.minuteStartMs, chunk) }
     return true
@@ -181,10 +181,10 @@ final class SyncChunkMerge {
 
   private func localChunk(_ sqlTable: String, _ pulled: SyncPulledChunk) throws -> LocalChunk? {
     try Row.fetchOne(db, sql: """
-      SELECT id, codec_version, updated_at, \(SyncSchema.dirtyChunkSql(sqlTable)) FROM \(sqlTable)
+      SELECT id, codec_version, updated_at, base_updated_at, \(SyncSchema.dirtyChunkSql(sqlTable)) FROM \(sqlTable)
       WHERE board_key = ? AND minute_start_ms = ?
       """, arguments: [pulled.boardKey, pulled.minuteStartMs]).map {
-      LocalChunk(id: $0[0], codecVersion: $0[1], updatedAt: $0[2], dirty: $0[3])
+      LocalChunk(id: $0[0], codecVersion: $0[1], updatedAt: $0[2], baseUpdatedAt: $0[3], dirty: $0[4])
     }
   }
 

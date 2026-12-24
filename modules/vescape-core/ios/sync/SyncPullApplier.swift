@@ -96,7 +96,7 @@ final class SyncPullApplier {
             """,
           arguments: [page.tier.wire, page.nextSeq, syncPullReadable(page.tier).joined(separator: ","), page.hasMore]
         )
-        try db.execute(sql: SyncSchema.pruneDeletedRangesSql)
+        if page.tier == .rides && !page.hasMore { try db.execute(sql: SyncSchema.pruneDeletedRangesSql) }
         try db.execute(sql: SyncSchema.writeChunkBaseSql(page.chunkBase))
         try SyncSchema.setPullActive(db, 0)
         return SyncPullResult(

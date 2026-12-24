@@ -248,19 +248,22 @@ only overwritten by a phone that had already seen it.
   from `updated_at` (`SyncSchema.dirtyChunkSql`, the one definition used by push, pull and pruning).
   Only dirty chunks upload.
 - **Server support**: a server that understands bases answers every push and pull with
-  `chunkBase: true`. The phone remembers it as the `chunk_base` row of `sync_sequences` and only then
-  sends `baseUpdatedAt`. An Account switch, a new server or a restore forgets it. Without it, bases are
+  `chunkBase: true`. The phone remembers the last answer as the `chunk_base` row of `sync_sequences`:
+  `1` supported, `0` not supported, no row unknown. An Account switch, a new server or a restore makes it
+  unknown again. While it is unknown, chunks wait and count as pending; the next push or pull response of
+  any tier settles it. When supported, chunks are sent with `baseUpdatedAt`. When not, bases are
   not sent and a pull replaces a minute with the newest version. Chunks uploaded that way get no base,
   so they are merged, not replaced, once the server gains support. A `400` on a batch with bases
   makes the phone ask the server again with one small pull; if support is gone it retries without bases
-  instead of pausing.
+  instead of pausing. A probe that fails for its own reason backs off or pauses for that reason.
 - **Push**: `baseUpdatedAt` is the base, or `null`. The server writes the chunk when its own version is
   that base and otherwise lists it in `chunkConflicts`. Every other uploaded chunk gets the uploaded
   `updated_at` as its base in the cursor transaction, matched on row id and uploaded base, so an edit
   made during the request stays dirty. A conflicting chunk keeps its base and is not sent again
   until a pull has merged it. Malformed conflicts, or conflicts for chunks that were not sent, pause
   for `protocol`.
-- **Pull**: a clean minute is replaced. A dirty minute is merged by time: every sample of both parts is
+- **Pull**: a clean minute with a base is replaced by whatever the server has now, even with an older
+  clock; without a base the newest `updated_at` wins. A dirty minute is merged by time: every sample of both parts is
   kept and the pulled one wins on equal times. Buffered telemetry frames of the minute are sealed first
   (see [External chunk ingest](history.md#external-chunk-ingest)); track points still buffered are packed
   later and upload like any edit. If the result equals the pulled samples the pulled payload is stored
@@ -268,8 +271,10 @@ only overwritten by a phone that had already seen it.
   `sync_seq`, and uploads in the same drain.
 - **Deletes**: samples inside a known `telemetryRange` delete never come back through a merge. Known
   ranges are the local actions and the pulled ones, each clamped to `min(endMs, deletedAt)` and
-  trimmed by Favorites. A range stays in `sync_actions` while a dirty chunk overlaps it, without
-  uploading again; pulled ranges are kept with a negative `id`, which no upload cursor reaches.
+  trimmed by Favorites. A range stays in `sync_actions`, without uploading again, until a rides
+  pull reaches its last page and no dirty chunk overlaps the range; pulled ranges are kept with a
+  negative `id`, which no upload cursor reaches. When a range deletes a server minute that had
+  refused an upload, the server returns the range to its own phone too, so that phone uploads its part again.
   When the server deleted a whole minute, a conflicting local part outside the range is uploaded as a
   new minute.
 - **Minutes that cannot merge**: an unreadable payload or unknown codec keeps the newest version. A
@@ -277,14 +282,15 @@ only overwritten by a phone that had already seen it.
   part, the server keeps the other, and the pull continues.
 - **Interrupted pulls**: `sync_pull_cursors.has_more` marks a rides pull that stopped between pages.
   Until it finishes, chunks wait and count as pending; other rides rows still upload.
-- **Bounded follow-ups**: each pull caused by a conflict and each push caused by a merge takes one of
+- **Bounded follow-ups**: each pull caused only by a conflict and each push caused by a merge takes one of
   `SyncFollowUpBudget.MAX_PER_WINDOW` slots per `IDLE_INTERVAL_MS`. Without a slot the work waits for the
   next scheduled drain, so phones that keep changing the same minute, or a faulty server, cannot
   keep a drain running. `triggerSync()` resets the slots.
 
 Limits: an app version without bases still overwrites with the newest version; both GPS fixes stay when a
 phone and a watch part meet only through sync, because the 5 s precedence applies to ingest alone; and
-a restored backup does not know trims made after it.
+a restored backup does not know trims made after it. A late watch transfer can bring back samples of a
+partly deleted minute once the range has been forgotten.
 
 ## Phone-Local Preferences
 

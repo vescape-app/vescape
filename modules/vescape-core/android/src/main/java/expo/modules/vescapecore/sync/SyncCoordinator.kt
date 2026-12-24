@@ -188,7 +188,7 @@ internal class SyncCoordinator internal constructor(
     override suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, push: SyncPushCommit): Boolean =
       store.commitPush(fenceTicket, tiers, push)
 
-    override suspend fun forgetChunkBase(fenceTicket: Long): Boolean = store.forgetChunkBase(fenceTicket)
+    override suspend fun markChunkBaseUnsupported(fenceTicket: Long): Boolean = store.markChunkBaseUnsupported(fenceTicket)
 
     override suspend fun pullCursor(tier: SyncTier): Long = store.readPullCursor(tier)
 
@@ -422,7 +422,7 @@ internal class SyncCoordinator internal constructor(
       val pullFollows = pullDue()
       when (val pass = drainStep(continuing = true, pullFollows = pullFollows)) {
         is SyncPass.Sent -> {
-          if (pass.conflicted && followUps.take(clock())) pullRequestSeq.incrementAndGet()
+          if (pass.conflicted && !pullBehind() && followUps.take(clock())) pullRequestSeq.incrementAndGet()
           if (!pass.morePending) return afterPush(clock() + idleWakeIntervalMs(), pullFollows || pullBehind())
         }
         SyncPass.Retry, is SyncPass.Pulled -> Unit

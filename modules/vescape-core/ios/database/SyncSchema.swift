@@ -91,11 +91,11 @@ enum SyncSchema {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `writeChunkBaseSql`
   static func writeChunkBaseSql(_ supported: Bool) -> String {
-    supported ? "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(chunkBase)', 1)" : forgetChunkBaseSql
+    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('\(chunkBase)', \(supported ? 1 : 0))"
   }
 
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `CHUNK_BASE_SUPPORTED_SQL`
-  static let chunkBaseSupportedSql = "SELECT 1 FROM sync_sequences WHERE name = '\(chunkBase)' AND value = 1"
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/SyncSchema.kt `CHUNK_BASE_SQL`
+  static let chunkBaseSql = "SELECT value FROM sync_sequences WHERE name = '\(chunkBase)'"
 
   static let forgetLastSyncedSql = "DELETE FROM app_settings WHERE key = '\(lastSyncedAtKey)'"
 

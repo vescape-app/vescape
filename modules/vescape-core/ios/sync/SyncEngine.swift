@@ -74,7 +74,7 @@ protocol SyncSource: AnyObject {
   func pendingCount(tiers: Set<SyncTier>) async throws -> Int
   func pending(rowCap: Int, tiers: Set<SyncTier>) async throws -> SyncPendingSnapshot
   func commit(fenceTicket: Int64, tiers: Set<SyncTier>, push: SyncPushCommit) async throws -> Bool
-  func forgetChunkBase(fenceTicket: Int64) async throws -> Bool
+  func markChunkBaseUnsupported(fenceTicket: Int64) async throws -> Bool
   func fenceTicket() -> Int64
   func binding() async throws -> SyncBinding?
   func pullCursor(tier: SyncTier) async throws -> Int64
@@ -327,19 +327,25 @@ final class SyncEngine {
 
   private func rejectedWithBase(_ response: SyncResponse, fenceTicket: Int64, replicaId: String?) async -> SyncPass {
     let generation = source.generation()
-    var forgotten = false
     do {
+      let afterSeq = try await source.pullCursor(tier: .core)
       totals.requests += 1
-      let probe = await transport.pull(
-        tier: .core, afterSeq: try await source.pullCursor(tier: .core), limit: Self.minPullLimit, replicaId: replicaId
-      )
+      let probe = await transport.pull(tier: .core, afterSeq: afterSeq, limit: Self.minPullLimit, replicaId: replicaId)
       if source.generation() != generation { return .idle }
-      if case .accepted(let body) = probe, let page = SyncPullPage.parse(body), !page.chunkBase {
-        forgotten = try await source.forgetChunkBase(fenceTicket: fenceTicket)
+      switch probe {
+      case .unauthorized, .rateLimited, .transient:
+        return await fail(probe, detailPrefix: "pull:")
+      case .invalid, .tooLarge:
+        return await fail(response, detailPrefix: "")
+      case .accepted(let body):
+        guard let page = SyncPullPage.parse(body), !page.chunkBase else { return await fail(response, detailPrefix: "") }
+        return try await source.markChunkBaseUnsupported(fenceTicket: fenceTicket) ? .retry : .idle
       }
-      // intentional-suppression: a failed probe reports the original rejection
-    } catch {}
-    return forgotten ? .retry : await fail(response, detailPrefix: "")
+      // intentional-suppression: DB failure backs off instead of aborting the drain loop
+    } catch {
+      backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
+      return backOff(backoffMs)
+    }
   }
 
   private func fail(_ response: SyncResponse, detailPrefix: String) async -> SyncPass {

@@ -40,7 +40,7 @@ internal class SyncPulledChunk(
   val updatedAt: Long,
 )
 
-private class LocalChunk(val id: Long, val codecVersion: Long, val updatedAt: Long, val dirty: Boolean)
+private class LocalChunk(val id: Long, val codecVersion: Long, val updatedAt: Long, val baseUpdatedAt: Long?, val dirty: Boolean)
 
 private class DeletedRange(val allBoards: Boolean, val boardId: String?, val range: TelemetryTimeRange)
 
@@ -59,7 +59,8 @@ internal class SyncChunkMerge(
     if (merges && table == SyncTable.TELEMETRY_CHUNKS) sealBuffered(pulled)
     val local = local(sqlTable, pulled)
     val dirty = merges && local?.dirty == true
-    if (!dirty && local != null && pulled.updatedAt < local.updatedAt) return false
+    val clockDecides = !merges || local?.baseUpdatedAt == null
+    if (!dirty && local != null && clockDecides && pulled.updatedAt < local.updatedAt) return false
     val deleted = if (merges) deletedIn(pulled) else emptyList()
     if (!dirty && deleted.isEmpty()) return store(sqlTable, pulled)
     return if (table == SyncTable.TELEMETRY_CHUNKS) {
@@ -127,8 +128,7 @@ internal class SyncChunkMerge(
     val kept = union(pulledSamples, localSamples).filter { sample -> deleted.none { samples.atMs(sample) in it.startMs..it.endMs } }
     if (kept == pulledSamples) return store(sqlTable, pulled)
     if (kept.isEmpty()) return delete(sqlTable, pulled)
-    val chunk = encoded(samples, pulled, kept)
-    if (chunk == null) return dirty == null && store(sqlTable, pulled)
+    val chunk = encoded(samples, pulled, kept) ?: return false
     store(sqlTable, pulled, updatedAt = maxOf(pulled.updatedAt, dirty?.updatedAt ?: 0L))
     withTriggers { samples.write(dao, pulled.boardKey, pulled.minuteStartMs, chunk) }
     return true
@@ -203,12 +203,14 @@ internal class SyncChunkMerge(
 
   private suspend fun local(sqlTable: String, pulled: SyncPulledChunk): LocalChunk? =
     conn.usePrepared(
-      "SELECT id, codec_version, updated_at, ${SyncSchema.dirtyChunkSql(sqlTable)} FROM $sqlTable " +
+      "SELECT id, codec_version, updated_at, base_updated_at, ${SyncSchema.dirtyChunkSql(sqlTable)} FROM $sqlTable " +
         "WHERE board_key = ? AND minute_start_ms = ?",
     ) { stmt ->
       stmt.bindLong(1, pulled.boardKey)
       stmt.bindLong(2, pulled.minuteStartMs)
-      if (!stmt.step()) null else LocalChunk(stmt.getLong(0), stmt.getLong(1), stmt.getLong(2), stmt.getLong(3) != 0L)
+      if (!stmt.step()) return@usePrepared null
+      val baseUpdatedAt = if (stmt.isNull(3)) null else stmt.getLong(3)
+      LocalChunk(stmt.getLong(0), stmt.getLong(1), stmt.getLong(2), baseUpdatedAt, stmt.getLong(4) != 0L)
     }
 
   private suspend fun deletedIn(pulled: SyncPulledChunk): List<TelemetryTimeRange> {

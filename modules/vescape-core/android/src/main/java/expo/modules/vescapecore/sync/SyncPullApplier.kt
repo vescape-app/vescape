@@ -57,7 +57,7 @@ internal class SyncPullApplier(
             stmt.bindLong(4, if (page.hasMore) 1L else 0L)
             stmt.step()
           }
-          usePrepared(SyncSchema.PRUNE_DELETED_RANGES_SQL) { it.step() }
+          if (page.tier == SyncTier.RIDES && !page.hasMore) usePrepared(SyncSchema.PRUNE_DELETED_RANGES_SQL) { it.step() }
           writeChunkBase(this, page.chunkBase)
           setPullActive(this, 0L)
           SyncPullResult(

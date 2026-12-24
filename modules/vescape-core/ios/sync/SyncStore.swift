@@ -272,8 +272,9 @@ final class SyncStore {
     var skippedAdvances: [SyncTable: Int64] = [:]
     let groups: [SyncPendingTable] = try databaseProvider().read { db in
       let cursors = try readCursors(db)
-      let sendsBase = try exists(db, SyncSchema.chunkBaseSupportedSql)
-      let chunksHeld = try sendsBase && exists(db, Self.unfinishedRidesPullSql)
+      let serverChunkBase = try Int64.fetchOne(db, sql: SyncSchema.chunkBaseSql).map { $0 == 1 }
+      let sendsBase = serverChunkBase == true
+      let chunksHeld = try serverChunkBase == nil || sendsBase && exists(db, Self.unfinishedRidesPullSql)
       var remaining = rowCap
       var result: [SyncPendingTable] = []
       for table in tables {
@@ -319,7 +320,6 @@ final class SyncStore {
           }
         }
         try markSynced(db, push.syncedChunks)
-        if tiers.contains(.rides) { try db.execute(sql: SyncSchema.pruneDeletedRangesSql) }
         if let supported = push.chunkBase { try db.execute(sql: SyncSchema.writeChunkBaseSql(supported)) }
       }
       return true
@@ -327,9 +327,9 @@ final class SyncStore {
     return committed ?? false
   }
 
-  func forgetChunkBase(fenceTicket: Int64) throws -> Bool {
+  func markChunkBaseUnsupported(fenceTicket: Int64) throws -> Bool {
     try fence.write(ticket: fenceTicket) { () throws -> Bool in
-      try databaseProvider().write { try $0.execute(sql: SyncSchema.forgetChunkBaseSql) }
+      try databaseProvider().write { try $0.execute(sql: SyncSchema.writeChunkBaseSql(false)) }
       return true
     } ?? false
   }

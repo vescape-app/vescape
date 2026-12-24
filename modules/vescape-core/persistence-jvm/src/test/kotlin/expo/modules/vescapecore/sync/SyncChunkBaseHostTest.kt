@@ -53,6 +53,8 @@ private class ChunkBaseServer(var chunkBase: Boolean = true) : SyncTransport {
   var conflicts = 0
   var pageRows = 1_000
   var loseNextResponse = false
+  var nextProbe: SyncResponse? = null
+  var beforePull: suspend () -> Unit = {}
 
   fun uploadedChunks(): Int = batches.sumOf { batch -> CHUNK_TABLES.sumOf { batch.optJSONArray(it)?.length() ?: 0 } }
 
@@ -109,8 +111,9 @@ private class ChunkBaseServer(var chunkBase: Boolean = true) : SyncTransport {
     for (index in 0 until actions.length()) {
       val action = actions.getJSONObject(index)
       if (action.getString("target") != "telemetryRange") continue
-      ranges += Stored(action, ++seq, replicaId)
-      chunks.values.forEach { table -> table.values.removeIf { covers(action, it.json) } }
+      val taken = chunks.values.flatMap { table -> table.values.filter { covers(action, it.json) } }
+      ranges += Stored(action, ++seq, replicaId.takeIf { taken.none { it.origin == null } })
+      chunks.values.forEach { table -> table.values.removeAll(taken.toSet()) }
     }
     if (loseNextResponse) {
       loseNextResponse = false
@@ -151,6 +154,11 @@ private class ChunkBaseServer(var chunkBase: Boolean = true) : SyncTransport {
   private fun served(row: JSONObject) = JSONObject(row.toString()).also { it.remove("baseUpdatedAt") }
 
   override suspend fun pull(tier: SyncTier, afterSeq: Long, limit: Int, replicaId: String?): SyncResponse {
+    beforePull()
+    nextProbe?.let { probe ->
+      nextProbe = null
+      return probe
+    }
     val waiting = if (tier != SyncTier.RIDES) emptyList() else {
       (chunks.flatMap { (table, rows) -> rows.values.map { table to it } } + ranges.map { "deleteActions" to it })
         .filter { (_, row) -> row.seq > afterSeq && (row.origin == null || row.origin != replicaId) }
@@ -179,6 +187,7 @@ private class ChunkBasePhone(private val server: ChunkBaseServer) : AutoCloseabl
   var riding = false
   var nowMs = 1_000_000L
   var beforeCommit: suspend () -> Unit = {}
+  var heldTable: SyncTable? = null
   val failures = ArrayList<String>()
   val mutated = LinkedHashSet<SyncTable>()
 
@@ -188,11 +197,12 @@ private class ChunkBasePhone(private val server: ChunkBaseServer) : AutoCloseabl
     override suspend fun binding() = store.readBinding()
     override suspend fun pendingCount(tiers: Set<SyncTier>) = store.pendingCount(tiers)
     override suspend fun pending(rowCap: Int, tiers: Set<SyncTier>) = store.readPending(rowCap, tiers)
+      .let { snapshot -> snapshot.copy(tables = snapshot.tables.filter { it.table != heldTable }) }
     override suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, push: SyncPushCommit): Boolean {
       beforeCommit()
       return store.commitPush(fenceTicket, tiers, push)
     }
-    override suspend fun forgetChunkBase(fenceTicket: Long) = store.forgetChunkBase(fenceTicket)
+    override suspend fun markChunkBaseUnsupported(fenceTicket: Long) = store.markChunkBaseUnsupported(fenceTicket)
     override suspend fun pullCursor(tier: SyncTier) = store.readPullCursor(tier)
     override suspend fun applyPull(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding) = applier.apply(page, fenceTicket, binding, nowMs)
     override suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String) {
@@ -262,6 +272,8 @@ private class ChunkBasePhone(private val server: ChunkBaseServer) : AutoCloseabl
   }
 
   suspend fun sql(statement: String) = room.useWriterConnection { it.execSQL(statement) }
+
+  suspend fun chunkBase(): Long? = long("SELECT value FROM sync_sequences WHERE name = 'chunk_base'")
 
   suspend fun dirtyChunks(): Long = SyncSchema.MINUTE_CHUNK_TABLES.sumOf { long("SELECT COUNT(*) FROM $it WHERE ${SyncSchema.dirtyChunkSql(it)}")!! }
 
@@ -430,6 +442,79 @@ class SyncChunkBaseHostTest {
     for (phone in listOf(a, b)) assertEquals(emptyList<Long>(), phone.times(t0) + phone.trackTimes(t0))
   }
 
+  @Test fun aRangeIsKeptUntilTheWholeRidesPullIsDoneEvenWithNothingDirty() = phones { server, _, b ->
+    server.putRange(t0 + 15_000, t0 + 35_000, FAR_FUTURE_MS)
+    val untrimmed = TelemetryChunkCodec.encode(samples(1_000, 20_000, 50_000))
+    server.put("telemetryChunks", chunkRow(untrimmed, 3, t0 + 1_000, t0 + 50_000, 77))
+    server.pageRows = 1
+    b.pull(pages = 1)
+    b.sql("INSERT INTO telemetry_markers (occurred_at_ms, elapsed_realtime_ms, type) VALUES (1, 1, 'gap')")
+    b.push()
+    assertTrue("another rides row was committed during the pull", server.batches.last().has("telemetryMarkers"))
+    assertEquals(1L, b.long("SELECT COUNT(*) FROM sync_actions"))
+    b.pull()
+    assertEquals(listOf(1_000L, 50_000L), b.times(t0))
+    assertConverged(server, b)
+    assertEquals(0L, b.long("SELECT COUNT(*) FROM sync_actions"))
+  }
+
+  @Test fun aRangeThatDeletesARestampedChunkComesBackToItsOwnPhone() {
+    for (held in listOf(null, SyncTable.DELETE_ACTIONS, SyncTable.TELEMETRY_CHUNKS)) phones { server, a, b ->
+      a.ingest(samples(5_000, 15_000))
+      a.sync()
+      b.sync()
+      a.ingest(samples(20_000))
+      a.sync()
+      b.ingest(samples(55_000))
+      b.trim(t0, t0 + 30_000)
+      b.heldTable = held
+      b.engine.runOnce()
+      b.heldTable = null
+      b.push()
+      b.sync()
+      assertConverged(server, a, b)
+      for (phone in listOf(a, b)) assertEquals("held $held", listOf(55_000L), phone.times(t0))
+      assertEquals(0L, b.long("SELECT COUNT(*) FROM sync_actions"))
+    }
+  }
+
+  @Test fun threePhonesWithDisjointPartsOfOneMinuteConverge() = phones { server, a, b ->
+    ChunkBasePhone(server).use { c ->
+      c.open().sync()
+      a.ingest(samples(1_000), fixes(1_000))
+      b.ingest(samples(20_000), fixes(20_000))
+      c.ingest(samples(40_000), fixes(40_000))
+      listOf(a, b, c).forEach { it.push() }
+      assertConverged(server, a, b, c)
+      for (phone in listOf(a, b, c)) {
+        assertEquals(listOf(1_000L, 20_000L, 40_000L), phone.times(t0))
+        assertEquals(listOf(1_000L, 20_000L, 40_000L), phone.trackTimes(t0))
+      }
+    }
+  }
+
+  @Test fun aCleanMinuteTakesTheServerVersionWhateverItsClock() = phones { server, a, _ ->
+    server.put("telemetryChunks", chunkRow(TelemetryChunkCodec.encode(samples(1_000, 20_000)), 2, t0 + 1_000, t0 + 20_000, 900))
+    a.pull()
+    server.put("telemetryChunks", chunkRow(TelemetryChunkCodec.encode(samples(1_000, 55_000)), 2, t0 + 1_000, t0 + 55_000, 500))
+    a.pull()
+    assertEquals(listOf(1_000L, 55_000L), a.times(t0))
+    assertConverged(server, a)
+
+    server.put("telemetryChunks", chunkRow(TelemetryChunkCodec.encode(samples(58_000)), 1, t0 + 58_000, t0 + 58_000, 400))
+    server.putRange(t0, t0 + 56_000, FAR_FUTURE_MS)
+    a.pull()
+    assertEquals("the page's range deletes only the old version", listOf(58_000L), a.times(t0))
+    assertConverged(server, a)
+
+    a.sql("UPDATE sync_sequences SET value = 1 WHERE name = 'pull_active'")
+    a.sql("UPDATE telemetry_chunks SET base_updated_at = NULL")
+    a.sql("UPDATE sync_sequences SET value = 0 WHERE name = 'pull_active'")
+    server.put("telemetryChunks", chunkRow(TelemetryChunkCodec.encode(samples(59_000)), 1, t0 + 59_000, t0 + 59_000, 300))
+    a.pull()
+    assertEquals("without a base the newest clock still wins", listOf(58_000L), a.times(t0))
+  }
+
   @Test fun favoritesStayProtectedFromKnownRanges() = phones { server, a, b ->
     a.ingest(samples(1_000, 20_000), fixes(1_000, 20_000))
     a.sync()
@@ -569,10 +654,9 @@ class SyncChunkBaseHostTest {
     assertEquals(0L, a.dirtyChunks())
     assertEquals(0, a.store.pendingCount())
     server.putRange(t0 + 5_000, t0 + 6_000, FAR_FUTURE_MS)
-    server.put("telemetryChunks", chunkRow(pulled, 2, t0 + 1_000, t0 + 2_000, 76))
     a.mutated.clear()
     a.pull()
-    assertEquals("an older minute and an empty range invalidate nothing", emptySet<SyncTable>(), a.mutated)
+    assertEquals("an empty range invalidates nothing", emptySet<SyncTable>(), a.mutated)
   }
 
   @Test fun bufferedFramesAndPointsOfAPulledMinuteJoinIt() = phones { server, a, b ->
@@ -624,6 +708,7 @@ class SyncChunkBaseHostTest {
       assertEquals("a pull still replaces the minute", listOf(1_000L), b.times(t0))
       a.ingest(samples(2_000), fixes(20_000))
       a.sync()
+      assertEquals("an old server is known to be old", 0L, a.chunkBase())
       assertEquals(0, a.store.pendingCount())
       assertTrue(server.batches.none { it.toString().contains("baseUpdatedAt") })
       assertTrue(a.failures.isEmpty())
@@ -638,11 +723,52 @@ class SyncChunkBaseHostTest {
       assertEquals(listOf(1_000L, 20_000L, 40_000L), b.trackTimes(t0))
     }
 
+  @Test fun aFailedRollbackProbeKeepsItsOwnMeaning() {
+    val probes = listOf(
+      SyncResponse.Transient("http 503") to null, SyncResponse.RateLimited(40_000) to null,
+      SyncResponse.Unauthorized() to "authentication:pull:401", SyncResponse.Invalid(404, "gone") to "protocol:400:invalid-request",
+    )
+    for ((probe, failure) in probes) phones { server, a, _ ->
+      server.chunkBase = false
+      a.ingest(samples(1_000), fixes(1_000))
+      server.nextProbe = probe
+      val pass = a.push().last()
+      assertEquals("$probe", listOfNotNull(failure), a.failures)
+      assertEquals("$probe", failure == null, pass is SyncPass.Waiting)
+      assertEquals("$probe", 1L, a.chunkBase())
+      if (failure != null) return@phones
+      a.nowMs += SyncPolicy.BACKOFF_MAX_MS
+      a.sync()
+      assertEquals(emptyList<String>(), a.failures)
+      assertTrue(TelemetryChunkCodec.encode(samples(1_000)).contentEquals(server.payload("telemetryChunks", t0)))
+    }
+  }
+
+  @Test fun aRejectionStaysPermanentWhenTheServerSupportsBasesAndIsDroppedWhenTheDatabaseIsReplaced() {
+    val supported = """{"tier":"core","nextSeq":0,"hasMore":false,"rows":{},"chunkBase":true}"""
+    phones { server, a, _ ->
+      server.chunkBase = false
+      a.ingest(samples(1_000))
+      server.nextProbe = SyncResponse.Accepted(supported)
+      assertEquals(SyncPass.Paused(SyncPauseReason.PROTOCOL), a.push().last())
+      assertEquals(listOf("protocol:400:invalid-request"), a.failures)
+    }
+    phones { server, a, _ ->
+      server.chunkBase = false
+      a.ingest(samples(1_000))
+      server.beforePull = { a.fence.fence { } }
+      assertEquals(SyncPass.Idle, a.push().last())
+      assertEquals(emptyList<String>(), a.failures)
+      assertEquals(1L, a.chunkBase())
+    }
+  }
+
   @Test fun aServerRollbackForgetsTheFlagInsteadOfPausingSync() = phones { server, a, _ ->
     server.chunkBase = false
     a.ingest(samples(1_000), fixes(1_000))
     a.sync()
     assertEquals(emptyList<String>(), a.failures)
+    assertEquals(0L, a.chunkBase())
     assertFalse(server.batches.last { it.has("telemetryChunks") }.toString().contains("baseUpdatedAt"))
     assertTrue(TelemetryChunkCodec.encode(samples(1_000)).contentEquals(server.payload("telemetryChunks", t0)))
   }
@@ -652,21 +778,45 @@ class SyncChunkBaseHostTest {
     ChunkBasePhone(server).use { phone ->
       phone.open()
       phone.ingest(samples(1_000), fixes(1_000))
+      assertNull(phone.chunkBase())
       phone.engine.runOnce()
-      val first = server.batches.single { it.has("telemetryChunks") }.getJSONArray("telemetryChunks").getJSONObject(0)
-      assertFalse("nothing is known about the server yet", first.has("baseUpdatedAt"))
-      phone.ingest(samples(2_000))
-      phone.engine.runOnce()
+      assertEquals("chunks wait until the server is known", 0, server.uploadedChunks())
+      assertEquals(2, phone.store.pendingCount())
+      phone.push()
       assertTrue(server.batches.last().getJSONArray("telemetryChunks").getJSONObject(0).isNull("baseUpdatedAt"))
       phone.sync()
-      assertEquals(1L, phone.long("SELECT value FROM sync_sequences WHERE name = 'chunk_base'"))
+      assertEquals(1L, phone.chunkBase())
 
       phone.store.bindAccount("other", "https://sync.example", 2)
-      assertNull(phone.long("SELECT value FROM sync_sequences WHERE name = 'chunk_base'"))
+      assertNull(phone.chunkBase())
       for (table in SyncSchema.MINUTE_CHUNK_TABLES) {
         assertEquals(0L, phone.long("SELECT COUNT(*) FROM $table WHERE base_updated_at IS NOT NULL OR sync_seq != 0"))
       }
       assertEquals("an account switch keeps the old account's minutes on the phone", 0, phone.store.pendingCount())
+    }
+  }
+
+  @Test fun chunksWaitForTheFlagSoACleanPhoneKeepsItsHalf() {
+    for (riding in listOf(false, true)) phones { server, a, b ->
+      a.ingest(samples(1_000), fixes(1_000))
+      a.sync()
+      assertEquals("the other phone has nothing left to merge back", 0L, a.dirtyChunks())
+      b.sql(SyncSchema.FORGET_CHUNK_BASE_SQL)
+      b.ingest(samples(40_000), fixes(40_000))
+      val uploaded = server.uploadedChunks()
+      b.push()
+      assertEquals(uploaded, server.uploadedChunks())
+      b.riding = riding
+      b.sync()
+      assertTrue("a core pull is enough to learn the flag", server.uploadedChunks() > uploaded)
+      a.sync()
+      assertEquals("riding $riding", if (riding) listOf(1_000L) else listOf(1_000L, 40_000L), a.times(t0))
+      b.riding = false
+      assertConverged(server, b, a)
+      for (phone in listOf(a, b)) {
+        assertEquals(listOf(1_000L, 40_000L), phone.times(t0))
+        assertEquals(listOf(1_000L, 40_000L), phone.trackTimes(t0))
+      }
     }
   }
 
@@ -709,7 +859,7 @@ class SyncChunkBaseHostTest {
       override suspend fun pendingCount(tiers: Set<SyncTier>) = store.pendingCount(tiers)
       override suspend fun pending(rowCap: Int, tiers: Set<SyncTier>) = store.readPending(rowCap, tiers)
       override suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, push: SyncPushCommit) = error("no commit")
-      override suspend fun forgetChunkBase(fenceTicket: Long) = error("no forget")
+      override suspend fun markChunkBaseUnsupported(fenceTicket: Long) = error("no mark")
       override suspend fun pullCursor(tier: SyncTier) = 0L
       override suspend fun applyPull(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding) = SyncPullResult.FENCED
       override suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String) { failures += detail }

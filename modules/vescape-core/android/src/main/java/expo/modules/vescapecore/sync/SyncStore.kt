@@ -310,8 +310,9 @@ internal class SyncStore(
     val groups = databaseProvider().useReaderConnection { reader ->
       reader.deferredTransaction {
         val cursors = readCursors(this)
-        val sendsBase = exists(this, SyncSchema.CHUNK_BASE_SUPPORTED_SQL)
-        val chunksHeld = sendsBase && exists(this, UNFINISHED_RIDES_PULL_SQL)
+        val serverChunkBase = usePrepared(SyncSchema.CHUNK_BASE_SQL) { stmt -> if (stmt.step()) stmt.getLong(0) == 1L else null }
+        val sendsBase = serverChunkBase == true
+        val chunksHeld = serverChunkBase == null || sendsBase && exists(this, UNFINISHED_RIDES_PULL_SQL)
         var remaining = rowCap
         buildList {
           for (table in tables) {
@@ -363,7 +364,6 @@ internal class SyncStore(
             }
           }
           markSynced(this, push.syncedChunks)
-          if (SyncTier.RIDES in tiers) usePrepared(SyncSchema.PRUNE_DELETED_RANGES_SQL) { it.step() }
           push.chunkBase?.let { supported -> usePrepared(SyncSchema.writeChunkBaseSql(supported)) { it.step() } }
         }
       }
@@ -372,9 +372,9 @@ internal class SyncStore(
   }
 
   @WorkerThread
-  suspend fun forgetChunkBase(fenceTicket: Long): Boolean =
+  suspend fun markChunkBaseUnsupported(fenceTicket: Long): Boolean =
     fence.write(fenceTicket) {
-      databaseProvider().useWriterConnection { writer -> writer.execSQL(SyncSchema.FORGET_CHUNK_BASE_SQL) }
+      databaseProvider().useWriterConnection { writer -> writer.execSQL(SyncSchema.writeChunkBaseSql(supported = false)) }
       true
     } ?: false
 

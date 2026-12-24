@@ -32,6 +32,8 @@ private final class ChunkBaseServer: SyncTransport, @unchecked Sendable {
   var chunkBase: Bool
   var pageRows = 1_000
   var loseNextResponse = false
+  var nextProbe: SyncResponse?
+  var beforePull: () -> Void = {}
 
   init(chunkBase: Bool = true) { self.chunkBase = chunkBase }
 
@@ -87,7 +89,8 @@ private final class ChunkBaseServer: SyncTransport, @unchecked Sendable {
       if !conflicting.isEmpty { reported[wire] = conflicting }
     }
     for action in batch["deleteActions"] as? [[String: Any]] ?? [] where action["target"] as? String == "telemetryRange" {
-      ranges.append(Stored(action, nextSeq(), replicaId))
+      let restamped = chunkWires.contains { wire in chunks[wire]!.values.contains { covers(action, $0.json) && $0.origin == nil } }
+      ranges.append(Stored(action, nextSeq(), restamped ? nil : replicaId))
       for wire in chunkWires { chunks[wire] = chunks[wire]!.filter { !covers(action, $0.value.json) } }
     }
     if loseNextResponse {
@@ -132,6 +135,11 @@ private final class ChunkBaseServer: SyncTransport, @unchecked Sendable {
   }
 
   func pull(tier: SyncTier, afterSeq: Int64, limit: Int, replicaId: String?) async -> SyncResponse {
+    beforePull()
+    if let probe = nextProbe {
+      nextProbe = nil
+      return probe
+    }
     let all = chunkWires.flatMap { wire in chunks[wire]!.values.map { (wire, $0) } } + ranges.map { ("deleteActions", $0) }
     let waiting = tier != .rides ? [] : all
       .filter { $0.1.seq > afterSeq && ($0.1.origin == nil || $0.1.origin != replicaId) }
@@ -162,6 +170,8 @@ private final class ChunkBasePhone: SyncSource {
   private(set) var engine: SyncEngine!
   var nowMs: Int64 = 1_000_000
   var beforeCommit: () throws -> Void = {}
+  var heldTable: SyncTable?
+  var riding = false
   var failures: [String] = []
   var mutated: Set<SyncTable> = []
 
@@ -174,22 +184,31 @@ private final class ChunkBasePhone: SyncSource {
     _ = try store.bindAccount(accountId: "acct", serverBaseUrl: "https://sync.example", nowMs: 1)
     try sql("INSERT INTO boards (id, name, created_at) VALUES ('\(board)', 'Board', 1)")
     engine = SyncEngine(
-      source: self, transport: transport, environment: { Self.environment }, clock: { [unowned self] in self.nowMs })
+      source: self, transport: transport, environment: { [unowned self] in self.environment }, clock: { [unowned self] in self.nowMs })
   }
 
-  private static let environment = SyncEnvironment(
-    ridingSamples: false, online: true, wifiOnly: false, onWifi: true, credentialReady: true, onlineBlocked: false, ridesSyncEnabled: true)
+  private var environment: SyncEnvironment {
+    SyncEnvironment(
+      ridingSamples: riding, online: true, wifiOnly: false, onWifi: true, credentialReady: true, onlineBlocked: false, ridesSyncEnabled: true)
+  }
 
   func generation() -> Int64 { 0 }
   func fenceTicket() -> Int64 { fence.ticket() }
   func binding() async throws -> SyncBinding? { try store.readBinding() }
   func pendingCount(tiers: Set<SyncTier>) async throws -> Int { try store.pendingCount(tiers) }
-  func pending(rowCap: Int, tiers: Set<SyncTier>) async throws -> SyncPendingSnapshot { try store.readPending(rowCap: rowCap, tiers: tiers) }
+  func pending(rowCap: Int, tiers: Set<SyncTier>) async throws -> SyncPendingSnapshot {
+    let snapshot = try store.readPending(rowCap: rowCap, tiers: tiers)
+    return SyncPendingSnapshot(
+      fenceTicket: snapshot.fenceTicket, tiers: snapshot.tiers, tables: snapshot.tables.filter { $0.table != heldTable },
+      skippedAdvances: snapshot.skippedAdvances)
+  }
   func commit(fenceTicket: Int64, tiers: Set<SyncTier>, push: SyncPushCommit) async throws -> Bool {
     try beforeCommit()
     return try store.commitPush(fenceTicket: fenceTicket, tiers: tiers, push: push)
   }
-  func forgetChunkBase(fenceTicket: Int64) async throws -> Bool { try store.forgetChunkBase(fenceTicket: fenceTicket) }
+  func markChunkBaseUnsupported(fenceTicket: Int64) async throws -> Bool {
+    try store.markChunkBaseUnsupported(fenceTicket: fenceTicket)
+  }
   func pullCursor(tier: SyncTier) async throws -> Int64 { try store.readPullCursor(tier) }
   func applyPull(_ page: SyncPullPage, fenceTicket: Int64, binding: SyncBinding) async throws -> SyncPullResult {
     try applier.apply(page, fenceTicket: fenceTicket, binding: binding, nowMs: nowMs)
@@ -210,7 +229,7 @@ private final class ChunkBasePhone: SyncSource {
   }
 
   func pull(pages: Int = 50) async throws {
-    for tier in SyncPolicy.pullTiers(Self.environment) {
+    for tier in SyncPolicy.pullTiers(environment) {
       for _ in 0..<pages {
         guard case .pulled(let result, let hasMore) = await engine.pull(tier: tier) else {
           throw Failure(description: "pull stopped: \(failures)")
@@ -260,6 +279,8 @@ private final class ChunkBasePhone: SyncSource {
   func trackTimes() throws -> [Int64] {
     try (payload("ride_track_chunks").map { try RideTrackChunkCodec.decode($0) } ?? []).map { $0.fixAtMs - t0 }
   }
+
+  func chunkBase() throws -> Int64? { try long("SELECT value FROM sync_sequences WHERE name = 'chunk_base'") }
 
   func dirtyChunks() throws -> Int64 {
     try SyncSchema.minuteChunkTables.reduce(0) { $0 + (try long("SELECT COUNT(*) FROM \($1) WHERE \(SyncSchema.dirtyChunkSql($1))") ?? -1) }
@@ -325,10 +346,14 @@ func runSyncChunkBaseContract() throws {
   try blocking {
     try await requireBothHalvesKept()
     try await requireDeletesStayDeleted()
+    try await requireRangesOutliveThePull()
+    try await requireServerOrderBeatsTheClock()
     try await requireRequestRaces()
     try await requireMergeLimits()
     try await requireBufferedRowsJoinPulledMinutes()
     try await requireFlagRules()
+    try await requireRollbackProbeRules()
+    try await requireChunksWaitForTheFlag()
   }
 }
 
@@ -493,6 +518,89 @@ private func requireDeletesStayDeleted() async throws {
   }
 }
 
+private func requireRangesOutliveThePull() async throws {
+  try await withPhones { server, _, b in
+    server.putRange(t0 + 15_000, t0 + 35_000, farFutureMs)
+    let untrimmed = try TelemetryChunkCodec.encode(samples(1_000, 20_000, 50_000))
+    server.put("telemetryChunks", chunkRow(untrimmed, count: 3, first: t0 + 1_000, last: t0 + 50_000, updatedAt: 77))
+    server.pageRows = 1
+    try await b.pull(pages: 1)
+    try b.sql("INSERT INTO telemetry_markers (occurred_at_ms, elapsed_realtime_ms, type) VALUES (1, 1, 'gap')")
+    await b.push()
+    try require(server.batches.last?["telemetryMarkers"] != nil, "another rides row was committed during the pull")
+    try require(try b.long("SELECT COUNT(*) FROM sync_actions") == 1, "an unfinished rides pull keeps the range")
+    try await b.pull()
+    try require(try b.times() == [1_000, 50_000], "a clean minute on a later page is trimmed")
+    try await requireConverged(server, [b], "range without a dirty chunk")
+    try require(try b.long("SELECT COUNT(*) FROM sync_actions") == 0, "the finished pull drops the range")
+  }
+
+  for held in [nil, SyncTable.deleteActions, SyncTable.telemetryChunks] {
+    try await withPhones { server, a, b in
+      try a.ingest(samples(5_000, 15_000))
+      try await a.sync()
+      try await b.sync()
+      try a.ingest(samples(20_000))
+      try await a.sync()
+      try b.ingest(samples(55_000))
+      try b.trim(t0, t0 + 30_000)
+      b.heldTable = held
+      _ = await b.engine.runOnce()
+      b.heldTable = nil
+      await b.push()
+      try await b.sync()
+      try await requireConverged(server, [a, b], "own range, held \(String(describing: held))")
+      for phone in [a, b] { try require(try phone.times() == [55_000], "the kept part arrives and nothing deleted returns") }
+      try require(try b.long("SELECT COUNT(*) FROM sync_actions") == 0, "the own range is dropped at the end")
+    }
+  }
+
+  try await withPhones { server, a, b in
+    let c = try ChunkBasePhone(server)
+    try await c.sync()
+    try a.ingest(samples(1_000), fixes(1_000))
+    try b.ingest(samples(20_000), fixes(20_000))
+    try c.ingest(samples(40_000), fixes(40_000))
+    for phone in [a, b, c] { await phone.push() }
+    try await requireConverged(server, [a, b, c], "three phones")
+    for phone in [a, b, c] {
+      try require(try phone.times() == [1_000, 20_000, 40_000] && phone.trackTimes() == [1_000, 20_000, 40_000], "three parts of a minute converge")
+    }
+  }
+}
+
+private func requireServerOrderBeatsTheClock() async throws {
+  try await withPhones { server, a, _ in
+    func put(_ offsets: Int64..., updatedAt: Int64) throws {
+      let payload = try TelemetryChunkCodec.encode(offsets.map { watchSample(t0 + $0) })
+      server.put(
+        "telemetryChunks",
+        chunkRow(payload, count: offsets.count, first: t0 + offsets.first!, last: t0 + offsets.last!, updatedAt: updatedAt))
+    }
+    try put(1_000, 20_000, updatedAt: 900)
+    try await a.pull()
+    try put(1_000, 55_000, updatedAt: 500)
+    try await a.pull()
+    try require(try a.times() == [1_000, 55_000], "a clean minute takes the server version whatever its clock")
+    try await requireConverged(server, [a], "older clock")
+
+    try put(58_000, updatedAt: 400)
+    server.putRange(t0, t0 + 56_000, farFutureMs)
+    try await a.pull()
+    try require(try a.times() == [58_000], "the page's range deletes only the old version")
+    try await requireConverged(server, [a], "older clock with its range")
+
+    try a.sql("""
+      UPDATE sync_sequences SET value = 1 WHERE name = 'pull_active';
+      UPDATE telemetry_chunks SET base_updated_at = NULL;
+      UPDATE sync_sequences SET value = 0 WHERE name = 'pull_active';
+      """)
+    try put(59_000, updatedAt: 300)
+    try await a.pull()
+    try require(try a.times() == [58_000], "without a base the newest clock still wins")
+  }
+}
+
 private func requireRequestRaces() async throws {
   try await withPhones { server, a, b in
     try a.ingest(samples(1_000), fixes(1_000))
@@ -562,24 +670,9 @@ private func requireRequestRaces() async throws {
   }
 }
 
-private func noisy(_ offsetMs: Int64, _ count: Int) -> [TelemetrySample] {
-  var state = UInt64(offsetMs) &+ 0x9E37_79B9_7F4A_7C15
-  func next() -> Int64 {
-    state ^= state << 13
-    state ^= state >> 7
-    state ^= state << 17
-    return Int64(Int32(truncatingIfNeeded: state))
-  }
-  return (0..<count).map { index in
-    TelemetrySample(
-      capturedAtMs: t0 + offsetMs + Int64(index) * 2, elapsedRealtimeMs: 0, canId: 9, flags: Int32(TELEMETRY_FLAG_KEYFRAME),
-      values: (0..<TELEMETRY_CHUNK_VALUE_COLUMNS).map { _ in next() })
-  }
-}
-
 private func requireMergeLimits() async throws {
   let tooManySamples = (samples(59_000), (0..<MinuteChunkBlob.maxSamples).map { watchSample(t0 + Int64($0 / 2)) })
-  for (local, pulled) in [tooManySamples, (noisy(1, 6_000), noisy(0, 6_000))] {
+  for (local, pulled) in [tooManySamples, (noisySamples(t0 + 1, 6_000), noisySamples(t0, 6_000))] {
     try await withPhones { server, a, _ in
       try a.ingest(local)
       let localPayload = try a.payload("telemetry_chunks")!, pulledPayload = try TelemetryChunkCodec.encode(pulled)
@@ -622,10 +715,9 @@ private func requireMergeLimits() async throws {
     try require(try a.long("SELECT updated_at FROM telemetry_chunks") == 77, "with the pulled updated_at")
     try require(try a.dirtyChunks() == 0 && a.store.pendingCount() == 0, "and is clean")
     server.putRange(t0 + 5_000, t0 + 6_000, farFutureMs)
-    server.put("telemetryChunks", chunkRow(pulled, count: 2, first: t0 + 1_000, last: t0 + 2_000, updatedAt: 76))
     a.mutated = []
     try await a.pull()
-    try require(a.mutated.isEmpty, "an older minute and an empty range invalidate nothing")
+    try require(a.mutated.isEmpty, "an empty range invalidates nothing")
   }
 }
 
@@ -677,6 +769,7 @@ private func requireFlagRules() async throws {
     try require(try b.times() == [1_000], "without the flag a pull still replaces the minute")
     try a.ingest(samples(2_000), fixes(20_000))
     try await a.sync()
+    try require(try a.chunkBase() == 0, "an old server is known to be old")
     try require(try a.store.pendingCount() == 0 && a.failures.isEmpty, "without the flag sync behaves as before")
     let sendsBase = server.batches.contains { batch in
       chunkWires.contains { ((batch[$0] as? [[String: Any]]) ?? []).contains { $0["baseUpdatedAt"] != nil } }
@@ -696,23 +789,24 @@ private func requireFlagRules() async throws {
     try a.ingest(samples(1_000), fixes(1_000))
     try await a.sync()
     try require(a.failures.isEmpty, "a server rollback does not pause sync")
+    try require(try a.chunkBase() == 0, "a server rollback is remembered")
     try require(try a.payload("telemetry_chunks") == server.payload("telemetryChunks", t0), "the batch uploads without bases")
   }
 
   let server = ChunkBaseServer()
   let phone = try ChunkBasePhone(server)
   try phone.ingest(samples(1_000), fixes(1_000))
+  try require(try phone.chunkBase() == nil, "nothing is known about the server yet")
   _ = await phone.engine.runOnce()
-  let first = (server.batches.last?["telemetryChunks"] as? [[String: Any]])?.first
-  try require(first != nil && first?["baseUpdatedAt"] == nil, "nothing is known about the server yet")
-  try phone.ingest(samples(2_000))
-  _ = await phone.engine.runOnce()
+  try require(server.batches.count == 1 && server.uploadedChunks() == 0, "chunks wait until the server is known")
+  try require(try phone.store.pendingCount() == 2, "waiting chunks count as pending")
+  await phone.push()
   let second = (server.batches.last?["telemetryChunks"] as? [[String: Any]])?.first
   try require(second?["baseUpdatedAt"] is NSNull, "an unknown server version is sent as null")
   try await phone.sync()
-  try require(try phone.long("SELECT value FROM sync_sequences WHERE name = 'chunk_base'") == 1, "the flag is remembered")
+  try require(try phone.chunkBase() == 1, "the flag is remembered")
   _ = try phone.store.bindAccount(accountId: "other", serverBaseUrl: "https://sync.example", nowMs: 2)
-  try require(try phone.long("SELECT value FROM sync_sequences WHERE name = 'chunk_base'") == nil, "an account switch forgets the flag")
+  try require(try phone.chunkBase() == nil, "an account switch forgets the flag")
   for table in SyncSchema.minuteChunkTables {
     try require(
       try phone.long("SELECT COUNT(*) FROM \(table) WHERE base_updated_at IS NOT NULL OR sync_seq != 0") == 0,
@@ -733,6 +827,71 @@ private func requireFlagRules() async throws {
   let pass = await lied.engine.runOnce()
   try require(pass == .paused(.protocol), "a conflict that was not uploaded pauses sync")
   try require(lied.failures == ["acceptedMismatch"], "as an accepted mismatch")
+}
+
+private func requireRollbackProbeRules() async throws {
+  let probes: [(SyncResponse, String?)] = [
+    (.transient("http 503"), nil), (.rateLimited(retryAfterMs: 40_000), nil), (.unauthorized(finalAfterDeletion: false), "pull:401"),
+    (.invalid(status: 404, error: "gone"), "400:invalid-request"),
+  ]
+  for (probe, failure) in probes {
+    try await withPhones { server, a, _ in
+      server.chunkBase = false
+      try a.ingest(samples(1_000), fixes(1_000))
+      server.nextProbe = probe
+      let pass = await a.push()
+      try require(a.failures == [failure].compactMap { $0 }, "\(probe): \(a.failures)")
+      try require(try a.chunkBase() == 1, "\(probe) says nothing about bases")
+      if failure != nil { return }
+      guard case .waiting = pass else { throw Failure(description: "\(probe) backs off") }
+      a.nowMs += SyncPolicy.backoffMaxMs
+      try await a.sync()
+      try require(a.failures.isEmpty, "\(probe) does not pause sync")
+      try require(try a.payload("telemetry_chunks") == server.payload("telemetryChunks", t0), "\(probe): the batch uploads later")
+    }
+  }
+
+  try await withPhones { server, a, _ in
+    server.chunkBase = false
+    try a.ingest(samples(1_000))
+    server.nextProbe = .accepted(#"{"tier":"core","nextSeq":0,"hasMore":false,"rows":{},"chunkBase":true}"#)
+    let pass = await a.push()
+    try require(pass == .paused(.protocol) && a.failures == ["400:invalid-request"], "a server with bases keeps its rejection")
+  }
+
+  try await withPhones { server, a, _ in
+    server.chunkBase = false
+    try a.ingest(samples(1_000))
+    server.beforePull = { a.fence.fence {} }
+    let pass = await a.push()
+    try require(pass == .idle && a.failures.isEmpty, "a replaced database drops the probe")
+    try require(try a.chunkBase() == 1, "and stores nothing")
+  }
+}
+
+private func requireChunksWaitForTheFlag() async throws {
+  for riding in [false, true] {
+    try await withPhones { server, a, b in
+      try a.ingest(samples(1_000), fixes(1_000))
+      try await a.sync()
+      try require(try a.dirtyChunks() == 0, "the other phone has nothing left to merge back")
+      try b.sql(SyncSchema.forgetChunkBaseSql)
+      try b.ingest(samples(40_000), fixes(40_000))
+      let uploaded = server.uploadedChunks()
+      await b.push()
+      try require(server.uploadedChunks() == uploaded, "chunks wait for an unknown server")
+      b.riding = riding
+      try await b.sync()
+      try require(server.uploadedChunks() > uploaded, "a core pull is enough to learn the flag")
+      try await a.sync()
+      try require(try a.times() == (riding ? [1_000] : [1_000, 40_000]), "a clean phone keeps its half, riding \(riding)")
+      b.riding = false
+      try await requireConverged(server, [b, a], "unknown flag")
+      for phone in [a, b] {
+        try require(try phone.times() == [1_000, 40_000] && phone.trackTimes() == [1_000, 40_000], "both halves are kept")
+      }
+    }
+  }
 }
 
 private func requireChunkBaseMigration() throws {

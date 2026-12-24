@@ -95,10 +95,10 @@ internal object SyncSchema {
 
   /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `writeChunkBaseSql` */
   fun writeChunkBaseSql(supported: Boolean): String =
-    if (supported) "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$CHUNK_BASE', 1)" else FORGET_CHUNK_BASE_SQL
+    "INSERT OR REPLACE INTO sync_sequences (name, value) VALUES ('$CHUNK_BASE', ${if (supported) 1 else 0})"
 
-  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `chunkBaseSupportedSql` */
-  const val CHUNK_BASE_SUPPORTED_SQL = "SELECT 1 FROM sync_sequences WHERE name = '$CHUNK_BASE' AND value = 1"
+  /** @parity /modules/vescape-core/ios/database/SyncSchema.swift `chunkBaseSql` */
+  const val CHUNK_BASE_SQL = "SELECT value FROM sync_sequences WHERE name = '$CHUNK_BASE'"
 
   const val FORGET_LAST_SYNCED_SQL = "DELETE FROM app_settings WHERE key = '$LAST_SYNCED_AT_KEY'"
 
