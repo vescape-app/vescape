@@ -102,6 +102,8 @@ data class TelemetryChunkEntity(
   var syncSeq: Long = 0
   @ColumnInfo(name = "updated_at", defaultValue = "0")
   var updatedAt: Long = 0
+  @ColumnInfo(name = "base_updated_at")
+  var baseUpdatedAt: Long? = null
 }
 
 /**
@@ -136,6 +138,8 @@ data class RideTrackChunkEntity(
   var syncSeq: Long = 0
   @ColumnInfo(name = "updated_at", defaultValue = "0")
   var updatedAt: Long = 0
+  @ColumnInfo(name = "base_updated_at")
+  var baseUpdatedAt: Long? = null
 }
 
 data class MinuteChunkHeader(
@@ -1141,6 +1145,7 @@ data class SyncPullCursorEntity(
   @PrimaryKey val tier: String,
   @ColumnInfo(name = "after_seq") val afterSeq: Long,
   @ColumnInfo(defaultValue = "''") val readable: String,
+  @ColumnInfo(name = "has_more", defaultValue = "0") val hasMore: Boolean,
 )
 
 /**
