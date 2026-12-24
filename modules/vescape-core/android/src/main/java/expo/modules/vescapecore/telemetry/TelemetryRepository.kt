@@ -1,5 +1,9 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.battery.BatterySocEstimator
+import app.vescape.core.battery.SocMedianWindow
+import app.vescape.core.location.PrivacyZone
+import app.vescape.core.location.isInsideAnyPrivacyZone
 import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import android.content.Context
 import android.os.SystemClock
@@ -29,7 +33,6 @@ import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.DiagnosticEventEntity
 import expo.modules.vescapecore.database.FavoriteEntity
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
-import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
 import expo.modules.vescapecore.database.TELEMETRY_MASK_ADC1
@@ -193,7 +196,7 @@ class TelemetryRepository private constructor(context: Context) {
   private val flushMutex = Mutex()
   private var metricSanitizerConfig = MetricSanitizerConfig()
   @Volatile
-  private var enabledPrivacyZones: List<PlaceEntity> = emptyList()
+  private var enabledPrivacyZones: List<PrivacyZone> = emptyList()
 
   @Volatile private var databaseSwapInProgress = false
 
@@ -207,7 +210,7 @@ class TelemetryRepository private constructor(context: Context) {
     metricSanitizerConfig = settings.toMetricSanitizerConfig()
   }
 
-  fun reloadPrivacyZones(zones: List<PlaceEntity>) {
+  fun reloadPrivacyZones(zones: List<PrivacyZone>) {
     enabledPrivacyZones = zones
   }
 
@@ -567,7 +570,7 @@ class TelemetryRepository private constructor(context: Context) {
   }
 
   private suspend fun batteryConfigByBoard(): Map<String, Map<String, Any?>> {
-    BatterySocEstimator.ensureInitialized(appContext)
+    BatterySocEstimator.ensureLoaded()
     val result = mutableMapOf<String, Map<String, Any?>>()
     for (board in AppDataRepository.get(appContext).getBoards()) {
       val id = board["id"] as? String ?: continue

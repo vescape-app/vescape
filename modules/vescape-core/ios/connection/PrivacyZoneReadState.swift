@@ -1,10 +1,12 @@
+import VescapeCore
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/PrivacyZoneReadState.kt
 internal struct PrivacyZoneReadState {
-  private(set) var zones: [PrivacyZoneEntity] = []
+  private(set) var zones: [PrivacyZone] = []
   private(set) var ready = false
   var allowsLocationEgress: Bool { ready }
 
-  mutating func reload(_ read: () throws -> [PrivacyZoneEntity]) throws {
+  mutating func reload(_ read: () throws -> [PrivacyZone]) throws {
     do {
       zones = try read()
       ready = true

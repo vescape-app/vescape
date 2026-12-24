@@ -1,23 +1,13 @@
 import XCTest
-@testable import VescapeNative
+@testable import VescapeCore
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/telemetry/BatterySocEstimatorTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/battery/BatterySocEstimatorTest.kt
 final class BatterySocEstimatorTests: XCTestCase {
-  private var estimator = BatterySocEstimator()
+  private var estimator = BatterySocEstimator(onCatalogFailure: { _ in })
 
   override func setUpWithError() throws {
-    estimator = BatterySocEstimator()
-    let root = URL(fileURLWithPath: #filePath)
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-      .deletingLastPathComponent()
-    let json = try String(
-      contentsOf: root.appendingPathComponent("shared/data/cell-presets.json"),
-      encoding: .utf8
-    )
-    estimator.loadPresets(json)
+    estimator = BatterySocEstimator(onCatalogFailure: { _ in })
+    estimator.loadPresets(try BatterySocEstimator.bundledPresetsJson())
   }
 
   func testPresetConfigEstimatesSocFromPerCellCurve() {
@@ -43,15 +33,41 @@ final class BatterySocEstimatorTests: XCTestCase {
     ))
   }
 
-  func testFailedBundleLoadIsAttemptedOnlyOnce() {
+  func testMissingCatalogIsAttemptedAndReportedOnlyOnce() {
     var attempts = 0
-    let unloaded = BatterySocEstimator(presetLoader: { attempts += 1; return nil })
+    var failures: [BatterySocEstimator.CatalogFailure] = []
+    let unloaded = BatterySocEstimator(
+      presetLoader: { attempts += 1; throw CocoaError(.fileNoSuchFile) },
+      onCatalogFailure: { failures.append($0) }
+    )
 
     unloaded.ensureLoaded()
     unloaded.ensureLoaded()
 
     XCTAssertEqual(attempts, 1)
+    XCTAssertEqual(failures, [.missing])
     XCTAssertFalse(unloaded.isLoaded)
+  }
+
+  func testCorruptCatalogIsReportedOnlyOnce() {
+    var failures: [BatterySocEstimator.CatalogFailure] = []
+    let unloaded = BatterySocEstimator(presetLoader: { "{}" }, onCatalogFailure: { failures.append($0) })
+
+    unloaded.ensureLoaded()
+    unloaded.ensureLoaded()
+
+    XCTAssertEqual(failures, [.corrupt])
+    XCTAssertFalse(unloaded.isLoaded)
+  }
+
+  func testBundledCatalogLoadsWithoutFailure() {
+    var failures: [BatterySocEstimator.CatalogFailure] = []
+    let bundled = BatterySocEstimator(onCatalogFailure: { failures.append($0) })
+
+    bundled.ensureLoaded()
+
+    XCTAssertTrue(bundled.isLoaded)
+    XCTAssertEqual(failures, [])
   }
 
   func testReturnsNilForInvalidManualConfig() {

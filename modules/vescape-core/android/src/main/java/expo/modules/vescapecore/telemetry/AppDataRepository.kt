@@ -15,6 +15,7 @@ import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 
 import expo.modules.vescapecore.service.BoardSessionHost
 
+import app.vescape.core.location.PrivacyZone
 import app.vescape.core.protocol.BoardTransport
 import expo.modules.vescapecore.alerts.MySounds
 import expo.modules.vescapecore.alerts.EFFECTS_PACK_FALLBACK
@@ -915,8 +916,8 @@ class AppDataRepository private constructor(private val context: Context) {
     dao.getPlaces().map { it.toMap() }
   }
 
-  suspend fun getEnabledPrivacyZoneEntities(): List<PlaceEntity> = withContext(Dispatchers.IO) {
-    dao.getEnabledPrivacyPlaces()
+  suspend fun getEnabledPrivacyZones(): List<PrivacyZone> = withContext(Dispatchers.IO) {
+    dao.getEnabledPrivacyPlaces().map { it.toPrivacyZone() }
   }
 
   suspend fun upsertPlace(place: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
@@ -1392,6 +1393,12 @@ internal fun encodeBatteryConfig(value: Any?): String? {
   val config = normalizeBatteryConfig(value) ?: return null
   return config.toJsonObject().toString()
 }
+
+internal fun PlaceEntity.toPrivacyZone() = PrivacyZone(
+  centerLatitudeE7 = centerLatitudeE7,
+  centerLongitudeE7 = centerLongitudeE7,
+  privacyRadiusMeters = privacyRadiusMeters,
+)
 
 internal fun normalizeBatteryConfig(value: Any?): Map<String, Any?>? {
   val config = when (value) {

@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.battery
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -11,9 +11,7 @@ class BatterySocEstimatorTest {
 
     @Before
     fun setUp() {
-        val json = javaClass.classLoader!!.getResourceAsStream("data/cell-presets.json")!!
-            .bufferedReader().readText()
-        BatterySocEstimator.loadPresets(json)
+        BatterySocEstimator.loadPresets(BatterySocEstimator.bundledPresetsJson())
     }
 
     @Test

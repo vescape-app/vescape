@@ -151,7 +151,7 @@ internal class RecordingCoordinator(
         val settings = readSettings("recording_settings_read") ?: return false
         val zones = try {
             kotlinx.coroutines.runBlocking {
-                AppDataRepository.get(context).getEnabledPrivacyZoneEntities()
+                AppDataRepository.get(context).getEnabledPrivacyZones()
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

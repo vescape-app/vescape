@@ -23,8 +23,8 @@ dependencies {
 
 sourceSets.main {
   resources {
-    srcDirs("../../shared")
-    include("refloat-field-overlay.json")
+    srcDirs("../../shared", "../../../../shared/data")
+    include("refloat-field-overlay.json", "cell-presets.json")
   }
 }
 

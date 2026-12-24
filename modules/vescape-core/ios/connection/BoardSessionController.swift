@@ -208,7 +208,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   )
   private var session: BoardSession? { engine.session }
   private var config: BoardConnectConfig?
-  private let batteryEstimator = BatterySocEstimator()
+  private let batteryEstimator = BatterySocEstimator(onCatalogFailure: reportBatterySocCatalogFailure)
   private let socWindow = SocMedianWindow()
   private lazy var liveSeries = LiveSeriesEmitter(scheduler: scheduler)
   private let bmsSeriesRing = BmsSeriesRing()
@@ -876,7 +876,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardSessionHost.kt `reloadPrivacyZonesIntoRecorder`
   nonisolated static func reloadPrivacyZonesIntoRecorder() throws {
-    TelemetryRepository.shared.reloadPrivacyZones(try AppDataRepository.shared.getEnabledPrivacyZoneEntities())
+    TelemetryRepository.shared.reloadPrivacyZones(try AppDataRepository.shared.getEnabledPrivacyZones())
     Task { @MainActor in shared.loadPrivacyZones() }
   }
 

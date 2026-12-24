@@ -13,7 +13,7 @@ struct SharedResourcesPlugin: BuildToolPlugin {
         .sorted()
     } else {
       directory = context.package.directory.appending("ios")
-      names = ["alert-preset-definitions.json", "cell-presets.json"]
+      names = ["alert-preset-definitions.json"]
     }
     return names.map { name in
       let link = directory.appending(name)

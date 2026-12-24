@@ -137,13 +137,13 @@ import expo.modules.vescapecore.service.foregroundServiceType
 import expo.modules.vescapecore.service.foregroundServiceTypeForConnectedDevicePromotion
 import expo.modules.vescapecore.service.virtualBoardId
 import expo.modules.vescapecore.telemetry.AppDataRepository
-import expo.modules.vescapecore.telemetry.BatterySocEstimator
+import app.vescape.core.battery.BatterySocEstimator
 import expo.modules.vescapecore.telemetry.BmsSeriesFrame
 import expo.modules.vescapecore.telemetry.BmsSeriesRing
 import expo.modules.vescapecore.telemetry.LiveSeriesEmitter
 import expo.modules.vescapecore.telemetry.METRIC_MAX_DUTY
 import expo.modules.vescapecore.telemetry.ProcessedTelemetry
-import expo.modules.vescapecore.telemetry.SocMedianWindow
+import app.vescape.core.battery.SocMedianWindow
 import expo.modules.vescapecore.telemetry.TelemetryCapture
 import expo.modules.vescapecore.telemetry.TelemetryPipeline
 import expo.modules.vescapecore.telemetry.TelemetryRepository
@@ -785,7 +785,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         get() = (service.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
 
     fun onCreate() {
-        BatterySocEstimator.init(service)
+        BatterySocEstimator.ensureLoaded()
         DiagnosticReporter.initialize(service)
         notificationController.createChannel()
         refreshSelectedBoardName()

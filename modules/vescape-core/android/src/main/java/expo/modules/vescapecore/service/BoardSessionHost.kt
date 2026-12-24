@@ -436,7 +436,7 @@ object BoardSessionHost {
      */
     suspend fun reloadPrivacyZonesIntoRecorder(context: Context) {
         val appContext = context.applicationContext
-        val zones = AppDataRepository.get(appContext).getEnabledPrivacyZoneEntities()
+        val zones = AppDataRepository.get(appContext).getEnabledPrivacyZones()
         TelemetryRepository.get(appContext).reloadPrivacyZones(zones)
         appDataScope.launch {
             activeService?.controller?.loadPrivacyZones(appContext)

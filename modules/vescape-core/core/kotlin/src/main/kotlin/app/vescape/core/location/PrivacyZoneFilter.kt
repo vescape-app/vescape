@@ -1,21 +1,27 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.location
 
 import kotlin.math.cos
-import expo.modules.vescapecore.database.PlaceEntity
 
 private const val METERS_PER_E7_LATITUDE = 0.0111319
 
-// @parity /modules/vescape-core/ios/telemetry/PrivacyZoneFilter.swift
-internal fun isInsideAnyPrivacyZone(
+// @parity /modules/vescape-core/core/swift/location/PrivacyZoneFilter.swift `PrivacyZone`
+data class PrivacyZone(
+  val centerLatitudeE7: Int,
+  val centerLongitudeE7: Int,
+  val privacyRadiusMeters: Int,
+)
+
+// @parity /modules/vescape-core/core/swift/location/PrivacyZoneFilter.swift
+fun isInsideAnyPrivacyZone(
   latitudeE7: Int,
   longitudeE7: Int,
-  zones: List<PlaceEntity>,
+  zones: List<PrivacyZone>,
 ): Boolean = zones.any { isInsidePrivacyZone(latitudeE7, longitudeE7, it) }
 
-internal fun isInsidePrivacyZone(
+fun isInsidePrivacyZone(
   latitudeE7: Int,
   longitudeE7: Int,
-  zone: PlaceEntity,
+  zone: PrivacyZone,
 ): Boolean {
   val dLatM = (latitudeE7 - zone.centerLatitudeE7).toDouble() * METERS_PER_E7_LATITUDE
   val cosLat = cos(Math.toRadians(latitudeE7 / 1e7))

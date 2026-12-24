@@ -1,9 +1,9 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.battery
 
 import kotlin.math.roundToInt
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/SocMedianWindow.swift
+ * @parity /modules/vescape-core/core/swift/battery/SocMedianWindow.swift
  */
 class SocMedianWindow(@Volatile var windowMs: Long = 20_000L) {
     private data class Sample(val tMs: Long, val bucket: Int)

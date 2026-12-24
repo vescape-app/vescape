@@ -11,6 +11,8 @@ export interface SharedTarget {
   include?: (path: string) => boolean
 }
 
+const hostData = (path: string) => path === 'legal-policies.json'
+
 const alertPacks = (path: string) =>
   (path.startsWith('effects-') || path.startsWith('voice-')) && path.includes('/')
 
@@ -37,12 +39,14 @@ export function sharedTargets(root = ROOT): SharedTarget[] {
       dest: join(androidSrc, 'main', 'assets', 'data'),
       extensions: new Set(['.json']),
       rename: (file: string) => file,
+      include: hostData,
     },
     {
       src: join(root, 'shared', 'data'),
       dest: join(androidSrc, 'test', 'resources', 'data'),
       extensions: new Set(['.json']),
       rename: (file: string) => file,
+      include: hostData,
     },
     {
       src: join(root, 'shared', 'fixtures'),

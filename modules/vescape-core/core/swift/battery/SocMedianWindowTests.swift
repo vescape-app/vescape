@@ -1,7 +1,7 @@
 import XCTest
-@testable import VescapeNative
+@testable import VescapeCore
 
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/telemetry/SocMedianWindowTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/battery/SocMedianWindowTest.kt
 final class SocMedianWindowTests: XCTestCase {
 
   func testSingleSampleReturnsItself() {

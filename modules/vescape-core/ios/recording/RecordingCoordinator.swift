@@ -65,7 +65,7 @@ internal final class RecordingCoordinator {
     store.resetSessionState()
     privacyZonesReady = false
     do {
-      store.reloadPrivacyZones(try appData.getEnabledPrivacyZoneEntities())
+      store.reloadPrivacyZones(try appData.getEnabledPrivacyZones())
       privacyZonesReady = true
     }
     catch { RecordingStorageFailure.reportRead(operation: "recording_privacy_zones_read", error: error) }

@@ -36,6 +36,7 @@ beforeEach(() => {
   write('assets/images/icon.png', 'icon')
   write('shared/alerts/packs/effects-arc/severity.warning.m4a', 'beep')
   write('shared/data/cell-presets.json', '{}')
+  write('shared/data/legal-policies.json', '{}')
   write('modules/vescape-core/expo-module.config.json', '{}')
   write('modules/vescape-core/ios/VescapeNative.podspec', 'spec')
   write('modules/vescape-core/ios/VescapeCoreModule.swift', 'class VescapeCoreModule {}')
@@ -229,8 +230,8 @@ describe('shared assets', () => {
     expect(missingSharedOutputs(root)).toEqual([
       'modules/vescape-core/android/src/main/assets/alert-packs/effects-arc/severity.warning.m4a',
       'modules/vescape-core/ios/alert-packs/effects-arc/severity.warning.m4a',
-      'modules/vescape-core/android/src/main/assets/data/cell-presets.json',
-      'modules/vescape-core/android/src/test/resources/data/cell-presets.json',
+      'modules/vescape-core/android/src/main/assets/data/legal-policies.json',
+      'modules/vescape-core/android/src/test/resources/data/legal-policies.json',
     ])
   })
 
@@ -268,6 +269,14 @@ describe('shared assets', () => {
 
     copyShared(root, { quiet: true })
     expect(missingSharedOutputs(root)).toEqual([])
+  })
+
+  it('leaves cell presets to VescapeCore and drops a copy an older sync made', () => {
+    const copy = 'modules/vescape-core/android/src/main/assets/data/cell-presets.json'
+    write(copy, '{}')
+    copyShared(root, { quiet: true })
+
+    expect(existsSync(join(root, copy))).toBe(false)
   })
 
   it('gives Windows pack paths forward slashes, so the pack filter still matches them', () => {

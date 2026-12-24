@@ -1,9 +1,8 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.location
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import expo.modules.vescapecore.database.PlaceEntity
 
 class PrivacyZoneFilterTest {
 
@@ -11,20 +10,10 @@ class PrivacyZoneFilterTest {
     lat: Double,
     lon: Double,
     radiusMeters: Int,
-    enabled: Boolean = true,
-    id: String = "z1",
-    preset: String = "custom",
-  ) = PlaceEntity(
-    id = id,
-    preset = preset,
-    name = "Test",
-    icon = "pin",
+  ) = PrivacyZone(
     centerLatitudeE7 = (lat * 1e7).toInt(),
     centerLongitudeE7 = (lon * 1e7).toInt(),
-    privacyZoneEnabled = enabled,
     privacyRadiusMeters = radiusMeters,
-    createdAt = 0L,
-    updatedAt = 0L,
   )
 
   private fun e7(deg: Double) = (deg * 1e7).toInt()
@@ -52,8 +41,8 @@ class PrivacyZoneFilterTest {
   @Test
   fun anyMatchReturnsTrueForOverlappingZones() {
     val zones = listOf(
-      zone(52.0, 21.0, 100, id = "z1"),
-      zone(52.001, 21.0, 200, id = "z2"),
+      zone(52.0, 21.0, 100),
+      zone(52.001, 21.0, 200),
     )
     assertTrue(isInsideAnyPrivacyZone(e7(52.001), e7(21.0), zones))
   }
@@ -66,8 +55,8 @@ class PrivacyZoneFilterTest {
   @Test
   fun pointInsideFirstZoneButNotSecond() {
     val zones = listOf(
-      zone(52.0, 21.0, 500, id = "z1"),
-      zone(53.0, 22.0, 500, id = "z2"),
+      zone(52.0, 21.0, 500),
+      zone(53.0, 22.0, 500),
     )
     assertTrue(isInsideAnyPrivacyZone(e7(52.0), e7(21.0), zones))
     assertFalse(isInsideAnyPrivacyZone(e7(51.0), e7(20.0), zones))

@@ -29,7 +29,7 @@ separately-compiled copies by unqualified type name.
 There is one canonical `RideActivityAttributes.swift` in the module (globbed into the pod by the
 podspec). `targets/ride-activity/RideActivityAttributes.swift` is a **symlink** to it, so the widget
 extension compiles the same source: no duplicated struct. This reuses the repo's existing symlink
-pattern (see `cell-presets.json`). Xcode's file-system-synchronized group for the target follows the
+pattern (see `legal-policies.json`). Xcode's file-system-synchronized group for the target follows the
 symlink; this is verified to compile on device.
 
 ### Build / config requirements

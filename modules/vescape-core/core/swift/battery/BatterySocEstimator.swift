@@ -1,9 +1,14 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/BatterySocEstimator.kt
-/// @platform-diff Android is a singleton `object` loaded from an Android asset; iOS is an instance
-/// (owned by the coordinator) loaded from a CocoaPods resource bundle. Curve math is identical.
-internal final class BatterySocEstimator {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/battery/BatterySocEstimator.kt
+/// @platform-diff Android is a singleton that throws when its bundled catalog cannot load; iOS is an instance
+/// that reports the failure to its owner once and keeps running without presets. Curve math is identical.
+public final class BatterySocEstimator {
+  public enum CatalogFailure: Equatable, Sendable {
+    case missing
+    case corrupt
+  }
+
   struct SocPoint { let voltage: Double; let soc: Double }
   private struct NormPoint { let norm: Double; let soc: Double }
   struct CellPreset { let id: String; let socCurve: [SocPoint]; let internalResistanceMilliOhm: Int }
@@ -22,42 +27,50 @@ internal final class BatterySocEstimator {
 
   private static let defaultInternalResistanceMilliOhm = 18
 
+  private let lock = NSLock()
   private var presetById: [String: CellPreset] = [:]
   private var loadAttempted = false
-  private let presetLoader: () -> String?
+  private let presetLoader: () throws -> String
+  private let onCatalogFailure: (CatalogFailure) -> Void
 
-  init(presetLoader: @escaping () -> String? = BatterySocEstimator.bundledPresetsJson) {
+  public init(
+    presetLoader: @escaping () throws -> String = BatterySocEstimator.bundledPresetsJson,
+    onCatalogFailure: @escaping (CatalogFailure) -> Void
+  ) {
     self.presetLoader = presetLoader
+    self.onCatalogFailure = onCatalogFailure
   }
 
-  var isLoaded: Bool { !presetById.isEmpty }
+  var isLoaded: Bool { lock.withLock { !presetById.isEmpty } }
 
-  func ensureLoaded() {
-    guard presetById.isEmpty, !loadAttempted else { return }
+  public func ensureLoaded() {
+    if let failure = lock.withLock({ loadBundledIfNeeded() }) { onCatalogFailure(failure) }
+  }
+
+  private func loadBundledIfNeeded() -> CatalogFailure? {
+    guard presetById.isEmpty, !loadAttempted else { return nil }
     loadAttempted = true
-    guard let json = presetLoader() else {
-      UnexpectedNativeError.report(
-        operation: "battery_soc_catalog_load", category: "bundled_asset", error: CocoaError(.fileNoSuchFile)
-      )
-      return
-    }
-    loadPresets(json)
-    if presetById.isEmpty {
-      UnexpectedNativeError.report(
-        operation: "battery_soc_catalog_parse", category: "bundled_asset", error: CocoaError(.fileReadCorruptFile)
-      )
+    // intentional-suppression: ensureLoaded reports the missing catalog to its owner
+    guard let json = try? presetLoader() else { return .missing }
+    if let presets = Self.parsePresets(json) { presetById = presets }
+    return presetById.isEmpty ? .corrupt : nil
+  }
+
+  public func loadPresets(_ json: String) {
+    lock.withLock {
+      loadAttempted = true
+      if let presets = Self.parsePresets(json) { presetById = presets }
     }
   }
 
-  func loadPresets(_ json: String) {
-    loadAttempted = true
+  private static func parsePresets(_ json: String) -> [String: CellPreset]? {
     guard
       let data = json.data(using: .utf8),
       // intentional-suppression: catalog owner reports unavailable estimator data
       let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
       let curvesObj = root["curves"] as? [String: Any],
       let cellsArr = root["cells"] as? [[String: Any]]
-    else { return }
+    else { return nil }
 
     var curves: [String: [SocPoint]] = [:]
     for (key, value) in curvesObj {
@@ -81,12 +94,12 @@ internal final class BatterySocEstimator {
       else { continue }
       map[id] = CellPreset(id: id, socCurve: curve, internalResistanceMilliOhm: ir)
     }
-    presetById = map
+    return map
   }
 
-  func getCellPreset(_ id: String) -> CellPreset? { presetById[id] }
+  func getCellPreset(_ id: String) -> CellPreset? { lock.withLock { presetById[id] } }
 
-  func estimateBatteryPercent(
+  public func estimateBatteryPercent(
     voltageV: Double,
     config: [String: Any]?,
     batteryCurrentA: Double = 0.0
@@ -99,7 +112,7 @@ internal final class BatterySocEstimator {
         let cellPresetId = config["cellPresetId"] as? String, !cellPresetId.isEmpty,
         let seriesCount = intValue(config["seriesCount"]), seriesCount >= 1,
         let parallelCount = intValue(config["parallelCount"]), parallelCount >= 1,
-        let preset = presetById[cellPresetId]
+        let preset = getCellPreset(cellPresetId)
       else { return nil }
       let rPackOhm = computeRPackOhm(preset.internalResistanceMilliOhm, seriesCount, parallelCount)
       let correctedV = voltageV + batteryCurrentA * rPackOhm
@@ -172,18 +185,21 @@ internal final class BatterySocEstimator {
     return nil
   }
 
-  private static func bundledPresetsJson() -> String? {
-    let moduleBundle = Bundle(for: BatterySocEstimator.self)
-    let candidates: [URL?] = [
-      moduleBundle.url(forResource: "cell-presets", withExtension: "json"),
-      moduleBundle.url(forResource: "VescapeCoreAssets", withExtension: "bundle").flatMap {
-        Bundle(url: $0)?.url(forResource: "cell-presets", withExtension: "json")
-      },
-    ]
-    for case let url? in candidates {
-      // intentional-suppression: catalog owner reports unavailable estimator data
-      if let text = try? String(contentsOf: url, encoding: .utf8) { return text }
+  private enum CatalogError: Error {
+    case missingResource
+  }
+
+  /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/battery/BatterySocEstimator.kt `bundledPresetsJson`
+  public static func bundledPresetsJson() throws -> String {
+    #if SWIFT_PACKAGE
+    let bundle = Bundle.module
+    #else
+    let module = Bundle(for: BatterySocEstimator.self)
+    let bundle = module.url(forResource: "VescapeCoreResources", withExtension: "bundle").flatMap(Bundle.init(url:)) ?? module
+    #endif
+    guard let url = bundle.url(forResource: "cell-presets", withExtension: "json") else {
+      throw CatalogError.missingResource
     }
-    return nil
+    return try String(contentsOf: url, encoding: .utf8)
   }
 }

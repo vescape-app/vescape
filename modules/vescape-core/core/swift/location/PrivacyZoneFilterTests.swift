@@ -1,21 +1,17 @@
 import XCTest
 
-@testable import VescapeNative
+@testable import VescapeCore
 
 final class PrivacyZoneFilterTests: XCTestCase {
   private func zone(
     lat: Double,
     lon: Double,
-    radiusMeters: Int,
-    enabled: Bool = true,
-    id: String = "z1"
-  ) -> PrivacyZoneEntity {
-    PrivacyZoneEntity(
-      id: id,
-      enabled: enabled,
+    radiusMeters: Int
+  ) -> PrivacyZone {
+    PrivacyZone(
       centerLatitudeE7: Int((lat * 1e7).rounded()),
       centerLongitudeE7: Int((lon * 1e7).rounded()),
-      radiusMeters: radiusMeters
+      privacyRadiusMeters: radiusMeters
     )
   }
 
@@ -40,8 +36,8 @@ final class PrivacyZoneFilterTests: XCTestCase {
 
   func testAnyMatchReturnsTrueForOverlappingZones() {
     let zones = [
-      zone(lat: 52.0, lon: 21.0, radiusMeters: 100, id: "z1"),
-      zone(lat: 52.001, lon: 21.0, radiusMeters: 200, id: "z2"),
+      zone(lat: 52.0, lon: 21.0, radiusMeters: 100),
+      zone(lat: 52.001, lon: 21.0, radiusMeters: 200),
     ]
     XCTAssertTrue(isInsideAnyPrivacyZone(latitudeE7: e7(52.001), longitudeE7: e7(21.0), zones: zones))
   }
@@ -52,8 +48,8 @@ final class PrivacyZoneFilterTests: XCTestCase {
 
   func testPointInsideFirstZoneButNotSecond() {
     let zones = [
-      zone(lat: 52.0, lon: 21.0, radiusMeters: 500, id: "z1"),
-      zone(lat: 53.0, lon: 22.0, radiusMeters: 500, id: "z2"),
+      zone(lat: 52.0, lon: 21.0, radiusMeters: 500),
+      zone(lat: 53.0, lon: 22.0, radiusMeters: 500),
     ]
     XCTAssertTrue(isInsideAnyPrivacyZone(latitudeE7: e7(52.0), longitudeE7: e7(21.0), zones: zones))
     XCTAssertFalse(isInsideAnyPrivacyZone(latitudeE7: e7(51.0), longitudeE7: e7(20.0), zones: zones))

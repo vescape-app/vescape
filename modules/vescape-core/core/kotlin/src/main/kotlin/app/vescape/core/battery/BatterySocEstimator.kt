@@ -1,9 +1,10 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.battery
 
-import android.content.Context
-import org.json.JSONArray
+import org.json.JSONObject
 
-// @parity /modules/vescape-core/ios/telemetry/BatterySocEstimator.swift
+// @parity /modules/vescape-core/core/swift/battery/BatterySocEstimator.swift
+// @platform-diff Android is a singleton that throws when its bundled catalog cannot load; iOS is an instance
+// that reports the failure to its owner once and keeps running without presets.
 object BatterySocEstimator {
 
     data class SocPoint(val voltage: Double, val soc: Double)
@@ -30,19 +31,24 @@ object BatterySocEstimator {
 
     private const val DEFAULT_INTERNAL_RESISTANCE_MILLIOHM = 18
 
+    @Volatile
     private var presetById: Map<String, CellPreset> = emptyMap()
 
-    fun init(context: Context) {
-        val json = context.assets.open("data/cell-presets.json").bufferedReader().readText()
-        loadPresets(json)
+    // @parity /modules/vescape-core/core/swift/battery/BatterySocEstimator.swift `bundledPresetsJson`
+    fun bundledPresetsJson(): String {
+        val stream = checkNotNull(BatterySocEstimator::class.java.getResourceAsStream("/cell-presets.json")) {
+            "Missing bundled resource: cell-presets.json"
+        }
+        return stream.bufferedReader().use { it.readText() }
     }
 
-    fun ensureInitialized(context: Context) {
-        if (presetById.isEmpty()) init(context)
+    @Synchronized
+    fun ensureLoaded() {
+        if (presetById.isEmpty()) loadPresets(bundledPresetsJson())
     }
 
     fun loadPresets(json: String) {
-        val root = org.json.JSONObject(json)
+        val root = JSONObject(json)
         val curvesObj = root.getJSONObject("curves")
         val curves = mutableMapOf<String, List<SocPoint>>()
         for (key in curvesObj.keys()) {
@@ -119,22 +125,23 @@ object BatterySocEstimator {
         config: Map<String, Any?>?,
         batteryCurrentA: Double = 0.0,
     ): Double? {
-        val normalized = normalizeBatteryConfig(config) ?: return null
-        val mode = normalized["mode"] as? String ?: return null
+        val mode = config?.get("mode") as? String ?: return null
 
         return when (mode) {
             "preset" -> {
-                val cellPresetId = normalized["cellPresetId"] as? String ?: return null
-                val seriesCount = (normalized["seriesCount"] as? Number)?.toInt() ?: return null
-                val parallelCount = (normalized["parallelCount"] as? Number)?.toInt() ?: return null
+                val cellPresetId = config["cellPresetId"] as? String ?: return null
+                val seriesCount = (config["seriesCount"] as? Number)?.toInt() ?: return null
+                val parallelCount = (config["parallelCount"] as? Number)?.toInt() ?: return null
+                if (seriesCount < 1 || parallelCount < 1) return null
                 val preset = presetById[cellPresetId] ?: return null
                 val rPackOhm = computeRPackOhm(preset.internalResistanceMilliOhm, seriesCount, parallelCount)
                 val correctedV = voltageV + batteryCurrentA * rPackOhm
                 interpolateCurve(correctedV / seriesCount, preset.socCurve)
             }
             "manual" -> {
-                val minV = (normalized["minVoltage"] as? Number)?.toDouble() ?: return null
-                val maxV = (normalized["maxVoltage"] as? Number)?.toDouble() ?: return null
+                val minV = (config["minVoltage"] as? Number)?.toDouble() ?: return null
+                val maxV = (config["maxVoltage"] as? Number)?.toDouble() ?: return null
+                if (!minV.isFinite() || !maxV.isFinite()) return null
                 val estimatedSeries = kotlin.math.round(maxV / 4.2).toInt().coerceAtLeast(1)
                 val rPackOhm = computeRPackOhm(DEFAULT_INTERNAL_RESISTANCE_MILLIOHM, estimatedSeries, 2)
                 val correctedV = voltageV + batteryCurrentA * rPackOhm

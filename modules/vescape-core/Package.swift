@@ -29,7 +29,7 @@ let testSupportSources: Set<String> = [
 ]
 
 let nativeBundledResources: Set<String> = [
-  "cell-presets.json", "alert-preset-definitions.json"
+  "alert-preset-definitions.json"
 ]
 
 let coreBundledResources = Set(

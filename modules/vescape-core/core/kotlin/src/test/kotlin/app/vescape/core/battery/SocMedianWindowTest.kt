@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.battery
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

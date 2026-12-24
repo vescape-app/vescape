@@ -1,6 +1,6 @@
 package expo.modules.vescapecore.connection
 
-import expo.modules.vescapecore.database.PlaceEntity
+import app.vescape.core.location.PrivacyZone
 import java.io.IOException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -16,7 +16,7 @@ class PrivacyZoneReadStateTest {
     assertFalse(state.allowsLocationEgress)
     runBlocking { state.reload { emptyList() } }
     assertTrue("a successfully loaded empty list may publish", state.allowsLocationEgress)
-    val trusted = PlaceEntity("zone", "custom", "Home", "pin", 1, 2, true, 50, 1, 1)
+    val trusted = PrivacyZone(1, 2, 50)
     runBlocking { state.reload { listOf(trusted) } }
     assertTrue(state.allowsLocationEgress)
 
@@ -24,6 +24,6 @@ class PrivacyZoneReadStateTest {
       runBlocking { state.reload { throw IOException("read failed") } }
     }
     assertFalse("a failed refresh blocks coordinate publication", state.allowsLocationEgress)
-    assertEquals(listOf("zone"), state.zones.map { it.id })
+    assertEquals(listOf(trusted), state.zones)
   }
 }

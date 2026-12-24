@@ -30,8 +30,8 @@ internal final class TelemetryRepository {
   private var lastHistoryAtMs: Int64?
   private var lastKeyframeAtMs: Int64?
   private var metricConfig = MetricSanitizerConfig()
-  private var enabledPrivacyZones: [PrivacyZoneEntity] = []
-  internal let batteryEstimator = BatterySocEstimator()
+  private var enabledPrivacyZones: [PrivacyZone] = []
+  internal let batteryEstimator = BatterySocEstimator(onCatalogFailure: reportBatterySocCatalogFailure)
   private var onRecordingFailure: (() -> Void)?
   // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `exportRideGpx`
   func exportRideGpx(_ options: [String: Any]) throws -> [String: Any] {
@@ -101,7 +101,7 @@ internal final class TelemetryRepository {
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `reloadPrivacyZones`
-  func reloadPrivacyZones(_ zones: [PrivacyZoneEntity]) {
+  func reloadPrivacyZones(_ zones: [PrivacyZone]) {
     queue.async { self.enabledPrivacyZones = zones }
   }
 
@@ -626,7 +626,7 @@ internal final class TelemetryRepository {
     ]
   }
 
-  private static func isInPrivacyZone(_ state: FullTelemetryState, _ zones: [PrivacyZoneEntity]) -> Bool {
+  private static func isInPrivacyZone(_ state: FullTelemetryState, _ zones: [PrivacyZone]) -> Bool {
     guard let loc = state.location else { return false }
     let latE7 = Int((loc.latitude * 10_000_000.0).rounded())
     let lonE7 = Int((loc.longitude * 10_000_000.0).rounded())

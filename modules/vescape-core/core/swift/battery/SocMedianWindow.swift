@@ -4,24 +4,24 @@ private let BUCKET_SCALE = 10
 private let MAX_BUCKET = 100 * BUCKET_SCALE
 private let BUCKET_COUNT = MAX_BUCKET + 1
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/SocMedianWindow.kt
-final class SocMedianWindow {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/battery/SocMedianWindow.kt
+public final class SocMedianWindow {
   private struct Sample { let tMs: Int64; let bucket: Int }
 
-  var windowMs: Int64
+  public var windowMs: Int64
   private var samples: [Sample] = []
   private var bucketCounts = [Int](repeating: 0, count: BUCKET_COUNT)
   private var sampleCount = 0
 
-  init(windowMs: Int64 = 20_000) { self.windowMs = windowMs }
+  public init(windowMs: Int64 = 20_000) { self.windowMs = windowMs }
 
-  func reset() {
+  public func reset() {
     samples.removeAll(keepingCapacity: true)
     for i in bucketCounts.indices { bucketCounts[i] = 0 }
     sampleCount = 0
   }
 
-  func median(percent: Double, nowMs: Int64) -> Double {
+  public func median(percent: Double, nowMs: Int64) -> Double {
     if windowMs <= 0 {
       reset()
       return percent
