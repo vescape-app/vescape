@@ -10,8 +10,7 @@ import expo.modules.vescapecore.service.SessionConfig
 import expo.modules.vescapecore.telemetry.AppDataRepository
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.RECORDING_STOP_MARKER
-import expo.modules.vescapecore.telemetry.TelemetryCapture
-import expo.modules.vescapecore.telemetry.TelemetryLocationCapture
+import app.vescape.core.recording.TelemetryCapture
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 
 // @parity /modules/vescape-core/ios/recording/RecordingCoordinator.swift
@@ -87,7 +86,7 @@ internal class RecordingCoordinator(
         if (gate.isRecording) store.recordTelemetry(capture)
     }
 
-    fun recordGpsFix(location: TelemetryLocationCapture) {
+    fun recordGpsFix(location: LocationSnapshot) {
         if (gate.isRecording) store.recordGpsFix(location, gate.boardId)
     }
 

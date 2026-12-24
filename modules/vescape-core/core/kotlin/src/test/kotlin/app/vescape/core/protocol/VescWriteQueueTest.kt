@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.protocol
+package app.vescape.core.protocol
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

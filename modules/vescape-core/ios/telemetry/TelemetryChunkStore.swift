@@ -4,12 +4,6 @@ import VescapeCore
 
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryChunkStore.kt
 
-internal let TELEMETRY_VALUE_COLUMN_NAMES = [
-  "speed_centi_kmh", "battery_voltage_mv", "motor_current_ma", "battery_current_ma", "duty_permille",
-  "pitch_centi_deg", "roll_centi_deg", "balance_pitch_centi_deg", "balance_current_ma", "erpm", "state",
-  "switch_state", "adc1_milli", "adc2_milli", "odometer_cm", "temp_mosfet_deci_c", "temp_motor_deci_c",
-]
-
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryChunkStore.kt `TelemetryChunks`
 internal let telemetryChunks = MinuteChunkTable<TelemetrySample>(
   name: "telemetry_chunks", codecVersion: TelemetryChunkCodec.version, encode: TelemetryChunkCodec.encode,

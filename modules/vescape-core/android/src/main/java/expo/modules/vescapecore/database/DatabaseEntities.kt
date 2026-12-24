@@ -13,24 +13,6 @@ import expo.modules.vescapecore.telemetry.RideWeather
 import expo.modules.vescapecore.telemetry.WeatherObservation
 import java.util.UUID
 
-const val TELEMETRY_MASK_SPEED = 1
-const val TELEMETRY_MASK_BATTERY_VOLTAGE = 1 shl 1
-const val TELEMETRY_MASK_MOTOR_CURRENT = 1 shl 2
-const val TELEMETRY_MASK_BATTERY_CURRENT = 1 shl 3
-const val TELEMETRY_MASK_DUTY = 1 shl 4
-const val TELEMETRY_MASK_PITCH = 1 shl 5
-const val TELEMETRY_MASK_ROLL = 1 shl 6
-const val TELEMETRY_MASK_BALANCE_PITCH = 1 shl 7
-const val TELEMETRY_MASK_BALANCE_CURRENT = 1 shl 8
-const val TELEMETRY_MASK_ERPM = 1 shl 9
-const val TELEMETRY_MASK_STATE = 1 shl 10
-const val TELEMETRY_MASK_SWITCH_STATE = 1 shl 11
-const val TELEMETRY_MASK_ADC1 = 1 shl 12
-const val TELEMETRY_MASK_ADC2 = 1 shl 13
-const val TELEMETRY_MASK_ODOMETER = 1 shl 14
-const val TELEMETRY_MASK_TEMP_MOSFET = 1 shl 15
-const val TELEMETRY_MASK_TEMP_MOTOR = 1 shl 16
-
 @Entity(
   tableName = "telemetry_frames",
   indices = [

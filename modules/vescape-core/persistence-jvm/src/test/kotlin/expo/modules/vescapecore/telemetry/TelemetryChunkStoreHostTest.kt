@@ -17,8 +17,8 @@ import org.junit.Assert.*
 import org.junit.Test
 import expo.modules.vescapecore.database.BoardEntity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
-import expo.modules.vescapecore.database.TELEMETRY_MASK_SPEED
-import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOSFET
+import app.vescape.core.recording.TELEMETRY_MASK_SPEED
+import app.vescape.core.recording.TELEMETRY_MASK_TEMP_MOSFET
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.VescapeDao

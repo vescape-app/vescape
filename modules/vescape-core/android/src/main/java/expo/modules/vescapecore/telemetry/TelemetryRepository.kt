@@ -4,7 +4,13 @@ import app.vescape.core.battery.BatterySocEstimator
 import app.vescape.core.battery.SocMedianWindow
 import app.vescape.core.location.PrivacyZone
 import app.vescape.core.location.isInsideAnyPrivacyZone
+import app.vescape.core.location.LocationSnapshot
+import app.vescape.core.recording.ScaledTelemetry
 import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
+import app.vescape.core.recording.TelemetryAdmission
+import app.vescape.core.recording.TelemetryCapture
+import app.vescape.core.recording.TelemetryRecordingSampler
+import app.vescape.core.recording.toRideTrackFix
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -26,7 +32,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.database.DatabaseReplacementFence
@@ -35,23 +40,23 @@ import expo.modules.vescapecore.database.FavoriteEntity
 import expo.modules.vescapecore.database.MetricExclusionRangeEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
-import expo.modules.vescapecore.database.TELEMETRY_MASK_ADC1
-import expo.modules.vescapecore.database.TELEMETRY_MASK_ADC2
-import expo.modules.vescapecore.database.TELEMETRY_MASK_BALANCE_CURRENT
-import expo.modules.vescapecore.database.TELEMETRY_MASK_BALANCE_PITCH
-import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_CURRENT
-import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_VOLTAGE
-import expo.modules.vescapecore.database.TELEMETRY_MASK_DUTY
-import expo.modules.vescapecore.database.TELEMETRY_MASK_ERPM
-import expo.modules.vescapecore.database.TELEMETRY_MASK_MOTOR_CURRENT
-import expo.modules.vescapecore.database.TELEMETRY_MASK_ODOMETER
-import expo.modules.vescapecore.database.TELEMETRY_MASK_PITCH
-import expo.modules.vescapecore.database.TELEMETRY_MASK_ROLL
-import expo.modules.vescapecore.database.TELEMETRY_MASK_SPEED
-import expo.modules.vescapecore.database.TELEMETRY_MASK_STATE
-import expo.modules.vescapecore.database.TELEMETRY_MASK_SWITCH_STATE
-import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOSFET
-import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOTOR
+import app.vescape.core.recording.TELEMETRY_MASK_ADC1
+import app.vescape.core.recording.TELEMETRY_MASK_ADC2
+import app.vescape.core.recording.TELEMETRY_MASK_BALANCE_CURRENT
+import app.vescape.core.recording.TELEMETRY_MASK_BALANCE_PITCH
+import app.vescape.core.recording.TELEMETRY_MASK_BATTERY_CURRENT
+import app.vescape.core.recording.TELEMETRY_MASK_BATTERY_VOLTAGE
+import app.vescape.core.recording.TELEMETRY_MASK_DUTY
+import app.vescape.core.recording.TELEMETRY_MASK_ERPM
+import app.vescape.core.recording.TELEMETRY_MASK_MOTOR_CURRENT
+import app.vescape.core.recording.TELEMETRY_MASK_ODOMETER
+import app.vescape.core.recording.TELEMETRY_MASK_PITCH
+import app.vescape.core.recording.TELEMETRY_MASK_ROLL
+import app.vescape.core.recording.TELEMETRY_MASK_SPEED
+import app.vescape.core.recording.TELEMETRY_MASK_STATE
+import app.vescape.core.recording.TELEMETRY_MASK_SWITCH_STATE
+import app.vescape.core.recording.TELEMETRY_MASK_TEMP_MOSFET
+import app.vescape.core.recording.TELEMETRY_MASK_TEMP_MOTOR
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
@@ -59,7 +64,6 @@ import expo.modules.vescapecore.database.VescapeDatabase
 
 private const val TAG = "TelemetryStore"
 private const val KEYFRAME_INTERVAL_MS = 60_000L
-private const val GAP_BOUNDARY_MS = 90_000L
 private const val FLUSH_FRAME_COUNT = 25
 private const val FLUSH_DELAY_MS = 5_000L
 private const val MAX_PENDING_FRAMES = 1_000
@@ -68,50 +72,12 @@ private const val DEFAULT_SAMPLE_LIMIT = 2_000
 private const val MAX_SAMPLE_LIMIT = 20_000
 // @parity /modules/vescape-core/ios/telemetry/TelemetryRangePayload.swift `HISTORY_CHART_OVERVIEW_SAMPLES`
 private const val HISTORY_CHART_OVERVIEW_SAMPLES = 600
-private const val MIN_PERSIST_INTERVAL_MS = 500L
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `SAMPLE_COLUMN_COUNT`
  * @parity /modules/vescape-core/src/index.ts `SAMPLE_COLUMN_COUNT`
  */
 private const val SAMPLE_COLUMN_COUNT = 21
-
-data class TelemetryLocationCapture(
-  val latitude: Double,
-  val longitude: Double,
-  val speedMps: Double?,
-  val bearingDeg: Double?,
-  val accuracyM: Double?,
-  val altitudeM: Double?,
-  val timestamp: Long,
-  val precise: Boolean,
-)
-
-data class TelemetryCapture(
-  val capturedAtMs: Long,
-  val elapsedRealtimeMs: Long,
-  val boardId: String?,
-  val canId: Int?,
-  val pitch: Double,
-  val roll: Double,
-  val balancePitch: Double,
-  val balanceCurrent: Double,
-  val speed: Double,
-  val batteryVoltage: Double,
-  val motorCurrent: Double,
-  val batteryCurrent: Double,
-  val erpm: Int,
-  val dutyCycle: Double,
-  val state: Int,
-  val switchState: Int,
-  val adc1: Double,
-  val adc2: Double,
-  val odometer: Double?,
-  val tempMosfet: Double?,
-  val tempMotor: Double?,
-  val avgLatency: Int?,
-  val location: TelemetryLocationCapture?,
-)
 
 // @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift
 class TelemetryRepository private constructor(context: Context) {
@@ -171,16 +137,15 @@ class TelemetryRepository private constructor(context: Context) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val lock = Any()
   private val pending = ArrayDeque<PendingFrame>()
-  private val pendingBucketStates = ArrayDeque<FullTelemetryState>()
+  private val pendingBucketStates = ArrayDeque<ScaledTelemetry>()
   private val pendingMarkers = ArrayDeque<TelemetryMarkerEntity>()
   private val pendingTrack = ArrayDeque<RideTrackPoint>()
   private var lastFlushedTrackPoint: RideTrackPoint? = null
   private var lastFlushedFreeSpin = FreeSpinCarry()
 
   private var flushScheduled = false
-  private var lastState: FullTelemetryState? = null
-  private var lastFrameAtMs: Long? = null
-  private var lastHistoryAtMs: Long? = null
+  private var lastState: ScaledTelemetry? = null
+  private val sampler = TelemetryRecordingSampler()
   private var lastKeyframeAtMs: Long? = null
   private var forceNextKeyframe = true
   private var droppedPendingFrames = 0L
@@ -217,24 +182,13 @@ class TelemetryRepository private constructor(context: Context) {
   /**
    * @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `recordGpsFix`
    */
-  fun recordGpsFix(location: TelemetryLocationCapture, boardId: String?) {
+  fun recordGpsFix(location: LocationSnapshot, boardId: String?) {
     if (!recordingCommitBoundary.isAccepting()) return
-    val scaled = ScaledLocation.from(location)
-    if (isInsideAnyPrivacyZone(scaled.latitudeE7, scaled.longitudeE7, enabledPrivacyZones)) return
+    val fix = location.toRideTrackFix()
+    if (isInsideAnyPrivacyZone(fix.latitudeE7, fix.longitudeE7, enabledPrivacyZones)) return
     synchronized(lock) {
       if (databaseSwapInProgress || !recordingCommitBoundary.isAccepting()) return
-      pendingTrack.addLast(
-        RideTrackPoint(
-          boardId = boardId,
-          fixAtMs = scaled.timestampMs,
-          latitudeE7 = scaled.latitudeE7,
-          longitudeE7 = scaled.longitudeE7,
-          accuracyCm = scaled.accuracyCm,
-          gpsSpeedCentiMps = scaled.gpsSpeedCentiMps,
-          bearingCentiDeg = scaled.bearingCentiDeg,
-          altitudeCm = scaled.altitudeCm,
-        ),
-      )
+      pendingTrack.addLast(fix.toPoint(boardId))
       while (pendingTrack.size > MAX_PENDING_FRAMES) {
         pendingTrack.removeFirst()
         droppedPendingFrames++
@@ -296,25 +250,22 @@ class TelemetryRepository private constructor(context: Context) {
     if (!recordingCommitBoundary.isAccepting()) return
     synchronized(lock) {
       if (databaseSwapInProgress || !recordingCommitBoundary.isAccepting()) return
-      val current = FullTelemetryState.from(capture)
+      val current = ScaledTelemetry.from(capture)
       val previous = lastState
-      val gapMs = lastHistoryAtMs?.let { capture.capturedAtMs - it }
-      val gap = gapMs != null && gapMs > GAP_BOUNDARY_MS
-      val keyframe = forceNextKeyframe ||
+      val forceKeyframe = forceNextKeyframe ||
         previous == null ||
         previous.boardId != capture.boardId ||
-        gap ||
         lastKeyframeAtMs == null ||
         capture.capturedAtMs - (lastKeyframeAtMs ?: 0L) >= KEYFRAME_INTERVAL_MS
 
       pendingBucketStates.addLast(current)
       while (pendingBucketStates.size > MAX_PENDING_FRAMES) pendingBucketStates.removeFirst()
 
-      val sinceKept = lastHistoryAtMs?.let { capture.capturedAtMs - it }
-      val persist = keyframe || sinceKept == null || sinceKept >= MIN_PERSIST_INTERVAL_MS
-      if (persist) {
+      val admission = sampler.admit(capture.capturedAtMs, force = forceKeyframe)
+      if (admission != TelemetryAdmission.Skip) {
+        val keyframe = forceKeyframe || admission is TelemetryAdmission.PersistAfterGap
         pending.addLast(PendingFrame(current.toFrame(previous, keyframe), current))
-        if (gap) {
+        if (admission is TelemetryAdmission.PersistAfterGap) {
           pendingMarkers.addLast(
             TelemetryMarkerEntity(
               occurredAtMs = capture.capturedAtMs,
@@ -322,7 +273,7 @@ class TelemetryRepository private constructor(context: Context) {
               type = "gap",
               boardId = capture.boardId,
               message = null,
-              gapMs = gapMs,
+              gapMs = admission.gapMs,
             ),
           )
         }
@@ -332,8 +283,6 @@ class TelemetryRepository private constructor(context: Context) {
           forceNextKeyframe = true
         }
         lastState = current
-        lastFrameAtMs = capture.capturedAtMs
-        lastHistoryAtMs = capture.capturedAtMs
         if (keyframe) {
           lastKeyframeAtMs = capture.capturedAtMs
           forceNextKeyframe = false
@@ -381,8 +330,7 @@ class TelemetryRepository private constructor(context: Context) {
       lastFlushedFreeSpin = FreeSpinCarry()
       flushScheduled = false
       lastState = null
-      lastFrameAtMs = null
-      lastHistoryAtMs = null
+      sampler.reset()
       lastKeyframeAtMs = null
       forceNextKeyframe = true
     }
@@ -398,7 +346,7 @@ class TelemetryRepository private constructor(context: Context) {
       query.limit,
     )
     if (buckets.isEmpty()) return@withContext emptyList()
-    val markerFrom = buckets.minOf { it.bucketStartMs } - GAP_BOUNDARY_MS
+    val markerFrom = buckets.minOf { it.bucketStartMs } - TelemetryRecordingSampler.GAP_BOUNDARY_MS
     val markerTo = buckets.maxOf { it.bucketStartMs } + TELEMETRY_BUCKET_SIZE_MS
     val markers = dao.getMarkers(markerFrom, markerTo, query.boardId)
     val boardNames = boardNamesById()
@@ -585,7 +533,7 @@ class TelemetryRepository private constructor(context: Context) {
     dao.getBoardNames().associate { it.id to it.name }
 
   private fun deriveBatteryPercent(
-    state: FullTelemetryState,
+    state: ScaledTelemetry,
     configs: Map<String, Map<String, Any?>>,
   ): Double? {
     val config = state.boardId?.let { configs[it] } ?: return null
@@ -603,10 +551,10 @@ class TelemetryRepository private constructor(context: Context) {
     limit: Int,
   ): List<HistoryTelemetryState> {
     val frames = dao.getAnchoredFrames(fromMs, toMs, boardId, if (limit == Int.MAX_VALUE) limit else limit + 1)
-    var state: FullTelemetryState? = null
+    var state: ScaledTelemetry? = null
     val samples = mutableListOf<HistoryTelemetryState>()
     for (frame in frames) {
-      state = FullTelemetryState.applyFrame(state, frame)
+      state = applyFrame(state, frame)
       val current = state ?: continue
       if (frame.capturedAtMs < fromMs) continue
       samples.add(HistoryTelemetryState(frame.id, current))
@@ -791,8 +739,7 @@ class TelemetryRepository private constructor(context: Context) {
       lastFlushedTrackPoint = null
       lastFlushedFreeSpin = FreeSpinCarry()
       lastState = null
-      lastFrameAtMs = null
-      lastHistoryAtMs = null
+      sampler.reset()
       lastKeyframeAtMs = null
       forceNextKeyframe = true
     }
@@ -857,7 +804,7 @@ class TelemetryRepository private constructor(context: Context) {
 
   private suspend fun writePendingLocked() {
     val frames: List<PendingFrame>
-    val bucketStates: List<FullTelemetryState>
+    val bucketStates: List<ScaledTelemetry>
     val markers: List<TelemetryMarkerEntity>
     val trackPoints: List<RideTrackPoint>
     val previousTrackPoint: RideTrackPoint?
@@ -963,7 +910,7 @@ class TelemetryRepository private constructor(context: Context) {
 
 private data class PendingFrame(
   val frame: TelemetryFrameEntity,
-  val state: FullTelemetryState,
+  val state: ScaledTelemetry,
 )
 
 private data class HistoryQueryOptions(
@@ -1044,203 +991,132 @@ private data class RangeMutationOptions(
 
 internal data class HistoryTelemetryState(
   val id: Long,
-  val state: FullTelemetryState,
+  val state: ScaledTelemetry,
 )
 
-internal data class FullTelemetryState(
-  val capturedAtMs: Long,
-  val elapsedRealtimeMs: Long,
-  val boardId: String?,
-  val canId: Int?,
-  val speedCentiKmh: Int,
-  val batteryVoltageMv: Int,
-  val motorCurrentMa: Int,
-  val batteryCurrentMa: Int,
-  val dutyPermille: Int,
-  val pitchCentiDeg: Int,
-  val rollCentiDeg: Int,
-  val balancePitchCentiDeg: Int,
-  val balanceCurrentMa: Int,
-  val erpm: Int,
-  val state: Int,
-  val switchState: Int,
-  val adc1Milli: Int,
-  val adc2Milli: Int,
-  val odometerCm: Long?,
-  val tempMosfetDeciC: Int?,
-  val tempMotorDeciC: Int?,
-  val location: ScaledLocation?,
-) {
-  fun toFrame(previous: FullTelemetryState?, keyframe: Boolean): TelemetryFrameEntity {
-    var mask1 = 0
-    fun include(changed: Boolean, mask: Int): Boolean {
-      if (keyframe || changed) {
-        mask1 = mask1 or mask
-        return true
-      }
-      return false
+private fun ScaledTelemetry.toFrame(previous: ScaledTelemetry?, keyframe: Boolean): TelemetryFrameEntity {
+  var mask1 = 0
+  fun include(changed: Boolean, mask: Int): Boolean {
+    if (keyframe || changed) {
+      mask1 = mask1 or mask
+      return true
     }
-    val flags = if (keyframe) TELEMETRY_FLAG_KEYFRAME else 0
-
-    return TelemetryFrameEntity(
-      capturedAtMs = capturedAtMs,
-      elapsedRealtimeMs = elapsedRealtimeMs,
-      boardId = boardId,
-      canId = canId,
-      flags = flags,
-      changedMask1 = 0,
-      changedMask2 = 0,
-      speedCentiKmh = if (include(changedBy(previous?.speedCentiKmh, speedCentiKmh, 5), TELEMETRY_MASK_SPEED)) speedCentiKmh else null,
-      batteryVoltageMv = if (include(changedBy(previous?.batteryVoltageMv, batteryVoltageMv, 20), TELEMETRY_MASK_BATTERY_VOLTAGE)) batteryVoltageMv else null,
-      motorCurrentMa = if (include(changedBy(previous?.motorCurrentMa, motorCurrentMa, 100), TELEMETRY_MASK_MOTOR_CURRENT)) motorCurrentMa else null,
-      batteryCurrentMa = if (include(changedBy(previous?.batteryCurrentMa, batteryCurrentMa, 100), TELEMETRY_MASK_BATTERY_CURRENT)) batteryCurrentMa else null,
-      dutyPermille = if (include(changedBy(previous?.dutyPermille, dutyPermille, 2), TELEMETRY_MASK_DUTY)) dutyPermille else null,
-      pitchCentiDeg = if (include(changedBy(previous?.pitchCentiDeg, pitchCentiDeg, 5), TELEMETRY_MASK_PITCH)) pitchCentiDeg else null,
-      rollCentiDeg = if (include(changedBy(previous?.rollCentiDeg, rollCentiDeg, 5), TELEMETRY_MASK_ROLL)) rollCentiDeg else null,
-      balancePitchCentiDeg = if (include(changedBy(previous?.balancePitchCentiDeg, balancePitchCentiDeg, 5), TELEMETRY_MASK_BALANCE_PITCH)) balancePitchCentiDeg else null,
-      balanceCurrentMa = if (include(changedBy(previous?.balanceCurrentMa, balanceCurrentMa, 100), TELEMETRY_MASK_BALANCE_CURRENT)) balanceCurrentMa else null,
-      erpm = if (include(previous?.erpm != erpm, TELEMETRY_MASK_ERPM)) erpm else null,
-      state = if (include(previous?.state != state, TELEMETRY_MASK_STATE)) state else null,
-      switchState = if (include(previous?.switchState != switchState, TELEMETRY_MASK_SWITCH_STATE)) switchState else null,
-      adc1Milli = if (include(changedBy(previous?.adc1Milli, adc1Milli, 10), TELEMETRY_MASK_ADC1)) adc1Milli else null,
-      adc2Milli = if (include(changedBy(previous?.adc2Milli, adc2Milli, 10), TELEMETRY_MASK_ADC2)) adc2Milli else null,
-      odometerCm = if (include(changedBy(previous?.odometerCm, odometerCm, 25), TELEMETRY_MASK_ODOMETER)) odometerCm else null,
-      tempMosfetDeciC = if (include(changedBy(previous?.tempMosfetDeciC, tempMosfetDeciC, 5), TELEMETRY_MASK_TEMP_MOSFET)) tempMosfetDeciC else null,
-      tempMotorDeciC = if (include(changedBy(previous?.tempMotorDeciC, tempMotorDeciC, 5), TELEMETRY_MASK_TEMP_MOTOR)) tempMotorDeciC else null,
-    ).copy(changedMask1 = mask1, changedMask2 = 0)
+    return false
   }
+  val flags = if (keyframe) TELEMETRY_FLAG_KEYFRAME else 0
 
-  fun toSampleMap(id: Long, boardName: String?, batteryPercent: Double? = null): Map<String, Any?> = mapOf(
-    "id" to id,
-    "capturedAtMs" to capturedAtMs,
-    "boardId" to boardId,
-    "boardName" to boardName,
-    "speedKmh" to speedCentiKmh / 100.0,
-    "batteryVoltage" to batteryVoltageMv / 1000.0,
-    "batteryPercent" to batteryPercent,
-    "motorCurrent" to motorCurrentMa / 1000.0,
-    "batteryCurrent" to batteryCurrentMa / 1000.0,
-    "dutyCycle" to dutyPermille / 1000.0,
-    "pitch" to pitchCentiDeg / 100.0,
-    "roll" to rollCentiDeg / 100.0,
-    "balancePitch" to balancePitchCentiDeg / 100.0,
-    "balanceCurrent" to balanceCurrentMa / 1000.0,
-    "erpm" to erpm,
-    "state" to state,
-    "switchState" to switchState,
-    "adc1" to adc1Milli / 1000.0,
-    "adc2" to adc2Milli / 1000.0,
-    "odometer" to odometerCm?.let { it / 100.0 },
-    "tempMosfet" to tempMosfetDeciC?.let { it / 10.0 },
-    "tempMotor" to tempMotorDeciC?.let { it / 10.0 },
-  )
-
-  fun toBucketPoint(): BucketTelemetryPoint = BucketTelemetryPoint(
+  return TelemetryFrameEntity(
     capturedAtMs = capturedAtMs,
+    elapsedRealtimeMs = elapsedRealtimeMs,
     boardId = boardId,
-    speedCentiKmh = speedCentiKmh,
-    batteryVoltageMv = batteryVoltageMv,
-    motorCurrentMa = motorCurrentMa,
-    batteryCurrentMa = batteryCurrentMa,
-    dutyPermille = dutyPermille,
-    odometerCm = odometerCm,
-    tempMosfetDeciC = tempMosfetDeciC,
-    tempMotorDeciC = tempMotorDeciC,
-  )
-
-  companion object {
-    fun from(capture: TelemetryCapture): FullTelemetryState = FullTelemetryState(
-      capturedAtMs = capture.capturedAtMs,
-      elapsedRealtimeMs = capture.elapsedRealtimeMs,
-      boardId = capture.boardId,
-      canId = capture.canId,
-      speedCentiKmh = (capture.speed * 100.0).roundToInt(),
-      batteryVoltageMv = (capture.batteryVoltage * 1000.0).roundToInt(),
-      motorCurrentMa = (capture.motorCurrent * 1000.0).roundToInt(),
-      batteryCurrentMa = (capture.batteryCurrent * 1000.0).roundToInt(),
-      dutyPermille = (capture.dutyCycle * 1000.0).roundToInt(),
-      pitchCentiDeg = (capture.pitch * 100.0).roundToInt(),
-      rollCentiDeg = (capture.roll * 100.0).roundToInt(),
-      balancePitchCentiDeg = (capture.balancePitch * 100.0).roundToInt(),
-      balanceCurrentMa = (capture.balanceCurrent * 1000.0).roundToInt(),
-      erpm = capture.erpm,
-      state = capture.state,
-      switchState = capture.switchState,
-      adc1Milli = (capture.adc1 * 1000.0).roundToInt(),
-      adc2Milli = (capture.adc2 * 1000.0).roundToInt(),
-      odometerCm = capture.odometer?.let { (it * 100.0).roundToLong() },
-      tempMosfetDeciC = capture.tempMosfet?.let { (it * 10.0).roundToInt() },
-      tempMotorDeciC = capture.tempMotor?.let { (it * 10.0).roundToInt() },
-      location = capture.location?.let { ScaledLocation.from(it) },
-    )
-
-    fun applyFrame(previous: FullTelemetryState?, frame: TelemetryFrameEntity): FullTelemetryState? {
-      val keyframe = frame.flags and TELEMETRY_FLAG_KEYFRAME != 0
-      val base = if (keyframe) null else previous
-      fun <T> pick(value: T?, fallback: T?, mask: Int): T? =
-        if (keyframe || frame.changedMask1 and mask != 0) value else fallback
-      val speed = pick(frame.speedCentiKmh, base?.speedCentiKmh, TELEMETRY_MASK_SPEED) ?: return null
-      val voltage = pick(frame.batteryVoltageMv, base?.batteryVoltageMv, TELEMETRY_MASK_BATTERY_VOLTAGE) ?: return null
-      val motorCurrent = pick(frame.motorCurrentMa, base?.motorCurrentMa, TELEMETRY_MASK_MOTOR_CURRENT) ?: return null
-      val batteryCurrent = pick(frame.batteryCurrentMa, base?.batteryCurrentMa, TELEMETRY_MASK_BATTERY_CURRENT) ?: return null
-      val duty = pick(frame.dutyPermille, base?.dutyPermille, TELEMETRY_MASK_DUTY) ?: return null
-      val pitch = pick(frame.pitchCentiDeg, base?.pitchCentiDeg, TELEMETRY_MASK_PITCH) ?: return null
-      val roll = pick(frame.rollCentiDeg, base?.rollCentiDeg, TELEMETRY_MASK_ROLL) ?: return null
-      val balancePitch = pick(frame.balancePitchCentiDeg, base?.balancePitchCentiDeg, TELEMETRY_MASK_BALANCE_PITCH) ?: return null
-      val balanceCurrent = pick(frame.balanceCurrentMa, base?.balanceCurrentMa, TELEMETRY_MASK_BALANCE_CURRENT) ?: return null
-      val erpm = pick(frame.erpm, base?.erpm, TELEMETRY_MASK_ERPM) ?: return null
-      val state = pick(frame.state, base?.state, TELEMETRY_MASK_STATE) ?: return null
-      val switchState = pick(frame.switchState, base?.switchState, TELEMETRY_MASK_SWITCH_STATE) ?: return null
-      val adc1 = pick(frame.adc1Milli, base?.adc1Milli, TELEMETRY_MASK_ADC1) ?: return null
-      val adc2 = pick(frame.adc2Milli, base?.adc2Milli, TELEMETRY_MASK_ADC2) ?: return null
-      return FullTelemetryState(
-        capturedAtMs = frame.capturedAtMs,
-        elapsedRealtimeMs = frame.elapsedRealtimeMs,
-        boardId = frame.boardId ?: base?.boardId,
-        canId = frame.canId ?: base?.canId,
-        speedCentiKmh = speed,
-        batteryVoltageMv = voltage,
-        motorCurrentMa = motorCurrent,
-        batteryCurrentMa = batteryCurrent,
-        dutyPermille = duty,
-        pitchCentiDeg = pitch,
-        rollCentiDeg = roll,
-        balancePitchCentiDeg = balancePitch,
-        balanceCurrentMa = balanceCurrent,
-        erpm = erpm,
-        state = state,
-        switchState = switchState,
-        adc1Milli = adc1,
-        adc2Milli = adc2,
-        odometerCm = pick(frame.odometerCm, base?.odometerCm, TELEMETRY_MASK_ODOMETER),
-        tempMosfetDeciC = pick(frame.tempMosfetDeciC, base?.tempMosfetDeciC, TELEMETRY_MASK_TEMP_MOSFET),
-        tempMotorDeciC = pick(frame.tempMotorDeciC, base?.tempMotorDeciC, TELEMETRY_MASK_TEMP_MOTOR),
-        location = null,
-      )
-    }
-  }
+    canId = canId,
+    flags = flags,
+    changedMask1 = 0,
+    changedMask2 = 0,
+    speedCentiKmh = if (include(changedBy(previous?.speedCentiKmh, speedCentiKmh, 5), TELEMETRY_MASK_SPEED)) speedCentiKmh else null,
+    batteryVoltageMv = if (include(changedBy(previous?.batteryVoltageMv, batteryVoltageMv, 20), TELEMETRY_MASK_BATTERY_VOLTAGE)) batteryVoltageMv else null,
+    motorCurrentMa = if (include(changedBy(previous?.motorCurrentMa, motorCurrentMa, 100), TELEMETRY_MASK_MOTOR_CURRENT)) motorCurrentMa else null,
+    batteryCurrentMa = if (include(changedBy(previous?.batteryCurrentMa, batteryCurrentMa, 100), TELEMETRY_MASK_BATTERY_CURRENT)) batteryCurrentMa else null,
+    dutyPermille = if (include(changedBy(previous?.dutyPermille, dutyPermille, 2), TELEMETRY_MASK_DUTY)) dutyPermille else null,
+    pitchCentiDeg = if (include(changedBy(previous?.pitchCentiDeg, pitchCentiDeg, 5), TELEMETRY_MASK_PITCH)) pitchCentiDeg else null,
+    rollCentiDeg = if (include(changedBy(previous?.rollCentiDeg, rollCentiDeg, 5), TELEMETRY_MASK_ROLL)) rollCentiDeg else null,
+    balancePitchCentiDeg = if (include(changedBy(previous?.balancePitchCentiDeg, balancePitchCentiDeg, 5), TELEMETRY_MASK_BALANCE_PITCH)) balancePitchCentiDeg else null,
+    balanceCurrentMa = if (include(changedBy(previous?.balanceCurrentMa, balanceCurrentMa, 100), TELEMETRY_MASK_BALANCE_CURRENT)) balanceCurrentMa else null,
+    erpm = if (include(previous?.erpm != erpm, TELEMETRY_MASK_ERPM)) erpm else null,
+    state = if (include(previous?.state != state, TELEMETRY_MASK_STATE)) state else null,
+    switchState = if (include(previous?.switchState != switchState, TELEMETRY_MASK_SWITCH_STATE)) switchState else null,
+    adc1Milli = if (include(changedBy(previous?.adc1Milli, adc1Milli, 10), TELEMETRY_MASK_ADC1)) adc1Milli else null,
+    adc2Milli = if (include(changedBy(previous?.adc2Milli, adc2Milli, 10), TELEMETRY_MASK_ADC2)) adc2Milli else null,
+    odometerCm = if (include(changedBy(previous?.odometerCm, odometerCm, 25), TELEMETRY_MASK_ODOMETER)) odometerCm else null,
+    tempMosfetDeciC = if (include(changedBy(previous?.tempMosfetDeciC, tempMosfetDeciC, 5), TELEMETRY_MASK_TEMP_MOSFET)) tempMosfetDeciC else null,
+    tempMotorDeciC = if (include(changedBy(previous?.tempMotorDeciC, tempMotorDeciC, 5), TELEMETRY_MASK_TEMP_MOTOR)) tempMotorDeciC else null,
+  ).copy(changedMask1 = mask1, changedMask2 = 0)
 }
 
-internal data class ScaledLocation(
-  val latitudeE7: Int,
-  val longitudeE7: Int,
-  val gpsSpeedCentiMps: Int?,
-  val bearingCentiDeg: Int?,
-  val accuracyCm: Int?,
-  val altitudeCm: Int?,
-  val timestampMs: Long,
-) {
-  companion object {
-    fun from(location: TelemetryLocationCapture): ScaledLocation = ScaledLocation(
-      latitudeE7 = (location.latitude * 10_000_000.0).roundToInt(),
-      longitudeE7 = (location.longitude * 10_000_000.0).roundToInt(),
-      gpsSpeedCentiMps = location.speedMps?.let { (it * 100.0).roundToInt() },
-      bearingCentiDeg = location.bearingDeg?.let { (it * 100.0).roundToInt() },
-      accuracyCm = location.accuracyM?.let { (it * 100.0).roundToInt() },
-      altitudeCm = location.altitudeM?.let { (it * 100.0).roundToInt() },
-      timestampMs = location.timestamp,
-    )
-  }
+private fun ScaledTelemetry.toSampleMap(id: Long, boardName: String?, batteryPercent: Double? = null): Map<String, Any?> = mapOf(
+  "id" to id,
+  "capturedAtMs" to capturedAtMs,
+  "boardId" to boardId,
+  "boardName" to boardName,
+  "speedKmh" to speedCentiKmh / 100.0,
+  "batteryVoltage" to batteryVoltageMv / 1000.0,
+  "batteryPercent" to batteryPercent,
+  "motorCurrent" to motorCurrentMa / 1000.0,
+  "batteryCurrent" to batteryCurrentMa / 1000.0,
+  "dutyCycle" to dutyPermille / 1000.0,
+  "pitch" to pitchCentiDeg / 100.0,
+  "roll" to rollCentiDeg / 100.0,
+  "balancePitch" to balancePitchCentiDeg / 100.0,
+  "balanceCurrent" to balanceCurrentMa / 1000.0,
+  "erpm" to erpm,
+  "state" to state,
+  "switchState" to switchState,
+  "adc1" to adc1Milli / 1000.0,
+  "adc2" to adc2Milli / 1000.0,
+  "odometer" to odometerCm?.let { it / 100.0 },
+  "tempMosfet" to tempMosfetDeciC?.let { it / 10.0 },
+  "tempMotor" to tempMotorDeciC?.let { it / 10.0 },
+)
+
+/**
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `toBucketPoint`
+ */
+internal fun ScaledTelemetry.toBucketPoint(): BucketTelemetryPoint = BucketTelemetryPoint(
+  capturedAtMs = capturedAtMs,
+  boardId = boardId,
+  speedCentiKmh = speedCentiKmh,
+  batteryVoltageMv = batteryVoltageMv,
+  motorCurrentMa = motorCurrentMa,
+  batteryCurrentMa = batteryCurrentMa,
+  dutyPermille = dutyPermille,
+  odometerCm = odometerCm,
+  tempMosfetDeciC = tempMosfetDeciC,
+  tempMotorDeciC = tempMotorDeciC,
+)
+
+private fun applyFrame(previous: ScaledTelemetry?, frame: TelemetryFrameEntity): ScaledTelemetry? {
+  val keyframe = frame.flags and TELEMETRY_FLAG_KEYFRAME != 0
+  val base = if (keyframe) null else previous
+  fun <T> pick(value: T?, fallback: T?, mask: Int): T? =
+    if (keyframe || frame.changedMask1 and mask != 0) value else fallback
+  val speed = pick(frame.speedCentiKmh, base?.speedCentiKmh, TELEMETRY_MASK_SPEED) ?: return null
+  val voltage = pick(frame.batteryVoltageMv, base?.batteryVoltageMv, TELEMETRY_MASK_BATTERY_VOLTAGE) ?: return null
+  val motorCurrent = pick(frame.motorCurrentMa, base?.motorCurrentMa, TELEMETRY_MASK_MOTOR_CURRENT) ?: return null
+  val batteryCurrent = pick(frame.batteryCurrentMa, base?.batteryCurrentMa, TELEMETRY_MASK_BATTERY_CURRENT) ?: return null
+  val duty = pick(frame.dutyPermille, base?.dutyPermille, TELEMETRY_MASK_DUTY) ?: return null
+  val pitch = pick(frame.pitchCentiDeg, base?.pitchCentiDeg, TELEMETRY_MASK_PITCH) ?: return null
+  val roll = pick(frame.rollCentiDeg, base?.rollCentiDeg, TELEMETRY_MASK_ROLL) ?: return null
+  val balancePitch = pick(frame.balancePitchCentiDeg, base?.balancePitchCentiDeg, TELEMETRY_MASK_BALANCE_PITCH) ?: return null
+  val balanceCurrent = pick(frame.balanceCurrentMa, base?.balanceCurrentMa, TELEMETRY_MASK_BALANCE_CURRENT) ?: return null
+  val erpm = pick(frame.erpm, base?.erpm, TELEMETRY_MASK_ERPM) ?: return null
+  val state = pick(frame.state, base?.state, TELEMETRY_MASK_STATE) ?: return null
+  val switchState = pick(frame.switchState, base?.switchState, TELEMETRY_MASK_SWITCH_STATE) ?: return null
+  val adc1 = pick(frame.adc1Milli, base?.adc1Milli, TELEMETRY_MASK_ADC1) ?: return null
+  val adc2 = pick(frame.adc2Milli, base?.adc2Milli, TELEMETRY_MASK_ADC2) ?: return null
+  return ScaledTelemetry(
+    capturedAtMs = frame.capturedAtMs,
+    elapsedRealtimeMs = frame.elapsedRealtimeMs,
+    boardId = frame.boardId ?: base?.boardId,
+    canId = frame.canId ?: base?.canId,
+    speedCentiKmh = speed,
+    batteryVoltageMv = voltage,
+    motorCurrentMa = motorCurrent,
+    batteryCurrentMa = batteryCurrent,
+    dutyPermille = duty,
+    pitchCentiDeg = pitch,
+    rollCentiDeg = roll,
+    balancePitchCentiDeg = balancePitch,
+    balanceCurrentMa = balanceCurrent,
+    erpm = erpm,
+    state = state,
+    switchState = switchState,
+    adc1Milli = adc1,
+    adc2Milli = adc2,
+    odometerCm = pick(frame.odometerCm, base?.odometerCm, TELEMETRY_MASK_ODOMETER),
+    tempMosfetDeciC = pick(frame.tempMosfetDeciC, base?.tempMosfetDeciC, TELEMETRY_MASK_TEMP_MOSFET),
+    tempMotorDeciC = pick(frame.tempMotorDeciC, base?.tempMotorDeciC, TELEMETRY_MASK_TEMP_MOTOR),
+    location = null,
+  )
 }
 
 private fun changedBy(previous: Int?, current: Int, threshold: Int): Boolean =

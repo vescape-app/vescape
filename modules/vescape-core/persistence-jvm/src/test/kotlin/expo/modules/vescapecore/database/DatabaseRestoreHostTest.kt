@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.database
 
+import app.vescape.core.recording.TELEMETRY_MASK_SPEED
 import app.vescape.core.recording.reconstructTelemetryValues
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver

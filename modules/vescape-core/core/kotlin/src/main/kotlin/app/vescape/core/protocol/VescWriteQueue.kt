@@ -1,11 +1,11 @@
-package expo.modules.vescapecore.protocol
+package app.vescape.core.protocol
 
 /**
- * @parity /modules/vescape-core/ios/protocol/VescWriteQueue.swift
+ * @parity /modules/vescape-core/core/swift/protocol/VescWriteQueue.swift
  * @platform-diff Android's `writeCharacteristic` can refuse to start a write, so [retryInFlight]
  * puts it back; CoreBluetooth cannot refuse, and the iOS queue has no retry.
  */
-internal class VescWriteQueue {
+class VescWriteQueue {
     sealed interface Write {
         val bytes: ByteArray
 

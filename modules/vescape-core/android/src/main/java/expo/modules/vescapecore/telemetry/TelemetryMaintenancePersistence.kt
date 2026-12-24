@@ -2,14 +2,14 @@ package expo.modules.vescapecore.telemetry
 
 import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.RideTrackPoint
-import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_CURRENT
-import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_VOLTAGE
-import expo.modules.vescapecore.database.TELEMETRY_MASK_DUTY
-import expo.modules.vescapecore.database.TELEMETRY_MASK_MOTOR_CURRENT
-import expo.modules.vescapecore.database.TELEMETRY_MASK_ODOMETER
-import expo.modules.vescapecore.database.TELEMETRY_MASK_SPEED
-import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOSFET
-import expo.modules.vescapecore.database.TELEMETRY_MASK_TEMP_MOTOR
+import app.vescape.core.recording.TELEMETRY_MASK_BATTERY_CURRENT
+import app.vescape.core.recording.TELEMETRY_MASK_BATTERY_VOLTAGE
+import app.vescape.core.recording.TELEMETRY_MASK_DUTY
+import app.vescape.core.recording.TELEMETRY_MASK_MOTOR_CURRENT
+import app.vescape.core.recording.TELEMETRY_MASK_ODOMETER
+import app.vescape.core.recording.TELEMETRY_MASK_SPEED
+import app.vescape.core.recording.TELEMETRY_MASK_TEMP_MOSFET
+import app.vescape.core.recording.TELEMETRY_MASK_TEMP_MOTOR
 import expo.modules.vescapecore.database.TelemetryMinuteBucketEntity
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao

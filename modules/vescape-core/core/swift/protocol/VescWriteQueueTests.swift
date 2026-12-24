@@ -1,8 +1,7 @@
+import VescapeCore
 import XCTest
 
-@testable import VescapeNative
-
-/// @parity /modules/vescape-core/android/src/test/java/expo/modules/vescapecore/protocol/VescWriteQueueTest.kt
+/// @parity /modules/vescape-core/core/kotlin/src/test/kotlin/app/vescape/core/protocol/VescWriteQueueTest.kt
 final class VescWriteQueueTests: XCTestCase {
   private func isRemoteInput(_ write: VescWriteQueue.Write?) -> Bool {
     if case .remoteInput = write { return true }

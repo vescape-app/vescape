@@ -2214,17 +2214,11 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   private func telemetryCapture(_ telemetry: RefloatTelemetry) -> TelemetryCapture? {
     guard let config else { return nil }
-    let canId = config.transport?.canId
-    return TelemetryCapture(
-      capturedAtMs: telemetry.lastPacketAt,
-      elapsedRealtimeMs: elapsedMs(),
+    return telemetry.toCapture(
       boardId: config.appBoardId,
-      canId: canId,
-      telemetry: telemetry,
-      location: telemetryLocationFreshEnoughToRecord(
-        locationTracker.latestPreciseLocation,
-        capturedAtMs: telemetry.lastPacketAt
-      )
+      canId: config.transport?.canId,
+      elapsedRealtimeMs: elapsedMs(),
+      location: locationTracker.latestPreciseLocation
     )
   }
 

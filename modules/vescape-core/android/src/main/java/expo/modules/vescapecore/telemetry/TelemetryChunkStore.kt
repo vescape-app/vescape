@@ -5,6 +5,7 @@ import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import app.vescape.core.recording.TelemetryChunkCodec
 import app.vescape.core.recording.TelemetrySample
 import app.vescape.core.recording.reconstructTelemetryValues
+import app.vescape.core.recording.telemetryColumnValues
 import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao
@@ -44,11 +45,24 @@ private fun TelemetrySample.toFrame(id: Long, boardId: String?): TelemetryFrameE
   )
 }
 
-private fun TelemetryFrameEntity.storedValues(): Array<Long?> = arrayOf(
-  speedCentiKmh?.toLong(), batteryVoltageMv?.toLong(), motorCurrentMa?.toLong(), batteryCurrentMa?.toLong(),
-  dutyPermille?.toLong(), pitchCentiDeg?.toLong(), rollCentiDeg?.toLong(), balancePitchCentiDeg?.toLong(),
-  balanceCurrentMa?.toLong(), erpm?.toLong(), state?.toLong(), switchState?.toLong(), adc1Milli?.toLong(),
-  adc2Milli?.toLong(), odometerCm, tempMosfetDeciC?.toLong(), tempMotorDeciC?.toLong(),
+private fun TelemetryFrameEntity.storedValues(): Array<Long?> = telemetryColumnValues(
+  speedCentiKmh = speedCentiKmh,
+  batteryVoltageMv = batteryVoltageMv,
+  motorCurrentMa = motorCurrentMa,
+  batteryCurrentMa = batteryCurrentMa,
+  dutyPermille = dutyPermille,
+  pitchCentiDeg = pitchCentiDeg,
+  rollCentiDeg = rollCentiDeg,
+  balancePitchCentiDeg = balancePitchCentiDeg,
+  balanceCurrentMa = balanceCurrentMa,
+  erpm = erpm,
+  state = state,
+  switchState = switchState,
+  adc1Milli = adc1Milli,
+  adc2Milli = adc2Milli,
+  odometerCm = odometerCm,
+  tempMosfetDeciC = tempMosfetDeciC,
+  tempMotorDeciC = tempMotorDeciC,
 )
 
 private class StreamItem(val frame: TelemetryFrameEntity, val sample: TelemetrySample?)

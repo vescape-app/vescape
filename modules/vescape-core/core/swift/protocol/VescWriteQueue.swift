@@ -1,14 +1,14 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescWriteQueue.kt
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescWriteQueue.kt
 /// @platform-diff CoreBluetooth cannot refuse to start a write, so there is no retry of a refused
 /// write here; Android's `writeCharacteristic` can refuse, and its queue puts the write back.
-internal final class VescWriteQueue {
-  enum Write {
+public final class VescWriteQueue {
+  public enum Write {
     case normal(bytes: [UInt8])
     case remoteInput(bytes: [UInt8])
 
-    var bytes: [UInt8] {
+    public var bytes: [UInt8] {
       switch self {
       case .normal(let bytes), .remoteInput(let bytes): return bytes
       }
@@ -31,27 +31,29 @@ internal final class VescWriteQueue {
   private var inFlight: Write?
   private var preferRemoteInput = false
 
-  static let defaultChunkLimit = 20
+  public static let defaultChunkLimit = 20
 
   private var frame: Write?
   private var frameTag: String?
   private var frameOffset = 0
   private var chunkLimit = VescWriteQueue.defaultChunkLimit
 
-  func setChunkLimit(_ bytes: Int) {
+  public init() {}
+
+  public func setChunkLimit(_ bytes: Int) {
     lock.lock()
     defer { lock.unlock() }
     chunkLimit = max(bytes, VescWriteQueue.defaultChunkLimit)
   }
 
-  func enqueueNormal(_ bytes: [UInt8], tag: String? = nil) {
+  public func enqueueNormal(_ bytes: [UInt8], tag: String? = nil) {
     lock.lock()
     defer { lock.unlock() }
     normal.append(NormalEntry(bytes: bytes, tag: tag))
   }
 
   @discardableResult
-  func dropNormal(tag: String) -> Int {
+  public func dropNormal(tag: String) -> Int {
     lock.lock()
     defer { lock.unlock() }
     let before = normal.count
@@ -66,14 +68,14 @@ internal final class VescWriteQueue {
     return dropped
   }
 
-  func replaceRemoteInput(_ bytes: [UInt8], urgent: Bool = false) {
+  public func replaceRemoteInput(_ bytes: [UInt8], urgent: Bool = false) {
     lock.lock()
     defer { lock.unlock() }
     if !urgent, pendingRemoteInput?.urgent == true { return }
     pendingRemoteInput = PendingRemoteInput(bytes: bytes, urgent: urgent)
   }
 
-  func startNext() -> Write? {
+  public func startNext() -> Write? {
     lock.lock()
     defer { lock.unlock() }
     if inFlight != nil { return nil }
@@ -113,7 +115,7 @@ internal final class VescWriteQueue {
   }
 
   @discardableResult
-  func completeInFlight(failed: Bool = false) -> Write? {
+  public func completeInFlight(failed: Bool = false) -> Write? {
     lock.lock()
     defer { lock.unlock() }
     let completed = inFlight
@@ -125,7 +127,7 @@ internal final class VescWriteQueue {
     return completed
   }
 
-  func clear() {
+  public func clear() {
     lock.lock()
     defer { lock.unlock() }
     normal.removeAll()

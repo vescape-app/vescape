@@ -33,6 +33,9 @@ internal object RideTrackChunks : MinuteChunkTable<RideTrackFix>(
 private fun RideTrackPointEntity.toFix() =
   RideTrackFix(fixAtMs, latitudeE7, longitudeE7, accuracyCm, gpsSpeedCentiMps, bearingCentiDeg, altitudeCm)
 
+internal fun RideTrackFix.toPoint(boardId: String?, id: Long = 0) =
+  RideTrackPoint(id, boardId, fixAtMs, latitudeE7, longitudeE7, accuracyCm, gpsSpeedCentiMps, bearingCentiDeg, altitudeCm)
+
 private val trackOrder = compareBy<RideTrackPoint>({ it.fixAtMs }, { it.id })
 
 /**
@@ -44,10 +47,7 @@ internal suspend fun VescapeDao.rideTrackPageImpl(
 ): List<RideTrackPoint> {
   val points = getBufferedRideTrackPage(fromMs, toMs, boardId, allBoards, afterMs, afterId, limit) +
     RideTrackChunks.page(this, fromMs, toMs, boardId, allBoards, afterMs, afterId, limit,
-      onUnreadable = { header, _ -> onUnreadable(header) }) { id, owner, fix ->
-      RideTrackPoint(id, owner, fix.fixAtMs, fix.latitudeE7, fix.longitudeE7, fix.accuracyCm,
-        fix.gpsSpeedCentiMps, fix.bearingCentiDeg, fix.altitudeCm)
-    }
+      onUnreadable = { header, _ -> onUnreadable(header) }) { id, owner, fix -> fix.toPoint(owner, id) }
   return points.sortedWith(trackOrder).take(limit)
 }
 

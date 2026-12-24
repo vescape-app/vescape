@@ -110,7 +110,7 @@ import expo.modules.vescapecore.notification.NotificationController
 import expo.modules.vescapecore.notification.NotificationPresenter
 import expo.modules.vescapecore.notification.NotificationUpdateGate
 import expo.modules.vescapecore.protocol.VescGattClient
-import expo.modules.vescapecore.protocol.toCapture
+import app.vescape.core.protocol.toCapture
 import expo.modules.vescapecore.reconnect.ReconnectBlePort
 import expo.modules.vescapecore.reconnect.ReconnectBleScanner
 import expo.modules.vescapecore.reconnect.ReconnectListener
@@ -144,7 +144,7 @@ import expo.modules.vescapecore.telemetry.LiveSeriesEmitter
 import expo.modules.vescapecore.telemetry.METRIC_MAX_DUTY
 import expo.modules.vescapecore.telemetry.ProcessedTelemetry
 import app.vescape.core.battery.SocMedianWindow
-import expo.modules.vescapecore.telemetry.TelemetryCapture
+import app.vescape.core.recording.TelemetryCapture
 import expo.modules.vescapecore.telemetry.TelemetryPipeline
 import expo.modules.vescapecore.telemetry.TelemetryRepository
 import expo.modules.vescapecore.telemetry.encodeBmsSeriesColumns
@@ -404,7 +404,13 @@ internal class BoardSessionController(private val service: CoreForegroundService
         )
     }
     private val telemetryPipeline: TelemetryPipeline = TelemetryPipeline(
-        captureBuilder = { parsed, cfg, id -> parsed.toCapture(cfg, id) },
+        captureBuilder = { parsed, cfg, id ->
+            parsed.toCapture(
+                boardId = cfg.appBoardId,
+                canId = id,
+                elapsedRealtimeMs = SystemClock.elapsedRealtime(),
+            )
+        },
         nowMs = System::currentTimeMillis,
     )
     private val recordingCoordinator by lazy {
@@ -2468,7 +2474,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
 
     private fun recordRideTrackFix(snapshot: LocationSnapshot) {
         if (idlePauseDetector.isPaused) return
-        recordingCoordinator.recordGpsFix(snapshot.toCapture())
+        recordingCoordinator.recordGpsFix(snapshot)
     }
 
     /**
