@@ -1,6 +1,10 @@
 package expo.modules.vescapecore.telemetry
 
-import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
+import app.vescape.core.recording.TELEMETRY_CHUNK_VALUE_COLUMNS
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
+import app.vescape.core.recording.TelemetryChunkCodec
+import app.vescape.core.recording.TelemetrySample
+import app.vescape.core.recording.reconstructTelemetryValues
 import expo.modules.vescapecore.database.TelemetryChunkEntity
 import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.VescapeDao

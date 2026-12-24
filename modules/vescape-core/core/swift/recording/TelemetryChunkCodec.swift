@@ -1,30 +1,42 @@
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryChunkCodec.kt `TelemetrySample`
-internal struct TelemetrySample: Equatable {
-  var capturedAtMs: Int64
-  var elapsedRealtimeMs: Int64
-  var canId: Int32?
-  var flags: Int32
-  var values: [Int64?]
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/TelemetryChunkCodec.kt `TelemetrySample`
+public struct TelemetrySample: Equatable, Sendable {
+  public var capturedAtMs: Int64
+  public var elapsedRealtimeMs: Int64
+  public var canId: Int32?
+  public var flags: Int32
+  public var values: [Int64?]
+
+  public init(capturedAtMs: Int64, elapsedRealtimeMs: Int64, canId: Int32?, flags: Int32, values: [Int64?]) {
+    self.capturedAtMs = capturedAtMs
+    self.elapsedRealtimeMs = elapsedRealtimeMs
+    self.canId = canId
+    self.flags = flags
+    self.values = values
+  }
 }
 
-internal let TELEMETRY_CHUNK_VALUE_COLUMNS = 17
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/TelemetryChunkCodec.kt `TELEMETRY_FLAG_KEYFRAME`
+public let TELEMETRY_FLAG_KEYFRAME = 1
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryChunkCodec.kt `reconstructTelemetryValues`
-internal func reconstructTelemetryValues(_ values: inout [Int64?], flags: Int, changedMask1: Int, row: [Int64?]) {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/TelemetryChunkCodec.kt `TELEMETRY_CHUNK_VALUE_COLUMNS`
+public let TELEMETRY_CHUNK_VALUE_COLUMNS = 17
+
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/TelemetryChunkCodec.kt `reconstructTelemetryValues`
+public func reconstructTelemetryValues(_ values: inout [Int64?], flags: Int, changedMask1: Int, row: [Int64?]) {
   let keyframe = flags & TELEMETRY_FLAG_KEYFRAME != 0
   if keyframe { values = [Int64?](repeating: nil, count: values.count) }
   for i in values.indices where keyframe || changedMask1 & (1 << i) != 0 { values[i] = row[i] }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryChunkCodec.kt `TelemetryChunkCodec`
-internal enum TelemetryChunkCodec {
-  static let version = 1
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/TelemetryChunkCodec.kt `TelemetryChunkCodec`
+public enum TelemetryChunkCodec {
+  public static let version = 1
   private static let columns = 4 + TELEMETRY_CHUNK_VALUE_COLUMNS
   private static let longColumn = 14
 
-  static func encode(_ samples: [TelemetrySample]) throws -> Data {
+  public static func encode(_ samples: [TelemetrySample]) throws -> Data {
     let base = samples.first?.capturedAtMs ?? 0
     return try MinuteChunkBlob.encode(version: version, count: samples.count, baseMs: base) { body in
       body.column(start: base, samples.map(\.capturedAtMs))
@@ -41,7 +53,7 @@ internal enum TelemetryChunkCodec {
     }
   }
 
-  static func decode(_ blob: Data) throws -> [TelemetrySample] {
+  public static func decode(_ blob: Data) throws -> [TelemetrySample] {
     try MinuteChunkBlob.decode(blob, version: version, columns: columns) { body, baseMs in
       let captured = try body.column(start: baseMs)
       let elapsed = try body.column(start: 0)

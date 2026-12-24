@@ -13,9 +13,6 @@ import expo.modules.vescapecore.telemetry.RideWeather
 import expo.modules.vescapecore.telemetry.WeatherObservation
 import java.util.UUID
 
-// @parity /modules/vescape-core/ios/telemetry/TelemetryRepository.swift `TELEMETRY_FLAG_KEYFRAME`
-const val TELEMETRY_FLAG_KEYFRAME = 1
-
 const val TELEMETRY_MASK_SPEED = 1
 const val TELEMETRY_MASK_BATTERY_VOLTAGE = 1 shl 1
 const val TELEMETRY_MASK_MOTOR_CURRENT = 1 shl 2

@@ -1,16 +1,16 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.recording
 
 import java.io.ByteArrayOutputStream
 import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
 
-internal class ChunkFormatException(message: String) : Exception(message)
+class ChunkFormatException(message: String) : Exception(message)
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/MinuteChunkBlob.swift `MinuteChunkBlob`
+ * @parity /modules/vescape-core/core/swift/recording/MinuteChunkBlob.swift `MinuteChunkBlob`
  */
-internal object MinuteChunkBlob {
+object MinuteChunkBlob {
   const val MAX_SAMPLES = 65_536
   private const val DEFLATE_LEVEL = 6
   private const val MAX_VARINT_BYTES = 10
@@ -77,9 +77,9 @@ internal object MinuteChunkBlob {
 }
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/MinuteChunkBlob.swift `ChunkBodyWriter`
+ * @parity /modules/vescape-core/core/swift/recording/MinuteChunkBlob.swift `ChunkBodyWriter`
  */
-internal class ChunkBodyWriter {
+class ChunkBodyWriter internal constructor() {
   private val out = ByteArrayOutputStream()
 
   fun column(start: Long, values: List<Long>) {
@@ -94,13 +94,13 @@ internal class ChunkBodyWriter {
     column(0L, values.filterNotNull())
   }
 
-  fun toByteArray(): ByteArray = out.toByteArray()
+  internal fun toByteArray(): ByteArray = out.toByteArray()
 }
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/MinuteChunkBlob.swift `ChunkBodyReader`
+ * @parity /modules/vescape-core/core/swift/recording/MinuteChunkBlob.swift `ChunkBodyReader`
  */
-internal class ChunkBodyReader(private val reader: ChunkReader, val count: Int) {
+class ChunkBodyReader internal constructor(private val reader: ChunkReader, val count: Int) {
   fun column(start: Long): List<Long> {
     var previous = start
     return List(count) { (previous + unzigzag(reader.varint())).also { previous = it } }

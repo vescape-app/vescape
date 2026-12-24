@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.recording
 
 import java.io.File
 import java.util.Base64
@@ -9,8 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
 
-class TelemetryChunkCodecHostTest {
-  private val fixture = JSONObject(File("../shared/telemetry-chunk-codec-contract.json").readText())
+/** @parity /modules/vescape-core/core/swift/recording/TelemetryChunkCodecTests.swift */
+class TelemetryChunkCodecTest {
+  private val fixture = JSONObject(File("../../shared/telemetry-chunk-codec-contract.json").readText())
   private val chains = fixture.getJSONArray("chains").objects().associateBy { it.getString("name") }
 
   @Test fun canonicalReconstructionHonoursMasks() {

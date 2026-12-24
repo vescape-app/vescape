@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkStore.kt `TelemetryMinuteKey`
 internal struct TelemetryMinuteKey: Hashable {

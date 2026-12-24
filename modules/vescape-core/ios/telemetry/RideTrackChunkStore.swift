@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideTrackChunkStore.kt `RideTrackChunks`
 internal let rideTrackChunks = MinuteChunkTable<RideTrackFix>(

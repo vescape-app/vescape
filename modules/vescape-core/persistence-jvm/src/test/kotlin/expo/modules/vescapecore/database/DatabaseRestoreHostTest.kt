@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.database
 
+import app.vescape.core.recording.reconstructTelemetryValues
 import androidx.room.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
@@ -21,7 +22,6 @@ import expo.modules.vescapecore.telemetry.storedMaintenanceFingerprint
 import expo.modules.vescapecore.telemetry.bucketPreviewFixes
 import expo.modules.vescapecore.telemetry.buildTelemetryBuckets
 import expo.modules.vescapecore.telemetry.toBucketLocationPoints
-import expo.modules.vescapecore.telemetry.reconstructTelemetryValues
 
 class DatabaseRestoreHostTest {
   private fun open(path: String) =

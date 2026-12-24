@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.ChunkFormatException
+import app.vescape.core.recording.MinuteChunkBlob
 import expo.modules.vescapecore.database.MinuteChunkHeader
 import expo.modules.vescapecore.database.VescapeDao
 

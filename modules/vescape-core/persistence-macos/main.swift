@@ -18,7 +18,6 @@ final class TelemetryRepository {
   func endDatabaseSwap() {}
 }
 
-let TELEMETRY_FLAG_KEYFRAME = 1
 func telemetryInt(_ raw: Any?) -> Int? { (raw as? NSNumber)?.intValue }
 func telemetryLong(_ raw: Any?) -> Int64? { (raw as? NSNumber)?.int64Value }
 
@@ -1683,9 +1682,7 @@ try runWeatherObservationContract()
 try runMaintenanceJobsContract()
 try runExternalBatteryContract()
 try runRideWeatherBackfillContract()
-try runTelemetryChunkCodecContract()
 try runTelemetryChunkContract()
-try runRideTrackChunkCodecContract()
 try runRideTrackChunkStoreContract()
 try runBoardConfigSchemaContract()
 try runSyncSchemaContract()

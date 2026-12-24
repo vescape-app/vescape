@@ -1,4 +1,4 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.recording
 
 import java.io.File
 import java.util.Base64
@@ -8,11 +8,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/**
- * @parity /modules/vescape-core/persistence-macos/RideTrackChunkCodecContract.swift `runRideTrackChunkCodecContract`
- */
-class RideTrackChunkCodecHostTest {
-  private val fixture = JSONObject(File("../shared/ride-track-chunk-codec-contract.json").readText())
+/** @parity /modules/vescape-core/core/swift/recording/RideTrackChunkCodecTests.swift */
+class RideTrackChunkCodecTest {
+  private val fixture = JSONObject(File("../../shared/ride-track-chunk-codec-contract.json").readText())
   private val chains = fixture.getJSONArray("chains").objects().associate { it.getString("name") to fixes(it) }
 
   @Test fun encodeDecodeRoundTripsExactly() {

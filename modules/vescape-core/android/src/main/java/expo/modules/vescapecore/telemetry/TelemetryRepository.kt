@@ -1,5 +1,6 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
@@ -31,7 +32,6 @@ import expo.modules.vescapecore.database.MetricExclusionRangeEntity
 import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.telemetry.sanitizers.FreeSpinCarry
-import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.TELEMETRY_MASK_ADC1
 import expo.modules.vescapecore.database.TELEMETRY_MASK_ADC2
 import expo.modules.vescapecore.database.TELEMETRY_MASK_BALANCE_CURRENT

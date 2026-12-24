@@ -1,19 +1,21 @@
 import Compression
 import Foundation
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkBlob.kt `ChunkFormatException`
-internal struct ChunkFormatError: Error, CustomStringConvertible {
-  let description: String
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/MinuteChunkBlob.kt `ChunkFormatException`
+public struct ChunkFormatError: Error, CustomStringConvertible {
+  public let description: String
+
+  public init(description: String) { self.description = description }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkBlob.kt `MinuteChunkBlob`
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/MinuteChunkBlob.kt `MinuteChunkBlob`
 /// @platform-diff Apple's raw-deflate encoder has a fixed level (5) instead of Android's 6; the
 /// contract is decode equivalence, not identical bytes.
-internal enum MinuteChunkBlob {
-  static let maxSamples = 65_536
+public enum MinuteChunkBlob {
+  public static let maxSamples = 65_536
   private static let maxVarintBytes = 10
 
-  static func encode(version: Int, count: Int, baseMs: Int64, writeBody: (inout ChunkBodyWriter) throws -> Void) throws -> Data {
+  public static func encode(version: Int, count: Int, baseMs: Int64, writeBody: (inout ChunkBodyWriter) throws -> Void) throws -> Data {
     guard count <= maxSamples else { throw ChunkFormatError(description: "too many samples: \(count)") }
     var body = ChunkBodyWriter()
     try writeBody(&body)
@@ -24,7 +26,7 @@ internal enum MinuteChunkBlob {
     return Data(out)
   }
 
-  static func decode<Sample>(
+  public static func decode<Sample>(
     _ blob: Data, version: Int, columns: Int, readBody: (inout ChunkBodyReader, Int64) throws -> [Sample]
   ) throws -> [Sample] {
     let bytes = [UInt8](blob)
@@ -79,37 +81,37 @@ internal enum MinuteChunkBlob {
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkBlob.kt `ChunkBodyWriter`
-internal struct ChunkBodyWriter {
-  private(set) var bytes = [UInt8]()
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/MinuteChunkBlob.kt `ChunkBodyWriter`
+public struct ChunkBodyWriter {
+  fileprivate(set) var bytes = [UInt8]()
 
-  mutating func column(start: Int64, _ values: [Int64]) {
+  public mutating func column(start: Int64, _ values: [Int64]) {
     var previous = start
     for v in values { writeVarint(&bytes, zigzag(v &- previous)); previous = v }
   }
 
-  mutating func intColumn(_ values: [Int64]) throws {
+  public mutating func intColumn(_ values: [Int64]) throws {
     for v in values { _ = try narrow(v) }
     column(start: 0, values)
   }
 
-  mutating func nullableColumn(_ values: [Int64?]) {
+  public mutating func nullableColumn(_ values: [Int64?]) {
     var bitmap = [UInt8](repeating: 0, count: (values.count + 7) / 8)
     for (i, v) in values.enumerated() where v != nil { bitmap[i / 8] |= 1 << (i % 8) }
     bytes += bitmap
     column(start: 0, values.compactMap { $0 })
   }
 
-  mutating func nullableIntColumn(_ values: [Int64?]) throws {
+  public mutating func nullableIntColumn(_ values: [Int64?]) throws {
     for case let v? in values { _ = try narrow(v) }
     nullableColumn(values)
   }
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MinuteChunkBlob.kt `ChunkBodyReader`
-internal struct ChunkBodyReader {
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/MinuteChunkBlob.kt `ChunkBodyReader`
+public struct ChunkBodyReader {
   private var reader: ChunkReader
-  let count: Int
+  public let count: Int
   var atEnd: Bool { reader.atEnd }
 
   init(reader: ChunkReader, count: Int) {
@@ -117,16 +119,16 @@ internal struct ChunkBodyReader {
     self.count = count
   }
 
-  mutating func column(start: Int64) throws -> [Int64] {
+  public mutating func column(start: Int64) throws -> [Int64] {
     var previous = start, values = [Int64]()
     values.reserveCapacity(count)
     for _ in 0..<count { previous = previous &+ unzigzag(try reader.varint()); values.append(previous) }
     return values
   }
 
-  mutating func intColumn() throws -> [Int64] { try column(start: 0).map(narrow) }
+  public mutating func intColumn() throws -> [Int64] { try column(start: 0).map(narrow) }
 
-  mutating func nullableColumn() throws -> [Int64?] {
+  public mutating func nullableColumn() throws -> [Int64?] {
     let bitmapStart = reader.position
     try reader.skip((count + 7) / 8)
     var previous: Int64 = 0, values = [Int64?]()
@@ -139,10 +141,10 @@ internal struct ChunkBodyReader {
     return values
   }
 
-  mutating func nullableIntColumn() throws -> [Int64?] { try nullableColumn().map { try $0.map(narrow) } }
+  public mutating func nullableIntColumn() throws -> [Int64?] { try nullableColumn().map { try $0.map(narrow) } }
 }
 
-internal struct ChunkReader {
+struct ChunkReader {
   let bytes: [UInt8]
   private(set) var position = 0
   var atEnd: Bool { position >= bytes.count }

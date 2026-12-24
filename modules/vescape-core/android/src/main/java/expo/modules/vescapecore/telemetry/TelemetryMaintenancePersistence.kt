@@ -1,7 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.RideTrackPoint
-import expo.modules.vescapecore.database.TELEMETRY_FLAG_KEYFRAME
 import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_CURRENT
 import expo.modules.vescapecore.database.TELEMETRY_MASK_BATTERY_VOLTAGE
 import expo.modules.vescapecore.database.TELEMETRY_MASK_DUTY

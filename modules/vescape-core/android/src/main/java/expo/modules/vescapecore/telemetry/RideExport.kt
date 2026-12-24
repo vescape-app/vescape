@@ -1,5 +1,7 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.TELEMETRY_CHUNK_VALUE_COLUMNS
+import app.vescape.core.recording.reconstructTelemetryValues
 import androidx.room.useReaderConnection
 import androidx.room.deferredTransaction
 import java.io.File

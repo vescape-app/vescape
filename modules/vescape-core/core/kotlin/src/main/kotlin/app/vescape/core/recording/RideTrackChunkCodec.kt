@@ -1,9 +1,9 @@
-package expo.modules.vescapecore.telemetry
+package app.vescape.core.recording
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/RideTrackChunkCodec.swift `RideTrackFix`
+ * @parity /modules/vescape-core/core/swift/recording/RideTrackChunkCodec.swift `RideTrackFix`
  */
-internal data class RideTrackFix(
+data class RideTrackFix(
   val fixAtMs: Long,
   val latitudeE7: Int,
   val longitudeE7: Int,
@@ -14,9 +14,9 @@ internal data class RideTrackFix(
 )
 
 /**
- * @parity /modules/vescape-core/ios/telemetry/RideTrackChunkCodec.swift `RideTrackChunkCodec`
+ * @parity /modules/vescape-core/core/swift/recording/RideTrackChunkCodec.swift `RideTrackChunkCodec`
  */
-internal object RideTrackChunkCodec {
+object RideTrackChunkCodec {
   const val VERSION = 1
   private const val COLUMNS = 7
 

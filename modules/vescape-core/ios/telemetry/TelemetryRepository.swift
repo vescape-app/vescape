@@ -1,7 +1,7 @@
 import Foundation
 import GRDB
+import VescapeCore
 
-internal let TELEMETRY_FLAG_KEYFRAME = 1
 internal let TELEMETRY_FLAG_HAS_LOCATION = 1 << 2
 internal let GAP_BOUNDARY_MS: Int64 = 90_000
 internal let KEYFRAME_INTERVAL_MS: Int64 = 60_000

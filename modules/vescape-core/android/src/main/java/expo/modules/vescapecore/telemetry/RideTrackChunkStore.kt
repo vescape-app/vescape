@@ -1,5 +1,8 @@
 package expo.modules.vescapecore.telemetry
 
+import app.vescape.core.recording.ChunkFormatException
+import app.vescape.core.recording.RideTrackChunkCodec
+import app.vescape.core.recording.RideTrackFix
 import expo.modules.vescapecore.database.MinuteChunkHeader
 import expo.modules.vescapecore.database.RideTrackChunkEntity
 import expo.modules.vescapecore.database.RideTrackPoint
