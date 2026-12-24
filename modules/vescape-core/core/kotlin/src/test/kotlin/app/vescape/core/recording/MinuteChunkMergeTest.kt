@@ -38,6 +38,15 @@ class MinuteChunkMergeTest {
     assertEquals(merged, mergeRideTrackFixes(partial, watch))
   }
 
+  @Test fun unionKeepsFixesInsideThePhoneWindowAndTheStoredFixWinsATie() {
+    val stored = listOf(fix(0), fix(10_000))
+    val incoming = listOf(fix(12_000, 2), fix(10_000, 2), fix(1_000, 2))
+    val union = unionRideTrackFixes(stored, incoming)
+    assertEquals(listOf(fix(0), fix(1_000, 2), fix(10_000), fix(12_000, 2)), union)
+    assertSame(union, unionRideTrackFixes(union, incoming))
+    assertEquals(union.map { it.fixAtMs }, unionRideTrackFixes(incoming, stored).map { it.fixAtMs })
+  }
+
   @Test fun emptySidesPassThrough() {
     assertEquals(listOf(fix(1), fix(2)), mergeRideTrackFixes(emptyList(), listOf(fix(2), fix(1))))
     assertEquals(listOf(fix(1)), mergeRideTrackFixes(listOf(fix(1)), emptyList()))

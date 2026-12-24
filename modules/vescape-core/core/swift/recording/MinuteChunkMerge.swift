@@ -17,6 +17,11 @@ public func mergeRideTrackFixes(stored: [RideTrackFix], incoming: [RideTrackFix]
   }
 }
 
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/recording/MinuteChunkMerge.kt `unionRideTrackFixes`
+public func unionRideTrackFixes(stored: [RideTrackFix], incoming: [RideTrackFix]) -> [RideTrackFix] {
+  mergedByTime(stored, incoming, atMs: \.fixAtMs) { _ in true }
+}
+
 private func mergedByTime<Sample>(
   _ stored: [Sample], _ incoming: [Sample], atMs: (Sample) -> Int64, accepts: (Sample) -> Bool
 ) -> [Sample] {

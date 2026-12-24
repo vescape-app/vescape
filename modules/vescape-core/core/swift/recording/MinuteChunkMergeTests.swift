@@ -40,6 +40,15 @@ final class MinuteChunkMergeTests: XCTestCase {
     XCTAssertEqual(merged, mergeRideTrackFixes(stored: partial, incoming: watch))
   }
 
+  func testUnionKeepsFixesInsideThePhoneWindowAndTheStoredFixWinsATie() {
+    let stored = [fix(0), fix(10_000)]
+    let incoming = [fix(12_000, 2), fix(10_000, 2), fix(1_000, 2)]
+    let union = unionRideTrackFixes(stored: stored, incoming: incoming)
+    XCTAssertEqual(union, [fix(0), fix(1_000, 2), fix(10_000), fix(12_000, 2)])
+    XCTAssertEqual(union, unionRideTrackFixes(stored: union, incoming: incoming))
+    XCTAssertEqual(union.map(\.fixAtMs), unionRideTrackFixes(stored: incoming, incoming: stored).map(\.fixAtMs))
+  }
+
   func testEmptySidesPassThrough() {
     XCTAssertEqual(mergeRideTrackFixes(stored: [], incoming: [fix(2), fix(1)]), [fix(1), fix(2)])
     XCTAssertEqual(mergeRideTrackFixes(stored: [fix(1)], incoming: []), [fix(1)])

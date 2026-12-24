@@ -16,6 +16,10 @@ fun mergeRideTrackFixes(stored: List<RideTrackFix>, incoming: List<RideTrackFix>
   }
 }
 
+/** @parity /modules/vescape-core/core/swift/recording/MinuteChunkMerge.swift `unionRideTrackFixes` */
+fun unionRideTrackFixes(stored: List<RideTrackFix>, incoming: List<RideTrackFix>): List<RideTrackFix> =
+  mergedByTime(stored, incoming, RideTrackFix::fixAtMs) { true }
+
 private fun <Sample> mergedByTime(
   stored: List<Sample>,
   incoming: List<Sample>,
