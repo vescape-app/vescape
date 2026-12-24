@@ -2,6 +2,7 @@ import VescapeCore
 
 extension TelemetryLocationCapture {
   /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/location/LocationSnapshot.kt `toMap`
+  /// @parity /modules/vescape-core/src/index.ts `LocationEvent`
   var map: [String: Any?] {
     [
       "latitude": latitude,

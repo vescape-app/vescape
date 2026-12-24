@@ -16,6 +16,7 @@ data class LocationSnapshot(
     val courseDeg: Double? = null,
     val courseSourceTimestamp: Long? = null,
 ) {
+    /** @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `map` */
     fun toMap(): Map<String, Any?> = mapOf(
         "latitude" to latitude,
         "longitude" to longitude,

@@ -358,6 +358,7 @@ export interface AccessoryEnrollment {
 /**
  * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/location/LocationSnapshot.kt `LocationSnapshot`
  * @parity /modules/vescape-core/core/swift/location/TelemetryLocationCapture.swift `TelemetryLocationCapture`
+ * @parity /modules/vescape-core/ios/telemetry/TelemetryPipeline.swift `map`
  */
 export interface LocationEvent {
   latitude: number

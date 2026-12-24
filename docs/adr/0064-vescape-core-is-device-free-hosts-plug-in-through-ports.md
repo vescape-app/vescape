@@ -29,5 +29,5 @@ Today the split holds the VESC/Refloat protocol and Refloat config framing, Boar
 
 - Moving code into the core makes its API `public`. Swift `package` access is not used, because a standalone watch target sits outside the package.
 - `lint:android` (`WrongThread`) covers the host library and the core JVM module, which applies the standalone `com.android.lint` plugin. The Board Session runs on the main thread on both platforms: the Swift core session, link and remote types are `@MainActor` like the iOS `BoardSessionController`, and bridge calls hop to main before they reach the controller.
-- ADR 0034 (CoreBluetooth restoration) stays a host concern. Board Move and Remote Tilt live in the core; ADR 0049's BLE write-safety guarantees stay in the GATT client, which the core reaches through the `SessionTransport` port.
+- ADR 0034 (CoreBluetooth restoration) stays a host concern. Board Move and Remote Tilt live in the core; ADR 0049's frame chunking and urgent ordering live in the core `VescWriteQueue`, while the negotiated write limit, write completion, and retry of refused writes stay in the GATT client, which the core reaches through the `SessionTransport` port.
 - `scripts/core-isolation.test.ts` rejects phone imports in core sources, CI builds the Swift core for watchOS, and `test:core:jvm` runs the Kotlin core without Robolectric or Expo prebuild.
