@@ -48,7 +48,7 @@ final class BoardConnects {
   private lazy var arbiter = BoardConnectArbiter { [unowned self] in run($0) }
   private var requests: [Int64: BoardStartRequest] = [:]
   private var restoration: Restoration?
-  private var addingBoard = false
+  private var boardSetupOpen = false
   private var watchedToken: Int64?
   private let presence: BoardPresenceScanner
 
@@ -145,10 +145,10 @@ final class BoardConnects {
     if state == .idle { launch() }
   }
 
-  func addBoardScanChanged(active: Bool) {
-    guard addingBoard != active else { return }
-    addingBoard = active
-    if active { disallow(.launch) } else { launch() }
+  func boardSetupChanged(open: Bool) {
+    guard boardSetupOpen != open else { return }
+    boardSetupOpen = open
+    if open { disallow(.launch) } else { launch() }
   }
 
   func sessionConnected(token: Int64) { dispatch(.sessionConnected(token: token)) }
@@ -223,7 +223,7 @@ final class BoardConnects {
     }
   }
 
-  private var launchAllowed: Bool { controller.appVisible && !addingBoard && !PendingLinkConnect.isArmed }
+  private var launchAllowed: Bool { controller.appVisible && !boardSetupOpen && !PendingLinkConnect.isArmed }
 
   /// @platform-diff iOS has no restart window: it never starts a Board Session by itself after Exit.
   private func facts(_ origin: BoardConnectOrigin, _ boardId: String?) -> BoardConnectFacts {

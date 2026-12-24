@@ -357,7 +357,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardDiscovery.kt `start`
   func scan() {
-    connects.addBoardScanChanged(active: true)
     scanError = nil
     scanPhase = "scanning"
     hubScan?.stop()
@@ -377,7 +376,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     scanPhase = "idle"
     scanError = nil
     onStateChanged?()
-    connects.addBoardScanChanged(active: false)
   }
 
   func beginSession(

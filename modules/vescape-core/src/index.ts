@@ -2688,6 +2688,7 @@ interface NativeEventEmitter<TEvents extends Record<string, (...args: never[]) =
 type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   scan(): void
   stopScan(): void
+  setBoardSetupOpen(open: boolean): void
   exitApp(): void
   hideLaunchSplash(): Promise<void>
   refreshLocationDemand(): void
@@ -3058,6 +3059,14 @@ export function stopScan(): void {
   }
 
   coreNative.stopScan()
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setBoardSetupOpen`
+ * @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setBoardSetupOpen`
+ */
+export function setBoardSetupOpen(open: boolean): void {
+  coreNative.setBoardSetupOpen(open)
 }
 
 /**

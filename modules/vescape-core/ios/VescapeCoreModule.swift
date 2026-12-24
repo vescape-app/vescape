@@ -99,6 +99,13 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       DispatchQueue.main.async { coordinator.stopScan() }
     }
 
+    // @parity /modules/vescape-core/src/index.ts `setBoardSetupOpen`
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `setBoardSetupOpen`
+    Function("setBoardSetupOpen") { (open: Bool) -> Void in
+      let coordinator = self.coordinator
+      DispatchQueue.main.async { coordinator.connects.boardSetupChanged(open: open) }
+    }
+
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `refreshLocationDemand`
     Function("refreshLocationDemand") {
       DispatchQueue.main.async { self.coordinator.refreshGpsDemand() }
@@ -458,6 +465,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       coordinator.emit = nil
       coordinator.onStateChanged = nil
       coordinator.stopScan()
+      coordinator.connects.boardSetupChanged(open: false)
     }
   }
 

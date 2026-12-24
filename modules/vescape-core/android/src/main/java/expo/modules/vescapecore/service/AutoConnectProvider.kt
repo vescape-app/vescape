@@ -61,8 +61,8 @@ internal class AppVisibility(private val app: Context) : Application.ActivityLif
     @MainThread
     override fun onActivityStarted(activity: Activity) {
         startedActivities += 1
-        if (BoardSessionHost.appVisible) return
         CompanionRestartGate.clear(app)
+        if (BoardSessionHost.appVisible) return
         BoardSessionHost.setAppVisible(app, true)
     }
 

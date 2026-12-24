@@ -120,6 +120,7 @@ class VescapeCoreModule : VescapeModuleBase() {
         BoardSessionHost.liveStateChanged = null
         RecordingStorageFailure.observeOutage(null)
         DatabaseRestoreCoordinator.stopScan = null
+        mainHandler.post { BoardConnects.get(appCtx).boardSetupChanged(open = false) }
       }
       AlertTestSession.shared.releasePreview()
       AlertTestSession.shared.stop()
@@ -130,6 +131,11 @@ class VescapeCoreModule : VescapeModuleBase() {
 
     Function("scan") { mainHandler.post { boardDiscovery.start() } }
     Function("stopScan") { mainHandler.post { boardDiscovery.stop() } }
+    // @parity /modules/vescape-core/src/index.ts `setBoardSetupOpen`
+    // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `setBoardSetupOpen`
+    Function("setBoardSetupOpen") { open: Boolean ->
+      mainHandler.post { BoardConnects.get(appCtx).boardSetupChanged(open) }
+    }
     Function("exitApp") { BoardSessionHost.exitApp(appCtx) }
 
     // @parity /modules/vescape-core/ios/VescapeCoreModule.swift `hideLaunchSplash`

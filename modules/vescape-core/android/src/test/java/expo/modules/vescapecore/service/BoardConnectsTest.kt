@@ -275,17 +275,20 @@ class BoardConnectsTest {
     }
 
     @Test
-    fun `Add Board pauses waiting`() {
+    fun `Board setup pauses waiting until it closes, also after its Board Probe`() {
         repoWithAutomaticStarts()
         waitForBoard("A")
 
-        connects.addBoardScanChanged(true)
+        connects.boardSetupChanged(open = true)
+        connects.linkingChanged(true)
+        connects.stop(byRider = false)
+        connects.linkingChanged(false)
         connects.appResumed()
         settle()
         assertEquals(BoardConnectState.Idle, connects.state)
         assertEquals(0, radio.scans)
 
-        connects.addBoardScanChanged(false)
+        connects.boardSetupChanged(open = false)
         events.until("waiting to start again") { radio.scans == 1 }
     }
 
@@ -360,6 +363,21 @@ class BoardConnectsTest {
         visibility.onActivityStarted(activity)
         visibility.onActivityStopped(activity)
         assertFalse(BoardSessionHost.appVisible)
+    }
+
+    @Test
+    fun `a reopen before the old activity stops ends the restart window`() {
+        val app = connects.context
+        val visibility = AppVisibility(app)
+        val exiting = Activity()
+        visibility.onActivityStarted(exiting)
+        CompanionRestartGate.suppressFor(app, 10)
+
+        visibility.onActivityStarted(Activity())
+        visibility.onActivityStopped(exiting)
+
+        assertTrue(BoardSessionHost.appVisible)
+        assertFalse(CompanionRestartGate.isSuppressed(app))
     }
 
     @Test

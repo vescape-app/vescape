@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.connection
 
 import android.os.SystemClock
+import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 
 private const val QUOTA_WINDOW_MS = 30_000L
@@ -16,10 +17,13 @@ internal class ScanBudget {
 
     val discoveryActive: Boolean get() = discoveries.isNotEmpty()
 
+    @AnyThread
+    @Synchronized
     fun recordStart() {
         startsAtMs.addLast(SystemClock.elapsedRealtime())
     }
 
+    @Synchronized
     fun presenceDelayMs(): Long {
         val nowMs = SystemClock.elapsedRealtime()
         while (startsAtMs.isNotEmpty() && nowMs - startsAtMs.first() >= QUOTA_WINDOW_MS) startsAtMs.removeFirst()

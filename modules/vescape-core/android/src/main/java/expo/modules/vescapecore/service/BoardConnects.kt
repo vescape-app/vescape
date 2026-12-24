@@ -56,7 +56,7 @@ internal class BoardConnects private constructor(val context: Context) {
     private val requests = HashMap<Long, BoardStartRequest>()
     private val linkStarts = HashMap<Long, PendingStart>()
     private var pendingBegin: PendingBegin? = null
-    private var addingBoard = false
+    private var boardSetupOpen = false
     private var watchedToken: Long? = null
     private val presence = BoardPresenceScanner(
         context,
@@ -146,10 +146,10 @@ internal class BoardConnects private constructor(val context: Context) {
     }
 
     @MainThread
-    fun addBoardScanChanged(active: Boolean) {
-        if (addingBoard == active) return
-        addingBoard = active
-        if (active) disallow(BoardConnectOrigin.Launch) else launch()
+    fun boardSetupChanged(open: Boolean) {
+        if (boardSetupOpen == open) return
+        boardSetupOpen = open
+        if (open) disallow(BoardConnectOrigin.Launch) else launch()
     }
 
     @MainThread
@@ -250,7 +250,7 @@ internal class BoardConnects private constructor(val context: Context) {
         dispatch(BoardConnectEvent.LoadFailed(token, error))
 
     private val launchAllowed: Boolean
-        get() = BoardSessionHost.appVisible && !addingBoard && !PendingLinkConnect.isArmed
+        get() = BoardSessionHost.appVisible && !boardSetupOpen && !PendingLinkConnect.isArmed
 
     private fun facts(boardId: String?, enabled: Boolean) = BoardConnectFacts(
         enabled = enabled,

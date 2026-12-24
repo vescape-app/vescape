@@ -3,11 +3,13 @@ import { router, useLocalSearchParams } from 'expo-router'
 
 import { useResolvedNeutralColors } from '@/hooks/useTheme'
 import { BoardScanPanel } from '@/modules/board/components/BoardScanPanel'
+import { useBoardSetup } from '@/modules/board/hooks/useBoardSetup'
 import { routes } from '@/navigation/routes'
 
 export default function BoardScanScreen() {
   const neutral = useResolvedNeutralColors()
   const { boardId } = useLocalSearchParams<{ boardId: string }>()
+  useBoardSetup()
 
   return (
     <View style={[styles.screen, { backgroundColor: neutral.bg }]}>

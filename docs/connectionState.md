@@ -202,11 +202,16 @@ Which starts are accepted in each state:
   loads it again, with every check repeated, and only then begins a session. If the host cannot see scan
   results, `launch` begins its session directly.
 - **Leaving `Waiting` without a connect** happens when the app is hidden, the rider stops or selects another
-  Board, `autoConnect` is turned off, the Board is deleted or linked again, or Add Board or a Board Probe
-  starts. The same events cancel a `launch` that is loading. A sighting carries the token of the wait it
-  belongs to, so a late one is ignored.
+  Board, `autoConnect` is turned off, the Board is deleted or linked again, or the Add Board or
+  Board Link screen opens. The same events cancel a `launch` that is loading. A sighting carries the token
+  of the wait it belongs to, so a late one is ignored.
 - **`launch` is tried again** after another start ends without a session, after linking, and after a Board is
-  selected, deleted or linked again. It is not tried again after a stop or after a session ends.
+  selected, deleted or linked again. A stop or a session end does not start it again by itself, but
+  returning to the app does while the state is `Idle`: `appResumed` runs on every activity resume (Android)
+  or `didBecomeActive` (iOS). That is also how a permission granted in a dialog or in Settings takes effect.
+- **Board setup holds `launch` back.** JS reports the Add Board and Board Link screens with
+  `setBoardSetupOpen`, from opening to closing, so the old Board is not connected between linking and saving
+  the new one. Closing them tries `launch` for the Board selected then.
 - **Turning off the setting** behind an automatic start cancels that start while it loads.
 - **Auto start takes over from launch** because it knows which Board is nearby. It replaces a launch that
   waits or loads. A launch session exists before its Board was seen only when the host cannot see scan
@@ -242,7 +247,7 @@ Virtual Boards through `VirtualBoards.scan`. Bluetooth off pauses it and Bluetoo
   `ScanBudget` leaves starts free for the Add Board, Accessory and External Battery scans, and waiting gives
   way while one of them runs. The scan renews itself after 8 minutes.
 - **Android cannot see scan results** without the scan or precise Location permission or with Location off,
-  and may fail to scan at all. After that, or after three failed scans, auto-connect connects directly.
+  so auto-connect then connects directly. It does the same after three failed scans in a row.
 - **iOS** scans on its own `CBCentralManager` without a restore identifier. It is created only once
   Bluetooth is allowed, so waiting never shows the permission prompt.
 

@@ -211,14 +211,17 @@ final class BoardConnectsTests: XCTestCase {
     XCTAssertEqual(presence.watched, [try config("A").bleId])
   }
 
-  func testAddBoardPausesWaiting() throws {
+  func testBoardSetupPausesWaitingUntilItClosesAlsoAfterItsBoardProbe() throws {
     openApp()
-    controller.connects.addBoardScanChanged(active: true)
+    controller.connects.boardSetupChanged(open: true)
+    controller.connects.linkingChanged(active: true)
+    controller.connects.stop(byRider: false)
+    controller.connects.linkingChanged(active: false)
     controller.connects.appResumed()
     scheduler.advance(0)
     XCTAssertEqual(presence.watched, [])
 
-    controller.connects.addBoardScanChanged(active: false)
+    controller.connects.boardSetupChanged(open: false)
     scheduler.advance(0)
     XCTAssertEqual(presence.watched, [try config("A").bleId])
   }
