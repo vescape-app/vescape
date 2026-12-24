@@ -163,11 +163,19 @@ class ExternalChunkIngestHostTest {
       "unaligned" to ExternalChunk(board, t0 + 1, 1, payload),
       "negative" to ExternalChunk(board, -MINUTE, 1, TelemetryChunkCodec.encode(listOf(watchSample(-1)))),
       "blank board" to ExternalChunk(" ", t0, 1, payload),
+      "long board" to ExternalChunk("b".repeat(129), t0, 1, payload),
     )
     for ((name, chunk) in invalid) {
       assertTrue(name, dao.ingest(listOf(good, chunk)) is ExternalChunkIngestResult.Rejected)
     }
-    assertTrue(dao.ingest(listOf(good), markers = listOf(ExternalMarker(-1, 0, "gap", null, null, null))) is ExternalChunkIngestResult.Rejected)
+    val marker = ExternalMarker(t0, 0, "gap", null, null, null)
+    val unsyncable = listOf(
+      marker.copy(occurredAtMs = -1), marker.copy(elapsedRealtimeMs = -1), marker.copy(gapMs = -5),
+      marker.copy(type = "t".repeat(129)), marker.copy(boardId = "b".repeat(129)),
+    )
+    for (invalidMarker in unsyncable) {
+      assertTrue("$invalidMarker", dao.ingest(listOf(good), markers = listOf(invalidMarker)) is ExternalChunkIngestResult.Rejected)
+    }
 
     dao.sealTelemetryMinute(board, t0)
     val local = dao.getTelemetryChunkHeaders(t0, t0, board, false).single()

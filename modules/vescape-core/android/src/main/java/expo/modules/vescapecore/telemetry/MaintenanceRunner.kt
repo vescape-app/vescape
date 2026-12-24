@@ -145,6 +145,7 @@ internal object MaintenanceRunner {
   fun onSyncDrained() = scope.launch {
     if (!pullHeld) return@launch
     pullHeld = false
+    runStartedHeld = false
     trigger("sync_drained")
   }
 

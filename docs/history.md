@@ -234,7 +234,7 @@ weather was stored and rides recorded offline. Its `app_settings` row holds a wa
 `version|doneThroughMs`, not a fingerprint. Rides ending at or before it are settled; every trigger
 scans only closed rides after it, so a done job costs one bounded query and a version bump rescans
 all history once.
-A dirty range that finishes pulls the watermark back to before its first minute and writes a new
+A dirty range that finishes pulls the watermark back to the start of its first minute and writes a new
 rewind token. A pass publishes its watermark only while the watermark and token are the ones it read,
 and otherwise starts again, so a running pass cannot settle a day it has not seen. A missing watermark
 stays missing.
@@ -276,15 +276,17 @@ transfer channel calls it yet.
 
 - **Admission.** The caller takes `transferTicket()` when the transfer arrives. A ticket from before a
   Restore or Clear all returns `Fenced`. A recording in progress returns `Deferred`. A chunk with an
-  unknown codec version, an unreadable payload or a sample outside its minute returns `Rejected` and
-  writes nothing. Only `Committed` lets the sender drop its copy; storage errors are thrown.
+  unknown codec version, an unreadable payload or a sample outside its minute, or a chunk or marker
+  sync could not upload (key length, time range), returns `Rejected` and writes nothing. Only `Committed` lets the sender drop its copy; storage errors are thrown.
 - **Buffered frames.** A telemetry minute with buffered frames is sealed before the merge, along with the
   following minutes up to the Board's next keyframe. Delta frames after the minute build on its last
   values, and a merged sample between them would corrupt every value up to the keyframe.
 - **Merge.** Telemetry samples are deduplicated by `capturedAtMs` and fixes by `fixAtMs`; the stored one
   wins. An incoming fix within 5 s (inclusive) of a phone fix in the same minute is dropped. Stored
   fixes identical to an incoming one count as ingested earlier, not as phone fixes, so a repeated
-  transfer merges to the same minute. Markers are deduplicated by time, type, Board, message and gap.
+  transfer merges to the same minute. This needs whole minutes: a sender puts every fix it holds for
+  a minute in one batch and repeats them all if the minute grows, or its earlier fixes count as phone
+  fixes and drop later ones within 5 s. Markers are deduplicated by time, type, Board, message and gap.
 - **Sync.** Changed minutes and new markers upload like recorded ones. An unchanged minute is not
   rewritten, so a retry uploads nothing. An unknown Board gets a placeholder that is not uploaded.
 

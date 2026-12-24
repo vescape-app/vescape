@@ -150,6 +150,7 @@ final class MaintenanceRunner {
     queue.async {
       guard self.pullHeld else { return }
       self.pullHeld = false
+      self.runStartedHeld = false
       self.triggerLocked("sync_drained")
     }
   }

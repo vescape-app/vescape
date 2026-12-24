@@ -8,6 +8,7 @@ import app.vescape.core.recording.mergeTelemetrySamples
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.VescapeDao
+import expo.modules.vescapecore.sync.MAX_SYNC_KEY_LENGTH
 import expo.modules.vescapecore.sync.MAX_SYNC_WIRE_MS
 
 /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ExternalChunk` */
@@ -70,7 +71,8 @@ internal suspend fun ingestExternalChunks(
 
 private fun decodeExternalBatch(batch: ExternalChunkBatch): DecodedExternalBatch {
   for (marker in batch.markers) {
-    if (marker.occurredAtMs !in 0..MAX_SYNC_WIRE_MS || marker.type.isBlank() || marker.boardId?.isBlank() == true) {
+    val times = listOfNotNull(marker.occurredAtMs, marker.elapsedRealtimeMs, marker.gapMs)
+    if (times.any { it !in 0..MAX_SYNC_WIRE_MS } || !isWireKey(marker.type) || marker.boardId?.let(::isWireKey) == false) {
       throw ChunkFormatException("invalid marker at ${marker.occurredAtMs}")
     }
   }
@@ -81,10 +83,12 @@ private fun decodeExternalBatch(batch: ExternalChunkBatch): DecodedExternalBatch
   )
 }
 
+private fun isWireKey(value: String) = value.isNotBlank() && value.length <= MAX_SYNC_KEY_LENGTH
+
 private fun <Sample> MinuteChunkTable<Sample>.decodeExternal(chunks: List<ExternalChunk>): Map<TelemetryMinuteKey, List<Sample>> {
   val minutes = LinkedHashMap<TelemetryMinuteKey, List<Sample>>()
   for (chunk in chunks) {
-    if (chunk.boardId?.isBlank() == true) throw ChunkFormatException("blank board id")
+    if (chunk.boardId?.let(::isWireKey) == false) throw ChunkFormatException("invalid board id")
     if (chunk.codecVersion != codecVersion) throw ChunkFormatException("unknown codec version ${chunk.codecVersion}")
     if (chunk.minuteStartMs !in 0..MAX_SYNC_WIRE_MS || telemetryMinuteStart(chunk.minuteStartMs) != chunk.minuteStartMs) {
       throw ChunkFormatException("invalid minute ${chunk.minuteStartMs}")

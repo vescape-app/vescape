@@ -186,13 +186,22 @@ func runExternalChunkIngestContract() throws {
       "unaligned": ExternalChunk(boardId: board, minuteStartMs: t0 + 1, codecVersion: 1, payload: payload),
       "negative": ExternalChunk(boardId: board, minuteStartMs: -minute, codecVersion: 1, payload: try TelemetryChunkCodec.encode([watchSample(-1)])),
       "blank board": ExternalChunk(boardId: " ", minuteStartMs: t0, codecVersion: 1, payload: payload),
+      "long board": ExternalChunk(boardId: String(repeating: "b", count: 129), minuteStartMs: t0, codecVersion: 1, payload: payload),
     ]
     func rejects(_ chunks: [ExternalChunk], _ markers: [ExternalMarker] = []) throws -> Bool {
       if case .rejected = try queue.ingest(chunks, [], markers) { return true }
       return false
     }
     for (name, chunk) in invalid { try require(try rejects([good, chunk]), "rejects \(name)") }
-    try require(try rejects([good], [gapMarker(-1)]), "rejects an invalid marker")
+    let long = String(repeating: "x", count: 129)
+    let unsyncable = [
+      gapMarker(-1),
+      ExternalMarker(occurredAtMs: t0, elapsedRealtimeMs: -1, type: "gap", boardId: nil, message: nil, gapMs: nil),
+      ExternalMarker(occurredAtMs: t0, elapsedRealtimeMs: 0, type: "gap", boardId: nil, message: nil, gapMs: -5),
+      ExternalMarker(occurredAtMs: t0, elapsedRealtimeMs: 0, type: long, boardId: nil, message: nil, gapMs: nil),
+      ExternalMarker(occurredAtMs: t0, elapsedRealtimeMs: 0, type: "gap", boardId: long, message: nil, gapMs: nil),
+    ]
+    for marker in unsyncable { try require(try rejects([good], [marker]), "rejects \(marker)") }
     try queue.write { db in
       try sealTelemetryMinute(db, TelemetryMinuteKey(boardId: board, minuteStartMs: t0))
       try db.execute(sql: "UPDATE telemetry_chunks SET payload = x'7F'")

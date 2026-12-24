@@ -65,8 +65,9 @@ func ingestExternalChunks(
 }
 
 private func decodeExternalBatch(_ batch: ExternalChunkBatch) throws -> DecodedExternalBatch {
-  for marker in batch.markers where !(0...MAX_SYNC_WIRE_MS).contains(marker.occurredAtMs) || isBlank(marker.type)
-    || marker.boardId.map(isBlank) == true {
+  for marker in batch.markers
+  where [marker.occurredAtMs, marker.elapsedRealtimeMs, marker.gapMs ?? 0].contains(where: { !(0...MAX_SYNC_WIRE_MS).contains($0) })
+    || !isWireKey(marker.type) || marker.boardId.map(isWireKey) == false {
     throw ChunkFormatError(description: "invalid marker at \(marker.occurredAtMs)")
   }
   return DecodedExternalBatch(
@@ -76,14 +77,14 @@ private func decodeExternalBatch(_ batch: ExternalChunkBatch) throws -> DecodedE
   )
 }
 
-private func isBlank(_ value: String) -> Bool { value.allSatisfy(\.isWhitespace) }
+private func isWireKey(_ value: String) -> Bool { !value.allSatisfy(\.isWhitespace) && value.utf16.count <= MAX_SYNC_KEY_LENGTH }
 
 private func decodeExternal<Sample>(
   _ table: MinuteChunkTable<Sample>, _ chunks: [ExternalChunk]
 ) throws -> [TelemetryMinuteKey: [Sample]] {
   var minutes: [TelemetryMinuteKey: [Sample]] = [:]
   for chunk in chunks {
-    if chunk.boardId.map(isBlank) == true { throw ChunkFormatError(description: "blank board id") }
+    if chunk.boardId.map(isWireKey) == false { throw ChunkFormatError(description: "invalid board id") }
     guard chunk.codecVersion == table.codecVersion else {
       throw ChunkFormatError(description: "unknown codec version \(chunk.codecVersion)")
     }
