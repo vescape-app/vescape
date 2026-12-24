@@ -32,6 +32,7 @@ const PREBUILD_INPUTS = [
 const IOS_PREBUILD_INPUTS = [
   'targets',
   'watch/watchos/expo-target.config.js',
+  'watch/watchos/icon.png',
   'watch/watchos/pods.rb',
 ]
 

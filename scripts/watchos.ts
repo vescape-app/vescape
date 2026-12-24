@@ -24,13 +24,6 @@ if (command !== 'build' && command !== 'replay' && command !== 'ride') {
   fail('Use watchos:build, watchos:replay or watchos:ride')
 }
 
-const ios = join(ROOT, 'ios')
-if (!existsSync(ios)) fail('Generate the iOS project first with bun run native:sync ios')
-const workspaces = readdirSync(ios).filter((name) => name.endsWith('.xcworkspace'))
-if (workspaces.length !== 1) {
-  fail('Expected exactly one Xcode workspace in ios/, run bun run native:sync ios')
-}
-
 interface Simulator {
   udid: string
   state: string
@@ -71,6 +64,10 @@ if (command === 'ride') {
   deviceId = watches[0]!.udid
 }
 
+run(['bun', 'run', 'scripts/native-sync.ts', 'ios'])
+const ios = join(ROOT, 'ios')
+const workspaces = readdirSync(ios).filter((name) => name.endsWith('.xcworkspace'))
+if (workspaces.length !== 1) fail('Expected exactly one Xcode workspace in ios/')
 const workspace = join(ios, workspaces[0]!)
 const args = [
   '-workspace',
@@ -134,7 +131,7 @@ function writeWatchScheme(workspacePath: string): string {
   const target = Object.entries(objects).find(
     ([, object]) => object.isa === 'PBXNativeTarget' && object.name === 'VescapeWatch',
   )
-  if (!target) fail(`No VescapeWatch target in ${project}, run bun run native:sync ios`)
+  if (!target) fail(`No VescapeWatch target in ${project}`)
 
   const schemes = join(workspacePath, 'xcshareddata', 'xcschemes')
   mkdirSync(schemes, { recursive: true })

@@ -60,7 +60,7 @@ index 90d75dd738e9352b3f24a9df0c0daf7958c7c328..7e12570fbe311979ea1ced68a6fb12e2
 +    podsFile: string;
 +}[]) => ExpoConfig;
 diff --git a/build/with-pod-target-extension.js b/build/with-pod-target-extension.js
-index 0c47b400a2983876acd34853a3d18698e5fb579e..9377f6f32a56cec529bd338460ab746d1e8931e2 100644
+index 0c47b400a2983876acd34853a3d18698e5fb579e..dedc01a4bc0fa4025722bcbc80637d9879362456 100644
 --- a/build/with-pod-target-extension.js
 +++ b/build/with-pod-target-extension.js
 @@ -2,10 +2,12 @@
@@ -80,32 +80,29 @@ index 0c47b400a2983876acd34853a3d18698e5fb579e..9377f6f32a56cec529bd338460ab746d
    target target_name do
      # Create a new binding with access to necessary methods and variables
      target_binding = binding
-@@ -16,12 +18,17 @@ Dir.glob(File.join(__dir__, '..', 'targets', '**', 'pods.rb')).each do |target_f
+@@ -16,12 +18,16 @@ Dir.glob(File.join(__dir__, '..', 'targets', '**', 'pods.rb')).each do |target_f
    end
  end
  `;
 -/** Inject a helper which matches `pods.rb` files in the target root directory and invokes it as a way to extend the Podfile. */
 -const withPodTargetExtension = (config) => (0, config_plugins_1.withPodfile)(config, (config) => {
 -    if (config.modResults.contents.includes("apple-targets-extension-loader")) {
--        return config;
--    }
--    config.modResults.contents += "\n\n" + extension;
 +}
 +/**
 + * Evaluate each target's `pods.rb` inside its Podfile target. Entries carry the Xcode target name and
 + * the project-relative path, because neither can be derived from the directory name alone.
-+ * An existing block is replaced so that a Podfile kept by a non-clean prebuild follows the targets.
 + */
 +const withPodTargetExtension = (config, podTargets) => (0, config_plugins_1.withPodfile)(config, (config) => {
-+    const contents = config.modResults.contents;
-+    const block = /^# apple-targets-extension-loader[^\n]*\n[\s\S]*?^end$\n?/m;
-+    const rest = contents.replace(block, "").trimEnd();
-+    config.modResults.contents = podTargets.length ? `${rest}\n\n${createExtension(podTargets)}` : `${rest}\n`;
++    if (!podTargets.length || config.modResults.contents.includes("apple-targets-extension-loader")) {
+         return config;
+     }
+-    config.modResults.contents += "\n\n" + extension;
++    config.modResults.contents += "\n\n" + createExtension(podTargets);
      return config;
  });
  exports.withPodTargetExtension = withPodTargetExtension;
 diff --git a/build/with-xcode-changes.js b/build/with-xcode-changes.js
-index 343bcb93acde6926388ad54e309922d4962c2a38..d57f7f2063f324d1f05fdfd4b1eba3c942d30d88 100644
+index 343bcb93acde6926388ad54e309922d4962c2a38..9b5ed74c36ad0b222ad342fcd68026d5bf6bef1b 100644
 --- a/build/with-xcode-changes.js
 +++ b/build/with-xcode-changes.js
 @@ -208,19 +208,23 @@ async function applyXcodeChanges(config, project, props) {
@@ -152,19 +149,11 @@ index 343bcb93acde6926388ad54e309922d4962c2a38..d57f7f2063f324d1f05fdfd4b1eba3c9
      const sharedAssets = (0, glob_1.globSync)("_shared/*", {
          absolute: false,
          cwd: magicCwd,
-@@ -328,19 +339,22 @@ async function applyXcodeChanges(config, project, props) {
+@@ -328,10 +339,10 @@ async function applyXcodeChanges(config, project, props) {
          absolute: false,
          cwd: targetsDir,
      });
 -    let syncRootGroup = protectedGroup.props.children.find((child) => child.props.path === path_1.default.basename(props.cwd));
-+    const membershipExceptions = [
-+        // TODO: What other files belong here, why is this here?
-+        "Info.plist",
-+        // Exclude the config path
-+        path_1.default.relative(magicCwd, props.configPath),
-+        // Podfile input, never app content. Without this Xcode copies it into the bundle.
-+        ...(fs_1.default.existsSync(path_1.default.join(magicCwd, "pods.rb")) ? ["pods.rb"] : []),
-+    ].sort();
 +    let syncRootGroup = protectedGroup.props.children.find((child) => child.props.path === syncRootGroupPath);
      if (!syncRootGroup) {
          syncRootGroup = xcode_1.PBXFileSystemSynchronizedRootGroup.create(project, {
@@ -173,31 +162,16 @@ index 343bcb93acde6926388ad54e309922d4962c2a38..d57f7f2063f324d1f05fdfd4b1eba3c9
              exceptions: [
                  xcode_1.PBXFileSystemSynchronizedBuildFileExceptionSet.create(project, {
                      target: targetToUpdate,
--                    membershipExceptions: [
--                        // TODO: What other files belong here, why is this here?
--                        "Info.plist",
--                        // Exclude the config path
--                        path_1.default.relative(magicCwd, props.configPath),
--                    ].sort(),
-+                    membershipExceptions,
+@@ -340,6 +351,8 @@ async function applyXcodeChanges(config, project, props) {
+                         "Info.plist",
+                         // Exclude the config path
+                         path_1.default.relative(magicCwd, props.configPath),
++                        // Podfile input, never app content. Without this Xcode copies it into the bundle.
++                        ...(fs_1.default.existsSync(path_1.default.join(magicCwd, "pods.rb")) ? ["pods.rb"] : []),
+                     ].sort(),
                  }),
              ],
-             explicitFileTypes: {},
-@@ -357,6 +371,13 @@ async function applyXcodeChanges(config, project, props) {
-         targetToUpdate.props.fileSystemSynchronizedGroups.push(syncRootGroup);
-         protectedGroup.props.children.push(syncRootGroup);
-     }
-+    else {
-+        // A non-clean prebuild keeps the group, so refresh the exceptions it was created with.
-+        const ownExceptions = (syncRootGroup.props.exceptions || []).find((exception) => exception instanceof xcode_1.PBXFileSystemSynchronizedBuildFileExceptionSet &&
-+            exception.props.target === targetToUpdate);
-+        if (ownExceptions)
-+            ownExceptions.props.membershipExceptions = membershipExceptions;
-+    }
-     // If there's a `_shared` folder, create a PBXFileSystemSynchronizedBuildFileExceptionSet and set the `target` to the main app target. Then add exceptions to the new target's PBXFileSystemSynchronizedRootGroup's exceptions. Finally, ensure the relative paths for each file in the _shared folder are added to the `membershipExceptions` array.
-     (0, assert_1.default)(syncRootGroup instanceof xcode_1.PBXFileSystemSynchronizedRootGroup);
-     (_c = (_d = syncRootGroup.props).exceptions) !== null && _c !== void 0 ? _c : (_d.exceptions = []);
-@@ -474,5 +495,9 @@ function ensureProtectedGroup(project, relativePath = "../targets") {
+@@ -474,5 +487,9 @@ function ensureProtectedGroup(project, relativePath = "../targets") {
      if (!hasProtectedGroup) {
          project.rootObject.props.mainGroup.props.children.unshift(protectedGroup);
      }

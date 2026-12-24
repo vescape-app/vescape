@@ -36,8 +36,8 @@ deleted copy re-runs `copyShared()`. Steps run in order, so this lands before an
 
 **Prebuild** (both platforms): content hashes of `app.config.ts`, `clerk-theme.json`, `package.json`, `bun.lock`,
 `plugins/`, `patches/`, every `modules/*/expo-module.config.json` and `modules/*/package.json`. iOS
-adds `targets/` and, from `watch/watchos/`, `expo-target.config.js` and `pods.rb`
-(`@bacons/apple-targets` turns those into Xcode and Podfile targets). Android adds `watch/`
+adds `targets/` and, from `watch/watchos/`, `expo-target.config.js`, `icon.png` and `pods.rb`
+(`@bacons/apple-targets` turns those into Xcode and Podfile targets and the app icon). Android adds `watch/`
 (`withWearMirror` copies the Wear OS Mirror into `android/wearos/`). Any change here means the
 generated native project is stale, so the script runs `expo prebuild --platform <p> --no-install`.
 

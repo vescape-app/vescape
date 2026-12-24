@@ -294,7 +294,6 @@ jobs:
       # Only the watch app links VescapeCore through CocoaPods, so SwiftPM builds cannot catch a
       # broken Podfile target or a resource missing from VescapeWatch.app.
       - run: bun install --frozen-lockfile
-      - run: bun run native:sync ios
       - run: bun run watchos:build
       # Only dev saves it, for the same reason as the Gradle caches above.
       - uses: actions/cache/save@v5
