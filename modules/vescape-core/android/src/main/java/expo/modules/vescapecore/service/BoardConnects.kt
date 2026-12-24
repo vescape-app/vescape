@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 internal class BoardStartRequest(
     val origin: BoardConnectOrigin,
     val boardId: String? = null,
+    @get:MainThread val onLoading: () -> Unit = {},
     val load: suspend (onBoardKnown: (String) -> Unit) -> SessionConfig,
     val onBegun: () -> Unit = {},
     val onRejected: (code: String, message: String) -> Unit = { _, message ->
@@ -210,6 +211,7 @@ internal class BoardConnects private constructor(val context: Context) {
             val result = CoreForegroundServiceLauncher.startForAutoStart(context)
             if (!result.started) return loadFailed(token, result.connectError("Auto start service start skipped"))
         }
+        request.onLoading()
         request.job = BoardSessionHost.appDataScope.launch {
             try {
                 val config = request.load { boardId ->

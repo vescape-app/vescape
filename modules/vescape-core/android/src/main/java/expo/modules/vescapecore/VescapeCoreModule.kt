@@ -395,11 +395,12 @@ class VescapeCoreModule : VescapeModuleBase() {
   private suspend fun selectBoard(boardId: String) {
     val begun = CompletableDeferred<Unit>()
     val connects = BoardConnects.get(appCtx)
-    val ticket = connects.selection.nextTicket()
+    var ticket = 0L
     connects.start(
       BoardStartRequest(
         BoardConnectOrigin.Rider,
         boardId,
+        onLoading = { ticket = connects.selection.nextTicket() },
         load = {
           withStorageWrite("setting_save", message = "Could not select Board") {
             connects.selection.store(ticket, boardId)
