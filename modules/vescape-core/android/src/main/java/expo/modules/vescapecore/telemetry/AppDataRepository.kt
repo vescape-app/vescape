@@ -916,6 +916,7 @@ class AppDataRepository private constructor(private val context: Context) {
     dao.getPlaces().map { it.toMap() }
   }
 
+  // @parity /modules/vescape-core/ios/telemetry/AppDataRepository+PrivacyZones.swift `getEnabledPrivacyZones`
   suspend fun getEnabledPrivacyZones(): List<PrivacyZone> = withContext(Dispatchers.IO) {
     dao.getEnabledPrivacyPlaces().map { it.toPrivacyZone() }
   }
