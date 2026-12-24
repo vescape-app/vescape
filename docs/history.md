@@ -221,7 +221,8 @@ and Restore treat it like the rest of the database it describes.
 - It waits only for a recording in progress, not for the active ride gap, so an ingested closed ride
   is summarized at once. A range that had to wait runs when the recording ends.
 - Each window (at most one clock hour) warms up from the stored history before it: free-spin state
-  from the last point where it settles, and the last precise fix. Past the end, the rebuild continues
+  from the last point where it settles (at once when the Board was silent for more than 15 s before its
+  first sample in the window), and the last precise fix. Past the end, the rebuild continues
   until free spin settles and also covers the next first precise fix of each Board. The result equals a
   full rebuild, and buckets outside it are untouched.
 - The last window clears the range and rewinds Ride weather in the same transaction, only when the
@@ -278,7 +279,11 @@ has changes the server has not seen, in which case both are merged and the pulle
 - **Admission.** The caller takes `transferTicket()` when the transfer arrives. A ticket from before a
   Restore or Clear all returns `Fenced`. A recording in progress returns `Deferred`. A chunk with an
   unknown codec version, an unreadable payload or a sample outside its minute, or a chunk or marker
-  sync could not upload (key length, time range), returns `Rejected` and writes nothing. Only `Committed` lets the sender drop its copy; storage errors are thrown.
+  sync could not upload (key or marker message length, payload size, time range), returns `Rejected`:
+  the batch itself is bad and sending it again cannot help. `Blocked` means the batch is good but a local
+  minute cannot take it: the stored one is unreadable, or the merge would exceed
+  `MinuteChunkBlob.MAX_SAMPLES` or `MAX_MERGED_CHUNK_BYTES`. The sender keeps its copy. Both write
+  nothing. Only `Committed` confirms the data is stored; storage errors are thrown.
 - **Buffered frames.** A telemetry minute with buffered frames is sealed before the merge, along with the
   following minutes up to the Board's next keyframe. Delta frames after the minute build on its last
   values, and a merged sample between them would corrupt every value up to the keyframe.

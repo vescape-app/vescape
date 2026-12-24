@@ -107,6 +107,26 @@ class RideSummariesRangeHostTest {
       (changed - ingested).all { it.first in edge - 2 * minute..edge + 5 * minute })
   }
 
+  @Test fun aGapBeforeTheWindowSettlesFreeSpinWithoutReadingTheEarlierRide() = withDb { dao ->
+    val endMs = edge - 10 * minute
+    dao.phoneRide(edge - 40 * minute, endMs, board, spins = listOf(endMs - 3_000 until endMs))
+    assertEquals(MaintenanceJobOutcome.Completed, runJob(scope(dao)))
+    dao.watchRide(edge..edge + minute step minute, board, speed = 5_000)
+    assertEquals(MaintenanceJobOutcome.RangeCompleted, runJob(scope(dao)))
+    val ranged = dao.getAllHistoryBucketsAsc().map { it.syncState() }
+    val rangedExclusions = dao.excludedMs()
+    assertEquals(MaintenanceJobOutcome.Completed, rebuildRideSummaries(dao, nowMs = now))
+    assertEquals(ranged, dao.getAllHistoryBucketsAsc().map { it.syncState() })
+    assertEquals(rangedExclusions, dao.excludedMs())
+
+    val afterGap = dao.settledHistory(board, edge, edge)
+    assertEquals("the last state stays for delta frames", endMs - 500, afterGap.last().at)
+    assertTrue("one anchor piece is enough", afterGap.first().at >= endMs - minute)
+    val withoutGap = dao.settledHistory(board, endMs, endMs)
+    assertEquals("a continuing ride is still read back to where it settles", edge - 40 * minute, withoutGap.first().at)
+    assertEquals(withoutGap.sortedBy { it.at }, withoutGap)
+  }
+
   @Test fun theNextRidesFirstFixIsRebuiltAfterAGap() = withDb { dao ->
     dao.phoneRide(edge + 30 * minute, edge + 32 * minute, board)
     runJob(scope(dao))

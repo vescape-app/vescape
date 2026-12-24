@@ -37,6 +37,21 @@ func chunk(_ boardId: String?, _ fixes: [RideTrackFix]) throws -> ExternalChunk 
     payload: try RideTrackChunkCodec.encode(fixes))
 }
 
+func noisySamples(_ fromMs: Int64, _ count: Int) -> [TelemetrySample] {
+  var state = UInt64(fromMs) &+ 0x9E37_79B9_7F4A_7C15
+  func next() -> Int64 {
+    state ^= state << 13
+    state ^= state >> 7
+    state ^= state << 17
+    return Int64(Int32(truncatingIfNeeded: state))
+  }
+  return (0..<count).map { index in
+    TelemetrySample(
+      capturedAtMs: fromMs + Int64(index) * 2, elapsedRealtimeMs: 0, canId: 9, flags: Int32(TELEMETRY_FLAG_KEYFRAME),
+      values: (0..<TELEMETRY_CHUNK_VALUE_COLUMNS).map { _ in next() })
+  }
+}
+
 private func gapMarker(_ atMs: Int64) -> ExternalMarker {
   ExternalMarker(occurredAtMs: atMs, elapsedRealtimeMs: 0, type: "gap", boardId: nil, message: nil, gapMs: nil)
 }
@@ -186,6 +201,7 @@ func runExternalChunkIngestContract() throws {
       "unaligned": ExternalChunk(boardId: board, minuteStartMs: t0 + 1, codecVersion: 1, payload: payload),
       "negative": ExternalChunk(boardId: board, minuteStartMs: -minute, codecVersion: 1, payload: try TelemetryChunkCodec.encode([watchSample(-1)])),
       "blank board": ExternalChunk(boardId: " ", minuteStartMs: t0, codecVersion: 1, payload: payload),
+      "oversized": ExternalChunk(boardId: board, minuteStartMs: t0, codecVersion: 1, payload: Data(count: MAX_MERGED_CHUNK_BYTES + 1)),
       "long board": ExternalChunk(boardId: String(repeating: "b", count: 129), minuteStartMs: t0, codecVersion: 1, payload: payload),
     ]
     func rejects(_ chunks: [ExternalChunk], _ markers: [ExternalMarker] = []) throws -> Bool {
@@ -200,13 +216,20 @@ func runExternalChunkIngestContract() throws {
       ExternalMarker(occurredAtMs: t0, elapsedRealtimeMs: 0, type: "gap", boardId: nil, message: nil, gapMs: -5),
       ExternalMarker(occurredAtMs: t0, elapsedRealtimeMs: 0, type: long, boardId: nil, message: nil, gapMs: nil),
       ExternalMarker(occurredAtMs: t0, elapsedRealtimeMs: 0, type: "gap", boardId: long, message: nil, gapMs: nil),
+      ExternalMarker(
+        occurredAtMs: t0, elapsedRealtimeMs: 0, type: "gap", boardId: nil, message: String(repeating: "m", count: MAX_MARKER_MESSAGE_LENGTH + 1),
+        gapMs: nil),
     ]
     for marker in unsyncable { try require(try rejects([good], [marker]), "rejects \(marker)") }
     try queue.write { db in
       try sealTelemetryMinute(db, TelemetryMinuteKey(boardId: board, minuteStartMs: t0))
       try db.execute(sql: "UPDATE telemetry_chunks SET payload = x'7F'")
     }
-    try require(try rejects([good, chunk(board, [watchSample(t0 + 2_000)])]), "an unreadable local chunk rejects the batch")
+    let local = try chunk(board, [watchSample(t0 + 2_000)])
+    guard case .blocked = try queue.ingest([good, local]) else {
+      throw ChunkFormatError(description: "the sender keeps good data for an unreadable local minute")
+    }
+    try require(try rejects([local, invalid["payload"]!]), "a bad incoming chunk is still the sender's fault")
     try require(try queue.rows("SELECT payload FROM telemetry_chunks").map { $0[0] as Data } == [Data([0x7F])], "and is never overwritten")
     try require(try queue.rows("SELECT 1 FROM boards WHERE id = 'ghost'").isEmpty, "no placeholder survives a rejected batch")
     try require(try queue.range() == nil, "a rejected batch leaves no range")
@@ -218,11 +241,21 @@ func runExternalChunkIngestContract() throws {
     let full = try telemetryChunks.verified(
       TelemetryMinuteKey(boardId: nil, minuteStartMs: t0), [TelemetrySample](repeating: watchSample(t0 + 1), count: limit - 1))
     try queue.write { try telemetryChunks.write($0, boardKey: nil, minuteStartMs: t0, full) }
-    guard case .rejected = try queue.ingest([chunk(nil, [watchSample(t0 + 2), watchSample(t0 + 3)])]) else {
-      throw ChunkFormatError(description: "an oversized minute must be rejected")
+    guard case .blocked = try queue.ingest([chunk(nil, [watchSample(t0 + 2), watchSample(t0 + 3)])]) else {
+      throw ChunkFormatError(description: "a minute over the sample limit must be blocked")
     }
     try require(try queue.rows("SELECT sample_count FROM telemetry_chunks").map { $0[0] as Int } == [limit - 1], "the stored minute is intact")
     try require(try queue.range() == nil, "an oversized merge leaves no range")
+  }
+
+  do {
+    let queue = try migrated(DatabaseQueue())
+    try require(try queue.ingest([chunk(nil, noisySamples(t0, 6_000))]) == .committed(changed: true), "half a large minute fits")
+    let stored = try queue.chunkStates()
+    guard case .blocked = try queue.ingest([chunk(nil, noisySamples(t0 + 1, 6_000))]) else {
+      throw ChunkFormatError(description: "a minute over the byte limit must be blocked")
+    }
+    try require(try queue.chunkStates() == stored, "the stored half is intact")
   }
 
   do {
@@ -385,6 +418,26 @@ func runRideSummariesRangeContract() throws {
     let changed = Set(ranged.filter { !before.contains($0) }.map { $0["bucket_start_ms"] as Int64 })
     try require(changed.isSuperset(of: ingested), "every ingested minute is rebuilt")
     try require(changed.allSatisfy { (edge - 2 * minute...edge + 5 * minute).contains($0) }, "only the carry tail changes outside the range")
+  }
+
+  do {
+    let queue = try migrated(DatabaseQueue())
+    let endMs = edge - 10 * minute
+    try phoneRide(queue, edge - 40 * minute, endMs, board, spin: (endMs - 3_000)..<endMs)
+    try require(try run(scope(queue)) == .completed, "the first rebuild completes")
+    try watchRide(queue, [edge, edge + minute])
+    try require(try run(scope(queue)) == .rangeCompleted, "only the range is rebuilt after the gap")
+    let ranged = try buckets(queue)
+    let rangedExclusions = try excluded(queue)
+    try require(try rebuildRideSummaries(queue, nowMs: now) == .completed, "the full rebuild completes")
+    try require(try buckets(queue) == ranged && excluded(queue) == rangedExclusions, "a gap before the window rebuilds like a full rebuild")
+    let (afterGap, withoutGap) = try queue.read {
+      (try settledHistory($0, boardId: board, beforeMs: edge, firstAtMs: edge), try settledHistory($0, boardId: board, beforeMs: endMs, firstAtMs: endMs))
+    }
+    try require(afterGap.last?.capturedAtMs == endMs - 500, "the last state is kept")
+    try require(afterGap.first!.capturedAtMs >= endMs - minute, "one anchor piece is enough after a gap")
+    try require(withoutGap.first?.capturedAtMs == edge - 40 * minute, "a continuing ride is still read back to where it settles")
+    try require(zip(withoutGap, withoutGap.dropFirst()).allSatisfy { $0.capturedAtMs < $1.capturedAtMs }, "the history is in order")
   }
 
   do {

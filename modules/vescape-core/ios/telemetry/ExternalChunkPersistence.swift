@@ -33,7 +33,11 @@ enum ExternalChunkIngestResult: Equatable {
   case deferred
   case fenced
   case rejected(reason: String)
+  case blocked(reason: String)
 }
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `MAX_MARKER_MESSAGE_LENGTH`
+let MAX_MARKER_MESSAGE_LENGTH = MAX_SYNC_BATCH_BYTES / 8
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `DecodedExternalBatch`
 struct DecodedExternalBatch {
@@ -52,22 +56,28 @@ func ingestExternalChunks(
   isRecording: () -> Bool
 ) throws -> ExternalChunkIngestResult {
   if isRecording() { return .deferred }
+  let decoded: DecodedExternalBatch
   do {
-    let decoded = try decodeExternalBatch(batch)
+    decoded = try decodeExternalBatch(batch)
+  } catch let failure as ChunkFormatError {
+    return .rejected(reason: failure.description)
+  }
+  do {
     return try fence.write(ticket: ticket) {
       try writer().write { try mergeExternalBatch($0, decoded, nowMs: nowMs, isRecording: isRecording) }
     } ?? .fenced
   } catch let failure as ChunkFormatError {
-    return .rejected(reason: failure.description)
+    return .blocked(reason: failure.description)
   } catch let failure as ChunkSealMismatch {
-    return .rejected(reason: failure.description)
+    return .blocked(reason: failure.description)
   }
 }
 
 private func decodeExternalBatch(_ batch: ExternalChunkBatch) throws -> DecodedExternalBatch {
   for marker in batch.markers
   where [marker.occurredAtMs, marker.elapsedRealtimeMs, marker.gapMs ?? 0].contains(where: { !(0...MAX_SYNC_WIRE_MS).contains($0) })
-    || !isWireKey(marker.type) || marker.boardId.map(isWireKey) == false {
+    || !isWireKey(marker.type) || marker.boardId.map(isWireKey) == false
+    || (marker.message ?? "").utf16.count > MAX_MARKER_MESSAGE_LENGTH {
     throw ChunkFormatError(description: "invalid marker at \(marker.occurredAtMs)")
   }
   return DecodedExternalBatch(
@@ -90,6 +100,9 @@ private func decodeExternal<Sample>(
     }
     guard (0...MAX_SYNC_WIRE_MS).contains(chunk.minuteStartMs), telemetryMinuteStart(chunk.minuteStartMs) == chunk.minuteStartMs else {
       throw ChunkFormatError(description: "invalid minute \(chunk.minuteStartMs)")
+    }
+    guard chunk.payload.count <= MAX_MERGED_CHUNK_BYTES else {
+      throw ChunkFormatError(description: "oversized minute \(chunk.minuteStartMs)")
     }
     let samples = try table.decode(chunk.payload)
     guard samples.allSatisfy({ telemetryMinuteStart(table.atMs($0)) == chunk.minuteStartMs }) else {
@@ -159,7 +172,11 @@ private func mergeMinute<Sample>(
   let stored = try table.stored(db, boardKey: boardKey, minuteStartMs: key.minuteStartMs)
   let merged = merge(stored, incoming)
   if merged == stored { return false }
-  try table.write(db, boardKey: boardKey, minuteStartMs: key.minuteStartMs, try table.verified(key, merged))
+  let chunk = try table.verified(key, merged)
+  guard chunk.payload.count <= MAX_MERGED_CHUNK_BYTES else {
+    throw ChunkFormatError(description: "merged minute \(key.minuteStartMs) is too large")
+  }
+  try table.write(db, boardKey: boardKey, minuteStartMs: key.minuteStartMs, chunk)
   return true
 }
 

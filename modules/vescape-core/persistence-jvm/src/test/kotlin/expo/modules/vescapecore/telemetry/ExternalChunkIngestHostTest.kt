@@ -22,7 +22,9 @@ import expo.modules.vescapecore.database.TelemetryFrameEntity
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.database.VescapeRoomDatabase
+import expo.modules.vescapecore.sync.MAX_MERGED_CHUNK_BYTES
 import java.nio.file.Files
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -163,6 +165,7 @@ class ExternalChunkIngestHostTest {
       "unaligned" to ExternalChunk(board, t0 + 1, 1, payload),
       "negative" to ExternalChunk(board, -MINUTE, 1, TelemetryChunkCodec.encode(listOf(watchSample(-1)))),
       "blank board" to ExternalChunk(" ", t0, 1, payload),
+      "oversized" to ExternalChunk(board, t0, 1, ByteArray(MAX_MERGED_CHUNK_BYTES + 1)),
       "long board" to ExternalChunk("b".repeat(129), t0, 1, payload),
     )
     for ((name, chunk) in invalid) {
@@ -172,6 +175,7 @@ class ExternalChunkIngestHostTest {
     val unsyncable = listOf(
       marker.copy(occurredAtMs = -1), marker.copy(elapsedRealtimeMs = -1), marker.copy(gapMs = -5),
       marker.copy(type = "t".repeat(129)), marker.copy(boardId = "b".repeat(129)),
+      marker.copy(message = "m".repeat(MAX_MARKER_MESSAGE_LENGTH + 1)),
     )
     for (invalidMarker in unsyncable) {
       assertTrue("$invalidMarker", dao.ingest(listOf(good), markers = listOf(invalidMarker)) is ExternalChunkIngestResult.Rejected)
@@ -182,19 +186,33 @@ class ExternalChunkIngestHostTest {
     dao.updateTelemetryChunk(local.id, 1, 1, t0, t0, byteArrayOf(0x7F))
     dao.insertFrames(listOf(keyframe(t0 + MINUTE, 100)))
     val unreadable = dao.ingest(listOf(good, telemetryChunk(board, watchSample(t0 + 2_000))))
-    assertTrue("an unreadable local chunk is never overwritten", unreadable is ExternalChunkIngestResult.Rejected)
+    assertTrue("the sender keeps good data for an unreadable local minute", unreadable is ExternalChunkIngestResult.Blocked)
+    val bad = dao.ingest(listOf(telemetryChunk(board, watchSample(t0 + 2_000)), invalid.getValue("payload")))
+    assertTrue("a bad incoming chunk is still the sender's fault", bad is ExternalChunkIngestResult.Rejected)
     assertArrayEquals(byteArrayOf(0x7F), dao.getTelemetryChunkPayload(local.id))
     assertNull("no placeholder survives a rejected batch", dao.getBoardKey("ghost"))
     assertNull(dao.pendingRideSummariesRange())
     assertEquals(1, dao.getTelemetryChunkHeaders(0, now, null, true).size)
   }
 
-  @Test fun aMergedMinuteOverTheSampleLimitIsRejectedWithoutTouchingTheStoredChunk() = withDb { db, dao ->
+  @Test fun aMergedMinuteOverTheByteLimitIsBlockedWithoutTouchingTheStoredChunk() = withDb { db, dao ->
+    fun noisy(offsetMs: Long): Array<TelemetrySample> {
+      val random = Random(offsetMs)
+      return Array(6_000) { watchSample(t0 + offsetMs + it * 2L).copy(values = List(TELEMETRY_CHUNK_VALUE_COLUMNS) { random.nextInt().toLong() }) }
+    }
+    assertEquals(ExternalChunkIngestResult.Committed(true), dao.ingest(listOf(telemetryChunk(null, *noisy(0)))))
+    val stored = db.chunkSyncStates()
+    assertTrue(dao.ingest(listOf(telemetryChunk(null, *noisy(1)))) is ExternalChunkIngestResult.Blocked)
+    assertEquals(stored, db.chunkSyncStates())
+    assertEquals(noisy(0).toList(), dao.telemetry(null, t0))
+  }
+
+  @Test fun aMergedMinuteOverTheSampleLimitIsBlockedWithoutTouchingTheStoredChunk() = withDb { db, dao ->
     val limit = MinuteChunkBlob.MAX_SAMPLES
     val stored = List(limit - 1) { watchSample(t0 + 1) }
     dao.insertTelemetryChunkSamples(null, t0, stored)
     val result = dao.ingest(listOf(telemetryChunk(null, watchSample(t0 + 2), watchSample(t0 + 3))))
-    assertTrue(result is ExternalChunkIngestResult.Rejected)
+    assertTrue(result is ExternalChunkIngestResult.Blocked)
     assertEquals(limit - 1, dao.getTelemetryChunkHeaders(t0, t0 + MINUTE - 1, null, false).single().sampleCount)
     assertNull(dao.pendingRideSummariesRange())
   }

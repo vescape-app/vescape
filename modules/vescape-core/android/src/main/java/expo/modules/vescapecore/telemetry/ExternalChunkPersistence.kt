@@ -9,6 +9,8 @@ import app.vescape.core.recording.mergeTelemetrySamples
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.VescapeDao
+import expo.modules.vescapecore.sync.MAX_MERGED_CHUNK_BYTES
+import expo.modules.vescapecore.sync.MAX_SYNC_BATCH_BYTES
 import expo.modules.vescapecore.sync.MAX_SYNC_KEY_LENGTH
 import expo.modules.vescapecore.sync.MAX_SYNC_WIRE_MS
 
@@ -38,7 +40,11 @@ internal sealed class ExternalChunkIngestResult {
   data object Deferred : ExternalChunkIngestResult()
   data object Fenced : ExternalChunkIngestResult()
   data class Rejected(val reason: String) : ExternalChunkIngestResult()
+  data class Blocked(val reason: String) : ExternalChunkIngestResult()
 }
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `MAX_MARKER_MESSAGE_LENGTH` */
+internal const val MAX_MARKER_MESSAGE_LENGTH = MAX_SYNC_BATCH_BYTES / 8
 
 /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `DecodedExternalBatch` */
 class DecodedExternalBatch internal constructor(
@@ -57,23 +63,30 @@ internal suspend fun ingestExternalChunks(
   isRecording: () -> Boolean,
 ): ExternalChunkIngestResult {
   if (isRecording()) return ExternalChunkIngestResult.Deferred
+  val decoded = try {
+    decodeExternalBatch(batch)
+  } catch (failure: ChunkFormatException) {
+    return ExternalChunkIngestResult.Rejected(failure.message ?: "unreadable chunk")
+  }
   return try {
-    val decoded = decodeExternalBatch(batch)
     fence.write(ticket) {
       dao().mergeExternalBatch(decoded, nowMs, isRecording)
         ?.let { ExternalChunkIngestResult.Committed(it) } ?: ExternalChunkIngestResult.Deferred
     } ?: ExternalChunkIngestResult.Fenced
   } catch (failure: ChunkFormatException) {
-    ExternalChunkIngestResult.Rejected(failure.message ?: "unreadable chunk")
+    ExternalChunkIngestResult.Blocked(failure.message ?: "unmergeable minute")
   } catch (failure: ChunkSealMismatch) {
-    ExternalChunkIngestResult.Rejected(failure.message ?: "unverified chunk")
+    ExternalChunkIngestResult.Blocked(failure.message ?: "unverified chunk")
   }
 }
 
 private fun decodeExternalBatch(batch: ExternalChunkBatch): DecodedExternalBatch {
   for (marker in batch.markers) {
     val times = listOfNotNull(marker.occurredAtMs, marker.elapsedRealtimeMs, marker.gapMs)
-    if (times.any { it !in 0..MAX_SYNC_WIRE_MS } || !isWireKey(marker.type) || marker.boardId?.let(::isWireKey) == false) {
+    if (
+      times.any { it !in 0..MAX_SYNC_WIRE_MS } || !isWireKey(marker.type) || marker.boardId?.let(::isWireKey) == false ||
+      marker.message.orEmpty().length > MAX_MARKER_MESSAGE_LENGTH
+    ) {
       throw ChunkFormatException("invalid marker at ${marker.occurredAtMs}")
     }
   }
@@ -94,6 +107,7 @@ private fun <Sample> MinuteChunkTable<Sample>.decodeExternal(chunks: List<Extern
     if (chunk.minuteStartMs !in 0..MAX_SYNC_WIRE_MS || telemetryMinuteStart(chunk.minuteStartMs) != chunk.minuteStartMs) {
       throw ChunkFormatException("invalid minute ${chunk.minuteStartMs}")
     }
+    if (chunk.payload.size > MAX_MERGED_CHUNK_BYTES) throw ChunkFormatException("oversized minute ${chunk.minuteStartMs}")
     val samples = decode(chunk.payload)
     if (samples.any { telemetryMinuteStart(atMs(it)) != chunk.minuteStartMs }) {
       throw ChunkFormatException("sample outside minute ${chunk.minuteStartMs}")
@@ -157,7 +171,9 @@ private suspend fun <Sample> VescapeDao.mergeMinute(
   val stored = table.stored(this, boardKey, key.minuteStartMs)
   val merged = merge(stored, incoming)
   if (merged == stored) return false
-  table.write(this, boardKey, key.minuteStartMs, table.verified(key.boardId, key.minuteStartMs, merged))
+  val chunk = table.verified(key.boardId, key.minuteStartMs, merged)
+  if (chunk.payload.size > MAX_MERGED_CHUNK_BYTES) throw ChunkFormatException("merged minute ${key.minuteStartMs} is too large")
+  table.write(this, boardKey, key.minuteStartMs, chunk)
   return true
 }
 

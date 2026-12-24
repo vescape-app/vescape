@@ -77,7 +77,7 @@ private suspend fun VescapeDao.rebuildWindow(window: RideSummariesWindow, config
   val context = RideSummariesContext()
   context.previousTrack = lastPreciseRideTrackFix(trackFromMs)
   for (boardId in rows.mapTo(LinkedHashSet()) { it.boardId }) {
-    val history = settledHistory(boardId, window.fromMs)
+    val history = settledHistory(boardId, window.fromMs, rows.first { it.boardId == boardId }.capturedAtMs)
     context.latestStates[boardId] = history.lastOrNull() ?: continue
     val carry = sanitizeTelemetrySamples(history.map { it.point() }, config, FreeSpinCarry()).freeSpinCarry
     context.freeSpin = FreeSpinCarry(context.freeSpin.boards + carry.boards)
@@ -86,17 +86,21 @@ private suspend fun VescapeDao.rebuildWindow(window: RideSummariesWindow, config
 }
 
 /** @parity /modules/vescape-core/ios/telemetry/RideSummariesRange.swift `settledHistory` */
-private suspend fun VescapeDao.settledHistory(boardId: String?, beforeMs: Long): List<RebuildState> {
-  var history = emptyList<RebuildState>()
+internal suspend fun VescapeDao.settledHistory(boardId: String?, beforeMs: Long, firstAtMs: Long): List<RebuildState> {
+  val pieces = ArrayList<List<RebuildState>>()
+  var following: RebuildState? = null
   var toMs = beforeMs
   while (true) {
-    val anchorMs = telemetryAnchorMs(toMs, boardId, false) ?: return history
-    val states = readableStates(boardId, anchorMs, toMs - 1) ?: return history
-    val settled = (states + history.take(1)).zipWithNext().any { (previous, next) -> freeSpinSettles(previous.point(), next.point()) }
-    history = states + history
-    if (settled) return history
+    val anchorMs = telemetryAnchorMs(toMs, boardId, false) ?: break
+    val states = readableStates(boardId, anchorMs, toMs - 1) ?: break
+    pieces += states
+    val last = states.lastOrNull()
+    if (following == null && last != null && firstAtMs - last.at > FREE_SPIN_MAX_CARRY_GAP_MS) break
+    if ((states + listOfNotNull(following)).zipWithNext().any { (previous, next) -> freeSpinSettles(previous.point(), next.point()) }) break
+    following = states.firstOrNull() ?: following
     toMs = anchorMs
   }
+  return pieces.asReversed().flatten()
 }
 
 /** @parity /modules/vescape-core/ios/telemetry/RideSummariesRange.swift `freeSpinTailToMs` */

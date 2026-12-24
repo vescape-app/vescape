@@ -79,8 +79,9 @@ private func rebuildWindow(_ db: Database, _ window: RideSummariesWindow, config
   let rows = try telemetryFrameRows(db, fromMs: window.fromMs, toMs: window.toMs - 1, boardId: nil, allBoards: true)
   let context = RideSummariesContext()
   context.previousTrack = try lastPreciseRideTrackFix(db, beforeMs: trackFromMs)
-  for boardId in Set(rows.map { $0["board_id"] as String? }) {
-    let history = try settledHistory(db, boardId: boardId, beforeMs: window.fromMs)
+  let firstAtMs = Dictionary(rows.map { ($0["board_id"] as String?, $0["captured_at_ms"] as Int64) }, uniquingKeysWith: min)
+  for (boardId, boardFirstAtMs) in firstAtMs {
+    let history = try settledHistory(db, boardId: boardId, beforeMs: window.fromMs, firstAtMs: boardFirstAtMs)
     let carry = sanitizeTelemetrySamples(history, config: config).freeSpinCarry
     context.freeSpin.boards.merge(carry.boards) { _, settled in settled }
   }
@@ -89,17 +90,19 @@ private func rebuildWindow(_ db: Database, _ window: RideSummariesWindow, config
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideSummariesRange.kt `settledHistory`
-private func settledHistory(_ db: Database, boardId: String?, beforeMs: Int64) throws -> [BucketTelemetryPoint] {
-  var history: [BucketTelemetryPoint] = []
+func settledHistory(_ db: Database, boardId: String?, beforeMs: Int64, firstAtMs: Int64) throws -> [BucketTelemetryPoint] {
+  var pieces: [[BucketTelemetryPoint]] = []
+  var following: BucketTelemetryPoint?
   var toMs = beforeMs
   while let anchorMs = try telemetryAnchorMs(db, beforeMs: toMs, boardId: boardId, allBoards: false),
         let points = try readablePoints(db, boardId: boardId, fromMs: anchorMs, toMs: toMs - 1) {
-    let settled = settles(points + history.prefix(1))
-    history = points + history
-    if settled { break }
+    pieces.append(points)
+    if following == nil, let last = points.last, firstAtMs - last.capturedAtMs > FREE_SPIN_MAX_CARRY_GAP_MS { break }
+    if settles(points + [following].compactMap { $0 }) { break }
+    following = points.first ?? following
     toMs = anchorMs
   }
-  return history
+  return Array(pieces.reversed().joined())
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/RideSummariesRange.kt `freeSpinTailToMs`
