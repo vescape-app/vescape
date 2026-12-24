@@ -236,6 +236,7 @@ final class SyncCoordinator: @unchecked Sendable {
   private var nextPullAtMs: Int64 = 0
   private var drainStartedAtMs: Int64?
   private var drainFailureRecorded = false
+  private let followUps = SyncFollowUpBudget()
   private var lastSyncedAtMs: Int64?
   private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason?
@@ -282,9 +283,10 @@ final class SyncCoordinator: @unchecked Sendable {
     func pending(rowCap: Int, tiers: Set<SyncTier>) async throws -> SyncPendingSnapshot {
       try owner.store.readPending(rowCap: rowCap, tiers: tiers)
     }
-    func commit(fenceTicket: Int64, tiers: Set<SyncTier>, advances: [SyncTable: Int64]) async throws -> Bool {
-      try owner.store.commitAdvances(fenceTicket: fenceTicket, tiers: tiers, advances: advances)
+    func commit(fenceTicket: Int64, tiers: Set<SyncTier>, push: SyncPushCommit) async throws -> Bool {
+      try owner.store.commitPush(fenceTicket: fenceTicket, tiers: tiers, push: push)
     }
+    func forgetChunkBase(fenceTicket: Int64) async throws -> Bool { try owner.store.forgetChunkBase(fenceTicket: fenceTicket) }
     func fenceTicket() -> Int64 { owner.store.fenceTicket() }
     func binding() async throws -> SyncBinding? { try owner.store.readBinding() }
     func pullCursor(tier: SyncTier) async throws -> Int64 { try owner.store.readPullCursor(tier) }
@@ -417,7 +419,9 @@ final class SyncCoordinator: @unchecked Sendable {
     let changed = ridingSamplesActive != active
     ridingSamplesActive = active
     stateLock.unlock()
-    if changed {
+    if changed && !active {
+      requestPull()
+    } else if changed {
       kick()
     }
   }
@@ -428,6 +432,7 @@ final class SyncCoordinator: @unchecked Sendable {
       if engine.currentPause() != .authentication {
         engine.resume()
       }
+      followUps.reset()
       syncMirroredEngineState()
     }
     requestPull()
@@ -526,10 +531,12 @@ final class SyncCoordinator: @unchecked Sendable {
     let wakeAtMs: Int64
     let continuing: Bool
     let interrupted: Bool
-    init(wakeAtMs: Int64, continuing: Bool = false, interrupted: Bool = false) {
+    let pulled: Bool
+    init(wakeAtMs: Int64, continuing: Bool = false, interrupted: Bool = false, pulled: Bool = false) {
       self.wakeAtMs = wakeAtMs
       self.continuing = continuing
       self.interrupted = interrupted
+      self.pulled = pulled
     }
   }
 
@@ -597,13 +604,24 @@ final class SyncCoordinator: @unchecked Sendable {
   }
 
   private func drainPushThenPull() async -> BurstOutcome {
+    var outcome = await pushThenPull()
+    while outcome.pulled && !Task.isCancelled && !pushDrained() && followUps.take(nowMs: clock()) {
+      outcome = await pushThenPull()
+      let settled = !outcome.pulled && !outcome.continuing && !outcome.interrupted && !pullBehind()
+      if settled && drainOutcome() == .completed { await passLock.withLock { stampSynced(clock()) } }
+    }
+    return outcome
+  }
+
+  private func pushThenPull() async -> BurstOutcome {
     var steps = 0
     while steps < Self.maxDrainSteps && !Task.isCancelled {
       steps += 1
       let pullFollows = pullDue()
       switch await drainStep(continuing: true, pullFollows: pullFollows) {
-      case .sent(_, let morePending):
-        if !morePending { return await afterPush(clock() + idleWakeIntervalMs(), pullFollows: pullFollows) }
+      case .sent(_, let morePending, let conflicted):
+        if conflicted && followUps.take(nowMs: clock()) { incrementPullRequest() }
+        if !morePending { return await afterPush(clock() + idleWakeIntervalMs(), pullFollows: pullFollows || pullBehind()) }
       case .retry, .pulled:
         continue
       case .waiting(let atMs):
@@ -617,10 +635,12 @@ final class SyncCoordinator: @unchecked Sendable {
     return BurstOutcome(wakeAtMs: clock(), continuing: !Task.isCancelled)
   }
 
-  private func pullDue() -> Bool {
+  private func pullDue() -> Bool { pullBehind() || clock() >= scheduledPullAtMs() }
+
+  private func pullBehind() -> Bool {
     stateLock.lock()
     defer { stateLock.unlock() }
-    return pullRequestSeq > completedPullSeq || clock() >= nextPullAtMs
+    return pullRequestSeq > completedPullSeq
   }
 
   private func pushDrained() -> Bool {
@@ -650,7 +670,8 @@ final class SyncCoordinator: @unchecked Sendable {
     return BurstOutcome(
       wakeAtMs: min(pushWakeAtMs, pullOutcome.wakeAtMs),
       continuing: pullOutcome.continuing,
-      interrupted: pullOutcome.interrupted
+      interrupted: pullOutcome.interrupted,
+      pulled: pullOutcome.pulled
     )
   }
 
@@ -688,7 +709,7 @@ final class SyncCoordinator: @unchecked Sendable {
         }
       }
     }
-    return BurstOutcome(wakeAtMs: await finishPull(generation: generation, targetSeq: targetSeq))
+    return BurstOutcome(wakeAtMs: await finishPull(generation: generation, targetSeq: targetSeq), pulled: true)
   }
 
   private func pullStep(_ tier: SyncTier) async -> SyncPass? {
@@ -743,23 +764,27 @@ final class SyncCoordinator: @unchecked Sendable {
       let nextAtMs = scheduleNextPull()
       if currentGeneration() != generation { return nextAtMs }
       completePull(generation: generation, targetSeq: targetSeq)
-      let env = currentEnv()
-      stateLock.lock()
-      let fallback = latestPending
-      stateLock.unlock()
-      let pending = readPendingSafe(fallback: fallback)
-      if pending.riderSummary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env) {
-        do {
-          try store.writeLastSyncedAtMs(nowMs)
-          stateLock.lock()
-          lastSyncedAtMs = nowMs
-          stateLock.unlock()
-          // intentional-suppression: an unwritable last-synced stamp keeps the previous value; the next round retries
-        } catch {}
-      }
-      _ = publish(pending: pending, env: env, syncing: nil)
+      stampSynced(nowMs)
       return nextAtMs
     }
+  }
+
+  private func stampSynced(_ nowMs: Int64) {
+    let env = currentEnv()
+    stateLock.lock()
+    let fallback = latestPending
+    stateLock.unlock()
+    let pending = readPendingSafe(fallback: fallback)
+    if pending.riderSummary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env) {
+      do {
+        try store.writeLastSyncedAtMs(nowMs)
+        stateLock.lock()
+        lastSyncedAtMs = nowMs
+        stateLock.unlock()
+        // intentional-suppression: an unwritable last-synced stamp keeps the previous value; the next round retries
+      } catch {}
+    }
+    _ = publish(pending: pending, env: env, syncing: nil)
   }
 
   private func incrementPullRequest() {
@@ -867,7 +892,7 @@ final class SyncCoordinator: @unchecked Sendable {
       mirroredRetryAtMs = engine.currentRetryAtMs()
       mirroredServerUnreachable = engine.isServerUnreachable()
       switch pass {
-      case .sent(let rowCount, let morePending):
+      case .sent(let rowCount, let morePending, _):
         sessionUploadedRows += rowCount
         if !morePending {
           sessionUploadedRows = 0
@@ -887,7 +912,7 @@ final class SyncCoordinator: @unchecked Sendable {
 
       let holdsSyncing: Bool
       switch pass {
-      case .sent(_, let morePending): holdsSyncing = morePending || pullFollows
+      case .sent(_, let morePending, _): holdsSyncing = morePending || pullFollows
       case .retry: holdsSyncing = true
       case .idle: holdsSyncing = pullFollows
       default: holdsSyncing = false
@@ -1028,6 +1053,7 @@ final class SyncCoordinator: @unchecked Sendable {
     stateLock.lock()
     recordedFailures.removeAll()
     drainFailureRecorded = false
+    followUps.reset()
     lastSyncedAtMs = nil
     lastSyncedLoaded = true
     sessionUploadedRows = 0

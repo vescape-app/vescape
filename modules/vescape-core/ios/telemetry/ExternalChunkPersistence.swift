@@ -133,9 +133,14 @@ private func mergeExternalBatch(
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `materializeTelemetry`
-private func materializeTelemetry(_ db: Database, _ key: TelemetryMinuteKey) throws {
-  try sealTelemetryMinute(db, key)
+func materializeTelemetry(_ db: Database, _ key: TelemetryMinuteKey) throws {
   let nextMinuteMs = key.minuteStartMs + TELEMETRY_BUCKET_SIZE_MS
+  guard let first = try Row.fetchOne(
+    db, sql: "SELECT captured_at_ms, flags FROM telemetry_frames WHERE captured_at_ms >= ? AND board_id IS ? ORDER BY captured_at_ms, id LIMIT 1",
+    arguments: [key.minuteStartMs, key.boardId]) else { return }
+  let firstAtMs: Int64 = first[0], firstFlags: Int = first[1]
+  if firstAtMs >= nextMinuteMs && firstFlags & TELEMETRY_FLAG_KEYFRAME != 0 { return }
+  try sealTelemetryMinute(db, key)
   let beforeMs = try Int64.fetchOne(
     db, sql: "SELECT MIN(captured_at_ms) FROM telemetry_frames WHERE captured_at_ms >= ? AND board_id IS ? AND (flags & 1) != 0",
     arguments: [nextMinuteMs, key.boardId]) ?? Int64.max

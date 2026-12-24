@@ -13,25 +13,25 @@ private func migrated(_ queue: DatabaseQueue) throws -> DatabaseQueue {
   return queue
 }
 
-private func watchSample(_ atMs: Int64, _ speed: Int64 = 7_000) -> TelemetrySample {
+func watchSample(_ atMs: Int64, _ speed: Int64 = 7_000) -> TelemetrySample {
   TelemetrySample(
     capturedAtMs: atMs, elapsedRealtimeMs: 0, canId: 9, flags: Int32(TELEMETRY_FLAG_KEYFRAME),
     values: [speed, 70_000, 2_000, 1_000, 200] + [Int64?](repeating: 3, count: TELEMETRY_CHUNK_VALUE_COLUMNS - 5))
 }
 
-private func watchFix(_ atMs: Int64, _ latitudeE7: Int64 = 530_000_000) -> RideTrackFix {
+func watchFix(_ atMs: Int64, _ latitudeE7: Int64 = 530_000_000) -> RideTrackFix {
   RideTrackFix(
     fixAtMs: atMs, latitudeE7: latitudeE7, longitudeE7: 210_000_000, accuracyCm: 500, gpsSpeedCentiMps: 600, bearingCentiDeg: nil,
     altitudeCm: nil)
 }
 
-private func chunk(_ boardId: String?, _ samples: [TelemetrySample]) throws -> ExternalChunk {
+func chunk(_ boardId: String?, _ samples: [TelemetrySample]) throws -> ExternalChunk {
   ExternalChunk(
     boardId: boardId, minuteStartMs: telemetryMinuteStart(samples[0].capturedAtMs), codecVersion: TelemetryChunkCodec.version,
     payload: try TelemetryChunkCodec.encode(samples))
 }
 
-private func chunk(_ boardId: String?, _ fixes: [RideTrackFix]) throws -> ExternalChunk {
+func chunk(_ boardId: String?, _ fixes: [RideTrackFix]) throws -> ExternalChunk {
   ExternalChunk(
     boardId: boardId, minuteStartMs: telemetryMinuteStart(fixes[0].fixAtMs), codecVersion: RideTrackChunkCodec.version,
     payload: try RideTrackChunkCodec.encode(fixes))

@@ -2,6 +2,7 @@ package expo.modules.vescapecore.telemetry
 
 import app.vescape.core.recording.ChunkFormatException
 import app.vescape.core.recording.RideTrackFix
+import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import app.vescape.core.recording.TelemetrySample
 import app.vescape.core.recording.mergeRideTrackFixes
 import app.vescape.core.recording.mergeTelemetrySamples
@@ -133,9 +134,11 @@ internal suspend fun VescapeDao.mergeExternalBatchImpl(
 }
 
 /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `materializeTelemetry` */
-private suspend fun VescapeDao.materializeTelemetry(key: TelemetryMinuteKey) {
-  sealTelemetryMinuteImpl(key.boardId, key.minuteStartMs)
+internal suspend fun VescapeDao.materializeTelemetry(key: TelemetryMinuteKey) {
   val nextMinuteMs = key.minuteStartMs + TELEMETRY_BUCKET_SIZE_MS
+  val first = getBufferFramesPage(key.minuteStartMs, Long.MAX_VALUE, key.boardId, false, Long.MIN_VALUE, Long.MIN_VALUE, 1).firstOrNull()
+  if (first == null || first.capturedAtMs >= nextMinuteMs && first.flags and TELEMETRY_FLAG_KEYFRAME != 0) return
+  sealTelemetryMinuteImpl(key.boardId, key.minuteStartMs)
   val beforeMs = firstBufferKeyframeAtOrAfter(nextMinuteMs, key.boardId) ?: Long.MAX_VALUE
   while (true) {
     val next = getBufferFramesPage(nextMinuteMs, beforeMs - 1, key.boardId, false, Long.MIN_VALUE, Long.MIN_VALUE, 1)

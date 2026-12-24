@@ -138,6 +138,7 @@ internal class SyncCoordinator internal constructor(
   @Volatile private var nextPullAtMs: Long = 0L
   @Volatile private var drainStartedAtMs: Long? = null
   @Volatile private var drainFailureRecorded: Boolean = false
+  private val followUps = SyncFollowUpBudget()
   private var lastSyncedAtMs: Long? = null
   private var lastSyncedLoaded = false
   private var mirroredPause: SyncPauseReason? = null
@@ -184,8 +185,10 @@ internal class SyncCoordinator internal constructor(
     override suspend fun pending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot =
       store.readPending(rowCap, tiers)
 
-    override suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean =
-      store.commitAdvances(fenceTicket, tiers, advances)
+    override suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, push: SyncPushCommit): Boolean =
+      store.commitPush(fenceTicket, tiers, push)
+
+    override suspend fun forgetChunkBase(fenceTicket: Long): Boolean = store.forgetChunkBase(fenceTicket)
 
     override suspend fun pullCursor(tier: SyncTier): Long = store.readPullCursor(tier)
 
@@ -260,9 +263,7 @@ internal class SyncCoordinator internal constructor(
 
   fun setRidingSamples(active: Boolean) {
     val previous = ridingSamplesActive.getAndSet(active)
-    if (previous != active) {
-      kick()
-    }
+    if (previous && !active) requestPull() else if (previous != active) kick()
   }
 
   @WorkerThread
@@ -272,6 +273,7 @@ internal class SyncCoordinator internal constructor(
       if (engine.currentPause() != SyncPauseReason.AUTHENTICATION) {
         engine.resume()
       }
+      followUps.reset()
       syncMirroredEngineState()
     }
     requestPull()
@@ -354,7 +356,12 @@ internal class SyncCoordinator internal constructor(
   @WorkerThread
   suspend fun drainOnce(): SyncPass = drainStep(continuing = false)
 
-  private data class BurstOutcome(val wakeAtMs: Long, val continuing: Boolean = false, val interrupted: Boolean = false)
+  private data class BurstOutcome(
+    val wakeAtMs: Long,
+    val continuing: Boolean = false,
+    val interrupted: Boolean = false,
+    val pulled: Boolean = false,
+  )
 
   @WorkerThread
   internal suspend fun drainBurst(): Long {
@@ -398,12 +405,26 @@ internal class SyncCoordinator internal constructor(
 
   @WorkerThread
   private suspend fun drainPushThenPull(): BurstOutcome {
+    var outcome = pushThenPull()
+    while (outcome.pulled && !pushDrained() && followUps.take(clock())) {
+      outcome = pushThenPull()
+      val settled = !outcome.pulled && !outcome.continuing && !outcome.interrupted && !pullBehind()
+      if (settled && drainOutcome() == SyncDrainOutcome.COMPLETED) passLock.withLock { stampSynced(clock()) }
+    }
+    return outcome
+  }
+
+  @WorkerThread
+  private suspend fun pushThenPull(): BurstOutcome {
     var steps = 0
     while (steps < MAX_DRAIN_STEPS) {
       steps += 1
       val pullFollows = pullDue()
       when (val pass = drainStep(continuing = true, pullFollows = pullFollows)) {
-        is SyncPass.Sent -> if (!pass.morePending) return afterPush(clock() + idleWakeIntervalMs(), pullFollows)
+        is SyncPass.Sent -> {
+          if (pass.conflicted && followUps.take(clock())) pullRequestSeq.incrementAndGet()
+          if (!pass.morePending) return afterPush(clock() + idleWakeIntervalMs(), pullFollows || pullBehind())
+        }
         SyncPass.Retry, is SyncPass.Pulled -> Unit
         is SyncPass.Waiting ->
           return if (pushDrained()) afterPush(pass.atMs, pullFollows) else BurstOutcome(pass.atMs)
@@ -477,7 +498,7 @@ internal class SyncCoordinator internal constructor(
         }
       }
     }
-    return BurstOutcome(finishPull(generation, targetSeq))
+    return BurstOutcome(finishPull(generation, targetSeq), pulled = true)
   }
 
   @WorkerThread
@@ -544,6 +565,12 @@ internal class SyncCoordinator internal constructor(
     nextPullAtMs = nowMs + SyncPolicy.IDLE_INTERVAL_MS
     if (generationCounter.get() != generation) return@withLock nextPullAtMs
     completePull(generation, targetSeq)
+    stampSynced(nowMs)
+    nextPullAtMs
+  }
+
+  @WorkerThread
+  private suspend fun stampSynced(nowMs: Long) {
     val env = cachedEnv
     val pending = readPendingSafe(fallback = synchronized(stateLock) { latestPending })
     if (pending.riderSummary(SyncPolicy.countedTiers(env)).pendingRows <= 0 && !SyncPolicy.ridesPullDeferredForWifi(env)) {
@@ -556,7 +583,6 @@ internal class SyncCoordinator internal constructor(
       }
     }
     publish(pending, env, syncing = null)
-    nextPullAtMs
   }
 
   @WorkerThread
@@ -786,6 +812,7 @@ internal class SyncCoordinator internal constructor(
       sessionTotalRows = 0
       sessionDownloadedRows = 0
     }
+    followUps.reset()
     completedPullSeq.set(0L)
     pullRequestSeq.set(1L)
     nextPullAtMs = 0L

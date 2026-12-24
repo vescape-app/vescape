@@ -54,11 +54,10 @@ final class SyncWireContractTests: XCTestCase {
     XCTAssertEqual(expected as? String, actual as? String, "\(path) value mismatch")
   }
 
-  func testEncodesAllTablesAndDeleteActionsMatchingSharedFixture() throws {
-    let fixture = try loadFixture()
-    let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
+  private let boardId = "6f1c2b4e-7a1d-4c2e-9b3f-0a1b2c3d4e5f"
 
-    let pending: [SyncPendingTable] = [
+  private func pendingTables(sendsBase: Bool) throws -> [SyncPendingTable] {
+    [
       SyncPendingTable(
         table: .appSettings,
         rows: [SyncPendingRow(cursor: 1, json: try SyncWire.appSetting(.init(key: "units", valueJson: "\"metric\"", updatedAt: 1000)))]
@@ -151,8 +150,9 @@ final class SyncWireContractTests: XCTestCase {
           firstAtMs: 60100,
           lastAtMs: 89900,
           payload: Data("VESCAPE".utf8),
-          updatedAt: 90000
-        )))]
+          updatedAt: 90000,
+          baseUpdatedAt: 80000
+        ), sendsBase: sendsBase))]
       ),
       SyncPendingTable(
         table: .rideTrackChunks,
@@ -165,7 +165,7 @@ final class SyncWireContractTests: XCTestCase {
           lastAtMs: 59500,
           payload: Data("TRACK".utf8),
           updatedAt: 90000
-        )))]
+        ), sendsBase: sendsBase))]
       ),
       SyncPendingTable(
         table: .rideTrackPoints,
@@ -264,9 +264,11 @@ final class SyncWireContractTests: XCTestCase {
         ]
       ),
     ]
+  }
 
-    let built = SyncBatchBuilder.build(pending: pending)
-    guard case .ready(let body, _, _, _, _) = built else {
+  private func assertBatchMatches(_ fixture: [String: Any], sendsBase: Bool) throws {
+    let built = SyncBatchBuilder.build(pending: try pendingTables(sendsBase: sendsBase))
+    guard case .ready(let body, _, _, _, _, _) = built else {
       return XCTFail("Expected ready batch")
     }
     let actualData = try XCTUnwrap(body.data(using: .utf8))
@@ -277,6 +279,49 @@ final class SyncWireContractTests: XCTestCase {
       assertJsonEquals(fixture[table.wire], actual[table.wire], path: "$.\(table.wire)")
     }
     XCTAssertEqual(actual.count, SyncTable.allCases.count)
+  }
+
+  func testEncodesAllTablesAndDeleteActionsMatchingSharedFixture() throws {
+    try assertBatchMatches(try loadFixture(), sendsBase: true)
+  }
+
+  func testServerWithoutChunkBaseReceivesTheBatchOlderAppsSend() throws {
+    var fixture = try loadFixture()
+    for table in [SyncTable.telemetryChunks, .rideTrackChunks] {
+      var rows = try XCTUnwrap(fixture[table.wire] as? [[String: Any]])
+      rows[0].removeValue(forKey: "baseUpdatedAt")
+      fixture[table.wire] = rows
+    }
+    try assertBatchMatches(fixture, sendsBase: false)
+  }
+
+  func testPushReplyReadsConflictsToleratesUnknownKeysAndRefusesMalformedConflicts() {
+    XCTAssertEqual(
+      SyncAccepted.parse(#"{"accepted":{"boards":1}}"#),
+      SyncPushReply(accepted: [.boards: 1], chunkConflicts: [], chunkBase: false))
+    XCTAssertEqual(
+      SyncAccepted.parse(
+        #"{"accepted":{"telemetryChunks":2},"chunkBase":true,"future":1,"chunkConflicts":{"futureChunks":7,"#
+          + #""telemetryChunks":[{"boardId":"b","minuteStartMs":60000,"extra":1}],"rideTrackChunks":[{"boardId":"b","minuteStartMs":0}]}}"#
+      ),
+      SyncPushReply(
+        accepted: [.telemetryChunks: 2],
+        chunkConflicts: [
+          SyncChunkKey(table: .telemetryChunks, boardId: "b", minuteStartMs: 60000),
+          SyncChunkKey(table: .rideTrackChunks, boardId: "b", minuteStartMs: 0),
+        ],
+        chunkBase: true
+      )
+    )
+    let malformed = [
+      "null", "[]", "1", #"{"telemetryChunks":{}}"#, #"{"telemetryChunks":null}"#, #"{"telemetryChunks":[1]}"#,
+      #"{"telemetryChunks":[{"boardId":"b"}]}"#, #"{"telemetryChunks":[{"boardId":1,"minuteStartMs":0}]}"#,
+      #"{"rideTrackChunks":[{"boardId":"b","minuteStartMs":"0"}]}"#, #"{"rideTrackChunks":[{"boardId":"b","minuteStartMs":0.5}]}"#,
+      #"{"rideTrackChunks":[{"boardId":"b","minuteStartMs":true}]}"#,
+    ]
+    for conflicts in malformed {
+      XCTAssertNil(SyncAccepted.parse(#"{"accepted":{},"chunkConflicts":\#(conflicts)}"#), conflicts)
+    }
   }
 
   func testBatchBuilderStopsAtTruncatedParentAndDetectsOversizedRow() {
@@ -293,7 +338,7 @@ final class SyncWireContractTests: XCTestCase {
     )
 
     let truncated = SyncBatchBuilder.build(pending: [settings, boards], rowCap: 100, byteCap: 60)
-    guard case .ready(_, let counts, let advances, _, _) = truncated else {
+    guard case .ready(_, let counts, let advances, _, _, _) = truncated else {
       return XCTFail("Expected ready")
     }
     XCTAssertEqual(counts, [.boards: 1])

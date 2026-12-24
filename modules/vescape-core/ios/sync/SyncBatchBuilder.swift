@@ -1,15 +1,32 @@
 import Foundation
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncBatchBuilder.kt `SyncChunkKey`
+struct SyncChunkKey: Hashable {
+  let table: SyncTable
+  let boardId: String
+  let minuteStartMs: Int64
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncBatchBuilder.kt `SyncUploadedChunk`
+struct SyncUploadedChunk: Equatable {
+  let key: SyncChunkKey
+  let rowId: Int64
+  let updatedAt: Int64
+  let baseUpdatedAt: Int64?
+}
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/sync/SyncBatchBuilder.kt `SyncPendingRow`
 struct SyncPendingRow: Equatable {
   let cursor: Int64
   let json: String
   let byteCount: Int
+  let chunk: SyncUploadedChunk?
 
-  init(cursor: Int64, json: String) {
+  init(cursor: Int64, json: String, chunk: SyncUploadedChunk? = nil) {
     self.cursor = cursor
     self.json = json
     self.byteCount = json.utf8.count
+    self.chunk = chunk
   }
 }
 
@@ -27,7 +44,8 @@ enum SyncBatchBuild: Equatable {
     counts: [SyncTable: Int],
     advances: [SyncTable: Int64],
     rowCount: Int,
-    byteCount: Int
+    byteCount: Int,
+    chunks: [SyncUploadedChunk]
   )
   case rowTooLarge(table: SyncTable, cursor: Int64, byteCount: Int)
 }
@@ -47,6 +65,7 @@ enum SyncBatchBuilder {
     var body = "{"
     var counts: [SyncTable: Int] = [:]
     var advances: [SyncTable: Int64] = [:]
+    var chunks: [SyncUploadedChunk] = []
     var rowCount = 0
     var byteCount = 2
 
@@ -83,6 +102,7 @@ enum SyncBatchBuilder {
         rowCount += 1
         counts[group.table] = (counts[group.table] ?? 0) + 1
         advances[group.table] = row.cursor
+        if let chunk = row.chunk { chunks.append(chunk) }
       }
       if opened { body.append("]") }
       if truncated { break }
@@ -95,7 +115,8 @@ enum SyncBatchBuilder {
       counts: counts,
       advances: advances,
       rowCount: rowCount,
-      byteCount: byteCount
+      byteCount: byteCount,
+      chunks: chunks
     )
   }
 }

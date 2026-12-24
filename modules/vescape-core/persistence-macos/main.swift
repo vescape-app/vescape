@@ -1690,6 +1690,7 @@ try runBoardConfigSchemaContract()
 try runSyncSchemaContract()
 try runSyncActionLogContract()
 try runSyncPullApplierContract()
+try runSyncChunkBaseContract()
 
 print("recording-contract macOS runtimeMs=\(Int(Date().timeIntervalSince(started) * 1000)) scenario=\(fixture["scenario"]!)")
 

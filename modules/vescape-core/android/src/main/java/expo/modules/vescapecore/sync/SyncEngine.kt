@@ -27,6 +27,13 @@ data class SyncPendingSnapshot(
   val skippedAdvances: Map<SyncTable, Long> = emptyMap(),
 )
 
+/** @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncPushCommit` */
+internal data class SyncPushCommit(
+  val advances: Map<SyncTable, Long>,
+  val syncedChunks: List<SyncUploadedChunk> = emptyList(),
+  val chunkBase: Boolean? = null,
+)
+
 /**
  * @parity /modules/vescape-core/ios/sync/SyncEngine.swift `SyncSource`
  */
@@ -36,7 +43,8 @@ internal interface SyncSource {
   suspend fun binding(): SyncBinding?
   suspend fun pendingCount(tiers: Set<SyncTier>): Int
   suspend fun pending(rowCap: Int, tiers: Set<SyncTier>): SyncPendingSnapshot
-  suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, advances: Map<SyncTable, Long>): Boolean
+  suspend fun commit(fenceTicket: Long, tiers: Set<SyncTier>, push: SyncPushCommit): Boolean
+  suspend fun forgetChunkBase(fenceTicket: Long): Boolean
   suspend fun pullCursor(tier: SyncTier): Long
   suspend fun applyPull(page: SyncPullPage, fenceTicket: Long, binding: SyncBinding): SyncPullResult
   suspend fun recordPermanentFailure(reason: SyncPauseReason, detail: String)
@@ -57,7 +65,7 @@ interface SyncTransport {
 internal sealed interface SyncPass {
   data object Idle : SyncPass
   data object Retry : SyncPass
-  data class Sent(val rowCount: Int, val morePending: Boolean) : SyncPass
+  data class Sent(val rowCount: Int, val morePending: Boolean, val conflicted: Boolean = false) : SyncPass
   data class Pulled(val result: SyncPullResult, val hasMore: Boolean) : SyncPass
   data class Waiting(val atMs: Long) : SyncPass
   data class Paused(val reason: SyncPauseReason) : SyncPass
@@ -206,7 +214,7 @@ internal class SyncEngine(
       SyncBatchBuild.Empty -> {
         if (snapshot.skippedAdvances.isNotEmpty()) {
           try {
-            source.commit(snapshot.fenceTicket, snapshot.tiers, snapshot.skippedAdvances)
+            source.commit(snapshot.fenceTicket, snapshot.tiers, SyncPushCommit(snapshot.skippedAdvances))
           } catch (_: Exception) {
             backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
             return backOff(backoffMs)
@@ -237,8 +245,26 @@ internal class SyncEngine(
         byteTarget = maxOf(byteTarget / 2, MIN_BYTE_TARGET)
         fail(response, "")
       }
+      is SyncResponse.Invalid ->
+        if (batch.chunks.isNotEmpty() && response.status == 400) rejectedWithBase(response, snapshot.fenceTicket, replicaId)
+        else fail(response, "")
       else -> fail(response, "")
     }
+  }
+
+  private suspend fun rejectedWithBase(response: SyncResponse.Invalid, fenceTicket: Long, replicaId: String?): SyncPass {
+    val generation = source.generation()
+    val forgotten = try {
+      totals = totals.copy(requests = totals.requests + 1)
+      val probe = transport.pull(SyncTier.CORE, source.pullCursor(SyncTier.CORE), MIN_PULL_LIMIT, replicaId)
+      if (source.generation() != generation) return SyncPass.Idle
+      val page = (probe as? SyncResponse.Accepted)?.let { SyncPullPage.parse(it.body) }
+      page != null && !page.chunkBase && source.forgetChunkBase(fenceTicket)
+      // intentional-suppression: a failed probe reports the original rejection
+    } catch (_: Exception) {
+      false
+    }
+    return if (forgotten) SyncPass.Retry else fail(response, "")
   }
 
   private suspend fun fail(response: SyncResponse, detailPrefix: String): SyncPass = when (response) {
@@ -262,8 +288,11 @@ internal class SyncEngine(
     body: String,
     snapshot: SyncPendingSnapshot,
   ): SyncPass {
-    val accepted = SyncAccepted.parse(body)
-    if (accepted == null || !SyncAccepted.matches(batch.counts, accepted)) {
+    val reply = SyncAccepted.parse(body)
+    if (
+      reply == null || !SyncAccepted.matches(batch.counts, reply.accepted) ||
+      !batch.chunks.mapTo(HashSet()) { it.key }.containsAll(reply.chunkConflicts)
+    ) {
       return pauseWith(SyncPauseReason.PROTOCOL, "acceptedMismatch")
     }
     val mergedAdvances = LinkedHashMap(snapshot.skippedAdvances)
@@ -271,7 +300,11 @@ internal class SyncEngine(
       mergedAdvances[table] = maxOf(mergedAdvances[table] ?: 0L, cursor)
     }
     val committed = try {
-      source.commit(snapshot.fenceTicket, snapshot.tiers, mergedAdvances)
+      source.commit(
+        snapshot.fenceTicket,
+        snapshot.tiers,
+        SyncPushCommit(mergedAdvances, batch.chunks.filter { it.key !in reply.chunkConflicts }, reply.chunkBase),
+      )
     } catch (_: Exception) {
       backoffMs = SyncPolicy.nextBackoffMs(backoffMs)
       return backOff(backoffMs)
@@ -290,7 +323,7 @@ internal class SyncEngine(
     } catch (_: Exception) {
       0
     }
-    return SyncPass.Sent(batch.rowCount, morePending = remaining > 0)
+    return SyncPass.Sent(batch.rowCount, morePending = remaining > 0, conflicted = reply.chunkConflicts.isNotEmpty())
   }
 
   private suspend fun shrink(batch: SyncBatchBuild.Ready): SyncPass {

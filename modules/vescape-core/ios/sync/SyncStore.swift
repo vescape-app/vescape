@@ -54,6 +54,7 @@ final class SyncStore {
   private static let syncRidesEnabledKey = "syncRidesEnabled"
   private static let syncPlacesEnabledKey = "syncPlacesEnabled"
   private static let syncOffKey = "syncOff"
+  private static let unfinishedRidesPullSql = "SELECT 1 FROM sync_pull_cursors WHERE tier = 'rides' AND has_more = 1"
   private static let ridesActionTargetsSql = RIDES_SYNC_ACTION_TARGETS.map { "'\($0)'" }.joined(separator: ", ")
   private static let placesActionTargetsSql = PLACES_SYNC_ACTION_TARGETS.map { "'\($0)'" }.joined(separator: ", ")
   private static let localAppSettingsFilterSql =
@@ -271,6 +272,8 @@ final class SyncStore {
     var skippedAdvances: [SyncTable: Int64] = [:]
     let groups: [SyncPendingTable] = try databaseProvider().read { db in
       let cursors = try readCursors(db)
+      let sendsBase = try exists(db, SyncSchema.chunkBaseSupportedSql)
+      let chunksHeld = try sendsBase && exists(db, Self.unfinishedRidesPullSql)
       var remaining = rowCap
       var result: [SyncPendingTable] = []
       for table in tables {
@@ -283,9 +286,9 @@ final class SyncStore {
           }
           continue
         }
-        if !tiers.contains(table.tier) { continue }
+        if !tiers.contains(table.tier) || chunksHeld && SyncSchema.minuteChunkTables.contains(table.cursorName) { continue }
         let cursor = cursors[table.cursorName] ?? 0
-        let rows = try readPendingRows(db, table: table, cursor: cursor, limit: remaining)
+        let rows = try readPendingRows(db, table: table, cursor: cursor, limit: remaining, sendsBase: sendsBase)
         if !rows.isEmpty {
           result.append(SyncPendingTable(table: table, rows: rows))
           remaining -= rows.count
@@ -298,11 +301,11 @@ final class SyncStore {
     return SyncPendingSnapshot(fenceTicket: ticket, tiers: tiers, tables: groups, skippedAdvances: skippedAdvances)
   }
 
-  func commitAdvances(fenceTicket: Int64, tiers: Set<SyncTier>, advances: [SyncTable: Int64]) throws -> Bool {
-    if advances.isEmpty { return true }
+  func commitPush(fenceTicket: Int64, tiers: Set<SyncTier>, push: SyncPushCommit) throws -> Bool {
+    if push.advances.isEmpty { return true }
     let committed = try fence.write(ticket: fenceTicket) { () throws -> Bool in
       try databaseProvider().write { db in
-        for (table, cursor) in advances {
+        for (table, cursor) in push.advances {
           if table != .deleteActions {
             try advanceCursor(db, cursorName: table.cursorName, cursor: cursor)
             continue
@@ -310,16 +313,40 @@ final class SyncStore {
           for tier in tiers {
             try advanceCursor(db, cursorName: tier.actionCursorName, cursor: cursor)
             try db.execute(
-              sql: "DELETE FROM sync_actions WHERE id <= ? AND \(actionTierFilter(tier))",
+              sql: "DELETE FROM sync_actions WHERE id <= ? AND target != 'telemetryRange' AND \(actionTierFilter(tier))",
               arguments: [cursor]
             )
           }
         }
+        try markSynced(db, push.syncedChunks)
+        if tiers.contains(.rides) { try db.execute(sql: SyncSchema.pruneDeletedRangesSql) }
+        if let supported = push.chunkBase { try db.execute(sql: SyncSchema.writeChunkBaseSql(supported)) }
       }
       return true
     }
     return committed ?? false
   }
+
+  func forgetChunkBase(fenceTicket: Int64) throws -> Bool {
+    try fence.write(ticket: fenceTicket) { () throws -> Bool in
+      try databaseProvider().write { try $0.execute(sql: SyncSchema.forgetChunkBaseSql) }
+      return true
+    } ?? false
+  }
+
+  private func markSynced(_ db: Database, _ chunks: [SyncUploadedChunk]) throws {
+    if chunks.isEmpty { return }
+    try SyncSchema.setPullActive(db, 1)
+    for chunk in chunks {
+      try db.execute(
+        sql: "UPDATE \(chunk.key.table.cursorName) SET base_updated_at = ? WHERE id = ? AND base_updated_at IS ?",
+        arguments: [chunk.updatedAt, chunk.rowId, chunk.baseUpdatedAt]
+      )
+    }
+    try SyncSchema.setPullActive(db, 0)
+  }
+
+  private func exists(_ db: Database, _ sql: String) throws -> Bool { try Row.fetchOne(db, sql: sql) != nil }
 
   private func advanceCursor(_ db: Database, cursorName: String, cursor: Int64) throws {
     try db.execute(
@@ -428,7 +455,7 @@ final class SyncStore {
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(accessory_id) + LENGTH(capability_id) + 144), 0) FROM accessory_ground_clearance WHERE sync_seq > ?"
     case .telemetryChunks, .rideTrackChunks:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + ((LENGTH(c.payload) * 4) / 3) + 192), 0) " +
-        "FROM \(table.cursorName) c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ?"
+        "FROM \(table.cursorName) c INNER JOIN boards b ON b.key = c.board_key WHERE c.sync_seq > ? AND \(SyncSchema.dirtyChunkSql("c"))"
     case .rideTrackPoints:
       sql = "SELECT COUNT(*), COALESCE(SUM(LENGTH(b.id) + 160), 0) " +
         "FROM ride_track_points p INNER JOIN boards b ON b.key = p.board_key WHERE p.id > ? AND p.pulled = 0"
@@ -455,7 +482,9 @@ final class SyncStore {
     return SyncPendingSummary(pendingRows: row[0], pendingBytes: row[1])
   }
 
-  private func readPendingRows(_ db: Database, table: SyncTable, cursor: Int64, limit: Int) throws -> [SyncPendingRow] {
+  private func readPendingRows(
+    _ db: Database, table: SyncTable, cursor: Int64, limit: Int, sendsBase: Bool
+  ) throws -> [SyncPendingRow] {
     switch table {
     case .appSettings:
       return try fetchRows(
@@ -741,14 +770,14 @@ final class SyncStore {
         db,
         sql: """
           SELECT c.sync_seq, b.id, c.minute_start_ms, c.codec_version, c.sample_count, c.first_at_ms, c.last_at_ms,
-            c.payload, c.updated_at
+            c.payload, c.updated_at, c.base_updated_at, c.id
           FROM \(table.cursorName) c INNER JOIN boards b ON b.key = c.board_key
-          WHERE c.sync_seq > ? ORDER BY c.sync_seq ASC LIMIT ?
+          WHERE c.sync_seq > ? AND \(SyncSchema.dirtyChunkSql("c")) ORDER BY c.sync_seq ASC LIMIT ?
           """,
         cursor: cursor,
         limit: limit
       ) { row in
-        let json = try SyncWire.minuteChunk(table, SyncMinuteChunk(
+        let chunk = SyncMinuteChunk(
           boardId: row[1],
           minuteStartMs: row[2],
           codecVersion: row[3],
@@ -756,9 +785,17 @@ final class SyncStore {
           firstAtMs: row[5],
           lastAtMs: row[6],
           payload: row[7],
-          updatedAt: row[8]
-        ))
-        return SyncPendingRow(cursor: row[0], json: json)
+          updatedAt: row[8],
+          baseUpdatedAt: row[9]
+        )
+        return SyncPendingRow(
+          cursor: row[0],
+          json: try SyncWire.minuteChunk(table, chunk, sendsBase: sendsBase),
+          chunk: !sendsBase ? nil : SyncUploadedChunk(
+            key: SyncChunkKey(table: table, boardId: chunk.boardId, minuteStartMs: chunk.minuteStartMs),
+            rowId: row[10], updatedAt: chunk.updatedAt, baseUpdatedAt: chunk.baseUpdatedAt
+          )
+        )
       }
     case .rideTrackPoints:
       return try fetchRows(

@@ -23,6 +23,8 @@ final class SyncPullApplier {
 
   private static let boardLocalTables = ["board_config_values", "board_config_change_notices"]
 
+  private static let minuteChunkTables: Set<SyncTable> = [.telemetryChunks, .rideTrackChunks]
+
   private static let rideTrackTables: Set<SyncTable> = [.rideTrackChunks, .rideTrackPoints]
 
   private static let telemetryRangeTables: [SyncTable] = [
@@ -59,7 +61,7 @@ final class SyncPullApplier {
   private static let placeUpdatedAtIndex = placeColumns.firstIndex { $0.wire == "updatedAt" }!
 
   private static let pullSql: [SyncTable: String] =
-    Dictionary(uniqueKeysWithValues: SYNC_PULL_SPECS.map { ($0.table, sql(for: $0)) })
+    Dictionary(uniqueKeysWithValues: SYNC_PULL_SPECS.filter { !minuteChunkTables.contains($0.table) }.map { ($0.table, sql(for: $0)) })
 
   private let databaseProvider: () throws -> any DatabaseWriter
   private let fence: DatabaseReplacementFence
@@ -77,7 +79,7 @@ final class SyncPullApplier {
       try databaseProvider().write { db in
         guard try Self.bindingMatches(db, binding) else { return .fenced }
         try SyncSchema.setPullActive(db, 1)
-        let run = PullRun(db: db, nowMs: nowMs)
+        let run = PullRun(db: db, nowMs: nowMs, page: page)
         for spec in SYNC_PULL_SPECS {
           for row in page.rows[spec.table] ?? [] {
             try run.writeRow(spec, row)
@@ -89,11 +91,13 @@ final class SyncPullApplier {
         }
         try db.execute(
           sql: """
-            INSERT INTO sync_pull_cursors (tier, after_seq, readable) VALUES (?, ?, ?)
-            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq, readable = excluded.readable
+            INSERT INTO sync_pull_cursors (tier, after_seq, readable, has_more) VALUES (?, ?, ?, ?)
+            ON CONFLICT(tier) DO UPDATE SET after_seq = excluded.after_seq, readable = excluded.readable, has_more = excluded.has_more
             """,
-          arguments: [page.tier.wire, page.nextSeq, syncPullReadable(page.tier).joined(separator: ",")]
+          arguments: [page.tier.wire, page.nextSeq, syncPullReadable(page.tier).joined(separator: ","), page.hasMore]
         )
+        try db.execute(sql: SyncSchema.pruneDeletedRangesSql)
+        try db.execute(sql: SyncSchema.writeChunkBaseSql(page.chunkBase))
         try SyncSchema.setPullActive(db, 0)
         return SyncPullResult(
           applied: true,
@@ -116,15 +120,19 @@ final class SyncPullApplier {
   private final class PullRun {
     private let db: Database
     private let nowMs: Int64
+    private let merges: Bool
+    private let chunks: SyncChunkMerge
     private var boardKeys: [String: Int64] = [:]
     private var trackMinutes: Set<TrackMinute> = []
     private(set) var appliedRows = 0
     private(set) var mutatedTables: Set<SyncTable> = []
     private(set) var mutatedSettingKeys: Set<String> = []
 
-    init(db: Database, nowMs: Int64) {
+    init(db: Database, nowMs: Int64, page: SyncPullPage) {
       self.db = db
       self.nowMs = nowMs
+      merges = page.chunkBase
+      chunks = SyncChunkMerge(db: db, merges: page.chunkBase, pageDeletes: page.deletes.filter { $0.target == "telemetryRange" })
     }
 
     func writeRow(_ spec: SyncPullTableSpec, _ pulledRow: [DatabaseValue]) throws {
@@ -144,7 +152,9 @@ final class SyncPullApplier {
       if spec.write == .dedupe {
         arguments += spec.keys.compactMap { key in spec.columns.firstIndex { $0.column == key }.map { values[$0] } }
       }
-      let changed = try execute([spec.table], SyncPullApplier.pullSql[spec.table]!, arguments)
+      let changed = SyncPullApplier.minuteChunkTables.contains(spec.table)
+        ? try chunks.writePulled(spec.table, pulledChunk(row, values)) ? record([spec.table], 1) : 0
+        : try execute([spec.table], SyncPullApplier.pullSql[spec.table]!, arguments)
       if spec.table == .appSettings, changed > 0, let key = String.fromDatabaseValue(row[0]) {
         mutatedSettingKeys.insert(key)
       }
@@ -157,6 +167,20 @@ final class SyncPullApplier {
           try execute([], "DELETE FROM \(table) WHERE board_id = ?", [boardId.databaseValue])
         }
       }
+    }
+
+    private func pulledChunk(_ row: [DatabaseValue], _ values: [DatabaseValue]) -> SyncPulledChunk {
+      SyncPulledChunk(
+        boardId: String.fromDatabaseValue(row[0])!,
+        boardKey: Int64.fromDatabaseValue(values[0])!,
+        minuteStartMs: Int64.fromDatabaseValue(values[1])!,
+        codecVersion: Int64.fromDatabaseValue(values[2])!,
+        sampleCount: Int64.fromDatabaseValue(values[3])!,
+        firstAtMs: Int64.fromDatabaseValue(values[4])!,
+        lastAtMs: Int64.fromDatabaseValue(values[5])!,
+        payload: Data.fromDatabaseValue(values[6])!,
+        updatedAt: Int64.fromDatabaseValue(values[7])!
+      )
     }
 
     func dropPackedTrackPoints() throws {
@@ -254,21 +278,21 @@ final class SyncPullApplier {
     }
 
     private func deleteTelemetryRange(_ delete: SyncPullDelete) throws {
-      guard let startMs = delete.startMs, let rawEndMs = delete.endMs else { return }
-      let endMs = min(rawEndMs, delete.deletedAt)
-      guard startMs <= endMs else { return }
-      let favorites = try Row.fetchAll(db, sql: "SELECT start_ms, end_ms FROM favorites").map {
-        expandTelemetryRangeToBuckets(TelemetryTimeRange(startMs: $0[0], endMs: $0[1]))
+      guard let deleted = delete.boundedRange() else { return }
+      if merges {
+        try chunks.rearmConflicted(delete, startMs: deleted.startMs, endMs: deleted.endMs)
+        try chunks.remember(delete)
       }
-      let ranges = subtractProtectedTelemetryRanges(
-        deleteRange: TelemetryTimeRange(startMs: startMs, endMs: endMs), protectedRanges: favorites
-      )
+      let ranges = subtractProtectedTelemetryRanges(deleteRange: deleted, protectedRanges: try chunks.favoriteRanges())
       guard !ranges.isEmpty else { return }
-      try counted(SyncPullApplier.telemetryRangeTables) {
-        _ = try TelemetryMaintenancePersistence.deleteRangesUnlogged(
-          db, ranges, boardId: delete.boardId, allBoards: delete.scope == "all"
-        )
+      let deleteRanges = { [self] in
+        try counted(SyncPullApplier.telemetryRangeTables) {
+          _ = try TelemetryMaintenancePersistence.deleteRangesUnlogged(
+            db, ranges, boardId: delete.boardId, allBoards: delete.scope == "all"
+          )
+        }
       }
+      _ = try merges ? chunks.withTriggers(deleteRanges) : deleteRanges()
     }
 
     private func boardKey(_ boardId: String) throws -> Int64 {
@@ -297,7 +321,10 @@ final class SyncPullApplier {
     private func counted(_ tables: [SyncTable], _ block: () throws -> Void) throws -> Int {
       let before = db.totalChangesCount
       try block()
-      let changed = db.totalChangesCount - before
+      return record(tables, db.totalChangesCount - before)
+    }
+
+    private func record(_ tables: [SyncTable], _ changed: Int) -> Int {
       if changed > 0 {
         appliedRows += changed
         mutatedTables.formUnion(tables)

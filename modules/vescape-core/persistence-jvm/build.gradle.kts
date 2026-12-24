@@ -52,6 +52,7 @@ val extractProductionPersistence by tasks.registering {
       "expo/modules/vescapecore/sync/SyncStore.kt",
       "expo/modules/vescapecore/sync/SyncPullPage.kt",
       "expo/modules/vescapecore/sync/SyncPullApplier.kt",
+      "expo/modules/vescapecore/sync/SyncChunkMerge.kt",
       "expo/modules/vescapecore/database/DatabaseFileSwap.kt",
       "expo/modules/vescapecore/database/DatabaseBackupArchive.kt",
       "expo/modules/vescapecore/telemetry/PersistenceDefaults.kt",
