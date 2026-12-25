@@ -126,7 +126,9 @@ internal final class AlertCoordinator {
   }
 
   func stopAllGeiger() {
-    player.stopAllGeiger()
+    for ruleId in activeGeigerRuleIds {
+      player.stopGeiger(ruleId: ruleId)
+    }
     activeGeigerRuleIds.removeAll(keepingCapacity: true)
   }
 }

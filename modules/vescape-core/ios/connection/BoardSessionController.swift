@@ -276,7 +276,10 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `telemetry`
   private var latestTelemetry: RefloatTelemetry?
 
+  private let suppliedAlertAudioPlayer: AlertAudioPlayer?
+
   private lazy var alertAudioPlayer: AlertAudioPlayer = {
+    if let suppliedAlertAudioPlayer { return suppliedAlertAudioPlayer }
     let player = AlertAudioPlayer()
     player.onDiagnostic = { name, props in DiagnosticsRecorder.shared.record(eventName: name, properties: props) }
     return player
@@ -331,6 +334,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     appData: AppDataRepository = .shared,
     scheduler: Scheduler = MainQueueScheduler(),
     transport: (SessionTransport & ReconnectScanning)? = nil,
+    alertAudioPlayer: AlertAudioPlayer? = nil,
     makeGatt: @escaping (SessionTransportListener & BleScanListener, Scheduler) -> VescGattClient = {
       VescGattClient(listener: $0, scanListener: $0, restoreIdentifier: VescGattClient.sessionRestoreIdentifier, scheduler: $1)
     }
@@ -338,6 +342,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     self.appData = appData
     self.scheduler = scheduler
     self.suppliedTransport = transport
+    self.suppliedAlertAudioPlayer = alertAudioPlayer
     self.makeGatt = makeGatt
     _ = sessionWeather
     liveActivityNotice = RideNotices.shared.current.first
@@ -1014,18 +1019,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     alertAudioPlayer.playPackSound(pack: pack, slot: slot)
   }
 
-  func startGeigerSimulation(spec: String, rangeDepth: Double) {
-    do { alertAudioPlayer.applySoundSettings(try appData.getSettings()) }
-    catch { RecordingStorageFailure.reportRead(operation: "geiger_preview_settings", error: error) }
-    alertAudioPlayer.updateGeiger(ruleId: geigerSimulationId, spec: spec, rangeDepth: rangeDepth, ignoreSpeedScale: true)
-  }
-
-  func stopGeigerSimulation() {
-    alertAudioPlayer.stopGeiger(ruleId: geigerSimulationId)
-  }
-
-  private let geigerSimulationId = "vescape.preview.geiger"
-
   private var pendingResume: SessionResumeMarker?
   private var pendingResumeExpiry: Cancellable?
   private let pendingResumeWindowSeconds = 15.0
@@ -1391,6 +1384,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `scheduleAutoReconnect`
   private func beginReconnect(reason: String, restartTransport: Bool = false, retryDelayMs: Int = 0) {
     guard let config, config.autoReconnect else { return }
+    alertCoordinator.stopAllGeiger()
     settleConnect(success: false, code: "RECONNECTING", message: "Board unavailable, retrying")
     let wasConnected = phase == .connected || phase == .stale
     recordConnectionDiagnostic(
@@ -1516,6 +1510,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   func onTransportDisconnected(intentional: Bool, status: Int?, message: String?) {
     if intentional { return }
     guard session != nil, let config else { return }
+    alertCoordinator.stopAllGeiger()
     engine.onLinkDropped()
     let connecting = !connectSettled
     let lost = connecting ? "Device disconnected during connect" : "Board disconnected unexpectedly"
@@ -1542,6 +1537,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   private func handleFaultFrame(_ frame: RefloatTelemetry, session: BoardSession) {
+    alertCoordinator.stopAllGeiger()
     AccessorySessionController.shared.setRiding(false)
     AccessorySessionController.shared.clearLightTelemetry()
     onRefloatFaultFrame(frame.faultCode)
@@ -2672,6 +2668,7 @@ extension BoardSessionController: BoardSessionEngineListener {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `handleTelemetryStale`
   func onTelemetryStale(lastTelemetryAtMs: Int64?) {
+    alertCoordinator.stopAllGeiger()
     guard config?.autoReconnect == true else {
       fail(code: "TELEMETRY_STALE", message: "Telemetry stale")
       return

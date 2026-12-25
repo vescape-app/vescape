@@ -126,4 +126,28 @@ final class AlertAudioPlayerTests: XCTestCase {
     XCTAssertEqual(outcomes, [.cancelled])
     XCTAssertTrue(second.isDone)
   }
+
+  func testStopGeigerAfterGoIdleIdlesEngineForTickingAndSustainedLoops() {
+    let player = makePlayer()
+    defer { player.release() }
+
+    player.updateGeiger(ruleId: "ticking", spec: "geiger:soft", rangeDepth: 0.5)
+    XCTAssertEqual(player.activeGeigerStateForTesting(), ["ticking": false])
+    player.goIdle()
+    XCTAssertTrue(player.isEngineRunningForTesting)
+
+    player.stopGeiger(ruleId: "ticking")
+    XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
+    XCTAssertFalse(player.isEngineRunningForTesting)
+
+    player.wake()
+    player.updateGeiger(ruleId: "sustained", spec: "geiger:hard", rangeDepth: 1.0)
+    XCTAssertEqual(player.activeGeigerStateForTesting(), ["sustained": true])
+    player.goIdle()
+    XCTAssertTrue(player.isEngineRunningForTesting)
+
+    player.stopAllGeiger()
+    XCTAssertTrue(player.activeGeigerStateForTesting().isEmpty)
+    XCTAssertFalse(player.isEngineRunningForTesting)
+  }
 }

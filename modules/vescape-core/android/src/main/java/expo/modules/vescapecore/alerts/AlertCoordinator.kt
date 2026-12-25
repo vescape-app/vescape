@@ -1,13 +1,48 @@
 package expo.modules.vescapecore.alerts
 
-import app.vescape.core.protocol.RefloatTelemetry
-
+import android.os.SystemClock
 import app.vescape.core.alerts.AlertEngine
 import app.vescape.core.alerts.AlertRule
 import app.vescape.core.alerts.FiredAlert
+import app.vescape.core.connection.BoardLinkCue
+import app.vescape.core.protocol.RefloatTelemetry
+import expo.modules.vescapecore.database.AppSettings
+
+internal interface AlertFeedbackSink {
+    val presetVoiceEnabled: Boolean
+    fun prepare(Specs: List<String>)
+    fun updateSessionSpeed(speedKmh: Double?)
+    fun updateGeiger(ruleId: String, spec: String, rangeDepth: Double)
+    fun stopGeiger(ruleId: String)
+    fun stopAllGeiger()
+    fun speakVoice(
+        announcement: VoiceAnnouncement,
+        slot: String = announcement.severity.slot,
+        requestedAt: Long = SystemClock.uptimeMillis(),
+        ignoreSpeedScale: Boolean = false,
+        onDone: PlaybackDone = {},
+    )
+    fun speakAfterSeverity(
+        severity: AlertSeverity,
+        text: String,
+        requestedAt: Long = SystemClock.uptimeMillis(),
+        ignoreSpeedScale: Boolean = false,
+        onDone: PlaybackDone = {},
+    )
+    fun speakAdvisory(announcement: VoiceAnnouncement, onDone: PlaybackDone = {})
+    fun playSingle(spec: String, requestedAt: Long = SystemClock.uptimeMillis(), onDone: PlaybackDone = {})
+    fun vibrate(rangeDepth: Double?)
+    fun boardLinkCue(cue: BoardLinkCue, playCue: Boolean)
+    fun playAppCue(cue: String, onDone: PlaybackDone = {})
+    fun wake()
+    fun goIdle()
+    fun setSoundSettings(settings: AppSettings)
+    fun preview(spec: String)
+    fun release()
+}
 
 internal class AlertCoordinator(
-    private val feedback: () -> AlertFeedback,
+    private val feedback: () -> AlertFeedbackSink,
     private val vibrateSingles: Boolean = true,
 ) {
     // @parity /modules/vescape-core/ios/alerts/AlertCoordinator.swift
@@ -116,7 +151,7 @@ internal class AlertCoordinator(
     }
 
     fun stopAllGeiger() {
-        feedback().stopAllGeiger()
+        for (ruleId in activeGeigerRuleIds) feedback().stopGeiger(ruleId)
         activeGeigerRuleIds = emptySet()
     }
 }

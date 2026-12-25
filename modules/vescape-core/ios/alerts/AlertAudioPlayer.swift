@@ -121,6 +121,7 @@ internal final class AlertAudioPlayer {
   private static let idleNodeLimit = 8
   private var lateReported: Set<String> = []
   var onDiagnostic: (String, [String: Any?]) -> Void = { _, _ in }
+  internal var onBoardLinkCueForTesting: ((BoardLinkCue, Bool) -> Void)?
   private var started = false
   private var idleRequested = false
   private var ownsAudioSession = false
@@ -474,6 +475,7 @@ internal final class AlertAudioPlayer {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertFeedback.kt `boardLinkCue`
   func boardLinkCue(_ cue: BoardLinkCue, playCue: Bool) {
+    onBoardLinkCueForTesting?(cue, playCue)
     onGeigerQueue { player in
       switch cue {
       case .on: player.announcements.connected(now: Self.uptimeMs())
@@ -932,6 +934,7 @@ internal final class AlertAudioPlayer {
         loop.workItem?.cancel()
         if loop.sustained { self.stopSustainedPlaybackForLoop(loop) }
       }
+      self.idleIfQuietOnQueue()
     }
   }
 
@@ -944,7 +947,16 @@ internal final class AlertAudioPlayer {
           if loop.sustained { self.stopSustainedPlaybackForLoop(loop) }
         }
       }
+      self.idleIfQuietOnQueue()
     }
+  }
+
+  internal func activeGeigerStateForTesting() -> [String: Bool] {
+    geigerQueue.sync { geigerLoops.mapValues { $0.sustained } }
+  }
+
+  internal var isEngineRunningForTesting: Bool {
+    geigerQueue.sync { engine.isRunning }
   }
 
   private func scheduleGeigerTick(loop: GeigerLoop, ruleId: String, slot: String) {
