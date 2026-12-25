@@ -176,7 +176,7 @@ function StepGlyph({
     <View style={styles.glyph}>
       <Animated.View style={[styles.outline, outlineStyle]} />
       <Animated.View style={[styles.ring, ringStyle]}>
-        <ProgressRing dim={GLYPH} color={theme.palette.sky.color} progress={end} />
+        <ProgressRing size={GLYPH} color={theme.palette.sky.color} progress={end} />
       </Animated.View>
       <GlyphIcon
         size={22}

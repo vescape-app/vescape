@@ -3,19 +3,14 @@ import {
   ArrowsClockwiseIcon,
   BluetoothSlashIcon,
   BluetoothXIcon,
-  PauseIcon,
   PlusCircleIcon,
-  RecordIcon,
-  StopIcon,
   WarningCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
-import { useCallback } from 'react'
 import type { LinkIntegrity } from 'vescape-core'
 import { useShallow } from 'zustand/react/shallow'
 
 import {
-  FloatingActionPill,
   FloatingBarFrame,
   FloatingStatusPill,
   type FloatingStatusPillModel,
@@ -70,10 +65,6 @@ interface ActionPill {
   onPress: () => void
 }
 type StatusPill = SpinnerPill | ActionPill
-
-function canToggleRecording(status: string): boolean {
-  return status === 'connected'
-}
 
 function getStatusPill(
   status: string,
@@ -198,27 +189,9 @@ export function FloatingBar({
   onRetryConnect,
   bottomOffset = 16,
 }: FloatingBarProps) {
-  const { recording, paused, recordingFailure, scanStatus, linkIntegrity, start, stop } =
-    useBleStore(
-      useShallow((s) => ({
-        recording: s.telemetryRecordingEnabled,
-        paused: s.telemetryRecordingPaused,
-        recordingFailure: s.recordingFailure,
-        scanStatus: s.scanStatus,
-        linkIntegrity: s.linkIntegrity,
-        start: s.startTelemetryRecording,
-        stop: s.stopTelemetryRecording,
-      })),
-    )
-
-  const toggleRecord = useCallback(() => {
-    if (!recording && !canToggleRecording(bleStatus)) return
-    if (recording) {
-      stop()
-    } else {
-      start()
-    }
-  }, [bleStatus, recording, start, stop])
+  const { scanStatus, linkIntegrity } = useBleStore(
+    useShallow((s) => ({ scanStatus: s.scanStatus, linkIntegrity: s.linkIntegrity })),
+  )
 
   const pill = getStatusPill(
     bleStatus,
@@ -253,18 +226,11 @@ export function FloatingBar({
           }
         : null
 
+  if (!uiPill) return null
+
   return (
     <FloatingBarFrame bottomOffset={bottomOffset}>
-      {uiPill ? <FloatingStatusPill pill={uiPill} /> : null}
-      <FloatingActionPill
-        icon={recording ? (paused ? PauseIcon : StopIcon) : RecordIcon}
-        label={recording ? (paused ? 'PAUSED' : 'STOP') : 'REC'}
-        active={recording}
-        paused={paused}
-        disabled={!recording && (!canToggleRecording(bleStatus) || recordingFailure != null)}
-        onPress={toggleRecord}
-        testID="floating-bar-record"
-      />
+      <FloatingStatusPill pill={uiPill} />
     </FloatingBarFrame>
   )
 }

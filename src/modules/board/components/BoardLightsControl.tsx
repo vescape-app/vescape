@@ -1,83 +1,155 @@
+import { Fragment, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View } from 'react-native'
 import { HeadlightsIcon, LightbulbIcon, type Icon } from 'phosphor-react-native'
+import type { BoardQuickControl } from 'vescape-core'
 
 import { Switch } from '@/components/controls/Switch'
 import { Text } from '@/components/base/Text'
+import { useInsetControlHighlight } from '@/components/controls/useInsetControlHighlight'
 import { useResolvedSecondaryWidgetSurface } from '@/components/widgets/widgetSurface'
 import { useBoardLights } from '@/modules/board/hooks/useBoardLights'
-import { theme } from '@/constants/theme'
+import { interaction, resolveAdaptiveColor, theme, type ThemeColor } from '@/constants/theme'
+import { pressHaptic } from '@/helpers/haptics'
+import { useThemeStore } from '@/hooks/useTheme'
 
 interface LightsCellProps {
+  id: 'main' | 'headlight'
   icon: Icon
+  accent: ThemeColor
   label: string
   value: boolean | null
   disabled: boolean
+  compactSize?: number
   onValueChange: (value: boolean) => void
 }
 
 function LightsCell({
+  id,
   icon: IconComponent,
+  accent,
   label,
   value,
   disabled,
+  compactSize,
   onValueChange,
 }: LightsCellProps) {
+  const appearance = useThemeStore((state) => state.resolvedTheme)
+  const compact = compactSize != null
   const on = value ?? false
-  const off = disabled || value == null
+  const unavailable = disabled || value == null
+  const resolvedAccent = resolveAdaptiveColor(accent, on && compact ? 'dark' : appearance)
+  const color =
+    compact && !on && !unavailable && appearance === 'dark'
+      ? theme.alpha(resolvedAccent, 0.6)
+      : resolvedAccent
+  const highlight = useInsetControlHighlight(accent)
 
   return (
     <Pressable
+      testID={compact ? `pinned-lights-${id}` : `board-lights-${id}`}
       style={({ pressed }) => [
-        styles.cell,
-        off && styles.cellDisabled,
-        pressed && !off && styles.cellPressed,
+        compact
+          ? [
+              styles.compactCell,
+              { width: compactSize, height: compactSize, borderRadius: compactSize / 2 },
+            ]
+          : styles.cell,
+        pressed && styles.cellPressed,
+        unavailable && styles.cellDisabled,
       ]}
-      disabled={off}
+      disabled={unavailable}
       accessibilityRole="switch"
       accessibilityLabel={label}
-      accessibilityState={{ checked: on, disabled: off }}
-      onPress={() => onValueChange(!on)}
+      accessibilityState={{ checked: on, disabled: unavailable }}
+      onPress={() => {
+        if (compact) pressHaptic()
+        onValueChange(!on)
+      }}
     >
-      <IconComponent size={22} color={theme.light.accent} weight="duotone" />
-      <Text style={styles.label} numberOfLines={1}>
-        {label}
-      </Text>
-      <View pointerEvents="none">
-        <Switch
-          value={value}
-          onValueChange={onValueChange}
-          disabled={off}
-          accent={theme.light.accent}
-        />
-      </View>
+      {compact && on && <View pointerEvents="none" style={highlight} />}
+      <IconComponent
+        size={compact ? 20 : 22}
+        color={color}
+        weight={compact && on ? 'fill' : 'duotone'}
+      />
+      {!compact && (
+        <>
+          <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {label}
+          </Text>
+          <View pointerEvents="none">
+            <Switch
+              value={value}
+              onValueChange={onValueChange}
+              disabled={unavailable}
+              accent={accent}
+            />
+          </View>
+        </>
+      )}
     </Pressable>
   )
 }
 
-export function BoardLightsControl({ enabled }: { enabled: boolean }) {
-  const surface = useResolvedSecondaryWidgetSurface()
+interface BoardLightsProps {
+  enabled: boolean
+  compactSize?: number
+  controls?: readonly BoardLightControl[]
+  renderSwitch?: (control: BoardLightControl, label: string, element: ReactNode) => ReactNode
+}
+
+type BoardLightControl = Extract<BoardQuickControl, 'main-lights' | 'headlight'>
+const LIGHT_CONTROLS = ['main-lights', 'headlight'] as const
+
+export function BoardLightsControl(props: BoardLightsProps) {
   const lights = useBoardLights()
+  return <BoardLightsSwitches {...props} lights={lights} />
+}
+
+export function BoardLightsSwitches({
+  enabled,
+  compactSize,
+  controls = LIGHT_CONTROLS,
+  renderSwitch,
+  lights,
+}: BoardLightsProps & { lights: ReturnType<typeof useBoardLights> }) {
+  const surface = useResolvedSecondaryWidgetSurface()
+  const compact = compactSize != null
+  const options = {
+    'main-lights': {
+      id: 'main',
+      icon: LightbulbIcon,
+      accent: theme.light.accent,
+      label: 'Lights',
+      value: lights.enabled,
+      onValueChange: lights.setLights,
+    },
+    headlight: {
+      id: 'headlight',
+      icon: HeadlightsIcon,
+      accent: theme.palette.sky.color,
+      label: 'Headlight',
+      value: lights.headlightsEnabled,
+      onValueChange: lights.setHeadlights,
+    },
+  } satisfies Record<BoardLightControl, Omit<LightsCellProps, 'disabled' | 'compactSize'>>
 
   return (
     <View style={styles.container}>
-      <View style={[surface, styles.group]}>
-        <LightsCell
-          icon={LightbulbIcon}
-          label="Lights"
-          value={lights.enabled}
-          disabled={!enabled}
-          onValueChange={lights.setLights}
-        />
-        <View style={styles.divider} />
-        <LightsCell
-          icon={HeadlightsIcon}
-          label="Headlight"
-          value={lights.headlightsEnabled}
-          disabled={!enabled}
-          onValueChange={lights.setHeadlights}
-        />
+      <View style={compact ? styles.compactGroup : styles.group}>
+        {controls.map((control) => {
+          const option = options[control]
+          const light = <LightsCell {...option} disabled={!enabled} compactSize={compactSize} />
+          if (compact) return <Fragment key={control}>{light}</Fragment>
+          const cell = <View style={[surface, styles.cellSurface]}>{light}</View>
+          return (
+            <View key={control} style={styles.cellWrapper}>
+              {renderSwitch ? renderSwitch(control, option.label, cell) : cell}
+            </View>
+          )
+        })}
       </View>
-      {lights.error ? <Text style={styles.error}>{lights.error}</Text> : null}
+      {!compact && lights.error ? <Text style={styles.error}>{lights.error}</Text> : null}
     </View>
   )
 }
@@ -87,29 +159,35 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   group: {
-    width: '100%',
-    overflow: 'hidden',
     flexDirection: 'row',
-    alignItems: 'stretch',
-    minHeight: 66,
+    gap: 14,
   },
-  divider: {
-    width: 1,
-    alignSelf: 'stretch',
-    backgroundColor: theme.neutral.border,
+  compactGroup: {
+    alignItems: 'center',
   },
-  cell: {
+  cellWrapper: {
     flex: 1,
     flexBasis: 0,
     minWidth: 0,
+  },
+  cellSurface: {
+    flexGrow: 1,
+  },
+  cell: {
+    flexGrow: 1,
+    minHeight: 66,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 14,
+    paddingVertical: 10,
+    paddingLeft: 14,
+    paddingRight: 8,
   },
   cellPressed: {
-    backgroundColor: theme.neutral.surface,
+    opacity: interaction.pressedOpacity,
+  },
+  compactCell: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   cellDisabled: {
     opacity: 0.45,
@@ -117,6 +195,7 @@ const styles = StyleSheet.create({
   label: {
     flex: 1,
     minWidth: 0,
+    marginLeft: 8,
     color: theme.neutral.textPrimary,
     fontSize: 15,
     fontWeight: '700',

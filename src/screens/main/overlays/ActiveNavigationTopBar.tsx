@@ -1,4 +1,4 @@
-import { createElement, type ReactNode, useCallback, useMemo, useRef, useState } from 'react'
+import { createElement, type ReactNode, use, useCallback, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { XIcon, type Icon } from 'phosphor-react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
@@ -13,6 +13,7 @@ import { Text } from '@/components/base/Text'
 import { fmtRideDuration } from '@/helpers/format'
 import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedNeutralColors, useThemeStore } from '@/hooks/useTheme'
+import { MapRevealPanContext } from '@/screens/main/map/MapRevealGesture'
 
 interface ActiveNavigationTopBarProps {
   boardPill: ReactNode
@@ -113,6 +114,7 @@ export function ActiveNavigationTopBar({
   const [navigationPrimary, setNavigationPrimary] = useState(true)
   const navigationPrimaryRef = useRef(true)
   const gestureTriggeredRef = useRef(false)
+  const mapRevealPan = use(MapRevealPanContext)
   const swapProgress = useSharedValue(1)
   const boardTextWidth = Math.max(0, width - 300)
   const targetTint = theme.alpha(riderColor, 0.12)
@@ -148,25 +150,27 @@ export function ActiveNavigationTopBar({
     },
     [swapProgress],
   )
-  const swapGesture = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetY([-8, 8])
-        .failOffsetX([-18, 18])
-        .runOnJS(true)
-        .onBegin(() => {
-          gestureTriggeredRef.current = false
-        })
-        .onUpdate((event) => {
-          if (gestureTriggeredRef.current || Math.abs(event.translationY) < 12) return
-          gestureTriggeredRef.current = true
-          swapPrimary(!navigationPrimaryRef.current)
-        })
-        .onFinalize(() => {
-          gestureTriggeredRef.current = false
-        }),
-    [swapPrimary],
-  )
+  const swapGesture = useMemo(() => {
+    const gesture = Gesture.Pan()
+      .activeOffsetY([-8, 8])
+      .failOffsetX([-18, 18])
+      .runOnJS(true)
+      .onBegin(() => {
+        gestureTriggeredRef.current = false
+      })
+      .onUpdate((event) => {
+        if (gestureTriggeredRef.current || Math.abs(event.translationY) < 12) return
+        gestureTriggeredRef.current = true
+        swapPrimary(!navigationPrimaryRef.current)
+      })
+      .onFinalize(() => {
+        gestureTriggeredRef.current = false
+      })
+    if (mapRevealPan) {
+      gesture.blocksExternalGesture(mapRevealPan).simultaneousWithExternalGesture(mapRevealPan)
+    }
+    return gesture
+  }, [mapRevealPan, swapPrimary])
 
   return (
     <GestureDetector gesture={swapGesture}>

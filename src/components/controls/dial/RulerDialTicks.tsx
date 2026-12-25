@@ -21,7 +21,7 @@ import {
   useResolvedNeutralColors,
 } from '@/hooks/useTheme'
 import { useSkiaFont } from '@/hooks/useSkiaFont'
-import { formatTuneValue } from '@/modules/tune/lib/fields'
+import { fmtNumber } from '@/helpers/format'
 import {
   CURRENT_VALUE_TOP,
   GLOW_WIDTH,
@@ -31,14 +31,14 @@ import {
   RULER_LABEL_BAND_TOP,
   TOP_VALUE_BAND_HEIGHT,
   formatDisplayValue,
-} from '@/modules/tune/components/tuneDialLayout'
+} from '@/components/controls/dial/rulerDialLayout'
 import {
-  tuneDialStepValue,
-  type computeTuneDialLayout,
-} from '@/modules/tune/components/tuneDialPhysics'
+  rulerDialStepValue,
+  type computeRulerDialLayout,
+} from '@/components/controls/dial/rulerDialPhysics'
 import { textAdvanceWidth } from '../../../helpers/skiaText'
 
-export function TuneDialRuler({
+export function RulerDialTicks({
   canvasWidth,
   translateX,
   min,
@@ -63,7 +63,7 @@ export function TuneDialRuler({
   indicatorGlow?: 'left' | 'right'
   previousValue?: number
   valueToOffset: (value: number) => number
-  layout: ReturnType<typeof computeTuneDialLayout>
+  layout: ReturnType<typeof computeRulerDialLayout>
 }) {
   const neutral = useResolvedNeutralColors()
   const accents = useResolvedAccentColors()
@@ -86,7 +86,7 @@ export function TuneDialRuler({
     previousValue == null
       ? null
       : displayDecimals == null
-        ? formatTuneValue(previousValue)
+        ? fmtNumber(previousValue)
         : formatDisplayValue(previousValue, displayDecimals)
 
   const { majorTicksPath, minorTicksPath, labels } = useMemo(() => {
@@ -95,7 +95,7 @@ export function TuneDialRuler({
     const labelList: { key: number; text: string; x: number }[] = []
 
     for (let i = 0; i <= totalSteps; i++) {
-      const val = tuneDialStepValue(i, totalSteps, min, max, step, decimals)
+      const val = rulerDialStepValue(i, totalSteps, min, max, step, decimals)
       const x = i * stepPx
       const isMajor = labelEveryStep || i % majorEvery === 0
       const isMinor = !isMajor && (i === totalSteps || (renderMinor && i % minorEvery === 0))
@@ -103,7 +103,7 @@ export function TuneDialRuler({
       if (isMajor) {
         majorPath.moveTo(x, MAJOR_TICK_TOP)
         majorPath.lineTo(x, RULER_LABEL_BAND_TOP)
-        const text = formatTuneValue(val)
+        const text = fmtNumber(val)
         const textX = labelFont ? x - textAdvanceWidth(labelFont, text) / 2 : x
         labelList.push({ key: i, text, x: textX })
       } else if (isMinor) {

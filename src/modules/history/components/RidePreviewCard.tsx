@@ -25,6 +25,7 @@ interface RidePreviewCardProps {
   testID?: string
   map?: boolean
   weather?: RideWeather | null
+  recording?: boolean
 }
 
 export function RidePreviewCard({
@@ -37,6 +38,7 @@ export function RidePreviewCard({
   testID,
   map = true,
   weather = null,
+  recording = false,
 }: RidePreviewCardProps) {
   const neutral = useResolvedNeutralColors()
 
@@ -52,7 +54,7 @@ export function RidePreviewCard({
       ]}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${date}`}
+      accessibilityLabel={recording ? `${title}, ${date}, recording` : `${title}, ${date}`}
     >
       <View style={styles.preview}>
         <RouteSparkline
@@ -63,6 +65,7 @@ export function RidePreviewCard({
           map={map}
           style={styles.previewImage}
         />
+        {recording && <View pointerEvents="none" style={styles.recordingDot} />}
       </View>
       <View style={styles.details}>
         <Text style={[styles.title, { color: neutral.textPrimary }]} numberOfLines={1}>
@@ -117,6 +120,15 @@ const styles = StyleSheet.create({
   },
   previewImage: {
     borderRadius: 0,
+  },
+  recordingDot: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: theme.status.error.color,
   },
   details: {
     padding: CARD_PADDING,

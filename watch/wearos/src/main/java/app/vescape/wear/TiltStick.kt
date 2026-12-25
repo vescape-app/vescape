@@ -5,6 +5,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 // @parity /modules/vescape-core/ios/watch/WatchTiltStick.swift
+// @parity /src/modules/board/lib/tiltStick.ts
 
 /**
  * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `REMOTE_TILT_CENTER`

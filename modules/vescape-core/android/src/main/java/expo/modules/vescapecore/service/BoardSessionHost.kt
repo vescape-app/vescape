@@ -290,6 +290,9 @@ object BoardSessionHost {
     fun releaseRemoteTilt(value: Int, durationMs: Long): Boolean =
         onMainSync { activeService?.controller?.releaseRemoteTilt(value, durationMs) ?: false }
 
+    fun releaseRemoteTiltOverDistance(value: Int, distanceM: Double): Boolean =
+        onMainSync { activeService?.controller?.releaseRemoteTiltOverDistance(value, distanceM) ?: false }
+
     fun stopRemoteTilt(): Boolean = onMainSync { activeService?.controller?.stopRemoteTilt() ?: false }
 
     fun setBoardLights(enabled: Boolean, headlightsEnabled: Boolean): Boolean =

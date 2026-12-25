@@ -258,7 +258,7 @@ export function ZonePillsShowcase() {
             tune presets, default collapsing labels, add button
           </Text>
           <View style={styles.narrowPreviewWide}>
-            <PillSelector activeId={tunePresetId} contained>
+            <PillSelector activeId={tunePresetId} contained variant="lightTabs">
               {tunePresetOptions.map((option) => (
                 <PillSelectorItem
                   key={option.id}
@@ -277,7 +277,13 @@ export function ZonePillsShowcase() {
 
         <View style={styles.selectorVariant}>
           <Text style={styles.selectorCaption}>map mode tabs, active label only</Text>
-          <PillSelector activeId={mapModeId} contained fitContent style={styles.mapModeTabsPreview}>
+          <PillSelector
+            activeId={mapModeId}
+            contained
+            fitContent
+            variant="lightTabs"
+            style={styles.mapModeTabsPreview}
+          >
             <PillSelectorItem
               id="map"
               label="Explore"

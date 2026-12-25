@@ -1,10 +1,12 @@
 import { ArrowsDownUpIcon, CaretDownIcon, CaretUpIcon } from 'phosphor-react-native'
-import { Pressable, StyleSheet, View } from 'react-native'
+import type { RefObject } from 'react'
+import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native'
 
 import { Text } from '@/components/base/Text'
-import { Stepper } from '@/components/forms/Stepper'
+import { RulerDial } from '@/components/controls/dial/RulerDial'
 import { ExpandingWidget } from '@/components/widgets/ExpandingWidget'
 import { theme } from '@/constants/theme'
+import { pressHaptic } from '@/helpers/haptics'
 import {
   BOARD_MOVE_STRENGTH_MAX_PERCENT,
   BOARD_MOVE_STRENGTH_MIN_PERCENT,
@@ -12,15 +14,15 @@ import {
   useBoardMoveControl,
 } from '@/modules/board/hooks/useBoardMoveControl'
 
-export function BoardMoveControl() {
+export function BoardMoveControl({ focusAnchor }: { focusAnchor: RefObject<View | null> }) {
   return (
     <ExpandingWidget
       icon={ArrowsDownUpIcon}
       title="Move"
-      description="Hold to roll the board while you are off it."
       accent={theme.palette.cyan.color}
       body={BoardMoveBody}
       surface={false}
+      focusAnchor={focusAnchor}
     />
   )
 }
@@ -38,36 +40,37 @@ function BoardMoveBody() {
 
   return (
     <>
-      <View style={styles.buttons}>
-        <MoveButton
-          icon={CaretDownIcon}
-          label="Move board backward"
-          disabled={!canCommand}
-          onPressIn={moveBackward}
-          onPressOut={stopMove}
-        />
+      <View style={styles.pill}>
         <MoveButton
           icon={CaretUpIcon}
           label="Move board forward"
+          half={styles.topHalf}
           disabled={!canCommand}
           onPressIn={moveForward}
           onPressOut={stopMove}
         />
+        <MoveButton
+          icon={CaretDownIcon}
+          label="Move board backward"
+          half={styles.bottomHalf}
+          disabled={!canCommand}
+          onPressIn={moveBackward}
+          onPressOut={stopMove}
+        />
       </View>
 
-      <View style={styles.strengthRow}>
-        <View style={styles.strengthText}>
-          <Text style={styles.strengthLabel}>Strength</Text>
-          <Text style={styles.strengthHint}>Board still caps this with its own remote limits.</Text>
-        </View>
-        <Stepper
+      <View style={styles.strength}>
+        <Text style={styles.strengthLabel}>Strength</Text>
+        <RulerDial
           value={strengthPercent}
           unit="%"
           min={BOARD_MOVE_STRENGTH_MIN_PERCENT}
           max={BOARD_MOVE_STRENGTH_MAX_PERCENT}
           step={BOARD_MOVE_STRENGTH_STEP_PERCENT}
-          onChange={setStrengthPercent}
+          color={theme.palette.cyan.color}
+          onValueChange={setStrengthPercent}
         />
+        <Text style={styles.strengthHint}>Board still caps this with its own remote limits.</Text>
       </View>
 
       {!canCommand ? (
@@ -80,12 +83,14 @@ function BoardMoveBody() {
 function MoveButton({
   icon: Icon,
   label,
+  half,
   disabled,
   onPressIn,
   onPressOut,
 }: {
   icon: typeof CaretUpIcon
   label: string
+  half: ViewStyle
   disabled: boolean
   onPressIn: () => void
   onPressOut: () => void
@@ -95,33 +100,53 @@ function MoveButton({
       accessibilityRole="button"
       accessibilityLabel={label}
       disabled={disabled}
-      onPressIn={onPressIn}
+      onPressIn={() => {
+        pressHaptic()
+        onPressIn()
+      }}
       onPressOut={onPressOut}
       style={({ pressed }) => [
         styles.button,
+        half,
         disabled && styles.buttonDisabled,
         pressed && !disabled && styles.buttonPressed,
       ]}
     >
-      <Icon size={26} color={theme.palette.cyan.color} weight="bold" />
+      <Icon size={36} color={theme.palette.cyan.color} weight="bold" />
     </Pressable>
   )
 }
 
+const PILL_WIDTH = 198
+const HALF_HEIGHT = 112
+const CUT_GAP = 4
+const CUT_RADIUS = 10
+
 const styles = StyleSheet.create({
-  buttons: {
-    flexDirection: 'row',
-    gap: 10,
+  pill: {
+    alignSelf: 'center',
+    width: PILL_WIDTH,
+    gap: CUT_GAP,
   },
   button: {
-    flex: 1,
-    height: 74,
+    height: HALF_HEIGHT,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 16,
     borderWidth: 1,
     borderColor: theme.palette.cyan.border,
     backgroundColor: theme.control.background,
+  },
+  topHalf: {
+    borderTopLeftRadius: PILL_WIDTH / 2,
+    borderTopRightRadius: PILL_WIDTH / 2,
+    borderBottomLeftRadius: CUT_RADIUS,
+    borderBottomRightRadius: CUT_RADIUS,
+  },
+  bottomHalf: {
+    borderTopLeftRadius: CUT_RADIUS,
+    borderTopRightRadius: CUT_RADIUS,
+    borderBottomLeftRadius: PILL_WIDTH / 2,
+    borderBottomRightRadius: PILL_WIDTH / 2,
   },
   buttonPressed: {
     backgroundColor: theme.palette.cyan.bg,
@@ -129,28 +154,25 @@ const styles = StyleSheet.create({
   buttonDisabled: {
     opacity: 0.35,
   },
-  strengthRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+  strength: {
     marginTop: 14,
-  },
-  strengthText: {
-    flex: 1,
-    minWidth: 0,
+    gap: 6,
   },
   strengthLabel: {
     color: theme.neutral.textPrimary,
     fontSize: 14,
     fontWeight: '700',
+    textAlign: 'center',
   },
   strengthHint: {
     color: theme.neutral.textMuted,
     fontSize: 12,
+    textAlign: 'center',
   },
   disabledNote: {
     marginTop: 10,
     color: theme.neutral.textMuted,
     fontSize: 12,
+    textAlign: 'center',
   },
 })

@@ -2,8 +2,10 @@ import type { RemoteTiltState } from 'vescape-core'
 
 export interface TiltPresentation {
   value: number
+  delayMs: number
   durationMs: number
   phase: 'idle' | 'holding' | 'locked' | 'decaying' | 'pending'
+  distance?: { remainingM: number; totalM: number }
 }
 
 // @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `REMOTE_TILT_CENTER`
@@ -12,6 +14,7 @@ export const TILT_CENTER = 128
 
 export const idleTiltPresentation: TiltPresentation = {
   value: TILT_CENTER,
+  delayMs: 0,
   durationMs: 0,
   phase: 'idle',
 }
@@ -28,30 +31,43 @@ export function sampleTiltPresentation(presentation: TiltPresentation, progress:
   }
 }
 
+function repeatsPresentation(state: RemoteTiltState | null, previous: RemoteTiltState | null) {
+  if (!state || !previous) return state === previous
+  if (state.decay && previous.decay)
+    return (
+      state.decay.totalMs === previous.decay.totalMs &&
+      state.decay.elapsedMs >= previous.decay.elapsedMs
+    )
+  if (state.distanceDecay && previous.distanceDecay)
+    return (
+      state.value === previous.value &&
+      state.distanceDecay.totalM === previous.distanceDecay.totalM &&
+      state.distanceDecay.travelledM === previous.distanceDecay.travelledM
+    )
+  return (
+    state.phase !== 'decaying' && state.phase === previous.phase && state.value === previous.value
+  )
+}
+
 export function createTiltPresentationOwner() {
   let revision = 0
   let owner: 'native' | 'finger' | 'pending' = 'native'
   let previous: RemoteTiltState | null | undefined
 
   function snapshot(state: RemoteTiltState | null): TiltPresentation | null {
-    const sameRamp =
-      state?.phase === 'decaying' &&
-      previous?.phase === 'decaying' &&
-      state.decay?.totalMs === previous.decay?.totalMs &&
-      (state.decay?.elapsedMs ?? 0) >= (previous.decay?.elapsedMs ?? 0)
-    const unchanged =
-      previous !== undefined &&
-      ((state === null && previous === null) ||
-        (state?.phase !== 'decaying' &&
-          state?.phase === previous?.phase &&
-          state?.value === previous?.value))
+    const repeated = previous !== undefined && repeatsPresentation(state, previous)
     previous = state
-    if (sameRamp || unchanged) return null
+    if (repeated) return null
     if (!state) return idleTiltPresentation
     return {
       value: state.value,
       phase: state.phase,
+      delayMs: state.decay?.delayMs ?? 0,
       durationMs: state.decay ? Math.max(0, state.decay.totalMs - state.decay.elapsedMs) : 0,
+      distance: state.distanceDecay && {
+        remainingM: Math.max(0, state.distanceDecay.totalM - state.distanceDecay.travelledM),
+        totalM: state.distanceDecay.totalM,
+      },
     }
   }
 

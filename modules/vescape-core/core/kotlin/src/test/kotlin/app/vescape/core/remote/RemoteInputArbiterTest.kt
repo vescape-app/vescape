@@ -164,6 +164,35 @@ class RemoteInputArbiterTest {
     }
 
     @Test
+    fun manualReleaseHoldsItsValueBeforeEasing() {
+        assertTrue(arbiter.manualRelease(255, 1_000))
+        assertEquals(RemoteTiltDecayProgress(2_000, 0, 1_000), tilt.decayProgress)
+
+        scheduler.advance(2_000)
+        assertTrue(sent.all { it.contentEquals(tiltPacket(255)) })
+        assertEquals(RemoteTiltDecayProgress(0, 0, 1_000), tilt.decayProgress)
+
+        scheduler.advance(500)
+        assertEquals(RemoteTiltDecayProgress(0, 500, 1_000), tilt.decayProgress)
+        assertTrue(tilt.currentValue in (REMOTE_TILT_CENTER + 1) until 255)
+
+        scheduler.advance(500)
+        assertEquals(RemoteTiltPhase.Idle, tilt.phase)
+        assertArrayEquals(tiltPacket(REMOTE_TILT_CENTER), sent.last())
+    }
+
+    @Test
+    fun cancelDuringTheReleaseDelayEasesRightAway() {
+        assertTrue(arbiter.manualRelease(255, 10_000))
+        scheduler.advance(500)
+
+        assertTrue(arbiter.cancelTilt())
+        assertEquals(RemoteTiltDecayProgress(0, 0, 600), tilt.decayProgress)
+        scheduler.advance(600)
+        assertEquals(RemoteTiltPhase.Idle, tilt.phase)
+    }
+
+    @Test
     fun manualTiltKeepsItsSlotWhileNoSensorIsDriving() {
         assertTrue(arbiter.manualHold(200))
         assertEquals(RemoteInputOwner.MANUAL, arbiter.owner)
@@ -245,4 +274,39 @@ class RemoteInputArbiterTest {
         assertEquals(RemoteInputOwner.NONE, arbiter.owner)
     }
 
+    @Test
+    fun aBindingArmingTakesBackAReturnThatIsStillWaiting() {
+        val returns = listOf(
+            { arbiter.manualReleaseOverDistance(255, 100.0) },
+            { arbiter.manualRelease(255, 600_000) },
+        )
+        for (start in returns) {
+            sensorBound = false
+            assertTrue(start())
+            scheduler.advance(3_000)
+
+            sensorBound = true
+            repeat(6) {
+                arbiter.releaseManual()
+                scheduler.advance(100)
+            }
+            assertEquals(RemoteInputOwner.NONE, arbiter.owner)
+            assertTrue(arbiter.sensorDrive(200))
+            arbiter.reset()
+        }
+    }
+
+    @Test
+    fun boardMoveDropsADistanceReturn() {
+        assertTrue(arbiter.manualReleaseOverDistance(255, 100.0))
+        scheduler.advance(3_000)
+
+        assertTrue(arbiter.startMove(BOARD_MOVE_INPUT_MAX))
+        assertEquals(RemoteTiltPhase.Idle, tilt.phase)
+        sent.clear()
+        scheduler.advance(300)
+        assertTrue(sent.isNotEmpty())
+        assertTrue(sent.all { it.contentEquals(movePacket(BOARD_MOVE_INPUT_MAX)) })
+        assertFalse(arbiter.manualReleaseOverDistance(255, 100.0))
+    }
 }

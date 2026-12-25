@@ -1,10 +1,10 @@
 import { StyleSheet, View } from 'react-native'
 
 import { Text } from '@/components/base/Text'
+import { RulerDial } from '@/components/controls/dial/RulerDial'
 import { theme } from '@/constants/theme'
 import { speedFromKmh, speedToKmh, speedUnit, type DistanceUnit } from '@/helpers/units'
 import { useUserPreferences } from '@/hooks/useUserPreferences'
-import { TuneDial } from '@/modules/tune/components/TuneDial'
 
 const DIAL_RANGE: Record<DistanceUnit, { min: number; max: number }> = {
   km: { min: 10, max: 110 },
@@ -24,7 +24,7 @@ export function BoardTopSpeedDial({
   return (
     <View style={styles.container}>
       <Text style={styles.label}>BOARD TOP SPEED</Text>
-      <TuneDial
+      <RulerDial
         value={speedFromKmh(value, distanceUnit)}
         min={min}
         max={max}

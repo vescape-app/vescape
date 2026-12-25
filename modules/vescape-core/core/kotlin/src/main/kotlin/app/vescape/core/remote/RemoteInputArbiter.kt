@@ -57,7 +57,10 @@ class RemoteInputArbiter(
     fun manualLock(value: Int): Boolean = claimManual { tilt.lock(value) }
 
     fun manualRelease(value: Int, durationMs: Long): Boolean =
-        claimManual { tilt.release(value, durationMs) }
+        claimManual { tilt.release(value, durationMs, REMOTE_TILT_RELEASE_DELAY_MS) }
+
+    fun manualReleaseOverDistance(value: Int, distanceM: Double): Boolean =
+        claimManual { tilt.releaseOverDistance(value, distanceM, REMOTE_TILT_RELEASE_DELAY_MS) }
 
     /**
      * @parity /modules/vescape-core/core/swift/remote/RemoteInputArbiter.swift `manualBlocker`
@@ -83,7 +86,7 @@ class RemoteInputArbiter(
 
     fun releaseManual(): Boolean {
         if (owner != RemoteInputOwner.MANUAL) return false
-        if (tilt.phase == RemoteTiltPhase.Decaying) return false
+        if (tilt.isCancelling) return false
         return tilt.cancel()
     }
 

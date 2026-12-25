@@ -657,6 +657,9 @@ final class AppDataRepository {
     } else if key == "dismissedCommunityMessageIds" {
       guard let ids = Self.dismissedCommunityMessageIds(rawValue) else { return }
       value = ids
+    } else if key == "pinnedBoardControls" {
+      guard let controls = Self.pinnedBoardControls(rawValue) else { return }
+      value = controls
     } else {
       value = rawValue
     }
@@ -755,6 +758,7 @@ final class AppDataRepository {
       "batteryCurrent": ["start": 25, "end": 45],
     ],
     "dismissedCommunityMessageIds": [String](),
+    "pinnedBoardControls": [String](),
   ]
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validRerouteDistanceMeters`
@@ -837,6 +841,8 @@ final class AppDataRepository {
     normalized["lastGpsLocation"] = normalizeLastGpsLocation(settings["lastGpsLocation"]) ?? NSNull()
     normalized["dismissedCommunityMessageIds"] =
       dismissedCommunityMessageIds(settings["dismissedCommunityMessageIds"]) ?? [String]()
+    normalized["pinnedBoardControls"] =
+      pinnedBoardControls(settings["pinnedBoardControls"]) ?? [String]()
     return normalized
   }
 
@@ -888,6 +894,18 @@ final class AppDataRepository {
       result.append(id)
     }
     return result
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `BOARD_QUICK_CONTROLS`
+  /// @parity /modules/vescape-core/src/index.ts `BOARD_QUICK_CONTROLS`
+  static let boardQuickControls: Set<String> = ["tune", "main-lights", "headlight", "tilt", "move", "legal"]
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `validPinnedBoardControls`
+  static func pinnedBoardControls(_ value: Any?) -> [String]? {
+    guard let array = value as? [Any] else { return nil }
+    var seen = Set<String>()
+    return array.compactMap { $0 as? String }
+      .filter { boardQuickControls.contains($0) && seen.insert($0).inserted }
   }
 
   private static func normalizeLegalPolicy(_ raw: Any?) -> [String: String]? {

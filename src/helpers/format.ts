@@ -12,6 +12,14 @@ export function fmtDutyPercent(dutyCycle: number, absolute = true): string {
   return `${dutyPercent(dutyCycle, absolute).toFixed(0)}%`
 }
 
+export function fmtNumber(value: number): string {
+  if (!Number.isFinite(value)) return DASH
+  if (Math.abs(value) >= 1000) return Math.round(value).toLocaleString()
+  return Number.isInteger(value)
+    ? value.toFixed(0)
+    : value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '')
+}
+
 function fmtVoltage(v: number): string {
   return Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)
 }

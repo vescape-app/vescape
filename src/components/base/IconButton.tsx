@@ -16,6 +16,7 @@ import Animated, {
 } from 'react-native-reanimated'
 
 import { ProgressRing } from '@/components/base/ProgressRing'
+import { Readout, type ReadoutValue } from '@/components/base/Readout'
 import {
   useColoredAction,
   useColoredActionForeground,
@@ -25,11 +26,13 @@ import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
 const SIZES = { sm: 38, md: 50, lg: 54 } as const
 const ICON_SIZES = { sm: 18, md: 21, lg: 22 } as const
+const READOUT_INSET = 8
 
 export interface IconButtonTakeover {
   icon?: Icon
   accent?: ThemeColor
   progress?: number
+  readout?: ReadoutValue
 }
 
 export type IconButtonVariant = 'soft' | 'solid' | 'outline' | 'ghost'
@@ -133,6 +136,7 @@ export function IconButton({
     isDisabled,
   })
   const progress = takeover?.progress
+  const readout = takeover?.readout
 
   const pulse = useSharedValue(0)
   useEffect(() => {
@@ -174,11 +178,18 @@ export function IconButton({
     >
       {loading ? (
         <ActivityIndicator size="small" color={resolvedIconColor} />
+      ) : readout ? (
+        <Readout {...readout} color={resolvedIconColor} maxWidth={dim - READOUT_INSET} />
       ) : (
         <Icon size={iconSize} color={resolvedIconColor} weight="bold" />
       )}
       {progress != null && !loading ? (
-        <ProgressRing dim={dim} color={resolvedIconColor} progress={progress} />
+        <ProgressRing
+          size={dim}
+          color={resolvedIconColor}
+          progress={progress}
+          style={styles.ring}
+        />
       ) : null}
       {dot && !loading ? (
         <Animated.View
@@ -201,6 +212,11 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: interaction.disabledOpacity,
+  },
+  ring: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
   },
   dot: {
     position: 'absolute',

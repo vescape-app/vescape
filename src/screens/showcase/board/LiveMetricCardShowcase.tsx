@@ -70,8 +70,8 @@ export function LiveMetricCardShowcase() {
   }))
 
   useEffect(() => {
-    first.value = series[0].points.at(-1)?.value ?? null
-    second.value = series[1]?.points.at(-1)?.value ?? null
+    first.set(series[0].points.at(-1)?.value ?? null)
+    second.set(series[1]?.points.at(-1)?.value ?? null)
   })
 
   return (

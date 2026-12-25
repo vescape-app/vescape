@@ -14,8 +14,8 @@ export function RimTempArcShowcase() {
   const controllerTemp = useSharedValue<number | null>(null)
 
   useEffect(() => {
-    motorTemp.value = temp === 'none' ? null : Number(temp)
-    controllerTemp.value = temp === 'none' ? null : Number(temp) * 0.6
+    motorTemp.set(temp === 'none' ? null : Number(temp))
+    controllerTemp.set(temp === 'none' ? null : Number(temp) * 0.6)
   }, [controllerTemp, motorTemp, temp])
 
   return (

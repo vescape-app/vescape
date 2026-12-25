@@ -46,12 +46,20 @@ export function IconButtonShowcase() {
       ? null
       : takeover === 'update'
         ? { icon: ArrowFatLinesUpIcon, accent: theme.settingsIcon.update }
-        : {
-            icon: takeover === 'maintenance' ? DatabaseIcon : ArrowsClockwiseIcon,
-            accent:
-              takeover === 'maintenance' ? theme.settingsIcon.database : theme.settingsIcon.sync,
-            progress: progress === 'none' ? undefined : Number.parseInt(progress, 10) / 100,
-          }
+        : takeover === 'readout' || takeover === 'timed readout'
+          ? {
+              accent: theme.palette.sky.color,
+              readout: {
+                value: '+12.5°',
+                caption: takeover === 'timed readout' ? '18s' : undefined,
+              },
+            }
+          : {
+              icon: takeover === 'maintenance' ? DatabaseIcon : ArrowsClockwiseIcon,
+              accent:
+                takeover === 'maintenance' ? theme.settingsIcon.database : theme.settingsIcon.sync,
+              progress: progress === 'none' ? undefined : Number.parseInt(progress, 10) / 100,
+            }
 
   return (
     <ShowcaseCard
@@ -69,7 +77,7 @@ export function IconButtonShowcase() {
           <ToggleRow label="dot" value={dot} onToggle={setDot} />
           <ChipRow
             label="takeover"
-            options={['none', 'update', 'backup', 'maintenance']}
+            options={['none', 'update', 'backup', 'maintenance', 'readout', 'timed readout']}
             selected={takeover}
             onSelect={setTakeover}
           />
@@ -327,14 +335,16 @@ export function ButtonShowcase() {
 const EXTENSION_SIZES = ['sm', 'md', 'lg'] as const
 
 export function IconButtonExtensionShowcase() {
-  const [content, setContent] = useState<'none' | 'count' | 'one stat' | 'two stats' | 'custom'>(
-    'two stats',
-  )
+  const [content, setContent] = useState<
+    'none' | 'count' | 'one stat' | 'two stats' | 'custom' | 'interactive'
+  >('two stats')
   const [size, setSize] = useState<(typeof EXTENSION_SIZES)[number]>('lg')
   const [direction, setDirection] = useState<'up' | 'down'>('up')
   const [dot, setDot] = useState(false)
   const [disabled, setDisabled] = useState(false)
   const [blink, setBlink] = useState(false)
+  const [liked, setLiked] = useState(false)
+  const [fullWidth, setFullWidth] = useState(false)
 
   const extension = {
     none: null,
@@ -347,6 +357,14 @@ export function IconButtonExtensionShowcase() {
       </>
     ),
     custom: <HeartIcon size={18} color={theme.palette.pink.color} weight="fill" />,
+    interactive: (
+      <IconButton
+        icon={HeartIcon}
+        size="sm"
+        accent={liked ? theme.palette.pink.color : undefined}
+        onPress={() => setLiked((v) => !v)}
+      />
+    ),
   }[content]
 
   return (
@@ -356,7 +374,7 @@ export function IconButtonExtensionShowcase() {
         <>
           <ChipRow
             label="extension"
-            options={['none', 'count', 'one stat', 'two stats', 'custom']}
+            options={['none', 'count', 'one stat', 'two stats', 'custom', 'interactive']}
             selected={content}
             onSelect={(v) => setContent(v as typeof content)}
           />
@@ -374,6 +392,7 @@ export function IconButtonExtensionShowcase() {
           />
           <ToggleRow label="button dot" value={dot} onToggle={setDot} />
           <ToggleRow label="blink" value={blink} onToggle={setBlink} />
+          <ToggleRow label="full width" value={fullWidth} onToggle={setFullWidth} />
           <ToggleRow label="disabled" value={disabled} onToggle={setDisabled} />
         </>
       }
@@ -383,7 +402,9 @@ export function IconButtonExtensionShowcase() {
           extension={extension}
           direction={direction}
           blink={blink}
-          onPress={noop}
+          horizontalPadding={fullWidth ? 0 : undefined}
+          edgePadding={fullWidth ? 0 : undefined}
+          onPress={content === 'interactive' ? undefined : noop}
           disabled={disabled}
         >
           <IconButton

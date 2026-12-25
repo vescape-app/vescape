@@ -53,6 +53,7 @@ interface EdgeDrawerProps {
   onBack?: () => void
   edge?: 'auto' | 'top' | 'bottom'
   header?: React.ReactNode
+  headerRight?: React.ReactNode
   stickyHeader?: React.ReactNode
   stickyFooter?: React.ReactNode
   title?: string
@@ -81,6 +82,7 @@ export function EdgeDrawer({
   edge = 'bottom',
   title,
   header,
+  headerRight,
   stickyHeader,
   stickyFooter,
   icon: IconComponent,
@@ -162,19 +164,17 @@ export function EdgeDrawer({
     />
   )
 
-  const drawerTitle = header ? (
-    <View style={styles.drawerHeader}>{header}</View>
-  ) : title ? (
-    <Pressable
-      style={styles.drawerHeader}
-      onPress={close}
-      accessibilityRole="button"
-      accessibilityLabel={`Close ${title}`}
-    >
-      {IconComponent ? <IconComponent size={28} color={iconColor} weight="duotone" /> : null}
-      <Text style={[styles.drawerTitle, { color: neutral.textPrimary }]}>{title}</Text>
-    </Pressable>
-  ) : null
+  const drawerTitle = (
+    <DrawerHeader
+      header={header}
+      headerRight={headerRight}
+      title={title}
+      icon={IconComponent}
+      iconColor={iconColor}
+      textColor={neutral.textPrimary}
+      onClose={close}
+    />
+  )
 
   const overlay = virtualizedContent != null
   const { leadingChrome, trailingChrome } = drawerChrome({
@@ -337,6 +337,41 @@ export function EdgeDrawer({
   )
 }
 
+function DrawerHeader({
+  header,
+  headerRight,
+  title,
+  icon: IconComponent,
+  iconColor,
+  textColor,
+  onClose,
+}: {
+  header?: React.ReactNode
+  headerRight?: React.ReactNode
+  title?: string
+  icon?: Icon
+  iconColor: ThemeColor
+  textColor: string
+  onClose: () => void
+}) {
+  if (header) return <View style={styles.drawerHeader}>{header}</View>
+  if (!title) return null
+  return (
+    <View style={styles.drawerHeaderRow}>
+      <Pressable
+        style={styles.drawerHeader}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel={`Close ${title}`}
+      >
+        {IconComponent ? <IconComponent size={28} color={iconColor} weight="duotone" /> : null}
+        <Text style={[styles.drawerTitle, { color: textColor }]}>{title}</Text>
+      </Pressable>
+      {headerRight ? <View style={styles.drawerHeaderRight}>{headerRight}</View> : null}
+    </View>
+  )
+}
+
 function drawerChrome({
   chrome,
   overlay,
@@ -448,6 +483,10 @@ const styles = StyleSheet.create({
   virtualizedContent: {
     paddingHorizontal: EDGE_DRAWER_HORIZONTAL_PADDING,
   },
+  drawerHeaderRow: {
+    position: 'relative',
+    justifyContent: 'center',
+  },
   drawerHeader: {
     minHeight: 56,
     flexDirection: 'row',
@@ -455,6 +494,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 10,
     paddingHorizontal: 16,
+  },
+  drawerHeaderRight: {
+    position: 'absolute',
+    right: 4,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
   },
   drawerTitle: {
     color: theme.neutral.textPrimary,

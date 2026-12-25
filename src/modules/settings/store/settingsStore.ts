@@ -78,6 +78,7 @@ const DEFAULTS: AppSettings = {
   wearTiltRatePercent: 20,
   legalPolicy: null,
   dismissedCommunityMessageIds: [],
+  pinnedBoardControls: [],
 }
 
 interface SettingsState extends AppSettings {

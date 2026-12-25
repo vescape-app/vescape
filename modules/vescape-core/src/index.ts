@@ -892,9 +892,24 @@ export type RemoteTiltPhase = 'idle' | 'holding' | 'decaying' | 'locked'
  */
 export type RemoteTiltOwner = 'none' | 'manual' | 'sensor' | 'move'
 
+/**
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt `RemoteTiltDecayProgress`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `RemoteTiltDecayProgress`
+ */
 export interface RemoteTiltDecay {
+  delayMs: number
   elapsedMs: number
   totalMs: number
+}
+
+/**
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/remote/RemoteTiltController.kt `RemoteTiltDistanceProgress`
+ * @parity /modules/vescape-core/core/swift/remote/RemoteTiltController.swift `RemoteTiltDistanceProgress`
+ */
+export interface RemoteTiltDistanceDecay {
+  delayMs: number
+  travelledM: number
+  totalM: number
 }
 
 export interface RemoteTiltState {
@@ -902,6 +917,7 @@ export interface RemoteTiltState {
   phase: Exclude<RemoteTiltPhase, 'idle'>
   owner?: RemoteTiltOwner
   decay?: RemoteTiltDecay
+  distanceDecay?: RemoteTiltDistanceDecay
 }
 
 /**
@@ -1651,7 +1667,27 @@ export interface AppSettings {
   wearTiltRatePercent: number
   legalPolicy: LegalPolicyReference | null
   dismissedCommunityMessageIds: string[]
+  /**
+   * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseEntities.kt `AppSettings`
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `defaultSettings`
+   */
+  pinnedBoardControls: BoardQuickControl[]
 }
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `BOARD_QUICK_CONTROLS`
+ * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `boardQuickControls`
+ */
+export const BOARD_QUICK_CONTROLS = [
+  'tune',
+  'main-lights',
+  'headlight',
+  'tilt',
+  'move',
+  'legal',
+] as const
+
+export type BoardQuickControl = (typeof BOARD_QUICK_CONTROLS)[number]
 
 export interface CompanionPresenceBoard {
   boardId: string
@@ -2796,6 +2832,7 @@ type VescapeConfigNativeModule = NativeEventEmitter<VescapeConfigEvents> & {
   setRemoteTilt(value: number): Promise<boolean>
   lockRemoteTilt(value: number): Promise<boolean>
   releaseRemoteTilt(value: number, durationMs: number): Promise<boolean>
+  releaseRemoteTiltOverDistance(value: number, distanceM: number): Promise<boolean>
   stopRemoteTilt(): Promise<boolean>
   setBoardLights(enabled: boolean, headlightsEnabled: boolean): Promise<boolean>
   startBoardMove(input: number): Promise<boolean>
@@ -4100,6 +4137,15 @@ export async function lockRemoteTilt(value: number): Promise<boolean> {
 // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `releaseRemoteTilt`
 export async function releaseRemoteTilt(value: number, durationMs: number): Promise<boolean> {
   return configNative.releaseRemoteTilt(value, durationMs)
+}
+
+// @parity /modules/vescape-core/ios/VescapeConfigModule.swift `releaseRemoteTiltOverDistance`
+// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeConfigModule.kt `releaseRemoteTiltOverDistance`
+export async function releaseRemoteTiltOverDistance(
+  value: number,
+  distanceM: number,
+): Promise<boolean> {
+  return configNative.releaseRemoteTiltOverDistance(value, distanceM)
 }
 
 // @parity /modules/vescape-core/ios/VescapeConfigModule.swift `stopRemoteTilt`

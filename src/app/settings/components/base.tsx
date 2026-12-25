@@ -30,7 +30,7 @@ import { Placeholder } from '@/components/base/Placeholder'
 import { SkeletonLine, SkeletonPulse } from '@/components/base/Skeleton'
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
 import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
-import { ProgressRing } from '@/components/base/ProgressRing'
+import { CountdownRing, ProgressRing } from '@/components/base/ProgressRing'
 import { WizardProgress } from '@/components/base/WizardProgress'
 import {
   ActionCardShowcase,
@@ -238,6 +238,35 @@ function SkeletonShowcase() {
   )
 }
 
+function ProgressRingShowcase() {
+  const [progress, setProgress] = useState('0.6')
+  const [countdown, setCountdown] = useState(false)
+  const ring = { size: 40, color: theme.palette.amber.color }
+
+  return (
+    <ShowcaseCard
+      name="ProgressRing"
+      controls={
+        <>
+          <ChipRow
+            label="progress"
+            options={['0', '0.3', '0.6', '1']}
+            selected={progress}
+            onSelect={setProgress}
+          />
+          <ToggleRow label="countdown" value={countdown} onToggle={setCountdown} />
+        </>
+      }
+    >
+      {countdown ? (
+        <CountdownRing {...ring} durationMs={2_000} />
+      ) : (
+        <ProgressRing {...ring} progress={Number(progress)} />
+      )}
+    </ShowcaseCard>
+  )
+}
+
 const WIZARD_COLORS = [
   theme.palette.sky.color,
   theme.palette.teal.color,
@@ -274,27 +303,6 @@ function WizardProgressShowcase() {
   )
 }
 
-function ProgressRingShowcase() {
-  const [progress, setProgress] = useState('40')
-  return (
-    <ShowcaseCard
-      name="ProgressRing"
-      controls={
-        <ChipRow
-          label="percent"
-          options={['0', '40', '75', '100']}
-          selected={progress}
-          onSelect={setProgress}
-        />
-      }
-    >
-      <View style={styles.ringDemo}>
-        <ProgressRing dim={46} color={theme.palette.sky.color} progress={Number(progress) / 100} />
-      </View>
-    </ShowcaseCard>
-  )
-}
-
 export default function BaseComponentsPage() {
   return (
     <SafeAreaView style={styles.container} edges={[]}>
@@ -319,11 +327,6 @@ export default function BaseComponentsPage() {
 }
 
 const styles = StyleSheet.create({
-  ringDemo: {
-    width: 46,
-    height: 46,
-    alignSelf: 'center',
-  },
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 12, paddingBottom: 40 },
   skeletonRow: { flexDirection: 'row', gap: 10 },

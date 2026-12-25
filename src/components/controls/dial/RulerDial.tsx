@@ -10,9 +10,9 @@ import { theme, type ThemeColor } from '@/constants/theme'
 import { useResolvedColor } from '@/hooks/useTheme'
 import { useSkiaFont } from '@/hooks/useSkiaFont'
 import {
-  computeTuneDialLayout,
-  tuneDialValueToOffset,
-} from '@/modules/tune/components/tuneDialPhysics'
+  computeRulerDialLayout,
+  rulerDialValueToOffset,
+} from '@/components/controls/dial/rulerDialPhysics'
 import {
   BADGE_BASELINE,
   BADGE_FONT_SIZE,
@@ -22,12 +22,12 @@ import {
   RULER_LABEL_BAND_TOP,
   TOP_VALUE_BAND_HEIGHT,
   formatDisplayValue,
-} from '@/modules/tune/components/tuneDialLayout'
-import { TuneDialRuler } from '@/modules/tune/components/TuneDialRuler'
-import { useTuneDialGesture } from '@/modules/tune/components/useTuneDialGesture'
+} from '@/components/controls/dial/rulerDialLayout'
+import { RulerDialTicks } from '@/components/controls/dial/RulerDialTicks'
+import { useRulerDialGesture } from '@/components/controls/dial/useRulerDialGesture'
 import { textAdvanceWidth } from '../../../helpers/skiaText'
 
-interface TuneDialProps {
+interface RulerDialProps {
   value: number
   previousValue?: number
   min: number
@@ -41,7 +41,7 @@ interface TuneDialProps {
   onValueChange: (value: number) => void
 }
 
-export function TuneDial({
+export function RulerDial({
   value,
   previousValue,
   min,
@@ -53,20 +53,20 @@ export function TuneDial({
   valueChangeMode = 'commit',
   color = theme.telemetry.speed,
   onValueChange,
-}: TuneDialProps) {
+}: RulerDialProps) {
   'use no memo'
   const resolvedColor = useResolvedColor(color)
   const nativeScrollGesture = use(NativeScrollGestureContext)
-  const layout = useMemo(() => computeTuneDialLayout(min, max, step), [min, max, step])
+  const layout = useMemo(() => computeRulerDialLayout(min, max, step), [min, max, step])
   const decimals = step < 1 ? Math.ceil(Math.abs(Math.log10(step))) : 0
   const [canvasWidth, setCanvasWidth] = useState(0)
 
   const valueToOffset = useCallback(
-    (v: number) => tuneDialValueToOffset(v, min, max, step, layout.totalSteps, layout.stepPx),
+    (v: number) => rulerDialValueToOffset(v, min, max, step, layout.totalSteps, layout.stepPx),
     [layout.totalSteps, layout.stepPx, min, max, step],
   )
 
-  const { translateX, displayValue, panGesture } = useTuneDialGesture({
+  const { translateX, displayValue, panGesture } = useRulerDialGesture({
     value,
     min,
     max,
@@ -95,7 +95,7 @@ export function TuneDial({
         <GestureDetector gesture={panGesture}>
           <Animated.View style={styles.gestureArea}>
             {canvasWidth > 0 && (
-              <TuneDialRuler
+              <RulerDialTicks
                 canvasWidth={canvasWidth}
                 translateX={translateX}
                 min={min}
