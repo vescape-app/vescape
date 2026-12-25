@@ -324,6 +324,7 @@ final class WatchSpikeMetricsTests: XCTestCase {
     XCTAssertEqual(reloaded.savedRun?.runId, "run-2")
   }
 
+#if os(iOS)
   func testReceiverRejectsOlderQueuedSummaryAndDuplicateDelivery() throws {
     let dir = try makeTempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -384,6 +385,7 @@ final class WatchSpikeMetricsTests: XCTestCase {
     )
     XCTAssertTrue(updatedText.contains("runId: run-old"))
   }
+#endif
 
   func testRunStoreReportsFailedSaveWithoutStoppingTrackingAndRecoversWhenWritable() throws {
     let dir = try makeTempDir()
