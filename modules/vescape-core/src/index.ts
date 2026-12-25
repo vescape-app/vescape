@@ -938,6 +938,7 @@ export interface LiveStateEvent {
     devices: DeviceFoundEvent[]
     error: string | null
   }
+  reach: BoardsInReach
   recording: {
     enabled: boolean
     paused: boolean
@@ -949,6 +950,15 @@ export interface LiveStateEvent {
      */
     failure?: RecordingFailureState | null
   }
+}
+
+/**
+ * @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/connection/BoardReach.kt `BoardsInReach`
+ * @parity /modules/vescape-core/core/swift/connection/BoardReach.swift `BoardsInReach`
+ */
+export interface BoardsInReach {
+  boardIds: string[]
+  switchBoardId: string | null
 }
 
 export interface RecordingFailureState {

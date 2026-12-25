@@ -15,3 +15,17 @@ export async function switchBoard(
   await disconnect()
   setActiveBoard(nextBoardId)
 }
+
+export interface BoardSwitchConnectPort {
+  adoptSelectedBoard(id: string | null): void
+  connect(id: string): Promise<boolean>
+  nativeSelectedBoardId(): string | null
+}
+
+export async function switchAndConnect(
+  boardId: string,
+  { adoptSelectedBoard, connect, nativeSelectedBoardId }: BoardSwitchConnectPort,
+): Promise<void> {
+  adoptSelectedBoard(boardId)
+  if (!(await connect(boardId))) adoptSelectedBoard(nativeSelectedBoardId())
+}

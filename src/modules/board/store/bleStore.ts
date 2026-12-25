@@ -1,3 +1,4 @@
+import { dequal } from 'dequal'
 import { create } from 'zustand'
 import {
   scan as nativeScan,
@@ -20,6 +21,7 @@ import {
   setFocusedSeriesMetrics as nativeSetFocusedSeriesMetrics,
   setLiveSeriesMetrics as nativeSetLiveSeriesMetrics,
   type BoardPhase,
+  type BoardsInReach,
   type ScanStatus,
   type LiveStateEvent,
   type LinkIntegrity,
@@ -66,12 +68,13 @@ interface BleState {
   bmsSeries: BmsSeriesFrame[]
   bmsSeriesWindowMs: number | null
   linkIntegrity: LinkIntegrity
+  reach: BoardsInReach
 }
 
 interface BleActions {
   startScan: () => void
   stopScan: () => void
-  connect: (boardId: string) => Promise<void>
+  connect: (boardId: string) => Promise<boolean>
   disconnect: () => Promise<void>
   setRecordDebugSession: (enabled: boolean) => void
   syncNativeState: () => void
@@ -193,6 +196,7 @@ export function applyBoardLiveState(state: LiveStateEvent, source: 'snapshot' | 
     liveTelemetryRuntime.reset()
   }
 
+  const { reach } = useBleStore.getState()
   set({
     status: state.board.phase,
     scanStatus: state.scan.phase,
@@ -205,6 +209,7 @@ export function applyBoardLiveState(state: LiveStateEvent, source: 'snapshot' | 
     telemetryRecordingPaused: state.recording.paused,
     recordingFailure: state.recording.failure ?? null,
     linkIntegrity: state.board.linkIntegrity,
+    reach: dequal(reach, state.reach) ? reach : state.reach,
     lastTelemetryAt: isBoardConnected ? state.board.lastTelemetryAt : null,
   })
 }
@@ -408,6 +413,7 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
   bmsSeries: [],
   bmsSeriesWindowMs: null,
   linkIntegrity: 'unknown',
+  reach: { boardIds: [], switchBoardId: null },
 
   startScan() {
     if (boardSessionBlocksScan(get().status)) return
@@ -461,15 +467,16 @@ export const useBleStore = create<BleState & BleActions>((set, get) => ({
   async connect(boardId: string) {
     get().stopScan()
     resetLivePresentation(set)
-    nativeSetSelectedBoard(boardId)
     try {
       await nativeSelectBoard(boardId)
       if (bmsSeriesStreamRefs > 0) {
         nativeSetBmsSeriesFocused(true)
       }
       reapplyFocusedSeries()
+      return true
     } catch {
       get().syncNativeState()
+      return false
     }
   },
 

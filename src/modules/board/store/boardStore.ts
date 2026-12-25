@@ -47,6 +47,7 @@ interface BoardActions {
   clearIgnoredConfigChangeFields: (boardId: string) => Promise<void>
   removeBoard: (id: string) => Promise<void>
   setActiveBoard: (id: string | null) => void
+  adoptSelectedBoard: (id: string | null) => void
 }
 
 export const useBoardStore = create<BoardState & BoardActions>((set, get) => ({
@@ -164,6 +165,10 @@ export const useBoardStore = create<BoardState & BoardActions>((set, get) => ({
 
   setActiveBoard(id) {
     nativeSetSelectedBoard(id)
+    set({ activeBoardId: id })
+  },
+
+  adoptSelectedBoard(id) {
     set({ activeBoardId: id })
   },
 }))
