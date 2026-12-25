@@ -98,7 +98,7 @@ internal fun createBoardLinkFlow(
             "Virtual Boards are unavailable"
           }
         } else {
-          VescGattClient(appCtx, handler, { null }, listener)
+          VescGattClient(appCtx, handler, listener)
         }
       },
       diagnostics,

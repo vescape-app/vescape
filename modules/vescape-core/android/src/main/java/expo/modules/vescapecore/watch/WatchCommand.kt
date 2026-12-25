@@ -30,16 +30,6 @@ internal enum class WatchMirrorWakeLevel(val wire: Int) {
     }
 }
 
-internal enum class WatchLightsSwitch(val selector: Int) {
-    LEDS(0),
-    HEADLIGHT(1),
-    ;
-
-    internal companion object {
-        fun fromSelector(selector: Int): WatchLightsSwitch? = entries.firstOrNull { it.selector == selector }
-    }
-}
-
 internal sealed interface WatchCommand {
     data class Move(val direction: Int) : WatchCommand
 

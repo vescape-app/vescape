@@ -5,10 +5,12 @@ import expo.modules.vescapecore.watch.RideNoticeFrameCodec
 import expo.modules.vescapecore.watch.RideNoticeFrameItem
 import expo.modules.vescapecore.watch.WatchRouteStatus
 import expo.modules.vescapecore.watch.WatchRouteStatusCodec
+import app.vescape.core.standalone.StandaloneUnits
 import androidx.annotation.MainThread
 
 /**
  * @parity /modules/vescape-core/ios/watch/WatchMirrorIntake.swift
+ * TODO(watchOS parity): watchOS gets the standalone source with its standalone host (#844).
  */
 internal class WatchMirrorIntake(
     private val wallClockMs: () -> Long = System::currentTimeMillis,
@@ -34,8 +36,58 @@ internal class WatchMirrorIntake(
     private var latestFrame: WatchFrame? = null
     private val recentGapsMs = ArrayDeque<Long>()
     private var lastRideTogetherAtMs: Long? = null
+    private var phoneBoard = WatchBoardLights()
+    private var standalone: StandaloneSource? = null
+    val isStandalone: Boolean get() = standalone != null
+
+    private data class StandaloneSource(
+        val units: StandaloneUnits,
+        val status: MirrorStatus = MirrorStatus.WAITING,
+        val frame: WatchFrame? = null,
+    )
+
+    fun beginStandalone(units: StandaloneUnits) {
+        standalone = StandaloneSource(units)
+        settings = settings.withUnits(units)
+        board = WatchBoardLights()
+        routeStatus = null
+        rideTogether = null
+        lastRideTogetherAtMs = null
+        publishStandalone()
+    }
+
+    fun acceptStandaloneStatus(status: MirrorStatus) {
+        val source = standalone ?: return
+        standalone = source.copy(status = status, frame = source.frame.takeIf { status != MirrorStatus.WAITING })
+        publishStandalone()
+    }
+
+    fun acceptStandaloneTelemetry(bytes: ByteArray) {
+        val source = standalone ?: return
+        standalone = source.copy(frame = WatchFrameDecoder.decode(bytes) ?: return)
+        publishStandalone()
+    }
+
+    fun acceptStandaloneLights(lights: WatchBoardLights) {
+        if (isStandalone) board = lights
+    }
+
+    fun endStandalone(nowMs: Long) {
+        standalone = null
+        board = phoneBoard
+        latestFrame = null
+        lastFrameAtMs = null
+        recentGapsMs.clear()
+        refresh(nowMs)
+    }
+
+    private fun publishStandalone() {
+        val source = standalone ?: return
+        mirror = MirrorState(source.status, source.frame?.copy(stale = source.status == MirrorStatus.STALE))
+    }
 
     fun acceptTelemetry(bytes: ByteArray, receivedAtMs: Long, appliedAtMs: Long): Boolean {
+        if (isStandalone) return false
         val frame = WatchFrameDecoder.decode(bytes) ?: return false
         val gapMs = lastFrameAtMs?.let { (receivedAtMs - it).coerceAtLeast(0) }
         if (gapMs != null && gapMs <= MIRROR_DISCONNECTED_MAX_TIMEOUT_MS) {
@@ -49,19 +101,29 @@ internal class WatchMirrorIntake(
     }
 
     fun acceptRideTogether(bytes: ByteArray, receivedAtMs: Long) {
+        if (isStandalone) return
         val frame = RideTogetherFrameCodec.decode(bytes) ?: return
         rideTogether = WatchRideTogether.accepting(frame, rideTogether)
         lastRideTogetherAtMs = receivedAtMs
     }
 
     fun acceptRouteStatus(bytes: ByteArray?) {
+        if (isStandalone) return
         if (bytes == null) routeStatus = null else WatchRouteStatusCodec.decode(bytes)?.let { routeStatus = it }
     }
 
     fun acceptRoute(bytes: ByteArray?) { route = bytes?.let(WatchRouteDecoder::decode) }
-    fun acceptSettings(payload: Map<String, Any?>?) { settings = WatchSettings.decode(payload.orEmpty()) }
+    fun acceptSettings(payload: Map<String, Any?>?) {
+        val decoded = WatchSettings.decode(payload.orEmpty())
+        settings = standalone?.let { decoded.withUnits(it.units) } ?: decoded
+    }
+
     fun acceptWeather(payload: Map<String, Any?>?) { weather = decodeWatchWeather(payload) }
-    fun acceptBoard(payload: Map<String, Any?>?) { board = decodeBoardLightsPayload(payload) }
+
+    fun acceptBoard(payload: Map<String, Any?>?) {
+        phoneBoard = decodeBoardLightsPayload(payload)
+        if (!isStandalone) board = phoneBoard
+    }
 
     fun acceptRideNotices(bytes: ByteArray?): Boolean {
         if (bytes == null) {
@@ -89,8 +151,7 @@ internal class WatchMirrorIntake(
     }
 
     fun refresh(nowMs: Long) {
-        mirror = MirrorStateReducer.reduce(latestFrame, lastFrameAtMs, nowMs, mirrorDisconnectedTimeoutMs(recentGapsMs.maxOrNull()))
-        if (mirror.status == MirrorStatus.DISCONNECTED) routeStatus = null
+        if (!isStandalone) refreshMirror(nowMs)
         rideNotices.prune(wallClockMs())
         lastRideTogetherAtMs?.let {
             if (nowMs - it > RIDE_TOGETHER_TIMEOUT_MS) {
@@ -98,6 +159,11 @@ internal class WatchMirrorIntake(
                 lastRideTogetherAtMs = null
             }
         }
+    }
+
+    private fun refreshMirror(nowMs: Long) {
+        mirror = MirrorStateReducer.reduce(latestFrame, lastFrameAtMs, nowMs, mirrorDisconnectedTimeoutMs(recentGapsMs.maxOrNull()))
+        if (mirror.status == MirrorStatus.DISCONNECTED) routeStatus = null
     }
 }
 
@@ -123,7 +189,10 @@ internal object MirrorIntakeState {
         if (fresh) RideNoticeState.buzz()
     }
 
+    val lastPhoneFrameAtMs: Long? get() = intake.lastFrameAtMs
+
     fun acceptTelemetry(bytes: ByteArray, receivedAtMs: Long, appliedAtMs: Long) = apply {
+        if (isStandalone) return@apply
         if (acceptTelemetry(bytes, receivedAtMs, appliedAtMs)) WatchDiagnostics.recordFrame()
         else WatchDiagnostics.recordDecodeFailure(bytes)
     }

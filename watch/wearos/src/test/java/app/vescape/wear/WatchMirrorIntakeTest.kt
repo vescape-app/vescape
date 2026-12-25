@@ -1,5 +1,6 @@
 package app.vescape.wear
 
+import app.vescape.core.standalone.StandaloneUnits
 import expo.modules.vescapecore.watch.RideTogetherFrame
 import expo.modules.vescapecore.watch.RideTogetherFrameCodec
 import expo.modules.vescapecore.watch.WatchMapPosition
@@ -151,5 +152,66 @@ class WatchMirrorIntakeTest {
         assertNull(WatchMirrorReplayAdapter.route(WatchRoute(listOf(RoutePoint(1f, 2f))), origin))
         intake.acceptRoute(byteArrayOf(99))
         assertNull(intake.route)
+    }
+
+    @Test
+    fun `standalone source ignores stray phone frames until it ends`() {
+        val intake = WatchMirrorIntake()
+        intake.acceptBoard(mapOf(BOARD_LIGHTS_ENABLED to true, BOARD_HEADLIGHTS_ENABLED to true, BOARD_LIGHTS_CONTROLLABLE to true))
+        intake.frame(at = 1_000)
+        intake.beginStandalone(StandaloneUnits(distance = "mi", temperature = "fahrenheit", timeFormat = "12h"))
+        assertEquals(MirrorState(MirrorStatus.WAITING, null), intake.mirror)
+        assertEquals(WatchBoardLights(), intake.board)
+
+        val ridden = frame.copy(speed = 7.0)
+        intake.acceptStandaloneStatus(MirrorStatus.LIVE)
+        intake.acceptStandaloneTelemetry(WatchMirrorReplayAdapter.telemetry(ridden))
+        val lights = WatchBoardLights(lightsEnabled = true, headlightsEnabled = false, lightsControllable = true)
+        intake.acceptStandaloneLights(lights)
+
+        assertFalse(intake.frame(at = 1_250))
+        intake.acceptBoard(mapOf(BOARD_LIGHTS_ENABLED to false, BOARD_HEADLIGHTS_ENABLED to false, BOARD_LIGHTS_CONTROLLABLE to true))
+        intake.acceptSettings(null)
+        intake.acceptRouteStatus(WatchRouteStatusCodec.encode(WatchRouteStatus(WatchRoutePhase.IDLE)))
+        intake.refresh(60_000)
+
+        assertEquals(7.0, intake.mirror.frame!!.speed!!, 0.01)
+        assertEquals(MirrorStatus.LIVE, intake.mirror.status)
+        assertEquals(lights, intake.board)
+        assertEquals("mi", intake.settings.distanceUnit)
+        assertEquals("12h", intake.settings.timeFormat)
+        assertNull(intake.routeStatus)
+
+        intake.endStandalone(60_100)
+        assertFalse(intake.isStandalone)
+        assertNull(intake.mirror.frame)
+        assertNull(intake.lastFrameAtMs)
+        assertEquals(false, intake.board.lightsEnabled)
+        assertTrue(intake.frame(at = 60_200))
+        assertEquals(21.0, intake.mirror.frame!!.speed!!, 0.01)
+    }
+
+    @Test
+    fun `standalone keeps the last readings while stale and drops them while reconnecting`() {
+        val intake = WatchMirrorIntake()
+        intake.beginStandalone(StandaloneUnits())
+        intake.acceptStandaloneStatus(MirrorStatus.LIVE)
+        intake.acceptStandaloneTelemetry(WatchMirrorReplayAdapter.telemetry(frame))
+        intake.acceptStandaloneStatus(MirrorStatus.STALE)
+        assertTrue(intake.mirror.frame!!.stale)
+        intake.acceptStandaloneStatus(MirrorStatus.WAITING)
+        assertNull(intake.mirror.frame)
+    }
+
+    @Test
+    fun `standalone updates are dropped once the phone owns the source`() {
+        val intake = WatchMirrorIntake()
+        intake.frame(at = 1_000)
+        intake.acceptStandaloneStatus(MirrorStatus.STALE)
+        intake.acceptStandaloneTelemetry(WatchMirrorReplayAdapter.telemetry(frame.copy(speed = 3.0)))
+        intake.acceptStandaloneLights(WatchBoardLights(lightsEnabled = true))
+        assertEquals(MirrorStatus.LIVE, intake.mirror.status)
+        assertEquals(21.0, intake.mirror.frame!!.speed!!, 0.01)
+        assertNull(intake.board.lightsEnabled)
     }
 }

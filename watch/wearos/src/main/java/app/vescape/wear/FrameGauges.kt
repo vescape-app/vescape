@@ -53,6 +53,7 @@ internal fun FrameLayout(
     onWeatherClick: (() -> Unit)? = null,
     ambient: AmbientMode = AmbientOff,
     showReadouts: Boolean = true,
+    prompting: Boolean = false,
 ) {
     val ambientBlind = ambient.active && muted
     val speedColor = ambient.skeleton(if (muted || frame.speed == null) DimText else SpeedColor)
@@ -69,7 +70,7 @@ internal fun FrameLayout(
     val readoutFocus = { maxOf(focus(), controlFocus(), weatherFocus()) }
     WatchMapScene(
         frame = frame, muted = muted, ambient = ambient,
-        focus = focus, awayFocus = { maxOf(controlFocus(), weatherFocus(), groupFocus()) },
+        focus = focus, awayFocus = { maxOf(controlFocus(), weatherFocus(), groupFocus(), if (prompting) 1f - focus() else 0f) },
         readoutFocus = readoutFocus,
         gauges = {
             Canvas(modifier = Modifier.fillMaxSize()) {

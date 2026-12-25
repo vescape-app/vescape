@@ -88,6 +88,18 @@ class VescProtocolTest {
   }
 
   @Test
+  fun readsLightsStateWithAnEmptyMaskSoNoSwitchChanges() {
+    assertArrayEquals(
+      byteArrayOf(COMM_CUSTOM_APP_DATA.toByte(), 101, 20, 0, 0, 0, 0, 0),
+      buildLightsStateQuery(BoardTransport.Direct, BoardLightsGeneration.Current),
+    )
+    assertArrayEquals(
+      byteArrayOf(COMM_FORWARD_CAN.toByte(), 7, COMM_CUSTOM_APP_DATA.toByte(), 101, 202.toByte(), 0, 0),
+      buildLightsStateQuery(BoardTransport.Can(7), BoardLightsGeneration.Legacy),
+    )
+  }
+
+  @Test
   fun resolvesLightsGenerationAtTheRefloat12Boundary() {
     assertEquals(BoardLightsGeneration.Legacy, BoardLightsGeneration.forBaseVersion("1.1.2"))
     assertEquals(BoardLightsGeneration.Current, BoardLightsGeneration.forBaseVersion("1.2.0"))

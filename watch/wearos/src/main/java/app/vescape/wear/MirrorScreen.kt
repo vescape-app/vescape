@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,11 +36,20 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun MirrorScreen(
     sender: CommandSender,
+    standaloneActions: StandaloneActions,
     ambient: AmbientMode = AmbientOff,
     onRequestClose: () -> Unit = {},
 ) {
     val isAmbient = ambient.active
     val state by TelemetryState.mirrorState
+    val ride by StandaloneRideState.ride
+    val offer by StandaloneOfferState.offer
+    val rideFailure by StandaloneRideState.failure
+    val riding = ride != null
+    val controlPages by rememberUpdatedState(if (riding) STANDALONE_CONTROL_PAGES else MIRROR_CONTROL_PAGES)
+    val offering = !riding && !isAmbient && state.status != MirrorStatus.LIVE &&
+        (offer != StandaloneOffer.Hidden || (rideFailure != null && state.frame == null))
+    val standalonePrompt = offering || (riding && state.frame == null)
     var showClosePrompt by remember { mutableStateOf(false) }
     var controlHeld by remember { mutableStateOf(false) }
     val joined by remember { derivedStateOf { RideTogetherState.group.value != null } }
@@ -52,7 +62,7 @@ internal fun MirrorScreen(
     }
     val navFocus = { (verticalPosition() - VERTICAL_PAGE_GAUGES).coerceIn(0f, 1f) }
     val groupFocus = { (verticalPosition() - VERTICAL_PAGE_NAV).coerceIn(0f, 1f) }
-    val controlPagerState = rememberPagerState(pageCount = { CONTROL_PAGE_COUNT })
+    val controlPagerState = rememberPagerState(pageCount = { controlPages.size })
     val scope = rememberCoroutineScope()
     val rideNotice by RideNoticeState.card
     val onGauges = verticalPagerState.currentPage == VERTICAL_PAGE_GAUGES
@@ -90,6 +100,11 @@ internal fun MirrorScreen(
     }
     BackHandler(enabled = rideNotice != null, onBack = hideRideNotice)
 
+    LaunchedEffect(riding) {
+        controlHeld = false
+        controlPagerState.scrollToPage(CONTROL_PAGE_GAUGES)
+    }
+
     LaunchedEffect(joined) {
         if (!joined && verticalPagerState.currentPage > VERTICAL_PAGE_NAV) {
             verticalPagerState.scrollToPage(VERTICAL_PAGE_NAV)
@@ -107,7 +122,7 @@ internal fun MirrorScreen(
         Box(modifier = Modifier.fillMaxSize()) {
             when {
                 showClosePrompt -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ClosePrompt(onStay = { showClosePrompt = false }, onClose = onRequestClose)
+                    ClosePrompt(riding = ride != null, onStay = { showClosePrompt = false }, onClose = onRequestClose)
                 }
                 else -> {
                     val dismissState = rememberSwipeToDismissBoxState()
@@ -125,7 +140,7 @@ internal fun MirrorScreen(
                     }
                     val activePage by remember(controlPagerState) {
                         derivedStateOf {
-                            controlPagerState.currentPage.takeIf {
+                            controlPages.getOrNull(controlPagerState.currentPage).takeIf {
                                 !controlPagerState.isScrollInProgress &&
                                     controlPagerState.currentPageOffsetFraction == 0f
                             }
@@ -134,7 +149,7 @@ internal fun MirrorScreen(
                     val weatherTappable by remember(controlPagerState, verticalPagerState, isAmbient) {
                         derivedStateOf {
                             !isAmbient &&
-                                activePage == CONTROL_PAGE_GAUGES &&
+                                activePage == ControlPage.GAUGES &&
                                 !verticalPagerState.isScrollInProgress &&
                                 verticalPagerState.currentPage == VERTICAL_PAGE_GAUGES
                         }
@@ -178,11 +193,11 @@ internal fun MirrorScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (isBackground) {
-                                ClosePrompt(onStay = { showClosePrompt = false }, onClose = onRequestClose)
+                                ClosePrompt(riding = ride != null, onStay = { showClosePrompt = false }, onClose = onRequestClose)
                             } else {
                                 VerticalPager(
                                     state = verticalPagerState,
-                                    userScrollEnabled = !isAmbient && !controlHeld && activePage == CONTROL_PAGE_GAUGES,
+                                    userScrollEnabled = !isAmbient && !controlHeld && activePage == ControlPage.GAUGES,
                                     flingBehavior = PagerDefaults.flingBehavior(
                                         state = verticalPagerState,
                                         snapPositionalThreshold = PAGE_SNAP_THRESHOLD,
@@ -211,24 +226,54 @@ internal fun MirrorScreen(
                                                 modifier = Modifier.fillMaxSize(),
                                                 contentAlignment = Alignment.Center,
                                             ) {
-                                                when (page) {
-                                                    CONTROL_PAGE_GAUGES -> Unit
-                                                    CONTROL_PAGE_TILT -> TiltScreen(
-                                                        sender = sender,
-                                                        interactionEnabled = !isAmbient && activePage == CONTROL_PAGE_TILT,
-                                                        onHoldChanged = { controlHeld = it },
+                                                when (controlPages.getOrNull(page)) {
+                                                    ControlPage.GAUGES -> {
+                                                        val linking = ride
+                                                        when {
+                                                            !standalonePrompt -> Unit
+                                                            linking != null -> StandaloneLinkLayout(
+                                                                ride = linking,
+                                                                ambient = ambient,
+                                                                actions = standaloneActions,
+                                                            )
+                                                            else -> StandaloneOfferLayout(
+                                                                offer = offer,
+                                                                failure = rideFailure,
+                                                                actions = standaloneActions,
+                                                            )
+                                                        }
+                                                    }
+                                                    ControlPage.RIDE -> ride?.let {
+                                                        StandaloneRidePage(ride = it, actions = standaloneActions)
+                                                    }
+                                                    ControlPage.TILT -> if (riding) {
+                                                        StandaloneUnavailablePage("Remote Tilt")
+                                                    } else {
+                                                        TiltScreen(
+                                                            sender = sender,
+                                                            interactionEnabled = !isAmbient && activePage == ControlPage.TILT,
+                                                            onHoldChanged = { controlHeld = it },
+                                                        )
+                                                    }
+                                                    ControlPage.MOVE -> if (riding) {
+                                                        StandaloneUnavailablePage("Board Move")
+                                                    } else {
+                                                        MoveScreen(
+                                                            sender = sender,
+                                                            interactionEnabled = !isAmbient && activePage == ControlPage.MOVE,
+                                                            onHoldChanged = { controlHeld = it },
+                                                        )
+                                                    }
+                                                    ControlPage.LIGHTS -> LightsScreen(
+                                                        onLights = if (riding) {
+                                                            StandaloneRideService::setLights
+                                                        } else {
+                                                            sender::sendLights
+                                                        },
+                                                        interactionEnabled = !isAmbient && activePage == ControlPage.LIGHTS,
                                                     )
-                                                    CONTROL_PAGE_MOVE -> MoveScreen(
-                                                        sender = sender,
-                                                        interactionEnabled = !isAmbient && activePage == CONTROL_PAGE_MOVE,
-                                                        onHoldChanged = { controlHeld = it },
-                                                    )
-                                                    CONTROL_PAGE_LIGHTS -> LightsScreen(
-                                                        sender = sender,
-                                                        interactionEnabled = !isAmbient && activePage == CONTROL_PAGE_LIGHTS,
-                                                    )
-                                                    CONTROL_PAGE_DIAGNOSTICS -> DiagnosticsScreen()
-                                                    else -> Unit
+                                                    ControlPage.DIAGNOSTICS -> DiagnosticsScreen()
+                                                    null -> Unit
                                                 }
                                             }
                                         }
@@ -241,7 +286,9 @@ internal fun MirrorScreen(
                                     controlFocus = controlFocus,
                                     weatherFocus = weatherFocus,
                                     groupFocus = groupFocus,
-                                    onWeatherClick = if (weatherTappable) {
+                                    standalonePrompt = standalonePrompt,
+                                    riding = riding,
+                                    onWeatherClick = if (weatherTappable && !standalonePrompt) {
                                         {
                                             scope.launch {
                                                 verticalPagerState.animateScrollToPage(VERTICAL_PAGE_WEATHER)
@@ -274,16 +321,18 @@ private const val VERTICAL_PAGE_COUNT = 4
 private const val VERTICAL_PAGE_COUNT_JOINED = VERTICAL_PAGE_GROUP + 1
 
 private const val CONTROL_PAGE_GAUGES = 0
-private const val CONTROL_PAGE_TILT = 1
-private const val CONTROL_PAGE_MOVE = 2
-private const val CONTROL_PAGE_LIGHTS = 3
-private const val CONTROL_PAGE_DIAGNOSTICS = 4
-private const val CONTROL_PAGE_COUNT = 5
+
+private enum class ControlPage { GAUGES, RIDE, TILT, MOVE, LIGHTS, DIAGNOSTICS }
+
+private val STANDALONE_CONTROL_PAGES = ControlPage.entries.toList()
+private val MIRROR_CONTROL_PAGES = STANDALONE_CONTROL_PAGES - ControlPage.RIDE
 
 @Composable
 private fun MirrorContent(
     state: MirrorState,
     ambient: AmbientMode,
+    standalonePrompt: Boolean,
+    riding: Boolean,
     focus: () -> Float = { 0f },
     controlFocus: () -> Float = { 0f },
     weatherFocus: () -> Float = { 0f },
@@ -291,7 +340,7 @@ private fun MirrorContent(
     onWeatherClick: (() -> Unit)? = null,
 ) {
     val link by TelemetryState.phoneLink
-    val notice = MirrorStateReducer.linkNotice(state.status, link)
+    val notice = if (riding || standalonePrompt) null else MirrorStateReducer.linkNotice(state.status, link)
     FrameLayout(
         frame = state.frame ?: EMPTY_FRAME,
         muted = state.status == MirrorStatus.STALE,
@@ -301,7 +350,8 @@ private fun MirrorContent(
         groupFocus = groupFocus,
         onWeatherClick = onWeatherClick,
         ambient = ambient,
-        showReadouts = notice == null,
+        showReadouts = notice == null && !standalonePrompt,
+        prompting = standalonePrompt,
     )
     if (notice != null) {
         Box(

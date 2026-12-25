@@ -4,7 +4,6 @@ import app.vescape.core.connection.SessionTransport
 import app.vescape.core.connection.SessionTransportListener
 import app.vescape.core.protocol.VescPacketCodec
 import app.vescape.core.protocol.VescWriteQueue
-import expo.modules.vescapecore.recording.SessionRecorder
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 
 import android.annotation.SuppressLint
@@ -22,6 +21,7 @@ import android.os.DeadObjectException
 import android.os.Handler
 import android.util.Log
 import java.util.UUID
+import androidx.annotation.AnyThread
 import androidx.annotation.BinderThread
 
 internal val NUS_SERVICE_UUID: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
@@ -29,14 +29,20 @@ private val NUS_TX_UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 private val NUS_RX_UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
 private val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
+@AnyThread
+internal interface GattTrafficLog {
+    fun onConnectionState(newState: Int, status: Int)
+    fun onWritten(bytes: ByteArray)
+}
+
 // @parity /modules/vescape-core/ios/protocol/VescGattClient.swift
 @SuppressLint("MissingPermission")
 internal class VescGattClient(
     private val context: Context,
     private val handler: Handler,
-    private val recorder: () -> SessionRecorder?,
     private val listener: SessionTransportListener,
     private val dispatchListener: ((() -> Unit) -> Unit) = { handler.post(it) },
+    private val trafficLog: GattTrafficLog? = null,
 ) : SessionTransport {
     private var gatt: BluetoothGatt? = null
     private var txChar: BluetoothGattCharacteristic? = null
@@ -98,7 +104,7 @@ internal class VescGattClient(
                 try { gatt.close() } catch (e: Exception) { Log.w(VESC_SESSION_TAG, "stale gatt close failed: ${e.message}") }
                 return
             }
-            recorder()?.recordState("gatt:$newState", mapOf("status" to status))
+            trafficLog?.onConnectionState(newState, status)
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
                     dispatchListener { listener.onTransportConnected() }
@@ -261,7 +267,7 @@ internal class VescGattClient(
             handler.postDelayed(retry, 25L)
             return
         }
-        recorder()?.recordChunk("tx", bytes)
+        trafficLog?.onWritten(bytes)
     }
 
     private fun writeCccd(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor) {

@@ -116,6 +116,7 @@ import expo.modules.vescapecore.reconnect.ReconnectBleScanner
 import expo.modules.vescapecore.reconnect.ReconnectListener
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
 import expo.modules.vescapecore.reconnect.ReconnectScheduler
+import expo.modules.vescapecore.recording.DebugRecordingTrafficLog
 import expo.modules.vescapecore.recording.RecordingCoordinator
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.remoteTiltWire
@@ -571,9 +572,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         VescGattClient(
             context = service,
             handler = mainHandler,
-            recorder = { recordingCoordinator.currentRecorder() },
             dispatchListener = ::dispatchGattEvent,
             listener = gattListener,
+            trafficLog = DebugRecordingTrafficLog { recordingCoordinator.currentRecorder() },
         )
     }
     private var simulatedBoard: SimulatedBoard? = null

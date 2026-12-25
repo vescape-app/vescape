@@ -1,7 +1,7 @@
 import { createHash } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'fs'
 import { dirname, join, relative } from 'path'
-import { wearSharedSources } from '../plugins/wearSharedSources.ts'
+import { wearAlertClips, wearSharedSources } from '../plugins/wearSharedSources.ts'
 import {
   copyShared,
   relativePath,
@@ -36,7 +36,7 @@ const IOS_PREBUILD_INPUTS = [
   'watch/watchos/pods.rb',
 ]
 
-const ANDROID_PREBUILD_INPUTS = ['watch', ...wearSharedSources]
+const ANDROID_PREBUILD_INPUTS = ['watch', ...wearSharedSources, ...wearAlertClips]
 
 const MODULE_PREBUILD_INPUTS = ['expo-module.config.json', 'package.json']
 

@@ -128,6 +128,21 @@ fun buildLightsControlCommand(
     headlightsEnabled: Boolean,
 ): ByteArray {
     val value = (if (enabled) 0x1 else 0) or (if (headlightsEnabled) 0x2 else 0)
+    return lightsControlCommand(transport, generation, mask = LIGHTS_CONTROL_MASK, value = value)
+}
+
+/**
+ * TODO(watchOS parity): the watchOS standalone session (#844) needs the same read.
+ */
+fun buildLightsStateQuery(transport: BoardTransport, generation: BoardLightsGeneration): ByteArray =
+    lightsControlCommand(transport, generation, mask = 0, value = 0)
+
+private fun lightsControlCommand(
+    transport: BoardTransport,
+    generation: BoardLightsGeneration,
+    mask: Int,
+    value: Int,
+): ByteArray {
     val payload = when (generation) {
         BoardLightsGeneration.Current -> byteArrayOf(
             COMM_CUSTOM_APP_DATA.toByte(),
@@ -136,7 +151,7 @@ fun buildLightsControlCommand(
             0,
             0,
             0,
-            LIGHTS_CONTROL_MASK.toByte(),
+            mask.toByte(),
             value.toByte(),
         )
 
@@ -144,7 +159,7 @@ fun buildLightsControlCommand(
             COMM_CUSTOM_APP_DATA.toByte(),
             REFLOAT_MAGIC.toByte(),
             REFLOAT_LIGHTS_CONTROL_LEGACY.toByte(),
-            LIGHTS_CONTROL_MASK.toByte(),
+            mask.toByte(),
             value.toByte(),
         )
     }

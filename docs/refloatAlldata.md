@@ -223,7 +223,9 @@ On 1.2+ firmware discards the whole request unless the mask's **low byte** is no
 even read. On ≤1.1 the single mask byte just has to be non-zero.
 
 Both generations answer with `[101] [id] [headlights_enabled << 1 | enabled]`, the status after the
-write, under their own command id.
+write, under their own command id. The answer comes even when the mask is zero and nothing is
+written, so an empty-mask request reads the lights without touching them. A Standalone Watch, which
+has no Refloat config to read them from, uses that (`buildLightsStateQuery`).
 
 **Where the state lives differs, and it matters for clients.** On 1.2.2+ nothing is persisted, but the
 write is sticky for the rest of the power cycle: firmware flags the runtime value as overriding the

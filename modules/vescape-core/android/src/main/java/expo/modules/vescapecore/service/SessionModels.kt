@@ -5,7 +5,6 @@ import expo.modules.vescapecore.database.AppSettings
 import expo.modules.vescapecore.replay.ReplayRecording
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 
-internal const val VESC_SESSION_TAG = "VescSession"
 internal const val ACTION_START_SESSION = "expo.modules.vescapecore.ACTION_START_SESSION"
 internal const val ACTION_EXIT_FROM_NOTIFICATION = "expo.modules.vescapecore.ACTION_EXIT_FROM_NOTIFICATION"
 internal const val ACTION_CONNECT_FROM_NOTIFICATION = "expo.modules.vescapecore.ACTION_CONNECT_FROM_NOTIFICATION"

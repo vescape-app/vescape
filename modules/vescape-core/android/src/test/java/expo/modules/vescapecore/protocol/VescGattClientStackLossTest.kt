@@ -5,10 +5,13 @@ import android.bluetooth.BluetoothGattCallback
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothGattService
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
 import android.os.DeadObjectException
 import android.os.Handler
 import android.os.Looper
 import app.vescape.core.connection.SessionTransportListener
+import app.vescape.core.protocol.VescPacketCodec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,7 +23,9 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 import java.util.UUID
 
 @RunWith(RobolectricTestRunner::class)
@@ -47,7 +52,6 @@ class VescGattClientStackLossTest {
         val client = VescGattClient(
             context = RuntimeEnvironment.getApplication(),
             handler = Handler(Looper.getMainLooper()),
-            recorder = { null },
             listener = listener,
             dispatchListener = { it() },
         )
@@ -90,7 +94,6 @@ class VescGattClientStackLossTest {
         val client = VescGattClient(
             context = RuntimeEnvironment.getApplication(),
             handler = Handler(Looper.getMainLooper()),
-            recorder = { null },
             listener = listener,
             dispatchListener = { it() },
         )
@@ -101,6 +104,44 @@ class VescGattClientStackLossTest {
 
         assertEquals(listOf(false), disconnects)
         assertNull(client.getField("cccdTimeout"))
+    }
+
+    @Test
+    fun `traffic log sees link states and accepted writes but not refused ones`() {
+        val gatt = mock(BluetoothGatt::class.java)
+        `when`(gatt.writeCharacteristic(any(), any(), anyInt()))
+            .thenReturn(BluetoothStatusCodes.ERROR_GATT_WRITE_REQUEST_BUSY)
+            .thenReturn(BluetoothStatusCodes.SUCCESS)
+        val states = mutableListOf<Pair<Int, Int>>()
+        val written = mutableListOf<ByteArray>()
+        val client = VescGattClient(
+            context = RuntimeEnvironment.getApplication(),
+            handler = Handler(Looper.getMainLooper()),
+            listener = listener,
+            dispatchListener = { it() },
+            trafficLog = object : GattTrafficLog {
+                override fun onConnectionState(newState: Int, status: Int) {
+                    states += newState to status
+                }
+                override fun onWritten(bytes: ByteArray) {
+                    written += bytes
+                }
+            },
+        )
+        client.setField("gatt", gatt)
+        client.setField(
+            "txChar",
+            BluetoothGattCharacteristic(UUID.randomUUID(), BluetoothGattCharacteristic.PROPERTY_WRITE, 0),
+        )
+        val callback = client.getField("gattCallback") as BluetoothGattCallback
+
+        callback.onConnectionStateChange(gatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        client.sendPayload(byteArrayOf(4))
+
+        assertEquals(listOf(BluetoothProfile.STATE_CONNECTED to BluetoothGatt.GATT_SUCCESS), states)
+        assertEquals(0, written.size)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(25))
+        assertEquals(listOf(VescPacketCodec.encode(byteArrayOf(4)).toList()), written.map { it.toList() })
     }
 
     private fun VescGattClient.setField(name: String, value: Any) {

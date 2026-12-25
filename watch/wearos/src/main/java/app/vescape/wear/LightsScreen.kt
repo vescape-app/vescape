@@ -29,7 +29,7 @@ import androidx.wear.compose.material.Text
 import kotlinx.coroutines.delay
 
 @Composable
-fun LightsScreen(sender: CommandSender, interactionEnabled: Boolean = true) {
+fun LightsScreen(onLights: (LightSwitch, Boolean) -> Unit, interactionEnabled: Boolean = true) {
     val state by TelemetryState.mirrorState
     val lights by BoardState.lights
     val haptics = LocalHapticFeedback.current
@@ -69,7 +69,7 @@ fun LightsScreen(sender: CommandSender, interactionEnabled: Boolean = true) {
             LightSwitch.LEDS -> pendingLeds = target
             LightSwitch.HEADLIGHT -> pendingHeadlight = target
         }
-        sender.sendLights(switch, target)
+        onLights(switch, target)
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -1,17 +1,24 @@
 package app.vescape.wear
 
 import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
 import androidx.wear.ambient.AmbientLifecycleObserver
+import app.vescape.core.standalone.StandaloneWirePaths
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataItem
@@ -45,8 +52,19 @@ class MainActivity : ComponentActivity() {
     private val requestPostNotifications = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { isGranted ->
-        if (isGranted) ongoingActivityController.start()
+        if (isGranted && StandaloneRideState.ride.value == null) ongoingActivityController.start()
     }
+    private val connectMonitor by lazy { StandaloneConnectMonitor(this) }
+    private var pendingBoardId: String? = null
+    private var rationaleBeforeRequest = false
+    private val requestBoardAccess = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { onBoardAccessAnswered() }
+    private val standaloneActions = StandaloneActions(
+        connect = ::connectStandalone,
+        unblock = ::unblockStandalone,
+        disconnect = StandaloneRideService::disconnect,
+    )
 
     /**
      * @parity /watch/watchos/PhoneLink.swift `session(_:didReceiveMessage:)`
@@ -79,6 +97,11 @@ class MainActivity : ComponentActivity() {
                 val battery = if (!deleted && path == LAST_BATTERY_PATH) decodeLastBatteryItem(item) else null
                 val bytes = if (!deleted && (path == ROUTE_PATH || path == WATCH_RIDE_NOTICES_PATH)) item.data else null
                 val payload = if (!deleted && path in setOf(SETTINGS_PATH, WEATHER_PATH, BOARD_PATH)) dataMapOf(item) else null
+                if (path == StandaloneWirePaths.CONFIG_PATH) {
+                    val config = if (deleted) null else standaloneConfigOf(item)
+                    if (config != null) runOnUiThread { StandaloneConfigState.accept(config) }
+                    continue
+                }
                 if (path == WATCH_RIDE_NOTICES_PATH) {
                     runOnUiThread { MirrorIntakeState.acceptRideNotices { acceptRideNotices(bytes) } }
                     continue
@@ -105,6 +128,9 @@ class MainActivity : ComponentActivity() {
         return { Tasks.await(dataClient.getFdForAsset(asset), MAP_TILE_READ_TIMEOUT_S, TimeUnit.SECONDS).inputStream.use { it.readBytes() } }
     }
 
+    private fun standaloneConfigOf(item: DataItem): ByteArray? =
+        DataMapItem.fromDataItem(item).dataMap.getByteArray(StandaloneWirePaths.CONFIG_DATA_KEY)
+
     private fun dataMapOf(item: DataItem): Map<String, Any?> {
         val dataMap = DataMapItem.fromDataItem(item).dataMap
         return dataMap.keySet().associateWith { dataMap.get<Any>(it) }
@@ -116,14 +142,19 @@ class MainActivity : ComponentActivity() {
         lifecycle.addObserver(ambientObserver)
         RideNoticeState.attach(this)
         setContent {
+            val riding = StandaloneRideState.ride.value != null
+            LaunchedEffect(riding) {
+                if (riding) ongoingActivityController.stop() else ongoingActivityController.start()
+            }
             MirrorScreen(
                 sender = commandSender,
+                standaloneActions = standaloneActions,
                 ambient = ambient.value,
                 onRequestClose = { finishAndRemoveTask() },
             )
         }
         forceAmbientWhenRequested()
-        startOngoingActivityWhenAllowed()
+        requestNotificationsWhenMissing()
     }
 
     /** @parity /watch/watchos/VescapeWatchApp.swift `VescapeWatchApp` */
@@ -143,7 +174,9 @@ class MainActivity : ComponentActivity() {
             )
             return
         }
+        StandaloneConfigState.attach(this)
         publishWakeLevel()
+        if (!ambient.value.active) connectMonitor.start()
         messageClient.addListener(listener)
         dataClient.addListener(dataListener)
         dataClient.dataItems.addOnSuccessListener { items ->
@@ -152,6 +185,9 @@ class MainActivity : ComponentActivity() {
                 val settings = items.firstOrNull { it.uri.path == SETTINGS_PATH }?.let(::dataMapOf)
                 val weather = items.firstOrNull { it.uri.path == WEATHER_PATH }?.let(::dataMapOf)
                 val board = items.firstOrNull { it.uri.path == BOARD_PATH }?.let(::dataMapOf)
+                items.firstOrNull { it.uri.path == StandaloneWirePaths.CONFIG_PATH }
+                    ?.let(::standaloneConfigOf)
+                    ?.let(StandaloneConfigState::accept)
                 val rideNotices = items.firstOrNull { it.uri.path == WATCH_RIDE_NOTICES_PATH }?.data
                 MirrorIntakeState.acceptRideNotices { restoreColdState(route, settings, weather, board, rideNotices) }
                 LastBatteryState.battery.value = items.firstOrNull { it.uri.path == LAST_BATTERY_PATH }?.let(::decodeLastBatteryItem)
@@ -177,6 +213,8 @@ class MainActivity : ComponentActivity() {
         }
         WatchDiagnostics.recordReceiver(active = false)
         wakeHeartbeat.removeCallbacksAndMessages(null)
+        connectMonitor.stop()
+        StandaloneRideService.setWakeLevel(WakeLevel.ASLEEP)
         commandSender.sendWakeLevel(WakeLevel.ASLEEP)
         phoneLinkMonitor.stop()
         dataClient.removeListener(dataListener)
@@ -222,12 +260,53 @@ class MainActivity : ComponentActivity() {
         commandSender.shutdown()
     }
 
-    private fun startOngoingActivityWhenAllowed() {
-        if (ongoingActivityController.canPostNotifications()) {
-            ongoingActivityController.start()
-            return
-        }
+    private fun connectStandalone(boardId: String) {
+        pendingBoardId = boardId
+        requestBoardAccessOrContinue()
+    }
 
+    private fun unblockStandalone(radio: StandaloneRadio) {
+        when (radio) {
+            StandaloneRadio.PERMISSION_MISSING -> requestBoardAccessOrContinue()
+            StandaloneRadio.BLUETOOTH_OFF -> openSettings(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            StandaloneRadio.LOCATION_OFF -> openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+            StandaloneRadio.READY -> Unit
+        }
+    }
+
+    private fun requestBoardAccessOrContinue() {
+        val missing = StandalonePermissions.missing(this)
+        if (missing.isEmpty()) return startPendingRide()
+        rationaleBeforeRequest = boardRationale()
+        requestBoardAccess.launch(missing)
+    }
+
+    private fun onBoardAccessAnswered() {
+        if (StandalonePermissions.boardGranted(this)) return startPendingRide()
+        pendingBoardId = null
+        if (!rationaleBeforeRequest && !boardRationale()) {
+            openSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
+    }
+
+    private fun startPendingRide() {
+        val boardId = pendingBoardId ?: return
+        pendingBoardId = null
+        StandaloneRideService.connect(this, boardId)
+    }
+
+    private fun boardRationale(): Boolean = StandalonePermissions.board.any(::shouldShowRequestPermissionRationale)
+
+    private fun openSettings(intent: Intent) {
+        try {
+            startActivity(intent)
+        } catch (error: ActivityNotFoundException) {
+            WatchDiagnostics.recordStandalone("settings unavailable: ${error.message}", warn = true)
+        }
+    }
+
+    private fun requestNotificationsWhenMissing() {
+        if (ongoingActivityController.canPostNotifications()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPostNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -236,7 +315,9 @@ class MainActivity : ComponentActivity() {
     private fun publishWakeLevel() {
         wakeHeartbeat.removeCallbacksAndMessages(null)
         if (replayEnabled) return
-        commandSender.sendWakeLevel(if (ambient.value.active) WakeLevel.AMBIENT else WakeLevel.ACTIVE)
+        val level = if (ambient.value.active) WakeLevel.AMBIENT else WakeLevel.ACTIVE
+        StandaloneRideService.setWakeLevel(level)
+        if (StandaloneRideState.ride.value == null) commandSender.sendWakeLevel(level)
         wakeHeartbeat.postDelayed(::publishWakeLevel, WAKE_LEVEL_HEARTBEAT_MS)
     }
 
@@ -248,12 +329,14 @@ class MainActivity : ComponentActivity() {
                 burnInProtection = ambientDetails.burnInProtectionRequired,
             )
             phoneLinkMonitor.setAmbient(true)
+            connectMonitor.stop()
             publishWakeLevel()
         }
 
         override fun onExitAmbient() {
             ambient.value = AmbientOff
             phoneLinkMonitor.setAmbient(false)
+            if (!replayEnabled && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) connectMonitor.start()
             publishWakeLevel()
         }
     }

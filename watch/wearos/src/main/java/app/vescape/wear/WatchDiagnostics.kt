@@ -1,8 +1,11 @@
 package app.vescape.wear
 
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
+import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 
 private const val TAG = "VescMirror"
@@ -30,6 +33,12 @@ object WatchDiagnostics {
     private var lastLink: PhoneLink? = null
     private var inDecodeFailStreak = false
     private var linkProbeFailed = false
+    private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    @AnyThread
+    fun post(record: WatchDiagnostics.() -> Unit) {
+        mainHandler.post { record() }
+    }
 
     fun recordFrame() {
         val c = counters.value
@@ -93,6 +102,13 @@ object WatchDiagnostics {
      */
     fun recordRadarFailure() {
         event("radar fetch failed", warn = true)
+    }
+
+    /**
+     * TODO(watchOS parity): standalone events arrive with the watchOS standalone host (#844).
+     */
+    fun recordStandalone(text: String, warn: Boolean = false) {
+        event(text, warn)
     }
 
     private fun event(text: String, warn: Boolean = false) {
