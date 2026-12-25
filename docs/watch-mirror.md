@@ -212,7 +212,10 @@ space frees, even though the files on disk are still below the cap. A ride that 
 full keeps its automatic recording start for when space frees.
 
 **Transfer and BatchAck.** `StandaloneSyncRuntime` streams sealed batch files over Wear `ChannelClient`
-(`/standalone/batch`) with a timeout on lack of progress (60 s on the watch, 90 s on the phone), per-batch
+(`/standalone/batch`) with a timeout on lack of progress (60 s on the watch, 90 s on the phone). `close`
+can discard bytes still in transit, so after the last byte the watch waits up to the same 60 s for the
+phone to close the channel, which it does once it has read and handled the batch; anything else counts
+as a failed send. It uses per-batch
 backoff so a failing batch never holds back the next, and stable `batchId` values. Before a resend the
 watch decodes its own file and parks a corrupt one as `rejected` in Diagnostics. While batches, partials
 or carryover remain, `StandaloneSyncJob` keeps a persisted 15 minute JobScheduler job, so sync resumes

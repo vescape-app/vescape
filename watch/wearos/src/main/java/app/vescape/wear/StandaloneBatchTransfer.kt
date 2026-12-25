@@ -8,10 +8,12 @@ import app.vescape.core.standalone.BatchAck
 import app.vescape.core.standalone.ClockPong
 import app.vescape.core.standalone.StandaloneWirePaths
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.Wearable
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -97,6 +99,29 @@ private fun awaitWhileProgressing(copy: Future<*>, copiedBytes: AtomicLong, stal
         val nowBytes = copiedBytes.get()
         if (nowBytes == seenBytes) return false
         seenBytes = nowBytes
+    }
+}
+
+internal class ReceiverClose {
+    private val closed = CompletableFuture<BatchSendOutcome>()
+
+    @AnyThread
+    fun onChannelClosed(closeReason: Int) {
+        closed.complete(
+            if (closeReason == ChannelClient.ChannelCallback.CLOSE_REASON_REMOTE_CLOSE) BatchSendOutcome.Sent
+            else BatchSendOutcome.TransientFailure("channel closed before the phone finished ($closeReason)"),
+        )
+    }
+
+    @WorkerThread
+    fun await(timeoutMs: Long): BatchSendOutcome = try {
+        closed.get(timeoutMs, TimeUnit.MILLISECONDS)
+    // intentional-suppression: the timeout is reported as a failed send, which is retried
+    } catch (_: TimeoutException) {
+        BatchSendOutcome.TransientFailure("phone did not finish reading")
+    } catch (error: InterruptedException) {
+        Thread.currentThread().interrupt()
+        BatchSendOutcome.TransientFailure("channel wait interrupted")
     }
 }
 
@@ -374,28 +399,36 @@ internal object StandaloneSyncRuntime {
         } catch (error: Exception) {
             return BatchSendOutcome.TransientFailure(error.message ?: error.javaClass.simpleName)
         }
+        val receiver = ReceiverClose()
+        val callback = object : ChannelClient.ChannelCallback() {
+            override fun onChannelClosed(channel: ChannelClient.Channel, closeReason: Int, appSpecificErrorCode: Int) =
+                receiver.onChannelClosed(closeReason)
+        }
         return try {
+            Tasks.await(channelClient.registerChannelCallback(channel, callback), CHANNEL_TIMEOUT_S, TimeUnit.SECONDS)
             val output = Tasks.await(
                 channelClient.getOutputStream(channel),
                 CHANNEL_TIMEOUT_S,
                 TimeUnit.SECONDS,
             )
-            copyFileUntilStalled(
+            val copied = copyFileUntilStalled(
                 file = file,
                 output = output,
                 stallTimeoutMs = CHANNEL_STALL_TIMEOUT_MS,
                 ioExecutor = streamIo,
                 onStalled = { closeChannelQuietly(channelClient, channel) },
             )
+            if (copied == BatchSendOutcome.Sent) receiver.await(CHANNEL_STALL_TIMEOUT_MS) else copied
         } catch (error: Exception) {
             BatchSendOutcome.TransientFailure(error.message ?: error.javaClass.simpleName)
         } finally {
+            channelClient.unregisterChannelCallback(channel, callback)
             closeChannelQuietly(channelClient, channel)
         }
     }
 
     @WorkerThread
-    private fun closeChannelQuietly(channelClient: com.google.android.gms.wearable.ChannelClient, channel: com.google.android.gms.wearable.ChannelClient.Channel) {
+    private fun closeChannelQuietly(channelClient: ChannelClient, channel: ChannelClient.Channel) {
         try {
             Tasks.await(channelClient.close(channel), CHANNEL_CLOSE_TIMEOUT_S, TimeUnit.SECONDS)
         // intentional-suppression: closing an already-closed Wear channel is best effort

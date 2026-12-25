@@ -12,6 +12,7 @@ import app.vescape.core.standalone.StandaloneRideBatchCodec
 import app.vescape.core.standalone.StandaloneSettings
 import app.vescape.core.warnings.BoardWarningKind
 import app.vescape.core.warnings.BoardWarningSeverity
+import com.google.android.gms.wearable.ChannelClient
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -283,6 +284,20 @@ class StandaloneRecordingTest {
         val outcome = copyThrough(bytes = 16, stallTimeoutMs = 50L, output = stuck) { stalled.set(true) }
         assertTrue(outcome is BatchSendOutcome.TransientFailure)
         assertTrue(stalled.get())
+    }
+
+    @Test
+    fun `N7 a batch counts as sent only once the phone has closed its side`() {
+        val read = ReceiverClose()
+        val closer = Thread { read.onChannelClosed(ChannelClient.ChannelCallback.CLOSE_REASON_REMOTE_CLOSE) }
+        closer.start()
+        assertEquals(BatchSendOutcome.Sent, read.await(5_000L))
+        closer.join()
+
+        val dropped = ReceiverClose()
+        dropped.onChannelClosed(ChannelClient.ChannelCallback.CLOSE_REASON_DISCONNECTED)
+        assertTrue(dropped.await(5_000L) is BatchSendOutcome.TransientFailure)
+        assertTrue(ReceiverClose().await(20L) is BatchSendOutcome.TransientFailure)
     }
 
     @Test
