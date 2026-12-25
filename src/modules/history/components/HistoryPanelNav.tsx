@@ -12,6 +12,7 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { IconButton } from '@/components/base/IconButton'
 import { Text } from '@/components/base/Text'
 import { PrevNextSelector } from '@/components/controls/PrevNextSelector'
+import { useSurfaceColors } from '@/components/controls/surface'
 import { interaction, theme } from '@/constants/theme'
 import { HistoryRideLabel } from '@/modules/history/components/HistoryRideLabel'
 
@@ -105,22 +106,12 @@ export function HistoryPanelNav({
         nextTestID="history-next-ride"
         style={styles.navSelector}
         selectControl={
-          <Pressable
-            ref={listButtonRef}
-            collapsable={false}
-            testID="history-ride-list-button"
-            style={({ pressed }) => [styles.titleButton, pressed && styles.titleButtonPressed]}
-            android_ripple={interaction.ripple}
+          <HistoryNavSelectButton
+            listButtonRef={listButtonRef}
+            title={primaryLabel}
+            subtitle={secondaryLabel}
             onPress={onOpenList}
-          >
-            <HistoryRideLabel
-              title={primaryLabel}
-              subtitle={secondaryLabel}
-              compact
-              tone="control"
-            />
-            <CaretDownIcon size={12} color={theme.control.textMuted} weight="bold" />
-          </Pressable>
+          />
         }
       />
       <View style={styles.navSide}>
@@ -146,6 +137,33 @@ export function HistoryPanelNav({
         )}
       </View>
     </View>
+  )
+}
+
+function HistoryNavSelectButton({
+  listButtonRef,
+  title,
+  subtitle,
+  onPress,
+}: {
+  listButtonRef: RefObject<View | null>
+  title: string
+  subtitle: string
+  onPress: () => void
+}) {
+  const surface = useSurfaceColors()
+  return (
+    <Pressable
+      ref={listButtonRef}
+      collapsable={false}
+      testID="history-ride-list-button"
+      style={({ pressed }) => [styles.titleButton, pressed && styles.titleButtonPressed]}
+      android_ripple={interaction.ripple}
+      onPress={onPress}
+    >
+      <HistoryRideLabel title={title} subtitle={subtitle} compact />
+      <CaretDownIcon size={12} color={surface.textMuted} weight="bold" />
+    </Pressable>
   )
 }
 

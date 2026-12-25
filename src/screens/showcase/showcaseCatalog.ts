@@ -392,6 +392,7 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('RouteSparkline', ['route', 'path', 'mini map']),
           item('RidePreviewCard · RidePreviewStrip', ['card', 'strip', 'carousel']),
           item('HistoryRideRow', ['ride row', 'list']),
+          item('HistoryRideLabel (both surfaces)', ['ride label', 'surface', 'control', 'neutral']),
           item('ProfileStatsDetails', ['totals', 'odometer', 'stats']),
         ],
       },

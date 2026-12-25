@@ -37,35 +37,34 @@ test('rejects raw color strings outside the palette and fixed map-style data', (
   ).toEqual([])
 })
 
-test('rejects control foregrounds in a file that paints no control surface', () => {
-  const message =
-    'control foreground without a control surface; use theme.neutral or review the parent surface'
+test('rejects direct control foregrounds outside surface components even alongside a control background', () => {
   const check = (source: string) => checkThemeColors(source, 'src/example.tsx')
 
-  expect(check('const color = theme.control.text')).toEqual([`src/example.tsx:1: ${message}`])
-  expect(check('const control = useResolvedControlColors()\nconst color = control.icon')).toEqual([
-    `src/example.tsx:2: ${message}`,
+  expect(check('const color = theme.control.text')).toEqual([
+    'src/example.tsx: direct control foreground uses: 1, approved: 0 (use useSurfaceColors or useAccentColor)',
   ])
-  expect(check('const color = useColoredActionForeground(accent)')).toEqual([
-    `src/example.tsx:1: ${message}`,
+  expect(
+    check(
+      'const bg = theme.control.background\nconst control = useResolvedControlColors()\nconst color = control.icon',
+    ),
+  ).toEqual([
+    'src/example.tsx: direct control foreground uses: 1, approved: 0 (use useSurfaceColors or useAccentColor)',
+  ])
+  expect(check('const color = CONTROL_INK.border')).toEqual([
+    'src/example.tsx: direct control foreground uses: 1, approved: 0 (use useSurfaceColors or useAccentColor)',
   ])
 })
 
-test('allows control foregrounds next to the control surface they sit on', () => {
-  for (const surface of [
-    '{ backgroundColor: theme.control.background }',
-    '{ ...widgetSurface }',
-    'useColoredAction(accent)',
-  ]) {
-    const source = `const surface = ${surface}\nconst color = theme.control.text`
-    expect(checkThemeColors(source, 'src/example.tsx')).toEqual([])
-  }
+test('allows direct control foregrounds inside surface components', () => {
+  expect(
+    checkThemeColors('const color = theme.control.text', 'src/components/controls/surface.tsx'),
+  ).toEqual([])
 })
 
-test('reports a reviewed control surface entry that is no longer needed', () => {
+test('reports when a ratcheted control foreground exception shrinks', () => {
   const filename = 'src/components/forms/SearchInput.tsx'
   expect(checkThemeColors('const color = theme.neutral.textPrimary', filename)).toEqual([
-    `${filename}: remove the stale reviewed control surface entry`,
+    `${filename}: direct control foreground uses: 0, approved: 2 (use useSurfaceColors or useAccentColor)`,
   ])
 })
 
