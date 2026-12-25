@@ -22,12 +22,13 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
   static let cueIntervalSeconds: TimeInterval = 15
   static let testFileSizeBytes = 4 * 1_024 * 1_024
   private static let log = Logger(subsystem: "app.vescape.watch", category: "WatchSpike")
-  private static let persistenceFilename = "watch-spike-last-run.json"
 
   let ble = WatchSpikeBleClient()
 
   @Published private(set) var snapshot: WatchSpikeRunSnapshot
   @Published private(set) var lastSavedRun: WatchSpikeRunSnapshot?
+  @Published private(set) var previousSavedRun: WatchSpikeRunSnapshot?
+  @Published private(set) var hasSessionRun = false
   @Published private(set) var isRunning = false
   @Published private(set) var isSendingFile = false
   @Published private(set) var summaryDeliveryNote: String?
@@ -44,7 +45,20 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     }
   }
 
+  var primaryExportSelection: WatchSpikeExportSelection {
+    runStore.primaryExportTarget(currentSnapshot: snapshot)
+  }
+
+  var hasPreRunLiveData: Bool {
+    !hasSessionRun
+      && (snapshot.controllerId != nil
+        || snapshot.boardName != nil
+        || snapshot.fileSizeBytes != nil
+        || snapshot.lastError != nil)
+  }
+
   private var metrics = WatchSpikeMetrics()
+  private var runStore = WatchSpikeRunStore()
   private let healthStore = HKHealthStore()
   private var workoutSession: HKWorkoutSession?
   private var workoutBuilder: HKLiveWorkoutBuilder?
@@ -55,10 +69,14 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
   private var activePlayer: AVAudioPlayer?
   private static let beepWavData = makeBeepWavData()
   private var pendingTempFiles: [String: URL] = [:]
+  private var lastSummarySentAtWallMs: Int64 = 0
 
   override init() {
     let initial = WatchSpikeMetrics()
-    self.snapshot = initial.snapshot(nowMs: Self.monotonicNowMs(), wallClockMs: Self.wallClockMs())
+    self.snapshot = initial.snapshot(
+      nowMs: WatchSpikeClock.monotonicNowMs(),
+      wallClockMs: WatchSpikeClock.wallClockMs()
+    )
     super.init()
 
     WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
@@ -66,7 +84,7 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     metrics.watchOsVersion = WKInterfaceDevice.current().systemVersion
     metrics.updateBattery(Self.currentBatteryPercent())
 
-    lastSavedRun = Self.loadSavedRun()
+    syncPublishedRunStore()
     bindBleCallbacks()
     bindWatchConnectivityCallbacks()
     refreshSnapshot()
@@ -74,7 +92,7 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
 
   func startRun() {
     guard !isRunning else { return }
-    let nowMs = Self.monotonicNowMs()
+    let nowMs = WatchSpikeClock.monotonicNowMs()
     let battery = Self.currentBatteryPercent()
 
     isRunning = true
@@ -84,11 +102,12 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     metrics.workoutState = "requesting permissions"
     metrics.startRun(nowMs: nowMs, batteryPercent: battery, bleAlreadyPolling: ble.isPolling)
     refreshSnapshot()
-    saveCurrentSnapshot()
+    runStore.beginNewRun(snapshot)
+    syncPublishedRunStore()
 
     startLocationTracking()
     requestPermissionsAndStartWorkout()
-    if ble.hasSelectedPeripheral && !ble.isPolling {
+    if ble.hasSelectedBoard {
       ble.reconnectIfNeeded()
     }
     startPeriodicTimer()
@@ -96,7 +115,7 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
 
   func stopRun() {
     guard isRunning else { return }
-    let nowMs = Self.monotonicNowMs()
+    let nowMs = WatchSpikeClock.monotonicNowMs()
     isRunning = false
 
     periodicTimer?.invalidate()
@@ -107,20 +126,23 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
 
     metrics.stopRun(nowMs: nowMs, batteryPercent: Self.currentBatteryPercent())
     refreshSnapshot()
-    saveCurrentSnapshot()
+    persistCurrentRunIfActive()
     sendAndLogSummary()
   }
 
   func handleScenePhaseChanged(isBackground: Bool) {
     if isRunning && isBackground {
-      metrics.updateBattery(Self.currentBatteryPercent())
-      saveCurrentSnapshot()
+      refreshSnapshot()
+      persistCurrentRunIfActive()
     }
   }
 
   func refreshSnapshot() {
     metrics.updateBattery(Self.currentBatteryPercent())
-    snapshot = metrics.snapshot(nowMs: Self.monotonicNowMs(), wallClockMs: Self.wallClockMs())
+    snapshot = metrics.snapshot(
+      nowMs: WatchSpikeClock.monotonicNowMs(),
+      wallClockMs: WatchSpikeClock.wallClockMs()
+    )
   }
 
   func sendTestFile() {
@@ -142,8 +164,13 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     isSendingFile = true
     let transferId = UUID().uuidString
     let byteCount = Self.testFileSizeBytes
-    let sentWallMs = Self.wallClockMs()
-    metrics.beginFileTransfer(id: transferId, sizeBytes: byteCount, nowMs: Self.monotonicNowMs())
+    let sentWallMs = WatchSpikeClock.wallClockMs()
+    metrics.beginFileTransfer(
+      id: transferId,
+      sizeBytes: byteCount,
+      nowMs: WatchSpikeClock.monotonicNowMs(),
+      wallClockMs: sentWallMs
+    )
     refreshSnapshot()
 
     Task.detached(priority: .utility) { [weak self] in
@@ -163,7 +190,7 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
           Self.log.notice("[WatchSpike] started transferFile id=\(transferId, privacy: .public) bytes=\(byteCount)")
           self.isSendingFile = false
           self.refreshSnapshot()
-          self.saveCurrentSnapshot()
+          self.persistCurrentRunIfActive()
         }
       } catch {
         // intentional-suppression: temp file cleanup after failed generation is best-effort.
@@ -171,8 +198,9 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
         await MainActor.run {
           guard let self else { return }
           self.isSendingFile = false
-          self.metrics.recordFileTransferFinished(id: transferId, errorMessage: error.localizedDescription)
+          _ = self.metrics.recordFileTransferFinished(id: transferId, errorMessage: error.localizedDescription)
           self.refreshSnapshot()
+          self.persistCurrentRunIfActive()
         }
       }
     }
@@ -180,28 +208,42 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
 
   func sendAndLogSummary() {
     refreshSnapshot()
-    let target = (snapshot.elapsedMs > 0 || snapshot.controllerId != nil || snapshot.fileSizeBytes != nil)
-      ? snapshot
-      : (lastSavedRun ?? snapshot)
+    let selection = primaryExportSelection
+    sendAndLogSummary(selection.snapshot, label: selection.kind.label)
+  }
+
+  func sendAndLogSummary(_ target: WatchSpikeRunSnapshot, label: String) {
     let text = target.formattedSummary()
     Self.log.notice("\n\(text, privacy: .public)")
     print(text)
 
     guard WCSession.isSupported(), WCSession.default.activationState == .activated else {
-      summaryDeliveryNote = "logged locally (WCSession inactive)"
+      summaryDeliveryNote = "\(label): logged locally (WCSession inactive)"
       return
     }
-    var payload: [String: Any] = [WatchSpikeWire.summaryKey: text]
+    let sentAtWallMs = nextSummarySentAtWallMs()
+    let summaryId = UUID().uuidString
+    var payload: [String: Any] = [
+      WatchSpikeWire.summaryKey: text,
+      WatchSpikeWire.summarySentAtWallMsKey: sentAtWallMs,
+      WatchSpikeWire.summaryIdKey: summaryId,
+    ]
     if let json = try? JSONEncoder().encode(target) {
       payload[WatchSpikeWire.summaryJsonKey] = json
     }
     WCSession.default.transferUserInfo(payload)
     if WCSession.default.isReachable {
       WCSession.default.sendMessage(payload, replyHandler: nil, errorHandler: nil)
-      summaryDeliveryNote = "logged + sent to phone"
+      summaryDeliveryNote = "\(label): logged + sent"
     } else {
-      summaryDeliveryNote = "logged + queued to phone"
+      summaryDeliveryNote = "\(label): logged + queued"
     }
+  }
+
+  private func nextSummarySentAtWallMs() -> Int64 {
+    let next = max(WatchSpikeClock.wallClockMs(), lastSummarySentAtWallMs + 1)
+    lastSummarySentAtWallMs = next
+    return next
   }
 
   private func bindBleCallbacks() {
@@ -219,7 +261,7 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
         "[WatchSpike] verified board=\(name, privacy: .public) transport=\(self.metrics.transportLabel ?? "", privacy: .public) controllerId=\(controllerId ?? "nil", privacy: .public) verifyMs=\(verifyMs)"
       )
       self.refreshSnapshot()
-      self.saveCurrentSnapshot()
+      self.persistCurrentRunIfActive()
     }
 
     ble.onPollingStarted = { [weak self] nowMs in
@@ -243,7 +285,16 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
       self.metrics.lastError = "BLE disconnect: \(message)"
       Self.log.warning("[WatchSpike] BLE disconnect: \(message, privacy: .public)")
       self.refreshSnapshot()
-      self.saveCurrentSnapshot()
+      self.persistCurrentRunIfActive()
+    }
+
+    ble.onForcedReconnect = { [weak self] message in
+      guard let self else { return }
+      self.metrics.recordBleForcedReconnect()
+      self.metrics.lastError = message
+      Self.log.warning("[WatchSpike] BLE forced reconnect: \(message, privacy: .public)")
+      self.refreshSnapshot()
+      self.persistCurrentRunIfActive()
     }
 
     ble.onError = { [weak self] message in
@@ -266,14 +317,27 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
         receivedBytes: receivedBytes,
         sizeMatched: sizeMatched,
         errorMessage: errMsg,
-        nowMs: Self.monotonicNowMs()
+        nowMs: WatchSpikeClock.monotonicNowMs()
       )
       if accepted {
         Self.log.notice(
           "[WatchSpike] file ack id=\(transferId, privacy: .public) bytes=\(receivedBytes) matched=\(sizeMatched) ackMs=\(self.metrics.fileAckMs ?? -1)"
         )
         self.refreshSnapshot()
-        self.saveCurrentSnapshot()
+        self.persistCurrentRunIfActive()
+        return
+      }
+      if self.runStore.applyLateFileAck(
+        id: transferId,
+        receivedBytes: receivedBytes,
+        sizeMatched: sizeMatched,
+        errorMessage: errMsg,
+        wallClockMs: WatchSpikeClock.wallClockMs()
+      ) {
+        Self.log.notice(
+          "[WatchSpike] late file ack applied to saved run id=\(transferId, privacy: .public) bytes=\(receivedBytes) matched=\(sizeMatched)"
+        )
+        self.syncPublishedRunStore()
       }
     }
 
@@ -284,9 +348,18 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
         // intentional-suppression: temp file removal after transfer finishes is best-effort.
         try? FileManager.default.removeItem(at: local)
       }
-      self.metrics.recordFileTransferFinished(id: transferId, errorMessage: error?.localizedDescription)
-      self.refreshSnapshot()
-      self.saveCurrentSnapshot()
+      if self.metrics.recordFileTransferFinished(id: transferId, errorMessage: error?.localizedDescription) {
+        self.refreshSnapshot()
+        self.persistCurrentRunIfActive()
+        return
+      }
+      if self.runStore.applyLateFileTransferFinished(
+        id: transferId,
+        errorMessage: error?.localizedDescription,
+        wallClockMs: WatchSpikeClock.wallClockMs()
+      ) {
+        self.syncPublishedRunStore()
+      }
     }
   }
 
@@ -404,7 +477,8 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
       WKInterfaceDevice.current().play(.notification)
     }
 
-    saveCurrentSnapshot()
+    refreshSnapshot()
+    persistCurrentRunIfActive()
   }
 
   private func playBeep() {
@@ -426,44 +500,22 @@ final class WatchSpikeHarness: NSObject, ObservableObject {
     }
   }
 
-  private func saveCurrentSnapshot() {
-    let snap = metrics.snapshot(nowMs: Self.monotonicNowMs(), wallClockMs: Self.wallClockMs())
-    lastSavedRun = snap
-    guard let url = Self.persistenceURL() else { return }
-    do {
-      let dir = url.deletingLastPathComponent()
-      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-      let data = try JSONEncoder().encode(snap)
-      try data.write(to: url, options: .atomic)
-    } catch {
-      Self.log.warning("[WatchSpike] failed to persist snapshot: \(error.localizedDescription, privacy: .public)")
+  private func persistCurrentRunIfActive() {
+    if runStore.persistActiveOrFinishedRun(snapshot) {
+      syncPublishedRunStore()
     }
   }
 
-  private static func loadSavedRun() -> WatchSpikeRunSnapshot? {
-    guard let url = persistenceURL(), let data = try? Data(contentsOf: url) else { return nil }
-    // intentional-suppression: unreadable or stale spike JSON is discarded on next launch.
-    return try? JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: data)
-  }
-
-  private static func persistenceURL() -> URL? {
-    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
-      .first?
-      .appendingPathComponent(persistenceFilename)
+  private func syncPublishedRunStore() {
+    lastSavedRun = runStore.savedRun
+    previousSavedRun = runStore.previousRun
+    hasSessionRun = runStore.hasSessionRun
   }
 
   private static func currentBatteryPercent() -> Double? {
     let level = WKInterfaceDevice.current().batteryLevel
     guard level >= 0 else { return nil }
     return Double(level) * 100.0
-  }
-
-  private static func monotonicNowMs() -> Int64 {
-    Int64(ProcessInfo.processInfo.systemUptime * 1_000)
-  }
-
-  private static func wallClockMs() -> Int64 {
-    Int64(Date().timeIntervalSince1970 * 1_000)
   }
 
   private static func hardwareModelIdentifier() -> String {
@@ -581,7 +633,7 @@ extension WatchSpikeHarness: HKWorkoutSessionDelegate {
       self.metrics.workoutState = "error"
       self.metrics.lastError = "HK: \(message)"
       self.refreshSnapshot()
-      self.saveCurrentSnapshot()
+      self.persistCurrentRunIfActive()
     }
   }
 }
@@ -601,7 +653,7 @@ extension WatchSpikeHarness: CLLocationManagerDelegate {
   }
 
   nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-    let nowMs = Int64(ProcessInfo.processInfo.systemUptime * 1_000)
+    let nowMs = WatchSpikeClock.monotonicNowMs()
     DispatchQueue.main.async { [weak self] in
       guard let self, self.isRunning else { return }
       for location in locations {

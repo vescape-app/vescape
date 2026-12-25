@@ -36,11 +36,13 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
 
   private static let pollFloorMs: Int64 = 50
   private static let pollTimeoutMs: Int64 = 1_000
+  private static let gattSetupTimeoutSec: TimeInterval = 5.0
   private static let verifySettleDelaySec: TimeInterval = 0.15
   private static let probeTelemetryTimeoutSec: TimeInterval = 1.2
   private static let pingCanTimeoutSec: TimeInterval = 2.0
   private static let firmwareTimeoutSec: TimeInterval = 1.5
   private static let reconnectRetryDelaySec: TimeInterval = 1.5
+  private static let reselectDelaySec: TimeInterval = 0.25
   private static let cccdFallbackTimeoutSec: TimeInterval = 1.0
   private static let rssiPublishIntervalMs: Int64 = 500
 
@@ -56,10 +58,11 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
   var onTelemetry: ((RefloatTelemetry, Int64) -> Void)?
   var onPollTimeout: (() -> Void)?
   var onUnexpectedDisconnect: ((String) -> Void)?
+  var onForcedReconnect: ((String) -> Void)?
   var onError: ((String) -> Void)?
 
   var isPolling: Bool { connectionState == .polling }
-  var hasSelectedPeripheral: Bool { selectedPeripheral != nil }
+  var hasSelectedBoard: Bool { selectedBoardId != nil }
 
   private var central: CBCentralManager?
   private var peripheralsById: [UUID: CBPeripheral] = [:]
@@ -77,8 +80,12 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
   private var linkUp = false
   private var gattReady = false
   private var pendingNotifyEnables = 0
+  private var notifySucceededCount = 0
+  private var lastNotifyError: String?
   private var intentionalDisconnect = false
+  private var awaitingForcedDisconnect = false
   private var autoReconnect = false
+  private var connectionAttemptId = 0
 
   private var tapToVerifyStartMs: Int64 = 0
   private var resolvedTransport: BoardTransport?
@@ -90,7 +97,9 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
   private var inFlightPollToken: Int?
   private var pollSequence = 0
   private var lastPollSentAtMs: Int64 = 0
+  private var pollHealth = WatchSpikePollHealth()
 
+  private var setupTimeoutWork: DispatchWorkItem?
   private var cccdTimeoutWork: DispatchWorkItem?
   private var verifyWork: DispatchWorkItem?
   private var pollTimeoutWork: DispatchWorkItem?
@@ -124,20 +133,48 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
   func selectAndConnect(boardId: UUID) {
     let manager = ensureCentral()
     stopScan()
+    let previousPeripheral = selectedPeripheral
+    let wasLinkUp = linkUp
+    connectionAttemptId += 1
     cancelAllTimers()
     resetLinkState()
-    if let existing = selectedPeripheral, existing.identifier != boardId {
-      intentionalDisconnect = true
-      manager.cancelPeripheralConnection(existing)
-    }
+    awaitingForcedDisconnect = false
+    intentionalDisconnect = false
+    pendingReconnect = false
 
     selectedBoardId = boardId
     selectedBoardName = discoveredBoards.first(where: { $0.id == boardId })?.name ?? boardId.uuidString
     resolvedTransport = nil
     verifiedControllerId = nil
     autoReconnect = true
-    tapToVerifyStartMs = Self.monotonicNowMs()
+    tapToVerifyStartMs = WatchSpikeClock.monotonicNowMs()
     connectionState = .connecting
+
+    if let previousPeripheral {
+      if previousPeripheral.identifier != boardId {
+        if wasLinkUp || previousPeripheral.state == .connected || previousPeripheral.state == .connecting {
+          manager.cancelPeripheralConnection(previousPeripheral)
+        }
+        selectedPeripheral = nil
+      } else if wasLinkUp || previousPeripheral.state == .connected || previousPeripheral.state == .connecting
+        || previousPeripheral.state == .disconnecting
+      {
+        if wasLinkUp || previousPeripheral.state == .connected {
+          awaitingForcedDisconnect = true
+        }
+        if previousPeripheral.state != .disconnecting {
+          manager.cancelPeripheralConnection(previousPeripheral)
+        }
+        if manager.state == .poweredOn {
+          scheduleReconnect(after: Self.reselectDelaySec)
+        } else {
+          pendingReconnect = true
+          updateBluetoothStateLabel(manager.state)
+          onError?("BLE: \(bluetoothStateLabel)")
+        }
+        return
+      }
+    }
 
     guard manager.state == .poweredOn else {
       pendingConnectId = boardId
@@ -158,8 +195,14 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
       }
       return
     }
+    if linkUp || connectionState == .connecting
+      || (connectionState == .reconnecting && reconnectWork != nil)
+    {
+      return
+    }
     guard manager.state == .poweredOn else {
       pendingReconnect = true
+      connectionState = .reconnecting
       return
     }
     connectionState = resolvedTransport == nil ? .connecting : .reconnecting
@@ -167,16 +210,23 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
   }
 
   func disconnectAndStop() {
+    let wasLinkUp = linkUp
     autoReconnect = false
     pendingScan = false
     pendingConnectId = nil
     pendingReconnect = false
+    awaitingForcedDisconnect = false
     stopScan()
+    connectionAttemptId += 1
     cancelAllTimers()
     resetLinkState()
     if let peripheral = selectedPeripheral, let manager = central {
-      intentionalDisconnect = true
-      manager.cancelPeripheralConnection(peripheral)
+      if wasLinkUp || peripheral.state == .connected {
+        intentionalDisconnect = true
+      }
+      if wasLinkUp || peripheral.state == .connected || peripheral.state == .connecting {
+        manager.cancelPeripheralConnection(peripheral)
+      }
     }
     connectionState = .idle
   }
@@ -201,19 +251,36 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
   }
 
   private func connectPeripheral(id: UUID, using manager: CBCentralManager) {
+    connectionAttemptId += 1
+    cancelAllTimers()
+    resetLinkState()
+
     let candidate = peripheralsById[id]
       ?? manager.retrievePeripherals(withIdentifiers: [id]).first
       ?? manager.retrieveConnectedPeripherals(withServices: [Self.nusServiceUUID]).first(where: { $0.identifier == id })
 
     guard let peripheral = candidate else {
-      connectionState = .error
       onError?("BLE: peripheral unavailable")
+      if autoReconnect {
+        connectionState = .reconnecting
+        scheduleReconnect(after: Self.reconnectRetryDelaySec)
+      } else {
+        connectionState = .error
+      }
       return
     }
     peripheralsById[id] = peripheral
     selectedPeripheral = peripheral
     peripheral.delegate = self
+
+    if peripheral.state == .disconnecting {
+      connectionState = .reconnecting
+      scheduleReconnect(after: Self.reselectDelaySec)
+      return
+    }
+
     intentionalDisconnect = false
+    awaitingForcedDisconnect = false
     manager.connect(peripheral, options: nil)
   }
 
@@ -229,7 +296,7 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
       resolvedName = "VESC \(id.uuidString.prefix(6))"
     }
 
-    let nowMs = Self.monotonicNowMs()
+    let nowMs = WatchSpikeClock.monotonicNowMs()
     let isNew = !discoveredBoards.contains(where: { $0.id == id })
     if !isNew && !forcePublish {
       let last = lastRssiPublishAtMs[id] ?? 0
@@ -263,14 +330,19 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
     gattReady = false
     txChar = nil
     pendingNotifyEnables = 0
+    notifySucceededCount = 0
+    lastNotifyError = nil
     verifyStage = nil
     canProbeQueue.removeAll()
     inFlightPollToken = nil
+    pollHealth.reset()
     writeQueue.clear()
     reassembler.reset()
   }
 
   private func cancelAllTimers() {
+    setupTimeoutWork?.cancel()
+    setupTimeoutWork = nil
     cccdTimeoutWork?.cancel()
     cccdTimeoutWork = nil
     verifyWork?.cancel()
@@ -283,13 +355,42 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
     reconnectWork = nil
   }
 
+  private func dropLinkAndRetry(reason: String) {
+    let wasLinkUp = linkUp
+    let peripheral = selectedPeripheral
+    connectionAttemptId += 1
+    cancelAllTimers()
+    resetLinkState()
+
+    if let peripheral, let manager = central,
+       wasLinkUp || peripheral.state == .connected || peripheral.state == .connecting
+    {
+      if wasLinkUp || peripheral.state == .connected {
+        awaitingForcedDisconnect = true
+      }
+      manager.cancelPeripheralConnection(peripheral)
+    }
+
+    if autoReconnect {
+      connectionState = .reconnecting
+      onForcedReconnect?(reason)
+      scheduleReconnect(after: Self.reconnectRetryDelaySec)
+    } else {
+      connectionState = .error
+      onError?(reason)
+    }
+  }
+
   private func resolveGattReady() {
+    setupTimeoutWork?.cancel()
+    setupTimeoutWork = nil
     cccdTimeoutWork?.cancel()
     cccdTimeoutWork = nil
     guard linkUp, txChar != nil, !gattReady else { return }
     gattReady = true
     reassembler.reset()
     writeQueue.clear()
+    pollHealth.reset()
 
     if resolvedTransport != nil {
       startPollingLoop()
@@ -336,10 +437,7 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
     case .directTelemetryRetry:
       sendReadOnlyPayload(Self.refloatTelemetryPayload(transport: .direct))
       scheduleVerifyAfter(Self.firmwareTimeoutSec) { [weak self] in
-        guard let self else { return }
-        self.verifyStage = nil
-        self.connectionState = .error
-        self.onError?("BLE: no Refloat telemetry reply on direct or CAN")
+        self?.dropLinkAndRetry(reason: "BLE: no Refloat telemetry reply on direct or CAN")
       }
     case .readFirmware(let transport):
       firmwareRetryCount = 0
@@ -359,7 +457,7 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
       } else {
         self.verifyStage = nil
         self.resolvedTransport = transport
-        let verifyMs = max(0, Self.monotonicNowMs() - self.tapToVerifyStartMs)
+        let verifyMs = max(0, WatchSpikeClock.monotonicNowMs() - self.tapToVerifyStartMs)
         self.onError?("BLE: COMM_FW_VERSION timed out")
         self.onVerified?(self.selectedBoardName ?? "Board", transport, nil, nil, verifyMs)
         self.startPollingLoop()
@@ -369,7 +467,11 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
 
   private func scheduleVerifyAfter(_ seconds: TimeInterval, block: @escaping () -> Void) {
     verifyWork?.cancel()
-    let work = DispatchWorkItem(block: block)
+    let attemptId = connectionAttemptId
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.connectionAttemptId == attemptId, self.linkUp, self.gattReady else { return }
+      block()
+    }
     verifyWork = work
     DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
   }
@@ -383,10 +485,11 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
     pollNextWork?.cancel()
     pollNextWork = nil
     inFlightPollToken = nil
+    pollHealth.reset()
 
     guard linkUp, gattReady, resolvedTransport != nil else { return }
     connectionState = .polling
-    onPollingStarted?(Self.monotonicNowMs())
+    onPollingStarted?(WatchSpikeClock.monotonicNowMs())
     sendNextPollIfIdle()
   }
 
@@ -394,19 +497,29 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
     guard linkUp, gattReady, connectionState == .polling, inFlightPollToken == nil, let transport = resolvedTransport else {
       return
     }
+    pollNextWork?.cancel()
+    pollNextWork = nil
     pollSequence += 1
     let token = pollSequence
+    let attemptId = connectionAttemptId
     inFlightPollToken = token
-    lastPollSentAtMs = Self.monotonicNowMs()
+    lastPollSentAtMs = WatchSpikeClock.monotonicNowMs()
 
     sendReadOnlyPayload(Self.refloatTelemetryPayload(transport: transport))
 
     pollTimeoutWork?.cancel()
     let timeout = DispatchWorkItem { [weak self] in
-      guard let self, self.inFlightPollToken == token else { return }
+      guard let self, self.connectionAttemptId == attemptId, self.inFlightPollToken == token else { return }
+      self.pollTimeoutWork = nil
       self.inFlightPollToken = nil
       self.writeQueue.clear()
       self.onPollTimeout?()
+      if self.pollHealth.recordTimeout() {
+        self.dropLinkAndRetry(
+          reason: "BLE: \(self.pollHealth.consecutiveTimeouts) consecutive poll timeouts"
+        )
+        return
+      }
       self.sendNextPollIfIdle()
     }
     pollTimeoutWork = timeout
@@ -415,7 +528,7 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
 
   private func handlePacket(_ payload: [UInt8]) {
     guard !payload.isEmpty else { return }
-    let nowMs = Self.monotonicNowMs()
+    let nowMs = WatchSpikeClock.monotonicNowMs()
 
     if let stage = verifyStage {
       handleVerificationPacket(payload, stage: stage, nowMs: nowMs)
@@ -426,19 +539,28 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
     guard let telemetry = Self.decodeTelemetry(payload: payload, transport: transport, nowMs: nowMs) else {
       return
     }
-    pollTimeoutWork?.cancel()
-    pollTimeoutWork = nil
-    inFlightPollToken = nil
+    pollHealth.recordReply()
+    let hadInFlightPoll = inFlightPollToken != nil
+    if hadInFlightPoll {
+      pollTimeoutWork?.cancel()
+      pollTimeoutWork = nil
+      inFlightPollToken = nil
+    }
     onTelemetry?(telemetry, nowMs)
+    guard hadInFlightPoll else { return }
 
     let elapsed = max(0, nowMs - lastPollSentAtMs)
     let delayMs = max(0, Self.pollFloorMs - elapsed)
     pollNextWork?.cancel()
+    pollNextWork = nil
     if delayMs == 0 {
       sendNextPollIfIdle()
     } else {
+      let attemptId = connectionAttemptId
       let next = DispatchWorkItem { [weak self] in
-        self?.sendNextPollIfIdle()
+        guard let self, self.connectionAttemptId == attemptId else { return }
+        self.pollNextWork = nil
+        self.sendNextPollIfIdle()
       }
       pollNextWork = next
       DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(Int(delayMs)), execute: next)
@@ -545,13 +667,21 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
   private func scheduleReconnect(after seconds: TimeInterval) {
     guard autoReconnect, let boardId = selectedBoardId else { return }
     reconnectWork?.cancel()
+    let attemptId = connectionAttemptId
     let work = DispatchWorkItem { [weak self] in
-      guard let self, self.autoReconnect, let manager = self.central else { return }
+      guard let self, self.connectionAttemptId == attemptId, self.autoReconnect, let manager = self.central else {
+        return
+      }
+      self.reconnectWork = nil
       guard manager.state == .poweredOn else {
         self.pendingReconnect = true
         return
       }
-      self.connectionState = .reconnecting
+      if self.selectedPeripheral?.state == .disconnecting {
+        self.scheduleReconnect(after: Self.reselectDelaySec)
+        return
+      }
+      self.connectionState = self.resolvedTransport == nil ? .connecting : .reconnecting
       self.connectPeripheral(id: boardId, using: manager)
     }
     reconnectWork = work
@@ -560,10 +690,6 @@ final class WatchSpikeBleClient: NSObject, ObservableObject {
     } else {
       DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
-  }
-
-  private static func monotonicNowMs() -> Int64 {
-    Int64(ProcessInfo.processInfo.systemUptime * 1_000)
   }
 }
 
@@ -586,13 +712,23 @@ extension WatchSpikeBleClient: CBCentralManagerDelegate {
           scheduleReconnect(after: 0)
         }
       case .poweredOff, .unauthorized, .unsupported:
-        if linkUp {
+        let hadActiveLink = linkUp
+        let wasConnecting = connectionState == .connecting || connectionState == .reconnecting
+        if hadActiveLink || wasConnecting {
+          connectionAttemptId += 1
           cancelAllTimers()
           resetLinkState()
-          onUnexpectedDisconnect?("Bluetooth \(bluetoothStateLabel)")
+          awaitingForcedDisconnect = false
+          if hadActiveLink {
+            onUnexpectedDisconnect?("Bluetooth \(bluetoothStateLabel)")
+          } else {
+            onError?("BLE: \(bluetoothStateLabel)")
+          }
           if autoReconnect {
             pendingReconnect = true
             connectionState = .reconnecting
+          } else {
+            connectionState = .error
           }
         } else if isScanning || pendingConnectId != nil {
           onError?("BLE: \(bluetoothStateLabel)")
@@ -618,11 +754,34 @@ extension WatchSpikeBleClient: CBCentralManagerDelegate {
 
   nonisolated func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
     MainActor.assumeIsolated {
-      guard peripheral === selectedPeripheral else { return }
+      guard peripheral === selectedPeripheral else {
+        central.cancelPeripheralConnection(peripheral)
+        return
+      }
+      guard !linkUp, connectionState == .connecting || connectionState == .reconnecting else {
+        if connectionState == .idle || connectionState == .error {
+          central.cancelPeripheralConnection(peripheral)
+        }
+        return
+      }
       linkUp = true
       gattReady = false
       intentionalDisconnect = false
+      awaitingForcedDisconnect = false
+      pendingNotifyEnables = 0
+      notifySucceededCount = 0
+      lastNotifyError = nil
       connectionState = .discovering
+
+      setupTimeoutWork?.cancel()
+      let attemptId = connectionAttemptId
+      let timeout = DispatchWorkItem { [weak self] in
+        guard let self, self.connectionAttemptId == attemptId, self.linkUp, !self.gattReady else { return }
+        self.dropLinkAndRetry(reason: "BLE: GATT setup timed out")
+      }
+      setupTimeoutWork = timeout
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.gattSetupTimeoutSec, execute: timeout)
+
       peripheral.discoverServices([Self.nusServiceUUID])
     }
   }
@@ -635,6 +794,10 @@ extension WatchSpikeBleClient: CBCentralManagerDelegate {
     let message = error?.localizedDescription ?? "connect failed"
     MainActor.assumeIsolated {
       guard peripheral === selectedPeripheral else { return }
+      guard !linkUp, connectionState == .connecting || connectionState == .reconnecting else { return }
+      connectionAttemptId += 1
+      cancelAllTimers()
+      resetLinkState()
       onError?("BLE connect: \(message)")
       if autoReconnect {
         connectionState = .reconnecting
@@ -653,14 +816,37 @@ extension WatchSpikeBleClient: CBCentralManagerDelegate {
     let message = error?.localizedDescription ?? "link lost"
     MainActor.assumeIsolated {
       guard peripheral === selectedPeripheral else { return }
-      let wasIntentional = intentionalDisconnect
-      intentionalDisconnect = false
-      cancelAllTimers()
-      resetLinkState()
-      if wasIntentional {
+      if awaitingForcedDisconnect {
+        awaitingForcedDisconnect = false
+        if !linkUp {
+          if autoReconnect && reconnectWork == nil && connectionState == .reconnecting {
+            scheduleReconnect(after: Self.reconnectRetryDelaySec)
+          }
+          return
+        }
+      }
+      if intentionalDisconnect {
+        intentionalDisconnect = false
+        if !linkUp { return }
+        connectionAttemptId += 1
+        cancelAllTimers()
+        resetLinkState()
         connectionState = .idle
         return
       }
+      if !linkUp {
+        if peripheral.state == .connecting || peripheral.state == .connected { return }
+        if autoReconnect && reconnectWork == nil
+          && (connectionState == .connecting || connectionState == .reconnecting)
+        {
+          scheduleReconnect(after: Self.reconnectRetryDelaySec)
+        }
+        return
+      }
+
+      connectionAttemptId += 1
+      cancelAllTimers()
+      resetLinkState()
       onUnexpectedDisconnect?(message)
       if autoReconnect {
         connectionState = .reconnecting
@@ -676,13 +862,13 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
   nonisolated func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
     let errText = error?.localizedDescription
     MainActor.assumeIsolated {
-      guard linkUp, peripheral === selectedPeripheral else { return }
+      guard linkUp, !gattReady, peripheral === selectedPeripheral else { return }
       if let errText {
-        onError?("BLE services: \(errText)")
+        dropLinkAndRetry(reason: "BLE services: \(errText)")
         return
       }
       guard let service = peripheral.services?.first(where: { $0.uuid == Self.nusServiceUUID }) else {
-        onError?("BLE: NUS service not found")
+        dropLinkAndRetry(reason: "BLE: NUS service not found")
         return
       }
       peripheral.discoverCharacteristics([Self.nusTxUUID, Self.nusRxUUID], for: service)
@@ -696,9 +882,9 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
   ) {
     let errText = error?.localizedDescription
     MainActor.assumeIsolated {
-      guard linkUp, peripheral === selectedPeripheral else { return }
+      guard linkUp, !gattReady, peripheral === selectedPeripheral else { return }
       if let errText {
-        onError?("BLE chars: \(errText)")
+        dropLinkAndRetry(reason: "BLE chars: \(errText)")
         return
       }
       let chars = service.characteristics ?? []
@@ -706,7 +892,7 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
         let tx = chars.first(where: { $0.uuid == Self.nusTxUUID }),
         let rx = chars.first(where: { $0.uuid == Self.nusRxUUID })
       else {
-        onError?("BLE: NUS characteristics missing")
+        dropLinkAndRetry(reason: "BLE: NUS characteristics missing")
         return
       }
       txChar = tx
@@ -714,16 +900,24 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
 
       let notifiers = [rx, tx].filter { $0.properties.contains(.notify) || $0.properties.contains(.indicate) }
       guard !notifiers.isEmpty else {
-        onError?("BLE: no notifying NUS characteristic")
+        dropLinkAndRetry(reason: "BLE: no notifying NUS characteristic")
         return
       }
       pendingNotifyEnables = notifiers.count
+      notifySucceededCount = 0
+      lastNotifyError = nil
       for char in notifiers {
         peripheral.setNotifyValue(true, for: char)
       }
       cccdTimeoutWork?.cancel()
+      let attemptId = connectionAttemptId
       let fallback = DispatchWorkItem { [weak self] in
-        self?.resolveGattReady()
+        guard let self, self.connectionAttemptId == attemptId, self.linkUp, !self.gattReady else { return }
+        if self.notifySucceededCount > 0 {
+          self.resolveGattReady()
+        } else {
+          self.dropLinkAndRetry(reason: "BLE: notification setup timed out")
+        }
       }
       cccdTimeoutWork = fallback
       DispatchQueue.main.asyncAfter(deadline: .now() + Self.cccdFallbackTimeoutSec, execute: fallback)
@@ -735,12 +929,23 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
     didUpdateNotificationStateFor characteristic: CBCharacteristic,
     error: Error?
   ) {
+    let errText = error?.localizedDescription
+    let isNotifying = characteristic.isNotifying
     MainActor.assumeIsolated {
-      guard linkUp, peripheral === selectedPeripheral else { return }
+      guard linkUp, !gattReady, peripheral === selectedPeripheral else { return }
       guard pendingNotifyEnables > 0 else { return }
+      if errText == nil && isNotifying {
+        notifySucceededCount += 1
+      } else {
+        lastNotifyError = errText ?? "notify disabled"
+      }
       pendingNotifyEnables -= 1
       if pendingNotifyEnables == 0 {
-        resolveGattReady()
+        if notifySucceededCount > 0 {
+          resolveGattReady()
+        } else {
+          dropLinkAndRetry(reason: "BLE notify: \(lastNotifyError ?? "failed")")
+        }
       }
     }
   }
@@ -752,7 +957,7 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
   ) {
     let failed = error != nil
     MainActor.assumeIsolated {
-      guard linkUp, peripheral === selectedPeripheral, characteristic.uuid == Self.nusTxUUID else { return }
+      guard linkUp, gattReady, peripheral === selectedPeripheral, characteristic.uuid == Self.nusTxUUID else { return }
       writeQueue.completeInFlight(failed: failed)
       drainWriteQueue()
     }
@@ -760,7 +965,7 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
 
   nonisolated func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
     MainActor.assumeIsolated {
-      guard linkUp, peripheral === selectedPeripheral else { return }
+      guard linkUp, gattReady, peripheral === selectedPeripheral else { return }
       drainWriteQueue()
     }
   }
@@ -770,11 +975,11 @@ extension WatchSpikeBleClient: CBPeripheralDelegate {
     didUpdateValueFor characteristic: CBCharacteristic,
     error: Error?
   ) {
-    guard let data = characteristic.value else { return }
+    guard error == nil, let data = characteristic.value else { return }
     let bytes = [UInt8](data)
     let uuid = characteristic.uuid
     MainActor.assumeIsolated {
-      guard linkUp, peripheral === selectedPeripheral else { return }
+      guard linkUp, gattReady, peripheral === selectedPeripheral else { return }
       guard uuid == Self.nusRxUUID || uuid == Self.nusTxUUID else { return }
       for packet in reassembler.feed(bytes) {
         handlePacket(packet)

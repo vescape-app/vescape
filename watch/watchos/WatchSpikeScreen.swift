@@ -30,18 +30,43 @@ struct WatchSpikeScreen: View {
           cuesSection
           fileTransferSection
         }
-        metricsSection(harness.snapshot, title: harness.isRunning ? "Live Run" : "Current Run")
-        if !isLuminanceReduced, !harness.isRunning, let saved = harness.lastSavedRun, saved != harness.snapshot {
-          metricsSection(saved, title: saved.isRunning ? "Recovered Run" : "Last Saved Run")
-        }
+        primaryMetricsSection
         if !isLuminanceReduced {
+          if harness.hasPreRunLiveData, harness.lastSavedRun != nil {
+            liveBoardCheckSection(harness.snapshot)
+          }
           exportSection
+          if let previous = harness.previousSavedRun {
+            metricsSection(previous, title: "Previous Run", showSavedTime: true)
+            Button("Export Previous Run") {
+              harness.sendAndLogSummary(previous, label: WatchSpikeExportKind.previousRun.label)
+            }
+            .font(WatchTypography.ui(size: 11))
+            .buttonStyle(.bordered)
+          }
         }
       }
       .padding(.horizontal, 6)
       .padding(.bottom, 16)
     }
     .background(Color.black)
+  }
+
+  @ViewBuilder
+  private var primaryMetricsSection: some View {
+    if harness.isRunning {
+      metricsSection(harness.snapshot, title: "Live Run", showSavedTime: false)
+    } else if harness.hasSessionRun {
+      metricsSection(harness.snapshot, title: "Finished Run", showSavedTime: true)
+    } else if let saved = harness.lastSavedRun {
+      metricsSection(
+        saved,
+        title: saved.isRunning ? "Recovered Run (Unfinished)" : "Last Saved Run",
+        showSavedTime: true
+      )
+    } else {
+      metricsSection(harness.snapshot, title: "Live Status (Not Started)", showSavedTime: false)
+    }
   }
 
   private var headerSection: some View {
@@ -95,9 +120,49 @@ struct WatchSpikeScreen: View {
     }
   }
 
-  private func metricsSection(_ snap: WatchSpikeRunSnapshot, title: String) -> some View {
+  private func liveBoardCheckSection(_ snap: WatchSpikeRunSnapshot) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+      sectionHeader("Live Status (Not Started)")
+      row("board", snap.boardName ?? "--")
+      row("transport", snap.transportLabel ?? "--")
+      row("tap->verify", snap.connectVerifyMs.map { "\($0)ms" } ?? "--")
+      if let fw = snap.firmwareVersion {
+        Text("fw: \(fw)")
+          .font(WatchTypography.ui(size: 10))
+          .foregroundStyle(Palette.secondaryText)
+      }
+      if let cid = snap.controllerId {
+        Text(cid)
+          .font(WatchTypography.mono(size: 10))
+          .foregroundStyle(Palette.primaryText)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+      if snap.fileSizeBytes != nil || snap.fileStatus != "idle" {
+        row("file", snap.fileStatus)
+        row(
+          "file sz/ack",
+          "\(WatchSpikeFormatting.bytes(snap.fileSizeBytes)) / \(snap.fileAckMs.map { "\($0)ms" } ?? "--")"
+        )
+      }
+      if let err = snap.lastError {
+        Text("err: \(err)")
+          .font(WatchTypography.ui(size: 10))
+          .foregroundStyle(Palette.warning)
+          .fixedSize(horizontal: false, vertical: true)
+      }
+    }
+  }
+
+  private func metricsSection(
+    _ snap: WatchSpikeRunSnapshot,
+    title: String,
+    showSavedTime: Bool
+  ) -> some View {
     VStack(alignment: .leading, spacing: 2) {
       sectionHeader(title)
+      if showSavedTime {
+        row("saved at", WatchSpikeFormatting.wallTime(ms: snap.savedAtWallMs))
+      }
       row("elapsed", WatchSpikeFormatting.duration(ms: snap.elapsedMs))
       row("workout", snap.workoutState)
       row(
@@ -107,6 +172,7 @@ struct WatchSpikeScreen: View {
       row("frames / to", "\(snap.telemetryCount) / \(snap.telemetryTimeouts)")
       row("ble max gap", WatchSpikeFormatting.gap(ms: snap.longestBleGapMs))
       row("disconnects", "\(snap.bleDisconnectCount)")
+      row("forced reconn", "\(snap.bleForcedReconnectCount)")
       row("gps fixes", "\(snap.gpsFixCount)")
       row("gps max gap", WatchSpikeFormatting.gap(ms: snap.longestGpsGapMs))
       row(
@@ -150,12 +216,24 @@ struct WatchSpikeScreen: View {
   }
 
   private var exportSection: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Button("Send & Log Summary") {
+    let target = harness.primaryExportSelection
+    return VStack(alignment: .leading, spacing: 4) {
+      sectionHeader("Export")
+      Text("Target: \(target.kind.label) (\(WatchSpikeFormatting.duration(ms: target.snapshot.elapsedMs)))")
+        .font(WatchTypography.ui(size: 10))
+        .foregroundStyle(Palette.secondaryText)
+      Button("Export \(target.kind.label)") {
         harness.sendAndLogSummary()
       }
       .font(WatchTypography.ui(size: 11))
       .buttonStyle(.bordered)
+      if harness.hasPreRunLiveData, harness.lastSavedRun != nil {
+        Button("Export Live Status") {
+          harness.sendAndLogSummary(harness.snapshot, label: WatchSpikeExportKind.liveStatus.label)
+        }
+        .font(WatchTypography.ui(size: 11))
+        .buttonStyle(.bordered)
+      }
       if let note = harness.summaryDeliveryNote {
         Text(note)
           .font(WatchTypography.ui(size: 10))

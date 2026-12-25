@@ -1,5 +1,18 @@
 #if DEBUG
+import Darwin
 import Foundation
+
+enum WatchSpikeClock {
+  static let clockId: clockid_t = CLOCK_MONOTONIC_RAW
+
+  static func monotonicNowMs() -> Int64 {
+    Int64(clock_gettime_nsec_np(clockId) / 1_000_000)
+  }
+
+  static func wallClockMs() -> Int64 {
+    Int64(Date().timeIntervalSince1970 * 1_000)
+  }
+}
 
 enum WatchSpikeWire {
   static let fileTransferKey = "watchSpikeFile"
@@ -13,9 +26,36 @@ enum WatchSpikeWire {
   static let phoneReceivedAtWallMsKey = "watchSpikePhoneReceivedAtWallMs"
   static let summaryKey = "watchSpikeSummary"
   static let summaryJsonKey = "watchSpikeSummaryJson"
+  static let summarySentAtWallMsKey = "watchSpikeSummarySentAtWallMs"
+  static let summaryIdKey = "watchSpikeSummaryId"
+}
+
+struct WatchSpikePollHealth: Equatable {
+  static let defaultReconnectThreshold = 5
+
+  let reconnectThreshold: Int
+  private(set) var consecutiveTimeouts = 0
+
+  init(reconnectThreshold: Int = Self.defaultReconnectThreshold) {
+    self.reconnectThreshold = max(1, reconnectThreshold)
+  }
+
+  mutating func recordReply() {
+    consecutiveTimeouts = 0
+  }
+
+  mutating func recordTimeout() -> Bool {
+    consecutiveTimeouts += 1
+    return consecutiveTimeouts >= reconnectThreshold
+  }
+
+  mutating func reset() {
+    consecutiveTimeouts = 0
+  }
 }
 
 struct WatchSpikeRunSnapshot: Codable, Equatable {
+  let runId: String?
   let savedAtWallMs: Int64
   let isRunning: Bool
   let elapsedMs: Int64
@@ -25,6 +65,7 @@ struct WatchSpikeRunSnapshot: Codable, Equatable {
   let telemetryTimeouts: Int
   let longestBleGapMs: Int64?
   let bleDisconnectCount: Int
+  let bleForcedReconnectCount: Int
   let gpsFixCount: Int
   let longestGpsGapMs: Int64?
   let lastGpsAccuracyM: Double?
@@ -42,7 +83,9 @@ struct WatchSpikeRunSnapshot: Codable, Equatable {
   let firmwareVersion: String?
   let controllerId: String?
   let connectVerifyMs: Int64?
+  let fileTransferId: String?
   let fileSizeBytes: Int?
+  let fileSentAtWallMs: Int64?
   let fileAckedSizeBytes: Int?
   let fileAckMs: Int64?
   let fileStatus: String
@@ -51,9 +94,237 @@ struct WatchSpikeRunSnapshot: Codable, Equatable {
   let watchModel: String?
   let watchOsVersion: String?
 
+  init(
+    runId: String? = nil,
+    savedAtWallMs: Int64,
+    isRunning: Bool,
+    elapsedMs: Int64,
+    wholeRunHz: Double?,
+    recentHz: Double?,
+    telemetryCount: Int,
+    telemetryTimeouts: Int,
+    longestBleGapMs: Int64?,
+    bleDisconnectCount: Int,
+    bleForcedReconnectCount: Int = 0,
+    gpsFixCount: Int,
+    longestGpsGapMs: Int64?,
+    lastGpsAccuracyM: Double?,
+    batteryStartPercent: Double?,
+    batteryCurrentPercent: Double?,
+    batteryDrainPerHourPercent: Double?,
+    beepEnabled: Bool,
+    hapticEnabled: Bool,
+    beepAttempted: Int,
+    beepSucceeded: Int,
+    beepFailed: Int,
+    hapticAttempted: Int,
+    boardName: String?,
+    transportLabel: String?,
+    firmwareVersion: String?,
+    controllerId: String?,
+    connectVerifyMs: Int64?,
+    fileTransferId: String? = nil,
+    fileSizeBytes: Int?,
+    fileSentAtWallMs: Int64? = nil,
+    fileAckedSizeBytes: Int?,
+    fileAckMs: Int64?,
+    fileStatus: String,
+    workoutState: String,
+    lastError: String?,
+    watchModel: String?,
+    watchOsVersion: String?
+  ) {
+    self.runId = runId
+    self.savedAtWallMs = savedAtWallMs
+    self.isRunning = isRunning
+    self.elapsedMs = elapsedMs
+    self.wholeRunHz = wholeRunHz
+    self.recentHz = recentHz
+    self.telemetryCount = telemetryCount
+    self.telemetryTimeouts = telemetryTimeouts
+    self.longestBleGapMs = longestBleGapMs
+    self.bleDisconnectCount = bleDisconnectCount
+    self.bleForcedReconnectCount = bleForcedReconnectCount
+    self.gpsFixCount = gpsFixCount
+    self.longestGpsGapMs = longestGpsGapMs
+    self.lastGpsAccuracyM = lastGpsAccuracyM
+    self.batteryStartPercent = batteryStartPercent
+    self.batteryCurrentPercent = batteryCurrentPercent
+    self.batteryDrainPerHourPercent = batteryDrainPerHourPercent
+    self.beepEnabled = beepEnabled
+    self.hapticEnabled = hapticEnabled
+    self.beepAttempted = beepAttempted
+    self.beepSucceeded = beepSucceeded
+    self.beepFailed = beepFailed
+    self.hapticAttempted = hapticAttempted
+    self.boardName = boardName
+    self.transportLabel = transportLabel
+    self.firmwareVersion = firmwareVersion
+    self.controllerId = controllerId
+    self.connectVerifyMs = connectVerifyMs
+    self.fileTransferId = fileTransferId
+    self.fileSizeBytes = fileSizeBytes
+    self.fileSentAtWallMs = fileSentAtWallMs
+    self.fileAckedSizeBytes = fileAckedSizeBytes
+    self.fileAckMs = fileAckMs
+    self.fileStatus = fileStatus
+    self.workoutState = workoutState
+    self.lastError = lastError
+    self.watchModel = watchModel
+    self.watchOsVersion = watchOsVersion
+  }
+
+  init(from decoder: Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    runId = try c.decodeIfPresent(String.self, forKey: .runId)
+    savedAtWallMs = try c.decode(Int64.self, forKey: .savedAtWallMs)
+    isRunning = try c.decode(Bool.self, forKey: .isRunning)
+    elapsedMs = try c.decode(Int64.self, forKey: .elapsedMs)
+    wholeRunHz = try c.decodeIfPresent(Double.self, forKey: .wholeRunHz)
+    recentHz = try c.decodeIfPresent(Double.self, forKey: .recentHz)
+    telemetryCount = try c.decode(Int.self, forKey: .telemetryCount)
+    telemetryTimeouts = try c.decode(Int.self, forKey: .telemetryTimeouts)
+    longestBleGapMs = try c.decodeIfPresent(Int64.self, forKey: .longestBleGapMs)
+    bleDisconnectCount = try c.decode(Int.self, forKey: .bleDisconnectCount)
+    bleForcedReconnectCount = try c.decodeIfPresent(Int.self, forKey: .bleForcedReconnectCount) ?? 0
+    gpsFixCount = try c.decode(Int.self, forKey: .gpsFixCount)
+    longestGpsGapMs = try c.decodeIfPresent(Int64.self, forKey: .longestGpsGapMs)
+    lastGpsAccuracyM = try c.decodeIfPresent(Double.self, forKey: .lastGpsAccuracyM)
+    batteryStartPercent = try c.decodeIfPresent(Double.self, forKey: .batteryStartPercent)
+    batteryCurrentPercent = try c.decodeIfPresent(Double.self, forKey: .batteryCurrentPercent)
+    batteryDrainPerHourPercent = try c.decodeIfPresent(Double.self, forKey: .batteryDrainPerHourPercent)
+    beepEnabled = try c.decode(Bool.self, forKey: .beepEnabled)
+    hapticEnabled = try c.decode(Bool.self, forKey: .hapticEnabled)
+    beepAttempted = try c.decode(Int.self, forKey: .beepAttempted)
+    beepSucceeded = try c.decode(Int.self, forKey: .beepSucceeded)
+    beepFailed = try c.decode(Int.self, forKey: .beepFailed)
+    hapticAttempted = try c.decode(Int.self, forKey: .hapticAttempted)
+    boardName = try c.decodeIfPresent(String.self, forKey: .boardName)
+    transportLabel = try c.decodeIfPresent(String.self, forKey: .transportLabel)
+    firmwareVersion = try c.decodeIfPresent(String.self, forKey: .firmwareVersion)
+    controllerId = try c.decodeIfPresent(String.self, forKey: .controllerId)
+    connectVerifyMs = try c.decodeIfPresent(Int64.self, forKey: .connectVerifyMs)
+    fileTransferId = try c.decodeIfPresent(String.self, forKey: .fileTransferId)
+    fileSizeBytes = try c.decodeIfPresent(Int.self, forKey: .fileSizeBytes)
+    fileSentAtWallMs = try c.decodeIfPresent(Int64.self, forKey: .fileSentAtWallMs)
+    fileAckedSizeBytes = try c.decodeIfPresent(Int.self, forKey: .fileAckedSizeBytes)
+    fileAckMs = try c.decodeIfPresent(Int64.self, forKey: .fileAckMs)
+    fileStatus = try c.decode(String.self, forKey: .fileStatus)
+    workoutState = try c.decode(String.self, forKey: .workoutState)
+    lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
+    watchModel = try c.decodeIfPresent(String.self, forKey: .watchModel)
+    watchOsVersion = try c.decodeIfPresent(String.self, forKey: .watchOsVersion)
+  }
+
+  func applyingFileTransferFinished(
+    id: String,
+    errorMessage: String?,
+    wallClockMs: Int64
+  ) -> WatchSpikeRunSnapshot? {
+    guard fileTransferId == id else { return nil }
+    let nextStatus: String
+    let nextError: String?
+    if let errorMessage {
+      nextStatus = "send err"
+      nextError = "File: \(errorMessage)"
+    } else if fileAckMs == nil {
+      nextStatus = "sent, waiting ack"
+      nextError = lastError
+    } else {
+      return nil
+    }
+    return replacingFileState(
+      savedAtWallMs: wallClockMs,
+      fileAckedSizeBytes: fileAckedSizeBytes,
+      fileAckMs: fileAckMs,
+      fileStatus: nextStatus,
+      lastError: nextError
+    )
+  }
+
+  func applyingFileAck(
+    id: String,
+    receivedBytes: Int,
+    sizeMatched: Bool,
+    errorMessage: String?,
+    wallClockMs: Int64
+  ) -> WatchSpikeRunSnapshot? {
+    guard fileTransferId == id, fileAckMs == nil else { return nil }
+    let ackMs = fileSentAtWallMs.map { max(0, wallClockMs - $0) } ?? 0
+    let nextStatus: String
+    let nextError: String?
+    if let errorMessage, !errorMessage.isEmpty {
+      nextStatus = "phone err"
+      nextError = "File: \(errorMessage)"
+    } else if sizeMatched && fileSizeBytes == receivedBytes {
+      nextStatus = "acked ok"
+      nextError = lastError
+    } else {
+      nextStatus = "size mismatch"
+      nextError = "File: expected \(fileSizeBytes ?? -1) B, phone got \(receivedBytes) B"
+    }
+    return replacingFileState(
+      savedAtWallMs: wallClockMs,
+      fileAckedSizeBytes: receivedBytes,
+      fileAckMs: ackMs,
+      fileStatus: nextStatus,
+      lastError: nextError
+    )
+  }
+
+  private func replacingFileState(
+    savedAtWallMs: Int64,
+    fileAckedSizeBytes: Int?,
+    fileAckMs: Int64?,
+    fileStatus: String,
+    lastError: String?
+  ) -> WatchSpikeRunSnapshot {
+    WatchSpikeRunSnapshot(
+      runId: runId,
+      savedAtWallMs: savedAtWallMs,
+      isRunning: isRunning,
+      elapsedMs: elapsedMs,
+      wholeRunHz: wholeRunHz,
+      recentHz: recentHz,
+      telemetryCount: telemetryCount,
+      telemetryTimeouts: telemetryTimeouts,
+      longestBleGapMs: longestBleGapMs,
+      bleDisconnectCount: bleDisconnectCount,
+      bleForcedReconnectCount: bleForcedReconnectCount,
+      gpsFixCount: gpsFixCount,
+      longestGpsGapMs: longestGpsGapMs,
+      lastGpsAccuracyM: lastGpsAccuracyM,
+      batteryStartPercent: batteryStartPercent,
+      batteryCurrentPercent: batteryCurrentPercent,
+      batteryDrainPerHourPercent: batteryDrainPerHourPercent,
+      beepEnabled: beepEnabled,
+      hapticEnabled: hapticEnabled,
+      beepAttempted: beepAttempted,
+      beepSucceeded: beepSucceeded,
+      beepFailed: beepFailed,
+      hapticAttempted: hapticAttempted,
+      boardName: boardName,
+      transportLabel: transportLabel,
+      firmwareVersion: firmwareVersion,
+      controllerId: controllerId,
+      connectVerifyMs: connectVerifyMs,
+      fileTransferId: fileTransferId,
+      fileSizeBytes: fileSizeBytes,
+      fileSentAtWallMs: fileSentAtWallMs,
+      fileAckedSizeBytes: fileAckedSizeBytes,
+      fileAckMs: fileAckMs,
+      fileStatus: fileStatus,
+      workoutState: workoutState,
+      lastError: lastError,
+      watchModel: watchModel,
+      watchOsVersion: watchOsVersion
+    )
+  }
+
   func formattedSummary() -> String {
     let lines: [String] = [
       "Vescape WatchOS Spike Summary",
+      "runId: \(runId ?? "none"), savedAtWallMs: \(savedAtWallMs)",
       "device: \(watchModel ?? "unknown") (watchOS \(watchOsVersion ?? "unknown"))",
       "state: \(isRunning ? "running" : "stopped"), workout: \(workoutState)",
       "elapsed: \(WatchSpikeFormatting.duration(ms: elapsedMs)) (\(elapsedMs) ms)",
@@ -62,7 +333,7 @@ struct WatchSpikeRunSnapshot: Codable, Equatable {
       "controllerId: \(controllerId ?? "--")",
       "tapToVerified: \(connectVerifyMs.map { "\($0) ms" } ?? "--")",
       "bleHz: whole=\(WatchSpikeFormatting.hz(wholeRunHz)) recent10s=\(WatchSpikeFormatting.hz(recentHz)) frames=\(telemetryCount) timeouts=\(telemetryTimeouts)",
-      "bleGapMax: \(WatchSpikeFormatting.gap(ms: longestBleGapMs)), disconnects: \(bleDisconnectCount)",
+      "bleGapMax: \(WatchSpikeFormatting.gap(ms: longestBleGapMs)), disconnects: \(bleDisconnectCount), forcedReconnects: \(bleForcedReconnectCount)",
       "gpsFixes: \(gpsFixCount), gpsGapMax: \(WatchSpikeFormatting.gap(ms: longestGpsGapMs)), lastAccM: \(lastGpsAccuracyM.map { String(format: "%.1f", $0) } ?? "--")",
       "battery: start=\(WatchSpikeFormatting.percent(batteryStartPercent)) now=\(WatchSpikeFormatting.percent(batteryCurrentPercent)) drain=\(WatchSpikeFormatting.percentPerHour(batteryDrainPerHourPercent))",
       "beep: enabled=\(beepEnabled) ok=\(beepSucceeded) attempted=\(beepAttempted) failed=\(beepFailed)",
@@ -71,6 +342,173 @@ struct WatchSpikeRunSnapshot: Codable, Equatable {
       "lastError: \(lastError ?? "none")",
     ]
     return lines.joined(separator: "\n")
+  }
+}
+
+enum WatchSpikeExportKind: Equatable {
+  case liveRun
+  case finishedRun
+  case recoveredRun
+  case lastSavedRun
+  case previousRun
+  case liveStatus
+
+  var label: String {
+    switch self {
+    case .liveRun: return "Live Run"
+    case .finishedRun: return "Finished Run"
+    case .recoveredRun: return "Recovered Run"
+    case .lastSavedRun: return "Last Saved Run"
+    case .previousRun: return "Previous Run"
+    case .liveStatus: return "Live Status"
+    }
+  }
+}
+
+struct WatchSpikeExportSelection: Equatable {
+  let kind: WatchSpikeExportKind
+  let snapshot: WatchSpikeRunSnapshot
+}
+
+struct WatchSpikeRunStore {
+  static let currentFilename = "watch-spike-last-run.json"
+  static let previousFilename = "watch-spike-previous-run.json"
+
+  private let directory: URL?
+  private(set) var savedRun: WatchSpikeRunSnapshot?
+  private(set) var previousRun: WatchSpikeRunSnapshot?
+  private(set) var activeSessionRunId: String?
+
+  var hasSessionRun: Bool { activeSessionRunId != nil }
+
+  init(directory: URL? = Self.defaultDirectory()) {
+    self.directory = directory
+    self.savedRun = Self.load(from: directory?.appendingPathComponent(Self.currentFilename))
+    self.previousRun = Self.load(from: directory?.appendingPathComponent(Self.previousFilename))
+  }
+
+  mutating func beginNewRun(_ snapshot: WatchSpikeRunSnapshot) {
+    if let existing = savedRun, existing.runId != snapshot.runId {
+      previousRun = existing
+      Self.write(existing, to: previousRunURL)
+    }
+    activeSessionRunId = snapshot.runId
+    savedRun = snapshot
+    Self.write(snapshot, to: currentRunURL)
+  }
+
+  @discardableResult
+  mutating func persistActiveOrFinishedRun(_ snapshot: WatchSpikeRunSnapshot) -> Bool {
+    guard let activeId = activeSessionRunId, snapshot.runId == activeId else { return false }
+    savedRun = snapshot
+    Self.write(snapshot, to: currentRunURL)
+    return true
+  }
+
+  @discardableResult
+  mutating func applyLateFileTransferFinished(
+    id: String,
+    errorMessage: String?,
+    wallClockMs: Int64
+  ) -> Bool {
+    if let updated = savedRun?.applyingFileTransferFinished(
+      id: id,
+      errorMessage: errorMessage,
+      wallClockMs: wallClockMs
+    ) {
+      savedRun = updated
+      Self.write(updated, to: currentRunURL)
+      return true
+    }
+    if let updated = previousRun?.applyingFileTransferFinished(
+      id: id,
+      errorMessage: errorMessage,
+      wallClockMs: wallClockMs
+    ) {
+      previousRun = updated
+      Self.write(updated, to: previousRunURL)
+      return true
+    }
+    return false
+  }
+
+  @discardableResult
+  mutating func applyLateFileAck(
+    id: String,
+    receivedBytes: Int,
+    sizeMatched: Bool,
+    errorMessage: String?,
+    wallClockMs: Int64
+  ) -> Bool {
+    if let updated = savedRun?.applyingFileAck(
+      id: id,
+      receivedBytes: receivedBytes,
+      sizeMatched: sizeMatched,
+      errorMessage: errorMessage,
+      wallClockMs: wallClockMs
+    ) {
+      savedRun = updated
+      Self.write(updated, to: currentRunURL)
+      return true
+    }
+    if let updated = previousRun?.applyingFileAck(
+      id: id,
+      receivedBytes: receivedBytes,
+      sizeMatched: sizeMatched,
+      errorMessage: errorMessage,
+      wallClockMs: wallClockMs
+    ) {
+      previousRun = updated
+      Self.write(updated, to: previousRunURL)
+      return true
+    }
+    return false
+  }
+
+  func primaryExportTarget(currentSnapshot: WatchSpikeRunSnapshot) -> WatchSpikeExportSelection {
+    if activeSessionRunId != nil {
+      return WatchSpikeExportSelection(
+        kind: currentSnapshot.isRunning ? .liveRun : .finishedRun,
+        snapshot: currentSnapshot
+      )
+    }
+    if let saved = savedRun {
+      return WatchSpikeExportSelection(
+        kind: saved.isRunning ? .recoveredRun : .lastSavedRun,
+        snapshot: saved
+      )
+    }
+    return WatchSpikeExportSelection(kind: .liveStatus, snapshot: currentSnapshot)
+  }
+
+  private var currentRunURL: URL? {
+    directory?.appendingPathComponent(Self.currentFilename)
+  }
+
+  private var previousRunURL: URL? {
+    directory?.appendingPathComponent(Self.previousFilename)
+  }
+
+  static func defaultDirectory() -> URL? {
+    FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+  }
+
+  private static func load(from url: URL?) -> WatchSpikeRunSnapshot? {
+    guard let url, let data = try? Data(contentsOf: url) else { return nil }
+    // intentional-suppression: unreadable or stale spike JSON is discarded on launch.
+    return try? JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: data)
+  }
+
+  private static func write(_ snapshot: WatchSpikeRunSnapshot, to url: URL?) {
+    guard let url else { return }
+    do {
+      let dir = url.deletingLastPathComponent()
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      let data = try JSONEncoder().encode(snapshot)
+      try data.write(to: url, options: .atomic)
+    } catch {
+      // intentional-suppression: debug spike persistence failure is non-fatal.
+    }
   }
 }
 
@@ -84,6 +522,13 @@ enum WatchSpikeFormatting {
       return String(format: "%d:%02d:%02d", hours, minutes, seconds)
     }
     return String(format: "%02d:%02d", minutes, seconds)
+  }
+
+  static func wallTime(ms: Int64) -> String {
+    let date = Date(timeIntervalSince1970: Double(ms) / 1_000.0)
+    let formatter = DateFormatter()
+    formatter.dateFormat = "HH:mm:ss"
+    return formatter.string(from: date)
   }
 
   static func gap(ms: Int64?) -> String {
@@ -123,6 +568,7 @@ struct WatchSpikeMetrics {
   static let recentWindowMs: Int64 = 10_000
   static let minRateElapsedMs: Int64 = 1_000
 
+  private(set) var runId: String?
   private(set) var isRunning = false
   private(set) var startedAtMs: Int64?
   private(set) var endedAtMs: Int64?
@@ -135,6 +581,7 @@ struct WatchSpikeMetrics {
   private(set) var lastTelemetryAtMs: Int64?
   private(set) var maxClosedBleGapMs: Int64 = 0
   private(set) var bleDisconnectCount = 0
+  private(set) var bleForcedReconnectCount = 0
 
   private(set) var gpsTrackingStartedAtMs: Int64?
   private(set) var gpsFixCount = 0
@@ -161,6 +608,7 @@ struct WatchSpikeMetrics {
   private(set) var fileTransferId: String?
   private(set) var fileSizeBytes: Int?
   private(set) var fileSentAtMs: Int64?
+  private(set) var fileSentAtWallMs: Int64?
   private(set) var fileAckedSizeBytes: Int?
   private(set) var fileAckMs: Int64?
   var fileStatus = "idle"
@@ -171,10 +619,12 @@ struct WatchSpikeMetrics {
   var watchOsVersion: String?
 
   mutating func startRun(
+    id: String = UUID().uuidString,
     nowMs: Int64,
     batteryPercent: Double?,
     bleAlreadyPolling: Bool
   ) {
+    runId = id
     isRunning = true
     startedAtMs = nowMs
     endedAtMs = nil
@@ -187,6 +637,7 @@ struct WatchSpikeMetrics {
     lastTelemetryAtMs = nil
     maxClosedBleGapMs = 0
     bleDisconnectCount = 0
+    bleForcedReconnectCount = 0
 
     gpsTrackingStartedAtMs = nowMs
     gpsFixCount = 0
@@ -201,6 +652,15 @@ struct WatchSpikeMetrics {
     beepSucceeded = 0
     beepFailed = 0
     hapticAttempted = 0
+
+    fileTransferId = nil
+    fileSizeBytes = nil
+    fileSentAtMs = nil
+    fileSentAtWallMs = nil
+    fileAckedSizeBytes = nil
+    fileAckMs = nil
+    fileStatus = "idle"
+
     lastError = nil
   }
 
@@ -245,6 +705,11 @@ struct WatchSpikeMetrics {
     bleDisconnectCount += 1
   }
 
+  mutating func recordBleForcedReconnect() {
+    guard isRunning else { return }
+    bleForcedReconnectCount += 1
+  }
+
   mutating func recordGpsFix(nowMs: Int64, accuracyM: Double?) {
     guard isRunning else { return }
     if gpsTrackingStartedAtMs == nil {
@@ -286,23 +751,31 @@ struct WatchSpikeMetrics {
     hapticAttempted += 1
   }
 
-  mutating func beginFileTransfer(id: String, sizeBytes: Int, nowMs: Int64) {
+  mutating func beginFileTransfer(
+    id: String,
+    sizeBytes: Int,
+    nowMs: Int64,
+    wallClockMs: Int64? = nil
+  ) {
     fileTransferId = id
     fileSizeBytes = sizeBytes
     fileSentAtMs = nowMs
+    fileSentAtWallMs = wallClockMs
     fileAckedSizeBytes = nil
     fileAckMs = nil
     fileStatus = "sending"
   }
 
-  mutating func recordFileTransferFinished(id: String, errorMessage: String?) {
-    guard fileTransferId == id else { return }
+  @discardableResult
+  mutating func recordFileTransferFinished(id: String, errorMessage: String?) -> Bool {
+    guard fileTransferId == id else { return false }
     if let errorMessage {
       fileStatus = "send err"
       lastError = "File: \(errorMessage)"
     } else if fileAckMs == nil {
       fileStatus = "sent, waiting ack"
     }
+    return true
   }
 
   @discardableResult
@@ -388,6 +861,7 @@ struct WatchSpikeMetrics {
 
   func snapshot(nowMs: Int64, wallClockMs: Int64) -> WatchSpikeRunSnapshot {
     WatchSpikeRunSnapshot(
+      runId: runId,
       savedAtWallMs: wallClockMs,
       isRunning: isRunning,
       elapsedMs: elapsedMs(nowMs: nowMs),
@@ -397,6 +871,7 @@ struct WatchSpikeMetrics {
       telemetryTimeouts: telemetryTimeouts,
       longestBleGapMs: longestBleGapMs(nowMs: nowMs),
       bleDisconnectCount: bleDisconnectCount,
+      bleForcedReconnectCount: bleForcedReconnectCount,
       gpsFixCount: gpsFixCount,
       longestGpsGapMs: longestGpsGapMs(nowMs: nowMs),
       lastGpsAccuracyM: lastGpsAccuracyM,
@@ -414,7 +889,9 @@ struct WatchSpikeMetrics {
       firmwareVersion: firmwareVersion,
       controllerId: controllerId,
       connectVerifyMs: connectVerifyMs,
+      fileTransferId: fileTransferId,
       fileSizeBytes: fileSizeBytes,
+      fileSentAtWallMs: fileSentAtWallMs,
       fileAckedSizeBytes: fileAckedSizeBytes,
       fileAckMs: fileAckMs,
       fileStatus: fileStatus,

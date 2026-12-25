@@ -4,7 +4,17 @@ import WatchConnectivity
 import os
 
 enum WatchSpikeReceiver {
+  private struct StoredSummaryMeta: Codable {
+    let sentAtWallMs: Int64
+    let summaryId: String?
+  }
+
+  static let summaryTextFilename = "watch-spike-last-summary.txt"
+  static let summaryJsonFilename = "watch-spike-last-summary.json"
+  static let summaryMetaFilename = "watch-spike-last-summary-meta.json"
+
   private static let log = Logger(subsystem: "app.vescape.core", category: "WatchSpikeReceiver")
+  private static let summaryLock = NSLock()
 
   static func handleReceivedFile(
     _ file: WCSessionFile,
@@ -37,7 +47,7 @@ enum WatchSpikeReceiver {
     }
 
     let sizeMatched = copyError == nil && expectedBytes >= 0 && receivedBytes == expectedBytes
-    let nowWallMs = Int64(Date().timeIntervalSince1970 * 1000)
+    let nowWallMs = WatchSpikeClock.wallClockMs()
 
     log.notice(
       "[WatchSpike] received file id=\(transferId, privacy: .public) expected=\(expectedBytes) actual=\(receivedBytes) matched=\(sizeMatched) error=\(copyError ?? "none", privacy: .public)"
@@ -74,25 +84,93 @@ enum WatchSpikeReceiver {
   @discardableResult
   static func handleReceivedSummary(
     _ payload: [String: Any],
-    record: (String, [String: Any?]) -> Void
+    record: (String, [String: Any?]) -> Void,
+    directory: URL? = nil
   ) -> Bool {
     guard let summary = payload[WatchSpikeWire.summaryKey] as? String else { return false }
+    let json = payload[WatchSpikeWire.summaryJsonKey] as? Data
+    let incomingId = payload[WatchSpikeWire.summaryIdKey] as? String
+    let incomingSentAt = extractSentAtWallMs(payload: payload, json: json)
+    let docs = directory ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+
+    summaryLock.lock()
+    defer { summaryLock.unlock() }
+
+    if let docs, let existing = readStoredMeta(in: docs) {
+      if let incomingId, incomingId == existing.summaryId {
+        log.notice("[WatchSpike] ignored duplicate summary id=\(incomingId, privacy: .public)")
+        return true
+      }
+      let incomingOrder = incomingSentAt ?? Int64.min
+      if incomingOrder <= existing.sentAtWallMs {
+        log.notice(
+          "[WatchSpike] ignored stale summary sentAt=\(incomingOrder) stored=\(existing.sentAtWallMs)"
+        )
+        record(
+          "watch_spike_summary_ignored_stale",
+          [
+            "incoming_sent_at_ms": incomingSentAt,
+            "stored_sent_at_ms": existing.sentAtWallMs,
+          ]
+        )
+        return true
+      }
+    }
 
     log.notice("[WatchSpike] watch summary received:\n\(summary, privacy: .public)")
     NSLog("[WatchSpike] watch summary received:\n%@", summary)
     record("watch_spike_summary_received", ["summary": summary])
 
-    if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
-      let textURL = docs.appendingPathComponent("watch-spike-last-summary.txt")
+    if let docs {
+      // intentional-suppression: creating debug summary directory is best-effort.
+      try? FileManager.default.createDirectory(at: docs, withIntermediateDirectories: true)
+      let textURL = docs.appendingPathComponent(summaryTextFilename)
       // intentional-suppression: writing debug summary text is best-effort.
       try? summary.write(to: textURL, atomically: true, encoding: .utf8)
-      if let json = payload[WatchSpikeWire.summaryJsonKey] as? Data {
-        let jsonURL = docs.appendingPathComponent("watch-spike-last-summary.json")
+      let jsonURL = docs.appendingPathComponent(summaryJsonFilename)
+      if let json {
         // intentional-suppression: writing debug summary json is best-effort.
         try? json.write(to: jsonURL, options: .atomic)
+      } else {
+        // intentional-suppression: removing stale debug summary json is best-effort.
+        try? FileManager.default.removeItem(at: jsonURL)
+      }
+      if let incomingSentAt {
+        let meta = StoredSummaryMeta(sentAtWallMs: incomingSentAt, summaryId: incomingId)
+        if let metaData = try? JSONEncoder().encode(meta) {
+          let metaURL = docs.appendingPathComponent(summaryMetaFilename)
+          // intentional-suppression: writing debug summary meta is best-effort.
+          try? metaData.write(to: metaURL, options: .atomic)
+        }
       }
     }
     return true
+  }
+
+  private static func extractSentAtWallMs(payload: [String: Any], json: Data?) -> Int64? {
+    if let explicit = (payload[WatchSpikeWire.summarySentAtWallMsKey] as? NSNumber)?.int64Value {
+      return explicit
+    }
+    if let json, let decoded = try? JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: json) {
+      return decoded.savedAtWallMs
+    }
+    return nil
+  }
+
+  private static func readStoredMeta(in docs: URL) -> StoredSummaryMeta? {
+    let metaURL = docs.appendingPathComponent(summaryMetaFilename)
+    if let data = try? Data(contentsOf: metaURL),
+       let meta = try? JSONDecoder().decode(StoredSummaryMeta.self, from: data)
+    {
+      return meta
+    }
+    let jsonURL = docs.appendingPathComponent(summaryJsonFilename)
+    if let data = try? Data(contentsOf: jsonURL),
+       let snap = try? JSONDecoder().decode(WatchSpikeRunSnapshot.self, from: data)
+    {
+      return StoredSummaryMeta(sentAtWallMs: snap.savedAtWallMs, summaryId: nil)
+    }
+    return nil
   }
 }
 #endif
