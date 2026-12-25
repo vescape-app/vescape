@@ -3,10 +3,7 @@ import {
   ArrowsClockwiseIcon,
   BluetoothSlashIcon,
   BluetoothXIcon,
-  PauseIcon,
   PlusCircleIcon,
-  RecordIcon,
-  StopIcon,
   WarningCircleIcon,
   type Icon,
 } from 'phosphor-react-native'
@@ -14,13 +11,11 @@ import type { LinkIntegrity } from 'vescape-core'
 import { useShallow } from 'zustand/react/shallow'
 
 import {
-  FloatingActionPill,
   FloatingBarFrame,
   FloatingStatusPill,
   type FloatingStatusPillModel,
 } from '@/components/controls/FloatingBar'
 import { routes } from '@/navigation/routes'
-import { useRideRecordingAction } from '@/modules/board/hooks/useRideRecordingAction'
 import type { Board } from '@/modules/board/store/boardStore'
 import { useBleStore } from '@/modules/board/store/bleStore'
 import { getConnectedLinkIntegrityWarning } from '@/modules/board/lib/boardLinkIntegrity'
@@ -194,7 +189,6 @@ export function FloatingBar({
   onRetryConnect,
   bottomOffset = 16,
 }: FloatingBarProps) {
-  const { recording, paused, disabled, toggle } = useRideRecordingAction(bleStatus)
   const { scanStatus, linkIntegrity } = useBleStore(
     useShallow((s) => ({ scanStatus: s.scanStatus, linkIntegrity: s.linkIntegrity })),
   )
@@ -232,18 +226,11 @@ export function FloatingBar({
           }
         : null
 
+  if (!uiPill) return null
+
   return (
     <FloatingBarFrame bottomOffset={bottomOffset}>
-      {uiPill ? <FloatingStatusPill pill={uiPill} /> : null}
-      <FloatingActionPill
-        icon={recording ? (paused ? PauseIcon : StopIcon) : RecordIcon}
-        label={recording ? (paused ? 'PAUSED' : 'STOP') : 'REC'}
-        active={recording}
-        paused={paused}
-        disabled={disabled}
-        onPress={toggle}
-        testID="floating-bar-record"
-      />
+      <FloatingStatusPill pill={uiPill} />
     </FloatingBarFrame>
   )
 }

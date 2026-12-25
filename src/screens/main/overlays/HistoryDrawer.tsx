@@ -3,7 +3,10 @@ import { router } from 'expo-router'
 import {
   CaretRightIcon,
   ClockCounterClockwiseIcon,
+  PauseIcon,
+  RecordIcon,
   StarIcon,
+  StopIcon,
   WarningCircleIcon,
 } from 'phosphor-react-native'
 import { StyleSheet, View } from 'react-native'
@@ -13,7 +16,7 @@ import { Placeholder } from '@/components/base/Placeholder'
 import { SectionHeader } from '@/components/base/SectionHeader'
 import { EdgeDrawer, EDGE_DRAWER_HORIZONTAL_PADDING } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
-import { useBleStore } from '@/modules/board/store/bleStore'
+import { useRideRecordingAction } from '@/modules/board/hooks/useRideRecordingAction'
 import { FavoriteRideCard } from '@/modules/history/components/FavoriteRideCard'
 import {
   RidePreviewCardList,
@@ -35,6 +38,7 @@ import type { ProfileRecordKey } from '@/modules/profile/hooks/useProfileStatIte
 type ListMode = 'rides' | 'favorites' | null
 
 interface HistoryDrawerProps {
+  bleStatus: string
   visible: boolean
   triggerRef: RefObject<View | null>
   onClose: () => void
@@ -43,6 +47,7 @@ interface HistoryDrawerProps {
 }
 
 export function HistoryDrawer({
+  bleStatus,
   visible,
   triggerRef,
   onClose,
@@ -53,9 +58,8 @@ export function HistoryDrawer({
   const pendingListRef = useRef<ListMode>(null)
   const [ridesLoaded, setRidesLoaded] = useState(false)
   const [favoritesLoaded, setFavoritesLoaded] = useState(false)
-  const recording = useBleStore(
-    (state) => state.telemetryRecordingEnabled && !state.telemetryRecordingPaused,
-  )
+  const recordingAction = useRideRecordingAction(bleStatus)
+  const recording = recordingAction.recording && !recordingAction.paused
   const blocks = useHistoryStore((state) => state.blocks)
   const sessions = useHistoryStore((state) => state.sessions)
   const historyLoading = useHistoryStore((state) => state.loading)
@@ -154,15 +158,19 @@ export function HistoryDrawer({
             active={visible}
             recording={recording}
             onOpenRecordRide={openRecord}
+            onOpenDetails={openStats}
             action={
               <Button
-                label="Details"
-                testID="history-stats-details"
-                icon={CaretRightIcon}
-                iconPosition="right"
+                label={recordingAction.paused ? 'Paused' : recording ? 'Stop' : 'Record'}
+                testID="history-record-button"
+                accessibilityLabel={recordingAction.accessibilityLabel}
+                icon={recordingAction.paused ? PauseIcon : recording ? StopIcon : RecordIcon}
+                iconColor={recordingAction.paused ? undefined : theme.status.error.color}
+                iconWeight="fill"
                 size="sm"
                 variant="secondary"
-                onPress={openStats}
+                disabled={recordingAction.disabled}
+                onPress={recordingAction.toggle}
               />
             }
           />

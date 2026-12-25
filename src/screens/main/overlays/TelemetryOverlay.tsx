@@ -12,6 +12,7 @@ import Animated, {
 import { IconButton } from '@/components/base/IconButton'
 import { EdgeDrawer } from '@/components/overlays/EdgeDrawer'
 import { theme } from '@/constants/theme'
+import { FLOATING_STATUS_PILL_HEIGHT } from '@/components/controls/FloatingBar'
 import { FloatingBar } from '@/modules/board/components/FloatingBar'
 import type { Board } from '@/modules/board/store/boardStore'
 import type { HistorySession } from '@/modules/history/store/historyStore'
@@ -40,8 +41,8 @@ import { HistoryDrawer } from '@/screens/main/overlays/HistoryDrawer'
 import { DASHBOARD_CONTROL_WIDTH } from '@/screens/main/overlays/dashboardControlLayout'
 import type { MapSelection } from '@/modules/map/lib/mapSelection'
 
-const RECORD_BUTTON_HEIGHT = 48
-const HISTORY_BUTTON_SIZE = 54
+const CONTROL_STRIP_OVERLAP = 3
+const STATUS_PILL_OFFSET = (DASHBOARD_CONTROL_WIDTH - FLOATING_STATUS_PILL_HEIGHT) / 2
 const TELEMETRY_FADE_TIMING = { duration: 260 } as const
 
 interface TelemetryOverlayProps {
@@ -109,9 +110,8 @@ export function TelemetryOverlay({
     withTiming(mode === 'telemetry' ? 1 : 0, TELEMETRY_FADE_TIMING),
   )
 
-  const aboveStripBottom = useAboveStripBottom()
   const { height: windowHeight } = useWindowDimensions()
-  const buttonBottom = aboveStripBottom - (HISTORY_BUTTON_SIZE - RECORD_BUTTON_HEIGHT) / 2
+  const buttonBottom = useAboveStripBottom() - CONTROL_STRIP_OVERLAP
   const pinnedPanelMaxHeight = Math.max(
     0,
     windowHeight - pinnedPanelTopLimit - buttonBottom - DASHBOARD_CONTROL_WIDTH,
@@ -233,7 +233,7 @@ export function TelemetryOverlay({
               activeBoard={activeBoard}
               onStopScan={onStopScan}
               onRetryConnect={onRetryConnect}
-              bottomOffset={aboveStripBottom}
+              bottomOffset={buttonBottom + STATUS_PILL_OFFSET}
             />
             <View
               ref={historyButtonRef}
@@ -243,6 +243,7 @@ export function TelemetryOverlay({
               <HistoryButton bleStatus={bleStatus} onPress={() => setHistoryDrawerOpen(true)} />
             </View>
             <HistoryDrawer
+              bleStatus={bleStatus}
               visible={historyDrawerOpen}
               triggerRef={historyButtonRef}
               onClose={() => setHistoryDrawerOpen(false)}

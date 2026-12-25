@@ -16,4 +16,4 @@ appId: ${APP_ID}
                   ACTION: dwell
                   MS: 30000
 - assertVisible:
-    id: floating-bar-record
+    id: history-recording-status

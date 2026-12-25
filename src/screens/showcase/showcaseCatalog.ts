@@ -145,12 +145,12 @@ export const SHOWCASE_GROUPS: readonly ShowcaseGroup[] = [
           item('Navigation top bar: reference', ['header', 'nav bar']),
           item('Animated board connection', ['ble', 'status', 'floating bar']),
           item('Board connection states', ['ble', 'connected', 'disconnected']),
-          item('FloatingActionPill', ['fab', 'pill', 'action']),
           item('PrevNextSelector', ['stepper', 'arrows', 'pager']),
           item('SegmentedToggle', ['segmented control', 'switch']),
           item('PillSelector', ['chips', 'zone pills', 'filter']),
           item('SwipeTabPager', ['swipe', 'pager', 'tabs', 'carousel']),
           item('ExpandableCircleMenu', ['radial', 'fab', 'menu']),
+          item('HintBubble', ['tooltip', 'tip', 'recording', 'tilt']),
         ],
       },
       {
