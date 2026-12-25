@@ -6,8 +6,17 @@ module.exports = (config) => ({
   bundleIdentifier: '.watchkitapp',
   icon: './icon.png',
   deploymentTarget: '10.0',
-  frameworks: ['WatchConnectivity', 'WatchKit', 'WidgetKit'],
+  frameworks: [
+    'AVFoundation',
+    'CoreBluetooth',
+    'CoreLocation',
+    'HealthKit',
+    'WatchConnectivity',
+    'WatchKit',
+    'WidgetKit',
+  ],
   entitlements: {
+    'com.apple.developer.healthkit': true,
     'com.apple.security.application-groups': [`group.${config.ios.bundleIdentifier}.watch`],
   },
 })

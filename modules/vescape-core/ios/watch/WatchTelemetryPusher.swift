@@ -191,6 +191,12 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate, WatchSessionLink 
     didReceiveMessage message: [String: Any],
     replyHandler: @escaping ([String: Any]) -> Void
   ) {
+#if DEBUG
+    if WatchSpikeReceiver.handleReceivedSummary(message, record: record) {
+      replyHandler(["ok": true])
+      return
+    }
+#endif
     if let data = message[StandaloneWireChannel.clockMessageKey] as? Data,
        let pong = handleStandaloneClockPing(data) {
       replyHandler([StandaloneWireChannel.clockMessageKey: pong])
@@ -201,12 +207,25 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate, WatchSessionLink 
   }
 
   func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+#if DEBUG
+    if WatchSpikeReceiver.handleReceivedSummary(message, record: record) { return }
+#endif
     if let data = message[StandaloneWireChannel.clockMessageKey] as? Data,
        let pong = handleStandaloneClockPing(data) {
       session.sendMessage([StandaloneWireChannel.clockMessageKey: pong], replyHandler: nil, errorHandler: nil)
     }
     receiveWatchSession(message)
   }
+
+#if DEBUG
+  func session(_ session: WCSession, didReceive file: WCSessionFile) {
+    WatchSpikeReceiver.handleReceivedFile(file, session: session, record: record)
+  }
+
+  func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+    _ = WatchSpikeReceiver.handleReceivedSummary(userInfo, record: record)
+  }
+#endif
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneListenerService.kt `onDataChanged`
   func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {

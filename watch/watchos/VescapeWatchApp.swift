@@ -5,15 +5,18 @@ struct VescapeWatchApp: App {
   @WKApplicationDelegateAdaptor(WatchAppDelegate.self) private var appDelegate
   @ObservedObject private var link = PhoneLink.shared
   @State private var replayer: FrameReplayer?
+#if DEBUG
+  @ObservedObject private var spikeNav = WatchSpikeNavigation.shared
+#endif
 
   var body: some Scene {
     WindowGroup {
       Group {
-#if DEBUG && targetEnvironment(simulator)
-        if let state = BatteryComplicationGallery.requestedFixture ?? BatteryComplicationGallery.requested {
-          BatteryComplicationGallery(state: state)
+#if DEBUG
+        if spikeNav.isPresented {
+          WatchSpikeScreen()
         } else {
-          mirror
+          defaultRoot
         }
 #else
         mirror
@@ -21,6 +24,21 @@ struct VescapeWatchApp: App {
       }
     }
   }
+
+#if DEBUG
+  @ViewBuilder
+  private var defaultRoot: some View {
+#if targetEnvironment(simulator)
+    if let state = BatteryComplicationGallery.requestedFixture ?? BatteryComplicationGallery.requested {
+      BatteryComplicationGallery(state: state)
+    } else {
+      mirror
+    }
+#else
+    mirror
+#endif
+  }
+#endif
 
   private var mirror: some View {
     MirrorScreen(link: link)
