@@ -245,6 +245,7 @@ enum VescapeDatabase {
       }
       try forgetTelemetryStorage(db)
       for sql in SyncSchema.restoreResetSql { try db.execute(sql: sql) }
+      try rotateExternalIngestEpoch(db)
     }
     return pool
   }
@@ -894,6 +895,10 @@ enum VescapeDatabase {
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_62_63`
     migrator.registerMigration("v63_sync_chunk_base") { db in
       for sql in SyncSchema.v63Sql { try db.execute(sql: sql) }
+    }
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseMigrations.kt `MIGRATION_63_64`
+    migrator.registerMigration("v64_external_ingest_batches") { db in
+      try db.execute(sql: "CREATE TABLE IF NOT EXISTS external_ingest_batches (batch_id TEXT NOT NULL, outcome TEXT NOT NULL, recorded_at_ms INTEGER NOT NULL, PRIMARY KEY(batch_id))")
     }
 
     return migrator

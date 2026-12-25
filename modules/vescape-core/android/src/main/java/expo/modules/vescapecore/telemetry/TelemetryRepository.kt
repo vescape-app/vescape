@@ -731,7 +731,10 @@ class TelemetryRepository private constructor(context: Context) {
     if (protected.isNotEmpty()) {
       promoteProtectedRangeStarts(protected, boardId = null)
     }
-    DatabaseReplacementFence.process.fence { maintenancePersistence.clear(protected) }
+    DatabaseReplacementFence.process.fence {
+      maintenancePersistence.clear(protected)
+      ExternalChunkIngest.discardFenced(appContext)
+    }
     synchronized(lock) {
       pending.clear()
       pendingMarkers.clear()

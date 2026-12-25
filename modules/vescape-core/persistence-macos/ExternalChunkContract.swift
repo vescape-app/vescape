@@ -58,12 +58,12 @@ private func gapMarker(_ atMs: Int64) -> ExternalMarker {
 
 extension DatabaseQueue {
   fileprivate func ingest(
-    _ telemetry: [ExternalChunk] = [], _ rideTrack: [ExternalChunk] = [], _ markers: [ExternalMarker] = [], ticket: Int64? = nil,
+    _ telemetry: [ExternalChunk] = [], _ rideTrack: [ExternalChunk] = [], _ markers: [ExternalMarker] = [], epoch: String? = nil,
     isRecording: () -> Bool = { false }
   ) throws -> ExternalChunkIngestResult {
     try ingestExternalChunks(
-      writer: { self }, fence: fence, ticket: ticket ?? fence.ticket(),
-      batch: ExternalChunkBatch(telemetry: telemetry, rideTrack: rideTrack, markers: markers), nowMs: 10_000 * minute,
+      writer: { self }, fence: fence, epoch: try epoch ?? write { try externalIngestEpoch($0) },
+      batch: ExternalChunkBatch(batchId: UUID().uuidString, telemetry: telemetry, rideTrack: rideTrack, markers: markers), nowMs: 10_000 * minute,
       isRecording: isRecording)
   }
 
@@ -273,9 +273,9 @@ func runExternalChunkIngestContract() throws {
     try require(try queue.ingest(chunks, isRecording: { true }) == .deferred, "recording defers")
     var checks = 0
     try require(try queue.ingest(chunks, isRecording: { checks += 1; return checks > 1 }) == .deferred, "a recording that starts before the write wins")
-    let arrival = fence.ticket()
-    fence.fence {}
-    try require(try queue.ingest(chunks, ticket: arrival) == .fenced, "a stale ticket aborts")
+    let arrival = try queue.write { try externalIngestEpoch($0) }
+    try queue.write { try rotateExternalIngestEpoch($0) }
+    try require(try queue.ingest(chunks, epoch: arrival) == .fenced, "a stale ticket aborts")
     try require(try queue.chunkStates().isEmpty && queue.rows("SELECT 1 FROM boards").isEmpty && queue.range() == nil, "nothing was written")
   }
 

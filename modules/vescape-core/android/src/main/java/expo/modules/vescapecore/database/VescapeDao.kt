@@ -24,12 +24,16 @@ import expo.modules.vescapecore.telemetry.TelemetryChunks
 import expo.modules.vescapecore.telemetry.TelemetryMinuteKey
 import expo.modules.vescapecore.telemetry.TelemetryTimeRange
 import expo.modules.vescapecore.telemetry.DecodedExternalBatch
+import expo.modules.vescapecore.telemetry.ExternalChunkIngestResult
 import expo.modules.vescapecore.telemetry.RIDE_SUMMARIES_DIRTY_RANGE_KEY
+import expo.modules.vescapecore.telemetry.ROTATE_EXTERNAL_INGEST_EPOCH_SQL
 import expo.modules.vescapecore.telemetry.RideSummariesDirtyRange
 import expo.modules.vescapecore.telemetry.RideSummariesWindow
 import expo.modules.vescapecore.telemetry.WeatherBackfillMark
 import expo.modules.vescapecore.telemetry.drainMinutesImpl
+import expo.modules.vescapecore.telemetry.externalIngestEpochImpl
 import expo.modules.vescapecore.telemetry.mergeExternalBatchImpl
+import expo.modules.vescapecore.telemetry.refuseExternalBatchImpl
 import expo.modules.vescapecore.telemetry.publishWeatherBackfillImpl
 import expo.modules.vescapecore.telemetry.rebuildRideSummariesRangeStepImpl
 import expo.modules.vescapecore.telemetry.rideSummariesRangeWindowsImpl
@@ -789,6 +793,7 @@ interface VescapeDao {
     val deleted = subtractProtectedTelemetryRanges(requested, protectedRanges)
     val recorded = subtractProtectedTelemetryRanges(TelemetryTimeRange(0L, nowMs), protectedRanges)
     recordTelemetryRangeDeletes(TelemetryRangeScope.All, recorded, nowMs)
+    rotateExternalIngestEpoch()
     if (protectedRanges.isEmpty()) return clearAll()
     deleted.forEach { range ->
       deleteRangeAllDevices(range.startMs, range.endMs)
@@ -885,8 +890,31 @@ interface VescapeDao {
   ) = rebuildRideSummariesRangeStepImpl(window, finishing, config, nowMs)
 
   @Transaction
-  suspend fun mergeExternalBatch(batch: DecodedExternalBatch, nowMs: Long, isRecording: () -> Boolean): Boolean? =
-    mergeExternalBatchImpl(batch, nowMs, isRecording)
+  suspend fun mergeExternalBatch(
+    batch: DecodedExternalBatch,
+    epoch: String,
+    nowMs: Long,
+    isRecording: () -> Boolean,
+  ): ExternalChunkIngestResult = mergeExternalBatchImpl(batch, epoch, nowMs, isRecording)
+
+  @Transaction
+  suspend fun externalIngestEpoch(): String = externalIngestEpochImpl()
+
+  @Query(ROTATE_EXTERNAL_INGEST_EPOCH_SQL)
+  suspend fun rotateExternalIngestEpoch()
+
+  @Transaction
+  suspend fun refuseExternalBatch(batchId: String, epoch: String, nowMs: Long): ExternalChunkIngestResult? =
+    refuseExternalBatchImpl(batchId, epoch, nowMs)
+
+  @Query("SELECT outcome FROM external_ingest_batches WHERE batch_id = :batchId")
+  suspend fun externalBatchOutcome(batchId: String): String?
+
+  @Insert(onConflict = OnConflictStrategy.IGNORE)
+  suspend fun insertExternalIngestBatches(batches: List<ExternalIngestBatchEntity>)
+
+  @Query("DELETE FROM external_ingest_batches WHERE recorded_at_ms < :beforeMs")
+  suspend fun deleteExternalIngestBatchesBefore(beforeMs: Long): Int
 
   @Transaction
   suspend fun publishWeatherBackfill(expected: WeatherBackfillMark, doneThroughMs: Long, nowMs: Long): Boolean =

@@ -2,6 +2,7 @@ package expo.modules.vescapecore.database
 
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.execSQL
+import expo.modules.vescapecore.telemetry.ROTATE_EXTERNAL_INGEST_EPOCH_SQL
 
 internal val SUPPORTED_ANDROID_DATABASE_VERSIONS: Set<Int> =
   ((3..36) + (40..VESCAPE_DATABASE_VERSION)).toSet()
@@ -29,6 +30,7 @@ internal val SHARED_DATABASE_TABLES: Set<String> = setOf(
   "board_warnings",
   "boards",
   "diagnostic_events",
+  "external_ingest_batches",
   "favorite_media",
   "favorites",
   "metric_exclusion_ranges",
@@ -71,6 +73,7 @@ internal fun prepareRestoredDatabase(connection: SQLiteConnection) {
       it.step()
     }
     SyncSchema.RESTORE_RESET_SQL.forEach(connection::execSQL)
+    connection.execSQL(ROTATE_EXTERNAL_INGEST_EPOCH_SQL)
     connection.execSQL("COMMIT")
   } catch (error: Exception) {
     connection.execSQL("ROLLBACK")

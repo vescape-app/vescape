@@ -22,6 +22,7 @@ struct ExternalMarker {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `ExternalChunkBatch`
 struct ExternalChunkBatch {
+  let batchId: String
   var telemetry: [ExternalChunk] = []
   var rideTrack: [ExternalChunk] = []
   var markers: [ExternalMarker] = []
@@ -41,31 +42,77 @@ let MAX_MARKER_MESSAGE_LENGTH = MAX_SYNC_BATCH_BYTES / 8
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `DecodedExternalBatch`
 struct DecodedExternalBatch {
+  fileprivate let batchId: String
   fileprivate let telemetry: [TelemetryMinuteKey: [TelemetrySample]]
   fileprivate let rideTrack: [TelemetryMinuteKey: [RideTrackFix]]
   fileprivate let markers: [ExternalMarker]
+
+  fileprivate func withoutPrivacyZones(_ zones: [PrivacyZone]) -> DecodedExternalBatch {
+    if zones.isEmpty { return self }
+    let filter = StandalonePrivacyFilter(fixes: rideTrack.values.flatMap { $0 }, zones: zones)
+    return DecodedExternalBatch(
+      batchId: batchId,
+      telemetry: telemetry.mapValues { $0.filter(filter.keeps) }.filter { !$0.value.isEmpty },
+      rideTrack: rideTrack.mapValues { $0.filter(filter.keeps) }.filter { !$0.value.isEmpty },
+      markers: markers)
+  }
+}
+
+extension StandaloneRideBatch {
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `toExternalChunkBatch`
+  var externalChunkBatch: ExternalChunkBatch {
+    func external(_ chunk: StandaloneMinuteChunk) -> ExternalChunk {
+      ExternalChunk(boardId: boardId, minuteStartMs: chunk.minuteStartMs, codecVersion: chunk.codecVersion, payload: chunk.payload)
+    }
+    return ExternalChunkBatch(
+      batchId: batchId,
+      telemetry: telemetryChunks.map(external),
+      rideTrack: rideTrackChunks.map(external),
+      markers: markers.map {
+        ExternalMarker(
+          occurredAtMs: $0.occurredAtMs, elapsedRealtimeMs: $0.elapsedRealtimeMs, type: $0.type, boardId: boardId, message: $0.message,
+          gapMs: $0.gapMs)
+      })
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `normalizedForIngest`
+  func normalizedForIngest() throws -> StandaloneRideBatch {
+    var extraTimes: [Int64?] = [lastBattery?.at, lastOdometer?.at]
+    for occurrence in faultOccurrences { extraTimes += [occurrence.occurredAtMs, occurrence.lastObservedAtMs, occurrence.clearedAtMs] }
+    for item in faultCaptures {
+      extraTimes += [item.capture.startedAtMs, item.capture.openedAtMs]
+      extraTimes += item.samples.map { $0.capturedAtMs }
+    }
+    for warning in boardWarnings { extraTimes += [warning.firstDetectedAtMs, warning.lastDetectedAtMs] }
+    let wireMs: ClosedRange<Int64> = 0...MAX_SYNC_WIRE_MS
+    guard (-MAX_SYNC_WIRE_MS...MAX_SYNC_WIRE_MS).contains(clockOffsetMs), extraTimes.allSatisfy({ $0.map(wireMs.contains) ?? true }) else {
+      throw ChunkFormatError(description: "invalid batch time")
+    }
+    _ = try decodeExternalBatch(externalChunkBatch)
+    return try normalizeClockOffset()
+  }
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `ingestExternalChunks`
 func ingestExternalChunks(
   writer: () throws -> any DatabaseWriter,
   fence: DatabaseReplacementFence,
-  ticket: Int64,
+  epoch: String,
   batch: ExternalChunkBatch,
   nowMs: Int64,
   isRecording: () -> Bool
 ) throws -> ExternalChunkIngestResult {
-  if isRecording() { return .deferred }
   let decoded: DecodedExternalBatch
   do {
     decoded = try decodeExternalBatch(batch)
   } catch let failure as ChunkFormatError {
     return .rejected(reason: failure.description)
   }
+  if isRecording() { return .deferred }
   do {
-    return try fence.write(ticket: ticket) {
-      try writer().write { try mergeExternalBatch($0, decoded, nowMs: nowMs, isRecording: isRecording) }
-    } ?? .fenced
+    return try fence.writeCurrent {
+      try writer().write { try mergeExternalBatch($0, decoded, epoch: epoch, nowMs: nowMs, isRecording: isRecording) }
+    }
   } catch let failure as ChunkFormatError {
     return .blocked(reason: failure.description)
   } catch let failure as ChunkSealMismatch {
@@ -74,6 +121,7 @@ func ingestExternalChunks(
 }
 
 private func decodeExternalBatch(_ batch: ExternalChunkBatch) throws -> DecodedExternalBatch {
+  guard isWireKey(batch.batchId) else { throw ChunkFormatError(description: "invalid batch id") }
   for marker in batch.markers
   where [marker.occurredAtMs, marker.elapsedRealtimeMs, marker.gapMs ?? 0].contains(where: { !(0...MAX_SYNC_WIRE_MS).contains($0) })
     || !isWireKey(marker.type) || marker.boardId.map(isWireKey) == false
@@ -81,6 +129,7 @@ private func decodeExternalBatch(_ batch: ExternalChunkBatch) throws -> DecodedE
     throw ChunkFormatError(description: "invalid marker at \(marker.occurredAtMs)")
   }
   return DecodedExternalBatch(
+    batchId: batch.batchId,
     telemetry: try decodeExternal(telemetryChunks, batch.telemetry),
     rideTrack: try decodeExternal(rideTrackChunks, batch.rideTrack),
     markers: batch.markers
@@ -117,9 +166,12 @@ private func decodeExternal<Sample>(
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `mergeExternalBatchImpl`
 private func mergeExternalBatch(
-  _ db: Database, _ batch: DecodedExternalBatch, nowMs: Int64, isRecording: () -> Bool
+  _ db: Database, _ received: DecodedExternalBatch, epoch: String, nowMs: Int64, isRecording: () -> Bool
 ) throws -> ExternalChunkIngestResult {
   if isRecording() { return .deferred }
+  if let refused = try refuseExternalBatch(db, batchId: received.batchId, epoch: epoch, nowMs: nowMs) { return refused }
+  try recordExternalBatches(db, [received.batchId], .committed, nowMs: nowMs)
+  let batch = received.withoutPrivacyZones(try enabledPrivacyZones(db))
   for boardId in Set((Array(batch.telemetry.keys) + batch.rideTrack.keys).compactMap(\.boardId)) { try ensureBoard(db, boardId) }
   for key in batch.telemetry.keys { try materializeTelemetry(db, key) }
   for key in batch.rideTrack.keys { try packRideTrackMinute(db, key) }

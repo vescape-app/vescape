@@ -62,6 +62,7 @@ internal enum RecordingStorageFailure {
   private static var startupChecked = false
   private static var failureGeneration: UInt64 = 0
   private static var outageListener: (() -> Void)?
+  private static var recoveryListener: (() -> Void)?
   private static let reporter = NativeFailureReporter { report in
 #if canImport(Sentry)
     let event = Event(level: .error)
@@ -105,6 +106,8 @@ internal enum RecordingStorageFailure {
         UserDefaults.standard.removeObject(forKey: key)
         lock.lock(); let raced = current; lock.unlock()
         if let raced { UserDefaults.standard.set(raced.rawValue, forKey: key) }
+        lock.lock(); let listener = recoveryListener; lock.unlock()
+        listener?()
       }
     } catch {
       let classified = classify(error)
@@ -130,6 +133,10 @@ internal enum RecordingStorageFailure {
     lock.lock(); outageListener = listener; lock.unlock()
   }
 
+  static func observeRecovery(_ listener: @escaping () -> Void) {
+    lock.lock(); recoveryListener = listener; lock.unlock()
+  }
+
 #if DEBUG
   static func resetForTesting() {
     lock.lock()
@@ -137,6 +144,7 @@ internal enum RecordingStorageFailure {
     startupChecked = false
     failureGeneration = 0
     outageListener = nil
+    recoveryListener = nil
     lock.unlock()
     UserDefaults.standard.removeObject(forKey: key)
   }

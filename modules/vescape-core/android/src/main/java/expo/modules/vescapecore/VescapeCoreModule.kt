@@ -41,6 +41,7 @@ import expo.modules.vescapecore.serviceconfig.ServiceConfigCoordinator
 import expo.modules.vescapecore.splash.LaunchSplash
 import expo.modules.vescapecore.sync.SyncCoordinator
 import expo.modules.vescapecore.telemetry.AppDataRepository
+import expo.modules.vescapecore.telemetry.ExternalChunkIngest
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualBoards
@@ -90,6 +91,7 @@ class VescapeCoreModule : VescapeModuleBase() {
       ServiceConfigCoordinator.get(context).refresh()
       RiderStatsSender.get(context).foreground()
       MaintenanceRunner.start(appCtx)
+      ExternalChunkIngest.start(appCtx)
       SyncCoordinator.get(appCtx).start()
       ExternalBatterySessionManager.load(appCtx)
       WatchRideNoticePusher.start(context)

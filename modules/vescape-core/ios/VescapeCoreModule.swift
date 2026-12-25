@@ -58,6 +58,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       Task { await RiderStatsSender.shared.foreground() }
       onMain { [coordinator] in coordinator.reapOrphanLiveActivities() }
       MaintenanceRunner.shared.start()
+      ExternalChunkIngest.start()
       SyncCoordinator.shared.start()
     }
 

@@ -806,6 +806,31 @@
       },
       "triggers": []
     },
+    "external_ingest_batches": {
+      "columns": {
+        "batch_id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "TEXT"
+        },
+        "outcome": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "recorded_at_ms": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
+      "triggers": []
+    },
     "favorite_media": {
       "columns": {
         "byte_count": {

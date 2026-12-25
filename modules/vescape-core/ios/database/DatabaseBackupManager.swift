@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeRoomDatabase.kt `VESCAPE_DATABASE_VERSION`
-internal let VESCAPE_DATABASE_VERSION = 63
+internal let VESCAPE_DATABASE_VERSION = 64
 
 internal let supportedAndroidDatabaseVersions: Set<Int> =
   Set(3...36).union(40...VESCAPE_DATABASE_VERSION)
@@ -27,6 +27,7 @@ internal let sharedDatabaseTables: Set<String> = [
   "board_warnings",
   "boards",
   "diagnostic_events",
+  "external_ingest_batches",
   "favorite_media",
   "favorites",
   "metric_exclusion_ranges",
@@ -135,6 +136,7 @@ enum DatabaseBackupManager {
       try VescapeDatabase.replaceDatabase(withFileAt: staged.database, schemaVersion: staged.roomVersion) { _ in
         try MySounds.replaceFromBackup(staged.sounds)
       }
+      ExternalChunkIngest.discardFenced()
     }
   }
 

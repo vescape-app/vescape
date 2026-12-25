@@ -303,6 +303,11 @@ private let CLEANUP_STEPS: [(MaintenanceJobScope, Int64) throws -> MaintenanceJo
     }
     return result.yielded ? .deferred(retryAtMs: scope.nowMs() + gapMs) : .completed
   },
+  { scope, gapMs in
+    let result = try pruneExternalIngestLedger(scope, gapMs: gapMs)
+    if result.deleted > 0 { scope.diagnostic("external_ingest_ledger_prune", ["deleted": result.deleted]) }
+    return result.yielded ? .deferred(retryAtMs: scope.nowMs() + gapMs) : .completed
+  },
 ]
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/MaintenanceJobs.kt `CleanupJob`

@@ -94,6 +94,7 @@ internal final class RecordingCoordinator {
     store.flushBlocking()
     SyncCoordinator.shared.setRidingSamples(false)
     MaintenanceRunner.shared.onRecordingEnded()
+    ExternalChunkIngest.requestDrain()
     guard let boardId = span.boardId else { return }
     let throughMs = nowMs()
     Task { await RiderStatsSender.shared.recordingEnded(boardId: boardId, sinceMs: span.startedAtMs, throughMs: throughMs) }

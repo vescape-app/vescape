@@ -2,6 +2,7 @@ package expo.modules.vescapecore.recording
 
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 import expo.modules.vescapecore.sync.SyncCoordinator
+import expo.modules.vescapecore.telemetry.ExternalChunkIngest
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import app.vescape.core.recording.RecordingSpan
 import app.vescape.core.recording.RideRecordingGate
@@ -143,6 +144,7 @@ internal class RecordingCoordinator(
         store.flushBlocking()
         SyncCoordinator.get(context).setRidingSamples(false)
         MaintenanceRunner.onRecordingEnded()
+        ExternalChunkIngest.requestDrain(context)
         val boardId = span.boardId ?: return
         RiderStatsSender.get(context).recordingEnded(boardId, span.startedAtMs)
     }

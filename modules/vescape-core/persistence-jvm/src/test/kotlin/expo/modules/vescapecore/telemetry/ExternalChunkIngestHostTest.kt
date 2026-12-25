@@ -24,6 +24,7 @@ import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import expo.modules.vescapecore.sync.MAX_MERGED_CHUNK_BYTES
 import java.nio.file.Files
+import java.util.UUID
 import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -42,6 +43,10 @@ internal fun telemetryChunk(boardId: String?, vararg samples: TelemetrySample) =
 internal fun trackChunk(boardId: String?, vararg fixes: RideTrackFix) =
   ExternalChunk(boardId, telemetryMinuteStart(fixes.first().fixAtMs), RideTrackChunkCodec.VERSION, RideTrackChunkCodec.encode(fixes.toList()))
 
+internal fun externalBatch(
+  telemetry: List<ExternalChunk> = emptyList(), rideTrack: List<ExternalChunk> = emptyList(), markers: List<ExternalMarker> = emptyList(),
+) = ExternalChunkBatch(UUID.randomUUID().toString(), telemetry, rideTrack, markers)
+
 /** @parity /modules/vescape-core/persistence-macos/ExternalChunkContract.swift `runExternalChunkIngestContract` */
 class ExternalChunkIngestHostTest {
   private val t0 = 100 * MINUTE
@@ -56,8 +61,8 @@ class ExternalChunkIngestHostTest {
 
   private suspend fun VescapeDao.ingest(
     telemetry: List<ExternalChunk> = emptyList(), rideTrack: List<ExternalChunk> = emptyList(), markers: List<ExternalMarker> = emptyList(),
-    ticket: Long = fence.ticket(), isRecording: () -> Boolean = { false },
-  ) = ingestExternalChunks({ this }, fence, ticket, ExternalChunkBatch(telemetry, rideTrack, markers), now, isRecording)
+    epoch: String? = null, isRecording: () -> Boolean = { false },
+  ) = ingestExternalChunks({ this }, fence, epoch ?: externalIngestEpoch(), externalBatch(telemetry, rideTrack, markers), now, isRecording)
 
   private fun keyframe(at: Long, speed: Int, owner: String? = board) = TelemetryFrameEntity(
     capturedAtMs = at, elapsedRealtimeMs = at, boardId = owner, canId = 4, flags = TELEMETRY_FLAG_KEYFRAME,
@@ -234,9 +239,9 @@ class ExternalChunkIngestHostTest {
     assertEquals(ExternalChunkIngestResult.Deferred, dao.ingest(chunk, isRecording = { true }))
     var checks = 0
     assertEquals("a recording that starts before the write wins", ExternalChunkIngestResult.Deferred, dao.ingest(chunk, isRecording = { checks++ > 0 }))
-    val arrival = fence.ticket()
-    fence.fence { }
-    assertEquals(ExternalChunkIngestResult.Fenced, dao.ingest(chunk, ticket = arrival))
+    val arrival = dao.externalIngestEpoch()
+    dao.rotateExternalIngestEpoch()
+    assertEquals(ExternalChunkIngestResult.Fenced, dao.ingest(chunk, epoch = arrival))
     assertEquals(0L, dao.countFrames())
     assertNull(dao.getBoardKey(board))
     assertNull(dao.pendingRideSummariesRange())

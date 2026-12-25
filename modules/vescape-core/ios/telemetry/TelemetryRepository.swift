@@ -511,6 +511,7 @@ internal final class TelemetryRepository {
     let protected = favoriteTelemetryRanges()
     try DatabaseReplacementFence.process.fence {
       try TelemetryMaintenancePersistence(writer: pool).clear(protectedRanges: protected)
+      ExternalChunkIngest.discardFenced()
     }
     queue.sync {
       pendingStates.removeAll()

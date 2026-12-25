@@ -11,6 +11,10 @@ final class AppDataRepository {
   func getSettings() -> [String: Any?] { [:] }
 }
 
+enum ExternalChunkIngest {
+  static func discardFenced() {}
+}
+
 final class TelemetryRepository {
   static let shared = TelemetryRepository()
   func flushBlocking() {}
@@ -1685,6 +1689,7 @@ try runRideWeatherBackfillContract()
 try runTelemetryChunkContract()
 try runRideTrackChunkStoreContract()
 try runExternalChunkIngestContract()
+try runExternalBatchStagingContract()
 try runRideSummariesRangeContract()
 try runBoardConfigSchemaContract()
 try runSyncSchemaContract()

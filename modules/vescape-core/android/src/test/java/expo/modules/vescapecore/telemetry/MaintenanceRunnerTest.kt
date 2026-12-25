@@ -4,6 +4,9 @@ import app.vescape.core.recording.TELEMETRY_CHUNK_VALUE_COLUMNS
 import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import app.vescape.core.recording.TelemetryChunkCodec
 import app.vescape.core.recording.TelemetrySample
+import app.vescape.core.standalone.BatchAckStatus
+import app.vescape.core.standalone.StandaloneMinuteChunk
+import app.vescape.core.standalone.StandaloneRideBatch
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.sync.SyncCoordinator
 import kotlinx.coroutines.delay
@@ -40,13 +43,13 @@ class MaintenanceRunnerTest {
     throw AssertionError("Timed out waiting for $what, status ${status()}", timeout)
   }
 
-  private fun batch(minuteStartMs: Long) = ExternalChunkBatch(listOf(ExternalChunk(null, minuteStartMs, TelemetryChunkCodec.VERSION,
-    TelemetryChunkCodec.encode(List(60) {
+  private fun batch(minuteStartMs: Long) = StandaloneRideBatch(batchId = "batch-$minuteStartMs", boardId = "watch-board",
+    telemetryChunks = listOf(StandaloneMinuteChunk(minuteStartMs, TelemetryChunkCodec.VERSION, TelemetryChunkCodec.encode(List(60) {
       TelemetrySample(minuteStartMs + it * 1_000L, 0, null, TELEMETRY_FLAG_KEYFRAME, List(TELEMETRY_CHUNK_VALUE_COLUMNS) { 1_000L })
     }))))
 
   private suspend fun ingest(minuteStartMs: Long) =
-    ExternalChunkIngest.ingest(context, ExternalChunkIngest.transferTicket(), batch(minuteStartMs))
+    ExternalChunkIngest.ingest(context, ExternalChunkIngest.transferTicket(context), batch(minuteStartMs)).status
 
   private suspend fun bucketStarts() = dao.getAllHistoryBucketsAsc().map { it.bucketStartMs }
 
@@ -57,7 +60,7 @@ class MaintenanceRunnerTest {
     MaintenanceRunner.invalidateRideSummaries(context)
     MaintenanceRunner.trigger("test")
     until("the hold") { status() == "pending" }
-    assertEquals(ExternalChunkIngestResult.Committed(true), ingest(startMs))
+    assertEquals(BatchAckStatus.COMMITTED, ingest(startMs))
     until("the range rebuild") { dao.pendingRideSummariesRange() == null }
     until("the job to settle") { MaintenanceRunner.snapshot()["running"] == false }
     assertEquals(listOf(startMs), bucketStarts())
@@ -70,13 +73,16 @@ class MaintenanceRunnerTest {
 
     val sync = SyncCoordinator.get(context)
     sync.setRidingSamples(true)
-    assertEquals(ExternalChunkIngestResult.Deferred, ingest(startMs + 600_000))
+    assertEquals(BatchAckStatus.STAGED, ingest(startMs + 600_000))
     dao.widenRideSummariesRange(startMs, startMs + 60_000, startMs)
     MaintenanceRunner.trigger("test")
     until("the recording to defer the range") { status() == "pending" }
     assertTrue(dao.pendingRideSummariesRange() != null)
     sync.setRidingSamples(false)
     MaintenanceRunner.onRecordingEnded()
+    ExternalChunkIngest.requestDrain(context)
+    until("the staged batch and its range") { bucketStarts() == listOf(startMs, startMs + 600_000) }
     until("the range after the recording") { dao.pendingRideSummariesRange() == null }
+    assertEquals(BatchAckStatus.COMMITTED, ingest(startMs + 600_000))
   }
 }

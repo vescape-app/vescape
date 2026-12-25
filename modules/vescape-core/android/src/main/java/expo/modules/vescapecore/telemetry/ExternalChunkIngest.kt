@@ -1,27 +1,90 @@
 package expo.modules.vescapecore.telemetry
 
 import android.content.Context
+import app.vescape.core.standalone.BatchAck
+import app.vescape.core.standalone.BatchAckStatus
+import app.vescape.core.standalone.StandaloneRideBatch
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.sync.SyncCoordinator
+import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkIngest.swift `ExternalChunkIngest` */
 internal object ExternalChunkIngest {
-  fun transferTicket(): Long = DatabaseReplacementFence.process.ticket()
+  private const val STAGING_DIRECTORY = "external-batches"
+  private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  @Volatile private var staging: ExternalBatchStaging? = null
 
-  suspend fun ingest(context: Context, ticket: Long, batch: ExternalChunkBatch): ExternalChunkIngestResult {
-    val sync = SyncCoordinator.get(context)
-    val isRecording = { sync.isRidingSamples() || RecordingStorageFailure.value() != null }
-    if (isRecording()) return ExternalChunkIngestResult.Deferred
-    TelemetryRepository.get(context).flushPending()
-    val result = ingestExternalChunks({ VescapeDatabase.get(context).vescapeDao() }, DatabaseReplacementFence.process,
-      ticket, batch, System.currentTimeMillis(), isRecording)
-    if (result is ExternalChunkIngestResult.Committed && result.changed) {
-      MaintenanceRunner.notifyHistoryChanged()
-      MaintenanceRunner.trigger("external_chunks")
-      sync.notifyDataChanged()
+  @Volatile var onAck: ((BatchAck) -> Unit)? = null
+
+  fun start(context: Context) {
+    val appContext = context.applicationContext
+    RecordingStorageFailure.observeRecovery { requestDrain(appContext) }
+    requestDrain(appContext)
+  }
+
+  suspend fun transferTicket(context: Context): String = VescapeDatabase.get(context).vescapeDao().externalIngestEpoch()
+
+  suspend fun ingest(context: Context, ticket: String, batch: StandaloneRideBatch): BatchAck = withContext(Dispatchers.IO) {
+    val telemetry = TelemetryRepository.get(context)
+    if (!isBlocked(context)) telemetry.flushPending()
+    val ack = staging(context).receive(ticket, batch)
+    if (ack.status == BatchAckStatus.STAGED || ack.status == BatchAckStatus.COMMITTED) requestDrain(context)
+    ack
+  }
+
+  fun requestDrain(context: Context) {
+    scope.launch {
+      try {
+        val telemetry = TelemetryRepository.get(context)
+        if (isBlocked(context)) return@launch
+        telemetry.flushPending()
+        staging(context).drain { onAck?.invoke(it) }
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        report("external_batch_drain", error)
+      }
     }
-    return result
+  }
+
+  suspend fun discardFenced(context: Context) {
+    try {
+      staging(context).discardFenced().forEach { onAck?.invoke(it) }
+    } catch (error: CancellationException) {
+      throw error
+    } catch (error: Exception) {
+      report("external_batch_discard", error)
+    }
+  }
+
+  private fun isBlocked(context: Context) =
+    SyncCoordinator.get(context).isRidingSamples() || RecordingStorageFailure.value() != null
+
+  private fun report(operation: String, error: Exception) = RecordingStorageFailure.report(operation, "write_failed", error)
+
+  private fun staging(context: Context): ExternalBatchStaging = staging ?: synchronized(this) {
+    staging ?: context.applicationContext.let { appContext ->
+      ExternalBatchStaging(
+        directory = File(appContext.noBackupFilesDir, STAGING_DIRECTORY),
+        dao = { VescapeDatabase.get(appContext).vescapeDao() },
+        fence = DatabaseReplacementFence.process,
+        isBlocked = { isBlocked(appContext) },
+        nowMs = System::currentTimeMillis,
+        reportFailure = ::report,
+        onChanged = {
+          MaintenanceRunner.notifyHistoryChanged()
+          MaintenanceRunner.trigger("external_chunks")
+          SyncCoordinator.get(appContext).notifyDataChanged()
+        },
+      ).also { staging = it }
+    }
   }
 }

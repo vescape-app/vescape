@@ -1,21 +1,85 @@
 import Foundation
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkIngest.kt `ExternalChunkIngest`
 enum ExternalChunkIngest {
-  static func transferTicket() -> Int64 { DatabaseReplacementFence.process.ticket() }
+  private static let drainQueue = DispatchQueue(label: "app.vescape.external-batches", qos: .utility)
+  private static let ackLock = NSLock()
+  private static var ackListener: ((BatchAck) -> Void)?
 
-  static func ingest(ticket: Int64, batch: ExternalChunkBatch) throws -> ExternalChunkIngestResult {
-    let isRecording = { SyncCoordinator.shared.isRidingSamples() || RecordingStorageFailure.value() != nil }
-    if isRecording() { return .deferred }
-    TelemetryRepository.shared.flushBlocking()
-    let result = try ingestExternalChunks(
-      writer: { try VescapeDatabase.requirePool() }, fence: .process, ticket: ticket, batch: batch, nowMs: telemetryNowMs(),
-      isRecording: isRecording)
-    if result == .committed(changed: true) {
+  static var onAck: ((BatchAck) -> Void)? {
+    get { ackLock.withLock { ackListener } }
+    set { ackLock.withLock { ackListener = newValue } }
+  }
+
+  private static let staging = ExternalBatchStaging(
+    directory: stagingDirectory,
+    writer: { try VescapeDatabase.requirePool() },
+    fence: .process,
+    isBlocked: isBlocked,
+    nowMs: telemetryNowMs,
+    reportFailure: report,
+    onChanged: {
       MaintenanceRunner.shared.notifyHistoryChanged()
       MaintenanceRunner.shared.trigger("external_chunks")
       SyncCoordinator.shared.notifyDataChanged()
     }
-    return result
+  )
+
+  static func start() {
+    RecordingStorageFailure.observeRecovery { requestDrain() }
+    requestDrain()
+  }
+
+  static func transferTicket() throws -> String {
+    try VescapeDatabase.requirePool().write { try externalIngestEpoch($0) }
+  }
+
+  static func ingest(ticket: String, batch: StandaloneRideBatch) throws -> BatchAck {
+    let telemetry = TelemetryRepository.shared
+    if !isBlocked() { telemetry.flushBlocking() }
+    let ack = try staging.receive(epoch: ticket, batch: batch)
+    if ack.status == .staged || ack.status == .committed { requestDrain() }
+    return ack
+  }
+
+  static func requestDrain() {
+    drainQueue.async {
+      let telemetry = TelemetryRepository.shared
+      if isBlocked() { return }
+      telemetry.flushBlocking()
+      do {
+        try staging.drain { onAck?($0) }
+      } catch {
+        report("external_batch_drain", error)
+      }
+    }
+  }
+
+  static func discardFenced() {
+    do {
+      try staging.discardFenced().forEach { onAck?($0) }
+    } catch {
+      report("external_batch_discard", error)
+    }
+  }
+
+  private static func isBlocked() -> Bool { SyncCoordinator.shared.isRidingSamples() || RecordingStorageFailure.value() != nil }
+
+  private static func report(_ operation: String, _ error: Error) {
+    RecordingStorageFailure.report(operation: operation, category: "write_failed", error: error)
+  }
+
+  private static func stagingDirectory() throws -> URL {
+    var directory = try FileManager.default.url(
+      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+    ).appendingPathComponent("external-batches", isDirectory: true)
+    if !FileManager.default.fileExists(atPath: directory.path) {
+      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try directory.setResourceValues(values)
+    }
+    return directory
   }
 }

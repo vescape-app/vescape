@@ -1080,6 +1080,16 @@ data class AccessoryCapabilitySettingsEntity(
 /**
  * @parity /modules/vescape-core/ios/database/PersistenceSchema.swift `createWeatherObservations`
  */
+@Entity(tableName = "external_ingest_batches")
+data class ExternalIngestBatchEntity(
+  @PrimaryKey
+  @ColumnInfo(name = "batch_id")
+  val batchId: String,
+  val outcome: String,
+  @ColumnInfo(name = "recorded_at_ms")
+  val recordedAtMs: Long,
+)
+
 @Entity(tableName = "weather_observations")
 data class WeatherObservationEntity(
   @PrimaryKey

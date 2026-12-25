@@ -21,6 +21,13 @@ final class DatabaseReplacementFence: @unchecked Sendable {
     return try block()
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/DatabaseReplacementFence.kt `writeCurrent`
+  func writeCurrent<T>(_ block: () throws -> T) rethrows -> T {
+    workLock.lock()
+    defer { workLock.unlock() }
+    return try block()
+  }
+
   func fence<T>(_ block: () throws -> T) rethrows -> T {
     workLock.lock()
     defer { workLock.unlock() }

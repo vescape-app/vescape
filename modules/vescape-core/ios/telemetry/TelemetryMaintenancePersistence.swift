@@ -61,6 +61,7 @@ struct TelemetryMaintenancePersistence {
     if protectedRanges.isEmpty {
       try writer.write { db in
         try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: recorded, nowMs: nowMs)
+        try rotateExternalIngestEpoch(db)
         try db.execute(sql: "DELETE FROM ride_track_points")
         try db.execute(sql: "DELETE FROM telemetry_frames")
         try db.execute(sql: "DELETE FROM telemetry_chunks")
@@ -76,6 +77,7 @@ struct TelemetryMaintenancePersistence {
     } else {
       try writer.write { db in
         try SyncActionLog.recordTelemetryRangeDeletes(db, scope: .all, ranges: recorded, nowMs: nowMs)
+        try rotateExternalIngestEpoch(db)
         try db.execute(sql: "DELETE FROM diagnostic_events")
         try forgetTelemetryStorage(db)
         for range in ranges {

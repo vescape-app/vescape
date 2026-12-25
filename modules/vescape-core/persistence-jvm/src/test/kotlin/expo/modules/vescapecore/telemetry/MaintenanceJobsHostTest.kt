@@ -247,6 +247,7 @@ class MaintenanceJobsHostTest {
       val fence = DatabaseReplacementFence()
       val now = 100 * 24 * hour
       val boundary = now - DIAGNOSTIC_EVENT_RETENTION_MS
+      val ledgerBoundary = now - EXTERNAL_INGEST_BATCH_RETENTION_MS
       val settings = AppSettings()
       val job = MAINTENANCE_JOBS.last()
       assertTrue(job is CleanupJob)
@@ -256,6 +257,9 @@ class MaintenanceJobsHostTest {
           dao.insertDiagnosticEvent(DiagnosticEventEntity(occurredAtMs = at, elapsedRealtimeMs = 0, eventName = "e",
             operation = null, phase = null, boardId = null, message = null, propertiesJson = "{}"))
         }
+        for (at in listOf(ledgerBoundary - 1, ledgerBoundary)) {
+          dao.recordExternalBatches(listOf("batch-$at"), ExternalBatchOutcome.Committed, at)
+        }
       }
       suspend fun runJob() {
         val scope = scope()
@@ -264,6 +268,8 @@ class MaintenanceJobsHostTest {
         assertEquals(MaintenanceJobOutcome.Completed, job.run(scope, settings))
         job.complete(scope, settings)
         assertFalse(job.hasWork(scope, settings))
+        assertNull(dao.externalBatchOutcome("batch-${ledgerBoundary - 1}"))
+        assertEquals("committed", dao.externalBatchOutcome("batch-$ledgerBoundary"))
         assertEquals(listOf(now - 1, boundary), dao.getDiagnosticEvents(Long.MIN_VALUE, Long.MAX_VALUE, null, 100).map { it.occurredAtMs })
       }
       seed()

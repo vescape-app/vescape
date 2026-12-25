@@ -18,6 +18,7 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
 import expo.modules.vescapecore.telemetry.AppDataRepository
+import expo.modules.vescapecore.telemetry.ExternalChunkIngest
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
 import expo.modules.vescapecore.telemetry.RideHistoryRepository
 import expo.modules.vescapecore.telemetry.TelemetryRepository
@@ -60,7 +61,10 @@ object DatabaseBackupManager {
 
   internal suspend fun restoreBackup(context: Context, uriString: String) =
     VescapeDatabase.rideExportMutex.withLock {
-      DatabaseReplacementFence.process.fence { restoreBackupLocked(context, uriString) }
+      DatabaseReplacementFence.process.fence {
+        restoreBackupLocked(context, uriString)
+        ExternalChunkIngest.discardFenced(context)
+      }
     }
 
   private fun restoreBackupLocked(context: Context, uriString: String) {

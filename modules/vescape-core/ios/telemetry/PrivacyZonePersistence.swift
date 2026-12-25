@@ -1,4 +1,5 @@
 import GRDB
+import VescapeCore
 
 struct PersistedPlace: Codable, FetchableRecord, PersistableRecord {
   static let databaseTableName = "places"
@@ -21,6 +22,15 @@ struct PersistedPlace: Codable, FetchableRecord, PersistableRecord {
     case privacyRadiusMeters = "privacy_radius_meters"
     case createdAt = "created_at"
     case updatedAt = "updated_at"
+  }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/PrivacyZonePersistence.kt `enabledPrivacyZones`
+func enabledPrivacyZones(_ db: Database) throws -> [PrivacyZone] {
+  try PersistedPlace.filter(Column("privacy_zone_enabled") == true).fetchAll(db).map {
+    PrivacyZone(
+      centerLatitudeE7: Int($0.centerLatitudeE7), centerLongitudeE7: Int($0.centerLongitudeE7),
+      privacyRadiusMeters: Int($0.privacyRadiusMeters))
   }
 }
 

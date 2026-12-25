@@ -231,6 +231,11 @@ private val CLEANUP_STEPS: List<suspend (MaintenanceJobScope, Long) -> Maintenan
     }
     if (result.yielded) MaintenanceJobOutcome.Deferred(scope.nowMs() + gapMs) else MaintenanceJobOutcome.Completed
   },
+  { scope, gapMs ->
+    val result = pruneExternalIngestLedger(scope, gapMs)
+    if (result.deleted > 0) scope.diagnostic("external_ingest_ledger_prune", mapOf("deleted" to result.deleted))
+    if (result.yielded) MaintenanceJobOutcome.Deferred(scope.nowMs() + gapMs) else MaintenanceJobOutcome.Completed
+  },
 )
 
 /**
