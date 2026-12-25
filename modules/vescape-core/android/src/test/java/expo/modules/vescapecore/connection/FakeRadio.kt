@@ -77,7 +77,7 @@ internal class FakeRadio(private val context: Context) {
 
     fun setLocationOn(on: Boolean) {
         shadowOf(location).setLocationEnabled(on)
-        broadcast(Intent(LocationManager.MODE_CHANGED_ACTION))
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun broadcast(intent: Intent) {

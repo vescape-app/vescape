@@ -181,6 +181,23 @@ class BoardPresenceScannerTest {
     }
 
     @Test
+    fun `Location going off while another scan runs is blind at once`() {
+        val discovery = Any()
+        scanner.watch(setOf(BOARD))
+        elapse(1)
+        budget.discoveryStarted(discovery)
+        assertEquals(0, radio.scans)
+
+        radio.setLocationOn(false)
+        assertEquals(1, blind)
+
+        radio.setLocationOn(true)
+        budget.discoveryStopped(discovery)
+        elapse(1)
+        assertEquals(1, radio.scans)
+    }
+
+    @Test
     fun `a scan that keeps failing is blind`() {
         scanner.watch(setOf(BOARD))
         elapse(1)

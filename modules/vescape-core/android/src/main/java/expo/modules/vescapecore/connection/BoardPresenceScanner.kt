@@ -222,13 +222,13 @@ internal class BoardPresenceScanner(
                         stopBleScan()
                         listener.onBluetoothOff()
                     }
-                    active == null -> {
-                        failures = 0
-                        scheduleStart(START_SETTLE_MS)
-                    }
                     !resultsVisible() -> {
                         stopBleScan()
                         listener.onBlind()
+                    }
+                    active == null -> {
+                        failures = 0
+                        scheduleStart(START_SETTLE_MS)
                     }
                 }
             }
