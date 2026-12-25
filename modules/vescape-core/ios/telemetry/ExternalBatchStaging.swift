@@ -45,7 +45,8 @@ final class ExternalBatchStaging: @unchecked Sendable {
     }
     let result: ExternalChunkIngestResult
     do {
-      result = try merge(epoch: epoch, normalized)
+      result = try fence.writeCurrent { try merge(epoch: epoch, normalized) }
+      notifyIfChanged(result)
     } catch let failure as DatabaseError {
       reportFailure("external_batch_ingest", failure)
       result = .deferred
@@ -58,21 +59,31 @@ final class ExternalBatchStaging: @unchecked Sendable {
     defer { drainLock.unlock() }
     if isBlocked() { return }
     try fence.writeCurrent { try discardFenced() }.forEach(onAck)
-    let epoch = try currentEpoch()
+    let epoch = try externalIngestEpoch(writer())
     for file in try stagedFiles(in: directory().appendingPathComponent(epoch)) {
-      guard let batch = try readStaged(file) else { continue }
-      let result = try merge(epoch: epoch, batch)
-      switch result {
-      case .deferred: return
-      case .blocked: break
-      case .committed, .fenced, .rejected: try delete(file)
+      var merged: ExternalChunkIngestResult?
+      let batch: StandaloneRideBatch?
+      do {
+        defer { if let merged { notifyIfChanged(merged) } }
+        batch = try fence.writeCurrent {
+          guard let batch = try readStaged(file) else { return nil }
+          let result = try merge(epoch: epoch, batch)
+          merged = result
+          switch result {
+          case .deferred, .blocked: break
+          case .committed, .fenced, .rejected: try delete(file)
+          }
+          return batch
+        }
       }
+      guard let batch, let result = merged else { continue }
+      if result == .deferred { return }
       onAck(batch.ack(result))
     }
   }
 
   func discardFenced() throws -> [BatchAck] {
-    let epoch = try currentEpoch()
+    let epoch = try externalIngestEpoch(writer())
     var acks: [BatchAck] = []
     for fenced in try contents(of: directory()) where fenced.lastPathComponent != epoch {
       let batchIds = try stagedFiles(in: fenced).compactMap { try readStaged($0)?.batchId }
@@ -83,21 +94,29 @@ final class ExternalBatchStaging: @unchecked Sendable {
     return acks
   }
 
-  private func currentEpoch() throws -> String { try writer().write { try externalIngestEpoch($0) } }
-
   private func merge(epoch: String, _ batch: StandaloneRideBatch) throws -> ExternalChunkIngestResult {
-    let result = try ingestExternalChunks(
-      writer: writer, fence: fence, epoch: epoch, batch: batch.externalChunkBatch, nowMs: nowMs(), isRecording: isBlocked)
+    try ingestExternalChunks(writer: writer, epoch: epoch, batch: batch.externalChunkBatch, nowMs: nowMs(), isRecording: isBlocked)
+  }
+
+  private func notifyIfChanged(_ result: ExternalChunkIngestResult) {
     if result == .committed(changed: true) { onChanged() }
-    return result
   }
 
   private func stage(epoch: String, _ batch: StandaloneRideBatch) throws -> ExternalChunkIngestResult {
     try fence.writeCurrent {
-      let (refused, zones) = try writer().write { db in
-        (try refuseExternalBatch(db, batchId: batch.batchId, epoch: epoch, nowMs: nowMs()), try enabledPrivacyZones(db))
+      let writer = try writer()
+      let (recorded, storedEpoch, zones) = try writer.read { db in
+        (try recordedExternalBatch(db, batchId: batch.batchId), try storedExternalIngestEpoch(db), try enabledPrivacyZones(db))
       }
-      if let refused { return refused }
+      if let recorded { return recorded }
+      if storedEpoch != epoch {
+        do {
+          try writer.write { try recordExternalBatches($0, [batch.batchId], .fenced, nowMs: nowMs()) }
+        } catch let failure as DatabaseError {
+          reportFailure("external_batch_fence", failure)
+        }
+        return .fenced
+      }
       let bytes = try StandaloneRideBatchCodec.encode(batch.withoutPrivacyZones(zones))
       let folder = try directory().appendingPathComponent(epoch)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -138,7 +157,8 @@ final class ExternalBatchStaging: @unchecked Sendable {
   }
 
   private func contents(of folder: URL) throws -> [URL] {
-    guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
+    var isDirectory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue else { return [] }
     return try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
   }
 }

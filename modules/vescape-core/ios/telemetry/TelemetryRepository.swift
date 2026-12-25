@@ -509,9 +509,9 @@ internal final class TelemetryRepository {
     flushBlocking()
     let pool = try VescapeDatabase.requirePool()
     let protected = favoriteTelemetryRanges()
-    try DatabaseReplacementFence.process.fence {
+    let fenced = try DatabaseReplacementFence.process.fence {
       try TelemetryMaintenancePersistence(writer: pool).clear(protectedRanges: protected)
-      ExternalChunkIngest.discardFenced()
+      return ExternalChunkIngest.discardFenced()
     }
     queue.sync {
       pendingStates.removeAll()
@@ -523,6 +523,7 @@ internal final class TelemetryRepository {
       sampler.reset()
       lastKeyframeAtMs = nil
     }
+    ExternalChunkIngest.dispatch(fenced)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/TelemetryRepository.kt `favoriteTelemetryRanges`

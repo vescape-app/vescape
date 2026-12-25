@@ -10,7 +10,6 @@ import app.vescape.core.recording.mergeTelemetrySamples
 import app.vescape.core.standalone.StandaloneMinuteChunk
 import app.vescape.core.standalone.StandalonePrivacyFilter
 import app.vescape.core.standalone.StandaloneRideBatch
-import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.TelemetryMarkerEntity
 import expo.modules.vescapecore.database.VescapeDao
 import expo.modules.vescapecore.sync.MAX_MERGED_CHUNK_BYTES
@@ -81,11 +80,12 @@ internal fun StandaloneRideBatch.toExternalChunkBatch(): ExternalChunkBatch {
 
 /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `normalizedForIngest` */
 internal fun StandaloneRideBatch.normalizedForIngest(): StandaloneRideBatch {
+  if (!isWireKey(boardId)) throw ChunkFormatException("invalid board id")
   val wireMs = 0..MAX_SYNC_WIRE_MS
   val extraTimes = faultOccurrences.flatMap { listOfNotNull(it.occurredAtMs, it.lastObservedAtMs, it.clearedAtMs) } +
     faultCaptures.flatMap { item -> listOf(item.capture.startedAtMs, item.capture.openedAtMs) + item.samples.map { it.capturedAtMs } } +
     boardWarnings.flatMap { listOf(it.firstDetectedAtMs, it.lastDetectedAtMs) } + listOfNotNull(lastBattery?.at, lastOdometer?.at)
-  if (clockOffsetMs !in -MAX_SYNC_WIRE_MS..MAX_SYNC_WIRE_MS || extraTimes.any { it !in wireMs }) {
+  if (clockOffsetMs !in -MAX_SYNC_WIRE_MS..MAX_SYNC_WIRE_MS || extraTimes.any { it !in wireMs || it + clockOffsetMs !in wireMs }) {
     throw ChunkFormatException("invalid batch time")
   }
   decodeExternalBatch(toExternalChunkBatch())
@@ -95,7 +95,6 @@ internal fun StandaloneRideBatch.normalizedForIngest(): StandaloneRideBatch {
 /** @parity /modules/vescape-core/ios/telemetry/ExternalChunkPersistence.swift `ingestExternalChunks` */
 internal suspend fun ingestExternalChunks(
   dao: () -> VescapeDao,
-  fence: DatabaseReplacementFence,
   epoch: String,
   batch: ExternalChunkBatch,
   nowMs: Long,
@@ -108,7 +107,7 @@ internal suspend fun ingestExternalChunks(
   }
   if (isRecording()) return ExternalChunkIngestResult.Deferred
   return try {
-    fence.writeCurrent { dao().mergeExternalBatch(decoded, epoch, nowMs, isRecording) }
+    dao().mergeExternalBatch(decoded, epoch, nowMs, isRecording)
   } catch (failure: ChunkFormatException) {
     ExternalChunkIngestResult.Blocked(failure.message ?: "unmergeable minute")
   } catch (failure: ChunkSealMismatch) {

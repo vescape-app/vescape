@@ -77,6 +77,7 @@ extension StandaloneRideBatch {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `normalizedForIngest`
   func normalizedForIngest() throws -> StandaloneRideBatch {
+    guard isWireKey(boardId) else { throw ChunkFormatError(description: "invalid board id") }
     var extraTimes: [Int64?] = [lastBattery?.at, lastOdometer?.at]
     for occurrence in faultOccurrences { extraTimes += [occurrence.occurredAtMs, occurrence.lastObservedAtMs, occurrence.clearedAtMs] }
     for item in faultCaptures {
@@ -85,7 +86,9 @@ extension StandaloneRideBatch {
     }
     for warning in boardWarnings { extraTimes += [warning.firstDetectedAtMs, warning.lastDetectedAtMs] }
     let wireMs: ClosedRange<Int64> = 0...MAX_SYNC_WIRE_MS
-    guard (-MAX_SYNC_WIRE_MS...MAX_SYNC_WIRE_MS).contains(clockOffsetMs), extraTimes.allSatisfy({ $0.map(wireMs.contains) ?? true }) else {
+    guard (-MAX_SYNC_WIRE_MS...MAX_SYNC_WIRE_MS).contains(clockOffsetMs),
+      extraTimes.compactMap({ $0 }).allSatisfy({ wireMs.contains($0) && wireMs.contains($0 + clockOffsetMs) })
+    else {
       throw ChunkFormatError(description: "invalid batch time")
     }
     _ = try decodeExternalBatch(externalChunkBatch)
@@ -96,7 +99,6 @@ extension StandaloneRideBatch {
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalChunkPersistence.kt `ingestExternalChunks`
 func ingestExternalChunks(
   writer: () throws -> any DatabaseWriter,
-  fence: DatabaseReplacementFence,
   epoch: String,
   batch: ExternalChunkBatch,
   nowMs: Int64,
@@ -110,9 +112,7 @@ func ingestExternalChunks(
   }
   if isRecording() { return .deferred }
   do {
-    return try fence.writeCurrent {
-      try writer().write { try mergeExternalBatch($0, decoded, epoch: epoch, nowMs: nowMs, isRecording: isRecording) }
-    }
+    return try writer().write { try mergeExternalBatch($0, decoded, epoch: epoch, nowMs: nowMs, isRecording: isRecording) }
   } catch let failure as ChunkFormatError {
     return .blocked(reason: failure.description)
   } catch let failure as ChunkSealMismatch {

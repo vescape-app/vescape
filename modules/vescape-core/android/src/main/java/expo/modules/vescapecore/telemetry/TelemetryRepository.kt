@@ -731,7 +731,7 @@ class TelemetryRepository private constructor(context: Context) {
     if (protected.isNotEmpty()) {
       promoteProtectedRangeStarts(protected, boardId = null)
     }
-    DatabaseReplacementFence.process.fence {
+    val fenced = DatabaseReplacementFence.process.fence {
       maintenancePersistence.clear(protected)
       ExternalChunkIngest.discardFenced(appContext)
     }
@@ -746,6 +746,7 @@ class TelemetryRepository private constructor(context: Context) {
       lastKeyframeAtMs = null
       forceNextKeyframe = true
     }
+    ExternalChunkIngest.dispatch(fenced)
   }
 
   /**

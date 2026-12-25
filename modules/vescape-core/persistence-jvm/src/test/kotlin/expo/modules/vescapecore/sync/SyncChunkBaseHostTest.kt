@@ -250,7 +250,7 @@ private class ChunkBasePhone(private val server: ChunkBaseServer) : AutoCloseabl
       if (telemetry.isEmpty()) emptyList() else listOf(telemetryChunk(BOARD, *telemetry.toTypedArray())),
       if (trackAtMs.isEmpty()) emptyList() else listOf(trackChunk(BOARD, *trackAtMs.map { watchFix(it) }.toTypedArray())),
     )
-    assertEquals(ExternalChunkIngestResult.Committed(true), ingestExternalChunks({ dao }, fence, dao.externalIngestEpoch(), batch, nowMs, { false }))
+    assertEquals(ExternalChunkIngestResult.Committed(true), ingestExternalChunks({ dao }, dao.externalIngestEpoch(), batch, nowMs, { false }))
   }
 
   suspend fun trim(fromMs: Long, toMs: Long) = dao.deleteRanges(listOf(TelemetryTimeRange(fromMs, toMs)), BOARD, allBoards = false)

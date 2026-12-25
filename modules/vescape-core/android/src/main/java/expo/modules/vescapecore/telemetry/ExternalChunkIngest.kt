@@ -55,15 +55,16 @@ internal object ExternalChunkIngest {
     }
   }
 
-  suspend fun discardFenced(context: Context) {
-    try {
-      staging(context).discardFenced().forEach { onAck?.invoke(it) }
-    } catch (error: CancellationException) {
-      throw error
-    } catch (error: Exception) {
-      report("external_batch_discard", error)
-    }
+  suspend fun discardFenced(context: Context): List<BatchAck> = try {
+    staging(context).discardFenced()
+  } catch (error: CancellationException) {
+    throw error
+  } catch (error: Exception) {
+    report("external_batch_discard", error)
+    emptyList()
   }
+
+  fun dispatch(acks: List<BatchAck>) = acks.forEach { onAck?.invoke(it) }
 
   private fun isBlocked(context: Context) =
     SyncCoordinator.get(context).isRidingSamples() || RecordingStorageFailure.value() != null

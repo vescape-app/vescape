@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeRoomDatabase.kt `VESCAPE_DATABASE_VERSION`
 internal let VESCAPE_DATABASE_VERSION = 64
@@ -130,13 +131,17 @@ enum DatabaseBackupManager {
     defer { try? fm.removeItem(at: workDir) }
     let staged = try stageBackupArchive(zipData, in: workDir)
 
+    ExternalChunkIngest.dispatch(try installBackup(staged.database, schemaVersion: staged.roomVersion, sounds: staged.sounds))
+  }
+
+  private static func installBackup(_ database: URL, schemaVersion: Int, sounds: [String: Data]) throws -> [BatchAck] {
     TelemetryRepository.shared.beginDatabaseSwap()
     defer { TelemetryRepository.shared.endDatabaseSwap() }
-    try DatabaseReplacementFence.process.fence {
-      try VescapeDatabase.replaceDatabase(withFileAt: staged.database, schemaVersion: staged.roomVersion) { _ in
-        try MySounds.replaceFromBackup(staged.sounds)
+    return try DatabaseReplacementFence.process.fence {
+      try VescapeDatabase.replaceDatabase(withFileAt: database, schemaVersion: schemaVersion) { _ in
+        try MySounds.replaceFromBackup(sounds)
       }
-      ExternalChunkIngest.discardFenced()
+      return ExternalChunkIngest.discardFenced()
     }
   }
 

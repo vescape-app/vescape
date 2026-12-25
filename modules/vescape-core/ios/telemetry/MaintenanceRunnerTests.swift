@@ -22,7 +22,10 @@ final class MaintenanceRunnerTests: XCTestCase {
     }
   }
 
-  override func tearDown() { SyncCoordinator.shared.setRidingSamples(false) }
+  override func tearDown() {
+    ExternalChunkIngest.onAck = nil
+    SyncCoordinator.shared.setRidingSamples(false)
+  }
 
   private func status() -> String? {
     (runner.snapshot()["jobs"] as? [[String: Any?]])?.first { $0["id"] as? String == RideSummariesJob.jobId }?["status"] as? String
@@ -62,6 +65,21 @@ final class MaintenanceRunnerTests: XCTestCase {
       minuteStartMs: minuteStartMs, codecVersion: TelemetryChunkCodec.version, payload: try TelemetryChunkCodec.encode(samples))
     let batch = StandaloneRideBatch(batchId: "batch-\(minuteStartMs)", boardId: "watch-board", telemetryChunks: [chunk])
     return try ExternalChunkIngest.ingest(ticket: ExternalChunkIngest.transferTicket(), batch: batch).status
+  }
+
+  func testClearAllAcksFencedBatchesAfterReleasingTheFence() throws {
+    let minuteStartMs = startMs + 1_200_000
+    SyncCoordinator.shared.setRidingSamples(true)
+    XCTAssertEqual(try ingest(minuteStartMs), .staged)
+    var acks: [BatchAck] = []
+    ExternalChunkIngest.onAck = { ack in
+      let entered = DispatchSemaphore(value: 0)
+      DispatchQueue.global().async { DatabaseReplacementFence.process.writeCurrent { _ = entered.signal() } }
+      XCTAssertEqual(entered.wait(timeout: .now() + 10), .success)
+      acks.append(ack)
+    }
+    try TelemetryRepository.shared.clearAll()
+    XCTAssertEqual(acks, [BatchAck(batchId: "batch-\(minuteStartMs)", status: .fenced)])
   }
 
   func testAnIngestedRangeBypassesThePullHoldAndWaitsForTheRecordingToEnd() throws {

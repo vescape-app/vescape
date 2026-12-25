@@ -31,9 +31,9 @@ import expo.modules.vescapecore.telemetry.RideSummariesDirtyRange
 import expo.modules.vescapecore.telemetry.RideSummariesWindow
 import expo.modules.vescapecore.telemetry.WeatherBackfillMark
 import expo.modules.vescapecore.telemetry.drainMinutesImpl
-import expo.modules.vescapecore.telemetry.externalIngestEpochImpl
+import expo.modules.vescapecore.telemetry.ensureExternalIngestEpochImpl
 import expo.modules.vescapecore.telemetry.mergeExternalBatchImpl
-import expo.modules.vescapecore.telemetry.refuseExternalBatchImpl
+import expo.modules.vescapecore.telemetry.storedExternalIngestEpoch
 import expo.modules.vescapecore.telemetry.publishWeatherBackfillImpl
 import expo.modules.vescapecore.telemetry.rebuildRideSummariesRangeStepImpl
 import expo.modules.vescapecore.telemetry.rideSummariesRangeWindowsImpl
@@ -897,15 +897,14 @@ interface VescapeDao {
     isRecording: () -> Boolean,
   ): ExternalChunkIngestResult = mergeExternalBatchImpl(batch, epoch, nowMs, isRecording)
 
+  /** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `externalIngestEpoch` */
+  suspend fun externalIngestEpoch(): String = storedExternalIngestEpoch() ?: ensureExternalIngestEpoch()
+
   @Transaction
-  suspend fun externalIngestEpoch(): String = externalIngestEpochImpl()
+  suspend fun ensureExternalIngestEpoch(): String = ensureExternalIngestEpochImpl()
 
   @Query(ROTATE_EXTERNAL_INGEST_EPOCH_SQL)
   suspend fun rotateExternalIngestEpoch()
-
-  @Transaction
-  suspend fun refuseExternalBatch(batchId: String, epoch: String, nowMs: Long): ExternalChunkIngestResult? =
-    refuseExternalBatchImpl(batchId, epoch, nowMs)
 
   @Query("SELECT outcome FROM external_ingest_batches WHERE batch_id = :batchId")
   suspend fun externalBatchOutcome(batchId: String): String?

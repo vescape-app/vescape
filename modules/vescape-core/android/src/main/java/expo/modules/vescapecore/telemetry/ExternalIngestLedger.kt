@@ -20,22 +20,31 @@ internal enum class ExternalBatchOutcome(val stored: String) {
   Fenced("fenced"),
 }
 
-/** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `externalIngestEpoch` */
-internal suspend fun VescapeDao.externalIngestEpochImpl(): String {
-  if (getAppSetting(EXTERNAL_INGEST_EPOCH_KEY) == null) rotateExternalIngestEpoch()
-  return getAppSetting(EXTERNAL_INGEST_EPOCH_KEY)!!.valueJson.trim('"')
+/** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `storedExternalIngestEpoch` */
+internal suspend fun VescapeDao.storedExternalIngestEpoch(): String? = getAppSetting(EXTERNAL_INGEST_EPOCH_KEY)?.valueJson?.trim('"')
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `ensureExternalIngestEpoch` */
+internal suspend fun VescapeDao.ensureExternalIngestEpochImpl(): String {
+  storedExternalIngestEpoch()?.let { return it }
+  rotateExternalIngestEpoch()
+  return storedExternalIngestEpoch()!!
 }
 
-/** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `refuseExternalBatch` */
-internal suspend fun VescapeDao.refuseExternalBatchImpl(batchId: String, epoch: String, nowMs: Long): ExternalChunkIngestResult? =
+/** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `recordedExternalBatch` */
+internal suspend fun VescapeDao.recordedExternalBatch(batchId: String): ExternalChunkIngestResult? =
   when (externalBatchOutcome(batchId)) {
     ExternalBatchOutcome.Committed.stored -> ExternalChunkIngestResult.Committed(false)
     ExternalBatchOutcome.Fenced.stored -> ExternalChunkIngestResult.Fenced
-    else -> if (externalIngestEpoch() == epoch) null else {
-      recordExternalBatches(listOf(batchId), ExternalBatchOutcome.Fenced, nowMs)
-      ExternalChunkIngestResult.Fenced
-    }
+    else -> null
   }
+
+/** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `refuseExternalBatch` */
+internal suspend fun VescapeDao.refuseExternalBatch(batchId: String, epoch: String, nowMs: Long): ExternalChunkIngestResult? {
+  recordedExternalBatch(batchId)?.let { return it }
+  if (ensureExternalIngestEpochImpl() == epoch) return null
+  recordExternalBatches(listOf(batchId), ExternalBatchOutcome.Fenced, nowMs)
+  return ExternalChunkIngestResult.Fenced
+}
 
 /** @parity /modules/vescape-core/ios/telemetry/ExternalIngestLedger.swift `recordExternalBatches` */
 internal suspend fun VescapeDao.recordExternalBatches(batchIds: List<String>, outcome: ExternalBatchOutcome, nowMs: Long) =

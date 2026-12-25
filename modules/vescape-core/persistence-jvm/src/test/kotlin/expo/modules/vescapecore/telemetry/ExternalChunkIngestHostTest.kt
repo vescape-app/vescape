@@ -15,7 +15,6 @@ import app.vescape.core.recording.TELEMETRY_MASK_SPEED
 import app.vescape.core.recording.TelemetryChunkCodec
 import app.vescape.core.recording.TelemetrySample
 import expo.modules.vescapecore.database.BoardEntity
-import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.RideTrackPoint
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.TelemetryFrameEntity
@@ -52,7 +51,6 @@ class ExternalChunkIngestHostTest {
   private val t0 = 100 * MINUTE
   private val now = 10_000 * MINUTE
   private val board = "board-a"
-  private val fence = DatabaseReplacementFence()
 
   private fun withDb(block: suspend (VescapeRoomDatabase, VescapeDao) -> Unit): Unit = runBlocking {
     val db = Room.inMemoryDatabaseBuilder<VescapeRoomDatabase>().addCallback(SyncSchema.onCreate).setDriver(BundledSQLiteDriver()).build()
@@ -62,7 +60,7 @@ class ExternalChunkIngestHostTest {
   private suspend fun VescapeDao.ingest(
     telemetry: List<ExternalChunk> = emptyList(), rideTrack: List<ExternalChunk> = emptyList(), markers: List<ExternalMarker> = emptyList(),
     epoch: String? = null, isRecording: () -> Boolean = { false },
-  ) = ingestExternalChunks({ this }, fence, epoch ?: externalIngestEpoch(), externalBatch(telemetry, rideTrack, markers), now, isRecording)
+  ) = ingestExternalChunks({ this }, epoch ?: externalIngestEpoch(), externalBatch(telemetry, rideTrack, markers), now, isRecording)
 
   private fun keyframe(at: Long, speed: Int, owner: String? = board) = TelemetryFrameEntity(
     capturedAtMs = at, elapsedRealtimeMs = at, boardId = owner, canId = 4, flags = TELEMETRY_FLAG_KEYFRAME,

@@ -12,7 +12,8 @@ final class AppDataRepository {
 }
 
 enum ExternalChunkIngest {
-  static func discardFenced() {}
+  static func discardFenced() -> [BatchAck] { [] }
+  static func dispatch(_ acks: [BatchAck]) {}
 }
 
 final class TelemetryRepository {

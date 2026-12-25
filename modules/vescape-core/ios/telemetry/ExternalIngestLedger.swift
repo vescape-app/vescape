@@ -21,26 +21,41 @@ func rotateExternalIngestEpoch(_ db: Database) throws {
       """, arguments: [EXTERNAL_INGEST_EPOCH_KEY])
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt `externalIngestEpochImpl`
-func externalIngestEpoch(_ db: Database) throws -> String {
-  func stored() throws -> String? {
-    try String.fetchOne(db, sql: "SELECT value_json FROM app_settings WHERE key = ?", arguments: [EXTERNAL_INGEST_EPOCH_KEY])
-  }
-  if try stored() == nil { try rotateExternalIngestEpoch(db) }
-  return try stored()!.trimmingCharacters(in: ["\""])
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt `storedExternalIngestEpoch`
+func storedExternalIngestEpoch(_ db: Database) throws -> String? {
+  try String.fetchOne(db, sql: "SELECT value_json FROM app_settings WHERE key = ?", arguments: [EXTERNAL_INGEST_EPOCH_KEY])?
+    .trimmingCharacters(in: ["\""])
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt `refuseExternalBatchImpl`
-func refuseExternalBatch(_ db: Database, batchId: String, epoch: String, nowMs: Int64) throws -> ExternalChunkIngestResult? {
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt `ensureExternalIngestEpochImpl`
+func ensureExternalIngestEpoch(_ db: Database) throws -> String {
+  if let stored = try storedExternalIngestEpoch(db) { return stored }
+  try rotateExternalIngestEpoch(db)
+  return try storedExternalIngestEpoch(db)!
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `externalIngestEpoch`
+func externalIngestEpoch(_ writer: any DatabaseWriter) throws -> String {
+  if let stored = try writer.read({ try storedExternalIngestEpoch($0) }) { return stored }
+  return try writer.write { try ensureExternalIngestEpoch($0) }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt `recordedExternalBatch`
+func recordedExternalBatch(_ db: Database, batchId: String) throws -> ExternalChunkIngestResult? {
   let outcome = try String.fetchOne(db, sql: "SELECT outcome FROM external_ingest_batches WHERE batch_id = ?", arguments: [batchId])
   switch outcome.flatMap(ExternalBatchOutcome.init(rawValue:)) {
   case .committed: return .committed(changed: false)
   case .fenced: return .fenced
-  case nil:
-    if try externalIngestEpoch(db) == epoch { return nil }
-    try recordExternalBatches(db, [batchId], .fenced, nowMs: nowMs)
-    return .fenced
+  case nil: return nil
   }
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt `refuseExternalBatch`
+func refuseExternalBatch(_ db: Database, batchId: String, epoch: String, nowMs: Int64) throws -> ExternalChunkIngestResult? {
+  if let recorded = try recordedExternalBatch(db, batchId: batchId) { return recorded }
+  if try ensureExternalIngestEpoch(db) == epoch { return nil }
+  try recordExternalBatches(db, [batchId], .fenced, nowMs: nowMs)
+  return .fenced
 }
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalIngestLedger.kt `recordExternalBatches`

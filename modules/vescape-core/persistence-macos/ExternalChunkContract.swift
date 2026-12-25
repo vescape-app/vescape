@@ -62,7 +62,7 @@ extension DatabaseQueue {
     isRecording: () -> Bool = { false }
   ) throws -> ExternalChunkIngestResult {
     try ingestExternalChunks(
-      writer: { self }, fence: fence, epoch: try epoch ?? write { try externalIngestEpoch($0) },
+      writer: { self }, epoch: try epoch ?? externalIngestEpoch(self),
       batch: ExternalChunkBatch(batchId: UUID().uuidString, telemetry: telemetry, rideTrack: rideTrack, markers: markers), nowMs: 10_000 * minute,
       isRecording: isRecording)
   }
@@ -273,7 +273,7 @@ func runExternalChunkIngestContract() throws {
     try require(try queue.ingest(chunks, isRecording: { true }) == .deferred, "recording defers")
     var checks = 0
     try require(try queue.ingest(chunks, isRecording: { checks += 1; return checks > 1 }) == .deferred, "a recording that starts before the write wins")
-    let arrival = try queue.write { try externalIngestEpoch($0) }
+    let arrival = try externalIngestEpoch(queue)
     try queue.write { try rotateExternalIngestEpoch($0) }
     try require(try queue.ingest(chunks, epoch: arrival) == .fenced, "a stale ticket aborts")
     try require(try queue.chunkStates().isEmpty && queue.rows("SELECT 1 FROM boards").isEmpty && queue.range() == nil, "nothing was written")

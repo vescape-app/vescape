@@ -39,11 +39,13 @@ private final class Harness {
   let root = FileManager.default.temporaryDirectory.appendingPathComponent("external-batches-\(UUID().uuidString)")
   var blocked = false
   var changes = 0
+  var afterChange: () throws -> Void = {}
+  let fence = DatabaseReplacementFence()
   var failures: [String] = []
   var queue: DatabaseQueue
   var staging: ExternalBatchStaging!
   var databaseURL: URL { root.appendingPathComponent("test.db") }
-  private var stagedURL: URL { root.appendingPathComponent("staged") }
+  var stagedURL: URL { root.appendingPathComponent("staged") }
 
   init() throws {
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -54,8 +56,11 @@ private final class Harness {
 
   private func makeStaging() -> ExternalBatchStaging {
     ExternalBatchStaging(
-      directory: { self.stagedURL }, writer: { self.queue }, fence: DatabaseReplacementFence(), isBlocked: { self.blocked }, nowMs: { now },
-      reportFailure: { operation, _ in self.failures.append(operation) }, onChanged: { self.changes += 1 })
+      directory: { self.stagedURL }, writer: { self.queue }, fence: fence, isBlocked: { self.blocked }, nowMs: { now },
+      reportFailure: { operation, _ in self.failures.append(operation) }, onChanged: {
+        self.changes += 1
+        do { try self.afterChange() } catch { self.failures.append("after_change: \(error)") }
+      })
   }
 
   func restart(_ whileClosed: () throws -> Void = {}) throws {
@@ -71,7 +76,7 @@ private final class Harness {
     try FileManager.default.removeItem(at: root)
   }
 
-  func epoch() throws -> String { try queue.write { try externalIngestEpoch($0) } }
+  func epoch() throws -> String { try externalIngestEpoch(queue) }
 
   func receive(_ batch: StandaloneRideBatch) throws -> BatchAck { try staging.receive(epoch: epoch(), batch: batch) }
 
@@ -113,6 +118,42 @@ private final class Harness {
     try FileManager.default.subpathsOfDirectory(atPath: root.path).filter { $0.hasPrefix("staged/") && $0.hasSuffix(".json") }
       .map { root.appendingPathComponent($0) }
   }
+}
+
+private func requireFenceIsFree(_ fence: DatabaseReplacementFence) throws {
+  let entered = DispatchSemaphore(value: 0)
+  DispatchQueue.global().async { fence.writeCurrent { _ = entered.signal() } }
+  try require(entered.wait(timeout: .now() + 10) == .success, "callbacks run outside the fence")
+}
+
+private func batchesWithExtraTime(_ id: String, _ atMs: Int64, offsetMs: Int64) -> [StandaloneRideBatch] {
+  func occurrence(_ occurredAtMs: Int64 = t0, _ lastObservedAtMs: Int64 = t0, _ clearedAtMs: Int64? = nil) -> VescFaultOccurrence {
+    VescFaultOccurrence(
+      id: "fault", boardId: "board-a", code: 1, occurredAtMs: occurredAtMs, lastObservedAtMs: lastObservedAtMs, clearedAtMs: clearedAtMs,
+      dismissed: false)
+  }
+  func capture(_ startedAtMs: Int64, _ openedAtMs: Int64) -> StandaloneFaultCapture {
+    StandaloneFaultCapture(
+      capture: VescFaultCapture(occurrenceId: "fault", boardId: "board-a", startedAtMs: startedAtMs, openedAtMs: openedAtMs, sampleCount: 0),
+      samples: [])
+  }
+  func warning(_ firstMs: Int64, _ lastMs: Int64) -> StandaloneBoardWarning {
+    StandaloneBoardWarning(kind: "kind", severity: .warn, firstDetectedAtMs: firstMs, lastDetectedAtMs: lastMs, payloadJson: "{}")
+  }
+  func ride(
+    _ index: Int, occurrences: [VescFaultOccurrence] = [], captures: [StandaloneFaultCapture] = [], warnings: [StandaloneBoardWarning] = [],
+    battery: StandaloneLastBattery? = nil, odometer: StandaloneLastOdometer? = nil
+  ) -> StandaloneRideBatch {
+    StandaloneRideBatch(
+      batchId: "\(id)-\(index)", boardId: "board-a", clockOffsetMs: offsetMs, faultOccurrences: occurrences, faultCaptures: captures,
+      boardWarnings: warnings, lastBattery: battery, lastOdometer: odometer)
+  }
+  return [
+    ride(0, occurrences: [occurrence(atMs)]), ride(1, occurrences: [occurrence(t0, atMs)]), ride(2, occurrences: [occurrence(t0, t0, atMs)]),
+    ride(3, captures: [capture(atMs, t0)]), ride(4, captures: [capture(t0, atMs)]),
+    ride(5, warnings: [warning(atMs, t0)]), ride(6, warnings: [warning(t0, atMs)]),
+    ride(7, battery: StandaloneLastBattery(percent: 50, at: atMs)), ride(8, odometer: StandaloneLastOdometer(meters: 1, at: atMs)),
+  ]
 }
 
 private func scenario(_ body: (Harness) throws -> Void) throws {
@@ -228,6 +269,86 @@ func runExternalBatchStagingContract() throws {
     try harness.sql("DROP TRIGGER full_disk")
     try require(try harness.drain() == [Ack(id: "a", status: .committed)], "the batch commits once storage recovers")
     try require(try harness.storedSamples() == [t0], "with its samples")
+  }
+
+  try scenario { harness in
+    harness.blocked = true
+    _ = try harness.receive(batch("a"))
+    _ = try harness.receive(batch("b", t0 + minute))
+    harness.blocked = false
+    var acks: [BatchAck] = []
+    harness.afterChange = {
+      try requireFenceIsFree(harness.fence)
+      acks += try harness.fence.fence {
+        try harness.clearAll()
+        return try harness.staging.discardFenced()
+      }
+    }
+    try harness.staging.drain { ack in
+      do { try requireFenceIsFree(harness.fence) } catch { harness.failures.append("on_ack: \(error)") }
+      acks.append(ack)
+    }
+    try require(harness.failures.isEmpty, "callbacks run outside the fence: \(harness.failures)")
+    try require(acks.map(\.batchId).sorted() == ["a", "b"], "Clear all during a drain acks each batch once")
+    try require(acks.filter { $0.status == .committed }.count == 1 && acks.filter { $0.status == .fenced }.count == 1, "one of each")
+    try require(try harness.changes == 1 && harness.stagedFiles().isEmpty && harness.storedSamples().isEmpty, "cleared rides stay cleared")
+  }
+
+  try scenario { harness in
+    try FileManager.default.createDirectory(at: harness.stagedURL, withIntermediateDirectories: true)
+    let stray = harness.stagedURL.appendingPathComponent("stray")
+    try Data("x".utf8).write(to: stray)
+    try require(try harness.drain().isEmpty, "a stray file does not stop a drain")
+    try require(!FileManager.default.fileExists(atPath: stray.path), "a stray file is removed")
+    harness.blocked = true
+    _ = try harness.receive(batch("a"))
+    try Data("x".utf8).write(to: stray)
+    harness.blocked = false
+    try require(try harness.drain() == [Ack(id: "a", status: .committed)], "the staged batch commits next to a stray file")
+    try require(harness.failures.isEmpty, "nothing is reported")
+  }
+
+  try scenario { harness in
+    try harness.protect(homeE7)
+    let stale = try harness.epoch()
+    try harness.clearAll()
+    let ticket = try harness.epoch()
+    let ride = try batch("a", telemetry: samples([t0, t0 + minute]), track: fixes([watchFix(t0, homeE7)]))
+    var configuration = Configuration()
+    configuration.allowsUnsafeTransactions = true
+    let otherWriter = try DatabaseQueue(path: harness.databaseURL.path, configuration: configuration)
+    try otherWriter.inDatabase { try $0.execute(sql: "BEGIN IMMEDIATE") }
+    try require(try harness.epoch() == ticket, "a ticket needs no write")
+    try require(try harness.staging.receive(epoch: ticket, batch: ride).status == .staged, "a database that only reads still stages")
+    try require(harness.failures == ["external_batch_ingest"], "only the merge failure is reported")
+    let files = try harness.stagedFiles()
+    let onDisk = try StandaloneRideBatchCodec.decode(Data(contentsOf: files[0]))
+    try require(files.count == 1 && onDisk.rideTrackChunks.isEmpty, "no in-zone fix reaches the disk")
+    try require(try harness.staging.receive(epoch: stale, batch: batch("stale")).status == .fenced, "a stale batch is fenced")
+    try require(try harness.stagedFiles().count == 1, "a stale batch is never staged")
+    try otherWriter.inDatabase { try $0.execute(sql: "ROLLBACK") }
+    try otherWriter.close()
+    try require(try harness.drain() == [Ack(id: "a", status: .committed)], "the batch commits once writes work")
+    try require(try harness.storedSamples() == [t0 + minute], "without the hidden sample")
+  }
+
+  try scenario { harness in
+    let ticket = try harness.epoch()
+    try harness.sql("ALTER TABLE places RENAME TO unreadable_places")
+    var failure: Error?
+    do { _ = try harness.staging.receive(epoch: ticket, batch: batch("a")) } catch { failure = error }
+    try require(failure is DatabaseError, "unreadable Privacy Zones refuse the batch")
+    try require(try harness.stagedFiles().isEmpty, "an unfiltered batch is never staged")
+  }
+
+  try scenario { harness in
+    let invalid = [" ", "", String(repeating: "b", count: MAX_SYNC_KEY_LENGTH + 1)].map { StandaloneRideBatch(batchId: "board", boardId: $0) }
+      + batchesWithExtraTime("before", -1, offsetMs: 1) + batchesWithExtraTime("early", 0, offsetMs: -1)
+      + batchesWithExtraTime("late", MAX_SYNC_WIRE_MS, offsetMs: 1)
+    for batch in invalid { try require(try harness.receive(batch).status == .rejected, "rejects \(batch)") }
+    for batch in batchesWithExtraTime("first", 1, offsetMs: -1) + batchesWithExtraTime("last", MAX_SYNC_WIRE_MS - 1, offsetMs: 1) {
+      try require(try harness.receive(batch).status == .committed, "accepts \(batch)")
+    }
   }
 
   try scenario { harness in

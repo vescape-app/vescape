@@ -308,7 +308,11 @@ has changes the server has not seen, in which case both are merged and the pulle
   when storage recovers, and after any batch is committed. Each drained batch reports its final `BatchAck` through
   `ExternalChunkIngest.onAck`. A blocked batch stays staged and is tried again on the next drain. Clear all
   and Restore delete files of other epochs while they hold `DatabaseReplacementFence` and record their IDs as
-  `fenced`; the next drain finishes that if it was interrupted.
+  `fenced`; the next drain finishes that if it was interrupted. A drain holds the same fence from reading a
+  file until deleting it, so each batch gets one final ack. `onAck` always runs after the fence is released.
+- **Write outage.** Taking a ticket and staging only read SQLite, so a batch is still staged when the
+  database refuses writes. A stale batch is answered `fenced` even if that cannot be recorded. If the ledger,
+  epoch or Privacy Zones cannot be read, nothing is staged and `ingest` throws.
 - **Buffered frames.** A telemetry minute with buffered frames is sealed before the merge, along with the
   following minutes up to the Board's next keyframe. Delta frames after the minute build on its last
   values, and a merged sample between them would corrupt every value up to the keyframe.

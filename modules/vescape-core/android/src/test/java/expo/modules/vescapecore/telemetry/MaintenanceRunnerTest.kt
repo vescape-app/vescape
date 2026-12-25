@@ -4,9 +4,11 @@ import app.vescape.core.recording.TELEMETRY_CHUNK_VALUE_COLUMNS
 import app.vescape.core.recording.TELEMETRY_FLAG_KEYFRAME
 import app.vescape.core.recording.TelemetryChunkCodec
 import app.vescape.core.recording.TelemetrySample
+import app.vescape.core.standalone.BatchAck
 import app.vescape.core.standalone.BatchAckStatus
 import app.vescape.core.standalone.StandaloneMinuteChunk
 import app.vescape.core.standalone.StandaloneRideBatch
+import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.VescapeDatabase
 import expo.modules.vescapecore.sync.SyncCoordinator
 import kotlinx.coroutines.delay
@@ -31,7 +33,10 @@ class MaintenanceRunnerTest {
   private val dao get() = VescapeDatabase.get(context).vescapeDao()
   private val startMs = 1_700_000_040_000L
 
-  @After fun tearDown() = SyncCoordinator.get(context).setRidingSamples(false)
+  @After fun tearDown() {
+    ExternalChunkIngest.onAck = null
+    SyncCoordinator.get(context).setRidingSamples(false)
+  }
 
   @Suppress("UNCHECKED_CAST")
   private fun status(): Any? = (MaintenanceRunner.snapshot()["jobs"] as List<Map<String, Any?>>)
@@ -52,6 +57,19 @@ class MaintenanceRunnerTest {
     ExternalChunkIngest.ingest(context, ExternalChunkIngest.transferTicket(context), batch(minuteStartMs)).status
 
   private suspend fun bucketStarts() = dao.getAllHistoryBucketsAsc().map { it.bucketStartMs }
+
+  @Test fun clearAllAcksFencedBatchesAfterReleasingTheFence(): Unit = runBlocking {
+    val minuteStartMs = startMs + 1_200_000
+    SyncCoordinator.get(context).setRidingSamples(true)
+    assertEquals(BatchAckStatus.STAGED, ingest(minuteStartMs))
+    val acks = mutableListOf<BatchAck>()
+    ExternalChunkIngest.onAck = { ack ->
+      runBlocking { withTimeout(10_000) { DatabaseReplacementFence.process.writeCurrent {} } }
+      acks += ack
+    }
+    TelemetryRepository.get(context).clearAll()
+    assertEquals(listOf(BatchAck(batchId = "batch-$minuteStartMs", status = BatchAckStatus.FENCED)), acks)
+  }
 
   @Test fun anIngestedRangeBypassesThePullHoldAndWaitsForTheRecordingToEnd(): Unit = runBlocking {
     MaintenanceRunner.start(context, launchDelayMs = 0)

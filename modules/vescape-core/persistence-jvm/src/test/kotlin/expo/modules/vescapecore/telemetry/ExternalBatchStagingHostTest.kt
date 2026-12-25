@@ -3,25 +3,36 @@ package expo.modules.vescapecore.telemetry
 import androidx.room.Room
 import androidx.room.execSQL
 import androidx.room.useWriterConnection
+import androidx.sqlite.SQLiteException
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import app.vescape.core.faults.VescFaultCapture
+import app.vescape.core.faults.VescFaultOccurrence
 import app.vescape.core.recording.RideTrackChunkCodec
 import app.vescape.core.recording.RideTrackFix
 import app.vescape.core.recording.TelemetryChunkCodec
 import app.vescape.core.recording.TelemetrySample
 import app.vescape.core.standalone.BatchAck
 import app.vescape.core.standalone.BatchAckStatus
+import app.vescape.core.standalone.StandaloneBoardWarning
+import app.vescape.core.standalone.StandaloneFaultCapture
+import app.vescape.core.standalone.StandaloneLastBattery
+import app.vescape.core.standalone.StandaloneLastOdometer
 import app.vescape.core.standalone.StandaloneMinuteChunk
 import app.vescape.core.standalone.StandaloneRideBatch
 import app.vescape.core.standalone.StandaloneRideBatchCodec
 import app.vescape.core.standalone.StandaloneRideMarker
+import app.vescape.core.warnings.BoardWarningSeverity
 import expo.modules.vescapecore.database.DatabaseReplacementFence
 import expo.modules.vescapecore.database.PlaceEntity
 import expo.modules.vescapecore.database.SyncSchema
 import expo.modules.vescapecore.database.VescapeRoomDatabase
 import expo.modules.vescapecore.database.prepareRestoredDatabase
+import expo.modules.vescapecore.sync.MAX_SYNC_KEY_LENGTH
+import expo.modules.vescapecore.sync.MAX_SYNC_WIRE_MS
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
@@ -40,6 +51,8 @@ class ExternalBatchStagingHostTest {
   private val staged = File(root, "staged")
   private var blocked = false
   private var changes = 0
+  private var afterChange: suspend () -> Unit = {}
+  private val fence = DatabaseReplacementFence()
   private val failures = mutableListOf<String>()
   private var db = open()
   private var staging = staging()
@@ -53,8 +66,8 @@ class ExternalBatchStagingHostTest {
   private fun open() = Room.databaseBuilder<VescapeRoomDatabase>(database.path).addCallback(SyncSchema.onCreate)
     .setDriver(BundledSQLiteDriver()).build()
 
-  private fun staging() = ExternalBatchStaging(staged, { db.vescapeDao() }, DatabaseReplacementFence(), { blocked }, { now },
-    { operation, _ -> failures += operation }, { changes++ })
+  private fun staging() = ExternalBatchStaging(staged, { db.vescapeDao() }, fence, { blocked }, { now },
+    { operation, _ -> failures += operation }, { changes++; runBlocking { withTimeout(10_000) { afterChange() } } })
 
   private fun restart(whileClosed: () -> Unit = {}) {
     db.close()
@@ -200,6 +213,97 @@ class ExternalBatchStagingHostTest {
     db.useWriterConnection { it.execSQL("DROP TRIGGER full_disk") }
     assertEquals(listOf("a" to BatchAckStatus.COMMITTED), drain())
     assertEquals(listOf(t0), storedSamples())
+  }
+
+  @Test fun clearAllDuringADrainAcksEachBatchOnceAndCallbacksRunOutsideTheFence(): Unit = runBlocking {
+    blocked = true
+    receive(batch("a"))
+    receive(batch("b", t0 + MINUTE))
+    blocked = false
+    val acks = mutableListOf<BatchAck>()
+    afterChange = {
+      acks += fence.fence {
+        dao.clearExcept(emptyList(), now)
+        staging.discardFenced()
+      }
+    }
+    staging.drain { ack ->
+      runBlocking { withTimeout(10_000) { fence.writeCurrent {} } }
+      acks += ack
+    }
+    assertEquals(listOf("a", "b"), acks.map { it.batchId }.sorted())
+    assertEquals(listOf(BatchAckStatus.COMMITTED, BatchAckStatus.FENCED), acks.map { it.status }.sorted())
+    assertEquals(1, changes)
+    assertTrue(stagedFiles().isEmpty())
+    assertTrue("cleared rides stay cleared", storedSamples().isEmpty())
+  }
+
+  @Test fun aStrayFileInTheStagingDirectoryIsRemoved(): Unit = runBlocking {
+    staged.mkdirs()
+    val stray = File(staged, "stray")
+    stray.writeText("x")
+    assertTrue(drain().isEmpty())
+    assertFalse(stray.exists())
+    blocked = true
+    receive(batch("a"))
+    stray.writeText("x")
+    blocked = false
+    assertEquals(listOf("a" to BatchAckStatus.COMMITTED), drain())
+    assertTrue(failures.isEmpty())
+  }
+
+  @Test fun aDatabaseThatOnlyReadsStillStagesFilteredBatchesAndFencesStaleOnes(): Unit = runBlocking {
+    protect(HOME_E7)
+    val stale = dao.externalIngestEpoch()
+    dao.clearExcept(emptyList(), now)
+    val ticket = dao.externalIngestEpoch()
+    db.useWriterConnection { it.execSQL("PRAGMA query_only = 1") }
+    assertEquals("a ticket needs no write", ticket, dao.externalIngestEpoch())
+    val batch = batch("a", t0 + MINUTE).copy(
+      telemetryChunks = samples(watchSample(t0), watchSample(t0 + MINUTE)), rideTrackChunks = fixes(watchFix(t0, HOME_E7)),
+    )
+    assertEquals(BatchAckStatus.STAGED, staging.receive(ticket, batch).status)
+    assertEquals(listOf("external_batch_ingest"), failures)
+    assertTrue("no in-zone fix reaches the disk", StandaloneRideBatchCodec.decode(stagedFiles().single().readBytes()).rideTrackChunks.isEmpty())
+    assertEquals(BatchAckStatus.FENCED, staging.receive(stale, batch("stale")).status)
+    assertEquals("a stale batch is never staged", 1, stagedFiles().size)
+    db.useWriterConnection { it.execSQL("PRAGMA query_only = 0") }
+    assertEquals(listOf("a" to BatchAckStatus.COMMITTED), drain())
+    assertEquals(listOf(t0 + MINUTE), storedSamples())
+  }
+
+  @Test fun aBatchIsNotStagedWhenPrivacyZonesAreUnreadable(): Unit = runBlocking {
+    val ticket = dao.externalIngestEpoch()
+    db.useWriterConnection { it.execSQL("ALTER TABLE places RENAME TO unreadable_places") }
+    val failure = runCatching { staging.receive(ticket, batch("a")) }.exceptionOrNull()
+    assertTrue("$failure", failure is SQLiteException)
+    assertTrue(stagedFiles().isEmpty())
+  }
+
+  @Test fun invalidBoardIdsAndTimesAreRejectedBeforeAndAfterTheClockShift(): Unit = runBlocking {
+    fun extras(id: String, atMs: Long, offsetMs: Long): List<StandaloneRideBatch> {
+      val base = StandaloneRideBatch(batchId = id, boardId = board, clockOffsetMs = offsetMs)
+      val occurrence = VescFaultOccurrence("fault", board, 1, t0, t0, null, false)
+      val capture = VescFaultCapture("fault", board, t0, t0, 0)
+      val warning = StandaloneBoardWarning("kind", BoardWarningSeverity.entries.first(), t0, t0, "{}")
+      return listOf(
+        base.copy(faultOccurrences = listOf(occurrence.copy(occurredAtMs = atMs))),
+        base.copy(faultOccurrences = listOf(occurrence.copy(lastObservedAtMs = atMs))),
+        base.copy(faultOccurrences = listOf(occurrence.copy(clearedAtMs = atMs))),
+        base.copy(faultCaptures = listOf(StandaloneFaultCapture(capture.copy(startedAtMs = atMs), emptyList()))),
+        base.copy(faultCaptures = listOf(StandaloneFaultCapture(capture.copy(openedAtMs = atMs), emptyList()))),
+        base.copy(boardWarnings = listOf(warning.copy(firstDetectedAtMs = atMs))),
+        base.copy(boardWarnings = listOf(warning.copy(lastDetectedAtMs = atMs))),
+        base.copy(lastBattery = StandaloneLastBattery(percent = 50.0, at = atMs)),
+        base.copy(lastOdometer = StandaloneLastOdometer(meters = 1.0, at = atMs)),
+      )
+    }
+    val invalid = listOf(" ", "", "b".repeat(MAX_SYNC_KEY_LENGTH + 1)).map { StandaloneRideBatch(batchId = "board", boardId = it) } +
+      extras("before", -1, 1) + extras("early", 0, -1) + extras("late", MAX_SYNC_WIRE_MS, 1)
+    for (batch in invalid) assertEquals("$batch", BatchAckStatus.REJECTED, receive(batch).status)
+    for ((index, batch) in (extras("first", 1, -1) + extras("last", MAX_SYNC_WIRE_MS - 1, 1)).withIndex()) {
+      assertEquals("$batch", BatchAckStatus.COMMITTED, receive(batch.copy(batchId = "valid-$index")).status)
+    }
   }
 
   @Test fun rejectedAndBlockedBatchesWriteNothing(): Unit = runBlocking {

@@ -256,7 +256,7 @@ private final class ChunkBasePhone: SyncSource {
     let batch = ExternalChunkBatch(
       batchId: UUID().uuidString, telemetry: samples.isEmpty ? [] : [try chunk(board, samples)], rideTrack: fixes.isEmpty ? [] : [try chunk(board, fixes)])
     let result = try ingestExternalChunks(
-      writer: { self.queue }, fence: fence, epoch: queue.write { try externalIngestEpoch($0) }, batch: batch, nowMs: nowMs, isRecording: { false })
+      writer: { self.queue }, epoch: externalIngestEpoch(queue), batch: batch, nowMs: nowMs, isRecording: { false })
     try require(result == .committed(changed: true), "watch minute ingests")
   }
 

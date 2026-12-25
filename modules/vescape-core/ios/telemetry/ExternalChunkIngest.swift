@@ -32,7 +32,7 @@ enum ExternalChunkIngest {
   }
 
   static func transferTicket() throws -> String {
-    try VescapeDatabase.requirePool().write { try externalIngestEpoch($0) }
+    try externalIngestEpoch(VescapeDatabase.requirePool())
   }
 
   static func ingest(ticket: String, batch: StandaloneRideBatch) throws -> BatchAck {
@@ -56,13 +56,16 @@ enum ExternalChunkIngest {
     }
   }
 
-  static func discardFenced() {
+  static func discardFenced() -> [BatchAck] {
     do {
-      try staging.discardFenced().forEach { onAck?($0) }
+      return try staging.discardFenced()
     } catch {
       report("external_batch_discard", error)
+      return []
     }
   }
+
+  static func dispatch(_ acks: [BatchAck]) { acks.forEach { onAck?($0) } }
 
   private static func isBlocked() -> Bool { SyncCoordinator.shared.isRidingSamples() || RecordingStorageFailure.value() != nil }
 

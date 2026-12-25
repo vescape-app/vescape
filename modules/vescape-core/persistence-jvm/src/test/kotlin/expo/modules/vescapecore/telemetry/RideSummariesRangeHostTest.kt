@@ -65,7 +65,7 @@ class RideSummariesRangeHostTest {
     })
   }
 
-  private suspend fun VescapeDao.watchRide(minutes: LongProgression, owner: String?, speed: Long = 7_000) = ingestExternalChunks({ this }, fence, externalIngestEpoch(),
+  private suspend fun VescapeDao.watchRide(minutes: LongProgression, owner: String?, speed: Long = 7_000) = ingestExternalChunks({ this }, externalIngestEpoch(),
     externalBatch(
       minutes.map { start -> telemetryChunk(owner, *(0 until minute step 500).map { watchSample(start + it, speed) }.toTypedArray()) },
       minutes.map { start -> trackChunk(owner, *(0 until minute step 1_000).map { watchFix(start + it, 520_100_000 + it.toInt() / 10) }.toTypedArray()) },

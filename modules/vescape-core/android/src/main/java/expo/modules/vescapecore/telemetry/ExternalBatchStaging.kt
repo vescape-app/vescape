@@ -41,7 +41,7 @@ internal class ExternalBatchStaging(
       return batch.ack(ExternalChunkIngestResult.Rejected(failure.message ?: "unreadable batch"))
     }
     val result = try {
-      merge(epoch, normalized)
+      fence.writeCurrent { merge(epoch, normalized) }.also(::notifyIfChanged)
     } catch (failure: SQLiteException) {
       reportFailure("external_batch_ingest", failure)
       ExternalChunkIngestResult.Deferred
@@ -54,11 +54,20 @@ internal class ExternalBatchStaging(
     fence.writeCurrent { discardFenced() }.forEach(onAck)
     val epoch = dao().externalIngestEpoch()
     for (file in File(directory, epoch).stagedFiles().sortedBy { it.lastModified() }) {
-      val batch = readStaged(file) ?: continue
-      val result = merge(epoch, batch)
+      var merged: ExternalChunkIngestResult? = null
+      val batch = try {
+        fence.writeCurrent {
+          readStaged(file)?.also { batch ->
+            val result = merge(epoch, batch).also { merged = it }
+            if (result != ExternalChunkIngestResult.Deferred && result !is ExternalChunkIngestResult.Blocked) delete(file)
+          }
+        }
+      } finally {
+        merged?.let(::notifyIfChanged)
+      }
+      val result = merged ?: continue
       if (result == ExternalChunkIngestResult.Deferred) return@withLock
-      if (result !is ExternalChunkIngestResult.Blocked) delete(file)
-      onAck(batch.ack(result))
+      batch?.let { onAck(it.ack(result)) }
     }
   }
 
@@ -73,15 +82,25 @@ internal class ExternalBatchStaging(
     }
   }
 
-  private suspend fun merge(epoch: String, batch: StandaloneRideBatch): ExternalChunkIngestResult {
-    val result = ingestExternalChunks(dao, fence, epoch, batch.toExternalChunkBatch(), nowMs(), isBlocked)
+  private suspend fun merge(epoch: String, batch: StandaloneRideBatch): ExternalChunkIngestResult =
+    ingestExternalChunks(dao, epoch, batch.toExternalChunkBatch(), nowMs(), isBlocked)
+
+  private fun notifyIfChanged(result: ExternalChunkIngestResult) {
     if (result == ExternalChunkIngestResult.Committed(true)) onChanged()
-    return result
   }
 
   private suspend fun stage(epoch: String, batch: StandaloneRideBatch): ExternalChunkIngestResult = fence.writeCurrent {
-    dao().refuseExternalBatch(batch.batchId, epoch, nowMs()) ?: run {
-      val bytes = StandaloneRideBatchCodec.encode(batch.withoutPrivacyZones(dao().enabledPrivacyZones()))
+    val dao = dao()
+    dao.recordedExternalBatch(batch.batchId)?.let { return@writeCurrent it }
+    if (dao.storedExternalIngestEpoch() != epoch) {
+      try {
+        dao.recordExternalBatches(listOf(batch.batchId), ExternalBatchOutcome.Fenced, nowMs())
+      } catch (failure: SQLiteException) {
+        reportFailure("external_batch_fence", failure)
+      }
+      ExternalChunkIngestResult.Fenced
+    } else {
+      val bytes = StandaloneRideBatchCodec.encode(batch.withoutPrivacyZones(dao.enabledPrivacyZones()))
       val target = File(File(directory, epoch), batch.batchId.sha256() + STAGED_SUFFIX)
       target.parentFile?.mkdirs()
       val pending = File(target.path + ".tmp")
