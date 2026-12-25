@@ -8,6 +8,7 @@ import {
   neutralColors,
   resolveAdaptiveColor,
   telemetryColors,
+  theme,
   type ResolvedTheme,
   type ThemeColor,
 } from '@/constants/theme'
@@ -32,6 +33,16 @@ export function useResolvedNeutralColors() {
 export function useResolvedControlColors() {
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme)
   return controlColors[resolvedTheme]
+}
+
+export function useDisabledControlColors() {
+  const neutral = useResolvedNeutralColors()
+  return {
+    background: theme.alpha(neutral.border, 0.4),
+    border: neutral.border,
+    foreground: neutral.textMuted,
+    foregroundDim: neutral.textDim,
+  }
 }
 
 export function useResolvedAccentColors() {

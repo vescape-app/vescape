@@ -4,6 +4,7 @@ import { StyleSheet, type View } from 'react-native'
 import {
   blend,
   controlColors,
+  interaction,
   resolveAdaptiveColor,
   theme,
   type ResolvedTheme,
@@ -103,7 +104,7 @@ export const styles = StyleSheet.create({
   container: {
     marginHorizontal: -16,
   },
-  disabledContainer: { opacity: 0.6 },
+  disabledContainer: { opacity: interaction.disabledOpacity },
   disabledDot: {
     width: 6,
     height: 6,

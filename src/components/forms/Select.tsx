@@ -4,11 +4,11 @@ import { Pressable, StyleSheet } from 'react-native'
 import { Text } from '@/components/base/Text'
 import { CaretDownIcon } from 'phosphor-react-native'
 
-import { theme } from '@/constants/theme'
+import { interaction, theme } from '@/constants/theme'
 import { Dropdown } from '@/components/forms/Dropdown'
 import { DropdownOptionList } from '@/components/forms/DropdownOptionList'
 import { inputBase } from '@/components/forms/Input'
-import { useResolvedControlColors } from '@/hooks/useTheme'
+import { useDisabledControlColors, useResolvedControlColors } from '@/hooks/useTheme'
 
 const MAX_DROPDOWN_HEIGHT = 280
 
@@ -40,6 +40,15 @@ export function Select<T extends string = string>({
   const [open, setOpen] = useState(false)
   const [everOpened, setEverOpened] = useState(false)
   const control = useResolvedControlColors()
+  const disabledColors = useDisabledControlColors()
+  const colors = disabled
+    ? {
+        background: disabledColors.background,
+        border: disabledColors.border,
+        text: disabledColors.foreground,
+        textMuted: disabledColors.foregroundDim,
+      }
+    : control
 
   const selectedOption = options.find((o) => o.value === value)
 
@@ -59,8 +68,8 @@ export function Select<T extends string = string>({
         style={[
           styles.trigger,
           {
-            backgroundColor: control.background,
-            borderColor: control.border,
+            backgroundColor: colors.background,
+            borderColor: colors.border,
           },
           disabled && styles.triggerDisabled,
           style,
@@ -74,11 +83,11 @@ export function Select<T extends string = string>({
         }}
       >
         <Text
-          style={[styles.triggerText, { color: selectedOption ? control.text : control.textMuted }]}
+          style={[styles.triggerText, { color: selectedOption ? colors.text : colors.textMuted }]}
         >
           {selectedOption?.label ?? placeholder}
         </Text>
-        <CaretDownIcon size={14} color={control.textMuted} weight="bold" />
+        <CaretDownIcon size={14} color={colors.textMuted} weight="bold" />
       </Pressable>
 
       {everOpened ? (
@@ -111,7 +120,7 @@ const styles = StyleSheet.create({
     height: 42,
   },
   triggerDisabled: {
-    opacity: 0.45,
+    opacity: interaction.disabledOpacity,
   },
   triggerText: {
     color: theme.neutral.textPrimary,

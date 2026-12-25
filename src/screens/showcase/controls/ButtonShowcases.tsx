@@ -25,7 +25,7 @@ import { PrevNextSelector } from '@/components/controls/PrevNextSelector'
 import { SegmentedToggle } from '@/components/controls/SegmentedToggle'
 
 import { ShowcaseCard } from '@/components/dev/ShowcaseCard'
-import { ChipRow } from '@/components/dev/ShowcaseControls'
+import { ChipRow, ToggleRow } from '@/components/dev/ShowcaseControls'
 import { theme } from '@/constants/theme'
 import { useResolvedAccentColors } from '@/hooks/useTheme'
 import { ActiveNavigationTopBar } from '@/screens/main/overlays/ActiveNavigationTopBar'
@@ -202,6 +202,7 @@ export function SegmentedToggleShowcase() {
   const [value, setValue] = useState<'total' | 'month'>('total')
   const [variant, setVariant] = useState<'control' | 'secondary'>('control')
   const [iconValue, setIconValue] = useState<'joystick' | 'time'>('joystick')
+  const [disabled, setDisabled] = useState(false)
 
   return (
     <ShowcaseCard name="SegmentedToggle">
@@ -211,6 +212,7 @@ export function SegmentedToggleShowcase() {
         selected={variant}
         onSelect={(next) => setVariant(next as 'control' | 'secondary')}
       />
+      <ToggleRow label="disabled" value={disabled} onToggle={setDisabled} />
       <View style={styles.centeredPreview}>
         <SegmentedToggle
           options={[
@@ -220,6 +222,7 @@ export function SegmentedToggleShowcase() {
           value={value}
           onChange={setValue}
           variant={variant}
+          disabled={disabled}
         />
         <SegmentedToggle
           fullWidth
@@ -230,6 +233,7 @@ export function SegmentedToggleShowcase() {
           value={value}
           onChange={setValue}
           variant={variant}
+          disabled={disabled}
         />
         <SegmentedToggle
           options={[
@@ -239,6 +243,7 @@ export function SegmentedToggleShowcase() {
           value={iconValue}
           onChange={setIconValue}
           variant={variant}
+          disabled={disabled}
         />
       </View>
     </ShowcaseCard>

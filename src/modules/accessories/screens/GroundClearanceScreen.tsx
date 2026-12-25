@@ -1,7 +1,7 @@
 import type { TrioIcons } from '@/components/base/IconTrio'
 import { PageScrollView } from '@/components/base/PageScrollView'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import {
   ArrowLineDownIcon,
@@ -173,7 +173,8 @@ export function GroundClearanceScreen({
             label="Rate"
             hint="How often the sensor reports a distance."
             right={
-              <Choice
+              <SegmentedToggle
+                variant="secondary"
                 options={capability.ratesHz.map((rateHz) => ({
                   value: String(rateHz),
                   label: `${rateHz} Hz`,
@@ -262,7 +263,8 @@ export function GroundClearanceScreen({
                 label="Mounted at"
                 hint={directionCopy(draft.direction)}
                 right={
-                  <Choice
+                  <SegmentedToggle
+                    variant="secondary"
                     options={[
                       { value: 'nose', label: 'Nose' },
                       { value: 'tail', label: 'Tail' },
@@ -298,34 +300,7 @@ export function GroundClearanceScreen({
   )
 }
 
-function Choice<T extends string>({
-  options,
-  value,
-  onChange,
-  disabled,
-  testID,
-}: {
-  options: { value: T; label: string }[]
-  value: T
-  onChange: (value: T) => void
-  disabled?: boolean
-  testID: string
-}) {
-  return (
-    <View pointerEvents={disabled ? 'none' : 'auto'} style={disabled ? styles.inert : undefined}>
-      <SegmentedToggle
-        options={options}
-        value={value}
-        onChange={onChange}
-        variant="secondary"
-        testID={testID}
-      />
-    </View>
-  )
-}
-
 const styles = StyleSheet.create({
-  inert: { opacity: 0.45 },
   container: { flex: 1, backgroundColor: theme.neutral.bg },
   content: { padding: 12, gap: 10, paddingBottom: 40 },
   hint: { color: theme.neutral.textSecondary, fontSize: 12, lineHeight: 16 },

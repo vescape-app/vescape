@@ -7,7 +7,11 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { Text } from '@/components/base/Text'
-import { useColoredAction, useColoredActionForeground } from '@/hooks/useTheme'
+import {
+  useColoredAction,
+  useColoredActionForeground,
+  useDisabledControlColors,
+} from '@/hooks/useTheme'
 
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
 
@@ -36,6 +40,52 @@ interface ButtonProps {
   style?: StyleProp<ViewStyle>
 }
 
+function useButtonColors({
+  variant,
+  accent,
+  iconColor,
+  isDisabled,
+}: {
+  variant: NonNullable<ButtonProps['variant']>
+  accent: ThemeColor | undefined
+  iconColor: ThemeColor | undefined
+  isDisabled: boolean
+}) {
+  const disabledColors = useDisabledControlColors()
+  const variantColors = accentColors[variant]
+  const isColored = accent !== undefined || variantColors.colored
+  const accentToken = accent ?? variantColors.border
+  const coloredAction = useColoredAction(accentToken)
+  const coloredBorder = useColoredActionForeground(accentToken)
+  const coloredForeground = useColoredActionForeground(accent ?? variantColors.foreground)
+  const foreground = isColored ? coloredForeground : variantColors.foreground
+  const iconForeground = useColoredActionForeground(iconColor ?? foreground)
+
+  if (isDisabled) {
+    return {
+      surface: {
+        backgroundColor: disabledColors.background,
+        borderWidth: 1,
+        borderColor: disabledColors.border,
+        opacity: interaction.disabledOpacity,
+      },
+      foreground: disabledColors.foreground,
+      iconForeground: disabledColors.foreground,
+      text: disabledColors.foreground,
+    }
+  }
+  return {
+    surface: {
+      backgroundColor: isColored ? coloredAction : theme.control.background,
+      borderWidth: 1,
+      borderColor: isColored ? coloredBorder : variantColors.border,
+    },
+    foreground,
+    iconForeground,
+    text: isColored ? coloredForeground : variantColors.text,
+  }
+}
+
 export function Button({
   label,
   onPress,
@@ -52,35 +102,14 @@ export function Button({
   disabled = false,
   style,
 }: ButtonProps) {
-  const isDisabled = disabled || loading
-  const variantColors = accentColors[variant]
-  const isColored = accent !== undefined || variantColors.colored
-  const accentToken = accent ?? variantColors.border
-  const coloredAction = useColoredAction(accentToken)
-  const coloredBorder = useColoredActionForeground(accentToken)
-  const coloredForeground = useColoredActionForeground(accent ?? variantColors.foreground)
-  const button = isDisabled
-    ? {
-        backgroundColor: theme.control.background,
-        borderWidth: 1,
-        borderColor: theme.control.border,
-        opacity: DISABLED_OPACITY,
-      }
-    : isColored
-      ? { backgroundColor: coloredAction, borderWidth: 1, borderColor: coloredBorder }
-      : {
-          backgroundColor: theme.control.background,
-          borderWidth: 1,
-          borderColor: variantColors.border,
-        }
-  const foreground = isDisabled
-    ? theme.control.text
-    : isColored
-      ? coloredForeground
-      : variantColors.foreground
-  const iconForeground = useColoredActionForeground(
-    iconColor && !isDisabled ? iconColor : foreground,
-  )
+  const isInert = disabled || loading
+  const isDisabled = disabled && !loading
+  const { surface, foreground, iconForeground, text } = useButtonColors({
+    variant,
+    accent,
+    iconColor,
+    isDisabled,
+  })
   const icon =
     IconComponent && !loading ? (
       <IconComponent size={ICON_SIZE[size]} color={iconForeground} weight={iconWeight} />
@@ -91,13 +120,13 @@ export function Button({
       style={({ pressed }) => [
         styles.base,
         size === 'sm' ? styles.sm : size === 'lg' ? styles.lg : styles.md,
-        button,
-        pressed && !isDisabled && { opacity: interaction.pressedOpacity },
+        surface,
+        pressed && !isInert && { opacity: interaction.pressedOpacity },
         style,
       ]}
       android_ripple={interaction.ripple}
       onPress={() => void onPress()}
-      disabled={isDisabled}
+      disabled={isInert}
       testID={testID}
       accessibilityLabel={accessibilityLabel ?? label}
     >
@@ -111,13 +140,7 @@ export function Button({
         style={[
           styles.label,
           size === 'sm' ? styles.labelSm : size === 'lg' ? styles.labelLg : styles.labelMd,
-          {
-            color: isDisabled
-              ? theme.control.text
-              : isColored
-                ? coloredForeground
-                : variantColors.text,
-          },
+          { color: text },
         ]}
       >
         {label}
@@ -126,8 +149,6 @@ export function Button({
     </Pressable>
   )
 }
-
-const DISABLED_OPACITY = 0.4
 
 const ICON_SIZE = { sm: 13, md: 15, lg: 17 } as const
 

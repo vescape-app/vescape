@@ -12,9 +12,9 @@ import { Text } from '@/components/base/Text'
 import { interaction, theme, type ResolvedTheme } from '@/constants/theme'
 import {
   useColoredActionForeground,
+  useDisabledControlColors,
   useResolvedColor,
   useResolvedControlColors,
-  useResolvedNeutralColors,
   useThemeStore,
 } from '@/hooks/useTheme'
 import {
@@ -205,7 +205,7 @@ function usePillItemColors({
   appearance: ResolvedTheme
   disabled: boolean
 }) {
-  const neutral = useResolvedNeutralColors()
+  const disabledColors = useDisabledControlColors()
   const control = useResolvedControlColors()
   const accentBorder = useResolvedColor(color?.border ?? theme.palette.green.border)
   const resolvedAccent = useResolvedColor(color?.color ?? theme.palette.green.color)
@@ -218,10 +218,10 @@ function usePillItemColors({
   const inactiveAccent = accentTabs && appearance === 'light' ? resolvedAccent : dimmedAccent
   if (disabled) {
     return {
-      accentBorder: neutral.border,
-      activeBackground: theme.alpha(neutral.border, 0.4),
-      accentColor: neutral.textMuted,
-      inactiveAccent: neutral.textDim,
+      accentBorder: disabledColors.border,
+      activeBackground: disabledColors.background,
+      accentColor: disabledColors.foreground,
+      inactiveAccent: disabledColors.foregroundDim,
     }
   }
   return {

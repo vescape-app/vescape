@@ -4,7 +4,11 @@ import type { Icon } from 'phosphor-react-native'
 import { Text } from '@/components/base/Text'
 import { useAccent } from '@/components/controls/accent'
 import { interaction, theme, type ThemeColor } from '@/constants/theme'
-import { useResolvedControlColors, useResolvedNeutralColors } from '@/hooks/useTheme'
+import {
+  useDisabledControlColors,
+  useResolvedControlColors,
+  useResolvedNeutralColors,
+} from '@/hooks/useTheme'
 
 interface SegmentedOption<T extends string> {
   value: T
@@ -19,6 +23,7 @@ interface SegmentedToggleProps<T extends string> {
   accent?: ThemeColor
   variant?: 'control' | 'secondary'
   fullWidth?: boolean
+  disabled?: boolean
   style?: StyleProp<ViewStyle>
   testID?: string
 }
@@ -30,6 +35,7 @@ export function SegmentedToggle<T extends string>({
   accent: explicitAccent,
   variant = 'control',
   fullWidth = false,
+  disabled = false,
   style,
   testID,
 }: SegmentedToggleProps<T>) {
@@ -37,7 +43,9 @@ export function SegmentedToggle<T extends string>({
   const secondary = variant === 'secondary'
   const neutral = useResolvedNeutralColors()
   const control = useResolvedControlColors()
+  const disabledColors = useDisabledControlColors()
   const borderColor = secondary ? neutral.border : control.border
+  const restingIconColor = secondary ? neutral.textSecondary : control.textMuted
 
   return (
     <View
@@ -46,6 +54,7 @@ export function SegmentedToggle<T extends string>({
         secondary && styles.secondaryTrack,
         fullWidth && styles.fullWidthTrack,
         { borderColor },
+        disabled && [styles.disabledTrack, { borderColor: disabledColors.border }],
         style,
       ]}
       testID={testID}
@@ -53,6 +62,9 @@ export function SegmentedToggle<T extends string>({
       {options.map((option) => {
         const selected = option.value === value
         const IconComponent = option.icon
+        const disabledForeground = selected
+          ? disabledColors.foreground
+          : disabledColors.foregroundDim
         return (
           <Pressable
             key={option.value}
@@ -60,19 +72,22 @@ export function SegmentedToggle<T extends string>({
               styles.segment,
               IconComponent && styles.iconSegment,
               fullWidth && styles.fullWidthSegment,
-              selected && { backgroundColor: theme.alpha(accent, 0.12) },
+              selected && {
+                backgroundColor: disabled ? disabledColors.background : theme.alpha(accent, 0.12),
+              },
               pressed && !selected && styles.pressed,
             ]}
+            disabled={disabled}
             onPress={() => onChange(option.value)}
             hitSlop={IconComponent ? { top: 8, bottom: 8 } : undefined}
             accessibilityRole="button"
-            accessibilityState={{ selected }}
+            accessibilityState={{ selected, disabled }}
             accessibilityLabel={option.label}
           >
             {IconComponent ? (
               <IconComponent
                 size={18}
-                color={selected ? accent : secondary ? neutral.textSecondary : control.textMuted}
+                color={disabled ? disabledForeground : selected ? accent : restingIconColor}
                 weight={selected ? 'fill' : 'regular'}
               />
             ) : (
@@ -82,6 +97,7 @@ export function SegmentedToggle<T extends string>({
                   secondary && styles.secondaryLabel,
                   selected && styles.labelSelected,
                   selected && secondary && { color: accent },
+                  disabled && { color: disabledForeground },
                 ]}
                 numberOfLines={1}
               >
@@ -103,6 +119,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 999,
     padding: 3,
+  },
+  disabledTrack: {
+    backgroundColor: theme.alpha(theme.palette.mono.black, 0),
+    opacity: interaction.disabledOpacity,
   },
   fullWidthTrack: {
     alignSelf: 'stretch',

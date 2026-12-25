@@ -544,6 +544,7 @@ export const interaction = {
   },
   pressedBg: neutral.surface,
   pressedOpacity: 0.55,
+  disabledOpacity: 0.6,
 } as const
 
 export const personalizationColorOptions = [
