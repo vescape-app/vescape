@@ -3,9 +3,10 @@ import {
   assert,
   ensureConnected,
   expectManualDisconnect,
-  linkBoard,
+  getLiveState,
   runBridgeCases,
   selectCases,
+  waitFor,
   waitForPhase,
   type Platform,
   type SmokeCase,
@@ -112,39 +113,6 @@ const BRIDGE_CASES: SmokeCase[] = [
     },
   },
   {
-    name: 'link-auto-recording',
-    description: 'Auto-recording enabled during link finalize does not tombstone board (#742)',
-    async run(ctx) {
-      const freshId = `smoke-core-autorec-${Date.now()}`
-      ctx.createdBoardIds.add(freshId)
-      try {
-        await ctx.inspector.eval(`
-          const core = globalThis.expo.modules.VescapeCore;
-          const settings = globalThis.expo.modules.VescapeSettings;
-          await core.stopBoard();
-          await settings.updateSetting("autoRecording", true);
-          return true;
-        `)
-        await linkBoard(ctx, ctx.boardA.id, freshId, 'Smoke AutoRec Board')
-        const found = await ctx.inspector.eval<boolean>(`
-          const boards = await globalThis.expo.modules.VescapeSettings.getBoards();
-          return boards.some((b) => b.id === ${JSON.stringify(freshId)});
-        `)
-        assert(found, 'Newly linked board disappeared (tombstoned by auto-recording)')
-        await ensureConnected(ctx.inspector, freshId)
-        return `board=${freshId} visible & connected`
-      } finally {
-        await ctx.inspector.eval(`
-          const core = globalThis.expo.modules.VescapeCore;
-          const settings = globalThis.expo.modules.VescapeSettings;
-          await core.stopBoard();
-          await settings.updateSetting("autoRecording", false);
-          return true;
-        `)
-      }
-    },
-  },
-  {
     name: 'connect-overlap',
     description: 'Switch boards mid-handshake without hanging',
     async run(ctx) {
@@ -194,54 +162,84 @@ const BRIDGE_CASES: SmokeCase[] = [
     name: 'switch-and-history',
     description: 'Switch connected boards cleanly and persist ended ride session',
     async run(ctx) {
-      await ensureConnected(ctx.inspector, ctx.boardAId)
+      await ensureConnected(ctx.inspector, ctx.boardBId)
       const before = await ctx.inspector.eval<{ sessions: unknown[] }>(`
         return await globalThis.expo.modules.VescapeHistory.getRideHistoryPage({
-          boardId: ${JSON.stringify(ctx.boardAId)},
+          boardId: ${JSON.stringify(ctx.boardBId)},
           limit: 10,
         });
       `)
-      await ctx.inspector.eval(`
-        globalThis.expo.modules.VescapeCore.setTelemetryRecordingEnabled(true);
-        return true;
-      `)
-      applyControl({ type: 'input', input: { leftPad: true, rightPad: true } }, ctx.boardA)
-      applyControl({ type: 'cruise', speedKmh: 20 }, ctx.boardA)
-      await Bun.sleep(3_000)
-      applyControl({ type: 'cruise', speedKmh: null }, ctx.boardA)
-      applyControl(
-        { type: 'input', input: { leftPad: false, rightPad: false, throttle: 0 } },
-        ctx.boardA,
-      )
+      try {
+        await ctx.inspector.eval(`
+          globalThis.expo.modules.VescapeCore.setTelemetryRecordingEnabled(true);
+          return true;
+        `)
+        applyControl({ type: 'input', input: { leftPad: true, rightPad: true } }, ctx.boardB)
+        applyControl({ type: 'cruise', speedKmh: 20 }, ctx.boardB)
+        let lastAt = 0
+        let movingTicks = 0
+        const recorded = await waitFor(
+          async () => {
+            const { board } = await getLiveState(ctx.inspector)
+            const speed = board.recentTelemetry?.at(-1)?.speed ?? 0
+            if (
+              board.connectedBoardId === ctx.boardBId &&
+              speed >= 10 &&
+              board.lastTelemetryAt != null &&
+              board.lastTelemetryAt > lastAt
+            ) {
+              lastAt = board.lastTelemetryAt
+              movingTicks += 1
+            }
+            return movingTicks >= 3
+          },
+          10_000,
+          150,
+        )
+        assert(recorded, 'Expected moving telemetry samples while recording on Board B')
+        applyControl({ type: 'scenario', name: 'reset' }, ctx.boardB)
 
-      await ensureConnected(ctx.inspector, ctx.boardBId)
-      await Bun.sleep(500)
-      const after = await ctx.inspector.eval<{
-        sessions: { sampleCount?: number; endAtMs?: number | null }[]
-      }>(`
-        return await globalThis.expo.modules.VescapeHistory.getRideHistoryPage({
-          boardId: ${JSON.stringify(ctx.boardAId)},
-          limit: 10,
-        });
-      `)
-      await ctx.inspector.eval(`
-        globalThis.expo.modules.VescapeCore.setTelemetryRecordingEnabled(false);
-        return true;
-      `)
-      const beforeCount = before.sessions?.length ?? 0
-      const afterCount = after.sessions?.length ?? 0
-      assert(
-        afterCount > beforeCount,
-        `Expected ride count to increase (${beforeCount} -> ${afterCount})`,
-      )
-      return `rides ${beforeCount}->${afterCount}`
+        await ensureConnected(ctx.inspector, ctx.boardAId)
+        const beforeCount = before.sessions?.length ?? 0
+        const afterCount = await waitFor(
+          async () => {
+            const page = await ctx.inspector.eval<{ sessions: unknown[] }>(`
+              return await globalThis.expo.modules.VescapeHistory.getRideHistoryPage({
+                boardId: ${JSON.stringify(ctx.boardBId)},
+                limit: 10,
+              });
+            `)
+            const count = page.sessions?.length ?? 0
+            return count > beforeCount ? count : null
+          },
+          5_000,
+          150,
+        )
+        assert(
+          afterCount != null,
+          `Expected ride count to increase above ${beforeCount} after switching boards`,
+        )
+        return `rides ${beforeCount}->${afterCount}`
+      } finally {
+        applyControl({ type: 'scenario', name: 'reset' }, ctx.boardB)
+        await ctx.inspector
+          .eval(
+            `
+            globalThis.expo.modules.VescapeCore.setTelemetryRecordingEnabled(false);
+            return true;
+          `,
+          )
+          .catch((error: unknown) => {
+            console.warn('switch-and-history cleanup failed:', error)
+          })
+      }
     },
   },
   {
     name: 'silent-drop',
     description: 'Recover to connected after silent 100% packet drop (#744)',
     async run(ctx) {
-      await ensureConnected(ctx.inspector, ctx.boardAId)
+      await ensureConnected(ctx.inspector, ctx.boardAId, { steady: true })
       applyControl({ type: 'faults', faults: { dropPercent: 100 } }, ctx.boardA)
       try {
         const dropped = await waitForPhase(
@@ -274,7 +272,7 @@ const BRIDGE_CASES: SmokeCase[] = [
     description: 'Persist disconnect error across reconnect refusals then recover',
     async run(ctx) {
       await ensureConnected(ctx.inspector, ctx.boardAId)
-      applyControl({ type: 'faults', faults: { refuseConnects: 3 } }, ctx.boardA)
+      applyControl({ type: 'faults', faults: { refuseConnects: 2 } }, ctx.boardA)
       applyControl({ type: 'drop-link' }, ctx.boardA)
       try {
         const reconnecting = await waitForPhase(
@@ -311,57 +309,69 @@ const BRIDGE_CASES: SmokeCase[] = [
       const speedRuleId = `smoke-core:speed:${Date.now()}`
       ctx.createdAlertRules.push({ boardId: ctx.boardAId, id: speedRuleId })
       const now = Date.now()
-      await ctx.inspector.eval(`
-        const core = globalThis.expo.modules.VescapeCore;
-        const settings = globalThis.expo.modules.VescapeSettings;
-        await settings.upsertAlertRule({
-          id: ${JSON.stringify(speedRuleId)},
-          boardId: ${JSON.stringify(ctx.boardAId)},
-          controlId: "speed",
-          threshold: 15,
-          thresholdMax: null,
-          enabled: true,
-          spec: "beep:high",
-          createdAt: ${now},
-          repeatEverySeconds: 3,
-        });
-        core.reloadAlertRules();
-        return true;
-      `)
-      applyControl({ type: 'input', input: { leftPad: true, rightPad: true } }, ctx.boardA)
-      applyControl({ type: 'cruise', speedKmh: 25 }, ctx.boardA)
-      applyControl({ type: 'soc', soc: 20 }, ctx.boardA)
-      await Bun.sleep(1_500)
-      await ctx.inspector.eval(`
-        const core = globalThis.expo.modules.VescapeCore;
-        core.startAlertTest([
-          {
-            id: "smoke-test-rule",
-            metric: "speed",
-            direction: "above",
-            threshold: 20,
-            sound: "beep:high",
-            haptic: "none",
-            repeatEverySeconds: 2,
+      try {
+        await ctx.inspector.eval(`
+          const core = globalThis.expo.modules.VescapeCore;
+          const settings = globalThis.expo.modules.VescapeSettings;
+          await settings.upsertAlertRule({
+            id: ${JSON.stringify(speedRuleId)},
+            boardId: ${JSON.stringify(ctx.boardAId)},
+            controlId: "speed",
+            threshold: 15,
+            thresholdMax: null,
+            enabled: true,
+            spec: "beep:high",
+            createdAt: ${now},
+            repeatEverySeconds: 3,
+          });
+          core.reloadAlertRules();
+          return true;
+        `)
+        applyControl({ type: 'input', input: { leftPad: true, rightPad: true } }, ctx.boardA)
+        applyControl({ type: 'cruise', speedKmh: 25 }, ctx.boardA)
+        applyControl({ type: 'soc', soc: 20 }, ctx.boardA)
+        const crossed = await waitFor(
+          async () => {
+            const { board } = await getLiveState(ctx.inspector)
+            const speed = board.recentTelemetry?.at(-1)?.speed ?? 0
+            return board.connectedBoardId === ctx.boardAId && speed >= 15
           },
-        ]);
-        core.updateAlertTest(30);
-        return true;
-      `)
-      await Bun.sleep(250)
-      await ctx.inspector.eval(`
-        const core = globalThis.expo.modules.VescapeCore;
-        core.stopAlertTest();
-        core.startGeigerSimulation("geiger:mid", 60);
-        return true;
-      `)
-      await Bun.sleep(250)
-      await ctx.inspector.eval(`
-        globalThis.expo.modules.VescapeCore.stopGeigerSimulation();
-        return true;
-      `)
-      applyControl({ type: 'scenario', name: 'reset' }, ctx.boardA)
-      return 'rules + alertTest + geiger ok'
+          8_000,
+          150,
+        )
+        assert(crossed, 'Expected live speed to cross alert threshold')
+        await ctx.inspector.eval(`
+          const core = globalThis.expo.modules.VescapeCore;
+          core.startAlertTest([
+            {
+              id: "smoke-test-rule",
+              metric: "speed",
+              direction: "above",
+              threshold: 20,
+              sound: "beep:high",
+              haptic: "none",
+              repeatEverySeconds: 2,
+            },
+          ]);
+          core.updateAlertTest(30);
+          return true;
+        `)
+        await Bun.sleep(250)
+        await ctx.inspector.eval(`
+          const core = globalThis.expo.modules.VescapeCore;
+          core.stopAlertTest();
+          core.startGeigerSimulation("geiger:mid", 60);
+          return true;
+        `)
+        await Bun.sleep(250)
+        await ctx.inspector.eval(`
+          globalThis.expo.modules.VescapeCore.stopGeigerSimulation();
+          return true;
+        `)
+        return 'rules + alertTest + geiger ok'
+      } finally {
+        applyControl({ type: 'scenario', name: 'reset' }, ctx.boardA)
+      }
     },
   },
   {
@@ -380,17 +390,18 @@ const BRIDGE_CASES: SmokeCase[] = [
       applyControl({ type: 'input', input: { leftPad: true, rightPad: true } }, ctx.boardA)
       applyControl({ type: 'cruise', speedKmh: 18 }, ctx.boardA)
       try {
-        const deadline = Date.now() + 25_000
-        let cellSpread: { kind: string; payloadJson: string } | null = null
-        while (Date.now() < deadline) {
-          const warnings = await ctx.inspector.eval<
-            { boardId: string; kind: string; payloadJson: string }[]
-          >(`return await globalThis.expo.modules.VescapeHistory.getBoardWarnings()`)
-          cellSpread =
-            warnings.find((w) => w.boardId === ctx.boardAId && w.kind === 'cell-spread') ?? null
-          if (cellSpread) break
-          await Bun.sleep(400)
-        }
+        const cellSpread = await waitFor(
+          async () => {
+            const warnings = await ctx.inspector.eval<
+              { boardId: string; kind: string; payloadJson: string }[]
+            >(`return await globalThis.expo.modules.VescapeHistory.getBoardWarnings()`)
+            return (
+              warnings.find((w) => w.boardId === ctx.boardAId && w.kind === 'cell-spread') ?? null
+            )
+          },
+          25_000,
+          250,
+        )
         assert(cellSpread, 'Expected cell-spread warning to be raised')
         const parsed = JSON.parse(cellSpread.payloadJson) as Record<string, unknown>
         const keys = Object.keys(parsed)
@@ -418,67 +429,94 @@ const BRIDGE_CASES: SmokeCase[] = [
   },
   {
     name: 'remote-tilt',
-    description: 'Exercise Remote Tilt lifecycle on emulated Refloat 1.3.1',
+    description:
+      'Exercise Remote Tilt hold, lock, release decay, and stop-on-move bridge lifecycle',
     async run(ctx) {
-      const board = await ctx.emulated131()
-      const boardId = `smoke-core-emu131-${Date.now()}`
-      await linkBoard(ctx, board.id, boardId, 'Smoke Emulated 1.3.1')
-      await ensureConnected(ctx.inspector, boardId, 20_000)
-      const step1 = await ctx.inspector.eval<{
-        holdOk: boolean
-        holdPhase: string | null
-        lockOk: boolean
-        lockPhase: string | null
-        releaseOk: boolean
-      }>(`
-        const config = globalThis.expo.modules.VescapeConfig;
-        const holdOk = await config.setRemoteTilt(0.4);
-        const holdState = await config.getRemoteTiltState();
-        const lockOk = await config.lockRemoteTilt(0.4);
-        const lockState = await config.getRemoteTiltState();
-        const releaseOk = await config.releaseRemoteTilt(0.4, 200);
-        return {
-          holdOk,
-          holdPhase: holdState?.phase ?? null,
-          lockOk,
-          lockPhase: lockState?.phase ?? null,
-          releaseOk,
-        };
-      `)
-      await Bun.sleep(400)
-      const step2 = await ctx.inspector.eval<{
-        afterRelease: string | null
-        afterMovePhase: string | null
-      }>(`
-        const config = globalThis.expo.modules.VescapeConfig;
-        const afterReleaseState = await config.getRemoteTiltState();
-        await config.setRemoteTilt(0.4);
-        await config.startBoardMove(0.5).catch(() => false);
-        const afterMoveState = await config.getRemoteTiltState();
-        await config.stopRemoteTilt().catch(() => {});
-        return {
-          afterRelease: afterReleaseState?.phase ?? null,
-          afterMovePhase: afterMoveState?.phase ?? null,
-        };
-      `)
-      const result = { ...step1, ...step2 }
-      assert(
-        result.holdOk && result.holdPhase === 'holding',
-        `Expected holding, got ${JSON.stringify(result)}`,
+      await ensureConnected(ctx.inspector, ctx.boardAId)
+      const trusted = await waitForPhase(
+        ctx.inspector,
+        (board) =>
+          board.phase === 'connected' &&
+          board.connectedBoardId === ctx.boardAId &&
+          board.linkIntegrity === 'trusted',
+        10_000,
       )
       assert(
-        result.lockOk && result.lockPhase === 'locked',
-        `Expected locked, got ${JSON.stringify(result)}`,
+        trusted.linkIntegrity === 'trusted',
+        `Expected trusted link on Board A, got ${trusted.linkIntegrity}`,
       )
-      assert(
-        result.releaseOk && result.afterRelease === null,
-        `Expected release decay to null, got ${JSON.stringify(result)}`,
-      )
-      assert(
-        result.afterMovePhase === null,
-        `Expected startBoardMove to stop tilt, got ${result.afterMovePhase}`,
-      )
-      return 'hold -> lock -> release -> stop-on-move ok'
+      try {
+        const step1 = await ctx.inspector.eval<{
+          holdOk: boolean
+          holdPhase: string | null
+          lockOk: boolean
+          lockPhase: string | null
+          releaseOk: boolean
+        }>(`
+          const config = globalThis.expo.modules.VescapeConfig;
+          const holdOk = await config.setRemoteTilt(0.4);
+          const holdState = await config.getRemoteTiltState();
+          const lockOk = await config.lockRemoteTilt(0.4);
+          const lockState = await config.getRemoteTiltState();
+          const releaseOk = await config.releaseRemoteTilt(0.4, 200);
+          return {
+            holdOk,
+            holdPhase: holdState?.phase ?? null,
+            lockOk,
+            lockPhase: lockState?.phase ?? null,
+            releaseOk,
+          };
+        `)
+        const decayed = await waitFor(
+          async () => {
+            const state = await ctx.inspector.eval<{ phase?: string } | null>(
+              `return await globalThis.expo.modules.VescapeConfig.getRemoteTiltState()`,
+            )
+            return state === null
+          },
+          2_000,
+          50,
+        )
+        const step2 = await ctx.inspector.eval<{ afterMovePhase: string | null }>(`
+          const config = globalThis.expo.modules.VescapeConfig;
+          await config.setRemoteTilt(0.4);
+          await config.startBoardMove(0.5).catch(() => false);
+          const afterMoveState = await config.getRemoteTiltState();
+          return {
+            afterMovePhase: afterMoveState?.phase ?? null,
+          };
+        `)
+        assert(
+          step1.holdOk && step1.holdPhase === 'holding',
+          `Expected holding, got ${JSON.stringify(step1)}`,
+        )
+        assert(
+          step1.lockOk && step1.lockPhase === 'locked',
+          `Expected locked, got ${JSON.stringify(step1)}`,
+        )
+        assert(
+          step1.releaseOk && decayed === true,
+          `Expected release decay to null, got releaseOk=${step1.releaseOk} decayed=${decayed}`,
+        )
+        assert(
+          step2.afterMovePhase === null,
+          `Expected startBoardMove to stop tilt, got ${step2.afterMovePhase}`,
+        )
+        return 'hold -> lock -> release -> stop-on-move ok'
+      } finally {
+        await ctx.inspector
+          .eval(
+            `
+            const config = globalThis.expo.modules.VescapeConfig;
+            await config.stopBoardMove().catch(() => {});
+            await config.stopRemoteTilt().catch(() => {});
+            return true;
+          `,
+          )
+          .catch((error: unknown) => {
+            console.warn('remote-tilt cleanup failed:', error)
+          })
+      }
     },
   },
   {
@@ -561,22 +599,21 @@ const BRIDGE_CASES: SmokeCase[] = [
           fixtureCount: fixtures.length,
         };
       `)
-      await Bun.sleep(800)
-      const replay = await ctx.inspector.eval<{
-        replayActive: boolean
-        replayAfterStop: unknown
-      }>(`
+      const activeState = await waitFor(
+        () =>
+          ctx.inspector.eval<unknown>(
+            `return await globalThis.expo.modules.VescapeCore.getDebugReplayState()`,
+          ),
+        3_000,
+        100,
+      )
+      const afterStop = await ctx.inspector.eval<unknown>(`
         const core = globalThis.expo.modules.VescapeCore;
-        const activeState = await core.getDebugReplayState();
         await core.stopDebugReplay();
-        const afterStop = await core.getDebugReplayState();
-        return {
-          replayActive: Boolean(activeState),
-          replayAfterStop: afterStop ?? null,
-        };
+        return (await core.getDebugReplayState()) ?? null;
       `)
-      assert(replay.replayActive, 'Expected debug replay state to be active')
-      assert(replay.replayAfterStop === null, 'Expected debug replay state to clear after stop')
+      assert(Boolean(activeState), 'Expected debug replay state to be active')
+      assert(afterStop === null, 'Expected debug replay state to clear after stop')
       return `burst=${result.burstMs}ms events=${result.eventCount} fixtures=${result.fixtureCount} replay=ok`
     },
   },

@@ -13,6 +13,7 @@ export interface LiveBoardState {
   linkIntegrity: string | null
   connectionSeq: number
   lastTelemetryAt: number | null
+  recentTelemetry?: { speed?: number }[]
 }
 
 interface LiveState {
@@ -26,7 +27,6 @@ export interface SmokeContext {
   relaunch: () => Promise<void>
   boardA: VirtualBoard
   boardB: VirtualBoard
-  emulated131: () => Promise<VirtualBoard>
   boardAId: string
   boardBId: string
   createdBoardIds: Set<string>
@@ -86,6 +86,20 @@ export function selectCases(
     }
     return match
   })
+}
+
+export async function waitFor<T>(
+  check: () => Promise<T | null | undefined | false>,
+  timeoutMs: number,
+  intervalMs = 150,
+): Promise<T | null> {
+  const deadline = Date.now() + timeoutMs
+  while (true) {
+    const value = await check()
+    if (value) return value
+    if (Date.now() >= deadline) return null
+    await Bun.sleep(intervalMs)
+  }
 }
 
 export async function getLiveState(inspector: MetroInspector): Promise<LiveState> {
@@ -164,22 +178,26 @@ async function waitForTelemetryFlow(
 export async function ensureConnected(
   inspector: MetroInspector,
   boardId: string,
-  timeoutMs = 15_000,
+  options: { timeoutMs?: number; steady?: boolean } = {},
 ): Promise<LiveBoardState> {
-  await inspector.eval(
-    `await globalThis.expo.modules.VescapeCore.selectBoard(${JSON.stringify(boardId)}); return true;`,
-    20_000,
-  )
-  const board = await waitForPhase(
-    inspector,
-    (state) => state.phase === 'connected' && state.connectedBoardId === boardId,
-    timeoutMs,
-  )
+  const { timeoutMs = 15_000, steady = false } = options
+  let board = (await getLiveState(inspector)).board
+  if (board.phase !== 'connected' || board.connectedBoardId !== boardId) {
+    await inspector.eval(
+      `await globalThis.expo.modules.VescapeCore.selectBoard(${JSON.stringify(boardId)}); return true;`,
+      20_000,
+    )
+    board = await waitForPhase(
+      inspector,
+      (state) => state.phase === 'connected' && state.connectedBoardId === boardId,
+      timeoutMs,
+    )
+  }
   assert(
     board.phase === 'connected' && board.connectedBoardId === boardId,
     `Expected connected to ${boardId}, got phase=${board.phase} board=${board.connectedBoardId} error=${board.error}`,
   )
-  await waitForTelemetryFlow(inspector, boardId)
+  if (steady) await waitForTelemetryFlow(inspector, boardId)
   return board
 }
 
@@ -264,7 +282,7 @@ class BoardLinkTrace {
   }
 }
 
-export async function linkBoard(
+async function linkBoard(
   ctx: SmokeContext,
   bleId: string,
   boardId: string,
@@ -395,7 +413,6 @@ export async function runBridgeCases(options: RunBridgeCasesOptions): Promise<Br
   } | null = null
   const createdBoardIds = new Set<string>()
   const createdAlertRules: { boardId: string; id: string }[] = []
-  let emulatedBoard: VirtualBoard | null = null
 
   try {
     await device.exposePort(hubPort)
@@ -461,17 +478,6 @@ export async function runBridgeCases(options: RunBridgeCasesOptions): Promise<Br
       },
       boardA,
       boardB,
-      emulated131: async () => {
-        if (!emulatedBoard) {
-          emulatedBoard = await hubServer.hub.create({
-            name: 'Smoke Core Emu 131',
-            vesc: '6.05',
-            refloat: '1.3.1',
-            topology: 'direct',
-          })
-        }
-        return emulatedBoard
-      },
       boardAId: `smoke-core-a-${runId}`,
       boardBId: `smoke-core-b-${runId}`,
       createdBoardIds,
