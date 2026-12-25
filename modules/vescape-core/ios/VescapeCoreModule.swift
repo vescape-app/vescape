@@ -246,6 +246,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       }
     }
 
+    // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `selectBoard`
     AsyncFunction("selectBoard") { (boardId: String, promise: Promise) in
       MainActor.assumeIsolated {
         self.coordinator.connects.start(BoardStartRequest(
@@ -260,8 +261,9 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
               }
             }
           },
-          onSuccess: { promise.resolve(nil) },
-          onError: { code, message in promise.reject(code, message) }
+          onBegun: { promise.resolve(nil) },
+          onRejected: { code, message in promise.reject(code, message) },
+          onError: { _, message in self.coordinator.reportConnectError(message) }
         ))
       }
     }.runOnQueue(.main)

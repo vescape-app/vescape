@@ -11,6 +11,7 @@ final class BoardConnectsTests: XCTestCase {
   private var controller: BoardSessionController!
   private var presence: BoardPresenceScanner!
   private var outcomes: [String] = []
+  private var errorEvents: [String] = []
 
   override func setUpWithError() throws {
     let queue = try DatabaseQueue()
@@ -34,6 +35,10 @@ final class BoardConnectsTests: XCTestCase {
       return presence
     })
     outcomes = []
+    errorEvents = []
+    controller.emit = { [unowned self] name, body in
+      if name == "onError", let message = body["message"] as? String { errorEvents.append(message) }
+    }
   }
 
   override func tearDown() {
@@ -51,7 +56,7 @@ final class BoardConnectsTests: XCTestCase {
     controller.connects.stop(byRider: true)
     finish(.success(try config("A")))
 
-    XCTAssertEqual(outcomes, ["ERROR"])
+    XCTAssertEqual(outcomes, ["rejected ERROR"])
     XCTAssertNil(controller.connectedBoardId)
     XCTAssertTrue(ManualBoardStop.isAutoStartSuppressed(boardId: "A"))
   }
@@ -62,7 +67,7 @@ final class BoardConnectsTests: XCTestCase {
     controller.connects.stop(byRider: false)
     finish(.success(try config("A")))
 
-    XCTAssertEqual(outcomes, ["ERROR"])
+    XCTAssertEqual(outcomes, ["rejected ERROR"])
     XCTAssertNil(controller.connectedBoardId)
     XCTAssertFalse(ManualBoardStop.isAutoStartSuppressed(boardId: "A"))
   }
@@ -76,7 +81,7 @@ final class BoardConnectsTests: XCTestCase {
     XCTAssertEqual(controller.connects.state, .linking)
     XCTAssertNil(controller.connectedBoardId)
     _ = rider("A")
-    XCTAssertEqual(outcomes, ["ERROR", "PROBE_ACTIVE"])
+    XCTAssertEqual(outcomes, ["rejected ERROR", "rejected PROBE_ACTIVE"])
   }
 
   func testAFailedReplacementKeepsTheRunningSession() throws {
@@ -86,7 +91,7 @@ final class BoardConnectsTests: XCTestCase {
 
     finish(.failure(.noLink(boardId: "B")))
 
-    XCTAssertEqual(outcomes, ["NO_LINK"])
+    XCTAssertEqual(outcomes, ["rejected NO_LINK"])
     XCTAssertEqual(controller.connectedBoardId, "A")
     guard case let .session(session) = controller.connects.state else { return XCTFail("The session was lost") }
     XCTAssertEqual(session.boardId, "A")
@@ -95,7 +100,8 @@ final class BoardConnectsTests: XCTestCase {
   func testAStartThatCannotConnectShowsItsErrorAndLeavesTheNextConnectFree() throws {
     rider("A")(.success(withoutTransport(bleId: UUID().uuidString)))
 
-    XCTAssertEqual(outcomes, ["NEEDS_LINK"])
+    XCTAssertEqual(outcomes, ["failed NEEDS_LINK", "begun"])
+    XCTAssertEqual(errorEvents.count, 1)
     XCTAssertEqual(controller.phase, .error)
     XCTAssertEqual(controller.connects.state, .idle)
     controller.connect(config: try config("A"))
@@ -108,10 +114,54 @@ final class BoardConnectsTests: XCTestCase {
 
     rider("A")(.success(withoutTransport(bleId: "vb:unlinked")))
 
-    XCTAssertEqual(outcomes, ["NEEDS_LINK"])
+    XCTAssertEqual(outcomes, ["failed NEEDS_LINK", "begun"])
+    XCTAssertEqual(errorEvents.count, 1)
     XCTAssertEqual(controller.connects.state, .idle)
     XCTAssertNil(controller.connectedBoardId)
     XCTAssertEqual(controller.gpsPhase(), gpsPhase)
+  }
+
+  func testAConnectIsAnsweredWhenItsSessionBeginsAndALaterRetryIsReportedOnce() throws {
+    rider("A")(.success(try config("A")))
+    XCTAssertEqual(outcomes, ["begun"])
+    XCTAssertEqual(errorEvents, [])
+
+    controller.onTransportDisconnected(intentional: false, status: nil, message: nil)
+    controller.onTransportDisconnected(intentional: false, status: nil, message: nil)
+
+    XCTAssertEqual(outcomes, ["begun", "failed RECONNECTING"])
+    XCTAssertEqual(errorEvents, ["Board unavailable, retrying"])
+    XCTAssertEqual(controller.connectedBoardId, "A")
+  }
+
+  func testAConnectTimeoutIsReportedOnceAndTheSessionKeepsRetrying() throws {
+    rider("A")(.success(try config("A")))
+
+    controller.onConnectTimeout(stage: .connecting, elapsedMs: 20_000, timeoutMs: 20_000)
+
+    XCTAssertEqual(outcomes, ["begun", "failed CONNECT_TIMEOUT"])
+    XCTAssertEqual(errorEvents, ["Timed out connecting to board"])
+    XCTAssertEqual(controller.connectedBoardId, "A")
+  }
+
+  func testATerminalFailureAfterTheSessionBeganSendsOneErrorEvent() throws {
+    rider("A")(.success(try config("A")))
+
+    controller.onTransportFailure(code: "INVALID_DEVICE", message: "invalid identifier")
+
+    XCTAssertEqual(outcomes, ["begun", "failed INVALID_DEVICE"])
+    XCTAssertEqual(errorEvents, ["invalid identifier"])
+    XCTAssertEqual(controller.phase, .error)
+    XCTAssertEqual(controller.connects.state, .idle)
+  }
+
+  func testAReplacedConnectWasAlreadyAnsweredAndIsReportedOnce() throws {
+    rider("A")(.success(try config("A")))
+    rider("B")(.success(try config("B")))
+
+    XCTAssertEqual(outcomes, ["begun", "failed ERROR", "begun"])
+    XCTAssertEqual(errorEvents, ["Board session ended"])
+    XCTAssertEqual(controller.connectedBoardId, "B")
   }
 
   func testLaunchFollowsItsSettingAndTheManualDisconnect() throws {
@@ -365,7 +415,12 @@ final class BoardConnectsTests: XCTestCase {
       origin: .rider,
       boardId: boardId,
       load: { finish = $0 },
-      onError: { [unowned self] code, _ in outcomes.append(code) }
+      onBegun: { [unowned self] in outcomes.append("begun") },
+      onRejected: { [unowned self] code, _ in outcomes.append("rejected \(code)") },
+      onError: { [unowned self] code, message in
+        outcomes.append("failed \(code)")
+        controller.reportConnectError(message)
+      }
     ))
     return finish
   }

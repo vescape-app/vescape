@@ -35,9 +35,7 @@ enum BoardSessionLaunch {
         origin: .linkFinished,
         boardId: boardId,
         load: { $0(connectConfig(boardId: boardId, appData: appData)) },
-        onError: { _, message in
-          SessionEventRouter.shared.dispatch("onError", ["message": message])
-        }
+        onError: { _, message in coordinator.reportConnectError(message) }
       ))
     }
   }

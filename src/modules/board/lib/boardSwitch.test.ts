@@ -47,6 +47,7 @@ test('a switch from the connect button selects and connects in one native call',
   await switchAndConnect('board-b', {
     adoptSelectedBoard: (id) => events.push(`show ${id}`),
     connect: async (id) => events.push(`connect ${id}`) > 0,
+    activeBoardId: () => 'board-b',
     nativeSelectedBoardId: () => 'board-a',
   })
   expect(events).toEqual(['show board-b', 'connect board-b'])
@@ -57,7 +58,31 @@ test('a refused switch goes back to the Board native still has selected', async 
   await switchAndConnect('board-b', {
     adoptSelectedBoard,
     connect: async () => false,
+    activeBoardId: () => 'board-b',
     nativeSelectedBoardId: () => 'board-a',
   })
   expect(adoptSelectedBoard.mock.calls).toEqual([['board-b'], ['board-a']])
+})
+
+test('a late refusal keeps the Board chosen after the switch', async () => {
+  let activeBoardId: string | null = 'board-a'
+  let refuse: ((connected: boolean) => void) | undefined
+  const switching = switchAndConnect('board-b', {
+    adoptSelectedBoard: (id) => {
+      activeBoardId = id
+    },
+    connect: () =>
+      new Promise((resolve) => {
+        refuse = resolve
+      }),
+    activeBoardId: () => activeBoardId,
+    nativeSelectedBoardId: () => 'board-a',
+  })
+  expect(activeBoardId).toBe('board-b')
+
+  activeBoardId = 'board-c'
+  refuse?.(false)
+  await switching
+
+  expect(activeBoardId).toBe('board-c')
 })

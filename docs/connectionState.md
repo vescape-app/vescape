@@ -196,7 +196,9 @@ Which starts are accepted in each state:
   stored while the Board loads, so a Board without a Board Link stays selected although its connect fails.
   Choices are stored in the order they were made, so after quick taps the last one stays selected.
 - **Every start has a token.** A result or session end with an outdated token is ignored, and every
-  request is answered: begun, or rejected with an error.
+  request is answered: begun, or rejected with an error. JS `selectBoard` resolves when the session begins, not
+  when the Board is connected. A connect failure after that arrives as `onError` and in the live state, while
+  the session keeps retrying if it can.
 - **Any stop** cancels loading and ends the session. Only the rider's stop (app, notification or Live
   Activity) stores a manual disconnect, also while the Board is still loading. Exit, linking, replay
   teardown and database restore store nothing.

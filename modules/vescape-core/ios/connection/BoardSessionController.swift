@@ -452,6 +452,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
         guard let self else { return }
         done(replayConfig(recordingName: recordingName, warmupMs: warmupMs, loop: loop))
       },
+      onRejected: onError,
       onSuccess: onSuccess,
       onError: onError
     ))
@@ -1266,8 +1267,8 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     reportSessionEnded()
     let code = errorCode ?? (error == nil ? "ERROR" : "DISCONNECTED")
     let message = error ?? "Board session ended"
-    settleConnect(success: false, code: errorCode ?? (error == nil ? nil : "DISCONNECTED"), message: error)
     if phase == .error { engine.fail() }
+    settleConnect(success: false, code: errorCode ?? (error == nil ? nil : "DISCONNECTED"), message: error)
     publishPhase()
     if let endedLinkAttemptId { onLinkSessionEnded?(endedLinkAttemptId, code, message) }
   }
@@ -1276,6 +1277,13 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     guard let token = sessionToken else { return }
     sessionToken = nil
     connects.sessionEnded(token: token)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `selectBoard`
+  /// @platform-diff A session that ended in the error phase already sent `onError`; Android sends it a second time.
+  func reportConnectError(_ message: String) {
+    guard phase != .error else { return }
+    emit?("onError", ["message": message])
   }
 
   private func settleConnect(success: Bool, code: String?, message: String?) {
@@ -1313,7 +1321,6 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
       message: message,
       extra: ["error_code": code]
     )
-    settleConnect(success: false, code: code, message: message)
     recordingCoordinator.recordState("error", extra: [("message", message)])
     boardLinkCues.failed()
     emit?("onError", ["message": message])

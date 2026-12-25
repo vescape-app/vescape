@@ -80,6 +80,7 @@ export function useBoardConnection() {
         switchAndConnect(id, {
           adoptSelectedBoard,
           connect,
+          activeBoardId: () => useBoardStore.getState().activeBoardId,
           nativeSelectedBoardId: () => useBleStore.getState().selectedBoardId,
         }),
       ),
@@ -100,7 +101,7 @@ export function useBoardConnection() {
   }, [stopScan, disconnect])
 
   const handleRetryConnect = useCallback(() => {
-    if (!activeBoard) return
+    if (!activeBoard || boardSwitchInFlight.current) return
     if (boardNeedsLink(activeBoard)) {
       router.push({ pathname: routes.editBoardLink, params: { boardId: activeBoard.id } })
       return

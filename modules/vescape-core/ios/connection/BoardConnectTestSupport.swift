@@ -11,6 +11,7 @@ extension BoardSessionController {
       origin: .rider,
       boardId: config.appBoardId,
       load: { $0(.success(config)) },
+      onRejected: onError,
       onSuccess: onSuccess,
       onError: onError
     ))

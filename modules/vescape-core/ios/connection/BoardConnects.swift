@@ -2,27 +2,34 @@ import Foundation
 import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardConnects.kt `BoardStartRequest`
-/// @platform-diff iOS has no foreground service to wait for, so a request is answered once by `onSuccess` or `onError`.
 struct BoardStartRequest {
   typealias Loaded = @MainActor (Result<BoardConnectConfig, BoardConnectError>) -> Void
 
   let origin: BoardConnectOrigin
   let boardId: String?
   let load: @MainActor (_ done: @escaping Loaded) -> Void
-  var onSuccess: () -> Void = {}
-  var onError: (String, String) -> Void
+  let onBegun: () -> Void
+  let onRejected: (String, String) -> Void
+  let onSuccess: () -> Void
+  let onError: (String, String) -> Void
   var config: BoardConnectConfig?
 
   init(
     origin: BoardConnectOrigin,
     boardId: String? = nil,
     load: @escaping @MainActor (_ done: @escaping Loaded) -> Void,
+    onBegun: @escaping () -> Void = {},
+    onRejected: ((String, String) -> Void)? = nil,
     onSuccess: @escaping () -> Void = {},
     onError: ((String, String) -> Void)? = nil
   ) {
     self.origin = origin
     self.boardId = boardId
     self.load = load
+    self.onBegun = onBegun
+    self.onRejected = onRejected ?? { _, message in
+      NSLog("[VescConnect] %@ connect skipped: %@", origin.rawValue, message)
+    }
     self.onSuccess = onSuccess
     self.onError = onError ?? { code, message in
       NSLog("[VescConnect] %@ connect failed %@: %@", origin.rawValue, code, message)
@@ -131,7 +138,8 @@ final class BoardConnects {
   ) {
     let token = arbiter.nextToken()
     var request = BoardStartRequest(
-      origin: .linkFinished, boardId: config.appBoardId, load: { _ in }, onSuccess: onSuccess, onError: onError
+      origin: .linkFinished, boardId: config.appBoardId, load: { _ in },
+      onRejected: onError, onSuccess: onSuccess, onError: onError
     )
     request.config = config
     requests[token] = request
@@ -307,6 +315,7 @@ final class BoardConnects {
     } else {
       controller.beginSession(token: token, config: config, onSuccess: request.onSuccess, onError: request.onError)
     }
+    request.onBegun()
   }
 
   private func reject(token: Int64, _ error: BoardConnectError) {
@@ -316,7 +325,7 @@ final class BoardConnects {
       _ = endRestoration()
       SessionResumeStore.shared.clear()
     }
-    request.onError(error.code, error.message)
+    request.onRejected(error.code, error.message)
   }
 
   private func endRestoration() -> Restoration? {
