@@ -20,13 +20,19 @@ public struct RideRecordingGate: Sendable {
 
   public init() {}
 
-  public mutating func beginBoardSession(boardId: String?, startRequested: Bool) -> Bool {
+  public mutating func beginBoardSession(
+    boardId: String?, startRequested: Bool, recordingIntent: StandaloneRecordingIntent = .default
+  ) -> Bool {
     let keepRecording = isRecording && self.boardId == boardId
-    explicitlyStopped = false
+    explicitlyStopped = recordingIntent == .stopped
     boardReadySeen = false
     connectionLostMarkerAtMs = nil
     clear()
-    return startRequested || keepRecording
+    switch recordingIntent {
+    case .continue: return true
+    case .stopped: return false
+    case .default: return startRequested || keepRecording
+    }
   }
 
   public mutating func boardReady(autoRecording: Bool) -> Bool {

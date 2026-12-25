@@ -128,6 +128,21 @@ fun buildLightsControlCommand(
     headlightsEnabled: Boolean,
 ): ByteArray {
     val value = (if (enabled) 0x1 else 0) or (if (headlightsEnabled) 0x2 else 0)
+    return lightsControlCommand(transport, generation, mask = LIGHTS_CONTROL_MASK, value = value)
+}
+
+/**
+ * TODO(watchOS parity): the watchOS standalone session (#844) needs the same read.
+ */
+fun buildLightsStateQuery(transport: BoardTransport, generation: BoardLightsGeneration): ByteArray =
+    lightsControlCommand(transport, generation, mask = 0, value = 0)
+
+private fun lightsControlCommand(
+    transport: BoardTransport,
+    generation: BoardLightsGeneration,
+    mask: Int,
+    value: Int,
+): ByteArray {
     val payload = when (generation) {
         BoardLightsGeneration.Current -> byteArrayOf(
             COMM_CUSTOM_APP_DATA.toByte(),
@@ -136,7 +151,7 @@ fun buildLightsControlCommand(
             0,
             0,
             0,
-            LIGHTS_CONTROL_MASK.toByte(),
+            mask.toByte(),
             value.toByte(),
         )
 
@@ -144,7 +159,7 @@ fun buildLightsControlCommand(
             COMM_CUSTOM_APP_DATA.toByte(),
             REFLOAT_MAGIC.toByte(),
             REFLOAT_LIGHTS_CONTROL_LEGACY.toByte(),
-            LIGHTS_CONTROL_MASK.toByte(),
+            mask.toByte(),
             value.toByte(),
         )
     }
@@ -278,6 +293,41 @@ fun parseFwVersion(payload: ByteArray): String? {
         hwName?.let(::add)
         if (customConfigs.isNotEmpty()) add(customConfigs.joinToString(", "))
     }.joinToString(" · ")
+}
+
+private const val CONTROLLER_UUID_BYTES = 12
+private const val HEX_DIGITS = "0123456789abcdef"
+
+/**
+ * @parity /modules/vescape-core/core/swift/protocol/VescProtocol.swift `parseFwControllerId`
+ */
+fun parseFwControllerId(payload: ByteArray): String? {
+    val start = when {
+        payload.size >= 3 && (payload[0].toInt() and 0xff) == COMM_FW_VERSION -> 0
+        payload.size >= 5 &&
+            (payload[0].toInt() and 0xff) == COMM_FORWARD_CAN &&
+            (payload[2].toInt() and 0xff) == COMM_FW_VERSION -> 2
+        else -> return null
+    }
+    var hwNameEnd = start + 3
+    while (hwNameEnd < payload.size && payload[hwNameEnd] != 0.toByte()) hwNameEnd++
+    val uuidStart = hwNameEnd + 1
+    if (uuidStart + CONTROLLER_UUID_BYTES > payload.size) return null
+    var nonZero = false
+    for (i in 0 until CONTROLLER_UUID_BYTES) {
+        if (payload[uuidStart + i] != 0.toByte()) {
+            nonZero = true
+            break
+        }
+    }
+    if (!nonZero) return null
+    return buildString(CONTROLLER_UUID_BYTES * 2) {
+        for (i in 0 until CONTROLLER_UUID_BYTES) {
+            val value = payload[uuidStart + i].toInt() and 0xff
+            append(HEX_DIGITS[value ushr 4])
+            append(HEX_DIGITS[value and 0x0f])
+        }
+    }
 }
 
 object VescPacketCodec {

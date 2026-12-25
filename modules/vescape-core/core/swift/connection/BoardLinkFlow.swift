@@ -392,6 +392,7 @@ public final class BoardLinkFlow {
           "vescFirmwareVersion": candidate.vescFirmwareVersion,
           "refloatVersion": candidate.refloatVersion,
           "refloatBaseVersion": candidate.refloatBaseVersion,
+          "controllerId": candidate.controllerId,
         ] as [String: Any?]
       },
     ]
@@ -406,6 +407,7 @@ public final class BoardLinkFlow {
       "vescFirmwareVersion": state.candidate.vescFirmwareVersion,
       "refloatVersion": state.candidate.refloatVersion,
       "refloatBaseVersion": state.candidate.refloatBaseVersion,
+      "controllerId": state.candidate.controllerId,
     ]
   }
 }

@@ -417,13 +417,25 @@ describe('planSync', () => {
   })
 
   it('copies shared assets when the shared source changed', () => {
+    write('shared/alerts/packs/effects-arc/severity.info.m4a', 'info')
     const base = synced('android')
-    write('shared/alerts/packs/effects-arc/severity.warning.m4a', 'louder beep')
+    write('shared/alerts/packs/effects-arc/severity.info.m4a', 'louder info')
 
     const steps = planSync({ ...base, next: state('android') })
 
     expect(steps).toEqual([
-      { action: 'shared', reasons: ['~ shared/alerts/packs/effects-arc/severity.warning.m4a'] },
+      { action: 'shared', reasons: ['~ shared/alerts/packs/effects-arc/severity.info.m4a'] },
+    ])
+  })
+
+  it('also prebuilds Android when a clip the Wear app bundles changed', () => {
+    const base = synced('android')
+    write('shared/alerts/packs/effects-arc/severity.warning.m4a', 'louder beep')
+    const reasons = ['~ shared/alerts/packs/effects-arc/severity.warning.m4a']
+
+    expect(planSync({ ...base, next: state('android') })).toEqual([
+      { action: 'shared', reasons },
+      { action: 'prebuild', reasons },
     ])
   })
 

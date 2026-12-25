@@ -10,6 +10,7 @@ final class BoardConnectArbiterTests: XCTestCase {
       let manualDisconnect: Bool?
       let restartWindow: Bool?
       let canScan: Bool?
+      let heldByWatch: Bool?
     }
     struct Event: Decodable {
       let type: String
@@ -19,6 +20,7 @@ final class BoardConnectArbiterTests: XCTestCase {
       let code: String?
       let byRider: Bool?
       let active: Bool?
+      let held: Bool?
       let facts: Facts?
     }
     struct Step: Decodable {
@@ -73,7 +75,8 @@ final class BoardConnectArbiterTests: XCTestCase {
       enabled: json.facts?.enabled ?? true,
       manualDisconnect: json.facts?.manualDisconnect ?? false,
       restartWindow: json.facts?.restartWindow ?? false,
-      canScan: json.facts?.canScan ?? true
+      canScan: json.facts?.canScan ?? true,
+      heldByWatch: json.facts?.heldByWatch ?? false
     )
     switch json.type {
     case "start": return .start(token: try token(), origin: try origin(), boardId: json.board, facts: facts)
@@ -83,6 +86,9 @@ final class BoardConnectArbiterTests: XCTestCase {
       return .loadFailed(token: try token(), error: .init(code: try XCTUnwrap(json.code), message: "Load failed"))
     case "boardNearby": return .boardNearby(token: try token())
     case "sessionConnected": return .sessionConnected(token: try token())
+    case "sessionLinkLost": return .sessionLinkLost(token: try token(), heldByWatch: try XCTUnwrap(json.held))
+    case "watchHold": return .watchHoldChanged(boardId: try board(), held: try XCTUnwrap(json.held))
+    case "watchTakeover": return .watchTakeoverStarted
     case "sessionEnded": return .sessionEnded(token: try token())
     case "stop": return .stop(byRider: try XCTUnwrap(json.byRider))
     case "linking": return .linkingChanged(active: try XCTUnwrap(json.active))
@@ -101,7 +107,7 @@ final class BoardConnectArbiterTests: XCTestCase {
     case let .waiting(waiting): return "waiting \(waiting.token) \(waiting.boardId)"
     case let .session(session):
       return "session \(session.token) \(session.origin.rawValue) \(session.boardId)"
-        + (session.connected ? " connected" : "")
+        + (session.connected ? " connected" : "") + (session.linkLost ? " lost" : "")
     case let .resolving(resolving):
       return "resolving \(resolving.token) \(resolving.origin.rawValue) \(resolving.boardId ?? "?")"
         + (resolving.replacing.map { " over \($0.token)" } ?? "")

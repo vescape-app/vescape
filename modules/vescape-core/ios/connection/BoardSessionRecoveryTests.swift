@@ -313,6 +313,64 @@ final class BoardSessionRecoveryTests: XCTestCase {
     XCTAssertEqual(radio.events.suffix(2), ["disconnect", "connect"])
   }
 
+  func testTrustedSessionRefreshesChangedStoredControllerIdAndSkipsMismatch() throws {
+    let trustedBoardId = "trusted-controller-refresh-board"
+    try repository.upsertBoard([
+      "id": trustedBoardId,
+      "name": "Trusted Board",
+      "createdAt": Int64(2),
+      "link": [
+        "bleId": bleId,
+        "transport": "direct",
+        "linkVersion": LinkIdentity.currentLinkVersion,
+        "hasBms": false,
+        "vescFirmwareVersion": "FW 6.05 · 60",
+        "refloatVersion": "Refloat 1.2.0",
+        "refloatBaseVersion": "1.2.0",
+        "controllerId": "aaaaaaaaaaaaaaaaaaaaaaaa",
+      ] as [String: Any?],
+    ])
+    let trustedConfig = try XCTUnwrap(BoardConnectConfig.resolve(boardId: trustedBoardId, appData: repository))
+    controller.connect(config: trustedConfig)
+    ready()
+
+    let uuid1: [UInt8] = [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 1, 2, 3, 4]
+    let fwPacket1: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 5, UInt8(ascii: "6"), UInt8(ascii: "0"), 0] + uuid1 + [0, 0, 0]
+    let refloatInfo: [UInt8] =
+      [UInt8(COMM_CUSTOM_APP_DATA), UInt8(REFLOAT_MAGIC), UInt8(REFLOAT_GET_INFO), 2, 0]
+      + Array("Refloat".utf8) + Array(repeating: 0, count: 13) + [1, 2, 0]
+
+    controller.onTransportBytes(VescPacketCodec.encode(fwPacket1))
+    XCTAssertEqual(controller.linkIntegrity, .checking)
+    XCTAssertEqual(
+      ((try repository.getBoard(trustedBoardId)?["link"] ?? nil) as? [String: Any?])?["controllerId"] as? String,
+      "aaaaaaaaaaaaaaaaaaaaaaaa"
+    )
+
+    controller.onTransportBytes(VescPacketCodec.encode(refloatInfo))
+    XCTAssertEqual(controller.linkIntegrity, .trusted)
+    XCTAssertEqual(
+      ((try repository.getBoard(trustedBoardId)?["link"] ?? nil) as? [String: Any?])?["controllerId"] as? String,
+      "0123456789abcdef01020304"
+    )
+
+    let uuid2: [UInt8] = [0xff, 0xee, 0xdd, 0xcc, 0xbb, 0xaa, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44]
+    let fwPacket2: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 5, UInt8(ascii: "6"), UInt8(ascii: "0"), 0] + uuid2 + [0, 0, 0]
+    controller.onTransportBytes(VescPacketCodec.encode(fwPacket2))
+    XCTAssertEqual(
+      ((try repository.getBoard(trustedBoardId)?["link"] ?? nil) as? [String: Any?])?["controllerId"] as? String,
+      "ffeeddccbbaa998877665544"
+    )
+
+    let mismatchedFw: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 6, UInt8(ascii: "6"), UInt8(ascii: "0"), 0] + uuid1 + [0, 0, 0]
+    controller.onTransportBytes(VescPacketCodec.encode(mismatchedFw))
+    XCTAssertEqual(controller.linkIntegrity, .mismatched)
+    XCTAssertEqual(
+      ((try repository.getBoard(trustedBoardId)?["link"] ?? nil) as? [String: Any?])?["controllerId"] as? String,
+      "ffeeddccbbaa998877665544"
+    )
+  }
+
   private func ready() {
     controller.onTransportConnected()
     controller.onTransportSubscribing()

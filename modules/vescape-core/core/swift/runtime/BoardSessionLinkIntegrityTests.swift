@@ -222,4 +222,17 @@ final class BoardSessionLinkIntegrityTests: XCTestCase {
     missingBms.observeRefloat(expected: expected, refloatVersion: "Float/Refloat 1.2")
     XCTAssertEqual(.mismatched, missingBms.markBmsMissing(expected: expected))
   }
+
+  func testMissingControllerIdDoesNotMarkExistingLinkOutdated() {
+    XCTAssertEqual(4, LinkIdentity.currentLinkVersion)
+    var withoutControllerId = complete
+    withoutControllerId.controllerId = nil
+    XCTAssertTrue(withoutControllerId.isComplete)
+    let session = BoardSession(id: 1)
+    session.startLinkIntegrityCheck()
+    XCTAssertEqual(.checking, session.markOutdatedIfIncomplete(expected: withoutControllerId))
+    session.observeFirmware(expected: withoutControllerId, firmware: "FW 6.05")
+    session.observeRefloat(expected: withoutControllerId, refloatVersion: "Refloat 3.0.7")
+    XCTAssertEqual(.trusted, session.observeBms(expected: withoutControllerId))
+  }
 }

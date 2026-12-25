@@ -75,18 +75,34 @@ struct VescFaultStore: VescFaultStoring {
   }
 
   @discardableResult func upsert(_ occurrence: VescFaultOccurrence) throws -> Bool {
-    try writer().write { db in
-      if try Record.fetchOne(db, key: occurrence.id) == nil {
-        try Record(occurrence).insert(db)
-      } else {
-        try Record.filter(key: occurrence.id).updateAll(
-          db,
-          Column("last_observed_at").set(to: occurrence.lastObservedAtMs),
-          Column("cleared_at").set(to: occurrence.clearedAtMs)
-        )
-      }
+    try writer().write { db in _ = try Self.upsert(db, occurrence) }
+    return true
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `upsertVescFault`
+  static func upsert(_ db: Database, _ occurrence: VescFaultOccurrence) throws -> Bool {
+    if try !Record.exists(db, key: occurrence.id) {
+      try Record(occurrence).insert(db)
       return true
     }
+    return try updateLifecycle(db, id: occurrence.id, lastObservedAtMs: occurrence.lastObservedAtMs, clearedAtMs: occurrence.clearedAtMs)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `updateVescFaultLifecycle`
+  static func updateLifecycle(_ db: Database, id: String, lastObservedAtMs: Int64, clearedAtMs: Int64?) throws -> Bool {
+    try db.execute(
+      sql: """
+        UPDATE vesc_fault_occurrences SET last_observed_at = MAX(last_observed_at, :lastObservedAt),
+          cleared_at = COALESCE(MIN(cleared_at, :clearedAt), cleared_at, :clearedAt)
+        WHERE id = :id AND (last_observed_at < :lastObservedAt
+          OR (:clearedAt IS NOT NULL AND (cleared_at IS NULL OR cleared_at > :clearedAt)))
+        """, arguments: ["id": id, "lastObservedAt": lastObservedAtMs, "clearedAt": clearedAtMs])
+    return db.changesCount > 0
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt `getOpenVescFaults`
+  static func open(_ db: Database, boardId: String) throws -> [VescFaultOccurrence] {
+    try Record.filter(Column("board_id") == boardId && Column("cleared_at") == nil).fetchAll(db).map(\.occurrence)
   }
 
   @discardableResult

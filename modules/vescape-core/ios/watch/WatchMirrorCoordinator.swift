@@ -9,6 +9,8 @@ let WATCH_FRAME_AMBIENT_INTERVAL_MS: Int64 = 5_000
 protocol WatchMirrorTransport: AnyObject {
   var reachable: Bool { get }
   var requiresWakeReport: Bool { get }
+  /// @platform-diff Android checks WearableApi.available directly in WatchStandaloneConfigPusher.
+  var watchAppInstalled: Bool { get }
   func start(command: @escaping (WatchCommand) -> Void)
   func stop()
   func pushFrame(_ frame: Data)
@@ -21,6 +23,8 @@ protocol WatchMirrorTransport: AnyObject {
   func pushRideNotices(_ notices: [RideNotice])
   /// @platform-diff Android publishes committed storage directly through WatchLastBatteryPusher.
   func pushLastBattery(_ battery: WatchLastBattery?)
+  /// @platform-diff Android publishes `/standalone/config` directly through WatchStandaloneConfigPusher.
+  func pushStandaloneColdState(_ payload: Data)
 }
 
 protocol WatchMirrorSources: AnyObject {
@@ -197,7 +201,9 @@ final class WatchMirrorCoordinator {
     if canPush { transport.pushRouteStatus(sources.routeStatus()) }
   }
 
+  var watchAppInstalled: Bool { transport.watchAppInstalled }
   func pushBoard(_ board: WatchBoardLights) { transport.pushBoard(board) }
   func pushRideNotices(_ notices: [RideNotice]) { transport.pushRideNotices(notices) }
   func pushLastBattery(_ battery: WatchLastBattery?) { transport.pushLastBattery(battery) }
+  func pushStandaloneColdState(_ payload: Data) { transport.pushStandaloneColdState(payload) }
 }

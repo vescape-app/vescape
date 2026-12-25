@@ -87,6 +87,52 @@ fun withLegalModeOverlay(
 }
 
 /**
+ * @parity /modules/vescape-core/core/swift/alerts/AlertEngine.swift `effectiveAlertThresholds`
+ * @parity /src/modules/alerts/lib/resolvedAlertRules.ts `resolvedAlertRules`
+ */
+fun effectiveAlertThresholds(
+    rule: AlertRule,
+    refloatConfigValues: Map<String, Any>,
+    motorConfigValues: Map<String, Any>,
+): Pair<Double, Double?>? {
+    if (rule.thresholdKind != "config-relative") return rule.threshold to rule.thresholdMax
+    val base = resolveConfigRelativeBase(rule.configFieldId, refloatConfigValues, motorConfigValues) ?: return null
+    return (base + (rule.thresholdOffset ?: return null)) to rule.thresholdMaxOffset?.let { base + it }
+}
+
+/**
+ * @parity /modules/vescape-core/core/swift/alerts/AlertEngine.swift `resolveFixedAlertRule`
+ */
+fun resolveFixedAlertRule(
+    rule: AlertRule,
+    refloatConfigValues: Map<String, Any>,
+    motorConfigValues: Map<String, Any>,
+): AlertRule? {
+    if (!rule.enabled) return null
+    val effective = effectiveAlertThresholds(rule, refloatConfigValues, motorConfigValues) ?: return null
+    if (!effective.first.isFinite()) return null
+    val maxThreshold = effective.second
+    if (maxThreshold != null && !maxThreshold.isFinite()) return null
+    return rule.copy(
+        threshold = effective.first,
+        thresholdMax = maxThreshold,
+        thresholdKind = "fixed",
+        configFieldId = null,
+        thresholdOffset = null,
+        thresholdMaxOffset = null,
+    )
+}
+
+/**
+ * @parity /modules/vescape-core/core/swift/alerts/AlertEngine.swift `resolveFixedAlertRules`
+ */
+fun resolveFixedAlertRules(
+    rules: List<AlertRule>,
+    refloatConfigValues: Map<String, Any>,
+    motorConfigValues: Map<String, Any>,
+): List<AlertRule> = rules.mapNotNull { resolveFixedAlertRule(it, refloatConfigValues, motorConfigValues) }
+
+/**
  * @parity /modules/vescape-core/core/swift/alerts/AlertEngine.swift `AlertEngine`
  */
 class AlertEngine(private val nowMs: () -> Long = { System.currentTimeMillis() }) {
@@ -189,12 +235,8 @@ class AlertEngine(private val nowMs: () -> Long = { System.currentTimeMillis() }
         firedAt = now,
     )
 
-    // @parity /src/modules/alerts/lib/resolvedAlertRules.ts `resolvedAlertRules`
-    private fun effectiveThresholds(rule: AlertRule): Pair<Double, Double?>? {
-        if (rule.thresholdKind != "config-relative") return rule.threshold to rule.thresholdMax
-        val base = resolveConfigRelativeBase(rule.configFieldId, configValues, motorConfigValues) ?: return null
-        return (base + (rule.thresholdOffset ?: return null)) to rule.thresholdMaxOffset?.let { base + it }
-    }
+    private fun effectiveThresholds(rule: AlertRule): Pair<Double, Double?>? =
+        effectiveAlertThresholds(rule, configValues, motorConfigValues)
 
     private fun hasRearmed(compareValue: Double, rule: AlertRule, effectiveThreshold: Double, aboveDir: Boolean): Boolean {
         val margin = alertRearmMargin(rule.controlId, effectiveThreshold)

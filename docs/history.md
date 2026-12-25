@@ -185,7 +185,7 @@ row in `sync_cursors` has passed its id. A hard cap of 100,000 Diagnostic Events
 rows regardless of binding. Cleanup never records Sync Actions: it only touches tables without a
 Sync Action target, and Clear Diagnostic Events stays local. The steps also retain the newest
 200 Board Config Revisions per Board while removing Board Config Schemas no revision or Last Known
-Board Config Values row references. Recording defers the job until ride closure. A failed step
+Board Config Values row references, and 90 days of `external_ingest_batches` rows. Recording defers the job until ride closure. A failed step
 reports its error and allows later steps to run; the job stays failed without a completion
 fingerprint.
 
@@ -228,6 +228,14 @@ and Restore treat it like the rest of the database it describes.
 - The last window clears the range and rewinds Ride weather in the same transaction, only when the
   token is still the one the run started with. An ingest during the rebuild writes a new token, so its
   range stays pending.
+- Rider Month Stats are sent after that transaction, never from the ingest itself, because they are
+  computed from the rebuilt buckets. The send covers every calendar month the windows touch plus the start and end
+  months of each ride that overlaps them. A range that was deferred, interrupted or superseded sends
+  nothing. These months, like those of a finished recording, are stored in the app's preferences until each is
+  uploaded or already matches what the server has. Every later send includes them, also within the hour that
+  limits foreground sends. After a failed upload they wait 5 minutes, except for newly added months, which are
+  tried once right away. Months recorded while signed out, or when the credential cannot be read, belong to the
+  next account that sends; after that they stay with it, also when that account cannot go online.
 
 **Ride weather** (`rideWeather`, network) fills `weather_observations` for past ride days that
 have no usable weather under the Ride weather read and 24-hour freshness rule: rides from before
@@ -270,20 +278,57 @@ rebuilding history.
 
 ### External chunk ingest
 
-`ExternalChunkIngest` merges Telemetry Chunks, Ride Track Chunks and markers recorded for this phone
-by another device, such as a standalone watch. It is separate from `SyncPullApplier`: ingested rows are
+`ExternalChunkIngest` merges what another device, such as a standalone watch, recorded for this phone:
+Telemetry Chunks, Ride Track Chunks, markers, Fault Occurrences with their captures, Board Warning findings, and
+the last battery and odometer. It is separate from `SyncPullApplier`: ingested rows are
 new local history and the stored sample wins, while a pulled minute replaces the local one unless that
 has changes the server has not seen, in which case both are merged and the pulled sample wins (see
-[Sync § Minute Chunks](sync.md#minute-chunks)). No transfer channel calls it yet.
+[Sync § Minute Chunks](sync.md#minute-chunks)). On Android, `WatchBatchReceiver` receives Wear OS
+batches over Wear `ChannelClient` (`/standalone/batch`) and invokes `ExternalChunkIngest`.
 
-- **Admission.** The caller takes `transferTicket()` when the transfer arrives. A ticket from before a
-  Restore or Clear all returns `Fenced`. A recording in progress returns `Deferred`. A chunk with an
-  unknown codec version, an unreadable payload or a sample outside its minute, or a chunk or marker
-  sync could not upload (key or marker message length, payload size, time range), returns `Rejected`:
-  the batch itself is bad and sending it again cannot help. `Blocked` means the batch is good but a local
-  minute cannot take it: the stored one is unreadable, or the merge would exceed
-  `MinuteChunkBlob.MAX_SAMPLES` or `MAX_MERGED_CHUNK_BYTES`. The sender keeps its copy. Both write
-  nothing. Only `Committed` confirms the data is stored; storage errors are thrown.
+- **Admission.** The caller takes `transferTicket()` when the transfer arrives and passes it to `ingest`
+  with the `StandaloneRideBatch`. Every result is a `BatchAck`:
+
+  | Status      | Meaning                                                                                                                                                                             |
+  | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `committed` | Stored, now or by an earlier delivery. The only status that lets the sender delete its copy                                                                                         |
+  | `staged`    | Kept on the phone's disk until it can be merged                                                                                                                                     |
+  | `fenced`    | From before a Clear all or Restore. The sender discards it                                                                                                                          |
+  | `rejected`  | The batch itself is bad: unknown codec version, unreadable payload, a sample outside its minute, or an ID, marker, size or time Sync could not upload. Sending it again cannot help |
+  | `blocked`   | The batch is good but a local minute cannot take it: the stored one is unreadable, or the merge would exceed `MinuteChunkBlob.MAX_SAMPLES` or `MAX_MERGED_CHUNK_BYTES`              |
+
+  A fault of another Board, a warning payload that is not a JSON object, and a battery or odometer that is
+  not a usable number are `rejected` too, as is any of their times outside `0..MAX_SYNC_WIRE_MS`.
+
+  `rejected` and `blocked` write nothing. If the batch can be neither merged nor staged, `ingest` throws and
+  sends no ack, so the sender keeps its copy.
+
+- **Clock.** The batch's own `clockOffsetMs` is applied to every timestamp and samples are regrouped into
+  phone minutes before anything else reads them.
+- **Privacy Zones.** The merge reads the enabled zones in its own transaction. A Telemetry Sample whose nearest
+  incoming fix is at most 15 s away (inclusive) and inside a zone is dropped; a tie between a fix inside and
+  one outside drops it. Then all fixes inside a zone are dropped. A sample with no incoming fix within
+  15 s is kept, as in a phone recording. The same filter runs before a batch is durably staged, so in-zone
+  data never reaches staged storage or device backups; while a Wear OS channel transfer streams in,
+  `WatchBatchReceiver` buffers raw bytes in a bounded temporary file under `noBackupFilesDir`, deletes
+  it immediately in `finally`, and sweeps any orphaned temp files from a killed process at startup.
+  Faults, captures, warnings and Board stats carry no position and are not filtered.
+- **Ledger.** `external_ingest_batches` records each batch ID as `committed` or `fenced`, in the merge
+  transaction. A repeated ID gets the recorded answer and merges nothing, also after a restart. Rows survive
+  Clear all, or a lost ack would let a resend bring cleared rides back. Cleanup deletes them after 90 days.
+- **Epoch.** The ticket is `externalIngest.epoch`, a random phone-local value in `app_settings`. Clear all
+  replaces it in its own transaction and Restore replaces it in the restored database, so data received
+  earlier is fenced even if the process dies right after.
+- **Staging.** `ExternalBatchStaging` keeps a batch that arrives during a recording or a storage failure as
+  one file under the current epoch, outside device backups. It drains when a recording ends, at app launch,
+  when storage recovers, and after any batch is committed. Each drained batch reports its final `BatchAck` through
+  `ExternalChunkIngest.onAck`. A blocked batch stays staged and is tried again on the next drain. Clear all
+  and Restore delete files of other epochs while they hold `DatabaseReplacementFence` and record their IDs as
+  `fenced`; the next drain finishes that if it was interrupted. A drain holds the same fence from reading a
+  file until deleting it, so each batch gets one final ack. `onAck` always runs after the fence is released.
+- **Write outage.** Taking a ticket and staging only read SQLite, so a batch is still staged when the
+  database refuses writes. A stale batch is answered `fenced` even if that cannot be recorded. If the ledger,
+  epoch or Privacy Zones cannot be read, nothing is staged and `ingest` throws.
 - **Buffered frames.** A telemetry minute with buffered frames is sealed before the merge, along with the
   following minutes up to the Board's next keyframe. Delta frames after the minute build on its last
   values, and a merged sample between them would corrupt every value up to the keyframe.
@@ -293,6 +338,26 @@ has changes the server has not seen, in which case both are merged and the pulle
   transfer merges to the same minute. This needs whole minutes: a sender puts every fix it holds for
   a minute in one batch and repeats them all if the minute grows, or its earlier fixes count as phone
   fixes and drop later ones within 5 s. Markers are deduplicated by time, type, Board, message and gap.
+- **Faults.** Occurrences are merged by ID in the same transaction, never through the live fault path. The latest
+  `last_observed_at` and the earliest `cleared_at` win, so an older batch cannot reopen a fault, and a
+  Rider's dismissal is kept. A capture is stored once per occurrence, with one sample per
+  `capturedAtMs`. After the samples are merged, each fault of the Board that is still open closes at the first
+  stored Telemetry Sample after its last observation and not in the future. With no such sample it stays open
+  until a later batch or a live session closes it. The fault a linked Board Session is observing is never closed
+  this way; a reconnecting session does not hold its fault open. A fault handed over by a
+  [Watch Takeover](watch-mirror.md#watch-takeover) is stored under the watch's ID before the phone connects, so the live
+  session continues it and the batch that arrives later merges into the same row.
+- **Board Warnings.** A batch carries findings only, and only `cell-spread` is accepted. The earliest first detection and
+  the latest last detection win, and severity and payload come from the newer finding. Future detection times
+  are stored as the phone's current time, so a clear made later still blocks them. A batch never
+  clears a warning. A finding last detected at or before the warning's stored clear time is skipped (see
+  [Board Warnings § Clear semantics](board-warnings.md#clear-semantics-all-kinds)).
+- **Board stats.** `lastBattery` and `lastOdometer` are written only when newer than the stored value, for live
+  readings too. A time in the future is stored as the phone's current time.
+- **Unknown or deleted Board.** Its faults and captures are kept. Its warnings and stats are skipped.
+- **After the commit.** A batch that changed only faults, warnings or stats counts as changed like any other. The
+  phone rereads the Board's faults and warnings, so a live session continues from the merged state.
+  An ongoing live fault stays the session's current one even when the batch stored a newer open fault.
 - **Sync.** Changed minutes and new markers upload like recorded ones. An unchanged minute is not
   rewritten, so a retry uploads nothing. A minute ingested before its server version was pulled keeps both
   parts. An unknown Board gets a placeholder that is not uploaded.
@@ -382,6 +447,9 @@ GPS-only buckets (Ride Track fixes, no Telemetry Sample) never start a ride and 
 split baseline. They attach to the preceding ride of their Board when inside the split window and
 before any Stop Recording, in practice the Ride Dropout Grace tail after the last frame, and
 otherwise belong to no ride. Inside a ride they still widen the Moving Window and the route.
+
+A ride continued by a [Watch Takeover](watch-mirror.md#watch-takeover) stays one ride: the watch leaves no
+`recording_stop`, and its part joins the phone's once the last batch is ingested.
 
 Boundaries have minute-bucket resolution: a Stop Recording and restart inside the same minute
 cannot split. Boards without Refloat state record frames while standing, so a long stop while

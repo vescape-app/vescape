@@ -4,6 +4,8 @@ import app.vescape.core.protocol.BmsTelemetry
 import app.vescape.core.protocol.BoardLightsState
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.protocol.COMM_CUSTOM_APP_DATA
+import app.vescape.core.protocol.COMM_FORWARD_CAN
+import app.vescape.core.protocol.COMM_FW_VERSION
 import app.vescape.core.protocol.REFLOAT_GET_ALLDATA
 import app.vescape.core.protocol.REFLOAT_MAGIC
 import app.vescape.core.protocol.RefloatTelemetry
@@ -194,6 +196,24 @@ class BoardSessionEngineTest {
         assertEquals(BoardPhase.Idle, engine.phase)
     }
 
+    @Test
+    fun `firmware replies emit valid controller ids and skip all zero ids`() {
+        begin()
+        val uuid = byteArrayOf(0x01, 0x23, 0x45, 0x67, 0x89.toByte(), 0xab.toByte(), 0xcd.toByte(), 0xef.toByte(), 1, 2, 3, 4)
+        val direct = byteArrayOf(COMM_FW_VERSION.toByte(), 6, 5, '6'.code.toByte(), '0'.code.toByte(), 0) + uuid + ByteArray(3)
+        val zero = byteArrayOf(COMM_FW_VERSION.toByte(), 6, 5, '6'.code.toByte(), '0'.code.toByte(), 0) + ByteArray(15)
+        val canForwarded = byteArrayOf(COMM_FORWARD_CAN.toByte(), 84) + direct
+
+        engine.onTransportBytes(VescPacketCodec.encode(zero))
+        engine.onTransportBytes(VescPacketCodec.encode(direct))
+        engine.onTransportBytes(VescPacketCodec.encode(canForwarded))
+
+        assertEquals(
+            listOf("0123456789abcdef01020304", "0123456789abcdef01020304"),
+            host.controllerIds,
+        )
+    }
+
     private class FakeTransport : SessionTransport {
         val connections = mutableListOf<String>()
         override fun connect(deviceId: String) {
@@ -209,6 +229,7 @@ class BoardSessionEngineTest {
         val diagnostics = mutableListOf<String>()
         val connectTimeouts = mutableListOf<Pair<BoardPhase, Long>>()
         val readyTimeouts = mutableListOf<Long>()
+        val controllerIds = mutableListOf<String>()
         var staleCount = 0
         var telemetryCount = 0
         var onStale: () -> Unit = {}
@@ -238,6 +259,9 @@ class BoardSessionEngineTest {
         override fun onTelemetryParseFailed(payload: ByteArray) = Unit
         override fun onBms(bms: BmsTelemetry) = Unit
         override fun onFirmwareVersion(version: String) = Unit
+        override fun onControllerId(controllerId: String) {
+            controllerIds += controllerId
+        }
         override fun onOdometer(meters: Double) = Unit
         override fun onLinkIntegrityChanged(integrity: LinkIntegrity) = Unit
         override fun onLightsEcho(lights: BoardLightsState) = Unit

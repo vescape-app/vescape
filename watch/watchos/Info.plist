@@ -16,6 +16,23 @@
     </array>
     <key>WKApplication</key>
     <true/>
+    <key>WKBackgroundModes</key>
+    <array>
+      <string>workout-processing</string>
+    </array>
+    <key>UIBackgroundModes</key>
+    <array>
+      <string>audio</string>
+      <string>location</string>
+    </array>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Allow Vescape to connect to your board over Bluetooth for live telemetry, alerts, and ride recording.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>Allow Vescape to use your location for ride recording and GPS tracking while you ride.</string>
+    <key>NSHealthShareUsageDescription</key>
+    <string>Allow Vescape to run an active workout session so ride telemetry, alerts, and GPS keep running with your wrist down.</string>
+    <key>NSHealthUpdateUsageDescription</key>
+    <string>Allow Vescape to run an active workout session so ride telemetry, alerts, and GPS keep running with your wrist down.</string>
     <!--
       Ambient (Always On) rendering. Displaying a dimmed snapshot is not the same as continuing to
       execute, see docs/watchos.md. This key buys the former; whether frames keep arriving with the

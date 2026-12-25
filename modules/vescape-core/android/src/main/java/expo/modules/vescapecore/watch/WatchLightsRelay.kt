@@ -3,6 +3,16 @@ package expo.modules.vescapecore.watch
 import app.vescape.core.protocol.BoardLightsState
 import app.vescape.core.runtime.Scheduler
 
+internal enum class WatchLightsSwitch(val selector: Int) {
+    LEDS(0),
+    HEADLIGHT(1),
+    ;
+
+    internal companion object {
+        fun fromSelector(selector: Int): WatchLightsSwitch? = entries.firstOrNull { it.selector == selector }
+    }
+}
+
 internal class WatchLightsRelay(
     private val scheduler: Scheduler,
     private val currentLights: () -> BoardLightsState?,

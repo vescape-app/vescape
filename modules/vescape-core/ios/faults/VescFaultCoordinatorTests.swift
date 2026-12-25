@@ -243,4 +243,15 @@ final class VescFaultCoordinatorTests: XCTestCase {
     XCTAssertTrue(store.all.first { $0.id == first }!.dismissed)
     XCTAssertFalse(store.all.first { $0.id != first }!.dismissed)
   }
+
+  func testAFaultIsLiveOnlyWhileItsBoardIsLinked() {
+    let coordinator = makeCoordinator()
+    coordinator.onActiveFault(boardId: "board", code: 9)
+    XCTAssertNil(coordinator.liveFaultId(boardId: "board"))
+    coordinator.linkedBoardId = "board"
+    XCTAssertEqual(coordinator.liveFaultId(boardId: "board"), "id-1")
+    XCTAssertNil(coordinator.liveFaultId(boardId: "other"))
+    coordinator.linkedBoardId = nil
+    XCTAssertNil(coordinator.liveFaultId(boardId: "board"))
+  }
 }

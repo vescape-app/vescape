@@ -122,23 +122,28 @@ final class AppDataRepository {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLastBattery`
   func updateLastBattery(boardId: String, percent: Double, voltage: Double?, atMs: Int64) throws {
-    let value: [String: Any] = ["percent": percent, "voltage": voltage ?? NSNull(), "at": atMs]
-    let json = try Self.encodeJson(value)
-    try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "lastBattery", valueJson: json, updatedAt: atMs))
-    Self.notifyDataChanged(.boards, triggerSync: false)
+    let saved = try boardSettingsPersistence().saveNewerLastBattery(
+      boardId: boardId, percent: percent, voltage: voltage, atMs: atMs, nowMs: nowMs())
+    if saved { Self.notifyDataChanged(.boards, triggerSync: false) }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLastOdometer`
   func updateLastOdometer(boardId: String, meters: Double, atMs: Int64) throws {
-    let json = try Self.encodeJson(["meters": meters, "at": atMs])
-    try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "lastOdometer", valueJson: json, updatedAt: atMs))
-    Self.notifyDataChanged(.boards, triggerSync: false)
+    let saved = try boardSettingsPersistence().saveNewerLastOdometer(boardId: boardId, meters: meters, atMs: atMs, nowMs: nowMs())
+    if saved { Self.notifyDataChanged(.boards, triggerSync: false) }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateLegalMode`
   func updateLegalMode(boardId: String, enabled: Bool) throws {
     let json = try Self.encodeJson(["enabled": enabled])
     try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "legalMode", valueJson: json, updatedAt: nowMs()))
+    Self.notifyDataChanged(.boards)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateControllerId`
+  func updateControllerId(boardId: String, controllerId: String) throws {
+    let json = try Self.encodeJson(controllerId)
+    try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "controllerId", valueJson: json, updatedAt: nowMs()))
     Self.notifyDataChanged(.boards)
   }
 
@@ -201,7 +206,7 @@ final class AppDataRepository {
       return raw as? Bool
     case "linkVersion":
       return intValue(raw)
-    case "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion", "transport":
+    case "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion", "controllerId", "transport":
       return raw as? String
     case "lastBattery":
       return decodeLastBattery(raw)

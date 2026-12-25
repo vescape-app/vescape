@@ -111,6 +111,7 @@ final class BoardSettingsPersistence {
     try writer.write { db in
       guard var board = try PersistedBoard.fetch(db, id: id), board.deletedAt == nil else { return }
       _ = try PersistedBoardSetting.filter(Column("board_id") == id).deleteAll(db)
+      try BoardWarningStore.stampClearances(db, boardId: id, clearedAtMs: deletedAt)
       try db.execute(sql: "DELETE FROM board_warnings WHERE board_id = ?", arguments: [id])
       try db.execute(sql: "DELETE FROM alerts WHERE board_id = ?", arguments: [id])
       try db.execute(sql: "DELETE FROM board_config_values WHERE board_id = ?", arguments: [id])
@@ -153,6 +154,49 @@ final class BoardSettingsPersistence {
 
   func saveBoardSetting(_ setting: PersistedBoardSetting) throws {
     try writer.write { db in try setting.save(db) }
+  }
+
+  func saveNewerLastBattery(boardId: String, percent: Double, voltage: Double?, atMs: Int64, nowMs: Int64) throws -> Bool {
+    try writer.write {
+      try Self.saveNewerLastBattery($0, boardId: boardId, percent: percent, voltage: voltage, atMs: atMs, nowMs: nowMs)
+    }
+  }
+
+  func saveNewerLastOdometer(boardId: String, meters: Double, atMs: Int64, nowMs: Int64) throws -> Bool {
+    try writer.write { try Self.saveNewerLastOdometer($0, boardId: boardId, meters: meters, atMs: atMs, nowMs: nowMs) }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/BoardSettingsPersistence.kt `saveNewerLastBatteryImpl`
+  static func saveNewerLastBattery(
+    _ db: Database, boardId: String, percent: Double, voltage: Double?, atMs: Int64, nowMs: Int64
+  ) throws -> Bool {
+    try saveNewer(
+      db, boardId: boardId, key: "lastBattery", value: ["percent": percent, "voltage": voltage ?? NSNull()], atMs: atMs, nowMs: nowMs)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/BoardSettingsPersistence.kt `saveNewerLastOdometerImpl`
+  static func saveNewerLastOdometer(_ db: Database, boardId: String, meters: Double, atMs: Int64, nowMs: Int64) throws -> Bool {
+    try saveNewer(db, boardId: boardId, key: "lastOdometer", value: ["meters": meters], atMs: atMs, nowMs: nowMs)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/BoardSettingsPersistence.kt `saveNewer`
+  private static func saveNewer(
+    _ db: Database, boardId: String, key: String, value: [String: Any], atMs: Int64, nowMs: Int64
+  ) throws -> Bool {
+    let clampedAtMs = min(atMs, nowMs)
+    let stored = try PersistedBoardSetting.fetchOne(db, key: ["board_id": boardId, "key": key])
+    if let storedAtMs = stored.flatMap({ observedAtMs($0.valueJson) }), (clampedAtMs...nowMs).contains(storedAtMs) { return false }
+    let json = try JSONSerialization.data(withJSONObject: value.merging(["at": clampedAtMs]) { $1 })
+    try PersistedBoardSetting(
+      boardId: boardId, key: key, valueJson: String(decoding: json, as: UTF8.self), updatedAt: clampedAtMs
+    ).save(db)
+    return true
+  }
+
+  private static func observedAtMs(_ valueJson: String) -> Int64? {
+    // intentional-suppression: an unreadable stored value has no usable timestamp, so the incoming reading replaces it
+    let value = try? JSONSerialization.jsonObject(with: Data(valueJson.utf8)) as? [String: Any]
+    return (value?["at"] as? NSNumber)?.int64Value
   }
 
   func saveSettings(_ settings: [PersistedAppSetting]) throws {

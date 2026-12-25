@@ -1,7 +1,7 @@
 import { withDangerousMod, type ConfigPlugin } from 'expo/config-plugins'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { copyWearSharedSources } from './wearSharedSources.ts'
+import { copyWearAlertClips, copyWearSharedSources } from './wearSharedSources.ts'
 
 const GRADLE_MODULE = ':wearos'
 const WATCH_SOURCE_DIR = path.join('watch', 'wearos')
@@ -33,6 +33,7 @@ const withWearMirror: ConfigPlugin = (config) =>
       rmSync(dest, { recursive: true, force: true })
       cpSync(source, dest, { recursive: true })
       copyWearSharedSources(projectRoot, dest)
+      copyWearAlertClips(projectRoot, dest)
 
       const fontDest = path.join(dest, 'src', 'main', 'res', 'font')
       mkdirSync(fontDest, { recursive: true })

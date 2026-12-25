@@ -4,7 +4,6 @@ import app.vescape.core.connection.SessionTransport
 import app.vescape.core.connection.SessionTransportListener
 import app.vescape.core.protocol.VescPacketCodec
 import app.vescape.core.protocol.VescWriteQueue
-import expo.modules.vescapecore.recording.SessionRecorder
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
 
 import android.annotation.SuppressLint
@@ -22,21 +21,31 @@ import android.os.DeadObjectException
 import android.os.Handler
 import android.util.Log
 import java.util.UUID
+import androidx.annotation.AnyThread
 import androidx.annotation.BinderThread
+import androidx.annotation.MainThread
 
 internal val NUS_SERVICE_UUID: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
 private val NUS_TX_UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
 private val NUS_RX_UUID = UUID.fromString("6e400003-b5a3-f393-e0a9-e50e24dcca9e")
 private val CCCD_UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
+private const val RELEASE_TIMEOUT_MS = 2_000L
+
+@AnyThread
+internal interface GattTrafficLog {
+    fun onConnectionState(newState: Int, status: Int)
+    fun onWritten(bytes: ByteArray)
+}
+
 // @parity /modules/vescape-core/ios/protocol/VescGattClient.swift
 @SuppressLint("MissingPermission")
 internal class VescGattClient(
     private val context: Context,
     private val handler: Handler,
-    private val recorder: () -> SessionRecorder?,
     private val listener: SessionTransportListener,
     private val dispatchListener: ((() -> Unit) -> Unit) = { handler.post(it) },
+    private val trafficLog: GattTrafficLog? = null,
 ) : SessionTransport {
     private var gatt: BluetoothGatt? = null
     private var txChar: BluetoothGattCharacteristic? = null
@@ -46,6 +55,12 @@ internal class VescGattClient(
     private var writeRetry: Runnable? = null
     private var intentionalDisconnect = false
     private val writeQueue = VescWriteQueue()
+    @Volatile private var linkUp = false
+    @Volatile private var release: GattRelease? = null
+
+    private class GattRelease(val gatt: BluetoothGatt, val waiters: MutableList<() -> Unit>) {
+        lateinit var timeout: Runnable
+    }
 
     override fun connect(deviceId: String) {
         val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -75,11 +90,9 @@ internal class VescGattClient(
     }
 
     override fun disconnect(intentional: Boolean) {
+        linkUp = false
         try {
-            cancelCccdTimeout()
-            writeRetry?.let { handler.removeCallbacks(it) }
-            writeRetry = null
-            writeQueue.clear()
+            cancelPendingWork()
             if (intentional && gatt != null) intentionalDisconnect = true
             gatt?.disconnect()
             gatt?.close()
@@ -90,17 +103,75 @@ internal class VescGattClient(
         txChar = null
     }
 
+    // TODO(watchOS parity): waiting for the Board link to drop arrives with #843.
+    @MainThread
+    fun release(onReleased: () -> Unit) {
+        release?.let {
+            it.waiters.add(onReleased)
+            return
+        }
+        val target = gatt
+        if (target == null || !linkUp) {
+            disconnect(intentional = true)
+            onReleased()
+            return
+        }
+        val next = GattRelease(target, mutableListOf(onReleased))
+        next.timeout = Runnable {
+            Log.w(VESC_SESSION_TAG, "GATT release timed out, closing")
+            finishRelease(next)
+        }
+        release = next
+        cancelPendingWork()
+        linkUp = false
+        gatt = null
+        txChar = null
+        handler.postDelayed(next.timeout, RELEASE_TIMEOUT_MS)
+        try {
+            target.disconnect()
+        } catch (e: RuntimeException) {
+            Log.w(VESC_SESSION_TAG, "GATT release failed: ${e.message}")
+            finishRelease(next)
+        }
+    }
+
+    @MainThread
+    private fun finishRelease(finished: GattRelease) {
+        if (release !== finished) return
+        release = null
+        handler.removeCallbacks(finished.timeout)
+        try {
+            finished.gatt.close()
+        } catch (e: RuntimeException) {
+            Log.w(VESC_SESSION_TAG, "GATT close failed: ${e.message}")
+        }
+        finished.waiters.forEach { it() }
+    }
+
+    private fun cancelPendingWork() {
+        cancelCccdTimeout()
+        writeRetry?.let { handler.removeCallbacks(it) }
+        writeRetry = null
+        writeQueue.clear()
+    }
+
     private val gattCallback = object : BluetoothGattCallback() {
         @BinderThread
         override fun onConnectionStateChange(gatt: BluetoothGatt, status: Int, newState: Int) {
             Log.d(VESC_SESSION_TAG, "onConnectionStateChange status=$status newState=$newState")
+            val releasing = release
+            if (releasing != null && gatt === releasing.gatt) {
+                if (newState == BluetoothProfile.STATE_DISCONNECTED) handler.post { finishRelease(releasing) }
+                return
+            }
             if (gatt !== this@VescGattClient.gatt) {
                 try { gatt.close() } catch (e: Exception) { Log.w(VESC_SESSION_TAG, "stale gatt close failed: ${e.message}") }
                 return
             }
-            recorder()?.recordState("gatt:$newState", mapOf("status" to status))
+            trafficLog?.onConnectionState(newState, status)
             when (newState) {
                 BluetoothProfile.STATE_CONNECTED -> {
+                    linkUp = true
                     dispatchListener { listener.onTransportConnected() }
                     val requested = gatt.requestMtu(517)
                     Log.d(VESC_SESSION_TAG, "gatt requestMtu requested=$requested")
@@ -261,7 +332,7 @@ internal class VescGattClient(
             handler.postDelayed(retry, 25L)
             return
         }
-        recorder()?.recordChunk("tx", bytes)
+        trafficLog?.onWritten(bytes)
     }
 
     private fun writeCccd(gatt: BluetoothGatt, descriptor: BluetoothGattDescriptor) {

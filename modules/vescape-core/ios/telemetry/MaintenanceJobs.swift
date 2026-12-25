@@ -77,6 +77,7 @@ final class MaintenanceJobScope {
   let nowMs: () -> Int64
   let progress: (Int, Int) -> Void
   let committed: () -> Void
+  let rangeRebuilt: ([RideSummariesWindow]) -> Void
   let sealFailure: (ChunkSealFailure) -> Void
   let diagnostic: (String, [String: Any?]) -> Void
   let http: MaintenanceHttp
@@ -91,6 +92,7 @@ final class MaintenanceJobScope {
     nowMs: @escaping () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) },
     progress: @escaping (Int, Int) -> Void = { _, _ in },
     committed: @escaping () -> Void = {},
+    rangeRebuilt: @escaping ([RideSummariesWindow]) -> Void = { _ in },
     sealFailure: @escaping (ChunkSealFailure) -> Void = { _ in },
     diagnostic: @escaping (String, [String: Any?]) -> Void = { _, _ in },
     http: MaintenanceHttp = NoMaintenanceHttp(),
@@ -104,6 +106,7 @@ final class MaintenanceJobScope {
     self.nowMs = nowMs
     self.progress = progress
     self.committed = committed
+    self.rangeRebuilt = rangeRebuilt
     self.sealFailure = sealFailure
     self.diagnostic = diagnostic
     self.http = http
@@ -203,12 +206,13 @@ struct RideSummariesJob: MaintenanceJob {
       for index in 0..<max(1, windows.count) {
         let nowMs = scope.nowMs()
         if scope.isRecording() { return .deferred(retryAtMs: nowMs + gapMs) }
-        try scope.chunk {
+        let finished = try scope.chunk {
           try rebuildRideSummariesRangeStep(
             $0, window: index < windows.count ? windows[index] : nil, finishing: index >= windows.count - 1 ? range : nil,
             config: config, nowMs: nowMs)
         }
         scope.committed()
+        if finished { scope.rangeRebuilt(windows) }
         scope.progress(min(index + 1, windows.count), windows.count)
       }
     }
@@ -301,6 +305,11 @@ private let CLEANUP_STEPS: [(MaintenanceJobScope, Int64) throws -> MaintenanceJo
         ["deleted_revisions": result.deletedRevisions, "deleted_schemas": result.deletedSchemas]
       )
     }
+    return result.yielded ? .deferred(retryAtMs: scope.nowMs() + gapMs) : .completed
+  },
+  { scope, gapMs in
+    let result = try pruneExternalIngestLedger(scope, gapMs: gapMs)
+    if result.deleted > 0 { scope.diagnostic("external_ingest_ledger_prune", ["deleted": result.deleted]) }
     return result.yielded ? .deferred(retryAtMs: scope.nowMs() + gapMs) : .completed
   },
 ]

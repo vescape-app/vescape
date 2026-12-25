@@ -428,6 +428,14 @@ func runSyncPullApplierContract() throws {
     try h.sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('\(boardId)', '1.0', '{}', 1, NULL)")
     try h.sql("INSERT INTO board_config_change_notices (board_id, detected_at, diffs_json) VALUES ('\(boardId)', 1, '[]')")
     let deleted = try h.apply(try page("core", 30, ["deleteActions": [["target": "board", "id": boardId, "deletedAt": 1300]]]), nowMs)
+    let clearance = "SELECT cleared_at FROM board_warning_clearances WHERE board_id = '\(boardId)'"
+    try require(try h.long(clearance) == 1300, "the pulled Board delete stamps its warning")
+    for (deletedAt, stamp) in [(Int64(1_400), Int64(1_400)), (1_200, 1_400), (nowMs + 5_000, nowMs)] {
+      try h.apply(try page("core", 30, ["deleteActions": [
+        ["target": "boardWarning", "boardId": boardId, "kind": "battery-sag", "deletedAt": deletedAt],
+      ]]), nowMs)
+      try require(try h.long("\(clearance) AND kind = 'battery-sag'") == stamp, "a pulled delete stamps even without a row")
+    }
     try require(deleted.mutatedTables.isSuperset(of: [.boards, .boardSettings, .boardWarnings, .alerts]), "board delete reports cascaded tables")
     for table in ["board_settings", "board_warnings", "alerts", "board_config_values", "board_config_change_notices"] {
       try require(try h.long("SELECT COUNT(*) FROM \(table) WHERE board_id = '\(boardId)'") == 0, "\(table) is cascaded")
@@ -520,5 +528,31 @@ func runSyncPullApplierContract() throws {
     let superset = (syncPullReadable(.core) + ["futureWidgets"]).joined(separator: ",")
     try h.sql("UPDATE sync_pull_cursors SET readable = '\(superset)' WHERE tier = 'core'")
     try require(try h.store.readPullCursor(.core) == 15, "superset readable keeps after_seq")
+  }
+
+  do {
+    let h = try Harness()
+    func pull(_ seq: Int64, _ lastObservedAtMs: Int64, _ clearedAtMs: Int64?, _ updatedAt: Int64, dismissed: Bool = false) throws {
+      let overrides: [String: Any] = [
+        "lastObservedAtMs": lastObservedAtMs, "clearedAtMs": clearedAtMs.map { $0 as Any } ?? NSNull(), "updatedAt": updatedAt,
+        "dismissed": dismissed,
+      ]
+      try h.apply(try page("rides", seq, ["vescFaultOccurrences": [row("rides", "vescFaultOccurrences", 0, overrides)]]), nowMs)
+    }
+    func stored() throws -> [Int64?] {
+      try ["last_observed_at", "cleared_at", "dismissed", "updated_at", "sync_seq"].map {
+        try h.long("SELECT \($0) FROM vesc_fault_occurrences WHERE id = 'fault-1'")
+      }
+    }
+    try pull(1, 2_000, 2_100, 10)
+    try pull(2, 1_500, nil, 20, dismissed: true)
+    try require(try stored() == [2_000, 2_100, 1, 20, 0], "a newer row cannot reopen or rewind the fault")
+    try pull(3, 2_050, 2_200, 30)
+    try require(try stored() == [2_050, 2_100, 0, 30, 0], "the earliest clearance wins")
+    try pull(4, 2_050, 2_060, 40)
+    try require(try stored() == [2_050, 2_060, 0, 40, 0], "an earlier pulled clearance is applied")
+    for seq: Int64 in [5, 6] { try pull(seq, 2_050, 2_060, 40) }
+    try require(try stored() == [2_050, 2_060, 0, 40, 0], "the merge settles")
+    try require(try h.store.pendingCount() == 0, "a merged row never uploads by itself")
   }
 }

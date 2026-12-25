@@ -1,5 +1,6 @@
 import Foundation
 import GRDB
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/database/VescapeDao.kt
 struct VescFaultCaptureStore: VescFaultCaptureStoring {
@@ -65,6 +66,21 @@ struct VescFaultCaptureStore: VescFaultCaptureStoring {
       }
       for sample in samples { try SampleRecord(capture.occurrenceId, sample).insert(db) }
     }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ExternalBoardStatePersistence.kt `mergeCapture`
+  static func merge(_ db: Database, _ item: StandaloneFaultCapture) throws -> Bool {
+    if try CaptureRecord.exists(db, key: item.capture.occurrenceId) { return false }
+    var seen = Set<Int64>()
+    let samples = item.samples.filter { seen.insert($0.capturedAtMs).inserted }
+    let capture = item.capture
+    try CaptureRecord(
+      VescFaultCapture(
+        occurrenceId: capture.occurrenceId, boardId: capture.boardId, startedAtMs: capture.startedAtMs, openedAtMs: capture.openedAtMs,
+        sampleCount: samples.count)
+    ).insert(db)
+    for sample in samples { try SampleRecord(capture.occurrenceId, sample).insert(db) }
+    return true
   }
 
   func getCapture(_ occurrenceId: String) throws -> VescFaultCapture? {

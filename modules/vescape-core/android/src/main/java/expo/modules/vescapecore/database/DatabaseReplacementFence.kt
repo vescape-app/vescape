@@ -18,6 +18,9 @@ internal class DatabaseReplacementFence {
   suspend fun <T> write(ticket: Long, block: suspend () -> T): T? =
     mutex.withLock { if (ticket != generation) null else block() }
 
+  /** @parity /modules/vescape-core/ios/database/DatabaseReplacementFence.swift `writeCurrent` */
+  suspend fun <T> writeCurrent(block: suspend () -> T): T = mutex.withLock { block() }
+
   suspend fun <T> fence(block: suspend () -> T): T = mutex.withLock {
     generation++
     block()

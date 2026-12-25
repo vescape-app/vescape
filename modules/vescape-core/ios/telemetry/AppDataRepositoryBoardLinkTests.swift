@@ -83,4 +83,33 @@ final class AppDataRepositoryBoardLinkTests: XCTestCase {
     XCTAssertNil(roundTrip(["bleId": "", "transport": 84]))
     XCTAssertNil(roundTrip(["bleId": "AA:BB", "transport": 999]))
   }
+
+  func testControllerIdSurvivesRoundTripAndClearsOnRelinkOrUnlink() {
+    let linked = roundTrip([
+      "bleId": "AA:BB",
+      "transport": "direct",
+      "linkVersion": 4,
+      "hasBms": true,
+      "vescFirmwareVersion": "FW 6.05",
+      "refloatVersion": "2.1.0",
+      "refloatBaseVersion": "1.4.0",
+      "controllerId": "0123456789abcdef10203040",
+    ])
+    XCTAssertEqual(linked?["controllerId"] as? String, "0123456789abcdef10203040")
+
+    let relinkSettings = Dictionary(
+      uniqueKeysWithValues: BoardLinkPersistence.settings(from: [
+        "bleId": "CC:DD",
+        "transport": "direct",
+        "linkVersion": 4,
+        "hasBms": false,
+      ])
+    )
+    XCTAssertTrue(relinkSettings.keys.contains("controllerId"))
+    XCTAssertNil(relinkSettings["controllerId"] ?? nil)
+
+    let unlinkSettings = Dictionary(uniqueKeysWithValues: BoardLinkPersistence.settings(from: nil))
+    XCTAssertTrue(unlinkSettings.keys.contains("controllerId"))
+    XCTAssertNil(unlinkSettings["controllerId"] ?? nil)
+  }
 }

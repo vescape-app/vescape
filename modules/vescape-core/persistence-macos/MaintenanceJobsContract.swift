@@ -175,6 +175,7 @@ func runMaintenanceJobsContract() throws {
     let fence = DatabaseReplacementFence()
     let now = 100 * 24 * hour
     let boundary = now - DIAGNOSTIC_EVENT_RETENTION_MS
+    let ledgerBoundary = now - EXTERNAL_INGEST_BATCH_RETENTION_MS
     let job = maintenanceJobs.last!
     try require(job is CleanupJob, "cleanup runs last")
     func scope() -> MaintenanceJobScope {
@@ -186,6 +187,9 @@ func runMaintenanceJobsContract() throws {
         try diagnostics.insert(.init(id: nil, occurredAtMs: at, elapsedRealtimeMs: 0, eventName: "e", operation: nil,
                                     phase: nil, boardId: nil, message: nil, propertiesJson: "{}"))
       }
+      try queue.write { db in
+        for at in [ledgerBoundary - 1, ledgerBoundary] { try recordExternalBatches(db, ["batch-\(at)"], .committed, nowMs: at) }
+      }
     }
     func runJob() throws {
       let scope = scope()
@@ -194,6 +198,8 @@ func runMaintenanceJobsContract() throws {
       try require(try job.run(scope, settings: [:]) == .completed, "cleanup completes")
       try job.complete(scope, settings: [:])
       try require(try !job.hasWork(scope, settings: [:]), "cleanup completes for this launch and generation")
+      let ledger = try queue.read { try String.fetchAll($0, sql: "SELECT batch_id FROM external_ingest_batches") }
+      try require(ledger == ["batch-\(ledgerBoundary)"], "cleanup prunes aged ledger rows")
       let events = try DiagnosticEventPersistence(writer: queue).events(fromMs: Int64.min, toMs: Int64.max, boardId: nil, limit: 100)
       try require(events.map(\.occurredAtMs) == [now - 1, boundary], "cleanup keeps boundary and recent events")
     }

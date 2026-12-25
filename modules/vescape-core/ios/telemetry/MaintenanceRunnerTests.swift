@@ -22,7 +22,10 @@ final class MaintenanceRunnerTests: XCTestCase {
     }
   }
 
-  override func tearDown() { SyncCoordinator.shared.setRidingSamples(false) }
+  override func tearDown() {
+    ExternalChunkIngest.onAck = nil
+    SyncCoordinator.shared.setRidingSamples(false)
+  }
 
   private func status() -> String? {
     (runner.snapshot()["jobs"] as? [[String: Any?]])?.first { $0["id"] as? String == RideSummariesJob.jobId }?["status"] as? String
@@ -47,14 +50,36 @@ final class MaintenanceRunnerTests: XCTestCase {
     try VescapeDatabase.requirePool().read { try storedMaintenanceFingerprint($0, id: RideSummariesJob.jobId) }
   }
 
-  private func ingest(_ minuteStartMs: Int64) throws -> ExternalChunkIngestResult {
+  private func bucketStarts() throws -> [Int64] {
+    try VescapeDatabase.requirePool().read {
+      try Int64.fetchAll($0, sql: "SELECT bucket_start_ms FROM telemetry_minute_buckets ORDER BY bucket_start_ms")
+    }
+  }
+
+  private func ingest(_ minuteStartMs: Int64) throws -> BatchAckStatus {
     let samples = (0..<60).map {
       TelemetrySample(capturedAtMs: minuteStartMs + Int64($0) * 1_000, elapsedRealtimeMs: 0, canId: nil,
                       flags: Int32(TELEMETRY_FLAG_KEYFRAME), values: Array(repeating: 1_000, count: TELEMETRY_CHUNK_VALUE_COLUMNS))
     }
-    let chunk = ExternalChunk(boardId: nil, minuteStartMs: minuteStartMs, codecVersion: TelemetryChunkCodec.version,
-                              payload: try TelemetryChunkCodec.encode(samples))
-    return try ExternalChunkIngest.ingest(ticket: ExternalChunkIngest.transferTicket(), batch: ExternalChunkBatch(telemetry: [chunk]))
+    let chunk = StandaloneMinuteChunk(
+      minuteStartMs: minuteStartMs, codecVersion: TelemetryChunkCodec.version, payload: try TelemetryChunkCodec.encode(samples))
+    let batch = StandaloneRideBatch(batchId: "batch-\(minuteStartMs)", boardId: "watch-board", telemetryChunks: [chunk])
+    return try ExternalChunkIngest.ingest(ticket: ExternalChunkIngest.transferTicket(), batch: batch).status
+  }
+
+  func testClearAllAcksFencedBatchesAfterReleasingTheFence() throws {
+    let minuteStartMs = startMs + 1_200_000
+    SyncCoordinator.shared.setRidingSamples(true)
+    XCTAssertEqual(try ingest(minuteStartMs), .staged)
+    var acks: [BatchAck] = []
+    ExternalChunkIngest.onAck = { ack in
+      let entered = DispatchSemaphore(value: 0)
+      DispatchQueue.global().async { DatabaseReplacementFence.process.writeCurrent { _ = entered.signal() } }
+      XCTAssertEqual(entered.wait(timeout: .now() + 10), .success)
+      acks.append(ack)
+    }
+    try TelemetryRepository.shared.clearAll()
+    XCTAssertEqual(acks, [BatchAck(batchId: "batch-\(minuteStartMs)", status: .fenced)])
   }
 
   func testAnIngestedRangeBypassesThePullHoldAndWaitsForTheRecordingToEnd() throws {
@@ -65,11 +90,10 @@ final class MaintenanceRunnerTests: XCTestCase {
     try runner.invalidateRideSummaries()
     runner.trigger("test")
     try until("the hold") { status() == "pending" }
-    XCTAssertEqual(try ingest(startMs), .committed(changed: true))
+    XCTAssertEqual(try ingest(startMs), .committed)
     try until("the range rebuild") { try pendingRange() == nil }
     try until("the job to settle") { runner.snapshot()["running"] as? Bool == false }
-    let buckets = try VescapeDatabase.requirePool().read { try Int64.fetchAll($0, sql: "SELECT bucket_start_ms FROM telemetry_minute_buckets") }
-    XCTAssertEqual(buckets, [startMs])
+    XCTAssertEqual(try bucketStarts(), [startMs])
     XCTAssertEqual(status(), "pending", "the held full rebuild is still owed")
     XCTAssertNil(try fingerprint())
 
@@ -78,7 +102,7 @@ final class MaintenanceRunnerTests: XCTestCase {
     XCTAssertNotNil(try fingerprint())
 
     SyncCoordinator.shared.setRidingSamples(true)
-    XCTAssertEqual(try ingest(startMs + 600_000), .deferred)
+    XCTAssertEqual(try ingest(startMs + 600_000), .staged)
     try VescapeDatabase.requirePool().write {
       try widenRideSummariesRange($0, fromMs: startMs, toMs: startMs + 60_000, nowMs: startMs)
     }
@@ -87,6 +111,9 @@ final class MaintenanceRunnerTests: XCTestCase {
     XCTAssertNotNil(try pendingRange())
     SyncCoordinator.shared.setRidingSamples(false)
     runner.onRecordingEnded()
+    ExternalChunkIngest.requestDrain()
+    try until("the staged batch and its range") { try bucketStarts() == [startMs, startMs + 600_000] }
     try until("the range after the recording") { try pendingRange() == nil }
+    XCTAssertEqual(try ingest(startMs + 600_000), .committed)
   }
 }

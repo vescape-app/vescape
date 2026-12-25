@@ -331,8 +331,16 @@ internal val SYNC_PULL_SPECS: List<SyncPullTableSpec> = listOf(
     SyncTable.VESC_FAULT_OCCURRENCES, SyncPullWrite.UPSERT, listOf("id"),
     listOf(
       col("id", T), col("boardId", T), col("code", L), col("occurredAtMs", L, column = "occurred_at"),
-      col("lastObservedAtMs", L, column = "last_observed_at"),
-      col("clearedAtMs", L, nullable = true, column = "cleared_at"), col("dismissed", B), col("updatedAt", L),
+      col(
+        "lastObservedAtMs", L, column = "last_observed_at",
+        update = "MAX(vesc_fault_occurrences.last_observed_at, excluded.last_observed_at)",
+      ),
+      col(
+        "clearedAtMs", L, nullable = true, column = "cleared_at",
+        update = "COALESCE(MIN(vesc_fault_occurrences.cleared_at, excluded.cleared_at), " +
+          "vesc_fault_occurrences.cleared_at, excluded.cleared_at)",
+      ),
+      col("dismissed", B), col("updatedAt", L),
     ),
   ),
   SyncPullTableSpec(

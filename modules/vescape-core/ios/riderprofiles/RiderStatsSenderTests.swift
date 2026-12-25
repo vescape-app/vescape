@@ -12,17 +12,17 @@ final class RiderStatsSenderTests: XCTestCase {
   override func tearDown() { defaults.removePersistentDomain(forName: suite) }
   private func policy() -> RiderStatsUploadPolicy { RiderStatsUploadPolicy(defaults: UserDefaults(suiteName: suite)!) }
 
-  func testRideEndSelectsOnlyBoundaryMonthsAndForegroundOnlyCurrentPlusPrevious() {
+  func testRideEndSelectsOnlyPendingMonthsWhileForegroundAddsCurrentPlusPrevious() {
     let policy = policy()
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(secondsFromGMT: 0)!
     let now = calendar.date(from: DateComponents(year: 2026, month: 1, day: 15))!
     let ride: Set<String> = ["2025-11", "2025-12"]
-    XCTAssertEqual(policy.months(now: now, foreground: false, rideMonths: ride, backfill: nil), ride)
-    XCTAssertEqual(policy.months(now: now, foreground: true, rideMonths: ride, backfill: nil, calendar: calendar), ["2026-01", "2025-12"])
-    XCTAssertEqual(policy.months(now: now, foreground: false, rideMonths: [], backfill: nil), [])
-    let history = ride.union(["2020-03"])
-    XCTAssertEqual(policy.months(now: now, foreground: true, rideMonths: ride, backfill: history), history)
+    XCTAssertEqual(policy.months(now: now, foreground: false, pending: ride, backfill: nil), ride)
+    XCTAssertEqual(policy.months(now: now, foreground: true, pending: ride, backfill: nil, calendar: calendar), ride.union(["2026-01"]))
+    XCTAssertEqual(policy.months(now: now, foreground: true, pending: [], backfill: nil, calendar: calendar), ["2026-01", "2025-12"])
+    XCTAssertEqual(policy.months(now: now, foreground: false, pending: [], backfill: nil), [])
+    XCTAssertEqual(policy.months(now: now, foreground: true, pending: ride, backfill: ["2020-03"]), ride.union(["2020-03"]))
   }
 
   func testBackfillCompletionSurvivesRecreationIsPerAccountAndFailedPassRetries() {
@@ -80,5 +80,35 @@ final class RiderStatsSenderTests: XCTestCase {
     let invalid = normalizedRiderStats(["rideCount": -1, "rideTimeMs": -Double.infinity])
     XCTAssertEqual(invalid["rideCount"] as? Double, 0)
     XCTAssertEqual(invalid["rideTimeMs"] as? Int, 0)
+  }
+
+  func testPendingMonthsSurviveRestartSignedOutAndStayWithTheirAccountUntilSent() {
+    policy().record(["2025-03"])
+    policy().record(["2025-04"])
+    XCTAssertEqual(policy().claim("A"), ["2025-03", "2025-04"])
+    XCTAssertEqual(policy().claim("B"), [])
+    XCTAssertEqual(policy().pendingDue("B", claimed: [], now: 10_000), [])
+    policy().sent("A", month: "2025-03")
+    XCTAssertEqual(policy().pendingDue("A", claimed: [], now: 10_000), ["2025-04"])
+    policy().record(["2025-04"])
+    policy().sent("A", month: "2025-04")
+    XCTAssertEqual(policy().claim("A"), ["2025-04"], "a month rebuilt again during its upload is sent again")
+  }
+
+  func testPendingMonthsIgnoreTheForegroundThrottleButWaitAfterAFailure() {
+    let policy = policy()
+    let now = 10_000.0
+    policy.finished("A", complete: true)
+    _ = policy.begin("A", foreground: true, now: now)
+    policy.record(["2025-03"])
+    _ = policy.claim("A")
+    XCTAssertFalse(policy.begin("A", foreground: true, now: now + 1))
+    XCTAssertEqual(policy.pendingDue("A", claimed: [], now: now + 1), ["2025-03"])
+    policy.failed("A", now: now + 1)
+    XCTAssertEqual(self.policy().pendingDue("A", claimed: [], now: now + 300), [])
+    policy.record(["2025-04"])
+    XCTAssertEqual(policy.pendingDue("A", claimed: policy.claim("A"), now: now + 2), ["2025-04"], "new months are tried once right away")
+    XCTAssertEqual(self.policy().pendingDue("A", claimed: [], now: now + 301), ["2025-03", "2025-04"])
+    XCTAssertEqual(policy.pendingDue("A", claimed: [], now: now), ["2025-03", "2025-04"], "a clock moved back does not block")
   }
 }

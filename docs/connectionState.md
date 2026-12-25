@@ -204,6 +204,8 @@ Which starts are accepted in each state:
   teardown and database restore store nothing.
 - **A manual disconnect is cleared** only by the rider: connecting from the app or the notification,
   finishing Add Board, or selecting a Board.
+- **A Board held by the watch** (see [below](#board-held-by-the-watch)) refuses `launch`, `autoStart` and
+  `restore`, when requested and again when loading finishes. The other origins still win.
 - **Linking** cancels loading and ends the session. During it, a stop ends only the link session.
 - **`launch` waits first.** An accepted `launch` loads its Board and moves to `Waiting`. Seeing that Board
   loads it again, with every check repeated, and only then begins a session. If the host cannot see scan
@@ -225,7 +227,9 @@ Which starts are accepted in each state:
   results; Auto start replaces it only while it has never connected, and only for another Board. Both are
   checked when loading finishes. Otherwise the launch session stays.
 - **iOS restoration** is a `Resolving` start that waits for CoreBluetooth. When it expires, fails or is
-  cancelled, its timer and resume marker are cleared, so later connects are free.
+  cancelled, its timer and resume marker are cleared, so later connects are free. The connections
+  CoreBluetooth restored are cancelled too, or they would take the Board from the watch. This waits for
+  Bluetooth, and for a Rider start that is still loading, because the peripheral that start connects is kept.
 
 On Android an accepted start may have to wait for `CoreForegroundService`: `BoardConnects` keeps it pending
 until the service is in the foreground, and the service stays alive while a start is loading or pending.
@@ -303,6 +307,36 @@ The app never switches Boards by itself. While another Board is offered, auto-co
 selected one. The switch is one native `selectBoard` call; a separate disconnect would store a manual
 disconnect for the Board the rider leaves.
 
+### Board held by the watch
+
+While a [Standalone Watch](watch-mirror.md#standalone-watch-wear-os) rides a Board, the phone keeps a hold on
+that Board (`WatchHolds` in the core, one per watch). A hold starts and is renewed only by a live
+`WatchSessionStatus` message. It lasts `WATCH_HOLD_TTL_MS` (90 s) from when the phone received that message,
+on a clock that cannot be set and also counts sleep, and it ends at once when the watch reports the end of its ride.
+
+- **A stored status never makes a hold.** The Data Layer replays its last item, which may be days old. If it
+  says a ride runs and the phone holds nothing for it, the phone asks the watch, and only the answer counts. iOS
+  can ask only a reachable watch, so it asks again each time the watch becomes reachable. A
+  stored end is final for that session. Watch times are only compared with each other, to drop messages that
+  arrive late.
+- **Holds survive the phone app.** They are stored with their receive time and a boot id, and read back
+  before the first automatic start (iOS: before restoration is accepted). A hold from another boot is dropped.
+- **What it stops.** Automatic starts are refused, `Waiting` for that Board becomes `Idle`, and a session that has lost its
+  link, or an automatic one that never connected, ends. This is not a manual disconnect. A connected session
+  stays, and so does one the Rider started that is still trying for the first time.
+- **When it ends**, `WatchHoldChanged` tries `launch` again if nothing else is running, and Android renews its
+  companion presence request.
+- **A takeover that starts** ends whatever runs without a connected Board: a session still trying or
+  reconnecting, a waiting Board, or a start that is loading, for any Board. This is not a manual disconnect,
+  and nothing starts in its place. A connected Board stays: a takeover of that Board does nothing, and a
+  takeover of another one is refused with a Ride Notice, as is one during a Board Probe.
+
+Live State carries it as `watchSession` (`boardId`, `state`, `recording`, `takingOver`), separate from
+`reach`. Unless the phone is connected to a Board, the main button then shows `Take over <Board Name> from watch`
+above every other choice, also while the phone was reconnecting or the Board is not in reach. The tap selects
+that Board and starts the [Watch Takeover](watch-mirror.md#watch-takeover). With several watches, the one
+holding the selected Board is shown, else the one heard last.
+
 ### Connection ownership
 
 Native owns the connection throughout. On Android the foreground service keeps BLE work
@@ -337,6 +371,13 @@ armed again when Bluetooth comes back on. A reboot also drops it, and nothing re
 relies on CompanionDeviceManager presence alone, so on a ROM that skips presence it resumes only
 after the rider opens the app once. The background service start is allowed
 because of the companion association.
+
+Without a hold, Auto start starts the service in the same call. While the watch
+[holds a Board](#board-held-by-the-watch), `BoardConnects` first looks up which Board appeared, and a held one
+is refused without starting the service. The scan receiver stays active for that lookup, and after 3 s the
+service starts anyway. Holds are restored at process start, before either trigger can run. The end of a hold
+arms the scan and presence again, but only while the process is alive: if it died during the hold, that waits
+for the next process start.
 
 A process that Auto start wakes has no UI, so auto-connect does not run in it and only the Board that
 appeared is connected. When the app is visible, Auto start and the auto-connect scan can both notice the same
@@ -471,6 +512,13 @@ the map) keeps its own lifetime and stays armed.
 Debug raw BLE recording is separate. Android Dev → Debug recordings can capture
 raw chunks, connection states, and location for diagnosis, then list and export
 the JSONL files. Debug replay playback is intentionally removed from the app.
+
+### Continuing a ride from the watch
+
+A Watch Takeover connects with a recording intent. `continue` arms recording from the connect, whatever the
+auto-recording setting. `stopped` means the Rider stopped recording on the watch: nothing records, and the
+setting does not start it at board-ready. `default` follows the normal rules. The watch writes no
+`recording_stop`, so both parts read as one ride.
 
 ## Restore
 

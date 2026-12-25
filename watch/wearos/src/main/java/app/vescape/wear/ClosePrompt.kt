@@ -26,7 +26,7 @@ import androidx.wear.compose.material.Text
  * @platform-diff watchOS leaves through system navigation and has no equivalent back prompt.
  */
 @Composable
-internal fun ClosePrompt(onStay: () -> Unit, onClose: () -> Unit) {
+internal fun ClosePrompt(riding: Boolean, onStay: () -> Unit, onClose: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -40,7 +40,7 @@ internal fun ClosePrompt(onStay: () -> Unit, onClose: () -> Unit) {
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Close only watch app",
+            text = if (riding) "Board stays connected" else "Close only watch app",
             style = MaterialTheme.typography.caption2,
             color = SecondaryText,
             textAlign = TextAlign.Center,

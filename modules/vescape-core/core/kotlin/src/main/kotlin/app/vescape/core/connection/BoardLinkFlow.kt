@@ -361,6 +361,7 @@ class BoardLinkFlow(
           "vescFirmwareVersion" to it.vescFirmwareVersion,
           "refloatVersion" to it.refloatVersion,
           "refloatBaseVersion" to it.refloatBaseVersion,
+          "controllerId" to it.controllerId,
         )
       },
     )
@@ -373,6 +374,7 @@ class BoardLinkFlow(
       "vescFirmwareVersion" to state.candidate.vescFirmwareVersion,
       "refloatVersion" to state.candidate.refloatVersion,
       "refloatBaseVersion" to state.candidate.refloatBaseVersion,
+      "controllerId" to state.candidate.controllerId,
     )
   }
 }

@@ -38,7 +38,7 @@ internal protocol ReconnectScanning: AnyObject {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt
 internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanning {
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `recorder`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `trafficLog`
   var recorder: (() -> SessionRecorder?)?
   private weak var listener: SessionTransportListener?
   private weak var scanListener: BleScanListener?
@@ -55,8 +55,9 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
       options: [CBCentralManagerOptionRestoreIdentifierKey: restoreIdentifier]
     )
   }()
-  private var restoredPeripherals: [CBPeripheral] = []
+  private var restoredPeripherals: [VescPeripheral] = []
   private var pendingRestoreAdoptId: UUID?
+  private var pendingRestoredRelease = false
 
   private var peripheral: VescPeripheral?
   private var txChar: CBCharacteristic?
@@ -159,8 +160,6 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
 
   func disconnect() {
     lastConnectId = nil
-    restoredPeripherals = []
-    pendingRestoreAdoptId = nil
     clear(markIntentional: true)
   }
 
@@ -170,7 +169,7 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
       let uuid = UUID(uuidString: peripheralId),
       let restored = restoredPeripherals.first(where: { $0.identifier == uuid })
     else { return false }
-    restoredPeripherals = []
+    restoredPeripherals.removeAll { $0.identifier == uuid }
     intentionalDisconnect = false
     resetLinkState()
     lastConnectId = uuid
@@ -182,6 +181,18 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
     }
     resumeAdopted(restored)
     return true
+  }
+
+  func releaseRestored() {
+    guard central.state == .poweredOn else {
+      pendingRestoredRelease = true
+      return
+    }
+    pendingRestoredRelease = false
+    for restored in restoredPeripherals where restored.identifier != lastConnectId {
+      central.cancelPeripheralConnection(restored)
+    }
+    restoredPeripherals = []
   }
 
   private func resumeAdopted(_ peripheral: VescPeripheral) {
@@ -274,6 +285,10 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
     connectTargetId = nil
     pendingReconnect = false
     pendingConnectId = nil
+    if let peripheral, pendingRestoreAdoptId == peripheral.identifier {
+      restoredPeripherals.append(peripheral)
+      pendingRestoredRelease = true
+    }
     pendingRestoreAdoptId = nil
     if !isDiscoveryScanning {
       central.stopScan()
@@ -323,6 +338,7 @@ extension VescGattClient: CBCentralManagerDelegate {
     reportDiscoveryScanBlocked(state)
     switch state {
     case .poweredOn:
+      if pendingRestoredRelease { releaseRestored() }
       if pendingDiscoveryScan {
         pendingDiscoveryScan = false
         beginScan()
@@ -354,7 +370,10 @@ extension VescGattClient: CBCentralManagerDelegate {
   }
 
   func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
-    let peripherals = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? []
+    didRestore((dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? [])
+  }
+
+  func didRestore(_ peripherals: [VescPeripheral]) {
     for peripheral in peripherals {
       peripheral.delegate = self
     }

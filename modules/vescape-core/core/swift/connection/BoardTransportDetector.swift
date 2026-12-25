@@ -41,6 +41,7 @@ public final class BoardTransportDetector: SessionTransportListener {
   private var currentVescFirmwareVersion: String?
   private var currentRefloatVersion: String?
   private var currentRefloatBaseVersion: String?
+  private var currentControllerId: String?
   private var connectAttempts = 0
   private var phase: Phase = .connecting
   private var stepWork: Cancellable?
@@ -264,6 +265,7 @@ public final class BoardTransportDetector: SessionTransportListener {
     currentVescFirmwareVersion = nil
     currentRefloatVersion = nil
     currentRefloatBaseVersion = nil
+    currentControllerId = nil
     guard !probeQueue.isEmpty else {
       current = nil
       finishResolved()
@@ -335,6 +337,9 @@ public final class BoardTransportDetector: SessionTransportListener {
   private func markFwVersion(_ payload: [UInt8]) {
     guard let firmware = parseFwVersion(payload: payload) else { return }
     currentVescFirmwareVersion = firmware
+    if let controllerId = parseFwControllerId(payload: payload) {
+      currentControllerId = controllerId
+    }
     recordProbeDiagnostic(
       "board_probe_firmware_detected",
       [
@@ -379,7 +384,8 @@ public final class BoardTransportDetector: SessionTransportListener {
         hasBms: currentHasBms,
         vescFirmwareVersion: currentVescFirmwareVersion,
         refloatVersion: currentRefloatVersion,
-        refloatBaseVersion: currentRefloatBaseVersion
+        refloatBaseVersion: currentRefloatBaseVersion,
+        controllerId: currentControllerId
       )
     )
     recordProbeDiagnostic(

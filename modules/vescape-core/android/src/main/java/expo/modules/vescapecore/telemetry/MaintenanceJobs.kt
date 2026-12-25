@@ -62,6 +62,7 @@ internal class MaintenanceJobScope(
   val nowMs: () -> Long = System::currentTimeMillis,
   val progress: (done: Int, total: Int) -> Unit = { _, _ -> },
   val committed: () -> Unit = {},
+  val rangeRebuilt: (List<RideSummariesWindow>) -> Unit = {},
   val sealFailure: (ChunkSealFailure) -> Unit = {},
   val diagnostic: (String, Map<String, Any?>) -> Unit = { _, _ -> },
   val http: MaintenanceHttp = MaintenanceHttp { throw java.io.IOException("No network transport") },
@@ -139,8 +140,9 @@ internal object RideSummariesJob : MaintenanceJob {
       for (index in 0..maxOf(0, windows.lastIndex)) {
         if (scope.isRecording()) return MaintenanceJobOutcome.Deferred(scope.nowMs() + settings.rideSplitGapMinutes * 60_000L)
         val finishing = range.takeIf { index >= windows.lastIndex }
-        scope.chunk { it.rebuildRideSummariesRangeStep(windows.getOrNull(index), finishing, config, scope.nowMs()) }
+        val finished = scope.chunk { it.rebuildRideSummariesRangeStep(windows.getOrNull(index), finishing, config, scope.nowMs()) }
         scope.committed()
+        if (finished) scope.rangeRebuilt(windows)
         scope.progress(minOf(index + 1, windows.size), windows.size)
       }
     }
@@ -229,6 +231,11 @@ private val CLEANUP_STEPS: List<suspend (MaintenanceJobScope, Long) -> Maintenan
         mapOf("deleted_revisions" to result.deletedRevisions, "deleted_schemas" to result.deletedSchemas),
       )
     }
+    if (result.yielded) MaintenanceJobOutcome.Deferred(scope.nowMs() + gapMs) else MaintenanceJobOutcome.Completed
+  },
+  { scope, gapMs ->
+    val result = pruneExternalIngestLedger(scope, gapMs)
+    if (result.deleted > 0) scope.diagnostic("external_ingest_ledger_prune", mapOf("deleted" to result.deleted))
     if (result.yielded) MaintenanceJobOutcome.Deferred(scope.nowMs() + gapMs) else MaintenanceJobOutcome.Completed
   },
 )

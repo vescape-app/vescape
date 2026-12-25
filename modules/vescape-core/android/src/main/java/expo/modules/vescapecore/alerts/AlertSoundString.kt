@@ -123,6 +123,12 @@ internal fun parseGeigerAlertSound(spec: String): GeigerLevel? {
  */
 internal fun geigerSlot(spec: String): String = (parseGeigerAlertSound(spec) ?: GeigerLevel.SOFT).slot
 
+/**
+ * @parity /modules/vescape-core/ios/alerts/AlertAudioPlayer.swift `geigerIntervalMs`
+ */
+internal fun geigerIntervalMs(rangeDepth: Double): Long =
+    (800L - (740L * rangeDepth.coerceIn(0.0, 1.0))).toLong().coerceIn(60L, 800L)
+
 internal fun isGeigerSpec(spec: String): Boolean = parseGeigerAlertSound(spec) != null
 
 /**

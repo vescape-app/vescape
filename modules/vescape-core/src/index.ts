@@ -421,6 +421,7 @@ export interface BoardCandidate {
   vescFirmwareVersion?: string | null
   refloatVersion?: string | null
   refloatBaseVersion?: string | null
+  controllerId?: string | null
 }
 
 export interface BoardProbeResult {
@@ -468,6 +469,7 @@ export interface BoardLink {
   vescFirmwareVersion?: string
   refloatVersion?: string
   refloatBaseVersion?: string
+  controllerId?: string
 }
 
 export interface Board {
@@ -939,6 +941,7 @@ export interface LiveStateEvent {
     error: string | null
   }
   reach: BoardsInReach
+  watchSession: WatchSession | null
   recording: {
     enabled: boolean
     paused: boolean
@@ -959,6 +962,17 @@ export interface LiveStateEvent {
 export interface BoardsInReach {
   boardIds: string[]
   switchBoardId: string | null
+}
+
+/**
+ * @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/LiveStateMapper.kt `watchSessionWire`
+ * @parity /modules/vescape-core/ios/LiveStateMapper.swift `watchSessionWire`
+ */
+export interface WatchSession {
+  boardId: string
+  state: 'connecting' | 'connected' | 'reconnecting' | 'yielding'
+  recording: boolean
+  takingOver: boolean
 }
 
 export interface RecordingFailureState {
@@ -2759,6 +2773,7 @@ type VescapeCoreNativeModule = NativeEventEmitter<VescapeCoreEvents> & {
   updateAlertTest(value: number): void
   stopAlertTest(): void
   selectBoard(boardId: string): Promise<void>
+  takeOverFromWatch(boardId: string): Promise<void>
   stopBoard(): Promise<void>
   probeBoardLink(bleId: string, probeId: string): Promise<BoardProbeResult>
   finalizeBoardLink(
@@ -3439,6 +3454,10 @@ export function stopAlertTest(): void {
 
 export async function selectBoard(boardId: string): Promise<void> {
   return coreNative.selectBoard(boardId)
+}
+
+export async function takeOverFromWatch(boardId: string): Promise<void> {
+  return coreNative.takeOverFromWatch(boardId)
 }
 
 export async function stopBoard(): Promise<void> {

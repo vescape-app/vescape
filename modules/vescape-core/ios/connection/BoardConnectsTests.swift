@@ -1,4 +1,5 @@
 import VescapeCore
+import CoreBluetooth
 import GRDB
 import XCTest
 @testable import VescapeNative
@@ -12,6 +13,11 @@ final class BoardConnectsTests: XCTestCase {
   private var presence: BoardPresenceScanner!
   private var outcomes: [String] = []
   private var errorEvents: [String] = []
+  private var link: FakeWatchLink!
+  private var statusAtMs: Int64 = 0
+  private var gatt: VescGattClient!
+  private var gattCentral: RecoveryTestCentral?
+  private var presenceCentral: RecoveryTestCentral?
 
   override func setUpWithError() throws {
     let queue = try DatabaseQueue()
@@ -27,15 +33,31 @@ final class BoardConnectsTests: XCTestCase {
     try repository.updateSetting("selectedBoardId", rawValue: "A")
     SessionResumeStore.shared.clear()
     ManualBoardStop.clearAutoStartSuppression()
+    WatchHoldStore().write([])
+    RecordingStorageFailure.resetForTesting()
     scheduler = TestScheduler()
-    controller = BoardSessionController(appData: repository, scheduler: scheduler, makeGatt: {
-      VescGattClient(listener: $0, scanListener: $0, scheduler: $1)
-    }, makePresence: { [unowned self] in
-      presence = BoardPresenceScanner(scheduler: $0, isAuthorized: { false })
-      return presence
-    })
+    relaunch()
     outcomes = []
     errorEvents = []
+  }
+
+  private func relaunch() {
+    controller = BoardSessionController(appData: repository, scheduler: scheduler, makeGatt: { [unowned self] in
+      gatt = VescGattClient(
+        listener: $0, scanListener: $0, scheduler: $1,
+        centralFactory: gattCentral.map { central in { central } }
+      )
+      return gatt
+    }, makePresence: { [unowned self] in
+      presence = BoardPresenceScanner(
+        scheduler: $0,
+        isAuthorized: { [unowned self] in presenceCentral != nil },
+        makeCentral: { [unowned self] _ in presenceCentral! }
+      )
+      return presence
+    }, holdClockMs: { [scheduler] in scheduler!.currentTimeMs })
+    link = FakeWatchLink()
+    controller.watchSessionMessages.link = link
     controller.emit = { [unowned self] name, body in
       if name == "onError", let message = body["message"] as? String { errorEvents.append(message) }
     }
@@ -46,6 +68,8 @@ final class BoardConnectsTests: XCTestCase {
     controller.connects.linkingChanged(active: false)
     controller.connects.stop(byRider: false)
     SessionResumeStore.shared.clear()
+    WatchHoldStore().write([])
+    RideNotices.shared.clear(key: watchTakeoverNoticeKey)
     ManualBoardStop.clearAutoStartSuppression()
     super.tearDown()
   }
@@ -379,6 +403,361 @@ final class BoardConnectsTests: XCTestCase {
     XCTAssertEqual(presence.watched, [relinked, try config("B").bleId])
   }
 
+  func testAWatchHoldBlocksLaunchUntilItExpires() throws {
+    openApp()
+
+    try watchStatus("s1", "A")
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertEqual(try watchSession(), ["boardId": "A", "state": "connected", "recording": "true", "takingOver": "false"])
+    openApp()
+    try seeBoard("A")
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertFalse(ManualBoardStop.isAutoStartSuppressed(boardId: "A"))
+
+    scheduler.advance(WATCH_HOLD_TTL_MS)
+    XCTAssertNil(try watchSession())
+    try seeBoard("A")
+    XCTAssertEqual(controller.connectedBoardId, "A")
+  }
+
+  func testAWatchHoldOnAnotherBoardOrAStoredStatusBlocksNothing() throws {
+    openApp()
+    let waiting = controller.connects.state
+
+    try watchStatus("s1", "B")
+    try watchStatus("s2", "A", live: false)
+
+    XCTAssertEqual(controller.connects.state, waiting)
+    XCTAssertEqual(link.sent.map(\.key), [StandaloneWireChannel.sessionMessageKey])
+  }
+
+  func testAWatchHoldKeepsARestorationFromConnectingAlsoAfterARelaunch() throws {
+    openApp()
+    try watchStatus("s1", "B")
+    relaunch()
+    SessionResumeStore.shared.save(appBoardId: "B", bleId: try config("B").bleId, recordingActive: false)
+
+    controller.prepareForLaunch()
+    controller.onGattRestored(peripheralIds: [try config("B").bleId])
+
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertNil(controller.connectedBoardId)
+    XCTAssertNil(SessionResumeStore.shared.pending)
+  }
+
+  func testAWatchHoldEndsAReconnectingSessionButNotARiderStart() throws {
+    controller.connect(config: try config("A"))
+    guard case let .session(session) = controller.connects.state else { return XCTFail("No session") }
+    try watchStatus("s1", "A")
+    XCTAssertEqual(controller.connectedBoardId, "A")
+
+    controller.connects.sessionConnected(token: session.token)
+    try watchStatus("s2", "A")
+    controller.onTransportDisconnected(intentional: false, status: nil, message: nil)
+    scheduler.advance(0)
+
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertNil(controller.connectedBoardId)
+    XCTAssertFalse(ManualBoardStop.isAutoStartSuppressed(boardId: "A"))
+    controller.connect(config: try config("A"))
+    XCTAssertEqual(controller.connectedBoardId, "A")
+  }
+
+  func testATakeoverConnectsOnceTheYieldedBoardAdvertisesAndTellsTheWatch() throws {
+    presenceCentral = RecoveryTestCentral()
+    openApp()
+    try watchStatus("s1", "A")
+
+    controller.connects.takeOverFromWatch(boardId: "A")
+    let request = try answerYield()
+    XCTAssertEqual((try repository.getBoard("A")?["lastBattery"] as? [String: Any?])?["percent"] as? Double, 61)
+    XCTAssertEqual(controller.connects.state, .idle)
+    try seeBoard("A")
+    waitForSession()
+
+    guard case let .session(session) = controller.connects.state else { return XCTFail("No session") }
+    XCTAssertEqual(session.origin, .rider)
+    XCTAssertNil(try watchSession())
+    controller.connects.sessionConnected(token: session.token)
+    let complete = try XCTUnwrap(link.sent.last)
+    XCTAssertEqual(complete.key, StandaloneWireChannel.takeoverCompleteMessageKey)
+    XCTAssertEqual(
+      try StandaloneMessageCodec.decodeTakeoverComplete(complete.payload),
+      TakeoverComplete(requestId: request.requestId, sessionId: "s1", boardId: "A", success: true, reason: nil)
+    )
+  }
+
+  func testATakeoverEndsARiderSessionForTheSameBoardThatNeverConnected() throws {
+    try takeoverEndsPending("A")
+  }
+
+  func testATakeoverEndsARiderSessionForAnotherBoardThatNeverConnected() throws {
+    try takeoverEndsPending("B")
+  }
+
+  private func takeoverEndsPending(_ pendingBoardId: String) throws {
+    presenceCentral = RecoveryTestCentral()
+    openApp()
+    controller.connect(config: try config(pendingBoardId))
+    try watchStatus("s1", "A")
+    XCTAssertEqual(controller.connectedBoardId, pendingBoardId)
+
+    controller.connects.takeOverFromWatch(boardId: "A")
+    XCTAssertEqual(controller.connects.state, .idle)
+    XCTAssertNil(controller.connectedBoardId)
+    XCTAssertEqual(try watchSession()?["takingOver"], "true")
+    XCTAssertFalse(ManualBoardStop.isAutoStartSuppressed(boardId: pendingBoardId))
+    let sent = link.sent.count
+    controller.connects.takeOverFromWatch(boardId: "A")
+    XCTAssertEqual(link.sent.count, sent)
+
+    scheduler.advance(0)
+    RecordingStorageFailure.resetForTesting()
+    try answerYield()
+    XCTAssertEqual(controller.connects.state, .idle)
+    try seeBoard("A")
+    waitForSession()
+    XCTAssertEqual(controller.connectedBoardId, "A")
+  }
+
+  func testATakeoverLeavesAConnectedBoardConnected() throws {
+    controller.connect(config: try config("B"))
+    controller.connects.sessionConnected(token: try XCTUnwrap(controller.connects.state.session).token)
+    try watchStatus("s1", "A")
+
+    controller.connects.takeOverFromWatch(boardId: "B")
+    XCTAssertNil(takeoverNotice())
+    controller.connects.takeOverFromWatch(boardId: "A")
+
+    XCTAssertEqual(controller.connectedBoardId, "B")
+    XCTAssertEqual(takeoverNotice(), phoneBusyTakeoverMessage)
+    XCTAssertEqual(try watchSession()?["takingOver"], "false")
+  }
+
+  func testATakeoverDuringABoardProbeIsRefused() throws {
+    try watchStatus("s1", "A")
+    controller.connects.linkingChanged(active: true)
+
+    controller.connects.takeOverFromWatch(boardId: "A")
+
+    XCTAssertEqual(controller.connects.state, .linking)
+    XCTAssertEqual(takeoverNotice(), BoardConnectError.probeActive.message)
+  }
+
+  func testATakeoverWithBluetoothOffConnectsWithoutAScan() throws {
+    presenceCentral = RecoveryTestCentral()
+    presenceCentral?.state = .poweredOff
+    openApp()
+    scheduler.advance(1_000)
+    try watchStatus("s1", "A")
+    controller.connects.takeOverFromWatch(boardId: "A")
+
+    try answerYield()
+
+    XCTAssertTrue(controller.connects.state.connects(to: "A"))
+  }
+
+  func testBluetoothGoingOffEndsATakeoverScan() throws {
+    presenceCentral = RecoveryTestCentral()
+    openApp()
+    scheduler.advance(1_000)
+    try watchStatus("s1", "A")
+    controller.connects.takeOverFromWatch(boardId: "A")
+    try answerYield()
+    XCTAssertEqual(controller.connects.state, .idle)
+
+    presenceCentral?.state = .poweredOff
+    presence.radioStateChanged()
+
+    XCTAssertTrue(controller.connects.state.connects(to: "A"))
+  }
+
+  func testATakeoverOfAVirtualBoardWaitsForItWithBluetoothOff() throws {
+    presenceCentral = RecoveryTestCentral()
+    presenceCentral?.state = .poweredOff
+    try repository.upsertBoard([
+      "id": "A", "name": "A", "createdAt": Int64(1),
+      "link": ["bleId": "vb:a", "transport": "direct"] as [String: Any?],
+    ])
+    openApp()
+    scheduler.advance(1_000)
+    try watchStatus("s1", "A")
+    controller.connects.takeOverFromWatch(boardId: "A")
+    try answerYield()
+    presence.radioStateChanged()
+    XCTAssertEqual(controller.connects.state, .idle)
+
+    presence.announce("vb:a", rssi: -60)
+    XCTAssertTrue(controller.connects.state.connects(to: "A"))
+  }
+
+  func testAReachableWatchIsAskedAgainForAStoredRideUntilItAnswersOrEnds() throws {
+    controller.prepareForLaunch()
+    controller.watchSessionMessages.watchReachable()
+    XCTAssertEqual(link.sent.count, 0)
+    try watchStatus("s1", "A", live: false)
+    XCTAssertEqual(link.sent.count, 1)
+
+    controller.watchSessionMessages.watchReachable()
+    XCTAssertEqual(link.sent.map(\.key), Array(repeating: StandaloneWireChannel.sessionMessageKey, count: 2))
+    XCTAssertNil(try watchSession())
+
+    try watchStatus("s1", "A")
+    controller.watchSessionMessages.watchReachable()
+    XCTAssertEqual(link.sent.count, 2)
+    XCTAssertEqual(try watchSession()?["boardId"], "A")
+  }
+
+  func testAStoredEndStaysFinalWhenTheWatchIsReachableAgain() throws {
+    controller.prepareForLaunch()
+    try watchStatus("s1", "A")
+    try watchStatus("s1", "A", live: false, state: .ended)
+    XCTAssertNil(try watchSession())
+
+    controller.watchSessionMessages.watchReachable()
+    try watchStatus("s1", "A")
+
+    XCTAssertEqual(link.sent.count, 0)
+    XCTAssertNil(try watchSession())
+  }
+
+  func testAHoldThatArrivesDuringARestorationReleasesTheRestoredBoard() throws {
+    let restored = try startRestoration(of: "B")
+
+    try watchStatus("s1", "B")
+    gatt.didRestore([restored])
+    XCTAssertEqual(gattCentral?.cancelledIds, [])
+    powerOn()
+
+    XCTAssertEqual(gattCentral?.cancelledIds, [restored.identifier])
+    XCTAssertEqual(gattCentral?.connectedIds, [])
+  }
+
+  func testAHoldThatArrivesBeforeBluetoothIsOnReleasesTheBoardBeingResumed() throws {
+    let restored = try startRestoration(of: "B")
+    gatt.didRestore([restored])
+    XCTAssertEqual(controller.connectedBoardId, "B")
+
+    try watchStatus("s1", "B")
+    XCTAssertNil(controller.connectedBoardId)
+    gattCentral?.cancelledIds = []
+    powerOn()
+
+    XCTAssertEqual(gattCentral?.cancelledIds, [restored.identifier])
+  }
+
+  func testARiderStartForTheSameBoardKeepsTheRestoredConnection() throws {
+    for bluetoothOn in [true, false] {
+      let restored = try startRestoration(of: "B")
+      gattCentral?.peripheral = restored
+      if bluetoothOn { gattCentral?.state = .poweredOn }
+      let finish = rider("B")
+      gatt.didRestore([restored])
+      XCTAssertEqual(gattCentral?.cancelledIds, [])
+
+      finish(.success(try config("B")))
+      if !bluetoothOn { powerOn() }
+
+      XCTAssertEqual(gattCentral?.cancelledIds, [])
+      XCTAssertEqual(gattCentral?.connectedIds, [restored.identifier])
+      XCTAssertEqual(controller.connectedBoardId, "B")
+      controller.connects.stop(byRider: false)
+    }
+  }
+
+  func testARiderStartForAnotherBoardOrOneThatFailsReleasesTheRestoredBoard() throws {
+    for failing in [false, true] {
+      let restored = try startRestoration(of: "B")
+      gattCentral?.state = .poweredOn
+      let finish = rider("A")
+      gatt.didRestore([restored])
+
+      finish(failing ? .failure(.noLink(boardId: "A")) : .success(try config("A")))
+
+      XCTAssertEqual(gattCentral?.cancelledIds, [restored.identifier])
+      controller.connects.stop(byRider: false)
+    }
+  }
+
+  private func startRestoration(of boardId: String) throws -> RecoveryTestPeripheral {
+    gattCentral = RecoveryTestCentral()
+    gattCentral?.state = .unknown
+    relaunch()
+    let bleId = try config(boardId).bleId
+    SessionResumeStore.shared.save(appBoardId: boardId, bleId: bleId, recordingActive: false)
+    controller.prepareForLaunch()
+    return RecoveryTestPeripheral(identifier: try XCTUnwrap(UUID(uuidString: bleId)))
+  }
+
+  private func powerOn() {
+    gattCentral?.state = .poweredOn
+    gatt.centralStateDidChange(.poweredOn)
+  }
+
+  func testAnUnansweredTakeoverReportsItAndKeepsTheHold() throws {
+    openApp()
+    try watchStatus("s1", "A")
+
+    controller.connects.takeOverFromWatch(boardId: "A")
+    XCTAssertEqual(try watchSession()?["takingOver"], "true")
+    scheduler.advance(YIELD_TIMEOUT_MS)
+
+    XCTAssertEqual(takeoverNotice(), watchUnansweredMessage)
+    XCTAssertEqual(try watchSession()?["takingOver"], "false")
+    XCTAssertEqual(controller.connects.state, .idle)
+  }
+
+  func testAStoredHoldIsReadBackWithinTheSameBoot() throws {
+    let hold = WatchHold(sourceId: "watch", status: status("s1", "A", .connected), receivedAtMs: 1_234)
+    WatchHoldStore(bootId: "one").write([hold])
+    XCTAssertEqual(WatchHoldStore(bootId: "one").read(), [hold])
+    XCTAssertEqual(WatchHoldStore(bootId: "two").read(), [])
+    XCTAssertEqual(WatchHoldStore(bootId: nil).read(), [])
+  }
+
+  @discardableResult
+  private func answerYield() throws -> YieldRequest {
+    let yield = try XCTUnwrap(link.sent.last)
+    let request = try StandaloneMessageCodec.decodeYieldRequest(yield.payload)
+    yield.onReply?(try StandaloneMessageCodec.encodeYieldedReply(YieldedReply(
+      requestId: request.requestId, recordingIntent: .stopped,
+      lastBattery: StandaloneLastBattery(percent: 61, voltage: 60, at: telemetryNowMs()),
+      watchClockMs: telemetryNowMs()
+    )))
+    return request
+  }
+
+  private func takeoverNotice() -> String? {
+    RideNotices.shared.current.first { $0.key == watchTakeoverNoticeKey }?.content.details
+  }
+
+  private func waitForSession() {
+    let begun = expectation(for: NSPredicate { [unowned self] _, _ in
+      MainActor.assumeIsolated { controller.connects.state.session != nil }
+    }, evaluatedWith: nil)
+    wait(for: [begun], timeout: 5)
+  }
+
+  private func status(_ session: String, _ boardId: String, _ state: WatchSessionState) -> WatchSessionStatus {
+    statusAtMs += 1
+    return WatchSessionStatus(
+      sessionId: session, boardId: boardId, state: state, recording: true, sinceMs: 1, updatedAtMs: statusAtMs
+    )
+  }
+
+  private func watchStatus(
+    _ session: String, _ boardId: String, live: Bool = true, state: WatchSessionState = .connected
+  ) throws {
+    let status = status(session, boardId, state)
+    controller.watchSessionMessages.received(try StandaloneMessageCodec.encodeWatchSessionStatus(status), live: live)
+  }
+
+  private func watchSession() throws -> [String: String]? {
+    let state = LiveStateMapper.buildLiveState(coordinator: controller, appData: repository)
+    let session = state["watchSession"] as? [String: Any?]
+    return session?.compactMapValues { $0.map { "\($0)" } }
+  }
+
   private func withoutTransport(bleId: String) -> BoardConnectConfig {
     BoardConnectConfig(
       appBoardId: "A", bleId: bleId, name: "A", transport: nil, linkVersion: nil,
@@ -427,5 +806,19 @@ final class BoardConnectsTests: XCTestCase {
 
   private func config(_ boardId: String) throws -> BoardConnectConfig {
     try XCTUnwrap(BoardConnectConfig.resolve(boardId: boardId, appData: repository))
+  }
+}
+
+private final class FakeWatchLink: WatchSessionLink {
+  struct Sent {
+    let key: String
+    let payload: Data
+    let onReply: ((Data) -> Void)?
+  }
+
+  private(set) var sent: [Sent] = []
+
+  func send(_ key: String, _ payload: Data, onReply: ((Data) -> Void)?, onNotSent: @escaping () -> Void) {
+    sent.append(Sent(key: key, payload: payload, onReply: onReply))
   }
 }

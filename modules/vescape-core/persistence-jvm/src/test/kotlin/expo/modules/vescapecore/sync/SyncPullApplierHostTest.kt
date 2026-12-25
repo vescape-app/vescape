@@ -451,7 +451,14 @@ class SyncPullApplierHostTest {
     apply(page(section("core")), nowMs)
     sql("INSERT INTO board_config_values (board_id, refloat_base_version, values_json, captured_at, schema_hash) VALUES ('$boardId', '1.0', '{}', 1, NULL)")
     sql("INSERT INTO board_config_change_notices (board_id, detected_at, diffs_json) VALUES ('$boardId', 1, '[]')")
+    val clearance = "SELECT cleared_at FROM board_warning_clearances WHERE board_id = '$boardId'"
     val deleted = apply(page("core", 30, "deleteActions" to listOf(json("target" to "board", "id" to boardId, "deletedAt" to 1300))), nowMs)
+    assertEquals("the pulled Board delete stamps its warning", 1300L, long(clearance))
+    for ((deletedAt, stamp) in listOf(1_400L to 1_400L, 1_200L to 1_400L, nowMs + 5_000 to nowMs)) {
+      apply(page("core", 30, "deleteActions" to listOf(
+        json("target" to "boardWarning", "boardId" to boardId, "kind" to "battery-sag", "deletedAt" to deletedAt))), nowMs)
+      assertEquals("a pulled delete stamps even without a row", stamp, long("$clearance AND kind = 'battery-sag'"))
+    }
     assertTrue(
       deleted.mutatedTables.containsAll(listOf(SyncTable.BOARDS, SyncTable.BOARD_SETTINGS, SyncTable.BOARD_WARNINGS, SyncTable.ALERTS)),
     )
@@ -542,5 +549,24 @@ class SyncPullApplierHostTest {
     val superset = (syncPullReadable(SyncTier.CORE) + "futureWidgets").joinToString(",")
     sql("UPDATE sync_pull_cursors SET readable = '$superset' WHERE tier = 'core'")
     assertEquals(15L, store.readPullCursor(SyncTier.CORE))
+  }
+
+  @Test fun pulledFaultsMergeTheirLifecycleWithoutBecomingPending() = harness {
+    suspend fun pull(seq: Long, lastObservedAtMs: Long, clearedAtMs: Long?, updatedAt: Long, dismissed: Boolean = false) =
+      apply(page("rides", seq, "vescFaultOccurrences" to listOf(row("rides", "vescFaultOccurrences", 0,
+        "lastObservedAtMs" to lastObservedAtMs, "clearedAtMs" to clearedAtMs, "updatedAt" to updatedAt, "dismissed" to dismissed))), nowMs)
+    suspend fun stored() = listOf("last_observed_at", "cleared_at", "dismissed", "updated_at", "sync_seq")
+      .map { long("SELECT $it FROM vesc_fault_occurrences WHERE id = 'fault-1'") }
+
+    pull(1, 2_000, 2_100, 10)
+    pull(2, 1_500, null, 20, dismissed = true)
+    assertEquals("a newer row cannot reopen or rewind the fault", listOf(2_000L, 2_100L, 1L, 20L, 0L), stored())
+    pull(3, 2_050, 2_200, 30)
+    assertEquals("the earliest clearance wins", listOf(2_050L, 2_100L, 0L, 30L, 0L), stored())
+    pull(4, 2_050, 2_060, 40)
+    assertEquals(listOf(2_050L, 2_060L, 0L, 40L, 0L), stored())
+    repeat(2) { pull(5L + it, 2_050, 2_060, 40) }
+    assertEquals("the merge settles", listOf(2_050L, 2_060L, 0L, 40L, 0L), stored())
+    assertEquals("a merged row never uploads by itself", 0, store.pendingCount())
   }
 }

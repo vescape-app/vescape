@@ -9,6 +9,7 @@ public enum TransportDetection {
     public let vescFirmwareVersion: String?
     public let refloatVersion: String?
     public let refloatBaseVersion: String?
+    public let controllerId: String?
 
     public init(
       transport: BoardTransport,
@@ -16,7 +17,8 @@ public enum TransportDetection {
       hasBms: Bool = false,
       vescFirmwareVersion: String? = nil,
       refloatVersion: String? = nil,
-      refloatBaseVersion: String? = nil
+      refloatBaseVersion: String? = nil,
+      controllerId: String? = nil
     ) {
       self.transport = transport
       self.confirmed = confirmed
@@ -24,6 +26,7 @@ public enum TransportDetection {
       self.vescFirmwareVersion = vescFirmwareVersion
       self.refloatVersion = refloatVersion
       self.refloatBaseVersion = refloatBaseVersion
+      self.controllerId = controllerId
     }
   }
 
@@ -33,19 +36,22 @@ public enum TransportDetection {
     public let vescFirmwareVersion: String?
     public let refloatVersion: String?
     public let refloatBaseVersion: String?
+    public let controllerId: String?
 
     public init(
       transport: BoardTransport,
       hasBms: Bool,
       vescFirmwareVersion: String? = nil,
       refloatVersion: String? = nil,
-      refloatBaseVersion: String? = nil
+      refloatBaseVersion: String? = nil,
+      controllerId: String? = nil
     ) {
       self.transport = transport
       self.hasBms = hasBms
       self.vescFirmwareVersion = vescFirmwareVersion
       self.refloatVersion = refloatVersion
       self.refloatBaseVersion = refloatBaseVersion
+      self.controllerId = controllerId
     }
   }
 
@@ -82,7 +88,8 @@ public enum TransportDetection {
           hasBms: $0.hasBms,
           vescFirmwareVersion: $0.vescFirmwareVersion,
           refloatVersion: $0.refloatVersion,
-          refloatBaseVersion: $0.refloatBaseVersion
+          refloatBaseVersion: $0.refloatBaseVersion,
+          controllerId: $0.controllerId
         )
       }
     let transports = candidates.map { $0.transport }

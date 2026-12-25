@@ -9,6 +9,14 @@ struct DiagnosticsPanel: View {
     TimelineView(.periodic(from: .now, by: 1)) { context in
       ScrollView {
         VStack(alignment: .leading, spacing: 1) {
+#if DEBUG
+          Button("Spike Harness") {
+            WatchSpikeNavigation.shared.open()
+          }
+          .font(WatchTypography.ui(size: 11))
+          .buttonStyle(.bordered)
+          .padding(.bottom, 4)
+#endif
           row("link", link.statusLabel)
           row("age", link.lastFrameAt.map { String(format: "%.1fs", context.date.timeIntervalSince($0)) } ?? WatchGauge.dash)
           row("rx", String(format: "%.1f / %.1f Hz", link.receivedHz, link.appliedHz))

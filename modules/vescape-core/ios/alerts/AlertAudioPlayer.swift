@@ -1012,6 +1012,7 @@ internal final class AlertAudioPlayer {
     }
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/alerts/AlertSoundString.kt `geigerIntervalMs`
   private func geigerIntervalMs(rangeDepth: Double) -> Int {
     let clipped = min(max(rangeDepth, 0.0), 1.0)
     return Int(max(60, min(800, 800 - Int(740 * clipped))))

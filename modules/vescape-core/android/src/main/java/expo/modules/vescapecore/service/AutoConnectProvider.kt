@@ -11,6 +11,11 @@ import android.os.Bundle
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
+import expo.modules.vescapecore.telemetry.ExternalChunkIngest
+import expo.modules.vescapecore.watch.WatchBatchAckSender
+import expo.modules.vescapecore.watch.WatchBatchReceiver
+import expo.modules.vescapecore.watch.WatchSessionMessages
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 
 /**
  * @parity /modules/vescape-core/ios/connection/VescapeLaunchSubscriber.swift
@@ -19,8 +24,15 @@ class AutoConnectProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         context?.applicationContext?.let { app ->
             try {
+                BoardConnects.get(app)
                 RiderStatsSender.get(app).foreground()
                 BoardSessionHost.reloadTelemetrySettings(app)
+                WatchBatchAckSender.install(app)
+                WatchBatchReceiver.sweepIncomingTempFiles(app)
+                ExternalChunkIngest.start(app)
+                WatchBatchAckSender.flushPending(app)
+                WatchStandaloneConfigPusher.push(app)
+                WatchSessionMessages.replayStored(app)
                 BoardSessionHost.autoConnectAccessories(app)
                 CompanionPresence.refreshForSelectedBoard(app)
                 CompanionPresenceScan.rearmWhenBluetoothReturns(app)

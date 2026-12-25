@@ -116,6 +116,7 @@ import expo.modules.vescapecore.reconnect.ReconnectBleScanner
 import expo.modules.vescapecore.reconnect.ReconnectListener
 import expo.modules.vescapecore.reconnect.ReconnectScanMatch
 import expo.modules.vescapecore.reconnect.ReconnectScheduler
+import expo.modules.vescapecore.recording.DebugRecordingTrafficLog
 import expo.modules.vescapecore.recording.RecordingCoordinator
 import expo.modules.vescapecore.recording.RecordingStorageFailure
 import expo.modules.vescapecore.remoteTiltWire
@@ -157,6 +158,7 @@ import expo.modules.vescapecore.watch.GeoPoint
 import expo.modules.vescapecore.watch.RideTogetherFrame
 import expo.modules.vescapecore.watch.WatchBoard
 import expo.modules.vescapecore.watch.WatchLastBatteryPusher
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 import expo.modules.vescapecore.watch.WatchLightsRelay
 import expo.modules.vescapecore.watch.WatchLightsSwitch
 import expo.modules.vescapecore.watch.WatchMirrorWakeLevel
@@ -209,6 +211,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
             override fun onBms(bms: BmsTelemetry) = handleBms(bms)
             override fun onFirmwareVersion(version: String) {
                 fwVersionString = version
+            }
+            override fun onControllerId(controllerId: String) {
+                observedControllerId = controllerId
+                if (engine.linkIntegrity == LinkIntegrity.Trusted) {
+                    backfillControllerIdIfNeeded(controllerId)
+                }
             }
             override fun onOdometer(meters: Double) = persistLastOdometer(meters, System.currentTimeMillis())
             override fun onLinkIntegrityChanged(integrity: LinkIntegrity) = handleLinkIntegrityChanged(integrity)
@@ -564,9 +572,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         VescGattClient(
             context = service,
             handler = mainHandler,
-            recorder = { recordingCoordinator.currentRecorder() },
             dispatchListener = ::dispatchGattEvent,
             listener = gattListener,
+            trafficLog = DebugRecordingTrafficLog { recordingCoordinator.currentRecorder() },
         )
     }
     private var simulatedBoard: SimulatedBoard? = null
@@ -641,6 +649,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             boardError = reason
             val retrying = boardStatus == BoardPhase.Reconnecting
             engine.enterReconnecting()
+            observedControllerId = null
             if (retrying) {
                 refreshNotification()
                 emitState()
@@ -767,6 +776,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var latestBatterySoc: Double? = null
     private var latestDutyExcluded = false
     private var fwVersionString: String? = null
+    private var observedControllerId: String? = null
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `gpsError`
@@ -794,6 +804,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
         notificationController.createChannel()
         refreshSelectedBoardName()
         WatchLastBatteryPusher.push(service)
+        WatchStandaloneConfigPusher.push(service)
         watchMirror.start()
         WatchRideNoticePusher.start(service)
         sessionWeather.start()
@@ -1021,6 +1032,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
         }
         dropoutGrace.clear()
+        observedControllerId = null
         selectedBoardName = start.boardConfig.deviceName
         val session = engine.beginSession(
             BoardSessionSpec(
@@ -1444,6 +1456,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         repo.saveBoardConfigValues(values, origin.source, origin.tuneProfileId)
                     }
                 }
+                WatchStandaloneConfigPusher.push(service.applicationContext)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -1605,6 +1618,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
                         if (boardId != null && linkAttemptId != null) {
                             BoardSessionHost.freshConfigPersisted?.invoke(boardId, BoardLinkConfigKind.Motor, linkAttemptId)
                         }
+                        WatchStandaloneConfigPusher.push(service.applicationContext)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
@@ -1715,8 +1729,42 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun handleLinkIntegrityChanged(next: LinkIntegrity) {
         emitState()
         pushWatchBoard()
-        if (next == LinkIntegrity.Trusted) scheduleBoardConfigRead()
+        if (next == LinkIntegrity.Trusted) {
+            observedControllerId?.let(::backfillControllerIdIfNeeded)
+            scheduleBoardConfigRead()
+        }
         if (next == LinkIntegrity.Mismatched) clearBoardConfigValues()
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `backfillControllerIdIfNeeded`
+     */
+    private fun backfillControllerIdIfNeeded(controllerId: String) {
+        if (engine.linkIntegrity != LinkIntegrity.Trusted) return
+        if (controllerId.isBlank()) return
+        val config = boardConfig ?: return
+        val boardId = config.appBoardId ?: return
+        if (config.linkAttemptId != null || config.replay != null) return
+        val previousControllerId = config.controllerId
+        if (previousControllerId == controllerId) return
+        boardConfig = config.copy(controllerId = controllerId)
+        val appCtx = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
+            try {
+                AppDataRepository.get(appCtx).updateControllerId(boardId, controllerId)
+                WatchStandaloneConfigPusher.push(appCtx)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                RecordingStorageFailure.report("controller_id_backfill", "write_failed", error)
+                mainHandler.post {
+                    val current = boardConfig
+                    if (current?.appBoardId == boardId && current.controllerId == controllerId) {
+                        boardConfig = current.copy(controllerId = previousControllerId)
+                    }
+                }
+            }
+        }
     }
 
     private fun scheduleBoardConfigRead() {
@@ -2109,6 +2157,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             config = stoppedConfig,
         )
         fwVersionString = null
+        observedControllerId = null
         telemetry = null
         boardConfigValues = null
         motorConfigValues = null
@@ -2145,6 +2194,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             try {
                 AppDataRepository.get(appCtx).updateLastBattery(boardId, percent, voltage, now)
                 WatchLastBatteryPusher.push(appCtx)
+                if (force) WatchStandaloneConfigPusher.push(appCtx)
             } catch (error: Exception) {
                 RecordingStorageFailure.report("last_battery_save", "write_failed", error)
             }
@@ -2204,10 +2254,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
         if (next == publishedPhase) return
         publishedPhase = next
         rideTogether.onBoardPhaseChanged(next)
-        ExternalBatterySessionManager.setBoardLink(
-            deviceId = boardConfig?.deviceId,
-            connectedBoardId = boardConfig?.appBoardId?.takeIf { isBoardLinked() },
-        )
+        val linkedBoardId = this.linkedBoardId
+        ExternalBatterySessionManager.setBoardLink(deviceId = boardConfig?.deviceId, connectedBoardId = linkedBoardId)
+        VescFaultCoordinator.get(service.applicationContext).linkedBoardId = linkedBoardId
         pushWatchBoard()
         recordingCoordinator.recordState(next.wireValue)
         rescheduleAutoClose()
@@ -2227,6 +2276,9 @@ internal class BoardSessionController(private val service: CoreForegroundService
             onAutoCloseFired()
         }
     }
+
+    /** @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `linkedBoardId` */
+    val linkedBoardId: String? get() = boardConfig?.takeIf { isBoardLinked() }?.appBoardId
 
     private fun isBoardLinked(): Boolean =
         boardStatus == BoardPhase.Connected || boardStatus == BoardPhase.Stale
@@ -2259,6 +2311,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             reason = reason,
             gattStatus = gattStatus,
         )
+        sessionToken?.let(connects::sessionLinkLost)
     }
 
     private fun setError(message: String) {
@@ -2805,6 +2858,7 @@ private fun SessionConfig.linkIdentity(): LinkIdentity =
         firmware = vescFirmwareVersion,
         refloatVersion = refloatVersion,
         refloatBaseVersion = refloatBaseVersion,
+        controllerId = controllerId,
     )
 
 /**

@@ -118,6 +118,11 @@ final class BoardWarningRegistry {
     for (boardId, warnings) in byBoard { onChange?(boardId, warnings) }
   }
 
+  func refresh(_ boardId: String) {
+    do { try emit(boardId) }
+    catch { RecordingStorageFailure.reportRead(operation: "board_warnings_refresh", error: error) }
+  }
+
   private func emit(_ boardId: String) throws {
     onChange?(boardId, try store.getForBoard(boardId))
   }

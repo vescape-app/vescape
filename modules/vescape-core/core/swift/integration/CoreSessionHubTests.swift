@@ -213,6 +213,7 @@ private final class SessionHost: SessionTransportListener, BoardSessionEngineLis
   func onFaultFrame(_ frame: RefloatTelemetry, session: BoardSession) {}
   func onBms(_ bms: BmsTelemetry) {}
   func onFirmwareVersion(_ version: String) {}
+  func onControllerId(_ controllerId: String) {}
   func onOdometer(_ meters: Double) {}
   func onLightsEcho(_ lights: BoardLightsState) {}
   func onConfigPayload(_ payload: [UInt8]) {}

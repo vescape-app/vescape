@@ -15,6 +15,7 @@ class TransportDetectionTest {
     vescFirmwareVersion: String? = null,
     refloatVersion: String? = null,
     refloatBaseVersion: String? = null,
+    controllerId: String? = null,
   ) = TransportDetection.Probe(
     transport = transport,
     confirmed = confirmed,
@@ -22,6 +23,7 @@ class TransportDetectionTest {
     vescFirmwareVersion = vescFirmwareVersion,
     refloatVersion = refloatVersion,
     refloatBaseVersion = refloatBaseVersion,
+    controllerId = controllerId,
   )
 
   @Test
@@ -190,6 +192,7 @@ class TransportDetectionTest {
           vescFirmwareVersion = "FW 6.05",
           refloatVersion = "Refloat 1.3.0-preview2",
           refloatBaseVersion = "1.3.0",
+          controllerId = "0123456789abcdef10203040",
         ),
       ),
     )
@@ -202,6 +205,7 @@ class TransportDetectionTest {
           vescFirmwareVersion = "FW 6.05",
           refloatVersion = "Refloat 1.3.0-preview2",
           refloatBaseVersion = "1.3.0",
+          controllerId = "0123456789abcdef10203040",
         ),
       ),
       result.candidates,
@@ -221,5 +225,6 @@ class TransportDetectionTest {
     assertNull(result.candidates.single().vescFirmwareVersion)
     assertNull(result.candidates.single().refloatVersion)
     assertNull(result.candidates.single().refloatBaseVersion)
+    assertNull(result.candidates.single().controllerId)
   }
 }

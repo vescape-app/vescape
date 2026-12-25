@@ -6,7 +6,9 @@ import expo.modules.vescapecore.alerts.AlertTestSession
 import expo.modules.vescapecore.navigation.NavigationController
 import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
+import expo.modules.vescapecore.watch.STANDALONE_COLD_STATE_SETTING_KEYS
 import expo.modules.vescapecore.watch.WATCH_SOURCE_SETTING_KEYS
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 
 /**
  * @parity /modules/vescape-core/ios/telemetry/SettingChangeRouter.swift
@@ -76,6 +78,9 @@ internal object SettingChangeRouter {
     MaintenanceRunner.onSettingChanged(key)
     if (key in TELEMETRY_SETTING_KEYS) {
       BoardSessionHost.reloadTelemetrySettings(appCtx)
+    }
+    if (key in STANDALONE_COLD_STATE_SETTING_KEYS) {
+      WatchStandaloneConfigPusher.push(appCtx)
     }
   }
 }

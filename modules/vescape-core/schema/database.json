@@ -602,6 +602,31 @@
       },
       "triggers": ["sync_seq_insert_board_settings", "sync_seq_update_board_settings"]
     },
+    "board_warning_clearances": {
+      "columns": {
+        "board_id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "TEXT"
+        },
+        "cleared_at": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        },
+        "kind": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 2,
+          "type": "TEXT"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
+      "triggers": []
+    },
     "board_warnings": {
       "columns": {
         "board_id": {
@@ -804,6 +829,31 @@
           "where": null
         }
       },
+      "triggers": []
+    },
+    "external_ingest_batches": {
+      "columns": {
+        "batch_id": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 1,
+          "type": "TEXT"
+        },
+        "outcome": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "TEXT"
+        },
+        "recorded_at_ms": {
+          "default": null,
+          "notNull": true,
+          "primaryKey": 0,
+          "type": "INTEGER"
+        }
+      },
+      "foreignKeys": [],
+      "indexes": {},
       "triggers": []
     },
     "favorite_media": {

@@ -121,7 +121,7 @@ public func legalModeEnableError(
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/runtime/BoardSession.kt
-public struct LinkIdentity {
+public struct LinkIdentity: Equatable, Sendable {
   public static let currentLinkVersion = 4
 
   public var linkVersion: Int?
@@ -129,19 +129,22 @@ public struct LinkIdentity {
   public var firmware: String?
   public var refloatVersion: String?
   public var refloatBaseVersion: String?
+  public var controllerId: String?
 
   public init(
     linkVersion: Int? = nil,
     hasBms: Bool? = nil,
     firmware: String? = nil,
     refloatVersion: String? = nil,
-    refloatBaseVersion: String? = nil
+    refloatBaseVersion: String? = nil,
+    controllerId: String? = nil
   ) {
     self.linkVersion = linkVersion
     self.hasBms = hasBms
     self.firmware = firmware
     self.refloatVersion = refloatVersion
     self.refloatBaseVersion = refloatBaseVersion
+    self.controllerId = controllerId
   }
 
   public var isComplete: Bool {

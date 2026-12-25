@@ -1,152 +1,85 @@
 import Foundation
+import VescapeCore
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt
 final class VescFaultCoordinator {
-  static let observationWriteIntervalMs: Int64 = 1_000
+  static let observationWriteIntervalMs: Int64 = VescFaultOccurrenceTracker.observationWriteIntervalMs
 
   static let shared = VescFaultCoordinator(store: VescFaultStore.shared)
 
-  private let store: VescFaultStoring
-  private let now: () -> Int64
-  private let newId: () -> String
-  private let lock = NSLock()
-  private var active: [String: VescFaultOccurrence] = [:]
-  private var hydrated = Set<String>()
+  private let tracker: VescFaultOccurrenceTracker
+  private let linkLock = NSLock()
+  private var linkedBoard: String?
 
-  var onChange: ((String, [VescFaultOccurrence]) -> Void)?
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt `linkedBoardId`
+  var linkedBoardId: String? {
+    get { linkLock.withLock { linkedBoard } }
+    set { linkLock.withLock { linkedBoard = newValue } }
+  }
+
+  var onChange: ((String, [VescFaultOccurrence]) -> Void)? {
+    get { tracker.onChange }
+    set { tracker.onChange = newValue }
+  }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt `onOccurrenceOpened`
-  var onOccurrenceOpened: ((VescFaultOccurrence) -> Void)?
+  var onOccurrenceOpened: ((VescFaultOccurrence) -> Void)? {
+    get { tracker.onOccurrenceOpened }
+    set { tracker.onOccurrenceOpened = newValue }
+  }
 
-  var collectionEnabled = true
+  var collectionEnabled: Bool {
+    get { tracker.collectionEnabled }
+    set { tracker.collectionEnabled = newValue }
+  }
 
   init(
     store: VescFaultStoring,
     now: @escaping () -> Int64 = { telemetryNowMs() },
     newId: @escaping () -> String = { UUID().uuidString }
   ) {
-    self.store = store
-    self.now = now
-    self.newId = newId
+    self.tracker = VescFaultOccurrenceTracker(
+      store: store,
+      now: now,
+      newId: newId,
+      onReadError: { operation, error in
+        RecordingStorageFailure.reportRead(operation: operation, error: error)
+      },
+      onWriteError: { operation, error in
+        RecordingStorageFailure.report(operation: operation, category: "write_failed", error: error)
+      }
+    )
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt `liveFaultId`
+  func liveFaultId(boardId: String) -> String? { linkedBoardId == boardId ? tracker.openFaultId(boardId: boardId) : nil }
+
   func onActiveFault(boardId: String, code: Int) {
-    guard collectionEnabled else { return }
-    guard hydrate(boardId) else { return }
-    let timestamp = now()
-    lock.lock()
-    let current = active[boardId]
-    lock.unlock()
-
-    if let current, current.code == code {
-      guard timestamp - current.lastObservedAtMs >= Self.observationWriteIntervalMs else { return }
-      var updated = current
-      updated.lastObservedAtMs = timestamp
-      do { guard try store.upsert(updated) else { return } }
-      catch { Self.reportWrite("vesc_fault_observation", error); return }
-      lock.lock()
-      active[boardId] = updated
-      lock.unlock()
-      return
-    }
-
-    if var current {
-      current.clearedAtMs = timestamp
-      current.lastObservedAtMs = timestamp
-      do { guard try store.upsert(current) else { return } }
-      catch { Self.reportWrite("vesc_fault_close_for_code_change", error); return }
-    }
-
-    let opened = VescFaultOccurrence(
-      id: newId(),
-      boardId: boardId,
-      code: code,
-      occurredAtMs: timestamp,
-      lastObservedAtMs: timestamp,
-      clearedAtMs: nil,
-      dismissed: false
-    )
-    do { guard try store.upsert(opened) else { return } }
-    catch { Self.reportWrite("vesc_fault_open", error); return }
-    lock.lock()
-    active[boardId] = opened
-    lock.unlock()
-    onOccurrenceOpened?(opened)
-    do { try emit(boardId) }
-    catch { RecordingStorageFailure.reportRead(operation: "vesc_fault_reload_after_open", error: error) }
+    tracker.onActiveFault(boardId: boardId, code: code)
   }
 
   func onFaultCleared(boardId: String) {
-    guard collectionEnabled else { return }
-    guard hydrate(boardId) else { return }
-    lock.lock()
-    let existing = active[boardId]
-    lock.unlock()
-    guard var current = existing else { return }
-    let timestamp = now()
-    current.clearedAtMs = timestamp
-    current.lastObservedAtMs = max(current.lastObservedAtMs, timestamp)
-    do { guard try store.upsert(current) else { return } }
-    catch { Self.reportWrite("vesc_fault_clear", error); return }
-    lock.lock()
-    active.removeValue(forKey: boardId)
-    lock.unlock()
-    do { try emit(boardId) }
-    catch { RecordingStorageFailure.reportRead(operation: "vesc_fault_reload_after_clear", error: error) }
+    tracker.onFaultCleared(boardId: boardId)
   }
 
   func setDismissed(id: String, dismissed: Bool) throws {
-    guard try store.setDismissed(id, dismissed) else { return }
-    lock.lock()
-    for (boardId, occurrence) in active where occurrence.id == id {
-      active[boardId]?.dismissed = dismissed
-    }
-    lock.unlock()
-    do {
-      guard let boardId = try store.getAll().first(where: { $0.id == id })?.boardId else { return }
-      try emit(boardId)
-    } catch {
-      RecordingStorageFailure.reportRead(operation: "vesc_fault_reload_after_dismiss", error: error)
-    }
+    try tracker.setDismissed(id: id, dismissed: dismissed)
   }
 
-  func allFaults() throws -> [VescFaultOccurrence] { try store.getAll() }
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/faults/VescFaultCoordinator.kt `adopt`
+  func adopt(_ occurrence: VescFaultOccurrence) {
+    tracker.adopt(occurrence)
+  }
+
+  func refresh(boardId: String) {
+    tracker.refresh(boardId: boardId)
+  }
+
+  func allFaults() throws -> [VescFaultOccurrence] {
+    try tracker.allFaults()
+  }
 
   func emitSnapshot() {
-    let faults: [VescFaultOccurrence]
-    do { faults = try store.getAll() }
-    catch { RecordingStorageFailure.reportRead(operation: "vesc_fault_snapshot", error: error); return }
-    for (boardId, faults) in Dictionary(grouping: faults, by: { $0.boardId }) {
-      onChange?(boardId, faults)
-    }
-  }
-
-  private func hydrate(_ boardId: String) -> Bool {
-    lock.lock()
-    let alreadyHydrated = hydrated.contains(boardId)
-    lock.unlock()
-    guard !alreadyHydrated else { return true }
-
-    let open: VescFaultOccurrence?
-    do {
-      open = try store.openLive(boardId)
-    } catch {
-      RecordingStorageFailure.reportRead(operation: "vesc_fault_open_read", error: error)
-      return false
-    }
-
-    lock.lock()
-    hydrated.insert(boardId)
-    if let open, active[boardId] == nil { active[boardId] = open }
-    lock.unlock()
-    return true
-  }
-
-  private func emit(_ boardId: String) throws {
-    onChange?(boardId, try store.getForBoard(boardId))
-  }
-
-  private static func reportWrite(_ operation: String, _ error: Error) {
-    RecordingStorageFailure.report(operation: operation, category: "write_failed", error: error)
+    tracker.emitSnapshot()
   }
 }

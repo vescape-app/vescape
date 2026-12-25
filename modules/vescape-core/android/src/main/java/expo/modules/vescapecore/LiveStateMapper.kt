@@ -2,6 +2,7 @@ package expo.modules.vescapecore
 
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.connection.BoardsInReach
+import app.vescape.core.standalone.WatchSession
 import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.service.SessionConfig
 
@@ -98,6 +99,7 @@ internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> 
             "error" to null,
         ),
         "reach" to boardsInReachWire(BoardSessionHost.boardsInReach),
+        "watchSession" to BoardSessionHost.watchSession?.let(::watchSessionWire),
         "recording" to mapOf(
             "enabled" to snapshot.recordingEnabled,
             "paused" to snapshot.recordingPaused,
@@ -109,6 +111,17 @@ internal fun buildLiveState(snapshot: VescLiveStateSnapshot): Map<String, Any?> 
 
 internal fun boardsInReachWire(reach: BoardsInReach): Map<String, Any?> =
     mapOf("boardIds" to reach.boardIds, "switchBoardId" to reach.switchBoardId)
+
+/**
+ * @parity /modules/vescape-core/ios/LiveStateMapper.swift `watchSessionWire`
+ * @parity /modules/vescape-core/src/index.ts `WatchSession`
+ */
+internal fun watchSessionWire(session: WatchSession): Map<String, Any?> = mapOf(
+    "boardId" to session.boardId,
+    "state" to session.state.wire,
+    "recording" to session.recording,
+    "takingOver" to session.takingOver,
+)
 
 internal fun liveStateWithStorageFailure(
     state: Map<String, Any?>,

@@ -65,6 +65,12 @@ weaker episode never downgrades a stored warning).
   (registry `onManualClear` → session controller), so the detector's sustain window restarts and a
   persisting condition re-reports rather than staying silently gone until the next session. The reset
   runs even if an earlier write failed and there is no stored warning to delete.
+- **Stored clear time**: every delete on this phone (clean evaluation, manual clear, a deleted Board, or a
+  delete pulled by Sync) also stores when it happened, per Board and kind, in `board_warning_clearances`. A
+  standalone watch can deliver a finding long after the phone cleared that warning, and the ingest skips
+  findings last detected at or before the clear time. A clean evaluation and a single manual clear store it even when there is
+  no warning to delete. The time only moves forward. The table is not synced, is included in backups,
+  and is kept by Clear all.
 - **Retired kinds**: config evaluation clears retired slugs from storage because their old detectors
   no longer run and can never report a clean evaluation.
 - **Re-detection**: updates the existing warning in place (preserving `firstDetectedAtMs`) rather

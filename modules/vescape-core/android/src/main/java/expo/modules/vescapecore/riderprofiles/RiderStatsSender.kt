@@ -8,7 +8,9 @@ import expo.modules.vescapecore.api.VescapeApi
 import expo.modules.vescapecore.appstatus.AppStatusCoordinator
 import expo.modules.vescapecore.auth.DeviceCredentialStore
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
+import expo.modules.vescapecore.telemetry.ProfileStatsMonth
 import expo.modules.vescapecore.telemetry.ProfileStatsRepository
+import expo.modules.vescapecore.telemetry.RideSummariesWindow
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -19,6 +21,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
+
+private typealias RideMonths = suspend (ProfileStatsRepository) -> List<ProfileStatsMonth>
 
 /**
  * @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift
@@ -36,14 +40,35 @@ class RiderStatsSender private constructor(private val context: Context) {
     markBackfilled = { preferences.edit().putBoolean("backfilled:$it", true).apply() },
     lastForeground = { preferences.getLong("foreground:$it", 0) },
     markForeground = { account, now -> preferences.edit().putLong("foreground:$account", now).apply() },
+    lastFailure = { preferences.getLong("failure:$it", 0) },
+    markFailure = { account, now -> preferences.edit().putLong("failure:$account", now).apply() },
+    readPending = { account -> preferences.getStringSet("pending:$account", null).orEmpty().map(YearMonth::parse).toSet() },
+    writePending = { pending ->
+      preferences.edit().apply {
+        for ((account, months) in pending) putStringSet("pending:$account", months.map(YearMonth::toString).toSet())
+      }.apply()
+    },
   )
   private var listenerRegistered = false
 
   fun foreground() = trigger(foreground = true)
 
-  fun recordingEnded(boardId: String, sinceMs: Long) = trigger(
-    foreground = false, recording = Triple(boardId, sinceMs, System.currentTimeMillis()),
-  )
+  fun recordingEnded(boardId: String, sinceMs: Long) {
+    val throughMs = System.currentTimeMillis()
+    recordAndSend { it.getRecordingMonths(boardId, sinceMs, throughMs) }
+  }
+
+  /** @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift `rangeRebuilt` */
+  internal fun rangeRebuilt(windows: List<RideSummariesWindow>) {
+    if (windows.isNotEmpty()) recordAndSend { it.getRebuiltMonths(windows) }
+  }
+
+  private fun recordAndSend(readMonths: RideMonths) {
+    scope.launch {
+      policy.record(readMonths(ProfileStatsRepository.get(context)).map { YearMonth.of(it.year, it.month) }.toSet())
+      trigger(foreground = false)
+    }
+  }
 
   private fun ensureInitialized(): Boolean {
     if (listenerRegistered) return true
@@ -64,12 +89,12 @@ class RiderStatsSender private constructor(private val context: Context) {
     return true
   }
 
-  private fun trigger(foreground: Boolean, recording: Triple<String, Long, Long>? = null) {
+  private fun trigger(foreground: Boolean) {
     scope.launch {
       sends.withLock {
         try {
           if (!ensureInitialized()) return@withLock
-          send(foreground, recording)
+          send(foreground)
         }
         catch (error: CancellationException) { throw error }
         catch (error: Exception) {
@@ -79,23 +104,24 @@ class RiderStatsSender private constructor(private val context: Context) {
     }
   }
 
-  private suspend fun send(foreground: Boolean, recording: Triple<String, Long, Long>?) {
+  private suspend fun send(foreground: Boolean) {
     val credential = store.read() ?: return
     val origin = AppStatusCoordinator.serverBaseUrl(context)
+    val account = "${credential.serverUrl.trimEnd('/')}/${credential.accountId}"
+    val claimed = policy.claim(account)
     if (credential.serverUrl.trimEnd('/') != origin || AppStatusCoordinator.get(context).onlineBlocked) return
-    val account = "$origin/${credential.accountId}"
     val backfill = policy.needsBackfill(account)
-    if (!policy.begin(account, foreground, System.currentTimeMillis())) return
+    val nowMs = System.currentTimeMillis()
+    val pending = policy.pendingDue(account, claimed, nowMs)
+    val scheduled = policy.begin(account, foreground, nowMs)
+    if (!scheduled && pending.isEmpty()) return
     val repository = ProfileStatsRepository.get(context)
-    val rideMonths = recording?.let { (board, since, through) ->
-      repository.getRecordingMonths(board, since, through).map { YearMonth.of(it.year, it.month) }.toSet()
-    } ?: emptySet()
     val available = if (backfill) {
       @Suppress("UNCHECKED_CAST")
       val months = repository.getProfileStatsSnapshot(emptyMap())["months"] as List<Map<String, Number>>
       months.map { YearMonth.of(it.getValue("year").toInt(), it.getValue("month").toInt()) }.toSet()
     } else emptySet()
-    val months = policy.months(YearMonth.now(), foreground, rideMonths, if (backfill) available else null)
+    val months = policy.months(YearMonth.now(), foreground && scheduled, pending, if (backfill) available else null)
     val api = VescapeApi(
       baseUrl = origin,
       appVersion = AppStatusCoordinator.get(context).appVersion,
@@ -114,12 +140,17 @@ class RiderStatsSender private constructor(private val context: Context) {
       val payload = normalizedRiderStats(stats)
       val key = "payload:$account/$month"
       val encoded = payload.toString()
-      if (preferences.getString(key, null) == encoded) continue
+      if (preferences.getString(key, null) == encoded) {
+        policy.sent(account, month)
+        continue
+      }
       val result = api.request(HttpMethod.PUT, "/api/rider-stats/$month", body = payload, auth = AuthMode.Required) { }
       if (result is ApiResult.Ok && store.read()?.token == credential.token) {
         preferences.edit().putString(key, encoded).apply()
+        policy.sent(account, month)
       } else {
         complete = false
+        policy.failed(account, System.currentTimeMillis())
       }
     }
     if (backfill) policy.finished(account, complete)
@@ -143,6 +174,10 @@ internal class RiderStatsUploadPolicy(
   private val markBackfilled: (String) -> Unit,
   private val lastForeground: (String) -> Long,
   private val markForeground: (String, Long) -> Unit,
+  private val lastFailure: (String) -> Long,
+  private val markFailure: (String, Long) -> Unit,
+  private val readPending: (String) -> Set<YearMonth>,
+  private val writePending: (Map<String, Set<YearMonth>>) -> Unit,
 ) {
   private var accountId: String? = null
   @Synchronized fun setInitialAccount(initial: String?) {
@@ -160,10 +195,40 @@ internal class RiderStatsUploadPolicy(
     if (foreground) markForeground(account, now)
     return true
   }
-  fun months(current: YearMonth, foreground: Boolean, rideMonths: Set<YearMonth>, backfill: Set<YearMonth>?): Set<YearMonth> =
-    if (backfill != null) backfill
-    else if (foreground) setOf(current, current.minusMonths(1)) else rideMonths
+  fun months(current: YearMonth, foreground: Boolean, pending: Set<YearMonth>, backfill: Set<YearMonth>?): Set<YearMonth> =
+    pending + (backfill ?: if (foreground) setOf(current, current.minusMonths(1)) else emptySet())
   fun finished(account: String, complete: Boolean) { if (complete) markBackfilled(account) }
+
+  /** @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift `record` */
+  @Synchronized fun record(months: Set<YearMonth>) {
+    if (months.isNotEmpty()) writePending(mapOf(UNCLAIMED to readPending(UNCLAIMED) + months))
+  }
+
+  /** @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift `claim` */
+  @Synchronized fun claim(account: String): Set<YearMonth> {
+    val months = readPending(UNCLAIMED)
+    if (months.isNotEmpty()) writePending(mapOf(account to readPending(account) + months, UNCLAIMED to emptySet()))
+    return months
+  }
+
+  /** @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift `pendingDue` */
+  @Synchronized fun pendingDue(account: String, claimed: Set<YearMonth>, now: Long): Set<YearMonth> {
+    val last = lastFailure(account)
+    return if (now >= last && now - last < PENDING_RETRY_MS) claimed else readPending(account)
+  }
+
+  /** @parity /modules/vescape-core/ios/riderprofiles/RiderStatsSender.swift `sent` */
+  @Synchronized fun sent(account: String, month: YearMonth) {
+    val pending = readPending(account)
+    if (month in pending) writePending(mapOf(account to pending - month))
+  }
+
+  fun failed(account: String, now: Long) = markFailure(account, now)
+
+  private companion object {
+    const val UNCLAIMED = ""
+    const val PENDING_RETRY_MS = 300_000L
+  }
 }
 
 /**

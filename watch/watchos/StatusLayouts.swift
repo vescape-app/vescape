@@ -19,6 +19,16 @@ struct DisconnectedLayout: View {
           .foregroundStyle(ambient.skeleton(Palette.secondaryText))
           .multilineTextAlignment(.center)
       }
+#if DEBUG
+      if !ambient.active {
+        Button("Spike Harness") {
+          WatchSpikeNavigation.shared.open()
+        }
+        .font(WatchTypography.ui(size: 11))
+        .buttonStyle(.bordered)
+        .padding(.top, 6)
+      }
+#endif
     }
     .padding(.horizontal, Rim.innerInset + 8)
   }

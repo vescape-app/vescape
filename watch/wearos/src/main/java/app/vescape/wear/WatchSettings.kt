@@ -1,6 +1,7 @@
 package app.vescape.wear
 
 import androidx.compose.runtime.mutableStateOf
+import app.vescape.core.standalone.StandaloneUnits
 import expo.modules.vescapecore.watch.WatchMapGauges
 
 /**
@@ -44,6 +45,12 @@ data class WatchSettings(
     val streetMapEnabled: Boolean = true,
     val mapGaugesPercent: Int = WatchMapGauges.DEFAULT_PERCENT,
 ) {
+    fun withUnits(units: StandaloneUnits): WatchSettings = copy(
+        distanceUnit = units.distance,
+        temperatureUnit = units.temperature,
+        timeFormat = units.timeFormat,
+    )
+
     companion object {
         fun decode(payload: Map<String, Any?>): WatchSettings = WatchSettings(
             navArrowEnabled = payload[SETTING_NAV_ARROW] as? Boolean ?: false,

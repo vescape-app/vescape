@@ -3,10 +3,11 @@ import Foundation
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt
 actor RiderStatsSender {
   static let shared = RiderStatsSender()
+  private typealias RideMonths = (ProfileStatsRepository) throws -> Set<String>
   private let defaults = UserDefaults.standard
   private let policy = RiderStatsUploadPolicy(defaults: .standard)
   private var running = false
-  private var pending: [(foreground: Bool, recording: (String, Int64, Int64)?)] = []
+  private var requests: [Bool] = []
   private var removeCredentialListener: (() -> Void)?
   /// @parity /modules/vescape-core/src/index.ts `RiderStats`
   static let fields = ["distanceM", "rideCount", "rideTimeMs", "topSpeedKmh", "avgSpeedKmh", "longestRideM", "batteryUsedWh", "batteryRegenWh"]
@@ -35,40 +36,56 @@ actor RiderStatsSender {
   }
 
   func recordingEnded(boardId: String, sinceMs: Int64, throughMs: Int64) async {
-    await trigger(foreground: false, recording: (boardId, sinceMs, throughMs))
+    await recordAndSend { try $0.getRecordingMonths(boardId: boardId, sinceMs: sinceMs, throughMs: throughMs) }
   }
 
-  private func trigger(foreground: Bool, recording: (String, Int64, Int64)? = nil) async {
-    pending.append((foreground, recording))
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt `rangeRebuilt`
+  func rangeRebuilt(_ windows: [RideSummariesWindow]) async {
+    if !windows.isEmpty { await recordAndSend { try $0.getRebuiltMonths(windows) } }
+  }
+
+  private func recordAndSend(_ readMonths: RideMonths) async {
+    do { policy.record(try readMonths(ProfileStatsRepository.shared)) }
+    catch {
+      UnexpectedNativeError.report(operation: "rider_stats_send", category: "monthly_stats", error: error)
+      return
+    }
+    await trigger(foreground: false)
+  }
+
+  private func trigger(foreground: Bool) async {
+    requests.append(foreground)
     guard !running else { return }
     running = true
     defer { running = false }
-    while !pending.isEmpty {
-      let request = pending.removeFirst()
-      do { try await send(foreground: request.foreground, recording: request.recording) }
+    while !requests.isEmpty {
+      let foreground = requests.removeFirst()
+      do { try await send(foreground: foreground) }
       catch { UnexpectedNativeError.report(operation: "rider_stats_send", category: "monthly_stats", error: error) }
     }
   }
 
-  private func send(foreground: Bool, recording: (String, Int64, Int64)?) async throws {
+  private func send(foreground: Bool) async throws {
     let store = DeviceCredentialStore.shared
     guard let credential = try store.read() else { return }
     let origin = AppStatusCoordinator.serverBaseUrl
-    guard credential.serverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")) == origin,
-          await onlineAllowed() else { return }
-    let account = "\(origin)/\(credential.accountId)"
+    let credentialOrigin = credential.serverUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    let account = "\(credentialOrigin)/\(credential.accountId)"
+    let claimed = policy.claim(account)
+    guard credentialOrigin == origin, await onlineAllowed() else { return }
     let backfill = policy.needsBackfill(account)
-    guard policy.begin(account, foreground: foreground, now: Date().timeIntervalSince1970) else { return }
-    let rideMonths = try recording.map { board, since, through in
-      try ProfileStatsRepository.shared.getRecordingMonths(boardId: board, sinceMs: since, throughMs: through)
-    } ?? []
+    let now = Date().timeIntervalSince1970
+    let pending = policy.pendingDue(account, claimed: claimed, now: now)
+    let scheduled = policy.begin(account, foreground: foreground, now: now)
+    guard scheduled || !pending.isEmpty else { return }
     var available = Set<String>()
     if backfill {
       let snapshot = try ProfileStatsRepository.shared.getProfileStatsSnapshot([:])
       guard let months = snapshot["months"] as? [[String: Int]] else { return }
       for month in months { available.insert(String(format: "%04d-%02d", month["year"]!, month["month"]!)) }
     }
-    let months = policy.months(now: Date(), foreground: foreground, rideMonths: rideMonths, backfill: backfill ? available : nil)
+    let months = policy.months(
+      now: Date(), foreground: foreground && scheduled, pending: pending, backfill: backfill ? available : nil)
     let api = VescapeApi(
       baseUrl: origin,
       appVersion: AppStatusCoordinator.installedMarketingVersion(),
@@ -91,12 +108,17 @@ actor RiderStatsSender {
       let payload = normalizedRiderStats(stats)
       let encoded = try JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys])
       let key = "rider_stats_payload:\(account)/\(month)"
-      if defaults.data(forKey: key) == encoded { continue }
+      if defaults.data(forKey: key) == encoded {
+        policy.sent(account, month: month)
+        continue
+      }
       let result = await api.request(.put, path: "/api/rider-stats/\(month)", body: payload, auth: .required) { _ in () }
       if case .ok = result, try store.read()?.token == credential.token {
         defaults.set(encoded, forKey: key)
+        policy.sent(account, month: month)
       } else {
         complete = false
+        policy.failed(account, now: Date().timeIntervalSince1970)
       }
     }
     if backfill { policy.finished(account, complete: complete) }
@@ -125,16 +147,54 @@ final class RiderStatsUploadPolicy {
     if foreground { defaults.set(now, forKey: key) }
     return true
   }
-  func months(now: Date, foreground: Bool, rideMonths: Set<String>, backfill: Set<String>?, calendar: Calendar = .current) -> Set<String> {
-    if let backfill { return backfill }
-    guard foreground else { return rideMonths }
-    return Set([now, calendar.date(byAdding: .month, value: -1, to: now)!].map { date in
+  func months(now: Date, foreground: Bool, pending: Set<String>, backfill: Set<String>?, calendar: Calendar = .current) -> Set<String> {
+    if let backfill { return pending.union(backfill) }
+    guard foreground else { return pending }
+    return pending.union([now, calendar.date(byAdding: .month, value: -1, to: now)!].map { date in
       let parts = calendar.dateComponents([.year, .month], from: date)
       return String(format: "%04d-%02d", parts.year!, parts.month!)
     })
   }
   func finished(_ account: String, complete: Bool) {
     if complete { defaults.set(true, forKey: "rider_stats_backfilled:\(account)") }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt `record`
+  func record(_ months: Set<String>) {
+    if !months.isEmpty { writePending(Self.unclaimed, readPending(Self.unclaimed).union(months)) }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt `claim`
+  func claim(_ account: String) -> Set<String> {
+    let months = readPending(Self.unclaimed)
+    if !months.isEmpty {
+      writePending(account, readPending(account).union(months))
+      writePending(Self.unclaimed, [])
+    }
+    return months
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt `pendingDue`
+  func pendingDue(_ account: String, claimed: Set<String>, now: Double) -> Set<String> {
+    let last = defaults.double(forKey: "rider_stats_failure:\(account)")
+    return now >= last && now - last < Self.pendingRetrySeconds ? claimed : readPending(account)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/riderprofiles/RiderStatsSender.kt `sent`
+  func sent(_ account: String, month: String) {
+    var pending = readPending(account)
+    if pending.remove(month) != nil { writePending(account, pending) }
+  }
+
+  func failed(_ account: String, now: Double) { defaults.set(now, forKey: "rider_stats_failure:\(account)") }
+
+  private static let unclaimed = ""
+  private static let pendingRetrySeconds: Double = 300
+  private func readPending(_ account: String) -> Set<String> {
+    Set(defaults.stringArray(forKey: "rider_stats_pending:\(account)") ?? [])
+  }
+  private func writePending(_ account: String, _ months: Set<String>) {
+    defaults.set(months.sorted(), forKey: "rider_stats_pending:\(account)")
   }
 }
 

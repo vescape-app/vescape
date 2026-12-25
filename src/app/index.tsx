@@ -43,6 +43,7 @@ export default function IndexRoute() {
         onStopScan={connection.handleCancel}
         onRetryConnect={connection.handleRetryConnect}
         onSwitchBoard={(id) => void connection.handleSwitchAndConnect(id)}
+        onTakeOver={connection.handleTakeOver}
         onSelectBoard={(id) => void connection.handleSelectBoard(id)}
         onAddBoard={connection.handleAddBoard}
       />

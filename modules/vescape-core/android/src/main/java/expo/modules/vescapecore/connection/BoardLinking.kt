@@ -50,6 +50,7 @@ private class ServiceBoardLinkHost(
           vescFirmwareVersion = candidate.vescFirmwareVersion,
           refloatVersion = candidate.refloatVersion,
           refloatBaseVersion = request.refloatBaseVersion,
+          controllerId = candidate.controllerId,
           pollIntervalMs = BoardLinkFlow.LINK_POLL_INTERVAL_MS,
           recordingEnabled = false,
           autoReconnect = false,
@@ -97,7 +98,7 @@ internal fun createBoardLinkFlow(
             "Virtual Boards are unavailable"
           }
         } else {
-          VescGattClient(appCtx, handler, { null }, listener)
+          VescGattClient(appCtx, handler, listener)
         }
       },
       diagnostics,

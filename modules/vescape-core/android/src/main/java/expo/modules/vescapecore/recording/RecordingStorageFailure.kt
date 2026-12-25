@@ -85,6 +85,7 @@ internal object RecordingStorageFailure {
     private val state = StorageFailureState()
     @Volatile private var appContext: Context? = null
     @Volatile private var outageListener: (() -> Unit)? = null
+    @Volatile private var recoveryListener: (() -> Unit)? = null
     private val reportExecutor = Executors.newSingleThreadExecutor { runnable -> Thread(runnable, "vescape-storage-report").apply { isDaemon = true } }
     private var startupChecked = false
     private val reporter = NativeFailureReporter { report ->
@@ -113,6 +114,8 @@ internal object RecordingStorageFailure {
 
     fun observeOutage(listener: (() -> Unit)?) { outageListener = listener }
 
+    fun observeRecovery(listener: () -> Unit) { recoveryListener = listener }
+
     fun startupCheck(
         context: Context,
         reportFailure: (String, String, Throwable) -> Unit = { operation, category, error ->
@@ -137,6 +140,7 @@ internal object RecordingStorageFailure {
             if (clear) {
               prefs.edit().remove(KEY_KIND).apply()
               synchronized(this) { state.current }?.let { prefs.edit().putString(KEY_KIND, it.wireValue).apply() }
+              recoveryListener?.invoke()
             }
         } catch (error: Exception) {
             val classified = classify(error)

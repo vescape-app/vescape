@@ -1,8 +1,9 @@
 # Watch Mirror
 
 The Watch Mirror has native wrist implementations under `watch/wearos/` and `watch/watchos/`.
-The phone owns Board state, Navigation and location history. The wrist renders received state,
-sends rider commands and reports its wake level.
+In mirror mode the phone owns Board state, Navigation and location history; the wrist renders
+received state, sends rider commands and reports its wake level. On Wear OS the watch can also hold
+the Board itself while the phone is away: see [Standalone Watch](#standalone-watch-wear-os).
 
 ## Ownership
 
@@ -93,6 +94,192 @@ If the watch says `DISCONNECTED`, distinguish the cause:
   `bun run android:up` does this on its own when no frame arrives.
 
 The watch switches to `DISCONNECTED` when no Watch Frame arrives for about three watch ticks.
+
+## Standalone Watch (Wear OS)
+
+A Standalone Watch connects to a saved Board without the phone ([ADR 0066](adr/0066-standalone-watch-offloads-to-phone-with-one-way-takeover.md)).
+watchOS does not have it yet (#839). The Rider must tap Connect: nothing connects on its own, and a
+killed service is not restarted into a ride.
+
+**Configuration.** The phone publishes `/standalone/config` (Boards, link identity, expanded Alert
+Rules, units, settings). `StandaloneConfigState` keeps a copy in the watch's own files, so a restart
+with no phone in reach still knows the Boards. A lower `revision` is ignored, and each Board's last
+battery reading only moves forward in time, whichever side wrote it.
+
+**When Connect appears.** `standaloneOffer` decides from three facts: no Watch Frame for
+`PHONE_SILENT_MS`, no standalone ride running, and a saved Board heard advertising within
+`BOARD_SEEN_MS`. One Board shows `Connect to <Board Name>`, several show a picker. Watch Frames are
+the only proof that the phone is there: it sends them even without a Board, `APP_REACHABLE` only
+means the app is installed, and a clock pong can come from a manifest listener after the app was
+killed. The watch scans only while its screen is awake, the phone is silent and it has the
+permissions, within the same `ScanBudget` as the phone. The scan is filtered to the configured
+addresses and restarts only when that set changes; a Board without a valid address is neither scanned
+for nor offered. When a ride ends with the app open, the watch reports its wake level at once and the
+phone gets a fresh `PHONE_SILENT_MS` before it counts as silent.
+
+**Permissions.** The Rider is asked from the prompt or the Connect tap, before the service starts.
+Bluetooth is required (precise location on Wear OS 3, where scans depend on it). Elsewhere location
+is optional: it is asked for once, along with Bluetooth, and Connect goes ahead whatever the answer.
+`StandalonePermissions` remembers in the watch's preferences that it asked, so a refusal is final in
+the app and the Rider grants location later in the watch's own app settings. Without it the ride runs
+with the `connectedDevice` service type only.
+
+**The ride.** `StandaloneRideService` owns everything that must outlive the screen: a foreground
+service with its own notification (72, the mirror's 71 is withdrawn meanwhile), the Ongoing Activity
+and a partial wake lock. `RideCleanup` holds the release of each one from the moment it is taken, so a
+start that fails halfway lets go of everything and tells the Rider, like any other end.
+The end of a ride waits for two things, joined in `StandaloneRideEnd`: the recorder's final seal and the
+Board's GATT link really going down (`VescGattClient.release`, at most 2 s). Until then the service stays
+in the foreground with its wake lock capped at 30 s, a second stop joins the first and gets the same
+result, and a new Connect starts only afterwards. `StandaloneRideService.stopRide(endMarker, onFinished)`
+is the entry point; its `StandaloneFinishSummary` tells sealed, nothing to seal and failed apart and
+carries the recording intent, open fault, battery, odometer and clock offset, and is `null` when no ride
+was running.
+`StandaloneSession` inside it is Android-free and runs the shared core: `VescGattClient`,
+`BoardSessionEngine`, battery estimate, lights, Alert Rules, VESC Fault and Board Warning detection. Closing the app leaves the ride running; Disconnect is on the
+page beside the gauges and on the notification. A Board that never answers ends the attempt after a
+minute, and one that stays away ends the ride after ten, so the wake lock cannot run all night.
+
+| Wrist             | Board polling                      | Gauges        |
+| ----------------- | ---------------------------------- | ------------- |
+| Raised            | 10 Hz, or the Rider's rate if less | every reading |
+| Lowered / ambient | 4 Hz                               | every 5 s     |
+| Idle Pause        | 1 Hz                               | as above      |
+
+**One source at a time.** `WatchMirrorIntake` switches to the standalone source when the ride starts
+and back when it ends. In between, Watch Frames, Board state, route status and Ride Together Frames
+from the phone never reach the screen, and phone settings cannot change the ride's units. Board state
+and settings that arrive meanwhile are kept and shown once the ride ends.
+
+**Alerts.** The service plays Alert Rules itself. Only the default beeps and Geiger clips are bundled:
+a voice or spoken alert becomes the beep of its severity. Sound uses the alarm stream and is skipped
+when that is silent or the watch has no speaker; the vibration always runs. Warning, critical and
+connection lost have distinct patterns; connection lost waits for a running critical pattern and is
+dropped if the Board returns first. A VESC Fault or lost readings silence the Geiger, since nothing
+says how deep the Rider still is. Geiger haptics step from 1 s down to `WRIST_GEIGER_HAPTIC_FLOOR_MS`
+(400 ms), because a wrist motor blurs anything faster, while the clicks keep the phone's cadence.
+
+**Not available.** Board Move, Remote Tilt, Tunes, External Batteries, Accessories, Ride Together and
+Navigation rerouting need the phone. Lights work.
+
+**Recording and offline storage.** Inside `StandaloneRideService`, `StandaloneRideRecorder` records
+the Board's telemetry at 2 Hz (`TelemetryRecordingSampler`) alongside watch GPS fixes from
+`WatchGpsSource` (`LocationManager.GPS_PROVIDER` only, stamped onto the watch wall clock from
+`elapsedRealtimeNanos` so GPS and telemetry share one clock and coarse network fixes never interleave),
+mirroring the phone's recording rules: fault frames never enter Telemetry Samples, Idle Pause skips
+telemetry and GPS writes and pauses watch GPS, and `RideDropoutGrace` keeps watch GPS alive briefly
+through link dropouts. Location is optional: if denied, approximate, or disabled, the ride still
+records telemetry and surfaces the missing-GPS status on the Ride page and in Diagnostics; granting
+location or enabling GPS mid-ride promotes the foreground service with the location type and arms GPS.
+The watch emits the phone's full Ride History Marker set (`connected`, `disconnected`,
+`connection_lost`, `auto_pause`, `gap`, `recording_stop`, `app_stop`, `error`), using `disconnected`
+for Disconnect and give-up and reserving `recording_stop` for the Stop recording button, and records
+VESC Fault Occurrences with 5 s pre-roll Captures, `cell-spread` Board Warning findings (findings only),
+`lastBattery` and `lastOdometer`. Raw GPS and telemetry stay on the wrist per the ADR 0009
+watch-offload exception until phone ingest applies Privacy Zones.
+
+Partial current-minute data flushes atomically (`*.tmp` + `fsync` + rename) to `standalone-rides/partials/`
+every 5 s or 25 samples/fixes, and strictly completed phone minutes roll over into sealed
+`StandaloneRideBatch` files under `standalone-rides/queue/` every 10 minutes (or earlier at 4 MB so a
+batch never approaches the phone's 16 MB receive cap). Buffered data is removed from memory only after
+a seal succeeds; a storage write failure stops claiming "Recording", stops admitting new samples to
+keep memory bounded, surfaces the error to the Rider, and retries until writes recover.
+
+One recorder worker thread owns sealing, encoding, batch IDs and the ride's clock offset. The main thread
+only appends to the open in-memory segment. A wall clock jump or the end of the ride closes that segment,
+and the worker seals closed segments in order after any rollover already running. A final seal that fails
+three times is left as a partial for recovery.
+
+`clockOffsetMs` from `ClockPing`/`ClockPong` (`phoneMs - watchMs` via monotonic RTT midpoint, default `0`
+if never synced) is anchored with `wall - elapsed` and follows watch wall clock jumps on the same boot. It
+never expires: age only triggers a new sync, and after a reboot the old value stays in use, marked
+unsynced. A ride adopts new pongs until its first batch is sealed; from then on only a wall clock jump
+changes its offset, so all its batches share one phone timeline. A jump also shifts the open fault, the
+fault pre-roll, the session battery and odometer times and the recording start to the new clock.
+
+Before every sync pass, `StandaloneBatchStore.recoverPartials()` skips live active partials, seals unsealed partials using their
+own stored `clockOffsetMs`, keeps files on transient `IOException`, and quarantines corrupt or
+unsupported partials under `standalone-rides/quarantine/` (counted toward the cap and discardable with
+confirmation in Diagnostics). Sealed phone-minute GPS fixes are carried in memory and in
+`fix-carryover.json` so late fixes or a ride resumed in the same phone minute repeat every earlier watch
+fix for that minute (preserving the whole-minute invariant against phone ingest's 5 s phone-fix
+precedence), and carryover entries expire after 3 minutes so raw coordinates do not linger after commit:
+the sync loop schedules itself for the next expiry even when no batch is waiting.
+The offline queue enforces a 50 MB cap with a Rider warning starting at 40 MB, stops claiming
+"Recording" and pauses GPS when full, resumes automatically when space frees, and never silently
+deletes an unacknowledged ride. A write refused by the cap counts as full until a write succeeds or enough
+space frees, even though the files on disk are still below the cap. A ride that connects while storage is
+full keeps its automatic recording start for when space frees.
+
+**Transfer and BatchAck.** `StandaloneSyncRuntime` streams sealed batch files over Wear `ChannelClient`
+(`/standalone/batch`) with a timeout on lack of progress (60 s on the watch, 90 s on the phone). `close`
+can discard bytes still in transit, so after the last byte the watch waits up to the same 60 s for the
+phone to close the channel, which it does once it has read and handled the batch; anything else counts
+as a failed send. It uses per-batch
+backoff so a failing batch never holds back the next, and stable `batchId` values. Before a resend the
+watch decodes its own file and parks a corrupt one as `rejected` in Diagnostics. While batches, partials
+or carryover remain, `StandaloneSyncJob` keeps a persisted 15 minute JobScheduler job, so sync resumes
+after the process dies or the watch restarts. On the phone, `WatchStandaloneListenerService` registers a manifest `CHANNEL_OPENED` filter for
+`/standalone/batch` and hands the channel to the process-scoped `WatchBatchReceiver`, which streams to
+a bounded temp file (16 MB limit) under `noBackupFilesDir` outside the listener callback (sweeping any
+orphaned temp files at process startup), sends terminal `rejected` only for payloads over the limit or
+that parse but are unsupported or invalid (a truncated stream gets no ack and is resent), takes an ingest ticket, invokes `ExternalChunkIngest`, and wakes
+`MaintenanceRunner` and `SyncCoordinator` on commit so closed-UI transfers still summarize and upload
+when Rides Sync is on. `AutoConnectProvider` wires `WatchBatchAckSender` onto `ExternalChunkIngest.onAck`
+and starts `ExternalChunkIngest` at process start, routing each ack back to the watch node that sent the
+batch, never letting `staged` overwrite a terminal ack, and flushing deferred acks when that watch
+reconnects. On the wrist, the manifest-registered `WatchStandaloneWearListenerService` handles
+`/standalone/batch-ack`, `/standalone/clock-pong`, and `CAPABILITY_CHANGED` for `/vescape_phone_app` so
+queued rides still sync after the watch app process has exited once the phone comes back in reach:
+`committed` deletes the local file, `staged` keeps the file, pauses immediate retries, resends
+periodically after 30 minutes (idempotent on the phone) and offers manual Retry/Discard in Diagnostics,
+`fenced` auto-discards with a diagnostic warning, and `blocked`/`rejected` stay visible in Diagnostics
+with manual Retry and confirmed Discard.
+
+### Watch Takeover
+
+Moves a running ride from the watch to the phone, never the other way (ADR 0066). The message contracts are in
+`StandaloneMessages`, the phone's order of steps in `WatchTakeover` (core, both platforms), and the watch side
+in `StandaloneHandover`. The watchOS side is #844.
+
+**Status.** While riding, the watch sends `WatchSessionStatus` on every change and every 30 s, as a message and
+as a Data Layer item on `/standalone/session`. The phone uses the message to hold back its own automatic
+connects; see [Board held by the watch](connectionState.md#board-held-by-the-watch). An empty message on the
+same path asks the watch for its status. `updatedAtMs` always grows, even if the watch clock goes back. A
+ride whose process died is reported as ended the next time the watch app process runs.
+
+**Steps.** The Rider taps `Take over <Board Name> from watch` on the phone:
+
+1. The phone sends `YieldRequest` every 4 s with one `requestId`, for up to 12 s.
+2. The watch withdraws a Connect that was tapped but not started, ends the ride with no end marker, and waits
+   for the final seal and the GATT link to go down. It sends the Board no command, and Move and Tilt stay
+   unavailable throughout.
+3. The watch answers `YieldedReply` and shows `Phone is taking over <Board Name>` instead of Connect. The last reply is
+   stored, so a repeated request gets the same answer, also after a restart, and its `watchClockMs` moves only by
+   the time that passed, not by a clock change. `clockOffsetMs` is the offset the final batch was sealed with. If
+   nothing was sealed it is the last synced one, and without a sync the phone compares the two clocks.
+4. The phone moves the reply's times to its own clock, stores the open VESC Fault, makes it the current one,
+   and stores the last battery and odometer readings.
+5. The phone scans until the Board advertises, for up to 10 s, then connects as a Rider start with the
+   recording intent. With Bluetooth off it connects at once, so the Rider sees the error. A Virtual Board is
+   still waited for.
+6. Once connected, the phone sends `TakeoverComplete` and the watch is a Watch Mirror again.
+
+**When it goes wrong.**
+
+- **No answer in 12 s**, or the watch cannot be reached: the phone shows a Ride Notice that tells the Rider to
+  disconnect on the watch. If the watch reported the end of its ride but the reply was lost, the phone goes on
+  with the `default` recording intent. A reply that arrives after the timeout is answered with a failed
+  `TakeoverComplete`.
+- **A send that stalls** gives up before the next request is due and does not count as an unreachable watch.
+- **No `TakeoverComplete` in 20 s**, or a failed one: the watch shows `Phone did not connect` and offers Connect
+  again. A request the phone cancelled is ignored if it arrives later.
+- **The final seal failed:** the watch still yields, with no `finalBatchId`. The partial stays on the watch and
+  is recovered by the next sync pass.
+- **Not riding that Board:** the watch answers at once with the `default` intent, and a ride on another Board
+  goes on.
+- **The phone connected first** while the watch was connecting or reconnecting: the phone sends a successful
+  `TakeoverComplete` for that ride, and the watch ends it and shows `Phone connected first` for 6 s.
 
 ## Always-On (Ambient)
 
@@ -347,6 +534,10 @@ Channels are split by how often the data changes:
 | `/settings`      | Data Layer `DataMap` | per settings change           | rider settings, key-value                     |
 | `/map-tile/…`    | Data Layer item      | per planned street-map tile   | 512 px JPEG as an Asset, one item per tile    |
 | `/ride-notices`  | Data Layer item      | per Ride Notice list change   | Ride Notice Frame: versioned binary           |
+
+`/standalone/config` is a Data Layer item too; see [Standalone Watch](#standalone-watch-wear-os).
+`/standalone/session`, `/standalone/yield`, `/standalone/yielded` and `/standalone/takeover-complete` belong to
+[Watch Takeover](#watch-takeover).
 
 `MessageClient` drops undelivered sends, which is right for a frame that is stale in 250 ms and wrong
 for cold state, hence the Data Layer for the other two, where the last value stays on the watch

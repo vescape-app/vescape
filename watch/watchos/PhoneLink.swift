@@ -9,6 +9,10 @@ import WidgetKit
 final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
   static let shared = PhoneLink()
   var onActivation: (() -> Void)?
+#if DEBUG
+  var onSpikeAck: (([String: Any]) -> Void)?
+  var onSpikeFileTransferFinished: ((WCSessionFileTransfer, Error?) -> Void)?
+#endif
   @Published private(set) var mirror = MirrorStateReducer.reduce(frame: nil, lastFrameAtMs: nil, nowMs: 0)
   @Published private(set) var link: MirrorPhoneLink = .unknown
   @Published private(set) var lastFrameAt: Date?
@@ -278,6 +282,12 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
   }
 
   func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+#if DEBUG
+    if userInfo[WatchSpikeWire.ackKey] != nil {
+      DispatchQueue.main.async { self.onSpikeAck?(userInfo) }
+      return
+    }
+#endif
     guard userInfo[watchLastBatteryChannel] != nil else { return }
     DispatchQueue.main.async { self.refreshLastBatteryContext() }
   }
@@ -316,6 +326,12 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
   /// @parity /watch/wearos/src/main/java/app/vescape/wear/MainActivity.kt `listener`
   func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+#if DEBUG
+    if message[WatchSpikeWire.ackKey] != nil {
+      DispatchQueue.main.async { self.onSpikeAck?(message) }
+      return
+    }
+#endif
     let receivedAtMs = Self.nowMs()
     if let bytes = message[watchRideNoticesChannel] as? Data {
       DispatchQueue.main.async { self.acceptRideNotices(bytes) }
@@ -331,6 +347,13 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     guard let bytes = message[watchRideTogetherMessageKey] as? Data else { return }
     DispatchQueue.main.async { self.acceptRideTogether(bytes, receivedAtMs: receivedAtMs) }
   }
+
+#if DEBUG
+  func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+    guard fileTransfer.file.metadata?[WatchSpikeWire.fileTransferKey] as? Bool == true else { return }
+    DispatchQueue.main.async { self.onSpikeFileTransferFinished?(fileTransfer, error) }
+  }
+#endif
 
   func session(_ session: WCSession, didReceive file: WCSessionFile) {
     guard let sent = WatchMapTileTransfer.decode(file.metadata) else { return }

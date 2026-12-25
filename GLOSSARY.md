@@ -398,6 +398,18 @@ _Avoid_: Navigation overlay (the map also works without Navigation), watch recor
 The compact snapshot of nearby public riders the phone pushes to a **Watch Mirror**: the Rider's own course and, for every other **Rider**, where they are relative to the Rider plus the few facts worth a glance. Independent of the **Watch Frame**, so it flows with or without a **Board Session**.
 _Avoid_: Group watch payload, roster push, rider feed
 
+**Standalone Watch**:
+The wrist app operating without an active phone app, running its own **Board Session**, local **Alert Rule** evaluation, and **Ride Recording** against a saved **Board** and offloading captured data back to the paired phone. Distinct from **Watch Mirror**, where the phone owns the Board Session and recording (ADR 0066).
+_Avoid_: offline watch, autonomous watch, watch mirror standalone
+
+**Watch Ride Batch**:
+A self-contained, sealed bundle of locally captured **Telemetry Chunks**, **Ride Track Chunks**, **Ride History Markers**, **VESC Fault Occurrences** and captures, telemetry **Board Warnings**, and latest battery and odometer readings that a **Standalone Watch** transfers to its paired phone for ingest and commit confirmation (ADR 0066).
+_Avoid_: watch export, watch sync payload, watch log
+
+**Watch Takeover**:
+An explicit Rider-initiated one-way handover of an active **Board Session** from a **Standalone Watch** back to the paired phone, transferring recording intent and any open **VESC Fault Occurrence** so the ride continues without splitting (ADR 0066).
+_Avoid_: watch yield, session steal, phone reconnect
+
 **Board Warning**:
 An app-detected abnormal Board condition worth the rider's attention, such as excessive cell-voltage spread, unstable telemetry readings, or a dangerous VESC/Refloat setting. Detected natively, keyed one-per-problem-kind per Board (re-detection updates the same warning rather than duplicating it), and carries a severity of warn or critical. Stored durably like automotive fault codes: it clears automatically when its detector re-evaluates with real data and the condition is gone, and the rider may clear it manually, but a still-true condition simply re-fires it. Detection logic is app-authored (unlike a rider-authored **Alert Rule**) and the finding is rider-facing (unlike a debug-facing **Diagnostic Event**).
 _Avoid_: Board alert (collides with Alert Rule), fault (reserved for VESC firmware fault codes), board issue, health event
@@ -671,7 +683,7 @@ _Avoid_: Hazard signal, warning, POI, map point
 - An **Alert Preset** is one **Alert Rule** row per metric that native expands into zero or more rules from the preset definition; it is never copied into rows, and it coexists with the rider's own **Alert Rules** for that metric.
 - A speed **Alert Preset** resolves its km/h thresholds from **Board Top Speed** at expansion, so a changed **Board Top Speed** applies on the next rule load.
 - An **Alert Message Template** belongs to one **Alert Rule**.
-- A **Watch Mirror** receives **Watch Frames** from the phone and can send rider commands and its own awake state back; it is not a **Board**, a **Board Session**, or a source of **Telemetry Samples**.
+- A **Watch Mirror** receives **Watch Frames** from the phone and can send rider commands and its own awake state back; in mirror mode it is not a **Board**, a **Board Session**, or a source of **Telemetry Samples**. Only **Standalone Watch** mode runs a wrist-owned **Board Session** and offloads **Watch Ride Batches** to the phone (ADR 0066).
 - A **Watch Frame** is derived from **Live State** and is pushed whenever the phone feeds an awake **Watch Mirror**, with or without a **Board Session**; without one its Board readings are empty.
 - A **Ride Together Frame** carries nearby public riders to an awake **Watch Mirror**.
 - A **Watch Mirror** shows nearby public riders independently of Board telemetry.

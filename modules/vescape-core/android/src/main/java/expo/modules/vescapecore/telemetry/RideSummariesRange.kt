@@ -63,12 +63,12 @@ internal suspend fun VescapeDao.rebuildRideSummariesRangeStepImpl(
   finishing: RideSummariesDirtyRange?,
   config: MetricSanitizerConfig,
   nowMs: Long,
-) {
+): Boolean {
   if (window != null) rebuildWindow(window, config)
-  if (finishing != null && pendingRideSummariesRange()?.token == finishing.token) {
-    deleteAppSettingRow(RIDE_SUMMARIES_DIRTY_RANGE_KEY)
-    rewindWeatherBackfill(finishing.fromMs, nowMs)
-  }
+  if (finishing == null || pendingRideSummariesRange()?.token != finishing.token) return false
+  deleteAppSettingRow(RIDE_SUMMARIES_DIRTY_RANGE_KEY)
+  rewindWeatherBackfill(finishing.fromMs, nowMs)
+  return true
 }
 
 private suspend fun VescapeDao.rebuildWindow(window: RideSummariesWindow, config: MetricSanitizerConfig) {

@@ -35,6 +35,7 @@ interface MainBoardOverlayProps {
   onStopScan: () => void
   onRetryConnect: () => void
   onSwitchBoard: (id: string) => void
+  onTakeOver: (id: string) => void
   onSelectBoard: (id: string) => void
   onAddBoard: () => void
 }
@@ -137,6 +138,7 @@ export function MainOverlays({
         onStopScan={board.onStopScan}
         onRetryConnect={board.onRetryConnect}
         onSwitchBoard={board.onSwitchBoard}
+        onTakeOver={board.onTakeOver}
         onEnterMapFocus={map.enterMapFocus}
         onCancelMapFocus={map.cancelMapFocus}
         onEnterLegalLimits={map.enterLegalLimits}

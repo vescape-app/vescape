@@ -819,18 +819,18 @@ class AppDataRepository private constructor(private val context: Context) {
     voltage: Double?,
     atMs: Long,
   ): Unit = withContext(Dispatchers.IO) {
-    val value = mapOf("percent" to percent, "voltage" to voltage, "at" to atMs)
-    dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastBattery", encodeSettingJson(value), atMs))
-    notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
+    if (dao.saveNewerLastBattery(boardId, percent, voltage, atMs, System.currentTimeMillis())) {
+      notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
+    }
   }
 
   /**
    * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateLastOdometer`
    */
   suspend fun updateLastOdometer(boardId: String, meters: Double, atMs: Long): Unit = withContext(Dispatchers.IO) {
-    val value = mapOf("meters" to meters, "at" to atMs)
-    dao.upsertBoardSetting(BoardSettingEntity(boardId, "lastOdometer", encodeSettingJson(value), atMs))
-    notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
+    if (dao.saveNewerLastOdometer(boardId, meters, atMs, System.currentTimeMillis())) {
+      notifyDataChanged(AppDataScope.BOARDS, triggerSync = false)
+    }
   }
 
   /**
@@ -842,6 +842,21 @@ class AppDataRepository private constructor(private val context: Context) {
         boardId = boardId,
         key = "legalMode",
         valueJson = encodeSettingJson(mapOf("enabled" to enabled)),
+        updatedAt = System.currentTimeMillis(),
+      ),
+    )
+    notifyDataChanged(AppDataScope.BOARDS)
+  }
+
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateControllerId`
+   */
+  suspend fun updateControllerId(boardId: String, controllerId: String): Unit = withContext(Dispatchers.IO) {
+    dao.upsertBoardSetting(
+      BoardSettingEntity(
+        boardId = boardId,
+        key = "controllerId",
+        valueJson = encodeSettingJson(controllerId),
         updatedAt = System.currentTimeMillis(),
       ),
     )
@@ -940,7 +955,7 @@ class AppDataRepository private constructor(private val context: Context) {
 
   // @parity /modules/vescape-core/ios/telemetry/AppDataRepository+PrivacyZones.swift `getEnabledPrivacyZones`
   suspend fun getEnabledPrivacyZones(): List<PrivacyZone> = withContext(Dispatchers.IO) {
-    dao.getEnabledPrivacyPlaces().map { it.toPrivacyZone() }
+    dao.enabledPrivacyZones()
   }
 
   suspend fun upsertPlace(place: Map<String, Any?>): Unit = withContext(Dispatchers.IO) {
@@ -1045,6 +1060,7 @@ private val boardLinkStringIdentityKeys = listOf(
   "vescFirmwareVersion",
   "refloatVersion",
   "refloatBaseVersion",
+  "controllerId",
 )
 
 // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `composeBoard` / `upsertBoard`
@@ -1358,7 +1374,7 @@ private fun BoardSettingEntity.decodeBoardSetting(): Pair<String, Any?>? {
     }
     "linkVersion" -> (raw as? Number)?.toInt()?.let { key to it }
     "hasBms" -> (raw as? Boolean)?.let { key to it }
-    "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion" -> (raw as? String)?.let { key to it }
+    "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion", "controllerId" -> (raw as? String)?.let { key to it }
     "lastBattery" -> decodeLastBattery(raw)?.let { key to it }
     "lastOdometer" -> decodeLastOdometer(raw)?.let { key to it }
     "dismissedWarnings", BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY ->
@@ -1415,12 +1431,6 @@ internal fun encodeBatteryConfig(value: Any?): String? {
   val config = normalizeBatteryConfig(value) ?: return null
   return config.toJsonObject().toString()
 }
-
-internal fun PlaceEntity.toPrivacyZone() = PrivacyZone(
-  centerLatitudeE7 = centerLatitudeE7,
-  centerLongitudeE7 = centerLongitudeE7,
-  privacyRadiusMeters = privacyRadiusMeters,
-)
 
 internal fun normalizeBatteryConfig(value: Any?): Map<String, Any?>? {
   val config = when (value) {

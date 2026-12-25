@@ -30,7 +30,7 @@ enum WatchMirrorWakeLevel: UInt8 {
   case ambient = 2
 }
 
-/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchCommand.kt `WatchLightsSwitch`
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchLightsRelay.kt `WatchLightsSwitch`
 /// @parity /watch/wearos/src/main/java/app/vescape/wear/WatchCommand.kt `LightSwitch`
 enum WatchLightsSwitch: UInt8 {
   case leds = 0

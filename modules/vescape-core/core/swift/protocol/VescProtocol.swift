@@ -230,7 +230,7 @@ public enum VescUartUUIDs {
 }
 
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/BoardTransport.kt
-public enum BoardTransport: Equatable {
+public enum BoardTransport: Equatable, Sendable {
   case direct
   case can(Int)
 
@@ -341,6 +341,43 @@ public func parseFwVersion(payload: [UInt8]) -> String? {
     parts.append(customConfigs.joined(separator: ", "))
   }
   return parts.joined(separator: " · ")
+}
+
+private let controllerUuidBytes = 12
+private let hexDigits: [Character] = Array("0123456789abcdef")
+
+/// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/protocol/VescProtocol.kt `parseFwControllerId`
+public func parseFwControllerId(payload: [UInt8]) -> String? {
+  let start: Int
+  if payload.count >= 3 && Int(payload[0]) == COMM_FW_VERSION {
+    start = 0
+  } else if payload.count >= 5 && Int(payload[0]) == COMM_FORWARD_CAN && Int(payload[2]) == COMM_FW_VERSION {
+    start = 2
+  } else {
+    return nil
+  }
+  var hardwareNameEnd = start + 3
+  while hardwareNameEnd < payload.count && payload[hardwareNameEnd] != 0 {
+    hardwareNameEnd += 1
+  }
+  let uuidStart = hardwareNameEnd + 1
+  guard uuidStart + controllerUuidBytes <= payload.count else { return nil }
+  var nonZero = false
+  for i in 0..<controllerUuidBytes {
+    if payload[uuidStart + i] != 0 {
+      nonZero = true
+      break
+    }
+  }
+  guard nonZero else { return nil }
+  var chars: [Character] = []
+  chars.reserveCapacity(controllerUuidBytes * 2)
+  for i in 0..<controllerUuidBytes {
+    let value = Int(payload[uuidStart + i])
+    chars.append(hexDigits[value >> 4])
+    chars.append(hexDigits[value & 0x0f])
+  }
+  return String(chars)
 }
 
 public enum VescPacketCodec {

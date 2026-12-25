@@ -212,6 +212,7 @@ final class MaintenanceRunner {
       isCancelled: { [unowned self] in onQueue { runGeneration != generation } },
       progress: { [unowned self] done, total in progress(job.id, done: done, total: total) },
       committed: { [unowned self] in chunkCommitted(job.id) },
+      rangeRebuilt: { windows in Task { await RiderStatsSender.shared.rangeRebuilt(windows) } },
       sealFailure: { TelemetryRepository.shared.recordSealFailure($0) },
       diagnostic: { name, properties in TelemetryRepository.shared.recordDiagnosticEvent(eventName: name, properties: properties) },
       http: http,

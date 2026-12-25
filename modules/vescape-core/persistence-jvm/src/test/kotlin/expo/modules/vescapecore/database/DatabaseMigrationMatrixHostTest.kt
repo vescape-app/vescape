@@ -645,4 +645,26 @@ class DatabaseMigrationMatrixHostTest {
     }
     Files.deleteIfExists(path)
   }
+
+  @Test fun v63GetsAnEmptyExternalIngestLedger() {
+    val path = migrateFromExport(63, seed = { exec("INSERT INTO app_settings (key, value_json, updated_at) VALUES ('syncOff', 'true', 5)") }) {
+      assertEquals(0L, long("SELECT COUNT(*) FROM external_ingest_batches"))
+      assertEquals("true", text("SELECT value_json FROM app_settings WHERE key = 'syncOff'"))
+    }
+    openWithProductionGraph(path.toString())
+    assertMatchesSharedSchema("migrated-v63-external-ingest-batches", path)
+    Files.deleteIfExists(path)
+  }
+
+  @Test fun v64GetsAnEmptyWarningClearanceTableAndKeepsWarnings() {
+    val path = migrateFromExport(64, seed = {
+      exec("INSERT INTO board_warnings (board_id, kind, severity, first_detected_at, last_detected_at, payload_json) VALUES ('b', 'cell-spread', 'warn', 1, 2, '{}')")
+    }) {
+      assertEquals(0L, long("SELECT COUNT(*) FROM board_warning_clearances"))
+      assertEquals(2L, long("SELECT last_detected_at FROM board_warnings WHERE board_id = 'b'"))
+    }
+    openWithProductionGraph(path.toString())
+    assertMatchesSharedSchema("migrated-v64-warning-clearances", path)
+    Files.deleteIfExists(path)
+  }
 }

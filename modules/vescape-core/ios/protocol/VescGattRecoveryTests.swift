@@ -151,6 +151,24 @@ final class VescGattRecoveryTests: XCTestCase {
     XCTAssertFalse(central.scanning)
   }
 
+  func testAnAdoptedRestoreGivenUpBeforeBluetoothIsOnIsReleasedOnceItIs() {
+    let central = RecoveryTestCentral()
+    central.state = .poweredOff
+    let listener = RecoveryTestGattListener()
+    let gatt = VescGattClient(listener: listener, scanListener: listener, centralFactory: { central })
+    gatt.didRestore([RecoveryTestPeripheral(identifier: target)])
+    XCTAssertTrue(gatt.adoptRestored(peripheralId: target.uuidString))
+    let other = UUID()
+    gatt.connect(deviceId: other.uuidString)
+    central.cancelledIds = []
+
+    central.state = .poweredOn
+    gatt.centralStateDidChange(.poweredOn)
+
+    XCTAssertEqual(central.cancelledIds, [target])
+    XCTAssertEqual(central.requestedIdentifiers, [[other]])
+  }
+
   func testDiscoveryScanAndTargetScanDoNotCancelEachOther() {
     let central = RecoveryTestCentral()
     let listener = RecoveryTestGattListener()
@@ -185,20 +203,22 @@ final class VescGattRecoveryTests: XCTestCase {
   }
 }
 
-private final class RecoveryTestCentral: VescCentralManager {
+final class RecoveryTestCentral: VescCentralManager {
   var state: CBManagerState = .poweredOn
   var scanning = false
   var requestedIdentifiers: [[UUID]] = []
   var peripheral: VescPeripheral?
-  var cancelCount = 0
-  var connectCount = 0
+  var connectedIds: [UUID] = []
+  var cancelledIds: [UUID] = []
+  var cancelCount: Int { cancelledIds.count }
+  var connectCount: Int { connectedIds.count }
   func knownPeripherals(_ identifiers: [UUID]) -> [VescPeripheral] {
     requestedIdentifiers.append(identifiers)
     return peripheral.map { [$0] } ?? []
   }
   func connectedPeripherals(_ serviceUUIDs: [CBUUID]) -> [VescPeripheral] { [] }
-  func connect(_ peripheral: VescPeripheral, options: [String: Any]?) { connectCount += 1 }
-  func cancelPeripheralConnection(_ peripheral: VescPeripheral) { cancelCount += 1 }
+  func connect(_ peripheral: VescPeripheral, options: [String: Any]?) { connectedIds.append(peripheral.identifier) }
+  func cancelPeripheralConnection(_ peripheral: VescPeripheral) { cancelledIds.append(peripheral.identifier) }
   func scanForPeripherals(withServices serviceUUIDs: [CBUUID]?, options: [String: Any]?) { scanning = true }
   func stopScan() { scanning = false }
 }
@@ -224,7 +244,7 @@ private final class RecoveryTestGattListener: SessionTransportListener, BleScanL
   func onGattRestored(peripheralIds: [String]) {}
 }
 
-private final class RecoveryTestPeripheral: VescPeripheral {
+final class RecoveryTestPeripheral: VescPeripheral {
   let identifier: UUID
   var name: String? = "Test Board"
   var state: CBPeripheralState = .connected

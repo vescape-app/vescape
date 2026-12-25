@@ -60,6 +60,11 @@ internal final class ProfileStatsRepository {
     recordingMonthsForSessions(try readSessions(), boardId: boardId, sinceMs: sinceMs, throughMs: throughMs)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ProfileStatsRepository.kt `readProfileRebuiltMonths`
+  func getRebuiltMonths(_ windows: [RideSummariesWindow]) throws -> Set<String> {
+    rebuiltMonthsForSessions(try readSessions(), windows: windows)
+  }
+
   private func readSessions() throws -> [RideSessionAggregate] {
     let gapMs = try gapMsProvider()
     let pool = try poolProvider()
@@ -218,8 +223,19 @@ func recordingMonthsForSessions(
   guard let ride = sessions
     .filter({ $0.boardId == boardId && $0.endAtMs >= sinceMs && $0.startAtMs <= throughMs })
     .max(by: { $0.endAtMs < $1.endAtMs }) else { return [] }
-  return Set([ride.startAtMs, min(ride.endAtMs, throughMs)].map { at in
-    let month = profileMonth(at, calendar: calendar)
-    return String(format: "%04d-%02d", month.year, month.month)
-  })
+  return Set([ride.startAtMs, min(ride.endAtMs, throughMs)].map { monthKey($0, calendar: calendar) })
+}
+
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/ProfileStatsRepository.kt `rebuiltMonthsForSessions`
+func rebuiltMonthsForSessions(
+  _ sessions: [RideSessionAggregate], windows: [RideSummariesWindow], calendar: Calendar = .current
+) -> Set<String> {
+  let rides = sessions.filter { ride in windows.contains { ride.startAtMs < $0.toMs && ride.endAtMs >= $0.fromMs } }
+  let times = windows.flatMap { [$0.fromMs, $0.toMs - 1] } + rides.flatMap { [$0.startAtMs, $0.endAtMs] }
+  return Set(times.map { monthKey($0, calendar: calendar) })
+}
+
+private func monthKey(_ atMs: Int64, calendar: Calendar) -> String {
+  let month = profileMonth(atMs, calendar: calendar)
+  return String(format: "%04d-%02d", month.year, month.month)
 }

@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.os.SystemClock
 import android.util.Log
 import expo.modules.vescapecore.recording.RecordingStorageFailure
+import expo.modules.vescapecore.riderprofiles.RiderStatsSender
 import io.sentry.Breadcrumb
 import io.sentry.Sentry
 import io.sentry.SentryLevel
@@ -183,6 +184,7 @@ internal object MaintenanceRunner {
       ticket = ticket,
       progress = { done, total -> progress(job.id, done, total) },
       committed = { chunkCommitted(job.id) },
+      rangeRebuilt = { RiderStatsSender.get(appContext).rangeRebuilt(it) },
       sealFailure = { TelemetryRepository.get(appContext).recordSealFailure(it) },
       diagnostic = { name, properties -> TelemetryRepository.get(appContext).recordDiagnosticEvent(name, properties) },
       http = http,

@@ -1,4 +1,5 @@
 import Foundation
+import VescapeCore
 #if os(iOS)
 import WatchConnectivity
 
@@ -6,9 +7,12 @@ import WatchConnectivity
 /// @platform-diff Android looks up target nodes through a blocking Play-services IPC and caches
 /// them on a TTL. `WCSession` publishes `isReachable` as a property with no per-send lookup, so
 /// there is nothing to cache and no node set to invalidate.
-final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
+final class WatchTelemetryPusher: NSObject, WCSessionDelegate, WatchSessionLink {
   private let record: (String, [String: Any?]) -> Void
   var onCommand: ((WatchCommand) -> Void)?
+  var onWatchAppAvailable: (() -> Void)?
+  var onWatchReachable: (() -> Void)?
+  var onWatchSession: ((_ payload: Data, _ live: Bool) -> Void)?
   private var session: WCSession?
   private var activeIssue: String?
   private var lastReachable: Bool?
@@ -18,8 +22,7 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
 
   private lazy var coldState = WatchColdState(
     canWrite: { [weak self] in
-      guard let session = self?.session else { return false }
-      return session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
+      self?.watchAppInstalled ?? false
     },
     context: { [weak self] in self?.session?.applicationContext ?? [:] },
     write: { [weak self] merged in
@@ -42,6 +45,12 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
   init(record: @escaping (String, [String: Any?]) -> Void) {
     self.record = record
     super.init()
+  }
+
+  var watchAppInstalled: Bool {
+    guard WCSession.isSupported() else { return false }
+    let session = WCSession.default
+    return session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchMirrorPresence.kt
@@ -75,6 +84,14 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     desiredBattery = battery
     pushColdState(channel: watchLastBatteryChannel, payload: battery?.payload ?? [:])
     wakeComplication()
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneConfig.kt `WatchStandaloneConfigPusher`
+  func pushStandaloneColdState(_ payload: Data) {
+    pushColdState(
+      channel: StandaloneWireChannel.configChannel,
+      payload: [StandaloneWireChannel.configDataKey: payload]
+    )
   }
 
   private func wakeComplication() {
@@ -152,13 +169,87 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
         "error": error?.localizedDescription,
       ]
     )
-    if activationState == .activated { DispatchQueue.main.async { self.coldState.flush(); self.wakeComplication() } }
+    if activationState == .activated {
+      DispatchQueue.main.async {
+        self.coldState.flush()
+        self.wakeComplication()
+        if self.watchAppInstalled { self.onWatchAppAvailable?() }
+      }
+      receiveStoredWatchSession(session.receivedApplicationContext)
+    }
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchCommandListenerService.kt
   func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
     guard let command = WatchCommandCodec.decode(messageData) else { return }
     onCommand?(command)
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneListenerService.kt
+  func session(
+    _ session: WCSession,
+    didReceiveMessage message: [String: Any],
+    replyHandler: @escaping ([String: Any]) -> Void
+  ) {
+#if DEBUG
+    if WatchSpikeReceiver.handleReceivedSummary(message, record: record) {
+      replyHandler(["ok": true])
+      return
+    }
+#endif
+    if let data = message[StandaloneWireChannel.clockMessageKey] as? Data,
+       let pong = handleStandaloneClockPing(data) {
+      replyHandler([StandaloneWireChannel.clockMessageKey: pong])
+      return
+    }
+    receiveWatchSession(message)
+    replyHandler([:])
+  }
+
+  func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+#if DEBUG
+    if WatchSpikeReceiver.handleReceivedSummary(message, record: record) { return }
+#endif
+    if let data = message[StandaloneWireChannel.clockMessageKey] as? Data,
+       let pong = handleStandaloneClockPing(data) {
+      session.sendMessage([StandaloneWireChannel.clockMessageKey: pong], replyHandler: nil, errorHandler: nil)
+    }
+    receiveWatchSession(message)
+  }
+
+#if DEBUG
+  func session(_ session: WCSession, didReceive file: WCSessionFile) {
+    WatchSpikeReceiver.handleReceivedFile(file, session: session, record: record)
+  }
+
+  func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+    _ = WatchSpikeReceiver.handleReceivedSummary(userInfo, record: record)
+  }
+#endif
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchStandaloneListenerService.kt `onDataChanged`
+  func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+    receiveStoredWatchSession(applicationContext)
+  }
+
+  private func receiveStoredWatchSession(_ context: [String: Any]) {
+    if let payload = context[StandaloneWireChannel.sessionMessageKey] as? Data { onWatchSession?(payload, false) }
+  }
+
+  private func receiveWatchSession(_ message: [String: Any]) {
+    if let payload = message[StandaloneWireChannel.sessionMessageKey] as? Data { onWatchSession?(payload, true) }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/watch/WatchSessionMessages.kt `send`
+  func send(_ key: String, _ payload: Data, onReply: ((Data) -> Void)?, onNotSent: @escaping () -> Void) {
+    guard let session, session.activationState == .activated, session.isReachable else { return onNotSent() }
+    let replyHandler: (([String: Any]) -> Void)? = onReply.map { onReply in
+      { reply in if let payload = reply[key] as? Data { onReply(payload) } }
+    }
+    session.sendMessage([key: payload], replyHandler: replyHandler) { [weak self] error in
+      self?.record("watch_session_message_failed", ["path": key, "error": error.localizedDescription])
+      if (error as? WCError)?.code != .messageReplyTimedOut { onNotSent() }
+    }
   }
 
   func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
@@ -171,7 +262,10 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     guard reachable != lastReachable else { return }
     lastReachable = reachable
     record("watch_reachability_changed", ["reachable": reachable])
-    if reachable { reportRecovered() }
+    if reachable {
+      reportRecovered()
+      onWatchReachable?()
+    }
   }
 
   func sessionWatchStateDidChange(_ session: WCSession) {
@@ -182,7 +276,11 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate {
     )
     mapTiles.watchStateChanged()
     if session.activationState == .activated && session.isPaired && session.isWatchAppInstalled {
-      DispatchQueue.main.async { self.coldState.flush(); self.wakeComplication() }
+      DispatchQueue.main.async {
+        self.coldState.flush()
+        self.wakeComplication()
+        self.onWatchAppAvailable?()
+      }
     }
   }
 

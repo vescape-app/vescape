@@ -7,6 +7,7 @@ import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.sync.SyncCoordinator
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.watch.WatchLastBatteryPusher
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -32,6 +33,7 @@ internal object DatabaseRestoreCoordinator {
       BoardConnects.get(appCtx).launch()
     }
     WatchLastBatteryPusher.push(appCtx)
+    WatchStandaloneConfigPusher.push(appCtx)
   }
 
   private suspend fun stopNativeWork(appCtx: Context) {

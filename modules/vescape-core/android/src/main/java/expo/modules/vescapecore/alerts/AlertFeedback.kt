@@ -964,9 +964,6 @@ internal class AlertFeedback(
           .also { reportLatency("$soundPack/$slot", requestedAt, "ready") }
     }
 
-    private fun geigerIntervalMs(rangeDepth: Double): Long =
-        (800L - (740L * rangeDepth.coerceIn(0.0, 1.0))).toLong().coerceIn(60L, 800L)
-
     private data class PendingGeiger(val spec: String, val rangeDepth: Double)
 
     private data class GeigerLoop(

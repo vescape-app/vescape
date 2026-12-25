@@ -58,6 +58,7 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       Task { await RiderStatsSender.shared.foreground() }
       onMain { [coordinator] in coordinator.reapOrphanLiveActivities() }
       MaintenanceRunner.shared.start()
+      ExternalChunkIngest.start()
       SyncCoordinator.shared.start()
     }
 
@@ -243,29 +244,23 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
       onMain {
         self.coordinator.connects.boardSelected(boardId)
         self.coordinator.pushWatchLastBattery()
+        self.coordinator.pushStandaloneColdState()
       }
     }
 
     // @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `selectBoard`
     AsyncFunction("selectBoard") { (boardId: String, promise: Promise) in
       MainActor.assumeIsolated {
-        self.coordinator.connects.start(BoardStartRequest(
-          origin: .rider,
+        self.coordinator.connects.selectAndConnect(
           boardId: boardId,
-          load: { done in
-            self.boardSelectionQueue.async {
-              let result = self.selectedBoardConfig(boardId: boardId)
-              onMain {
-                self.coordinator.pushWatchLastBattery()
-                done(result)
-              }
-            }
-          },
           onBegun: { promise.resolve(nil) },
-          onRejected: { code, message in promise.reject(code, message) },
-          onError: { _, message in self.coordinator.reportConnectError(message) }
-        ))
+          onRejected: { promise.reject($0.code, $0.message) }
+        )
       }
+    }.runOnQueue(.main)
+
+    AsyncFunction("takeOverFromWatch") { (boardId: String) in
+      MainActor.assumeIsolated { self.coordinator.connects.takeOverFromWatch(boardId: boardId) }
     }.runOnQueue(.main)
 
     AsyncFunction("stopBoard") { () async in
@@ -364,24 +359,6 @@ public class VescapeCoreModule: VescapeModuleBase, AnyModule {
     Function("setDebugReplayPaused") { (paused: Bool) in self.debugReplayStateMap { $0.setPaused(paused) } }
     Function("setDebugReplayLoop") { (loop: Bool) in self.debugReplayStateMap { $0.setLoop(loop) } }
     Function("dropDebugReplayLink") { self.debugReplayStateMap { $0.dropLink() } }
-  }
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardSelection.kt
-  private let boardSelectionQueue = DispatchQueue(label: "app.vescape.board-selection", qos: .userInitiated)
-
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `selectBoard`
-  private func selectedBoardConfig(boardId: String) -> Result<BoardConnectConfig, BoardConnectError> {
-    do {
-      try withStorageWrite(operation: "setting_save", message: "Could not select Board") {
-        try appData.updateSetting("selectedBoardId", rawValue: boardId)
-      }
-    } catch let error as Exception {
-      return .failure(BoardConnectError(code: error.code, message: error.reason))
-    } catch {
-      return .failure(BoardConnectError(code: "APP_STORAGE_WRITE_FAILED", message: "Could not select Board"))
-    }
-    LiveStateMapper.setSelectedBoardId(boardId)
-    return BoardSessionLaunch.connectConfig(boardId: boardId, appData: appData)
   }
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/VescapeCoreModule.kt `debugReplayStateMap`

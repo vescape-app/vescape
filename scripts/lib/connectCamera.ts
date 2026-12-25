@@ -19,6 +19,13 @@ const FIND_EXPORT = `
   };
 `
 
+export function hasOpeningPosition(inspector: MetroInspector): Promise<boolean> {
+  return inspector.eval<boolean>(`
+    ${FIND_EXPORT}
+    return Boolean(findExport("useSettingsStore").getState().lastGpsLocation);
+  `)
+}
+
 export function openingPosition(inspector: MetroInspector): Promise<LngLat> {
   return inspector.eval<LngLat>(`
     ${FIND_EXPORT}
@@ -37,7 +44,7 @@ export async function recordCamera(inspector: MetroInspector): Promise<void> {
     const camera = module.publicModule.exports.default;
     const write = camera.setCameraDirect.bind(camera);
     const centers = [];
-    globalThis.__smokeCameraCenters = centers;
+    globalThis.__connectCameraCenters = centers;
     camera.setCameraDirect = (handle, longitude, latitude, ...rest) => {
       if (Number.isFinite(longitude)) centers.push({ longitude, latitude });
       return write(handle, longitude, latitude, ...rest);
@@ -53,12 +60,12 @@ export async function waitForCameraMove(
   const deadline = Date.now() + timeoutMs
   let settledCount = 0
   while (Date.now() < deadline) {
-    const count = await inspector.eval<number>(`return globalThis.__smokeCameraCenters.length`)
+    const count = await inspector.eval<number>(`return globalThis.__connectCameraCenters.length`)
     if (count > 0 && count === settledCount) break
     settledCount = count
     await Bun.sleep(1_000)
   }
-  const centers = await inspector.eval<LngLat[]>(`return globalThis.__smokeCameraCenters`)
+  const centers = await inspector.eval<LngLat[]>(`return globalThis.__connectCameraCenters`)
   assert(centers.length > 0, `The map camera never moved within ${timeoutMs} ms`)
   return centers
 }

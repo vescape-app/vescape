@@ -1,5 +1,6 @@
 package app.vescape.core.recording
 
+import app.vescape.core.standalone.StandaloneRecordingIntent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -101,5 +102,29 @@ class RideRecordingGateTest {
         gate.storageFailed()
         assertFalse(gate.isRecording)
         assertNull(gate.endBoardSession())
+    }
+
+    @Test
+    fun aContinuedWatchRecordingStartsWithTheBoardSession() {
+        assertTrue(gate.beginBoardSession("b1", startRequested = false, StandaloneRecordingIntent.CONTINUE))
+        gate.started("b1", 1_000L)
+        assertFalse(gate.boardReady(autoRecording = false))
+    }
+
+    @Test
+    fun aRecordingStoppedOnTheWatchStaysStoppedUntilTheRiderStartsIt() {
+        assertFalse(gate.beginBoardSession("b1", startRequested = true, StandaloneRecordingIntent.STOPPED))
+        assertFalse(gate.boardReady(autoRecording = true))
+        assertTrue(gate.manualStart())
+        gate.endBoardSession()
+        connect()
+        assertTrue(gate.boardReady(autoRecording = true))
+    }
+
+    @Test
+    fun aWatchRideWithoutAnIntentFollowsThePhoneSettings() {
+        assertFalse(gate.beginBoardSession("b1", startRequested = false, StandaloneRecordingIntent.DEFAULT))
+        assertTrue(gate.boardReady(autoRecording = true))
+        assertTrue(gate.beginBoardSession("b1", startRequested = true, StandaloneRecordingIntent.DEFAULT))
     }
 }

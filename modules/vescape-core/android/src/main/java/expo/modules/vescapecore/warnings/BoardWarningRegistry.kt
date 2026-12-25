@@ -145,6 +145,8 @@ class BoardWarningRegistry(
     }
   }
 
+  suspend fun refresh(boardId: String) = emit(boardId)
+
   private suspend fun emit(boardId: String) {
     onChange?.invoke(boardId, store.getForBoard(boardId))
   }

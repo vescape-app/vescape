@@ -8,6 +8,7 @@ import {
   RecordIcon,
   StopIcon,
   WarningCircleIcon,
+  WatchIcon,
   type Icon,
 } from 'phosphor-react-native'
 import { useCallback } from 'react'
@@ -34,6 +35,7 @@ interface FloatingBarProps {
   onStopScan: () => void
   onRetryConnect: () => void
   onSwitchBoard: (id: string) => void
+  onTakeOver: (id: string) => void
   bottomOffset?: number
 }
 
@@ -78,6 +80,31 @@ function canToggleRecording(status: string): boolean {
   return status === 'connected'
 }
 
+function getWatchPill(
+  status: string,
+  choice: ConnectChoice | null,
+  onCancel: () => void,
+  onTakeOver: (id: string) => void,
+): StatusPill | null {
+  if (status === 'connected' || status === 'stale') return null
+  if (choice?.kind === 'takingOver')
+    return {
+      kind: 'spinner',
+      text: choice.text,
+      color: theme.palette.sky.color,
+      onPress: onCancel,
+    }
+  if (choice?.kind === 'takeOver')
+    return {
+      kind: 'action',
+      icon: WatchIcon,
+      text: choice.text,
+      config: ALERT_CONFIG.warning,
+      onPress: () => onTakeOver(choice.boardId),
+    }
+  return null
+}
+
 function getStatusPill(
   status: string,
   scanStatus: string,
@@ -87,7 +114,10 @@ function getStatusPill(
   onStopScan: () => void,
   onRetryConnect: () => void,
   onSwitchBoard: (id: string) => void,
+  onTakeOver: (id: string) => void,
 ): StatusPill | null {
+  const watchPill = getWatchPill(status, connectChoice, onStopScan, onTakeOver)
+  if (watchPill) return watchPill
   if (!board)
     return {
       kind: 'action',
@@ -178,13 +208,15 @@ function getStatusPill(
       onPress: onStopScan,
     }
   if (status === 'idle' && connectChoice) {
-    const { text, switchBoardId } = connectChoice
     return {
       kind: 'action',
       icon: BluetoothSlashIcon,
-      text,
+      text: connectChoice.text,
       config: ALERT_CONFIG.warning,
-      onPress: switchBoardId ? () => onSwitchBoard(switchBoardId) : onRetryConnect,
+      onPress:
+        connectChoice.kind === 'switch'
+          ? () => onSwitchBoard(connectChoice.boardId)
+          : onRetryConnect,
     }
   }
   if (status === 'error')
@@ -205,21 +237,32 @@ export function FloatingBar({
   onStopScan,
   onRetryConnect,
   onSwitchBoard,
+  onTakeOver,
   bottomOffset = 16,
 }: FloatingBarProps) {
-  const { recording, paused, recordingFailure, scanStatus, linkIntegrity, reach, start, stop } =
-    useBleStore(
-      useShallow((s) => ({
-        recording: s.telemetryRecordingEnabled,
-        paused: s.telemetryRecordingPaused,
-        recordingFailure: s.recordingFailure,
-        scanStatus: s.scanStatus,
-        linkIntegrity: s.linkIntegrity,
-        reach: s.reach,
-        start: s.startTelemetryRecording,
-        stop: s.stopTelemetryRecording,
-      })),
-    )
+  const {
+    recording,
+    paused,
+    recordingFailure,
+    scanStatus,
+    linkIntegrity,
+    reach,
+    watchSession,
+    start,
+    stop,
+  } = useBleStore(
+    useShallow((s) => ({
+      recording: s.telemetryRecordingEnabled,
+      paused: s.telemetryRecordingPaused,
+      recordingFailure: s.recordingFailure,
+      scanStatus: s.scanStatus,
+      linkIntegrity: s.linkIntegrity,
+      reach: s.reach,
+      watchSession: s.watchSession,
+      start: s.startTelemetryRecording,
+      stop: s.stopTelemetryRecording,
+    })),
+  )
 
   const toggleRecord = useCallback(() => {
     if (!recording && !canToggleRecording(bleStatus)) return
@@ -235,10 +278,11 @@ export function FloatingBar({
     scanStatus,
     linkIntegrity,
     activeBoard,
-    activeBoard ? getConnectChoice(activeBoard, boards, reach) : null,
+    activeBoard ? getConnectChoice(activeBoard, boards, reach, watchSession) : null,
     onStopScan,
     onRetryConnect,
     onSwitchBoard,
+    onTakeOver,
   )
   const uiPill: FloatingStatusPillModel | null =
     pill?.kind === 'spinner'

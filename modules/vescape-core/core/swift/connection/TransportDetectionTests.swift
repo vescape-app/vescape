@@ -9,7 +9,8 @@ final class TransportDetectionTests: XCTestCase {
     hasBms: Bool = false,
     vescFirmwareVersion: String? = nil,
     refloatVersion: String? = nil,
-    refloatBaseVersion: String? = nil
+    refloatBaseVersion: String? = nil,
+    controllerId: String? = nil
   ) -> TransportDetection.Probe {
     TransportDetection.Probe(
       transport: transport,
@@ -17,7 +18,8 @@ final class TransportDetectionTests: XCTestCase {
       hasBms: hasBms,
       vescFirmwareVersion: vescFirmwareVersion,
       refloatVersion: refloatVersion,
-      refloatBaseVersion: refloatBaseVersion
+      refloatBaseVersion: refloatBaseVersion,
+      controllerId: controllerId
     )
   }
 
@@ -124,7 +126,8 @@ final class TransportDetectionTests: XCTestCase {
         hasBms: true,
         vescFirmwareVersion: "FW 6.05",
         refloatVersion: "Refloat 1.3.0-preview2",
-        refloatBaseVersion: "1.3.0"
+        refloatBaseVersion: "1.3.0",
+        controllerId: "0123456789abcdef10203040"
       ),
     ])
 
@@ -135,7 +138,8 @@ final class TransportDetectionTests: XCTestCase {
           hasBms: true,
           vescFirmwareVersion: "FW 6.05",
           refloatVersion: "Refloat 1.3.0-preview2",
-          refloatBaseVersion: "1.3.0"
+          refloatBaseVersion: "1.3.0",
+          controllerId: "0123456789abcdef10203040"
         ),
       ],
       result.candidates
@@ -150,5 +154,6 @@ final class TransportDetectionTests: XCTestCase {
     XCTAssertNil(result.candidates[0].vescFirmwareVersion)
     XCTAssertNil(result.candidates[0].refloatVersion)
     XCTAssertNil(result.candidates[0].refloatBaseVersion)
+    XCTAssertNil(result.candidates[0].controllerId)
   }
 }

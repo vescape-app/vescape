@@ -58,13 +58,13 @@ private func gapMarker(_ atMs: Int64) -> ExternalMarker {
 
 extension DatabaseQueue {
   fileprivate func ingest(
-    _ telemetry: [ExternalChunk] = [], _ rideTrack: [ExternalChunk] = [], _ markers: [ExternalMarker] = [], ticket: Int64? = nil,
+    _ telemetry: [ExternalChunk] = [], _ rideTrack: [ExternalChunk] = [], _ markers: [ExternalMarker] = [], epoch: String? = nil,
     isRecording: () -> Bool = { false }
   ) throws -> ExternalChunkIngestResult {
     try ingestExternalChunks(
-      writer: { self }, fence: fence, ticket: ticket ?? fence.ticket(),
-      batch: ExternalChunkBatch(telemetry: telemetry, rideTrack: rideTrack, markers: markers), nowMs: 10_000 * minute,
-      isRecording: isRecording)
+      writer: { self }, epoch: try epoch ?? externalIngestEpoch(self),
+      batch: ExternalChunkBatch(batchId: UUID().uuidString, telemetry: telemetry, rideTrack: rideTrack, markers: markers), nowMs: 10_000 * minute,
+      liveFaultId: { _ in nil }, isRecording: isRecording)
   }
 
   fileprivate func range() throws -> RideSummariesDirtyRange? { try read { try pendingRideSummariesRange($0) } }
@@ -273,9 +273,9 @@ func runExternalChunkIngestContract() throws {
     try require(try queue.ingest(chunks, isRecording: { true }) == .deferred, "recording defers")
     var checks = 0
     try require(try queue.ingest(chunks, isRecording: { checks += 1; return checks > 1 }) == .deferred, "a recording that starts before the write wins")
-    let arrival = fence.ticket()
-    fence.fence {}
-    try require(try queue.ingest(chunks, ticket: arrival) == .fenced, "a stale ticket aborts")
+    let arrival = try externalIngestEpoch(queue)
+    try queue.write { try rotateExternalIngestEpoch($0) }
+    try require(try queue.ingest(chunks, epoch: arrival) == .fenced, "a stale ticket aborts")
     try require(try queue.chunkStates().isEmpty && queue.rows("SELECT 1 FROM boards").isEmpty && queue.range() == nil, "nothing was written")
   }
 
@@ -335,11 +335,11 @@ func runRideSummariesRangeContract() throws {
 
   func scope(
     _ queue: DatabaseQueue, pullHeld: @escaping () -> Bool = { false }, isRecording: @escaping () -> Bool = { false },
-    committed: @escaping () -> Void = {}, at: Int64? = nil
+    committed: @escaping () -> Void = {}, at: Int64? = nil, rangeRebuilt: @escaping ([RideSummariesWindow]) -> Void = { _ in }
   ) -> MaintenanceJobScope {
     MaintenanceJobScope(
-      writer: { queue }, fence: fence, ticket: fence.ticket(), nowMs: { at ?? now }, committed: committed, pullHeld: pullHeld,
-      isRecording: isRecording)
+      writer: { queue }, fence: fence, ticket: fence.ticket(), nowMs: { at ?? now }, committed: committed, rangeRebuilt: rangeRebuilt,
+      pullHeld: pullHeld, isRecording: isRecording)
   }
   func run(_ scope: MaintenanceJobScope) throws -> MaintenanceJobOutcome {
     try require(try job.hasWork(scope, settings: [:]), "the job has work")
@@ -494,17 +494,27 @@ func runRideSummariesRangeContract() throws {
     try require(isDeferred(try run(scope(queue, isRecording: { true }))), "recording defers the range")
     try require(try queue.range() == range && starts(queue).isEmpty, "a deferred range writes nothing")
     var recording = false
-    try require(isDeferred(try run(scope(queue, isRecording: { recording }, committed: { recording = true }))), "a recording interrupts the range")
+    var rebuilt: [[RideSummariesWindow]] = []
+    var bucketsWhenRebuilt: Int?
+    try require(isDeferred(try run(scope(
+      queue, isRecording: { recording }, committed: { recording = true }, rangeRebuilt: { rebuilt.append($0) }))), "a recording interrupts the range")
     try require(try queue.range() == range, "an interrupted rebuild restarts from the durable range")
+    try require(rebuilt.isEmpty, "an unfinished range reports nothing")
     var steps = 0
     var widening: Error?
     let outcome = try run(scope(queue, pullHeld: { true }, committed: {
       steps += 1
       if steps == 2 { do { try watchRide(queue, [edge + minute]) } catch { widening = error } }
+    }, rangeRebuilt: {
+      rebuilt.append($0)
+      bucketsWhenRebuilt = try? starts(queue).count
     }))
     if let widening { throw widening }
     try require(outcome == .rangeCompleted, "the widened range completes")
     try require(try queue.range() == nil, "the widened range is cleared")
+    try require(
+      rebuilt.count == 1 && bucketsWhenRebuilt == 7 && rebuilt[0].map(\.fromMs).min() == edge
+        && rebuilt[0].map(\.toMs).max() == edge + 2 * hour + 31 * minute, "the range reports once, after its last bucket")
     try require(try starts(queue).contains(edge + minute) && starts(queue).count == 7, "a minute ingested behind the cursor is rebuilt too")
   }
 

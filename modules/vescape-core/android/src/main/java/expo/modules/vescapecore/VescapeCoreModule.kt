@@ -41,11 +41,13 @@ import expo.modules.vescapecore.serviceconfig.ServiceConfigCoordinator
 import expo.modules.vescapecore.splash.LaunchSplash
 import expo.modules.vescapecore.sync.SyncCoordinator
 import expo.modules.vescapecore.telemetry.AppDataRepository
+import expo.modules.vescapecore.telemetry.ExternalChunkIngest
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import expo.modules.vescapecore.virtualboard.VirtualBoardError
 import expo.modules.vescapecore.virtualboard.VirtualBoards
 import expo.modules.vescapecore.virtualboard.isVirtualBoardId
 import expo.modules.vescapecore.watch.WatchLastBatteryPusher
+import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 import expo.modules.vescapecore.watch.WatchRideNoticePusher
 import expo.modules.vescapecore.watch.WatchRouteMirror
 import expo.modules.vescapecore.weather.WeatherAlertLine
@@ -89,6 +91,9 @@ class VescapeCoreModule : VescapeModuleBase() {
       ServiceConfigCoordinator.get(context).refresh()
       RiderStatsSender.get(context).foreground()
       MaintenanceRunner.start(appCtx)
+      expo.modules.vescapecore.watch.WatchBatchAckSender.installIfUnset(appCtx)
+      expo.modules.vescapecore.watch.WatchBatchReceiver.sweepIncomingTempFiles(appCtx)
+      ExternalChunkIngest.start(appCtx)
       SyncCoordinator.get(appCtx).start()
       ExternalBatterySessionManager.load(appCtx)
       WatchRideNoticePusher.start(context)
@@ -219,10 +224,12 @@ class VescapeCoreModule : VescapeModuleBase() {
       }
       connects.boardSelected(boardId)
       WatchLastBatteryPusher.push(context)
+      WatchStandaloneConfigPusher.push(appCtx)
       CompanionPresence.refreshForSelectedBoard(appCtx)
     }
 
     AsyncFunction("selectBoard") Coroutine { boardId: String -> selectBoard(boardId) }
+    AsyncFunction("takeOverFromWatch") { boardId: String -> BoardConnects.get(appCtx).takeOverFromWatch(boardId) }
     AsyncFunction("stopBoard") Coroutine { ->
       val stopped = CompletableDeferred<Unit>()
       BoardConnects.get(appCtx).stop(byRider = true) { stopped.complete(Unit) }
@@ -394,25 +401,10 @@ class VescapeCoreModule : VescapeModuleBase() {
    */
   private suspend fun selectBoard(boardId: String) {
     val begun = CompletableDeferred<Unit>()
-    val connects = BoardConnects.get(appCtx)
-    var ticket = 0L
-    connects.start(
-      BoardStartRequest(
-        BoardConnectOrigin.Rider,
-        boardId,
-        onLoading = { ticket = connects.selection.nextTicket() },
-        load = {
-          withStorageWrite("setting_save", message = "Could not select Board") {
-            connects.selection.store(ticket, boardId)
-          }
-          WatchLastBatteryPusher.push(appCtx)
-          CompanionPresence.refreshForSelectedBoard(appCtx)
-          buildSessionConfig(appCtx, boardId, BoardSessionLaunch.requestedDebugRecordingEnabled)
-        },
-        onBegun = { begun.complete(Unit) },
-        onRejected = { code, message -> begun.completeExceptionally(CodedException(code, message, null)) },
-        onError = { _, message -> emitIfObserved("onError", mapOf("message" to message)) },
-      ),
+    BoardConnects.get(appCtx).selectAndConnect(
+      boardId,
+      onBegun = { begun.complete(Unit) },
+      onRejected = { error -> begun.completeExceptionally(CodedException(error.code, error.message, null)) },
     )
     begun.await()
   }

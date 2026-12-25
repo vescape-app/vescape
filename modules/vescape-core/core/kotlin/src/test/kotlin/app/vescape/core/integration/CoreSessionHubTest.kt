@@ -205,6 +205,7 @@ class CoreSessionHubTest {
         override fun onFaultFrame(frame: RefloatTelemetry, session: BoardSession) = Unit
         override fun onBms(bms: BmsTelemetry) = Unit
         override fun onFirmwareVersion(version: String) = Unit
+        override fun onControllerId(controllerId: String) = Unit
         override fun onOdometer(meters: Double) = Unit
         override fun onLightsEcho(lights: BoardLightsState) = Unit
         override fun onConfigPayload(payload: ByteArray) = Unit

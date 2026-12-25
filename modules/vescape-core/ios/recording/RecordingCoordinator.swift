@@ -59,9 +59,11 @@ internal final class RecordingCoordinator {
         UnexpectedNativeError.report(operation: "debug_recording_open", category: "file_open_failed", error: error)
       }
     }
+    if config.recordingIntent == .stopped { dropTelemetryRecordingRequest() }
     let startRecording = gate.beginBoardSession(
       boardId: config.appBoardId,
-      startRequested: config.linkAttemptId == nil && requestedTelemetryRecordingEnabled
+      startRequested: config.linkAttemptId == nil && requestedTelemetryRecordingEnabled,
+      recordingIntent: config.recordingIntent
     )
     store.resetSessionState()
     privacyZonesReady = false
@@ -94,6 +96,7 @@ internal final class RecordingCoordinator {
     store.flushBlocking()
     SyncCoordinator.shared.setRidingSamples(false)
     MaintenanceRunner.shared.onRecordingEnded()
+    ExternalChunkIngest.requestDrain()
     guard let boardId = span.boardId else { return }
     let throughMs = nowMs()
     Task { await RiderStatsSender.shared.recordingEnded(boardId: boardId, sinceMs: span.startedAtMs, throughMs: throughMs) }

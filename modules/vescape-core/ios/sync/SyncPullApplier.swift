@@ -226,6 +226,7 @@ final class SyncPullApplier {
       case "telemetryRange":
         try deleteTelemetryRange(delete)
       case "board":
+        try BoardWarningStore.stampClearances(db, boardId: delete.boardId!, clearedAtMs: min(delete.deletedAt, nowMs))
         for table in SyncPullApplier.boardChildTables {
           try execute(
             [table],
@@ -264,6 +265,10 @@ final class SyncPullApplier {
       default:
         if delete.target == "appSetting", let key = delete.entityId, SyncActionLog.isLocalOnlyAppSetting(key) { return }
         guard let target = SyncPullApplier.deleteTargets[delete.target] else { return }
+        if target.table == .boardWarnings {
+          try BoardWarningStore.stampClearance(
+            db, boardId: delete.boardId!, kind: delete.entityId!, clearedAtMs: min(delete.deletedAt, nowMs))
+        }
         let boardClause = target.boardColumn.map { "\($0) = ? AND " } ?? ""
         let boardArguments = target.boardColumn == nil ? [] : [delete.boardId.databaseValue]
         let changed = try execute(
