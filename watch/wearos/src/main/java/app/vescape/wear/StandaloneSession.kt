@@ -20,12 +20,14 @@ import app.vescape.core.protocol.BoardLightsState
 import app.vescape.core.protocol.RefloatTelemetry
 import app.vescape.core.protocol.buildLightsStateQuery
 import app.vescape.core.recording.IdlePauseDetector
+import app.vescape.core.recording.IdlePauseTransition
 import app.vescape.core.recording.effectivePollIntervalMs
 import app.vescape.core.recording.isRefloatEngaged
 import app.vescape.core.runtime.BoardSession
 import app.vescape.core.runtime.Cancellable
 import app.vescape.core.runtime.LinkIntegrity
 import app.vescape.core.runtime.Scheduler
+import app.vescape.core.standalone.StandaloneBatteryConfig
 import app.vescape.core.standalone.StandaloneBoard
 import app.vescape.core.standalone.StandaloneSettings
 import app.vescape.core.warnings.BoardWarningKind
@@ -58,7 +60,11 @@ internal fun standalonePollIntervalMs(wakeLevel: WakeLevel, idlePaused: Boolean,
 @MainThread
 internal interface StandaloneSessionListener {
     fun onPhaseChanged(phase: BoardPhase)
+    fun onBoardReady()
     fun onTelemetry(telemetry: RefloatTelemetry, batteryPercent: Double?)
+    fun onOdometer(meters: Double)
+    fun onIdlePauseChanged(paused: Boolean)
+    fun onConnectionLost(lastTelemetryAtMs: Long?, reason: String)
     fun onFaultObserved(faultCode: Int?, telemetry: RefloatTelemetry)
     fun onBoardWarning(kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String)
     fun onLightsChanged(lights: WatchBoardLights)
@@ -89,6 +95,7 @@ internal class StandaloneSession(
 ) {
     private val rules = board.alertRules.map { it.toAlertRule(board.id) }
     private val batteryConfig = board.batteryConfig?.toEstimatorMap()
+    private val configuredSeriesCount = (board.batteryConfig as? StandaloneBatteryConfig.Preset)?.seriesCount
     private val socWindow = SocMedianWindow(settings.socEstimateWindowSeconds * 1_000L)
     private val alertEngine = AlertEngine(nowMs)
     private val idlePause = IdlePauseDetector()
@@ -133,6 +140,8 @@ internal class StandaloneSession(
         }
 
     val phase: BoardPhase get() = engine.phase
+
+    val isIdlePaused: Boolean get() = idlePause.isPaused
 
     fun start() {
         BatterySocEstimator.ensureLoaded()
@@ -213,7 +222,9 @@ internal class StandaloneSession(
 
     private fun scheduleReconnect(reason: String, gattStatus: Int? = null) {
         val session = engine.session ?: return
+        val wasPaused = idlePause.isPaused
         idlePause.reset()
+        if (wasPaused) listener.onIdlePauseChanged(false)
         if (engine.phase == BoardPhase.Connected || engine.phase == BoardPhase.Stale) linkCues.lost()
         if (giveUp == null) armGiveUp()
         reconnect.schedule(session, bleId, reason, gattStatus)
@@ -244,7 +255,11 @@ internal class StandaloneSession(
                 .estimateBatteryPercent(frame.batteryVoltage, batteryConfig, frame.batteryCurrent)
                 ?.let { socWindow.median(it, frame.lastPacketAt) }
             alerts.deliver(alertEngine.evaluate(rules, frame, batteryPercent))
-            if (idlePause.onSample(frame.state) != null) updatePollInterval()
+            val pauseTransition = idlePause.onSample(frame.state)
+            if (pauseTransition != null) {
+                updatePollInterval()
+                listener.onIdlePauseChanged(pauseTransition == IdlePauseTransition.Paused)
+            }
             linkCues.sample(isRefloatEngaged(frame.state))
             listener.onTelemetry(frame, batteryPercent)
         }
@@ -255,7 +270,7 @@ internal class StandaloneSession(
             listener.onFaultObserved(frame.faultCode, frame)
         }
 
-        override fun onBms(bms: BmsTelemetry) = warnings.onBms(board.id, bms, configuredSeriesCount = null)
+        override fun onBms(bms: BmsTelemetry) = warnings.onBms(board.id, bms, configuredSeriesCount = configuredSeriesCount)
 
         override fun onLinkIntegrityChanged(integrity: LinkIntegrity) {
             if (integrity == LinkIntegrity.Trusted) readLights()
@@ -282,6 +297,7 @@ internal class StandaloneSession(
             reconnect.resetAttempts()
             alerts.linkRestored()
             linkCues.ready()
+            listener.onBoardReady()
         }
 
         override fun onConnectTimeout(stage: BoardPhase, elapsedMs: Long, timeoutMs: Long) =
@@ -294,7 +310,7 @@ internal class StandaloneSession(
         override fun onTelemetryParseFailed(payload: ByteArray) = Unit
         override fun onFirmwareVersion(version: String) = Unit
         override fun onControllerId(controllerId: String) = Unit
-        override fun onOdometer(meters: Double) = Unit
+        override fun onOdometer(meters: Double) = listener.onOdometer(meters)
         override fun onConfigPayload(payload: ByteArray) = Unit
         override fun onMcconfPayload(body: ByteArray) = Unit
         override fun onPrintPayload(body: ByteArray) = Unit
@@ -333,6 +349,7 @@ internal class StandaloneSession(
                 (engine.phase == BoardPhase.Reconnecting || engine.phase == BoardPhase.Rescanning)
 
         override fun onAttempt(session: BoardSession, reason: String, gattStatus: Int?, nextAttempt: Int) {
+            listener.onConnectionLost(engine.lastTelemetryAtMs, reason)
             engine.stopPolling()
             alerts.stopGeiger()
             transport.disconnect(intentional = false)

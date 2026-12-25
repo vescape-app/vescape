@@ -7,6 +7,7 @@ import app.vescape.core.standalone.StandaloneWireException
 import app.vescape.core.standalone.StandaloneWirePaths
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
@@ -35,6 +36,8 @@ class WatchStandaloneListenerService : WearableListenerService() {
   @WorkerThread
   override fun onRequest(nodeId: String, path: String, data: ByteArray): Task<ByteArray>? {
     if (path != StandaloneWirePaths.CLOCK_PATH) return null
+    WatchBatchAckSender.installIfUnset(applicationContext)
+    WatchBatchAckSender.flushPending(applicationContext, preferredNodeId = nodeId)
     val pong = handleStandaloneClockPing(data) ?: return null
     return Tasks.forResult(pong)
   }
@@ -42,11 +45,20 @@ class WatchStandaloneListenerService : WearableListenerService() {
   @WorkerThread
   override fun onMessageReceived(event: MessageEvent) {
     if (event.path != StandaloneWirePaths.CLOCK_PATH) return
+    WatchBatchAckSender.installIfUnset(applicationContext)
+    WatchBatchAckSender.flushPending(applicationContext, preferredNodeId = event.sourceNodeId)
     val pong = handleStandaloneClockPing(event.data) ?: return
     Wearable.getMessageClient(this).sendMessage(
       event.sourceNodeId,
       StandaloneWirePaths.CLOCK_PONG_PATH,
       pong,
     )
+  }
+
+  @WorkerThread
+  override fun onChannelOpened(channel: ChannelClient.Channel) {
+    if (channel.path != StandaloneWirePaths.BATCH_PATH) return
+    WatchBatchAckSender.installIfUnset(applicationContext)
+    WatchBatchReceiver.receive(applicationContext, channel)
   }
 }

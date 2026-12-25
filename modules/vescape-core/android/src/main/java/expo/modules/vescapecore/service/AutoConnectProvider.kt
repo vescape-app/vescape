@@ -11,6 +11,8 @@ import android.os.Bundle
 import androidx.annotation.MainThread
 import expo.modules.vescapecore.diagnostics.UnexpectedNativeError
 import expo.modules.vescapecore.riderprofiles.RiderStatsSender
+import expo.modules.vescapecore.telemetry.ExternalChunkIngest
+import expo.modules.vescapecore.watch.WatchBatchAckSender
 import expo.modules.vescapecore.watch.WatchStandaloneConfigPusher
 
 /**
@@ -22,6 +24,9 @@ class AutoConnectProvider : ContentProvider() {
             try {
                 RiderStatsSender.get(app).foreground()
                 BoardSessionHost.reloadTelemetrySettings(app)
+                WatchBatchAckSender.install(app)
+                ExternalChunkIngest.start(app)
+                WatchBatchAckSender.flushPending(app)
                 WatchStandaloneConfigPusher.push(app)
                 BoardSessionHost.autoConnectAccessories(app)
                 CompanionPresence.refreshForSelectedBoard(app)

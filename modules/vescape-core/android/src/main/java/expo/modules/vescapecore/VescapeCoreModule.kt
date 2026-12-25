@@ -91,6 +91,7 @@ class VescapeCoreModule : VescapeModuleBase() {
       ServiceConfigCoordinator.get(context).refresh()
       RiderStatsSender.get(context).foreground()
       MaintenanceRunner.start(appCtx)
+      expo.modules.vescapecore.watch.WatchBatchAckSender.installIfUnset(appCtx)
       ExternalChunkIngest.start(appCtx)
       SyncCoordinator.get(appCtx).start()
       ExternalBatterySessionManager.load(appCtx)

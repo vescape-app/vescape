@@ -272,7 +272,7 @@ internal fun MirrorScreen(
                                                         },
                                                         interactionEnabled = !isAmbient && activePage == ControlPage.LIGHTS,
                                                     )
-                                                    ControlPage.DIAGNOSTICS -> DiagnosticsScreen()
+                                                    ControlPage.DIAGNOSTICS -> DiagnosticsScreen(standaloneActions)
                                                     null -> Unit
                                                 }
                                             }

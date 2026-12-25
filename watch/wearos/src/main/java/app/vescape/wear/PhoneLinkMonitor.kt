@@ -16,10 +16,12 @@ private const val PHONE_LINK_SETTLED_REFRESH_MS = 60_000L
 
 /** @parity /watch/watchos/PhoneLink.swift `syncCounterpart` */
 class PhoneLinkMonitor(context: Context) {
+    private val appContext = context.applicationContext
     private val capabilityClient = Wearable.getCapabilityClient(context)
     private val nodeClient = Wearable.getNodeClient(context)
     private val executor = Executors.newSingleThreadScheduledExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastReportedLink: PhoneLink? = null
 
     @Volatile
     private var running = false
@@ -105,9 +107,12 @@ class PhoneLinkMonitor(context: Context) {
     private fun publish(link: PhoneLink, probe: Boolean) {
         mainHandler.post {
             if (!running) return@post
+            val becameReachable = link == PhoneLink.APP_REACHABLE && lastReportedLink != PhoneLink.APP_REACHABLE
+            lastReportedLink = link
             WatchDiagnostics.recordLinkChange(link)
             TelemetryState.phoneLink.value = link
             if (probe) TelemetryState.recordLinkProbe()
+            if (becameReachable) StandaloneSyncRuntime.onPhoneReachable(appContext)
         }
     }
 }

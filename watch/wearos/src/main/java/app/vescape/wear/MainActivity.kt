@@ -65,6 +65,10 @@ class MainActivity : ComponentActivity() {
         connect = ::connectStandalone,
         unblock = ::unblockStandalone,
         disconnect = StandaloneRideService::disconnect,
+        toggleRecording = StandaloneRideService::toggleRecording,
+        retryBatch = { batchId -> StandaloneSyncRuntime.retryBatch(this, batchId) },
+        discardBatch = { batchId -> StandaloneSyncRuntime.discardBatch(this, batchId) },
+        syncNow = { StandaloneSyncRuntime.kick(this, resetBackoff = true) },
     )
 
     /**
@@ -78,7 +82,7 @@ class MainActivity : ComponentActivity() {
                 TELEMETRY_PATH -> MirrorIntakeState.acceptTelemetry(bytes, receivedAtMs, SystemClock.elapsedRealtime())
                 WATCH_RIDE_TOGETHER_PATH -> MirrorIntakeState.apply { acceptRideTogether(bytes, receivedAtMs) }
                 WATCH_ROUTE_STATUS_PATH -> MirrorIntakeState.apply { acceptRouteStatus(bytes) }
-                else -> WatchDiagnostics.recordUnknownPath(event.path)
+                else -> if (!event.path.startsWith("/standalone/")) WatchDiagnostics.recordUnknownPath(event.path)
             }
         }
     }
@@ -183,6 +187,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         StandaloneConfigState.attach(this)
+        StandaloneSyncRuntime.start(
+            this,
+            activePartialIds = StandaloneRideService.activePartialId()?.let(::setOf).orEmpty(),
+        )
+        StandaloneRideService.refreshLocationPermission()
         publishWakeLevel()
         if (!ambient.value.active) connectMonitor.start()
         messageClient.addListener(listener)
@@ -211,6 +220,11 @@ class MainActivity : ComponentActivity() {
         }
         phoneLinkMonitor.start()
         WatchDiagnostics.recordReceiver(active = true)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!replayEnabled) StandaloneRideService.refreshLocationPermission()
     }
 
     override fun onStop() {

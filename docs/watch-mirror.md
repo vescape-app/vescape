@@ -155,6 +155,45 @@ says how deep the Rider still is. Geiger haptics step from 1 s down to `WRIST_GE
 **Not available.** Board Move, Remote Tilt, Tunes, External Batteries, Accessories, Ride Together and
 Navigation rerouting need the phone. Lights work.
 
+**Recording and offline storage.** Inside `StandaloneRideService`, `StandaloneRideRecorder` records
+the Board's telemetry at 2 Hz (`TelemetryRecordingSampler`) alongside watch GPS fixes from
+`WatchGpsSource` (`LocationManager`), mirroring the phone's recording rules: fault frames never enter
+Telemetry Samples, Idle Pause skips telemetry and GPS writes and pauses watch GPS, and `RideDropoutGrace`
+keeps watch GPS alive briefly through link dropouts. Location is optional: if denied or approximate,
+the ride still records telemetry and surfaces the missing-GPS status on the Ride page and in
+Diagnostics; granting location mid-ride promotes the foreground service with the location type and
+arms GPS. The watch emits the phone's full Ride History Marker set (`connected`, `disconnected`,
+`connection_lost`, `auto_pause`, `gap`, `recording_stop`, `app_stop`, `error`), and records VESC Fault
+Occurrences with 5 s pre-roll Captures, `cell-spread` Board Warning findings (findings only),
+`lastBattery` and `lastOdometer`. Raw GPS and telemetry stay on the wrist per the ADR 0009
+watch-offload exception until phone ingest applies Privacy Zones.
+
+Partial current-minute data flushes atomically (`*.tmp` + `fsync` + rename) to `standalone-rides/partials/`
+every 5 s or 25 samples/fixes, and strictly completed phone minutes roll over into sealed
+`StandaloneRideBatch` files under `standalone-rides/queue/` every 10 minutes. Each session freezes
+`clockOffsetMs` from `ClockPing`/`ClockPong` (`phoneMs - watchMs` via monotonic RTT midpoint, default `0`
+if never exchanged) and cuts batches on `phoneMinuteStartMs` so adjacent batches normalize into disjoint
+phone minutes. On startup, `StandaloneBatchStore.recoverPartials()` seals any unsealed partial using its
+own frozen `clockOffsetMs` and quarantines/surfaces torn partials without blocking the queue. The last
+sealed phone minute's GPS fixes are persisted in `fix-carryover.json` so a ride resumed in the same phone
+minute (even with a newer clock offset) repeats every earlier watch fix for that minute, preserving the
+whole-minute invariant against phone ingest's 5 s phone-fix precedence. The offline queue enforces a 50 MB
+cap with a Rider warning starting at 40 MB and never silently deletes an unacknowledged ride.
+
+**Transfer and BatchAck.** `StandaloneSyncRuntime` streams sealed batch files over Wear `ChannelClient`
+(`/standalone/batch`) with backoff and stable `batchId` values. On the phone, `WatchStandaloneListenerService`
+registers a manifest `CHANNEL_OPENED` filter for `/standalone/batch` and hands the channel to the
+process-scoped `WatchBatchReceiver`, which streams to a bounded temp file (16 MB limit) outside the
+listener callback, takes an ingest ticket, invokes `ExternalChunkIngest`, and wakes `MaintenanceRunner`
+and `SyncCoordinator` on commit so closed-UI transfers still summarize and upload when Rides Sync is on.
+`AutoConnectProvider` wires `WatchBatchAckSender` onto `ExternalChunkIngest.onAck` and starts
+`ExternalChunkIngest` at process start, persisting any ack that could not reach a disconnected watch and
+flushing it when the watch reconnects. On the wrist, the manifest-registered
+`WatchStandaloneWearListenerService` handles `/standalone/batch-ack` and `/standalone/clock-pong`:
+`committed` deletes the local file, `staged` keeps the file and stops resending, `fenced` auto-discards
+with a diagnostic warning, and `blocked`/`rejected` stay visible in Diagnostics with manual Retry and
+confirmed Discard.
+
 ## Always-On (Ambient)
 
 Ambient is not a separate screen. `FrameLayout` draws the same arcs in the same places with an

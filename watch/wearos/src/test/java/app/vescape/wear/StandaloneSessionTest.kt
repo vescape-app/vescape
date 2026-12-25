@@ -356,12 +356,35 @@ class StandaloneSessionTest {
         override fun vibratePulse(step: WristGeigerStep) { pulses += 1 }
     }
 
+    @Test
+    fun `session surfaces board ready, idle pause, connection lost, and odometer callbacks`() {
+        val session = session()
+        ride(session)
+        assertEquals(1, events.boardReadyCount)
+        receive(telemetry(state = 0))
+        assertEquals(listOf(true), events.idlePauses)
+        receive(telemetry(state = ENGAGED_STATE))
+        assertEquals(listOf(true, false), events.idlePauses)
+        transport.listener.onTransportDisconnected(intentional = false, status = 8, message = "dropped")
+        scheduler.advance(1_000)
+        assertTrue(events.connectionLostReasons.isNotEmpty())
+        session.end()
+    }
+
     private class RecordingListener : StandaloneSessionListener {
         val lights = mutableListOf<WatchBoardLights>()
         val gaveUp = mutableListOf<Boolean>()
         val failures = mutableListOf<Throwable>()
+        var boardReadyCount = 0
+        val idlePauses = mutableListOf<Boolean>()
+        val connectionLostReasons = mutableListOf<String>()
+        val odometers = mutableListOf<Double>()
         override fun onPhaseChanged(phase: BoardPhase) = Unit
+        override fun onBoardReady() { boardReadyCount += 1 }
         override fun onTelemetry(telemetry: RefloatTelemetry, batteryPercent: Double?) = Unit
+        override fun onOdometer(meters: Double) { odometers += meters }
+        override fun onIdlePauseChanged(paused: Boolean) { idlePauses += paused }
+        override fun onConnectionLost(lastTelemetryAtMs: Long?, reason: String) { connectionLostReasons += reason }
         override fun onFaultObserved(faultCode: Int?, telemetry: RefloatTelemetry) = Unit
         override fun onBoardWarning(kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String) = Unit
         override fun onLightsChanged(lights: WatchBoardLights) { this.lights += lights }

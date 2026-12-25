@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,11 +25,16 @@ import androidx.wear.compose.material.MaterialTheme
 import androidx.wear.compose.material.Text
 import app.vescape.core.connection.BoardPhase
 import app.vescape.core.standalone.StandaloneBoard
+import java.util.Locale
 
 internal class StandaloneActions(
     val connect: (boardId: String) -> Unit,
     val unblock: (StandaloneRadio) -> Unit,
     val disconnect: () -> Unit,
+    val toggleRecording: () -> Unit = {},
+    val retryBatch: (batchId: String) -> Unit = {},
+    val discardBatch: (batchId: String) -> Unit = {},
+    val syncNow: () -> Unit = {},
 )
 
 internal fun standalonePhaseLabel(phase: BoardPhase, boardName: String): String = when (phase) {
@@ -37,13 +43,38 @@ internal fun standalonePhaseLabel(phase: BoardPhase, boardName: String): String 
     else -> "Connecting to $boardName"
 }
 
+internal fun standaloneGpsWarningLabel(status: WatchGpsStatus): String? = when (status) {
+    WatchGpsStatus.DENIED -> "No GPS (permission denied)"
+    WatchGpsStatus.APPROXIMATE -> "No GPS (approximate only)"
+    WatchGpsStatus.UNAVAILABLE -> "No GPS available"
+    WatchGpsStatus.WAITING -> "Waiting for GPS"
+    WatchGpsStatus.ACTIVE, WatchGpsStatus.OFF -> null
+}
+
+internal fun standaloneStorageWarningLabel(snapshot: StandaloneQueueSnapshot): String? = when (snapshot.storageLevel) {
+    StandaloneStorageLevel.FULL -> "Ride storage full (${formatMegabytes(snapshot.capBytes)} MB). Sync with phone."
+    StandaloneStorageLevel.NEAR_FULL ->
+        "Ride storage almost full (${formatMegabytes(snapshot.usedBytes)}/${formatMegabytes(snapshot.capBytes)} MB)"
+    StandaloneStorageLevel.NORMAL -> null
+}
+
+internal fun formatMegabytes(bytes: Long): String {
+    val mb = bytes.toDouble() / (1024.0 * 1024.0)
+    return if (mb >= 10.0) String.format(Locale.US, "%.0f", mb) else String.format(Locale.US, "%.1f", mb)
+}
+
 /**
  * TODO(watchOS parity): the watchOS Connect prompt arrives with its standalone host (#839).
  */
 @Composable
 internal fun StandaloneOfferLayout(offer: StandaloneOffer, failure: String?, actions: StandaloneActions) {
+    val queue by StandaloneQueueState.snapshot
     StandaloneColumn {
         failure?.let { StandaloneTitle(it) }
+        standaloneStorageWarningLabel(queue)?.let { warning ->
+            val color = if (queue.storageLevel == StandaloneStorageLevel.FULL) CriticalColor else WarningColor
+            StandaloneCaption(warning, color)
+        }
         when (offer) {
             StandaloneOffer.Hidden -> StandaloneCaption("Board not nearby")
             is StandaloneOffer.Blocked -> {
@@ -64,6 +95,16 @@ internal fun StandaloneOfferLayout(offer: StandaloneOffer, failure: String?, act
                 }
             }
         }
+        val pendingTotal = queue.pendingCount + queue.stagedCount
+        if (pendingTotal > 0) {
+            val noun = if (pendingTotal == 1) "ride" else "rides"
+            StandaloneCaption("$pendingTotal $noun pending sync")
+        }
+        if (queue.attentionRecords.isNotEmpty()) {
+            val count = queue.attentionRecords.size
+            val noun = if (count == 1) "ride" else "rides"
+            StandaloneCaption("$count $noun need attention in Diagnostics", WarningColor)
+        }
     }
 }
 
@@ -77,9 +118,33 @@ internal fun StandaloneLinkLayout(ride: StandaloneRide, ambient: AmbientMode, ac
 
 @Composable
 internal fun StandaloneRidePage(ride: StandaloneRide, actions: StandaloneActions) {
+    val queue by StandaloneQueueState.snapshot
+    val recordingLabel = when {
+        !ride.recording -> "Not recording"
+        ride.idlePaused -> "Recording paused (idle)"
+        else -> "Recording"
+    }
     StandaloneColumn {
         StandaloneTitle("Riding without phone")
         StandaloneCaption(ride.boardName)
+        StandaloneCaption(recordingLabel, if (ride.recording) BatteryColor else SecondaryText)
+        if (ride.recording) {
+            standaloneGpsWarningLabel(ride.gpsStatus)?.let { gpsWarning ->
+                val color = if (ride.gpsStatus == WatchGpsStatus.WAITING) SecondaryText else WarningColor
+                StandaloneCaption(gpsWarning, color)
+            }
+        }
+        standaloneStorageWarningLabel(queue)?.let { warning ->
+            val color = if (queue.storageLevel == StandaloneStorageLevel.FULL) CriticalColor else WarningColor
+            StandaloneCaption(warning, color)
+        }
+        if (ride.phase == BoardPhase.Connected || ride.phase == BoardPhase.Stale) {
+            StandalonePill(
+                text = if (ride.recording) "Stop recording" else "Start recording",
+                color = if (ride.recording) GuideColor else SpeedColor,
+                onClick = actions.toggleRecording,
+            )
+        }
         StandalonePill("Disconnect", CriticalColor, actions.disconnect)
         StandaloneCaption(
             "Needs the phone: Board Move, Remote Tilt, Tunes, External Batteries, Accessories, " +
@@ -134,10 +199,10 @@ private fun StandaloneTitle(text: String, color: Color = PrimaryText) = Text(
 )
 
 @Composable
-private fun StandaloneCaption(text: String) = Text(
+private fun StandaloneCaption(text: String, color: Color = SecondaryText) = Text(
     text = text,
     style = MaterialTheme.typography.caption2,
-    color = SecondaryText,
+    color = color,
     textAlign = TextAlign.Center,
 )
 

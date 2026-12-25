@@ -1,21 +1,32 @@
 package app.vescape.wear
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
@@ -28,12 +39,16 @@ import kotlinx.coroutines.delay
  * @parity /watch/watchos/DiagnosticsPanel.swift `DiagnosticsPanel`
  */
 @Composable
-fun DiagnosticsScreen() {
+internal fun DiagnosticsScreen(standaloneActions: StandaloneActions? = null) {
     val counters by WatchDiagnostics.counters
     val events by WatchDiagnostics.events
     val link by TelemetryState.phoneLink
     val lights by BoardState.lights
     val battery by LastBatteryState.battery
+    val ride by StandaloneRideState.ride
+    val queue by StandaloneQueueState.snapshot
+    val clock by StandaloneClockState.snapshot
+    var confirmDiscardId by remember { mutableStateOf<String?>(null) }
 
     var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -69,6 +84,75 @@ fun DiagnosticsScreen() {
         item { StatLine("Headlights", boardLightLabel(lights.headlightsEnabled)) }
         item { StatLine("Lights ctrl", if (lights.lightsControllable) "yes" else "no") }
         item {
+            StatLine(
+                "Clock offset",
+                if (clock.synced) "${clock.offsetMs}ms" else "0ms (unsynced)",
+            )
+        }
+        ride?.let { activeRide ->
+            item {
+                StatLine(
+                    "Watch GPS",
+                    gpsStatusShortLabel(activeRide.gpsStatus),
+                    warn = activeRide.gpsStatus in setOf(
+                        WatchGpsStatus.APPROXIMATE,
+                        WatchGpsStatus.DENIED,
+                        WatchGpsStatus.UNAVAILABLE,
+                    ),
+                )
+            }
+        }
+        item {
+            StatLine(
+                "Ride storage",
+                "${formatMegabytes(queue.usedBytes)} / ${formatMegabytes(queue.capBytes)} MB",
+                warn = queue.storageLevel != StandaloneStorageLevel.NORMAL,
+            )
+        }
+        standaloneStorageWarningLabel(queue)?.let { warning ->
+            item {
+                Text(
+                    text = warning,
+                    style = MaterialTheme.typography.caption3,
+                    color = if (queue.storageLevel == StandaloneStorageLevel.FULL) CriticalColor else WarningColor,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
+                )
+            }
+        }
+        item { StatLine("Pending sync", queue.pendingCount.toString()) }
+        if (queue.stagedCount > 0) {
+            item { StatLine("Staged", queue.stagedCount.toString()) }
+        }
+        if (queue.corruptCount > 0) {
+            item { StatLine("Corrupt", queue.corruptCount.toString(), warn = true) }
+        }
+        if (queue.pendingCount > 0 && standaloneActions != null) {
+            item {
+                Box(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                    SmallActionPill("Sync now", SpeedColor, standaloneActions.syncNow)
+                }
+            }
+        }
+        if (queue.attentionRecords.isNotEmpty() && standaloneActions != null) {
+            items(queue.attentionRecords, key = { it.batchId }) { record ->
+                AttentionBatchCard(
+                    record = record,
+                    confirmingDiscard = confirmDiscardId == record.batchId,
+                    onRetry = {
+                        confirmDiscardId = null
+                        standaloneActions.retryBatch(record.batchId)
+                    },
+                    onRequestDiscard = { confirmDiscardId = record.batchId },
+                    onCancelDiscard = { confirmDiscardId = null },
+                    onConfirmDiscard = {
+                        confirmDiscardId = null
+                        standaloneActions.discardBatch(record.batchId)
+                    },
+                )
+            }
+        }
+        item {
             Spacer(modifier = Modifier.height(6.dp))
         }
         if (events.isEmpty()) {
@@ -83,6 +167,75 @@ fun DiagnosticsScreen() {
         } else {
             items(events) { event -> EventLine(event) }
         }
+    }
+}
+
+@Composable
+private fun AttentionBatchCard(
+    record: QueuedBatchRecord,
+    confirmingDiscard: Boolean,
+    onRetry: () -> Unit,
+    onRequestDiscard: () -> Unit,
+    onCancelDiscard: () -> Unit,
+    onConfirmDiscard: () -> Unit,
+) {
+    val label = if (record.state == QueuedBatchState.BLOCKED) "Blocked" else "Rejected"
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = "$label ${record.batchId.take(8)}",
+            style = MaterialTheme.typography.caption2,
+            color = WarningColor,
+            textAlign = TextAlign.Center,
+        )
+        record.reason?.let { reason ->
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.caption3,
+                color = SecondaryText,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (confirmingDiscard) {
+            Text(
+                text = "Discard this ride?",
+                style = MaterialTheme.typography.caption3,
+                color = CriticalColor,
+                textAlign = TextAlign.Center,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallActionPill("Keep", GuideColor, onCancelDiscard)
+                SmallActionPill("Confirm", CriticalColor, onConfirmDiscard)
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SmallActionPill("Retry", SpeedColor, onRetry)
+                SmallActionPill("Discard", CriticalColor, onRequestDiscard)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmallActionPill(text: String, color: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .heightIn(min = 32.dp)
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.24f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.caption2,
+            color = PrimaryText,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -119,6 +272,15 @@ private fun EventLine(event: DiagnosticEvent) {
             modifier = Modifier.weight(1f),
         )
     }
+}
+
+private fun gpsStatusShortLabel(status: WatchGpsStatus): String = when (status) {
+    WatchGpsStatus.ACTIVE -> "active"
+    WatchGpsStatus.WAITING -> "waiting"
+    WatchGpsStatus.APPROXIMATE -> "approximate"
+    WatchGpsStatus.DENIED -> "denied"
+    WatchGpsStatus.UNAVAILABLE -> "unavailable"
+    WatchGpsStatus.OFF -> "off"
 }
 
 /**
