@@ -48,7 +48,7 @@ internal fun DiagnosticsScreen(standaloneActions: StandaloneActions? = null) {
     val ride by StandaloneRideState.ride
     val queue by StandaloneQueueState.snapshot
     val clock by StandaloneClockState.snapshot
-    var confirmDiscardId by remember { mutableStateOf<String?>(null) }
+    var confirmDiscardKey by remember { mutableStateOf<String?>(null) }
 
     var nowMs by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(Unit) {
@@ -101,6 +101,11 @@ internal fun DiagnosticsScreen(standaloneActions: StandaloneActions? = null) {
                     ),
                 )
             }
+            activeRide.writeFailure?.let { failure ->
+                item {
+                    StatLine("Write error", failure, warn = true)
+                }
+            }
         }
         item {
             StatLine(
@@ -135,19 +140,61 @@ internal fun DiagnosticsScreen(standaloneActions: StandaloneActions? = null) {
             }
         }
         if (queue.attentionRecords.isNotEmpty() && standaloneActions != null) {
-            items(queue.attentionRecords, key = { it.batchId }) { record ->
-                AttentionBatchCard(
-                    record = record,
-                    confirmingDiscard = confirmDiscardId == record.batchId,
+            items(queue.attentionRecords, key = { "attn:${it.batchId}" }) { record ->
+                val discardKey = "batch:${record.batchId}"
+                BatchActionCard(
+                    title = "${if (record.state == QueuedBatchState.BLOCKED) "Blocked" else "Rejected"} ${record.batchId.take(8)}",
+                    titleColor = WarningColor,
+                    reason = record.reason,
+                    confirmingDiscard = confirmDiscardKey == discardKey,
                     onRetry = {
-                        confirmDiscardId = null
+                        confirmDiscardKey = null
                         standaloneActions.retryBatch(record.batchId)
                     },
-                    onRequestDiscard = { confirmDiscardId = record.batchId },
-                    onCancelDiscard = { confirmDiscardId = null },
+                    onRequestDiscard = { confirmDiscardKey = discardKey },
+                    onCancelDiscard = { confirmDiscardKey = null },
                     onConfirmDiscard = {
-                        confirmDiscardId = null
+                        confirmDiscardKey = null
                         standaloneActions.discardBatch(record.batchId)
+                    },
+                )
+            }
+        }
+        if (queue.stagedRecords.isNotEmpty() && standaloneActions != null) {
+            items(queue.stagedRecords, key = { "staged:${it.batchId}" }) { record ->
+                val discardKey = "batch:${record.batchId}"
+                BatchActionCard(
+                    title = "Staged ${record.batchId.take(8)}",
+                    titleColor = SecondaryText,
+                    reason = record.reason ?: "Waiting on phone",
+                    confirmingDiscard = confirmDiscardKey == discardKey,
+                    onRetry = {
+                        confirmDiscardKey = null
+                        standaloneActions.retryBatch(record.batchId)
+                    },
+                    onRequestDiscard = { confirmDiscardKey = discardKey },
+                    onCancelDiscard = { confirmDiscardKey = null },
+                    onConfirmDiscard = {
+                        confirmDiscardKey = null
+                        standaloneActions.discardBatch(record.batchId)
+                    },
+                )
+            }
+        }
+        if (queue.quarantinedPartials.isNotEmpty() && standaloneActions != null) {
+            items(queue.quarantinedPartials, key = { "quarantine:${it.id}" }) { item ->
+                val discardKey = "quarantine:${item.id}"
+                BatchActionCard(
+                    title = "Corrupt ${item.id.take(8)}",
+                    titleColor = CriticalColor,
+                    reason = item.reason,
+                    confirmingDiscard = confirmDiscardKey == discardKey,
+                    onRetry = null,
+                    onRequestDiscard = { confirmDiscardKey = discardKey },
+                    onCancelDiscard = { confirmDiscardKey = null },
+                    onConfirmDiscard = {
+                        confirmDiscardKey = null
+                        standaloneActions.discardQuarantinedPartial(item.id)
                     },
                 )
             }
@@ -171,29 +218,30 @@ internal fun DiagnosticsScreen(standaloneActions: StandaloneActions? = null) {
 }
 
 @Composable
-private fun AttentionBatchCard(
-    record: QueuedBatchRecord,
+private fun BatchActionCard(
+    title: String,
+    titleColor: Color,
+    reason: String?,
     confirmingDiscard: Boolean,
-    onRetry: () -> Unit,
+    onRetry: (() -> Unit)?,
     onRequestDiscard: () -> Unit,
     onCancelDiscard: () -> Unit,
     onConfirmDiscard: () -> Unit,
 ) {
-    val label = if (record.state == QueuedBatchState.BLOCKED) "Blocked" else "Rejected"
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = "$label ${record.batchId.take(8)}",
+            text = title,
             style = MaterialTheme.typography.caption2,
-            color = WarningColor,
+            color = titleColor,
             textAlign = TextAlign.Center,
         )
-        record.reason?.let { reason ->
+        reason?.let { detail ->
             Text(
-                text = reason,
+                text = detail,
                 style = MaterialTheme.typography.caption3,
                 color = SecondaryText,
                 textAlign = TextAlign.Center,
@@ -212,7 +260,7 @@ private fun AttentionBatchCard(
             }
         } else {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SmallActionPill("Retry", SpeedColor, onRetry)
+                if (onRetry != null) SmallActionPill("Retry", SpeedColor, onRetry)
                 SmallActionPill("Discard", CriticalColor, onRequestDiscard)
             }
         }

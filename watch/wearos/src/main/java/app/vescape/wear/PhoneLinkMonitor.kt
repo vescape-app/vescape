@@ -10,9 +10,36 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
-private const val PHONE_APP_CAPABILITY = "vescape_phone_app"
+internal const val PHONE_APP_CAPABILITY = "vescape_phone_app"
 private const val PHONE_LINK_REFRESH_MS = 2_000L
 private const val PHONE_LINK_SETTLED_REFRESH_MS = 60_000L
+
+@androidx.annotation.WorkerThread
+internal fun resolvePhoneNodeId(
+    appContext: Context,
+    timeoutSeconds: Long,
+    diagnosticTag: String,
+): String? {
+    val capable = try {
+        Tasks.await(
+            Wearable.getCapabilityClient(appContext)
+                .getCapability(PHONE_APP_CAPABILITY, CapabilityClient.FILTER_REACHABLE),
+            timeoutSeconds,
+            TimeUnit.SECONDS,
+        ).nodes.firstOrNull()?.id
+    } catch (error: Exception) {
+        WatchDiagnostics.post { recordStandalone("$diagnosticTag capability lookup failed: ${error.message}", warn = true) }
+        null
+    }
+    if (capable != null) return capable
+    return try {
+        Tasks.await(Wearable.getNodeClient(appContext).connectedNodes, timeoutSeconds, TimeUnit.SECONDS)
+            .firstOrNull()?.id
+    } catch (error: Exception) {
+        WatchDiagnostics.post { recordStandalone("$diagnosticTag connected nodes failed: ${error.message}", warn = true) }
+        null
+    }
+}
 
 /** @parity /watch/watchos/PhoneLink.swift `syncCounterpart` */
 class PhoneLinkMonitor(context: Context) {

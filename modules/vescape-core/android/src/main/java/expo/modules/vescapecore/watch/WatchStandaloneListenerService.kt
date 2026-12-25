@@ -59,6 +59,7 @@ class WatchStandaloneListenerService : WearableListenerService() {
   override fun onChannelOpened(channel: ChannelClient.Channel) {
     if (channel.path != StandaloneWirePaths.BATCH_PATH) return
     WatchBatchAckSender.installIfUnset(applicationContext)
+    WatchBatchAckSender.flushPending(applicationContext, preferredNodeId = channel.nodeId)
     WatchBatchReceiver.receive(applicationContext, channel)
   }
 }

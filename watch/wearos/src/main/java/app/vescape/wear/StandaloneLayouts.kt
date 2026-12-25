@@ -34,6 +34,7 @@ internal class StandaloneActions(
     val toggleRecording: () -> Unit = {},
     val retryBatch: (batchId: String) -> Unit = {},
     val discardBatch: (batchId: String) -> Unit = {},
+    val discardQuarantinedPartial: (id: String) -> Unit = {},
     val syncNow: () -> Unit = {},
 )
 
@@ -41,6 +42,14 @@ internal fun standalonePhaseLabel(phase: BoardPhase, boardName: String): String 
     BoardPhase.Connected -> "Riding $boardName"
     BoardPhase.Stale, BoardPhase.Reconnecting, BoardPhase.Rescanning -> "Reconnecting to $boardName"
     else -> "Connecting to $boardName"
+}
+
+internal fun standaloneRecordingStatusLabel(ride: StandaloneRide): String = when {
+    ride.writeFailure != null -> "Not recording (storage error)"
+    ride.storageFull -> "Not recording (storage full)"
+    !ride.recording -> "Not recording"
+    ride.idlePaused -> "Recording paused (idle)"
+    else -> "Recording"
 }
 
 internal fun standaloneGpsWarningLabel(status: WatchGpsStatus): String? = when (status) {
@@ -100,10 +109,10 @@ internal fun StandaloneOfferLayout(offer: StandaloneOffer, failure: String?, act
             val noun = if (pendingTotal == 1) "ride" else "rides"
             StandaloneCaption("$pendingTotal $noun pending sync")
         }
-        if (queue.attentionRecords.isNotEmpty()) {
-            val count = queue.attentionRecords.size
-            val noun = if (count == 1) "ride" else "rides"
-            StandaloneCaption("$count $noun need attention in Diagnostics", WarningColor)
+        val attentionCount = queue.attentionRecords.size + queue.quarantinedPartials.size
+        if (attentionCount > 0) {
+            val noun = if (attentionCount == 1) "ride" else "rides"
+            StandaloneCaption("$attentionCount $noun need attention in Diagnostics", WarningColor)
         }
     }
 }
@@ -119,15 +128,19 @@ internal fun StandaloneLinkLayout(ride: StandaloneRide, ambient: AmbientMode, ac
 @Composable
 internal fun StandaloneRidePage(ride: StandaloneRide, actions: StandaloneActions) {
     val queue by StandaloneQueueState.snapshot
-    val recordingLabel = when {
-        !ride.recording -> "Not recording"
-        ride.idlePaused -> "Recording paused (idle)"
-        else -> "Recording"
+    val recordingLabel = standaloneRecordingStatusLabel(ride)
+    val recordingColor = when {
+        ride.writeFailure != null || ride.storageFull -> CriticalColor
+        ride.recording -> BatteryColor
+        else -> SecondaryText
     }
     StandaloneColumn {
         StandaloneTitle("Riding without phone")
         StandaloneCaption(ride.boardName)
-        StandaloneCaption(recordingLabel, if (ride.recording) BatteryColor else SecondaryText)
+        StandaloneCaption(recordingLabel, recordingColor)
+        ride.writeFailure?.let { reason ->
+            StandaloneCaption("Retrying save: $reason", CriticalColor)
+        }
         if (ride.recording) {
             standaloneGpsWarningLabel(ride.gpsStatus)?.let { gpsWarning ->
                 val color = if (ride.gpsStatus == WatchGpsStatus.WAITING) SecondaryText else WarningColor
@@ -140,8 +153,8 @@ internal fun StandaloneRidePage(ride: StandaloneRide, actions: StandaloneActions
         }
         if (ride.phase == BoardPhase.Connected || ride.phase == BoardPhase.Stale) {
             StandalonePill(
-                text = if (ride.recording) "Stop recording" else "Start recording",
-                color = if (ride.recording) GuideColor else SpeedColor,
+                text = if (ride.recordingWanted) "Stop recording" else "Start recording",
+                color = if (ride.recordingWanted) GuideColor else SpeedColor,
                 onClick = actions.toggleRecording,
             )
         }

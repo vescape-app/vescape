@@ -157,42 +157,59 @@ Navigation rerouting need the phone. Lights work.
 
 **Recording and offline storage.** Inside `StandaloneRideService`, `StandaloneRideRecorder` records
 the Board's telemetry at 2 Hz (`TelemetryRecordingSampler`) alongside watch GPS fixes from
-`WatchGpsSource` (`LocationManager`), mirroring the phone's recording rules: fault frames never enter
-Telemetry Samples, Idle Pause skips telemetry and GPS writes and pauses watch GPS, and `RideDropoutGrace`
-keeps watch GPS alive briefly through link dropouts. Location is optional: if denied or approximate,
-the ride still records telemetry and surfaces the missing-GPS status on the Ride page and in
-Diagnostics; granting location mid-ride promotes the foreground service with the location type and
-arms GPS. The watch emits the phone's full Ride History Marker set (`connected`, `disconnected`,
-`connection_lost`, `auto_pause`, `gap`, `recording_stop`, `app_stop`, `error`), and records VESC Fault
-Occurrences with 5 s pre-roll Captures, `cell-spread` Board Warning findings (findings only),
+`WatchGpsSource` (`LocationManager.GPS_PROVIDER` only, stamped onto the watch wall clock from
+`elapsedRealtimeNanos` so GPS and telemetry share one clock and coarse network fixes never interleave),
+mirroring the phone's recording rules: fault frames never enter Telemetry Samples, Idle Pause skips
+telemetry and GPS writes and pauses watch GPS, and `RideDropoutGrace` keeps watch GPS alive briefly
+through link dropouts. Location is optional: if denied, approximate, or disabled, the ride still
+records telemetry and surfaces the missing-GPS status on the Ride page and in Diagnostics; granting
+location or enabling GPS mid-ride promotes the foreground service with the location type and arms GPS.
+The watch emits the phone's full Ride History Marker set (`connected`, `disconnected`,
+`connection_lost`, `auto_pause`, `gap`, `recording_stop`, `app_stop`, `error`), using `disconnected`
+for Disconnect and give-up and reserving `recording_stop` for the Stop recording button, and records
+VESC Fault Occurrences with 5 s pre-roll Captures, `cell-spread` Board Warning findings (findings only),
 `lastBattery` and `lastOdometer`. Raw GPS and telemetry stay on the wrist per the ADR 0009
 watch-offload exception until phone ingest applies Privacy Zones.
 
 Partial current-minute data flushes atomically (`*.tmp` + `fsync` + rename) to `standalone-rides/partials/`
 every 5 s or 25 samples/fixes, and strictly completed phone minutes roll over into sealed
-`StandaloneRideBatch` files under `standalone-rides/queue/` every 10 minutes. Each session freezes
-`clockOffsetMs` from `ClockPing`/`ClockPong` (`phoneMs - watchMs` via monotonic RTT midpoint, default `0`
-if never exchanged) and cuts batches on `phoneMinuteStartMs` so adjacent batches normalize into disjoint
-phone minutes. On startup, `StandaloneBatchStore.recoverPartials()` seals any unsealed partial using its
-own frozen `clockOffsetMs` and quarantines/surfaces torn partials without blocking the queue. The last
-sealed phone minute's GPS fixes are persisted in `fix-carryover.json` so a ride resumed in the same phone
-minute (even with a newer clock offset) repeats every earlier watch fix for that minute, preserving the
-whole-minute invariant against phone ingest's 5 s phone-fix precedence. The offline queue enforces a 50 MB
-cap with a Rider warning starting at 40 MB and never silently deletes an unacknowledged ride.
+`StandaloneRideBatch` files under `standalone-rides/queue/` every 10 minutes (or earlier at 4 MB so a
+batch never approaches the phone's 16 MB receive cap). Buffered data is removed from memory only after
+a seal succeeds; a storage write failure stops claiming "Recording", stops admitting new samples to
+keep memory bounded, surfaces the error to the Rider, and retries until writes recover. `clockOffsetMs`
+from `ClockPing`/`ClockPong` (`phoneMs - watchMs` via monotonic RTT midpoint, default `0` if unsynced)
+is anchored with `wall - elapsed`, expires across reboots or after 24 hours, auto-adjusts if the watch
+wall clock jumps on the same boot, and is re-read and frozen whenever a batch is sealed (re-bucketing
+remaining minutes, and sealing pre-jump data separately on a mid-ride wall-clock jump). On startup,
+`StandaloneBatchStore.recoverPartials()` skips live active partials, seals unsealed partials using their
+own stored `clockOffsetMs`, keeps files on transient `IOException`, and quarantines corrupt or
+unsupported partials under `standalone-rides/quarantine/` (counted toward the cap and discardable with
+confirmation in Diagnostics). Sealed phone-minute GPS fixes are carried in memory and in
+`fix-carryover.json` so late fixes or a ride resumed in the same phone minute repeat every earlier watch
+fix for that minute (preserving the whole-minute invariant against phone ingest's 5 s phone-fix
+precedence), and carryover entries expire after 3 minutes so raw coordinates do not linger after commit.
+The offline queue enforces a 50 MB cap with a Rider warning starting at 40 MB, stops claiming
+"Recording" and pauses GPS when full, resumes automatically when space frees, and never silently
+deletes an unacknowledged ride.
 
 **Transfer and BatchAck.** `StandaloneSyncRuntime` streams sealed batch files over Wear `ChannelClient`
-(`/standalone/batch`) with backoff and stable `batchId` values. On the phone, `WatchStandaloneListenerService`
-registers a manifest `CHANNEL_OPENED` filter for `/standalone/batch` and hands the channel to the
-process-scoped `WatchBatchReceiver`, which streams to a bounded temp file (16 MB limit) outside the
-listener callback, takes an ingest ticket, invokes `ExternalChunkIngest`, and wakes `MaintenanceRunner`
-and `SyncCoordinator` on commit so closed-UI transfers still summarize and upload when Rides Sync is on.
-`AutoConnectProvider` wires `WatchBatchAckSender` onto `ExternalChunkIngest.onAck` and starts
-`ExternalChunkIngest` at process start, persisting any ack that could not reach a disconnected watch and
-flushing it when the watch reconnects. On the wrist, the manifest-registered
-`WatchStandaloneWearListenerService` handles `/standalone/batch-ack` and `/standalone/clock-pong`:
-`committed` deletes the local file, `staged` keeps the file and stops resending, `fenced` auto-discards
-with a diagnostic warning, and `blocked`/`rejected` stay visible in Diagnostics with manual Retry and
-confirmed Discard.
+(`/standalone/batch`) with a bounded write timeout, per-batch attempt backoff, and stable `batchId`
+values. On the phone, `WatchStandaloneListenerService` registers a manifest `CHANNEL_OPENED` filter for
+`/standalone/batch` and hands the channel to the process-scoped `WatchBatchReceiver`, which streams to
+a bounded temp file (16 MB limit) under `noBackupFilesDir` outside the listener callback (sweeping any
+orphaned temp files at process startup), sends terminal `rejected` for oversized or malformed payloads
+with an extractable `batchId`, takes an ingest ticket, invokes `ExternalChunkIngest`, and wakes
+`MaintenanceRunner` and `SyncCoordinator` on commit so closed-UI transfers still summarize and upload
+when Rides Sync is on. `AutoConnectProvider` wires `WatchBatchAckSender` onto `ExternalChunkIngest.onAck`
+and starts `ExternalChunkIngest` at process start, routing each ack back to the watch node that sent the
+batch, never letting `staged` overwrite a terminal ack, and flushing deferred acks when that watch
+reconnects. On the wrist, the manifest-registered `WatchStandaloneWearListenerService` handles
+`/standalone/batch-ack`, `/standalone/clock-pong`, and `CAPABILITY_CHANGED` for `/vescape_phone_app` so
+queued rides still sync after the watch app process has exited once the phone comes back in reach:
+`committed` deletes the local file, `staged` keeps the file, pauses immediate retries, resends
+periodically after 30 minutes (idempotent on the phone) and offers manual Retry/Discard in Diagnostics,
+`fenced` auto-discards with a diagnostic warning, and `blocked`/`rejected` stay visible in Diagnostics
+with manual Retry and confirmed Discard.
 
 ## Always-On (Ambient)
 

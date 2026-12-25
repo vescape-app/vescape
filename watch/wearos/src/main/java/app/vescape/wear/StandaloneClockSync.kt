@@ -2,6 +2,7 @@ package app.vescape.wear
 
 import android.content.Context
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
@@ -14,7 +15,6 @@ import app.vescape.core.standalone.StandaloneWireException
 import app.vescape.core.standalone.StandaloneWirePaths
 import app.vescape.core.standalone.computeClockOffsetMs
 import com.google.android.gms.tasks.Tasks
-import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.Wearable
 import java.io.File
 import java.io.FileNotFoundException
@@ -30,15 +30,17 @@ import org.json.JSONObject
 internal const val MAX_CLOCK_SYNC_RTT_MS = 5_000L
 internal const val MAX_CLOCK_WALL_JUMP_MS = 1_000L
 internal const val CLOCK_SYNC_MIN_INTERVAL_MS = 300_000L
+internal const val CLOCK_OFFSET_MAX_AGE_MS = 24L * 60L * 60L * 1_000L
 private const val CLOCK_OFFSET_FILE = "standalone-clock-offset.json"
 private const val CLOCK_REQUEST_TIMEOUT_S = 5L
-private const val PHONE_APP_CAPABILITY_NAME = "vescape_phone_app"
 
 internal data class ClockSyncSnapshot(
     val offsetMs: Long = DEFAULT_CLOCK_OFFSET_MS,
     val synced: Boolean = false,
     val rttMs: Long? = null,
     val syncedAtMs: Long? = null,
+    val syncedElapsedMs: Long? = null,
+    val bootCount: Int? = null,
 )
 
 internal data class PendingClockPing(
@@ -53,6 +55,8 @@ internal class StandaloneClockOffsetTracker(
     private val file: File,
     private val wallNowMs: () -> Long = System::currentTimeMillis,
     private val elapsedNowMs: () -> Long = SystemClock::elapsedRealtime,
+    private val bootCount: () -> Int? = { null },
+    private val maxAgeMs: Long = CLOCK_OFFSET_MAX_AGE_MS,
     private val onDiagnostic: (String, Boolean) -> Unit = { _, _ -> },
 ) {
     private val lock = Any()
@@ -61,13 +65,14 @@ internal class StandaloneClockOffsetTracker(
     private var lastSyncedElapsedMs: Long? = null
 
     @AnyThread
-    fun current(): ClockSyncSnapshot = synchronized(lock) { snapshot }
+    fun current(): ClockSyncSnapshot = synchronized(lock) { resolveLocked(snapshot) }
 
     @AnyThread
-    fun currentOffsetMs(): Long = synchronized(lock) { snapshot.offsetMs }
+    fun currentOffsetMs(): Long = synchronized(lock) { resolveLocked(snapshot).offsetMs }
 
     @AnyThread
     fun shouldSync(minIntervalMs: Long = CLOCK_SYNC_MIN_INTERVAL_MS): Boolean = synchronized(lock) {
+        if (!resolveLocked(snapshot).synced) return true
         val last = lastSyncedElapsedMs ?: return true
         elapsedNowMs() - last >= minIntervalMs
     }
@@ -85,6 +90,7 @@ internal class StandaloneClockOffsetTracker(
     fun acceptPong(pong: ClockPong, matchedPing: PendingClockPing? = null): ClockSyncSnapshot? {
         val receivedWallMs = wallNowMs()
         val receivedElapsedMs = elapsedNowMs()
+        val currentBoot = bootCount()
         val next = synchronized(lock) {
             val expected = matchedPing ?: pending ?: return null
             if (pong.watchSentAtMs != expected.watchSentAtMs) return null
@@ -110,10 +116,34 @@ internal class StandaloneClockOffsetTracker(
                 synced = true,
                 rttMs = rttMs,
                 syncedAtMs = receivedWallMs,
+                syncedElapsedMs = receivedElapsedMs,
+                bootCount = currentBoot,
             ).also { snapshot = it }
         }
         saveToDisk(next)
         return next
+    }
+
+    private fun resolveLocked(raw: ClockSyncSnapshot): ClockSyncSnapshot {
+        if (!raw.synced) return ClockSyncSnapshot()
+        val syncedWallMs = raw.syncedAtMs ?: return ClockSyncSnapshot()
+        val syncedElapsedMs = raw.syncedElapsedMs ?: return ClockSyncSnapshot()
+        val nowWallMs = wallNowMs()
+        val nowElapsedMs = elapsedNowMs()
+        val nowBoot = bootCount()
+        val bootMismatch = raw.bootCount != null && nowBoot != null && raw.bootCount != nowBoot
+        if (bootMismatch || nowElapsedMs < syncedElapsedMs) return ClockSyncSnapshot()
+        val ageMs = nowElapsedMs - syncedElapsedMs
+        if (ageMs > maxAgeMs) return ClockSyncSnapshot()
+        val anchorWallMinusElapsed = syncedWallMs - syncedElapsedMs
+        val currentWallMinusElapsed = nowWallMs - nowElapsedMs
+        val wallDriftMs = currentWallMinusElapsed - anchorWallMinusElapsed
+        val effectiveOffset = if (abs(wallDriftMs) > MAX_CLOCK_WALL_JUMP_MS) {
+            raw.offsetMs - wallDriftMs
+        } else {
+            raw.offsetMs
+        }
+        return raw.copy(offsetMs = effectiveOffset)
     }
 
     private fun loadFromDisk(): ClockSyncSnapshot {
@@ -133,6 +163,10 @@ internal class StandaloneClockOffsetTracker(
                 synced = root.optBoolean("synced", true),
                 rttMs = if (root.has("rttMs") && !root.isNull("rttMs")) root.getLong("rttMs") else null,
                 syncedAtMs = if (root.has("syncedAtMs") && !root.isNull("syncedAtMs")) root.getLong("syncedAtMs") else null,
+                syncedElapsedMs = if (root.has("syncedElapsedMs") && !root.isNull("syncedElapsedMs")) {
+                    root.getLong("syncedElapsedMs")
+                } else null,
+                bootCount = if (root.has("bootCount") && !root.isNull("bootCount")) root.getInt("bootCount") else null,
             )
         } catch (error: JSONException) {
             onDiagnostic("clock offset corrupt: ${error.message}", true)
@@ -146,6 +180,8 @@ internal class StandaloneClockOffsetTracker(
             put("synced", value.synced)
             value.rttMs?.let { put("rttMs", it) }
             value.syncedAtMs?.let { put("syncedAtMs", it) }
+            value.syncedElapsedMs?.let { put("syncedElapsedMs", it) }
+            value.bootCount?.let { put("bootCount", it) }
         }
         try {
             file.parentFile?.mkdirs()
@@ -206,13 +242,21 @@ internal object StandaloneClockSync {
     private fun ensureTracker(context: Context): StandaloneClockOffsetTracker = tracker ?: synchronized(this) {
         tracker ?: StandaloneClockOffsetTracker(
             file = File(context.applicationContext.filesDir, CLOCK_OFFSET_FILE),
+            bootCount = { readBootCount(context.applicationContext) },
             onDiagnostic = { text, warn -> WatchDiagnostics.post { recordStandalone(text, warn) } },
         ).also { tracker = it }
     }
 
+    private fun readBootCount(appContext: Context): Int? = try {
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1).takeIf { it >= 0 }
+    } catch (error: RuntimeException) {
+        WatchDiagnostics.post { recordStandalone("boot count unavailable: ${error.message}", warn = true) }
+        null
+    }
+
     @WorkerThread
     private fun runSync(appContext: Context, t: StandaloneClockOffsetTracker) {
-        val nodeId = resolvePhoneNodeId(appContext) ?: return
+        val nodeId = resolvePhoneNodeId(appContext, CLOCK_REQUEST_TIMEOUT_S, "clock sync") ?: return
         val (ping, pending) = t.beginPing()
         val payload = StandaloneMessageCodec.encodeClockPing(ping)
         val replyBytes = try {
@@ -234,29 +278,6 @@ internal object StandaloneClockSync {
         t.acceptPong(pong, pending)?.let { updated ->
             publish(updated)
             WatchDiagnostics.post { recordStandalone("clock offset ${updated.offsetMs}ms (rtt ${updated.rttMs}ms)") }
-        }
-    }
-
-    @WorkerThread
-    private fun resolvePhoneNodeId(appContext: Context): String? {
-        val capable = try {
-            Tasks.await(
-                Wearable.getCapabilityClient(appContext)
-                    .getCapability(PHONE_APP_CAPABILITY_NAME, CapabilityClient.FILTER_REACHABLE),
-                CLOCK_REQUEST_TIMEOUT_S,
-                TimeUnit.SECONDS,
-            ).nodes.firstOrNull()?.id
-        } catch (error: Exception) {
-            WatchDiagnostics.post { recordStandalone("clock node capability lookup failed: ${error.message}", warn = true) }
-            null
-        }
-        if (capable != null) return capable
-        return try {
-            Tasks.await(Wearable.getNodeClient(appContext).connectedNodes, CLOCK_REQUEST_TIMEOUT_S, TimeUnit.SECONDS)
-                .firstOrNull()?.id
-        } catch (error: Exception) {
-            WatchDiagnostics.post { recordStandalone("clock node lookup failed: ${error.message}", warn = true) }
-            null
         }
     }
 

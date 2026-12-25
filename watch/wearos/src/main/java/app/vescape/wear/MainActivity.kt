@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
         toggleRecording = StandaloneRideService::toggleRecording,
         retryBatch = { batchId -> StandaloneSyncRuntime.retryBatch(this, batchId) },
         discardBatch = { batchId -> StandaloneSyncRuntime.discardBatch(this, batchId) },
+        discardQuarantinedPartial = { id -> StandaloneSyncRuntime.discardQuarantinedPartial(this, id) },
         syncNow = { StandaloneSyncRuntime.kick(this, resetBackoff = true) },
     )
 
@@ -187,10 +188,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         StandaloneConfigState.attach(this)
-        StandaloneSyncRuntime.start(
-            this,
-            activePartialIds = StandaloneRideService.activePartialId()?.let(::setOf).orEmpty(),
-        )
+        StandaloneSyncRuntime.start(this)
         StandaloneRideService.refreshLocationPermission()
         publishWakeLevel()
         if (!ambient.value.active) connectMonitor.start()

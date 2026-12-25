@@ -8,13 +8,14 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.core.content.ContextCompat
 import app.vescape.core.location.LocationSnapshot
 
 private const val WATCH_GPS_MIN_INTERVAL_MS = 1_000L
-private const val WATCH_NETWORK_MIN_INTERVAL_MS = 5_000L
 private const val PRECISE_ACCURACY_MAX_M = 20.0
+private const val NANOS_PER_MS = 1_000_000L
 
 internal enum class WatchGpsStatus {
     OFF,
@@ -25,23 +26,50 @@ internal enum class WatchGpsStatus {
     UNAVAILABLE,
 }
 
-internal fun locationToSnapshot(location: Location, fallbackNowMs: Long): LocationSnapshot? {
-    val lat = location.latitude
-    val lon = location.longitude
-    if (!lat.isFinite() || !lon.isFinite()) return null
-    val accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble().takeIf(Double::isFinite) else null
-    val speedMps = if (location.hasSpeed()) location.speed.toDouble().takeIf(Double::isFinite) else null
-    val bearingDeg = if (location.hasBearing()) location.bearing.toDouble().takeIf(Double::isFinite) else null
-    val altitudeM = if (location.hasAltitude()) location.altitude.takeIf(Double::isFinite) else null
-    val timestamp = location.time.takeIf { it > 0L } ?: fallbackNowMs
-    val precise = accuracyM != null && accuracyM <= PRECISE_ACCURACY_MAX_M
+internal fun watchLocationTimestampMs(
+    elapsedRealtimeNanos: Long,
+    locationTimeMs: Long,
+    wallNowMs: Long,
+    elapsedNowMs: Long,
+): Long {
+    if (elapsedRealtimeNanos > 0L) {
+        val fixElapsedMs = elapsedRealtimeNanos / NANOS_PER_MS
+        val ageMs = (elapsedNowMs - fixElapsedMs).coerceAtLeast(0L)
+        return wallNowMs - ageMs
+    }
+    return locationTimeMs.takeIf { it > 0L } ?: wallNowMs
+}
+
+internal fun watchLocationDataToSnapshot(
+    provider: String?,
+    latitude: Double,
+    longitude: Double,
+    accuracyM: Double?,
+    speedMps: Double?,
+    bearingDeg: Double?,
+    altitudeM: Double?,
+    elapsedRealtimeNanos: Long,
+    locationTimeMs: Long,
+    wallNowMs: Long,
+    elapsedNowMs: Long,
+): LocationSnapshot? {
+    if (provider != LocationManager.GPS_PROVIDER) return null
+    if (!latitude.isFinite() || !longitude.isFinite()) return null
+    val validAccuracy = accuracyM?.takeIf(Double::isFinite)
+    val timestamp = watchLocationTimestampMs(
+        elapsedRealtimeNanos = elapsedRealtimeNanos,
+        locationTimeMs = locationTimeMs,
+        wallNowMs = wallNowMs,
+        elapsedNowMs = elapsedNowMs,
+    )
+    val precise = validAccuracy != null && validAccuracy <= PRECISE_ACCURACY_MAX_M
     return LocationSnapshot(
-        latitude = lat,
-        longitude = lon,
-        speedMps = speedMps,
-        bearingDeg = bearingDeg,
-        accuracyM = accuracyM,
-        altitudeM = altitudeM,
+        latitude = latitude,
+        longitude = longitude,
+        speedMps = speedMps?.takeIf(Double::isFinite),
+        bearingDeg = bearingDeg?.takeIf(Double::isFinite),
+        accuracyM = validAccuracy,
+        altitudeM = altitudeM?.takeIf(Double::isFinite),
         timestamp = timestamp,
         precise = precise,
         courseDeg = null,
@@ -49,10 +77,33 @@ internal fun locationToSnapshot(location: Location, fallbackNowMs: Long): Locati
     )
 }
 
+internal fun locationToSnapshot(
+    location: Location,
+    wallNowMs: Long = System.currentTimeMillis(),
+    elapsedNowMs: Long = SystemClock.elapsedRealtime(),
+): LocationSnapshot? = watchLocationDataToSnapshot(
+    provider = location.provider,
+    latitude = location.latitude,
+    longitude = location.longitude,
+    accuracyM = if (location.hasAccuracy()) location.accuracy.toDouble() else null,
+    speedMps = if (location.hasSpeed()) location.speed.toDouble() else null,
+    bearingDeg = if (location.hasBearing()) location.bearing.toDouble() else null,
+    altitudeM = if (location.hasAltitude()) location.altitude else null,
+    elapsedRealtimeNanos = location.elapsedRealtimeNanos,
+    locationTimeMs = location.time,
+    wallNowMs = wallNowMs,
+    elapsedNowMs = elapsedNowMs,
+)
+
 internal fun resolveWatchGpsPermissionStatus(fineGranted: Boolean, coarseGranted: Boolean): WatchGpsStatus? = when {
     fineGranted -> null
     coarseGranted -> WatchGpsStatus.APPROXIMATE
     else -> WatchGpsStatus.DENIED
+}
+
+internal fun resolveWatchGpsProviderStatus(hasGpsProvider: Boolean, gpsEnabled: Boolean): WatchGpsStatus = when {
+    !hasGpsProvider || !gpsEnabled -> WatchGpsStatus.UNAVAILABLE
+    else -> WatchGpsStatus.WAITING
 }
 
 /**
@@ -69,10 +120,26 @@ internal class WatchGpsSource(
     private var status: WatchGpsStatus = WatchGpsStatus.OFF
     private var wanted = false
 
-    private val listener = LocationListener { location ->
-        val snapshot = locationToSnapshot(location, System.currentTimeMillis()) ?: return@LocationListener
-        if (status != WatchGpsStatus.ACTIVE) updateStatus(WatchGpsStatus.ACTIVE)
-        onFix(snapshot)
+    private val listener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            val snapshot = locationToSnapshot(
+                location = location,
+                wallNowMs = System.currentTimeMillis(),
+                elapsedNowMs = SystemClock.elapsedRealtime(),
+            ) ?: return
+            if (status != WatchGpsStatus.ACTIVE) updateStatus(WatchGpsStatus.ACTIVE)
+            onFix(snapshot)
+        }
+
+        override fun onProviderEnabled(provider: String) {
+            if (provider != LocationManager.GPS_PROVIDER || !wanted || !armed) return
+            if (status == WatchGpsStatus.UNAVAILABLE) updateStatus(WatchGpsStatus.WAITING)
+        }
+
+        override fun onProviderDisabled(provider: String) {
+            if (provider != LocationManager.GPS_PROVIDER || !wanted) return
+            updateStatus(WatchGpsStatus.UNAVAILABLE)
+        }
     }
 
     val currentStatus: WatchGpsStatus get() = status
@@ -83,7 +150,10 @@ internal class WatchGpsSource(
             stopInternal(WatchGpsStatus.OFF)
             return
         }
-        if (armed) return
+        if (armed) {
+            syncProviderEnabledState()
+            return
+        }
         arm()
     }
 
@@ -92,7 +162,9 @@ internal class WatchGpsSource(
         if (armed) {
             if (!hasPermission(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 stopInternal(permissionDenialStatus())
+                return
             }
+            syncProviderEnabledState()
             return
         }
         arm()
@@ -118,42 +190,49 @@ internal class WatchGpsSource(
             updateStatus(WatchGpsStatus.UNAVAILABLE)
             return
         }
-        val providers = lm.allProviders
-        var registeredAny = false
+        val hasGpsProvider = LocationManager.GPS_PROVIDER in lm.allProviders
+        if (!hasGpsProvider) {
+            updateStatus(WatchGpsStatus.UNAVAILABLE)
+            return
+        }
+        val gpsEnabled = try {
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        } catch (error: RuntimeException) {
+            WatchDiagnostics.recordStandaloneFailure("watch gps provider check", error)
+            false
+        }
         try {
-            if (LocationManager.GPS_PROVIDER in providers) {
-                lm.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    WATCH_GPS_MIN_INTERVAL_MS,
-                    0f,
-                    listener,
-                    Looper.getMainLooper(),
-                )
-                registeredAny = true
-            }
-            if (LocationManager.NETWORK_PROVIDER in providers) {
-                lm.requestLocationUpdates(
-                    LocationManager.NETWORK_PROVIDER,
-                    WATCH_NETWORK_MIN_INTERVAL_MS,
-                    0f,
-                    listener,
-                    Looper.getMainLooper(),
-                )
-                registeredAny = true
-            }
+            lm.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER,
+                WATCH_GPS_MIN_INTERVAL_MS,
+                0f,
+                listener,
+                Looper.getMainLooper(),
+            )
         } catch (error: RuntimeException) {
             WatchDiagnostics.recordStandaloneFailure("watch gps start", error)
             removeUpdatesQuietly(lm)
             updateStatus(WatchGpsStatus.UNAVAILABLE)
             return
         }
-        if (!registeredAny) {
-            updateStatus(WatchGpsStatus.UNAVAILABLE)
-            return
-        }
         locationManager = lm
         armed = true
-        updateStatus(WatchGpsStatus.WAITING)
+        updateStatus(resolveWatchGpsProviderStatus(hasGpsProvider = true, gpsEnabled = gpsEnabled))
+    }
+
+    private fun syncProviderEnabledState() {
+        val lm = locationManager ?: return
+        val enabled = try {
+            lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+        } catch (error: RuntimeException) {
+            WatchDiagnostics.recordStandaloneFailure("watch gps provider check", error)
+            false
+        }
+        if (!enabled) {
+            updateStatus(WatchGpsStatus.UNAVAILABLE)
+        } else if (status == WatchGpsStatus.UNAVAILABLE) {
+            updateStatus(WatchGpsStatus.WAITING)
+        }
     }
 
     private fun stopInternal(nextStatus: WatchGpsStatus) {

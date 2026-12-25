@@ -18,16 +18,18 @@ import expo.modules.vescapecore.sync.SyncCoordinator
 import expo.modules.vescapecore.telemetry.ExternalChunkIngest
 import expo.modules.vescapecore.telemetry.MaintenanceRunner
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONException
 import org.json.JSONObject
@@ -35,12 +37,30 @@ import org.json.JSONObject
 internal const val MAX_INCOMING_WATCH_BATCH_BYTES = 16L * 1024L * 1024L
 private const val INCOMING_DIR = "incoming-watch-batches"
 private const val CHANNEL_IO_TIMEOUT_S = 30L
+private const val CHANNEL_READ_TIMEOUT_MS = 90_000L
 private const val CHANNEL_CLOSE_TIMEOUT_S = 5L
 private const val COPY_BUFFER_BYTES = 16 * 1024
+private const val PREFIX_INSPECT_BYTES = 64 * 1024
+private val BATCH_ID_JSON_REGEX = Regex(""""batchId"\s*:\s*"((?:[^"\\]|\\.)+)"""")
 
 internal sealed interface WatchBatchReceiveOutcome {
   data class Ack(val ack: BatchAck) : WatchBatchReceiveOutcome
   data class Failed(val reason: String, val error: Throwable? = null) : WatchBatchReceiveOutcome
+}
+
+@WorkerThread
+internal fun sweepIncomingWatchBatchDir(dir: File, activeFileNames: Set<String> = emptySet()): Int {
+  val files = dir.listFiles() ?: return 0
+  var deleted = 0
+  for (file in files) {
+    if (!file.isFile || file.name in activeFileNames) continue
+    if (file.delete()) {
+      deleted += 1
+    } else if (file.exists()) {
+      Log.w(VESC_SESSION_TAG, "Could not sweep temp watch batch file ${file.name}")
+    }
+  }
+  return deleted
 }
 
 @WorkerThread
@@ -50,6 +70,8 @@ internal suspend fun receiveWatchBatchStream(
   takeTicket: suspend () -> String,
   ingest: suspend (ticket: String, batch: StandaloneRideBatch) -> BatchAck,
   maxBytes: Long = MAX_INCOMING_WATCH_BATCH_BYTES,
+  onBatchDecoded: (suspend (batchId: String) -> Unit)? = null,
+  activeFileNames: MutableSet<String>? = null,
 ): WatchBatchReceiveOutcome {
   val ticket = try {
     takeTicket()
@@ -60,9 +82,23 @@ internal suspend fun receiveWatchBatchStream(
   }
   tempDir.mkdirs()
   val tempFile = File(tempDir, "batch-${UUID.randomUUID()}.tmp")
+  activeFileNames?.add(tempFile.name)
   try {
     val totalBytes = copyBounded(openStream, tempFile, maxBytes)
-      ?: return WatchBatchReceiveOutcome.Failed("batch_too_large")
+    if (totalBytes == null) {
+      val batchId = extractBatchIdFromPrefix(tempFile)
+      return if (batchId != null) {
+        WatchBatchReceiveOutcome.Ack(
+          BatchAck(
+            batchId = batchId,
+            status = BatchAckStatus.REJECTED,
+            reason = "Batch exceeds size limit",
+          ),
+        )
+      } else {
+        WatchBatchReceiveOutcome.Failed("batch_too_large")
+      }
+    }
     if (totalBytes <= 0L) return WatchBatchReceiveOutcome.Failed("empty_batch")
     val bytes = tempFile.readBytes()
     val batch = try {
@@ -81,6 +117,7 @@ internal suspend fun receiveWatchBatchStream(
         WatchBatchReceiveOutcome.Failed("malformed_batch", error)
       }
     }
+    onBatchDecoded?.invoke(batch.batchId)
     return try {
       WatchBatchReceiveOutcome.Ack(ingest(ticket, batch))
     } catch (error: CancellationException) {
@@ -96,6 +133,7 @@ internal suspend fun receiveWatchBatchStream(
     if (tempFile.exists() && !tempFile.delete()) {
       Log.w(VESC_SESSION_TAG, "Could not delete temp watch batch file ${tempFile.name}")
     }
+    activeFileNames?.remove(tempFile.name)
   }
 }
 
@@ -107,8 +145,14 @@ private fun copyBounded(openStream: () -> InputStream, target: File, maxBytes: L
       while (true) {
         val read = input.read(buffer)
         if (read < 0) break
+        val previous = total
         total += read
-        if (total > maxBytes) return null
+        if (total > maxBytes) {
+          val remaining = (maxBytes - previous).toInt().coerceAtLeast(0)
+          if (remaining > 0) output.write(buffer, 0, remaining)
+          output.flush()
+          return null
+        }
         output.write(buffer, 0, read)
       }
       output.flush()
@@ -117,13 +161,46 @@ private fun copyBounded(openStream: () -> InputStream, target: File, maxBytes: L
   return total
 }
 
-private fun extractBatchIdBestEffort(bytes: ByteArray): String? = try {
-  JSONObject(String(bytes, StandardCharsets.UTF_8))
-    .optString("batchId", "")
-    .takeIf { it.isNotBlank() }
-} catch (_: JSONException) {
-  // intentional-suppression: unreadable JSON simply has no extractable batchId for a REJECTED ack
-  null
+private fun extractBatchIdFromPrefix(file: File): String? {
+  val size = file.length().coerceAtMost(PREFIX_INSPECT_BYTES.toLong()).toInt()
+  if (size <= 0) return null
+  val bytes = ByteArray(size)
+  val read = try {
+    FileInputStream(file).use { input ->
+      var offset = 0
+      while (offset < size) {
+        val n = input.read(bytes, offset, size - offset)
+        if (n <= 0) break
+        offset += n
+      }
+      offset
+    }
+  } catch (error: Exception) {
+    Log.w(VESC_SESSION_TAG, "Could not inspect oversized batch prefix: ${error.message}")
+    return null
+  }
+  return extractBatchIdBestEffort(if (read == size) bytes else bytes.copyOf(read))
+}
+
+internal fun extractBatchIdBestEffort(bytes: ByteArray): String? {
+  val raw = String(bytes, StandardCharsets.UTF_8)
+  val fromJson = try {
+    JSONObject(raw)
+      .optString("batchId", "")
+      .takeIf { it.isNotBlank() }
+  } catch (_: JSONException) {
+    // intentional-suppression: malformed or truncated JSON falls back to regex batchId scan
+    null
+  }
+  if (fromJson != null) return fromJson
+  val match = BATCH_ID_JSON_REGEX.find(raw) ?: return null
+  val literal = match.groupValues[1]
+  return try {
+    JSONObject("""{"id":"$literal"}""").optString("id", "").takeIf { it.isNotBlank() }
+  } catch (_: JSONException) {
+    // intentional-suppression: invalid escape sequence in regex-matched batchId cannot be unescaped
+    null
+  }
 }
 
 /**
@@ -131,6 +208,22 @@ private fun extractBatchIdBestEffort(bytes: ByteArray): String? = try {
  */
 internal object WatchBatchReceiver {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  private val activeTempFiles = ConcurrentHashMap.newKeySet<String>()
+
+  @AnyThread
+  fun sweepIncomingTempFiles(context: Context) {
+    val appContext = context.applicationContext
+    scope.launch {
+      try {
+        sweepIncomingWatchBatchDir(File(appContext.noBackupFilesDir, INCOMING_DIR), activeTempFiles)
+        sweepIncomingWatchBatchDir(File(appContext.cacheDir, INCOMING_DIR), activeTempFiles)
+      } catch (error: CancellationException) {
+        throw error
+      } catch (error: Exception) {
+        Log.w(VESC_SESSION_TAG, "Watch temp batch sweep failed: ${error.message}", error)
+      }
+    }
+  }
 
   @AnyThread
   fun receive(context: Context, channel: ChannelClient.Channel) {
@@ -138,14 +231,20 @@ internal object WatchBatchReceiver {
     val channelClient = Wearable.getChannelClient(appContext)
     val nodeId = channel.nodeId
     scope.launch {
+      val watchdog = launch {
+        delay(CHANNEL_READ_TIMEOUT_MS)
+        closeChannelQuietly(channelClient, channel)
+      }
       try {
         val outcome = receiveWatchBatchStream(
-          tempDir = File(appContext.cacheDir, INCOMING_DIR),
+          tempDir = File(appContext.noBackupFilesDir, INCOMING_DIR),
           openStream = {
             Tasks.await(channelClient.getInputStream(channel), CHANNEL_IO_TIMEOUT_S, TimeUnit.SECONDS)
           },
           takeTicket = { ExternalChunkIngest.transferTicket(appContext) },
           ingest = { ticket, batch -> ExternalChunkIngest.ingest(appContext, ticket, batch) },
+          onBatchDecoded = { batchId -> WatchBatchAckSender.rememberSourceNode(appContext, batchId, nodeId) },
+          activeFileNames = activeTempFiles,
         )
         when (outcome) {
           is WatchBatchReceiveOutcome.Ack -> {
@@ -176,6 +275,7 @@ internal object WatchBatchReceiver {
           mapOf("operation" to "watch", "message" to (error.message ?: error.javaClass.simpleName)),
         )
       } finally {
+        watchdog.cancel()
         closeChannelQuietly(channelClient, channel)
       }
     }

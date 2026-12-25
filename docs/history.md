@@ -283,7 +283,8 @@ Telemetry Chunks, Ride Track Chunks, markers, Fault Occurrences with their captu
 the last battery and odometer. It is separate from `SyncPullApplier`: ingested rows are
 new local history and the stored sample wins, while a pulled minute replaces the local one unless that
 has changes the server has not seen, in which case both are merged and the pulled sample wins (see
-[Sync § Minute Chunks](sync.md#minute-chunks)). No transfer channel calls it yet.
+[Sync § Minute Chunks](sync.md#minute-chunks)). On Android, `WatchBatchReceiver` receives Wear OS
+batches over Wear `ChannelClient` (`/standalone/batch`) and invokes `ExternalChunkIngest`.
 
 - **Admission.** The caller takes `transferTicket()` when the transfer arrives and passes it to `ingest`
   with the `StandaloneRideBatch`. Every result is a `BatchAck`:
@@ -307,9 +308,11 @@ has changes the server has not seen, in which case both are merged and the pulle
 - **Privacy Zones.** The merge reads the enabled zones in its own transaction. A Telemetry Sample whose nearest
   incoming fix is at most 15 s away (inclusive) and inside a zone is dropped; a tie between a fix inside and
   one outside drops it. Then all fixes inside a zone are dropped. A sample with no incoming fix within
-  15 s is kept, as in a phone recording. The same filter runs before a batch is staged, so in-zone data
-  never reaches the disk either. Faults, captures, warnings and Board stats carry no position and are not
-  filtered.
+  15 s is kept, as in a phone recording. The same filter runs before a batch is durably staged, so in-zone
+  data never reaches staged storage or device backups; while a Wear OS channel transfer streams in,
+  `WatchBatchReceiver` buffers raw bytes in a bounded temporary file under `noBackupFilesDir`, deletes
+  it immediately in `finally`, and sweeps any orphaned temp files from a killed process at startup.
+  Faults, captures, warnings and Board stats carry no position and are not filtered.
 - **Ledger.** `external_ingest_batches` records each batch ID as `committed` or `fenced`, in the merge
   transaction. A repeated ID gets the recorded answer and merges nothing, also after a restart. Rows survive
   Clear all, or a lost ack would let a resend bring cleared rides back. Cleanup deletes them after 90 days.

@@ -56,24 +56,37 @@ class WatchBatchTransferTest {
   }
 
   @Test
-  fun `receiveWatchBatchStream enforces maxBytes cap and cleans up temp file`() = runBlocking {
+  fun `M4 receiveWatchBatchStream returns terminal REJECTED for oversized batch with batchId and cleans temp file`() = runBlocking {
     val dir = tempFolder.newFolder("oversized")
-    val bytes = ByteArray(256) { 'a'.code.toByte() }
-    val outcome = receiveWatchBatchStream(
+    val oversizedWithId = ("""{"schemaVersion":1,"minReaderVersion":1,"batchId":"b-huge","boardId":"board-1","pad":"""" + "x".repeat(300) + """"}""").toByteArray()
+    val rejected = receiveWatchBatchStream(
       tempDir = dir,
-      openStream = { ByteArrayInputStream(bytes) },
+      openStream = { ByteArrayInputStream(oversizedWithId) },
+      takeTicket = { "epoch-1" },
+      ingest = { _, _ -> error("must not ingest oversized stream") },
+      maxBytes = 120L,
+    )
+    assertTrue(rejected is WatchBatchReceiveOutcome.Ack)
+    val ack = (rejected as WatchBatchReceiveOutcome.Ack).ack
+    assertEquals("b-huge", ack.batchId)
+    assertEquals(BatchAckStatus.REJECTED, ack.status)
+    assertTrue(dir.listFiles().orEmpty().isEmpty())
+
+    val rawBytes = ByteArray(256) { 'a'.code.toByte() }
+    val failed = receiveWatchBatchStream(
+      tempDir = dir,
+      openStream = { ByteArrayInputStream(rawBytes) },
       takeTicket = { "epoch-1" },
       ingest = { _, _ -> error("must not ingest oversized stream") },
       maxBytes = 100L,
     )
-
-    assertTrue(outcome is WatchBatchReceiveOutcome.Failed)
-    assertEquals("batch_too_large", (outcome as WatchBatchReceiveOutcome.Failed).reason)
+    assertTrue(failed is WatchBatchReceiveOutcome.Failed)
+    assertEquals("batch_too_large", (failed as WatchBatchReceiveOutcome.Failed).reason)
     assertTrue(dir.listFiles().orEmpty().isEmpty())
   }
 
   @Test
-  fun `receiveWatchBatchStream handles broken channel without crashing`() = runBlocking {
+  fun `M4 receiveWatchBatchStream keeps transient stream failure retryable without REJECTED ack`() = runBlocking {
     val dir = tempFolder.newFolder("broken")
     val broken = object : InputStream() {
       override fun read(): Int = throw IOException("channel broken")
@@ -91,7 +104,7 @@ class WatchBatchTransferTest {
   }
 
   @Test
-  fun `receiveWatchBatchStream rejects malformed batch with batchId and ignores garbage safely`() = runBlocking {
+  fun `M4 receiveWatchBatchStream rejects malformed or truncated batch with batchId and ignores garbage`() = runBlocking {
     val dir = tempFolder.newFolder("malformed")
     val badVersion = """{"schemaVersion":99,"minReaderVersion":99,"batchId":"b-future","boardId":"board-1"}""".toByteArray()
     val rejected = receiveWatchBatchStream(
@@ -101,9 +114,19 @@ class WatchBatchTransferTest {
       ingest = { _, _ -> error("must not ingest malformed batch") },
     )
     assertTrue(rejected is WatchBatchReceiveOutcome.Ack)
-    val ack = (rejected as WatchBatchReceiveOutcome.Ack).ack
-    assertEquals("b-future", ack.batchId)
-    assertEquals(BatchAckStatus.REJECTED, ack.status)
+    assertEquals("b-future", (rejected as WatchBatchReceiveOutcome.Ack).ack.batchId)
+    assertEquals(BatchAckStatus.REJECTED, rejected.ack.status)
+
+    val truncatedJson = """{"schemaVersion":1,"minReaderVersion":1,"batchId":"b-trunc","boardId":"board-1","telemetryChunks":[{""".toByteArray()
+    val rejectedTruncated = receiveWatchBatchStream(
+      tempDir = dir,
+      openStream = { ByteArrayInputStream(truncatedJson) },
+      takeTicket = { "epoch-1" },
+      ingest = { _, _ -> error("must not ingest truncated batch") },
+    )
+    assertTrue(rejectedTruncated is WatchBatchReceiveOutcome.Ack)
+    assertEquals("b-trunc", (rejectedTruncated as WatchBatchReceiveOutcome.Ack).ack.batchId)
+    assertEquals(BatchAckStatus.REJECTED, rejectedTruncated.ack.status)
 
     val garbage = receiveWatchBatchStream(
       tempDir = dir,
@@ -117,33 +140,56 @@ class WatchBatchTransferTest {
   }
 
   @Test
-  fun `pending batch ack delivery persists deferred acks across restart and flushes when watch returns`() = runBlocking {
+  fun `H4 pending batch ack store never lets STAGED replace terminal status and routes acks per watch`() = runBlocking {
     val file = File(tempFolder.newFolder("acks"), "pending.json")
-    var reachable = false
-    val sent = mutableListOf<String>()
+    val store = PendingBatchAckStore(file)
 
-    val delivery1 = WatchBatchAckDelivery(
+    assertTrue(store.put(BatchAck(batchId = "b-a", status = BatchAckStatus.STAGED), targetNodeId = "watch-A"))
+    assertTrue(store.put(BatchAck(batchId = "b-a", status = BatchAckStatus.COMMITTED)))
+    assertFalse(store.put(BatchAck(batchId = "b-a", status = BatchAckStatus.STAGED), targetNodeId = "watch-A"))
+    assertEquals(BatchAckStatus.COMMITTED, store.allEntries().single().ack.status)
+    assertEquals("watch-A", store.allEntries().single().targetNodeId)
+
+    val sentTo = mutableListOf<Pair<String?, String>>()
+    val delivery = WatchBatchAckDelivery(
       store = PendingBatchAckStore(file),
-      sendBytes = { _, _, _ ->
-        if (!reachable) false else true
+      sendBytes = { nodeId, _, payload ->
+        val ack = app.vescape.core.standalone.StandaloneMessageCodec.decodeBatchAck(payload)
+        sentTo.add(nodeId to ack.batchId)
+        nodeId == "watch-B"
       },
     )
-    assertFalse(delivery1.deliver(BatchAck(batchId = "b-1", status = BatchAckStatus.STAGED)))
-    assertFalse(delivery1.deliver(BatchAck(batchId = "b-1", status = BatchAckStatus.COMMITTED)))
+    delivery.rememberSourceNode("b-b", "watch-B")
+    assertTrue(delivery.deliver(BatchAck(batchId = "b-b", status = BatchAckStatus.COMMITTED)))
+    assertEquals(listOf("watch-B" to "b-b"), sentTo)
 
-    val reloadedStore = PendingBatchAckStore(file)
-    assertEquals(listOf(BatchAck(batchId = "b-1", status = BatchAckStatus.COMMITTED)), reloadedStore.all())
+    assertEquals(0, delivery.flushPending(connectedNodeId = "watch-B"))
+    assertEquals(1, store.allEntries().size)
+    assertEquals("watch-A", store.allEntries().single().targetNodeId)
 
-    reachable = true
-    val delivery2 = WatchBatchAckDelivery(
-      store = reloadedStore,
-      sendBytes = { _, path, _ ->
-        sent.add(path)
+    val deliveredA = mutableListOf<Pair<String?, String>>()
+    val deliveryA = WatchBatchAckDelivery(
+      store = PendingBatchAckStore(file),
+      sendBytes = { nodeId, _, payload ->
+        val ack = app.vescape.core.standalone.StandaloneMessageCodec.decodeBatchAck(payload)
+        deliveredA.add(nodeId to ack.batchId)
         true
       },
     )
-    assertEquals(1, delivery2.flushPending())
-    assertEquals(listOf("/standalone/batch-ack"), sent)
-    assertTrue(reloadedStore.all().isEmpty())
+    assertEquals(1, deliveryA.flushPending(connectedNodeId = "watch-A"))
+    assertEquals(listOf("watch-A" to "b-a"), deliveredA)
+    assertTrue(PendingBatchAckStore(file).allEntries().isEmpty())
+  }
+
+  @Test
+  fun `L3 sweepIncomingWatchBatchDir removes orphaned temp files and keeps active ones`() {
+    val dir = tempFolder.newFolder("sweep")
+    val orphan = File(dir, "batch-orphan.tmp").apply { writeText("raw gps") }
+    val active = File(dir, "batch-active.tmp").apply { writeText("in flight") }
+
+    val removed = sweepIncomingWatchBatchDir(dir, activeFileNames = setOf(active.name))
+    assertEquals(1, removed)
+    assertFalse(orphan.exists())
+    assertTrue(active.exists())
   }
 }
