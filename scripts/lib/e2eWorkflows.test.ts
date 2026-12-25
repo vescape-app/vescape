@@ -12,7 +12,7 @@ import { selectCases } from './smokeCore.ts'
 test('default plan covers every suite once and pins the same selected phone to setup and tests', () => {
   const args = readE2eArgs([])
   const plan = workflowPlan(args.suite ?? 'all')
-  expect(plan).toEqual(['smoke', 'phone', 'ui', 'connect', 'watch', 'public-ride', 'sync'])
+  expect(plan).toEqual(['core', 'smoke', 'phone', 'ui', 'connect', 'watch', 'public-ride', 'sync'])
   for (const suite of plan) {
     const command = workflowCommand(
       suite,
@@ -23,6 +23,7 @@ test('default plan covers every suite once and pins the same selected phone to s
       '--device',
       suite === 'watch' || suite === 'public-ride' ? 'Selected_Phone' : 'emulator-1234',
     ])
+    if (suite === 'core') expect(command[2]).toBe('scripts/core-e2e.ts')
     if (suite === 'ui') expect(command).toContain('--suite')
     if (suite === 'connect') expect(command[2]).toBe('scripts/connect-e2e.ts')
     if (suite === 'public-ride') expect(command[2]).toBe('e2e:public-ride')
@@ -39,21 +40,21 @@ test('default plan covers every suite once and pins the same selected phone to s
     '--flow',
     'auto-start',
   ])
-  expect(readE2eArgs(['--platform', 'ios', '--flow', 'history'])).toMatchObject({
-    platform: 'ios',
-    suite: 'phone',
-    flow: 'history',
-  })
-  expect(
-    readE2eArgs(['--platform', 'ios', '--suite', 'connect', '--flow', 'resume-after-kill']),
-  ).toMatchObject({
-    platform: 'ios',
-    suite: 'connect',
-    flow: 'resume-after-kill',
-  })
-  expect(workflowPlan('all', 'ios')).toEqual(['phone', 'connect'])
+  expect(workflowPlan('all', 'ios')).toEqual(['core', 'phone', 'connect'])
+  expect(workflowPlan('core', 'ios')).toEqual(['core'])
   expect(workflowPlan('connect', 'ios')).toEqual(['connect'])
   expect(() => workflowPlan('watch', 'ios')).toThrow('iOS E2E supports')
+  expect(iosWorkflowCommand('core', 'iPhone 17', 'silent-drop')).toEqual([
+    'bun',
+    'run',
+    'scripts/core-e2e.ts',
+    '--platform',
+    'ios',
+    '--device',
+    'iPhone 17',
+    '--flow',
+    'silent-drop',
+  ])
   expect(iosWorkflowCommand('connect', 'iPhone 17', 'resume-after-kill')).toEqual([
     'bun',
     'run',
@@ -65,11 +66,32 @@ test('default plan covers every suite once and pins the same selected phone to s
     '--flow',
     'resume-after-kill',
   ])
+  expect(readE2eArgs(['--platform', 'ios', '--flow', 'history'])).toMatchObject({
+    platform: 'ios',
+    suite: 'phone',
+    flow: 'history',
+  })
+  expect(readE2eArgs(['--platform', 'ios', '--suite', 'core', '--flow', 'old-link'])).toMatchObject(
+    {
+      platform: 'ios',
+      suite: 'core',
+      flow: 'old-link',
+    },
+  )
+  expect(
+    readE2eArgs(['--platform', 'ios', '--suite', 'connect', '--flow', 'resume-after-kill']),
+  ).toMatchObject({
+    platform: 'ios',
+    suite: 'connect',
+    flow: 'resume-after-kill',
+  })
   expect(() => readE2eArgs(['--platform', 'macos'])).toThrow('--platform requires')
+  expect(readE2eArgs(['--suite', 'core']).suite).toBe('core')
   expect(readE2eArgs(['--suite', 'connect']).suite).toBe('connect')
   expect(readE2eArgs(['--suite', 'public-ride']).suite).toBe('public-ride')
   expect(readE2eArgs(['--suite', 'sync']).suite).toBe('sync')
   expect(readE2eArgs(['--flow', 'history']).suite).toBe('phone')
+  expect(readE2eArgs(['--suite', 'core', '--flow', 'silent-drop']).suite).toBe('core')
   expect(readE2eArgs(['--suite', 'ui', '--flow', 'components']).suite).toBe('ui')
   expect(readE2eArgs(['--suite', 'smoke', '--flow', '02-alerts']).suite).toBe('smoke')
   expect(readE2eArgs(['--suite', 'connect', '--flow', 'auto-start']).suite).toBe('connect')

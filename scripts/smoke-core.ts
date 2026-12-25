@@ -72,7 +72,7 @@ function readArgs(argv: string[]): Args {
   return args
 }
 
-const BRIDGE_CASES: SmokeCase[] = [
+export const CASES: SmokeCase[] = [
   {
     name: 'old-link',
     description: 'Reject board with missing link.transport (NO_LINK)',
@@ -636,6 +636,31 @@ Options:
 `)
 }
 
+export function selectSmokeCoreCases(
+  requested: readonly string[],
+  platform: Platform = 'android',
+): SmokeCase[] {
+  return selectCases(CASES, requested, platform)
+}
+
+export async function runSmokeCore(options: {
+  label?: string
+  platform: Platform
+  device: string | null
+  metroPort: number
+  cases: SmokeCase[]
+  parkOnAbout?: boolean
+}): Promise<{ passed: number; failed: number; total: number }> {
+  return runBridgeCases({
+    label: options.label ?? 'smoke:core',
+    platform: options.platform,
+    device: options.device,
+    metroPort: options.metroPort,
+    cases: options.cases,
+    parkOnAbout: options.parkOnAbout,
+  })
+}
+
 async function main(): Promise<void> {
   const args = readArgs(Bun.argv.slice(2))
   if (args.help) {
@@ -643,14 +668,14 @@ async function main(): Promise<void> {
     return
   }
   if (args.list) {
-    for (const item of BRIDGE_CASES) {
+    for (const item of CASES) {
       console.log(`${item.name.padEnd(22)} ${item.description}`)
     }
     return
   }
 
-  const selected = selectCases(BRIDGE_CASES, args.cases, args.platform)
-  const result = await runBridgeCases({
+  const selected = selectSmokeCoreCases(args.cases, args.platform)
+  const result = await runSmokeCore({
     label: 'smoke:core',
     platform: args.platform,
     device: args.device,
@@ -661,4 +686,6 @@ async function main(): Promise<void> {
   if (result.failed > 0) process.exitCode = 1
 }
 
-await main()
+if (import.meta.main) {
+  await main()
+}

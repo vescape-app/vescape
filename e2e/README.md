@@ -8,6 +8,7 @@ and preview videos share the fixture setup but are not tests; see
 
 | Changed or checking                                                          | Command                                              | Build                |
 | ---------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------- |
+| Native bridge against Virtual Hub, no Maestro                                | `bun run e2e --suite core`                           | Debug + Virtual Hub  |
 | Screens over restored data and live telemetry: alerts, map, History, profile | `bun run e2e --suite smoke --flow 03-history`        | Release + fixtures   |
 | Board setup, connect, board editing, seeded History, Places                  | `bun run e2e --flow connect-board`                   | Debug + Virtual Hub  |
 | Reusable components and drawers                                              | `bun run e2e --suite ui --flow edge-drawer-controls` | Debug                |
@@ -15,13 +16,14 @@ and preview videos share the fixture setup but are not tests; see
 | Watch telemetry                                                              | `bun run e2e --suite watch`                          | Debug, phone + Wear  |
 | Public Ride, Rider Signals, Ride Hazards                                     | `bun run e2e --suite public-ride`                    | Debug, phone + Wear  |
 | Cloud Sync                                                                   | `bun run e2e --suite sync`                           | Debug + local server |
-| Native bridge against Virtual Hub, no Maestro                                | `bun run smoke:core`                                 | Debug                |
-| Shared phone flows on iOS                                                    | `bun run e2e --platform ios --device 'iPhone 17'`    | Debug                |
+| Shared phone or core flows on iOS                                            | `bun run e2e --platform ios --device 'iPhone 17'`    | Debug                |
 | Connect lifecycle cases on iOS (includes `resume-after-kill`)                | `bun run e2e --platform ios --suite connect`         | Debug + Virtual Hub  |
 
 - Run one flow, not a suite, while iterating. Leave out `--flow` for the whole suite; `--all` runs all
-  seven Android suites one after another, because each installs its own build on the same phone.
-  Pass `--list` with `--suite smoke|phone|ui|connect` to list the cases in that suite.
+  eight Android suites one after another, because each installs its own build on the same phone.
+  Pass `--list` with `--suite core|smoke|phone|ui|connect` to list the cases or flows in that suite.
+- `bun run smoke:core` runs the same `core` cases against a dev app already attached to Metro (used by
+  `.github/workflows/smoke-core.yml` and fast local reruns).
 - Without a terminal nothing can prompt: pass `--suite`, `--device <AVD or serial>` and, for the watch
   suites, `--watch <Wear AVD>`. `bun run e2e --help` lists the rest.
 - Every run resets the selected app's data. A lock rejects a second `bun run e2e` in this workspace.
