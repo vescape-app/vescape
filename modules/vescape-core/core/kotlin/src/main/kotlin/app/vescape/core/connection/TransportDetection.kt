@@ -11,6 +11,7 @@ object TransportDetection {
     val vescFirmwareVersion: String? = null,
     val refloatVersion: String? = null,
     val refloatBaseVersion: String? = null,
+    val controllerId: String? = null,
   )
 
   data class Candidate(
@@ -19,6 +20,7 @@ object TransportDetection {
     val vescFirmwareVersion: String? = null,
     val refloatVersion: String? = null,
     val refloatBaseVersion: String? = null,
+    val controllerId: String? = null,
   )
 
   sealed interface Outcome {
@@ -52,6 +54,7 @@ object TransportDetection {
         vescFirmwareVersion = it.vescFirmwareVersion,
         refloatVersion = it.refloatVersion,
         refloatBaseVersion = it.refloatBaseVersion,
+        controllerId = it.controllerId,
       )
     }
     val transports = candidates.map { it.transport }

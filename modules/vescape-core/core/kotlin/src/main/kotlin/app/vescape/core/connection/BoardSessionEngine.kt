@@ -22,6 +22,7 @@ import app.vescape.core.protocol.RefloatTelemetry
 import app.vescape.core.protocol.VescPacketReassembler
 import app.vescape.core.protocol.buildOdometerSetupSelectiveCommand
 import app.vescape.core.protocol.parseBmsValues
+import app.vescape.core.protocol.parseFwControllerId
 import app.vescape.core.protocol.parseFwVersion
 import app.vescape.core.protocol.parseLightsControlResponse
 import app.vescape.core.protocol.parseRefloatGetAllData
@@ -51,6 +52,7 @@ interface BoardSessionEngineListener {
     fun onTelemetryParseFailed(payload: ByteArray)
     fun onBms(bms: BmsTelemetry)
     fun onFirmwareVersion(version: String)
+    fun onControllerId(controllerId: String)
     fun onOdometer(meters: Double)
     fun onLinkIntegrityChanged(integrity: LinkIntegrity)
     fun onLightsEcho(lights: BoardLightsState)
@@ -388,6 +390,7 @@ class BoardSessionEngine(
     private fun handleFirmwareVersion(payload: ByteArray) {
         val firmware = parseFwVersion(payload) ?: return
         listener.onFirmwareVersion(firmware)
+        parseFwControllerId(payload)?.let(listener::onControllerId)
         val session = session ?: return
         val spec = spec ?: return
         updateLinkIntegrity(session.observeFirmware(spec.linkIdentity, firmware))

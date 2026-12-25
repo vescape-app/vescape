@@ -142,6 +142,13 @@ final class AppDataRepository {
     Self.notifyDataChanged(.boards)
   }
 
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/telemetry/AppDataRepository.kt `updateControllerId`
+  func updateControllerId(boardId: String, controllerId: String) throws {
+    let json = try Self.encodeJson(controllerId)
+    try boardSettingsPersistence().saveBoardSetting(PersistedBoardSetting(boardId: boardId, key: "controllerId", valueJson: json, updatedAt: nowMs()))
+    Self.notifyDataChanged(.boards)
+  }
+
   private static func composeBoard(_ row: Row, settings: [(String, String)]) -> [String: Any?] {
     var values: [String: Any] = [:]
     for (key, json) in settings {
@@ -201,7 +208,7 @@ final class AppDataRepository {
       return raw as? Bool
     case "linkVersion":
       return intValue(raw)
-    case "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion", "transport":
+    case "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion", "controllerId", "transport":
       return raw as? String
     case "lastBattery":
       return decodeLastBattery(raw)

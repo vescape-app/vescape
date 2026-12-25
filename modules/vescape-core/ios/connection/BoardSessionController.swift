@@ -22,6 +22,7 @@ internal struct BoardConnectConfig {
   var autoReconnect = true
   var linkAttemptId: Int64? = nil
   var replay: ReplaySpec?
+  var controllerId: String? = nil
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/SessionConfigBuilder.kt `buildSessionConfig`
   static func resolve(
@@ -80,7 +81,8 @@ internal struct BoardConnectConfig {
       pollIntervalMs: Int(pollIntervalMsForHz(hz)),
       batteryConfig: batteryConfig,
       liveHistoryLimitMinutes: liveHistoryLimitMinutes,
-      recordingEnabled: recordingEnabled
+      recordingEnabled: recordingEnabled,
+      controllerId: link["controllerId"] as? String
     )
   }
 }
@@ -1113,6 +1115,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     boardConfigValues = nil
     motorConfigValues = nil
     vescLiveFirmware = nil
+    observedControllerId = nil
     self.config = config
     alertCoordinator.updateBoardConfigValues([:])
     restoreBoardConfigValues(config)
@@ -1238,6 +1241,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     faultSession.cancelRead()
     engine.endSession()
     config = nil
+    observedControllerId = nil
     boardConfigValues = nil
     motorConfigValues = nil
     motorConfigRequested = false
@@ -1356,6 +1360,7 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
     dropoutGrace.setLinkLost(true)
     let retrying = phase == .reconnecting
     engine.enterReconnecting()
+    observedControllerId = nil
     if retrying { onStateChanged?() }
     reconnectCoordinator.begin(
       session: session,
@@ -1785,12 +1790,29 @@ internal final class BoardSessionController: @preconcurrency SessionTransportLis
   }
 
   private var vescLiveFirmware: String?
+  private var observedControllerId: String?
 
   private func handleLinkIntegrityChanged(_ next: LinkIntegrity) {
     onStateChanged?()
     pushWatchBoard()
-    if next == .trusted { scheduleBoardConfigRead() }
+    if next == .trusted {
+      if let observedControllerId { backfillControllerIdIfNeeded(observedControllerId) }
+      scheduleBoardConfigRead()
+    }
     if next == .mismatched { clearBoardConfigValues() }
+  }
+
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/connection/BoardSessionController.kt `backfillControllerIdIfNeeded`
+  private func backfillControllerIdIfNeeded(_ controllerId: String) {
+    guard let config else { return }
+    guard config.linkAttemptId == nil, config.replay == nil else { return }
+    guard config.controllerId?.isEmpty ?? true else { return }
+    do {
+      try appData.updateControllerId(boardId: config.appBoardId, controllerId: controllerId)
+      self.config?.controllerId = controllerId
+    } catch {
+      RecordingStorageFailure.report(operation: "controller_id_backfill", category: "write_failed", error: error)
+    }
   }
 
   private func scheduleBoardConfigRead() {
@@ -2499,7 +2521,8 @@ private extension BoardConnectConfig {
       hasBms: hasBms,
       firmware: vescFirmwareVersion,
       refloatVersion: refloatVersion,
-      refloatBaseVersion: refloatBaseVersion
+      refloatBaseVersion: refloatBaseVersion,
+      controllerId: controllerId
     )
   }
 
@@ -2538,6 +2561,13 @@ extension BoardSessionController: BoardSessionEngineListener {
 
   func onFirmwareVersion(_ version: String) {
     vescLiveFirmware = version
+  }
+
+  func onControllerId(_ controllerId: String) {
+    observedControllerId = controllerId
+    if engine.linkIntegrity == .trusted {
+      backfillControllerIdIfNeeded(controllerId)
+    }
   }
 
   func onOdometer(_ meters: Double) {

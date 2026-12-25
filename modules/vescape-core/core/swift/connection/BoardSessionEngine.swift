@@ -24,6 +24,7 @@ public protocol BoardSessionEngineListener: AnyObject {
   func onTelemetryParseFailed(_ payload: [UInt8])
   func onBms(_ bms: BmsTelemetry)
   func onFirmwareVersion(_ version: String)
+  func onControllerId(_ controllerId: String)
   func onOdometer(_ meters: Double)
   func onLinkIntegrityChanged(_ integrity: LinkIntegrity)
   func onLightsEcho(_ lights: BoardLightsState)
@@ -390,6 +391,9 @@ public final class BoardSessionEngine {
   private func handleFirmwareVersion(_ payload: [UInt8]) {
     guard let firmware = parseFwVersion(payload: payload) else { return }
     listener?.onFirmwareVersion(firmware)
+    if let controllerId = parseFwControllerId(payload: payload) {
+      listener?.onControllerId(controllerId)
+    }
     guard let session, let spec else { return }
     updateLinkIntegrity(session.observeFirmware(expected: spec.linkIdentity, firmware: firmware))
   }

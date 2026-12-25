@@ -26,6 +26,7 @@ internal data class SessionConfig(
     val vescFirmwareVersion: String? = null,
     val refloatVersion: String? = null,
     val refloatBaseVersion: String? = null,
+    val controllerId: String? = null,
     val pollIntervalMs: Long,
     val recordingEnabled: Boolean,
     val autoReconnect: Boolean = false,

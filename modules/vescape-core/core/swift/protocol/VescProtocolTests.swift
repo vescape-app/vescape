@@ -65,6 +65,44 @@ final class VescProtocolTests: XCTestCase {
     XCTAssertEqual("FW 6.05 · VESC · Refl", parseFwVersion(payload: payload))
   }
 
+  func testParsesControllerUuidFromDirectAndCanFwVersionWithoutChangingFwString() {
+    let stm32Uuid: [UInt8] = [
+      0x01, 0x23, 0x45, 0x67,
+      0x89, 0xab, 0xcd, 0xef,
+      0x10, 0x20, 0x30, 0x40,
+    ]
+    let direct = fwVersionPayload("Thor301", uuid: stm32Uuid, "Refloat")
+    XCTAssertEqual("0123456789abcdef10203040", parseFwControllerId(payload: direct))
+    XCTAssertEqual("FW 6.05 · Thor301 · Refloat", parseFwVersion(payload: direct))
+
+    let canForwarded: [UInt8] = [UInt8(COMM_FORWARD_CAN), 84] + direct
+    XCTAssertEqual("0123456789abcdef10203040", parseFwControllerId(payload: canForwarded))
+
+    let expressMacUuid: [UInt8] = [0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0, 0, 0, 0, 0, 0]
+    XCTAssertEqual(
+      "aabbccddeeff000000000000",
+      parseFwControllerId(payload: fwVersionPayload("VESC Express", uuid: expressMacUuid))
+    )
+
+    let emptyHwName = fwVersionPayload("", uuid: stm32Uuid)
+    XCTAssertEqual("0123456789abcdef10203040", parseFwControllerId(payload: emptyHwName))
+    XCTAssertEqual("FW 6.05", parseFwVersion(payload: emptyHwName))
+  }
+
+  func testRejectsAllZeroTruncatedOrNonFirmwareControllerUuids() {
+    XCTAssertNil(parseFwControllerId(payload: fwVersionPayload("VESC Express", "Refloat")))
+    let stm32Uuid: [UInt8] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    let full = fwVersionPayload("VESC", uuid: stm32Uuid)
+    let truncatedUuid = Array(full.prefix(3 + 4 + 1 + 11))
+    XCTAssertNil(parseFwControllerId(payload: truncatedUuid))
+    let missingTerminator: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 5, UInt8(ascii: "V"), UInt8(ascii: "E")]
+    XCTAssertNil(parseFwControllerId(payload: missingTerminator))
+    XCTAssertNil(parseFwControllerId(payload: [UInt8(COMM_FW_VERSION), 6, 5]))
+    XCTAssertNil(parseFwControllerId(payload: [UInt8(COMM_BMS_GET_VALUES), 6, 5, 0] + stm32Uuid))
+    let badCan: [UInt8] = [UInt8(COMM_FORWARD_CAN), 7, UInt8(COMM_BMS_GET_VALUES), 6, 5, 0] + stm32Uuid
+    XCTAssertNil(parseFwControllerId(payload: badCan))
+  }
+
   func testBuildsLightsControlCommandForBothSwitches() {
     XCTAssertEqual(
       [UInt8(COMM_CUSTOM_APP_DATA), 101, 20, 0, 0, 0, 3, 3],
@@ -375,10 +413,19 @@ final class VescProtocolTests: XCTestCase {
   }
 
   private func fwVersionPayload(_ hardwareName: String, _ customConfigs: String...) -> [UInt8] {
+    fwVersionPayload(hardwareName, uuid: Array(repeating: 0, count: 12), customConfigs)
+  }
+
+  private func fwVersionPayload(_ hardwareName: String, uuid: [UInt8], _ customConfigs: String...) -> [UInt8] {
+    fwVersionPayload(hardwareName, uuid: uuid, customConfigs)
+  }
+
+  private func fwVersionPayload(_ hardwareName: String, uuid: [UInt8], _ customConfigs: [String]) -> [UInt8] {
     var bytes: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 5]
     bytes.append(contentsOf: hardwareName.utf8)
     bytes.append(0)
-    bytes.append(contentsOf: Array(repeating: 0, count: 15))
+    bytes.append(contentsOf: uuid)
+    bytes.append(contentsOf: Array(repeating: 0, count: 3))
     bytes.append(UInt8(customConfigs.count))
     for config in customConfigs {
       bytes.append(contentsOf: config.utf8)

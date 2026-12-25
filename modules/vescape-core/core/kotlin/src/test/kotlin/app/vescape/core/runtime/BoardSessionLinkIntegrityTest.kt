@@ -179,4 +179,17 @@ class BoardSessionLinkIntegrityTest {
         missingBms.observeRefloat(expected, "Float/Refloat 1.2")
         assertEquals(LinkIntegrity.Mismatched, missingBms.markBmsMissing(expected))
     }
+
+    @Test
+    fun missingControllerIdDoesNotMarkExistingLinkOutdated() {
+        assertEquals(4, LinkIdentity.CURRENT_LINK_VERSION)
+        val withoutControllerId = complete.copy(controllerId = null)
+        assertEquals(true, withoutControllerId.isComplete)
+        val session = BoardSession(id = 1)
+        session.startLinkIntegrityCheck()
+        assertEquals(LinkIntegrity.Checking, session.markOutdatedIfIncomplete(withoutControllerId))
+        session.observeFirmware(withoutControllerId, "FW 6.05")
+        session.observeRefloat(withoutControllerId, "Refloat 3.0.7")
+        assertEquals(LinkIntegrity.Trusted, session.observeBms(withoutControllerId))
+    }
 }

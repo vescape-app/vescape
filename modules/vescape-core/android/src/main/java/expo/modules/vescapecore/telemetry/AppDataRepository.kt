@@ -848,6 +848,21 @@ class AppDataRepository private constructor(private val context: Context) {
     notifyDataChanged(AppDataScope.BOARDS)
   }
 
+  /**
+   * @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `updateControllerId`
+   */
+  suspend fun updateControllerId(boardId: String, controllerId: String): Unit = withContext(Dispatchers.IO) {
+    dao.upsertBoardSetting(
+      BoardSettingEntity(
+        boardId = boardId,
+        key = "controllerId",
+        valueJson = encodeSettingJson(controllerId),
+        updatedAt = System.currentTimeMillis(),
+      ),
+    )
+    notifyDataChanged(AppDataScope.BOARDS)
+  }
+
   // @parity /modules/vescape-core/ios/telemetry/TuneProfileStore.swift `getTuneProfiles`
   suspend fun getTuneProfiles(boardId: String, refloatBaseVersion: String?): List<Map<String, Any?>> = withContext(Dispatchers.IO) {
     val compatibility = validRefloatBaseVersion(refloatBaseVersion) ?: return@withContext emptyList()
@@ -1045,6 +1060,7 @@ private val boardLinkStringIdentityKeys = listOf(
   "vescFirmwareVersion",
   "refloatVersion",
   "refloatBaseVersion",
+  "controllerId",
 )
 
 // @parity /modules/vescape-core/ios/telemetry/AppDataRepository.swift `composeBoard` / `upsertBoard`
@@ -1358,7 +1374,7 @@ private fun BoardSettingEntity.decodeBoardSetting(): Pair<String, Any?>? {
     }
     "linkVersion" -> (raw as? Number)?.toInt()?.let { key to it }
     "hasBms" -> (raw as? Boolean)?.let { key to it }
-    "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion" -> (raw as? String)?.let { key to it }
+    "vescFirmwareVersion", "refloatVersion", "refloatBaseVersion", "controllerId" -> (raw as? String)?.let { key to it }
     "lastBattery" -> decodeLastBattery(raw)?.let { key to it }
     "lastOdometer" -> decodeLastOdometer(raw)?.let { key to it }
     "dismissedWarnings", BoardConfigChangeNotice.IGNORED_FIELDS_SETTING_KEY ->

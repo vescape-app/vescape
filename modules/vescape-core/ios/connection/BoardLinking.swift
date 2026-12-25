@@ -30,7 +30,7 @@ private final class ControllerBoardLinkHost: BoardLinkHost {
         vescFirmwareVersion: candidate.vescFirmwareVersion,
         refloatVersion: candidate.refloatVersion, refloatBaseVersion: request.refloatBaseVersion,
         pollIntervalMs: BoardLinkFlow.linkPollIntervalMs, batteryConfig: nil, liveHistoryLimitMinutes: 5,
-        autoReconnect: false, linkAttemptId: request.attemptId
+        autoReconnect: false, linkAttemptId: request.attemptId, controllerId: candidate.controllerId
       ),
       onSuccess: onStarted,
       onError: onFailed

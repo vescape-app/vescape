@@ -421,6 +421,7 @@ export interface BoardCandidate {
   vescFirmwareVersion?: string | null
   refloatVersion?: string | null
   refloatBaseVersion?: string | null
+  controllerId?: string | null
 }
 
 export interface BoardProbeResult {
@@ -468,6 +469,7 @@ export interface BoardLink {
   vescFirmwareVersion?: string
   refloatVersion?: string
   refloatBaseVersion?: string
+  controllerId?: string
 }
 
 export interface Board {

@@ -3,6 +3,7 @@ package expo.modules.vescapecore.telemetry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import expo.modules.vescapecore.database.BoardSettingEntity
 
@@ -113,5 +114,33 @@ class BoardLinkPersistenceTest {
       mapOf("railId" to "x7", "railColorId" to "cyan"),
       board.toBoardEntity().toMap(settings)["personalization"],
     )
+  }
+
+  @Test
+  fun controllerIdSurvivesRoundTripAndClearsOnRelinkOrUnlink() {
+    val link = roundTrip(mapOf(
+      "bleId" to "AA:BB",
+      "transport" to "direct",
+      "linkVersion" to 4,
+      "hasBms" to true,
+      "vescFirmwareVersion" to "FW 6.05",
+      "refloatVersion" to "2.1.0",
+      "refloatBaseVersion" to "1.4.0",
+      "controllerId" to "0123456789abcdef10203040",
+    ))
+    assertEquals("0123456789abcdef10203040", link?.get("controllerId"))
+
+    val relinkBoard = mapOf(
+      "id" to "b1",
+      "name" to "Board",
+      "createdAt" to 0L,
+      "link" to mapOf("bleId" to "CC:DD", "transport" to "direct", "linkVersion" to 4, "hasBms" to false),
+    )
+    val (_, relinkDeleted) = relinkBoard.toBoardSettingEntities("b1")
+    assertTrue("controllerId" in relinkDeleted)
+
+    val unlinkBoard = mapOf("id" to "b1", "name" to "Board", "createdAt" to 0L, "link" to null)
+    val (_, unlinkDeleted) = unlinkBoard.toBoardSettingEntities("b1")
+    assertTrue("controllerId" in unlinkDeleted)
   }
 }

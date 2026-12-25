@@ -114,6 +114,7 @@ data class LinkIdentity(
     val firmware: String? = null,
     val refloatVersion: String? = null,
     val refloatBaseVersion: String? = null,
+    val controllerId: String? = null,
 ) {
     val isComplete: Boolean
         get() = linkVersion == CURRENT_LINK_VERSION &&

@@ -186,6 +186,49 @@ class VescProtocolTest {
   }
 
   @Test
+  fun parsesControllerUuidFromDirectAndCanFwVersionWithoutChangingFwString() {
+    val stm32Uuid = byteArrayOf(
+      0x01, 0x23, 0x45, 0x67,
+      0x89.toByte(), 0xab.toByte(), 0xcd.toByte(), 0xef.toByte(),
+      0x10, 0x20, 0x30, 0x40,
+    )
+    val direct = fwVersionPayloadWithUuid("Thor301", stm32Uuid, "Refloat")
+    assertEquals("0123456789abcdef10203040", parseFwControllerId(direct))
+    assertEquals("FW 6.05 · Thor301 · Refloat", parseFwVersion(direct))
+
+    val canForwarded = byteArrayOf(COMM_FORWARD_CAN.toByte(), 84) + direct
+    assertEquals("0123456789abcdef10203040", parseFwControllerId(canForwarded))
+
+    val expressMacUuid = byteArrayOf(
+      0xaa.toByte(), 0xbb.toByte(), 0xcc.toByte(), 0xdd.toByte(), 0xee.toByte(), 0xff.toByte(),
+      0, 0, 0, 0, 0, 0,
+    )
+    assertEquals(
+      "aabbccddeeff000000000000",
+      parseFwControllerId(fwVersionPayloadWithUuid("VESC Express", expressMacUuid)),
+    )
+
+    val emptyHwName = fwVersionPayloadWithUuid("", stm32Uuid)
+    assertEquals("0123456789abcdef10203040", parseFwControllerId(emptyHwName))
+    assertEquals("FW 6.05", parseFwVersion(emptyHwName))
+  }
+
+  @Test
+  fun rejectsAllZeroTruncatedOrNonFirmwareControllerUuids() {
+    assertNull(parseFwControllerId(fwVersionPayload("VESC Express", "Refloat")))
+    val stm32Uuid = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+    val full = fwVersionPayloadWithUuid("VESC", stm32Uuid)
+    val truncatedUuid = full.copyOfRange(0, 3 + 4 + 1 + 11)
+    assertNull(parseFwControllerId(truncatedUuid))
+    val missingTerminator = byteArrayOf(COMM_FW_VERSION.toByte(), 6, 5, 'V'.code.toByte(), 'E'.code.toByte())
+    assertNull(parseFwControllerId(missingTerminator))
+    assertNull(parseFwControllerId(byteArrayOf(COMM_FW_VERSION.toByte(), 6, 5)))
+    assertNull(parseFwControllerId(byteArrayOf(COMM_BMS_GET_VALUES.toByte(), 6, 5, 0) + stm32Uuid))
+    val badCan = byteArrayOf(COMM_FORWARD_CAN.toByte(), 7, COMM_BMS_GET_VALUES.toByte(), 6, 5, 0) + stm32Uuid
+    assertNull(parseFwControllerId(badCan))
+  }
+
+  @Test
   fun codecRoundTripsSplitFrameThroughReassembler() {
     val payload = byteArrayOf(COMM_CUSTOM_APP_DATA.toByte(), REFLOAT_MAGIC.toByte(), REFLOAT_GET_ALLDATA.toByte(), 2)
     val frame = VescPacketCodec.encode(payload)
@@ -457,14 +500,22 @@ class VescProtocolTest {
     bytes[offset + 1] = (value and 0xff).toByte()
   }
 
-  private fun fwVersionPayload(hardwareName: String, vararg customConfigs: String): ByteArray {
+  private fun fwVersionPayload(hardwareName: String, vararg customConfigs: String): ByteArray =
+    fwVersionPayloadWithUuid(hardwareName, ByteArray(12), *customConfigs)
+
+  private fun fwVersionPayloadWithUuid(
+    hardwareName: String,
+    uuid: ByteArray,
+    vararg customConfigs: String,
+  ): ByteArray {
     val bytes = ArrayList<Byte>()
     bytes += COMM_FW_VERSION.toByte()
     bytes += 6
     bytes += 5
     hardwareName.encodeToByteArray().forEach { bytes += it }
     bytes += 0
-    repeat(15) { bytes += 0 }
+    uuid.forEach { bytes += it }
+    repeat(3) { bytes += 0 }
     bytes += customConfigs.size.toByte()
     for (config in customConfigs) {
       config.encodeToByteArray().forEach { bytes += it }

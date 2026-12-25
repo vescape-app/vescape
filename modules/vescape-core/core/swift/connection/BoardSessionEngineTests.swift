@@ -185,6 +185,20 @@ final class BoardSessionEngineTests: XCTestCase {
     XCTAssertTrue(host.connectTimeouts.isEmpty)
     XCTAssertEqual(.idle, engine.phase)
   }
+
+  func testFirmwareRepliesEmitValidControllerIdsAndSkipAllZeroIds() {
+    begin()
+    let uuid: [UInt8] = [0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 1, 2, 3, 4]
+    let direct: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 5, UInt8(ascii: "6"), UInt8(ascii: "0"), 0] + uuid + [0, 0, 0]
+    let zero: [UInt8] = [UInt8(COMM_FW_VERSION), 6, 5, UInt8(ascii: "6"), UInt8(ascii: "0"), 0] + Array(repeating: 0, count: 15)
+    let canForwarded: [UInt8] = [UInt8(COMM_FORWARD_CAN), 84] + direct
+
+    engine.onTransportBytes(VescPacketCodec.encode(zero))
+    engine.onTransportBytes(VescPacketCodec.encode(direct))
+    engine.onTransportBytes(VescPacketCodec.encode(canForwarded))
+
+    XCTAssertEqual(["0123456789abcdef01020304", "0123456789abcdef01020304"], host.controllerIds)
+  }
 }
 
 private struct TimeoutRecord: Equatable {
@@ -206,6 +220,7 @@ private final class RecordingHost: BoardSessionEngineListener {
   var diagnostics: [String] = []
   private(set) var connectTimeouts: [TimeoutRecord] = []
   private(set) var readyTimeouts: [Int64] = []
+  private(set) var controllerIds: [String] = []
   private(set) var staleCount = 0
   private(set) var telemetryCount = 0
   var onStale: () -> Void = {}
@@ -234,6 +249,7 @@ private final class RecordingHost: BoardSessionEngineListener {
   func onTelemetryParseFailed(_ payload: [UInt8]) {}
   func onBms(_ bms: BmsTelemetry) {}
   func onFirmwareVersion(_ version: String) {}
+  func onControllerId(_ controllerId: String) { controllerIds.append(controllerId) }
   func onOdometer(_ meters: Double) {}
   func onLinkIntegrityChanged(_ integrity: LinkIntegrity) {}
   func onLightsEcho(_ lights: BoardLightsState) {}

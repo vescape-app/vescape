@@ -16,6 +16,7 @@ import app.vescape.core.runtime.Cancellable
 import app.vescape.core.runtime.DiagnosticsSink
 import app.vescape.core.runtime.Scheduler
 import app.vescape.core.protocol.parseBmsValues
+import app.vescape.core.protocol.parseFwControllerId
 import app.vescape.core.protocol.parseFwVersion
 import app.vescape.core.protocol.parseRefloatGetAllData
 
@@ -63,6 +64,7 @@ class BoardTransportDetector(
   private var currentVescFirmwareVersion: String? = null
   private var currentRefloatVersion: String? = null
   private var currentRefloatBaseVersion: String? = null
+  private var currentControllerId: String? = null
   private var connectAttempts = 0
   private var phase = Phase.Connecting
   private var stepTimeout: Cancellable? = null
@@ -259,6 +261,7 @@ class BoardTransportDetector(
     currentVescFirmwareVersion = null
     currentRefloatVersion = null
     currentRefloatBaseVersion = null
+    currentControllerId = null
     current = probeQueue.removeFirstOrNull()
     val transport = current ?: return finishResolved()
     emitProgress("probing", transport, withCanIds = true)
@@ -322,6 +325,7 @@ class BoardTransportDetector(
   private fun markFwVersion(payload: ByteArray) {
     val firmware = parseFwVersion(payload) ?: return
     currentVescFirmwareVersion = firmware
+    parseFwControllerId(payload)?.let { currentControllerId = it }
     recordProbeDiagnostic(
       "board_probe_firmware_detected",
       mapOf(
@@ -366,6 +370,7 @@ class BoardTransportDetector(
         vescFirmwareVersion = currentVescFirmwareVersion,
         refloatVersion = currentRefloatVersion,
         refloatBaseVersion = currentRefloatBaseVersion,
+        controllerId = currentControllerId,
       ),
     )
     recordProbeDiagnostic(

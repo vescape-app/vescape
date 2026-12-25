@@ -9,6 +9,7 @@ internal enum BoardLinkPersistence {
     "vescFirmwareVersion",
     "refloatVersion",
     "refloatBaseVersion",
+    "controllerId",
   ]
 
   static func normalized(_ raw: Any?) -> [String: Any?]? {
@@ -43,6 +44,7 @@ internal enum BoardLinkPersistence {
       ("vescFirmwareVersion", (link?["vescFirmwareVersion"] as? String).flatMap { $0.isEmpty ? nil : $0 }),
       ("refloatVersion", (link?["refloatVersion"] as? String).flatMap { $0.isEmpty ? nil : $0 }),
       ("refloatBaseVersion", (link?["refloatBaseVersion"] as? String).flatMap { $0.isEmpty ? nil : $0 }),
+      ("controllerId", (link?["controllerId"] as? String).flatMap { $0.isEmpty ? nil : $0 }),
       ("transport", transport),
     ]
   }

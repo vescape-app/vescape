@@ -101,6 +101,7 @@ export function linkCandidate(link: BoardLink): BoardCandidate | null {
     vescFirmwareVersion: link.vescFirmwareVersion,
     refloatVersion: link.refloatVersion,
     refloatBaseVersion: link.refloatBaseVersion,
+    controllerId: link.controllerId,
   }
 }
 

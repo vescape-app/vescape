@@ -83,6 +83,7 @@ internal suspend fun buildSessionConfig(
         vescFirmwareVersion = link["vescFirmwareVersion"] as? String,
         refloatVersion = link["refloatVersion"] as? String,
         refloatBaseVersion = link["refloatBaseVersion"] as? String,
+        controllerId = link["controllerId"] as? String,
         pollIntervalMs = pollIntervalMs,
         recordingEnabled = recordingEnabled,
         autoReconnect = true,

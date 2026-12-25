@@ -210,6 +210,12 @@ internal class BoardSessionController(private val service: CoreForegroundService
             override fun onFirmwareVersion(version: String) {
                 fwVersionString = version
             }
+            override fun onControllerId(controllerId: String) {
+                observedControllerId = controllerId
+                if (engine.linkIntegrity == LinkIntegrity.Trusted) {
+                    backfillControllerIdIfNeeded(controllerId)
+                }
+            }
             override fun onOdometer(meters: Double) = persistLastOdometer(meters, System.currentTimeMillis())
             override fun onLinkIntegrityChanged(integrity: LinkIntegrity) = handleLinkIntegrityChanged(integrity)
             override fun onLightsEcho(lights: BoardLightsState) = onBoardLightsEcho(lights)
@@ -641,6 +647,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             boardError = reason
             val retrying = boardStatus == BoardPhase.Reconnecting
             engine.enterReconnecting()
+            observedControllerId = null
             if (retrying) {
                 refreshNotification()
                 emitState()
@@ -767,6 +774,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private var latestBatterySoc: Double? = null
     private var latestDutyExcluded = false
     private var fwVersionString: String? = null
+    private var observedControllerId: String? = null
 
     /**
      * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `gpsError`
@@ -1021,6 +1029,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             )
         }
         dropoutGrace.clear()
+        observedControllerId = null
         selectedBoardName = start.boardConfig.deviceName
         val session = engine.beginSession(
             BoardSessionSpec(
@@ -1715,8 +1724,38 @@ internal class BoardSessionController(private val service: CoreForegroundService
     private fun handleLinkIntegrityChanged(next: LinkIntegrity) {
         emitState()
         pushWatchBoard()
-        if (next == LinkIntegrity.Trusted) scheduleBoardConfigRead()
+        if (next == LinkIntegrity.Trusted) {
+            observedControllerId?.let(::backfillControllerIdIfNeeded)
+            scheduleBoardConfigRead()
+        }
         if (next == LinkIntegrity.Mismatched) clearBoardConfigValues()
+    }
+
+    /**
+     * @parity /modules/vescape-core/ios/connection/BoardSessionController.swift `backfillControllerIdIfNeeded`
+     */
+    private fun backfillControllerIdIfNeeded(controllerId: String) {
+        val config = boardConfig ?: return
+        val boardId = config.appBoardId ?: return
+        if (config.linkAttemptId != null || config.replay != null) return
+        if (!config.controllerId.isNullOrBlank()) return
+        boardConfig = config.copy(controllerId = controllerId)
+        val appCtx = service.applicationContext
+        BoardSessionHost.appDataScope.launch {
+            try {
+                AppDataRepository.get(appCtx).updateControllerId(boardId, controllerId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                RecordingStorageFailure.report("controller_id_backfill", "write_failed", error)
+                mainHandler.post {
+                    val current = boardConfig
+                    if (current?.appBoardId == boardId && current.controllerId == controllerId) {
+                        boardConfig = current.copy(controllerId = null)
+                    }
+                }
+            }
+        }
     }
 
     private fun scheduleBoardConfigRead() {
@@ -2109,6 +2148,7 @@ internal class BoardSessionController(private val service: CoreForegroundService
             config = stoppedConfig,
         )
         fwVersionString = null
+        observedControllerId = null
         telemetry = null
         boardConfigValues = null
         motorConfigValues = null
@@ -2805,6 +2845,7 @@ private fun SessionConfig.linkIdentity(): LinkIdentity =
         firmware = vescFirmwareVersion,
         refloatVersion = refloatVersion,
         refloatBaseVersion = refloatBaseVersion,
+        controllerId = controllerId,
     )
 
 /**
