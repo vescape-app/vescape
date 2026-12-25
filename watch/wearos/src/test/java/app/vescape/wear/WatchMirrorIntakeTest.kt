@@ -214,4 +214,22 @@ class WatchMirrorIntakeTest {
         assertEquals(21.0, intake.mirror.frame!!.speed!!, 0.01)
         assertNull(intake.board.lightsEnabled)
     }
+
+    @Test
+    fun `phone settings received during a standalone ride come back whole when it ends`() {
+        val intake = WatchMirrorIntake()
+        intake.acceptSettings(mapOf(SETTING_DISTANCE_UNIT to "km", SETTING_TIME_FORMAT to "24h"))
+        intake.beginStandalone(StandaloneUnits(distance = "mi", temperature = "fahrenheit", timeFormat = "12h"))
+        intake.acceptSettings(
+            mapOf(SETTING_DISTANCE_UNIT to "km", SETTING_TEMPERATURE_UNIT to "celsius", SETTING_TIME_FORMAT to "24h", SETTING_NAV_ARROW to true),
+        )
+        assertEquals("mi", intake.settings.distanceUnit)
+        assertTrue(intake.settings.navArrowEnabled)
+
+        intake.endStandalone(1_000)
+        assertEquals("km", intake.settings.distanceUnit)
+        assertEquals("celsius", intake.settings.temperatureUnit)
+        assertEquals("24h", intake.settings.timeFormat)
+        assertTrue(intake.settings.navArrowEnabled)
+    }
 }

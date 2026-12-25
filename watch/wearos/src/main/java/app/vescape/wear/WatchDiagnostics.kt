@@ -105,10 +105,15 @@ object WatchDiagnostics {
     }
 
     /**
-     * TODO(watchOS parity): standalone events arrive with the watchOS standalone host (#844).
+     * TODO(watchOS parity): standalone events arrive with the watchOS standalone host (#839).
      */
     fun recordStandalone(text: String, warn: Boolean = false) {
         event(text, warn)
+    }
+
+    fun recordStandaloneFailure(site: String, error: Throwable) {
+        Log.w(TAG, "$site failed", error)
+        event("$site failed: ${error.message ?: error.javaClass.simpleName}", warn = true)
     }
 
     private fun event(text: String, warn: Boolean = false) {

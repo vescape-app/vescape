@@ -10,7 +10,7 @@ import androidx.annotation.MainThread
 
 /**
  * @parity /modules/vescape-core/ios/watch/WatchMirrorIntake.swift
- * TODO(watchOS parity): watchOS gets the standalone source with its standalone host (#844).
+ * TODO(watchOS parity): watchOS gets the standalone source with its standalone host (#839).
  */
 internal class WatchMirrorIntake(
     private val wallClockMs: () -> Long = System::currentTimeMillis,
@@ -37,6 +37,7 @@ internal class WatchMirrorIntake(
     private val recentGapsMs = ArrayDeque<Long>()
     private var lastRideTogetherAtMs: Long? = null
     private var phoneBoard = WatchBoardLights()
+    private var phoneSettings = WatchSettings()
     private var standalone: StandaloneSource? = null
     val isStandalone: Boolean get() = standalone != null
 
@@ -48,7 +49,7 @@ internal class WatchMirrorIntake(
 
     fun beginStandalone(units: StandaloneUnits) {
         standalone = StandaloneSource(units)
-        settings = settings.withUnits(units)
+        settings = phoneSettings.withUnits(units)
         board = WatchBoardLights()
         routeStatus = null
         rideTogether = null
@@ -75,6 +76,7 @@ internal class WatchMirrorIntake(
     fun endStandalone(nowMs: Long) {
         standalone = null
         board = phoneBoard
+        settings = phoneSettings
         latestFrame = null
         lastFrameAtMs = null
         recentGapsMs.clear()
@@ -114,8 +116,8 @@ internal class WatchMirrorIntake(
 
     fun acceptRoute(bytes: ByteArray?) { route = bytes?.let(WatchRouteDecoder::decode) }
     fun acceptSettings(payload: Map<String, Any?>?) {
-        val decoded = WatchSettings.decode(payload.orEmpty())
-        settings = standalone?.let { decoded.withUnits(it.units) } ?: decoded
+        phoneSettings = WatchSettings.decode(payload.orEmpty())
+        settings = standalone?.let { phoneSettings.withUnits(it.units) } ?: phoneSettings
     }
 
     fun acceptWeather(payload: Map<String, Any?>?) { weather = decodeWatchWeather(payload) }

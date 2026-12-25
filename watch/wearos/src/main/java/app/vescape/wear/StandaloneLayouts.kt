@@ -38,7 +38,7 @@ internal fun standalonePhaseLabel(phase: BoardPhase, boardName: String): String 
 }
 
 /**
- * TODO(watchOS parity): the watchOS Connect prompt arrives with its standalone host (#844).
+ * TODO(watchOS parity): the watchOS Connect prompt arrives with its standalone host (#839).
  */
 @Composable
 internal fun StandaloneOfferLayout(offer: StandaloneOffer, failure: String?, actions: StandaloneActions) {

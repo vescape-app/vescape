@@ -17,7 +17,7 @@ private const val CLIP_FOLDER = "alerts"
 private const val MAX_STREAMS = 4
 
 /**
- * TODO(watchOS parity): watchOS plays the same clips with `AVAudioPlayer` in #844.
+ * TODO(watchOS parity): watchOS plays the same clips with `AVAudioPlayer` in #839.
  */
 @MainThread
 internal class WristAlertPlayer(context: Context) : WristAlertOutput {

@@ -57,6 +57,7 @@ class MainActivity : ComponentActivity() {
     private val connectMonitor by lazy { StandaloneConnectMonitor(this) }
     private var pendingBoardId: String? = null
     private var rationaleBeforeRequest = false
+    private var rideShown = false
     private val requestBoardAccess = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { onBoardAccessAnswered() }
@@ -144,7 +145,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val riding = StandaloneRideState.ride.value != null
             LaunchedEffect(riding) {
-                if (riding) ongoingActivityController.stop() else ongoingActivityController.start()
+                if (riding) {
+                    rideShown = true
+                    ongoingActivityController.stop()
+                } else {
+                    ongoingActivityController.start()
+                    if (rideShown) returnToMirror()
+                    rideShown = false
+                }
             }
             MirrorScreen(
                 sender = commandSender,
@@ -275,10 +283,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBoardAccessOrContinue() {
-        val missing = StandalonePermissions.missing(this)
-        if (missing.isEmpty()) return startPendingRide()
+        val ask = StandalonePermissions.takeAsk(this)
+        if (ask.isEmpty()) return startPendingRide()
         rationaleBeforeRequest = boardRationale()
-        requestBoardAccess.launch(missing)
+        requestBoardAccess.launch(ask)
     }
 
     private fun onBoardAccessAnswered() {
@@ -310,6 +318,12 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             requestPostNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+    }
+
+    private fun returnToMirror() {
+        if (replayEnabled || !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        publishWakeLevel()
+        if (!ambient.value.active) connectMonitor.start()
     }
 
     private fun publishWakeLevel() {

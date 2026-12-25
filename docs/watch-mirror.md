@@ -98,7 +98,7 @@ The watch switches to `DISCONNECTED` when no Watch Frame arrives for about three
 ## Standalone Watch (Wear OS)
 
 A Standalone Watch connects to a saved Board without the phone ([ADR 0066](adr/0066-standalone-watch-offloads-to-phone-with-one-way-takeover.md)).
-watchOS does not have it yet (#844). The Rider must tap Connect: nothing connects on its own, and a
+watchOS does not have it yet (#839). The Rider must tap Connect: nothing connects on its own, and a
 killed service is not restarted into a ride.
 
 **Configuration.** The phone publishes `/standalone/config` (Boards, link identity, expanded Alert
@@ -112,17 +112,24 @@ battery reading only moves forward in time, whichever side wrote it.
 the only proof that the phone is there: it sends them even without a Board, `APP_REACHABLE` only
 means the app is installed, and a clock pong can come from a manifest listener after the app was
 killed. The watch scans only while its screen is awake, the phone is silent and it has the
-permissions, within the same `ScanBudget` as the phone.
+permissions, within the same `ScanBudget` as the phone. The scan is filtered to the configured
+addresses and restarts only when that set changes; a Board without a valid address is neither scanned
+for nor offered. When a ride ends with the app open, the watch reports its wake level at once and the
+phone gets a fresh `PHONE_SILENT_MS` before it counts as silent.
 
 **Permissions.** The Rider is asked from the prompt or the Connect tap, before the service starts.
-Bluetooth is required (precise location on Wear OS 3, where scans depend on it). Location is asked
-for along with it; without it the ride runs with the `connectedDevice` service type only.
+Bluetooth is required (precise location on Wear OS 3, where scans depend on it). Elsewhere location
+is optional: it is asked for once, along with Bluetooth, and Connect goes ahead whatever the answer.
+`StandalonePermissions` remembers in the watch's preferences that it asked, so a refusal is final in
+the app and the Rider grants location later in the watch's own app settings. Without it the ride runs
+with the `connectedDevice` service type only.
 
 **The ride.** `StandaloneRideService` owns everything that must outlive the screen: a foreground
 service with its own notification (72, the mirror's 71 is withdrawn meanwhile), the Ongoing Activity
-and a partial wake lock released on every way out. `StandaloneSession` inside it is Android-free and
-runs the shared core: `VescGattClient`, `BoardSessionEngine`, battery estimate, lights, Alert Rules,
-VESC Fault and Board Warning detection. Closing the app leaves the ride running; Disconnect is on the
+and a partial wake lock. `RideCleanup` holds the release of each one from the moment it is taken, so a
+start that fails halfway lets go of everything and tells the Rider, like any other end.
+`StandaloneSession` inside it is Android-free and runs the shared core: `VescGattClient`,
+`BoardSessionEngine`, battery estimate, lights, Alert Rules, VESC Fault and Board Warning detection. Closing the app leaves the ride running; Disconnect is on the
 page beside the gauges and on the notification. A Board that never answers ends the attempt after a
 minute, and one that stays away ends the ride after ten, so the wake lock cannot run all night.
 
@@ -134,12 +141,15 @@ minute, and one that stays away ends the ride after ten, so the wake lock cannot
 
 **One source at a time.** `WatchMirrorIntake` switches to the standalone source when the ride starts
 and back when it ends. In between, Watch Frames, Board state, route status and Ride Together Frames
-from the phone never reach the screen, and phone settings cannot change the ride's units.
+from the phone never reach the screen, and phone settings cannot change the ride's units. Board state
+and settings that arrive meanwhile are kept and shown once the ride ends.
 
 **Alerts.** The service plays Alert Rules itself. Only the default beeps and Geiger clips are bundled:
 a voice or spoken alert becomes the beep of its severity. Sound uses the alarm stream and is skipped
 when that is silent or the watch has no speaker; the vibration always runs. Warning, critical and
-connection lost have distinct patterns. Geiger haptics step from 1 s down to `WRIST_GEIGER_HAPTIC_FLOOR_MS`
+connection lost have distinct patterns; connection lost waits for a running critical pattern and is
+dropped if the Board returns first. A VESC Fault or lost readings silence the Geiger, since nothing
+says how deep the Rider still is. Geiger haptics step from 1 s down to `WRIST_GEIGER_HAPTIC_FLOOR_MS`
 (400 ms), because a wrist motor blurs anything faster, while the clicks keep the phone's cadence.
 
 **Not available.** Board Move, Remote Tilt, Tunes, External Batteries, Accessories, Ride Together and

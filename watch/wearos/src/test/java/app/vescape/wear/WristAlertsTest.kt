@@ -99,6 +99,59 @@ class WristAlertsTest {
         assertEquals(3, WristPattern.entries.map { it.timingsMs.toList() }.toSet().size)
     }
 
+    @Test
+    fun `a lost Board is announced once the critical pattern ends`() {
+        alerts.deliver(listOf(fired("alert:critical")))
+        scheduler.advance(500)
+        alerts.connectionLost()
+        assertEquals(1, patterns.size)
+        scheduler.advance(10_000)
+        assertEquals(
+            listOf(0L to WristPattern.CRITICAL, WristPattern.CRITICAL.durationMs to WristPattern.CONNECTION_LOST),
+            patterns,
+        )
+    }
+
+    @Test
+    fun `a held back connection lost is dropped when the link returns or the ride ends`() {
+        for (cancel in listOf(alerts::linkRestored, alerts::stop)) {
+            patterns.clear()
+            alerts.deliver(listOf(fired("alert:critical")))
+            alerts.connectionLost()
+            cancel()
+            scheduler.advance(10_000)
+            assertEquals(listOf(WristPattern.CRITICAL), patterns.map { it.second })
+        }
+    }
+
+    @Test
+    fun `spoken alerts fall back to one beep of their severity`() {
+        alerts.deliver(listOf(fired("tts(critical):Slow down")))
+        scheduler.advance(10_000)
+        alerts.deliver(listOf(fired("voice(warning):speed")))
+        scheduler.advance(10_000)
+        assertEquals(listOf(WristPattern.CRITICAL, WristPattern.WARNING), patterns.map { it.second })
+        assertEquals(listOf("severity.critical", "severity.warning"), clips.map { it.second })
+    }
+
+    @Test
+    fun `stopping cancels the beeps still to come`() {
+        alerts.deliver(listOf(fired("alert(3):warning")))
+        scheduler.advance(400)
+        assertEquals(2, clips.size)
+        alerts.stop()
+        scheduler.advance(10_000)
+        assertEquals(2, clips.size)
+    }
+
+    @Test
+    fun `a more severe alert replaces the beeps still to come`() {
+        alerts.deliver(listOf(fired("alert(5):warning")))
+        alerts.deliver(listOf(fired("alert(2):critical")))
+        scheduler.advance(10_000)
+        assertEquals(listOf("severity.warning", "severity.critical", "severity.critical"), clips.map { it.second })
+    }
+
     private companion object {
         const val SAMPLE_MS = 100L
     }

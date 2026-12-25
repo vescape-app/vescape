@@ -21,6 +21,7 @@ import app.vescape.core.connection.BoardPhase
 import app.vescape.core.protocol.RefloatTelemetry
 import app.vescape.core.standalone.StandaloneBoard
 import app.vescape.core.standalone.StandaloneLastBattery
+import app.vescape.core.standalone.StandaloneSettings
 import app.vescape.core.warnings.BoardWarningKind
 import app.vescape.core.warnings.BoardWarningSeverity
 import expo.modules.vescapecore.protocol.VescGattClient
@@ -54,8 +55,11 @@ internal fun mirrorStatusFor(phase: BoardPhase): MirrorStatus = when (phase) {
     else -> MirrorStatus.WAITING
 }
 
+internal fun standaloneFrameDue(wakeLevel: WakeLevel, lastShownAtMs: Long?, nowMs: Long): Boolean =
+    wakeLevel == WakeLevel.ACTIVE || lastShownAtMs == null || nowMs - lastShownAtMs >= RESTING_FRAME_INTERVAL_MS
+
 /**
- * TODO(watchOS parity): watchOS rides standalone inside an `HKWorkoutSession` (#844).
+ * TODO(watchOS parity): watchOS rides standalone inside an `HKWorkoutSession` (#839).
  */
 @MainThread
 class StandaloneRideService : Service() {
@@ -66,13 +70,13 @@ class StandaloneRideService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
             .apply { setReferenceCounted(false) }
     }
+    private val cleanup = RideCleanup { step, error -> WatchDiagnostics.recordStandaloneFailure("$step cleanup", error) }
     private var session: StandaloneSession? = null
-    private var player: WristAlertPlayer? = null
     private var lastBattery: StandaloneLastBattery? = null
     private var lastBatterySavedAtMs = 0L
     private var lastFaultCode: Int? = null
     private var latestFrame: ByteArray? = null
-    private var lastFrameShownAtMs = 0L
+    private var lastFrameShownAtMs: Long? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -93,19 +97,39 @@ class StandaloneRideService : Service() {
     private fun connect(boardId: String?) {
         if (session != null) return
         StandaloneConfigState.attach(this)
-        val config = StandaloneConfigState.config.value ?: return
-        val board = config.boards.firstOrNull { it.id == boardId } ?: return
-        val bleId = board.bleId ?: return
-        if (!promote(board)) return
         StandaloneRideState.failure.value = null
+        val config = StandaloneConfigState.config.value
+        val board = config?.boards?.firstOrNull { it.id == boardId }
+        val address = bleAddress(board?.bleId)
+        if (config == null || board == null || address == null) return refuseConnect("Could not start", "no Board address")
+        if (getSystemService(BluetoothManager::class.java)?.adapter == null) {
+            return refuseConnect("Bluetooth unavailable", "no Bluetooth adapter")
+        }
+        try {
+            startRide(board, address, config.settings)
+        } catch (error: RuntimeException) {
+            WatchDiagnostics.recordStandaloneFailure("standalone start", error)
+            endRide(failure = "Could not start")
+        }
+    }
+
+    private fun startRide(board: StandaloneBoard, address: String, settings: StandaloneSettings) {
+        cleanup.add("foreground") { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
+        promote(board)
+        cleanup.add("ride state") {
+            StandaloneRideState.ride.value = null
+            MirrorIntakeState.apply { endStandalone(SystemClock.elapsedRealtime()) }
+        }
         StandaloneRideState.ride.value = StandaloneRide(board.id, board.name, BoardPhase.Connecting)
-        MirrorIntakeState.apply { beginStandalone(config.settings.units) }
+        MirrorIntakeState.apply { beginStandalone(settings.units) }
+        cleanup.add("wake lock", ::releaseWakeLock)
         acquireWakeLock()
-        val output = WristAlertPlayer(this).also { player = it }
+        val output = WristAlertPlayer(this)
+        cleanup.add("alert player", output::release)
         val next = StandaloneSession(
             board = board,
-            bleId = bleId,
-            settings = config.settings,
+            bleId = address,
+            settings = settings,
             scheduler = scheduler,
             openTransport = { listener -> VescGattClient(applicationContext, handler, listener) },
             reconnectPort = ReconnectBleScanner(
@@ -117,6 +141,15 @@ class StandaloneRideService : Service() {
             listener = SessionEvents(board),
             elapsedMs = SystemClock::elapsedRealtime,
         )
+        cleanup.add("session") {
+            session = null
+            running = null
+            latestFrame = null
+            lastFrameShownAtMs = null
+            lastFaultCode = null
+            saveLastBattery(board.id)
+        }
+        cleanup.add("link", next::end)
         session = next
         running = this
         next.wakeLevel = wakeLevel
@@ -124,40 +157,21 @@ class StandaloneRideService : Service() {
         next.start()
     }
 
-    private fun promote(board: StandaloneBoard): Boolean {
+    private fun promote(board: StandaloneBoard) {
         val location = if (StandalonePermissions.locationGranted(this)) ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION else 0
-        return try {
-            ServiceCompat.startForeground(
-                this,
-                STANDALONE_NOTICE.id,
-                notification(board.name, BoardPhase.Connecting),
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or location,
-            )
-            true
-        } catch (error: RuntimeException) {
-            if (error !is SecurityException && error !is IllegalStateException) throw error
-            WatchDiagnostics.recordStandalone("standalone start refused: ${error.message}", warn = true)
-            StandaloneRideState.failure.value = "Could not start"
-            false
-        }
+        ServiceCompat.startForeground(
+            this,
+            STANDALONE_NOTICE.id,
+            notification(board.name, BoardPhase.Connecting),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or location,
+        )
     }
 
     private fun endRide(failure: String?) {
-        val ending = session ?: return
-        session = null
-        running = null
-        ending.end()
-        releaseWakeLock()
-        player?.release()
-        player = null
-        saveLastBattery(ending.board.id)
-        latestFrame = null
-        lastFaultCode = null
+        if (!cleanup.pending) return
+        cleanup.run()
         StandaloneRideState.failure.value = failure
-        StandaloneRideState.ride.value = null
-        MirrorIntakeState.apply { endStandalone(SystemClock.elapsedRealtime()) }
         WatchDiagnostics.recordStandalone(failure ?: "standalone ended", warn = failure != null)
-        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
@@ -213,7 +227,10 @@ class StandaloneRideService : Service() {
 
     private inner class SessionEvents(private val board: StandaloneBoard) : StandaloneSessionListener {
         override fun onPhaseChanged(phase: BoardPhase) {
-            if (mirrorStatusFor(phase) == MirrorStatus.WAITING) latestFrame = null
+            if (mirrorStatusFor(phase) == MirrorStatus.WAITING) {
+                latestFrame = null
+                lastFrameShownAtMs = null
+            }
             showPhase(board, phase)
         }
 
@@ -228,7 +245,7 @@ class StandaloneRideService : Service() {
             )
             latestFrame = WatchFrameBuilder.encode(WatchFrameBuilder.build(snapshot, stale = false))
             val nowMs = SystemClock.elapsedRealtime()
-            if (wakeLevel == WakeLevel.ACTIVE || nowMs - lastFrameShownAtMs >= RESTING_FRAME_INTERVAL_MS) showLatestFrame()
+            if (standaloneFrameDue(wakeLevel, lastFrameShownAtMs, nowMs)) showLatestFrame()
             if (batteryPercent != null) {
                 lastBattery = StandaloneLastBattery(batteryPercent, telemetry.batteryVoltage, telemetry.lastPacketAt)
                 if (nowMs - lastBatterySavedAtMs >= LAST_BATTERY_SAVE_INTERVAL_MS) saveLastBattery(board.id)
@@ -250,6 +267,8 @@ class StandaloneRideService : Service() {
 
         override fun onDiagnostic(eventName: String) = WatchDiagnostics.recordStandalone(eventName)
 
+        override fun onFailure(site: String, error: Throwable) = WatchDiagnostics.recordStandaloneFailure(site, error)
+
         override fun onGaveUp(everConnected: Boolean) =
             endRide(failure = if (everConnected) "Lost ${board.name}" else "Could not reach ${board.name}")
     }
@@ -261,11 +280,21 @@ class StandaloneRideService : Service() {
 
         fun connect(context: Context, boardId: String) {
             if (!StandalonePermissions.boardGranted(context)) return
-            context.startService(
-                Intent(context, StandaloneRideService::class.java)
-                    .setAction(ACTION_CONNECT)
-                    .putExtra(EXTRA_BOARD_ID, boardId),
-            )
+            try {
+                context.startService(
+                    Intent(context, StandaloneRideService::class.java)
+                        .setAction(ACTION_CONNECT)
+                        .putExtra(EXTRA_BOARD_ID, boardId),
+                )
+            } catch (error: RuntimeException) {
+                if (error !is SecurityException && error !is IllegalStateException) throw error
+                refuseConnect("Could not start", "service not allowed: ${error.message}")
+            }
+        }
+
+        private fun refuseConnect(failure: String, reason: String) {
+            StandaloneRideState.failure.value = failure
+            WatchDiagnostics.recordStandalone("standalone connect refused, $reason", warn = true)
         }
 
         fun disconnect() {

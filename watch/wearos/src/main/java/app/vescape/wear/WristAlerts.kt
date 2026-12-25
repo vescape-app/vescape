@@ -19,7 +19,7 @@ private const val WRIST_BEEP_SPACING_MS = 350L
 internal data class WristGeigerStep(val intervalMs: Long, val pulseMs: Long, val amplitude: Int)
 
 /**
- * TODO(watchOS parity): watchOS steps its Geiger haptics with the standalone host (#844).
+ * TODO(watchOS parity): watchOS steps its Geiger haptics with the standalone host (#839).
  */
 internal fun wristGeigerStep(rangeDepth: Double): WristGeigerStep = when {
     rangeDepth >= 1.0 -> WristGeigerStep(WRIST_GEIGER_HAPTIC_FLOOR_MS, pulseMs = 90, amplitude = 255)
@@ -51,6 +51,7 @@ internal class WristAlerts(
 ) {
     private var pattern: WristPattern? = null
     private var patternUntilMs = 0L
+    private var pendingLoss: Cancellable? = null
     private val beeps = mutableListOf<Cancellable>()
     private var geigerSpec: String? = null
     private var geigerDepth = 0.0
@@ -67,7 +68,16 @@ internal class WristAlerts(
     }
 
     fun connectionLost() {
-        start(WristPattern.CONNECTION_LOST)
+        cancelPendingLoss()
+        if (start(WristPattern.CONNECTION_LOST)) return
+        pendingLoss = scheduler.postDelayed(patternUntilMs - elapsedMs(), ::connectionLost)
+    }
+
+    fun linkRestored() = cancelPendingLoss()
+
+    private fun cancelPendingLoss() {
+        pendingLoss?.cancel()
+        pendingLoss = null
     }
 
     fun stopGeiger() {
@@ -82,6 +92,7 @@ internal class WristAlerts(
     fun stop() {
         stopGeiger()
         cancelBeeps()
+        cancelPendingLoss()
     }
 
     private data class Beep(val pattern: WristPattern, val slot: String, val count: Int)

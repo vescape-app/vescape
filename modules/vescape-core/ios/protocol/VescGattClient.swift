@@ -38,7 +38,7 @@ internal protocol ReconnectScanning: AnyObject {
 
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt
 internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanning {
-  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `recorder`
+  /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/protocol/VescGattClient.kt `trafficLog`
   var recorder: (() -> SessionRecorder?)?
   private weak var listener: SessionTransportListener?
   private weak var scanListener: BleScanListener?

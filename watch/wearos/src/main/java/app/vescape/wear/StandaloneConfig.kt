@@ -9,13 +9,14 @@ import app.vescape.core.standalone.StandaloneColdStateCodec
 import app.vescape.core.standalone.StandaloneLastBattery
 import app.vescape.core.standalone.StandaloneWireException
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.Executors
 
 private const val CONFIG_FILE = "standalone-config.json"
 
 /**
- * TODO(watchOS parity): the watchOS standalone host (#844) persists the same merge.
+ * TODO(watchOS parity): the watchOS standalone host (#839) persists the same merge.
  */
 internal fun mergeStandaloneConfig(stored: StandaloneColdState?, incoming: StandaloneColdState): StandaloneColdState {
     if (stored == null) return incoming
@@ -53,9 +54,11 @@ internal object StandaloneConfigState {
         if (file != null) return
         val opened = AtomicFile(File(context.applicationContext.filesDir, CONFIG_FILE))
         file = opened
-        if (!opened.baseFile.exists()) return
         try {
             decode(opened.readFully())?.let { config.value = it }
+        } catch (_: FileNotFoundException) {
+            // intentional-suppression: a watch that never received a config has no file yet
+            return
         } catch (error: IOException) {
             WatchDiagnostics.recordStandalone("config read failed: ${error.message}", warn = true)
         }

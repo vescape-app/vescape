@@ -63,6 +63,7 @@ internal interface StandaloneSessionListener {
     fun onBoardWarning(kind: BoardWarningKind, severity: BoardWarningSeverity, payloadJson: String)
     fun onLightsChanged(lights: WatchBoardLights)
     fun onDiagnostic(eventName: String)
+    fun onFailure(site: String, error: Throwable)
     fun onGaveUp(everConnected: Boolean)
 }
 
@@ -71,7 +72,7 @@ internal interface StandaloneSessionListener {
  * @platform-diff The wrist has no Board config, External Batteries, Accessories or remote input, so it
  *   reads lights with an empty-mask request instead of from the Refloat config, and gives up on a
  *   Board that stays away so its wake lock cannot outlive the ride.
- * TODO(watchOS parity): the watchOS standalone host arrives with #844.
+ * TODO(watchOS parity): the watchOS standalone host arrives with #839.
  */
 @MainThread
 internal class StandaloneSession(
@@ -204,8 +205,8 @@ internal class StandaloneSession(
     private fun openLink() {
         try {
             engine.connect(bleId)
-        } catch (error: SecurityException) {
-            listener.onDiagnostic("connect refused: ${error.message}")
+        } catch (error: RuntimeException) {
+            listener.onFailure("board connect", error)
             giveUpNow()
         }
     }
@@ -249,6 +250,7 @@ internal class StandaloneSession(
         }
 
         override fun onFaultFrame(frame: RefloatTelemetry, session: BoardSession) {
+            alerts.stopGeiger()
             if (!settings.vescFaultCollectionEnabled || !faults.shouldDispatchFault(frame.faultCode)) return
             listener.onFaultObserved(frame.faultCode, frame)
         }
@@ -278,6 +280,7 @@ internal class StandaloneSession(
             giveUp?.cancel()
             giveUp = null
             reconnect.resetAttempts()
+            alerts.linkRestored()
             linkCues.ready()
         }
 
@@ -362,7 +365,7 @@ internal class StandaloneSession(
         ) = listener.onBoardWarning(kind, severity, payloadJson)
 
         override fun onEvaluationFailure(site: String, error: Throwable) =
-            listener.onDiagnostic("warning_evaluation_failed $site")
+            listener.onFailure("warning evaluation $site", error)
 
         override fun onConfigSafetyReport(boardId: String, report: ConfigSafetyReport, retiredWire: List<String>) = Unit
         override fun onSessionEndClean(boardId: String, cleanKinds: List<BoardWarningKind>) = Unit
