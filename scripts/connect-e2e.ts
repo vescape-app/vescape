@@ -79,6 +79,26 @@ Options:
 `)
 }
 
+async function ensureAndroidLaunched(serial: string, port: number): Promise<boolean> {
+  if (await isAppRunning(serial, applicationId)) return true
+  const window = new TextDecoder().decode(await adb(serial, 'shell', 'dumpsys', 'window'))
+  if (!/mCurrentFocus=.*ResolverActivity/.test(window)) return false
+  // intentional-suppression: Metro is not listening yet; waitForApp keeps polling until the deadline.
+  const metroUp = await fetch(`http://127.0.0.1:${port}/status`, {
+    signal: AbortSignal.timeout(1_000),
+  })
+    .then((response) => response.ok)
+    .catch(() => false)
+  if (!metroUp) return false
+  const url = `exp+vescape://expo-development-client/?url=${encodeURIComponent(`http://127.0.0.1:${port}`)}`
+  await adb(
+    serial,
+    'shell',
+    `am start -W -a android.intent.action.VIEW -d '${url}' ${applicationId}`,
+  )
+  return true
+}
+
 async function grantAndroidPermissions(serial: string): Promise<void> {
   for (const permission of ANDROID_PERMISSIONS) {
     // intentional-suppression: best-effort permission grant before first install or on older API levels.
@@ -145,6 +165,7 @@ async function main(): Promise<void> {
       if (!simulator) {
         await grantAndroidPermissions(serial)
         await adb(serial, 'shell', 'am', 'force-stop', applicationId)
+        await adb(serial, 'shell', 'input', 'keyevent', 'KEYCODE_HOME')
       }
       const setup = session.start([
         'bun',
@@ -159,7 +180,7 @@ async function main(): Promise<void> {
         port,
         setup,
         session.abort.signal,
-        simulator ? undefined : () => isAppRunning(serial, applicationId),
+        simulator ? undefined : () => ensureAndroidLaunched(serial, port),
       )
       if (!simulator) await grantAndroidPermissions(serial)
       console.log('› App connected. Running connect E2E cases…')
