@@ -227,7 +227,9 @@ Which starts are accepted in each state:
   results; Auto start replaces it only while it has never connected, and only for another Board. Both are
   checked when loading finishes. Otherwise the launch session stays.
 - **iOS restoration** is a `Resolving` start that waits for CoreBluetooth. When it expires, fails or is
-  cancelled, its timer and resume marker are cleared, so later connects are free.
+  cancelled, its timer and resume marker are cleared, so later connects are free. The connections
+  CoreBluetooth restored are cancelled too, or they would take the Board from the watch. This waits for
+  Bluetooth, and for a Rider start that is still loading, because the peripheral that start connects is kept.
 
 On Android an accepted start may have to wait for `CoreForegroundService`: `BoardConnects` keeps it pending
 until the service is in the foreground, and the service stays alive while a start is loading or pending.
@@ -313,7 +315,8 @@ that Board (`WatchHolds` in the core, one per watch). A hold starts and is renew
 on a clock that cannot be set and also counts sleep, and it ends at once when the watch reports the end of its ride.
 
 - **A stored status never makes a hold.** The Data Layer replays its last item, which may be days old. If it
-  says a ride runs and the phone holds nothing for it, the phone asks the watch, and only the answer counts. A
+  says a ride runs and the phone holds nothing for it, the phone asks the watch, and only the answer counts. iOS
+  can ask only a reachable watch, so it asks again each time the watch becomes reachable. A
   stored end is final for that session. Watch times are only compared with each other, to drop messages that
   arrive late.
 - **Holds survive the phone app.** They are stored with their receive time and a boot id, and read back
@@ -323,8 +326,10 @@ on a clock that cannot be set and also counts sleep, and it ends at once when th
   stays, and so does one the Rider started that is still trying for the first time.
 - **When it ends**, `WatchHoldChanged` tries `launch` again if nothing else is running, and Android renews its
   companion presence request.
-- **Refused iOS restoration** also cancels the pending connections CoreBluetooth restored, or they would take
-  the Board from the watch.
+- **A takeover that starts** ends whatever runs without a connected Board: a session still trying or
+  reconnecting, a waiting Board, or a start that is loading, for any Board. This is not a manual disconnect,
+  and nothing starts in its place. A connected Board stays: a takeover of that Board does nothing, and a
+  takeover of another one is refused with a Ride Notice, as is one during a Board Probe.
 
 Live State carries it as `watchSession` (`boardId`, `state`, `recording`, `takingOver`), separate from
 `reach`. Unless the phone is connected to a Board, the main button then shows `Take over <Board Name> from watch`
@@ -366,6 +371,13 @@ armed again when Bluetooth comes back on. A reboot also drops it, and nothing re
 relies on CompanionDeviceManager presence alone, so on a ROM that skips presence it resumes only
 after the rider opens the app once. The background service start is allowed
 because of the companion association.
+
+Without a hold, Auto start starts the service in the same call. While the watch
+[holds a Board](#board-held-by-the-watch), `BoardConnects` first looks up which Board appeared, and a held one
+is refused without starting the service. The scan receiver stays active for that lookup, and after 3 s the
+service starts anyway. Holds are restored at process start, before either trigger can run. The end of a hold
+arms the scan and presence again, but only while the process is alive: if it died during the hold, that waits
+for the next process start.
 
 A process that Auto start wakes has no UI, so auto-connect does not run in it and only the Board that
 appeared is connected. When the app is visible, Auto start and the auto-connect scan can both notice the same

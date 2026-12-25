@@ -61,6 +61,8 @@ internal class WatchHandover(
     val connectingBoardId: String? get() = takeover.connectingBoardId
     val takingOverBoardId: String? get() = takeover.session?.takeIf { it.takingOver }?.boardId
 
+    val holdsAny: Boolean get() = takeover.session != null
+
     fun restore() = takeover.restore(store.read())
 
     fun refresh() = takeover.refresh()

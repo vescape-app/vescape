@@ -83,6 +83,10 @@ public enum BoardConnectState: Equatable {
     }
   }
 
+  public var connectedBoardId: String? {
+    session.flatMap { $0.connected && !$0.linkLost && $0.origin != .replay ? $0.boardId : nil }
+  }
+
   public func connects(to boardId: String) -> Bool {
     switch self {
     case let .session(session): return session.boardId == boardId
@@ -111,6 +115,7 @@ public enum BoardConnectEvent: Equatable {
   case sessionLinkLost(token: Int64, heldByWatch: Bool)
   case sessionEnded(token: Int64)
   case watchHoldChanged(boardId: String, held: Bool)
+  case watchTakeoverStarted
   case stop(byRider: Bool)
   case linkingChanged(active: Bool)
   case startLinkSession(token: Int64)
@@ -221,6 +226,8 @@ public final class BoardConnectArbiter {
       return BoardConnectStep(updateSession(state, token) { _ in nil })
     case let .watchHoldChanged(boardId, held):
       return watchHoldChanged(state, boardId, held: held)
+    case .watchTakeoverStarted:
+      return watchTakeoverStarted(state)
     case let .stop(byRider):
       return stop(state, byRider: byRider)
     case let .linkingChanged(active):
@@ -355,6 +362,11 @@ public final class BoardConnectArbiter {
   ) -> BoardConnectStep {
     if held { return yieldToWatch(state, boardId) }
     return BoardConnectStep(state, state == .idle ? [.tryLaunch] : [])
+  }
+
+  private nonisolated static func watchTakeoverStarted(_ state: BoardConnectState) -> BoardConnectStep {
+    guard state != .idle, state != .linking, state.connectedBoardId == nil else { return BoardConnectStep(state) }
+    return BoardConnectStep(.idle, endAll(state))
   }
 
   private nonisolated static func yieldToWatch(_ state: BoardConnectState, _ boardId: String) -> BoardConnectStep {

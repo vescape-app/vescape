@@ -1,6 +1,9 @@
 import Foundation
 import VescapeCore
 
+/// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardConnects.kt `PHONE_BUSY_TAKEOVER_MESSAGE`
+let phoneBusyTakeoverMessage = "The phone is connected to another Board. Disconnect it first."
+
 /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardConnects.kt `BoardStartRequest`
 struct BoardStartRequest {
   typealias Loaded = @MainActor (Result<BoardConnectConfig, BoardConnectError>) -> Void
@@ -60,6 +63,8 @@ final class BoardConnects {
   private lazy var arbiter = BoardConnectArbiter { [unowned self] in run($0) }
   private var requests: [Int64: BoardStartRequest] = [:]
   private var restoration: Restoration?
+  private var restoredDiscarded = false
+  private var dispatchDepth = 0
   private var boardSetupOpen = false
   private var watching = false
   private var waitingBoard: WaitingBoard?
@@ -105,7 +110,10 @@ final class BoardConnects {
     )
     presence.onSeen = { [weak self] in self?.seen($0, rssi: $1) }
     presence.onWithdrawn = { [weak self] in self?.boardReach.withdrawn($0) }
-    presence.onBluetoothOff = { [weak self] in self?.boardReach.radioLost() }
+    presence.onBluetoothOff = { [weak self] in
+      self?.boardReach.radioLost()
+      self?.takeoverScanLost()
+    }
   }
 
   func start(_ request: BoardStartRequest) {
@@ -150,8 +158,14 @@ final class BoardConnects {
 
   /// @parity /modules/vescape-core/android/src/main/java/expo/modules/vescapecore/service/BoardConnects.kt `takeOverFromWatch`
   func takeOverFromWatch(boardId: String) {
+    if state == .linking { return watch.reportFailure(BoardConnectError.probeActive.message) }
+    if let connected = state.connectedBoardId {
+      if connected != boardId { watch.reportFailure(phoneBusyTakeoverMessage) }
+      return
+    }
     switch watch.takeOver(boardId) {
-    case .started: break
+    case .started: dispatch(.watchTakeoverStarted)
+    case .running: break
     case .notHeld: connectTakenOver(boardId: boardId, recordingIntent: .default)
     case .busy: watch.reportFailure("Another Board is being taken over from the watch")
     }
@@ -179,8 +193,8 @@ final class BoardConnects {
 
   func restored(peripheralIds: [String]) {
     guard let marker = restoration?.marker, let done = restoration?.done else {
-      if state.session == nil { controller.releaseRestoredPeripherals() }
-      return
+      restoredDiscarded = true
+      return releaseDiscardedPeripherals()
     }
     restoration?.peripheralIds = peripheralIds
     done(resolve(boardId: marker.appBoardId))
@@ -267,9 +281,19 @@ final class BoardConnects {
   func sessionEnded(token: Int64) { dispatch(.sessionEnded(token: token)) }
 
   private func dispatch(_ event: BoardConnectEvent) {
+    dispatchDepth += 1
     arbiter.dispatch(event)
     syncPresence()
     if let boardId = watch.connectingBoardId, !state.connects(to: boardId) { watch.phoneSessionEnded(boardId) }
+    dispatchDepth -= 1
+    releaseDiscardedPeripherals()
+  }
+
+  private func releaseDiscardedPeripherals() {
+    guard restoredDiscarded, dispatchDepth == 0 else { return }
+    if case .resolving = state { return }
+    restoredDiscarded = false
+    controller.releaseRestoredPeripherals()
   }
 
   private func syncPresence() {
@@ -294,6 +318,13 @@ final class BoardConnects {
       waitingBoardNearby(waitingBoard)
     }
     if let boardId = watch.scanningBoardId, isLinked(boardId, to: bleId) { watch.boardNearby(boardId) }
+  }
+
+  private func takeoverScanLost() {
+    guard let boardId = watch.scanningBoardId,
+          linkedBoards.first(where: { $0.boardId == boardId }).map({ isVirtualBoardId($0.bleId) }) != true
+    else { return }
+    watch.boardNearby(boardId)
   }
 
   private func isLinked(_ boardId: String, to bleId: String) -> Bool {
@@ -429,9 +460,11 @@ final class BoardConnects {
   }
 
   private func endRestoration() -> Restoration? {
-    defer { restoration = nil }
-    restoration?.expiry.cancel()
-    return restoration
+    guard let ended = restoration else { return nil }
+    restoration = nil
+    ended.expiry.cancel()
+    restoredDiscarded = true
+    return ended
   }
 }
 
@@ -448,7 +481,7 @@ private func linkedBoardsOf(_ boards: [[String: Any?]]) -> [LinkedBoard] {
 extension BoardConnects: WatchHandoverConnects {
   func startTakeoverScan(boardId: String) -> Bool {
     guard watching, let board = linkedBoards.first(where: { $0.boardId == boardId }),
-          !presence.isAnnounced(board.bleId)
+          presence.canSeeNow(board.bleId), !presence.isAnnounced(board.bleId)
     else { return false }
     presence.retry()
     return true

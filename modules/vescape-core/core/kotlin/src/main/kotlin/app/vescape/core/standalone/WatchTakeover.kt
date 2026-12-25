@@ -32,7 +32,7 @@ data class WatchSession(
 )
 
 /** @parity /modules/vescape-core/core/swift/standalone/WatchTakeover.swift `WatchTakeoverStart` */
-enum class WatchTakeoverStart { STARTED, NOT_HELD, BUSY }
+enum class WatchTakeoverStart { STARTED, RUNNING, NOT_HELD, BUSY }
 
 /** @parity /modules/vescape-core/core/swift/standalone/WatchTakeover.swift `WatchTakeoverHost` */
 @MainThread
@@ -112,10 +112,12 @@ class WatchTakeover(
   fun refresh() = holds.refresh()
 
   fun takeOver(boardId: String): WatchTakeoverStart {
-    run?.takeIf { it.holdsBoard }?.let {
-      return if (it.boardId == boardId) WatchTakeoverStart.STARTED else WatchTakeoverStart.BUSY
+    val hold = holds.holdOf(boardId)
+    run?.let {
+      if (it.boardId == boardId && (it.holdsBoard || hold == null)) return WatchTakeoverStart.RUNNING
+      if (it.holdsBoard) return WatchTakeoverStart.BUSY
     }
-    val hold = holds.holdOf(boardId) ?: return WatchTakeoverStart.NOT_HELD
+    if (hold == null) return WatchTakeoverStart.NOT_HELD
     val next = Run(newRequestId(), hold)
     run?.timer?.cancel()
     run = next

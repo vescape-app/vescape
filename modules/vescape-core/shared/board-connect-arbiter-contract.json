@@ -3451,6 +3451,186 @@
           "effects": []
         }
       ]
+    },
+    {
+      "name": "a watch takeover ends a rider session that never connected and launches nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "idle",
+          "effects": ["end 1"]
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "idle",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a watch takeover ends a reconnecting session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "sessionLinkLost", "token": 1, "held": false },
+          "state": "session 1 rider A connected lost",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "idle",
+          "effects": ["end 1"]
+        }
+      ]
+    },
+    {
+      "name": "a watch takeover keeps a connected session",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 rider A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "session 1 rider A connected",
+          "effects": []
+        }
+      ]
+    },
+    {
+      "name": "a watch takeover ends a replay",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "replay", "board": "A" },
+          "state": "resolving 1 replay A",
+          "effects": ["load 1 replay"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 replay A",
+          "effects": ["begin 1 replay A"]
+        },
+        {
+          "event": { "type": "sessionConnected", "token": 1 },
+          "state": "session 1 replay A connected",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "idle",
+          "effects": ["end 1"]
+        }
+      ]
+    },
+    {
+      "name": "a watch takeover cancels a start that loads over a session that never connected",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "rider", "board": "A" },
+          "state": "resolving 1 rider A",
+          "effects": ["load 1 rider"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "A" },
+          "state": "session 1 rider A",
+          "effects": ["clear", "begin 1 rider A"]
+        },
+        {
+          "event": { "type": "start", "token": 2, "origin": "rider", "board": "B" },
+          "state": "resolving 2 rider B over 1",
+          "effects": ["load 2 rider"]
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "idle",
+          "effects": ["reject 2 ERROR", "end 1"]
+        }
+      ]
+    },
+    {
+      "name": "a watch takeover ends the wait for another Board and launches nothing",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "launch", "board": "B" },
+          "state": "resolving 1 launch B",
+          "effects": ["load 1 launch"]
+        },
+        {
+          "event": { "type": "loaded", "token": 1, "board": "B" },
+          "state": "waiting 1 B",
+          "effects": ["nothingToDo"]
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "a watch takeover cancels a restore",
+      "steps": [
+        {
+          "event": { "type": "start", "token": 1, "origin": "restore", "board": "A" },
+          "state": "resolving 1 restore A",
+          "effects": ["load 1 restore"]
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "idle",
+          "effects": ["reject 1 ERROR", "nothingToDo"]
+        }
+      ]
+    },
+    {
+      "name": "a watch takeover leaves linking alone",
+      "steps": [
+        {
+          "event": { "type": "linking", "active": true },
+          "state": "linking",
+          "effects": []
+        },
+        {
+          "event": { "type": "watchTakeover" },
+          "state": "linking",
+          "effects": []
+        }
+      ]
     }
   ]
 }

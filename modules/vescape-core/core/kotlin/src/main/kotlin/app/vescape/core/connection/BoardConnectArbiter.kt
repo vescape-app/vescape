@@ -51,6 +51,9 @@ sealed interface BoardConnectState {
       Idle, is Waiting, Linking -> null
     }
 
+  val connectedBoardId: String?
+    get() = session?.takeIf { it.connected && !it.linkLost && it.origin != BoardConnectOrigin.Replay }?.boardId
+
   fun connects(boardId: String): Boolean = when (this) {
     is Session -> this.boardId == boardId
     is Resolving -> this.boardId == boardId
@@ -108,6 +111,8 @@ sealed interface BoardConnectEvent {
   data class SessionEnded(val token: Long) : BoardConnectEvent
 
   data class WatchHoldChanged(val boardId: String, val held: Boolean) : BoardConnectEvent
+
+  data object WatchTakeoverStarted : BoardConnectEvent
 
   data class Stop(val byRider: Boolean) : BoardConnectEvent
 
@@ -206,6 +211,7 @@ class BoardConnectArbiter(private val run: (BoardConnectEffect) -> Unit) {
       is BoardConnectEvent.SessionLinkLost -> sessionLinkLost(state, event)
       is BoardConnectEvent.SessionEnded -> BoardConnectStep(updateSession(state, event.token) { null })
       is BoardConnectEvent.WatchHoldChanged -> watchHoldChanged(state, event)
+      BoardConnectEvent.WatchTakeoverStarted -> watchTakeoverStarted(state)
       is BoardConnectEvent.Stop -> stop(state, event.byRider)
       is BoardConnectEvent.LinkingChanged -> linkingChanged(state, event.active)
       is BoardConnectEvent.StartLinkSession -> BoardConnectStep(
@@ -344,6 +350,13 @@ class BoardConnectArbiter(private val run: (BoardConnectEffect) -> Unit) {
         event.held -> yieldToWatch(state, event.boardId)
         state == BoardConnectState.Idle -> BoardConnectStep(state, listOf(BoardConnectEffect.TryLaunch))
         else -> BoardConnectStep(state)
+      }
+
+    private fun watchTakeoverStarted(state: BoardConnectState): BoardConnectStep =
+      if (state == BoardConnectState.Idle || state == BoardConnectState.Linking || state.connectedBoardId != null) {
+        BoardConnectStep(state)
+      } else {
+        BoardConnectStep(BoardConnectState.Idle, endAll(state))
       }
 
     private fun yieldToWatch(state: BoardConnectState, boardId: String): BoardConnectStep {

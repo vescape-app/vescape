@@ -1,6 +1,7 @@
 package expo.modules.vescapecore.watch
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.AnyThread
 import androidx.annotation.WorkerThread
@@ -15,12 +16,15 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
+internal enum class WearSend { SENT, NOT_SENT, TIMED_OUT }
+
 internal object WearableApi {
     @Volatile
     private var available: Boolean? = null
 
     @WorkerThread
-    fun available(context: Context): Boolean = available ?: check(context.applicationContext)
+    fun available(context: Context, timeoutMs: Long = Long.MAX_VALUE): Boolean =
+        available ?: check(context.applicationContext, timeoutMs)
 
     @AnyThread
     fun recheck() {
@@ -28,34 +32,41 @@ internal object WearableApi {
     }
 
     @WorkerThread
-    fun sendMessage(context: Context, nodeId: String, path: String, payload: ByteArray, timeoutS: Long): Boolean = try {
-        if (available(context)) {
-            Tasks.await(
-                Wearable.getMessageClient(context.applicationContext).sendMessage(nodeId, path, payload),
-                timeoutS,
-                TimeUnit.SECONDS,
-            )
-            true
-        } else {
-            false
+    fun sendMessage(context: Context, nodeId: String, path: String, payload: ByteArray, timeoutMs: Long): WearSend {
+        val deadlineMs = SystemClock.elapsedRealtime() + timeoutMs
+        return try {
+            if (available(context, timeoutMs)) {
+                Tasks.await(
+                    Wearable.getMessageClient(context.applicationContext).sendMessage(nodeId, path, payload),
+                    deadlineMs - SystemClock.elapsedRealtime(),
+                    TimeUnit.MILLISECONDS,
+                )
+                WearSend.SENT
+            } else {
+                WearSend.NOT_SENT
+            }
+        } catch (error: ExecutionException) {
+            failed(nodeId, path, error, WearSend.NOT_SENT)
+        } catch (error: TimeoutException) {
+            failed(nodeId, path, error, WearSend.TIMED_OUT)
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            failed(nodeId, path, error, WearSend.NOT_SENT)
         }
-    } catch (error: ExecutionException) {
-        notSent(nodeId, path, error)
-    } catch (error: TimeoutException) {
-        notSent(nodeId, path, error)
-    } catch (error: InterruptedException) {
-        Thread.currentThread().interrupt()
-        notSent(nodeId, path, error)
     }
 
-    private fun notSent(nodeId: String, path: String, error: Exception): Boolean {
+    private fun failed(nodeId: String, path: String, error: Exception, result: WearSend): WearSend {
         Log.w(VESC_SESSION_TAG, "Send of $path to $nodeId failed: ${error.message}")
-        return false
+        return result
     }
 
     @WorkerThread
-    private fun check(context: Context): Boolean = try {
-        Tasks.await(GoogleApiAvailability.getInstance().checkApiAvailability(Wearable.getDataClient(context)))
+    private fun check(context: Context, timeoutMs: Long): Boolean = try {
+        Tasks.await(
+            GoogleApiAvailability.getInstance().checkApiAvailability(Wearable.getDataClient(context)),
+            timeoutMs,
+            TimeUnit.MILLISECONDS,
+        )
         true.also { available = it }
     } catch (error: ExecutionException) {
         if (unavailable(error.cause)) false.also { available = it } else true

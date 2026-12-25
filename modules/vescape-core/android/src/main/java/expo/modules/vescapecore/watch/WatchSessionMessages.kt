@@ -4,10 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.AnyThread
+import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
 import app.vescape.core.standalone.StandaloneMessageCodec
 import app.vescape.core.standalone.StandaloneWireException
 import app.vescape.core.standalone.StandaloneWirePaths
+import app.vescape.core.standalone.YIELD_RESEND_MS
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataMapItem
@@ -16,41 +18,68 @@ import expo.modules.vescapecore.diagnostics.DiagnosticReporter
 import expo.modules.vescapecore.service.BoardConnects
 import expo.modules.vescapecore.service.BoardSessionHost
 import expo.modules.vescapecore.service.VESC_SESSION_TAG
-import kotlinx.coroutines.CancellationException
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 
-private const val SEND_TIMEOUT_S = 5L
+internal const val SESSION_SEND_TIMEOUT_MS = YIELD_RESEND_MS - 1_000
+private const val STORED_READ_TIMEOUT_MS = 10_000L
+
+internal class WatchSessionQueue(private val scope: CoroutineScope) {
+  @OptIn(ExperimentalCoroutinesApi::class)
+  private val sendLane = Dispatchers.IO.limitedParallelism(1)
+
+  @AnyThread
+  fun send(onNotSent: () -> Unit, send: () -> WearSend) {
+    scope.launch(sendLane) {
+      if (send() == WearSend.NOT_SENT) BoardSessionHost.onMain(onNotSent)
+    }
+  }
+
+  @AnyThread
+  fun read(readStored: () -> Unit) {
+    scope.launch(Dispatchers.IO) { readStored() }
+  }
+}
+
+internal typealias WatchMessageSend = (context: Context, nodeId: String, path: String, payload: ByteArray) -> WearSend
 
 /** @parity /modules/vescape-core/ios/watch/WatchSessionMessages.swift */
 internal object WatchSessionMessages {
-  @OptIn(ExperimentalCoroutinesApi::class)
-  private val lane = Dispatchers.IO.limitedParallelism(1)
+  private val queue = WatchSessionQueue(BoardSessionHost.appDataScope)
+
+  @Volatile
+  @VisibleForTesting
+  internal var deliver: WatchMessageSend = ::sendOverWear
+
+  internal fun sendOverWear(context: Context, nodeId: String, path: String, payload: ByteArray): WearSend =
+    WearableApi.sendMessage(context, nodeId, path, payload, SESSION_SEND_TIMEOUT_MS)
 
   @AnyThread
   fun send(context: Context, nodeId: String, path: String, payload: ByteArray, onNotSent: () -> Unit = {}) {
     val appContext = context.applicationContext
-    BoardSessionHost.appDataScope.launch(lane) {
-      if (!WearableApi.sendMessage(appContext, nodeId, path, payload, SEND_TIMEOUT_S)) BoardSessionHost.onMain(onNotSent)
-    }
+    queue.send(onNotSent) { deliver(appContext, nodeId, path, payload) }
   }
 
   @AnyThread
   fun replayStored(context: Context) {
     val appContext = context.applicationContext
-    BoardSessionHost.appDataScope.launch(lane) {
-      if (!WearableApi.available(appContext)) return@launch
+    queue.read {
       try {
+        if (!WearableApi.available(appContext, STORED_READ_TIMEOUT_MS)) return@read
         val uri = Uri.Builder().scheme("wear").authority("*").path(StandaloneWirePaths.SESSION_PATH).build()
-        val items = Tasks.await(Wearable.getDataClient(appContext).getDataItems(uri))
+        val items = Tasks.await(
+          Wearable.getDataClient(appContext).getDataItems(uri),
+          STORED_READ_TIMEOUT_MS,
+          TimeUnit.MILLISECONDS,
+        )
         try {
           items.forEach { onStored(appContext, it) }
         } finally {
           items.release()
         }
-      } catch (error: CancellationException) {
-        throw error
       } catch (error: Exception) {
         Log.w(VESC_SESSION_TAG, "Stored watch session read failed: ${error.message}")
       }

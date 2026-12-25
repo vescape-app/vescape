@@ -24,6 +24,7 @@ class AutoConnectProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         context?.applicationContext?.let { app ->
             try {
+                BoardConnects.get(app)
                 RiderStatsSender.get(app).foreground()
                 BoardSessionHost.reloadTelemetrySettings(app)
                 WatchBatchAckSender.install(app)

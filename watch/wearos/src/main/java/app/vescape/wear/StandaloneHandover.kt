@@ -33,10 +33,15 @@ internal interface StandaloneHandoverHost {
     fun showFailure(failure: String)
 }
 
+internal data class SentReply(val reply: YieldedReply, val sentElapsedMs: Long) {
+    fun at(elapsedMs: Long): YieldedReply =
+        reply.copy(watchClockMs = reply.watchClockMs + (elapsedMs - sentElapsedMs).coerceAtLeast(0L))
+}
+
 @MainThread
 internal interface StandaloneHandoverStore {
     var lastStatus: WatchSessionStatus?
-    var lastReply: YieldedReply?
+    var lastReply: SentReply?
 }
 
 internal fun watchSessionStateFor(phase: BoardPhase): WatchSessionState = when (phase) {
@@ -52,6 +57,7 @@ internal fun watchSessionStateFor(phase: BoardPhase): WatchSessionState = when (
 internal class StandaloneHandover(
     private val scheduler: Scheduler,
     private val nowMs: () -> Long,
+    private val elapsedNowMs: () -> Long,
     private val newSessionId: () -> String,
     private val store: StandaloneHandoverStore,
     private val host: StandaloneHandoverHost,
@@ -108,7 +114,9 @@ internal class StandaloneHandover(
 
     fun yieldRequested(nodeId: String, request: YieldRequest) {
         if (request.requestId in cancelled) return
-        store.lastReply?.takeIf { it.requestId == request.requestId }?.let { return host.reply(nodeId, stamped(it)) }
+        store.lastReply?.takeIf { it.reply.requestId == request.requestId }?.let {
+            return host.reply(nodeId, it.at(elapsedNowMs()))
+        }
         yielding?.takeIf { it.request.boardId == request.boardId }?.let {
             it.nodeId = nodeId
             it.request = request
@@ -159,13 +167,12 @@ internal class StandaloneHandover(
             lastOdometer = summary?.lastOdometer,
             watchClockMs = nowMs(),
             finalBatchId = (summary?.seal as? RideSealResult.Sealed)?.finalBatchId,
-            clockOffsetMs = host.syncedClockOffsetMs(),
+            clockOffsetMs = summary?.takeUnless { it.seal == RideSealResult.NothingToSeal }?.clockOffsetMs
+                ?: host.syncedClockOffsetMs(),
         )
-        store.lastReply = reply
+        store.lastReply = SentReply(reply, elapsedNowMs())
         host.reply(nodeId, reply)
     }
-
-    private fun stamped(reply: YieldedReply) = reply.copy(watchClockMs = nowMs())
 
     private fun cancel(requestId: String) {
         if (requestId in cancelled) return

@@ -84,6 +84,8 @@ internal class BoardPresenceScanner(
 
     fun canScan(bleId: String): Boolean = isVirtualBoardId(bleId) || !bluetoothOn() || resultsVisible()
 
+    fun canSeeNow(bleId: String): Boolean = isVirtualBoardId(bleId) || (bluetoothOn() && resultsVisible())
+
     fun isAnnounced(bleId: String): Boolean = bleId in announced
 
     private val watchesRadio: Boolean get() = watched.any { !isVirtualBoardId(it) }

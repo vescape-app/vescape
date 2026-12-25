@@ -70,6 +70,7 @@ class BoardConnectArbiterTest {
       "sessionLinkLost" -> BoardConnectEvent.SessionLinkLost(token(), json.getBoolean("held"))
       "sessionEnded" -> BoardConnectEvent.SessionEnded(token())
       "watchHold" -> BoardConnectEvent.WatchHoldChanged(json.getString("board"), json.getBoolean("held"))
+      "watchTakeover" -> BoardConnectEvent.WatchTakeoverStarted
       "stop" -> BoardConnectEvent.Stop(json.getBoolean("byRider"))
       "linking" -> BoardConnectEvent.LinkingChanged(json.getBoolean("active"))
       "linkSession" -> BoardConnectEvent.StartLinkSession(token())

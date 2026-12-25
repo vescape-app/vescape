@@ -11,16 +11,27 @@ import app.vescape.core.connection.BoardConnectState
 import app.vescape.core.connection.SWITCH_CHOICE_MS
 import app.vescape.core.protocol.BoardTransport
 import app.vescape.core.runtime.LinkIdentity
+import app.vescape.core.standalone.StandaloneLastBattery
+import app.vescape.core.standalone.StandaloneMessageCodec
+import app.vescape.core.standalone.StandaloneRecordingIntent
+import app.vescape.core.standalone.StandaloneWirePaths
+import app.vescape.core.standalone.TAKEOVER_SCAN_MS
+import app.vescape.core.standalone.TakeoverComplete
 import app.vescape.core.standalone.WATCH_HOLD_TTL_MS
 import app.vescape.core.standalone.WatchHold
 import app.vescape.core.standalone.WatchSessionState
 import app.vescape.core.standalone.WatchSessionStatus
 import app.vescape.core.standalone.YIELD_TIMEOUT_MS
+import app.vescape.core.standalone.YieldRequest
+import app.vescape.core.standalone.YieldedReply
 import expo.modules.vescapecore.connection.FakeRadio
 import expo.modules.vescapecore.integration.SessionEvents
 import expo.modules.vescapecore.notices.RideNotices
 import expo.modules.vescapecore.telemetry.AppDataRepository
+import expo.modules.vescapecore.watch.WatchSessionMessages
+import expo.modules.vescapecore.watch.WearSend
 import java.time.Duration
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -50,9 +61,11 @@ class BoardConnectsTest {
     private lateinit var service: CoreForegroundService
     private lateinit var radio: FakeRadio
     private var statusAtMs = 0L
+    private val sentToWatch = CopyOnWriteArrayList<Pair<String, ByteArray>>()
 
     @Before
     fun setUp() {
+        testRun += 1
         shadowOf(connects.context as Application).grantPermissions(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
         ManualDisconnectAutoStartGate.clear(connects.context)
         CompanionRestartGate.clear(connects.context)
@@ -68,6 +81,8 @@ class BoardConnectsTest {
         connects.linkingChanged(false)
         connects.stop(byRider = false)
         idleFor(WATCH_HOLD_TTL_MS)
+        WatchSessionMessages.deliver = WatchSessionMessages::sendOverWear
+        RideNotices.clear(WATCH_TAKEOVER_NOTICE_KEY)
         BoardSessionHost.detach(service)
     }
 
@@ -628,6 +643,174 @@ class BoardConnectsTest {
     }
 
     @Test
+    fun `a takeover connects once the yielded Board advertises and tells the watch`() {
+        val repo = repoWithAutomaticStarts()
+        waitForBoard("A")
+        watchStatus("s1", "A")
+
+        val request = startTakeover("A")
+        answerYield(request)
+        events.until("the battery to be adopted and the Board scanned for") {
+            radio.scans == 1 && lastBatteryPercent(repo, "A") == 61.0
+        }
+        idleFor(TAKEOVER_SCAN_MS / 2)
+        assertEquals(BoardConnectState.Idle, connects.state)
+
+        radio.advertise(A)
+        events.until("A to begin") { connectedBoardId() == "A" }
+        val session = connects.state as BoardConnectState.Session
+        assertEquals(BoardConnectOrigin.Rider, session.origin)
+        assertNull(watchSession())
+
+        connects.sessionConnected(session.token)
+        events.until("the watch to be told") { sentToWatch.lastOrNull()?.first == StandaloneWirePaths.TAKEOVER_COMPLETE_PATH }
+        assertEquals(
+            TakeoverComplete(requestId = request.requestId, sessionId = sessionId("s1"), boardId = "A", success = true),
+            StandaloneMessageCodec.decodeTakeoverComplete(sentToWatch.last().second),
+        )
+    }
+
+    @Test
+    fun `a takeover ends a rider session for the same Board that never connected`() = takeoverEndsPending("A")
+
+    @Test
+    fun `a takeover ends a rider session for another Board that never connected`() = takeoverEndsPending("B")
+
+    private fun takeoverEndsPending(pendingBoardId: String) {
+        repoWithAutomaticStarts()
+        openApp()
+        connect(pendingBoardId)
+        watchStatus("s1", "A")
+
+        val request = startTakeover("A")
+
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertNull(connectedBoardId())
+        assertEquals(true, watchSession()?.get("takingOver"))
+        assertFalse(ManualDisconnectAutoStartGate.isSuppressed(connects.context, pendingBoardId))
+        connects.takeOverFromWatch("A")
+        events.until("the radio to be free for the takeover scan") { radio.scans == 1 }
+        answerYield(request)
+        settle()
+        assertEquals(BoardConnectState.Idle, connects.state)
+        radio.advertise(A)
+        events.until("A to begin") { connectedBoardId() == "A" }
+        assertEquals("A", (connects.state as BoardConnectState.Session).boardId)
+    }
+
+    @Test
+    fun `a takeover leaves a connected Board connected`() {
+        repoWithAutomaticStarts()
+        connect("B")
+        connects.sessionConnected((connects.state as BoardConnectState.Session).token)
+        watchStatus("s1", "A")
+
+        connects.takeOverFromWatch("B")
+        assertEquals(emptyList<Any>(), RideNotices.current)
+        connects.takeOverFromWatch("A")
+
+        events.until("the refusal to be shown") { RideNotices.current.isNotEmpty() }
+        assertEquals("B", connectedBoardId())
+        assertEquals(PHONE_BUSY_TAKEOVER_MESSAGE, RideNotices.current.single().content.details)
+        assertEquals(false, watchSession()?.get("takingOver"))
+    }
+
+    @Test
+    fun `a takeover during a Board Probe is refused`() {
+        watchStatus("s1", "A")
+        connects.linkingChanged(true)
+
+        connects.takeOverFromWatch("A")
+
+        assertEquals(BoardConnectState.Linking, connects.state)
+        events.until("the refusal to be shown") { RideNotices.current.isNotEmpty() }
+        assertEquals("Board Probe is active", RideNotices.current.single().content.details)
+    }
+
+    @Test
+    fun `a takeover with Bluetooth off connects without a scan`() {
+        val repo = repoWithAutomaticStarts()
+        waitForBoard("A")
+        watchStatus("s1", "A")
+        val request = startTakeover("A")
+        radio.setBluetoothOn(false)
+
+        answerYield(request)
+
+        events.until("the battery to be adopted") { lastBatteryPercent(repo, "A") == 61.0 }
+        settle()
+        assertNull("The takeover still scans", watchSession())
+    }
+
+    @Test
+    fun `Bluetooth going off ends a takeover scan`() {
+        repoWithAutomaticStarts()
+        waitForBoard("A")
+        watchStatus("s1", "A")
+        answerYield(startTakeover("A"))
+        events.until("the takeover scan") { radio.scans == 1 }
+        settle()
+        assertEquals(true, watchSession()?.get("takingOver"))
+
+        radio.setBluetoothOn(false)
+
+        assertNull("The takeover still scans", watchSession())
+    }
+
+    @Test
+    fun `a takeover of a Virtual Board waits for it with Bluetooth off`() {
+        val repo = repoWithAutomaticStarts()
+        runBlocking {
+            repo.upsertBoard(savedBoard("V", "vb:v"), null)
+            repo.setSelectedBoardId("V")
+        }
+        radio.setBluetoothOn(false)
+        openApp()
+        events.until("V to be waited for") { connects.state is BoardConnectState.Waiting }
+        watchStatus("s1", "V")
+
+        answerYield(startTakeover("V"))
+        settle()
+        idleFor(TAKEOVER_SCAN_MS / 2)
+
+        assertEquals(true, watchSession()?.get("takingOver"))
+    }
+
+    @Test
+    fun `Auto start for a Board the watch holds starts no service`() {
+        repoWithAutomaticStarts()
+        watchStatus("s1", "A")
+        startedServices()
+
+        var settled = 0
+        connects.autoStart(A) { settled += 1 }
+        events.until("the start to be decided") { settled == 1 }
+        settle()
+
+        assertEquals(BoardConnectState.Idle, connects.state)
+        assertEquals(0, startedServices())
+        idleFor(WATCH_HOLD_TTL_MS)
+        assertEquals(1, settled)
+        assertEquals(0, startedServices())
+
+        connects.autoStart(A) { settled += 1 }
+        assertEquals("Without a hold the service starts in the same call", 1, startedServices())
+        assertEquals(2, settled)
+    }
+
+    @Test
+    fun `Auto start for another Board starts its service while the watch holds one`() {
+        repoWithAutomaticStarts()
+        watchStatus("s1", "A")
+        startedServices()
+
+        connects.autoStart(B)
+
+        events.until("B to begin") { connectedBoardId() == "B" }
+        assertTrue(startedServices() > 0)
+    }
+
+    @Test
     fun `a stored hold is read back within the same boot`() {
         Settings.Global.putInt(connects.context.contentResolver, Settings.Global.BOOT_COUNT, 7)
         val hold = WatchHold("watch", status("s1", "A"), 1_234L)
@@ -638,9 +821,11 @@ class BoardConnectsTest {
         assertEquals(emptyList<WatchHold>(), WatchHoldStore(connects.context).read())
     }
 
+    private fun sessionId(session: String) = "$session-$testRun"
+
     private fun status(session: String, boardId: String, state: WatchSessionState = WatchSessionState.CONNECTED) =
         WatchSessionStatus(
-            sessionId = session,
+            sessionId = sessionId(session),
             boardId = boardId,
             state = state,
             recording = true,
@@ -650,6 +835,33 @@ class BoardConnectsTest {
 
     private fun watchStatus(session: String, boardId: String) =
         connects.watchStatus("watch", status(session, boardId), live = true)
+
+    private fun startTakeover(boardId: String): YieldRequest {
+        WatchSessionMessages.deliver = { _, _, path, payload ->
+            sentToWatch += path to payload
+            WearSend.SENT
+        }
+        connects.takeOverFromWatch(boardId)
+        events.until("the yield to be asked for") { sentToWatch.any { it.first == StandaloneWirePaths.YIELD_PATH } }
+        return StandaloneMessageCodec.decodeYieldRequest(sentToWatch.last { it.first == StandaloneWirePaths.YIELD_PATH }.second)
+    }
+
+    private fun answerYield(request: YieldRequest) = connects.watchYielded(
+        "watch",
+        YieldedReply(
+            requestId = request.requestId,
+            recordingIntent = StandaloneRecordingIntent.STOPPED,
+            lastBattery = StandaloneLastBattery(percent = 61.0, voltage = 60.0, at = System.currentTimeMillis()),
+            watchClockMs = System.currentTimeMillis(),
+        ),
+    )
+
+    private fun lastBatteryPercent(repo: AppDataRepository, boardId: String): Any? = runBlocking {
+        (repo.getBoards().first { it["id"] == boardId }["lastBattery"] as? Map<*, *>)?.get("percent")
+    }
+
+    private fun startedServices(): Int =
+        generateSequence { shadowOf(connects.context as Application).nextStartedService }.count()
 
     private fun watchSession(): Map<*, *>? =
         BoardSessionHost.currentLiveState(connects.context)["watchSession"] as Map<*, *>?
@@ -738,4 +950,8 @@ class BoardConnectsTest {
             "hasBms" to false,
         ),
     )
+
+    private companion object {
+        var testRun = 0
+    }
 }

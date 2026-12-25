@@ -115,11 +115,16 @@ class WatchTakeoverTest {
   @Test
   fun `a repeated tap and a repeated reply change nothing`() {
     requested()
-    assertEquals(WatchTakeoverStart.STARTED, takeover.takeOver("A"))
+    assertEquals(WatchTakeoverStart.RUNNING, takeover.takeOver("A"))
     takeover.replied("w", reply(), 0L)
     takeover.replied("w", reply(), 0L)
-
     assertEquals(listOf("held A", "adopt A"), taken())
+
+    finishAdoption?.invoke()
+    takeover.boardNearby("A")
+    log.clear()
+    assertEquals(WatchTakeoverStart.RUNNING, takeover.takeOver("A"))
+    assertEquals(emptyList<String>(), taken())
   }
 
   @Test
@@ -182,7 +187,7 @@ class WatchTakeoverTest {
 
     canScan = false
     takeover.received("w", status("s2"))
-    takeover.takeOver("A")
+    assertEquals(WatchTakeoverStart.STARTED, takeover.takeOver("A"))
     log.clear()
     takeover.replied("w", reply("r2"), 0L)
     finishAdoption?.invoke()

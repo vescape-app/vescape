@@ -39,6 +39,7 @@ public struct WatchSession: Equatable, Sendable {
 /// @parity /modules/vescape-core/core/kotlin/src/main/kotlin/app/vescape/core/standalone/WatchTakeover.kt `WatchTakeoverStart`
 public enum WatchTakeoverStart: Equatable, Sendable {
   case started
+  case running
   case notHeld
   case busy
 }
@@ -138,8 +139,12 @@ public final class WatchTakeover {
   public func refresh() { holds.refresh() }
 
   public func takeOver(_ boardId: String) -> WatchTakeoverStart {
-    if let run, run.holdsBoard { return run.boardId == boardId ? .started : .busy }
-    guard let hold = holds.holdOf(boardId) else { return .notHeld }
+    let hold = holds.holdOf(boardId)
+    if let run {
+      if run.boardId == boardId, run.holdsBoard || hold == nil { return .running }
+      if run.holdsBoard { return .busy }
+    }
+    guard let hold else { return .notHeld }
     let next = Run(requestId: newRequestId(), hold: hold)
     run?.timer?.cancel()
     run = next

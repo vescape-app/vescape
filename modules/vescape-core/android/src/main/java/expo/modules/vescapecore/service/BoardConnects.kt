@@ -40,6 +40,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private const val HELD_BOARD_LOOKUP_MS = 3_000L
+
+/** @parity /modules/vescape-core/ios/connection/BoardConnects.swift `phoneBusyTakeoverMessage` */
+internal const val PHONE_BUSY_TAKEOVER_MESSAGE = "The phone is connected to another Board. Disconnect it first."
+
 /** @parity /modules/vescape-core/ios/connection/BoardConnects.swift `BoardStartRequest` */
 internal class BoardStartRequest(
     val origin: BoardConnectOrigin,
@@ -87,7 +92,7 @@ internal class BoardConnects private constructor(val context: Context) {
     }
     private val watch: WatchHandover = WatchHandover(context, HandlerScheduler(handler), object : WatchHandover.Connects {
         override fun startScan(boardId: String): Boolean {
-            val bleId = bleIdOf(boardId)?.takeIf { watching && presence.canScan(it) && !presence.isAnnounced(it) }
+            val bleId = bleIdOf(boardId)?.takeIf { watching && presence.canSeeNow(it) && !presence.isAnnounced(it) }
             if (bleId != null) presence.retry()
             return bleId != null
         }
@@ -109,12 +114,15 @@ internal class BoardConnects private constructor(val context: Context) {
 
         override fun onWithdrawn(bleId: String) = reach.withdrawn(bleId)
 
-        override fun onBluetoothOff() = reach.radioLost()
+        override fun onBluetoothOff() {
+            reach.radioLost()
+            takeoverScanLost()
+        }
 
         override fun onBlind() {
             reach.radioLost()
             waitingBoard?.takeUnless { isVirtualBoardId(it.bleId) }?.let(::waitingBoardNearby)
-            watch.scanningBoardId?.let(watch::boardNearby)
+            takeoverScanLost()
         }
     })
 
@@ -173,8 +181,16 @@ internal class BoardConnects private constructor(val context: Context) {
     /** @parity /modules/vescape-core/ios/connection/BoardConnects.swift `takeOverFromWatch` */
     @AnyThread
     fun takeOverFromWatch(boardId: String) = onMain {
+        if (arbiter.state == BoardConnectState.Linking) {
+            return@onMain watch.reportFailure(BoardConnectError.ProbeActive.message)
+        }
+        arbiter.state.connectedBoardId?.let {
+            if (it != boardId) watch.reportFailure(PHONE_BUSY_TAKEOVER_MESSAGE)
+            return@onMain
+        }
         when (watch.takeOver(boardId)) {
-            WatchTakeoverStart.STARTED -> Unit
+            WatchTakeoverStart.STARTED -> dispatch(BoardConnectEvent.WatchTakeoverStarted)
+            WatchTakeoverStart.RUNNING -> Unit
             WatchTakeoverStart.NOT_HELD -> selectAndConnect(boardId, onRejected = ::reportTakeoverError)
             WatchTakeoverStart.BUSY -> watch.reportFailure("Another Board is being taken over from the watch")
         }
@@ -199,17 +215,42 @@ internal class BoardConnects private constructor(val context: Context) {
     )
 
     @AnyThread
-    fun autoStart(address: String) = start(
-        BoardStartRequest(
-            BoardConnectOrigin.AutoStart,
-            load = { onBoardKnown ->
-                val boardId = companionBoardIdForAddress(AppDataRepository.get(context).getBoards(), address)
-                    ?: throw CodedException("NO_BOARD", "No Board matches the device that appeared", null)
-                onBoardKnown(boardId)
-                buildSessionConfig(context, boardId, recordingEnabled = false)
-            },
-        ),
+    fun autoStart(address: String, onStarted: () -> Unit = {}) = onMain {
+        var started = false
+        fun startOnce(boardId: String?) {
+            if (started) return
+            started = true
+            start(autoStartRequest(address, boardId))
+            onStarted()
+        }
+        if (!watch.holdsAny) return@onMain startOnce(null)
+        handler.postDelayed({ startOnce(null) }, HELD_BOARD_LOOKUP_MS)
+        BoardSessionHost.appDataScope.launch {
+            val boardId = try {
+                companionBoardId(address)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(VESC_SESSION_TAG, "Board lookup before Auto start failed: ${error.message}")
+                null
+            }
+            onMain { startOnce(boardId) }
+        }
+    }
+
+    private fun autoStartRequest(address: String, boardId: String?) = BoardStartRequest(
+        BoardConnectOrigin.AutoStart,
+        boardId,
+        load = { onBoardKnown ->
+            val loadedBoardId = companionBoardId(address)
+                ?: throw CodedException("NO_BOARD", "No Board matches the device that appeared", null)
+            onBoardKnown(loadedBoardId)
+            buildSessionConfig(context, loadedBoardId, recordingEnabled = false)
+        },
     )
+
+    private suspend fun companionBoardId(address: String): String? =
+        companionBoardIdForAddress(AppDataRepository.get(context).getBoards(), address)
 
     @AnyThread
     fun startLinkSession(start: PendingStart) = onMain {
@@ -307,6 +348,11 @@ internal class BoardConnects private constructor(val context: Context) {
     }
 
     private fun bleIdOf(boardId: String): String? = linkedBoards.firstOrNull { it.boardId == boardId }?.bleId
+
+    private fun takeoverScanLost() {
+        val boardId = watch.scanningBoardId?.takeUnless { bleIdOf(it)?.let(::isVirtualBoardId) == true } ?: return
+        watch.boardNearby(boardId)
+    }
 
     private fun reportTakeoverError(error: BoardConnectError) {
         if (error != BoardConnectError.SessionEnded) watch.reportFailure(error.message)

@@ -255,11 +255,14 @@ ride whose process died is reported as ended the next time the watch app process
    for the final seal and the GATT link to go down. It sends the Board no command, and Move and Tilt stay
    unavailable throughout.
 3. The watch answers `YieldedReply` and shows `Phone is taking over <Board Name>` instead of Connect. The last reply is
-   stored, so a repeated request gets the same answer, also after a restart.
+   stored, so a repeated request gets the same answer, also after a restart, and its `watchClockMs` moves only by
+   the time that passed, not by a clock change. `clockOffsetMs` is the offset the final batch was sealed with. If
+   nothing was sealed it is the last synced one, and without a sync the phone compares the two clocks.
 4. The phone moves the reply's times to its own clock, stores the open VESC Fault, makes it the current one,
    and stores the last battery and odometer readings.
 5. The phone scans until the Board advertises, for up to 10 s, then connects as a Rider start with the
-   recording intent.
+   recording intent. With Bluetooth off it connects at once, so the Rider sees the error. A Virtual Board is
+   still waited for.
 6. Once connected, the phone sends `TakeoverComplete` and the watch is a Watch Mirror again.
 
 **When it goes wrong.**
@@ -268,6 +271,7 @@ ride whose process died is reported as ended the next time the watch app process
   disconnect on the watch. If the watch reported the end of its ride but the reply was lost, the phone goes on
   with the `default` recording intent. A reply that arrives after the timeout is answered with a failed
   `TakeoverComplete`.
+- **A send that stalls** gives up before the next request is due and does not count as an unreachable watch.
 - **No `TakeoverComplete` in 20 s**, or a failed one: the watch shows `Phone did not connect` and offers Connect
   again. A request the phone cancelled is ignored if it arrives later.
 - **The final seal failed:** the watch still yields, with no `finalBatchId`. The partial stays on the watch and

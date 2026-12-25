@@ -36,6 +36,7 @@ import org.json.JSONObject
 private const val PENDING_ACKS_FILE = "pending-watch-batch-acks.json"
 private const val MAX_PENDING_ACKS = 500
 private const val ACK_SEND_TIMEOUT_S = 10L
+private const val ACK_SEND_TIMEOUT_MS = ACK_SEND_TIMEOUT_S * 1_000
 
 internal data class PendingBatchAckEntry(
   val ack: BatchAck,
@@ -358,7 +359,9 @@ internal object WatchBatchAckSender {
   ): Boolean {
     if (!WearableApi.available(appContext)) return false
     return resolveTargetNodes(appContext, targetNodeId)
-      .count { nodeId -> WearableApi.sendMessage(appContext, nodeId, path, payload, ACK_SEND_TIMEOUT_S) } > 0
+      .count { nodeId ->
+        WearableApi.sendMessage(appContext, nodeId, path, payload, ACK_SEND_TIMEOUT_MS) == WearSend.SENT
+      } > 0
   }
 
   @WorkerThread

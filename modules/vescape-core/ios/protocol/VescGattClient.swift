@@ -55,7 +55,7 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
       options: [CBCentralManagerOptionRestoreIdentifierKey: restoreIdentifier]
     )
   }()
-  private var restoredPeripherals: [CBPeripheral] = []
+  private var restoredPeripherals: [VescPeripheral] = []
   private var pendingRestoreAdoptId: UUID?
   private var pendingRestoredRelease = false
 
@@ -160,8 +160,6 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
 
   func disconnect() {
     lastConnectId = nil
-    restoredPeripherals = []
-    pendingRestoreAdoptId = nil
     clear(markIntentional: true)
   }
 
@@ -171,7 +169,7 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
       let uuid = UUID(uuidString: peripheralId),
       let restored = restoredPeripherals.first(where: { $0.identifier == uuid })
     else { return false }
-    restoredPeripherals = []
+    restoredPeripherals.removeAll { $0.identifier == uuid }
     intentionalDisconnect = false
     resetLinkState()
     lastConnectId = uuid
@@ -191,7 +189,7 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
       return
     }
     pendingRestoredRelease = false
-    for restored in restoredPeripherals where restored.identifier != peripheral?.identifier {
+    for restored in restoredPeripherals where restored.identifier != lastConnectId {
       central.cancelPeripheralConnection(restored)
     }
     restoredPeripherals = []
@@ -287,6 +285,10 @@ internal final class VescGattClient: NSObject, SessionTransport, ReconnectScanni
     connectTargetId = nil
     pendingReconnect = false
     pendingConnectId = nil
+    if let peripheral, pendingRestoreAdoptId == peripheral.identifier {
+      restoredPeripherals.append(peripheral)
+      pendingRestoredRelease = true
+    }
     pendingRestoreAdoptId = nil
     if !isDiscoveryScanning {
       central.stopScan()
@@ -368,7 +370,10 @@ extension VescGattClient: CBCentralManagerDelegate {
   }
 
   func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
-    let peripherals = (dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? []
+    didRestore((dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral]) ?? [])
+  }
+
+  func didRestore(_ peripherals: [VescPeripheral]) {
     for peripheral in peripherals {
       peripheral.delegate = self
     }

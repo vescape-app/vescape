@@ -88,6 +88,7 @@ final class BoardConnectArbiterTests: XCTestCase {
     case "sessionConnected": return .sessionConnected(token: try token())
     case "sessionLinkLost": return .sessionLinkLost(token: try token(), heldByWatch: try XCTUnwrap(json.held))
     case "watchHold": return .watchHoldChanged(boardId: try board(), held: try XCTUnwrap(json.held))
+    case "watchTakeover": return .watchTakeoverStarted
     case "sessionEnded": return .sessionEnded(token: try token())
     case "stop": return .stop(byRider: try XCTUnwrap(json.byRider))
     case "linking": return .linkingChanged(active: try XCTUnwrap(json.active))

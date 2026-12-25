@@ -19,6 +19,7 @@ final class WatchSessionMessages {
   var onStatus: ((_ sourceId: String, _ status: WatchSessionStatus, _ live: Bool) -> Void)?
   var onYielded: ((_ sourceId: String, _ reply: YieldedReply) -> Void)?
 
+  private var storedStatus: Data?
   private let record: (String, [String: Any?]) -> Void
 
   init(record: @escaping (String, [String: Any?]) -> Void) {
@@ -47,9 +48,14 @@ final class WatchSessionMessages {
   }
 
   func received(_ payload: Data, live: Bool) {
+    if !live { storedStatus = payload }
     decoding("session") {
       onStatus?(pairedWatchSourceId, try StandaloneMessageCodec.decodeWatchSessionStatus(payload), live)
     }
+  }
+
+  func watchReachable() {
+    if let storedStatus { received(storedStatus, live: false) }
   }
 
   private func yielded(_ payload: Data) {

@@ -19,11 +19,13 @@ class StandaloneHandoverTest {
     private val host = FakeHost()
     private val store = FakeStore()
     private var sessions = 0
+    private var wallJumpMs = 0L
     private var handover = newHandover()
 
     private fun newHandover() = StandaloneHandover(
         scheduler = scheduler,
-        nowMs = { 1_000_000L + scheduler.currentTimeMs },
+        nowMs = { 1_000_000L + wallJumpMs + scheduler.currentTimeMs },
+        elapsedNowMs = scheduler::currentTimeMs,
         newSessionId = { "s${++sessions}" },
         store = store,
         host = host,
@@ -46,14 +48,17 @@ class StandaloneHandoverTest {
         TakeoverComplete(requestId = requestId, sessionId = "s1", boardId = "a", success = success),
     )
 
-    private fun summary(seal: RideSealResult = RideSealResult.Sealed("batch")) = StandaloneFinishSummary(
+    private fun summary(
+        seal: RideSealResult = RideSealResult.Sealed("batch"),
+        clockOffsetMs: Long = 0L,
+    ) = StandaloneFinishSummary(
         seal = seal,
         recordingIntent = StandaloneRecordingIntent.CONTINUE,
         recordingStartedAtMs = 900_000L,
         openFault = VescFaultOccurrence("fault", "a", 9, 950_000L, 990_000L, null, false),
         lastBattery = null,
         lastOdometer = null,
-        clockOffsetMs = 0L,
+        clockOffsetMs = clockOffsetMs,
     )
 
     @Test
@@ -145,6 +150,46 @@ class StandaloneHandoverTest {
         assertEquals(first.copy(watchClockMs = second.watchClockMs), second)
         assertEquals(5_000, second.watchClockMs - first.watchClockMs)
         assertTrue(host.stops.isEmpty())
+    }
+
+    @Test
+    fun `a yield names the clock offset its last batch was saved with`() {
+        host.syncedOffsetMs = 7_000L
+        startRide()
+        yieldFor("r1")
+        finishRide(summary(clockOffsetMs = 2_000L))
+        startRide()
+        yieldFor("r2")
+        finishRide(summary(RideSealResult.Failed("disk"), clockOffsetMs = 3_000L))
+        startRide()
+        yieldFor("r3")
+        finishRide(summary(RideSealResult.NothingToSeal, clockOffsetMs = 4_000L))
+        yieldFor("r4")
+
+        assertEquals(listOf<Long?>(2_000L, 3_000L, 7_000L, 7_000L), host.replies.map { it.clockOffsetMs })
+    }
+
+    @Test
+    fun `a watch that never synced and saved nothing leaves the clock offset to the phone`() {
+        startRide()
+        yieldFor()
+        finishRide(summary(RideSealResult.NothingToSeal, clockOffsetMs = 4_000L))
+
+        assertNull(host.replies.single().clockOffsetMs)
+    }
+
+    @Test
+    fun `a repeated answer stays on its first clock after the watch clock jumps`() {
+        startRide()
+        yieldFor()
+        finishRide()
+        wallJumpMs = 3_600_000L
+        scheduler.advance(4_000)
+
+        yieldFor()
+
+        val (first, second) = host.replies
+        assertEquals(first.copy(watchClockMs = first.watchClockMs + 4_000), second)
     }
 
     @Test
@@ -267,7 +312,7 @@ class StandaloneHandoverTest {
 
     private class FakeStore : StandaloneHandoverStore {
         override var lastStatus: WatchSessionStatus? = null
-        override var lastReply: YieldedReply? = null
+        override var lastReply: SentReply? = null
     }
 
     private class FakeHost : StandaloneHandoverHost {
@@ -278,13 +323,14 @@ class StandaloneHandoverTest {
         val cancelledConnects = ArrayList<String>()
         var notice: StandaloneNotice? = null
         var failure: String? = null
+        var syncedOffsetMs: Long? = null
 
         override fun publish(status: WatchSessionStatus) { published += status }
         override fun sendLive(status: WatchSessionStatus) { live += status }
         override fun reply(nodeId: String, reply: YieldedReply) { replies += reply }
         override fun cancelPendingConnect(boardId: String) { cancelledConnects += boardId }
         override fun stopRide(onFinished: (StandaloneFinishSummary?) -> Unit) { stops += onFinished }
-        override fun syncedClockOffsetMs(): Long? = null
+        override fun syncedClockOffsetMs(): Long? = syncedOffsetMs
         override fun showNotice(notice: StandaloneNotice?) { this.notice = notice }
         override fun showFailure(failure: String) { this.failure = failure }
     }

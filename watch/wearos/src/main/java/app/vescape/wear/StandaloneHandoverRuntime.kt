@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.AnyThread
 import androidx.annotation.MainThread
 import androidx.annotation.WorkerThread
@@ -25,6 +26,7 @@ import java.util.concurrent.TimeUnit
 private const val HANDOVER_PREFS = "standalone-handover"
 private const val KEY_LAST_STATUS = "lastStatus"
 private const val KEY_LAST_REPLY = "lastReply"
+private const val KEY_LAST_REPLY_ELAPSED_MS = "lastReplyElapsedMs"
 private const val SEND_TIMEOUT_S = 5L
 
 @MainThread
@@ -35,10 +37,13 @@ private class PrefsHandoverStore(private val prefs: SharedPreferences) : Standal
             write(KEY_LAST_STATUS, value?.let(StandaloneMessageCodec::encodeWatchSessionStatus))
         }
 
-    override var lastReply: YieldedReply? = read(KEY_LAST_REPLY, StandaloneMessageCodec::decodeYieldedReply)
+    override var lastReply: SentReply? = read(KEY_LAST_REPLY, StandaloneMessageCodec::decodeYieldedReply)
+        ?.let { SentReply(it, prefs.getLong(KEY_LAST_REPLY_ELAPSED_MS, Long.MAX_VALUE)) }
         set(value) {
             field = value
-            write(KEY_LAST_REPLY, value?.let(StandaloneMessageCodec::encodeYieldedReply))
+            write(KEY_LAST_REPLY, value?.reply?.let(StandaloneMessageCodec::encodeYieldedReply)) {
+                putLong(KEY_LAST_REPLY_ELAPSED_MS, value?.sentElapsedMs ?: Long.MAX_VALUE)
+            }
         }
 
     private fun <T> read(key: String, decode: (ByteArray) -> T): T? {
@@ -51,7 +56,8 @@ private class PrefsHandoverStore(private val prefs: SharedPreferences) : Standal
         }
     }
 
-    private fun write(key: String, value: ByteArray?) = prefs.edit().putString(key, value?.let(::String)).apply()
+    private fun write(key: String, value: ByteArray?, also: SharedPreferences.Editor.() -> Unit = {}) =
+        prefs.edit().putString(key, value?.let(::String)).apply(also).apply()
 }
 
 /**
@@ -88,6 +94,7 @@ internal object StandaloneHandoverRuntime {
     private fun create(appContext: Context) = StandaloneHandover(
         scheduler = HandlerScheduler(handler),
         nowMs = System::currentTimeMillis,
+        elapsedNowMs = SystemClock::elapsedRealtime,
         newSessionId = { UUID.randomUUID().toString() },
         store = PrefsHandoverStore(appContext.getSharedPreferences(HANDOVER_PREFS, Context.MODE_PRIVATE)),
         host = Host(appContext),

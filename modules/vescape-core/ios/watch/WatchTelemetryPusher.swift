@@ -11,6 +11,7 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate, WatchSessionLink 
   private let record: (String, [String: Any?]) -> Void
   var onCommand: ((WatchCommand) -> Void)?
   var onWatchAppAvailable: (() -> Void)?
+  var onWatchReachable: (() -> Void)?
   var onWatchSession: ((_ payload: Data, _ live: Bool) -> Void)?
   private var session: WCSession?
   private var activeIssue: String?
@@ -242,7 +243,10 @@ final class WatchTelemetryPusher: NSObject, WCSessionDelegate, WatchSessionLink 
     guard reachable != lastReachable else { return }
     lastReachable = reachable
     record("watch_reachability_changed", ["reachable": reachable])
-    if reachable { reportRecovered() }
+    if reachable {
+      reportRecovered()
+      onWatchReachable?()
+    }
   }
 
   func sessionWatchStateDidChange(_ session: WCSession) {

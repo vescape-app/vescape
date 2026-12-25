@@ -30,12 +30,14 @@ private final class IOSWatchMirrorTransport: WatchMirrorTransport {
     onMain { [pusher, watchSession] in
       watchSession.link = pusher
       pusher.onWatchSession = { payload, live in onMain { watchSession.received(payload, live: live) } }
+      pusher.onWatchReachable = { onMain { watchSession.watchReachable() } }
     }
     pusher.start()
   }
   func stop() {
     pusher.onCommand = nil
     pusher.onWatchSession = nil
+    pusher.onWatchReachable = nil
     pusher.onWatchAppAvailable = nil
     pusher.onColdStateDelivered = nil
     pusher.onColdStateFailed = nil

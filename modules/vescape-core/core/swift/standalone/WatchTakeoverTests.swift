@@ -129,11 +129,16 @@ final class WatchTakeoverTests: XCTestCase {
 
   func testARepeatedTapAndARepeatedReplyChangeNothing() {
     requested()
-    XCTAssertEqual(takeover.takeOver("A"), .started)
+    XCTAssertEqual(takeover.takeOver("A"), .running)
     takeover.replied("w", reply(), phoneNowMs: 0)
     takeover.replied("w", reply(), phoneNowMs: 0)
-
     XCTAssertEqual(taken(), ["held A", "adopt A"])
+
+    host.finishAdoption?()
+    takeover.boardNearby("A")
+    host.log = []
+    XCTAssertEqual(takeover.takeOver("A"), .running)
+    XCTAssertEqual(taken(), [])
   }
 
   func testAReplyFromAnotherWatchOrForAnotherRequestIsIgnored() {
@@ -191,7 +196,7 @@ final class WatchTakeoverTests: XCTestCase {
 
     host.canScan = false
     takeover.received("w", status("s2"))
-    takeover.takeOver("A")
+    XCTAssertEqual(takeover.takeOver("A"), .started)
     host.log = []
     takeover.replied("w", reply("r2"), phoneNowMs: 0)
     host.finishAdoption?()

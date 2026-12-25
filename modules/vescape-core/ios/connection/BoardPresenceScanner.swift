@@ -64,6 +64,15 @@ final class BoardPresenceScanner: NSObject {
     startBleScan()
   }
 
+  func canSeeNow(_ bleId: String) -> Bool {
+    if isVirtualBoardId(bleId) { return true }
+    guard isAuthorized() else { return false }
+    switch central?.state {
+    case .poweredOff, .unauthorized, .unsupported: return false
+    default: return true
+    }
+  }
+
   func isAnnounced(_ bleId: String) -> Bool { announced[bleId] != nil }
 
   func discovered(_ peripheralId: UUID, rssi: Int) {
